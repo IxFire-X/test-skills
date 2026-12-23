@@ -620,7 +620,7 @@ def rework_final(candidate: dict[str, Any], outcome: dict[str, Any], answer: Any
     final = [item for item in passed if item not in dropped]
     out_with_group = [item for item in [*outcome["with_group"], *dropped] if item not in back]  # taken out with a group: nobody rejected them in the second round
     result = {"kind": "NONE" if not final else "ALL" if len(final) == len(reworked) and not out_with_group else "PARTIAL",
-              "ignored": ignored, "said": said, "reworked": reworked, "accepted_after": final, "effective": r2,
+              "ignored": ignored, "said": said, "reworked": reworked, "accepted_after": final, "effective": r2, "disputed": disputes(r3, report),  # the second review may dispute too
               "rejected": [item for item in reworked if item not in passed], "with_group": [case["case_id"] for case in candidate["test_cases"] if case["case_id"] in out_with_group]}
     if final:
         pick = {case["case_id"]: reworked.get(case["case_id"], case) for case in candidate["test_cases"] if case["case_id"] in [*final, *back]}

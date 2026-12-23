@@ -44,7 +44,8 @@ def walked(cases_only_pack: Path, tmp_path_factory: pytest.TempPathFactory) -> d
     assembled = assemble_sections.assemble(project, [root.name])
     [page] = sorted((root / "published").glob("*.priemka.html"))
     data = json.loads(page.read_text(encoding="utf-8").split('<script type="application/json" id="data">', 1)[1].split("</script>", 1)[0])
-    return {"assembled": assembled["without_case"], "summary": said["human_summary"], "report": (root / "report.md").read_text(encoding="utf-8"), "raw": (root / "report.json").read_text(encoding="utf-8"), "page": data}
+    return {"assembled": assembled["without_case"], "summary": said["human_summary"], "report": (root / "report.md").read_text(encoding="utf-8"), "raw": (root / "report.json").read_text(encoding="utf-8"), "page": data,
+            "questions": (root / "questions-for-analyst.md").read_text(encoding="utf-8")}
 
 
 def test_the_set_is_accepted_whole(walked: dict) -> None:
@@ -78,4 +79,4 @@ def test_the_page_says_the_dispute_beside_the_requirement(walked: dict) -> None:
 
 def test_a_dispute_does_not_silence_the_trifles_of_the_review(walked: dict) -> None:
     assert json.loads(walked["raw"])["review_notes"]["count"] == 1
-    assert "вернуло на доработку" not in walked["report"]  # no case went back: the notes are of a whole accepted set
+    assert "Мелочь в цели кейса." in walked["questions"] and "вернуло на доработку" not in walked["questions"]  # no case went back: the notes are of a whole accepted set

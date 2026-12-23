@@ -603,7 +603,7 @@ def acceptance_summary(run_root: Path, attempt_id: str, answer: Mapping[str, Any
             summary["rework"] = {"state": state, "sent": len(outcome["rejected"]), "accepted": len(final["accepted_after"]) if final else 0, "accepted_first": total - outcome["removed"], "over_share": outcome["removed"] * 100 > summary["share_set"] * total,
                                  **({"ignored": final["ignored"], "independent": rework_independent(run_root, attempt_id)} if final else {})}
         if final:
-            _mark_disputes(summary, [*disputed, *disputes(candidate, rework_round_data(run_root, attempt_id)["report2"])], texts)  # the rework review may dispute too
+            _mark_disputes(summary, [*disputed, *final["disputed"]], texts)
             left = len(final["rejected"]) + len(final["with_group"])
             summary.update(accepted=len(final["effective"]["test_cases"]), removed=left, rejected_with_group=len(final["with_group"]))
             if final["kind"] == "ALL":  # every case came back: a whole set, no file of the rejected

@@ -262,3 +262,22 @@ def test_the_headline_of_the_report_names_every_requirement_that_waits() -> None
     said = _scope_headline(report)[0]
     assert all(name in said for name in names.values()) and "ещё" not in said
 
+
+def test_a_dispute_of_the_second_review_is_told_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import orchestrate_test_case_revision as orchestrate, pilot_state, review_canaries
+    from tools.revision_selection import review_outcome, rework_final
+
+    document = _built(canon=3, cased=[1, 3], asked=[(2,)])
+    asked = document["requirements_without_case"][0]
+    case = document["test_cases"][0]["case_id"]  # sent back, reworked, passed; the second review disputes the question
+    report = {"verdict": "ТРЕБУЕТ ДОРАБОТКИ", "findings": [_blocking(case)]}
+    answer = {"schema_version": "1.0.0", "status": "COMPLETE", "batch_id": "rework-1", "test_cases": [{**document["test_cases"][0], "title": "Доработан"}]}
+    final = rework_final(document, review_outcome(document, report), answer, {"verdict": "ТРЕБУЕТ ДОРАБОТКИ", "findings": [_blocking(asked)]})
+    monkeypatch.setattr(pilot_state, "terminal_reviewer_evidence", lambda *_: {"session_complete": True, "authoritative_verdict_count": 1, "authoritative_verdict": "ACCEPTED"})
+    monkeypatch.setattr(pilot_state, "read_effective_canonical_if_present", lambda *_: {"document": document})
+    monkeypatch.setattr(review_canaries, "verify", lambda *_: ())
+    for name, value in (("journal_assembly", (document, None, None)), ("reject_share", 50), ("configured_share", 20), ("rework_independent", True), ("_partial_of", ("reviewed", final, {"revision": 2}))):
+        monkeypatch.setattr(orchestrate, name, lambda *_, value=value: value)
+    summary = orchestrate.acceptance_summary("run", "attempt", {"artifacts": {"validation_report": report}})
+    assert summary["disputes"] == 1 and summary["awaiting"][0]["disputed"]
+
