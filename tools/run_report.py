@@ -1777,7 +1777,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         if handed is not None and spoken:
             handed["disputed_words"] = spoken
     if handed is not None and labels and labels.get("missing") and answer:  # the reviewer's words about a number the marker did not take: for report.md, not report.json
-        from tools.requirement_lines import words_about
+        from tools.requirement_lines import words_about  # asked only where a number was not taken
 
         handed["uncovered_words"] = words_about(answer.get("warnings") or [], labels["missing"])
     if handed is not None:  # what the page of the acceptance takes from here, so that it does not read the journal for them again: the accepted set (none for a candidate), the answer of the review
@@ -2147,7 +2147,7 @@ def run_state(report: Mapping[str, Any]) -> str:
 
 def _label_lines(report: Mapping[str, Any]) -> list[str]:
     """The warning for fewer requirements than the numbers of the documents (the paths and the numbers), whatever the outcome of the review."""
-    from tools.case_projections import escape_inline
+    from tools.case_projections import escape_inline  # the words of a model go into the report as plain text
 
     found = report.get("requirement_labels")
     if not found:
@@ -2160,7 +2160,7 @@ def _label_lines(report: Mapping[str, Any]) -> list[str]:
 
 def _missing_said(found: Mapping[str, Any]) -> str:
     """The numbers the marker did not take, as ``requirement_lines.missing_said`` writes them; "" for a report that names none."""
-    from tools.requirement_lines import missing_said
+    from tools.requirement_lines import missing_said  # asked only where the numbers differ
 
     return missing_said(found.get("missing") or [], len(found["documents"]))
 

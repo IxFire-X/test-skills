@@ -144,8 +144,8 @@ def _check_requirement_labels(project: Path, root: Path, state: Mapping[str, Any
 
 def _missing_numbers(project: Path, root: Path, attempt: Mapping[str, Any], receipts: Sequence[str], rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """``requirement_lines.missing_numbers`` of *rows* against the documents the labels are counted in."""
-    from tools.build_context import label_places
-    from tools.requirement_lines import missing_numbers, run_views
+    from tools.build_context import label_places  # up the layers only inside a function
+    from tools.requirement_lines import missing_numbers, run_views  # up the layers only inside a function
 
     texts = _label_texts(project, root, attempt, receipts)
     return missing_numbers([row for row in rows if isinstance(row, Mapping)], label_places(texts, project), texts, run_views(root))
