@@ -126,7 +126,7 @@ def test_the_report_lists_the_notes_without_the_model_text(tmp_path: Path) -> No
     for text in (report_json, markdown):
         assert MESSAGE not in text and "вопрос аналитику: формулировка" not in text and "TC-not-in-the-document" not in text
     questions = (run_root / "questions-for-analyst.md").read_text(encoding="utf-8")
-    assert "## Замечания ревью" in questions and MESSAGE in questions and "[WARNING WORDING_IMPRECISE]" in questions
+    assert "## Замечания ревью" in questions and MESSAGE in questions and "WORDING_IMPRECISE" not in questions
 
 
 def test_auto_fix_notes_are_shown_too(tmp_path: Path) -> None:

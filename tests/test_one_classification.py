@@ -307,8 +307,8 @@ def test_report_md_gives_the_notes_after_a_rework_their_own_words_and_two_groups
     assert _notes_section("Замечания ревью", "кейсы", {"count": 1, "items": [rework]})[2] == "Замечания ревью после доработки; текст — в questions-for-analyst.md."
     both = _notes_section("Замечания ревью", "кейсы", {"count": 2, "items": [rework, {**_ITEM, "kept": True}]})  # the first review's group comes first, whatever the order of the rows
     assert [line for line in both if line.startswith(("##", "Замечания", "- "))] == [
-        "## Замечания ревью", "Замечания ревью к кейсам, которые вошли в набор без изменений; текст — в questions-for-analyst.md.", "- WARNING ORACLE_WEAK: TC-S",
-        "Замечания ревью после доработки; текст — в questions-for-analyst.md.", "- WARNING LATER: TC-S"]
+        "## Замечания ревью", "Замечания ревью к кейсам, которые вошли в набор без изменений; текст — в questions-for-analyst.md.", "- замечание: TC-S",
+        "Замечания ревью после доработки; текст — в questions-for-analyst.md.", "- замечание: TC-S"]
 
 
 def test_report_md_keeps_its_old_words_for_a_set_the_review_accepted_whole() -> None:
@@ -560,9 +560,9 @@ def test_report_md_gives_the_notes_of_the_automation_their_own_words_and_two_gro
 
     lines = _notes_section("Замечания ревью автотестов", "автотесты", {"count": 3, "items": _rows("rework", "kept", "")})
     assert [line for line in lines if line.startswith(("##", "Замечания", "Ревью", "- "))] == [
-        "## Замечания ревью автотестов", "Замечания первого ревью автотестов к местам, которых второе ревью не читало; текст — в questions-for-analyst.md.", "- WARNING N2: TC-S",
-        "Замечания ревью автотестов после доработки; текст — в questions-for-analyst.md.", "- WARNING N1: TC-S",
-        "Ревью приняло автотесты с замечаниями-мелочами; текст — в questions-for-analyst.md.", "- WARNING N3: TC-S"]
+        "## Замечания ревью автотестов", "Замечания первого ревью автотестов к местам, которых второе ревью не читало; текст — в questions-for-analyst.md.", "- замечание: TC-S",
+        "Замечания ревью автотестов после доработки; текст — в questions-for-analyst.md.", "- замечание: TC-S",
+        "Ревью приняло автотесты с замечаниями-мелочами; текст — в questions-for-analyst.md.", "- замечание: TC-S"]
 
 
 def test_the_questions_give_the_notes_of_the_automation_their_own_words_and_the_first_review_first() -> None:

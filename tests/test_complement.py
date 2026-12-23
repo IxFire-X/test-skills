@@ -446,6 +446,34 @@ def test_a_requirement_left_without_a_case_is_asked_again(narrowed: dict) -> Non
     assert [row.get("creq") for batch in held["batches"] for row in batch.get("needs", ())] == [narrowed["lost"]], held["batches"]
 
 
+def _asked_at_the_end(run_root: Path) -> str:
+    """What ``report`` asks at the end of a finished run — ``status`` after it says the same."""
+    coordinates = ("--project", str(run_root.parents[1]), "--run", run_root.name)
+    asked = _command("report", *coordinates)["ask"]
+    assert _command("status", *coordinates)["ask"] == asked
+    return asked
+
+
+def test_the_end_of_a_set_with_a_requirement_without_a_case_offers_to_add_it(narrowed: dict) -> None:
+    said = _asked_at_the_end(narrowed["source"])
+
+    assert said.endswith(" Без кейсов осталось требований: 1. Скажите «дополни набор» — допишу только их."), said  # the one the pause left out is not counted
+
+
+def test_a_set_whose_document_changed_since_is_offered_nothing(narrowed: dict) -> None:
+    document = narrowed["source"].parents[1] / "docs" / "requirements.md"
+    kept = document.read_bytes()
+    document.write_bytes(kept + b"\nNew line.\n")
+    try:
+        assert "дополни набор" not in _asked_at_the_end(narrowed["source"])
+    finally:
+        document.write_bytes(kept)
+
+
+def test_the_end_of_a_set_with_every_requirement_covered_offers_nothing(source: dict) -> None:
+    assert "дополни набор" not in _asked_at_the_end(source["run_root"])
+
+
 def test_a_kept_scope_is_replayed_in_its_own_form() -> None:
     assert complement.scope_answer({"decision": "continue", "keep": ["SREQ-0002"]}) == {"decision": "continue", "keep": ["SREQ-0002"]}
 

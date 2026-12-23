@@ -16,7 +16,8 @@ from tools.scan_plan import _question_text
 INTERNAL = ("батч", "пачк", "квитанц", "digest", "канон", "стади", "журнал", "слот", "p7", "sreq", "creq", "описи")
 
 
-TEXTS = sorted({*HUMAN.values(), *FAMILY_HUMAN.values(), *(human for rows in REASONS.values() for _, _, human in rows if human)})  # of a code, of a family, of a cause
+OF_CODES = {text.removesuffix(f" ({code})") for code, text in HUMAN.items()}  # the one code a phrase may name: its own, in brackets at its very end (В14)
+TEXTS = sorted({*OF_CODES, *FAMILY_HUMAN.values(), *(human for rows in REASONS.values() for _, _, human in rows if human)})  # of a code, of a family, of a cause
 
 
 @pytest.mark.parametrize("text", TEXTS)
