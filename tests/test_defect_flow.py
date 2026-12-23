@@ -314,6 +314,15 @@ def test_no_expected_result_is_a_question(tmp_path: Path, monkeypatch: pytest.Mo
     assert code == 0 and said.count("Что должно происходить?") == 1 and "Должно быть: «a:b»." in said, asked
 
 
+def test_what_the_description_leaves_out_does_not_stop_a_clear_defect(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    gap = "SREQ-0001 (defect.md:4) — не назван код ответа — кейс не проверит отказ — какой код у отказа?"
+    project, root, _attempt = _marked(tmp_path, monkeypatch, warnings=[gap])
+
+    told = _status(project, root)
+
+    assert told["state"] != "scope_pause" and told["defect_text"].startswith("Понял так"), told
+
+
 def test_the_words_of_what_was_understood_stand_after_the_marking(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project, root, _attempt = _marked(tmp_path, monkeypatch, warnings=["сейчас — combine возвращает «ab» (defect.md:3)"])
 

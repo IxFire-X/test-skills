@@ -26,7 +26,7 @@ _NOW = re.compile(r"^\s*сейчас\s*—\s*(.+?)\s*(?:\((?=[^()]*(?:\.md|:\d))
 REPRODUCED = "Воспроизведён: тест упал на проверке{message}. После исправления запустите ту же команду: прошёл — исправлено."
 NOT_REPRODUCED = "Не воспроизведён: тест прошёл. Это не значит, что дефекта нет — проверьте шаги и данные в описании."
 NOT_CHECKED = "Не проверено: тест не дошёл до проверки, о дефекте это ничего не говорит."
-NOT_RUN = "Не проверено: тест не запускался, о дефекте это ничего не говорит."
+NOT_RUN = "Не проверено: результата теста нет, о дефекте это ничего не говорит."
 NO_ANSWER = "Не проверено: стенд не ответил, о дефекте это ничего не говорит."
 OF_THE_TEST = "Не проверено: разбор падений относит падение к самому тесту, о дефекте это ничего не говорит."
 
@@ -170,14 +170,14 @@ def _question(marker: Mapping[str, Any]) -> tuple[str, str] | None:
     return (str(asked["unclear"]), str(asked["question"])) if asked else (_NOT_SAID, _ASK)
 
 
-def pause_rows(marker: Mapping[str, Any], named: Sequence[str]) -> list[dict[str, Any]]:
-    """The stop of a defect run whose outcome is not set, as a gap of the pause (``scope_pause``): the plan never leaves out the only requirement, so the stop is asked for here.
-    *named*: the requirements the gaps of the marking name already."""
+def pause_rows(marker: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The one reason a defect run stops after the marking, as a gap of the pause (``scope_pause``): its outcome is not set.  The gaps the marking lists (what the description leaves
+    out) are no reason, and the plan never leaves out the only requirement, so the stop is asked for here."""
     from tools.context_marker_merge import requirements_of
 
-    asked = _question(marker)
-    if asked is None or (sid := str(requirements_of(marker)[0]["source_requirement_id"])) in named:
+    if (asked := _question(marker)) is None:
         return []
+    sid = str(requirements_of(marker)[0]["source_requirement_id"])
     return [{"requirement": sid, "source_requirement_ids": [sid], "missing": asked[0], "blocks": "тест по описанию", "question": asked[1], "warning": f"{sid}: {asked[0]}. {asked[1]}"}]
 
 
