@@ -120,6 +120,18 @@ def test_a_missing_section_stops_the_scan_before_a_run_exists(tmp_path: Path, mo
     assert not (project / ".pilot-runs").exists() or not any((project / ".pilot-runs").iterdir())
 
 
+@pytest.mark.parametrize("second, said", [("Функциональные требования", True), ("Прочее", False)])
+def test_the_scan_says_that_the_first_of_two_headings_of_one_title_is_taken(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, second: str, said: bool) -> None:
+    project = _project_with_sections(tmp_path)
+    document = project / DOCS
+    text = document.read_text(encoding="utf-8").rstrip("\n")
+    document.write_text(f"{text}\n\n## {second}\n\nREQ-9 Другое.\n", encoding="utf-8")
+    code, payload = _scan(project, monkeypatch, docs=[f"{DOCS}#{FUNCTIONAL}"])
+    again = len(text.split("\n")) + 2
+    warnings = [text for text in payload.get("warnings", []) if "несколько заголовков" in text]
+    assert code == 0 and warnings == ([f"В документе {DOCS} несколько заголовков «{FUNCTIONAL}», строки 5 и {again}: взят раздел со строки 5. Нужен другой — сделайте названия разными."] if said else []), payload
+
+
 def test_the_scan_gives_the_model_the_view_as_the_requirements_and_the_file_whole_as_context(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tools import pilot_state, step_size
 

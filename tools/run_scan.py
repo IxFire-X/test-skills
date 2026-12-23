@@ -1291,7 +1291,7 @@ def _scan_payload(project: Path, run_root: Path, args: Any, module: Mapping[str,
     if getattr(args, "cases_read", None):
         context_warnings = [*context_warnings, f"CSV {args.cases}: кейсов {args.cases_read}", *filter(None, [getattr(args, "cases_hidden", "")])]
     context_warnings = [*context_warnings, *(plan.get("style_samples") or (0, 0, 0, []))[3], *filter(None, [(plan.get("reference") or (0, 0, 0, ""))[3]])]
-    context_warnings = [*context_warnings, *secret_warnings(project, args.docs, exclusion_receipt["exclusions"])]
+    context_warnings = [*context_warnings, *secret_warnings(project, args.docs, exclusion_receipt["exclusions"]), *twin_heading_warnings(project, args.docs)]
     if unread:  # the human must see why the input is larger than it was meant to be (a moved project, a damaged run), and which runs
         context_warnings = [*context_warnings, f"OWN_TESTS_UNREAD: прошлых прогонов не прочитано: {len(unread)} ({', '.join(unread[:5])}{f' и ещё {len(unread) - 5}' if len(unread) > 5 else ''}; папка проекта перенесена или скопирована, "
                             "прогон повреждён или занят другой командой); это не ошибка, работу можно продолжать — тесты, записанные ими в проект, остаются во входе модели, вход больше"]
@@ -1497,6 +1497,24 @@ def secret_warnings(project: Path, docs: list[str] | None, exclusions: Sequence[
             if numbers := header_lines(texts[entry["path"]], entry["content"]):
                 said.append(f"В документе {_said_path(entry['path'])}, {'строки' if len(numbers) > 1 else 'строка'} {_lines_said(numbers)}, значение заголовка "
                             "похоже на настоящий токен; модель его увидит. Если он настоящий — замените заглушкой и повторите команду")
+    return said
+
+
+def twin_heading_warnings(project: Path, docs: list[str] | None) -> list[str]:
+    """``--docs path#Section`` takes the first heading of that title: said where the file has more than one, so the person knows which section the run reads."""
+    from tools.doc_sections import SECTION_JOIN, headings
+
+    if not docs:
+        return []
+    entries, _raw, texts = _docs_full(project, docs)
+    said = []
+    for entry in (row for row in entries if "section" in row):
+        rows = headings(texts[entry["path"]])
+        for name in entry["section"].split(SECTION_JOIN):
+            lines = [line for line, _level, title in rows if title == name]
+            if len(lines) > 1:
+                said.append(f"В документе {_said_path(entry['path'])} несколько заголовков «{shown_word(name, 'заголовок')}», строки {_lines_said(lines)}: "
+                            f"взят раздел со строки {lines[0]}. Нужен другой — сделайте названия разными.")
     return said
 
 
