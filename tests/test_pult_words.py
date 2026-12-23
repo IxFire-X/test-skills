@@ -199,6 +199,19 @@ def test_a_fall_that_belongs_to_no_requirement_is_said_so() -> None:
     assert _line(report=_ran([_fail("test_x")])) == "Упали автотесты (1), но к требованиям их отнести не удалось: какой кейс, не определить."
 
 
+# an open attempt: the receipt counts the failed tests, the falls are read into requirements only by the closing
+_OPEN = {"total": 4, "passed": 2, "failed": 2, "errors": 0}
+
+
+def test_falls_of_an_open_attempt_are_not_denied_of_a_divergence_read_in_the_code() -> None:
+    line = _line(notes=[_pair()], report=_ran([], stats=_OPEN))
+    assert line == "Код расходится с документом в 1 требовании из 4 (U01): названо при чтении кода; упали автотесты (2), разбор по требованиям появится после завершения прогона."
+
+
+def test_falls_of_an_open_attempt_are_said_by_their_number() -> None:
+    assert _line(report=_ran([], stats=_OPEN)) == "Упали автотесты (2), разбор по требованиям появится после завершения прогона."
+
+
 def test_a_run_with_no_set_has_no_line_about_the_code() -> None:
     assert "code" not in build(_report(), None, {}, {})["summary"]
 

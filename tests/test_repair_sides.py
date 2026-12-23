@@ -77,10 +77,10 @@ def _row(**over) -> dict:
             "of": "requirement", "unchanged": True, "reviewer": None, **over}
 
 
-def _report(*rows: dict, state: dict | None = None, **over) -> str:
+def _report(*rows: dict, state: dict | None = None, closed: bool = True, **over) -> str:
     found = {"state": {"generator": "ответил", "reviewer": "не просили", "files": 0, "verdict": None, "disagree": [], **(state or {})}, "verdicts": list(rows), "files": [],
              "shared": [], "self": None, **over}
-    return "\n".join(_repair_lines({"repair": found}))
+    return "\n".join(_repair_lines({"repair": found, **({"quarantine": [{}]} if closed else {})}))  # a closed run has its findings; an open one has none yet
 
 
 def _line(text: str, group: str) -> str:
@@ -128,6 +128,12 @@ def test_the_failures_the_repair_does_not_judge_have_one_line() -> None:
 
     assert "Остальные падения (проверка — 11, код проекта — 2, не вошли во вход починки — 4) разбор не судит: они в «Находках»." in text
     assert "Остальные падения" not in _report(_row())
+
+
+def test_before_the_closing_the_findings_of_the_failures_not_judged_are_promised_not_named() -> None:
+    text = _report(_row(), rest={"check": 11}, closed=False)
+
+    assert "Остальные падения (проверка — 11) разбор не судит: они появятся в «Находках» после завершения прогона." in text
 
 
 def test_the_words_of_the_model_are_one_line_with_no_invisible_signs_and_no_markup() -> None:
