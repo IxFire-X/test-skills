@@ -91,10 +91,11 @@ def test_the_check_kind_is_in_the_manifest(tmp_path: Path, monkeypatch: pytest.M
     assert manifest["scan_request"]["check"] == flags[1] and manifest["policy_profile"] == "cases-only-v1"
 
 
-@pytest.mark.parametrize(("flags", "state"), [(CASES, "check"), (DOC, "marker")])
-def test_the_next_step_of_a_check_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flags: tuple[str, ...], state: str) -> None:
+@pytest.mark.parametrize(("flags", "state", "stage"), [(CASES, "check", "check:cases"), (DOC, "marker", "context-marker:baseline")])
+def test_the_next_step_of_a_check_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flags: tuple[str, ...], state: str, stage: str) -> None:
     status = durable_status(_checked(tmp_path, monkeypatch, flags))
-    assert (status["state"], status["next"]["verb"]) == (state, "prepare"), status
+    assert (status["state"], status["next"]) == (state, {"verb": "prepare", "stage": stage}), status
+    assert stage in status["next_command"], status
 
 
 @pytest.mark.parametrize("stage", ["context-marker:requirements", "tc-generator:BATCH-001", "tc-reviewer:canonical", "plan"])
