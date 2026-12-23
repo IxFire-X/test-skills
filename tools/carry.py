@@ -2534,6 +2534,7 @@ def stale_by_edit(project: Path, root: Path, state: Mapping[str, Any], attempt_i
     ``{run_id, day, total, stale: [«ТК-n»]}``, with ``reason`` in place of ``stale`` where the cases cannot be told apart; None where no accepted run has these
     documents, they have not changed since, or this run does not say where its requirements stand.  *requirements*: those of the marking of this run."""
     from tools.model_inputs import strict_read  # as ``cheap_refusal``
+    from tools.model_records import as_recorded  # the documents of the source changed since: its journal is read as it was written
     from tools.orchestrate_test_case_revision import journal_assembly  # the answers of the batches of the source, as ``read_source`` takes them
     from tools.run_receipts import publication_in, read_attempt_receipt  # the journal takes this module: the receipt of the blocks of the source
 
@@ -2542,15 +2543,16 @@ def stale_by_edit(project: Path, root: Path, state: Mapping[str, Any], attempt_i
         return None
     for run, source, satt, document, numbers in _accepted_runs(project, root):
         try:
-            if _csv_given(source["root"]) or publication_in(source["state"], satt, BLOCKS_KIND) is None:
-                continue
-            held = strict_read(run.name, BLOCKS_KIND, lambda: read_attempt_receipt(source["root"], satt, BLOCKS_KIND, "ARTIFACT_PUBLISHED"))["record"]["blocks"]
-            if {row["path"] for row in held["documents"]} != {row["path"] for row in mine["documents"]}:
-                continue
-            if _standing(held) == _standing(mine):
-                return None
-            answers = strict_read(run.name, "tc-generator answers", lambda: journal_assembly(source["root"], satt)[2])
-            choice = carry_choice(document, held, requirements, mine, answers, views=(run_views(source["root"]), run_views(root)))
+            with as_recorded(run):
+                if _csv_given(source["root"]) or publication_in(source["state"], satt, BLOCKS_KIND) is None:
+                    continue
+                held = strict_read(run.name, BLOCKS_KIND, lambda: read_attempt_receipt(source["root"], satt, BLOCKS_KIND, "ARTIFACT_PUBLISHED"))["record"]["blocks"]
+                if {row["path"] for row in held["documents"]} != {row["path"] for row in mine["documents"]}:
+                    continue
+                if _standing(held) == _standing(mine):
+                    return None
+                answers = strict_read(run.name, "tc-generator answers", lambda: journal_assembly(source["root"], satt)[2])
+                choice = carry_choice(document, held, requirements, mine, answers, views=(run_views(source["root"]), run_views(root)))
         except (OSError, KeyError, TypeError, ValueError, IndexError, StopIteration):
             continue
         found = {"run_id": run.name, "day": ended_on(project, run), "total": len({numbers[case["case_id"]] for case in document["test_cases"]})}

@@ -13,9 +13,10 @@ import pytest
 from tests.helpers_canon import canonical_fixture
 from tests.helpers_project import write_source
 from tests.helpers_run import durable_status, marker_answer, openspec_scan, stage_call, step_events, write_slot
-from tests.test_carry_flow import DOCUMENT, _lines, pack, source  # noqa: F401 — the fixtures of a real accepted run of a plain document
+from tests.test_carry_flow import DOCUMENT, _lines, pack  # noqa: F401 — the fixtures of a real accepted and closed run of a plain document
 from tests.test_check_page import _data
 from tests.test_check_run import _command, _project, _scan
+from tests.test_complement import source  # noqa: F401
 from tests.test_sections import _closed_run
 from tools import orchestrate_test_case_revision as revision
 from tools import pilot_state, review_canaries, run_pipeline, stage_steps
