@@ -7,10 +7,10 @@ from pathlib import Path
 import pytest
 
 from tests.test_c5_sections import _doc as _sections
-from tests.test_check_page import FORMER, _data
+from tests.test_check_page import _data
 from tests.test_check_run import CASES, _checked, _closed, _command, _project, _scan
 from tests.helpers_run import stage_call, write_slot
-from tools import assemble_sections, cases_import, check_page, check_run
+from tools import assemble_sections, cases_import, check_run
 
 SIGNS = "\x1b\x00\x07\u202e\u2066\u2028\u200b\ufeff"  # a terminal or a screen may act on them: turned text, a cleared line, a text that is not there
 HIDDEN = "В ответе проверки скрыты значения, похожие на пароль: строк — 1."

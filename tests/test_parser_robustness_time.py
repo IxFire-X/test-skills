@@ -853,3 +853,17 @@ def run():
     for text in texts:
         section_number(text)
 """, 0.5)
+
+
+def test_a_private_key_mark_and_the_lines_of_one_word() -> None:  # covers: _KEY_BLOCK, _ONE_TOKEN; blank lines and blanks after a BEGIN mark, a long run of a key and no end, thousands of marks
+    _time(r"""
+from tools.cases_import import _KEY_BLOCK, _ONE_TOKEN
+mark = "-----BEGIN PRIVATE KEY-----"
+texts = [mark + "\n" + "    \n" * 50_000 + "x", mark + "\n" + " \t" * 100_000 + "x", mark + "\n" + "A" * 200_000 + " x", (mark + "\n\n") * 5_000, mark + "\n" + "AAAA\n" * 40_000,
+         "\n" * 100_000 + " " * 100_000 + "a b", ("a " * 100 + "\n") * 1_000, "x" * 200_000 + " y"]
+def run():
+    for text in texts:
+        list(_KEY_BLOCK.finditer(text))
+        list(_ONE_TOKEN.finditer(text))
+""", 1.0)
+
