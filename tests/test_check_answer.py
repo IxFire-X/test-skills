@@ -125,3 +125,8 @@ def test_a_recorded_answer_that_was_changed_is_no_answer(tmp_path: Path, monkeyp
     for command in ("finish", "report"):
         code, told = _command(capsys, command, root)
         assert (code, told["code"]) == (2, "CHECK_ANSWER_UNBOUND") and told["fix"] and "готова" not in str(told.get("human_summary")), told
+
+
+@pytest.mark.parametrize("text", ['password:\n"password": "Qwerty123"', "пароль:\npassword = 'Qwerty123'"])
+def test_a_key_left_empty_above_does_not_show_the_password_below(text: str) -> None:
+    assert "Qwerty123" not in cases_import.hide_document(text + "\nдалее")[0]
