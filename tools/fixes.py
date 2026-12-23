@@ -697,7 +697,8 @@ WINDOW_REASONS: tuple[tuple[str, str | None, str | None], ...] = (
 
 # the closing gate of ``materialize`` has closed the run: nothing put back reopens it (approved by the lead on 23.12)
 DRIFT_CLOSED_HUMAN = "Файлы проекта изменились после начала прогона, прогон закрыт. Начните новый."
-BASELINE_DRIFT_REASONS = (("closed", None, DRIFT_CLOSED_HUMAN), ("open", None, HUMAN["CONTEXT_DRIFTED"]))
+DRIFT_UPDATED_HUMAN = "Пакет обновился после начала прогона, и правила стали строже: прогон закрыт. Начните новый, ваши файлы ни при чём."  # nobody changed a file
+BASELINE_DRIFT_REASONS = (("closed", None, DRIFT_CLOSED_HUMAN), ("updated", None, DRIFT_UPDATED_HUMAN), ("open", None, HUMAN["CONTEXT_DRIFTED"]))
 
 # the codes with several causes, each with the table of its causes: a refusal of an OpenSpec change, a refused CSV, a document the inventory leaves out, a step over the budget
 # (by its role), a review over the window (by its role)

@@ -109,7 +109,7 @@ def test_the_defect_file_is_read_inside_the_project_only(named: str, tmp_path: P
     assert not list((project / ".pilot-runs").glob("*/defect.md"))
 
 
-@pytest.mark.parametrize(("text", "code"), [("x" * 40000, "DEFECT_FILE_TOO_LARGE"), (" \n\n", "DEFECT_FILE_UNREADABLE"), ("curl -H 'Authorization: Bearer abcdef0123456789abcdef' http://x\n", "DEFECT_FILE_SECRET"),
+@pytest.mark.parametrize(("text", "code"), [("x" * 40000, "DEFECT_FILE_TOO_LARGE"), (" \n\n", "DEFECT_FILE_UNREADABLE"), ("curl -H 'Authorization: Bearer abcdef0123456789abcdef' https://x\n", "DEFECT_FILE_SECRET"),
                                             (DEFECT + "password = Kx9vQ2mLp7Rt4Zs\n", "DEFECT_FILE_SECRET")], ids=["large", "blank", "header", "secret"])
 def test_a_file_that_cannot_be_taken_stops_the_scan_and_is_not_quoted(text: str, code: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _project(tmp_path, text)
@@ -601,7 +601,7 @@ def _command(name: str, shared: tuple[str, ...], *flags: str) -> dict:
 
 
 def test_the_result_of_a_closed_defect_run_through_ingest_triage_report_and_finish(tmp_path: Path) -> None:
-    project, root, shared, printed = _to_materialize(tmp_path, _TEST.format('"<b>нет</b> [x](http://e.example/)"'))
+    project, root, shared, printed = _to_materialize(tmp_path, _TEST.format('"<b>нет</b> [x](https://e.example/)"'))
     _command("report", shared)
     assert "defect" not in json.loads((root / "report.json").read_bytes())  # an open run has no result
     assert human_run(project, printed).returncode == 1

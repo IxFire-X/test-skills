@@ -44,6 +44,7 @@ from tools.run_pipeline import (
 )
 from tools.run_scan import baseline_check as _baseline_check, left_temporaries
 from tools.schema_validation import diagnostic
+from tools.stages import RULES_UPDATED
 
 
 def _resolve_host_context(
@@ -229,7 +230,7 @@ def _reject_prestart_execution(
         return 2
     _print({
         "status": "error", "reason": reason, "message": message, **({"fix": fix} if fix else {}),
-        **({"cause": "closed"} if reason == "BASELINE_DRIFT" and str(fix).startswith("прогон закрыт: проект") else {}),  # not of a run other rules froze
+        **({"cause": "updated" if RULES_UPDATED in fix else "closed"} if reason == "BASELINE_DRIFT" and fix and fix.startswith("прогон закрыт: ") else {}),
         "attempt_id": coordinates["attempt"]["attempt_id"], "verdict": "NOT_RUNNABLE",
         "accepted": closed["result"]["accepted"], "finalization": "complete", "next": _report_next(project, root).get("next_command"),
     })

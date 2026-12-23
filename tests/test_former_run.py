@@ -78,7 +78,7 @@ def test_a_former_run_with_autotests_says_the_package_was_updated(tmp_path: Path
     said = json.dumps([status, closed], ensure_ascii=False)
     assert status["state"] == "drift" and status["recovery"].startswith(UPDATED) and status["drift"]["fix"].startswith(UPDATED)
     assert closed["reason"] == "BASELINE_DRIFT" and UPDATED in closed["message"]
-    assert "изменились после scan" not in said and "верните" not in said
+    assert "изменились после scan" not in said and "верните" not in said and "ваши файлы ни при чём" in closed["human"]
 
 
 def test_a_former_run_with_a_file_changed_by_hand_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
