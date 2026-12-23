@@ -227,6 +227,7 @@ def test_a_text_of_a_document_is_shown_as_text_and_a_token_in_it_is_not_shown() 
     collection, text, _totals = _file(_case(1, step, title=hostile, preconditions=[hostile]))
     said = collection["item"][0]["description"]["content"]
     assert jwt not in text and "\u202e" not in text and not re.search(r"(?<!\\)<img|!\[x\]\(", said)
+    assert _scripts(collection) == [] and "Проверить глазами" in _requests(collection)[0]["request"]["description"]["content"]  # no check against a token
 
 
 @pytest.mark.parametrize("pattern, kept", [("(a+)+$", False), ("(?i)a", False), ("a++", False), ("a\\Z", False), ("(a)\\1", False), ("a*b*c*", False), ("x" * 201, False), ("^[a-z]+$", True),
