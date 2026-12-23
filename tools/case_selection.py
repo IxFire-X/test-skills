@@ -324,7 +324,7 @@ def page_choice(project: Path, root: Path, state: Mapping[str, Any] | None = Non
     if found is None:
         return None
     if "named" not in found:
-        return {"note": found.get("ignored") or found.get("broken") or found["lost"]}
+        return {"note": words(found)}  # the words of the report and of status: a moved project is not told to choose again
     mark = digest_bytes(json.dumps(sorted(found["named"].items()), ensure_ascii=False).encode("utf-8"))[-8:]
     return {"mark": mark, "named": found["named"], "removed": [label for label, _why in found["dropped"]], "kept": found["kept"], "total": found["total"]}
 
