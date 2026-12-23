@@ -22,6 +22,7 @@ _STEP, _DATA, _EXPECTED = (
 STEP_COLUMNS = {"Step": _STEP, "Test Data": _DATA, "Expected Result": _EXPECTED}  # the names the cases give the cells of a step, and the columns they stand in
 _PRIORITY = {"High": "HIGH", "Normal": "MEDIUM", "Low": "LOW"}
 assert set(_PRIORITY) == set(_PRIORITIES.values())
+_CASE_ONLY = ("Objective", "Precondition", "Priority")  # what only a case has: on a row without Name it is not carried
 
 
 class ZephyrCsvError(ValueError):
@@ -60,7 +61,8 @@ def _split(value: str) -> list[str]:
     return [item.strip() for item in value.split(",") if item.strip()]
 
 
-def parse_zephyr_csv(data: bytes) -> list[dict[str, Any]]:
+def parse_zephyr_csv(data: bytes, notes: list[str] | None = None) -> list[dict[str, Any]]:
+    """The cases of the CSV; *notes* gets the sentence about the values of rows without ``Name`` that no case takes."""
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -84,11 +86,14 @@ def parse_zephyr_csv(data: bytes) -> list[dict[str, Any]]:
         raise ZephyrCsvError("ZEPHYR_CSV_COLUMNS", "нет колонок: " + ", ".join(missing))
     cases: list[dict[str, Any]] = []
     errors: list[str] = []
+    skipped: list[tuple[int, list[str]]] = []
+    opened: dict[str, str] = {}  # the row that opened the case: a value a spreadsheet copied down is not another case
     for number, record in enumerate(records[1:], start=2):
         if not any(cell.strip() for cell in record):
             continue
         row = {column: unformula(record[index]) if index < len(record) else "" for index, column in enumerate(header)}
         if row["Name"].strip():
+            opened = row
             priority = row.get("Priority", "")
             if priority and priority not in _PRIORITY:
                 errors.append(f"строка {number}, колонка Priority: значение не из High/Normal/Low")
@@ -104,6 +109,10 @@ def parse_zephyr_csv(data: bytes) -> list[dict[str, Any]]:
                 },
                 "steps": [],
             })
+        elif row.get("Key", "").strip() and row["Key"] != opened.get("Key", ""):  # another key is another case, its name is missing
+            errors.append(f"строка {number}: колонка Key заполнена, а Name пуст — впишите название кейса или очистите эту ячейку")
+        elif lost := [column for column in _CASE_ONLY if row.get(column, "").strip() and row[column] != opened.get(column, "")]:
+            skipped.append((number, lost))
         if any(row.get(column, "") for column in (_STEP, _DATA, _EXPECTED)):
             if not cases:
                 errors.append(f"строка {number}: шаг до первого кейса (строки с Name)")
@@ -117,6 +126,10 @@ def parse_zephyr_csv(data: bytes) -> list[dict[str, Any]]:
         errors += [f"строка {case['row']}: у кейса «{titles[case['row']]}» нет шагов" for case in cases if not case["steps"]]
     if errors:
         raise ZephyrCsvError("ZEPHYR_CSV_ROWS", "; ".join(errors))
+    if skipped and notes is not None:
+        rows = ", ".join(str(number) for number, _ in skipped[:5]) + (f" и ещё {len(skipped) - 5}" if len(skipped) > 5 else "")
+        columns = ", ".join(dict.fromkeys(column for _, lost in skipped for column in lost))
+        notes.append(f"ВНИМАНИЕ: в строках без Name заполнено: {columns} (строки: {rows}) — эти значения не перенесены; если там другой кейс, впишите ему Name.")
     return cases
 
 

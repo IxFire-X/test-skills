@@ -538,7 +538,7 @@ def _cells(cases: list[dict[str, Any]], case_columns: tuple[str, ...]) -> list[t
     return sorted(cells, key=lambda cell: cell[0])
 
 
-def read_cases(data: bytes, hide: bool = True, headers: bool = True) -> list[dict[str, Any]]:
+def read_cases(data: bytes, hide: bool = True, headers: bool = True, notes: list[str] | None = None) -> list[dict[str, Any]]:
     """The cases of the CSV with the passwords of their cells replaced (``hide_passwords``): the one reader of everything the package passes on;
     ``hide=False`` is for the check of the file alone (``refuse_secrets``).  A v4 export of the package is refused by the one check of the reference
     and import readers (``require_human_csv``).
@@ -549,7 +549,7 @@ def read_cases(data: bytes, hide: bool = True, headers: bool = True) -> list[dic
     from tools.canonical_document import service_expected
 
     try:
-        cases = parse_zephyr_csv(data)
+        cases = parse_zephyr_csv(data, notes)
         require_human_csv(cases)
     except ZephyrCsvError as error:
         raise CasesImportError(error.code, str(error).split(": ", 1)[1]) from None

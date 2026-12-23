@@ -1155,10 +1155,11 @@ def check_cases(project: Path, cases: str) -> tuple[str, int, str, str | None]:
 
     [(rel, data)] = _input_files(project, [cases], "--cases",
                                  outside_fix="CSV кейсов должен лежать внутри проекта: укажите --cases путём от корня проекта")
-    cases = read_cases(data, hide=False)
+    skipped: list[str] = []
+    cases = read_cases(data, hide=False, notes=skipped)
     hidden, note = refuse_secrets(project, rel, data, cases)
     refuse_repeated_keys(cases)  # after the rule of secrets: a Key that is a secret is refused there, never quoted here
-    return rel, len(hidden), note, pinned_digest(project, rel, data)
+    return rel, len(hidden), " ".join(filter(None, [note, *skipped])), pinned_digest(project, rel, data)
 
 
 def _module_warnings(module: Mapping[str, Any], given: str | None) -> list[str]:

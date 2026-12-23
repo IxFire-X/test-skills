@@ -428,6 +428,12 @@ def _imported_sample() -> tuple[dict, dict]:
     return json.loads(blocks[0]), json.loads(blocks[1])
 
 
+def test_the_scan_warns_of_a_value_on_a_row_without_a_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path, _row() + ",Другая цель,,,Повторить,—,Готово\r\n")
+    code, answer = _scan(project, monkeypatch)
+    assert code == 0 and any("в строках без Name заполнено: Objective (строки: 3)" in line for line in answer["warnings"]), answer
+
+
 def test_the_sample_of_an_imported_case_keeps_the_human_fields_of_its_skeleton_row() -> None:
     row, case = _imported_sample()
     fragment = {"source_to_canonical_mappings": [{"source_requirement_id": "SREQ-0003", "canonical_requirement_ids": ["CREQ-B1-003"]}], "test_cases": [case]}

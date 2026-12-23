@@ -133,6 +133,28 @@ def test_a_plain_zephyr_export_is_read_as_human_text() -> None:
         ("Открыть форму", "логин anna", "Форма открыта", 2), ("Ввести пароль", "=secret", "Вход выполнен", 3)]
 
 
+@pytest.mark.parametrize("value, noted", [("Другая цель", True), ("Цель", False)])
+def test_an_objective_on_a_row_without_a_name_is_said_and_the_import_goes_on(value: str, noted: bool) -> None:
+    from tools.zephyr_csv import parse_zephyr_csv
+
+    data = f"Name,Objective,Test Script (Step-by-Step) - Step\r\nВход,Цель,открыть\r\n,{value},ввести\r\n".encode("utf-8")
+    notes: list[str] = []
+    assert [step["action"] for step in parse_zephyr_csv(data, notes)[0]["steps"]] == ["открыть", "ввести"]
+    assert notes == (["ВНИМАНИЕ: в строках без Name заполнено: Objective (строки: 3) — эти значения не перенесены; если там другой кейс, впишите ему Name."] if noted else [])
+
+
+@pytest.mark.parametrize("key, refused", [("T-2", True), ("T-1", False), ("", False)])
+def test_a_row_with_a_key_and_no_name_is_refused_unless_the_key_is_the_one_of_its_case(key: str, refused: bool) -> None:
+    from tools.zephyr_csv import ZephyrCsvError, parse_zephyr_csv
+
+    data = f"Name,Key,Test Script (Step-by-Step) - Step\r\nВход,T-1,открыть\r\n,{key},ввести\r\n".encode("utf-8")
+    if refused:
+        with pytest.raises(ZephyrCsvError, match="строка 3: колонка Key заполнена, а Name пуст"):
+            parse_zephyr_csv(data)
+    else:
+        assert [step["action"] for step in parse_zephyr_csv(data)[0]["steps"]] == ["открыть", "ввести"]
+
+
 @pytest.mark.parametrize(("text", "code", "named"), [
     ("Name,Objective,Колонка X,Test Script (Step-by-Step) - Step\r\nА,Б,В,Г\r\n", "ZEPHYR_CSV_COLUMNS", "Колонка X"),
     ("Name,Test Script (Step-by-Step) - Step\r\n,шаг без кейса\r\nКейс,шаг\r\n", "ZEPHYR_CSV_ROWS", "2"),
