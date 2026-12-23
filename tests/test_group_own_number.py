@@ -1,0 +1,161 @@
+"""v0.11: the own number of a case in its data is not a difference of its group — the group is one section with ``<номер строки>``
+in place of the number; a set published by an earlier build keeps its rule, so its numbers «ТК-n» do not move."""
+from __future__ import annotations
+
+import copy
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tests.helpers_canon import document_codes, grouped, variant_rows
+from tools.case_projections import render_html_preview_validated, render_markdown_validated, section_labels, shown_groups
+
+NEW = {"setup_shown": 2}  # the mark of a set built by the rule of this version
+PROFILE = "zephyr-scale-step-row-24-v7"
+NUMBERS = ("921", "922", "923")  # the example has cases of its own with the low numbers
+
+
+def _document(said: str = "u{n}<метка прогона>@example.com", ids: tuple[str, ...] = NUMBERS) -> dict[str, Any]:
+    """The group of the example whose cases send, beside the name, data that holds the number of the case."""
+    document = grouped()
+    for case, number in zip(document["test_cases"], ids):
+        case["case_id"] = f"TC-B1-{number}"
+        step = case["steps"][1]
+        step["test_data"] = "email: " + said.format(n=number[-3:])
+        step["inputs"][2]["source"]["value"] = {"email": said.format(n=number[-3:])}
+    return document
+
+
+def _md(document: dict[str, Any], extras: dict[str, Any] | None = NEW) -> str:
+    return render_markdown_validated(document, PROFILE, extras).payload.decode("utf-8")
+
+
+def test_the_group_of_cases_that_differ_by_their_number_is_one_section() -> None:
+    document = _document()
+    assert document_codes(document) == []
+    assert shown_groups(document) == [] and len(shown_groups(document, 2)) == 1
+    assert len(set(section_labels(document).values())) == len(document["test_cases"])
+    assert [section_labels(document, 2)[f"TC-B1-{number}"] for number in NUMBERS] == [1, 1, 1]
+
+
+def test_the_table_gives_the_number_of_each_row_and_one_phrase() -> None:
+    text = _md(_document())
+    assert [[cell.strip() for cell in row.split("|")[1:3]] for row in variant_rows(text)] == [[str(place), number] for place, number in enumerate(NUMBERS, 1)]
+    assert "| № | Номер строки |" in text
+    section = text.split("## ТК-1.")[1].split("\n---\n")[0]
+    assert "u<номер строки>" in section and not re.search(r"u92\d", section)
+    assert section.count("подставьте номер из столбца „Номер строки“ своей строки") == 1
+
+
+def test_the_number_of_a_variant_is_the_one_select_reads() -> None:
+    from tools.pult import case_labels
+
+    document = _document()
+    labels = case_labels(document, section_labels(document, 2))
+    for row in variant_rows(_md(document)):
+        place, number = (cell.strip() for cell in row.split("|")[1:3])
+        assert labels[f"TC-B1-{number}"] == f"ТК-1 (вариант {place})"
+
+
+def test_the_page_says_the_same() -> None:
+    page = render_html_preview_validated(_document(), PROFILE, NEW).payload.decode("utf-8")
+    assert "u&lt;номер строки&gt;" in page and "<td>1</td><td>921</td>" in page and "<td>3</td><td>923</td>" in page and "u922" not in page
+
+
+def test_a_group_folded_before_keeps_its_bytes() -> None:
+    document = grouped()
+    assert _md(document) == _md(document, {"setup_shown": True})
+    page = lambda extras: render_html_preview_validated(document, PROFILE, extras).payload
+    assert page(NEW) == page({"setup_shown": True})
+
+
+@pytest.mark.parametrize("said", ["+7 {n}", "0.{n}", "({n}) 555", "{n}", "{n} символ"])
+def test_a_number_not_glued_to_a_word_is_a_value(said: str) -> None:
+    assert shown_groups(_document(said), 2) == []
+
+
+@pytest.mark.parametrize("said", ["u{n}@x.ru", "read-{n}-x", "«Read {n}»", "<метка прогона>-{n}", "<метка прогона>{n}"])
+def test_a_number_glued_to_a_word_or_the_mark_of_the_run_is_the_case_number(said: str) -> None:
+    assert len(shown_groups(_document(said), 2)) == 1
+
+
+def test_two_cases_of_one_number_are_not_folded() -> None:
+    document = _document()
+    document["test_cases"][1]["case_id"] = "TC-B2-921"
+    for key, value in (("test_data", "email: u921<метка прогона>@example.com"),):
+        document["test_cases"][1]["steps"][1][key] = value
+    assert shown_groups(document, 2) == []
+
+
+def _fragment(real: Any) -> Any:
+    def made(plan: dict, context: dict, index: int) -> dict:
+        from tests.helpers_canon import refresh_digest
+
+        fragment = real(plan, context, index)
+        if index:
+            return fragment
+        base, ns = fragment["test_cases"][0], fragment["namespace"]
+        fragment["requirements"][0]["design"] = {"parameters": [{"id": "P-len", "name": "длина имени", "valid": [{"id": f"C-len-{i}"} for i in range(3)], "invalid": []}]}
+        text = {"kind": "json", "type": "string"}
+        fragment["operation_capabilities"].append({"capability_id": f"CAP-{ns}-api", "adapter": "native", "action": "register", "provenance": ["source:cap"],
+                                                   "results": [{"name": "code", "semantic_type": {"kind": "json", "type": "integer"}}],
+                                                   "arguments": [{"name": name, "semantic_type": text, "required": True} for name in ("email", "name")]})
+        cases = []
+        for i, (number, name) in enumerate(zip(NUMBERS, ("abc", "abcdefghij", "abcdefghijklmnopqrst"))):
+            case = copy.deepcopy(base)
+            case.update(case_id=f"TC-{ns}-{number}", title=f"Регистрация: имя из {len(name)} знаков", param_group="PG-len",
+                        design_refs=[{"parameter": "P-len", "class": f"C-len-{i}", "value": str(len(name))}])
+            email = f"u{number}<метка прогона>@example.com"
+            step = case["steps"][0]
+            step.update(step_id=f"STEP-{ns}-{number}", action="Зарегистрировать пользователя", test_data=f"name: {name}; email: {email}", manual_only=False,
+                        manual_reason=None, operation={"kind": "project_action", "capability_id": f"CAP-{ns}-api"},
+                        inputs=[{"input_id": f"INPUT-{ns}-{number}-{n}", "display_order": n, "semantic_type": text, "source": {"kind": "literal", "value": value},
+                                 "target": {"location": "arg", "name": key, "sensitive": False}} for n, (key, value) in enumerate((("email", email), ("name", name)), 1)])
+            step["expectations"][0].update(expectation_id=f"EXP-{ns}-{number}", text="Пользователь создан",
+                                           assertions=[{"assertion_id": f"ASSERT-{ns}-{number}", "display_order": 1, "operator": "equals",
+                                                        "actual": {"kind": "project_result", "name": "code"}, "expected": {"kind": "literal", "value": 1}}])
+            cases.append(case)
+        fragment["test_cases"] = cases
+        refresh_digest(fragment)
+        return fragment
+
+    return made
+
+
+def _run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, Any], dict[str, Any], list[str]]:
+    """``(the run, its accepted set, the numbers of the headings of its .md)`` of a run whose cases send their own number."""
+    import tests.helpers_canon as canon
+    from tests.helpers_review import canary_answer, open_with_canaries, submit_review
+    from tests.helpers_run import build_generated_run
+
+    header = canon.batch_header
+    monkeypatch.setattr(canon, "batch_fragment", _fragment(canon.batch_fragment))
+    monkeypatch.setattr(canon, "batch_header", lambda: {**header(), "schema_version": "1.1.0"})
+    run = build_generated_run(tmp_path)
+    open_with_canaries(run, monkeypatch)
+    submit_review(run, canary_answer(run))
+    published = run["run_root"] / "published"
+    headings = re.findall(r"^## ТК-(\d+)\.", (published / "TCDOC-pilot.r1.md").read_text(encoding="utf-8"), re.M)
+    return run, json.loads((published / "TCDOC-pilot.r1.json").read_bytes()), headings
+
+
+def test_a_run_of_the_former_rule_keeps_the_numbers_of_its_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import orchestrate_test_case_revision as revision
+
+    with monkeypatch.context() as former:
+        former.setattr(revision, "NUMBERS_FOLDED", True)  # the mark of the builds before this rule
+        run, document, headings = _run(tmp_path, former)
+    assert revision.run_shown(run["run_root"], run["attempt_id"], document) is True
+    assert [str(number) for number in revision.shown_numbers(run["run_root"], run["attempt_id"], document).values()] == headings == ["1", "2", "3", "4"]
+    assert section_labels(document, 2)["TC-B2-refund"] == 2  # by the rule of today the numbers of these files would move
+
+
+def test_a_new_run_folds_and_numbers_its_files_by_the_new_rule(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.orchestrate_test_case_revision import run_shown, shown_numbers
+
+    run, document, headings = _run(tmp_path, monkeypatch)
+    assert run_shown(run["run_root"], run["attempt_id"], document) == 2
+    assert list(shown_numbers(run["run_root"], run["attempt_id"], document).values()) == [1, 1, 1, 2] and headings == ["1", "2"]

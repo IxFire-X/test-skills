@@ -992,3 +992,12 @@ def run():
     for line in lines:
         _now_of({"warnings": [line]})
 """, 0.5)
+
+
+def test_the_own_number_of_a_case_in_a_long_text() -> None:  # covers: case_projections._own_marked, _WORD_BEFORE (read over the 40 signs before a number)
+    _time(r"""
+from tools.case_projections import _own_marked
+text = ("a" * 60 + " 021 ") * 3_000 + "u" * 200_000 + "021"
+def run():
+    assert _own_marked(text, "021").endswith("u" * 200_000 + "\ue002")
+""", 1.0)

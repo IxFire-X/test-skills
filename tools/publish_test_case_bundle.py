@@ -26,6 +26,7 @@ from tools.case_projections import (
     render_zephyr_csv_validated as _render_zephyr_csv_validated,
     requirement_label,
     restored_csv,
+    NUMBERS_FOLDED,  # noqa: F401  # handed on to the review, which is above this module
     section_labels,
     shown_groups,
 )
@@ -119,7 +120,7 @@ def build_bundle(document: dict[str, Any], csv_profile: str = _PROFILE, *, _allo
     if mode_b:  # the tail «готовит автотест» of a line a setup prepares: only a run of mode B has the autotest that does it
         extras = {**(extras or {}), "setup_by_autotest": True}
     if setup_shown:
-        extras = {**(extras or {}), "setup_shown": True}
+        extras = {**(extras or {}), "setup_shown": setup_shown}
     preview = _render_html_preview_validated(document, csv_profile, extras) if csv_profile in _CURRENT_PROFILES else _render_markdown_validated(document, csv_profile)
     csv = _render_zephyr_csv_validated(document, csv_profile, naming, setup_shown=setup_shown, mode_b=mode_b)
     markdown = _render_markdown_validated(document, csv_profile, extras).payload if csv_profile in _CURRENT_PROFILES else b""
@@ -322,7 +323,7 @@ def status_payloads(document: dict[str, Any], csv_profile: str, status: str, not
     if mode_b:
         extras = {**(extras or {}), "setup_by_autotest": True}
     if setup_shown:
-        extras = {**(extras or {}), "setup_shown": True}
+        extras = {**(extras or {}), "setup_shown": setup_shown}
     page = _render_html_preview_validated(document, csv_profile, extras).payload.decode("utf-8")
     if "<body>" not in page:  # the header is the whole point of the file: a template without the tag is a refusal, not a file without it
         raise ValueError("STATUS_HEADER_NOT_PLACED: the HTML preview has no <body> tag to put the status header after")
@@ -362,7 +363,8 @@ def plural(number: int, one: str, few: str, many: str) -> str:
     return one if number % 10 == 1 and number % 100 != 11 else few if number % 10 in (2, 3, 4) and number % 100 not in (12, 13, 14) else many
 
 
-def partial_context(candidate: dict[str, Any], outcome: dict[str, Any], rework: dict[str, Any] | None = None, imported: dict[str, Any] | None = None) -> dict[str, Any]:
+def partial_context(candidate: dict[str, Any], outcome: dict[str, Any], rework: dict[str, Any] | None = None, imported: dict[str, Any] | None = None,
+                    mark: Any = False) -> dict[str, Any]:
     """What the files and the report of a ``PARTIAL`` outcome say, a function of the reviewer's set r1 and the outcome (nothing is stored):
     the numbers of r1, the cases taken out with what the reviewer said of them, and the requirements left without a case.  ``rework`` — what became of
     the rework: ``{"state": "not_started" | "unfinished"}`` or ``{"state": "reviewed", "final": rework_final(...)}`` (the cases not accepted are shown in the
@@ -373,8 +375,8 @@ def partial_context(candidate: dict[str, Any], outcome: dict[str, Any], rework: 
     final = (rework or {}).get("final")
     if final:
         outcome = {**outcome, "rejected": [*final["rejected"]], "with_group": final["with_group"], "effective": final["effective"]}
-    labels, out = section_labels(candidate), {*outcome["rejected"], *outcome["with_group"]}
-    variants = {group["group_id"]: [case["case_id"] for case in group["cases"]] for group in shown_groups(candidate)}  # the groups shown as one section
+    labels, out = section_labels(candidate, mark), {*outcome["rejected"], *outcome["with_group"]}
+    variants = {group["group_id"]: [case["case_id"] for case in group["cases"]] for group in shown_groups(candidate, mark)}  # the groups shown as one section
 
     def by_place(ids: list[str], among: set[str]) -> dict[str, str]:
         """The variants of such a group share one section number: when two or more of them are in *among*, each is named by its place, «42 (вариант 2)»."""
@@ -385,7 +387,7 @@ def partial_context(candidate: dict[str, Any], outcome: dict[str, Any], rework: 
                  "said": [[row["code"], row["message"]] for row in outcome["said"].get(case["case_id"], [])], "with_group": case["case_id"] in outcome["with_group"],
                  **({"said2": [[row["code"], row["message"]] for row in final["said"].get(case["case_id"], [])]} if final and case["case_id"] in final["reworked"] else {})}
                 for case in candidate["test_cases"] if case["case_id"] in out]
-    kept, folded = {case["case_id"] for case in outcome["effective"]["test_cases"]}, {group["group_id"] for group in shown_groups(outcome["effective"])}
+    kept, folded = {case["case_id"] for case in outcome["effective"]["test_cases"]}, {group["group_id"] for group in shown_groups(outcome["effective"], mark)}
     for group_id, ids in variants.items():  # a group the rework made vary more: its variants stay under its number, each named by its place
         if group_id not in folded:
             labels.update(by_place(ids, kept))

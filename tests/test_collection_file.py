@@ -175,7 +175,7 @@ def test_the_accepted_set_of_a_run_has_its_collection_and_the_report_names_it(pa
 def test_a_set_published_after_a_rework_gets_its_collection_and_the_line_of_a_partial_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     made: list[dict] = []
     run, _said = rework._reviewed(tmp_path, monkeypatch)
-    monkeypatch.setattr(revision, "collection", lambda _project, _root, _published, document: made.append(document) or {})
+    monkeypatch.setattr(revision, "collection", lambda _project, _root, _published, document, _mark: made.append(document) or {})
     rework._closed(run, capsys)
     assert [document["revision"] for document in made] == [2]
     monkeypatch.setattr(collection_file, "collection", lambda *_arguments: {"share": [1, 9]})

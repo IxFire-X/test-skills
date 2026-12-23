@@ -19,7 +19,7 @@ from tools.model_records import ContextDrifted
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.output_guard import project_file, project_relative_text, run_output_directory
 from tools.collection_file import collection
-from tools.publish_test_case_bundle import Receipt, partial_context, planned_receipt, publish_bundle, rejected_cases, status_payloads, verify_bundle
+from tools.publish_test_case_bundle import NUMBERS_FOLDED, Receipt, partial_context, planned_receipt, publish_bundle, rejected_cases, status_payloads, verify_bundle
 from tools.revision_selection import (DEFAULT_REJECT_SHARE, DEFAULT_REWORK_ROUNDS, REWORK_REVIEW_STAGE, REWORK_STAGE, SelectionError, candidate_rows, check_rework,
                                       disputes, finding_code, review_outcome, reviewer_verdict_is_bound, rework_final, select_effective_document, validate_review_decision)
 from tools.review_edits import reviewer_successor
@@ -103,14 +103,14 @@ def _receipt_digest(receipt: Receipt) -> str:
     return "sha256:" + hashlib.sha256(canonical_bytes(_receipt_value(receipt))).hexdigest()
 
 
-def _run_setting(run_root: Path, candidate: Mapping[str, Any], output_dir: str | os.PathLike[str], bound: str | None, mode_b: bool) -> tuple[str, tuple[str, str] | None, bool]:
+def _run_setting(run_root: Path, candidate: Mapping[str, Any], output_dir: str | os.PathLike[str], bound: str | None, mode_b: bool) -> tuple[str, tuple[str, str] | None, Any]:
     """The profile, the setting of the name and whether the files show the data of a setup — what a run builds its sets by.  *bound* is the ``candidate_receipt_digest`` of the ledger of the run's review (None before the review is open): the profile
     and the setting are those whose receipt of the candidate is the one the package binds (a run begun by an older version has the profile of that version and no setting); a run before its
     review has those of today.  The set the review ends in is built by them."""
-    today: tuple[str, tuple[str, str] | None, bool] = (_PROFILE, _naming(run_root), True)
+    today: tuple[str, tuple[str, str] | None, Any] = (_PROFILE, _naming(run_root), NUMBERS_FOLDED)
     if bound is not None:
-        before = (_PROFILE, today[1], False)  # a run begun before the files showed the data of a setup
-        for profile, naming, shown in (today, before, *((older, None, False) for older in sorted(_PROFILES - {_PROFILE}))):  # the digest names them: which one is tried first changes nothing
+        before = [(_PROFILE, today[1], True), (_PROFILE, today[1], False)]  # a run begun before the numbers were folded, before the data of a setup was shown
+        for profile, naming, shown in (today, *before, *((older, None, False) for older in sorted(_PROFILES - {_PROFILE}))):  # the digest names them: which one is tried first changes nothing
             if _receipt_digest(planned_receipt(_plain(candidate), output_dir, profile, mode_b=mode_b, naming=naming, setup_shown=shown)) == bound:
                 return profile, naming, shown
     return today
@@ -228,7 +228,7 @@ def _host_isolation_digest(value: Mapping[str, Any]) -> str:
 
 def _receipt_value(receipt: Receipt) -> dict[str, Any]:
     return {**{field: getattr(receipt, field) for field in ("document_id", "revision", "csv_profile", "json_path", "preview_path", "csv_path", "document_sha256", "preview_sha256", "csv_sha256")},
-            **({"setup_shown": True} if receipt.setup_shown else {}), **_naming_json(receipt.naming)}
+            **({"setup_shown": receipt.setup_shown} if receipt.setup_shown else {}), **_naming_json(receipt.naming)}
 
 
 def _exact_receipt(value: Mapping[str, Any], label: str) -> dict[str, Any]:
@@ -506,13 +506,32 @@ def answer_outcome(run_root: Path, attempt_id: str, report: Mapping[str, Any]) -
     return review_outcome(journal_assembly(Path(run_root), attempt_id)[0], _plain(report), verify(run_root, attempt_id) or (), reject_share(run_root, attempt_id))
 
 
+def run_shown(run_root: Path, attempt_id: str, document: Mapping[str, Any]) -> Any:
+    """``setup_shown`` the files of the run were built by, so its numbers «ТК-n» stay those of its files: of the accepted set; else of the review opened for it; else of today.
+    Where the rule changes nothing of *document*, the journal is not read."""
+    from tools.case_projections import mark_matters  # the module of the files is loaded where a number is asked for
+    from tools.effective_canonical import read_effective_canonical_if_present  # a reader of the records of the journal: loaded where the mark is asked for
+    from tools.review_ledger import read_reviewer_session_ledger  # the same
+
+    if not mark_matters(document):
+        return NUMBERS_FOLDED
+    root = Path(run_root)
+    if accepted := read_effective_canonical_if_present(root, attempt_id):
+        return accepted["effective_bundle_receipt"].get("setup_shown", False)
+    try:
+        bound = read_reviewer_session_ledger(root, attempt_id)["package_binding"]["candidate_receipt_digest"]
+    except (KeyError, OSError, TypeError, ValueError):
+        return NUMBERS_FOLDED  # no review was opened
+    return _run_setting(root, journal_assembly(root, attempt_id)[0], published_dir(root), bound, _mode_b(root, attempt_id))[2]
+
+
 def _partial_of(run_root: Path, attempt_id: str, candidate: Mapping[str, Any], outcome: Mapping[str, Any]) -> tuple[str, dict[str, Any] | None, dict[str, Any]]:
     """``(rework state, rework_final or None, partial_context)`` of a ``PARTIAL`` outcome of the attempt, from the journal."""
     state, final = rework_state(run_root, attempt_id), None
     if state == "reviewed":  # the second round: the set is what rework_final makes of the answer and its review
         data = rework_round_data(run_root, attempt_id)
         final = rework_final(data["candidate"], data["outcome"], data["answer"], data["report2"])
-    return state, final, partial_context(candidate, outcome, {"state": state, **({"final": final} if final else {})} if state else None, _run_imported(run_root, attempt_id))
+    return state, final, partial_context(candidate, outcome, {"state": state, **({"final": final} if final else {})} if state else None, _run_imported(run_root, attempt_id), run_shown(run_root, attempt_id, candidate))
 
 
 def shown_numbers(run_root: Path, attempt_id: str, effective: Mapping[str, Any], answer: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -527,7 +546,7 @@ def shown_numbers(run_root: Path, attempt_id: str, effective: Mapping[str, Any],
         _state, final, partial = _partial_of(run_root, attempt_id, journal_assembly(Path(run_root), attempt_id)[0], outcome)
         if not (final and final["kind"] == "ALL"):  # every case came back from the rework: the whole set, numbered as it stands
             return dict(partial["labels"])
-    return section_labels(effective)
+    return section_labels(effective, run_shown(run_root, attempt_id, effective))
 
 
 def restored_tail(run_root: Path, attempt_id: str) -> bytes:
@@ -567,7 +586,7 @@ def published_csv(run_root: Path, attempt_id: str, document: Mapping[str, Any], 
 def published_csv_of(run_root: Path, attempt_id: str, document: Mapping[str, Any], receipt: Mapping[str, Any]) -> bytes:
     """``published_csv`` of the publication the receipt belongs to: by its profile, by the setting of the name it carries and by its mark of the shown data and by its mode — never by the ``.skillsrc`` of today."""
     naming = receipt.get("naming")
-    return published_csv(run_root, attempt_id, document, receipt["csv_profile"], None if not naming else (naming["template"], naming["system"]), receipt.get("setup_shown") is True,
+    return published_csv(run_root, attempt_id, document, receipt["csv_profile"], None if not naming else (naming["template"], naming["system"]), bool(receipt.get("setup_shown")),
                          mode_b=receipt.get("mode_b") is True)
 
 
@@ -852,7 +871,7 @@ def open_rework_review(run_root: Path, attempt_id: str, *, model_id: str | None,
 
 def _write_collection(run_root: Path, receipt: Receipt, document: Mapping[str, Any]) -> None:
     """The collection of the requests of the accepted set beside its CSV; the report says what became of it (``collection_file``)."""
-    collection(Path(run_root).parent.parent, Path(run_root), Path(receipt.csv_path).parent, document)
+    collection(Path(run_root).parent.parent, Path(run_root), Path(receipt.csv_path).parent, document, receipt.setup_shown)
 
 
 def _carry_choice(run_root: Path, attempt_id: str) -> None:
@@ -891,10 +910,10 @@ def _publish_final(run_root: Path, attempt_id: str, data: Mapping[str, Any], fin
     ledger = read_reviewer_session_ledger(Path(run_root), attempt_id)
     candidate, outcome, published = data["candidate"], data["outcome"], published_dir(run_root)
     effective = final["effective"] if final else outcome["effective"]
-    partial = None if final and final["kind"] == "ALL" else partial_context(candidate, outcome, {"state": "reviewed", "final": final} if final else {"state": rework_state(run_root, attempt_id)},
-                                                                              _run_imported(run_root, attempt_id))
     mode_b = _mode_b(run_root, attempt_id)
     profile, naming, setup_shown = _run_setting(run_root, candidate, published, (ledger.get("package_binding") or {}).get("candidate_receipt_digest"), mode_b)  # the set the review was opened for, not the one of today
+    partial = None if final and final["kind"] == "ALL" else partial_context(candidate, outcome, {"state": "reviewed", "final": final} if final else {"state": rework_state(run_root, attempt_id)},
+                                                                              _run_imported(run_root, attempt_id), setup_shown)
     built = {"partial": partial, "mode_b": mode_b, "naming": naming, "setup_shown": setup_shown}
     receipt = publish_bundle(effective, published, profile, **built)
     if verify_bundle(effective, published, profile, **built) != receipt:
@@ -1278,7 +1297,7 @@ def publish_unreviewed_candidate(
                 and event["event_type"] == "CANDIDATE_PUBLISHED" and event.get("stage_instance_id") == "assembly"]
     if recorded and recorded[0] != digest:
         raise ValueError(f"assembled candidate already published: {recorded[0]}, not {digest}")
-    receipt = planned_receipt(value, output_dir, csv_profile, mode_b=_mode_b(run_root, attempt_id), naming=_naming(run_root), setup_shown=True)
+    receipt = planned_receipt(value, output_dir, csv_profile, mode_b=_mode_b(run_root, attempt_id), naming=_naming(run_root), setup_shown=NUMBERS_FOLDED)
     if _receipt_rows(receipt, value, output_dir, csv_profile):
         raise OrchestrationError("ORCHESTRATION_RECEIPT", [_diag("/receipt", "ORCHESTRATION_VERIFY_RECEIPT")])
     if not recorded:
@@ -1331,9 +1350,9 @@ def close_without_verdict(run_root: Path, attempt_id: str) -> list[str]:
         answer = recorded_answer(Path(run_root), attempt_id)
         if answer is not None:
             write_status_files(run_root, candidate, published, _PROFILE, VERDICT_REJECTED, _blocking_notes(answer["artifacts"]["validation_report"]), keep_existing=True,
-                               mode_b=_mode_b(run_root, attempt_id), setup_shown=True)
+                               mode_b=_mode_b(run_root, attempt_id), setup_shown=run_shown(run_root, attempt_id, candidate))
         return []
-    return write_status_files(run_root, candidate, published, _PROFILE, "UNREVIEWED", mode_b=_mode_b(run_root, attempt_id), setup_shown=True)
+    return write_status_files(run_root, candidate, published, _PROFILE, "UNREVIEWED", mode_b=_mode_b(run_root, attempt_id), setup_shown=run_shown(run_root, attempt_id, candidate))
 
 
 def _blocking_notes(report: Mapping[str, Any]) -> list[str]:
@@ -1484,7 +1503,7 @@ def orchestrate_revision(candidate: Mapping[str, Any], candidate_receipt: Receip
     verdict = report["verdict"]
     second = effective is not None and _plain(effective)["revision"] > 1  # AUTO_FIX or a subtraction: a second bundle beside the candidate's
     # a subtraction: its files say so, number the cases as the reviewer read them and say which requirements are left without a case
-    extra = {"partial": partial_context(candidate_value, review_outcome(candidate_value, _plain(report), canaries or (), share), None, _run_imported(run_root, attempt_id))} if second and verdict == "ТРЕБУЕТ ДОРАБОТКИ" else {}
+    extra = {"partial": partial_context(candidate_value, review_outcome(candidate_value, _plain(report), canaries or (), share), None, _run_imported(run_root, attempt_id), candidate_receipt.setup_shown)} if second and verdict == "ТРЕБУЕТ ДОРАБОТКИ" else {}
     facts = validate_reviewer_session(
         reviewer_session, package_binding, review_value,
         run_root=run_root, attempt_id=attempt_id,
@@ -1568,7 +1587,7 @@ def _readback_rows(receipt: Any, document: Mapping[str, Any]) -> list[dict[str, 
 
 def _receipt_json(receipt: Receipt | None) -> dict[str, Any] | None:
     return None if receipt is None else {**{field: getattr(receipt, field) for field in ("document_id", "revision", "csv_profile", "json_path", "preview_path", "csv_path", "document_sha256", "preview_sha256", "csv_sha256")},
-                                         **({"mode_b": True} if receipt.mode_b else {}), **({"setup_shown": True} if receipt.setup_shown else {}), **_naming_json(receipt.naming)}  # only a set of mode B / with the data shown / with a setting says so: the receipts of the others keep their bytes
+                                         **({"mode_b": True} if receipt.mode_b else {}), **({"setup_shown": receipt.setup_shown} if receipt.setup_shown else {}), **_naming_json(receipt.naming)}  # only a set of mode B / with the data shown / with a setting says so: the receipts of the others keep their bytes
 
 
 def publish_command(candidate: Mapping[str, Any], output_dir: Path, csv_profile: str, *, run_root: Path, attempt_id: str) -> dict[str, Any]:
@@ -1902,7 +1921,7 @@ def review_inputs(run_root: Path, attempt_id: str, *, output_dir: Path | None = 
     if output_dir is not None and candidate is not None:
         try:
             mode_b = _mode_b(run_root, attempt_id)
-            profile, naming, setup_shown = (csv_profile, _naming(run_root), True) if csv_profile else _run_setting(run_root, candidate, output_dir, bound, mode_b)
+            profile, naming, setup_shown = (csv_profile, _naming(run_root), NUMBERS_FOLDED) if csv_profile else _run_setting(run_root, candidate, output_dir, bound, mode_b)
             journal["candidate_receipt"] = planned_receipt(_plain(candidate), output_dir, profile, mode_b=mode_b, naming=naming, setup_shown=setup_shown)
         except (OSError, ValueError) as error:
             missing["candidate_receipt"] = f"bundle кандидата в {output_dir} не проверен ({error})"

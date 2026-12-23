@@ -241,10 +241,10 @@ _SAVE_SCRIPT = [
 _NUMBERED = {"greater_than": "above", "greater_or_equal": "at.least", "less_than": "below", "less_or_equal": "at.most"}
 
 
-def build(document: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+def build(document: Mapping[str, Any], mark: Any = False) -> tuple[dict[str, Any], dict[str, Any]]:
     """``(the collection, what it holds)`` of the accepted cases of *document*, in their order: a folder a case, the preparations first; the second — the numbers of the steps and
     of their requests, of the requests that delete and of those that delete at an address no step of the case made, with the labels of their cases."""
-    names, labels = _Names(), case_labels(document, section_labels(document))
+    names, labels = _Names(), case_labels(document, section_labels(document, mark))
     totals: dict[str, Any] = {"steps": 0, "requests": 0, "deletes": 0, "ready_deletes": 0, "delete_cases": []}
     built = [_case(names, index, case, labels[case["case_id"]], totals) for index, case in enumerate(document["test_cases"], 1)]
     text = json.dumps(built, ensure_ascii=False)

@@ -17,13 +17,13 @@ def file_name(document: Mapping[str, Any]) -> str:
     return f"{document['document_id']}.r{document['revision']}.postman.json"
 
 
-def collection(project: Path, root: Path, published: Path, document: Mapping[str, Any]) -> dict[str, Any]:
+def collection(project: Path, root: Path, published: Path, document: Mapping[str, Any], mark: Any = False) -> dict[str, Any]:
     """Write the collection of the accepted *document* into *published* where nothing lies under its name, and answer what to say of it: ``{}`` — no step has a request;
     ``{"share": [requests, steps]}`` — too few have one and no file is made; ``{"file": …}`` with the numbers; ``{"foreign": name}``; ``{"failed": name, "code": …}``."""
     name = None
     try:
         name = file_name(document)
-        built, totals = build(document)
+        built, totals = build(document, mark)
         requests, steps = totals["requests"], totals["steps"]
         if not requests:
             return {}

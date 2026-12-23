@@ -364,35 +364,91 @@ def _leaf_shown(value: str | None) -> str:
     return loaded if isinstance(loaded, str) else value
 
 
-def shown_groups(document: dict[str, Any]) -> list[dict[str, Any]]:
+NUMBERS_FOLDED = 2  # ``setup_shown`` of a set built by the rule of v0.11: the own number of a case in its data is no difference of its group
+_OWN = "\ue002"  # that number while the group is built; a file says ``_ROW_NUMBER``
+_ROW_NUMBER = "<номер строки>"
+_OWN_NOTE = f"{_OWN} — подставьте номер из столбца „Номер строки“ своей строки: так данные кейсов не совпадут."
+_WORD_BEFORE = re.compile(r"(?:[^\W\d_]\w*|>)[ _/-]?«?\Z")  # a number after a word or «<метка прогона>» is the tag of a case, after digits and signs — a value
+
+
+def _own_marked(value: Any, number: str) -> Any:
+    """*value* with the own *number* of its case, where it is glued to a word, replaced by ``_OWN``; strings at any depth."""
+    if isinstance(value, str):
+        return re.sub(rf"(?<!\d){number}(?!\d)", lambda found: _OWN if _WORD_BEFORE.search(value[max(0, found.start() - 40):found.start()]) else number, value)
+    if isinstance(value, dict):
+        return {key: _own_marked(item, number) for key, item in value.items()}
+    return [_own_marked(item, number) for item in value] if isinstance(value, list) else value
+
+
+def _own_numbered(group: dict[str, Any]) -> dict[str, Any] | None:
+    """A copy of *group* with the own number of each case marked in what it says and sends, and the ``numbers``; None where a case has no number of its own."""
+    numbers = [case["case_id"].rsplit("-", 1)[-1] for case in group["cases"]]
+    if len(set(numbers)) != len(numbers) or not all(number.isdigit() and len(number) >= 3 for number in numbers):
+        return None
+    cases = []
+    for case, number in zip(group["cases"], numbers):
+        marked = json.loads(json.dumps(case))
+        for key in ("title", "objective", "preconditions"):
+            marked[key] = _own_marked(marked[key], number)
+        for step in marked["steps"]:
+            step.update({key: _own_marked(step[key], number) for key in ("action", "test_data")})
+            for expectation in step["expectations"]:
+                expectation["text"] = _own_marked(expectation["text"], number)
+        for owner in [*marked["steps"], *marked.get("setup", [])]:
+            for item in owner["inputs"]:
+                if item["source"]["kind"] == "literal":
+                    item["source"]["value"] = _own_marked(item["source"]["value"], number)
+        cases.append(marked)
+    return {**group, "cases": cases, "numbers": numbers}
+
+
+def _folds(cases: list[dict[str, Any]]) -> bool:
+    return _one_value_varies(cases) and _read_alike(cases)
+
+
+def shown_groups(document: dict[str, Any], mark: Any = False) -> list[dict[str, Any]]:
     """The parameter groups shown as one section: those whose cases differ in at most one value of their inputs and read the same in what the section prints (``_read_alike``).  The others
-    are shown case by case; the canonical keeps the group."""
+    are shown case by case; the canonical keeps the group.  *mark* — ``setup_shown`` of the set: ``NUMBERS_FOLDED`` also takes a group that does so once the own number of each
+    case is marked (its ``cases`` are the marked copies)."""
     groups = param_groups(document)
-    if not groups or SLOT in json.dumps(document, ensure_ascii=False):  # a text of the document holds the mark of the slot: nothing is folded
+    text = json.dumps(document, ensure_ascii=False) if groups else ""
+    if not groups or SLOT in text:  # a text of the document holds the mark of the slot: nothing is folded
         return []
-    return [group for group in groups if _one_value_varies(group["cases"]) and _read_alike(group["cases"])]
+    shown = []
+    for group in groups:
+        if _folds(group["cases"]):
+            shown.append(group)
+        elif mark == NUMBERS_FOLDED and _OWN not in text and (marked := _own_numbered(group)) and _folds(marked["cases"]):
+            shown.append(marked)
+    return shown
 
 
-def _grouped_cases(document: dict[str, Any], labels: dict[str, Any] | None = None) -> list[tuple[dict[str, Any], dict[str, Any] | None, list[dict[str, str]]]]:
+def mark_matters(document: Mapping[str, Any]) -> bool:
+    """Whether the rule of a set can change what *document* or a part of it shows: it has a group the old rule does not fold."""
+    return len(param_groups(dict(document))) != len(shown_groups(dict(document)))
+
+
+def _grouped_cases(document: dict[str, Any], labels: dict[str, Any] | None = None, mark: Any = False) -> list[tuple[dict[str, Any], dict[str, Any] | None, list[dict[str, str]]]]:
     """The cases as shown: a group at the place of its first case, its other cases folded into the group's table.  *labels* — the numbers of the set the
     reviewer read, in a set the code took cases out of: a group whose cases had numbers of their own there is not folded here."""
-    groups = {group["cases"][0]["case_id"]: group for group in shown_groups(document)
+    groups = {group["cases"][0]["case_id"]: group for group in shown_groups(document, mark)
               if labels is None or len({labels[case["case_id"]] for case in group["cases"]}) == 1}
     folded = {case["case_id"] for group in groups.values() for case in group["cases"][1:]}
     shown = []
     for case in document["test_cases"]:
         if case["case_id"] in groups:
             view, rows = _group_view(groups[case["case_id"]])
+            rows = [{**row, "number": number} for row, number in zip(rows, groups[case["case_id"]].get("numbers", ()))] or rows
             shown.append((view, groups[case["case_id"]], rows))
         elif case["case_id"] not in folded:
             shown.append((case, None, []))
     return shown
 
 
-def section_labels(document: dict[str, Any]) -> dict[str, int]:
+def section_labels(document: dict[str, Any], mark: Any = False) -> dict[str, int]:
     """The number «ТК-n» of every case of a document as it is shown: the ordinal of its section (a group is one section)."""
     labels: dict[str, int] = {}
-    for number, (case, group, _rows) in enumerate(_grouped_cases(document), 1):
+    for number, (case, group, _rows) in enumerate(_grouped_cases(document, mark=mark), 1):
         labels.update({item["case_id"]: number for item in (group["cases"] if group else [case])})
     return labels
 
@@ -803,23 +859,24 @@ def _variant_columns(rows: list[dict[str, str]]) -> tuple[bool, bool]:
 def _html_variants(group: dict[str, Any], rows: list[dict[str, str]]) -> str:
     name = _html_text(group["parameter"]["name"])
     titled, expects = _variant_columns(rows)
-    head = "<th>№</th><th>" + name + "</th>" + ("<th>Ожидаемый результат</th>" if expects else "") + ("<th>Вариант</th>" if titled else "")
+    head = "<th>№</th>" + ("<th>Номер строки</th>" if "number" in rows[0] else "") + "<th>" + name + "</th>" + ("<th>Ожидаемый результат</th>" if expects else "") + ("<th>Вариант</th>" if titled else "")
     body = "".join(
-        f"<tr><td>{number}</td><td>{_html_text(row['values'])}</td>" + (f"<td>{_html_text(row['expected'])}</td>" if expects else "")
+        f"<tr><td>{number}</td>" + (f"<td>{row['number']}</td>" if "number" in row else "") + f"<td>{_html_text(row['values'])}</td>" + (f"<td>{_html_text(row['expected'])}</td>" if expects else "")
         + (f"<td>{_html_text(row['title'])}</td>" if titled else "") + "</tr>"
         for number, row in enumerate(rows, 1))
-    return (f"<h3>Варианты данных</h3><p>Параметр «{name}»: кейс на каждую строку.</p>"
+    note = f"<p>{_OWN_NOTE}</p>" if "number" in rows[0] else ""
+    return (f"<h3>Варианты данных</h3><p>Параметр «{name}»: кейс на каждую строку.</p>{note}"
             f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>")
 
 
 def _markdown_variants(group: dict[str, Any], rows: list[dict[str, str]]) -> list[str]:
     name = escape_human(group["parameter"]["name"], cell=True)
     titled, expects = _variant_columns(rows)
-    head = ["№", name, *(["Ожидаемый результат"] if expects else []), *(["Вариант"] if titled else [])]
-    lines = ["", "**Варианты данных**", "", f"Параметр «{name}»: кейс на каждую строку.", "",
+    head = ["№", *(["Номер строки"] if "number" in rows[0] else []), name, *(["Ожидаемый результат"] if expects else []), *(["Вариант"] if titled else [])]
+    lines = ["", "**Варианты данных**", "", f"Параметр «{name}»: кейс на каждую строку.", "", *([_OWN_NOTE, ""] if "number" in rows[0] else []),
              "| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for number, row in enumerate(rows, 1):
-        cells = [str(number), row["values"], *([row["expected"]] if expects else []), *([row["title"]] if titled else [])]
+        cells = [str(number), *([row["number"]] if "number" in row else []), row["values"], *([row["expected"]] if expects else []), *([row["title"]] if titled else [])]
         lines.append("| " + " | ".join(escape_human(cell, cell=True) for cell in cells) + " |")
     return lines
 
@@ -1247,7 +1304,7 @@ def _render_html_preview_validated(document: dict[str, Any], profile: str = _PRO
         warnings = ('MISSING_DOCUMENTATION: metadata.documentation is empty; rendered as "Не предоставлена"',)
     subject = metadata["subject"]
     title = f"Тест-кейсы метода {subject['method']} {subject['path']}" if subject["kind"] == "http_endpoint" else f"Тест-кейсы: {subject['name']}"
-    shown = _grouped_cases(document, (extras or {}).get("labels"))
+    shown = _grouped_cases(document, (extras or {}).get("labels"), (extras or {}).get("setup_shown"))
     facts, common = _facts(shown, extras), _common_preconditions(shown)
     table = _overview(facts)
     rows = [
@@ -1280,7 +1337,10 @@ def _render_html_preview_validated(document: dict[str, Any], profile: str = _PRO
         rows.append("<section><h2>Покрытие требований</h2><table><thead><tr><th>Требование</th><th>Кейсы</th></tr></thead><tbody>"
                     + "".join("<tr>" + "".join(f"<td>{_html_text(cell)}</td>" for cell in row) + "</tr>" for row in coverage) + "</tbody></table></section>")
     rows.append("</body></html>\n")
-    return Projection("".join(rows).encode("utf-8"), warnings)
+    page = "".join(rows)
+    if any(group and "numbers" in group for _case, group, _rows in shown):
+        page = page.replace(_OWN, html.escape(_ROW_NUMBER))
+    return Projection(page.encode("utf-8"), warnings)
 
 
 def render_markdown(document: dict[str, Any], profile: str = _PROFILE) -> Projection:
@@ -1315,7 +1375,7 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
         rendered_documentation = "Не предоставлена"
         warnings = ('MISSING_DOCUMENTATION: metadata.documentation is empty; rendered as "Не предоставлена"',)
 
-    shown = _grouped_cases(document, (extras or {}).get("labels")) if current else [(case, None, []) for case in document["test_cases"]]
+    shown = _grouped_cases(document, (extras or {}).get("labels"), (extras or {}).get("setup_shown")) if current else [(case, None, []) for case in document["test_cases"]]
     shown = [_md_group(view, group, rows) if group else (view, group, rows) for view, group, rows in shown]
     added = [_data_tails(group["cases"] if group else [case]) if current and (extras or {}).get("setup_shown") else {} for case, group, _rows in shown]
     by_hand = current and bool((extras or {}).get("setup_shown")) and not (extras or {}).get("setup_by_autotest")  # in mode B the autotest prepares
@@ -1388,6 +1448,8 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
     coverage = _coverage(document, shown, extras) if current else []
     if coverage:
         lines.extend(["", "---", "", "## Покрытие требований", "", "| Требование | Кейсы |", "|---|---|", *("| " + " | ".join(cell(item) for item in row) + " |" for row in coverage)])
+    if any(group and "numbers" in group for _case, group, _rows in shown):
+        lines = [line.replace(_OWN, _ROW_NUMBER) for line in lines]  # «<» before a Cyrillic letter is no tag: nothing to escape
     return Projection(("\n".join(lines) + "\n").encode("utf-8"), warnings)
 
 

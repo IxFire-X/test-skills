@@ -60,7 +60,7 @@ class Published(NamedTuple):
 
     @property
     def setup_shown(self) -> bool:
-        return self.receipt.get("setup_shown") is True
+        return bool(self.receipt.get("setup_shown"))
 
     @property
     def mode_b(self) -> bool:

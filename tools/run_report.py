@@ -1352,14 +1352,20 @@ def _zephyr_file_key(project: Path, root: Path, document: Mapping[str, Any] | No
     return {} if found is None else {"zephyr_file": found}
 
 
-def _collection_key(project: Path, root: Path, document: Mapping[str, Any] | None, acceptance: Mapping[str, Any] | None) -> dict[str, Any]:
+def _collection_key(project: Path, root: Path, document: Mapping[str, Any] | None, acceptance: Mapping[str, Any] | None, attempt_id: Any) -> dict[str, Any]:
     """``collection`` of the report: the file of the requests of the accepted set (``collection_file``); nothing where no set is accepted with its CSV."""
     if not isinstance(document, Mapping) or not acceptance or acceptance.get("outcome") == "REWORK":
         return {}
     published = root / "published"
     if not (published / f"{document.get('document_id')}.r{document.get('revision')}.zephyr-scale.csv").is_file():
         return {}
-    found = collection_file.collection(project, root, published, document)
+    from tools.orchestrate_test_case_revision import run_shown  # the review is above this module: loaded where the file of requests is named
+
+    try:
+        mark = run_shown(root, str(attempt_id), document)
+    except (KeyError, OSError, TypeError, ValueError):
+        mark = False
+    found = collection_file.collection(project, root, published, document, mark)
     return {"collection": found} if found else {}
 
 
@@ -1924,7 +1930,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         "quarantine_unresolved": "QUARANTINE_UNRESOLVED" if status.get("quarantine_unresolved") else None,
         "zephyr_import": _zephyr_import(root),
         **_zephyr_file_key(project, root, document, acceptance, moved),
-        **_collection_key(project, root, document, acceptance),
+        **_collection_key(project, root, document, acceptance, attempt_id),
         "test_design": test_design_summary(document) if isinstance(document, Mapping) else None,
         "expectations": expectation_summary(document) if isinstance(document, Mapping) else None,
         "autotest_assertions": autotest_summary(automation) if isinstance(automation, Mapping) else None,
@@ -3098,11 +3104,11 @@ def _outputs(project: Path, run_id: str) -> tuple[dict[str, bytes], str | None, 
 def _said_without_a_set(root: Path, attempt_id: str | None) -> dict[str, Any] | None:
     """The numbers of the cases of a run with no accepted set (the review aborted or not reached): as its UNREVIEWED file numbers them.  None where nothing was assembled."""
     from tools.case_projections import section_labels  # the numbers of the shown set, as ``shown_numbers`` takes them
-    from tools.orchestrate_test_case_revision import journal_assembly  # the module of the journal of the cases: loaded where a number is asked for
+    from tools.orchestrate_test_case_revision import journal_assembly, run_shown  # the module of the journal of the cases: loaded where a number is asked for
 
     try:
         candidate = journal_assembly(root, str(attempt_id))[0]
-        return {"TC-": pult.case_labels(candidate, section_labels(candidate))}
+        return {"TC-": pult.case_labels(candidate, section_labels(candidate, run_shown(root, str(attempt_id), candidate)))}
     except (KeyError, OSError, TypeError, ValueError, IndexError):
         return None
 
