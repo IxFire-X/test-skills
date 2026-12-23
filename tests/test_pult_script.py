@@ -66,3 +66,14 @@ def test_the_script_of_the_page_runs_to_its_end(tmp_path: Path, part: str, choic
 def test_a_variant_left_alone_stays_in_the_file(tmp_path: Path) -> None:
     then = 'set([byId.get("TC-5")], false); recount(); changed(byId.get("TC-5")); const got = choice(); finish(true); return JSON.stringify([got.n, got.off.length, totals().off]);'
     assert json.loads(_script(tmp_path, _built(), "#vybor", then)) == [7, 1, 1]  # eight cases, TC-6 of the same group stays
+
+
+def test_the_head_of_a_loss_says_the_requirements_left_without_a_check(tmp_path: Path) -> None:
+    then = ('const some = ids => ids.map(id => byId.get(id)); set(some(["TC-2", "TC-7", "TC-8"]), false); recount(); const all = lossHead(); finish(); '
+            'set(some(["TC-7", "TC-8"]), true); recount(); return JSON.stringify([all, lossHead()]);')
+    assert json.loads(_script(tmp_path, _built(), "#vybor", then)) == ["Без проверки 4 требования; всего потеряно проверок: 5", "Потеряно проверок: 1"]  # T01 keeps a case, not its refusal
+
+
+def test_both_windows_of_done_open_with_the_head_of_a_loss() -> None:
+    text = (Path(__file__).resolve().parents[1] / "tools" / "pult_page.html").read_text(encoding="utf-8")
+    assert text.count('lossHead() + ". Всё равно собрать строку?"') == 1 and text.count('el("b", {}, lossHead() + ". "), lossSay(LOST, 12)') == 1

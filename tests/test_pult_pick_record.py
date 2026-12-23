@@ -103,4 +103,4 @@ def test_the_screen_starts_from_the_record_and_keeps_its_draft_apart() -> None:
 
 def test_the_page_says_what_the_file_holds_now() -> None:
     text = TEMPLATE.read_text(encoding="utf-8")
-    assert [words for words in ["Сейчас в файле ", "Вернуть — напишите «верни все кейсы»."] if words not in text] == []
+    assert [words for words in ["Сейчас в файле ", "Вернуть — напишите «верни все кейсы» или отметьте кейс и соберите новую строку."] if words not in text] == []

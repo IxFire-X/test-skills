@@ -517,6 +517,7 @@ const lostOf = code => LOST.filter(x => x.code === code);
 const bareOf = code => BARE.has(code);  // не осталось ни одного кейса
 const lossOf = code => "не останется " + (bareOf(code) ? "ни одной проверки" : lostOf(code).map(x => KIND[x.kind][1]).join(" и "));
 const lossSay = (list, most) => { const codes = [...new Set(list.map(x => x.code))]; return up(codes.slice(0, most).map(code => "у " + shown(byCode.get(code)) + " " + lossOf(code)).join("; ")) + (codes.length > most ? " и ещё у " + (codes.length - most) : "") + "."; };
+const lossHead = () => (BARE.size ? "Без проверки " + num(BARE.size, ...REQ) + "; всего потеряно проверок: " : "Потеряно проверок: ") + LOST.length;  // одними словами в обоих окнах
 const totals = () => { const main = MAIN.filter(on).length, extra = EXTRA.filter(on).length; return {main, extra, n: main + extra, off: MAIN.length - main}; };
 
 let spoiled = false;  // в хранилище лежит не то, что писала эта страница: черновик не берём
@@ -591,17 +592,17 @@ function choice() {
   const off = MAIN.filter(c => !on(c)), extra = EXTRA.filter(on), n = MAIN.length - off.length + extra.length;
   return {off, extra, n, text: chatLine(D.run, D.set, off, extra, state.why, n)};
 }
-const keptRows = () => num(D.restored, "ваша прежняя строка остаётся", "ваши прежние строки остаются", "ваших прежних строк остаются") + " в файле";
+const keptRows = () => num(D.restored, "кейс из вашего CSV остаётся", "кейса из вашего CSV остаются", "кейсов из вашего CSV остаются") + " в файле";
 function finish(sure) {
   if (needsSure(sure, BARE.size, N.req)) {
-    $("d-body").replaceChildren(el("h2", {cls: "big", id: "d-title"}, el("span", {}, "Без проверки останется " + num(BARE.size, ...REQ) + " из " + N.req + ". Всё равно собрать строку?")),
+    $("d-body").replaceChildren(el("h2", {cls: "big", id: "d-title"}, el("span", {}, lossHead() + ". Всё равно собрать строку?")),
       el("p", {cls: "gloss"}, lossSay(loud(), 12)),
       el("div", {cls: "acts"}, el("button", {cls: "copy", type: "button", on: {click: () => $("done").close()}}, "Вернуться к кейсам"), el("button", {cls: "link", type: "button", on: {click: () => finish(true)}}, "Собрать строку")));
     if (!$("done").open) $("done").showModal();
     return;
   }
   const got = choice(), line = el("textarea", {cls: "line", readonly: true, id: "d-line", rows: String(Math.min(9, 2 + Math.ceil(got.text.length / 60))), "aria-label": "Строка выбора", on: {focus: e => e.target.select()}}, got.text);
-  const said = el("p", {role: "status", cls: "said"}, "Вставьте строку агенту в чат. CSV для Zephyr соберёт пакет и перед этим ещё раз проверит набор.");
+  const said = el("p", {role: "status", cls: "said"}, "Файл ещё не изменён: вставьте строку агенту — он назовёт новый файл.");
   const item = c => el("li", {}, el("b", {}, c.id), el("span", {}, c.title, state.why.has(c.key) ? " — " + state.why.get(c.key) : null),
     el("button", {cls: "link", type: "button", on: {click: () => { set([c], !c.extra); changed(c); finish(true); }}}, c.extra ? "Убрать" : "Вернуть"));
   const copy = el("button", {cls: "copy", type: "button", on: {click: async () => {
@@ -616,9 +617,9 @@ function finish(sure) {
     el("h2", {cls: "big", id: "d-title"}, el("b", {}, String(got.n)), el("span", {}, plural(got.n, "кейс пойдёт", "кейса пойдут", "кейсов пойдут") + " в CSV для Zephyr")),
     el("p", {}, got.off.length || got.extra.length ? "Снято " + got.off.length + (EXTRA.length ? ", добавлено " + got.extra.length : "") + "." : "Вы ничего не меняли: пойдёт весь основной набор."),
     ...(D.restored ? [el("p", {}, "И ещё " + keptRows() + ".")] : []),
-    ...(LOST.length ? [el("p", {cls: "gloss"}, el("b", {}, "Потеряно проверок: " + LOST.length + ". "), lossSay(LOST, 12))] : []),
+    ...(LOST.length ? [el("p", {cls: "gloss"}, el("b", {}, lossHead() + ". "), lossSay(LOST, 12))] : []),
     line, ...(kept ? [] : [el("p", {cls: "nk"}, "Браузер не хранит отметки для этого файла: скопируйте строку до того, как закроете страницу.")]), el("div", {cls: "acts"}, copy, el("button", {cls: "link", type: "button", on: {click: () => $("done").close()}}, "Вернуться к кейсам")), said,
-    ...(got.off.length && !got.extra.length ? [el("p", {}, "Не копируется — напишите коротко: «" + phraseOf(got.off, state.why) + "». Пакет перескажет, что понял, и спросит «да».")] : []),
+    ...(got.off.length && !got.extra.length ? [el("p", {}, "Если не копируется — напишите коротко: «" + phraseOf(got.off, state.why) + "». Агент перескажет, что понял, и спросит «да».")] : []),
     ...(got.off.length ? [el("h3", {}, "Сняты"), el("ul", {}, got.off.map(item))] : []),
     ...(got.extra.length ? [el("h3", {}, "Добавлены"), el("ul", {}, got.extra.map(item))] : []),
     ...(got.off.length || got.extra.length ? [el("div", {cls: "acts"}, el("button", {cls: "link", type: "button", on: {click: () => { for (const c of D.cases) state.on.set(c.key, !c.extra); state.why.clear(); recount(); save(); changed(); finish(true); }}}, "Начать заново"))] : []));
@@ -1066,7 +1067,7 @@ function drawBar() {
   $("seg").replaceChildren(...tabs.map(([key, name, n]) => el("button", {type: "button", "aria-pressed": String(view === key), on: {click: () => { view = key; opened = null; drawBar(); drawList(); }}}, name, el("b", {}, String(n)))));
   if (!PICK) return;
   $("n-all").textContent = t.n; $("n-word").textContent = plural(t.n, ...CASE) + " в CSV"; $("n-main").textContent = EXTRA.length ? "основных " + t.main + " из " + MAIN.length : t.main === MAIN.length ? "весь набор" : "из " + MAIN.length + " в наборе"; $("n-more").textContent = EXTRA.length ? "добавлено " + t.extra + " из " + EXTRA.length : D.restored ? "и ещё " + keptRows() : "";
-  $("b-loss").className = "loss" + (LOST.length ? " on" : ""); $("b-loss").textContent = LOST.length ? "Потеряно проверок: " + LOST.length : "Все проверки на месте";
+  $("b-loss").className = "loss" + (LOST.length ? " on" : ""); $("b-loss").textContent = LOST.length ? "Потеряно проверок: " + LOST.length : "Виды проверок на месте";
   $("b-go").textContent = "Готово, " + num(t.n, ...CASE); $("nk").hidden = kept; $("whole").checked = state.list;
 }
 let justLost = new Set();
@@ -1211,7 +1212,7 @@ const fork = svg("0 0 30 46", "M7 2V23a8 8 0 0 0 16 0", "M15 31V44", "M23 2C17.6
 $("mast").replaceChildren(fork, el("b", {}, "Камертон"), D.both || D.pick ? el("div", {cls: "parts", role: "group", "aria-label": "Часть страницы"}, [["Приёмка", false], ["Выбор", true]].map(([name, pick]) => el("button", {type: "button", "aria-pressed": String(PICK === pick), on: {click: () => { if (PICK !== pick) swapPart(pick); }}}, name))) : el("span", {}, PICK ? "выбор кейсов" : "приёмка прогона"),
   el("span", {cls: "run"}, (D.note ? D.note + ", " : "") + "прогон " + D.run + " от " + D.date));
 if (PICK) {
-  $("lead").replaceChildren(el("div", {}, el("h1", {}, "Что пойдёт в Zephyr"), el("p", {}, glue(up(D.title) + ". " + (CHOSEN ? "Сейчас в файле " + CHOSEN.kept + " из " + CHOSEN.total + ": сняты " + CHOSEN.removed.slice(0, 12).join(", ") + (CHOSEN.removed.length > 12 ? " и ещё " + (CHOSEN.removed.length - 12) : "") + ". Вернуть — напишите «верни все кейсы»." : "Весь набор уже отмечен: снимите лишнее.") + " Снимете последнюю проверку — струна порвётся.")),
+  $("lead").replaceChildren(el("div", {}, el("h1", {}, "Что пойдёт в Zephyr"), el("p", {}, glue(up(D.title) + ". " + (CHOSEN ? "Сейчас в файле " + CHOSEN.kept + " из " + CHOSEN.total + ": сняты " + CHOSEN.removed.slice(0, 12).join(", ") + (CHOSEN.removed.length > 12 ? " и ещё " + (CHOSEN.removed.length - 12) : "") + ". Вернуть — напишите «верни все кейсы» или отметьте кейс и соберите новую строку." : "Весь набор уже отмечен: снимите лишнее.") + " Снимете последнюю проверку — струна порвётся.")),
     D.chosen && D.chosen.note ? el("p", {cls: "gloss"}, D.chosen.note) : null),
     el("div", {cls: "count"}, el("b", {id: "n-all"}), el("span", {}, el("span", {id: "n-word"}), el("small", {id: "n-main"}), el("small", {id: "n-more"}))));
   $("heads").replaceChildren(el("b", {}, "Требования"), el("span", {}, ""), el("span", {cls: "k"}, [...KINDS.map(k => k[1]), EXTRA.length ? "можно добавить" : ""].map(t => el("span", {}, t))), el("span", {}, "берём"));
