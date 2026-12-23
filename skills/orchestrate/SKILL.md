@@ -22,8 +22,7 @@ Before work — `python -m tools.doctor --root <pack-root>`. Call tools with the
 `invalid` (code 1) or `error` (code 2: `code`, `message`, `fix`). You write only answers at the path of `answer_slot` (in `<run>/incoming/`), other files only at paths the package names (`<run>/tmp/`, `<project>/.pilot-runs/init/`), `.skillsrc`, and with the human's consent the answers of a pause in the documents of the run or in the answers file (step 2). `<project>/.pilot-runs/<run_id>/` is evidence: never edit, move, rename or delete anything in it by hand or by script — the package writes it. A file there blocks you — tell the human, do not fix it. Only the human's request for a rollback (`rollback` above) deletes the folder of a run.
 In `--model-id` write the actual model ID of your CLI. Do not create a clone, worktree, sandbox, dependency, CI/cron, commit, push or PR.
 
-Do not cut a step's input and do not switch the model to make it fit. `STEP_OVER_BUDGET`, `STEP_OUTPUT_LARGE`, `STEP_INPUT_UNRESOLVED` are not a stop: one
-line to the human (with `hint`), go on; do not split or rewrite the answer. `MODEL_OUTPUT_TRUNCATED` is a refusal: show the human the bytes and the hint, repeat the stage once only, by `fix`.
+Do not cut a step's input and do not switch the model to make it fit. `STEP_OVER_BUDGET`, `STEP_OUTPUT_LARGE`, `STEP_INPUT_UNRESOLVED` are not a stop: one line to the human (with `hint`), go on; do not split or rewrite the answer. `MODEL_OUTPUT_TRUNCATED` is a refusal: show the human the bytes and the hint, repeat the stage once only, by `fix`.
 
 ## 0. Readiness
 

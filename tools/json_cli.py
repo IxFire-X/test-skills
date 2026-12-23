@@ -145,7 +145,7 @@ _POINTER_ROOTS = frozenset(  # the first segment of a pointer into an answer (th
     ("test_cases requirements source_requirements source_to_canonical_mappings operation_capabilities metadata revision document_id schema_version content_locale "
      "parent_sha256 artifacts warnings stage codeword_seen header_digest plan_digest namespace digest batch_id batches order context_receipt context_receipt_digest "
      "context_receipt_digests context_files context_skeleton out_of_scope analyst_questions owned_source_requirements owned_source_requirement_ids "
-     "diagnostics failure status requirements_without_case").split())
+     "diagnostics failure status requirements_without_case base_cases").split())
 _PATH_CHUNK = r"[^\s\"'`;,)»]*"  # a word of a path: up to a blank, a quote or a mark of the text
 _ABSOLUTE_PATH = re.compile(  # a quoted path to its closing quote; a drive or UNC path; a POSIX one — a blank goes into a path only before a word that holds a separator
     r"""(?P<q>["'`])(?P<quoted>(?:[A-Za-z]:[\\/]|\\\\|/)[^"'`\r\n]*)(?P=q)"""
