@@ -173,3 +173,9 @@ def test_the_assembly_of_sections_names_the_requirements_that_wait() -> None:
     second = found["awaiting"][0]["requirement"]
     assert _without_case([found]) == {"without_case": f"без кейса: п. 1.1 (SREQ-r1, прогон 1 — нет принятого кейса); п. 1.1 ({second}, прогон 1 — ждёт ответа аналитика)"}
     assert _without_case([{}]) == {}
+
+
+def test_a_listed_requirement_that_is_not_of_the_document_is_refused() -> None:
+    document = _built()
+    document["requirements_without_case"] = ["CREQ-none"]
+    assert "SEMANTIC_UNCOVERED_REQUIREMENT" in {row["code"] for row in validate_canonical_document(document)}

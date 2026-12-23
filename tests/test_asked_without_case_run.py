@@ -36,7 +36,8 @@ def walked(cases_only_pack: Path, tmp_path_factory: pytest.TempPathFactory) -> d
     [page] = sorted((root / "published").glob("*.priemka.html"))
     data = json.loads(page.read_text(encoding="utf-8").split('<script type="application/json" id="data">', 1)[1].split("</script>", 1)[0])
     return {"id": asking["requirements"][1]["requirement_id"], "line": "1", "summary": said["human_summary"], "report": (root / "report.md").read_text(encoding="utf-8"),
-            "json": json.loads((root / "report.json").read_bytes()), "view": view.read_text(encoding="utf-8"), "page": data}
+            "json": json.loads((root / "report.json").read_bytes()), "view": view.read_text(encoding="utf-8"), "page": data,
+            "questions": "\n".join(path.read_text(encoding="utf-8") for path in root.rglob("questions-for-analyst.md"))}
 
 
 def test_finish_says_the_requirement_waits_for_the_analyst(walked: dict) -> None:
@@ -59,3 +60,7 @@ def test_the_reviewer_sees_the_requirement_its_question_and_its_line(walked: dic
 def test_the_page_says_the_requirement_waits(walked: dict) -> None:
     said = [row for row in walked["page"]["requirements"] if "аналитик" in (row.get("cut", "") + row.get("cut_part", ""))]
     assert said and re.search("ждёт ответа аналитика", said[0].get("cut", "") + said[0].get("cut_part", ""))
+
+
+def test_the_question_stands_in_the_file_the_analyst_answers(walked: dict) -> None:
+    assert WHY in walked["questions"]
