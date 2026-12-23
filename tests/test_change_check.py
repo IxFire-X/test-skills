@@ -19,8 +19,9 @@ from tests.test_check_run import _command, _project, _scan
 from tests.test_complement import source  # noqa: F401 — the fixture of an accepted and closed run of a change
 from tests.test_sections import _closed_run
 from tools import orchestrate_test_case_revision as revision
-from tools import pilot_state, review_canaries, run_pipeline, stage_steps
+from tools import pilot_state, ready, review_canaries, run_pipeline, stage_steps
 from tools.context_marker_parts import plan
+from tools.run_store import read_run
 
 BASE = "openspec/specs/owners/spec.md"
 CHANGE = "openspec/changes/add-search"
@@ -518,6 +519,87 @@ def test_a_change_of_new_requirements_only_stales_nothing(tmp_path: Path, monkey
     _accepted(project, capsys, monkeypatch)
     said, _page = _finished(_started(project, monkeypatch), capsys, {"items": [_item(1)]})
     assert "Действующие требования изменение не меняет и не удаляет — кейсы по связям не устаревают." in said, said
+
+
+# --- one line of the cases ---------------------------------------------------------------------------------------------------------------
+
+MISSED = ADDED + "## MODIFIED Requirements\n" + _requirement("Gone", "The system SHALL go.")  # an edit of what is not there
+
+
+def test_new_requirements_that_contradict_say_one_line_of_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    said, _page = _checked(tmp_path, monkeypatch, capsys, {"items": [_item(1, (_against(),))]}, ADDED)
+    assert NEW_ONLY in said and NO_CASES not in said, said
+
+
+@pytest.mark.parametrize("contradicts", [(), (_against(),)])
+def test_edits_that_miss_do_not_say_the_change_edits_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+                                                             contradicts: tuple[dict, ...]) -> None:
+    said, _page = _checked(tmp_path, monkeypatch, capsys, {"items": [_item(1, contradicts), _item(2)]}, MISSED)
+    assert NO_CASES in said and NEW_ONLY not in said, said
+
+
+def test_edits_that_miss_keep_the_cases_under_question(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    project = _change_project(tmp_path, MISSED)
+    _accepted(project, capsys, monkeypatch)
+    said, _page = _finished(_started(project, monkeypatch), capsys, {"items": [_item(1, (_against(),)), _item(2)]})
+    assert "Под вопросом, пока противоречие не решено: ТК-3." in said and NEW_ONLY not in said and NO_CASES not in said, said
+
+
+# --- the module of a change check --------------------------------------------------------------------------------------------------------
+
+def _modules(project: Path, *ids: str) -> Path:
+    """.skillsrc of the project with a module per id, in this order: «root» at the project root, every other in its own folder."""
+    written = json.loads((project / ".skillsrc").read_text(encoding="utf-8"))
+    one, written["modules"] = written["modules"][0], []
+    for module_id in ids:
+        folder = "." if module_id == "root" else module_id
+        for name in ("src", "tests"):
+            (project / folder / name).mkdir(parents=True, exist_ok=True)
+        written["modules"].append({**one, "id": module_id, "root": folder})
+    (project / ".skillsrc").write_text(json.dumps(written), encoding="utf-8")
+    return project
+
+
+def _scanned(project: Path, monkeypatch: pytest.MonkeyPatch, *flags: str) -> tuple[int, dict]:
+    """``scan`` with no ``--module`` but the one among ``flags``."""
+    printed: list[dict] = []
+    with monkeypatch.context() as patch:
+        patch.setattr(run_pipeline, "_print", printed.append)
+        code = run_pipeline.cmd_scan(run_pipeline.build_parser().parse_args(["scan", "--project", str(project), "--new-run", *flags]))
+    return code, printed[-1]
+
+
+def _ready_module(project: Path, capsys: pytest.CaptureFixture[str], *flags: str) -> dict:
+    ready.main(["--project", str(project), "--docs", CHANGE, *flags])
+    return next(row for row in json.loads(capsys.readouterr().out)["checks"] if row["id"] == "module")
+
+
+@pytest.mark.parametrize(("ids", "taken"), [(("website", "root"), "root"), (("website", "docs-site"), "website")])
+def test_a_change_check_takes_a_module_without_asking(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ids: tuple[str, ...], taken: str) -> None:
+    code, told = _scanned(_modules(_change_project(tmp_path), *ids), monkeypatch, *DOCS)
+    assert code == 0, told
+    assert read_run(Path(told["run_root"]))["manifest"]["scan_request"]["module"] == taken
+
+
+def test_a_change_check_keeps_the_module_a_person_named(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    code, told = _scanned(_modules(_change_project(tmp_path), "website", "root"), monkeypatch, *DOCS, "--module", "website")
+    assert code == 0, told
+    assert read_run(Path(told["run_root"]))["manifest"]["scan_request"]["module"] == "website"
+
+
+def test_a_document_check_still_asks_the_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    code, told = _scanned(_modules(_change_project(tmp_path), "website", "root"), monkeypatch, "--check", "doc", "--docs", "docs/spec.md")
+    assert code == 2 and "MODULE_REQUIRED" in json.dumps(told), told
+
+
+def test_ready_of_a_change_check_takes_the_same_module(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    row = _ready_module(_modules(_change_project(tmp_path), "website", "root"), capsys, "--check", "doc")
+    assert row["level"] == "OK" and "root" in row["message"], row
+
+
+def test_ready_of_a_run_of_a_change_still_asks_the_module(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    row = _ready_module(_modules(_change_project(tmp_path), "website", "root"), capsys)
+    assert row["level"] == "STOP" and "MODULE_REQUIRED" in json.dumps(row), row
 
 
 # --- an edited plain document ------------------------------------------------------------------------------------------------------------
