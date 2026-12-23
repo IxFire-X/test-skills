@@ -120,6 +120,16 @@ def _reported(run: dict) -> dict:
 def test_the_page_of_a_moved_project_offers_no_choice(moved: dict) -> None:
     assert _reported(moved)["pick"] is False  # ``select`` refuses there: the line of the page would do nothing
 
+@pytest.mark.parametrize("damage", ["the file", "the record"])
+def test_the_note_of_the_page_of_a_moved_project_is_the_word_of_the_report(moved: dict, damage: str) -> None:
+    if damage == "the file":
+        [chosen] = (moved["run_root"] / "published").glob("*.zephyr-scale.выбор.csv")
+        chosen.write_bytes(b"mine")
+    else:
+        (moved["run_root"] / "selection.json").write_bytes(b"not a record")
+    note = _reported(moved)["chosen"]["note"]
+    assert "в новом прогоне" in note and "ыберите кейсы заново" not in note, note
+
 def test_the_page_says_what_the_file_holds_now() -> None:
     text = TEMPLATE.read_text(encoding="utf-8")
     assert [words for words in ["Сейчас в файле ", "Вернуть — напишите «верни все кейсы» или отметьте кейс и соберите новую строку."] if words not in text] == []
