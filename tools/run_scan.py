@@ -1383,7 +1383,7 @@ def _scan_payload(project: Path, run_root: Path, args: Any, module: Mapping[str,
             f"Проверяю документ {', '.join(args.docs)}: что неясно, что противоречит и что нечем проверить. Кейсы не пишу, документ не меняю. Это займёт несколько минут."}
            if getattr(args, "check", None) == "doc" else {}),
         **extra,
-        **({} if getattr(args, "complement", None) else {"reuse": reuse}),  # a complement has its source: nothing to suggest
+        **({} if getattr(args, "complement", None) or getattr(args, "defect", None) else {"reuse": reuse}),  # a complement has its source, a defect takes none: nothing to suggest
     )
 
 

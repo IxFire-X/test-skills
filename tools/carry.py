@@ -1066,6 +1066,13 @@ def _csv_given(root: Path) -> bool:
     return bool((read_run(root)["manifest"].get("scan_request") or {}).get("cases"))
 
 
+def _of_defect(root: Path) -> bool:
+    """A run of a description of a defect takes nothing from an earlier one: its requirement is of its own copy, an answer of another run would be refused."""
+    from tools.pilot_state import read_run
+
+    return bool((read_run(root)["manifest"].get("scan_request") or {}).get("defect"))
+
+
 def cases_never_carried(root: Path) -> Refusal | None:
     """A run that takes no cases from an earlier run, whatever changed: one with the cases of a file (``--cases``).  A run with autotests carries its cases as
     a run of cases alone does — the autotests are written anew: the profile says nothing here."""
@@ -1206,7 +1213,7 @@ def plan_source(run_root: Path, only: str | None = None, runs: Sequence[Path] | 
         project, state = project_of(root), pilot_state.derive_state(root)
         attempt = state["attempts"][-1]
         found = earlier_runs(project, root, only) if runs is None else [path for path in runs if only in (None, path.name)]
-        if not found:
+        if not found or _of_defect(root):
             return None, None
         if (never := cases_never_carried(root)) is not None:
             return None, say(never)  # nothing is carried into such a run: nothing more is read
@@ -1301,7 +1308,7 @@ def repeat_verdict(run_root: Path, *, only: str | None = None, attempt_id: str |
     with closure_cache():
         project, state = project_of(root), derive_state(root)
         attempt = model_inputs.attempt_of(state, attempt_id) if attempt_id else state["attempts"][-1]
-        found = earlier_runs(project, root, only) if runs is None else [path for path in runs if only in (None, path.name)]
+        found = [] if _of_defect(root) else earlier_runs(project, root, only) if runs is None else [path for path in runs if only in (None, path.name)]
         current, pack = model_inputs.marker_inputs(root, state, attempt), model_inputs.skill_pack_digest()
 
         def read_all() -> Iterator[dict[str, Any]]:  # the earlier runs one after the other, newest first, each read when it is asked for

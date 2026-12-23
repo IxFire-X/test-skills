@@ -878,15 +878,16 @@ def cmd_triage(args: Any) -> int:
 
     triage = execution_gate.load_mode_b("failure_triage")
     project = Path(args.project).resolve()
-    root, _run, _state = _read_run_coordinate(project, args.run)
+    root, run, state = _read_run_coordinate(project, args.run)
     try:
         with closure_cache(), as_recorded(root):
             result = triage.submit(project, root) if args.submit else triage.prepare(project, root)
+            said = _defect_summary(project, root, str(state["attempts"][-1]["attempt_id"]), run["manifest"])  # the sides of the triage change the result of a defect
     except triage.TriageRefused as error:
         _print({"status": "error", "reason": error.code, "message": str(error), **({"fix": error.fix} if error.fix else {}), **({"diagnostics": error.rows} if error.rows else {})})
         return 2
     again = {"next_command": f"{printed(sys.executable)} -m tools.run_pipeline triage --project {printed(project)} --run {printed(args.run)} --submit"} if result["triage"] == "asked" else report_next(project, root)
-    _print({"status": "ok", "stage": "triage", "run_id": args.run, **result, **again})
+    _print({"status": "ok", "stage": "triage", "run_id": args.run, **result, **said, **again})
     return 0
 
 

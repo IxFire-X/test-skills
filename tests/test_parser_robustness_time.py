@@ -984,12 +984,11 @@ def run():
 """, 0.5)
 
 
-def test_the_lines_of_a_defect_run_over_long_runs_of_blanks_and_brackets() -> None:  # covers: _NOW, _PLACE, _plain
+def test_the_lines_of_a_defect_run_over_long_runs_of_blanks_and_brackets() -> None:  # covers: _NOW, _PLACE
     _time(r"""
-from tools.defect_source import _now_of, _plain
+from tools.defect_source import _now_of
 lines = ["сейчас — x" + " " * 100_000 + "y", "сейчас — " + "(" * 100_000, "сейчас — " + "(a.md" * 20_000, "сейчас — " + "( " * 50_000 + ".md", "сейчас — " + "a " * 50_000]
 def run():
     for line in lines:
         _now_of({"warnings": [line]})
-        _plain(line)
 """, 0.5)

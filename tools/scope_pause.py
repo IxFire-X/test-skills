@@ -500,7 +500,7 @@ def scope_state(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None
     if marker is not None and request.get("defect"):  # a test from a description stops only where its outcome is not set: what else the description leaves out is not the test's (mode B)
         gaps = execution_gate.from_mode_b("defect_source", "pause_rows")[0](marker)
     no_pause, requested = bool(request.get("no_pause")), bool(request.get("pause")) and marker is not None
-    named = named_of(root, attempt_id, state, marker, request)
+    named = [] if request.get("defect") else named_of(root, attempt_id, state, marker, request)  # the documents of a defect run are read to compare only
     sections = [row for row in named if row["section"]]  # a section the human named and the marking took nothing from stops; a file with nothing is a line only
     marked = bool(gaps)  # a reason of the marking (1–3) holds: the round may lift it
     open_ = (marked or bool(sections) or requested) and decision is None and not no_pause  # nothing answered, nothing lifted by the human
@@ -777,6 +777,8 @@ def _nearest(root: Path, attempt_id: str, state: Mapping[str, Any]) -> tuple[Pat
     mine: dict[str, str] | None = None  # read at the first earlier run that has a marking: a project without one costs nothing
     module = _module_of(state, attempt_id)
     for _began_at, path in before:
+        if _request(path).get("defect"):  # a test from a description asks of its description: no round of the documents
+            continue
         with as_recorded(path):  # its documents were edited since: the run is read as it was recorded, its receipts are not compared with the files again
             read = _earlier(path)
             if read is None or _module_of(read[0], read[1]) != module:  # the questions of a marking depend on the code of its module: a run of another one is no round

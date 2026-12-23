@@ -1075,7 +1075,9 @@ def _defect_facts(project: Path, root: Path, manifest: Mapping[str, Any], execut
     """What the closed run of a test from a description of a defect says of the defect (mode B, ``defect_source.report_lines``); ``[]`` for every other run."""
     if not (manifest.get("scan_request") or {}).get("defect"):
         return []
-    return execution_gate.from_mode_b("defect_source", "report_lines")[0](project, root, execution, digest)
+    from tools.case_projections import escape_inline  # the message of the failed test goes into the report as plain text
+
+    return [escape_inline(line) for line in execution_gate.from_mode_b("defect_source", "report_lines")[0](project, root, execution, digest)]
 
 
 REASON_CHARS = 300  # the reason of a verdict and of the second model: what the schemas and the checks of the answers hold them to

@@ -15,26 +15,33 @@ from typing import Any, Mapping, Sequence
 from tools import confined_output, quarantine, repair_circle, run_store
 from tools.confined_output import OutputConfinementError, is_reparse
 from tools.context_marker_merge import requirements_of
+from tools.effective_canonical import read_effective_canonical  # the accepted case
 from tools.failure_triage import recorded_sides, words
 from tools.model_inputs import read_model_stage_artifact
 from tools.names import DEFECT_COPY, DEFECT_SLOT
 from tools.pause_text import one_line, shown_words
 from tools.requirement_lines import mark_place
+from tools.run_journal import derive_state, is_left
 from tools.run_scan import HostStop, input_files, project_not_found
 from tools.scope_pause import question_row, unset_ids
 from tools.secret_rules import secret_rule, token_signature_rule
 
 MAX_BYTES = 32 * 1024
 SAID_CHARS = 300  # a text of the description in a line for the person
-NOW_CHARS = 12  # the fewest signs of «сейчас» that are compared with an expected result
 _NOT_SAID, _ASK = "в описании не сказано, как должно быть", "что должно происходить?"
 _NOW = re.compile(r"сейчас ?— ?", re.IGNORECASE)  # over a line with its blanks folded
 _PLACE = re.compile(r"\((?=[^()]*(?:\.md|:\d))[^()]*\)$")  # the place at the end of a warning: (defect.md:3)
 
-REPRODUCED = "Воспроизведён: тест упал на проверке{message}. После исправления запустите ту же команду: прошёл — исправлено."
+REPRODUCED = "Воспроизведён: тест упал на проверке{message}.{who} После исправления запустите ту же команду: прошёл — исправлено."
 NOT_REPRODUCED = "Не воспроизведён: тест прошёл. Это не значит, что дефекта нет — проверьте шаги и данные в описании."
 NOT_CHECKED = "Не проверено: тест не дошёл до проверки, о дефекте это ничего не говорит."
 NOT_RUN = "Не проверено: результата теста нет, о дефекте это ничего не говорит."
+BY_TRIAGE = "Воспроизведён: тест упал, разбор падений винит приложение{message}. После исправления запустите ту же команду: прошёл — исправлено."
+EXCEPTION = "Не проверено: приложение бросило исключение до проверки. Если в описании эта же ошибка — дефект повторён."
+FLAKY = "Не проверено: тест упал и прошёл на повторе, о дефекте это ничего не говорит."
+BY_HAND = "Не проверено: проверка по описанию осталась ручной."
+OF_THE_STAND = "Не проверено: разбор падений винит стенд, о дефекте это ничего не говорит."
+UNCLEAR = "Не проверено: разбор падений не смог определить, кто виноват, о дефекте это ничего не говорит."
 NO_ANSWER = "Не проверено: стенд не ответил, о дефекте это ничего не говорит."
 OF_THE_TEST = "Не проверено: разбор падений относит падение к самому тесту, о дефекте это ничего не говорит."
 
@@ -44,14 +51,20 @@ def _sha(data: bytes) -> str:
 
 
 def slot(project: Path) -> Path:
-    """``<project>/.pilot-runs/init/defect.md``, the one place of a description taken from the chat: the folders are made without a link on the way, the name is free or a regular file."""
+    """``<project>/.pilot-runs/init/defect.md``, the place of a description taken from the chat (``defect-2.md`` and on while an open run holds it): the folders are made without a link
+    on the way, the name is free or a regular file."""
     project = Path(project).resolve()
     if missing := project_not_found(project):
         raise missing
     if (unsafe := run_store.run_root_problem(project)) is not None:
         raise HostStop("RUN_ROOT_UNSAFE", unsafe[0], unsafe[1])
-    target = project / DEFECT_SLOT
-    refused = HostStop("DEFECT_SLOT_UNSAFE", f"место описания дефекта {DEFECT_SLOT} занято ссылкой, junction или не файлом: пакет туда не пишет")
+    held = {_held(run) for run in run_store.run_roots(project)}
+    named, number = DEFECT_SLOT, 1
+    while named in held:
+        number += 1
+        named = DEFECT_SLOT.replace(".md", f"-{number}.md")
+    target = project / named
+    refused = HostStop("DEFECT_SLOT_UNSAFE", f"место описания дефекта {named} занято ссылкой, junction или не файлом: пакет туда не пишет")
     try:
         confined_output.ensure_project_child_directory(project, project / ".pilot-runs")
         if not os.path.lexists(target.parent):
@@ -63,6 +76,22 @@ def slot(project: Path) -> Path:
     except (OSError, OutputConfinementError):
         raise refused from None
     return target
+
+
+def _held(run: Path) -> str | None:
+    """The description an open run of a defect is pinned to: another text there would be its drift, and its result would not be taken."""
+    try:
+        request = run_store.read_run(run)["manifest"].get("scan_request") or {}
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
+    if not (named := request.get("defect")):
+        return None
+    try:
+        state = derive_state(run)
+        over = bool(state["attempts"]) and (state["attempts"][-1]["state"] == "TERMINAL" or is_left(state["events"], str(state["attempts"][-1]["attempt_id"])))
+    except (OSError, KeyError, TypeError, ValueError):
+        return str(named)
+    return None if over else str(named)
 
 
 def read(project: Path, raw: str) -> tuple[str, bytes]:
@@ -101,8 +130,8 @@ def drift_of(project: Path, request: Mapping[str, Any]) -> str | None:
 
 # --- the answers of the models -----------------------------------------------------------------------------------------------------------
 
-def _plain(text: Any) -> str:
-    return " ".join(re.findall(r"\w+", str(text or "").casefold()))
+def _whole(text: Any) -> str:
+    return " ".join(str(text or "").split()).rstrip(". ")
 
 
 def _now_of(marker: Mapping[str, Any]) -> str | None:
@@ -112,9 +141,9 @@ def _now_of(marker: Mapping[str, Any]) -> str | None:
 
 
 def _refuse_now(now: str | None, texts: Sequence[Any]) -> None:
-    """The observed behaviour repeated as an expected one is a test that passes while the defect is there.  A short «сейчас» («500») says too little to compare."""
-    said = _plain(now)
-    if len(said) >= NOW_CHARS and any(said in _plain(text) for text in texts):
+    """The observed behaviour repeated as an expected one is a test that passes while the defect is there.  Only the whole line is refused: a longer one, another sign or case is other words."""
+    said = _whole(now)
+    if said and any(said == _whole(text) for text in texts):
         raise ValueError("DEFECT_NOW_EXPECTED: «сейчас» из описания стоит как ожидаемое: ожидается то, что должно быть по описанию, а не то, что происходит")
 
 
@@ -209,18 +238,33 @@ def verdict_lines(payload: Mapping[str, Any], sides: Sequence[str]) -> list[str]
     if not rows:
         if stats.get("failed") or stats.get("errors"):
             return [NOT_CHECKED]
-        return [NOT_REPRODUCED if stats.get("passed") else NOT_RUN]
+        return [NOT_REPRODUCED if stats.get("passed") else FLAKY if stats.get("flaky") else NOT_RUN]
     if any(_silent(row) for row in rows):
         return [NO_ANSWER]
-    if "test" in sides:
-        return [OF_THE_TEST]
+    of_application = "application" in sides
+    if sides and not of_application:
+        return [OF_THE_TEST if "test" in sides else OF_THE_STAND if "stand" in sides else UNCLEAR]
     checked = next((row for row in rows if _on_check(row)), None)
+    if checked is None and not of_application:
+        return [EXCEPTION if any(row.get("failure_class") == "project" for row in rows) else NOT_CHECKED]
+    message = words(" ".join(str((checked or rows[0]).get("message") or "").split()), SAID_CHARS).rstrip(". ")
+    message = f" — {message}" if message else ""
     if checked is None:
-        return [NOT_CHECKED]
-    message = words(" ".join(str(checked.get("message") or "").split()), SAID_CHARS).rstrip(". ")
-    return [REPRODUCED.format(message=f" — {message}" if message else "")]
+        return [BY_TRIAGE.format(message=message)]
+    return [REPRODUCED.format(message=message, who="" if of_application else " Кто виноват, скажет разбор.")]
+
+
+def _by_hand(root: Path) -> bool:
+    """Whether a check of the accepted case is left to a hand or blocked: no run of the test says anything of it."""
+    try:
+        document = read_effective_canonical(root, derive_state(root)["attempts"][-1]["attempt_id"])["document"]
+    except (OSError, KeyError, IndexError, TypeError, ValueError):
+        return False  # closed before the review: there is no accepted case, and no test ran
+    return any((step.get("manual_only") or step.get("automation_blockers")) and step.get("expectations") for case in document["test_cases"] for step in case["steps"])
 
 
 def report_lines(project: Path, root: Path, payload: Mapping[str, Any], digest: str | None) -> list[str]:
-    """The lines of the result of a closed defect run for the report and ``finish``; only reads."""
+    """The lines of the result of a closed defect run for the report, ``ingest``, ``triage`` and ``finish``; only reads."""
+    if _by_hand(root):
+        return [BY_HAND]
     return verdict_lines(payload, recorded_sides(project, root, digest) if digest else [])
