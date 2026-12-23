@@ -15,6 +15,7 @@ from tools.case_selection import shown
 
 _TEMPLATE, _LOOK = Path(__file__).resolve().parent / "check_page.html", Path(__file__).resolve().parent / "pult_page.html"
 ANSWER_HEAD = "Ниже — ответ модели на проверку: это её слова, не приёмка."
+MARKING_HEAD = "Ниже — пометки и вопросы разметки модели рядом со словами вашего документа: это не приёмка."
 HIDDEN_LINES = "В ответе проверки скрыты значения, похожие на пароль: строк — {}."
 
 
@@ -28,8 +29,16 @@ def page(view: Mapping[str, Any], note: str = "", hidden: int = 0) -> bytes:
     """The bytes of the page of a check: what the code sorted of the model's page (``case_audit.person``); *note*: what the person must know before reading it
     (the document changed since)."""
     rows = {window: [{"label": case_audit.LABELS[row["section"]], "text": row["text"], "doubt": row["doubt"]} for row in view[window]] for window in ("main", "fold")}
-    data = {"said": ANSWER_HEAD, "note": note, "hidden": HIDDEN_LINES.format(hidden) if hidden else "",
-            "summary": view["summary"], "notes": view["notes"], "questions": view["questions"], **rows}
+    return _render({"said": ANSWER_HEAD, "note": note, "hidden": HIDDEN_LINES.format(hidden) if hidden else "",
+                    "summary": view["summary"], "notes": view["notes"], "questions": view["questions"], **rows})
+
+
+def document_page(view: Mapping[str, Any], note: str = "") -> bytes:
+    """The bytes of the page of a check of a document: the marking sorted by the code (``doc_check``), in its groups."""
+    return _render({"title": "Проверка документа", "said": MARKING_HEAD, "note": note, "summary": view["summary"], "notes": view["notes"], "groups": view["groups"]})
+
+
+def _render(data: Mapping[str, Any]) -> bytes:
     block = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
     look = _LOOK.read_text(encoding="utf-8").split("<style>", 1)[1].split("</style>", 1)[0]
     return _TEMPLATE.read_text(encoding="utf-8").replace("/*STYLE*/", look, 1).replace("/*DATA*/", block, 1).encode("utf-8", errors="replace")

@@ -1351,6 +1351,8 @@ def _scan_payload(project: Path, run_root: Path, args: Any, module: Mapping[str,
         **({"plan_notes": list(notes)} if (notes := getattr(args, "plan_notes", None)) else {}),
         **({"human_summary": f"Проверяю ваш набор (кейсов: {args.cases_read}) по документу {', '.join(args.docs)}. Новых кейсов не пишу, ваш файл не меняю. Это займёт несколько минут."}
            if getattr(args, "check", None) == "cases" else {}),
+        **({"human_summary": f"Проверяю документ {', '.join(args.docs)}: что неясно, что противоречит и что нечем проверить. Кейсы не пишу, документ не меняю. Это займёт несколько минут."}
+           if getattr(args, "check", None) == "doc" else {}),
         **extra,
         **({} if getattr(args, "complement", None) else {"reuse": reuse}),  # a complement has its source: nothing to suggest
     )

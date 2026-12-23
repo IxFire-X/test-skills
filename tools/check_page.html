@@ -14,6 +14,8 @@
 #list summary{cursor:pointer;margin:7px 0}
 #list .mark{display:inline-block;margin-right:.6em;color:var(--mute)}
 #list .doubt{display:block;color:var(--mute)}
+#list .quote{display:block;margin:.15em 0;padding-left:.8em;border-left:2px solid var(--hair)}
+#list .as-is{white-space:pre-wrap}
 #list li,#list p{margin:7px 0;max-width:80ch;overflow-wrap:anywhere}
 .lead{grid-template-columns:minmax(0,1fr)}
 .note{background:var(--loud);color:var(--ink);border-radius:8px;padding:10px 14px}
@@ -30,13 +32,15 @@
 /* Замечания модели, разложенные кодом. Любой текст проекта и модели попадает на страницу как текст, разметкой не становится. */
 const D = JSON.parse(document.getElementById("data").textContent);
 const el = (tag, text, cls) => { const node = document.createElement(tag); if (text) node.textContent = text; if (cls) node.className = cls; return node; };
-document.getElementById("lead").append(el("h1", "Проверка набора"), ...(D.note ? [el("p", D.note, "note")] : []), el("p", D.summary), ...D.notes.map(line => el("p", line)),
+document.getElementById("lead").append(el("h1", D.title || "Проверка набора"), ...(D.note ? [el("p", D.note, "note")] : []), el("p", D.summary), ...D.notes.map(line => el("p", line)),
   el("p", D.said), ...(D.hidden ? [el("p", D.hidden)] : []));
+if (D.title) document.title = "Камертон — " + D.title.toLowerCase();
 const list = rows => {
   const node = document.createElement("ol");
   node.append(...rows.map(row => {
     const item = el("li");
-    item.append(el("span", row.label, "mark"), el("span", row.text), ...(row.doubt ? [el("span", "сомнительно — " + row.doubt, "doubt")] : []));
+    item.append(el("span", row.label, "mark"), ...(row.quotes || []).map(words => el("span", "«" + words + "»", "quote")), el("span", row.text),
+      ...(row.doubt ? [el("span", "сомнительно — " + row.doubt, "doubt")] : []), ...(row.said ? [el("span", row.said, "doubt")] : []));
     return item;
   }));
   return node;
@@ -46,14 +50,14 @@ const block = (title, ...parts) => {
   node.append(el("h2", title), ...parts);
   return node;
 };
-const blocks = [];
-if (D.main.length) blocks.push(block("Главное", list(D.main)));
-if (D.fold.length) {
+const blocks = (D.groups || []).map(group => block(group.title, group.text ? el("p", group.text, "as-is") : list(group.items)));
+if (D.main && D.main.length) blocks.push(block("Главное", list(D.main)));
+if (D.fold && D.fold.length) {
   const more = document.createElement("details");
   more.append(el("summary", "Ещё замечаний: " + D.fold.length), list(D.fold));
   blocks.push(block("Остальное", more));
 }
-if (D.questions.length) {
+if (D.questions && D.questions.length) {
   const questions = document.createElement("ul");
   questions.append(...D.questions.map(line => el("li", line)));
   blocks.push(block("Вопросы аналитику", questions));

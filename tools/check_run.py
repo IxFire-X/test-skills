@@ -14,6 +14,7 @@ from tools.batch_assembly import WINDOW_SHARE  # the share of the window that le
 from tools.confined_output import atomic_write_confined_bytes_at_root, is_reparse, read_confined_bytes
 from tools.doc_sections import view_name
 from tools.fixes import fix_for, human_for
+from tools.model_records import named_docs
 from tools.requirement_lines import run_documents
 from tools.run_journal import CHECK_ANSWER_KIND, CHECK_KIND, CHECK_SECOND_KIND, RUN_CHECKED, check_kind, derive_state, is_checked
 from tools.run_receipts import bind_bytes
@@ -105,6 +106,31 @@ def close_cases(root: Path, state: Mapping[str, Any], attempt_id: str, hidden: i
     said = "Проверка готова: " + summary[0].lower() + summary[1:] if view["counted"] else "Проверка готова. " + summary
     return " ".join([said, f"Откройте .pilot-runs/{root.name}/{PAGE_FILE} — на ней тексты документа, за пределы компании не отправляйте. Что из этого править, решаете вы.",
                      "Это не приёмка: для Zephyr ничего не создано.", *view["notes"], *([note] if note else []), *([check_page.HIDDEN_LINES.format(hidden)] if hidden else [])])
+
+
+def doc_view(root: Path, state: Mapping[str, Any], attempt_id: str) -> dict[str, Any]:
+    """What the person reads of a check of a document (``doc_check.view``), from the marking the journal binds."""
+    from tools.doc_check import of_run  # it takes the pause and the page of the acceptance: asked only for a check of a document
+
+    return of_run(root, state, attempt_id)
+
+
+def close_doc(root: Path, state: Mapping[str, Any], attempt_id: str) -> tuple[str, str | None]:
+    """The page of a check of a document, written as the check is closed; the words the person gets with it and the file of answers beside the document (None: no document can have one)."""
+    from tools.pause_text import answers_slot  # the file of answers of a pause, the same one: asked only for a check of a document
+
+    view, project = doc_view(root, state, attempt_id), project_of(root)
+    note = STALE if stale(root, state, attempt_id) else ""
+    atomic_write_confined_bytes_at_root(project, root, root / PAGE_FILE, check_page.document_page(view, note))
+    summary = view["summary"]
+    said = "Проверка готова: " + summary[0].lower() + summary[1:] if view["counted"] else "Проверка готова. " + summary
+    answers = answers_slot(project, named_docs(project, root)) or None
+    reply = "Ответьте здесь — впишу в документ с вашего согласия" + (" или положу в файл ответов рядом, как удобнее." if answers else ".") if view["counted"] else ""
+    later = "" if note else (f"Когда понадобятся кейсы, скажите «напиши кейсы по {', '.join(read_run(root)['manifest']['scan_request']['docs'])}»: "
+                             "разбирать документ заново не придётся.")
+    otherwise = "Код делает не так, как в документе — эти места на странице сверху." if any("text" in group for group in view["groups"]) else ""
+    return " ".join(filter(None, [said, f"Откройте .pilot-runs/{root.name}/{PAGE_FILE}. На ней тексты документа, за пределы компании не отправляйте.",
+                                  reply, later, *view["notes"], otherwise, note])), answers
 
 
 def restore_text(root: Path, state: Mapping[str, Any], attempt_id: str) -> tuple[str, int]:

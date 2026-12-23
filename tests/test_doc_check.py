@@ -11,7 +11,7 @@ import pytest
 from tests.helpers_run import durable_status, marker_answer, stage_call, write_slot
 from tests.test_check_page import _data
 from tests.test_check_run import DOC, _command, _project, _scan
-from tools import carry, model_inputs, run_pipeline
+from tools import carry, model_inputs, pult, run_pipeline
 from tools.carry import reason_for
 
 SPEC = """# Заказы
@@ -55,6 +55,16 @@ def _finished(root: Path, capsys: pytest.CaptureFixture[str]) -> tuple[str, dict
     return done["human_summary"], _data((root / "check.html").read_bytes())
 
 
+def test_finish_of_a_check_of_a_document_names_the_file_of_answers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    code, done = _command(capsys, "finish", _marked(tmp_path, monkeypatch, capsys))
+    assert code == 0 and done["answers_file"] == "docs/otvety.md", done
+
+
+def test_a_difference_with_the_code_is_not_called_no_question(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    said, page = _finished(_marked(tmp_path, monkeypatch, capsys, warnings=(PAIR,), spec=SPEC.replace("требует уточнения", "не больше 10 %")), capsys)
+    assert page["summary"] == "Противоречий 0, нечем проверить 0, других вопросов 0." and "Вопросов не нашлось" not in said and "эти места на странице сверху" in said, said
+
+
 def _items(page: dict) -> dict[str, list[dict]]:
     return {group["title"]: group.get("items", []) for group in page["groups"]}
 
@@ -71,6 +81,19 @@ def test_the_page_puts_contradictions_first_and_names_both_requirements(tmp_path
     assert "по коду: создаётся" in page["groups"][0]["text"] and "прогон не останавливается" not in page["groups"][0]["text"]
 
 
+def test_a_document_without_numbers_is_cited_by_its_lines(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    plain = "".join(line.partition(". ")[2] if line.startswith("R-") else line for line in SPEC.splitlines(keepends=True))
+    _said, page = _finished(_marked(tmp_path, monkeypatch, capsys, spec=plain), capsys)
+    (both,) = _items(page)["Противоречия"]
+    assert both["label"] == "строка 5 и строка 6" and both["text"] == "противоречит (стр. 6) — какое число верно?", both
+
+
+def test_a_contradiction_asked_from_both_sides_is_one_item(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    back = "SREQ-0004 вопрос (docs/spec.md:6) — противоречит SREQ-0003 — сколько заказов на странице?"
+    said, page = _finished(_marked(tmp_path, monkeypatch, capsys, warnings=(CONTRADICTION, back)), capsys)
+    assert [row["label"] for row in _items(page)["Противоречия"]] == ["R-3 (строка 5) и R-4 (строка 6)"] and "противоречий 1" in said, (said, page)
+
+
 def test_a_mark_of_the_document_is_told_from_a_mark_of_the_marking(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     _said, page = _finished(_marked(tmp_path, monkeypatch, capsys, warnings=(), added={4: " (требует уточнения)"}), capsys)
     said = {row["label"].split()[0]: row["said"] for row in _items(page)["Нечем проверить"]}
@@ -82,7 +105,7 @@ def test_finish_says_the_counts_and_what_to_do_next(tmp_path: Path, monkeypatch:
     said, page = _finished(root, capsys)
     assert said == (f"Проверка готова: {NUMBERS} Откройте .pilot-runs/{root.name}/check.html. На ней тексты документа, за пределы компании не отправляйте. "
                     "Ответьте здесь — впишу в документ с вашего согласия или положу в файл ответов рядом, как удобнее. Когда понадобятся кейсы, скажите "
-                    "«напиши кейсы по docs/spec.md»: разбирать документ заново не придётся. Код делает не так, как в документе, в 1 месте — они на странице сверху."), said
+                    "«напиши кейсы по docs/spec.md»: разбирать документ заново не придётся. Код делает не так, как в документе — эти места на странице сверху."), said
     assert page["summary"] == "П" + NUMBERS[1:]
     code, told = _command(capsys, "report", root)
     report = Path(told["report_md"]).read_text(encoding="utf-8")
@@ -92,7 +115,7 @@ def test_finish_says_the_counts_and_what_to_do_next(tmp_path: Path, monkeypatch:
 def test_no_question_is_said_plainly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     said, page = _finished(_marked(tmp_path, monkeypatch, capsys, warnings=(), spec=SPEC.replace("требует уточнения", "не больше 10 %"), ), capsys)
     nothing = "Вопросов не нашлось. Это не значит, что документ без дыр: проверка видит только то, что можно заметить по тексту."
-    assert nothing in said and page["summary"] == nothing and page["groups"] == [], (said, page)
+    assert nothing in said and page["summary"] == nothing and page["groups"] == [] and "Ответьте здесь" not in said, (said, page)
 
 
 def test_a_document_changed_since_the_scan_gets_no_promise(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -103,8 +126,9 @@ def test_a_document_changed_since_the_scan_gets_no_promise(tmp_path: Path, monke
 
 
 def test_a_number_the_marking_left_out_is_said_on_top(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    said, page = _finished(_marked(tmp_path, monkeypatch, capsys, warnings=(QUESTION,), lines=range(3, 8)), capsys)
-    note = "В разметке нет R-6 (строка 8): проверьте, что эти пункты документа не пропущены."
+    numbered = SPEC + "R-7. Корзина очищается.\nR-8. Заказ можно отменить.\n"  # the numbers are counted from eight
+    said, page = _finished(_marked(tmp_path, monkeypatch, capsys, warnings=(QUESTION,), spec=numbered, lines=range(3, 10)), capsys)
+    note = "В разметке нет R-8 (строка 10): проверьте, что эти пункты документа не пропущены."
     assert note in said and page["notes"][0] == note, (said, page["notes"])
 
 
@@ -152,6 +176,18 @@ def test_cases_after_a_check_take_its_marking_without_a_model(tmp_path: Path, mo
     assert code == 0 and told["result"]["answered"] is True and told["result"]["model_call"] is False, told
 
 
+def test_a_checked_document_is_no_source_of_anything_accepted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _marked(tmp_path, monkeypatch, capsys)
+    _finished(root, capsys)
+    code, refused = _command(capsys, "select", root, "--drop", "1")
+    assert (code, refused["code"]) == (2, "SELECTION_NOT_ACCEPTED"), refused
+    for command in ("status", "report", "finish"):
+        code, told = _command(capsys, command, root)
+        assert code == 0 and "zephyr_file" not in told and "принят" not in str(told.get("human_summary")), told
+    report = json.loads((root / "report.json").read_text(encoding="utf-8"))
+    assert not (root / "published").exists() and not pult.pickable(report) and "collection" not in report
+
+
 def test_an_open_check_of_a_document_gives_no_marking(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     check = _marked(tmp_path, monkeypatch, capsys)
     _root, reuse = _generation(monkeypatch, check.parents[1])
@@ -173,3 +209,6 @@ def test_an_accepted_run_is_taken_over_a_newer_check(tmp_path: Path, monkeypatch
     monkeypatch.setattr(model_inputs, "marker_offer", lambda *asked: offers[asked[4]])
     assert carry.repeat_verdict(root, runs=[Path("checked"), Path("accepted")])["run_id"] == "accepted"
     assert carry.repeat_verdict(root, runs=[Path("checked")])["run_id"] == "checked"
+    offers["left"] = {"run_id": "left", "source": {"left": True}, "refusal": None, "rows": [], "flag": {}}  # a run left before its review gives its batches too
+    assert carry.repeat_verdict(root, runs=[Path("checked"), Path("left")])["run_id"] == "left"
+    assert carry.repeat_verdict(root, runs=[Path("left"), Path("checked")])["run_id"] == "left"

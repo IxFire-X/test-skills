@@ -950,3 +950,14 @@ def run():
     except ComplementRefused:
         pass
 """, 0.5)
+
+
+def test_a_word_of_the_marking_of_a_check_is_numbered_in_one_pass() -> None:  # covers: doc_check: _IDS; long runs of the mark of a number of ours
+    _time(r"""
+from tools.doc_check import _IDS
+n = 100_000
+texts = ["SREQ-" * (n // 5), "SREQ-" + "a" * n, "SREQ-" + "-" * n + " x", "SREQ" * (n // 4)]
+def run():
+    for text in texts:
+        _IDS.sub("x", text)
+""", 1.0)

@@ -55,6 +55,7 @@ REASONS = {
     "NO_SOURCE": "нет прошлого прогона с разметкой",
     "OTHER_MODULE": "другой модуль ({module})",
     "REVIEW_NOT_ACCEPTED": "ревью кейсов не принято ({verdict}){more}",
+    "CHECK_NO_CASES": "это прогон проверки документа: кейсов в нём нет",
     "LEFT_NO_BATCH": "готовых пачек в нём нет",
     "LEFT_CARRIED": "его план переносил кейсы — повторить его нельзя",  # of a run left before its review
     "DRIFT": "дрейф: после исполнения источника baseline разошёлся",
@@ -1312,16 +1313,19 @@ def repeat_verdict(run_root: Path, *, only: str | None = None, attempt_id: str |
         for read in older:
             reads.append(read)
             if read["refusal"] is None:
-                if not read["source"].get("left"):
+                if not (read["source"].get("left") or read["source"].get("check")):
                     offered = read
                     break
-                offered = offered or read  # a run left before the review: offered only where no run with a review is
+                if offered is None or offered["source"].get("check") and read["source"].get("left"):  # a run left before the review, then a check of a document: offered only
+                    offered = read  # where no run with a review is
         never = cases_never_carried(root) if found else None
         own = _Own(functools.cache(lambda: _frozen_files(project, root, state, attempt, live=True)), lambda: None)  # no marking yet: its documents are told by ``next``
 
         def carries(read: Mapping[str, Any]) -> Refusal | None:  # the conditions of a carry that need no marking: None — the groups are told after it
             if never is not None:
                 return never
+            if read["source"].get("check"):
+                return reason_for("CHECK_NO_CASES")
             try:
                 with as_recorded(read["source"]["root"]):
                     return cheap_refusal(project, root, state, attempt, read["source"], own, pack, documents=False)[0]

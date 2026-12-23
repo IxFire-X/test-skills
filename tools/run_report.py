@@ -3090,8 +3090,12 @@ def _check_page(root: Path, kind: str, attempt_id: str | None, state: Mapping[st
     """A check run has no set and no page of acceptance: what the run is, where its answer lies and, for a check of cases, the page of it."""
     stale = bool(attempt_id) and check_run.stale(root, state, str(attempt_id))
     said: dict[str, Any] = {"check": kind, **({"stale": True} if stale else {})}
-    if kind != "cases" or not attempt_id or not check_run.answered(state, str(attempt_id), kind):
+    if not attempt_id or not check_run.answered(state, str(attempt_id), kind):
         return None, None, said
+    if kind == "doc":
+        view = check_run.doc_view(root, state, str(attempt_id))
+        said.update({"html": f".pilot-runs/{root.name}/{check_run.PAGE_FILE}", "summary": view["summary"], "notes": view["notes"]})
+        return check_run.PAGE_FILE, check_page.document_page(view, check_run.STALE if stale else ""), said
     hidden = check_run.restore_text(root, state, str(attempt_id))[1]  # the file the report names is built again from what the journal binds
     view = check_run.review(root, state, str(attempt_id))
     said.update({"answer": f".pilot-runs/{root.name}/{check_run.ANSWER_TEXT}", "html": f".pilot-runs/{root.name}/check.html", **({"hidden": hidden} if hidden else {}),

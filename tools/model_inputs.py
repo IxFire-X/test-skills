@@ -22,7 +22,7 @@ from tools.names import PROFILE_LOCAL_PILOT
 from tools.output_guard import OutputRefused, bound_bytes
 from tools.schema_validation import StrictJsonError, loads_json_strict
 from tools.stack_catalog import DOCUMENT_SUFFIXES
-from tools.run_journal import is_left
+from tools.run_journal import check_kind, is_checked, is_left
 from tools.pilot_state import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
     DIGEST as _DIGEST,
     PRIOR_KIND as _PRIOR_KIND,
@@ -735,7 +735,8 @@ def _run_source(project: Path, run_id: str, whole: bool = True, wait: float | No
                     _strict(run_id, f"model-stage-artifacts ({stage})", lambda: _read_model_stage_artifact_with_state(project, root, state, attempt_id, stage, response))
                 return {"run_id": run_id, "root": root, "state": state, "attempt": attempt, "stages": stages, "pack": stages["context-marker:baseline"][0].get("skill_pack_digest"),
                         "verdict": _strict(run_id, "model-stage-artifacts (tc-reviewer:canonical)", lambda: _review_verdict(project, root, state, attempt_id)),
-                        "drift": _has_drifted(state, attempt_id), "left": is_left(state["events"], attempt_id)}
+                        "drift": _has_drifted(state, attempt_id), "left": is_left(state["events"], attempt_id),
+                        "check": check_kind(read_run(root)["manifest"]) if is_checked(state["events"], attempt_id) else None}
         raise ModelReuseRefused(f"MODEL_REUSE_REFUSED: {say(reason_for('NO_SOURCE'))} — в прогоне {run_id} нет записанной разметки")
 
 
@@ -747,7 +748,8 @@ _LEFT_GIVES = ("marker", "plan", "batch")
 def _source_refusal(source: Mapping[str, Any], module: str, family: str = "marker", take_left: bool = False) -> Refusal | None:
     if source["attempt"].get("module") != module:
         return reason_for("OTHER_MODULE", module=source["attempt"].get("module"))
-    if (family != "automation" and source["verdict"] not in (*ACCEPTED_REVIEW, "ТРЕБУЕТ ДОРАБОТКИ")
+    marking_of_a_check = family == "marker" and source.get("check") == "doc"  # v0.11 В18: a closed check of a document judged no case; its marking is taken as any other
+    if (family != "automation" and not marking_of_a_check and source["verdict"] not in (*ACCEPTED_REVIEW, "ТРЕБУЕТ ДОРАБОТКИ")
             and not (take_left and source.get("left") and family in _LEFT_GIVES)):  # the autotests are bound to the cases by the input of the request, not by the verdict
         return reason_for("REVIEW_NOT_ACCEPTED", verdict=source["verdict"] or "ревью нет")
     if source["drift"]:
@@ -1055,6 +1057,8 @@ def _marker_base(source: Mapping[str, Any]) -> list[str]:
 def _cases_rows(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, source: dict[str, Any], command: Callable[[str], str]) -> tuple[list[dict[str, Any]], dict[str, Refusal]]:
     """The rows the scan adds for the cases of the source — the plan, the batches in the order of the source, the review, the autotests — or why they are not offered:
     ``{"cases": why}`` for all of them, ``{"automation": why}`` for the autotests alone."""
+    if source.get("check"):
+        return [], {"cases": reason_for("CHECK_NO_CASES")}
     attempt = _attempt_of(state, attempt_id)
     stages = source["stages"]
     batches = [stage for stage in stages if reuse_family(stage) == "batch"]
