@@ -37,7 +37,7 @@ class _Circle:
 
         group = {"group": "G1", "count": 1, "class": "setup", "cases": ["TC-1"]}
         context = {"document": {"groups": [group], "groups_omitted": 0, "selected_count": 1}, "rows": [], "groups": [], "requirements": {"TC-1": ["a requirement"]}, "case_texts": {},
-                   "before": {path: ("f1", before)}, "tables": {"names": {}}}
+                   "before": {path: ("f1", before)}, "tables": {"names": {}}, "language": "java"}
         monkeypatch.setattr(run_journal, "derive_state", lambda root: {"events": events})
         monkeypatch.setattr(model_inputs, "read_model_stage_artifact", read)
         monkeypatch.setattr(rc, "_read_context", lambda project, root, attempt: context)

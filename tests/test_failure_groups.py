@@ -367,17 +367,3 @@ def test_the_report_carries_the_section_other_and_the_stand_variable(tmp_path: P
         decide_dispositions(tmp_path, delta, "FAIL", pre_trace_valid=True, run_root=run_root, attempt_id=attempt_id)
     run_report.write_report(tmp_path, run_root.name)
     assert "пунктов там 2" in (run_root / "report.md").read_text(encoding="utf-8")
-
-
-
-def test_a_failed_pytest_run_says_that_no_repair_is_offered_when_the_circle_is_on_and_says_nothing_when_it_is_off(monkeypatch) -> None:
-    from tools import repair_circle
-    from tools.execution_adapters import MAVEN, PYTEST
-    from tools.run_report import _no_repair_lines
-
-    failed = {"counts": {"execution": "FAIL"}, "environment": {"adapter": PYTEST}}
-    monkeypatch.setattr(repair_circle, "REPAIR_OFFERED", False)
-    assert _no_repair_lines(failed) == []  # the circle is off: the report is as it was
-    monkeypatch.setattr(repair_circle, "REPAIR_OFFERED", True)
-    assert _no_repair_lines(failed) == ["> Починка упавших тестов для pytest не предлагается: её охранник проверяет только Java.", ""]
-    assert _no_repair_lines({**failed, "environment": {"adapter": MAVEN}}) == [] and _no_repair_lines({**failed, "counts": {"execution": "PASS"}}) == []

@@ -286,6 +286,15 @@ def test_u8_the_whole_circle_starts_no_second_run(offered) -> None:
     assert len(_events(run_root, "EXECUTION_STARTED")) == 1
 
 
+def test_nothing_is_written_into_the_project(offered) -> None:
+    project, run_root, attempt_id = offered
+    before = _tree(project)
+
+    _whole_circle(run_root, attempt_id)
+
+    assert _tree(project) == before
+
+
 def test_u6_the_command_the_human_was_given_is_not_touched(offered) -> None:
     _project_dir, run_root, attempt_id = offered
     command = pilot_state.read_attempt_receipt(run_root, attempt_id, "materialization-command", "ARTIFACT_PUBLISHED")["record"]
