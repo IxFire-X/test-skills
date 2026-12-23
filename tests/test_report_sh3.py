@@ -165,8 +165,12 @@ def test_the_failures_that_look_alike_are_a_group_and_not_a_cause() -> None:
 
 # the numbers of the run
 def _numbers(**more) -> dict:
-    phases = [{"phase": name, "sec": sec, "batch": None} for name, sec in (("подготовка", 0.6), ("разметка", 216.0), ("генерация", 533.0), ("генерация", 551.0), ("ревью", 115.0), ("закрытие", 6.0))]
-    return {"counts": {"model_calls": 5, "code_steps": 1, "reused_calls": 0}, "phases": phases,
+    rows = (("ATTEMPT_OPENED", None, 0), ("CONTEXT_SELECTED", None, 1), ("MODEL_REQUESTED", "context-marker:baseline", 1), ("MODEL_RESPONSE_RECEIVED", "context-marker:baseline", 217),
+            ("MODEL_REQUESTED", "tc-generator:BATCH-1", 217), ("CANDIDATE_PUBLISHED", "tc-generator:BATCH-1", 750), ("MODEL_REQUESTED", "tc-generator:BATCH-2", 750),
+            ("CANDIDATE_PUBLISHED", "tc-generator:BATCH-2", 1301), ("REVIEW_REQUESTED", "tc-reviewer:1", 1301), ("MODEL_RESPONSE_RECEIVED", "tc-reviewer:1", 1416), ("ATTEMPT_TERMINAL", None, 1422))
+    events = [{"seq": seq, "event_type": event, "stage_instance_id": stage, "observed_at": f"2026-01-01T10:{sec // 60:02d}:{sec % 60:02d}Z"} for seq, (event, stage, sec) in enumerate(rows, 1)]
+    return {"counts": {"model_calls": 5, "code_steps": 1, "reused_calls": 0}, "phases": run_report.phases(events),
+            "steps": [{"seq": row["seq"], "event": row["event_type"], "stage": row["stage_instance_id"], "at": row["observed_at"]} for row in events],
             "model_totals": {"calls": 5, "input_bytes": 997091, "output_bytes": 301657, "window_bytes": 1000000, "largest_step_bytes": 328425}, "step_sizes": [{"fits": True}], **more}
 
 

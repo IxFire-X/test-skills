@@ -689,6 +689,12 @@ def _find(events: Sequence[Mapping[str, Any]], kind: str, prefix: str | None = N
 def phases(events: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """«Фазы по времени»: the boundaries are journal events, as the report template names them; a phase whose
     boundary is not in the journal yet has ``sec: None`` — never guessed."""
+    return [{"phase": name, "from": start.get("event_type") if start else None, "to": end.get("event_type") if end else None,
+             "batch": batch, "sec": _seconds(start.get("observed_at"), end.get("observed_at")) if start and end else None} for name, start, end, batch in _phase_spans(events)]
+
+
+def _phase_spans(events: Sequence[Mapping[str, Any]]) -> list[tuple[str, Mapping[str, Any] | None, Mapping[str, Any] | None, str | None]]:
+    """``(phase, its first event, its last event, batch)`` of the phases, in the order the report lists them."""
     ordered = sorted(events, key=lambda event: event["seq"])
     marker_response = _find(ordered, "MODEL_RESPONSE_RECEIVED", "context-marker:baseline", last=True)
     first_generator = _find(ordered, "MODEL_REQUESTED", "tc-generator:")
@@ -699,11 +705,10 @@ def phases(events: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     autotest_response = next((event for event in reversed(ordered) if event["event_type"] == "MODEL_RESPONSE_RECEIVED"
                               and str(event.get("stage_instance_id") or "").startswith("autotest-reviewer:") and not str(event.get("stage_instance_id")).endswith(":repair")), None)  # the repair is a phase after the result
     last_candidate = _find(ordered, "CANDIDATE_PUBLISHED", "tc-generator:BATCH-", last=True)
-    rows: list[dict[str, Any]] = []
+    rows: list[tuple[str, Mapping[str, Any] | None, Mapping[str, Any] | None, str | None]] = []
 
     def phase(name: str, start: Mapping[str, Any] | None, end: Mapping[str, Any] | None, batch: str | None = None) -> None:
-        rows.append({"phase": name, "from": start.get("event_type") if start else None, "to": end.get("event_type") if end else None,
-                     "batch": batch, "sec": _seconds(start.get("observed_at"), end.get("observed_at")) if start and end else None})
+        rows.append((name, start, end, batch))
 
     phase("подготовка", ordered[0] if ordered else None, _find(ordered, "CONTEXT_SELECTED"))
     phase("разметка", _find(ordered, "MODEL_REQUESTED", "context-marker:"), marker_response)
@@ -2561,19 +2566,46 @@ def _first_lines(report: Mapping[str, Any]) -> list[str]:
     return [*lines, *_page_lines(report)]
 
 
+def _covered(spans: Sequence[tuple[datetime, datetime]]) -> float:
+    """The seconds the spans cover together: what runs at once counts once."""
+    total, reached = 0.0, None
+    for start, end in sorted(spans):
+        start = start if reached is None or start > reached else reached
+        if end > start:
+            total += (end - start).total_seconds()
+        reached = max(end, start)
+    return total
+
+
+def _spent(steps: Sequence[Mapping[str, Any]]) -> tuple[dict[str, float], float | None]:
+    """``({phase: seconds}, seconds of the run)`` of the steps of a report: batches written at once count once, a revision inside the review counts in the
+    generation and not in the review, and the run lasts from its first event to the close of the attempt (to the last event while it is open)."""
+    events = sorted(({"seq": row.get("seq"), "event_type": row.get("event"), "stage_instance_id": row.get("stage"), "observed_at": row.get("at")} for row in steps), key=lambda row: row["seq"])
+    spans: dict[str, list[tuple[datetime, datetime]]] = {}
+    for name, start, end, _batch in _phase_spans(events):
+        first, last = _time((start or {}).get("observed_at")), _time((end or {}).get("observed_at"))
+        spans.setdefault(name, []).extend([(first, last)] if first and last else [])
+    stamps = [moment for row in events if (moment := _time(row["observed_at"]))]
+    if not stamps:
+        return {}, None
+    closed = _time((_find(events, "ATTEMPT_TERMINAL", last=True) or {}).get("observed_at"))
+    written = spans.get("генерация", [])
+    seconds = {name: _covered(spans[name]) for name in ("разметка", "генерация", "автотесты") if name in spans}
+    if "ревью" in spans:
+        seconds["ревью"] = _covered([*written, *spans["ревью"]]) - _covered(written)
+    return seconds, max(((closed or stamps[-1]) - stamps[0]).total_seconds(), 0.0)
+
+
 def _numbers_lines(report: Mapping[str, Any]) -> list[str]:
-    """«Числа прогона»: how many steps, how long (minutes by the phase), how much the model read and wrote, how big the biggest step was against the window — numbers only, no name of a step and no path."""
+    """«Числа прогона»: how many steps, how long (the clock of the run and its phases, ``_spent``), how much the model read and wrote, how big the biggest step was against the window — numbers only, no name of a step and no path."""
     counts, totals = report.get("counts") or {}, report.get("model_totals") or (model_totals(report["model_calls"]) if report.get("model_calls") else {})
-    seconds: dict[str, float] = {}
-    for row in report.get("phases") or []:
-        seconds[row["phase"]] = seconds.get(row["phase"], 0) + float(row["sec"] or 0)
-    named = ("разметка", "генерация", "ревью", "автотесты")
-    parts = [f"{name} {_minutes_ru(seconds[name])}" for name in named if name in seconds]
-    rest = sum(sec for name, sec in seconds.items() if name not in named)
+    seconds, total = _spent(report.get("steps") or []) if report.get("phases") else ({}, None)
+    parts = [f"{name} {_minutes_ru(seconds[name])}" for name in ("разметка", "генерация", "ревью", "автотесты") if name in seconds]
+    rest = max((total or 0.0) - sum(seconds.values()), 0.0)  # the time outside them, the wait for the person in it
     over = sum(1 for row in report.get("step_sizes") or [] if row.get("fits") is False)
     window, biggest, reused = totals.get("window_bytes"), totals.get("largest_step_bytes"), counts.get("reused_calls") or 0
     lines = [f"Шагов модели {counts.get('model_calls')}, шагов кодом {counts.get('code_steps')}" + (f"; ещё {reused} взято из прошлого прогона без вызова модели" if reused else "") + "."]
-    lines += [f"Время, мин: {'; '.join([*parts, *([f'остальное {_minutes_ru(rest)}'] if rest else [])])}; всего {_minutes_ru(sum(seconds.values()))}."] if seconds else []
+    lines += [f"Время, мин: {'; '.join([*parts, *([f'остальное {_minutes_ru(rest)}'] if rest else [])])}; всего {_minutes_ru(total)}."] if total is not None else []
     lines += [f"Вход шагов модели — {round(totals['input_bytes'] / 1000)} КБ, ответы — {round(totals.get('output_bytes', 0) / 1000)} КБ" + (f"; самый крупный шаг — {round(100 * biggest / window)} % окна" if window and biggest else "")
               + (f"; шагов больше бюджета: {over}" if over else "") + "."] if isinstance(totals.get("input_bytes"), int) else []
     return lines
