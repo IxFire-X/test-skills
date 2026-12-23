@@ -1346,7 +1346,8 @@ def merge_teardown(cases: Sequence[JUnitCase], java: bool) -> Sequence[JUnitCase
     for rows in named.values():
         failed, down = sorted(rows, key=lambda case: case.status != "FAILED")[:2] if len(rows) == 2 else (None, None)
         if failed is not None and failed.status == "FAILED" and down.teardown:
-            merged.append(dataclasses.replace(failed, message=f"{failed.message[:300]}; {down.message}"[:500]))
+            first = failed.message if len(failed.message) <= 300 else f"{failed.message[:150]}…{failed.message[-149:]}"  # its label and what was expected
+            merged.append(dataclasses.replace(failed, message=f"{first}; {down.message}"[:500]))
         else:
             merged.extend(rows)
     return merged
