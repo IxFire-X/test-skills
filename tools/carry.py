@@ -2471,6 +2471,96 @@ def ended_on(project: Path, run: Path) -> str | None:
     return f"{day}.{month}.{year}" if (year + month + day).isdigit() and (len(year), len(month), len(day)) == (4, 2, 2) else None
 
 
+def _accepted_runs(project: Path, root: Path) -> Iterator[tuple[Path, Mapping[str, Any], str, dict[str, Any], dict[Any, Any]]]:
+    """``(run, source, attempt, effective canon, numbers «ТК-n» by case)`` of every accepted run of the project, the newest first, read only and strictly (v0.11
+    В18-У2).  A run that is a check, is not closed, was not accepted by its review, drifted, does not read or is busy is passed by."""
+    from tools import model_inputs  # the journal takes this module: up the layers only inside a function
+    from tools.effective_canonical import read_effective_canonical_if_present  # as ``_case_count``: the set a run published is above this module
+    from tools.model_records import as_recorded  # the records of the journal, up the layers as the rest
+    from tools.orchestrate_test_case_revision import shown_numbers  # the numbers «ТК-n» of the set as its document shows them
+
+    for run in earlier_runs(project, root):
+        try:
+            with as_recorded(run):  # its documents may have changed since: its cases stand for what they were
+                source = model_inputs.run_source(project, run.name, whole=False, wait=0.5)
+                if source["check"] or source["drift"] or source["attempt"].get("state") != "TERMINAL" or source["verdict"] not in (*model_inputs.ACCEPTED_REVIEW, "ТРЕБУЕТ ДОРАБОТКИ"):
+                    continue
+                source = model_inputs.run_source(project, run.name, wait=0.5)  # the whole journal and every answer, strictly
+                if model_inputs.outcome_refusal(source, "plan") is not None:  # «ТРЕБУЕТ ДОРАБОТКИ» whose cases were neither accepted whole nor reworked
+                    continue
+                attempt_id = str(source["attempt"]["attempt_id"])
+                effective = read_effective_canonical_if_present(source["root"], attempt_id)
+                if effective is None:
+                    continue
+                numbers = shown_numbers(source["root"], attempt_id, effective["document"])
+        except (OSError, KeyError, TypeError, ValueError, IndexError, StopIteration):  # a refusal of the journal is a ValueError too
+            continue
+        yield run, source, attempt_id, effective["document"], numbers
+
+
+def accepted_links(project: Path, root: Path, wanted: Collection[tuple[str, str]]) -> dict[str, Any] | None:
+    """The cases of the newest accepted run (:func:`_accepted_runs`) that stand for a requirement of *wanted* (``(capability, name)`` of OpenSpec): ``{run_id, day, total,
+    rows}``, a row ``(«ТК-n», the requirements the case stands for)`` in the order of the set; None where no run has such a case."""
+    from tools.cases_scope import identities  # it takes the composition of OpenSpec: asked only for the cases a change makes stale
+
+    for run, _source, _attempt, document, numbers in _accepted_runs(project, root):
+        try:
+            names = {row["source_requirement_id"]: identities(row) for row in document["source_requirements"]}
+            stands: dict[str, set[tuple[str, str]]] = {}
+            for row in document["source_to_canonical_mappings"]:
+                for requirement in row["canonical_requirement_ids"]:
+                    stands.setdefault(requirement, set()).update(names.get(row["source_requirement_id"], ()))
+            cases: dict[int, set[tuple[str, str]]] = {}
+            for case in document["test_cases"]:  # a group of cases is one «ТК-n»
+                cases.setdefault(numbers[case["case_id"]], set()).update(*(stands.get(requirement, ()) for requirement in case["requirement_ids"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if any(found & set(wanted) for found in cases.values()):
+            return {"run_id": run.name, "day": ended_on(project, run), "total": len(cases), "rows": [(f"ТК-{number}", sorted(cases[number])) for number in sorted(cases)]}
+    return None
+
+
+_EDIT_UNTOLD = frozenset({"DOCS_SET", "DOCS_OUTSIDE", "DOCS_ORDER", "ANSWERS_CHANGED", "MOSTLY_PARAPHRASED", "CANON_BROKEN"})  # no case of the two documents can be told apart
+
+
+def _standing(blocks: Mapping[str, Any]) -> tuple[list[Any], list[Any]]:
+    """What of ``requirement-blocks`` says the documents are the same: the text outside the blocks and the blocks the requirements stand on, whatever their ids."""
+    return (sorted((row["path"], row["rest"]) for row in blocks["documents"]),
+            sorted(tuple(block["digest"] for block in row["blocks"]) for row in blocks["requirements"]))
+
+
+def stale_by_edit(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, requirements: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
+    """What an edit of the documents leaves stale of the newest accepted run of the same documents, by the reading of a carry — the check of a plain document (v0.11 В18):
+    ``{run_id, day, total, stale: [«ТК-n»]}``, with ``reason`` in place of ``stale`` where the cases cannot be told apart; None where no accepted run has these
+    documents, they have not changed since, or this run does not say where its requirements stand.  *requirements*: those of the marking of this run."""
+    from tools.model_inputs import strict_read  # as ``cheap_refusal``
+    from tools.orchestrate_test_case_revision import journal_assembly  # the answers of the batches of the source, as ``read_source`` takes them
+    from tools.run_receipts import publication_in, read_attempt_receipt  # the journal takes this module: the receipt of the blocks of the source
+
+    mine = run_blocks(root, attempt_id, state)
+    if mine is None:
+        return None
+    for run, source, satt, document, numbers in _accepted_runs(project, root):
+        try:
+            if _csv_given(source["root"]) or publication_in(source["state"], satt, BLOCKS_KIND) is None:
+                continue
+            held = strict_read(run.name, BLOCKS_KIND, lambda: read_attempt_receipt(source["root"], satt, BLOCKS_KIND, "ARTIFACT_PUBLISHED"))["record"]["blocks"]
+            if {row["path"] for row in held["documents"]} != {row["path"] for row in mine["documents"]}:
+                continue
+            if _standing(held) == _standing(mine):
+                return None
+            answers = strict_read(run.name, "tc-generator answers", lambda: journal_assembly(source["root"], satt)[2])
+            choice = carry_choice(document, held, requirements, mine, answers, views=(run_views(source["root"]), run_views(root)))
+        except (OSError, KeyError, TypeError, ValueError, IndexError, StopIteration):
+            continue
+        found = {"run_id": run.name, "day": ended_on(project, run), "total": len({numbers[case["case_id"]] for case in document["test_cases"]})}
+        if choice.get("code") in _EDIT_UNTOLD:
+            return {**found, "reason": str(choice["reason"])}
+        stale = {numbers[row["case_id"]] for row in choice["items"] if not row["taken"]}
+        return {**found, "stale": [f"ТК-{number}" for number in sorted(stale)]}
+    return None
+
+
 def earlier_said(run_id: str, day: str | None) -> str:
     """How the report and ``finish`` call the set of the earlier run: by the run (eight characters) and the day it ended — its CSV has the name of this run's, the same document and revision."""
     return f"{run_id[:8]}, {day}" if day else run_id[:8]

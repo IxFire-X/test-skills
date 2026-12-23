@@ -7,12 +7,14 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from tools import check_page, pult
+from tools import carry, check_page, pult
 from tools.marker_notes import marker_notes
 from tools.pause_text import differences
 from tools.requirement_lines import doubt_said, missing_said, run_documents, run_views
+from tools.run_store import project_of
 from tools.scope_pause import gap_rows, marker_of, requirements_of, unclear_of
 
+CONTRADICTIONS, STALE_CASES = "Противоречия", "Устареют кейсы"
 NOTHING = "Вопросов не нашлось. Это не значит, что документ без дыр: проверка видит только то, что можно заметить по тексту."
 NOT_TAKEN = "В разметке {}: проверьте, что эти пункты документа не пропущены."
 OTHERWISE = "Код делает не так, как в документе"
@@ -69,8 +71,20 @@ def view(marker: Mapping[str, Any], documents: Mapping[str, bytes | None], views
     if pairs_said:
         groups.append({"title": OTHERWISE, "text": pairs_said.split("\n", 1)[1]})  # the first line speaks of the stop of a generation: there is none here
     groups += [{"title": title, "items": [row for _at, row in sorted(found, key=lambda pair: pair[0])]}
-               for title, found in (("Противоречия", contradictions), ("Нечем проверить", cannot), ("Остальные вопросы", other)) if found]
+               for title, found in ((CONTRADICTIONS, contradictions), ("Нечем проверить", cannot), ("Остальные вопросы", other)) if found]
     return {"summary": summary, "counted": counted, "notes": [NOT_TAKEN.format(missing)] if missing else [], "groups": groups}
+
+
+def stale_said(found: Mapping[str, Any]) -> tuple[str, dict[str, str]]:
+    """The words and the group of the page of ``carry.stale_by_edit``."""
+    source = f"По принятому набору прогона {carry.earlier_said(found['run_id'], found['day'])} (кейсов в нём {found['total']})."
+    if "reason" in found:
+        said = f"Какие кейсы устареют после правки, не считаю: {check_page.readable(found['reason'])[0]}."
+    else:
+        numbers, total = found["stale"], found["total"]
+        listed = f"{', '.join(numbers)} ({len(numbers)} из {total})" if numbers else f"нет (0 из {total})"
+        said = f"Устареют кейсы после правки: {listed}."
+    return said, {"title": STALE_CASES, "text": f"{source} {said}"}
 
 
 def of_run(root: Path, state: Mapping[str, Any], attempt_id: str) -> dict[str, Any]:
@@ -83,4 +97,11 @@ def of_run(root: Path, state: Mapping[str, Any], attempt_id: str) -> dict[str, A
         requirements = requirements_of(marker)
         taken = requirement_label_counts(root, attempt_id, len(requirements), requirements) or {}
         documents = run_documents(root, attempt_id, state)
-    return view(marker, documents, run_views(root), missing_said(taken.get("missing") or [], len(taken.get("documents") or [])))
+        found = carry.stale_by_edit(project_of(root), root, state, attempt_id, requirements)  # an edited document: what of the accepted cases it leaves stale
+    shown = view(marker, documents, run_views(root), missing_said(taken.get("missing") or [], len(taken.get("documents") or [])))
+    if found is not None:
+        said, group = stale_said(found)
+        at = next((index + 1 for index, row in enumerate(shown["groups"]) if row["title"] == CONTRADICTIONS), 0)
+        shown["groups"].insert(at, group)
+        shown["cases"] = said
+    return shown

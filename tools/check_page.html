@@ -50,7 +50,13 @@ const block = (title, ...parts) => {
   node.append(el("h2", title), ...parts);
   return node;
 };
-const blocks = (D.groups || []).map(group => block(group.title, group.text ? el("p", group.text, "as-is") : list(group.items)));
+const blocks = (D.groups || []).map(group => {
+  const body = group.text ? el("p", group.text, "as-is") : list(group.items);
+  if (!group.fold) return block(group.title, body);
+  const more = document.createElement("details");
+  more.append(el("summary", "Показать: " + group.items.length), body);
+  return block(group.title, more);
+});
 if (D.main && D.main.length) blocks.push(block("Главное", list(D.main)));
 if (D.fold && D.fold.length) {
   const more = document.createElement("details");

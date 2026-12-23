@@ -11,7 +11,7 @@ import json
 import re
 from typing import Any, Mapping, Sequence
 
-from tools import call_trace, check_run, complement, execution_gate
+from tools import call_trace, change_check, check_run, complement, execution_gate
 from tools.fixes import REPORT_ASK, envelope_human, family_of, fix_for, named_human
 from tools.digests import digest_bytes
 from tools.json_cli import JsonArgumentParser, emit_json, one_closure
@@ -270,6 +270,12 @@ def cmd_scan(args: Any) -> int:
         _print(scan_plan.refusal_payload(refusals[0]))
         return 2
     args.profile, args.docs = plan["profile"], plan["docs"]
+    if getattr(args, "check", None) == "doc":
+        try:
+            args.change = change_check.of_docs(project, args.docs)  # a check of an OpenSpec change asks of one folder of it alone
+        except ValueError as mixed:
+            _print(scan_plan.refusal_payload({"code": "INVALID_ARGUMENT", "detail": str(mixed), "fix": "scan --check doc --docs openspec/changes/<имя>"}))
+            return 2
     if plan["cases"]:
         args.cases, args.cases_read, args.cases_hidden, args.cases_sha256 = plan["cases"]
     args.plan_notes = scan_plan.plan_note_rows(plan)
@@ -626,7 +632,7 @@ def _finish_check(project: Path, root: Path, state: Mapping[str, Any], attempt_i
     """``finish`` of a check run: its mark, never a terminal result (``check_run``) — no CSV, nothing accepted."""
     if abandon is not None:
         raise HostStop("ABANDON_NOT_NEEDED", "прогон проверки закрывает finish без --abandon", _exact_fix("python -m tools.run_pipeline finish --project <project> --run <run_id>", project, root, attempt_id))
-    if not check_run.answered(state, attempt_id, kind):
+    if not check_run.answered(state, attempt_id, check_run.shape_of(root)):
         raise HostStop("FINISH_FACT_UNDETERMINED", "проверка ещё не сделана: ответа её шага в прогоне нет",
                        _exact_fix("следующий шаг покажет python -m tools.run_pipeline status --project <project> --run <run_id>", project, root, attempt_id))
     hidden = check_run.restore_text(root, state, attempt_id)[1] if kind == "cases" else 0  # no «ready» without the file of the answer

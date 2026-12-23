@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from tools import execution_gate
+from tools.change_check import of_run as change_of_run
 from tools.check_run import ANSWER_FILE, OUTCOME, RESULT_FILE, SAID, SECOND_FILE, second_pending
 from tools.fixes import envelope_human
 from tools.json_cli import jsonl_lines
@@ -446,6 +447,7 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
         result["exclusion_summary"] = summary
     attempt_id = attempt["attempt_id"]
     check = check_kind(run["manifest"])
+    shape = "change" if check == "doc" and change_of_run(root) else check  # a check of a change asks its own step after the marking
     events = [row for row in state["events"] if row.get("attempt_id") == attempt_id]
     confirmed: list[tuple[int, dict[str, Any]]] = []
 
@@ -534,14 +536,14 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
                                  else AUTOMATION if outcome == "PENDING" or correction_offered(root, attempt_id) else CLOSURE)
             if stage_id in (REPAIR_GENERATOR, REPAIR_REVIEWER):  # what the repairer wrote for the person stays in the status until the closing
                 repair_facts.update(execution_gate.from_mode_b("repair_circle", "warnings_note")[0](root, attempt_id))
-            if check == "doc" and next_artifact == GENERATOR:  # a check of a document ends at its whole marking: no plan, no pause
-                next_artifact = CLOSURE
+            if check == "doc" and next_artifact == GENERATOR:  # a check of a document ends at its whole marking: no plan, no pause — of a change, at its own step
+                next_artifact = CHECK if shape == "change" else CLOSURE
             marker_done = stage_id.startswith("context-marker:") and next_artifact == GENERATOR  # the plan may wait for the human here (scope pause)
             record(digest, stage_id, next_artifact, publication["path"], **({"after_marker": True} if marker_done else {}), **repair_facts)
         except (OSError, KeyError, TypeError, ValueError):
             unreadable(path)
-    if check == "cases" and (page := next((row for row in reversed(events) if row.get("kind") == CHECK_ANSWER_KIND), None)):
-        record(page["artifact_digest"], "check-answer", CHECK if second_pending(root, {"events": events}, attempt_id) else CLOSURE, ANSWER_FILE)
+    if shape in ("cases", "change") and (page := next((row for row in reversed(events) if row.get("kind") == CHECK_ANSWER_KIND), None)):
+        record(page["artifact_digest"], "check-answer", CHECK if shape == "cases" and second_pending(root, {"events": events}, attempt_id) else CLOSURE, ANSWER_FILE)
     if check == "cases" and (second := next((row for row in reversed(events) if row.get("kind") == CHECK_SECOND_KIND), None)):
         record(second["artifact_digest"], "check-second", CLOSURE, SECOND_FILE)
     assembly = next((row for row in reversed(events) if row["event_type"] == "CANDIDATE_PUBLISHED" and row.get("stage_instance_id") == "assembly"), None)

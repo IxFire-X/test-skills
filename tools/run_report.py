@@ -3102,7 +3102,7 @@ def _check_page(root: Path, kind: str, attempt_id: str | None, state: Mapping[st
     """A check run has no set and no page of acceptance: what the run is, where its answer lies and, for a check of cases, the page of it."""
     stale = bool(attempt_id) and check_run.stale(root, state, str(attempt_id))
     said: dict[str, Any] = {"check": kind, **({"stale": True} if stale else {})}
-    if not attempt_id or not check_run.answered(state, str(attempt_id), kind):
+    if not attempt_id or not check_run.answered(state, str(attempt_id), check_run.shape_of(root)):
         return None, None, said
     if kind == "doc":
         view = check_run.doc_view(root, state, str(attempt_id))

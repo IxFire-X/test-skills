@@ -4,6 +4,7 @@ run the change makes stale."""
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 from pathlib import Path
 
@@ -11,11 +12,13 @@ import pytest
 
 from tests.helpers_canon import canonical_fixture
 from tests.helpers_project import write_source
-from tests.helpers_run import durable_status, openspec_scan, stage_call, step_events, write_slot
+from tests.helpers_run import durable_status, marker_answer, openspec_scan, stage_call, step_events, write_slot
+from tests.test_carry_flow import DOCUMENT, _lines, pack, source  # noqa: F401 — the fixtures of a real accepted run of a plain document
 from tests.test_check_page import _data
 from tests.test_check_run import _command, _project, _scan
 from tests.test_sections import _closed_run
-from tools import run_pipeline, stage_steps
+from tools import orchestrate_test_case_revision as revision
+from tools import pilot_state, review_canaries, run_pipeline, stage_steps
 from tools.context_marker_parts import plan
 
 BASE = "openspec/specs/owners/spec.md"
@@ -155,10 +158,9 @@ def test_the_step_reads_numbered_requirements_and_items(tmp_path: Path, monkeypa
 
 
 def test_the_step_reads_no_password(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    spec = SPEC.replace("create an owner.", "create an owner. The password is Zorro2024")
-    delta = DELTA.replace("without a name.", "without a name, пароль: Qwerty123")
-    base, change = _read(_marked(_change_project(tmp_path, delta, spec), monkeypatch, capsys), capsys)
-    assert "Zorro2024" not in base and "Qwerty123" not in change
+    spec = SPEC.replace("create an owner.", "create an owner. The password is Zorro2024")  # a delta with one is refused by the scan itself
+    base, _change = _read(_marked(_change_project(tmp_path, spec=spec), monkeypatch, capsys), capsys)
+    assert "create an owner" in base and "Zorro2024" not in base
 
 
 def test_ordinary_openspec_run_stays_by_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -172,11 +174,12 @@ def test_ordinary_openspec_run_stays_by_code(tmp_path: Path, monkeypatch: pytest
                          ids=["a plain document", "two changes", "the specification named beside"])
 def test_a_change_beside_another_document_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, docs: tuple[str, ...]) -> None:
     project = _change_project(tmp_path)
-    write_source(project, "openspec/changes/drop-fax/specs/owners/spec.md", ADDED)
+    if any("drop-fax" in doc for doc in docs):
+        write_source(project, "openspec/changes/drop-fax/specs/owners/spec.md", ADDED)
     printed: list[dict] = []
     monkeypatch.setattr(run_pipeline, "_print", printed.append)
-    args = run_pipeline.build_parser().parse_args(["scan", "--project", str(project), "--module", "python-pytest", "--check", "doc", "--docs", *docs])
-    assert run_pipeline.cmd_scan(args) == 2 and printed[-1]["code"] == "INVALID_ARGUMENT", printed[-1]
+    args = run_pipeline.build_parser().parse_args(["scan", "--project", str(project), "--module", "python-pytest", "--check", "doc", *(word for doc in docs for word in ("--docs", doc))])
+    assert run_pipeline.cmd_scan(args) == 2 and printed[-1]["code"] in ("INVALID_ARGUMENT", "OPENSPEC_SOURCE_CONFLICT"), printed[-1]  # two changes are refused before this rule
     assert not (project / ".pilot-runs").exists()
 
 
@@ -303,6 +306,25 @@ def test_stale_cases_only_by_links(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert "ТК-1" in groups["Устареют кейсы"]["text"] and accepted.name[:8] in groups["Устареют кейсы"]["text"], groups
 
 
+def test_a_run_whose_review_did_not_accept_the_cases_gives_none(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    project = _change_project(tmp_path)
+    _accepted(project, capsys, monkeypatch)
+    root = _marked(project, monkeypatch, capsys)
+    monkeypatch.setattr(pilot_state, "_review_verdict", lambda *args: "ТРЕБУЕТ ДОРАБОТКИ")  # the review sent the cases back and nothing reworked them
+    monkeypatch.setattr(review_canaries, "recorded_answer", lambda *args: None)
+    monkeypatch.setattr(revision, "rework_state", lambda *args: None)
+    monkeypatch.setattr(revision, "acceptance_summary", lambda *args: {"outcome": "REWORK"})
+    said, _page = _finished(root, capsys, _answer())
+    assert NO_CASES in said and "Устареют" not in said, said
+
+
+def test_cases_under_question_are_said_where_no_case_is_stale(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    project = _change_project(tmp_path)
+    _accepted(project, capsys, monkeypatch, cases=("List", "Other"))  # nothing of it stands on a requirement the change edits
+    said, _page = _finished(_marked(project, monkeypatch, capsys), capsys, _answer((_against(),)))
+    assert "Устареют кейсы: нет (0 из 2)." in said and "Под вопросом, пока противоречие не решено: ТК-1." in said and NO_CASES not in said, said
+
+
 def test_an_unfinished_run_gives_no_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     project = _change_project(tmp_path)
     _accepted(project, capsys, monkeypatch, close=False)
@@ -337,3 +359,32 @@ def test_a_change_of_new_requirements_only_stales_nothing(tmp_path: Path, monkey
     _accepted(project, capsys, monkeypatch)
     said, _page = _finished(_marked(project, monkeypatch, capsys), capsys, {"items": [_item(1)]})
     assert "Действующие требования изменение не меняет и не удаляет — кейсы по связям не устаревают." in said, said
+
+
+# --- an edited plain document ------------------------------------------------------------------------------------------------------------
+
+def _document_checked(source: dict, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], lines: list[str]) -> tuple[str, dict]:
+    """«проверь документ» on the project of ``source`` after its document says ``lines``; one requirement a line."""
+    project = source["project"]
+    (project / DOCUMENT).write_text("# Требования\n\n" + "\n".join(lines) + "\n", encoding="utf-8")
+    root = _scan(project, monkeypatch, "--check", "doc", "--docs", DOCUMENT)
+    assert stage_call(capsys, "prepare", root, "context-marker:baseline")[0] == 0
+    rows = [{"source_requirement_id": f"SREQ-{at:04}", "display_order": at, "text": line, "provenance": [f"{DOCUMENT}:{at + 2}"],
+             "digest": "sha256:" + hashlib.sha256(line.encode("utf-8")).hexdigest()} for at, line in enumerate(lines, 1)]
+    write_slot(root, "context-marker:baseline", marker_answer(["src — наблюдение"], [], requirements=rows))
+    code, told = stage_call(capsys, "submit", root, "context-marker:baseline")
+    assert code == 0, told
+    code, done = _command(capsys, "finish", root)
+    assert code == 0, done
+    return done["human_summary"], _data((root / "check.html").read_bytes())
+
+
+def test_an_edited_document_names_the_cases_it_leaves_stale(source: dict, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    said, page = _document_checked(source, monkeypatch, capsys, _lines(2))
+    assert "Устареют кейсы после правки: ТК-2 (1 из 3)." in said, said
+    assert source["run_root"].name[:8] in _groups(page)["Устареют кейсы"]["text"], page["groups"]
+
+
+def test_a_document_not_edited_names_no_stale_cases(source: dict, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    said, page = _document_checked(source, monkeypatch, capsys, _lines())
+    assert "Устареют" not in said and "Устареют кейсы" not in _groups(page), said

@@ -5,6 +5,7 @@
 - «…в архиве: обнови кейсы из <csv>» — `cases-only-v1`, `--cases <csv> --docs openspec/specs --docs openspec/changes/archive/<date>-<name>` (find the folder by the name).
 - «проверь мои кейсы» (выгрузка и документ) — `scan --check cases --cases <csv> --docs <путь>`, дальше по `next_command`; кейсов не пиши, `human_summary` — как есть. Просят кейсы по ходу — «Это проверка набора, кейсы в ней не пишутся. Чтобы дописать, скажите «обнови кейсы из <файл> по <документ>».» «Проверь и допиши» — после итога: «Дописать? Обычный прогон добавит кейсы требованиям, у которых нет ни одного, и перепишет те, что расходятся с документом. Пропущенные варианты внутри требований останутся на странице.»
 - «проверь документ <путь>» — `scan --check doc --docs <путь>`, дальше по `next_command`; ответы — как на паузе, в `answers_file` от `finish`. Неясно что — «Проверить сам документ или ваш набор кейсов?».
+- «проверь изменение <имя>» — `scan --check doc --docs openspec/changes/<имя>`, дальше по `next_command`; имя неясно — спроси.
 - «проверь код, документа нет» — `references/code-check.md`: read only, no run of the package (no `doctor`, no `scan`).
 - «по документу <путь>» — `--docs <путь>`; autotests — by the line about the delivery in `SKILL.md`.
 - «запиши ответы в файл», «не хочу править документ» — the answers file of the pause (step 2 of `SKILL.md`, `answers_file`); in a later request of this document add it to `--docs`, last.

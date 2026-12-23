@@ -26,6 +26,7 @@ from tools.drift_scan import scanner_digest
 from tools.existing_tests import own_tests
 from tools.fixes import fix_for
 from tools.carry import own_tests_from
+from tools.change_check import START
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.scan_rules import CONTENT_RULES, SECRET_DIRS
 from tools.secret_rules import header_lines, secret_lines, secret_rule, shown_word
@@ -1352,7 +1353,8 @@ def _scan_payload(project: Path, run_root: Path, args: Any, module: Mapping[str,
         **({"plan_notes": list(notes)} if (notes := getattr(args, "plan_notes", None)) else {}),
         **({"human_summary": f"Проверяю ваш набор (кейсов: {args.cases_read}) по документу {', '.join(args.docs)}. Новых кейсов не пишу, ваш файл не меняю. Это займёт несколько минут."}
            if getattr(args, "check", None) == "cases" else {}),
-        **({"human_summary": f"Проверяю документ {', '.join(args.docs)}: что неясно, что противоречит и что нечем проверить. Кейсы не пишу, документ не меняю. Это займёт несколько минут."}
+        **({"human_summary": START.format(change) if (change := getattr(args, "change", None)) else
+            f"Проверяю документ {', '.join(args.docs)}: что неясно, что противоречит и что нечем проверить. Кейсы не пишу, документ не меняю. Это займёт несколько минут."}
            if getattr(args, "check", None) == "doc" else {}),
         **extra,
         **({} if getattr(args, "complement", None) else {"reuse": reuse}),  # a complement has its source: nothing to suggest

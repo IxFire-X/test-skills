@@ -21,7 +21,7 @@ from tools.run_receipts import bind_bytes
 from tools.run_store import project_of, read_run
 
 KINDS = ("cases", "doc")
-FAMILIES = {"cases": ("check",), "doc": ("context-marker",)}  # the stages ``prepare`` and ``submit`` take in a check run of each kind
+FAMILIES = {"cases": ("check",), "doc": ("context-marker", "check")}  # the stages ``prepare`` and ``submit`` take in a check run of each kind
 STEP, SECOND_STEP = "check:cases", "check:second"  # the steps a check of cases asks the model; a check of a document is the marking, the step an ordinary run has too
 PAGE_LIMIT = 200_000
 ANSWER_FILE, SECOND_FILE, RESULT_FILE = "check-answer.json", "check-second.json", "check-result.json"
@@ -41,8 +41,16 @@ def kind_of(root: Path) -> str | None:
     return check_kind(read_run(Path(root))["manifest"])
 
 
+def shape_of(root: Path) -> str | None:
+    """:func:`kind_of`, with ``change`` for a check of a document that asks about one change of OpenSpec (``change_check``)."""
+    from tools.change_check import of_run  # it takes this module: asked only here
+
+    kind = kind_of(root)
+    return "change" if kind == "doc" and of_run(root) else kind
+
+
 def answered(state: Mapping[str, Any], attempt_id: str, kind: str) -> bool:
-    """The check of the attempt has its answer: the page of the check step, or the whole marking of a document."""
+    """The check of the attempt has its answer: the page of the check step (of a change too), or the whole marking of a document."""
     if kind == "doc":
         return any(event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_RESPONSE_RECEIVED"
                    and event.get("stage_instance_id") == "context-marker:baseline" for event in state["events"])
@@ -54,14 +62,14 @@ def stale(root: Path, state: Mapping[str, Any], attempt_id: str) -> bool:
     return None in run_documents(root, attempt_id, state).values()
 
 
-def _recorded(root: Path, state: Mapping[str, Any], attempt_id: str, kind: str = CHECK_ANSWER_KIND, name: str = ANSWER_FILE) -> dict[str, Any] | None:
+def recorded(root: Path, state: Mapping[str, Any], attempt_id: str, kind: str = CHECK_ANSWER_KIND, name: str = ANSWER_FILE) -> dict[str, Any] | None:
     """A file of the run as the journal binds it; None where there is none, or the file is not the bytes of its publication."""
     digest = next((event["artifact_digest"] for event in state["events"] if event.get("attempt_id") == attempt_id and event.get("kind") == kind), None)
     data = read_confined_bytes(project_of(root), root, root / name) if digest else None
     return json.loads(data) if data is not None and "sha256:" + hashlib.sha256(data).hexdigest() == digest else None
 
 
-def _unbound(name: str) -> ValueError:
+def unbound(name: str) -> ValueError:
     return ValueError(f"CHECK_ANSWER_UNBOUND: {name} в прогоне — не те байты, что записаны в журнале; fix: {fix_for('CHECK_ANSWER_UNBOUND')}")
 
 
@@ -71,19 +79,19 @@ def second_answered(state: Mapping[str, Any], attempt_id: str) -> bool:
 
 def second_pending(root: Path, state: Mapping[str, Any], attempt_id: str) -> bool:
     """The check of cases has remarks and nobody looked at them again yet."""
-    return not second_answered(state, attempt_id) and bool(((_recorded(root, state, attempt_id) or {}).get("found") or {}).get("items"))
+    return not second_answered(state, attempt_id) and bool(((recorded(root, state, attempt_id) or {}).get("found") or {}).get("items"))
 
 
 def review(root: Path, state: Mapping[str, Any], attempt_id: str) -> dict[str, Any]:
     """What the person reads of a check of cases (``case_audit.person``), from the two answers the journal binds."""
-    first = _recorded(root, state, attempt_id)
+    first = recorded(root, state, attempt_id)
     if first is None:
-        raise _unbound(ANSWER_FILE)
+        raise unbound(ANSWER_FILE)
     second = None
     if second_answered(state, attempt_id):
-        value = _recorded(root, state, attempt_id, CHECK_SECOND_KIND, SECOND_FILE)
+        value = recorded(root, state, attempt_id, CHECK_SECOND_KIND, SECOND_FILE)
         if value is None:
-            raise _unbound(SECOND_FILE)
+            raise unbound(SECOND_FILE)
         second = {key: {**row, "why": check_page.readable(row["why"])[0]} for key, row in value["verdicts"].items()}
     return case_audit.person(first["found"], second)
 
@@ -109,7 +117,12 @@ def close_cases(root: Path, state: Mapping[str, Any], attempt_id: str, hidden: i
 
 
 def doc_view(root: Path, state: Mapping[str, Any], attempt_id: str) -> dict[str, Any]:
-    """What the person reads of a check of a document (``doc_check.view``), from the marking the journal binds."""
+    """What the person reads of a check of a document (``doc_check.view``), from the marking the journal binds; of a change, what the journal binds of its step
+    (``change_check.view``)."""
+    if shape_of(root) == "change":
+        from tools.change_check import view  # it takes this module: asked only for a change
+
+        return view(root, state, attempt_id)
     from tools.doc_check import of_run  # it takes the pause and the page of the acceptance: asked only for a check of a document
 
     return of_run(root, state, attempt_id)
@@ -122,6 +135,10 @@ def close_doc(root: Path, state: Mapping[str, Any], attempt_id: str) -> tuple[st
     view, project = doc_view(root, state, attempt_id), project_of(root)
     note = STALE if stale(root, state, attempt_id) else ""
     atomic_write_confined_bytes_at_root(project, root, root / PAGE_FILE, check_page.document_page(view, note))
+    if "change" in view:
+        from tools.change_check import words  # as ``doc_view``
+
+        return words(root.name, view, note), None
     summary = view["summary"]
     said = "Проверка готова: " + summary[0].lower() + summary[1:] if view["counted"] else "Проверка готова. " + summary
     answers = answers_slot(project, named_docs(project, root)) or None
@@ -129,23 +146,30 @@ def close_doc(root: Path, state: Mapping[str, Any], attempt_id: str) -> tuple[st
     later = "" if note else (f"Когда понадобятся кейсы, скажите «напиши кейсы по {', '.join(read_run(root)['manifest']['scan_request']['docs'])}»: "
                              "разбирать документ заново не придётся.")
     otherwise = "Код делает не так, как в документе — эти места на странице сверху." if any("text" in group for group in view["groups"]) else ""
-    return " ".join(filter(None, [said, f"Откройте .pilot-runs/{root.name}/{PAGE_FILE}. На ней тексты документа, за пределы компании не отправляйте.",
+    return " ".join(filter(None, [said, view.get("cases", ""), f"Откройте .pilot-runs/{root.name}/{PAGE_FILE}. На ней тексты документа, за пределы компании не отправляйте.",
                                   reply, later, *view["notes"], otherwise, note])), answers
 
 
 def restore_text(root: Path, state: Mapping[str, Any], attempt_id: str) -> tuple[str, int]:
     """``(the recorded answer, the lines hidden in it)`` with its readable file built again from ``check-answer.json`` (its digest checked): one that failed to be written, or was
     edited by hand, is no answer.  Asked by everything that says a check of cases is ready."""
-    first = _recorded(root, state, attempt_id)
+    first = recorded(root, state, attempt_id)
     if first is None:
-        raise _unbound(ANSWER_FILE)
+        raise unbound(ANSWER_FILE)
     return first["page"], _write_text(project_of(root), root, first["page"])
 
 
 def steps(root: Path) -> list[dict[str, Any]]:
-    """The steps of a check of cases, asked without a model request (as the plan of the batches is): the page of the model, then, where it has remarks, the second
-    look at them by a fresh subagent; none in any other run."""
-    if kind_of(root) != "cases":
+    """The steps of a check, asked without a model request (as the plan of the batches is): of a check of cases the page of the model, then, where it has remarks, the second
+    look at them by a fresh subagent; of a check of a change its one step, after the marking; none in any other run."""
+    shape = shape_of(root)
+    if shape == "change":
+        from tools.change_check import STEP as change_step, ask as ask_change, take as take_change  # it takes this module: asked only for a change
+
+        state = derive_state(root)
+        return [{"stage": change_step, "input_digests": [], "done": answered(state, str(state["attempts"][-1]["attempt_id"]), shape),
+                 "direct": (ask_change, take_change), "waiting_for": "model"}]
+    if shape != "cases":
         return []
     state = derive_state(root)
     attempt_id = str(state["attempts"][-1]["attempt_id"])
@@ -182,7 +206,8 @@ def _inputs(project: Path, root: Path) -> tuple[list[dict[str, Any]], list[str]]
     return cases, [(read_confined_bytes(project, root, path) or b"").decode("utf-8", "replace") for path in copies]
 
 
-def _size(project: Path, root: Path, files: list[Path], step: str = STEP) -> tuple[dict[str, Any], bool]:
+def size(project: Path, root: Path, files: list[Path], step: str = STEP,
+         advice: str = "проверять по частям — документ по разделам (--docs путь#раздел) или выгрузка с меньшим числом кейсов") -> tuple[dict[str, Any], bool]:
     """The input of the check against the budget of a step and the window of the model, measured and recorded as the other model steps are
     (``step_size.measure``, ``step-sizes.jsonl``): over either, a warning before the model works — never a stop.  ``(the budget of the answer, over the window)``."""
     state = derive_state(root)
@@ -196,7 +221,7 @@ def _size(project: Path, root: Path, files: list[Path], step: str = STEP) -> tup
         return {"bytes": total, "budget_bytes": report["budget_bytes"], "fits": True, "hint": None}, False
     limit = f"окна модели ({window} Б, limits.step_window_bytes)" if over else f"бюджета шага ({report['budget_bytes']} Б, limits.step_input_bytes)"
     return {"bytes": total, "budget_bytes": report["budget_bytes"], "fits": False, "human": human_for("STEP_OVER_WINDOW" if over else step_size.OVER_BUDGET, "check"),
-            "hint": f"вход проверки {total} Б велик для {limit}: проверять по частям — документ по разделам (--docs путь#раздел) или выгрузка с меньшим числом кейсов"}, over
+            "hint": f"вход проверки {total} Б велик для {limit}: {advice}"}, over
 
 
 def ask(root: Path, step: Mapping[str, Any]) -> dict[str, Any]:
@@ -222,7 +247,7 @@ def ask(root: Path, step: Mapping[str, Any]) -> dict[str, Any]:
             said = [HIDDEN_DOCS.format(hidden)]
     asked = {"read": {"cases": str(cases_import.cases_view(root)), "documents": [str(path) for path in documents], "role_files": [str(ROLE_FILE)]}}
     if not step["done"]:
-        asked["budget"], over = _size(project, root, [cases_import.cases_view(root), *documents, ROLE_FILE])
+        asked["budget"], over = size(project, root, [cases_import.cases_view(root), *documents, ROLE_FILE])
         if over:  # over the window the answer may be cut short: the person hears it before the model works
             said.insert(0, asked["budget"]["human"])
     if said:
@@ -238,7 +263,7 @@ def _page(value: Any) -> str:
     return value["page"]
 
 
-def _bind(root: Path, attempt_id: str, name: str, value: Mapping[str, Any], kind: str, label: str) -> None:
+def bind(root: Path, attempt_id: str, name: str, value: Mapping[str, Any], kind: str, label: str) -> None:
     data = json.dumps(value, ensure_ascii=False, sort_keys=True).encode("utf-8")
     bind_bytes(root, attempt_id, root / name, data, digest="sha256:" + hashlib.sha256(data).hexdigest(), kind=kind, label=label)
 
@@ -254,7 +279,7 @@ def take(root: Path, value: Any, dry_run: bool) -> dict[str, Any]:
         if found["items"]:
             atomic_write_confined_bytes_at_root(project, root, root / "doc-sections" / PACK_NAME,
                                                 json.dumps(case_audit.pack(found, cases, documents), ensure_ascii=False, indent=1).encode("utf-8"))
-        _bind(root, attempt_id, ANSWER_FILE, {"attempt_id": attempt_id, "page": page, "found": found}, CHECK_ANSWER_KIND, "check answer")
+        bind(root, attempt_id, ANSWER_FILE, {"attempt_id": attempt_id, "page": page, "found": found}, CHECK_ANSWER_KIND, "check answer")
         _write_text(project, root, page)
         if found["items"]:
             return {"answered": True, "note": "замечания перепроверяет свежий субагент: prepare --stage check:second --fresh-context yes, ему read и answer_slot; субагента нет — сразу finish"}
@@ -269,7 +294,7 @@ def ask_second(root: Path, step: Mapping[str, Any]) -> dict[str, Any]:
         state = derive_state(root)
         if is_checked(state["events"], str(state["attempts"][-1]["attempt_id"])):
             raise ValueError(RUN_CHECKED)
-        asked["budget"], over = _size(project_of(root), root, [pack, SECOND_ROLE], SECOND_STEP)
+        asked["budget"], over = size(project_of(root), root, [pack, SECOND_ROLE], SECOND_STEP)
         if over:
             asked["for_human"] = asked["budget"]["human"]
     return asked
@@ -279,17 +304,17 @@ def take_second(root: Path, value: Any, dry_run: bool) -> dict[str, Any]:
     """Record the verdicts of the second look: one for each remark of the pack, a file of the run bound to the journal."""
     state = derive_state(root)
     attempt_id = str(state["attempts"][-1]["attempt_id"])
-    first = _recorded(root, state, attempt_id)
+    first = recorded(root, state, attempt_id)
     if first is None:
-        raise _unbound(ANSWER_FILE)
+        raise unbound(ANSWER_FILE)
     given = case_audit.verdicts(value, [item["id"] for item in first["found"]["items"]])
     if not dry_run:
-        _bind(root, attempt_id, SECOND_FILE, {"attempt_id": attempt_id, "verdicts": given}, CHECK_SECOND_KIND, "check second")
+        bind(root, attempt_id, SECOND_FILE, {"attempt_id": attempt_id, "verdicts": given}, CHECK_SECOND_KIND, "check second")
     return {"answered": True}
 
 
 def close(root: Path, attempt_id: str) -> dict[str, Any]:
     """``finish`` of a check run whose step has its answer: the mark (written once) and the facts of the outcome."""
     if not is_checked(derive_state(root)["events"], attempt_id):
-        _bind(root, attempt_id, RESULT_FILE, {"attempt_id": attempt_id, **OUTCOME}, CHECK_KIND, "check result")
+        bind(root, attempt_id, RESULT_FILE, {"attempt_id": attempt_id, **OUTCOME}, CHECK_KIND, "check result")
     return dict(OUTCOME)
