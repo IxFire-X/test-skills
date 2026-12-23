@@ -556,7 +556,7 @@ def test_the_verdict_of_the_reviewer_is_in_the_state_and_in_the_report_after_the
     assert repair_circle.repair_state(run_root, attempt_id)["verdict"] == "ПРИНЯТЬ"
     assert "ревьюер ответил: ПРИНЯТЬ" in repair_circle.state_text(repair_circle.repair_state(run_root, attempt_id))
     text = "\n".join(_repair_lines(report))
-    assert "ревью: ПРИНЯТЬ" in text and "ревью нет" not in text
+    assert "Готовая правка — вторая модель приняла." in text and "> ```diff" in text and "ревью нет" not in text
 
 
 def test_the_disagreement_of_the_reviewer_is_in_the_report_and_in_the_state(offered, capsys) -> None:
@@ -574,7 +574,7 @@ def test_the_disagreement_of_the_reviewer_is_in_the_report_and_in_the_state(offe
     assert repair_circle.repair_state(run_root, attempt_id)["disagree"] == ["G1"]
     assert "не согласен с группами G1" in repair_circle.state_text(repair_circle.repair_state(run_root, attempt_id))
     text = "\n".join(_repair_lines(report))
-    assert "виноват тест" in text and "Вторая модель: не согласна" in text and "ревью: ОТКЛОНИТЬ" in text
+    assert "виноват тест" in text and "Вторая модель: не согласна" in text and "Вторая модель правку не приняла:" in text and "```" not in text
 
 
 def test_the_reviewer_of_the_repair_reads_the_verdicts_of_the_groups_in_its_view(offered) -> None:
