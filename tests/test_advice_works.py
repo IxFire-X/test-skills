@@ -139,7 +139,8 @@ def test_an_abandon_of_a_cases_only_run_in_the_second_review_is_told_to_finish_w
     assert (code, refused["code"]) == (2, "ABANDON_NOT_NEEDED"), refused
     (command,) = _commands(refused["fix"])
     assert " finish " in command and "--abandon" not in command, refused["fix"]
-    assert _do(command)[0] == 0
+    closed = _do(command)[1]
+    assert closed["status"] == "ok" and closed["reason_code"] == "PARTIAL_ACCEPTED", closed  # exit 1: part of the cases is not in the file
 
 
 @pytest.mark.slow
