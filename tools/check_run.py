@@ -231,7 +231,7 @@ def take(root: Path, value: Any, dry_run: bool) -> dict[str, Any]:
         _bind(root, attempt_id, ANSWER_FILE, {"attempt_id": attempt_id, "page": page, "found": found}, CHECK_ANSWER_KIND, "check answer")
         _write_text(project, root, page)
         if found["items"]:
-            return {"answered": True, "note": f"замечания перепроверяет свежий субагент: prepare --stage {SECOND_STEP} --fresh-context yes, ему read и answer_slot; субагента нет — сразу finish"}
+            return {"answered": True, "note": "замечания перепроверяет свежий субагент: prepare --stage check:second --fresh-context yes, ему read и answer_slot; субагента нет — сразу finish"}
     return {"answered": True}
 
 
