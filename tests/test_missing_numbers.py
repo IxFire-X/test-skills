@@ -38,6 +38,13 @@ def test_a_skipped_number_is_named_with_its_line(tmp_path: Path, monkeypatch, ca
     assert f"> **Внимание: в документе {DOC} номеров 14, требований в разметке 13: нет O06 (строка 15).**" in text and "  - нет O06 (строка 15)" in text
 
 
+@pytest.mark.parametrize("numbers", [[1, *(n for n in range(1, 15) if n != 6)], [1, 1, 2, 2, *(n for n in range(3, 15) if n != 6)]], ids=["as-many", "more"])
+def test_a_skipped_number_is_named_though_another_was_split(tmp_path: Path, monkeypatch, capsys, numbers: list[int]) -> None:
+    project, scan, result = _run(tmp_path, monkeypatch, capsys, numbers)  # one statement is two requirements: the counts agree, O06 is still gone
+    assert f"номеров 14, требований в разметке {len(numbers)}: нет O06 (строка 15) — сверьте" in result["requirement_labels"]
+    assert f"требований в разметке {len(numbers)}: нет O06 (строка 15).**" in render_markdown(build_report(project, scan["run_id"])[0])
+
+
 def test_the_number_is_found_by_the_text_where_the_line_is_not_its_own(tmp_path: Path, monkeypatch, capsys) -> None:
     _, _, result = _run(tmp_path, monkeypatch, capsys, [n for n in range(1, 15) if n != 6], line=lambda n: 3)
     assert "нет O06 (строка 15)" in result["requirement_labels"]

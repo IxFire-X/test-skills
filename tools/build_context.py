@@ -171,9 +171,10 @@ def label_refusal(requirements: int, found: dict[str, list[str]]) -> str | None:
 
 
 def label_warning(requirements: int, found: dict[str, list[str]], missing: str = "") -> str | None:
-    """The warning for fewer requirements than labels (not fewer than half: that is the refusal) — paths and numbers only; *missing*: ``requirement_lines.missing_said``."""
+    """The warning for fewer requirements than labels (not fewer than half: that is the refusal), or for a number no requirement stands for (*missing*:
+    ``requirement_lines.missing_said``: as many requirements as numbers hide one where another is split) — paths and numbers only."""
     total = sum(len(labels) for labels in found.values())
-    if not found or requirements >= total:
+    if not found or requirements >= total and not missing:
         return None
     return f"ВНИМАНИЕ: в документе {', '.join(sorted(found))[:300]} номеров {total}, требований в разметке {requirements}{': ' + missing if missing else ''} — сверьте, что ни одно требование не пропущено и не склеено"
 

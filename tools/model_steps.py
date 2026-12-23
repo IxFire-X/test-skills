@@ -135,7 +135,7 @@ def _check_requirement_labels(project: Path, root: Path, state: Mapping[str, Any
     why = label_refusal(len(rows), plain)
     if why:
         raise ValueError(f"CONTEXT_MARKER_REQUIREMENT_LABELS: {why}; отдай исправленный ответ единственным повтором стадии (--transport-attempts 2), ничего не записано")
-    if sum(map(len, every.values())) <= len(rows):
+    if not every:
         return None
     from tools.requirement_lines import missing_said  # up the layers only inside a function
 
@@ -152,15 +152,15 @@ def _missing_numbers(project: Path, root: Path, attempt: Mapping[str, Any], rece
 
 
 def requirement_label_counts(run_root: Path, attempt_id: str, requirements: int, rows: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any] | None:
-    """For the report: ``{"documents": [{"path", "labels"}], "requirements": n}`` where the marker has fewer requirements than its documents have labels (the warning of the submit), else
+    """For the report: ``{"documents": [{"path", "labels"}], "requirements": n}`` where the marker has fewer requirements than its documents have labels, or took none for a label (the warning of the submit), else
     None; ``missing`` beside them where *rows* of the marker tell which numbers it did not take."""
     project, root = _run_root(run_root)
     state = derive_state(root)
     attempt, receipts = _attempt_of(state, attempt_id), _published_context_receipts(state, attempt_id, "context-marker:baseline")
     found = _label_found(project, root, attempt, receipts)[1]
-    if sum(len(labels) for labels in found.values()) <= requirements:
+    missing = _missing_numbers(project, root, attempt, receipts, rows) if rows and found else []
+    if sum(len(labels) for labels in found.values()) <= requirements and not missing:
         return None
-    missing = _missing_numbers(project, root, attempt, receipts, rows) if rows else []
     return {"documents": [{"path": path, "labels": len(labels)} for path, labels in sorted(found.items())], "requirements": requirements, **({"missing": missing} if missing else {})}
 
 
