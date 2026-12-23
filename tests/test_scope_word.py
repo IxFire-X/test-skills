@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.helpers_run import submit_scope
+from tests.helpers_run import submit_plan, submit_scope
 from tests.test_c12_pause import ASK, EDITED, GAP, TBD, TEXT, _run
 from tools import run_report, scope_pause
 
@@ -33,8 +33,12 @@ def test_an_exclusion_with_no_stop_is_said_at_once(tmp_path: Path, monkeypatch: 
 
 def test_an_exclusion_after_a_round_let_the_run_go_on_is_unasked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     _run(tmp_path, monkeypatch, capsys, [GAP])
-    result, report = _excluded(tmp_path, capsys, _run(tmp_path, monkeypatch, capsys, [GAP], EDITED))
+    root = _run(tmp_path, monkeypatch, capsys, [GAP], EDITED)
+    result, report = _excluded(tmp_path, capsys, root)
     assert WORDS in result["for_human"].lower() and report["scope"]["unasked"] is True
+    code, out = submit_plan(capsys, root)
+    assert code == 0, out
+    assert run_report.build_report(tmp_path, root.name)[0]["scope"]["unasked"] is True  # a published plan does not make the run a stopped one
 
 
 @pytest.mark.parametrize("warnings, text", [([GAP], TEXT), ([], TBD)], ids=["a gap", "a mark the exclusion takes out"])

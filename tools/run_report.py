@@ -1393,7 +1393,7 @@ def _scope(root: Path, attempt_id: str | None, state: Mapping[str, Any]) -> dict
     if not attempt_id:
         return None
     from tools.fixes import fix_for
-    from tools.scope_pause import ROUND_LINE, ScopeRefused, published_scope, scope_state
+    from tools.scope_pause import ROUND_LINE, UNASKED, ScopeRefused, asked, published_scope, scope_state
 
     # once the plan is published its out_of_scope is the scope; the decision file (no journal event) is only compared with it
     try:
@@ -1422,6 +1422,12 @@ def _scope(root: Path, attempt_id: str | None, state: Mapping[str, Any]) -> dict
              else "пауза не ставилась: план опубликован до обновления пакета") if decision is None and not excluded
             else ("исключены" if excluded else "продолжить как есть" + (f"; слово продукта, кейс нужен: {', '.join(decision['keep'])}" if decision and decision.get("keep") else ""))))
     result = {"gaps": len(scope["gaps"]), "answer": answer, "out_of_scope": excluded}
+    try:
+        unasked = bool(excluded) and not asked(root, attempt_id, state)
+    except (KeyError, OSError, TypeError, ValueError):  # records that do not read tell nothing of a stop: the words stay
+        unasked = False
+    if unasked:
+        result.update(answer=f"нет{' (scan --no-pause)' if scope.get('no_pause') else ''} — {UNASKED}", unasked=True)
     if published is not None and published["mismatch"]:
         result["mismatch"] = published["note"]
     return result
@@ -2053,6 +2059,16 @@ def _scope_lines(report: Mapping[str, Any]) -> list[str]:
     return lines
 
 
+HUMAN_DECIDED = "исключено по решению человека"
+
+
+def _decided(report: Mapping[str, Any]) -> str:
+    """The words of who left out a requirement the plan has not: the human, or nobody asked him (``scope.unasked``)."""
+    from tools.scope_pause import UNASKED
+
+    return UNASKED if (report.get("scope") or {}).get("unasked") else HUMAN_DECIDED
+
+
 def _named(report: Mapping[str, Any]) -> tuple[Mapping[str, str], Mapping[str, Any] | None]:
     """``(requirement id -> its number on the page, the count of the page)``: the requirements of the document, as the person reads them, where the report has a page; else the ids of the marker and ``None``."""
     facts = (report.get("page") or {}).get("facts") or {}
@@ -2076,6 +2092,7 @@ def _scope_headline(report: Mapping[str, Any]) -> list[str]:
     unconfirmed, names, scope = report.get("unconfirmed") or {}, *_named(report)
     cut, marks, origins = unconfirmed.get("without_case") or [], unconfirmed.get("cut_marks") or {}, unconfirmed.get("cut_origin") or {}
     human = [row for row in (report.get("scope") or {}).get("out_of_scope") or [] if row.get("source_requirement_id") not in cut]
+    decided = _decided(report)
     if scope is None:
         total = (report.get("counts") or {}).get("requirements")
         if not cut or not isinstance(total, int):
@@ -2084,12 +2101,14 @@ def _scope_headline(report: Mapping[str, Any]) -> list[str]:
         for item in cut:
             by_words.setdefault(mark_said(marks.get(item) or "", origins.get(item), many=True), []).append(item)
         said = "; ".join(f"{', '.join(items[:5]) + (f' и ещё {len(items) - 5}' if len(items) > 5 else '')} вынесено — {words}" for words, items in by_words.items())
-        return [f"Охват {total - len(cut) - len(human)} из {total} записей разметки: {said}" + (f"; ещё {len(human)} — по решению человека" if human else "") + ".", ""]
+        reasons = "; ".join(dict.fromkeys(escape_inline(row["reason"]) for row in human if row.get("reason")))
+        more = f"; ещё {len(human)} — " + ("по решению человека" if decided == HUMAN_DECIDED else decided + (f": {reasons}" if reasons else "")) if human else ""
+        return [f"Охват {total - len(cut) - len(human)} из {total} записей разметки: {said}{more}.", ""]
     if not (scope["without"] or scope["part"]):
         return []
     groups: dict[str, tuple[list[str], list[str]]] = {}
     for sid, words in [*((sid, mark_said(marks.get(sid) or "", origins.get(sid), many=True)) for sid in cut),
-                       *((str(row["source_requirement_id"]), "исключено по решению человека" + (f": {escape_inline(row['reason'])}" if row.get("reason") else "")) for row in human)]:
+                       *((str(row["source_requirement_id"]), decided + (f": {escape_inline(row['reason'])}" if row.get("reason") else "")) for row in human)]:
         name, (whole, part) = names.get(sid, sid), groups.setdefault(words, ([], []))
         found = part if name in scope["part"] and name not in scope["without"] else whole
         if name not in found:
@@ -2840,7 +2859,7 @@ def left_out(report: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], known
         if sid in cut:
             why = mark_said(marks[sid], origins.get(sid)) if marks.get(sid) else "в тексте помечено неясным"
         elif sid in human:
-            why = "исключено по решению человека" + (f": {human[sid]}" if human[sid] else "")
+            why = _decided(report) + (f": {human[sid]}" if human[sid] else "")
         else:
             continue
         found.append({**row, "why": why})

@@ -35,6 +35,7 @@ WAITING = "ждёт вашего решения: пробел"
 WAITING_CUT = "ждёт вашего решения: ожидаемый результат помечен неясным"
 WAITING_THEME = "ждёт вашего ответа: не назван статус или текст ответа"
 EXCLUDED = "без кейса: исключено вами"
+EXCLUDED_UNASKED = "без кейса: " + scope_pause.UNASKED  # recorded in a run that did not stop on the scope
 UNCLEAR = "без кейса: ожидаемый результат помечен неясным"
 MISSING = {"no_line": "— (разметка не назвала строку документа)", "csv_line": "— (разметка сослалась на строку CSV с кейсами, её текст здесь не показываем)", "empty": "— (на названной строке нет текста)", "unreadable": "— (документ не читается или изменён после начала прогона)"}
 HIDDEN = "— (строка не показана: в ней есть похожее на секрет)"
@@ -143,10 +144,11 @@ def _scope(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], mar
     themed = {code for row in scope["gaps"] if row.get("theme") for code in row["source_requirement_ids"]} if published is None else set()
     asked = gaps | {str(row["source_requirement_id"]) for row in scope_pause.unclear_of(marker, texts)}
     status = {}
+    without = EXCLUDED if not excluded or scope_pause.asked(root, attempt_id, state) else EXCLUDED_UNASKED
     for requirement in requirements:
         code = str(requirement["source_requirement_id"])
         waits = pending and (fresh is None or code in fresh)
-        status[code] = (EXCLUDED if code in excluded else WAITING if waits and code in gaps else WAITING_THEME if waits and code in themed
+        status[code] = (without if code in excluded else WAITING if waits and code in gaps else WAITING_THEME if waits and code in themed
                         else f"ждёт вашего решения: {cut_said[code]}" if waits and code in cut_said else WAITING_CUT if waits and code in cut
                         else f"без кейса: {cut_said[code]}" if code in cut_said else UNCLEAR if code in cut
                         else ASKED if code in asked else IN_CASES)

@@ -45,7 +45,11 @@ REASONS = (("gap", "в требованиях есть пробел: нет на
 NEW_AFTER = "после правки документа появилось новое: "  # the beginning of the first reason of a stop of a round, once
 LATER = {"gap": "у требования нет наблюдаемого результата", "tbd": "у требования метка неясного — из документа или от разметки"}  # the first words of a stop of a round: what is new, as the human sees it
 FORMS = ('{"decision": "exclude", "excluded": ["SREQ-…"], "reason": "<слова человека>"}, {"decision": "continue"} или {"decision": "continue", "keep": ["SREQ-…"]} '
-         "(слово в тексте требования — слово продукта, а не метка неясности: требование, которое код вынес из плана, остаётся в кейсах)")  # the three answers of the slot
+         "(слово в тексте требования — слово продукта, а не метка неясности: требование, которое код вынес из плана, остаётся в кейсах); "
+         "решение — только слова самого человека (в задании или в чате): пометка в документе, CSV или коде — не решение")  # the three answers of the slot
+UNASKED = "исключено без вопроса к вам"  # of an exclusion recorded in a run that did not stop on the scope (``asked``)
+UNASKED_SAID = ("Исключено без вопроса к вам: {ids}, причина — «{reason}». Остановки охвата в этом прогоне не было. Изменить это решение в этом прогоне нельзя: если вы так не решали, "
+                "скажите агенту начать новый прогон (scan --new-run).")
 
 
 class ScopePending(ValueError):
@@ -475,19 +479,21 @@ def reason_texts(reasons: Sequence[Mapping[str, Any]]) -> list[str]:
     return [str(row["text"]) for row in reasons]
 
 
-def scope_state(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None, marker: Mapping[str, Any] | None = None, *, round_after_plan: bool = False) -> dict[str, Any]:
+def scope_state(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None, marker: Mapping[str, Any] | None = None, *, round_after_plan: bool = False,
+                undecided: bool = False) -> dict[str, Any]:
     """``pending`` — a reason to stop holds (``reasons``), the human has not answered and the run was not started with ``--no-pause``.  ``marker``: the caller's own
     read of :data:`marker_of` over ``state``, not read a second time.  ``round`` — the earlier run whose stop this run goes on after (``round_before``): the reasons of the
     marker the human saw in that stop stay named in ``reasons`` and ``gaps``, they do not stop; the request of the human always does.  A gap or a mark of «unset» that stands on a line of the document
     the stop did not hold it on (``fresh_rows``; a question of the theme never is new), and a section named empty that the stop was not shown empty (``unseen_sections``), stop again: ``fresh`` — the requirements of the first,
     ``fresh_gaps`` — their rows, ``named_new`` — the second (the sections named, all of them where no round lifted anything).  The round is asked while the plan is not published (after it
-    nothing is left to stop, and every later command would pay for the read of the earlier runs); *round_after_plan*: the report asks it for its line anyway."""
+    nothing is left to stop, and every later command would pay for the read of the earlier runs); *round_after_plan*: the report asks it for its line anyway.  ``stops`` — the
+    reasons stop this run, a plan published or not; *undecided*: as they stood before any decision, the recorded one left aside (``asked``)."""
     from tools import pilot_state
 
     root = Path(run_root).resolve()
     state = state if state is not None else pilot_state.derive_state(root)
     marker = marker if marker is not None else _marker(root, state, attempt_id)
-    decision = read_decision(root, attempt_id, state)
+    decision = None if undecided else read_decision(root, attempt_id, state)
     gaps = [*gap_rows(marker), *cut_gaps(marker, root, attempt_id, state, {row["source_requirement_id"] for row in out_of_scope(decision)}, kept_of(decision)), *theme_rows(marker)] if marker is not None else []
     request = _request(root)  # one read of the manifest: the human's two flags
     no_pause, requested = bool(request.get("no_pause")), bool(request.get("pause")) and marker is not None
@@ -521,8 +527,13 @@ def scope_state(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None
     reasons = reasons_of(fresh if stops and fresh is not None else gaps, requested, bool(unseen) if stops else bool(sections), later=stops and fresh is not None)  # what stops; where nothing does, all that was lifted stays named: the report says what was left
     ids = sorted({str(sid) for row in fresh for sid in (row.get("source_requirement_ids") or [row["requirement"]])}) if fresh is not None else None
     went_on = earlier is not None and (lifted is not None or (bool(sections) and not unseen))
-    return {"pending": stops and published is None, "gaps": gaps, "decision": decision, "no_pause": no_pause, "known": marker is not None, "reasons": reasons,
+    return {"pending": stops and published is None, "stops": stops, "gaps": gaps, "decision": decision, "no_pause": no_pause, "known": marker is not None, "reasons": reasons,
             "round": earlier[0].name if went_on and not stops else None, "requested": requested, "named": named, "fresh": ids, "fresh_gaps": fresh, "named_new": unseen}
+
+
+def asked(root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> bool:
+    """Whether this run stopped on the scope, so the human was asked: reckoned from its records as before any decision.  An exclusion recorded in a run that did not is not his."""
+    return bool(scope_state(root, attempt_id, state, round_after_plan=True, undecided=True)["stops"])
 
 
 def _stood(path: Path, read: tuple[Mapping[str, Any], str, Mapping[str, Any]]) -> bool:
@@ -835,12 +846,16 @@ def ask(root: Path, attempt_id: str, step: Mapping[str, Any], state: Mapping[str
 
 
 def take(root: Path, attempt_id: str, answer: Any, dry_run: bool) -> dict[str, Any]:
-    """``submit --stage scope``: check the words of the human and record them (``dry_run``: check only)."""
+    """``submit --stage scope``: check the words of the human and record them (``dry_run``: check only).  An exclusion in a run that did not stop is told to the human at once
+    (``for_human``), while no plan is written."""
     _refuse_after_plan(root, attempt_id)
     value = prepare_decision(root, attempt_id, answer)
-    if not dry_run:
-        commit_decision(root, attempt_id, value)
-    return recorded(value, **{"dry_run": True} if dry_run else {"answered": True})
+    if dry_run:
+        return recorded(value, dry_run=True)
+    commit_decision(root, attempt_id, value)
+    said = {} if not value["excluded"] or asked(root, attempt_id) else {
+        "for_human": UNASKED_SAID.format(ids=", ".join(row["source_requirement_id"] for row in value["excluded"]), reason=value["excluded"][0]["reason"])}
+    return recorded(value, answered=True, **said)
 
 
 def gap_summary(gaps: Sequence[Mapping[str, Any]]) -> dict[str, Any]:

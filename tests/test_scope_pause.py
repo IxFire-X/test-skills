@@ -402,7 +402,8 @@ def test_an_exclusion_on_a_marker_without_gaps_is_named_in_the_report(tmp_path: 
     code, payload = _submit_scope(capsys, root, {"decision": "exclude", "excluded": ["SREQ-batch-a-001"], "reason": "не в этом релизе"})
     assert code == 0, payload
     report, _warnings = build_report(root.parent.parent, root.name)
-    assert report["scope"] == {"gaps": 0, "answer": "исключены", "out_of_scope": [{"source_requirement_id": "SREQ-batch-a-001", "reason": "не в этом релизе"}]}
+    assert report["scope"] == {"gaps": 0, "answer": "нет — исключено без вопроса к вам", "unasked": True,
+                               "out_of_scope": [{"source_requirement_id": "SREQ-batch-a-001", "reason": "не в этом релизе"}]}
     markdown = render_markdown(report)
     section = markdown.split("## Охват после разметки", 1)[1].split("\n## ", 1)[0]
     assert "вне охвата SREQ-batch-a-001: не в этом релизе" in section
