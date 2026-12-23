@@ -1,7 +1,8 @@
 """What OpenSpec reads as a heading of a spec.md or of a delta — one reading for the composition of the requirements and for the scope of an update of cases.
 
 The rules are those of OpenSpec 2.3.0: a line of a fenced block is no heading, the case of the letters of a heading does not matter, any ``####`` line is a scenario and one with nothing under it is
-none, a removal may be a list.  ``legacy=True`` reads as the package did up to 0.10.1: the marking of a run recorded then is reconciled with its sources at every read and must come out as it
+none, a removal may be a list.  Where the package leaves them on purpose: a fence that no line closes is no block (OpenSpec reads the rest of the file as code) — the lines after it are read as text
+and the file says so, since a requirement in excess is seen by the person and one that is gone is not.  ``legacy=True`` reads as the package did up to 0.10.1: the marking of a run recorded then is reconciled with its sources at every read and must come out as it
 was written.  Offsets are those of the text as it is given; a byte order mark is no part of the first line.  Pure: no input, no output.
 """
 from __future__ import annotations
@@ -26,17 +27,22 @@ _SECTIONS = {name.casefold(): name for name in ("Requirements", "ADDED Requireme
 
 
 class Heading(NamedTuple):
-    kind: str  # "section", "requirement", "scenario", "empty" (a scenario with nothing under it), "other" (a ### that names no requirement); "" — legacy: only ends the block above
+    kind: str  # "section", "requirement", "scenario", "empty" (a scenario with nothing under it), "other" (a ### that names no requirement), "fence" (opened, never closed); "" — legacy: only ends the block above
     name: str
     start: int
     end: int
     line: int  # 1-based
 
 
-def _masked(lines: list[str]) -> list[bool]:
-    """Which of ``lines`` belong to a fenced block, its fences too."""
-    mask, fence = [], ""
-    for line in lines:
+def _masked(lines: list[str]) -> tuple[list[bool], set[int]]:
+    """Which of ``lines`` belong to a fenced block, its fences too, and the numbers (from 0) of the lines that open a fence no line closes: those open no block."""
+    longest, closed_by = {"`": 0, "~": 0}, []  # per line: the longest closing fence of each kind after it — one pass back, so no opening is searched for in vain
+    for line in reversed(lines):
+        closed_by.append(dict(longest))
+        if closing := _CLOSING.match(line):
+            longest[closing[1][0]] = max(longest[closing[1][0]], len(closing[1]))
+    mask, fence, unclosed = [], "", set()
+    for number, (line, after) in enumerate(zip(lines, reversed(closed_by))):
         if fence:
             mask.append(True)
             if (closing := _CLOSING.match(line)) and closing[1].startswith(fence):
@@ -44,9 +50,12 @@ def _masked(lines: list[str]) -> list[bool]:
             continue
         opening = _FENCE.match(line)
         if opening and not (opening[1][0] == "`" and "`" in opening[2]):  # ```a``` is code in a line, no fence
-            fence = opening[1]
+            if after[opening[1][0]] >= len(opening[1]):
+                fence = opening[1]
+            else:
+                unclosed.add(number)
         mask.append(bool(fence))
-    return mask
+    return mask, unclosed
 
 
 def _title(text: str) -> str:
@@ -84,7 +93,8 @@ def headings(text: str, legacy: bool = False) -> list[Heading]:
     found: list[Heading] = []
     offset, section = 0, ""
     waiting: int | None = None  # the scenario nothing stands under yet
-    for number, (raw, line, fenced) in enumerate(zip(raws, lines, _masked(lines)), start=1):
+    mask, unclosed = _masked(lines)
+    for number, (raw, line, fenced) in enumerate(zip(raws, lines, mask), start=1):
         at = offset + (1 if number == 1 and raw.startswith(BOM) else 0)
         offset += len(raw) + 1
         if waiting is not None and line.strip():
@@ -94,7 +104,9 @@ def headings(text: str, legacy: bool = False) -> list[Heading]:
         if fenced:
             continue
         kind = name = ""
-        if match := _SECTION.match(line):
+        if number - 1 in unclosed:
+            kind, name = "fence", line.strip()
+        elif match := _SECTION.match(line):
             title = _title(match[1])
             kind, name = "section", _SECTIONS.get(title.casefold(), title)
             section = name
@@ -121,4 +133,4 @@ def renames(text: str, found: list[Heading], index: int, legacy: bool = False) -
     if legacy:
         return _LEGACY_PAIR.findall(body)
     lines = [line.rstrip("\r") for line in body.split("\n")]
-    return [(match[1], match[2].strip().removesuffix("`").strip()) for line, fenced in zip(lines, _masked(lines)) if not fenced and (match := _PAIR.match(line))]
+    return [(match[1], match[2].strip().removesuffix("`").strip()) for line, fenced in zip(lines, _masked(lines)[0]) if not fenced and (match := _PAIR.match(line))]

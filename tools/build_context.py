@@ -500,6 +500,7 @@ class RequirementConflict(ValueError):
 _OPENSPEC_PATH = re.compile(r"^openspec/(?:(specs)/(.+)|changes/([^/]+)/specs/(.+))/spec\.md$")
 OPENSPEC_PATH = _OPENSPEC_PATH  # a spec or a delta of OpenSpec (public: the other modules of the package do not take the private name)
 UNREAD = " — не прочитано: "  # the line of a file about its headings that are read neither as a requirement nor as a scenario
+UNCLOSED = "блок кода не закрыт, строки после него прочитаны как текст"  # in the same line of a file: a fence that nothing closes
 _OPENSPEC_CHANGE = re.compile(r"^openspec/changes/(?!archive/)([^/]+)/")
 
 
@@ -696,7 +697,9 @@ def _unread_line(path: str, found: list[tuple[int, str, str]]) -> str:
         if rows:
             more = f" и ещё {len(rows) - 5}" if len(rows) > 5 else ""
             said.append(f"{', '.join(rows[:5])}{more} ({note})")
-    return f"{path}:{found[0][0]}{UNREAD}{'; '.join(said)}"
+    head = UNREAD if said else " — "
+    said += [f"строка {line}: {UNCLOSED}" for line, kind, _heading in found if kind == "fence"][:1]  # the first: the lines after it are all read as text
+    return f"{path}:{found[0][0]}{head}{'; '.join(said)}"
 
 
 def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None = None, shown: int | None = None, legacy: bool = False) -> tuple[list[dict[str, Any]], list[str]]:
@@ -756,7 +759,7 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
                     for position in range(0, len(pairs), 2):
                         renames_found.append(((capability, pairs[position][1]), pairs[position + 1][1], path, entry["sha256"]))
                 continue
-            if heading.kind == "empty" or heading.kind == "other" and change and section in ("ADDED Requirements", "MODIFIED Requirements"):
+            if heading.kind in ("empty", "fence") or heading.kind == "other" and change and section in ("ADDED Requirements", "MODIFIED Requirements"):
                 unread.setdefault(path, []).append((heading.line, heading.kind, text[heading.start:heading.end]))
             if heading.kind != "requirement":
                 continue
@@ -862,10 +865,10 @@ def openspec_unmarked_areas(entries: list[dict[str, str]]) -> list[str]:
 
 def openspec_applied(entries: list[dict[str, str]]) -> tuple[dict[str, int], list[str]]:
     """By change, how many requirements its delta shows already written in the specification, and the lines of the REMOVED whose name the specification lacks,
-    of what is not read (``UNREAD``) and of the scope of a change only (whole files only); ``RequirementConflict`` when they do not compose."""
+    of what is not read (``UNREAD``, ``UNCLOSED``) and of the scope of a change only (whole files only); ``RequirementConflict`` when they do not compose."""
     applied: Counter[str] = Counter()
     warnings = _openspec_rows([row for row in entries if not row.get("section")], applied, SHOWN)[1]
-    return dict(applied), [line for line in warnings if " — REMOVED: " in line or UNREAD in line or line.startswith(SCOPE_HEADS)]
+    return dict(applied), [line for line in warnings if " — REMOVED: " in line or UNREAD in line or UNCLOSED in line or line.startswith(SCOPE_HEADS)]
 
 
 def openspec_gone_names(entries: list[dict[str, str]]) -> tuple[list[str], int]:

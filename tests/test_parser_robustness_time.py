@@ -797,7 +797,8 @@ import hashlib
 from tools.build_context import _openspec_rows
 from tools.openspec_headings import headings, renames
 n = 100_000
-texts = ["```\n" + "### Requirement: x\n" * (n // 20), "``` " + " " * n + "`", "`" * n + " x `", "~~~\n" * (n // 4), "```\n" + "`" * n + " x",
+texts = ["```x\n" * (n // 5), "".join("`" * k + "x\n" for k in range(440, 2, -1)) + "~~~x\n" * 5_000,  # fences nothing closes: each searched for once
+         "```\n" + "### Requirement: x\n" * (n // 20), "``` " + " " * n + "`", "`" * n + " x `", "~~~\n" * (n // 4), "```\n" + "`" * n + " x",
          "## a" + " " * n + "x", "## a " + "#" * n + "x", "###" + " " * n + "x", "#### Scenario:" + " " * n + "x", "#### a" + " #" * (n // 2), "#### Scenario:\n" * (n // 14),
          "## REMOVED Requirements\n- " + " " * n + "x", "## RENAMED Requirements\n- FROM:" + " " * n + "x", "## RENAMED Requirements\nFROM: `### Requirement: a" + " " * n + "x"]
 def entry(path, text):
