@@ -113,3 +113,13 @@ def test_the_files_of_a_choice_fit_under_the_longest_document_name() -> None:
     full = project / ".pilot-runs" / ("f" * 32) / "published" / f"{header_document_id(['docs/' + 'a' * 100 + '.md'], 'module')}.r1.zephyr-scale.csv"
     below = max(len(str(path)) - len(str(project)) for path in choice_files(SimpleNamespace(full=full)).values())
     assert below <= confined_output.LONGEST_BELOW_ROOT, below
+
+
+def test_the_second_file_of_a_repeat_fits_under_the_longest_document_name() -> None:
+    from tools.carry import new_only_name
+    from tools.model_inputs import header_document_id
+    from tools.zephyr_template_export import import_name
+
+    document = {"document_id": header_document_id(["docs/" + "a" * 100 + ".md"], "module"), "revision": 1}
+    path = Path(".pilot-runs") / ("f" * 32) / "published" / import_name(new_only_name(document, 999))
+    assert len(str(path)) + 1 <= confined_output.LONGEST_BELOW_ROOT, len(str(path)) + 1

@@ -17,7 +17,8 @@ from tests.test_verdict_per_case import _cross
 from tools import carry, run_facts, run_report
 
 FILE = "TCDOC-d.r2.zephyr-scale.csv"
-NEW_FILE = "TCDOC-d.r2.zephyr-scale.только-новые-1.csv"
+NEW_FILE = "TCDOC-d.r2.zephyr-scale.новые-1.csv"
+BEFORE_FILE = "TCDOC-d.r2.zephyr-scale.только-новые-1.csv"  # as a run made before v0.11 has it
 
 
 def _facts(**more: Any) -> dict[str, Any]:
@@ -150,7 +151,7 @@ def test_where_the_journal_of_the_earlier_run_does_not_say_when_it_ended_the_set
 
 def test_where_nothing_is_new_there_is_no_second_file_and_no_warning_of_two() -> None:
     text = _text(run_report._zephyr_lines(_facts(new_file=None, new_cases=0)))
-    assert "- Набор прошлого прогона (aaaaaaaa, 17.12.2026) уже загружен — новых кейсов нет, загружать нечего." in text and "Оба файла" not in text and "только-новые" not in text
+    assert "- Набор прошлого прогона (aaaaaaaa, 17.12.2026) уже загружен — новых кейсов нет, загружать нечего." in text and "Оба файла" not in text and "новые" not in text
 
 
 def test_the_cases_of_requirements_that_are_gone_are_for_the_archive() -> None:
@@ -309,14 +310,19 @@ def test_the_second_file_the_run_names_is_the_one_of_its_set_and_only_one(tmp_pa
     assert run_facts._new_only(project, root, "a", DOCUMENT, None) == (f".pilot-runs/run/published/{NEW_FILE}", 1)
 
 
+def test_the_second_file_of_a_run_made_before_is_found_under_its_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project, root = _published(tmp_path, monkeypatch, BEFORE_FILE)
+    assert run_facts._new_only(project, root, "a", DOCUMENT, None) == (f".pilot-runs/run/published/{BEFORE_FILE}", 1)
+
+
 def test_the_file_of_an_earlier_revision_in_the_folder_is_no_second_file_of_this_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    project, root = _published(tmp_path, monkeypatch, "TCDOC-d.r1.zephyr-scale.только-новые-2.csv", NEW_FILE)  # the folder holds what the earlier revisions wrote: the set of the accepted one is named
+    project, root = _published(tmp_path, monkeypatch, "TCDOC-d.r1.zephyr-scale.новые-2.csv", NEW_FILE)  # the folder holds what the earlier revisions wrote: the set of the accepted one is named
     assert run_facts._new_only(project, root, "a", DOCUMENT, None) == (f".pilot-runs/run/published/{NEW_FILE}", 1)
     assert run_facts._new_only(project, root, "a", {**DOCUMENT, "revision": 3}, None) == (None, 0)
 
 
 def test_two_second_files_of_one_set_are_none_that_is_told(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    project, root = _published(tmp_path, monkeypatch, NEW_FILE, "TCDOC-d.r2.zephyr-scale.только-новые-3.csv")  # a cut run and its repeat: the latest by its name is no knowledge
+    project, root = _published(tmp_path, monkeypatch, NEW_FILE, "TCDOC-d.r2.zephyr-scale.новые-3.csv")  # a cut run and its repeat: the latest by its name is no knowledge
     assert run_facts._new_only(project, root, "a", DOCUMENT, None) == (None, 0)
 
 
@@ -333,7 +339,7 @@ def test_finish_of_a_run_that_carries_nothing_keeps_its_bytes() -> None:
 # ---- the second file -------------------------------------------------------------------------------------------------------------------------------
 
 def test_the_second_file_is_named_by_the_set_and_the_number_of_its_cases() -> None:
-    assert carry.new_only_name({"document_id": "TCDOC-d", "revision": 2}, 4) == "TCDOC-d.r2.zephyr-scale.только-новые-4.csv"
+    assert carry.new_only_name({"document_id": "TCDOC-d", "revision": 2}, 4) == "TCDOC-d.r2.zephyr-scale.новые-4.csv"
 
 
 def _two_cases() -> dict[str, Any]:

@@ -19,7 +19,7 @@ from tests.test_carry_flow import _accepted_by_review, _all_carried, _answered, 
 from tests.test_zephyr_template import _template_bytes
 from tools import run_pipeline, run_report, zephyr_template_export
 
-FILE = re.compile(r"[\w.\-]+?\.zephyr-(?:scale|import)(?:\.только-новые-\d+)?\.csv")
+FILE = re.compile(r"[\w.\-]+?\.zephyr-(?:scale|import)(?:\.новые-\d+)?\.csv")
 KINDS = ("first", "repeat", "empty", "whole")
 STATES = ("none", "set", "built")
 PLACES = ("summary", "files", "todo", "page")
@@ -112,7 +112,7 @@ def walked(request: pytest.FixtureRequest, pack: Path, tmp_path_factory: pytest.
 def _expected(root: Path, state: str) -> dict[str, str | None]:
     """The names of the file of the whole set and of the file of the cases written anew that the state says to load: the file the export wrote where there is no template, the file by it where there is."""
     [scale] = [path.name for path in (root / "published").glob("*.zephyr-scale.csv")]
-    second = next((path.name for path in (root / "published").glob("*.zephyr-scale.только-новые-*.csv")), None)
+    second = next((path.name for path in (root / "published").glob("*.zephyr-scale.новые-*.csv")), None)
     return {"W": scale if state == "none" else scale.replace(".zephyr-scale.", ".zephyr-import."),
             "N": None if second is None else second if state == "none" else second.replace(".zephyr-scale.", ".zephyr-import."),
             "scale": scale, "new_scale": second}
@@ -172,7 +172,7 @@ def test_the_second_file_by_the_template_holds_the_rows_the_whole_file_has_for_t
     kind, _project, root, _said = walked
     if kind != "repeat":
         pytest.skip("only a repeat that wrote cases anew has a second file")
-    whole, second = (next((root / "published").glob(pattern)) for pattern in ("*.zephyr-import.csv", "*.zephyr-import.только-новые-*.csv"))
+    whole, second = (next((root / "published").glob(pattern)) for pattern in ("*.zephyr-import.csv", "*.zephyr-import.новые-*.csv"))
     only, everything = _cases(second), _cases(whole)
     assert only and len(only) < len(everything)
     assert all(case in everything for case in only)  # the fields of the template, «Автоматизирован», the steps: the rows the whole file has for them
@@ -197,7 +197,7 @@ def test_the_export_of_a_repeat_says_where_the_second_file_is_and_how_many_rows(
     if kind != "repeat":
         pytest.skip("only a repeat that wrote cases anew has a second file")
     made = _export(project, root)
-    second = next((root / "published").glob("*.zephyr-import.только-новые-*.csv"))
+    second = next((root / "published").glob("*.zephyr-import.новые-*.csv"))
     assert Path(made["new_output"]) == second and made["new_rows"] == len(_cases(second)) + sum(len(case) - 1 for case in _cases(second)) and "new_not_built" not in made
     assert json.loads((root / "zephyr-import.json").read_text(encoding="utf-8"))["new_output"] == str(second)
     assert Path(made["zephyr_file"]["new_file"]).name == second.name  # the line of the export is the line of status
@@ -208,7 +208,7 @@ def test_the_state_is_built_only_while_both_files_by_the_template_are_there(walk
     kind, project, root, _said = walked
     if kind != "repeat":
         pytest.skip("only a repeat that wrote cases anew has a second file")
-    second = next((root / "published").glob("*.zephyr-import.только-новые-*.csv"))
+    second = next((root / "published").glob("*.zephyr-import.новые-*.csv"))
     kept = second.read_bytes()
     try:
         second.unlink()
@@ -219,12 +219,31 @@ def test_the_state_is_built_only_while_both_files_by_the_template_are_there(walk
     assert _status(project, root)["zephyr_file"]["state"] == "built"
 
 
+def test_the_second_file_of_a_run_made_before_is_built_and_named_under_its_name(walked: tuple) -> None:
+    kind, project, root, _said = walked
+    if kind != "repeat":
+        pytest.skip("only a repeat that wrote cases anew has a second file")
+    scale, built = (next((root / "published").glob(pattern)) for pattern in ("*.zephyr-scale.новые-*.csv", "*.zephyr-import.новые-*.csv"))
+    former = scale.with_name(scale.name.replace(".новые-", ".только-новые-"))  # the name of the versions before v0.11
+    twin = former.name.replace(".zephyr-scale.", ".zephyr-import.")
+    scale.rename(former)
+    built.unlink()
+    try:
+        assert Path(_export(project, root)["new_output"]).name == twin
+        status = _status(project, root)
+        assert Path(status["zephyr_file"]["new_import_file"]).name == twin and twin in _places(project, root, status)["todo"], status
+    finally:
+        former.rename(scale)
+        former.with_name(twin).unlink(missing_ok=True)
+        _export(project, root)
+
+
 def test_a_second_file_that_is_not_the_one_the_package_wrote_is_not_made_into_a_file_by_the_template(walked: tuple) -> None:
     kind, project, root, _said = walked
     if kind != "repeat":
         pytest.skip("only a repeat that wrote cases anew has a second file")
-    scale = next((root / "published").glob("*.zephyr-scale.только-новые-*.csv"))
-    kept, built = scale.read_bytes(), next((root / "published").glob("*.zephyr-import.только-новые-*.csv"))
+    scale = next((root / "published").glob("*.zephyr-scale.новые-*.csv"))
+    kept, built = scale.read_bytes(), next((root / "published").glob("*.zephyr-import.новые-*.csv"))
     try:
         built.unlink()
         scale.write_bytes(kept + b"\r\nplanted,row\r\n")

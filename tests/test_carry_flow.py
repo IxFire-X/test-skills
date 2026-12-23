@@ -325,7 +325,7 @@ def test_the_report_of_a_repeat_says_what_was_carried(source: dict, repeated: di
     lines = run_report.render_markdown(report).splitlines()
     assert line in lines
     published = repeated["run_root"] / "published"
-    full, new = (next(published.glob(pattern)).name for pattern in ("*.zephyr-scale.csv", "*.zephyr-scale.только-новые-*.csv"))
+    full, new = (next(published.glob(pattern)).name for pattern in ("*.zephyr-scale.csv", "*.zephyr-scale.новые-*.csv"))
     earlier = next((source["run_root"] / "published").glob("*.html")).name  # the document of cases of the earlier run: the numbers «прошлого набора» are its numbers
     time = next(index for index, row in enumerate(lines) if row.startswith("Время: "))
     assert lines.index("## Итог") < lines.index("## Что делать в Zephyr") < lines.index("## Подробнее о повторе") < lines.index("## О прогоне") < time < lines.index("- Профиль: cases-only-v1")  # the thing to do first, the story after, the facts of the run last: «Гарантия» and «Время» are under «О прогоне»
@@ -377,10 +377,10 @@ def test_the_second_file_holds_what_was_written_anew_and_finish_names_it(pack: P
     root, attempt_id = _answered(pack, source)
     _accepted_by_review(pack, root, attempt_id)
     published = root / "published"
-    full, new = (next(published.glob(pattern)) for pattern in ("*.zephyr-scale.csv", "*.zephyr-scale.только-новые-*.csv"))
+    full, new = (next(published.glob(pattern)) for pattern in ("*.zephyr-scale.csv", "*.zephyr-scale.новые-*.csv"))
     rows, only = (list(csv.reader(io.StringIO(path.read_bytes().decode("utf-8-sig")))) for path in (full, new))
     title = next(case["title"] for case in read_effective_canonical(root, attempt_id)["document"]["test_cases"] if case["case_id"] == "TC-B1-0002")
-    assert new.name.endswith(".только-новые-1.csv") and [row[1] for row in only[1:] if row[1]] == [title] and title in [row[1] for row in rows]  # the head and the one case written anew
+    assert new.name.endswith(".новые-1.csv") and [row[1] for row in only[1:] if row[1]] == [title] and title in [row[1] for row in rows]  # the head and the one case written anew
     _code, finished = flows._cli(pack, "tools.run_pipeline", "finish", "--project", str(source["project"]), "--run", root.name)  # the exit code of a run of cases is not zero: nothing is verified by execution
     new_path, full_path = (path.relative_to(source["project"]).as_posix() for path in (new, full))
     assert finished["human_summary"] == (f"Кейсы приняты (3 из 3). В Zephyr: набор прошлого прогона ({_earlier(source)}) уже там — грузите {new_path} (1 кейс); не загружали — "
@@ -400,7 +400,7 @@ def test_a_repeat_that_drops_a_requirement_says_what_changed_and_how_to_load_the
     assert "- Написано заново: ничего. Удалены требования: REQ-3." in lines, lines
     assert f"- Набор прошлого прогона ({_earlier(source)}) уже загружен — новых кейсов нет, загружать нечего." in lines
     assert "- Уберите в архив: ТК-3 прошлого набора — его требования в документе больше нет." in lines
-    assert not [row for row in lines if "только-новые" in row or "Оба файла" in row] and not list((root / "published").glob("*только-новые*"))  # nothing is new: no second file
+    assert not [row for row in lines if ".новые-" in row or "Оба файла" in row] and not list((root / "published").glob("*.новые-*"))  # nothing is new: no second file
     _code, finished = flows._cli(pack, "tools.run_pipeline", "finish", "--project", str(source["project"]), "--run", root.name)
     assert "новых кейсов нет" not in finished["human_summary"] and "Файл всего набора: " in finished["human_summary"] and "раздел „Что делать в Zephyr“" in finished["human_summary"], finished  # finish does not count what is new: the report does
 

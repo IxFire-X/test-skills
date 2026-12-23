@@ -56,8 +56,8 @@ def test_a_built_file_is_the_file_to_load_and_the_scale_file_is_not_named() -> N
     assert CSV not in _said(PARTIAL, BUILT) and f"{IMPORT} (поля — из шаблона zephyr/stubs.csv), отклонённые — p/x.REJECTED-CASES.html." in _said(PARTIAL, BUILT)
 
 
-SECOND = ("p/x.zephyr-scale.только-новые-3.csv", 3)
-NEW_SCALE, NEW_IMPORT = SECOND[0], "p/x.zephyr-import.только-новые-3.csv"
+SECOND = ("p/x.zephyr-scale.новые-3.csv", 3)
+NEW_SCALE, NEW_IMPORT = SECOND[0], "p/x.zephyr-import.новые-3.csv"
 TWO = ("В Zephyr: набор прошлого прогона (a, 17.12.2026) уже там — грузите {new} (3 кейса); не загружали — загрузите весь набор этого прогона: {whole}. Оба файла сразу не грузите: будут дубли.")
 
 

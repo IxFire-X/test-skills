@@ -15,7 +15,7 @@ from tests.test_carry_flow import pack  # noqa: F401  (the fixture of the flow, 
 from tests.test_zephyr_what_to_load import KINDS, PLACES, STATES, _built_run, _page_lines, _section, _settings
 from tools import run_pipeline, run_report, zephyr_template_export
 
-NAMED = re.compile(r"[\w.\-]+?\.zephyr-(?:scale|import)(?:\.только-новые-\d+|\.выбор(?:-нов)?)?\.csv")
+NAMED = re.compile(r"[\w.\-]+?\.zephyr-(?:scale|import)(?:\.новые-\d+|\.выбор(?:-нов)?)?\.csv")
 
 
 def _json(main, *argv: str) -> dict:

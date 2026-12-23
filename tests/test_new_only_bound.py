@@ -16,7 +16,7 @@ DIGEST = "sha256:" + "a" * 64
 
 
 def _second(run: dict) -> Path:
-    return next((run["run_root"] / "published").glob("*.zephyr-scale.только-новые-*.csv"))
+    return next((run["run_root"] / "published").glob("*.zephyr-scale.новые-*.csv"))
 
 
 def _sha(data: bytes) -> str:
