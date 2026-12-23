@@ -24,6 +24,7 @@ PASSED = {
     "braces-json": ("app.json", '{"password": "{{ env.password }}"}'),
     "braces-code": ("src/a.py", 'password = "{{ db_password }}"'),
 }
+_TAIL = "9f8e" + "7d6c" + "5b4a"  # invented
 STAYED = {
     "type-unclosed": ("docs/t.md", "password: Winter(2024"),
     "type-six-digits": ("docs/t.md", "password: VARCHAR(123456)"),
@@ -42,6 +43,13 @@ STAYED = {
     "braces-filter": ("app.yml", "password: \"{{ x | default('Qw3rtyZx9') }}\"\n"),
     "braces-tail": ("app.yml", 'password: "{{ x }}Qw3rtyZx9"\n'),
     "braces-code-tail": ("src/a.py", 'password = "{{ x }}-Qw3rtyZx9"'),
+    # a tail of digits or capitals is no address of lower case letters (security review of wave 1, H1)
+    "route-hex-after-dash": ("src/A.java", 'String token = "/hooks/deploy-' + _TAIL + '";'),
+    "route-hex-after-underscore": ("docs/t.md", "password: /hooks/a_" + _TAIL),
+    "route-capitals-in-name": ("src/A.java", 'String token = "/x/:Sup3r' + 'S3cret";'),
+    "route-digits-in-braces": ("src/A.java", 'String token = "/x/{Id' + _TAIL + '}";'),
+    "route-long-version": ("src/A.java", 'String token = "/x/v48151' + '62342";'),
+    "route-uuid": ("src/A.java", 'String token = "/abcdefab-1234-4abc-8def-' + _TAIL + '/in";'),
 }
 
 
