@@ -190,7 +190,7 @@ def test_keep_all_removes_only_own_unchanged_files(run: dict) -> None:
     other.write_text("mine", encoding="utf-8")
     code, said = _select(run, "--keep-all", "--yes")
     assert code == 0 and said["written"] is True, said
-    assert not (root / "selection.json").exists() and not list((root / "published").glob("*.выбор*")) and other.read_text(encoding="utf-8") == "mine"
+    assert json.loads((root / "selection.json").read_bytes())["dropped"] == [] and not list((root / "published").glob("*.выбор*")) and other.read_text(encoding="utf-8") == "mine"
 
 
 def test_keep_all_leaves_a_hand_changed_file_and_names_it(run: dict) -> None:
@@ -298,7 +298,7 @@ def test_settings_that_do_not_read_still_say_the_choice(run: dict) -> None:
 
 
 def test_a_file_of_the_person_where_no_second_file_is_written_does_not_stop_the_choice(run: dict) -> None:
-    other = _csv(run).with_name(_csv(run).name.removesuffix(".csv") + ".выбор-новые.csv")
+    other = _csv(run).with_name(_csv(run).name.removesuffix(".csv") + ".выбор-нов.csv")
     other.write_text("mine", encoding="utf-8")
     code, said = _select(run, "--drop", "1", "--yes")
     assert code == 0 and said["written"] and other.read_text(encoding="utf-8") == "mine", said

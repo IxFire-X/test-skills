@@ -1,7 +1,7 @@
 """v0.11 В1, review of the lead: the files of a choice stay the package's own across «keep all», a second choice, a held file and a write cut short (items 1, 2, 7);
 the line of the whole set is «keep all» (3); the report is written again after a choice (4); the assembly of the sections takes the file of the choice (5); the words of a
 repeat stay beside the words of a choice (6); a choice that does not carry is said, and a re-saved CSV of the source does not lose it (8).  The cases differ here.
-Seams of the first wave: a write that fails says why, held open or not; a moved project offers no command of a choice."""
+Seams of the first wave: a write that fails says why, held open or not; a moved project offers no command of a choice; a run that carries nothing says the choice left behind."""
 from __future__ import annotations
 
 import contextlib
@@ -14,12 +14,16 @@ from pathlib import Path
 
 import pytest
 
+from tests import test_carry_flow as carry_flow
 from tests import test_profile_flows as flows
 from tests.helpers_canon import refresh_digest
+from tests.helpers_run import published_plan_of
+from tests.test_batch_assembly import _fragment
 from tests.test_carry_flow import _accepted_by_review, _all_carried, _answered, pack  # noqa: F401  (the fixture of the flow, taken by its name)
 from tests.test_zephyr_template import _template_bytes
 from tests.test_zephyr_what_to_load import _settings
 from tools import assemble_sections, confined_output, run_facts, run_pipeline, run_report, zephyr_template_export
+from tools.pilot_state import read_context_selection
 from tools.selection_line import line_code
 
 
@@ -88,6 +92,12 @@ def _titles(path: Path) -> set[str]:
     return {f"Проверка {number}" for number in (1, 2, 3) if f"Проверка {number}" in text}
 
 
+def _turned_off(run: dict) -> bool:
+    """The record holds no case and no source: what «keep all» leaves."""
+    record = json.loads((run["run_root"] / "selection.json").read_bytes())
+    return record["dropped"] == [] and record["source"] is None
+
+
 def _twin(run: dict) -> Path:
     [path] = (run["run_root"] / "published").glob("*.zephyr-import.выбор.csv")
     return path
@@ -97,7 +107,7 @@ def test_keeping_all_leaves_no_file_of_the_choice(templated: dict) -> None:
     _select(templated, "--drop", "1", "--yes")
     assert _twin(templated).is_file()
     _code, said = _select(templated, "--keep-all", "--yes")
-    assert said["written"] and not _chosen(templated) and not (templated["run_root"] / "selection.json").exists(), (said, _chosen(templated))
+    assert said["written"] and not _chosen(templated) and _turned_off(templated), (said, _chosen(templated))
 
 
 def test_a_new_choice_after_keeping_all_is_built_by_the_template(templated: dict) -> None:
@@ -145,7 +155,7 @@ def test_a_file_held_open_keeps_the_choice_and_a_repeat_finishes_it(templated: d
         busy_code, busy = _select(templated, "--drop", "2", "--yes")
         assert (busy_code, busy["code"]) == (2, "SELECTION_FILE_BUSY"), busy
     code, said = _select(templated, "--keep-all", "--yes")
-    assert said["written"] and not _chosen(templated) and not (templated["run_root"] / "selection.json").exists(), said
+    assert said["written"] and not _chosen(templated) and _turned_off(templated), said
 
 
 @pytest.mark.skipif(os.name != "nt", reason="a file held open cannot be removed or replaced on Windows only")
@@ -188,7 +198,7 @@ def test_a_choice_cut_short_is_cleaned_by_keeping_all(run: dict, monkeypatch: py
         _cut_before_the_record(patched, run["run_root"])
         assert _select(run, "--drop", "1", "--yes")[0] == 2
     _code, said = _select(run, "--keep-all", "--yes")
-    assert said["written"] and not _chosen(run) and not (run["run_root"] / "selection.json").exists(), said
+    assert said["written"] and not _chosen(run) and _turned_off(run), said
 
 
 def _page(run: dict) -> dict:
@@ -249,14 +259,14 @@ def test_the_assembly_refuses_a_choice_that_does_not_read(run: dict) -> None:
 
 def _summary(*, new_only: tuple[str | None, int] | None, whole_taken: bool, new: bool) -> str:
     choice = {"state": "applied", "words": "Как в прошлый раз, сняты: ТК-1.", "carried": True, "kept": 2, "total": 3, "new": int(new), "new_file": "n.csv" if new else None}
-    zephyr = {"state": "built", "template": "t.csv", "file": "p/x.zephyr-import.выбор.csv", **({"new_file": "p/x.zephyr-import.выбор-новые.csv"} if new else {}), "choice": choice}
+    zephyr = {"state": "built", "template": "t.csv", "file": "p/x.zephyr-import.выбор.csv", **({"new_file": "p/x.zephyr-import.выбор-нов.csv"} if new else {}), "choice": choice}
     acceptance = {"generated": 3, "accepted": 3, "outcome": "ACCEPTED_WHOLE"}
     return run_facts.human_summary(acceptance, "p/x.zephyr-scale.csv", True, new_only, "abcd1234, 01.01.2026", zephyr, whole_taken)
 
 
 def test_a_repeat_with_a_choice_keeps_the_words_of_both_files() -> None:
     said = _summary(new_only=("p/y.csv", 2), whole_taken=False, new=True)
-    assert "ТК-1" in said and "уже там" in said and "Оба файла сразу не грузите" in said and "x.zephyr-import.выбор-новые.csv" in said, said
+    assert "ТК-1" in said and "уже там" in said and "Оба файла сразу не грузите" in said and "x.zephyr-import.выбор-нов.csv" in said, said
     none_left = _summary(new_only=("p/y.csv", 2), whole_taken=False, new=False)
     assert "новых кейсов в файле нет" in none_left and "y.csv" not in none_left, none_left
 
@@ -372,3 +382,64 @@ def test_status_and_report_of_a_moved_project_offer_no_command_of_a_choice(moved
         (moved["run_root"] / "selection.json").write_bytes(b"not a record")
     text = _told(moved)
     assert "в новом прогоне" in text and not any(words in text for words in ("верни все кейсы", "ыберите кейсы заново", "назовите кейсы")), text
+
+
+def _anew(pack: Path, source: dict) -> tuple[str, str]:  # noqa: F811  (the fixture of the flow)
+    """A new run on a document of the project of *source* that carries nothing: its plan is asked without --reuse-from, the model writes every batch; finished."""
+    root, attempt_id = carry_flow._repeat(pack, source, carry_flow._lines(2))
+    _code, asked = carry_flow._prepare(pack, root, "plan")
+    flows._put(Path(asked["result"]["answer_slot"]), {"subject": "Фикстура"})
+    _code, planned = flows._api(pack, "submit", "--run-root", str(root), "--stage", "plan")
+    assert planned["status"] == "ok", planned
+    plan = published_plan_of(root, attempt_id)
+    context = read_context_selection(root, attempt_id, plan["batches"][0]["context_receipt_digest"])
+    (root / "tmp").mkdir(exist_ok=True)
+    fragments = [flows._put(root / "tmp" / f"fragment-{index}.json", _fragment(plan, context, index)) for index in range(len(plan["batches"]))]
+    flows._cases_to_effective(pack, {"run_root": root, "attempt_id": attempt_id, "project": source["project"], "tmp": root / "tmp",
+                                     "plan": flows._put(root / "tmp" / "plan.json", plan), "fragments": fragments})
+    return _finished(source["project"], root)
+
+
+@pytest.mark.parametrize("folder", ["the same folder", "a moved project"])
+def test_a_run_that_carries_nothing_says_the_choice_left_behind(pack: Path, tmp_path_factory: pytest.TempPathFactory, folder: str) -> None:  # noqa: F811  (the fixture of the flow)
+    source = _source(pack, tmp_path_factory.mktemp("refused"), "1")
+    if folder == "a moved project":
+        moved_to = tmp_path_factory.mktemp("elsewhere") / "project"
+        shutil.copytree(source["project"], moved_to)
+        source = {"project": moved_to, "run_root": moved_to / ".pilot-runs" / source["run_root"].name}
+    said, report = _anew(pack, source)
+    words = f"Выбор прошлого прогона ({source['run_root'].name[:8]}) в этот набор не перенесён"
+    [first] = [line for line in report.splitlines()[1:] if line][:1]
+    assert said.startswith(words) and first.startswith(words), (said, first)
+
+
+def test_a_choice_left_behind_is_told_by_the_run_after_next(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
+    source = _source(pack, tmp_path_factory.mktemp("twice"), "1")
+    _anew(pack, source)  # its record only says that the choice did not carry
+    said, _report = _anew(pack, source)
+    assert said.startswith(f"Выбор прошлого прогона ({source['run_root'].name[:8]})"), said
+
+
+def test_a_choice_of_another_document_is_not_told(pack: Path, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811  (the fixture of the flow)
+    source = _source(pack, tmp_path_factory.mktemp("another"), "1")
+    monkeypatch.setattr(carry_flow, "DOCUMENT", "docs/other.md")
+    said, report = _anew(pack, source)
+    assert "Выбор прошлого прогона" not in said + report, said
+
+
+def test_a_choice_turned_off_is_not_told(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
+    source = _source(pack, tmp_path_factory.mktemp("off"), "1")
+    _select(source, "--keep-all", "--yes")
+    said, report = _anew(pack, source)
+    assert "Выбор прошлого прогона" not in said + report, said
+
+
+def test_a_choice_turned_off_in_a_repeat_hides_the_older_one(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
+    source = _source(pack, tmp_path_factory.mktemp("repeat-off"), "1")
+    root, attempt_id = _all_carried(pack, source)
+    _accepted_by_review(pack, root, attempt_id)
+    said, _report = _finished(source["project"], root)
+    assert said.startswith("Как в прошлый раз"), said
+    _select({"project": source["project"], "run_root": root}, "--keep-all", "--yes")
+    said, report = _anew(pack, source)
+    assert "Выбор прошлого прогона" not in said + report, said

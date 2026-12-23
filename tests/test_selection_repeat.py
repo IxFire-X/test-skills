@@ -103,7 +103,7 @@ def test_a_repeat_chosen_again_replaces_what_was_carried(pack: Path, tmp_path_fa
     _accepted_by_review(pack, root, attempt_id)
     _command("finish", "--project", str(source["project"]), "--run", root.name)
     said = _command("select", "--project", str(source["project"]), "--run", root.name, "--keep-all", "--yes")
-    assert said["written"] and not (root / "selection.json").exists(), said
+    assert said["written"] and json.loads((root / "selection.json").read_bytes())["dropped"] == [], said
 
 
 def test_finish_of_a_repeat_builds_the_file_of_the_choice_by_the_template(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
