@@ -1,0 +1,186 @@
+"""v0.11 В11: what a tester cannot do from the words of a case alone — which of two records of one name, and how to do what only a project action does (№ 160).
+Only the files of a set marked ``setup_shown`` and not of mode B; the page keeps its bytes."""
+from __future__ import annotations
+
+import copy
+import csv
+import io
+from typing import Any
+
+import pytest
+
+from tests.test_request_block import _arg, _in
+from tests.test_setup_canon import with_setup
+from tools.case_projections import DEFAULT_PROFILE as PROFILE, render_html_preview_validated, render_markdown_validated, render_zephyr_csv_validated
+from tools.carry import new_only_csv
+
+LINE = "Записи созданы."
+SHOWN = {"setup_shown": True}
+BOOK = "POST /appointments; appointment_id — поле id"
+
+
+def _capability(action: str, *provenance: str) -> dict[str, Any]:
+    return {"capability_id": "CAP-B1-" + action, "action": action, "adapter": "junit5", "arguments": [], "results": [], "provenance": list(provenance)}
+
+
+def _prepare(number: int, action: str, *outputs: str, line: int = 0) -> dict[str, Any]:
+    return {"setup_id": f"SETUP-B1-002-{number:02d}", "display_order": number, "precondition_index": line,
+            "operation": {"kind": "project_action", "capability_id": "CAP-B1-" + action}, "inputs": [],
+            "outputs": [{"display_order": position, "output_id": name, "semantic_type": {"kind": "json", "type": "integer"}, "source": {"kind": "project_result", "name": name}}
+                        for position, name in enumerate(outputs, 1)]}
+
+
+def _document(setup: list[dict[str, Any]], *capabilities: dict[str, Any], lines: tuple[str, ...] = (LINE,)) -> dict[str, Any]:
+    """The example with one case whose own preconditions are prepared by *setup*."""
+    document = with_setup()
+    case = document["test_cases"][1]
+    case["preconditions"], case["setup"] = list(lines), setup
+    document["operation_capabilities"] += capabilities
+    return document
+
+
+def _asks(document: dict[str, Any], *setup_numbers: int) -> None:
+    """The first step takes ``appointment_id`` of each of the setups *setup_numbers* in its address."""
+    step = document["test_cases"][1]["steps"][0]
+    names = [f"a{position}" for position in range(len(setup_numbers))]
+    step["operation"] = {"kind": "http", "binding_profile": "http-binding-v1", "method": "GET", "path": "/x/" + "/".join("{" + name + "}" for name in names),
+                         "base_url_source": {"kind": "environment", "name": "URL", "provenance": ["README"]}}
+    step["inputs"] = [_in(position, {"location": "path", "name": name}, {"kind": "setup_output", "setup_id": f"SETUP-B1-002-{number:02d}", "output_id": "appointment_id"}, "integer")
+                      for position, (name, number) in enumerate(zip(names, setup_numbers), 1)]
+
+
+def _md(document: dict[str, Any], extras: dict[str, Any] = SHOWN) -> str:
+    return render_markdown_validated(document, PROFILE, extras).payload.decode("utf-8")
+
+
+def _rows(document: dict[str, Any], **marks: bool) -> list[dict[str, str]]:
+    """The rows of case 2 of the CSV."""
+    data = render_zephyr_csv_validated(document, PROFILE, None, **{"setup_shown": True, **marks}).payload.decode("utf-8-sig")
+    rows = list(csv.DictReader(io.StringIO(data, newline="")))
+    return rows[[number for number, row in enumerate(rows) if row["Name"]][1]:]
+
+
+def _cell(document: dict[str, Any]) -> str:
+    return _rows(document)[0]["Precondition"]
+
+
+def _two_books() -> dict[str, Any]:
+    document = _document([_prepare(1, "book", "appointment_id"), _prepare(2, "book", "appointment_id")], _capability("book", BOOK))
+    _asks(document, 1, 2)
+    return document
+
+
+def test_two_records_of_one_name_are_numbered() -> None:
+    text = _md(_two_books())
+    assert "\\<appointment_id 1 из 2, из подготовки к предусловию 1>" in text and "\\<appointment_id 2 из 2, из подготовки к предусловию 1>" in text
+
+
+def test_two_records_are_two_variables() -> None:
+    data = _rows(_two_books())[0]["Test Script (Step-by-Step) - Test Data"]
+    assert "/x/{{appointment_id_1}}/{{appointment_id_2}}'" in data and "{{appointment_id_2}} — appointment_id 2 из 2, из подготовки к предусловию 1" in data
+
+
+def test_one_record_keeps_its_words() -> None:
+    document = _document([_prepare(1, "book", "appointment_id")], _capability("book", BOOK))
+    _asks(document, 1)
+    assert "\\<appointment_id из подготовки к предусловию 1>" in _md(document)
+
+
+def test_a_project_action_says_how_it_is_done() -> None:
+    document = _document([_prepare(1, "book", "appointment_id")], _capability("book", BOOK))
+    line = LINE + f" Как подготовить: book: {BOOK}."
+    assert _cell(document) == line and "Как подготовить: book: POST /appointments; appointment\\_id" in _md(document)
+
+
+def test_a_line_without_a_full_stop_gets_one_before_how() -> None:
+    document = _document([_prepare(1, "book")], _capability("book", BOOK), lines=("Запись есть",))
+    assert _cell(document) == f"Запись есть. Как подготовить: book: {BOOK}."
+
+
+def test_an_action_is_described_once_and_the_second_record_is_still_named() -> None:
+    assert _cell(_two_books()) == LINE + f" Как подготовить: book (appointment_id 1 из 2): {BOOK}; book (appointment_id 2 из 2) — так же."
+
+
+def test_an_action_of_an_earlier_line_is_not_described_again() -> None:
+    document = _document([_prepare(1, "book"), _prepare(2, "book", line=1)], _capability("book", BOOK), lines=("Первая.", "Вторая."))
+    assert _cell(document) == f"Первая. Как подготовить: book: {BOOK}.\nВторая."
+
+
+@pytest.mark.parametrize(("provenance", "words"), [
+    ("src/a/VisitService.java:33-37 — только через хранилище", "только через хранилище"),
+    ("запись через хранилище — src/article.service.ts:25-57", "запись через хранилище"),
+    ("AppointmentRepository.java:30 и Appointment.java:43-93 — save напрямую", "save напрямую"),
+    ("корень (src/flask/scaffold.py:95-96) временный", "корень временный"),
+    ("изоляция как в tests/conftest.py:90-105 (каталог)", "изоляция (каталог)"),
+    ("backend/app/crud.py:83-105; backend/app/models.py:69-72 — счётчик ошибок", "счётчик ошибок"),
+    ("src/main/resources/openapi.yml — GET /owners", "GET /owners"),
+], ids=["ahead", "behind", "two", "aside", "as-in", "list", "no-lines"])
+def test_a_place_of_the_code_is_left_out(provenance: str, words: str) -> None:
+    assert _cell(_document([_prepare(1, "seed")], _capability("seed", provenance))) == f"{LINE} Как подготовить: seed: {words}."
+
+
+@pytest.mark.parametrize("provenance", ["src/main/resources/openapi.yml: listPetTypes, addPetToOwner", "openspec/specs/spec.md:21-22"])
+def test_places_alone_say_nothing(provenance: str) -> None:
+    assert _cell(_document([_prepare(1, "seed")], _capability("seed", provenance))) == LINE
+
+
+def test_a_long_action_is_cut() -> None:
+    cell = _cell(_document([_prepare(1, "seed")], _capability("seed", "ж" * 400)))
+    assert cell == f"{LINE} Как подготовить: seed: {'ж' * 300}…"
+
+
+def test_a_line_of_many_actions_counts_what_did_not_fit() -> None:
+    capabilities = [_capability(f"seed{number}", "ж" * 280) for number in range(5)]
+    cell = _cell(_document([_prepare(number + 1, f"seed{number}") for number in range(5)], *capabilities))
+    assert cell.endswith(" … ещё 2 действия.") and len(cell) < 1100
+
+
+@pytest.mark.parametrize("secret", ["пароль: Qw" + "erty123!", "postgres://u:Qw" + "erty123!@host/db"])
+def test_a_password_in_the_words_of_an_action_is_in_no_file(secret: str) -> None:
+    document = _document([_prepare(1, "seed")], _capability("seed", "вход администратора, " + secret))
+    for text in (_md(document), _cell(document)):
+        assert "erty123" not in text
+
+
+def _counting(action_text: str) -> dict[str, Any]:
+    document = _document([], _capability("count", "items.py:43-71 — подсчёт в хранилище"))
+    step = document["test_cases"][1]["steps"][0]
+    step["action"], step["test_data"] = action_text, "user_id из шага"
+    step["operation"], step["inputs"] = {"kind": "project_action", "capability_id": "CAP-B1-count"}, []
+    return document
+
+
+def test_a_step_whose_words_name_no_request_says_how() -> None:
+    document = _counting("Подсчитать записи")
+    how = "Как выполнить: count: подсчёт в хранилище."
+    assert _rows(document)[0]["Test Script (Step-by-Step) - Test Data"] == "user_id из шага\n\n" + how
+    assert how.replace("_", "\\_") in _md(document)
+
+
+def test_a_step_that_names_its_request_takes_none() -> None:
+    assert "Как выполнить" not in _md(_counting("Отправить GET /items/"))
+
+
+def test_mode_b_and_an_old_set_keep_their_words() -> None:
+    document = _two_books()
+    mode_b = {**SHOWN, "setup_by_autotest": True}
+    for text in (_md(document, mode_b), _md(document, {}), str(_rows(document, mode_b=True)), str(_rows(document, setup_shown=False))):
+        assert "Как " not in text and " из 2" not in text
+
+
+def test_the_page_keeps_its_words() -> None:
+    page = render_html_preview_validated(_two_books(), PROFILE, SHOWN).payload.decode("utf-8")
+    assert "Как " not in page and " из 2" not in page
+
+
+def test_a_case_with_a_key_of_zephyr_is_the_persons() -> None:
+    document = _two_books()
+    document["test_cases"][1]["management"]["external_keys"] = {"zephyr_scale": "QA-T1"}
+    assert "Как " not in str(_rows(document)) and " из 2" not in str(_rows(document))
+
+
+def test_the_second_file_of_mode_b_says_nothing_new() -> None:
+    document = _two_books()
+    ids = [case["case_id"] for case in document["test_cases"]]
+    assert "Как подготовить" in new_only_csv(document, ids, PROFILE, None, True).decode("utf-8-sig")
+    assert "Как подготовить" not in new_only_csv(document, ids, PROFILE, None, True, mode_b=True).decode("utf-8-sig")
