@@ -216,6 +216,18 @@ def _restored_words(rows: Sequence[Sequence[Any]]) -> str:
     return f" Кейсы из вашего CSV остались в файле прежним текстом: {named}."
 
 
+def _cases(count: int) -> str:
+    """«181 кейс», «182 кейса», «185 кейсов»."""
+    from tools.publish_test_case_bundle import plural  # the word of a number, as the other lines of the report have it: loaded where the words are made
+
+    return plural(count, "кейс", "кейса", "кейсов")
+
+
+def _of_cases(count: int) -> str:
+    """After «из»: «из 181 кейса», «из 182 кейсов»."""
+    return "кейса" if count % 10 == 1 and count % 100 != 11 else "кейсов"
+
+
 def words(found: Mapping[str, Any]) -> str:
     """What a place that offers the file of a choice says of it: every case taken out, how many are in the file, the way back — none in a moved project."""
     if "ignored" in found or "broken" in found or "lost" in found:
@@ -223,7 +235,7 @@ def words(found: Mapping[str, Any]) -> str:
         return f"{said.split('. ')[0].removesuffix('.')}. {MOVED}" if found.get("moved") else said  # the first sentence is the fact, the rest the advice
     head = f"Как в прошлый раз (прогон {found['source'][:8]}{', ' + found['day'] if found.get('day') else ''}), сняты" if found["source"] else "Сняты вами"
     back = MOVED if found.get("moved") else "Вернуть — «верни все кейсы»."
-    return f"{head}: {listed(found['dropped'])}. В файле {found['kept']} из {found['total']} кейсов. {back}{_restored_words(found['restored'])}"
+    return f"{head}: {listed(found['dropped'])}. В файле {found['kept']} из {found['total']} {_of_cases(found['total'])}. {back}{_restored_words(found['restored'])}"
 
 
 def choice_key(found: Mapping[str, Any]) -> dict[str, Any]:
@@ -633,16 +645,41 @@ def _file_to_load(published: Published) -> tuple[str, str]:
     return files_to_load(found)[0], f" {not_built_words(found, str, found.get('command'))}" if found["state"] == "set" else ""
 
 
-def select(project: Path, run_id: str, *, line: str | None = None, drop: str | None = None, keep_all: bool = False, yes: bool = False) -> dict[str, Any]:
+def _unnamed_run(project: Path, choice: Choice | None) -> str:
+    """The run of a choice given without one: the run the line of the page names, else the newest closed run of cases with an accepted set."""
+    from tools.model_records import as_recorded  # the journal is read where a run has a choice
+    from tools.run_pipeline import read_run_coordinate  # the one reader of a run of a command: above this module
+    from tools.run_store import run_roots  # the runs of the project: listed where none is named
+
+    if choice is not None and choice.run is not None:  # the person's own words name the run: nothing is guessed beside them
+        named = [root.name for root in run_roots(project) if len(root.name) == 32 and root.name.startswith(choice.run)]
+        if len(named) != 1:
+            raise SelectionRefused("SELECTION_OTHER_RUN", "прогона из этой строки в проекте нет")
+        return named[0]
+    from tools.open_runs import closed_cases  # above this module
+
+    for run_id in closed_cases(project):
+        root, _run, state = read_run_coordinate(project, run_id)
+        try:
+            with as_recorded(root):
+                published_set(project, root, state, csv=False)
+        except SelectionRefused:
+            continue
+        return run_id
+    raise SelectionRefused("SELECTION_NO_RUN", "в проекте нет закрытого прогона «Только кейсы» с принятым набором")
+
+
+def select(project: Path, run_id: str | None, *, line: str | None = None, drop: str | None = None, keep_all: bool = False, yes: bool = False) -> dict[str, Any]:
     """``select`` of the pipeline: read the choice (the line of the page, the numbers of a phrase or «keep all»), say what it does and, with ``yes``, write it."""
     from tools.model_records import as_recorded  # the journal is read where a run has a choice
     from tools.names import PROFILE_CASES_ONLY  # the profile of a run: read by the command only
     from tools.run_pipeline import read_run_coordinate  # the one reader of a run of a command: above this module
     from tools.run_store import run_project_move  # the store of the runs: loaded by the command
 
+    choice = None if keep_all else parse_line(line) if line is not None else parse_drop(drop or "")
+    run_id = run_id or _unnamed_run(project, choice)
     if len(run_id) == 32 and set(run_id) <= _HEX and run_project_move(project, Path(project).resolve() / ".pilot-runs" / run_id) is not None:
         raise SelectionRefused("SELECTION_PROJECT_MOVED", "прогон сделан в другой папке: выбор меняется только там или в новом прогоне")
-    choice = None if keep_all else parse_line(line) if line is not None else parse_drop(drop or "")
     root, run, state = read_run_coordinate(project, run_id)
     if check_kind(run["manifest"]):
         raise _not_accepted()  # a check run accepts nothing: it has no set to choose from
@@ -671,19 +708,21 @@ def select(project: Path, run_id: str, *, line: str | None = None, drop: str | N
                 if not yes:
                     _record, before, _derived = _previous(published)
                     rows = len({case_id for case_id, _row in derive(published, removed)[2]})
-                    run_said = "" if choice.run is not None else f"Прогон {root.name[:8]}, в наборе {total} кейсов. "  # a phrase carries no mark of the page: the human sees which run it is
-                    return {**answer, "human_summary": run_said + _asked(published, labels, dropped, before, rows)}
+                    run_said = "" if choice.run is not None else f"Прогон {root.name[:8]}, в наборе {total} {_cases(total)}. "  # a phrase carries no mark of the page: the human sees which run it is
+                    return {**answer, "run_id": run_id, "waiting_for": "human", "human_summary": run_said + _asked(published, labels, dropped, before, rows)}
                 write_choice(published, dropped, removed)
     if not answer["written"]:
-        return answer
+        if not yes and choice is None and line is None and "Записать?" in answer["human_summary"]:  # «keep all» of a phrase: it asks, and names its run
+            answer = {**answer, "waiting_for": "human", "human_summary": f"Прогон {root.name[:8]}. {answer['human_summary']}"}
+        return {**answer, "run_id": run_id}
     path, not_built = _file_to_load(published)
     if choice is None:
         kept = f" Изменённые руками файлы не трогаю: {', '.join(answer.pop('left'))}." if answer.get("left") else ""
         answer.pop("left", None)
-        return {**answer, "file": path, "human_summary": f"Все кейсы снова в файле — грузите {path}.{not_built}{kept}"}
+        return {**answer, "run_id": run_id, "file": path, "human_summary": f"Все кейсы снова в файле — грузите {path}.{not_built}{kept}"}
     with as_recorded(root):
         found = applied(project, root, state)
     if not found or "csv" not in found:
         raise SelectionRefused("SELECTION_FILE_FOREIGN", "файл выбора не записался тем, что собрал пакет")
-    return {**answer, "file": path, "human_summary": (f"Готово: сняты {listed(found['dropped'])}, в файле {found['kept']} из {found['total']} кейсов — грузите {path}."
+    return {**answer, "run_id": run_id, "file": path, "human_summary": (f"Готово: сняты {listed(found['dropped'])}, в файле {found['kept']} из {found['total']} {_of_cases(found['total'])} — грузите {path}."
                                                       f"{not_built} Набор, принятый ревью, не изменён. Вернуть — «верни все кейсы».{_restored_words(found['restored'])}")}

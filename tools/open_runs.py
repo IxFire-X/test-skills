@@ -19,7 +19,7 @@ from tools.fixes import CONTINUE_NOTHING, CONTINUE_OFFER, CONTINUE_SEVERAL, CONT
 from tools.names import PROFILE_CASES_ONLY
 from tools.run_journal import derive_state, is_checked
 from tools.run_lock import JournalRefusal
-from tools.run_store import read_run, run_roots
+from tools.run_store import moved_project_allowed, read_run, run_roots
 from tools.stages import working_seconds
 
 RUNS_SHOWN, DOCS_SHOWN, NAME_CHARS = 5, 3, 120
@@ -86,7 +86,8 @@ def _written(root: Path) -> float:
 
 
 def _timed(project: Path, root: Path) -> tuple[bool, float] | None:
-    """``(with the automation, working seconds)`` of a run that reached its end; None for any other, a check, a «дополни набор» and one that does not read or is busy."""
+    """``(with the automation, working seconds)`` of a run that reached its end; None for any other, a check, a «дополни набор», a test of one defect and one that does not read
+    or is busy."""
     if len(root.name) != 32 or root.name.strip("0123456789abcdef"):
         return None
     try:
@@ -95,7 +96,7 @@ def _timed(project: Path, root: Path) -> tuple[bool, float] | None:
             events = derive_state(root)["events"]
         request = manifest.get("scan_request") or {}
         full = manifest.get("policy_profile") == LOCAL_PILOT
-        seconds = None if request.get("check") or request.get("complement") else _worked(events, full)
+        seconds = None if any(request.get(key) for key in ("check", "complement", "defect")) else _worked(events, full)  # short runs of another kind
     except (OSError, KeyError, TypeError, ValueError, AttributeError, OverflowError):  # a hint is never a reason to refuse an answer
         return None
     return None if seconds is None else (full, seconds)
@@ -110,6 +111,13 @@ def _worked(events: Sequence[Mapping[str, Any]], full: bool) -> float | None:
     if not closed or not reached:
         return None
     return working_seconds([parse_z(str(event["observed_at"])).timestamp() for event in events[:closed[-1] + 1]])
+
+
+def closed_cases(project: Path) -> list[str]:
+    """The ids of the closed runs of cases only that are no check, newest first — where ``select`` and ``scan --complement`` given no run look for the last one."""
+    with moved_project_allowed():  # a copied project reads: what a command refuses of such a run, it says itself
+        runs, _unreadable = found(project)
+    return [run.root.name for run in runs if run.closed and not run.full and not run.request.get("check")]
 
 
 def refuse_busy(error: BaseException) -> None:

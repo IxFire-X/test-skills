@@ -866,8 +866,12 @@ def cmd_select(args: Any) -> int:
     project = Path(args.project).resolve()
     with closure_cache():
         result = select(project, args.run, line=args.line, drop=args.drop, keep_all=args.keep_all, yes=args.yes)
-    written = report_next(project, project / ".pilot-runs" / args.run) if result.get("written") else {}  # the report and the page of before name the file of before
-    _print({"status": "ok", "stage": "select", "run_id": args.run, **result, **written})
+    run_id = str(result["run_id"])
+    after = report_next(project, project / ".pilot-runs" / run_id) if result.get("written") else {}  # the report and the page of before name the file of before
+    if result.get("waiting_for") == "human" and args.line is None:  # the command of the «да» pins the run: «the newest» may be another by then; a line names its own
+        again = f"{printed(sys.executable)} -m tools.run_pipeline select --project {printed(project)} --run {printed(run_id)}"
+        after = {"after_yes": again + (" --keep-all --yes" if args.keep_all else f" --drop {printed(' '.join(args.drop.split()))} --yes")}
+    _print({"status": "ok", "stage": "select", **result, **after})
     return 0
 
 
@@ -932,6 +936,8 @@ def _scan_said(project: Path, run_root: Path, payload: dict[str, Any]) -> dict[s
     """The answer of a scan with its step line: the person hears at once which step is first and how long a run takes here."""
     if line := step_line_of(run_root, payload.get("policy_profile"), payload.get("state"), (payload.get("next") or {}).get("stage")):
         payload["step_line"] = line
+    if added := complement.of_run(run_root):  # given no run, the code took the newest one: the person hears which
+        payload["human_summary"] = f"Дополняю набор прогона {str(added['run_id'])[:8]}: допишу только то, чего в нём не хватает."
     return _with_usual_time(project, payload)
 
 
@@ -1099,7 +1105,8 @@ def build_parser() -> JsonArgumentParser:
                              help="C12: stop after the context marker to show it, whatever it holds — once, for this run (kept in the run manifest, not in the next scan command).")
     scan_parser.add_argument("--reference", default=None,
                              help="FaT-REF: a Zephyr Scale CSV of reference cases — compared with the new cases as a review hint")
-    scan_parser.add_argument("--complement", metavar="RUN", help="«Дополни набор»: an accepted run of cases; the new run takes its set whole and writes only what it lacks.")
+    scan_parser.add_argument("--complement", metavar="RUN", nargs="?", const=complement.LAST,
+                             help="«Дополни набор»: an accepted run of cases (without RUN — the newest one); the new run takes its set whole and writes only what it lacks.")
     scan_parser.add_argument("--new-run", action="store_true",
                              help="FaT-G: start a new run although an unfinished run of the same request exists.")
     if execution_gate.mode_b_available():  # a test from a description of a defect is of mode B
@@ -1120,7 +1127,7 @@ def build_parser() -> JsonArgumentParser:
     report_parser = sub.add_parser("report", parents=[shared], help="FaT-6: report.md/report.json and questions-for-analyst.md of the run, without project content.")
     report_parser.add_argument("--run", required=True, help="Exact durable run ID")
     select_parser = sub.add_parser("select", parents=[shared], help="Take cases out of the file of an accepted run of cases; without --yes it only says what it would do.")
-    select_parser.add_argument("--run", required=True, help="Exact durable run ID")
+    select_parser.add_argument("--run", help="Exact durable run ID; without it — the run the line names, else the newest accepted one")
     chosen = select_parser.add_mutually_exclusive_group(required=True)
     chosen.add_argument("--line", help="The line the page of the acceptance puts together, as it is")
     chosen.add_argument("--drop", help="Numbers of the cases to take out: 25,26 or 25:дубль, 42.2 is a variant")

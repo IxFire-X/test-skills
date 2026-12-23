@@ -5,6 +5,7 @@ mixed: the code pastes the base cases into the answer, the generator writes what
 what was added (``revision_selection``), and the added cases stand after the base."""
 from __future__ import annotations
 
+import contextlib
 import re
 from collections.abc import Mapping
 from pathlib import Path
@@ -25,6 +26,7 @@ from tools.run_receipts import read_attempt_receipt
 from tools.run_store import read_run
 
 NOT_ACCEPTED, CHANGED = "COMPLEMENT_SOURCE_NOT_ACCEPTED", "COMPLEMENT_SOURCE_CHANGED"
+LAST = "last"  # ``scan --complement`` given no run: the newest accepted run of cases
 ONLY_CASES = "Дополнить можно только принятый набор «Только кейсы»."
 MOVED_ON = "Документ или код изменились после того прогона. Сначала обычный повтор, потом «дополни набор»."
 UPDATED = "Пакет обновился после того прогона. Сначала обычный повтор, потом «дополни набор»."
@@ -82,6 +84,18 @@ def read_source(project: Path, run_id: str, wait: float | None = None) -> tuple[
     return source, request, effective
 
 
+def _named_source(project: Path, run_id: str) -> tuple[str, dict[str, Any], Mapping[str, Any], Mapping[str, Any]]:
+    """``(the run, *read_source of it)``; ``LAST``: the newest closed run of cases that is a source."""
+    if run_id != LAST:
+        return (run_id, *read_source(project, run_id))
+    from tools.open_runs import closed_cases  # lazy: up the layers
+
+    for found in closed_cases(project):
+        with contextlib.suppress(ComplementRefused):
+            return (found, *read_source(project, found))
+    raise ComplementRefused(NOT_ACCEPTED, f"{ONLY_CASES} В проекте такого прогона нет.")
+
+
 def _moved_on(project: Path, source: Mapping[str, Any]) -> str | None:
     """Why the set of *source* is not taken as the project is now — the words of the refusal; None where it is taken."""
     from tools.run_scan import baseline_check  # lazy: a command module is a layer above this one
@@ -103,9 +117,8 @@ def adopt(project: Path, args: Any) -> None:
     given = [flag for flag in TAKEN if getattr(args, flag[2:], None)]
     if given:
         raise HostStop("INVALID_ARGUMENT", f"argument error: с --complement не даются {', '.join(given)}: всё берётся из того прогона", "scan --project <проект> --complement <RUN>")
-    run_id = str(args.complement)
     try:
-        source, request, effective = read_source(project, run_id)
+        run_id, source, request, effective = _named_source(project, str(args.complement))
     except ComplementRefused as refused:
         raise HostStop(refused.code, refused.said) from refused
     if why := _moved_on(project, source):
