@@ -9,7 +9,7 @@ import pytest
 from tests.helpers_project import CSV, csv_project, csv_row
 from tests.helpers_run import durable_status, marker_answer, new_run, stage_call, step_events, write_slot
 from tests.test_release_ways_out import _argv, _main
-from tools import context_marker_parts, pilot_state, run_pipeline, stage_steps, step_size
+from tools import context_marker_parts, pilot_state, pult, run_pipeline, stage_steps, step_size
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
 
 SPEC = "# Склейка\n\nФункция combine соединяет значения через двоеточие.\n"
@@ -206,6 +206,8 @@ def test_a_check_run_is_no_source_of_anything_accepted(tmp_path: Path, monkeypat
         code, told = _command(capsys, command, root)
         assert code == 0 and "zephyr_file" not in told and "accepted" not in str(told.get("human_summary")), told
     assert not (root / "published").exists()
+    report = json.loads((root / "report.json").read_text(encoding="utf-8"))
+    assert not pult.pickable(report) and "collection" not in report  # nothing to choose from (select) and no file of the requests of a set
     later = _scan(root.parents[1], monkeypatch, "--docs", "docs/spec.md", "--cases", "cases/zephyr.csv", "--profile", "cases-only-v1")
     from tools import carry
 
