@@ -17,7 +17,6 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
 
 from tools import execution_gate, openspec_scope, reuse_evidence, run_lock
-from tools.api_contract import is_api_contract
 from tools.confined_output import OutputConfinementError, read_confined_bytes
 from tools.fixes import REVIEW_CHAIN
 from tools.names import PROFILE_LOCAL_PILOT
@@ -120,6 +119,8 @@ def _named_texts(project: Path, root: Path, attempt: Mapping[str, Any], receipts
 def quote_sources(project: Path, root: Path, attempt_id: str, plan: Mapping[str, Any]) -> tuple[str, str] | None:
     """``(documents, code)`` of the files the plan's context receipts hold, for ``design_hints.quoted_from_code``: only what the run already read, each file by the bytes
     of its receipt.  A document — by its suffix, a file of ``--docs`` or an API contract; the texts of the requirements go with the documents.  None: no document."""
+    from tools.api_contract import is_api_contract  # the contract of an API is above this module: read when an answer quotes something
+
     named, documents, code = set(_named_docs(project, root)), {}, {}
     for digest in plan["context_receipt_digests"]:
         for item in read_context_selection(root, attempt_id, digest)["files"]:
