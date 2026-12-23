@@ -49,6 +49,30 @@ def test_a_requirement_of_an_edited_document_is_found_on_its_line(mark: str) -> 
     assert scope_pause._places(_rows(), {"docs/a.md": _text(mark)}, moved=True)["SREQ-0003"] == ("docs/a.md", 7)
 
 
+@BREAKS
+def test_the_last_section_ends_on_the_last_line(mark: str) -> None:
+    assert doc_sections.find_section(_text(mark), "Деньги")[2:] == (5, 7)
+
+
+@BREAKS
+def test_the_intro_a_view_hides_is_counted_in_the_same_lines(mark: str) -> None:
+    text = _text(mark)
+    assert doc_sections.left_out_parts(text, [doc_sections.find_section(text, "Деньги")])[0] == (3, 3)
+
+
+@BREAKS
+def test_a_requirement_found_without_its_markup_is_on_its_line(mark: str) -> None:
+    text = _text(mark).replace("Возврат черновика", "**Возврат** черновика")
+    assert scope_pause._places(_rows(), {"docs/a.md": text}, moved=True)["SREQ-0003"] == ("docs/a.md", 7)
+
+
+@BREAKS
+def test_a_run_that_named_the_whole_file_covers_all_its_lines(mark: str, tmp_path: Path) -> None:
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "a.md").write_bytes(_text(mark).encode("utf-8"))
+    assert assemble_sections._covers(tmp_path, {"csv": None, "docs": ["docs/a.md"]}, "docs/a.md", _text(mark), 1, 7)
+
+
 def test_a_section_counts_the_numbers_of_its_own_lines() -> None:
     text = "вводная\u2028ещё\u2028ещё\n## A\nFR-1. x\n## B\nFR-2. y\n"
     assert doc_sections.split_sections(text, [3, 5], 1) == [("A", 1), ("B", 1)]

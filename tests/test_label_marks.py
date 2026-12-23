@@ -20,6 +20,12 @@ TABLE_LINES = [number for number, line in enumerate(TABLE.split("\n"), 1) if lin
 NAMED = "номера в таблице, жирным или с неразрывным пробелом"
 
 
+def _listed(ranges: str) -> set[int]:
+    """The line numbers of a listing «3, 5–7»."""
+    ends = [part.strip().split("–") for part in ranges.split(",")]
+    return {number for pair in ends for number in range(int(pair[0]), int(pair[-1]) + 1)}
+
+
 def test_labels_in_a_table_in_bold_in_a_quote_and_before_a_no_break_space_are_found() -> None:
     text = "| FR-1 | а |\n| **FR-2** | б |\n**ER-1.** в\n- **ER-2**: г\n1. __US-1__ д\n> US-2 е\nAC-1\xa0ж\nAC-2.\xa0з\n"
     assert build_context.marked_labels(text) == [(1, "FR-1"), (2, "FR-2"), (3, "ER-1"), (4, "ER-2"), (5, "US-1"), (6, "US-2"), (7, "AC-1"), (8, "AC-2")]
@@ -34,7 +40,7 @@ def test_a_name_alone_of_its_letters_a_line_without_a_mark_and_a_heading_are_no_
 def test_the_view_of_the_marker_names_them_apart(tmp_path: Path) -> None:
     view = build_context.numbering_view({DOC: TABLE}, tmp_path)
     assert f"строки {TABLE_LINES[0]}–{TABLE_LINES[-1]} — {NAMED} (FR-1…FR-6): это тоже требования" in view
-    assert str(TABLE_LINES[0]) not in view.split("строки без номера: ")[1].split(";")[0]
+    assert not _listed(view.split("строки без номера: ")[1].split(";")[0]) & set(TABLE_LINES)
 
 
 def test_a_document_labelled_only_so_is_named_beside_a_numbered_one(tmp_path: Path) -> None:
