@@ -1,9 +1,11 @@
 """v0.11 В1, review of the lead: the files of a choice stay the package's own across «keep all», a second choice, a held file and a write cut short (items 1, 2, 7);
 the line of the whole set is «keep all» (3); the report is written again after a choice (4); the assembly of the sections takes the file of the choice (5); the words of a
-repeat stay beside the words of a choice (6); a choice that does not carry is said, and a re-saved CSV of the source does not lose it (8).  The cases differ here."""
+repeat stay beside the words of a choice (6); a choice that does not carry is said, and a re-saved CSV of the source does not lose it (8).  The cases differ here.
+Seams of the first wave: a write that fails says why, held open or not; a moved project offers no command of a choice."""
 from __future__ import annotations
 
 import contextlib
+import errno
 import io
 import json
 import os
@@ -295,3 +297,78 @@ def test_a_choice_that_does_not_carry_is_said_first(pack: Path, tmp_path_factory
     assert said.startswith("Выбор прошлого прогона") and "не перенесён" in said, said
     [first] = [line for line in report.splitlines()[1:] if line][:1]
     assert first.startswith("Выбор прошлого прогона"), first
+
+
+def test_a_full_disk_is_not_said_as_a_busy_file(run: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    real = confined_output._replace_output
+
+    def replace(target, temporary, handle) -> None:
+        if target.name.endswith(".выбор.csv"):
+            raise OSError(errno.ENOSPC, "No space left on device")
+        real(target, temporary, handle)
+
+    monkeypatch.setattr(confined_output, "_replace_output", replace)
+    code, said = _select(run, "--drop", "1", "--yes")
+    assert (code, said["code"]) == (2, "RUN_WRITE_FAILED") and "No space left on device" in said["message"] and "выбор.csv" in said["message"], said
+
+
+@contextlib.contextmanager
+def _read_only(path: Path):
+    path.chmod(0o444)
+    try:
+        yield
+    finally:
+        path.chmod(0o666)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="a read-only file is replaced and removed by its folder's rights on POSIX")
+def test_a_forbidden_write_is_not_said_as_a_busy_file(run: dict) -> None:
+    _select(run, "--drop", "1", "--yes")
+    [chosen] = (run["run_root"] / "published").glob("*.zephyr-scale.выбор.csv")
+    with _read_only(chosen):
+        code, said = _select(run, "--drop", "2", "--yes")
+    assert (code, said["code"]) == (2, "RUN_WRITE_FAILED") and chosen.name in said["message"], said
+
+
+@pytest.mark.skipif(os.name != "nt", reason="a read-only file is replaced and removed by its folder's rights on POSIX")
+@pytest.mark.parametrize("argv", [("--keep-all",), ("--drop", "2")], ids=["keep all", "a new choice"])
+def test_a_forbidden_removal_is_not_said_as_a_busy_file(templated: dict, argv: tuple) -> None:
+    _select(templated, "--drop", "1", "--yes")
+    before = {path.name: path.read_bytes() for path in _chosen(templated)}
+    with _read_only(_twin(templated)):
+        code, said = _select(templated, *argv, "--yes")
+    assert (code, said.get("code")) == (2, "RUN_WRITE_FAILED") and {path.name: path.read_bytes() for path in _chosen(templated)} == before, said
+
+
+@pytest.fixture
+def moved(run: dict, tmp_path: Path) -> dict:
+    """The closed run with a choice, its project copied to another folder."""
+    _select(run, "--drop", "1", "--yes")
+    shutil.copytree(run["project"], tmp_path / "moved")
+    return {"project": tmp_path / "moved", "run_root": tmp_path / "moved" / ".pilot-runs" / run["run_root"].name}
+
+
+@pytest.mark.parametrize("argv", [("--keep-all", "--yes"), ("--drop", "2", "--yes"), ("--drop", "2")], ids=["keep all", "a new choice", "a question"])
+def test_a_moved_project_refuses_a_choice_in_words_of_its_own(moved: dict, argv: tuple) -> None:
+    before = _files(moved["run_root"])
+    code, said = _select(moved, *argv)
+    assert (code, said["code"]) == (2, "SELECTION_PROJECT_MOVED") and "в новом прогоне" in said["human"] and _files(moved["run_root"]) == before, said
+
+
+def _told(run: dict) -> str:
+    """What status and the report of the run say."""
+    _code, status = _command("status", "--project", str(run["project"]), "--run", run["run_root"].name)
+    _code, said = _command("report", "--project", str(run["project"]), "--run", run["run_root"].name)
+    assert said["status"] == "ok", said
+    return status["human_summary"] + (run["run_root"] / "report.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("damage", ["none", "the file", "the record"])
+def test_status_and_report_of_a_moved_project_offer_no_command_of_a_choice(moved: dict, damage: str) -> None:
+    if damage == "the file":
+        [chosen] = (moved["run_root"] / "published").glob("*.zephyr-scale.выбор.csv")
+        chosen.write_bytes(b"mine")
+    if damage == "the record":
+        (moved["run_root"] / "selection.json").write_bytes(b"not a record")
+    text = _told(moved)
+    assert "в новом прогоне" in text and not any(words in text for words in ("верни все кейсы", "ыберите кейсы заново", "назовите кейсы")), text

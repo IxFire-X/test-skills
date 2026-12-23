@@ -103,3 +103,13 @@ def test_the_longest_path_of_a_run_fits(tmp_path: Path) -> None:
         below = len(folder) - len(str(project))
         lengths += [below + 1 + len(name) for name in files] + [below + 1 + len(confined_output.temporary_name(name)) for name in files]
     assert max(lengths) <= confined_output.LONGEST_BELOW_ROOT, max(lengths)
+
+
+def test_the_files_of_a_choice_fit_under_the_longest_document_name() -> None:
+    from tools.case_selection import choice_files
+    from tools.model_inputs import header_document_id
+
+    project = Path("C:/p")
+    full = project / ".pilot-runs" / ("f" * 32) / "published" / f"{header_document_id(['docs/' + 'a' * 100 + '.md'], 'module')}.r1.zephyr-scale.csv"
+    below = max(len(str(path)) - len(str(project)) for path in choice_files(SimpleNamespace(full=full)).values())
+    assert below <= confined_output.LONGEST_BELOW_ROOT, below
