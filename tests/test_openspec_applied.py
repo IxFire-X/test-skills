@@ -166,6 +166,8 @@ def test_a_raise_of_a_code_with_several_causes_names_its_cause_or_brings_its_own
                 continue
             seen += 1
             func = getattr(node.func, "id", getattr(node.func, "attr", ""))
+            if func == "_process_row":  # a row of the execution evidence that carries the code, not a refusal of it
+                continue
             keywords = {item.arg for item in node.keywords}
             named = "cause" in keywords or len(node.args) > cause_at.get(func, len(node.args))
             own = "fix" in keywords or len(node.args) > fix_at.get(func, len(node.args)) or "; fix: " in ast.unparse(node)
