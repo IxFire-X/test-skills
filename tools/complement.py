@@ -10,6 +10,18 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from tools import model_inputs, run_lock
+from tools.carry import BLOCKS_KIND, earlier_of, tied_groups
+from tools.case_projections import visible
+from tools.effective_canonical import read_effective_canonical_if_present
+from tools.model_records import as_recorded
+from tools.orchestrate_test_case_revision import journal_assembly, shown_numbers
+from tools.pult import case_kinds
+from tools.requirement_lines import run_views
+from tools.review_canaries import verify
+from tools.revision_selection import blocking_named, coverage_gaps
+from tools.run_journal import closure_cache
+from tools.run_receipts import read_attempt_receipt
 from tools.run_store import read_run
 
 NOT_ACCEPTED, CHANGED = "COMPLEMENT_SOURCE_NOT_ACCEPTED", "COMPLEMENT_SOURCE_CHANGED"
@@ -48,13 +60,12 @@ def kind_refused(run: Mapping[str, Any]) -> str | None:
 
 def read_source(project: Path, run_id: str, wait: float | None = None) -> tuple[dict[str, Any], Mapping[str, Any], Mapping[str, Any]]:
     """``(source, its scan request, its effective canon)`` of an accepted run of cases, read strictly under its lock; reads only."""
-    from tools import model_inputs, pilot_state, run_lock
 
     run = Path(project) / ".pilot-runs" / run_id
     if not re.fullmatch(r"[0-9a-f]{32}", run_id) or not (run / "events.jsonl").is_file():
         raise ComplementRefused(NOT_ACCEPTED, f"{ONLY_CASES} Нет такого прогона.")
     try:
-        with pilot_state.as_recorded(run):  # its documents may have changed since: compared apart
+        with as_recorded(run):  # its documents may have changed since: compared apart
             source = model_inputs.run_source(project, run_id, wait=wait)
             manifest = read_run(source["root"])["manifest"]
             request = manifest.get("scan_request") or {}
@@ -62,7 +73,7 @@ def read_source(project: Path, run_id: str, wait: float | None = None) -> tuple[
             if not why and source["attempt"].get("state") != "TERMINAL":
                 why = "Тот прогон не закрыт: сначала `finish`."
             accepted = not why and source["verdict"] in (*model_inputs.ACCEPTED_REVIEW, "ТРЕБУЕТ ДОРАБОТКИ")
-            effective = pilot_state.read_effective_canonical_if_present(source["root"], str(source["attempt"]["attempt_id"])) if accepted else None
+            effective = read_effective_canonical_if_present(source["root"], str(source["attempt"]["attempt_id"])) if accepted else None
     except run_lock.JournalRefusal:
         raise
     except (OSError, KeyError, TypeError, ValueError, IndexError, StopIteration) as error:
@@ -74,8 +85,7 @@ def read_source(project: Path, run_id: str, wait: float | None = None) -> tuple[
 
 def adopt(project: Path, args: Any) -> None:
     """``scan --complement RUN``: every condition on the source before a run is made (reads only), then the request of the source as the request of the new run."""
-    from tools import model_inputs
-    from tools.run_scan import HostStop, baseline_check
+    from tools.run_scan import HostStop, baseline_check  # lazy: a command module is a layer above this one
 
     given = [flag for flag in TAKEN if getattr(args, flag[2:], None)]
     if given:
@@ -101,11 +111,10 @@ def adopt(project: Path, args: Any) -> None:
 
 def _review_of(project: Path, source: Mapping[str, Any]) -> str:
     """``fresh`` or ``self``: what the report of the source says of its review, frozen into the manifest — ``self`` where it does not say or does not read."""
-    from tools import pilot_state
-    from tools.run_report import build_report
+    from tools.run_report import build_report  # lazy: run_report imports this module
 
     try:
-        with pilot_state.closure_cache(), pilot_state.as_recorded(source["root"]):
+        with closure_cache(), as_recorded(source["root"]):
             said = build_report(project, str(source["run_id"]))[0]["review"]
     except (OSError, KeyError, TypeError, ValueError, IndexError, StopIteration):
         return "self"
@@ -123,7 +132,6 @@ def review_words(of: Mapping[str, Any]) -> str:
 
 def closes(document: Mapping[str, Any], base: set[str]) -> dict[str, list[list[str]]]:
     """Added case id -> ``[source requirement id, kind]``: the kinds of check the requirement had none of in the base (``none``: no case at all).  Code alone counts it."""
-    from tools.pult import case_kinds  # the one rule of the kinds of a case
 
     owners = {name: row["source_requirement_id"] for row in document["source_to_canonical_mappings"] for name in row["canonical_requirement_ids"]}
 
@@ -151,10 +159,6 @@ def gap_words(gaps: list[list[str]], names: Mapping[str, str]) -> list[str]:
 
 def _base_notes(root: Path, attempt_id: str, answer: Mapping[str, Any] | None, base: set[str], numbers: Mapping[str, int]) -> list[str]:
     """The blocking findings that name cases of the base and no other: they take nothing out, the person is told (the words of the reviewer: one line, cut)."""
-    from tools.case_projections import visible
-    from tools.orchestrate_test_case_revision import journal_assembly
-    from tools.review_canaries import verify
-    from tools.revision_selection import blocking_named
 
     report = ((answer or {}).get("artifacts") or {}).get("validation_report")
     if not isinstance(report, Mapping):
@@ -170,7 +174,6 @@ def _base_notes(root: Path, attempt_id: str, answer: Mapping[str, Any] | None, b
 
 def report_facts(root: Path, attempt_id: str, document: Mapping[str, Any] | None, answer: Mapping[str, Any] | None) -> dict[str, Any] | None:
     """``complement`` of the report: the source, who reviewed what and — for an accepted set — what was added, what gaps it closes and the notes to the base."""
-    from tools.orchestrate_test_case_revision import shown_numbers
 
     of = of_run(root)
     if of is None:
@@ -192,8 +195,6 @@ def report_facts(root: Path, attempt_id: str, document: Mapping[str, Any] | None
 
 def choice(canon: Mapping[str, Any]) -> dict[str, Any]:
     """What a carry takes where it takes everything: every group and case; ``needs`` — the canonical requirements the review left without a case; ``base`` — the ids in order."""
-    from tools.carry import tied_groups
-    from tools.revision_selection import coverage_gaps
 
     owners = {name: row["source_requirement_id"] for row in canon["source_to_canonical_mappings"] for name in row["canonical_requirement_ids"]}
     needs: dict[str, dict[str, list[str]]] = {}
@@ -207,10 +208,6 @@ def choice(canon: Mapping[str, Any]) -> dict[str, Any]:
 
 def found(project: Path, root: Path, run_id: str, wait: float | None = None) -> dict[str, Any]:
     """The source of a complement as a carry reads one (``carry.read_source``, ``carry_choice``): every base case carried."""
-    from tools import model_inputs, pilot_state
-    from tools.carry import BLOCKS_KIND, earlier_of
-    from tools.orchestrate_test_case_revision import journal_assembly
-    from tools.requirement_lines import run_views
 
     of = of_run(root)
     if of is None or run_id != of["run_id"]:
@@ -219,8 +216,8 @@ def found(project: Path, root: Path, run_id: str, wait: float | None = None) -> 
     if effective["document_digest"] != of["base_digest"]:
         raise ComplementRefused(CHANGED, f"набор прогона {run_id} не тот, что при scan")
     satt = str(source["attempt"]["attempt_id"])
-    with pilot_state.as_recorded(source["root"]):
-        held = model_inputs.strict_read(run_id, BLOCKS_KIND, lambda: pilot_state.read_attempt_receipt(source["root"], satt, BLOCKS_KIND, "ARTIFACT_PUBLISHED"))
+    with as_recorded(source["root"]):
+        held = model_inputs.strict_read(run_id, BLOCKS_KIND, lambda: read_attempt_receipt(source["root"], satt, BLOCKS_KIND, "ARTIFACT_PUBLISHED"))
         answers = model_inputs.strict_read(run_id, "tc-generator answers", lambda: journal_assembly(source["root"], satt)[2])
         earlier = earlier_of(project, source)
     return {"source": source, "effective": effective, "blocks": held["record"]["blocks"], "blocks_digest": held["digest"], "answers": answers,

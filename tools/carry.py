@@ -1156,7 +1156,7 @@ def carry_from(project: Path, root: Path, state: Mapping[str, Any], attempt: Map
                requirements: Sequence[Mapping[str, Any]], wait: float | None = None, own: _Own | None = None) -> dict[str, Any]:
     """What a plan of this run that plans *requirements* — those of its marker left in the scope — carries from run *run_id*: the source
     (:func:`read_source`) and ``choice`` (:func:`carry_choice`), or ``reason`` (and its ``code``) alone.  *own*: of a search that asks many runs."""
-    from tools import complement
+    from tools import complement  # lazy: complement imports this module
 
     if complement.of_run(root):  # «дополни набор»: its one source is taken whole — the manifest names it
         return complement.found(project, root, run_id, wait)
@@ -1245,7 +1245,8 @@ def reuse_advice(run_root: Path, verb: str, stage: str, offer: Mapping[str, Any]
     plan, where it offers none, the run the plan carries cases from (:func:`plan_source`).  Only the scan searches the earlier runs (its suggestion is
     *offer*); after it the source is the run the journal of this run took its last model stage from, asked again for that run alone, and a stage done
     anew takes no flag on.  Before any model stage was asked the search is the scan's again.  No source, no flag.  The earlier runs are searched once, for both."""
-    from tools import complement, pilot_state
+    from tools import complement  # lazy: complement imports this module
+    from tools import pilot_state
     from tools.run_scan import command_token
     from tools.run_store import project_of  # as ``plan_source`` takes it
 
@@ -1942,7 +1943,7 @@ def paste_checked(root: Path, attempt_id: str, state: Mapping[str, Any], batch_i
     entry = _mixed_entry(root, attempt_id, state, batch_id)
     if entry is None:
         return Pasted(value, [], [], {})
-    from tools import complement
+    from tools import complement  # lazy: complement imports this module
 
     cut, row, proved = _cut_of(root, attempt_id, batch_id)
     glued, filled = glue(cut, value)
@@ -2658,17 +2659,20 @@ def _plan_builder(found: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -
 def plan_complement(run_root: Path, attempt_id: str) -> dict[str, Any]:
     """``prepare --stage plan`` of a run that complements another: the batches of the source, every one mixed, under the scope the source had — the code's work, no
     model is asked."""
-    from tools import complement, model_inputs, pilot_state, scope_pause
-    from tools.run_store import project_of
+    from tools import complement, model_inputs, scope_pause  # lazy: complement imports this module
+    from tools.model_records import as_recorded  # lazy: of the stage of a complement alone
+    from tools.run_journal import derive_state  # lazy: of the stage of a complement alone
+    from tools.run_receipts import publish_bound  # lazy: of the stage of a complement alone
+    from tools.run_store import project_of  # as ``plan_source`` takes it
 
     root = Path(run_root).resolve()
     run_id = str(complement.of_run(root)["run_id"])
-    project, state = project_of(root), pilot_state.derive_state(root)
+    project, state = project_of(root), derive_state(root)
     attempt = next(row for row in state["attempts"] if row["attempt_id"] == attempt_id)
     found = carry_from(project, root, state, attempt, run_id, ())
     source = found["source"]
     satt = str(source["attempt"]["attempt_id"])
-    with pilot_state.as_recorded(source["root"]):
+    with as_recorded(source["root"]):
         decision = scope_pause.read_decision(source["root"], satt)
         header = model_inputs.strict_read(run_id, "generator-header", lambda: model_inputs.generator_input(project, source["root"], source["state"], satt, "header"))
     if decision and scope_pause.read_decision(root, attempt_id) is None:  # what the person left out of the source stays out
@@ -2676,7 +2680,7 @@ def plan_complement(run_root: Path, attempt_id: str) -> dict[str, Any]:
     rows = carried_batches(project, found)
 
     def record(plan: Mapping[str, Any]) -> None:
-        pilot_state.publish_bound(root, attempt_id, CARRIED_KIND, {"carried": carried_value(found, plan, rows)})
+        publish_bound(root, attempt_id, CARRIED_KIND, {"carried": carried_value(found, plan, rows)})
 
     shown = model_inputs.publish_plan(root, attempt_id, {"subject": header["metadata"]["subject"]["name"]}, carried=Carrying(_plan_builder(found, rows), record))
     return {"answered": True, "model_call": False, "reused_from": run_id, **{key: shown[key] for key in ("plan", "notes", "context") if key in shown}}

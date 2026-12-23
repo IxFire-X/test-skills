@@ -19,7 +19,7 @@ from tools.pilot_state import read_attempt_receipt, read_context_selection, read
 REVIEWER = "reviewer-of-the-complement"
 
 
-def _source(pack: Path, folder: Path, edit=None, requirements: int = 3) -> dict:  # noqa: F811
+def _source(pack: Path, folder: Path, edit=None, requirements: int = 3) -> dict:  # noqa: F811 — the fixture
     """``requirements`` requirements, a batch each, their cases accepted by the review; ``edit(fragments)`` changes the answers of the generator before they are taken."""
     run = flows._front(pack, folder, "cases-only-v1", requirements=requirements)
     if edit:
@@ -34,15 +34,15 @@ def _source(pack: Path, folder: Path, edit=None, requirements: int = 3) -> dict:
 
 
 @pytest.fixture(scope="module")
-def source(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:  # noqa: F811
+def source(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:  # noqa: F811 — the fixture
     return _source(pack, tmp_path_factory.mktemp("complement-source"))
 
 
-def _scan(pack: Path, run: dict) -> tuple[int, dict]:  # noqa: F811
+def _scan(pack: Path, run: dict) -> tuple[int, dict]:  # noqa: F811 — the fixture
     return flows._scan(pack, "--project", str(run["project"]), "--complement", run["run_root"].name, "--new-run")  # beside the complement another test left open
 
 
-def _begin(pack: Path, run: dict) -> tuple[Path, str]:  # noqa: F811
+def _begin(pack: Path, run: dict) -> tuple[Path, str]:  # noqa: F811 — the fixture
     """A complement of ``run`` up to its plan: the marking and the plan are the code's, no model is asked."""
     code, scanned = _scan(pack, run)
     assert code == 0, scanned
@@ -68,7 +68,7 @@ def _new_case(root: Path, attempt_id: str, index: int, number: int, title: str =
     return case
 
 
-def _answer(pack: Path, root: Path, attempt_id: str, index: int, cases: list[dict]) -> tuple[int, dict]:  # noqa: F811
+def _answer(pack: Path, root: Path, attempt_id: str, index: int, cases: list[dict]) -> tuple[int, dict]:  # noqa: F811 — the fixture
     """The generator of the batch ``index``: what it writes is the cases of its own alone, the code puts the base into its answer."""
     plan = published_plan_of(root, attempt_id)
     batch = plan["batches"][index]
@@ -84,14 +84,14 @@ def _answer(pack: Path, root: Path, attempt_id: str, index: int, cases: list[dic
     return flows._api(pack, "submit", "--run-root", str(root), "--stage", stage)
 
 
-def _written(pack: Path, root: Path, attempt_id: str, added: dict[int, list[dict]] | None = None) -> None:  # noqa: F811
+def _written(pack: Path, root: Path, attempt_id: str, added: dict[int, list[dict]] | None = None) -> None:  # noqa: F811 — the fixture
     """Every batch of the complement answered; ``added``: the cases each batch writes (none where not named)."""
     for index in range(len(published_plan_of(root, attempt_id)["batches"])):
         code, said = _answer(pack, root, attempt_id, index, (added or {}).get(index, []))
         assert code == 0, said
 
 
-def _reviewed(pack: Path, root: Path, attempt_id: str, findings: list[list[str]] | None = None) -> str:  # noqa: F811
+def _reviewed(pack: Path, root: Path, attempt_id: str, findings: list[list[str]] | None = None) -> str:  # noqa: F811 — the fixture
     """The review of the whole set; ``findings``: the ids each blocking finding names (none — accepted)."""
     from tools.orchestrate_test_case_revision import journal_assembly
 
@@ -109,7 +109,7 @@ def _reviewed(pack: Path, root: Path, attempt_id: str, findings: list[list[str]]
     return said["result"]["status"]
 
 
-def _done(pack: Path, run: dict, added: dict[int, list[dict]] | None = None, findings: list[list[str]] | None = None) -> tuple[Path, str]:  # noqa: F811
+def _done(pack: Path, run: dict, added: dict[int, list[dict]] | None = None, findings: list[list[str]] | None = None) -> tuple[Path, str]:  # noqa: F811 — the fixture
     root, attempt_id = _begin(pack, run)
     _written(pack, root, attempt_id, added)
     assert _reviewed(pack, root, attempt_id, findings) == "EFFECTIVE_SELECTED"
@@ -131,14 +131,14 @@ def _command(*argv: str) -> dict:
     return json.loads(out.getvalue())
 
 
-def test_complement_leaves_the_base_byte_for_byte(pack: Path, source: dict) -> None:  # noqa: F811
+def test_complement_leaves_the_base_byte_for_byte(pack: Path, source: dict) -> None:  # noqa: F811 — the fixture
     root, attempt_id = _done(pack, source)
     theirs, mine = _set(source["run_root"], source["attempt_id"]), _set(root, attempt_id)
     for name in ("test_cases", "requirements", "source_to_canonical_mappings", "source_requirements", "operation_capabilities"):
         assert canonical_bytes(mine[name]) == canonical_bytes(theirs[name]), name
 
 
-def test_added_cases_stand_after_the_base(pack: Path, source: dict) -> None:  # noqa: F811
+def test_added_cases_stand_after_the_base(pack: Path, source: dict) -> None:  # noqa: F811 — the fixture
     root, attempt_id = _begin(pack, source)
     _written(pack, root, attempt_id, {0: [_new_case(root, attempt_id, 0, 2)], 2: [_new_case(root, attempt_id, 2, 4)]})
     assert _reviewed(pack, root, attempt_id) == "EFFECTIVE_SELECTED"
@@ -146,34 +146,34 @@ def test_added_cases_stand_after_the_base(pack: Path, source: dict) -> None:  # 
     assert _set(root, attempt_id)["base_cases"] == ["TC-B1-0001", "TC-B2-0002", "TC-B3-0003"]
 
 
-def test_a_changed_base_case_is_refused(pack: Path, source: dict) -> None:  # noqa: F811
+def test_a_changed_base_case_is_refused(pack: Path, source: dict) -> None:  # noqa: F811 — the fixture
     root, attempt_id = _begin(pack, source)
     changed = _new_case(root, attempt_id, 0, 1, title="Переписанный")
     code, refused = _answer(pack, root, attempt_id, 0, [changed])
     assert code == 2 and refused["code"] == "BATCH_ID_CONFLICT", refused
 
 
-def test_a_rejected_added_case_is_the_only_loss(pack: Path, source: dict) -> None:  # noqa: F811
+def test_a_rejected_added_case_is_the_only_loss(pack: Path, source: dict) -> None:  # noqa: F811 — the fixture
     root, attempt_id = _begin(pack, source)
     _written(pack, root, attempt_id, {0: [_new_case(root, attempt_id, 0, 2)], 1: [_new_case(root, attempt_id, 1, 3)]})
     assert _reviewed(pack, root, attempt_id, [["TC-B1-0002"], ["TC-B2-0002"]]) == "EFFECTIVE_SELECTED"  # the added one of B1, and a case of the base
     assert _ids(root, attempt_id) == ["TC-B1-0001", "TC-B2-0002", "TC-B3-0003", "TC-B2-0003"]
 
 
-def test_a_finding_without_a_case_takes_out_only_the_added(pack: Path, source: dict) -> None:  # noqa: F811
+def test_a_finding_without_a_case_takes_out_only_the_added(pack: Path, source: dict) -> None:  # noqa: F811 — the fixture
     root, attempt_id = _begin(pack, source)
     _written(pack, root, attempt_id, {0: [_new_case(root, attempt_id, 0, 2)], 1: [_new_case(root, attempt_id, 1, 3)]})
     assert _reviewed(pack, root, attempt_id, [["CREQ-B1-0001"], ["CREQ-B1-0001"]]) == "EFFECTIVE_SELECTED"  # asked once more, it still names no case
     assert _ids(root, attempt_id) == ["TC-B1-0001", "TC-B2-0002", "TC-B3-0003"]
 
 
-def test_a_run_without_an_accepted_set_is_no_source(pack: Path, tmp_path: Path) -> None:  # noqa: F811
+def test_a_run_without_an_accepted_set_is_no_source(pack: Path, tmp_path: Path) -> None:  # noqa: F811 — the fixture
     open_run = flows._front(pack, tmp_path, "cases-only-v1", requirements=3)
     code, refused = _scan(pack, open_run)
     assert code == 2 and refused["code"] == "COMPLEMENT_SOURCE_NOT_ACCEPTED", refused
 
 
-def test_an_accepted_run_that_is_not_closed_is_no_source(pack: Path, tmp_path: Path) -> None:  # noqa: F811
+def test_an_accepted_run_that_is_not_closed_is_no_source(pack: Path, tmp_path: Path) -> None:  # noqa: F811 — the fixture
     open_run = flows._front(pack, tmp_path, "cases-only-v1", requirements=3)
     flows._cases_to_effective(pack, open_run)
     code, refused = _scan(pack, open_run)
@@ -185,7 +185,7 @@ def test_only_an_ordinary_run_of_cases_is_a_source(request_: dict) -> None:
     assert complement.kind_refused(request_)
 
 
-def test_complement_of_changed_documents_is_refused(pack: Path, tmp_path: Path) -> None:  # noqa: F811
+def test_complement_of_changed_documents_is_refused(pack: Path, tmp_path: Path) -> None:  # noqa: F811 — the fixture
     run = _source(pack, tmp_path)
     document = run["project"] / "docs" / "requirements.md"
     document.write_text(document.read_text(encoding="utf-8").replace("список значений", "пустой список", 1), encoding="utf-8")
@@ -193,12 +193,12 @@ def test_complement_of_changed_documents_is_refused(pack: Path, tmp_path: Path) 
     assert code == 2 and refused["code"] == "COMPLEMENT_SOURCE_CHANGED", refused
 
 
-def test_a_flag_of_the_source_is_not_given_beside_a_complement(pack: Path, source: dict) -> None:  # noqa: F811
+def test_a_flag_of_the_source_is_not_given_beside_a_complement(pack: Path, source: dict) -> None:  # noqa: F811 — the fixture
     code, refused = flows._scan(pack, "--project", str(source["project"]), "--complement", source["run_root"].name, "--docs", "docs/requirements.md")
     assert code == 2 and "--docs" in refused["message"], refused
 
 
-def test_the_only_new_file_holds_the_added(pack: Path, source: dict) -> None:  # noqa: F811
+def test_the_only_new_file_holds_the_added(pack: Path, source: dict) -> None:  # noqa: F811 — the fixture
     root, attempt_id = _begin(pack, source)
     _written(pack, root, attempt_id, {1: [_new_case(root, attempt_id, 1, 3, title="Отказ без прав")]})
     assert _reviewed(pack, root, attempt_id) == "EFFECTIVE_SELECTED"
@@ -208,7 +208,7 @@ def test_the_only_new_file_holds_the_added(pack: Path, source: dict) -> None:  #
     assert "Отказ без прав" in said and "Проверка" not in said, said
 
 
-def test_the_cases_the_person_dropped_stay_dropped(pack: Path, tmp_path: Path) -> None:  # noqa: F811
+def test_the_cases_the_person_dropped_stay_dropped(pack: Path, tmp_path: Path) -> None:  # noqa: F811 — the fixture
     run = _source(pack, tmp_path)
     _command("select", "--project", str(run["project"]), "--run", run["run_root"].name, "--drop", "2", "--yes")
     root, attempt_id = _begin(pack, run)
@@ -232,7 +232,7 @@ def _setup_and_a_question(fragments: list[dict]) -> None:
     fragment["analyst_questions"] = [{"question": "Какой код отказа?", "requirement_ids": ["CREQ-B1-0009"]}]
 
 
-def test_setup_and_requirements_without_a_case_pass_unchanged(pack: Path, tmp_path: Path) -> None:  # noqa: F811
+def test_setup_and_requirements_without_a_case_pass_unchanged(pack: Path, tmp_path: Path) -> None:  # noqa: F811 — the fixture
     run = _source(pack, tmp_path, _setup_and_a_question, requirements=5)  # one of five may wait for the analyst
     theirs = _set(run["run_root"], run["attempt_id"])
     assert theirs["requirements_without_case"] == ["CREQ-B1-0009"] and theirs["test_cases"][0]["setup"], theirs
@@ -243,7 +243,7 @@ def test_setup_and_requirements_without_a_case_pass_unchanged(pack: Path, tmp_pa
 
 
 @pytest.fixture(scope="module")
-def complemented(pack: Path, source: dict) -> dict:  # noqa: F811
+def complemented(pack: Path, source: dict) -> dict:  # noqa: F811 — the fixture
     """One case added to the first requirement (a refusal check, the base has none); the review also blocks a case of the base; closed, report written."""
     root, attempt_id = _begin(pack, source)
     added = _new_case(root, attempt_id, 0, 2, title="Отказ без прав")
@@ -293,7 +293,7 @@ def test_the_page_marks_the_added(complemented: dict) -> None:
     assert data["complement"]["words"] == "Дописаны по вашей просьбе: 1. Они отмечены; снимите лишние.", data["complement"]
 
 
-def _self_reviewed(pack: Path, folder: Path) -> dict:  # noqa: F811
+def _self_reviewed(pack: Path, folder: Path) -> dict:  # noqa: F811 — the fixture
     """A closed accepted run whose review is of the session of the generator, the human's consent given (SELF)."""
     from tests.test_review_two_commands import _verdict
 
@@ -310,7 +310,7 @@ def _self_reviewed(pack: Path, folder: Path) -> dict:  # noqa: F811
     return run
 
 
-def test_a_base_reviewed_in_the_same_session_is_said_and_not_trusted(pack: Path, tmp_path: Path) -> None:  # noqa: F811
+def test_a_base_reviewed_in_the_same_session_is_said_and_not_trusted(pack: Path, tmp_path: Path) -> None:  # noqa: F811 — the fixture
     run = _self_reviewed(pack, tmp_path)
     root, _attempt_id = _done(pack, run)
     run_report.write_report(run["project"], root.name)
@@ -337,7 +337,7 @@ def test_the_gaps_an_added_case_closes_are_counted_by_code() -> None:
     assert complement.closes(document, {"TC-1"}) == {"TC-2": [["SREQ-1", "neg"]], "TC-4": [["SREQ-2", "none"]]}
 
 
-def test_a_new_canonical_requirement_is_refused(pack: Path, source: dict) -> None:  # noqa: F811
+def test_a_new_canonical_requirement_is_refused(pack: Path, source: dict) -> None:  # noqa: F811 — the fixture
     root, attempt_id = _begin(pack, source)
     plan = published_plan_of(root, attempt_id)
     batch = plan["batches"][0]
@@ -353,14 +353,14 @@ def test_a_new_canonical_requirement_is_refused(pack: Path, source: dict) -> Non
     assert code == 2 and "новых канонических требований" in json.dumps(refused, ensure_ascii=False), refused
 
 
-def test_the_generator_of_a_complement_gets_its_role_text(pack: Path, source: dict) -> None:  # noqa: F811
+def test_the_generator_of_a_complement_gets_its_role_text(pack: Path, source: dict) -> None:  # noqa: F811 — the fixture
     root, attempt_id = _begin(pack, source)
     stage = f"tc-generator:{published_plan_of(root, attempt_id)['batches'][0]['batch_id']}"
     assert "complement" in step_size.step_modes(root, stage, attempt_id), stage
 
 
 @pytest.fixture(scope="module")
-def narrowed(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:  # noqa: F811
+def narrowed(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:  # noqa: F811 — the fixture
     """A complement of a source the person narrowed and the review cut: REQ-1 left out at the pause, the last case rejected with no rework."""
     import hashlib
     import shutil
@@ -422,3 +422,10 @@ def test_a_requirement_left_without_a_case_is_asked_again(narrowed: dict) -> Non
 
 def test_a_kept_scope_is_replayed_in_its_own_form() -> None:
     assert complement.scope_answer({"decision": "continue", "keep": ["SREQ-0002"]}) == {"decision": "continue", "keep": ["SREQ-0002"]}
+
+
+def test_a_complement_is_the_source_of_the_next_one(pack: Path, complemented: dict) -> None:  # noqa: F811 — the fixture
+    kept = _set(complemented["root"], complemented["attempt_id"])["test_cases"]
+    root, attempt_id = _done(pack, {"project": complemented["project"], "run_root": complemented["root"]})
+    assert published_plan_of(root, attempt_id)["base_cases"] == [case["case_id"] for case in kept]
+    assert _set(root, attempt_id)["test_cases"] == kept

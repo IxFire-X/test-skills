@@ -643,7 +643,7 @@ def rework_rounds(run_root: Path, attempt_id: str) -> int:
     """``.skillsrc`` ``limits.rework_rounds`` (0 or 1) of the limits the run froze at scan; ``DEFAULT_REWORK_ROUNDS`` when none.  Read at the first select only:
     what it decided stands in the journal (the receipt ``rework-round``), a later edit of the file changes nothing.  A complement has none: what the review rejects of
     the added cases is taken out."""
-    from tools import complement
+    from tools import complement  # lazy: complement imports this module
     from tools.pilot_state import derive_state, run_root_of
     from tools.step_size import run_limits, whole_limit
 

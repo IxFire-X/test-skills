@@ -2610,7 +2610,7 @@ def _repeat_lines(report: Mapping[str, Any]) -> list[str]:
 
 def _added_lines(added: Mapping[str, Any], names: Mapping[str, str], unmet: Sequence[str]) -> list[str]:
     """The part «Дополнение» of the report: what was added and the gaps it closes (the code's count), who accepted what, the notes of the review to the base."""
-    from tools.case_projections import escape_inline
+    from tools.case_projections import escape_inline  # lazy: of the section of a complement
 
     source, labels = added["from"][:8], added.get("labels") or []
     lines = [f"- Дописаны по вашей просьбе: {len(labels)} ({carry.said_list(labels)}). Прежние {added['kept']} кейсов прогона {source} взяты как есть." if labels

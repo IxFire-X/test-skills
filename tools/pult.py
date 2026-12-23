@@ -529,7 +529,7 @@ def requirement_cases(document: Mapping[str, Any], sources: Mapping[str, bytes],
 
 def _complement(facts: Mapping[str, Any], cases: Sequence[dict[str, Any]], names: Mapping[str, str]) -> dict[str, Any]:
     """«Дополни набор» on the page: the added cases are marked (and ticked, as every case) with the gaps they close; the words of the block."""
-    from tools.complement import gap_words
+    from tools.complement import gap_words  # lazy: complement imports this module
 
     added = set(facts["added"])
     for case in cases:
