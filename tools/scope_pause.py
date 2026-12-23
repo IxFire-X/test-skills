@@ -817,10 +817,14 @@ def recorded(decision: Mapping[str, Any], **flags: Any) -> dict[str, Any]:
     return {**flags, "decision": decision["decision"], "excluded": decision["excluded"], **({"keep": decision["keep"]} if decision.get("keep") else {})}
 
 
+# another decision is refused, the run goes on with the one it has: nothing to close
+_DECIDED_FIX = "решение уже есть и остаётся, прогон идёт дальше: выполни next этого отказа; другое решение — только по просьбе человека: новый прогон (scan --new-run)"
+
+
 def _refuse_after_plan(root: Path, attempt_id: str) -> None:
     """The decision is taken before the plan of the batches: the published plan carries the scope, another one is a new run."""
     if read_decision(root, attempt_id) is None and plan_of(root, attempt_id) is not None:  # a recorded decision stands, its repeat is safe
-        raise ScopeRefused("SCOPE_DECISION_CONFLICT", "план пачек уже опубликован без этого решения; fix: другое решение — новый прогон (scan --new-run)")
+        raise ScopeRefused("SCOPE_DECISION_CONFLICT", f"план пачек уже опубликован без этого решения; fix: {_DECIDED_FIX}")
 
 
 def ask(root: Path, attempt_id: str, step: Mapping[str, Any], state: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -938,7 +942,7 @@ def prepare_decision(run_root: Path, attempt_id: str, answer: Any) -> dict[str, 
     if existing is not None and existing != value:
         raise ScopeRefused("SCOPE_DECISION_CONFLICT", f"решение уже записано ({existing['decision']}: "
                            f"{', '.join(row['source_requirement_id'] for row in existing['excluded']) or 'без исключений'}); "
-                           "fix: другое решение — новый прогон (scan --new-run)")
+                           f"fix: {_DECIDED_FIX}")
     return value
 
 

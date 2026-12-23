@@ -175,6 +175,8 @@ def of_refusal(run_root: Path, command: str, stage: str, code: str | None = None
 
     def other(compare: bool) -> str | None:
         found = _as_status(run_root, compare)
+        if code == "RUN_LEFT":  # nothing goes on in a left run: the one command is the scan that starts anew
+            return found.get("scan_command")
         step = found.get("next") or {}
         return None if (step.get("verb"), step.get("stage")) == (command, stage) else found.get("next_command")
 
