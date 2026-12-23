@@ -75,7 +75,7 @@ def read_source(project: Path, run_id: str, wait: float | None = None) -> tuple[
 def adopt(project: Path, args: Any) -> None:
     """``scan --complement RUN``: every condition on the source before a run is made (reads only), then the request of the source as the request of the new run."""
     from tools import model_inputs
-    from tools.run_scan import HostStop, _baseline_check
+    from tools.run_scan import HostStop, baseline_check
 
     given = [flag for flag in TAKEN if getattr(args, flag[2:], None)]
     if given:
@@ -87,7 +87,7 @@ def adopt(project: Path, args: Any) -> None:
         raise HostStop(refused.code, refused.said) from refused
     module = str(source["attempt"].get("module"))
     try:
-        moved = source["drift"] or _baseline_check(project, source["root"], source["attempt"], project if module == "." else project.joinpath(*module.split("/")), of_status=True).get("status") != "UNCHANGED"
+        moved = source["drift"] or baseline_check(project, source["root"], source["attempt"], project if module == "." else project.joinpath(*module.split("/")), of_status=True).get("status") != "UNCHANGED"
     except (OSError, KeyError, TypeError, ValueError):
         moved = True
     if moved:
@@ -123,7 +123,7 @@ def review_words(of: Mapping[str, Any]) -> str:
 
 def closes(document: Mapping[str, Any], base: set[str]) -> dict[str, list[list[str]]]:
     """Added case id -> ``[source requirement id, kind]``: the kinds of check the requirement had none of in the base (``none``: no case at all).  Code alone counts it."""
-    from tools.pult import _kinds  # the one rule of the kinds of a case
+    from tools.pult import case_kinds  # the one rule of the kinds of a case
 
     owners = {name: row["source_requirement_id"] for row in document["source_to_canonical_mappings"] for name in row["canonical_requirement_ids"]}
 
@@ -134,12 +134,12 @@ def closes(document: Mapping[str, Any], base: set[str]) -> dict[str, list[list[s
     for case in document["test_cases"]:
         if case["case_id"] in base:
             for item in sources(case):
-                had.setdefault(item, set()).update(_kinds(case["categories"]))
+                had.setdefault(item, set()).update(case_kinds(case["categories"]))
     found: dict[str, list[list[str]]] = {}
     for case in document["test_cases"]:
         if case["case_id"] in base:
             continue
-        gaps = [[item, kind] for item in sources(case) for kind in (_kinds(case["categories"]) if item in had else ["none"]) if item not in had or kind not in had[item]]
+        gaps = [[item, kind] for item in sources(case) for kind in (case_kinds(case["categories"]) if item in had else ["none"]) if item not in had or kind not in had[item]]
         if gaps:
             found[case["case_id"]] = gaps
     return found
@@ -208,7 +208,7 @@ def choice(canon: Mapping[str, Any]) -> dict[str, Any]:
 def found(project: Path, root: Path, run_id: str, wait: float | None = None) -> dict[str, Any]:
     """The source of a complement as a carry reads one (``carry.read_source``, ``carry_choice``): every base case carried."""
     from tools import model_inputs, pilot_state
-    from tools.carry import BLOCKS_KIND, _earlier
+    from tools.carry import BLOCKS_KIND, earlier_of
     from tools.orchestrate_test_case_revision import journal_assembly
     from tools.requirement_lines import run_views
 
@@ -222,7 +222,7 @@ def found(project: Path, root: Path, run_id: str, wait: float | None = None) -> 
     with pilot_state.as_recorded(source["root"]):
         held = model_inputs.strict_read(run_id, BLOCKS_KIND, lambda: pilot_state.read_attempt_receipt(source["root"], satt, BLOCKS_KIND, "ARTIFACT_PUBLISHED"))
         answers = model_inputs.strict_read(run_id, "tc-generator answers", lambda: journal_assembly(source["root"], satt)[2])
-        earlier = _earlier(project, source)
+        earlier = earlier_of(project, source)
     return {"source": source, "effective": effective, "blocks": held["record"]["blocks"], "blocks_digest": held["digest"], "answers": answers,
             "choice": choice(effective["document"]), "earlier": earlier, "views": (run_views(source["root"]), run_views(root))}
 

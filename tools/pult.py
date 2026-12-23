@@ -541,6 +541,9 @@ def _complement(facts: Mapping[str, Any], cases: Sequence[dict[str, Any]], names
     return {"added": len(added), "words": words, "review": facts["review"]}
 
 
+case_kinds = _kinds  # for a complement, which names the gap a new case closes
+
+
 def pickable(report: Mapping[str, Any]) -> bool:
     """Whether the page of the run offers the choice of cases: a closed run of cases whose set the review accepted, whole or in part, read in the folder it was made in —
     the runs ``select`` takes."""

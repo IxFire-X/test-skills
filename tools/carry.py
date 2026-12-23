@@ -1185,6 +1185,9 @@ def _earlier(project: Path, source: Mapping[str, Any]) -> Mapping[str, Any] | No
     return model_inputs.strict_read(source["run_id"], CARRIED_KIND, lambda: _recorded_carry(source["root"], attempt_id, source["state"], plan["digest"]))
 
 
+earlier_of = _earlier  # for a complement, which builds the source of a carry itself
+
+
 _DECIDED = frozenset({"DOCS_SET", "DOCS_OUTSIDE", "ANSWERS_CHANGED"})  # the refusals of ``cheap_refusal`` the choice would make after the source was read whole
 
 
