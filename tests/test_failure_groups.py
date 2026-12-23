@@ -376,6 +376,7 @@ def test_a_failed_pytest_run_says_that_no_repair_is_offered_when_the_circle_is_o
     from tools.run_report import _no_repair_lines
 
     failed = {"counts": {"execution": "FAIL"}, "environment": {"adapter": PYTEST}}
+    monkeypatch.setattr(repair_circle, "REPAIR_OFFERED", False)
     assert _no_repair_lines(failed) == []  # the circle is off: the report is as it was
     monkeypatch.setattr(repair_circle, "REPAIR_OFFERED", True)
     assert _no_repair_lines(failed) == ["> Починка упавших тестов для pytest не предлагается: её охранник проверяет только Java.", ""]
