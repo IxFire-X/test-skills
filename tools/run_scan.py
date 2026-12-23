@@ -156,12 +156,12 @@ def _durable_status(project: Path, run_root: Path, *, stage: str, status: str = 
     if apart:
         result["differences_text"] = apart  # said once the marking stands, the run does not stop for it
     bare = False  # the stage of next is the role of the table, no step id: prepare and submit refuse it, so no command is printed
-    if result["state"] in ("marker", "generator", "review", "automation", "automation_review"):  # the id of the step (with the revision), the slot and the size: from the steps of the stage
+    if result["state"] in ("marker", "check", "generator", "review", "automation", "automation_review"):  # the id of the step (with the revision), the slot and the size: from the steps of the stage
         from tools.stage_steps import stage_status
 
         table = result["next"]
         try:
-            result.update(stage_status(Path(run_root), {"marker": "context-marker", "generator": "tc-generator", "review": "tc-reviewer", "automation": "tc-to-autotest",
+            result.update(stage_status(Path(run_root), {"marker": "context-marker", "check": "check", "generator": "tc-generator", "review": "tc-reviewer", "automation": "tc-to-autotest",
                                                                   "automation_review": "autotest-reviewer"}[result["state"]]))
         except (OSError, KeyError, TypeError, ValueError):  # a plan that cannot be made leaves the verb of the table
             pass
