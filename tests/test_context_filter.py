@@ -33,12 +33,13 @@ def _project(tmp_path: Path, *, exclude: list[str] | None = None, include: list[
     return project
 
 
-def _scan(project: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[int, dict]:
+def _scan(project: Path, monkeypatch: pytest.MonkeyPatch, target: str | None = None) -> tuple[int, dict]:
     payloads: list[dict] = []
     monkeypatch.setattr(run_pipeline, "_print", payloads.append)
     args = _args(project)
     args.profile = "cases-only-v1"
     args.docs = [DOCS]
+    args.target = target
     return run_pipeline.cmd_scan(args), payloads[-1]
 
 
@@ -91,10 +92,10 @@ def test_minified_code_is_skipped_but_one_line_data_stays(tmp_path: Path, monkey
     assert {f"{MODULE}/static/small.css", f"{MODULE}/tests/data/payload.json"} <= _selected_paths(receipts)
 
 
-def test_a_source_larger_than_the_batch_stops_with_a_hint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_source_larger_than_the_batch_named_in_target_stops_with_a_hint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _project(tmp_path)
     _write(project, f"{MODULE}/src/Big.java", "class Big {\n" + "  int a = 1;\n" * (BIG // 13 + 1) + "}\n")
-    code, scan = _scan(project, monkeypatch)
+    code, scan = _scan(project, monkeypatch, target="src/Big.java")
     assert code == 2 and scan["reason"] == "CONTEXT_FILE_TOO_LARGE", scan
     assert f"{MODULE}/src/Big.java" in scan["detail"] and "paths.exclude" in scan["fix"]
 
@@ -141,11 +142,11 @@ def test_ready_shows_the_same_skip_as_scan(tmp_path: Path, monkeypatch: pytest.M
     assert row["details"]["files"] == scan["context_skipped"]["files"] and row["details"]["bytes"] == scan["context_skipped"]["bytes"]
 
 
-def test_ready_stops_on_a_source_larger_than_the_batch(tmp_path: Path) -> None:
+def test_ready_stops_on_a_source_larger_than_the_batch_named_in_target(tmp_path: Path) -> None:
     project = _project(tmp_path)
     _write(project, f"{MODULE}/src/Big.java", "class Big {\n" + "  int a = 1;\n" * (BIG // 13 + 1) + "}\n")
-    report = check(project, [DOCS], profile="cases-only-v1")
-    stops = [item for item in report["checks"] if item["level"] == "STOP"]
+    report = check(project, [DOCS], profile="cases-only-v1", target="src/Big.java")
+    stops = [item for item in report["checks"] if item["level"] == "STOP" and item["id"] != "pack"]
     assert stops and stops[0]["id"] == "context:too-large" and "paths.exclude" in stops[0]["fix"]
 
 

@@ -1525,7 +1525,7 @@ LARGE_ADVICE = "если эти файлы нужны модели, подним
 
 def large_sources(skipped: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     """The skipped rows of the sources larger than one batch: a run of cases only leaves them out (a large file that is no source is left out by every run)."""
-    from tools.scan_rules import is_source
+    from tools.scan_rules import is_source  # read where a file of the context is judged, as in context_filter
 
     return [row for row in skipped if row["reason"] == "CONTEXT_TOO_LARGE" and is_source(Path(str(row["project_path"])).name)]
 

@@ -2611,7 +2611,7 @@ def _own_check(lines: list[str], report: Mapping[str, Any]) -> list[str]:
 
 def _large_sources_line(rows: Sequence[Mapping[str, Any]]) -> str:
     """The sources a run of cases only went on without: the cases from their code are the poorer, so the report says which."""
-    from tools.case_projections import escape_inline
+    from tools.case_projections import escape_inline  # read only where a line has a path of the project to escape
 
     return f"- {large_sources_words(rows, lambda path: escape_inline(_one_line(path)))}; {LARGE_ADVICE}"
 
