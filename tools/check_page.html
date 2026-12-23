@@ -12,7 +12,9 @@
 #list h2{font:600 clamp(20px,1.65vw,28px)/1.2 var(--num);margin:0 0 10px;border-bottom:1px solid var(--hair);padding-bottom:6px}
 #list ul{margin:0;padding-left:1.2em}
 #list li,#list p{margin:7px 0;max-width:80ch;overflow-wrap:anywhere}
-#list .none{color:var(--mute)}
+#list .empty{color:var(--mute)}
+.lead{grid-template-columns:minmax(0,1fr)}
+.note{background:var(--loud);color:var(--ink);border-radius:8px;padding:10px 14px}
 @media print{.hero{background:#fff;color:#000}}
 </style>
 </head>
@@ -26,7 +28,7 @@
 /* Ответ модели по разделам. Любой текст проекта и модели попадает на страницу как текст, разметкой не становится. */
 const D = JSON.parse(document.getElementById("data").textContent);
 const el = (tag, text, cls) => { const node = document.createElement(tag); if (text) node.textContent = text; if (cls) node.className = cls; return node; };
-document.getElementById("lead").append(el("h1", "Проверка набора"), el("p", D.said), ...D.lead.map(line => el("p", line)));
+document.getElementById("lead").append(el("h1", "Проверка набора"), ...(D.note ? [el("p", D.note, "note")] : []), el("p", D.said), ...D.lead.map(line => el("p", line)));
 for (const section of D.sections) {
   const box = document.createElement("section");
   box.append(el("h2", section.title));
@@ -36,7 +38,7 @@ for (const section of D.sections) {
     box.append(list);
   }
   box.append(...section.text.map(line => el("p", line)));
-  if (!section.items.length && !section.text.length) box.append(el("p", "Замечаний нет.", "none"));
+  if (!section.items.length && !section.text.length) box.append(el("p", "Замечаний нет.", "empty"));
   document.getElementById("list").append(box);
 }
 </script>

@@ -23,7 +23,7 @@ SUBJECT = ("canonical_document", "answer_normalizer", "batch_assembly", "carry",
            # not named by § 2 (its «…»): placed by what they are
            "api_contract", "cases_scope", "code_skeleton", "context_marker_merge", "context_marker_parts", "discover_project", "drift_scan",
            "doc_pictures", "finalize_attempt", "init_skillsrc", "marker_notes", "pult", "pult_page", "reference_match", "report_canon", "review_edits", "stand", "style_samples", "design_hints",
-           "zephyr_csv", "case_selection", "selection_line", "collection_postman", "collection_file")
+           "zephyr_csv", "case_selection", "selection_line", "collection_postman", "collection_file", "check_page")
 JOURNAL = ("run_store", "run_journal", "run_receipts", "review_ledger", "pilot_state", "model_records", "effective_canonical", "run_closure",
            "model_inputs", "model_steps", "execution_journal")  # a module takes only the ones to its left
 BASE = ("confined_output", "output_guard", "schema_validation", "schema_engine", "digests", "clock", "run_lock", "json_cli", "fixes", "secret_rules",

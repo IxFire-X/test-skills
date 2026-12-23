@@ -602,8 +602,9 @@ def _finish_check(project: Path, root: Path, state: Mapping[str, Any], attempt_i
     if not check_run.answered(state, attempt_id, kind):
         raise HostStop("FINISH_FACT_UNDETERMINED", "проверка ещё не сделана: ответа её шага в прогоне нет",
                        _exact_fix("следующий шаг покажет python -m tools.run_pipeline status --project <project> --run <run_id>", project, root, attempt_id))
+    said = check_run.SAID + (f" {check_run.STALE}" if check_run.stale(root, state, attempt_id) else "")
     _print({"status": "ok", "stage": "finish", "run_id": root.name, "attempt_id": attempt_id, **check_run.close(root, attempt_id), "exit_code": 0,
-            "policy_profile": PROFILE_CASES_ONLY, "human_summary": check_run.SAID, **report_next(project, root)})
+            "policy_profile": PROFILE_CASES_ONLY, "human_summary": said, **report_next(project, root)})
     return 0
 
 

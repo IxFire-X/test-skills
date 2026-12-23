@@ -11,9 +11,11 @@ from typing import Any
 
 from tools import cases_import, step_size
 from tools.batch_assembly import WINDOW_SHARE  # the share of the window that leaves room for the answer
-from tools.confined_output import atomic_write_confined_bytes_at_root
+from tools.check_page import ANSWER_HEAD
+from tools.confined_output import atomic_write_confined_bytes_at_root, read_confined_bytes
 from tools.doc_sections import view_name
 from tools.fixes import human_for
+from tools.requirement_lines import run_documents
 from tools.run_journal import CHECK_ANSWER_KIND, CHECK_KIND, check_kind, derive_state, is_checked
 from tools.run_receipts import bind_bytes
 from tools.run_store import project_of, read_run
@@ -24,10 +26,10 @@ STEP = "check:cases"  # the step a check of cases asks the model; a check of a d
 PAGE_LIMIT = 200_000
 ANSWER_FILE, RESULT_FILE = "check-answer.json", "check-result.json"
 ANSWER_TEXT = "check-answer.txt"  # the page of the answer for the person: plain text, so no markup and no link of a model's answer is ever run by opening it
-ANSWER_HEAD = "Ниже — ответ модели на проверку: это её слова, не приёмка."
 ROLE_FILE = Path(__file__).resolve().parents[1] / "skills" / "orchestrate" / "references" / "audit.md"
 OUTCOME = {"reason_code": "CHECK_ONLY", "completion": "PARTIAL", "verification": "NOT_APPLICABLE", "accepted": False}
 SAID = "Проверка готова. Это не приёмка: для Zephyr ничего не создано, что править — решаете вы."
+STALE = "Документ изменили после начала проверки: замечания — о прежней версии. Нужна проверка новой — скажите агенту проверить ещё раз."
 
 
 def kind_of(root: Path) -> str | None:
@@ -41,6 +43,19 @@ def answered(state: Mapping[str, Any], attempt_id: str, kind: str) -> bool:
         return any(event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_RESPONSE_RECEIVED"
                    and event.get("stage_instance_id") == "context-marker:baseline" for event in state["events"])
     return any(event.get("attempt_id") == attempt_id and event.get("kind") == CHECK_ANSWER_KIND for event in state["events"])
+
+
+def stale(root: Path, state: Mapping[str, Any], attempt_id: str) -> bool:
+    """A document or the CSV of the run changed, or is gone, since the scan: the remarks are about what was there."""
+    return None in run_documents(root, attempt_id, state).values()
+
+
+def answer_page(root: Path, state: Mapping[str, Any], attempt_id: str) -> str | None:
+    """The answer of the check step as the journal binds it; None where there is none, or the file is not the bytes of its publication."""
+    digest = next((event["artifact_digest"] for event in state["events"]
+                   if event.get("attempt_id") == attempt_id and event.get("kind") == CHECK_ANSWER_KIND), None)
+    data = read_confined_bytes(project_of(root), root, root / ANSWER_FILE) if digest else None
+    return json.loads(data)["page"] if data is not None and "sha256:" + hashlib.sha256(data).hexdigest() == digest else None
 
 
 def steps(root: Path) -> list[dict[str, Any]]:

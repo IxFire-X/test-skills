@@ -19,7 +19,7 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
-from tools import call_trace, carry, case_selection, check_run, collection_file, doc_pictures, execution_gate, fixes, output_guard, pult, pult_page
+from tools import call_trace, carry, case_selection, check_page, check_run, collection_file, doc_pictures, execution_gate, fixes, output_guard, pult, pult_page
 from tools.clock import parse_z
 from tools.confined_output import is_reparse
 from tools.marker_notes import marker_notes, parse_note
@@ -2665,9 +2665,11 @@ def _largest_step_lines(totals: Mapping[str, Any]) -> list[str]:
 def _page_lines(report: Mapping[str, Any]) -> list[str]:
     page = report.get("page") or {}
     if "check" in page:
-        lines = ["Это прогон проверки: кейсов для Zephyr он не создаёт."]
+        lines = ["Это прогон проверки: кейсов для Zephyr он не создаёт.", *([check_run.STALE] if page.get("stale") else [])]
+        if "html" in page:
+            lines.append(f"Страница проверки: {page['html']} — откройте в браузере. В ней тексты вашего документа: за пределы компании не отправляйте.")
         if page["check"] == "cases":
-            lines.append(f"Ответ проверки: {page['answer']} — обычный текст, откройте в редакторе." if "answer" in page else "Ответа проверки ещё нет.")
+            lines.append(f"Ответ проверки: {page['answer']} — тот же ответ обычным текстом." if "answer" in page else "Ответа проверки ещё нет.")
         return lines
     if "file" in page:
         return [f"Страница приёмки: {page['file']} — откройте в браузере. В ней тексты вашего документа: за пределы компании не отправляйте."]
@@ -3041,6 +3043,18 @@ def awaiting_left(report: Mapping[str, Any], document: Mapping[str, Any], spoken
     return rows, {**document, "source_requirements": [row for row in document["source_requirements"] if row["source_requirement_id"] not in whole]}
 
 
+def _check_page(root: Path, kind: str, attempt_id: str | None, state: Mapping[str, Any]) -> tuple[str | None, bytes | None, dict[str, Any]]:
+    """A check run has no set and no page of acceptance: what the run is, where its answer lies and, for a check of cases, the page of it."""
+    stale = bool(attempt_id) and check_run.stale(root, state, str(attempt_id))
+    said: dict[str, Any] = {"check": kind, **({"stale": True} if stale else {})}
+    if (root / check_run.ANSWER_TEXT).is_file():
+        said["answer"] = f".pilot-runs/{root.name}/{check_run.ANSWER_TEXT}"
+    answer = check_run.answer_page(root, state, str(attempt_id)) if attempt_id else None
+    if answer is None:
+        return None, None, said
+    return "check.html", check_page.page(answer, check_run.STALE if stale else ""), {**said, "html": f".pilot-runs/{root.name}/check.html"}
+
+
 def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attempt_id: str | None, state: Mapping[str, Any], unclear: Sequence[Mapping[str, Any]],
           generated: Sequence[Mapping[str, Any]], handed: Mapping[str, Any]) -> tuple[str | None, bytes | None, dict[str, str]]:
     """``(name, bytes, what the report says)`` of the page of the acceptance of the accepted set, built from ``pult.build`` (the numbers of the first lines of the report are its numbers too).
@@ -3048,9 +3062,8 @@ def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attemp
     from tools import scope_pause  # the pause is above this module: loaded where the page is built, and only where the report names a requirement the plan left out
     from tools.orchestrate_test_case_revision import shown_numbers  # the module of the journal of the cases: loaded where the page is built, as the other steps of this report do
 
-    if check := report.get("check"):  # a check run has no set and no page of acceptance: what the run is and where its answer lies
-        found = (root / check_run.ANSWER_TEXT).is_file()
-        return None, None, {"check": check, **({"answer": f".pilot-runs/{root.name}/{check_run.ANSWER_TEXT}"} if found else {})}
+    if check := report.get("check"):
+        return _check_page(root, check, attempt_id, state)
     document, unreadable = handed.get("document"), handed.get("unreadable")
     if document is None:
         return None, None, {"error": "UNREADABLE"} if unreadable else {"none": "NO_SET", "facts": pult.build(report, None, {}, {})}
