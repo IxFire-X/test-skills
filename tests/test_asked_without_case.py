@@ -6,7 +6,7 @@ import json
 import pytest
 
 from tests.helpers_canon import batch_fragment, batch_header, batch_plan, context_receipt, letter_digest, refresh_digest
-from tools.batch_assembly import BatchAssemblyError, assemble_candidate, require_batch_coverage, validate_fragment
+from tools.batch_assembly import BatchAssemblyError, assemble_candidate, validate_fragment
 from tools.canonical_document import validate_canonical_document
 
 WHY = "Какой код ответа при повторном запросе?"
