@@ -70,9 +70,9 @@ ANSWER = {
 
 
 _WORDS = {"type": "array", "items": {"type": "string"}}
-_CAUSE = {"type": "object", "required": ["side", "confidence", "file", "line", "symbol", "title", "wrong", "requirement", "tests", "cases", "messages"],
+_CAUSE = {"type": "object", "required": ["side", "confidence", "file", "line", "symbol", "title", "wrong", "requirements", "tests", "cases", "messages"],
           "properties": {"side": {"enum": list(SIDES)}, "confidence": {"enum": list(CONFIDENCE)}, "id": {"enum": [f"{letter}{n}" for letter in "DT" for n in range(1, MAX_GROUPS + 1)]},
-                         "file": {"type": ["string", "null"]}, "line": {"type": ["integer", "null"]}, "tests": _WORDS, "cases": _WORDS,
+                         "file": {"type": ["string", "null"]}, "line": {"type": ["integer", "null"]}, "tests": _WORDS, "cases": _WORDS, "requirements": _WORDS,
                          "messages": {"type": "array", "items": {"type": "object", "required": ["test", "message"]}}}}
 # the parts of the record the package reads back; a record of another form is no record (its file is in the run, a person can change it)
 _KEPT = {"type": "object", "required": ["refused", "result"], "properties": {"refused": _WORDS, "result": {"type": ["object", "null"], "required": ["causes"], "properties": {
@@ -113,8 +113,9 @@ def build_input(rows: Sequence[Mapping[str, Any]], *, names: Mapping[str, str], 
                 ) -> tuple[dict[str, Any], list[dict[str, Any]], int]:
     """``(the input of the call, its groups with all their tests, the number of tests the stand did not answer)``.
 
-    *judged*: node id → the side the repair circle gave; such a test is not asked again, but the circle's «application» is asked for its place (its side stands).  Every test is a group of its
-    own while there are few; past ``MAX_GROUPS`` equal failures (``repair_circle.group_key``) join, and what still does not fit is counted in ``groups_omitted`` (a number of tests)."""
+    *judged*: node id → the side the repair circle gave; such a test is not asked again, but the circle's «application» is asked for its place.  Every test is a group of its own while there
+    are few; past ``MAX_GROUPS`` only failures of one kind, one message as it is and the same requirements join, and what still does not fit is counted in ``groups_omitted`` (a number of
+    tests): a failure left out is said, a failure joined to another would be told as that one."""
     silent = 0
     left: list[tuple[Mapping[str, Any], str | None]] = []
     for row in rows:
@@ -136,9 +137,12 @@ def build_input(rows: Sequence[Mapping[str, Any]], *, names: Mapping[str, str], 
             group["cases"] += [case for case in cases.get(node, ()) if case not in group["cases"]]
         return sorted(found.values(), key=lambda item: (-len(item["tests"]), item["tests"][0]))
 
+    def own(row: Mapping[str, Any]) -> tuple[str, ...]:
+        return tuple(sorted({sid for case in cases.get(str(row.get("nodeid")), ()) for sid, _text in requirements.get(case, ())}))
+
     ordered = grouped(lambda row: (str(row.get("nodeid")),))
     if len(ordered) > MAX_GROUPS:
-        ordered = grouped(repair_circle.group_key)
+        ordered = grouped(lambda row: (*repair_circle.group_key(row), str(row.get("message") or ""), own(row)))
     kept, omitted = ordered[:MAX_GROUPS], sum(len(group["tests"]) for group in ordered[MAX_GROUPS:])
 
     texts: dict[str, str] = {}
@@ -164,6 +168,13 @@ def _row(path: str, code: str, message: str) -> dict[str, str]:
     return {"path": path, "code": code, "message": message}
 
 
+def _side(group: Mapping[str, Any], verdict: Mapping[str, Any]) -> str:
+    """The side a verdict stands for: the repair's «application» holds only where the triage says it too, else the failure is not decided."""
+    if group.get("side") == "application" and verdict["side"] != "application":
+        return "unclear"
+    return verdict["side"]
+
+
 def check_answer(asked: Mapping[str, Any], value: Any, *, kinds: Mapping[str, str], lines: Callable[[str], int | None], requirement_ids: set[str] | Sequence[str]) -> list[dict[str, str]]:
     """The rows of refusal of the answer: one verdict for every group and no other; a file of a verdict is, sign for sign, a path of *kinds* («app» of the inventory, «test» of the run) on the
     side of the verdict, and the line stands in it.  *lines*: the number of lines of a path of *kinds* — never asked of a path that is not there."""
@@ -184,7 +195,7 @@ def check_answer(asked: Mapping[str, Any], value: Any, *, kinds: Mapping[str, st
             rows.append(_row(f"{at}/group", "TRIAGE_GROUP_TWICE", f"группа {group}: второй вердикт, нужен ровно один"))
             continue
         seen.add(group)
-        side = "application" if groups[group].get("side") == "application" else verdict["side"]
+        side = _side(groups[group], verdict)
         file = verdict.get("file")
         if side in ("application", "test") and file is not None:
             if file not in kinds:
@@ -197,7 +208,11 @@ def check_answer(asked: Mapping[str, Any], value: Any, *, kinds: Mapping[str, st
                 if not isinstance(line, int) or total is None or not 1 <= line <= total:
                     rows.append(_row(f"{at}/line", "TRIAGE_PLACE_LINE", f"группа {group}: такой строки в файле нет — открой файл и назови номер строки, или file и line — null"))
         requirement = verdict.get("requirement")
-        if requirement is not None and requirement not in requirement_ids:
+        if side == "application":
+            if requirement not in groups[group]["requirements"]:
+                rows.append(_row(f"{at}/requirement", "TRIAGE_REQUIREMENT",
+                                 f"группа {group}: приложение виновато только по требованию из requirements этой группы; ни одно такого не говорит — side «unclear»"))
+        elif requirement is not None and requirement not in requirement_ids:
             rows.append(_row(f"{at}/requirement", "TRIAGE_REQUIREMENT", f"группа {group}: такого требования в наборе нет — ID из requirements входа, или null"))
     rows += [_row("/verdicts", "TRIAGE_GROUP_MISSING", f"нет вердикта группы {group}") for group in groups if group not in seen]
     return rows
@@ -262,6 +277,7 @@ def _judged(context: Mapping[str, Any]) -> dict[str, str]:
         if answer is None:
             return {}
         included = len(read_attempt_receipt(root, attempt_id, "repair-input", "ARTIFACT_PUBLISHED")["record"]["payload"]["groups"])
+        disputed = set((repair_circle.repair_state(root, attempt_id) or {}).get("disagree") or ())
     except (KeyError, StopIteration, OSError, TypeError, ValueError):
         return {}
     names, cases = context["tables"]["names"], context["tables"]["cases"]
@@ -269,6 +285,8 @@ def _judged(context: Mapping[str, Any]) -> dict[str, str]:
     chosen = repair_circle.selected_rows(context["failed"])
     judged: dict[str, str] = {}
     for number, group in enumerate(repair_circle.group_rows(chosen, names=names, cases=cases)[:included], 1):
+        if f"G{number}" in disputed:  # the second model did not agree: asked again, with no side of the repair
+            continue
         side = sides.get(f"G{number}") or ("test" if group["row"].get("failure_class") == "test_code" else None)
         if side:
             key = repair_circle.group_key(group["row"])
@@ -326,14 +344,17 @@ def causes(value: Mapping[str, Any], groups: Sequence[Mapping[str, Any]]) -> lis
     found: dict[tuple[Any, ...], dict[str, Any]] = {}
     for verdict in value["verdicts"]:
         group = by_group[verdict["group"]]
-        side = "application" if group["side"] == "application" else verdict["side"]
+        side = _side(group, verdict)
         placed = side in ("application", "test") and verdict.get("file") is not None
         key = (side, verdict.get("file"), verdict.get("line")) if placed else (side, verdict["group"])
         cause = found.get(key)
         if cause is None:
             cause = found[key] = {"side": side, "confidence": verdict["confidence"], "file": verdict["file"] if placed else None, "line": verdict["line"] if placed else None,
                                   "symbol": words(verdict.get("symbol"), 120) if placed else "", "title": words(verdict.get("title") or verdict["wrong"], 150),
-                                  "wrong": words(verdict["wrong"], 500), "requirement": verdict.get("requirement"), "tests": [], "cases": [], "messages": []}
+                                  "wrong": words(verdict["wrong"], 500), "requirements": [], "tests": [], "cases": [], "messages": []}
+        cause["confidence"] = max(cause["confidence"], verdict["confidence"], key=CONFIDENCE.index)  # the lowest of the joined: CONFIDENCE goes from high to low
+        if side == "application" and (named := verdict.get("requirement")) and named not in cause["requirements"]:
+            cause["requirements"].append(named)
         cause["tests"] += [words(name, 200) for name in group["tests"]]
         cause["cases"] += [case for case in group["cases"] if case not in cause["cases"]]
         cause["messages"].append({"test": words(group["tests"][0], 200), "message": _fact(group["row"].get("message"))})
@@ -378,7 +399,8 @@ def report_section(result: Mapping[str, Any]) -> list[str]:
     lines: list[str] = []
     for cause in result.get("causes") or []:
         side, wrong = cause["side"], _sentence(_md(cause["wrong"]))
-        requirement = f" Требование {_md(cause['requirement'], 80)}." if cause.get("requirement") else ""
+        named = cause.get("requirements") or []
+        requirement = f" {'Требование' if len(named) == 1 else 'Требования'} {', '.join(_md(sid, 80) for sid in named)}." if named else ""
         if side == "application":
             lines.append(f"> - {cause['id']} — виновато приложение (уверенность {_SIDE_CONFIDENCE[cause['confidence']]}): {_place(cause)} — {wrong}{requirement} "
                          f"Упали тесты: {len(cause['tests'])}. Черновик: {DRAFTS}/{cause['id']}.md")
@@ -408,8 +430,7 @@ def draft_text(cause: Mapping[str, Any], document: Mapping[str, Any]) -> str:
     lines = ["Черновик. Пакет в баг-трекер ничего не отправил: проверьте и перенесите сами.", "",
              f"# {_md(cause['title'], 150)}", "",
              f"Заголовок, место и «что не так» — вывод модели (уверенность {_SIDE_CONFIDENCE[cause['confidence']]}): проверьте перед тем, как заводить.", ""]
-    if cause.get("requirement") in sources:
-        lines.append(f"- Требование {_md(cause['requirement'], 80)}: {_md(sources[cause['requirement']])}")
+    lines += [f"- Требование {_md(sid, 80)}: {_md(sources[sid])}" for sid in cause["requirements"] if sid in sources]
     lines.append(f"- Упали тесты: {', '.join(_md(name, 200) for name in cause['tests'])}")
     if known:
         lines.append(f"- Кейсы: {'; '.join(_md(case_id, 80) + ' — ' + _md(cases[case_id].get('title'), 200) for case_id in known)}")

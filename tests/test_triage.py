@@ -158,7 +158,7 @@ def _files(run_root: Path) -> dict[str, bytes]:
 def _answer(asked_output: dict, **changes) -> None:
     group = json.loads((Path(asked_output["read"][1])).read_text(encoding="utf-8"))["asked"]["groups"][0]
     verdict = {"group": group["group"], "side": "application", "confidence": "medium", "file": "src/sample.py", "line": 2, "symbol": "combine", "title": "combine drops a part",
-               "wrong": "the answer is 403", "requirement": None, **changes}
+               "wrong": "the answer is 403", "requirement": group["requirements"][0], **changes}
     slot = Path(asked_output["answer_slot"])
     slot.parent.mkdir(parents=True, exist_ok=True)
     slot.write_text(json.dumps({"verdicts": [verdict], "warnings": []}), encoding="utf-8")

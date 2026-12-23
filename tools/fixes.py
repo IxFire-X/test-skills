@@ -454,7 +454,7 @@ FIXES: dict[str, str] = {
     "TRIAGE_PLACE_UNKNOWN": "file — знак в знак из source_files или test_files входа; места не видно — file и line null",
     "TRIAGE_PLACE_SIDE": "виновато приложение — файл из source_files; виноват тест — из test_files",
     "TRIAGE_PLACE_LINE": "номер строки этого файла, какой он на диске; не уверен — file и line null",
-    "TRIAGE_REQUIREMENT": "ID требования из requirements входа, или null",
+    "TRIAGE_REQUIREMENT": "для application — ID из requirements своей группы, нет такого — side unclear; иначе ID из requirements входа или null",
 }
 
 # not a row of the table: ``MATERIALIZATION_CONFLICT`` has many causes, and the table is read for any refusal of that code — this text belongs to the held path of ``submit`` only
