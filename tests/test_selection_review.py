@@ -443,3 +443,12 @@ def test_a_choice_turned_off_in_a_repeat_hides_the_older_one(pack: Path, tmp_pat
     _select({"project": source["project"], "run_root": root}, "--keep-all", "--yes")
     said, report = _anew(pack, source)
     assert "Выбор прошлого прогона" not in said + report, said
+
+
+def test_keeping_all_answers_the_word_of_a_choice_left_behind(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
+    source = _source(pack, tmp_path_factory.mktemp("answered"), "1")
+    _anew(pack, source)
+    [root] = [path for path in (source["project"] / ".pilot-runs").iterdir() if (path / "events.jsonl").is_file() and path.name != source["run_root"].name]
+    later = {"project": source["project"], "run_root": root}
+    _code, said = _select(later, "--keep-all", "--yes")
+    assert said["written"] and "Выбор прошлого прогона" not in _told(later), said

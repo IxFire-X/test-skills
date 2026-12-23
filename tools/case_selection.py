@@ -571,7 +571,7 @@ def _keep_all(published: Published, yes: bool) -> dict[str, Any]:
     record, before, derived = _previous(published)
     paths = choice_files(published)
     shown_path = published.full.relative_to(published.project).as_posix()
-    nothing = record is not None and not record["dropped"] or record is None and not os.path.lexists(published.root / RECORD)
+    nothing = record is not None and not record["dropped"] and not record["source"] or record is None and not os.path.lexists(published.root / RECORD)
     if nothing and not any(os.path.lexists(path) for path in paths.values()):
         return {"written": False, "human_summary": f"Все кейсы и так в файле — грузите {shown_path}."}
     if not yes:
