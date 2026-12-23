@@ -258,6 +258,16 @@ def test_model_words_in_a_draft_are_one_inert_line() -> None:
         assert not any(line.lstrip("> ").startswith("## head") for line in text.split("\n"))
 
 
+def test_a_note_of_the_model_reaches_the_person_as_one_inert_line() -> None:
+    result = _result([_verdict("G1")], _row("F::a"))
+    result["warnings"] = [ft.words("the key was rotated\n![x](https://h.example/?d=1)", 500)]
+
+    lines = ft.report_section(result)
+
+    noted = [line for line in lines if "Замечание разбора (слова модели)" in line]
+    assert len(noted) == 1 and "rotated" in noted[0] and "https://" not in noted[0] and "![x]" not in noted[0]
+
+
 @pytest.mark.parametrize(("said", "kept"), [("to 10.1.2.3:8080 and db.corp.local:5432 failed", "to <адрес> and <адрес> failed"),
                                             ("Owners.java:12 and the version 2.5.1", "Owners.java:12 and the version 2.5.1"),
                                             ("localhost:9000/api/x", "<адрес>/api/x")])
@@ -351,3 +361,15 @@ def test_a_draft_the_person_changed_is_left_alone(tmp_path: Path, capsys) -> Non
     code, output = _triage(project, run_root, capsys)
 
     assert code == 0 and output["triage"] == "recorded" and draft.read_bytes() == b"mine\n"
+
+
+def test_a_record_that_is_not_of_its_form_is_no_record(tmp_path: Path, capsys) -> None:
+    project, run_root = _recorded(tmp_path, capsys)
+    record = run_root / "triage.json"
+    kept = json.loads(record.read_text(encoding="utf-8"))
+
+    for wrong in ({"result": "x"}, {"result": {"causes": ["x"]}}, {"refused": 5, "result": None}):
+        record.write_text(json.dumps({**kept, **wrong}), encoding="utf-8")
+        assert ft.report_lines(project, run_root) == [], wrong
+    code, again = _triage(project, run_root, capsys)
+    assert code == 0 and again["triage"] == "asked", again
