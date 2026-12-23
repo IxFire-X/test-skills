@@ -10,7 +10,7 @@ import re
 from http import HTTPStatus
 from typing import Any, Mapping, Sequence
 
-from tools.canonical_document import http_result_problem, human_placeholder, json_blocks, json_closer, line_opening_bracket, rfc6901_tokens, trailing_block
+from tools.canonical_document import http_result_problem, human_placeholder, json_blocks, json_closer, line_opening_bracket, rfc6901_tokens, scalar_block, trailing_block
 from tools.context_marker_merge import SEPARATOR
 
 BODY_PLACEHOLDER = "<значение присутствующего поля>"
@@ -209,7 +209,7 @@ def _with_status_line(text: str, assertions: Sequence[Any]) -> str:
         prose, rest = text[:line.start()].rstrip(), text[line.end():]
         mended = f"{prose}\n\nHTTP {code} {reason or tail}{rest}"
     elif not lines and len(codes) == 1 and reason:
-        first = next(iter(json_blocks(text)), None)
+        first = next(iter(json_blocks(text)), None) or scalar_block(text)
         cut = len(text)
         if first is not None:
             label = _BODY_EXAMPLE_LABEL.search(text, 0, first[0])
@@ -243,7 +243,7 @@ def body_rows(step: Mapping[str, Any], assertions: Any) -> list[tuple[Any, Any, 
 
 def http_body_template(rows: Sequence[tuple[Any, Any, Any]]) -> str | None:
     """The human JSON template of a response body, laid out from ``body_rows``: ``equals`` a literal → the literal, any other operator → the
-    placeholder; a field checked for presence and for a value shows the value.  A body checked as a whole has two shapes: ``equals`` a literal object or array → that literal, ``length_equals 0`` → ``[]``.  None where
+    placeholder; a field checked for presence and for a value shows the value.  A body checked as a whole has two shapes: ``equals`` a literal (not an empty string) → that literal, ``length_equals 0`` → ``[]``.  None where
     the shape is not the only one — another check of the root, a gap in an array, a pointer that is an ancestor of another, two values for one pointer —
     and where no row needs a field: the text is then left as the model wrote it, and the check refuses it as it does."""
     if len(rows) == 1 and rows[0][0] == "":
@@ -251,7 +251,8 @@ def http_body_template(rows: Sequence[tuple[Any, Any, Any]]) -> str | None:
         literal = expected.get("value") if isinstance(expected, dict) and expected.get("kind") == "literal" else None
         if operator == "length_equals" and type(literal) is int and literal == 0:
             return "[]"
-        return json.dumps(literal, ensure_ascii=False, indent=2) if operator == "equals" and isinstance(literal, (dict, list)) else None
+        said = operator == "equals" and isinstance(expected, dict) and expected.get("kind") == "literal" and "value" in expected and literal != ""
+        return json.dumps(literal, ensure_ascii=False, indent=2) if said else None
     tree: dict[str, Any] = {}  # a branch is a dict, a leaf is a one-tuple (a literal may be null)
     for pointer, operator, expected in rows:
         if not isinstance(pointer, str) or not pointer.startswith("/"):
@@ -300,7 +301,8 @@ def _with_body_example(text: str, rows: Sequence[tuple[Any, Any, Any]]) -> tuple
     if _root_holds(text, rows):
         return text, ""
     cut = text
-    for start, end in reversed(list(json_blocks(text))):
+    scalar = scalar_block(text)
+    for start, end in reversed([*json_blocks(text), *([(scalar[0], len(text))] if scalar else [])]):
         label = _BODY_EXAMPLE_LABEL.search(cut, 0, start)
         cut = cut[: label.start() if label else start] + cut[end:]
     template = http_body_template(rows)

@@ -130,6 +130,23 @@ def _trailing_json(text: str) -> Any:
     return _NO_JSON if block is None else block[1]
 
 
+_BODY_LABELS = ("Пример тела:", "Ожидаемое тело:")
+
+
+def _scalar_block(text: str) -> tuple[int, Any] | None:
+    """Where a response body that is one value begins — the last line, right under a label of the example body — and the value; None where there is none.  An empty
+    string is none: an empty body is ``not_exists``."""
+    end = len(text.rstrip())
+    start = text.rfind("\n", 0, end) + 1
+    if not start or text[:start - 1].rpartition("\n")[2].strip() not in _BODY_LABELS:
+        return None
+    try:
+        value = json.loads(text[start:end])
+    except (ValueError, RecursionError):
+        return None
+    return None if isinstance(value, (dict, list)) or value == "" else (start, value)
+
+
 _BROKEN_BLOCKS_TRIED = 20  # the candidates (from the end) a broken block is looked for among
 
 
@@ -289,6 +306,9 @@ def _human_http_alignment(step: dict[str, Any], step_path: tuple[object, ...], d
         if not body_assertions:
             continue
         response = _trailing_json(expectation["text"])
+        scalar = _scalar_block(expectation["text"]) if response is _NO_JSON else None
+        if scalar is not None:
+            response = scalar[1]
         if response is _NO_JSON:
             if any(assertion["operator"] != "not_exists" for assertion in body_assertions):
                 diagnostics.append(_diagnostic(
@@ -297,7 +317,8 @@ def _human_http_alignment(step: dict[str, Any], step_path: tuple[object, ...], d
                     _broken_note(expectation["text"]) + "HTTP body assertions require one trailing human JSON response template",
                 ))
             continue
-        if len(list(islice(_json_blocks(expectation["text"]), 2))) > 1:  # the check reads the last one; the one before it would be read by nobody and could say anything
+        blocks = len(list(islice(_json_blocks(expectation["text"]), 2))) + (scalar is not None and sum(line.strip() in _BODY_LABELS for line in expectation["text"].split("\n")))
+        if blocks > 1:  # the check reads the last one; the one before it would be read by nobody and could say anything
             diagnostics.append(_diagnostic(
                 _pointer(*step_path, "expectations", expectation_index, "text"),
                 "SEMANTIC_HUMAN_EXPECTATION_BODY_DUPLICATE",
@@ -1190,6 +1211,7 @@ json_blocks = _json_blocks
 json_closer = _CLOSER
 line_opening_bracket = _LINE_OPENING_BRACKET
 trailing_block = _trailing_block
+scalar_block = _scalar_block
 human_placeholder = _HUMAN_PLACEHOLDER
 http_result_problem = _http_result_problem
 rfc6901_tokens = _rfc6901_tokens

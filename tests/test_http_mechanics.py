@@ -225,9 +225,10 @@ def test_a_value_without_the_label_is_no_body() -> None:
     assert "SEMANTIC_HUMAN_EXPECTATION_BODY_MISSING" in _codes(document)
 
 
-def test_an_empty_string_is_no_body() -> None:  # an empty body is said by not_exists
-    document, _summary = _laid(_step("/articles", _one("equals", "", "string")))
-    assert "SEMANTIC_HUMAN_EXPECTATION_BODY_MISSING" in _codes(document)
+@pytest.mark.parametrize("text", ["Ответ.\n\nHTTP 200 OK", _example('""')])
+def test_an_empty_string_is_no_body(text: str) -> None:  # an empty body is said by not_exists: the code writes nothing, and a written "" is not read
+    document, _summary = _laid(_step("/articles", _one("equals", "", "string"), text=text))
+    assert "SEMANTIC_HUMAN_EXPECTATION_BODY_MISSING" in _codes(document) and _text(document) == text
 
 
 @pytest.mark.parametrize("first", ['{\n  "a": 1\n}', "Пример тела:\n3"])
