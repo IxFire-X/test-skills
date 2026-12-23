@@ -130,6 +130,10 @@ ROWS = (
     ("debt", "requirements_file:write_requirements_file", "", (), "v0.10: the text of an exception of the render in requirements_file_error", 2),
     ("debt", "*:Key", "", (), "v0.10: a password under six characters is no secret; as a Key it is printed by the repeat of a Key", None),
     ("debt", "*:file names", "", (), "v0.10: a token in the name of a CSV or a document is printed with its path", None),
+    ("closed", "failure_triage:check_answer,_context,causes,_place,_tests,report_section,draft_text,_write_drafts,_said,prepare", "quoted_line_rule",
+     ("test_triage::test_model_words_in_a_draft_are_one_inert_line", "test_triage::test_an_opaque_bearer_and_basic_are_hidden_in_a_draft",
+      "test_triage::test_a_value_made_of_a_test_name_and_its_message_is_hidden_in_a_draft"),
+     "the words of the model, of the cases and of the run go through words() (repair_circle.said_words: quoted_line_rule; then the token rules and the hosts) before they stand in a line, and draft_text passes every line through quoted_line_rule once more; the rest: ids of the groups of the input, paths of the inventory taken by exact match, numbers, closed words, names of the drafts", 58),
     ("debt", "*:clean replaced by clean", "", (), "v0.10: a CSV replaced by a CSV without a secret between check and read", None),
     ("debt", "*:zephyr template", "", (), "v0.10: the template of the Zephyr export is not scanned, its column names are printed", None),
 )
