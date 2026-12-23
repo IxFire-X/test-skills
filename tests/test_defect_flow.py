@@ -132,6 +132,16 @@ def test_two_descriptions_at_one_slot_are_two_runs(tmp_path: Path, monkeypatch: 
     assert code == 0 and second["run_id"] != root.name, second
 
 
+def test_another_description_is_another_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project, other = _project(tmp_path), "tasks/BUG-2.md"
+    (project / other).write_bytes(DEFECT.replace("a:b", "a;b").encode("utf-8"))  # both there before the first scan: the first run sees no drift
+    code, first = _scan(project, monkeypatch)
+
+    again, second = _scan(project, monkeypatch, defect=other, new_run=False)
+
+    assert code == again == 0 and second["run_id"] != first["run_id"], second
+
+
 @pytest.mark.parametrize("flags", [{"cases": "cases/zephyr.csv"}, {"check": "doc", "docs": ["docs/req.md"]}, {"profile": "cases-only-v1"}])
 def test_a_defect_is_not_taken_with_another_request(flags: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _project(tmp_path)
