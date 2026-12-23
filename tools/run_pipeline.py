@@ -36,6 +36,7 @@ from tools.project_inventory import (
     taken_digest,
 )
 from tools.run_scan import (  # what scan computes (C2); the command scan below prints it
+    RUNTIME_GONE,
     baseline_check as _baseline_check,
     check_cases,  # noqa: F401  # the tests of the CSV take it from here
     docs_entries as _docs_entries,  # noqa: F401  # the tests of the documents take it from here
@@ -245,9 +246,10 @@ def _status_drift(project: Path, root: Path, manifest: Mapping[str, Any], attemp
     return {"drift": _drift_report(project, manifest, result.get("changed") or [], closing, stops_on_drift(attempt.get("policy_profile")), bool(result.get("rules_changed")))}
 
 
-def _drift_code(root: Path, state: Mapping[str, Any], attempt_id: str, changed: Sequence[str]) -> str:
+def _drift_code(root: Path, state: Mapping[str, Any], attempt_id: str, changed: Sequence[str]) -> str | None:
     """The one code of a project that changed since the scan, by the files that changed: a file of the context is what ``prepare`` and ``submit`` refuse with, the CSV of an
-    import is theirs too; of any other file, the code of ``materialize``."""
+    import is theirs too; of any other file, the code of ``materialize``.  ``None`` instead of that last one while the runtime of the module is not there: ``materialize``
+    says the environment first and leaves the run open, so ``finish`` keeps its own words of it."""
     from tools.cases_import import cases_path  # asked of an open run with a drift only
     from tools.model_records import read_context_selection  # the same
 
@@ -260,7 +262,7 @@ def _drift_code(root: Path, state: Mapping[str, Any], attempt_id: str, changed: 
             return "IMPORT_CSV_CHANGED"
     except (KeyError, OSError, TypeError, ValueError):  # what cannot be read is no file of the context to name: the code of the baseline
         pass
-    return "BASELINE_DRIFT"
+    return None if any(path.endswith(RUNTIME_GONE) for path in paths) else "BASELINE_DRIFT"
 
 
 def _drift_stop(project: Path, root: Path, abandon: str | None) -> None:
@@ -910,7 +912,8 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
     drift = _status_drift(project, root, run["manifest"], attempt) if open_run else {}
     drift.update(_status_repair_files(project, root, state, attempt) if open_run else {})
     if "drift" in drift and not drift["drift"].get("rules_changed"):  # of a run another version of the package froze nobody changed a file: no code of a changed file
-        drift["drift"]["code"] = _drift_code(root, state, str(attempt["attempt_id"]), drift["drift"]["changed"])
+        if found := _drift_code(root, state, str(attempt["attempt_id"]), drift["drift"]["changed"]):
+            drift["drift"]["code"] = found
     code = (drift.get("drift") or {}).get("code")
     result = _durable_status(project, root, stage="status", **drift)  # next_action: mode B stops on any drift of its own, a cases-only run on a file of its context or on its CSV
     if result["state"] == "drift" and "drift" in result and not stops_on_drift(result.get("policy_profile")):

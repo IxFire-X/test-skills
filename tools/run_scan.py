@@ -1098,6 +1098,9 @@ def left_temporaries(project: Path, root: Path, attempt: Mapping[str, Any], rows
     return sorted(found)
 
 
+RUNTIME_GONE = " (runtime недоступен)"  # the mark of a runtime that is not there now, among the changed files of status
+
+
 def _baseline_check(project: Path, root: Path, attempt: Mapping[str, Any], module_root: Path, request: Any = None, *, of_status: bool = False) -> Mapping[str, Any]:
     """The one baseline check of materialize/ingest (with the request), scan and status (from the baseline alone); only reads.  ``of_status``:
     status alone does not judge again the bytes the scanner passed at ``scan`` (``drift_scan``)."""
@@ -1150,7 +1153,7 @@ def _baseline_check(project: Path, root: Path, attempt: Mapping[str, Any], modul
         if request is not None:
             raise
         # status names the vanished runtime and still compares the files against the scan
-        vanished = (runtime if adapter_id == "maven:selected-symbols-v1" else module_prefix + runtime) + " (runtime недоступен)"
+        vanished = (runtime if adapter_id == "maven:selected-symbols-v1" else module_prefix + runtime) + RUNTIME_GONE
         identity_key = ("interpreter_identity" if baseline.get("adapter_id") == "pytest:selected-symbols-v1"
                         else "executable_identity" if baseline.get("adapter_id") == "maven:selected-symbols-v1" else "wrapper_identity")
         identity = baseline.get(identity_key)
