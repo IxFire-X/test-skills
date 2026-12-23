@@ -32,7 +32,7 @@ variant. Canonical conditions need not repeat the full source paragraph. Give ea
 condition an ID in the batch's namespace and provenance to its source(s). Keep shared
 data, prerequisites and testing-work constraints as linked canonical requirements
 without turning them into behavioral test quotas or meta-cases; each requirement of the batch
-still stands in `requirement_ids` of some case (`BATCH_UNCOVERED_REQUIREMENT`): link a shared one
+still stands in `requirement_ids` of some case, or in rule 7's question: link a shared one
 to a case that uses it, make no case of its own for it. Reconcile the whole
 source against this inventory before proceeding, including unlabelled requirements.
 
@@ -125,7 +125,7 @@ Write every ordinary human field in clear Russian, including requirement text, o
 4. **Step** — one action, one observable result. Data as «field: value», from the document or the starting data; a created entity whose name must be unique (a user, a record) carries the batch label (`namespace`, e.g. `b1`) and the case number: batches do not see each other's data, and a value of the document is a sample of the form, not the required name; a variable («позиция A») only when the value is unknown in advance. Bulk data: one step with a template where the operation is composite (for `http` a request is a step). No data: `test_data` is `—` (an `http` step without a body: «Тело запроса отсутствует.»), never empty and never filler.
 5. **Expected result** names what is seen: a code, a field, on-screen text — not «Статья создана». In an `http` expectation write words only: the code puts the «Пример тела» JSON from the `http_body` assertions and the outputs of the step, a condition («непустой массив») goes in your words. Write the JSON yourself, one block, the last, only where the code cannot (a root pointer). No instructions to the tester, no remarks on the document.
 6. **Cleanup** — the last step, its action starts with «Уборка:»; its expectation names what is seen after it («записи в карточке нет»), not that it was done (an HTTP step with a status keeps the status line).
-7. **Outcome undefined by the document:** no case. A row of `analyst_questions` of the fragment: `question` — what the document does not say, `requirement_ids` — the `CREQ` it touches. A case fixes what the program must do, not what it does.
+7. **Outcome undefined by the document:** no case, no stub; a row of `analyst_questions`: `question` — what the document lacks, `requirement_ids` — `CREQ`s. A `CREQ` with no case has its own row; only few: two or a fifth per batch, a fifth per set. A case fixes what the program must do, not what it does.
 8. **Priority:** `HIGH` — main path and prohibitions from the requirements; `MEDIUM` — variants and boundaries; `LOW` — observations. **Folder** (`management.folder`) — a requirements section, not one per set. Cases that differ in one data value are one `param_group` (rule in `SKILL.md`).
 
 Cases also document behavior for readers unfamiliar with the project. Explain the
@@ -250,4 +250,4 @@ These illustrate reasoning about coverage; they do not add requirements or repla
 
 - Requirement: `GET /items/42` returns the item with ID `42`; authorized evidence exposes `id`. Case: request that exact ID with the required setup. Assertion: the observed status equals the required status **and** the observed `id` equals `42`. A `200` check alone would miss the wrong item.
 - Requirement: an absent item returns `404`; current code instead raises an exception mapped to `500`. Case: request a proven absent ID after satisfying unrelated prerequisites. Assertion: observed status equals `404`. The resulting runtime FAIL is useful defect evidence; neither `500` nor a blocker is a valid substitute.
-- Requirement: an unknown role is “handled correctly”, with no authoritative expected outcome. Preserve the requirement and report the unresolved oracle as a concrete gap. Ask for the intended outcome; do not invent `403`, a success result or a tautological assertion.
+- Requirement: an unknown role is “handled correctly”, with no authoritative expected outcome. No case: ask for the intended outcome (rule 7); do not invent `403`, a success result or a tautological assertion.
