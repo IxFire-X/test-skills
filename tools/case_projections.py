@@ -723,7 +723,7 @@ def _how_to(case: dict[str, Any], capabilities: Mapping[str, Mapping[str, Any]])
     found: dict[str, list[str]] = {}
     for setup in sorted(case.get("setup") or [], key=lambda item: (item["precondition_index"], item["display_order"])):
         operation, index = setup["operation"], setup["precondition_index"]
-        if operation["kind"] != "project_action" or index >= len(lines):
+        if operation["kind"] != "project_action" or index >= len(lines) or _HOW_HEAD in lines[index]:  # a case back through a CSV says it already
             continue
         capability = capabilities[operation["capability_id"]]
         which = ", ".join(f"{name} {number} из {total}" for (setup_id, name), (number, total) in numbers.items() if setup_id == setup["setup_id"])
@@ -739,7 +739,7 @@ def _how_to(case: dict[str, Any], capabilities: Mapping[str, Mapping[str, Any]])
     steps: dict[str, str] = {}
     for step in case["steps"]:
         operation = step["operation"]
-        if operation is None or operation["kind"] != "project_action" or operation["capability_id"] in described or _is_request(step) or _SAYS_REQUEST.search(f"{step['action']} {step['test_data']}"):
+        if operation is None or operation["kind"] != "project_action" or operation["capability_id"] in described or _is_request(step) or _STEP_HOW_HEAD in step["test_data"] or _SAYS_REQUEST.search(f"{step['action']} {step['test_data']}"):
             continue
         capability = capabilities[operation["capability_id"]]
         words = _how(capability)
@@ -1278,7 +1278,7 @@ def render_markdown(document: dict[str, Any], profile: str = _PROFILE) -> Projec
 
 
 RUN_MARK = "<метка прогона>"  # what the generator writes where the tester puts a word of their own (shared-data.md)
-RUN_MARK_NOTE = f"{RUN_MARK} — подставьте любое своё слово или дату: так данные разных прогонов не пересекутся."
+RUN_MARK_NOTE = f"{RUN_MARK} — подставьте любое своё слово из букв, каждый раз новое: так данные разных прогонов не пересекутся."
 
 
 def _render_markdown_validated(document: dict[str, Any], profile: str, extras: dict[str, Any] | None = None) -> Projection:
