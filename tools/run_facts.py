@@ -286,7 +286,7 @@ def _outcome_facts(project: Path, root: Path, attempt_id: str, manifest: Mapping
     (either mode: where the template of Zephyr stands for the file of the set); nothing before the verdict of the review.  *closed* — the attempt is closed (``finish`` has just closed it, ``status`` reads
     it from the journal; by the *state* where it is not said): a closed attempt is read as it was recorded, like its report — a file of the project edited since (the settings, a template) is no part of it."""
     if check_kind(manifest):  # a check run has no review: its line only, once its mark closed it
-        from tools.run_journal import derive_state
+        from tools.run_journal import derive_state  # read only for a check run; the journal (its owner), as below
 
         state = derive_state(root) if state is None else state
         return {"human_summary": SAID} if is_checked(state["events"], attempt_id) else {}

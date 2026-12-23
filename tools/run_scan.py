@@ -952,7 +952,7 @@ def _open_run_of(project: Path, request: Mapping[str, Any], skip: Sequence[Path]
     ``(the live run that blocks, the abandoned ones)``.  An unfinished run whose baseline check finds
     drift or fails is abandoned: it cannot go on, so it never blocks; the scan names it and leaves it as it is."""
     from tools import pilot_state as pilot
-    from tools.run_journal import is_checked
+    from tools.run_journal import is_checked  # the journal takes this module: up the layers only inside a function
 
     roots = run_roots(project)
     abandoned: list[str] = []

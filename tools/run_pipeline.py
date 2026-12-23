@@ -11,12 +11,12 @@ import json
 import re
 from typing import Any, Mapping, Sequence
 
-from tools import call_trace, execution_gate
+from tools import call_trace, check_run, execution_gate
 from tools.fixes import envelope_human, family_of, fix_for
 from tools.digests import digest_bytes
 from tools.json_cli import JsonArgumentParser, emit_json, one_closure
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
-from tools.run_journal import check_kind
+from tools.run_journal import check_kind, derive_state, is_checked
 from tools.run_facts import (
     human_summary,  # noqa: F401  # the tests of the summary take it from here
     quarantine_summary as _quarantine_summary,
@@ -597,8 +597,6 @@ def _refuse_run_of_full_delivery(args: Any) -> None:
 
 def _finish_check(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, kind: str, abandon: str | None) -> int:
     """``finish`` of a check run: its mark, never a terminal result (``check_run``) — no CSV, nothing accepted."""
-    from tools import check_run
-
     if abandon is not None:
         raise HostStop("ABANDON_NOT_NEEDED", "прогон проверки закрывает finish без --abandon", _exact_fix("python -m tools.run_pipeline finish --project <project> --run <run_id>", project, root, attempt_id))
     if not check_run.answered(state, attempt_id, kind):
@@ -780,12 +778,12 @@ def cmd_status(args: Any) -> int:
 def _left(root: Path) -> bool:
     """The run was left before the review, or its check is closed: the project may change after it."""
     from tools.pilot_state import left_attempt
-    from tools.run_journal import derive_state, is_checked
 
     try:
-        state = derive_state(root)
-        if state["attempts"] and is_checked(state["events"], str(state["attempts"][-1]["attempt_id"])):
-            return True
+        if check_run.kind_of(root):  # the journal is asked once more only of a check run: an ordinary run pays nothing for it
+            state = derive_state(root)
+            if state["attempts"] and is_checked(state["events"], str(state["attempts"][-1]["attempt_id"])):
+                return True
         return bool(left_attempt(root))
     except (OSError, ValueError):
         return False

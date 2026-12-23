@@ -16,7 +16,7 @@ from pathlib import Path
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 
 COMMANDS = ("api", "run_pipeline", "run_scan", "scan_plan", "run_facts", "run_report", "ready", "doctor", "assemble_sections", "zephyr_template_export", "code_files")
-STEPS = ("stage_steps", "stages", "next_step", "scope_pause", "step_size", "requirements_file", "pause_text", "review_fit")
+STEPS = ("stage_steps", "stages", "next_step", "scope_pause", "step_size", "requirements_file", "pause_text", "review_fit", "check_run")
 SUBJECT = ("canonical_document", "answer_normalizer", "batch_assembly", "carry", "orchestrate_test_case_revision", "revision_selection", "review_view",
            "review_canaries", "case_projections", "publish_test_case_bundle", "cases_import", "requirement_lines", "build_context",
            "project_inventory", "existing_tests",
