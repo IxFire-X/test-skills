@@ -1051,6 +1051,8 @@ def _cases_rows(project: Path, root: Path, state: Mapping[str, Any], attempt_id:
     try:
         changed = [] if (why := _pack_refusal(source, asked, skill_pack_digest())) else _input_differences(source, root, attempt)  # the package first; the cases ask the baseline too: the .skillsrc, the profile, the module, the style samples
         why = why or (_inputs_refusal(changed) if changed else _outcome_refusal(source, "plan") or _cases_refusal(project, root, state, attempt_id, source, "plan"))
+        if why is None and source.get("left") and publication_in(source["state"], str(source["attempt"]["attempt_id"]), "carried-cases") is not None:
+            why = reason_for("LEFT_CARRIED")  # ``reuse_plan`` refuses a plan that carries: the plan and the cases are asked of the runs before it
     except ReuseSourceInvalid as error:
         why = reason_for("SOURCE_INVALID", text=str(error))
     if why is not None:

@@ -88,3 +88,15 @@ def test_where_the_accepted_run_is_gone_the_reason_stays_and_no_plan_is_promised
     assert reuse["cases"]["code"] == "LEFT_CARRIED" and [row["stage"] for row in reuse["stages"]] == ["context-marker:baseline"], reuse
     note = _command("status", "--project", str(accepted["project"]), "--run", Path(scanned["run_root"]).name)["reuse_note"]
     assert "разметка берётся" in note and "переносил кейсы" in note and "пачки берутся" not in note, note
+
+
+def test_an_accepted_run_that_carried_is_still_offered_for_the_plan(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811
+    accepted = _source(pack, tmp_path_factory.mktemp("carried-accepted"), "1")
+    repeated, attempt_id = carry_flow._answered(pack, accepted)
+    carry_flow._accepted_by_review(pack, repeated, attempt_id)
+    _finished(accepted["project"], repeated)
+    code, scanned = flows._scan(pack, "--project", str(accepted["project"]), "--docs", carry_flow.DOCUMENT, "--profile", "cases-only-v1", "--module",
+                                "python-pytest", "--new-run")
+    assert code == 0, scanned
+    reuse = scanned["reuse"]
+    assert reuse["run_id"] == repeated.name and "left" not in reuse and "plan" in [row["stage"] for row in reuse["stages"]], reuse

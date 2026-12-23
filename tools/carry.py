@@ -55,6 +55,7 @@ REASONS = {
     "OTHER_MODULE": "другой модуль ({module})",
     "REVIEW_NOT_ACCEPTED": "ревью кейсов не принято ({verdict}){more}",
     "LEFT_NO_BATCH": "из оставленного прогона, ревью не было, а готовых пачек в нём нет",
+    "LEFT_CARRIED": "его план переносил кейсы — повторить его нельзя",  # of a run left before its review
     "DRIFT": "дрейф: после исполнения источника baseline разошёлся",
     "PACK_UPDATED": "пакет обновлён с прошлого прогона — разметка, кейсы и автотесты пишутся заново",
     "INPUTS_DIFFER": "входы иные: {names}",
@@ -1229,6 +1230,8 @@ def reuse_advice(run_root: Path, verb: str, stage: str, offer: Mapping[str, Any]
                 suggestion = pilot_state.marker_reuse_suggestion(run_root, attempt_id, only=source, runs=runs) if source else None if asked else pilot_state.marker_reuse_suggestion(run_root, attempt_id, runs=runs)
             found = (suggestion or {}).get("run_id") if any(row.get("stage") == stage and row.get("by") != "code" for row in (suggestion or {}).get("stages") or []) else None
             note = suggestion.get("left") if found else None
+            if note and (cases := suggestion.get("cases")):  # where the cases come from, or why none come
+                note = f"{note}; {cases['reason']}"
         if not found and stage == "plan":
             found, reason = plan_source(run_root, runs=runs)
     return (f" --reuse-from {command_token(found)}" if found else ""), reason, note
@@ -1360,6 +1363,7 @@ def _verdict(project: Path, root: Path, attempt: Mapping[str, Any], offered: dic
 
 # what the offer of a run left before the review says beside its stages (v0.11, В24): no word here calls its cases accepted
 LEFT_SAID = "из оставленного прогона, ревью не было: разметка, план и готовые пачки берутся без вызова модели, ревью идёт по всему набору"
+LEFT_MARKING_SAID = "из оставленного прогона, ревью не было: разметка берётся без вызова модели"  # no plan of it is offered
 
 
 def reuse_as_scan_answer(verdict: Mapping[str, Any]) -> dict[str, Any]:
@@ -1369,7 +1373,7 @@ def reuse_as_scan_answer(verdict: Mapping[str, Any]) -> dict[str, Any]:
     marker = kinds["marker"]
     answer: dict[str, Any] = {"run_id": verdict["run_id"]}
     if verdict.get("left"):
-        answer["left"] = LEFT_SAID
+        answer["left"] = LEFT_SAID if kinds["cases"]["stages"] else LEFT_MARKING_SAID
     if verdict["run_id"] is not None:
         answer["stages"] = [row for name in KINDS for row in kinds[name]["stages"]]
     elif tried is None:
