@@ -26,7 +26,7 @@ def view(marker: Mapping[str, Any], documents: Mapping[str, bytes | None], views
     bytes of the documents of the run, None for one that changed; *missing*: the numbers of the documents no requirement stands for, in the words of the report."""
     requirements = requirements_of(marker)
     held = {path: data for path, data in documents.items() if data is not None}
-    rows = pult._requirements({"source_requirements": requirements}, held, (), views)
+    rows = pult.requirement_rows({"source_requirements": requirements}, held, (), views)
     by_id = {sid: at for at, row in enumerate(rows) for sid in row["sids"]}
     several = len({row["doc"] for row in rows}) > 1
 

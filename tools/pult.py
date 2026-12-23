@@ -246,6 +246,9 @@ def _requirements(document: Mapping[str, Any], sources: Mapping[str, bytes], lef
     return rows
 
 
+requirement_rows = _requirements  # the requirements as a person finds them, for the page of a check of a document too (``doc_check``)
+
+
 def _case_of(document: Mapping[str, Any]) -> dict[str, str]:
     """The case of every id inside it: its setup, steps, expectations and assertions (what a failed check names)."""
     found: dict[str, str] = {}
