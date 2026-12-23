@@ -1367,7 +1367,7 @@ def report_word(text: str, limit: int = 200) -> str:
     from tools.repair_circle import visible  # at the call: the visible form of a name of a report
 
     line = " ".join(visible(str(text)).split())
-    if canonical_runner_output(line, limit=100_000) == b"<redacted>":
+    if canonical_runner_output(line, limit=100_000, headers=True) == b"<redacted>":
         return "«значение скрыто»"
     return f"«{line[:limit]}{'…' if len(line) > limit else ''}»"
 
