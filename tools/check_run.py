@@ -152,7 +152,7 @@ def steps(root: Path) -> list[dict[str, Any]]:
     done = answered(state, attempt_id, "cases")
     rows = [{"stage": STEP, "input_digests": [], "done": done, "direct": (ask, take), "waiting_for": "model"}]
     if done and (second_answered(state, attempt_id) or second_pending(root, state, attempt_id)):
-        rows.append({"stage": SECOND_STEP, "input_digests": [], "done": second_answered(state, attempt_id), "direct": (ask_second, take_second), "waiting_for": "model", "fresh": True})
+        rows.append({"stage": SECOND_STEP, "input_digests": [], "done": second_answered(state, attempt_id), "direct": (ask_second, take_second), "waiting_for": "model", "fresh_subagent": True})
     return rows
 
 

@@ -14,6 +14,7 @@ from tools import model_inputs, run_lock
 from tools.carry import BLOCKS_KIND, earlier_of, tied_groups
 from tools.effective_canonical import read_effective_canonical_if_present
 from tools.model_records import as_recorded
+from tools.names import PROFILE_CASES_ONLY
 from tools.orchestrate_test_case_revision import journal_assembly, shown_numbers
 from tools.pult import case_kinds
 from tools.requirement_lines import run_views
@@ -27,7 +28,6 @@ NOT_ACCEPTED, CHANGED = "COMPLEMENT_SOURCE_NOT_ACCEPTED", "COMPLEMENT_SOURCE_CHA
 ONLY_CASES = "Дополнить можно только принятый набор «Только кейсы»."
 MOVED_ON = "Документ или код изменились после того прогона. Сначала обычный повтор, потом «дополни набор»."
 UPDATED = "Пакет обновился после того прогона. Сначала обычный повтор, потом «дополни набор»."
-PROFILE = "cases-only-v1"
 KIND_WORDS = {"neg": "проверки отказа", "edge": "проверки границы", "pos": "проверки обычного случая", "none": "ни одной проверки"}  # «закрывает пропуск: у LIST-2 не было …»
 NOTES_SHOWN, NOTE_CHARS = 10, 300  # the notes of the review to the base the report carries
 TAKEN = ("--docs", "--module", "--profile", "--target", "--cases", "--check", "--reference", "--pause")  # what a complement takes from its source: not given beside --complement
@@ -54,7 +54,7 @@ def kind_refused(run: Mapping[str, Any]) -> str | None:
         return "это прогон проверки, а не набор"
     if run.get("cases"):
         return "это прогон по готовым кейсам из CSV"
-    return None if run.get("profile") == PROFILE else "это прогон с автотестами"
+    return None if run.get("profile") == PROFILE_CASES_ONLY else "это прогон с автотестами"
 
 
 def read_source(project: Path, run_id: str, wait: float | None = None) -> tuple[dict[str, Any], Mapping[str, Any], Mapping[str, Any]]:
@@ -104,7 +104,7 @@ def adopt(project: Path, args: Any) -> None:
     if model_inputs.skill_pack_digest() != source["pack"]:
         raise HostStop(CHANGED, UPDATED)
     args.docs, args.module, args.target, args.reference = list(request.get("docs") or []), request.get("module"), request.get("target"), request.get("reference")
-    args.profile, args.no_pause = PROFILE, True  # the scope is the source's: nothing to stop for; a consent to a review in the same session is of this run alone
+    args.profile, args.no_pause = PROFILE_CASES_ONLY, True  # the scope is the source's: nothing to stop for; a consent to a review in the same session is of this run alone
     args.complement = {"run_id": run_id, "base_digest": effective["document_digest"], "base_review": _review_of(project, source)}
 
 

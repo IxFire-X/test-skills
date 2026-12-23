@@ -742,7 +742,7 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
         _refuse_unready(stage, step)
         return _by_code(root, state, attempt_id, step)
     if "direct" in step:  # no request of a model: the step says what the answer needs and takes it itself
-        if step.get("fresh") and fresh_context is not True and not step["done"]:  # the second look at a check: the host states a fresh subagent, or does without
+        if step.get("fresh_subagent") and fresh_context is not True and not step["done"]:  # the second look at a check: the host states a fresh subagent, or does without
             raise ValueError(f"CHECK_SECOND_NOT_FRESH: {stage} без --fresh-context yes; fix: {fix_for('CHECK_SECOND_NOT_FRESH')}")
         noted: Mapping[str, Any] = {}
         if stage == "plan" and not step["done"] and complement.of_run(root):  # «дополни набор»: the code plans the batches of the source
