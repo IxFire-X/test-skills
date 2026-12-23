@@ -2,7 +2,7 @@
 name: orchestrate
 description: Use when the user asks for test cases of an application from agreed requirements, a whole OpenSpec specification or a selected change with its related regression.
 permissions:
-  read: "project files by inventory with exclusions; --docs, --reference and --cases only inside the project"
+  read: "project files by inventory with exclusions; --docs, --reference and --cases only inside the project; module sources by code-check.md, with the exclusions it names"
   write: "<project>/.pilot-runs/<run_id>/ (the run directory); <project>/.pilot-runs/.trace/ (the call trace, only with TRASSA_TRACE=1); <project>/.pilot-runs/init/ (the answers file of init, when saved there); <project>/.skillsrc when created or replaced (the replaced bytes are copied into --immutable-evidence-dir inside the project), and in an existing one the one key projection.zephyr.template, at the human's request while no run is open (the rest of the file stays as it is); the --output report of tools.init_skillsrc below <project>/docs/to_do/ (a file of that name is replaced); publication directory: <run>/published; with autotests (mode B) only: the generated test files in the test root of the module, with their finding marks after FAIL; with the human's consent only, by the agent: the answers of a pause in the documents of the run (the files --docs names and the OpenSpec files of the run), each at the insert_after of its pause_items entry; with the human's consent only, by the agent: the answers file `otvety.md` / `<name>.otvety.md` next to a document of the run, at the path the package names, lines appended"
   network: "none"
   external_delivery: "none"

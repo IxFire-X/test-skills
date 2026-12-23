@@ -3,6 +3,7 @@
 - «…только ready…» — only `ready --profile cases-only-v1`, the table to the human; do not call `scan`.
 - «тест-кейсы по изменению OpenSpec <имя>» — `cases-only-v1`; «Код: <папка>» — `--target <папка>` (и в `ready`); названную папку не переспрашивай.
 - «…в архиве: обнови кейсы из <csv>» — `cases-only-v1`, `--cases <csv> --docs openspec/specs --docs openspec/changes/archive/<date>-<name>` (find the folder by the name).
+- «проверь код, документа нет» — `references/code-check.md`: read only, no run of the package (no `doctor`, no `scan`).
 - «по документу <путь>» — `--docs <путь>`; autotests — by the line about the delivery in `SKILL.md`.
 - «запиши ответы в файл», «не хочу править документ» — the answers file of the pause (step 2 of `SKILL.md`, `answers_file`); in a later request of this document add it to `--docs`, last.
 - «Выбор кейсов xxxxxxxx-xxxx: …» (the line of the acceptance page), «сними ТК-3», «верни все кейсы» — the cases of a closed run of «Только кейсы»: `references/select.md`; `--yes` only after the human's «да».
