@@ -1661,7 +1661,7 @@ def _task_document_scope(inventory: Mapping[str, Any], project: Path, docs: list
     if unnamed := [path for path in openspec_unnamed_areas(task_paths, list(by_path)) if path not in base]:  # a change of an area whose spec.md is no requirements of the run
         raise HostStop("OPENSPEC_SOURCE_CONFLICT", "изменение OpenSpec меняет область, чей spec.md не назван в --docs: " + ", ".join(unnamed),
                        fix="назовите spec.md области изменения: " + " ".join(f"--docs {printed(path)}" for path in unnamed))
-    composed = [row for row in entries if row["path"] not in sectioned] + _docs_entries(project, sectioned)  # a change is compared with the whole spec.md of an area
+    composed = [row for row in entries if row["path"] not in sectioned] + (_docs_entries(project, sectioned) if sectioned else [])  # a change is compared with the whole spec.md of an area
     if base:  # change only (25.11): the spec.md of its areas is the base, the other spec.md and the proposal give the neighbours — as the marker composes them
         excludes = skillsrc_exclude(project, module_root) if module_root else ()
         areas = [path for path in by_path if openspec_unnamed_baseline(path, task_paths) and path not in base and include_mode(path, excludes) != "full"]
