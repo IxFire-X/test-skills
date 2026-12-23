@@ -23,10 +23,12 @@ def _excluded(project: Path, capsys: pytest.CaptureFixture[str], root: Path) -> 
 
 @pytest.mark.parametrize("warnings, flags", [([ASK], {}), ([GAP], {"no_pause": True})], ids=["nothing to stop on", "no-pause"])
 def test_an_exclusion_with_no_stop_is_said_at_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], warnings: list[str], flags: dict) -> None:
-    result, report = _excluded(tmp_path, capsys, _run(tmp_path, monkeypatch, capsys, warnings, **flags))
+    root = _run(tmp_path, monkeypatch, capsys, warnings, **flags)
+    result, report = _excluded(tmp_path, capsys, root)
     assert WORDS in result["for_human"].lower() and "SREQ-0002" in result["for_human"] and "scan --new-run" in result["for_human"]
     assert report["scope"]["unasked"] is True and report["scope"]["answer"].endswith(WORDS)
     assert f"ответ человека: {report['scope']['answer']}" in run_report.render_markdown(report)
+    assert f"без кейса: {WORDS}" in (root / "requirements.md").read_text(encoding="utf-8")
 
 
 def test_an_exclusion_after_a_round_let_the_run_go_on_is_unasked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -41,6 +43,7 @@ def test_an_exclusion_at_a_stop_stays_the_human_s(tmp_path: Path, monkeypatch: p
     for _repeat in range(2):  # the same decision again, once it is recorded
         result, report = _excluded(tmp_path, capsys, root)
         assert "for_human" not in result and "unasked" not in report["scope"] and report["scope"]["answer"] == "исключены"
+        assert "без кейса: исключено вами" in (root / "requirements.md").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("unasked, said", [(True, WORDS), (False, "исключено по решению человека")], ids=["no stop", "a stop"])
