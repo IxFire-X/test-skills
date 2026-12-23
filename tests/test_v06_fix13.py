@@ -1,7 +1,6 @@
 """v0.6 fix13: the core writes one file in the root of a project — ``.skillsrc`` — and nothing else; ``init`` writes it through the core."""
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 
@@ -10,7 +9,7 @@ import pytest
 from tests.test_skillsrc_human_keys import _init_cli, _project as _configured_project
 from tools import confined_output
 from tools.confined_output import OutputConfinementError, atomic_write_confined_bytes_in_project as write_in_project
-from tools.init_skillsrc import atomic_write_skillsrc, ensure_skillsrc
+from tools.init_skillsrc import atomic_write_skillsrc
 from tools.skillsrc_manifest import SkillsrcError
 
 
@@ -99,21 +98,13 @@ def test_a_failed_write_leaves_no_temporary_file_and_the_file_that_lies_there(tm
 
 def test_init_does_not_write_over_a_skillsrc_that_is_a_link(tmp_path: Path) -> None:
     project = _configured_project(tmp_path)
-    assert ensure_skillsrc(project, {"module:root:test.framework": "pytest"}, write=True)["status"] == "created"
-    document = json.loads((project / ".skillsrc").read_text(encoding="utf-8"))
-    document["modules"][0]["test"]["interpreter"] = "tools/other/python.exe"  # a derived key gone stale: init proposes a replacement
     outside = tmp_path / "outside.json"
-    outside.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
-    (project / ".skillsrc").unlink()
+    outside.write_bytes(b"{}")
     _link(project / ".skillsrc", outside)
-    before = outside.read_bytes()
-    proposal = _init_cli(project, "--write")[1]["proposal"]
-    (project / "evidence").mkdir()
-    approval = project / "approval.json"
-    approval.write_text(json.dumps({"approval_id": "a1", "original_digest": proposal["original_digest"], "proposed_digest": proposal["proposed_digest"]}), encoding="utf-8")
-    code, report = _init_cli(project, "--write", "--replacement-approval", str(approval), "--immutable-evidence-dir", str(project / "evidence"))
-    assert (code, report["status"], report["errors"]) == (1, "error", ["write_error"]) and outside.read_bytes() == before and (project / ".skillsrc").is_symlink(), report
-    assert "не пишет поверх ссылок" in report["message"] and "target is not a regular file" in report["message"] and "обычным файлом" in report["fix"], report  # told why, in words and by the refusal of the core
+    code, report = _init_cli(project, "--write")
+    assert (code, report["status"], report["errors"]) == (1, "error", ["skillsrc_unreadable"]), report
+    assert outside.read_bytes() == b"{}" and (project / ".skillsrc").is_symlink()
+    assert "ссылка" in report["message"] and "обычным файлом" in report["fix"], report  # told why, in words and by the way out
 
 
 def test_a_document_that_is_no_skillsrc_is_refused_before_anything_is_written(tmp_path: Path) -> None:

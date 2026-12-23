@@ -234,7 +234,7 @@ def test_a_literal_with_a_mark_of_the_builder_gives_no_request() -> None:
     assert _requests(collection) == [] and totals["requests"] == 0 and "служебный знак" in collection["item"][0]["description"]["content"]
 
 
-@pytest.mark.parametrize("path", ["//evil.example/x", "/a/../b", "/a/%2e%2e/b", "/a\\b", "/a b", "/a#f", "/a/{x y}", "/a/{unfilled}", "http://x.example/a", "/a/./b", "/a//b", "a/b", "/a<b", "/a?x=1#y"])
+@pytest.mark.parametrize("path", ["//evil.example/x", "/a/../b", "/a/%2e%2e/b", "/a\\b", "/a b", "/a#f", "/a/{x y}", "/a/{unfilled}", "https://x.example/a", "/a/./b", "/a//b", "a/b", "/a<b", "/a?x=1#y"])
 def test_a_path_that_leaves_the_stand_or_its_folder_gives_no_request(path: str) -> None:
     collection, _text, _totals = _file(_case(1, _step(1, "GET", path)), valid=False)
     assert _requests(collection) == []
@@ -304,7 +304,7 @@ def test_the_run_label_is_one_variable_the_collection_makes_itself() -> None:
 
 
 def test_a_text_of_a_document_is_shown_as_text_and_a_token_in_it_is_not_shown() -> None:
-    hostile = "![x](http://evil.example/p.png) <img src=x> a\u202eb"
+    hostile = "![x](https://evil.example/p.png) <img src=x> a\u202eb"
     jwt = "eyJ" + "hbGciOiJIUzI1NiJ9." + "eyJzdWIiOiIxIn0." + "c2lnbmF0dXJlMTIzNDU2Nzg5"
     step = _step(1, "GET", "/a", action="Вызвать с " + jwt, expect=[_check(_body("/t", "object"), "equals", {"t": jwt})])
     collection, text, _totals = _file(_case(1, step, title=hostile, preconditions=[hostile]))

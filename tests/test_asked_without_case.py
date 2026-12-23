@@ -232,7 +232,7 @@ def test_the_second_review_rejects_nothing_for_a_dispute() -> None:
 def test_the_words_of_a_dispute_are_one_clean_line() -> None:
     from tools.canonical_document import dispute_words
 
-    said = dispute_words([_blocking("x", message="Задано:\n200 | ![img](http://x)\u202e"), _blocking("x", message="второе")])
+    said = dispute_words([_blocking("x", message="Задано:\n200 | ![img](https://x)\u202e"), _blocking("x", message="второе")])
     assert "\n" not in said and "\u202e" not in said and said.startswith("Задано: 200") and "второе" in said
     assert len(dispute_words([_blocking("x", message="слово " * 200)])) <= 302
     assert "секрет" in dispute_words([_blocking("x", message="password=Zx9!kQ2#vB7pLm4 в примере")])

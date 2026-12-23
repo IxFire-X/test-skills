@@ -26,9 +26,9 @@ def test_a_refused_merge_writes_no_request_and_the_merge_goes_on_after(tmp_path:
 
     original = pilot_state._validate_context_marker_sources
 
-    def refuse(*args):
+    def refuse(*args, **said):
         if args[4]["stage_instance_id"] != "context-marker:baseline":
-            return original(*args)
+            return original(*args, **said)
         raise ValueError("CONTEXT_MARKER_OPENSPEC: context-marker OpenSpec reconciliation failed: []; fix: повтор (--transport-attempts 2)")
 
     monkeypatch.setattr(pilot_state, "_validate_context_marker_sources", refuse)
