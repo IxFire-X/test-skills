@@ -116,9 +116,9 @@ def offered(runs: Sequence[Run]) -> Mapping[str, Any] | None:
 
 def no_open(request: Mapping[str, Any] | None, command: str | None) -> dict[str, Any]:
     """No unfinished run: the new scan by the same documents is offered, after the yes; with nothing to offer the document is asked for."""
-    if request is None or command is None:
+    if request is None or command is None or not (documents := _documents(request)):
         return _asked(CONTINUE_NOTHING)
-    return _asked(CONTINUE_OFFER.format(docs=_named(_documents(request)), mode=_mode(request)), after_yes=command)
+    return _asked(CONTINUE_OFFER.format(docs=_named(documents), mode=_mode(request)), after_yes=command)
 
 
 def with_unreadable(answer: Mapping[str, Any], unreadable: Sequence[str]) -> dict[str, Any]:

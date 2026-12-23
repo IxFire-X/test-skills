@@ -155,3 +155,10 @@ def test_a_name_of_a_document_is_shown_without_hidden_signs_and_passwords() -> N
 
     assert open_runs.shown_name("docs/a\u202eb\u200b\nc.md") == "docs/ab c.md"
     assert token not in open_runs.shown_name(f"docs/{token}.md")
+
+
+def test_a_request_without_a_document_asks_for_one() -> None:
+    from tools import fixes, open_runs
+
+    said = open_runs.no_open({"profile": "cases-only-v1", "docs": []}, "scan")
+    assert said["ask"] == fixes.CONTINUE_NOTHING and "after_yes" not in said
