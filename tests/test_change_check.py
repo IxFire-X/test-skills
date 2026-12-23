@@ -602,6 +602,57 @@ def test_ready_of_a_run_of_a_change_still_asks_the_module(tmp_path: Path, capsys
     assert row["level"] == "STOP" and "MODULE_REQUIRED" in json.dumps(row), row
 
 
+# --- the module of the runs after a change check ------------------------------------------------------------------------------------------
+
+CASES_ONLY = ("--profile", "cases-only-v1")
+
+def _unwritten(tmp_path: Path) -> Path:
+    """A project of two modules with no .skillsrc: the folder of the code of «website» is not told, so init writes «root» alone."""
+    project = tmp_path / "project"
+    for path, text in ((BASE, SPEC), (DELTA_PATH, DELTA), (f"{CHANGE}/proposal.md", "# Proposal\n\nSearch of owners.\n"), ("package.json", '{"name": "tool"}'),
+                       ("src/index.ts", "export const one = 1\n"), ("website/package.json", '{"name": "site", "dependencies": {"next": "14"}}')):
+        write_source(project, path, text)
+    return project
+
+
+def _checked_unwritten(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    project = _unwritten(tmp_path)
+    code, told = _scanned(project, monkeypatch, *DOCS)
+    assert code == 0, told
+    assert [row["id"] for row in json.loads((project / ".skillsrc").read_text(encoding="utf-8"))["modules"]] == ["root"]
+    return project
+
+
+def test_ready_after_a_change_check_asks_the_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    row = _ready_module(_checked_unwritten(tmp_path, monkeypatch), capsys, *CASES_ONLY)
+    assert row["level"] == "STOP" and "MODULE_REQUIRED" in json.dumps(row) and "website" in row["message"], row
+
+
+def test_a_scan_after_a_change_check_asks_the_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    code, told = _scanned(_checked_unwritten(tmp_path, monkeypatch), monkeypatch, "--docs", CHANGE, *CASES_ONLY)
+    assert code == 2 and "MODULE_REQUIRED" in json.dumps(told), told
+
+
+def test_a_second_change_check_asks_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    code, told = _scanned(_checked_unwritten(tmp_path, monkeypatch), monkeypatch, *DOCS)
+    assert code == 0, told
+
+
+def test_the_module_a_person_names_after_a_change_check_is_theirs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    project = _checked_unwritten(tmp_path, monkeypatch)
+    code, told = _scanned(project, monkeypatch, "--docs", CHANGE, "--module", "root", *CASES_ONLY)
+    assert code == 0, told
+    assert _ready_module(project, capsys, *CASES_ONLY)["level"] == "OK"
+
+
+def test_a_change_check_leaves_the_choice_of_a_written_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    project = _change_project(tmp_path)
+    before = (project / ".skillsrc").read_bytes()
+    code, told = _scanned(project, monkeypatch, *DOCS)
+    assert code == 0, told
+    assert (project / ".skillsrc").read_bytes() == before and _ready_module(project, capsys)["level"] == "OK"
+
+
 # --- an edited plain document ------------------------------------------------------------------------------------------------------------
 
 def _document_checked(source: dict, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], lines: list[str]) -> tuple[str, dict]:  # noqa: F811 — the fixture
