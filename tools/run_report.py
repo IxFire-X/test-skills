@@ -208,7 +208,7 @@ def analyst_questions(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]
         if rows:
             lines += [f"## {_REVIEWS[kind][2]}", ""]
             for words, group in _note_groups(rows, *_GROUP_WORDS[kind][:2], _REVIEWS[kind][3]):  # the first review's notes, the rework's, the whole set's: each its words
-                lines += [words, "", *(f"- [{row['severity']} {row['code']}] {', '.join(row['related_ids'])}: {' '.join(str(row['message']).split())}" for row in group), ""]
+                lines += [words, "", *(f"- {', '.join(row['related_ids']) or '—'}{' (к сведению)' if row['severity'] == 'INFO' else ''}: {' '.join(str(row['message']).split())}" for row in group), ""]
     return "\n".join(lines)
 
 
@@ -977,8 +977,21 @@ def _effective_document(root: Path, attempt_id: str | None) -> tuple[Mapping[str
 UNUSED_TEST_DESIGN = "генератор не заполнил технику и параметры — подсказки тест-дизайна не строились"
 
 
+# what a hint of the code says to a person (В14); ``TD_MORE`` is said by its own words, «и ещё N»
+_HINT_WORDS = {"TD_NEGATIVE_MISSING": "нет кейса на недопустимое значение", "TD_VAGUE_EXPECTATION": "ожидаемый результат назван расплывчато",
+               "TD_NEGATIVE_NO_STATE_CHECK": "после отказа не проверено, что данные не изменились", "TD_BOUNDARY_MISSING": "граничное значение не проверено",
+               "TD_BOUNDARY_UNDECLARED": "в требовании есть сравнение, а границы не названы", "TD_WEAK_SUCCESS": "успех проверен только по общим признакам",
+               "TD_REF_UNKNOWN": "кейс ссылается на значение, которого нет в разборе", "TD_PAIR_UNCOVERED": "пара значений не проверена", "TD_MORE": ""}
+
+
 def _hint_line(counts: Mapping[str, int]) -> str:
-    return "- Подсказки кода: " + (", ".join(f"{code} {count}" for code, count in counts.items()) or "нет")
+    return "- Подсказки кода: " + ("; ".join(f"{_HINT_WORDS.get(code) or code} — {count}" for code, count in counts.items()) or "нет")
+
+
+def _gap_line(gap: Mapping[str, Any], *keys: str) -> str:
+    words = _HINT_WORDS.get(gap["code"], gap["code"])
+    rest = " ".join(str(gap[key]) for key in keys if gap.get(key))
+    return "  - " + ": ".join(part for part in (words, rest) if part)
 
 
 def test_design_summary(document: Mapping[str, Any]) -> dict[str, Any]:
@@ -996,7 +1009,7 @@ def render_test_design(summary: Mapping[str, Any]) -> str:
         return "\n".join(lines + [f"- {UNUSED_TEST_DESIGN}"])
     lines.append("- Техники: " + ", ".join(f"{name} {count}" for name, count in summary["techniques"].items()))
     lines.append(_hint_line(summary["hints"]))
-    lines += [f"  - {gap['code']} {gap.get('requirement_id', '')} {gap.get('parameter', '')} {gap['detail']}".rstrip() for gap in summary["gaps"]]
+    lines += [_gap_line(gap, "requirement_id", "parameter", "detail") for gap in summary["gaps"]]
     return "\n".join(lines)
 
 
@@ -1011,7 +1024,7 @@ def expectation_summary(document: Mapping[str, Any]) -> dict[str, Any]:
 
 def render_expectations(summary: Mapping[str, Any]) -> str:
     lines = ["## Ожидания кейсов", "", _hint_line(summary["hints"])]
-    lines += [f"  - {gap['code']} {gap.get('case_id', '')} {gap.get('step_id', '')} {gap.get('detail', '')}".rstrip() for gap in summary["gaps"]]
+    lines += [_gap_line(gap, "case_id", "step_id", "detail") for gap in summary["gaps"]]
     return "\n".join(lines)
 
 
@@ -1978,9 +1991,12 @@ def _dash(value: Any) -> str:
     return "—" if value is None else str(value)
 
 
+_NOTE_WEIGHT = {"WARNING": "замечание", "INFO": "к сведению"}  # a note is said by its weight: its code is the model's own word, never printed (В14)
+
+
 def _note_line(row: Mapping[str, Any]) -> str:
     dropped = f" (отброшено ID: {row['dropped_ids']})" if row["dropped_ids"] else ""
-    return f"- {row['severity']} {_dash(row['code'])}: {', '.join(row['related_ids']) or '—'}{dropped}"
+    return f"- {_NOTE_WEIGHT.get(row['severity'], 'замечание')}: {', '.join(row['related_ids']) or '—'}{dropped}"
 
 
 def _notes_section(title: str, subject: str, notes: Mapping[str, Any] | None) -> list[str]:
@@ -2054,6 +2070,13 @@ def _own_by_canaries(canaries: Sequence[Any], rows: Sequence[Mapping[str, Any]],
     return {id(row): review_canaries.canary_finding(canaries, row, review_canaries.named_cases(row, owners, review_canaries.FOR_REFUSAL)) for row in rows}
 
 
+# the result of the control errors of the reviewer's view, in words (В14)
+_CANARY_WORDS = {"ALL_CAUGHT": "проверяющий нашёл все подложенные ошибки", "MOSTLY_CAUGHT": "проверяющий нашёл почти все подложенные ошибки",
+                 "WEAK": "проверяющий пропустил часть подложенных ошибок", "UNRELIABLE": "проверяющий пропустил большую часть подложенных ошибок",
+                 "NONE": "подложить ошибку было некуда", "NOT_SEEDED": "ошибки не подкладывались", "PENDING": "ответа проверяющего ещё нет",
+                 "MISMATCH": "подложенные ошибки не сходятся с записью прогона"}
+
+
 def _canary_lines(report: Mapping[str, Any]) -> list[str]:
     """The canaries of the reviewer's view and the control word — numbers and the honest note, never the map itself."""
     canaries, codeword = report.get("review_canaries"), report.get("review_codeword")
@@ -2061,7 +2084,7 @@ def _canary_lines(report: Mapping[str, Any]) -> list[str]:
         return []
     lines = ["## Контрольные ошибки ревью (канарейки)", ""]
     if canaries:
-        lines.append(f"- {canaries['status']}: посеяно {_dash(canaries.get('seeded'))}, поймано {_dash(canaries.get('caught'))}"
+        lines.append(f"- {_CANARY_WORDS.get(canaries['status'], canaries['status'])}: посеяно {_dash(canaries.get('seeded'))}, поймано {_dash(canaries.get('caught'))}"
                      + (f"; пропущены классы: {', '.join(canaries['missed_classes'])}" if canaries.get("missed_classes") else ""))
         lines.append(f"- {canaries['note']}")
         if canaries.get("by_class"):  # omissions are the errors a reviewer misses; a changed code or number is caught every time: one total hides it
@@ -2485,6 +2508,8 @@ def _coverage_lines(report: Mapping[str, Any]) -> list[str]:
 def _warning_line(code: str, report: Mapping[str, Any]) -> str:
     """A line of «Предупреждения»; a weak or unreliable review says how many control errors of its view it caught (the numbers of the run, not a guess)."""
     canaries = report.get("review_canaries") or {}
+    if code == "STEP_OUTPUT_LARGE":  # said in words alone (В14): the numbers of the answer are in the table of the calls
+        return "- Один ответ модели был очень большим — это только замер, деление выключено."
     if code == "CV_PARAPHRASED" and (found := report.get("paraphrase")) and (line := _paraphrase_line(found["verbatim"], found["total"])):
         return line  # the line carries its own words, as the numbers are the run's
     if code in {"REVIEW_UNRELIABLE", "REVIEW_WEAK"} and type(canaries.get("seeded")) is int and type(canaries.get("caught")) is int:

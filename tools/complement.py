@@ -82,9 +82,23 @@ def read_source(project: Path, run_id: str, wait: float | None = None) -> tuple[
     return source, request, effective
 
 
+def _moved_on(project: Path, source: Mapping[str, Any]) -> str | None:
+    """Why the set of *source* is not taken as the project is now — the words of the refusal; None where it is taken."""
+    from tools.run_scan import baseline_check  # lazy: a command module is a layer above this one
+
+    module = str(source["attempt"].get("module"))
+    try:
+        moved = source["drift"] or baseline_check(project, source["root"], source["attempt"], project if module == "." else project.joinpath(*module.split("/")), of_status=True).get("status") != "UNCHANGED"
+    except (OSError, KeyError, TypeError, ValueError):
+        moved = True
+    if moved:
+        return MOVED_ON
+    return UPDATED if model_inputs.skill_pack_digest() != source["pack"] else None
+
+
 def adopt(project: Path, args: Any) -> None:
     """``scan --complement RUN``: every condition on the source before a run is made (reads only), then the request of the source as the request of the new run."""
-    from tools.run_scan import HostStop, baseline_check  # lazy: a command module is a layer above this one
+    from tools.run_scan import HostStop  # lazy: a command module is a layer above this one
 
     given = [flag for flag in TAKEN if getattr(args, flag[2:], None)]
     if given:
@@ -94,15 +108,8 @@ def adopt(project: Path, args: Any) -> None:
         source, request, effective = read_source(project, run_id)
     except ComplementRefused as refused:
         raise HostStop(refused.code, refused.said) from refused
-    module = str(source["attempt"].get("module"))
-    try:
-        moved = source["drift"] or baseline_check(project, source["root"], source["attempt"], project if module == "." else project.joinpath(*module.split("/")), of_status=True).get("status") != "UNCHANGED"
-    except (OSError, KeyError, TypeError, ValueError):
-        moved = True
-    if moved:
-        raise HostStop(CHANGED, MOVED_ON)
-    if model_inputs.skill_pack_digest() != source["pack"]:
-        raise HostStop(CHANGED, UPDATED)
+    if why := _moved_on(project, source):
+        raise HostStop(CHANGED, why)
     args.docs, args.module, args.target, args.reference = list(request.get("docs") or []), request.get("module"), request.get("target"), request.get("reference")
     args.profile, args.no_pause = PROFILE_CASES_ONLY, True  # the scope is the source's: nothing to stop for; a consent to a review in the same session is of this run alone
     args.complement = {"run_id": run_id, "base_digest": effective["document_digest"], "base_review": _review_of(project, source)}
@@ -191,6 +198,16 @@ def report_facts(root: Path, attempt_id: str, document: Mapping[str, Any] | None
     except (OSError, KeyError, TypeError, ValueError, IndexError, StopIteration):
         pass  # the words of who reviewed what stay; the report says no number it does not know
     return facts
+
+
+def lacking(project: Path, run_id: str) -> int:
+    """How many requirements of the accepted set of the run ``run_id`` have no case — what «дополни набор» would write; 0 where the run is no source of it."""
+    try:
+        source, _request, effective = read_source(project, run_id)
+        count = len(choice(effective["document"])["needs"])
+        return count if count and not _moved_on(project, source) else 0  # the word is offered only where it would not be refused
+    except (OSError, KeyError, TypeError, ValueError):  # ``ComplementRefused`` among them: a run that is no source gets no offer
+        return 0
 
 
 def choice(canon: Mapping[str, Any]) -> dict[str, Any]:

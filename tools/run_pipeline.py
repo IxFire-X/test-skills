@@ -13,7 +13,7 @@ import re
 from typing import Any, Mapping, Sequence
 
 from tools import call_trace, change_check, check_run, complement, execution_gate, open_runs
-from tools.fixes import REPORT_ASK, envelope_human, family_of, fix_for, named_human
+from tools.fixes import COMPLEMENT_ASK, REPORT_ASK, envelope_human, family_of, fix_for, named_human
 from tools.digests import digest_bytes
 from tools.json_cli import JsonArgumentParser, emit_json, one_closure
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
@@ -849,7 +849,7 @@ def cmd_report(args: Any) -> int:
     root, run, state = _read_run_coordinate(project, args.run, allow_moved=True)
     written = {Path(path).name: path for path in write_report(project, run["manifest"]["run_id"])}
     closed = bool(state["attempts"]) and state["attempts"][-1].get("state") == "TERMINAL"
-    ask = {"ask": REPORT_ASK.format(path=written["report.md"])} if closed else {}
+    ask = {"ask": _asked(project, run["manifest"]["run_id"], written["report.md"])} if closed else {}
     _print(_with_moved_note({"status": "ok", "stage": "report", "run_id": run["manifest"]["run_id"], "report_md": written["report.md"], **ask,
                              "report_json": written["report.json"], "questions": written["questions-for-analyst.md"],
                              "guarantee": GUARANTEE, "warnings": []}, project, root))
@@ -997,7 +997,7 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
         except (KeyError, OSError, TypeError, ValueError):
             pass
     if result["state"] == "done" and (report := _current_report(root)):  # nothing is left to run: the person opens the report
-        result["next"], result["waiting_for"], result["ask"] = {"verb": None, "stage": None}, "human", REPORT_ASK.format(path=report)
+        result["next"], result["waiting_for"], result["ask"] = {"verb": None, "stage": None}, "human", _asked(project, run["manifest"]["run_id"], report)
         result.pop("next_command", None)
     if attempt is not None and (code := receipts_warning(project, root, str(attempt["attempt_id"]), state)):
         from tools.run_report import RECEIPT_WARNINGS
@@ -1038,6 +1038,12 @@ def _continue_result(project: Path) -> dict[str, Any]:
     except (HostStop, KeyError, TypeError, ValueError, AttributeError):  # a value no shell takes as it is, or a request of another shape: the document is asked for
         command = None
     return open_runs.with_unreadable(open_runs.no_open(request, command), unreadable)
+
+
+def _asked(project: Path, run_id: str, report: str) -> str:
+    """The one ask at the end of a finished run: where the report is, and — where requirements of an accepted set have no case — the word that writes them."""
+    count = complement.lacking(project, run_id)
+    return REPORT_ASK.format(path=report) + (COMPLEMENT_ASK.format(count=count) if count else "")
 
 
 def _current_report(root: Path) -> str | None:
