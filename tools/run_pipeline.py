@@ -558,6 +558,24 @@ def _exact_fix(fix: str, project: Path, root: Path, attempt_id: str) -> str:
             .replace("<run>", printed(root)).replace("<attempt_id>", attempt_id))
 
 
+def _review_step_fix(project: Path, root: Path, fix: str) -> str:
+    """The fix of ``finish`` over a review that is not over: the one command ``status`` names — the retry of a refused answer, the next step of the review, and its abort only where status names it
+    (the retry spent, the window). The words listed aborts beside the next step, and after a first refused answer they were taken: the review was thrown away with its retry left."""
+    try:
+        told = _status_result(project, root.name, compare=False)
+    except (HostStop, KeyError, OSError, TypeError, ValueError):
+        return fix
+    command = str(told.get("next_command") or "")
+    if "tc-reviewer:" not in command:  # another step stands before the review (the rework): the words of finish are its own
+        return fix
+    if " --abort " in command:
+        return f"ревью ответить уже не может (повтор исчерпан или запрос не помещается в окно модели): закрой стадию без ответа — {command}; затем снова finish"
+    mend = f"сначала сессия ревьюера исправляет ответ в файле {told.get('answer_slot')} (замечания покажет та же команда с --dry-run), затем " if told.get("answer_refused") else ""
+    window = "REVIEW_CONTEXT_LIMIT — модель не принимает запрос по размеру; " if "tc-reviewer:canonical" in command else ""
+    return (f"ревью кейсов ещё может ответить — ничего не отменяй, отмена выбрасывает проверку: {mend}выполни {command}; после принятого ревью снова finish. "
+            f"Отмена (submit --abort; {window}REVIEW_UNUSABLE — ответа не получить) только когда ответить нечем, отказ в ответе — не повод")
+
+
 def _refuse_unrecorded_drift(root: Path, attempt_id: str) -> None:
     """A drift file lying without its publication is a drift an ``ingest`` found and did not record.  ``finish`` does not compare the project
     with the baseline, so it does not close over it: ``ingest`` compares again.  Nothing to ask once the finalization is written, or of a
@@ -678,7 +696,7 @@ def cmd_finish(args: Any) -> int:
                 finish_refusal(root, attempt_id, abandon)  # judged by the journal, before the write below
             close_pending_rework(root, attempt_id)  # the first review sent cases back and the rework is not over: r2 and the rejected cases are published now, once
         except FinalizationError as error:
-            raise HostStop(str(error).split(":", 1)[0], str(error), _exact_fix(error.fix, project, root, attempt_id)) from error
+            raise HostStop(str(error).split(":", 1)[0], str(error), _review_step_fix(project, root, _exact_fix(error.fix, project, root, attempt_id))) from error
         except (KeyError, TypeError, ValueError) as error:  # a rework that does not read (its receipt is not the answer's): status would lead back here
             raise HostStop("FINISH_FACT_UNDETERMINED", f"закрыть доработку не удалось ({str(error).split(':', 1)[0][:80]})", _exact_fix(NEW_RUN_FIX, project, root, attempt_id)) from error
     if executed and attempt.get("state") != "TERMINAL":
@@ -694,7 +712,10 @@ def cmd_finish(args: Any) -> int:
             return 2
         code = str(error).split(":", 1)[0] if str(error).startswith(("FINISH_", "ABANDON_")) else "FINALIZATION"
         fix = getattr(error, "fix", None) or (_INTERRUPTED_FIX if executed and not _execution_receipt_bound(root, attempt_id) else None)
-        raise HostStop(code, str(error), _exact_fix(fix, project, root, attempt_id) if fix else None) from error
+        fix = _exact_fix(fix, project, root, attempt_id) if fix else None
+        if fix and code == "FINISH_FACT_UNDETERMINED" and not executed:
+            fix = _review_step_fix(project, root, fix)
+        raise HostStop(code, str(error), fix) from error
     except (KeyError, TypeError, ValueError, OSError) as error:
         if not executed or _execution_receipt_bound(root, attempt_id):  # a file of the run that no event binds is no receipt
             raise

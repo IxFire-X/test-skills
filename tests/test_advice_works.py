@@ -47,9 +47,10 @@ def _refused_review(tmp_path: Path, times: int = 1) -> dict:
     assert code == 0, opened
     candidate_file(run)
     answer = json.loads(Path(write_review_answer(run, "ПРИНЯТО")).read_bytes())
-    answer["artifacts"]["validation_report"]["reviewed_case_ids"] = answer["artifacts"]["validation_report"]["reviewed_case_ids"][:1]
-    wrong = put_json(run["tmp"] / "wrong.json", answer)
-    for call in range(times):
+    every = answer["artifacts"]["validation_report"]["reviewed_case_ids"]
+    for call in range(times):  # another file each time: the very same bytes spend no retry
+        answer["artifacts"]["validation_report"]["reviewed_case_ids"] = every[call:call + 1]
+        wrong = put_json(run["tmp"] / f"wrong-{call}.json", answer)
         assert select_verdict(run, wrong, *(("--transport-attempts", "2") if call else ()))[0] == 2
     return run
 
@@ -61,8 +62,8 @@ def test_finish_during_a_review_that_can_still_answer_names_the_retry_and_no_abo
     code, refused = _finish(run)
 
     assert (code, refused["code"]) == (2, "FINISH_FACT_UNDETERMINED"), refused
-    assert "--abort REVIEW" not in refused["fix"], refused["fix"]  # an abort throws the review away while its one retry is left
-    (command,) = _commands(refused["fix"])
+    (command,) = _commands(refused["fix"])  # one command, and no abort: it throws the review away while its one retry is left
+    assert "--abort" not in command and command.endswith("--transport-attempts 2"), refused["fix"]
     from tools import stage_steps
 
     stage_steps.slot(run["run_root"], "tc-reviewer:canonical").write_bytes(Path(write_review_answer(run, "ПРИНЯТО")).read_bytes())  # the reviewer mends its answer

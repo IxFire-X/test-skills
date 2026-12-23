@@ -1220,12 +1220,9 @@ def finish_closes(run_root: Path, attempt_id: str) -> bool:
 
 
 # the ways out of an attempt finish cannot close yet; each names its exact abort code
-_REVIEW_ABORT = ("python -m tools.api submit --run-root <run> --stage tc-reviewer:canonical --abort {code} "
-                 "(сессию он берёт из журнала и сам выбирает по ней)")
-_OPEN_REVIEW_FIX = ("попытка ещё не дошла до закрывающего состояния: следующий шаг покажет run_pipeline status (state, next); "
-                    "ревью кейсов, которое не может закончиться, закрой: оно не помещается в окно модели — "
-                    + _REVIEW_ABORT.format(code="REVIEW_CONTEXT_LIMIT") + "; ответ ревьюера дважды не прошёл проверку или "
-                    "submit отказал — " + _REVIEW_ABORT.format(code="REVIEW_UNUSABLE") + "; затем finish")
+# ``finish`` puts the command of ``status`` in place of it (``run_pipeline._review_step_fix``); these words stand where status names none: no abort to take as written
+_OPEN_REVIEW_FIX = ("ревью кейсов ещё не закончено — ничего не отменяй, отмена выбрасывает проверку: выполни next_command из run_pipeline status и после него снова finish; "
+                    "отмена (submit --abort) — только когда эту команду называет status")
 # select checks the decision before it closes the ledger, so a closed session without an effective document is
 # an interrupted select — the same session and answer again is safe
 _UNSELECTED_FIX = ("ревью кейсов приняло документ, но effective canonical не выбран: повтори python -m tools.api submit "
