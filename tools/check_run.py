@@ -9,12 +9,11 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from tools import cases_import, step_size
+from tools import cases_import, check_page, step_size
 from tools.batch_assembly import WINDOW_SHARE  # the share of the window that leaves room for the answer
-from tools.check_page import ANSWER_HEAD
-from tools.confined_output import atomic_write_confined_bytes_at_root, read_confined_bytes
+from tools.confined_output import atomic_write_confined_bytes_at_root, is_reparse, read_confined_bytes
 from tools.doc_sections import view_name
-from tools.fixes import human_for
+from tools.fixes import fix_for, human_for
 from tools.requirement_lines import run_documents
 from tools.run_journal import CHECK_ANSWER_KIND, CHECK_KIND, check_kind, derive_state, is_checked
 from tools.run_receipts import bind_bytes
@@ -29,7 +28,8 @@ ANSWER_TEXT = "check-answer.txt"  # the page of the answer for the person: plain
 ROLE_FILE = Path(__file__).resolve().parents[1] / "skills" / "orchestrate" / "references" / "audit.md"
 OUTCOME = {"reason_code": "CHECK_ONLY", "completion": "PARTIAL", "verification": "NOT_APPLICABLE", "accepted": False}
 SAID = "Проверка готова. Это не приёмка: для Zephyr ничего не создано, что править — решаете вы."
-STALE = "Документ изменили после начала проверки: замечания — о прежней версии. Нужна проверка новой — скажите агенту проверить ещё раз."
+HIDDEN_DOCS = "В копии документа для проверки скрыты значения, похожие на пароль: строк — {}. Замечания по этим строкам могут быть неполными."
+STALE = "Документ или выгрузку изменили после начала проверки: замечания — о прежней версии. Нужна проверка новой — скажите агенту проверить ещё раз."
 
 
 def kind_of(root: Path) -> str | None:
@@ -58,6 +58,24 @@ def answer_page(root: Path, state: Mapping[str, Any], attempt_id: str) -> str | 
     return json.loads(data)["page"] if data is not None and "sha256:" + hashlib.sha256(data).hexdigest() == digest else None
 
 
+def _write_text(project: Path, root: Path, page: str) -> int:
+    """Write the answer as a person reads it (``check_page.readable``); how many of its lines had something hidden.  A link under its name is refused."""
+    if is_reparse(root / ANSWER_TEXT):
+        raise ValueError(f"CHECK_ANSWER_LINKED: {ANSWER_TEXT} в прогоне — ссылка; fix: {fix_for('CHECK_ANSWER_LINKED')}")
+    text, hidden = check_page.readable(page)
+    atomic_write_confined_bytes_at_root(project, root, root / ANSWER_TEXT, f"{check_page.ANSWER_HEAD}\n\n{text}\n".encode("utf-8"))
+    return hidden
+
+
+def restore_text(root: Path, state: Mapping[str, Any], attempt_id: str) -> tuple[str, int]:
+    """``(the recorded answer, the lines hidden in it)`` with its readable file built again from ``check-answer.json`` (its digest checked): one that failed to be written, or was
+    edited by hand, is no answer.  Asked by everything that says a check of cases is ready."""
+    page = answer_page(root, state, attempt_id)
+    if page is None:
+        raise ValueError(f"CHECK_ANSWER_UNBOUND: {ANSWER_FILE} в прогоне — не те байты, что записаны в журнале; fix: {fix_for('CHECK_ANSWER_UNBOUND')}")
+    return page, _write_text(project_of(root), root, page)
+
+
 def steps(root: Path) -> list[dict[str, Any]]:
     """The one step of a check of cases, asked without a model request (as the plan of the batches is); none in any other run."""
     if kind_of(root) != "cases":
@@ -67,17 +85,20 @@ def steps(root: Path) -> list[dict[str, Any]]:
     return [{"stage": STEP, "input_digests": [], "done": done, "direct": (ask, take), "waiting_for": "model"}]
 
 
-def _copies(project: Path, root: Path) -> list[Path]:
-    """``<run>/doc-sections/`` — what the model reads of each document of ``--docs``: the text with every value that reads as a password hidden."""
+def _copies(project: Path, root: Path) -> tuple[list[Path], int]:
+    """``<run>/doc-sections/`` — what the model reads of each document of ``--docs``: the text with every value that reads as a password hidden, line by line; with the copies,
+    how many lines had something hidden."""
     from tools.run_scan import docs_entries  # up the layers: run_scan reaches this module through run_facts
 
     request = read_run(root)["manifest"]["scan_request"]
-    copies = []
+    copies, hidden = [], 0
     for entry in docs_entries(project, request["docs"]):
         target = root / "doc-sections" / view_name(entry["path"], "check")
-        atomic_write_confined_bytes_at_root(project, root, target, cases_import.hide_text(entry["content"]).encode("utf-8"))
+        text, lines = cases_import.hide_document(entry["content"])
+        atomic_write_confined_bytes_at_root(project, root, target, text.encode("utf-8"))
         copies.append(target)
-    return copies
+        hidden += lines
+    return copies, hidden
 
 
 def _size(project: Path, root: Path, files: list[Path]) -> tuple[dict[str, Any], bool]:
@@ -103,7 +124,10 @@ def ask(root: Path, step: Mapping[str, Any]) -> dict[str, Any]:
 
     project = project_of(root)
     request = read_run(root)["manifest"]["scan_request"]
+    said: list[str] = []
     if step["done"]:
+        state = derive_state(root)
+        restore_text(root, state, str(state["attempts"][-1]["attempt_id"]))  # a repeat of submit writes the file that failed
         documents = [root / "doc-sections" / view_name(entry["path"], "check") for entry in docs_entries(project, request["docs"])]
     else:
         try:
@@ -112,12 +136,16 @@ def ask(root: Path, step: Mapping[str, Any]) -> dict[str, Any]:
             if error.code == "IMPORT_CSV_CHANGED":  # the fix of the table is the scan of an import, without --check: the person would get new cases, not a check
                 error.fix = "CSV изменился после scan; новая проверка того же набора: " + scan_command(project, request, extra=("--new-run",))
             raise
-        documents = _copies(project, root)
+        documents, hidden = _copies(project, root)
+        if hidden:
+            said = [HIDDEN_DOCS.format(hidden)]
     asked = {"read": {"cases": str(cases_import.cases_view(root)), "documents": [str(path) for path in documents], "role_files": [str(ROLE_FILE)]}}
     if not step["done"]:
         asked["budget"], over = _size(project, root, [cases_import.cases_view(root), *documents])
         if over:  # over the window the answer may be cut short: the person hears it before the model works
-            asked["for_human"] = asked["budget"]["human"]
+            said.insert(0, asked["budget"]["human"])
+    if said:
+        asked["for_human"] = " ".join(said)
     return asked
 
 
@@ -140,7 +168,7 @@ def take(root: Path, value: Any, dry_run: bool) -> dict[str, Any]:
     if not dry_run:
         attempt_id = str(derive_state(root)["attempts"][-1]["attempt_id"])
         _bind(root, attempt_id, ANSWER_FILE, {"attempt_id": attempt_id, "page": page}, CHECK_ANSWER_KIND, "check answer")
-        atomic_write_confined_bytes_at_root(project_of(root), root, root / ANSWER_TEXT, f"{ANSWER_HEAD}\n\n{cases_import.hide_text(page)}\n".encode("utf-8"))
+        _write_text(project_of(root), root, page)
     return {"answered": True}
 
 

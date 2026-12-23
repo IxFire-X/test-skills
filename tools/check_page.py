@@ -8,10 +8,18 @@ import json
 from pathlib import Path
 from typing import Any
 
-from tools.cases_import import hide_text
+from tools.cases_import import hide_document
+from tools.case_selection import shown
 
 _TEMPLATE, _LOOK = Path(__file__).resolve().parent / "check_page.html", Path(__file__).resolve().parent / "pult_page.html"
 ANSWER_HEAD = "Ниже — ответ модели на проверку: это её слова, не приёмка."
+HIDDEN_LINES = "В ответе проверки скрыты значения, похожие на пароль: строк — {}."
+
+
+def readable(answer: str) -> tuple[str, int]:
+    """``(text, lines)``: the answer as a person reads it — each line with no sign that turns the text over or hides in it and no control sign, what reads as a password
+    hidden — and how many lines had something hidden."""
+    return hide_document("\n".join(shown(line, len(line) + 1) for line in answer.split("\n")))
 
 
 def _sections(answer: str) -> tuple[list[str], list[dict[str, Any]]]:
@@ -32,8 +40,9 @@ def _sections(answer: str) -> tuple[list[str], list[dict[str, Any]]]:
 
 def page(answer: str, note: str = "") -> bytes:
     """The bytes of the page of the answer; *note*: what the person must know before reading it (the document changed since)."""
-    lead, sections = _sections(hide_text(answer))
-    data = {"said": ANSWER_HEAD, "note": note, "lead": lead, "sections": sections}
+    text, hidden = readable(answer)
+    lead, sections = _sections(text)
+    data = {"said": ANSWER_HEAD, "note": note, "hidden": HIDDEN_LINES.format(hidden) if hidden else "", "lead": lead, "sections": sections}
     block = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
     look = _LOOK.read_text(encoding="utf-8").split("<style>", 1)[1].split("</style>", 1)[0]
     return _TEMPLATE.read_text(encoding="utf-8").replace("/*STYLE*/", look, 1).replace("/*DATA*/", block, 1).encode("utf-8", errors="replace")

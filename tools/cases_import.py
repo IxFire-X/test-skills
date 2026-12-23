@@ -24,7 +24,7 @@ import json
 import os
 import re
 from pathlib import Path
-from typing import Any, Callable, Collection, Mapping, Sequence
+from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
 from tools.fixes import FIXES, fix_for
@@ -195,21 +195,69 @@ def _hide_cell(text: str, titled: bool, headers: bool = True) -> tuple[str, list
     """``text`` with each value the rules of the cells or of documents read as a password replaced by ``HIDDEN`` (two findings, or a pair that
     overlap, are one), the values it replaced, and of them the values to look for in the other cells: not a code of an error in an array
     (``["required"]``), replaced in its own cell and a word of the others."""
+    merged = _merged(_value_spans(text, titled, headers))
+    values = [text[start:end] for start, end in merged]
+    searched = [text[start:end] for start, end in merged if not (_CODE.fullmatch(text, start, end) and _ARRAY_OPEN.search(text, max(0, start - 32), start))]
+    return _replaced(text, merged), values, searched
+
+
+def _value_spans(text: str, titled: bool, headers: bool) -> list[tuple[int, int]]:
+    """The spans of the whole values the rules of the cells or of documents read as a password in ``text``."""
     spans = [(start, end) for _key, start, end in _cell_values(text, titled)] + assigned_spans(text, headers)
-    merged: list[list[int]] = []
     marks: dict[str, list[int]] = {}
-    for start, end in sorted(_whole(text, marks, start, end) for start, end in spans if not _PARAMETER.fullmatch(text[start:end].strip("\"'“”„«»`*"))):
+    return [_whole(text, marks, start, end) for start, end in spans if not _PARAMETER.fullmatch(text[start:end].strip("\"'“”„«»`*"))]
+
+
+def _merged(spans: Iterable[tuple[int, int]]) -> list[list[int]]:
+    merged: list[list[int]] = []
+    for start, end in sorted(spans):
         if merged and start < merged[-1][1]:
             merged[-1][1] = max(end, merged[-1][1])
         else:
             merged.append([start, end])
-    values = [text[start:end] for start, end in merged]
-    searched = [text[start:end] for start, end in merged if not (_CODE.fullmatch(text, start, end) and _ARRAY_OPEN.search(text, max(0, start - 32), start))]
+    return merged
+
+
+def _replaced(text: str, merged: list[list[int]]) -> str:
     pieces, cursor = [], 0  # one join: a cell of a megabyte has a finding per word, and a slice of the whole text for each of them is quadratic
     for start, end in merged:
         pieces += [text[cursor:start], HIDDEN]
         cursor = end
-    return "".join(pieces) + text[cursor:], values, searched
+    return "".join(pieces) + text[cursor:]
+
+
+# a private key: its BEGIN mark, the lines of a key after it (base64, the headers of the armor, blank ones between them) and the END mark where there is one — a document that only names
+# the mark loses nothing after it
+_KEY_BLOCK = re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----"
+                        r"(?:(?:[ \t\r]*\n)+[ \t]*(?:[A-Za-z0-9+/=]{4,}|(?:Proc-Type|DEK-Info|Comment|Version|Charset|Hash|MessageID):[^\n]*)[ \t\r]*(?=\n|\Z))*"
+                        r"(?:(?:[ \t\r]*\n)*[ \t]*-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----)?")
+_SWALLOWS = 2  # a value may stand over so many line breaks; a longer one is read line by line — most likely a quote nobody closed, which takes the document with it
+_ONE_TOKEN = re.compile(r"^[ \t]*(\S+)[ \t\r]*$", re.M)  # a line of one word: what a value of many lines is made of, and a line of a requirement is not
+
+
+def hide_document(text: str) -> tuple[str, int]:
+    """``(text, lines)``: a document or an answer of a model with what reads as a password hidden, and how many of its lines that touched.  The rules are those of ``hide_text``,
+    asked of the whole text (a value may stand on the line after its key) and of each line alone: a finding over more than ``_SWALLOWS`` line breaks ends with its first line, a
+    private key is hidden to its END line and a line a signature reads is hidden whole — never the document.  Of a longer value the lines of one word are hidden too."""
+    spans = [match.span() for match in _KEY_BLOCK.finditer(text)]
+    for start, end in _value_spans(text, True, True):
+        if text.count("\n", start, end) <= _SWALLOWS:
+            spans.append((start, end))
+            continue
+        cut, last = text.find("\n", start), text.find("\n", end)
+        spans.append((start, cut))
+        spans += [match.span(1) for match in _ONE_TOKEN.finditer(text, cut + 1, len(text) if last < 0 else last)]
+    offset, starts = 0, []
+    for line in text.split("\n"):
+        starts.append(offset)
+        if signature_rule(Path("cell.csv"), line.encode("utf-8", "replace")):
+            spans.append((offset, offset + len(line)))
+        else:
+            spans += [(offset + start, offset + end) for start, end in _value_spans(line, True, True)]
+        offset += len(line) + 1
+    merged = _merged(spans)
+    lines = {number for start, end in merged for number in range(bisect.bisect_right(starts, start), bisect.bisect_right(starts, max(start, end - 1)) + 1)}
+    return _replaced(text, merged), len(lines)
 
 
 def hide_text(text: str) -> str:

@@ -2665,7 +2665,8 @@ def _largest_step_lines(totals: Mapping[str, Any]) -> list[str]:
 def _page_lines(report: Mapping[str, Any]) -> list[str]:
     page = report.get("page") or {}
     if "check" in page:
-        lines = ["Это прогон проверки: кейсов для Zephyr он не создаёт.", *([check_run.STALE] if page.get("stale") else [])]
+        lines = ["Это прогон проверки: кейсов для Zephyr он не создаёт.", *([check_run.STALE] if page.get("stale") else []),
+                 *([check_page.HIDDEN_LINES.format(page["hidden"])] if page.get("hidden") else [])]
         if "html" in page:
             lines.append(f"Страница проверки: {page['html']} — откройте в браузере. В ней тексты вашего документа: за пределы компании не отправляйте.")
         if page["check"] == "cases":
@@ -3047,12 +3048,11 @@ def _check_page(root: Path, kind: str, attempt_id: str | None, state: Mapping[st
     """A check run has no set and no page of acceptance: what the run is, where its answer lies and, for a check of cases, the page of it."""
     stale = bool(attempt_id) and check_run.stale(root, state, str(attempt_id))
     said: dict[str, Any] = {"check": kind, **({"stale": True} if stale else {})}
-    if (root / check_run.ANSWER_TEXT).is_file():
-        said["answer"] = f".pilot-runs/{root.name}/{check_run.ANSWER_TEXT}"
-    answer = check_run.answer_page(root, state, str(attempt_id)) if attempt_id else None
-    if answer is None:
+    if kind != "cases" or not attempt_id or not check_run.answered(state, str(attempt_id), kind):
         return None, None, said
-    return "check.html", check_page.page(answer, check_run.STALE if stale else ""), {**said, "html": f".pilot-runs/{root.name}/check.html"}
+    answer, hidden = check_run.restore_text(root, state, str(attempt_id))  # the file the report names is built again from what the journal binds
+    said.update({"answer": f".pilot-runs/{root.name}/{check_run.ANSWER_TEXT}", "html": f".pilot-runs/{root.name}/check.html", **({"hidden": hidden} if hidden else {})})
+    return "check.html", check_page.page(answer, check_run.STALE if stale else ""), said
 
 
 def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attempt_id: str | None, state: Mapping[str, Any], unclear: Sequence[Mapping[str, Any]],

@@ -432,6 +432,8 @@ FIXES: dict[str, str] = {
     "SELECTION_NOT_ACCEPTED": "у прогона нет принятого набора с файлом: выбирать не из чего (см. `status`)",
     "SELECTION_FILE_FOREIGN": "файл выбора записан не пакетом или изменён после записи, ничего не записано: человек удаляет или переименовывает его, потом повтори `select`",
     "CHECK_RUN_STEP": "у прогона проверки и у обычного прогона свои шаги: выполни `next_command` из `status` этого прогона",
+    "CHECK_ANSWER_LINKED": "check-answer.txt в папке прогона — ссылка, пакет по ней не пишет: покажи это человеку; после того как он удалит ссылку, повтори команду",
+    "CHECK_ANSWER_UNBOUND": "записанный ответ проверки изменён или повреждён, по нему ничего не говорится: новая проверка того же набора — тот же `scan` с --new-run",
     "RUN_CHECKED": "проверка закрыта, ничего не записано: новая проверка — простой `scan` того же запроса",
     "SELECTION_FILE_BUSY": "файл выбора занят другой программой (обычно открыт в Excel), запись не доведена до конца: человек закрывает его, потом повтори ту же команду",
 }
@@ -523,6 +525,8 @@ HUMAN: dict[str, str] = {
     "RUN_WRITE_FAILED": "Файл не записался: диск полон, запись запрещена или файл открыт в другой программе (например, отчёт в Word или Excel). Освободите место или закройте файл и скажите агенту повторить.",
     "ATTEMPT_TERMINAL": "Этот прогон уже закрыт, итог в отчёте. Делать ничего не нужно.",
     "CHECK_RUN_STEP": "Этот шаг не из этого прогона. Делать ничего не нужно: агент возьмёт следующий шаг из статуса.",
+    "CHECK_ANSWER_LINKED": "Файл ответа проверки в папке прогона подменён ссылкой. Удалите ссылку и повторите — пакет запишет ответ заново.",
+    "CHECK_ANSWER_UNBOUND": "Записанный ответ проверки изменён после записи, верить ему нельзя. Нужна новая проверка — скажите агенту проверить ещё раз.",
     "RUN_CHECKED": "Эта проверка уже готова. Нужна новая — скажите агенту проверить ещё раз.",
     "PROJECT_PATH_TOO_LONG": "Путь к проекту слишком длинный для этой настройки Windows. Переложите проект ближе к корню диска (например, C:\\work\\имя) или попросите администратора включить длинные пути.",
     "CONTEXT_DRIFTED": "Пока шёл прогон, изменили файл проекта. Верните его — прогон продолжится с того же места. Если изменение нужно, скажите агенту начать новый прогон.",
@@ -745,7 +749,7 @@ _FAMILY_CODES = {
         STEP_INPUT_UNRESOLVED AUTOMATION_RESPONSE_MISSING AUTOMATION_REVISION_INVALID EXEC_REPLACED EXECUTION_NOT_PREPARED INGEST_WITHOUT_MATERIALIZE
         INGEST_REASON_AFTER_RESULT INGEST_REASON_UNKNOWN INGEST_REASON_WITH_REPORTS MATERIALIZE_RESTORE_NOTHING ZEPHYR_EXPORT_NOT_CLOSED ASSEMBLE_ARGUMENTS
         SELECTION_DROP_BROKEN SELECTION_NOT_CLOSED""",
-    "ASK_HUMAN": """RUN_WRITE_FAILED INDEPENDENCE_UNVERIFIED CONTEXT_DRIFTED PROJECT_PATH_TOO_LONG REVIEWER_EVIDENCE_CHANGED FRESH_CONTEXT_REQUIRED REVIEW_CODEWORD_NAMED SCOPE_PENDING SCOPE_EMPTY SCOPE_REASON_REQUIRED SCAN_RUN_IN_PROGRESS
+    "ASK_HUMAN": """RUN_WRITE_FAILED CHECK_ANSWER_LINKED INDEPENDENCE_UNVERIFIED CONTEXT_DRIFTED PROJECT_PATH_TOO_LONG REVIEWER_EVIDENCE_CHANGED FRESH_CONTEXT_REQUIRED REVIEW_CODEWORD_NAMED SCOPE_PENDING SCOPE_EMPTY SCOPE_REASON_REQUIRED SCAN_RUN_IN_PROGRESS
         OPENSPEC_SOURCE_CONFLICT NEED_DOCS_LIMIT SNAPSHOT_DOCS DOCS_ENCODING DOCS_ZEPHYR_CSV TASK_DOC_OUTSIDE_CONTEXT CASES_CSV_NOT_IN_INVENTORY SKILLSRC_NOT_IN_INVENTORY NO_SUPPORTED_MODULE TASK_DOC_SECTION_CONFLICT
         TASK_DOC_SECTION_MISSING CONTEXT_ALL_SKIPPED CONTEXT_EXCLUDE_TASK_DOCUMENT CONTEXT_FILE_TOO_LARGE CONTEXT_ROOT_INVALID CONTEXT_TASK_DOCUMENT_TOO_LARGE
         GENERATOR_CONTEXT_NOT_IMPLEMENTED PROJECT_NOT_FOUND MODULE_UNKNOWN NO_BUILD_MODULE NO_AUTOTEST_LANGUAGE SOURCE_TARGET_INVALID SKILLSRC_UNREADABLE INVENTORY_INVALID DOCS_REQUIRED MODULE_REQUIRED MODULE_ROOT_INVALID
@@ -763,7 +767,7 @@ _FAMILY_CODES = {
     "RETRY_OR_WAIT": """CONCURRENT_WRITER PUBLICATION_UNKNOWN RECEIPT_FILE_UNBOUND REVIEW_LEDGER_UNBOUND REVIEW_ALREADY_OPEN ORCHESTRATION_INPUT
         ORCHESTRATION_PUBLICATION ORCHESTRATION_RECEIPT ORCHESTRATION_VERIFICATION TARGET_INSTALL_FAILED TARGET_READ_FAILED TEMPORARY_WRITE_FAILED
         EXECUTION_RECEIPT BASELINE_INCOMPLETE MATERIALIZATION_COMMAND_UNBOUND MATERIALIZATION_INTERRUPTED""",
-    "STOP_NEW_RUN": """RUN_LEFT RUN_CHECKED RUN_FORMAT_OLD JOURNAL_CORRUPT BASELINE_UNBOUND REVIEW_CLOSED REVIEW_UNUSABLE REVIEWER_VERDICT_INVALID
+    "STOP_NEW_RUN": """RUN_LEFT CHECK_ANSWER_UNBOUND RUN_CHECKED RUN_FORMAT_OLD JOURNAL_CORRUPT BASELINE_UNBOUND REVIEW_CLOSED REVIEW_UNUSABLE REVIEWER_VERDICT_INVALID
         REVIEW_CANARY_MISMATCH CONTEXT_MARKER_MERGE_INVALID CONTEXT_MARKER_PARTS_REGROUPED CONTEXT_MARKER_REQUIREMENTS_CHANGED PROJECT_MOVED
         STAGE_INBOX_UNSAFE STAGE_NO_PLAN SCOPE_DECISION_CONFLICT SCOPE_DECISION_INVALID SCOPE_DECISION_MISMATCH SCOPE_MARKER_UNREADABLE SCOPE_PLAN_UNREADABLE
         MODEL_STAGE_RETRY_EXHAUSTED PLAN_REVIEW_TOO_LARGE STEP_OVER_WINDOW IMPORT_CSV_CHANGED IMPORT_REQUIREMENTS_INVALID EVIDENCE_UNVERIFIED INGEST_REPORT_CHANGED
