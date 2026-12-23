@@ -25,6 +25,7 @@ from tools import (
     build_context,
     cases_import,
     cases_scope,
+    change_check,
     discover_project,
     doc_pictures,
     doc_sections,
@@ -911,8 +912,6 @@ def _stages(plan: dict[str, Any], state: dict[str, Any], project: Path, docs: Se
     state["inventory_entries"] = state.get("entries") or state.get("each_entries") or []
     out.extend(preflight_verdicts(project, state, cases_rel, reference))
     if module is None and state.get("check") == "doc" and not state.get("docs_stop"):
-        from tools import change_check  # the step of the check stands beside the plan: read only for a check of a document
-
         try:
             if change_check.of_docs(project, plan["docs"]):
                 module = plan["module_taken"] = default_module(project)
