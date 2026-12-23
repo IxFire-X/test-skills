@@ -258,6 +258,9 @@ def reviewer_lifecycle_projection(session: Mapping[str, Any]) -> Mapping[str, An
             if pending_request is None or event.get("request_digest") != pending_request or verdict_seen:
                 raise ValueError("reviewer lifecycle is invalid")
             pending_request = None
+        elif kind == "EXCLUDED_EVIDENCE_NAMED":
+            if pending_request is not None or verdict_seen:
+                raise ValueError("reviewer lifecycle is invalid")
         elif kind == "AUTHORITATIVE_VERDICT":
             if pending_request is not None or verdict_seen:
                 raise ValueError("reviewer lifecycle is invalid")

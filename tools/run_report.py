@@ -1560,6 +1560,23 @@ def _read_past_the_room(project: Path, root: Path, state: Mapping[str, Any], att
     return (read + 1023) // 1024 if read > _ROOM_BEFORE else None
 
 
+def left_out_named_line(project: Path, root: Path, state: Mapping[str, Any], attempt_id: Any) -> str | None:
+    """The one line of report and ``status`` on the files the reviewer named though the package gives them to no model: the paths, never a byte or a kind of a secret."""
+    from tools.review_ledger import read_reviewer_session_ledger_with_state
+
+    try:
+        events = read_reviewer_session_ledger_with_state(project, root, state, str(attempt_id))["events"] if attempt_id else []
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
+    secret = {path for event in events for path in event.get("secret_paths") or ()}
+    paths = sorted({path for event in events for path in event.get("excluded_paths") or () if _plain_path(path)}, key=lambda path: (path not in secret, path))
+    if not paths:
+        return None
+    shown = ", ".join(paths[:5]) + (f" и ещё {len(paths) - 5}" if len(paths) > 5 else "")
+    kind = "" if not secret else " (похоже на пароль или токен)" if secret >= set(paths) else " (среди них похожие на пароль или токен)"
+    return f"Ревьюер открывал файлы, которые пакет моделям не даёт: {shown}{kind}." + (" Решите, не нужно ли сменить значения." if secret else "")
+
+
 def _same_file(project: Path, name: str, digest: str | None) -> bool:
     """Whether the file of the project is the one the run recorded — its bytes by sha256, by the guarded reader of a project path (no link on the way); absent where the run took
     it out (*digest* ``None``)."""
@@ -1843,6 +1860,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
             "reused_calls": sum(1 for call in calls if call.get("by") == "reuse"),
             "reused_input_bytes": sum(int(call.get("saved_bytes") or 0) for call in calls if call.get("by") == "reuse"),
         },
+        **({"reviewer_left_out": line} if (line := left_out_named_line(project, root, state, attempt_id)) else {}),
         "review": review, "reviewer_isolation_state": evidence.get("reviewer_isolation_state"), "header_date_note": _header_date_note(root, attempt_id, events, calls),
         # the run of the tests was a human's — the package did not reproduce it
         "execution_source": ({**execution["execution_source"], "note": HUMAN_RESULT_NOTE} if execution.get("execution_source") else None),
@@ -2789,7 +2807,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         "## О прогоне", "", f"Гарантия: {report['guarantee']}.", f"Время: {report['clock']}.", *([review] if review else []),
         f"- Профиль: {report['policy_profile']}", *([f"- {_test_level_line(report['test_level'])}"] if report.get("test_level") else []),
         f"- Начало: {_dash(report['started_at'])}", f"- Конец: {_dash(report['finished_at'])}",
-        f"- Длительность, с: {_dash(report['duration_sec'])}", f"- Ревью: {_dash(report['review'])}", *([REQUIREMENTS_LINE] if report.get("requirements_file") else []),
+        f"- Длительность, с: {_dash(report['duration_sec'])}", f"- Ревью: {_dash(report['review'])}", *([f"- {report['reviewer_left_out']}"] if report.get("reviewer_left_out") else []), *([REQUIREMENTS_LINE] if report.get("requirements_file") else []),
         *([f"- {report['pictures']}"] if report.get("pictures") else []),
         *([f"- Дата заголовка: {report['header_date_note']}"] if report.get("header_date_note") else []),
         *([] if report.get("carried_cases") else _repeat_lines(report)),

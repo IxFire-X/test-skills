@@ -820,6 +820,10 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
         from tools.review_canaries import status_fields
 
         result.update(status_fields(root, str(attempt["attempt_id"]), result))  # the canaries of the review, REVIEW_UNRELIABLE
+        from tools.run_report import left_out_named_line
+
+        if line := left_out_named_line(project, root, state, attempt["attempt_id"]):
+            result["warnings"] = [*(result.get("warnings") or []), line]
         from tools.stand import drift_warning
 
         if (drift := drift_warning(project, root, attempt)) is not None:  # the module at a stand, the .skillsrc changed after the scan

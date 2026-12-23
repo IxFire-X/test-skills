@@ -1038,15 +1038,25 @@ def provide_reviewer_evidence(run_root: Path, attempt_id: str, project_paths: Se
     provided = [event for event in events if event.get("event_type") == "EVIDENCE_PROVIDED"]
     room = session["context_budget_bytes"] - package["base_package_byte_count"]
     remaining = room - sum(event["byte_count"] for event in provided)
-    if room <= 0:
-        raise ValueError("REVIEW_CONTEXT_LIMIT: no context budget is left for evidence")
     attempt = next(row for row in derive_state(Path(run_root))["attempts"] if row["attempt_id"] == attempt_id)
     inventory = read_inventory_receipt(project_of(run_root), Path(run_root), Path(run_root) / "inventories" / (package["inventory_digest"].removeprefix("sha256:") + ".json"))
     by_path = {item["project_path"]: item["opaque_id"] for item in inventory["files"]}
     paths = sorted({project_relative_text(project_of(run_root), path) or path for path in project_paths})
     unknown = [path for path in paths if path not in by_path]
-    if not paths or unknown:
+    left = {path: reason for path in unknown if (reason := _left_out(inventory, path))}
+    if not paths or len(left) != len(unknown):
         raise ValueError(f"REVIEWER_EVIDENCE_PATH_UNKNOWN: not in the attempt inventory: {unknown}")
+    named = {path for event in events for path in event.get("excluded_paths") or ()}
+    if not dry_run and (new := [path for path in unknown if path not in named]):  # said in the report; never opened, budgeted or given on
+        events.append({"ordinal": len(events) + 1, "event_type": "EXCLUDED_EVIDENCE_NAMED", "excluded_paths": new,
+                       "secret_paths": [path for path in new if left[path] == "SECRET_SUSPECTED"]})
+        session.update(events=events)
+        session["digest"] = _session_digest(session)
+        _publish_reviewer_ledger(Path(run_root), attempt_id, session)
+    if not (paths := [path for path in paths if path in by_path]):
+        return {}
+    if room <= 0:
+        raise ValueError("REVIEW_CONTEXT_LIMIT: no context budget is left for evidence")
     try:
         batches = select_context_batches(inventory, Path(attempt["project"]), [by_path[path] for path in paths],  # the whole room: the files given before are told apart below
                                          byte_budget=room, include_closed_manifests=False)
@@ -1079,6 +1089,15 @@ def provide_reviewer_evidence(run_root: Path, attempt_id: str, project_paths: Se
     session["events"] = events
     session["digest"] = _session_digest(session)
     return {"evidence_receipt": receipt, "reviewer_session_digest": _publish_reviewer_ledger(Path(run_root), attempt_id, session)}
+
+
+def _left_out(inventory: Mapping[str, Any], path: str) -> str | None:
+    """The reason the inventory left *path* out — itself or a folder above it, by the text only; ``None`` for any other path and for a file of a run."""
+    parts = path.split("/")
+    if any(part in ("", ".", "..", ".pilot-runs") for part in parts) or not path.isprintable():
+        return None
+    reasons = {row["project_path"]: row["reason_code"] for row in inventory.get("exclusions") or ()}
+    return next((reasons[head] for end in range(len(parts), 0, -1) if (head := "/".join(parts[:end])) in reasons), None)
 
 
 # the pre-verdict aborts: the context ceiling, and a reviewer answer that twice failed its check or a select
