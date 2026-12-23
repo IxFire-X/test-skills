@@ -250,3 +250,15 @@ def test_every_requirement_without_a_case_is_named() -> None:
 def test_the_generator_is_told_that_only_an_undefined_outcome_takes_a_case_away() -> None:
     contract = (ROOT / "skills" / "tc-generator" / "references" / "case-generation-contract.md").read_text(encoding="utf-8")
     assert "is the only reason for no case" in contract and "any other doubt gets the case and the question both" in contract
+
+
+def test_the_headline_of_the_report_names_every_requirement_that_waits() -> None:
+    from tools.run_report import _scope_headline
+
+    ids = [f"SREQ-{number}" for number in range(1, 13)]
+    names = {sid: f"п. 1.{number}" for number, sid in enumerate(ids, 1)}
+    report = {"acceptance": {"awaiting": [{"requirement": f"C{sid}", "source": sid, "number": None} for sid in ids]},
+              "page": {"facts": {"said": {"SREQ-": names}, "summary": {"scope": {"requirements": 20, "without": list(names.values()), "part": []}}}}}
+    said = _scope_headline(report)[0]
+    assert all(name in said for name in names.values()) and "ещё" not in said
+
