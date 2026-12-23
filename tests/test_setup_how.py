@@ -2,7 +2,6 @@
 Only the files of a set marked ``setup_shown`` and not of mode B; the page keeps its bytes."""
 from __future__ import annotations
 
-import copy
 import csv
 import io
 from pathlib import Path
@@ -10,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from tests.test_request_block import _arg, _in
+from tests.test_request_block import _in
 from tests.test_setup_canon import with_setup
 from tools.case_projections import DEFAULT_PROFILE as PROFILE, render_html_preview_validated, render_markdown_validated, render_zephyr_csv_validated
 from tools.carry import new_only_csv

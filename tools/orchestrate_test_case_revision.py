@@ -130,6 +130,9 @@ def _mode_b(run_root: Path, attempt_id: str) -> bool:
     return attempt is not None and attempt.get("policy_profile") != CASES_ONLY
 
 
+run_mode_b = _mode_b  # public: the carry builds the second CSV of a run by its mode
+
+
 @dataclass(frozen=True)
 class OrchestrationResult:
     candidate_document: Mapping[str, Any]

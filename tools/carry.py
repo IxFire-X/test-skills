@@ -2292,10 +2292,10 @@ def write_new_only_bound(root: Path, attempt_id: str, effective: Mapping[str, An
     ids = written_anew(root, attempt_id, effective)
     if not ids:
         return None
-    from tools.orchestrate_test_case_revision import _mode_b  # the same
+    from tools.orchestrate_test_case_revision import run_mode_b  # the same
 
     target = new_only_path(published_dir(root), effective, len(ids))
-    data = new_only_csv(effective, ids, profile, naming, setup_shown, mode_b=_mode_b(root, attempt_id))
+    data = new_only_csv(effective, ids, profile, naming, setup_shown, mode_b=run_mode_b(root, attempt_id))
     create_confined_bytes_exclusive(project_of(root), root, target, data)
     return target, "sha256:" + hashlib.sha256(data).hexdigest()
 
