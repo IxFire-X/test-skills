@@ -12,9 +12,9 @@ from tests import test_profile_flows as flows
 from tests.helpers_canon import batch_fragment, self_digest
 from tests.helpers_run import published_plan_of
 from tests.test_carry_flow import pack  # noqa: F401  (the fixture of the flow, taken by its name)
-from tools import case_selection, complement, run_pipeline, run_report, step_size
+from tools import carry, case_selection, complement, run_pipeline, run_report, scope_pause, step_size
 from tools.batch_assembly import canonical_bytes
-from tools.pilot_state import read_context_selection, read_effective_canonical
+from tools.pilot_state import read_attempt_receipt, read_context_selection, read_effective_canonical
 
 REVIEWER = "reviewer-of-the-complement"
 
@@ -357,3 +357,68 @@ def test_the_generator_of_a_complement_gets_its_role_text(pack: Path, source: di
     root, attempt_id = _begin(pack, source)
     stage = f"tc-generator:{published_plan_of(root, attempt_id)['batches'][0]['batch_id']}"
     assert "complement" in step_size.step_modes(root, stage, attempt_id), stage
+
+
+@pytest.fixture(scope="module")
+def narrowed(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:  # noqa: F811
+    """A complement of a source the person narrowed and the review cut: REQ-1 left out at the pause, the last case rejected with no rework."""
+    import hashlib
+    import shutil
+
+    from tests.test_batch_assembly import _fragment
+
+    project = tmp_path_factory.mktemp("complement-narrowed") / "project"
+    shutil.copytree(flows.ROOT / "tests" / "fixtures" / "projects" / "python-pytest", project)
+    (project / "docs").mkdir()
+    lines = [f"REQ-{number} " + "Пользователь видит список значений. " * 60 for number in range(1, 6)]
+    (project / "docs" / "requirements.md").write_text("# Требования\n\n" + "\n".join(lines) + "\n", encoding="utf-8")
+    flows._skillsrc(project, 200_000)
+    settings = json.loads((project / ".skillsrc").read_text(encoding="utf-8"))
+    settings["limits"].update(rework_rounds=0, review_reject_share=50)
+    (project / ".skillsrc").write_text(json.dumps(settings), encoding="utf-8")
+    code, scanned = flows._scan(pack, "--project", str(project), "--docs", "docs/requirements.md", "--profile", "cases-only-v1", "--module", "python-pytest")
+    assert code == 0, scanned
+    root, attempt_id = Path(scanned["run_root"]), scanned["attempt_id"]
+
+    def step(stage: str, answer: dict, *extra: str) -> None:
+        code, asked = flows._api(pack, "prepare", "--run-root", str(root), "--stage", stage, *extra)
+        assert code == 0, asked
+        flows._put(Path(asked["result"]["answer_slot"]), answer)
+        code, said = flows._api(pack, "submit", "--run-root", str(root), "--stage", stage)
+        assert code == 0, said
+
+    rows = [{"source_requirement_id": f"SREQ-{number:04d}", "display_order": number, "text": line, "provenance": [f"docs/requirements.md:{number + 2}"],
+             "digest": "sha256:" + hashlib.sha256(line.encode("utf-8")).hexdigest()} for number, line in enumerate(lines, start=1)]
+    step("context-marker:baseline", {"schema_version": "5.0.0", "stage": "context-marker",
+                                     "warnings": ["REQ-1 сценарий (docs/requirements.md:3) — нет наблюдаемого канала — блокирует проверку списка — как увидеть список?"],
+                                     "artifacts": {"analytics_documentation": {"requirements": rows}, "source_code_and_diff": {"sources": ["src/sample.py — immutable test source"]}}},
+         "--model-id", "model-context")
+    step("scope", {"decision": "exclude", "excluded": ["SREQ-0001"], "reason": "вне этого выпуска"})
+    step("plan", {"subject": "Фикстура"})
+    plan = published_plan_of(root, attempt_id)
+    context = json.loads(Path(scanned["evidence_path"]).read_bytes())
+    for index, batch in enumerate(plan["batches"]):
+        step(f"tc-generator:{batch['batch_id']}", _fragment(plan, context, index), "--model-id", "model-generator")
+    from tools.orchestrate_test_case_revision import journal_assembly
+
+    lost = journal_assembly(root, attempt_id)[0]["test_cases"][-1]
+    assert _reviewed(pack, root, attempt_id, [[lost["case_id"]]]) == "EFFECTIVE_SELECTED"
+    _command("finish", "--project", str(project), "--run", root.name)
+    mine, mine_attempt = _begin(pack, {"project": project, "run_root": root})
+    return {"source": root, "source_attempt": attempt_id, "root": mine, "attempt_id": mine_attempt, "lost": lost["requirement_ids"][0]}
+
+
+def test_what_the_person_left_out_stays_out(narrowed: dict) -> None:
+    decision = scope_pause.read_decision(narrowed["root"], narrowed["attempt_id"])
+    assert decision and [row["source_requirement_id"] for row in decision["excluded"]] == ["SREQ-0001"], decision
+    owned = [item for batch in published_plan_of(narrowed["root"], narrowed["attempt_id"])["batches"] for item in batch["owned_source_requirement_ids"]]
+    assert owned == ["SREQ-0002", "SREQ-0003", "SREQ-0004", "SREQ-0005"], owned
+
+
+def test_a_requirement_left_without_a_case_is_asked_again(narrowed: dict) -> None:
+    held = read_attempt_receipt(narrowed["root"], narrowed["attempt_id"], carry.CARRIED_KIND, "ARTIFACT_PUBLISHED")["record"]["carried"]
+    assert [row.get("creq") for batch in held["batches"] for row in batch.get("needs", ())] == [narrowed["lost"]], held["batches"]
+
+
+def test_a_kept_scope_is_replayed_in_its_own_form() -> None:
+    assert complement.scope_answer({"decision": "continue", "keep": ["SREQ-0002"]}) == {"decision": "continue", "keep": ["SREQ-0002"]}
