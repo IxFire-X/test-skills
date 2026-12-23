@@ -634,17 +634,18 @@ _HOW_HEAD = "Как подготовить"
 _STEP_HOW_HEAD = "Как выполнить"
 _HOW_LIMIT = 300  # the words of one action
 _CODE_FILE = (r"(?:[\w.-]+/)*[\w.-]+\.(?:java|kt|py|ts|tsx|js|jsx|cs|go|rs|rb|php|scala|sql|ya?ml|json|xml|md|properties|toml|gradle|feature)\b"
-              r"(?::\d+(?:-\d+)?(?:,\s*\d+(?:-\d+)?)*)?")
-_CODE_FILES = rf"(?<![\w/.-]){_CODE_FILE}(?:(?:,\s*|\s+и\s+){_CODE_FILE})*"
-_REF_ASIDE = re.compile(rf"\s*\(\s*{_CODE_FILES}\s*\)|\s+как в {_CODE_FILES}")  # «(src/x.py:5-9)», «как в tests/conftest.py:90»
-_REF_AHEAD = re.compile(rf"^{_CODE_FILES}\s*(?:—\s*|:\s+|$)")  # «File.java:33-37 — words», or the whole piece
-_REF_BEHIND = re.compile(rf"\s*—\s*{_CODE_FILES}\.?$")  # «words — File.java:33»
+              r"(?::\d+(?:-\d+)?(?:, ?\d+(?:-\d+)?)*)?")
+_CODE_FILES = rf"(?<![\w/.-]){_CODE_FILE}(?:(?:, ?| и ){_CODE_FILE})*"
+_REF_ASIDE = re.compile(rf" ?\( ?{_CODE_FILES} ?\)| как в {_CODE_FILES}")  # «(src/x.py:5-9)», «как в tests/conftest.py:90»
+_REF_AHEAD = re.compile(rf"^{_CODE_FILES} ?(?:— ?|: |$)")  # «File.java:33-37 — words», or the whole piece
+_REF_BEHIND = re.compile(rf" ?— ?{_CODE_FILES}\.?$")  # «words — File.java:33»
 _NAMES_ONLY = re.compile(r"[A-Za-z_][\w.]*(?:,\s*[A-Za-z_][\w.]*)*")  # what is left of «openapi.yml: listPets, addPet»
 _SAYS_REQUEST = re.compile(r"\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+/")
 
 
 def _without_code_refs(text: str) -> str:
-    """*text* without the places of the code it was read from: a tester has no code.  A place inside a sentence stays, the sentence needs it."""
+    """*text* (one space between words, as ``_how`` gives it: the expressions count on it) without the places of the code it was read from: a tester has
+    no code.  A place inside a sentence stays, the sentence needs it."""
     kept: list[str] = []
     for piece in _REF_ASIDE.sub("", text).split("; "):
         rest = _REF_BEHIND.sub("", _REF_AHEAD.sub("", piece.strip()))
