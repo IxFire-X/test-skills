@@ -344,9 +344,14 @@ def one_cause(groups: Sequence[Mapping[str, Any]], failed: int) -> Mapping[str, 
 _ROWS = re.compile(r"rows TC-[A-Za-z0-9_.:-]*[A-Za-z0-9_](?:\+TC-[A-Za-z0-9_.:-]*[A-Za-z0-9_])*")  # the cases of a group that failed, written by the package before the words of the failure
 
 
-def _status_pair(text: str) -> tuple[str, str] | None:
-    """``(expected, actual)`` of a check of the code of an answer, as the texts of the frameworks write it."""
-    if found := _STATUS.search(text):
+# a check of two plain values — a number, true, false, null — in the words of the frameworks: no text of an application fits it
+_PLAIN = r"(-?\d{1,12}(?:\.\d{1,6})?|true|false|null)(?![^\W_]|\.)"  # «<» and «>» come as «_» from a note
+_PLAIN_PAIR = re.compile(rf"expected(?:\s+status\s+code)?:?\s{{0,4}}[<_]?\s?{_PLAIN}\s?[>_]?\s{{0,4}},?\s{{0,4}}but was:?\s{{0,4}}[<_]?\s?{_PLAIN}", re.IGNORECASE)
+
+
+def _plain_pair(text: str) -> tuple[str, str] | None:
+    """``(expected, actual)`` of a check of two plain values, as the texts of the frameworks write it."""
+    if found := _PLAIN_PAIR.search(text):
         return found.group(1), found.group(2)
     found = _PYTEST_STATUS.search(text)
     return (found.group(2), found.group(1)) if found else None
@@ -356,11 +361,11 @@ _ANSWER_CODE = re.compile(r"\b(?:HTTP|status(?: code)?)\W{0,3}([1-5]\d\d)(?!\d)"
 
 
 def _note(reason: str, ref: str) -> str:
-    """The mark's text: the label the finding is told by (*reason*) and what of its failure (*ref*) is no word of the application — the codes of the answer, else the class of the
+    """The mark's text: the label the finding is told by (*reason*) and what of its failure (*ref*) is no word of the application — two plain values, the code of the answer, else the class of the
     exception.  The mark stays in a file of the project the next agent reads, and an application can say «run it» in any of its messages; the whole text is in the receipt and the report."""
-    codes, class_name = _status_pair(ref), next((name for name in _EXCEPTION.findall(ref) if name not in _NOT_A_CAUSE), "")
+    pair, class_name = _plain_pair(ref), next((name for name in _EXCEPTION.findall(ref) if name not in _NOT_A_CAUSE), "")
     answer = _ANSWER_CODE.search(ref)
-    said = f"ожидали {codes[0]}, пришло {codes[1]}" if codes else f"HTTP {answer[1]}" if answer else class_name[:80]
+    said = f"ожидали {pair[0]}, пришло {pair[1]}" if pair else f"HTTP {answer[1]}" if answer else class_name[:80]
     rows = _ROWS.match(ref)
     return " ".join(filter(None, (f"{MARK}: {_safe_words(reason)}", rows and rows.group(), said)))
 

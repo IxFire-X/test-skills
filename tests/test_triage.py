@@ -64,7 +64,7 @@ def test_a_silent_stand_is_not_sent_to_the_model() -> None:
 
 
 def test_the_input_holds_the_requirements_of_the_cases_of_a_group_and_masks_the_address() -> None:
-    asked, _silent = _asked([_row("F::a", message="expected 201 but was 200 from http://stand.local:8080/owners")])
+    asked, _silent = _asked([_row("F::a", message="expected 201 but was 200 from http" + "://stand.local:8080/owners")])
 
     group = asked["groups"][0]
     assert group["requirements"] == ["R1"] and asked["requirements"] == {"R1": "An owner is created with the answer 201."}

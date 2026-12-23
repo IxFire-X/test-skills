@@ -322,10 +322,10 @@ def run():
 """, 1.0)
 
 
-def test_the_mark_of_a_setup_over_long_texts() -> None:  # covers: _ANSWER_CODE, _ROWS, _note
+def test_the_mark_of_a_setup_over_long_texts() -> None:  # covers: _ANSWER_CODE, _PLAIN, _PLAIN_PAIR, _ROWS, _note
     _time(r"""
 from tools.quarantine import _note
-texts = ["rows TC-a" + "+TC-a" * 50_000, "rows TC-" + "a." * 100_000 + "+", "status code" + " " * 200_000, "SETUP-1 " + "_" * 300_000, "failed: HTTP " * 20_000, "failed: HTTP 500" + "0" * 300_000, "body" * 80_000, "SETUP-" * 50_000]
+texts = ["expected: 1 " * 20_000, "expected" + " " * 200_000 + "1", "expected: " + "1" * 200_000, "rows TC-a" + "+TC-a" * 50_000, "rows TC-" + "a." * 100_000 + "+", "status code" + " " * 200_000, "SETUP-1 " + "_" * 300_000, "failed: HTTP " * 20_000, "failed: HTTP 500" + "0" * 300_000, "body" * 80_000, "SETUP-" * 50_000]
 def run():
     for text in texts:
         _note("SETUP-1", text)
