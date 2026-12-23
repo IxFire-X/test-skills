@@ -447,7 +447,7 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
         result["exclusion_summary"] = summary
     attempt_id = attempt["attempt_id"]
     check = check_kind(run["manifest"])
-    shape = "change" if check == "doc" and change_of_run(root) else check  # a check of a change asks its own step after the marking
+    shape = "change" if check == "doc" and change_of_run(root) else check  # a check of a change asks its own step, and no marking
     events = [row for row in state["events"] if row.get("attempt_id") == attempt_id]
     confirmed: list[tuple[int, dict[str, Any]]] = []
 
@@ -500,7 +500,7 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
         path = f"context-selections/{attempt_id}/{context['artifact_digest'][7:]}.json"
         try:
             pilot.read_context_selection(root, attempt_id, context["artifact_digest"])
-            record(context["artifact_digest"], "authorized-context", CHECK if check == "cases" else MARKER, path)
+            record(context["artifact_digest"], "authorized-context", CHECK if shape in ("cases", "change") else MARKER, path)
         except (OSError, KeyError, TypeError, ValueError):
             unreadable(path)
     if responses:
@@ -536,8 +536,10 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
                                  else AUTOMATION if outcome == "PENDING" or correction_offered(root, attempt_id) else CLOSURE)
             if stage_id in (REPAIR_GENERATOR, REPAIR_REVIEWER):  # what the repairer wrote for the person stays in the status until the closing
                 repair_facts.update(execution_gate.from_mode_b("repair_circle", "warnings_note")[0](root, attempt_id))
-            if check == "doc" and next_artifact == GENERATOR:  # a check of a document ends at its whole marking: no plan, no pause — of a change, at its own step
-                next_artifact = CHECK if shape == "change" else CLOSURE
+            if shape == "change" and stage_id.startswith("context-marker:"):  # the requirements by code: a check of a change reads no marking of the code
+                next_artifact = CHECK
+            elif check == "doc" and next_artifact == GENERATOR:  # a check of a document ends at its whole marking: no plan, no pause
+                next_artifact = CLOSURE
             marker_done = stage_id.startswith("context-marker:") and next_artifact == GENERATOR  # the plan may wait for the human here (scope pause)
             record(digest, stage_id, next_artifact, publication["path"], **({"after_marker": True} if marker_done else {}), **repair_facts)
         except (OSError, KeyError, TypeError, ValueError):

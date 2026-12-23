@@ -1,6 +1,7 @@
 """v0.11 В18, step 2: «проверь изменение» — the check of a document whose ``--docs`` name one change of OpenSpec.
 
-The requirements of the base specifications of the areas of the change are numbered R01.., the ADDED and MODIFIED requirements of its delta files are the numbered items
+The check reads no code of the project: no marking is asked, its step comes right after the scan.  The requirements of the base specifications of the areas of the change are
+numbered R01.., the ADDED and MODIFIED requirements of its delta files are the numbered items
 the model answers one by one (``skills/orchestrate/references/check-change.md``).  The answer is closed: every item once, no other key, short strings.  The code checks
 each quote against the requirement it names (what is not confirmed is folded), keeps three «not said» of an item and counts the cases of the last accepted run the change
 makes stale (``carry.accepted_links``)."""
@@ -28,7 +29,7 @@ BASE_FILE, ITEMS_FILE = "change-base.md", "change-items.md"
 MOST = 3  # «not said» of an item
 SAID_MOST, NAME_MOST = 1200, 80  # the words of the chat on any change, and the name of the change in them
 ROWS, LETTERS, WHOLE = 60, 2000, 200_000  # the answer: rows of a list, a string, the whole of it
-START = "Проверяю изменение {} против действующих требований: что противоречит и чего не сказано. Кейсы не пишу, файлы не меняю."
+START = "Проверяю изменение {} против действующих требований: что противоречит и чего не сказано. С кодом не сравниваю, кейсы не пишу, файлы не меняю."
 MIXED = ("--check doc проверяет изменение OpenSpec по одной его папке: openspec/changes/<имя> без других документов; spec.md областей берётся сам. "
          "Названо вместе: {}")
 TITLE = "Проверка изменения"
@@ -183,23 +184,23 @@ def _composed(root: Path) -> tuple[str, dict[str, Any]]:
     return str(change_of(docs)), compose(held, docs)
 
 
-def _marked(state: Mapping[str, Any], attempt_id: str) -> bool:
-    return check_run.answered(state, attempt_id, "doc")
+def _requirements_by_code(root: Path) -> None:
+    """The requirements of the change as the code composes them, recorded once: the lines of what does not apply come from them.  No model is asked."""
+    from tools.model_steps import openspec_marker_requirements  # the steps of the model take the check run: up the layers only inside a function
+    from tools.run_journal import derive_state  # the journal (its owner, not the facade)
+
+    openspec_marker_requirements(root, str(derive_state(root)["attempts"][-1]["attempt_id"]))
 
 
 def ask(root: Path, step: Mapping[str, Any]) -> dict[str, Any]:
     """What the model reads for the check of the change; the two files are written while the step waits for its answer."""
-    from tools.run_journal import derive_state  # the journal (its owner, not the facade)
-
     folder = root / "doc-sections"
     asked: dict[str, Any] = {"read": {"base": str(folder / BASE_FILE), "change": str(folder / ITEMS_FILE), "role_files": [str(ROLE_FILE)]}}
     if step["done"]:
         return asked
-    state = derive_state(root)
-    if not _marked(state, str(state["attempts"][-1]["attempt_id"])):
-        raise ValueError(f"STAGE_WAITS: {STEP}: ждёт принятой разметки (context-marker); fix: сначала prepare и submit этой стадии")
     project = project_of(root)
     name, composed = _composed(root)
+    _requirements_by_code(root)
     for file, text in ((BASE_FILE, _base_text(composed)), (ITEMS_FILE, _items_text(name, composed))):
         atomic_write_confined_bytes_at_root(project, root, folder / file, text.encode("utf-8"))
     asked["budget"], over = check_run.size(project, root, [folder / BASE_FILE, folder / ITEMS_FILE, ROLE_FILE], STEP, "разделить изменение на два поменьше")
@@ -361,6 +362,7 @@ def take(root: Path, value: Any, dry_run: bool) -> dict[str, Any]:
     name, composed = _composed(root)
     rows = answer_rows(value, len(composed["items"]))
     if not dry_run:
+        _requirements_by_code(root)  # recorded by prepare: here for a submit that came without it
         state = derive_state(root)
         attempt_id = str(state["attempts"][-1]["attempt_id"])
         project = project_of(root)

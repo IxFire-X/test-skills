@@ -458,7 +458,7 @@ def _locate(run_root: Path, stage: str) -> tuple[Path, Path, Mapping[str, Any], 
     if not state["attempts"]:
         raise ValueError("STAGE_NO_ATTEMPT: the run has no attempt yet; fix: scan создаёт попытку — повтори scan")
     row = STEPS.get(stage.split(":", 1)[0])
-    if (kind := check_run.kind_of(root)) and stage.split(":", 1)[0] not in check_run.FAMILIES[kind]:  # before the first file of the step
+    if (shape := check_run.shape_of(root)) and stage.split(":", 1)[0] not in check_run.FAMILIES[shape]:  # before the first file of the step
         raise ValueError(CHECK_RUN_STEP)
     if stage.split(":", 1)[0] in ("tc-generator", "tc-reviewer") and (refusal := _no_plan(root, state, str(state["attempts"][-1]["attempt_id"]))):
         raise ValueError(refusal)

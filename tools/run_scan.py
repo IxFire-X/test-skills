@@ -1352,7 +1352,7 @@ def _scan_payload(project: Path, run_root: Path, args: Any, module: Mapping[str,
     if unread:  # the human must see why the input is larger than it was meant to be (a moved project, a damaged run), and which runs
         context_warnings = [*context_warnings, f"OWN_TESTS_UNREAD: прошлых прогонов не прочитано: {len(unread)} ({', '.join(unread[:5])}{f' и ещё {len(unread) - 5}' if len(unread) > 5 else ''}; папка проекта перенесена или скопирована, "
                             "прогон повреждён или занят другой командой); это не ошибка, работу можно продолжать — тесты, записанные ими в проект, остаются во входе модели, вход больше"]
-    reuse = {} if getattr(args, "complement", None) else _marker_reuse(run_root, attempt_id)
+    reuse = {} if getattr(args, "complement", None) or getattr(args, "change", None) else _marker_reuse(run_root, attempt_id)  # a check of a change takes no marking
     context_warnings = [*context_warnings, *_section_reuse_warnings(project, args.docs, reuse)]
     return _durable_status(
         project,
@@ -1383,7 +1383,7 @@ def _scan_payload(project: Path, run_root: Path, args: Any, module: Mapping[str,
             f"Проверяю документ {', '.join(args.docs)}: что неясно, что противоречит и что нечем проверить. Кейсы не пишу, документ не меняю. Это займёт несколько минут."}
            if getattr(args, "check", None) == "doc" else {}),
         **extra,
-        **({} if getattr(args, "complement", None) or getattr(args, "defect", None) else {"reuse": reuse}),  # a complement has its source, a defect takes none: nothing to suggest
+        **({} if getattr(args, "complement", None) or getattr(args, "defect", None) or getattr(args, "change", None) else {"reuse": reuse}),  # a complement has its source, a defect and a check of a change take none: nothing to suggest
     )
 
 

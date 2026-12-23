@@ -21,7 +21,7 @@ from tools.run_receipts import bind_bytes
 from tools.run_store import project_of, read_run
 
 KINDS = ("cases", "doc")
-FAMILIES = {"cases": ("check",), "doc": ("context-marker", "check")}  # the stages ``prepare`` and ``submit`` take in a check run of each kind
+FAMILIES = {"cases": ("check",), "doc": ("context-marker", "check"), "change": ("check",)}  # the stages ``prepare`` and ``submit`` take, by the shape of the check run
 STEP, SECOND_STEP = "check:cases", "check:second"  # the steps a check of cases asks the model; a check of a document is the marking, the step an ordinary run has too
 PAGE_LIMIT = 200_000
 ANSWER_FILE, SECOND_FILE, RESULT_FILE = "check-answer.json", "check-second.json", "check-result.json"
