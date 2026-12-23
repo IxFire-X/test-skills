@@ -84,6 +84,19 @@ def test_two_records_are_two_variables() -> None:
     assert "/x/{{appointment_id_1}}/{{appointment_id_2}}'" in data and "{{appointment_id_2}} — appointment_id 2 из 2, из подготовки к предусловию 1" in data
 
 
+def test_records_no_step_takes_have_no_numbers() -> None:
+    document = _document([_prepare(1, "book", "appointment_id", "start"), _prepare(2, "book", "appointment_id", "start")], _capability("book", BOOK))
+    _asks(document, 2)  # one of the two is taken: both are told apart; «start» is taken by nobody
+    assert _cell(document) == LINE + f" Как подготовить: book (appointment_id 1 из 2): {BOOK}; book (appointment_id 2 из 2) — так же."
+
+
+def test_a_record_another_setup_takes_is_numbered() -> None:
+    document = _document([_prepare(1, "book", "appointment_id"), _prepare(2, "book", "appointment_id"), _prepare(3, "cancel")], _capability("book", BOOK), _capability("cancel", "POST /cancel"))
+    assert " из 2" not in _cell(document)
+    document["test_cases"][1]["setup"][2]["inputs"] = [{**_in(1, {"location": "path", "name": "id"}, {"kind": "setup_output", "setup_id": "SETUP-B1-002-02", "output_id": "appointment_id"}, "integer"), "input_id": "INPUT-B1-002-03-1"}]
+    assert "book (appointment_id 2 из 2) — так же" in _cell(document)
+
+
 def test_one_record_keeps_its_words() -> None:
     document = _document([_prepare(1, "book", "appointment_id")], _capability("book", BOOK))
     _asks(document, 1)
@@ -133,16 +146,16 @@ def _words(said: str) -> str:
 
 
 def test_a_long_action_is_cut() -> None:
-    assert _words("ж" * 400) == f"{'ж' * 150}…"
+    assert _words("ж" * 400) == f"{'ж' * 300}…"
 
 
 def test_a_cut_keeps_whole_parts() -> None:
-    first = "POST /owners " + "ж" * 80
-    assert _words(f"{first}; затем POST /vets {'я' * 90}") == first + "…"
+    first = "POST /owners " + "ж" * 180
+    assert _words(f"{first}; затем POST /vets {'я' * 140}") == first + "…"
 
 
 def test_a_cut_keeps_whole_words_without_a_part() -> None:
-    assert _words("слово " * 40) == ("слово " * 25).rstrip() + "…"
+    assert _words("слово " * 70) == ("слово " * 50).rstrip() + "…"
 
 
 @pytest.mark.parametrize(("tail", "kept"), [
@@ -150,12 +163,12 @@ def test_a_cut_keeps_whole_words_without_a_part() -> None:
     ("«Bearer token и ещё»", ""), ("кличка 'Барсик Мурзик Иванов'", " кличка"),
 ], ids=["address", "braces", "call", "quotes", "apostrophes"])
 def test_a_cut_is_not_inside_an_address_or_an_expression(tail: str, kept: str) -> None:
-    head = ("слово " * 23).rstrip()  # 137 signs: the tail crosses the limit
+    head = ("слово " * 48).rstrip()  # 287 signs: the tail crosses the limit
     assert _words(f"{head} {tail}") == head + kept + "…"
 
 
 def test_a_line_of_many_actions_counts_what_did_not_fit() -> None:
-    capabilities = [_capability(f"seed{number}", "ж" * 140) for number in range(8)]
+    capabilities = [_capability(f"seed{number}", "ж" * 140) for number in range(8)]  # the limit of the line, not of an action
     cell = _cell(_document([_prepare(number + 1, f"seed{number}") for number in range(8)], *capabilities))
     assert cell.endswith(" … ещё 2 действия.") and len(cell) < 1100
 

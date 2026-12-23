@@ -659,7 +659,7 @@ def _setup_data(case: dict[str, Any]) -> dict[str, str]:
 
 _HOW_HEAD = "Как подготовить"
 _STEP_HOW_HEAD = "Как выполнить"
-_HOW_LIMIT = 150  # the words of one action
+_HOW_LIMIT = 300  # the words of one action: at 150 the recipe was cut in 106 cases of 110 of a live set, and a case is not done by half of it
 _QUOTED_SPAN = re.compile(r"(?<!\w)'[^']*'(?!\w)|\"[^\"]*\"")
 _CODE_FILE = (r"(?:[\w.-]+/)*[\w.-]+\.(?:java|kt|py|ts|tsx|js|jsx|cs|go|rs|rb|php|scala|sql|ya?ml|json|xml|md|properties|toml|gradle|feature)\b"
               r"(?::\d+(?:-\d+)?(?:, ?\d+(?:-\d+)?)*)?")
@@ -844,14 +844,23 @@ def _literal_url_value(value: Any) -> str:
     return str(value)
 
 
+def _taken_outputs(value: Any) -> set[tuple[str, str]]:
+    """``(setup, output)`` of every output of a setup that *value* — the steps and the setups of a case — takes."""
+    if isinstance(value, dict):
+        own = {(value["setup_id"], value["output_id"])} if value.get("kind") == "setup_output" else set()
+        return own.union(*map(_taken_outputs, value.values()))
+    return set().union(*map(_taken_outputs, value)) if isinstance(value, list) else set()
+
+
 def _record_numbers(case: dict[str, Any]) -> dict[tuple[str, str], tuple[int, int]]:
     """``(setup, output) -> (number, of how many)`` where two or more setups of one precondition give an output of one name (two records booked
-    for one line), numbered in the order the setups run; an output its name alone tells takes none."""
+    for one line), numbered in the order the setups run; an output its name alone tells, or nothing in the case takes, has none."""
     given: dict[tuple[int, str], list[str]] = {}
     for item in sorted(case.get("setup") or [], key=lambda row: row["display_order"]):
         for output in item["outputs"]:
             given.setdefault((item["precondition_index"], output["output_id"]), []).append(item["setup_id"])
-    return {(setup_id, name): (number, len(ids)) for (_line, name), ids in given.items() if len(ids) > 1 for number, setup_id in enumerate(ids, 1)}
+    taken = _taken_outputs([case["steps"], case.get("setup") or []])
+    return {(setup_id, name): (number, len(ids)) for (_line, name), ids in given.items() if len(ids) > 1 and any((item, name) in taken for item in ids) for number, setup_id in enumerate(ids, 1)}
 
 
 def _orders(case: dict[str, Any], *, numbered: bool = False) -> dict[Any, Any]:
