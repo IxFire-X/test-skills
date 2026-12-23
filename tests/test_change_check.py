@@ -51,9 +51,14 @@ def _change_project(tmp_path: Path, delta: str = DELTA, spec: str = SPEC) -> Pat
     return project
 
 
-def _marked(project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Path:
-    """A check of the change with its marking recorded: the requirements by code, the source by the model."""
-    root = _scan(project, monkeypatch, *DOCS)
+def _started(project: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A check of the change as its scan leaves it: the step of the change is next."""
+    return _scan(project, monkeypatch, *DOCS)
+
+
+def _marked_before(project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Path:
+    """A check of the change as the build before left it at its step: the marking recorded, the requirements by code, the source by the model."""
+    root = _started(project, monkeypatch)
     for stage in ("context-marker:requirements", BATCH):
         code, told = stage_call(capsys, "prepare", root, stage)
         assert code == 0, told
@@ -101,7 +106,7 @@ def _finished(root: Path, capsys: pytest.CaptureFixture[str], answer: object) ->
 
 
 def _checked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], answer: object = None, delta: str = DELTA) -> tuple[str, dict]:
-    return _finished(_marked(_change_project(tmp_path, delta), monkeypatch, capsys), capsys, answer or _answer((_against(),), ("что при пустом имени",)))
+    return _finished(_started(_change_project(tmp_path, delta), monkeypatch), capsys, answer or _answer((_against(),), ("что при пустом имени",)))
 
 
 def _groups(page: dict) -> dict[str, dict]:
@@ -137,7 +142,7 @@ def _accepted(project: Path, capsys: pytest.CaptureFixture[str], monkeypatch: py
 # --- the step ------------------------------------------------------------------------------------------------------------------------
 
 def test_change_check_has_its_own_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    root = _marked(_change_project(tmp_path), monkeypatch, capsys)
+    root = _started(_change_project(tmp_path), monkeypatch)
     status = durable_status(root)
     assert (status["state"], status["next"]) == ("check", {"verb": "prepare", "stage": STEP}), status
     code, refused = _command(capsys, "finish", root)
@@ -145,14 +150,57 @@ def test_change_check_has_its_own_step(tmp_path: Path, monkeypatch: pytest.Monke
     assert _submitted(root, capsys, _answer())[0] == 0 and durable_status(root)["state"] == "closure"
 
 
-def test_the_change_step_waits_for_the_marking(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    root = _scan(_change_project(tmp_path), monkeypatch, *DOCS)
-    code, refused = stage_call(capsys, "prepare", root, STEP)
-    assert (code, refused["code"]) == (2, "STAGE_WAITS"), refused
+def test_a_change_check_asks_no_marking(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _started(_change_project(tmp_path), monkeypatch)
+    assert durable_status(root)["next"] == {"verb": "prepare", "stage": STEP}
+    code, refused = stage_call(capsys, "prepare", root, BATCH)
+    assert (code, refused["code"]) == (2, "CHECK_RUN_STEP"), refused
+
+
+def test_a_change_check_records_no_marking_of_the_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _started(_change_project(tmp_path), monkeypatch)
+    _finished(root, capsys, _answer())
+    asked = [row["stage_instance_id"] for row in pilot_state.derive_state(root)["events"] if row["event_type"] == "MODEL_REQUESTED"]
+    assert asked == ["context-marker:requirements"], asked  # by code: the lines of what the change does not apply
+
+
+def test_the_report_of_a_change_check_compares_nothing_with_the_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    delta = ADDED + MODIFIED.replace("### Requirement: Create", "### Requirement: Creat")
+    root = _started(_change_project(tmp_path, delta), monkeypatch)
+    _finished(root, capsys, _answer())
+    code, told = _command(capsys, "report", root)
+    assert code == 0, told
+    written = (root / "report.md").read_text(encoding="utf-8") + (root / "questions-for-analyst.md").read_text(encoding="utf-8")
+    assert "Расхождения кода" not in written and "## Требования изменения, которые не применились" in written, written
+
+
+def test_cases_after_a_change_check_mark_the_code_themselves(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    project = _change_project(tmp_path)
+    check = _started(project, monkeypatch)
+    _finished(check, capsys, _answer())
+    with monkeypatch.context() as patch:
+        printed = openspec_scan(project, patch, [CHANGE])
+    root = Path(printed["run_root"])
+    assert printed["next"]["stage"].startswith("context-marker") and check.name not in json.dumps(printed.get("reuse"), ensure_ascii=False), printed
+    assert stage_call(capsys, "prepare", root, "context-marker:requirements")[0] == 0
+    code, refused = stage_call(capsys, "prepare", root, BATCH, "--reuse-from", check.name)
+    assert code == 2 and refused["code"] == "MODEL_REUSE_REFUSED", refused
+
+
+def test_a_change_check_closed_with_a_marking_is_still_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from tools import check_run
+
+    with monkeypatch.context() as patch:  # the build before asked the marking of the code first
+        patch.setitem(check_run.FAMILIES, "change", ("context-marker", "check"))
+        root = _marked_before(_change_project(tmp_path), monkeypatch, capsys)
+        _finished(root, capsys, _answer())
+    assert durable_status(root)["state"] == "done"
+    code, told = _command(capsys, "report", root)
+    assert code == 0, told
 
 
 def test_the_step_reads_numbered_requirements_and_items(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    root = _marked(_change_project(tmp_path), monkeypatch, capsys)
+    root = _started(_change_project(tmp_path), monkeypatch)
     base, change = _read(root, capsys)
     assert all(mark in base for mark in ("R01. Create", "R02. Fax", "R03. List", "list at most 10 owners")) and "Search" not in base
     assert "Пункт 1. Requirement: Search" in change and "Пункт 2. Requirement: Create (заменяет R01)" in change and "Пункт 3" not in change
@@ -161,7 +209,7 @@ def test_the_step_reads_numbered_requirements_and_items(tmp_path: Path, monkeypa
 
 def test_the_step_reads_no_password(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     spec = SPEC.replace("create an owner.", "create an owner. The password is Zorro2024")  # a delta with one is refused by the scan itself
-    base, _change = _read(_marked(_change_project(tmp_path, spec=spec), monkeypatch, capsys), capsys)
+    base, _change = _read(_started(_change_project(tmp_path, spec=spec), monkeypatch), capsys)
     assert "create an owner" in base and "Zorro2024" not in base
 
 
@@ -190,13 +238,14 @@ def test_the_start_names_the_change(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     project = _change_project(tmp_path)
     monkeypatch.setattr(run_pipeline, "_print", printed.append)
     assert run_pipeline.cmd_scan(run_pipeline.build_parser().parse_args(["scan", "--project", str(project), "--module", "python-pytest", "--new-run", *DOCS])) == 0, printed[-1]
-    assert printed[-1]["human_summary"].startswith("Проверяю изменение add-search против действующих требований: что противоречит и чего не сказано. Кейсы не пишу, файлы не меняю."), printed[-1]
+    assert printed[-1]["human_summary"].startswith("Проверяю изменение add-search против действующих требований: что противоречит и чего не сказано. "
+                                                   "С кодом не сравниваю, кейсы не пишу, файлы не меняю.") and "reuse" not in printed[-1], printed[-1]
 
 
 # --- the answer of the model ---------------------------------------------------------------------------------------------------------
 
 def test_item_left_out_of_the_answer_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    root = _marked(_change_project(tmp_path), monkeypatch, capsys)
+    root = _started(_change_project(tmp_path), monkeypatch)
     code, refused = _submitted(root, capsys, {"items": [_item(1)]})
     assert code == 2 and refused["code"] == "MODEL_STAGE_ARTIFACT_INVALID" and "2" in refused["message"], refused
 
@@ -215,7 +264,7 @@ def test_item_left_out_of_the_answer_is_refused(tmp_path: Path, monkeypatch: pyt
 ], ids=["extra field", "not an object", "not a list", "extra field of an item", "an item twice", "no such item", "item not a number", "item without its lists",
         "extra field of a contradiction", "a string too long", "too many rows", "nesting"])
 def test_a_model_answer_beyond_the_schema_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], answer: str) -> None:
-    root = _marked(_change_project(tmp_path), monkeypatch, capsys)
+    root = _started(_change_project(tmp_path), monkeypatch)
     _asked(root, capsys)
     stage_steps.slot(root, STEP).parent.mkdir(exist_ok=True)
     stage_steps.slot(root, STEP).write_text(answer, encoding="utf-8")
@@ -256,7 +305,7 @@ def test_an_answer_recorded_before_the_grouping_is_shown_flat(monkeypatch: pytes
 
 def test_edits_of_missing_requirements_are_said_first(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     delta = ADDED + "## MODIFIED Requirements\n" + _requirement("Gone", "The system SHALL go.") + _requirement("Lost", "The system SHALL be lost.")
-    said, page = _finished(_marked(_change_project(tmp_path, delta), monkeypatch, capsys), capsys, {"items": [_item(1), _item(2), _item(3)]})
+    said, page = _finished(_started(_change_project(tmp_path, delta), monkeypatch), capsys, {"items": [_item(1), _item(2), _item(3)]})
     first = ("Похоже, изменение написано к другой версии требований: 2 из 3 пунктов правят требования, которых в действующих нет. "
              "Сначала сверьте его с текущими требованиями.")
     assert said.startswith(first + " Изменение add-search:") and page["lead"] == first, said
@@ -264,7 +313,7 @@ def test_edits_of_missing_requirements_are_said_first(tmp_path: Path, monkeypatc
 
 def test_one_missing_requirement_is_said_without_a_guess(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     delta = ADDED + REMOVED.replace("Fax", "Telex")
-    said, page = _finished(_marked(_change_project(tmp_path, delta), monkeypatch, capsys), capsys, {"items": [_item(1)]})
+    said, page = _finished(_started(_change_project(tmp_path, delta), monkeypatch), capsys, {"items": [_item(1)]})
     first = "1 из 2 пунктов правит требование, которого в действующих нет."
     assert said.startswith(first + " Изменение add-search:") and page["lead"] == first, said
 
@@ -322,7 +371,7 @@ def test_the_words_of_a_long_check_stay_short(tmp_path: Path, monkeypatch: pytes
 
     rows = [(f"ТК-{n}", [(AREAS[n % 20], "Create")]) for n in range(1, 400, 2)]
     monkeypatch.setattr(carry, "accepted_links", lambda *_args: {"run_id": "a" * 32, "day": None, "total": 400, "rows": rows})
-    root = _marked(_long_change(tmp_path), monkeypatch, capsys)
+    root = _started(_long_change(tmp_path), monkeypatch)
     answer = {"items": [_item(at, (_against(),), ("что при пустом имени", "сколько на странице")) for at in range(1, 201)]}
     said, page = _finished(root, capsys, answer)
     assert len(said) <= 1200, (len(said), said)
@@ -332,7 +381,7 @@ def test_the_words_of_a_long_check_stay_short(tmp_path: Path, monkeypatch: pytes
 
 
 def test_finish_says_the_numbers_and_makes_no_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    root = _marked(_change_project(tmp_path), monkeypatch, capsys)
+    root = _started(_change_project(tmp_path), monkeypatch)
     said, _page = _finished(root, capsys, _answer((_against(),), ("что при пустом имени", "сколько на странице")))
     assert said.startswith("Изменение add-search: противоречий действующим требованиям 1, не сказано 2."), said
     assert "Кейсы" not in said.split("не считаю.")[-1] and not (root / "published").exists(), said
@@ -345,7 +394,7 @@ def test_finish_says_the_numbers_and_makes_no_cases(tmp_path: Path, monkeypatch:
     _against(requirement="R02", quote="keep a fax number"),
 ], ids=["a quote the requirement has not", "no such requirement", "the requirement the item replaces", "a requirement the change removes"])
 def test_quote_absent_from_the_base_is_folded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], against: dict) -> None:
-    root = _marked(_change_project(tmp_path), monkeypatch, capsys)
+    root = _started(_change_project(tmp_path), monkeypatch)
     said, page = _finished(root, capsys, {"items": [_item(1), _item(2, (against,))]})
     assert "противоречий действующим требованиям 0" in said and "Противоречит действующему" not in _groups(page), said
     folded = _groups(page)["Не подтвердились по тексту требований"]
@@ -354,7 +403,7 @@ def test_quote_absent_from_the_base_is_folded(tmp_path: Path, monkeypatch: pytes
 
 def test_a_quote_over_the_marks_of_the_text_is_found(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     spec = SPEC.replace("at most 10 owners", "**at most** `10` owners")
-    root = _marked(_change_project(tmp_path, spec=spec), monkeypatch, capsys)
+    root = _started(_change_project(tmp_path, spec=spec), monkeypatch)
     _said, page = _finished(root, capsys, _answer((_against(quote="«list at most 10\nowners on a page»"),)))
     assert "Противоречит действующему" in _groups(page), page["groups"]
 
@@ -368,7 +417,7 @@ def test_not_said_is_cut_to_three_an_item(tmp_path: Path, monkeypatch: pytest.Mo
 
 
 def test_words_of_the_model_are_cleaned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    root = _marked(_change_project(tmp_path), monkeypatch, capsys)
+    root = _started(_change_project(tmp_path), monkeypatch)
     said, page = _finished(root, capsys, _answer((_against(why="пароль: Qwerty123"),), ("поле‮эщ",)))
     assert "Qwerty123" not in said + json.dumps(page, ensure_ascii=False) and "‮" not in json.dumps(page, ensure_ascii=False)
 
@@ -383,7 +432,7 @@ def test_a_line_of_the_change_not_applied_is_folded_on_the_page(tmp_path: Path, 
 
 def test_a_specification_changed_after_the_start_is_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     project = _change_project(tmp_path)
-    root = _marked(project, monkeypatch, capsys)
+    root = _started(project, monkeypatch)
     code, told = _submitted(root, capsys, _answer())
     assert code == 0, told
     write_source(project, BASE, SPEC.replace("at most 10", "at most 20"))
@@ -401,7 +450,7 @@ def test_no_accepted_run_gives_no_list(tmp_path: Path, monkeypatch: pytest.Monke
 def test_stale_cases_only_by_links(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     project = _change_project(tmp_path)
     accepted = _accepted(project, capsys, monkeypatch)
-    said, page = _finished(_marked(project, monkeypatch, capsys), capsys, _answer((_against(),)))
+    said, page = _finished(_started(project, monkeypatch), capsys, _answer((_against(),)))
     assert "Устареют кейсы: ТК-1, ТК-2 (2 из 4)." in said and "Под вопросом, пока противоречие не решено: ТК-3." in said and "ТК-4" not in said, said
     groups = _groups(page)
     assert "ТК-1" in groups["Устареют кейсы"]["text"] and accepted.name[:8] in groups["Устареют кейсы"]["text"], groups
@@ -410,7 +459,7 @@ def test_stale_cases_only_by_links(tmp_path: Path, monkeypatch: pytest.MonkeyPat
 def test_a_run_whose_review_did_not_accept_the_cases_gives_none(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     project = _change_project(tmp_path)
     _accepted(project, capsys, monkeypatch)
-    root = _marked(project, monkeypatch, capsys)
+    root = _started(project, monkeypatch)
     monkeypatch.setattr(pilot_state, "_review_verdict", lambda *args: "ТРЕБУЕТ ДОРАБОТКИ")  # the review sent the cases back and nothing reworked them
     monkeypatch.setattr(review_canaries, "recorded_answer", lambda *args: None)
     monkeypatch.setattr(revision, "rework_state", lambda *args: None)
@@ -422,29 +471,29 @@ def test_a_run_whose_review_did_not_accept_the_cases_gives_none(tmp_path: Path, 
 def test_cases_under_question_are_said_where_no_case_is_stale(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     project = _change_project(tmp_path)
     _accepted(project, capsys, monkeypatch, cases=("List", "Other"))  # nothing of it stands on a requirement the change edits
-    said, _page = _finished(_marked(project, monkeypatch, capsys), capsys, _answer((_against(),)))
+    said, _page = _finished(_started(project, monkeypatch), capsys, _answer((_against(),)))
     assert "Устареют кейсы: нет (0 из 2)." in said and "Под вопросом, пока противоречие не решено: ТК-1." in said and NO_CASES not in said, said
 
 
 def test_an_unfinished_run_gives_no_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     project = _change_project(tmp_path)
     _accepted(project, capsys, monkeypatch, close=False)
-    said, _page = _finished(_marked(project, monkeypatch, capsys), capsys, _answer())
+    said, _page = _finished(_started(project, monkeypatch), capsys, _answer())
     assert NO_CASES in said, said
 
 
 def test_the_accepted_run_is_found_behind_a_newer_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     project = _change_project(tmp_path)
     _accepted(project, capsys, monkeypatch)
-    _finished(_marked(project, monkeypatch, capsys), capsys, _answer())
-    said, _page = _finished(_marked(project, monkeypatch, capsys), capsys, _answer())
+    _finished(_started(project, monkeypatch), capsys, _answer())
+    said, _page = _finished(_started(project, monkeypatch), capsys, _answer())
     assert "Устареют кейсы: ТК-1, ТК-2 (2 из 4)." in said, said
 
 
 def test_wide_requirement_is_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     project = _change_project(tmp_path)
     _accepted(project, capsys, monkeypatch, cases=("Create", "Create", "Create", "Fax", "List"))
-    said, _page = _finished(_marked(project, monkeypatch, capsys), capsys, _answer())
+    said, _page = _finished(_started(project, monkeypatch), capsys, _answer())
     assert "Устареют кейсы: ТК-4" in said and "требование «Create» сквозное — его проверяют 3 из 5 кейсов" in said and "ТК-1" not in said, said
 
 
@@ -460,14 +509,14 @@ def test_many_cases_are_said_as_ranges(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_a_renamed_requirement_stales_the_cases_of_its_old_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     project = _change_project(tmp_path, ADDED + "## RENAMED Requirements\n- FROM: `### Requirement: Fax`\n- TO: `### Requirement: Telefax`\n")
     _accepted(project, capsys, monkeypatch)
-    said, _page = _finished(_marked(project, monkeypatch, capsys), capsys, {"items": [_item(1)]})
+    said, _page = _finished(_started(project, monkeypatch), capsys, {"items": [_item(1)]})
     assert "Устареют кейсы: ТК-2 (1 из 4)." in said, said
 
 
 def test_a_change_of_new_requirements_only_stales_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     project = _change_project(tmp_path, ADDED)
     _accepted(project, capsys, monkeypatch)
-    said, _page = _finished(_marked(project, monkeypatch, capsys), capsys, {"items": [_item(1)]})
+    said, _page = _finished(_started(project, monkeypatch), capsys, {"items": [_item(1)]})
     assert "Действующие требования изменение не меняет и не удаляет — кейсы по связям не устаревают." in said, said
 
 
