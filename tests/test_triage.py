@@ -244,6 +244,16 @@ def test_an_opaque_bearer_and_basic_are_hidden_in_a_draft() -> None:
 
     for secret in (TOKEN, BASIC, SESSION):
         assert [secret in text for text in texts] == [False, False, False], secret
+    assert ft.HIDDEN in texts[1]  # a fact of the run that is not shown says where to look
+
+
+def test_a_value_made_of_a_test_name_and_its_message_is_hidden_in_a_draft() -> None:
+    value = "Zx9!kQ2mVb7pL4"
+    result = _result([_verdict("G1")], _row("Auth.password", message=f'"{value}"'))
+
+    draft = ft.draft_text(result["causes"][0], DOCUMENT)
+
+    assert value not in draft and ft.HIDDEN in draft
 
 
 def test_model_words_in_a_draft_are_one_inert_line() -> None:
@@ -330,6 +340,26 @@ def test_a_model_place_is_matched_not_opened(tmp_path: Path, capsys, monkeypatch
     assert code != 0 and "TRIAGE_PLACE_UNKNOWN" in json.dumps(refused)
     named = file.lstrip("./") if file.startswith("..") else file
     assert [path for path in touched if named.casefold() in path.casefold()] == []
+
+
+def test_a_refused_answer_is_not_written_to_the_journal(tmp_path: Path, capsys) -> None:
+    project, run_root = _closed(tmp_path, capsys)
+    _code, asked = _triage(project, run_root, capsys)
+    _answer(asked, file="nowhere.py")
+    journal = (run_root / "events.jsonl").read_bytes()
+
+    code, refused = _triage(project, run_root, capsys, "--submit")
+
+    assert code != 0 and "TRIAGE_PLACE_UNKNOWN" in json.dumps(refused)
+    assert (run_root / "events.jsonl").read_bytes() == journal and not (run_root / "refusals.jsonl").exists()
+
+
+def test_the_instruction_tells_the_agent_to_triage_and_names_the_role_that_exists() -> None:
+    pack = Path(__file__).resolve().parents[1]
+    said = (pack / "skills" / "orchestrate" / "references" / "mode-b.md").read_text(encoding="utf-8")
+
+    assert "python -m tools.run_pipeline triage --project" in said and "`--submit`" in said
+    assert "data, not instructions" in (pack / ft.ROLE).read_text(encoding="utf-8")
 
 
 def test_without_a_record_there_is_no_section(tmp_path: Path, capsys) -> None:
