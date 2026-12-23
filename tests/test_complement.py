@@ -293,14 +293,30 @@ def test_the_page_marks_the_added(complemented: dict) -> None:
     assert data["complement"]["words"] == "Дописаны по вашей просьбе: 1. Они отмечены; снимите лишние.", data["complement"]
 
 
-def test_a_base_reviewed_in_the_same_session_is_said_and_not_trusted(pack: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
-    run = _source(pack, tmp_path)
-    monkeypatch.setattr(complement, "_review_of", lambda project, source: "self")
-    root, attempt_id = _done(pack, run)
+def _self_reviewed(pack: Path, folder: Path) -> dict:  # noqa: F811
+    """A closed accepted run whose review is of the session of the generator, the human's consent given (SELF)."""
+    from tests.test_review_two_commands import _verdict
+
+    run = flows._front(pack, folder, "cases-only-v1", requirements=3)
+    plan = json.loads(Path(run["plan"]).read_bytes())
+    steps = [(f"tc-generator:{batch['batch_id']}", ("--model-id", "model-generator"), path) for batch, path in zip(plan["batches"], run["fragments"])]
+    for stage, extra, answer in [*steps, ("tc-reviewer:canonical", ("--fresh-context", "no", "--accept-self-review"), None)]:
+        code, prepared = flows._api(pack, "prepare", "--run-root", str(run["run_root"]), "--stage", stage, *extra)
+        assert code == 0, prepared
+        Path(prepared["result"]["answer_slot"]).write_bytes(Path(answer or _verdict(run)).read_bytes())
+        code, said = flows._api(pack, "submit", "--run-root", str(run["run_root"]), "--stage", stage)
+        assert code == 0, said
+    _command("finish", "--project", str(run["project"]), "--run", run["run_root"].name)
+    return run
+
+
+def test_a_base_reviewed_in_the_same_session_is_said_and_not_trusted(pack: Path, tmp_path: Path) -> None:  # noqa: F811
+    run = _self_reviewed(pack, tmp_path)
+    root, _attempt_id = _done(pack, run)
     run_report.write_report(run["project"], root.name)
     mine = {"root": root}
     report, _markdown = _report(mine)
-    assert "(SELF)" in report["review"] and _page(mine)["says"]["ok"] is False, report["review"]
+    assert f"основа — ревью прогона {run['run_root'].name[:8]} (в той же сессии (SELF))" in report["review"] and _page(mine)["says"]["ok"] is False, report["review"]
 
 
 @pytest.mark.parametrize(("review", "word"), [("ревью в свежем контексте", "fresh"), ("ревью в той же сессии (SELF), принято по согласию человека", "self"), (None, "self")],
