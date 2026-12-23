@@ -2156,11 +2156,11 @@ def new_only_path(folder: Path, document: Mapping[str, Any], count: int) -> Path
     return before if os.path.lexists(before) else folder / new_only_name(document, count)
 
 
-def new_only_csv(document: Mapping[str, Any], ids: Sequence[str], profile: str, naming: tuple[str, str] | None) -> bytes:
+def new_only_csv(document: Mapping[str, Any], ids: Sequence[str], profile: str, naming: tuple[str, str] | None, setup_shown: bool = False) -> bytes:
     """The CSV of *document* with the cases *ids* alone, as the CSV of the set renders them."""
     from tools.case_projections import render_zephyr_csv_validated  # the files of a set are above this module: up the layers only inside a function
 
-    return render_zephyr_csv_validated({**document, "test_cases": [case for case in document["test_cases"] if case["case_id"] in set(ids)]}, profile, naming).payload
+    return render_zephyr_csv_validated({**document, "test_cases": [case for case in document["test_cases"] if case["case_id"] in set(ids)]}, profile, naming, setup_shown=setup_shown).payload
 
 
 def _receipt_on_disk(root: Path, attempt_id: str) -> bool:
@@ -2263,7 +2263,7 @@ def written_anew(root: Path, attempt_id: str, effective: Mapping[str, Any]) -> l
     return new_case_ids(effective, {(case["case_id"], case["digest"]) for row in recorded["batches"] for case in row["cases"]}) or None
 
 
-def write_new_only_bound(root: Path, attempt_id: str, effective: Mapping[str, Any], profile: str, naming: tuple[str, str] | None) -> tuple[Path, str] | None:
+def write_new_only_bound(root: Path, attempt_id: str, effective: Mapping[str, Any], profile: str, naming: tuple[str, str] | None, setup_shown: bool = False) -> tuple[Path, str] | None:
     """The second CSV of a repeat that carries, beside the CSV of the set: only the cases of *effective* written anew (by the id and digest the receipt ``carried-cases`` names), in the
     folder of the set, created once — the same bytes again are the file that is there.  None where the run carries nothing or nothing was written anew; ``(path, digest of its bytes)`` where it is:
     the digest the effective set names (``new_only_sha256``), as it names ``csv_sha256`` of the first file."""
@@ -2275,14 +2275,14 @@ def write_new_only_bound(root: Path, attempt_id: str, effective: Mapping[str, An
     if not ids:
         return None
     target = new_only_path(published_dir(root), effective, len(ids))
-    data = new_only_csv(effective, ids, profile, naming)
+    data = new_only_csv(effective, ids, profile, naming, setup_shown)
     create_confined_bytes_exclusive(project_of(root), root, target, data)
     return target, "sha256:" + hashlib.sha256(data).hexdigest()
 
 
-def write_new_only(root: Path, attempt_id: str, effective: Mapping[str, Any], profile: str, naming: tuple[str, str] | None) -> Path | None:
+def write_new_only(root: Path, attempt_id: str, effective: Mapping[str, Any], profile: str, naming: tuple[str, str] | None, setup_shown: bool = False) -> Path | None:
     """:func:`write_new_only_bound` for the caller that wants the path alone."""
-    written = write_new_only_bound(root, attempt_id, effective, profile, naming)
+    written = write_new_only_bound(root, attempt_id, effective, profile, naming, setup_shown)
     return None if written is None else written[0]
 
 

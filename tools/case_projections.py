@@ -8,6 +8,7 @@ import io
 import json
 import os
 import re
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 from itertools import takewhile
@@ -17,6 +18,7 @@ from urllib.parse import quote, urlencode
 from tools.canonical_document import param_groups, require_valid_canonical_document
 from tools.skillsrc_manifest import NAME_FIELDS
 from tools.design_hints import technique_name, with_technique_label
+from tools.secret_rules import quoted_line_rule
 
 
 _PROFILE_V1 = "zephyr-scale-step-row-24-v1"
@@ -472,6 +474,160 @@ def _prepared(extras: dict[str, Any] | None, case: dict[str, Any]) -> set[str]:
     return {lines[item["precondition_index"]] for item in case.get("setup", []) if item["precondition_index"] < len(lines)}
 
 
+def visible(text: str) -> str:
+    """*text* without the signs that are not seen or that turn a text over (the format signs of Unicode: zero width, the direction of the text), the other control signs a space."""
+    return "".join(" " if unicodedata.category(sign) == "Cc" and sign not in "\n\t" else sign for sign in text if unicodedata.category(sign) != "Cf")
+
+
+# --- the data a setup holds and the words of its case do not say (В11, Ш6) ------------------------------------------------
+
+_DATA_HEAD = "Данные подготовки"
+_SERVICE_NAMES = frozenset(("import_name", "var"))  # the name of a module and of a variable: they say nothing about the data
+_ANCHORS = ("name", "rule", "blueprint", "path")  # what tells whose values an item of a list holds
+_VALUE_LIMIT = 200  # as a literal in the view of the reviewer
+_ADDED_LIMIT = 1000  # the whole addition of a precondition line
+_DEPTH_LIMIT = 5
+_Piece = tuple[str, int, int]  # a piece of the addition: its text, the values it holds, the brackets it opens (-1: closes)
+
+
+def _joins(sign: str) -> bool:
+    return sign.isalnum() or sign == "_"
+
+
+def _said(value: str, words: str) -> bool:
+    """*value* stands in *words* as a word of its own: not a part of a longer word, of a path or of a dotted name."""
+    start = words.find(value)
+    while start >= 0:
+        before, after = words[max(start - 1, 0):start], words[start + len(value):start + len(value) + 2]
+        if not (_joins(before) or before in ("/", ".", "-")) and not (_joins(after[:1]) or after[:1] in ("/", "-") or after[:1] == "." and _joins(after[1:])):
+            return True
+        start = words.find(value, start + 1)
+    return False
+
+
+def _one_line(text: str) -> str:
+    """A word of a setup as it stands in a line: no sign that is not seen, every break a space, cut."""
+    plain = " ".join(visible(text).split())
+    return plain if len(plain) <= _VALUE_LIMIT else plain[:_VALUE_LIMIT] + "…"
+
+
+def _scalar(value: Any) -> str:
+    return ("true" if value else "false") if isinstance(value, bool) else str(value)
+
+
+def _leaf_line(key: str, value: Any, keys: Sequence[str]) -> str:
+    """«key: value» of one leaf, the value hidden where a rule reads it as a password under any key of its way down (security, В11-У8)."""
+    from tools.cases_import import hide_text  # the module reads the CSV this one writes: an import at the top would be a cycle
+
+    said, name = _scalar(value), _one_line(key)
+    if hide_text(name) != name:
+        return "значение скрыто"
+    if any(hide_text(line) != line for line in (f"{under}: {text}" for text in (said, visible(said)) for under in keys)):
+        return f"{name}: значение скрыто"
+    return f'{name}: "{_one_line(said)}"' if isinstance(value, str) else f"{name}: {_one_line(said)}"
+
+
+def _joined(parts: list[list[_Piece]], separator: str) -> list[_Piece]:
+    """The pieces of *parts* in a row, *separator* before every part but the first."""
+    return [(separator + text if number and place == 0 else text, held, opened) for number, part in enumerate(parts) for place, (text, held, opened) in enumerate(part)]
+
+
+def _held(key: str, value: Any, words: str, keys: tuple[str, ...], depth: int) -> list[list[_Piece]]:
+    """The values of a literal under *key* that *words* do not say, a part each; a list of values is one part, a list of objects a group per item, led by what names it."""
+    if key in _SERVICE_NAMES or value is None or value == "":
+        return []
+    way = keys if keys[-1:] == (key,) else (*keys, key)
+    if not isinstance(value, (dict, list)):
+        said = " ".join(_scalar(value).split()).lower()
+        return [] if said and _said(said, words) else [[(_leaf_line(key, value, way), 1, 0)]]
+    if depth >= _DEPTH_LIMIT:
+        return [[("", 1, 0)]]  # not opened: counted as one value more
+    if isinstance(value, dict):
+        return [part for inner, item in value.items() for part in _held(str(inner), item, words, way, depth + 1)]
+    if not any(isinstance(item, (dict, list)) for item in value):
+        missing = [part[0] for item in value for part in _held(key, item, words, way, depth + 1)]
+        head = f"{_one_line(key)}: "  # said once, before the first value
+        bare = [(text.removeprefix(head), held, opened) for text, held, opened in missing]
+        return [[(head + bare[0][0], bare[0][1], 0), *((", " + text, held, opened) for text, held, opened in bare[1:])]] if bare else []
+    groups = []
+    for item in value:
+        parts = _held(key, item, words, way, depth + 1)
+        if not parts:
+            continue
+        anchor = next((name for name in _ANCHORS if isinstance(item.get(name), str) and item[name]), None) if isinstance(item, dict) else None
+        if anchor:
+            parts = [[(_leaf_line(anchor, item[anchor], (*way, anchor)), 1, 0)], *(part for part in parts if not part[0][0].startswith(f"{anchor}: "))]
+        groups.append(_joined(parts, ", "))
+    if not groups:
+        return []
+    pieces: list[_Piece] = []
+    for number, group in enumerate(groups):
+        text, held, opened = group[0]
+        pieces += [((f"{_one_line(key)}: (" if number == 0 else ") (") + text, held, opened + (number == 0)), *group[1:]]
+    return [[*pieces, (")", 0, -1)]]
+
+
+def _within(pieces: list[_Piece]) -> str:
+    """The pieces that fit ``_ADDED_LIMIT``, the brackets closed, and the count of the values left out."""
+    kept: list[str] = []
+    size, unclosed, left = 0, 0, 0
+    for text, held, opened in pieces:
+        if text and not left and size + len(text) <= _ADDED_LIMIT - 60:
+            kept.append(text)
+            size, unclosed = size + len(text), unclosed + opened
+        else:
+            left += held
+    body = "".join(kept) + ")" * max(unclosed, 0)
+    if not left:
+        return body
+    word = "значение" if left % 10 == 1 and left % 100 != 11 else "значения" if left % 10 in (2, 3, 4) and left % 100 not in (12, 13, 14) else "значений"
+    return f"{body} … ещё {left} {word}".lstrip()
+
+
+def _setup_data(case: dict[str, Any]) -> dict[str, str]:
+    """Precondition line → what its setup holds and the words of the case do not say: the preconditions, the actions and the test data of its steps — a title, a goal and an
+    expected result are not where a tester takes a value from.  A line that holds such data already takes none."""
+    words = " ".join(" ".join([*case["preconditions"], *(f"{step['action']} {step['test_data']}" for step in case["steps"])]).split()).lower()
+    lines = case["preconditions"]
+    found: dict[str, list[list[_Piece]]] = {}
+    for operation in case.get("setup", []):
+        index = operation["precondition_index"]
+        if index >= len(lines) or _DATA_HEAD in lines[index]:
+            continue
+        for item in operation["inputs"]:
+            source, target = item["source"], item["target"]
+            if source["kind"] != "literal" or target.get("sensitive"):
+                continue
+            name = str(target.get("name") or str(target.get("pointer") or target.get("location")).rstrip("/").split("/")[-1])
+            found.setdefault(lines[index], []).extend(_held(name, source["value"], words, (), 0))
+    return {line: _within(_joined(parts, "; ")) for line, parts in found.items() if parts}
+
+
+def _data_tails(cases: list[dict[str, Any]]) -> dict[str, str]:
+    """What follows each precondition line of a section (one case, or the variants of a group: they read alike) — the data, numbered by variant where it differs."""
+    data = [_setup_data(case) for case in cases]
+    tails = {}
+    for line in cases[0]["preconditions"]:
+        bodies = [own.get(line, "") for own in data]
+        if not any(bodies):
+            continue
+        if len(set(bodies)) == 1:
+            tail = f"{_DATA_HEAD}: {bodies[0]}."
+        else:
+            rows: list[str] = []
+            size = 0
+            for number, body in enumerate(bodies, 1):
+                if body and size + len(body) <= _ADDED_LIMIT - 120:
+                    rows.append(f"{number}: {body}")
+                    size += len(rows[-1]) + 2
+            left = sum(map(bool, bodies)) - len(rows)
+            tail = f"{_DATA_HEAD} по вариантам — {'; '.join(rows)}" + (f"; … ещё вариантов: {left}." if left else ".")
+        if quoted_line_rule("", tail) is not None:  # the whole addition once more: what no leaf showed on its own
+            tail = f"{_DATA_HEAD} скрыты: похоже на пароль."
+        tails[line] = " " + tail
+    return tails
+
+
 def _tailed(items: list[str], prepared: set[str]) -> list[str]:
     return [item + _SETUP_TAIL if item in prepared else item for item in items]
 
@@ -921,7 +1077,9 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
 
     shown = _grouped_cases(document, (extras or {}).get("labels")) if current else [(case, None, []) for case in document["test_cases"]]
     shown = [_md_group(view, group, rows) if group else (view, group, rows) for view, group, rows in shown]
+    added = [_data_tails(group["cases"] if group else [case]) if current and (extras or {}).get("setup_shown") else {} for case, group, _rows in shown]
     facts, common = _facts(shown, extras), _common_preconditions(shown) if current else []
+    common = [line for line in common if len({own.get(line, "") for own in added}) == 1]  # the block speaks for every case: its data too
     lines = [
         _markdown_subject(metadata["subject"], esc), "",
         f"**Документация:** {rendered_documentation}",
@@ -932,14 +1090,15 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
         *(["", RUN_MARK_NOTE] if current and RUN_MARK in json.dumps(document["test_cases"], ensure_ascii=False) else []),  # the .md alone: the receipt of a set holds the bytes of its .html
     ]
     if common:
-        lines.extend(["", "**Общие предусловия:**", *("- " + esc(item) for item in _common_tailed(shown, common, extras))])
+        lines.extend(["", "**Общие предусловия:**", *("- " + esc(item + added[0].get(line, "")) for line, item in zip(common, _common_tailed(shown, common, extras)))])
     if current:
         table = _overview(facts)
         lines.extend(["", "**Кейсы набора**", "", "| " + " | ".join(table[0]) + " |", "|" + "---|" * len(table[0]),
                       *("| " + " | ".join(cell(item) for item in row) + " |" for row in table[1:])])
     for case_number, (case, group, variants) in enumerate(shown, 1):
         start = len(lines)
-        own = _tailed([item for item in case["preconditions"] if item not in common], _prepared(extras, case))
+        kept = [item for item in case["preconditions"] if item not in common]
+        own = [item + added[case_number - 1].get(line, "") for line, item in zip(kept, _tailed(kept, _prepared(extras, case)))]
         lines.extend(["", "---", "", f"## ТК-{_number(extras, case_number, case, group)}. {esc(case['title'])}", ""])
         if current:
             lines.extend([f"**Приоритет:** {facts[case_number - 1][4]}.", ""])
@@ -1276,8 +1435,16 @@ def _case_of_v7(case: dict[str, Any], naming: tuple[str, str] | None, codes, war
     return shown
 
 
-def _render_zephyr_csv_validated(document: dict[str, Any], profile: str = _PROFILE, naming: tuple[str, str] | None = None) -> Projection:
-    """Render the fixed CSV profile after the public facade has validated input."""
+def _with_data(case: dict[str, Any]) -> dict[str, Any]:
+    """The case as its CSV shows its preconditions: each followed by the data of its setup; a case with a Key of Zephyr is the person's and keeps them."""
+    if case["management"]["external_keys"].get("zephyr_scale"):
+        return case
+    tails = _data_tails([case])
+    return {**case, "preconditions": [line + tails.get(line, "") for line in case["preconditions"]]}
+
+
+def _render_zephyr_csv_validated(document: dict[str, Any], profile: str = _PROFILE, naming: tuple[str, str] | None = None, *, setup_shown: bool = False) -> Projection:
+    """Render the fixed CSV profile after the public facade has validated input.  *setup_shown*: the set says in its receipt that its files show the data of a setup."""
     if naming is not None and profile != _PROFILE_V7:
         raise ValueError(f"NAME_TEMPLATE_PROFILE: the name of a case is set by profile {_PROFILE_V7}, not by {profile}")
     records: list[list[Any]] = [list(_HEADERS)]
@@ -1288,7 +1455,7 @@ def _render_zephyr_csv_validated(document: dict[str, Any], profile: str = _PROFI
         display_orders = _orders(case)
         capabilities = {item["capability_id"]: item for item in document["operation_capabilities"]}
         shown = _case_of_v7(case, naming, codes, warnings) if profile == _PROFILE_V7 else case
-        metadata = _case_metadata(shown, tidy=profile in _HUMAN_PROFILES)  # the older profiles keep their bytes: a receipt of theirs still has to verify
+        metadata = _case_metadata(_with_data(shown) if setup_shown else shown, tidy=profile in _HUMAN_PROFILES)  # the older profiles keep their bytes: a receipt of theirs still has to verify
         for step_index, step in enumerate(case["steps"]):
             record = metadata if step_index == 0 else [""] * 19
             if profile in _HUMAN_PROFILES:

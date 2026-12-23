@@ -69,7 +69,7 @@ def _plain(value: Any) -> Any:
 
 def _receipt_copy(value: Receipt) -> Receipt:
     return Receipt(value.document_id, value.revision, value.csv_profile, value.json_path, value.preview_path, value.csv_path, value.document_sha256, value.preview_sha256, value.csv_sha256,
-                   value.mode_b, value.naming)
+                   value.mode_b, value.naming, value.setup_shown)
 
 
 def _naming(run_root: Path) -> tuple[str, str] | None:
@@ -100,15 +100,16 @@ def _receipt_digest(receipt: Receipt) -> str:
     return "sha256:" + hashlib.sha256(canonical_bytes(_receipt_value(receipt))).hexdigest()
 
 
-def _run_setting(run_root: Path, candidate: Mapping[str, Any], output_dir: str | os.PathLike[str], bound: str | None, mode_b: bool) -> tuple[str, tuple[str, str] | None]:
-    """The profile and the setting of the name a run builds its sets by.  *bound* is the ``candidate_receipt_digest`` of the ledger of the run's review (None before the review is open): the profile
+def _run_setting(run_root: Path, candidate: Mapping[str, Any], output_dir: str | os.PathLike[str], bound: str | None, mode_b: bool) -> tuple[str, tuple[str, str] | None, bool]:
+    """The profile, the setting of the name and whether the files show the data of a setup — what a run builds its sets by.  *bound* is the ``candidate_receipt_digest`` of the ledger of the run's review (None before the review is open): the profile
     and the setting are those whose receipt of the candidate is the one the package binds (a run begun by an older version has the profile of that version and no setting); a run before its
     review has those of today.  The set the review ends in is built by them."""
-    today: tuple[str, tuple[str, str] | None] = (_PROFILE, _naming(run_root))
+    today: tuple[str, tuple[str, str] | None, bool] = (_PROFILE, _naming(run_root), True)
     if bound is not None:
-        for profile, naming in (today, *((older, None) for older in sorted(_PROFILES - {_PROFILE}))):  # the digest names the profile: which one is tried first changes nothing
-            if _receipt_digest(planned_receipt(_plain(candidate), output_dir, profile, mode_b=mode_b, naming=naming)) == bound:
-                return profile, naming
+        before = (_PROFILE, today[1], False)  # a run begun before the files showed the data of a setup
+        for profile, naming, shown in (today, before, *((older, None, False) for older in sorted(_PROFILES - {_PROFILE}))):  # the digest names them: which one is tried first changes nothing
+            if _receipt_digest(planned_receipt(_plain(candidate), output_dir, profile, mode_b=mode_b, naming=naming, setup_shown=shown)) == bound:
+                return profile, naming, shown
     return today
 
 
@@ -221,7 +222,7 @@ def _host_isolation_digest(value: Mapping[str, Any]) -> str:
 
 def _receipt_value(receipt: Receipt) -> dict[str, Any]:
     return {**{field: getattr(receipt, field) for field in ("document_id", "revision", "csv_profile", "json_path", "preview_path", "csv_path", "document_sha256", "preview_sha256", "csv_sha256")},
-            **_naming_json(receipt.naming)}
+            **({"setup_shown": True} if receipt.setup_shown else {}), **_naming_json(receipt.naming)}
 
 
 def _exact_receipt(value: Mapping[str, Any], label: str) -> dict[str, Any]:
@@ -547,18 +548,18 @@ def dropped_rows(run_root: Path, attempt_id: str, document: Mapping[str, Any], c
     return restored_rows(document, set(case_ids), imported)
 
 
-def published_csv(run_root: Path, attempt_id: str, document: Mapping[str, Any], csv_profile: str = _PROFILE, naming: tuple[str, str] | None = None) -> bytes:
+def published_csv(run_root: Path, attempt_id: str, document: Mapping[str, Any], csv_profile: str = _PROFILE, naming: tuple[str, str] | None = None, setup_shown: bool = False) -> bytes:
     """The bytes of the Zephyr CSV of the set a run published: the CSV of its document and, after it, the tail of the human's cases (``restored_tail``).  The one place that says what the
     file must be: the export by the template and the assembly of the runs of a document's sections compare a file with it."""
     from tools.publish_test_case_bundle import build_bundle
 
-    return build_bundle(dict(document), csv_profile, naming=naming).csv_bytes + restored_tail(run_root, attempt_id)
+    return build_bundle(dict(document), csv_profile, naming=naming, setup_shown=setup_shown).csv_bytes + restored_tail(run_root, attempt_id)
 
 
 def published_csv_of(run_root: Path, attempt_id: str, document: Mapping[str, Any], receipt: Mapping[str, Any]) -> bytes:
-    """``published_csv`` of the publication the receipt belongs to: by its profile and by the setting of the name it carries — never by the ``.skillsrc`` of today."""
+    """``published_csv`` of the publication the receipt belongs to: by its profile, by the setting of the name it carries and by its mark of the shown data — never by the ``.skillsrc`` of today."""
     naming = receipt.get("naming")
-    return published_csv(run_root, attempt_id, document, receipt["csv_profile"], None if not naming else (naming["template"], naming["system"]))
+    return published_csv(run_root, attempt_id, document, receipt["csv_profile"], None if not naming else (naming["template"], naming["system"]), receipt.get("setup_shown") is True)
 
 
 def acceptance_summary(run_root: Path, attempt_id: str, answer: Mapping[str, Any] | None, texts: bool = False) -> dict[str, Any] | None:
@@ -826,12 +827,12 @@ def _carry_choice(run_root: Path, attempt_id: str) -> None:
     carry_over(Path(run_root), attempt_id)
 
 
-def _write_new_only(run_root: Path, attempt_id: str, effective: Mapping[str, Any], profile: str, naming: tuple[str, str] | None) -> dict[str, str]:
+def _write_new_only(run_root: Path, attempt_id: str, effective: Mapping[str, Any], profile: str, naming: tuple[str, str] | None, setup_shown: bool = False) -> dict[str, str]:
     """The second CSV of a repeat that carries: what was written anew, beside the CSV of the set (``carry.write_new_only_bound``); nothing for a run that carries nothing.  The digest of its bytes,
     as the key ``new_only_sha256`` the bundle receipt of the effective set takes where there is a second file (``{}`` where there is none)."""
     from tools.carry import write_new_only_bound  # the carry is above this module: up the layers only inside a function
 
-    written = write_new_only_bound(Path(run_root), attempt_id, effective, profile, naming)
+    written = write_new_only_bound(Path(run_root), attempt_id, effective, profile, naming, setup_shown)
     return {} if written is None else {"new_only_sha256": written[1]}
 
 
@@ -858,15 +859,16 @@ def _publish_final(run_root: Path, attempt_id: str, data: Mapping[str, Any], fin
     partial = None if final and final["kind"] == "ALL" else partial_context(candidate, outcome, {"state": "reviewed", "final": final} if final else {"state": rework_state(run_root, attempt_id)},
                                                                               _run_imported(run_root, attempt_id))
     mode_b = _mode_b(run_root, attempt_id)
-    profile, naming = _run_setting(run_root, candidate, published, (ledger.get("package_binding") or {}).get("candidate_receipt_digest"), mode_b)  # the set the review was opened for, not the one of today
-    receipt = publish_bundle(effective, published, profile, partial=partial, mode_b=mode_b, naming=naming)
-    if verify_bundle(effective, published, profile, partial=partial, mode_b=mode_b, naming=naming) != receipt:
+    profile, naming, setup_shown = _run_setting(run_root, candidate, published, (ledger.get("package_binding") or {}).get("candidate_receipt_digest"), mode_b)  # the set the review was opened for, not the one of today
+    built = {"partial": partial, "mode_b": mode_b, "naming": naming, "setup_shown": setup_shown}
+    receipt = publish_bundle(effective, published, profile, **built)
+    if verify_bundle(effective, published, profile, **built) != receipt:
         raise OrchestrationError("ORCHESTRATION_RECEIPT", [_diag("/receipt", "ORCHESTRATION_VERIFY_RECEIPT")])
     files = []
     if partial is not None:
         shown, extras, intro = rejected_cases(candidate, partial, Path(run_root).name)
-        files = write_status_files(run_root, shown, published, profile, "REJECTED-CASES", extras=extras, intro=intro, mode_b=mode_b)
-    second = _write_new_only(run_root, attempt_id, effective, profile, naming)
+        files = write_status_files(run_root, shown, published, profile, "REJECTED-CASES", extras=extras, intro=intro, mode_b=mode_b, setup_shown=setup_shown)
+    second = _write_new_only(run_root, attempt_id, effective, profile, naming, setup_shown)
     publish_effective_canonical(Path(run_root), attempt_id, effective, {**_receipt_value(receipt), **(second or {})}, str(ledger["digest"]))
     _carry_choice(run_root, attempt_id)
     return files
@@ -1209,7 +1211,7 @@ def publish_unreviewed_candidate(
                 and event["event_type"] == "CANDIDATE_PUBLISHED" and event.get("stage_instance_id") == "assembly"]
     if recorded and recorded[0] != digest:
         raise ValueError(f"assembled candidate already published: {recorded[0]}, not {digest}")
-    receipt = planned_receipt(value, output_dir, csv_profile, mode_b=_mode_b(run_root, attempt_id), naming=_naming(run_root))
+    receipt = planned_receipt(value, output_dir, csv_profile, mode_b=_mode_b(run_root, attempt_id), naming=_naming(run_root), setup_shown=True)
     if _receipt_rows(receipt, value, output_dir, csv_profile):
         raise OrchestrationError("ORCHESTRATION_RECEIPT", [_diag("/receipt", "ORCHESTRATION_VERIFY_RECEIPT")])
     if not recorded:
@@ -1262,9 +1264,9 @@ def close_without_verdict(run_root: Path, attempt_id: str) -> list[str]:
         answer = recorded_answer(Path(run_root), attempt_id)
         if answer is not None:
             write_status_files(run_root, candidate, published, _PROFILE, VERDICT_REJECTED, _blocking_notes(answer["artifacts"]["validation_report"]), keep_existing=True,
-                               mode_b=_mode_b(run_root, attempt_id))
+                               mode_b=_mode_b(run_root, attempt_id), setup_shown=True)
         return []
-    return write_status_files(run_root, candidate, published, _PROFILE, "UNREVIEWED", mode_b=_mode_b(run_root, attempt_id))
+    return write_status_files(run_root, candidate, published, _PROFILE, "UNREVIEWED", mode_b=_mode_b(run_root, attempt_id), setup_shown=True)
 
 
 def _blocking_notes(report: Mapping[str, Any]) -> list[str]:
@@ -1394,7 +1396,8 @@ def orchestrate_revision(candidate: Mapping[str, Any], candidate_receipt: Receip
     if candidate_rows(candidate_value):
         raise OrchestrationError("ORCHESTRATION_INPUT", [_diag("/revision", "CANDIDATE_REVISION")])
     rows = _receipt_rows(candidate_receipt, candidate_value, output_dir, csv_profile)
-    if rows or planned_receipt(_plain(candidate_value), output_dir, csv_profile, mode_b=candidate_receipt.mode_b, naming=candidate_receipt.naming) != candidate_receipt:  # no file before the verdict
+    built = {} if rows else {"mode_b": candidate_receipt.mode_b, "naming": candidate_receipt.naming, "setup_shown": candidate_receipt.setup_shown}  # how the files of this run are built
+    if rows or planned_receipt(_plain(candidate_value), output_dir, csv_profile, **built) != candidate_receipt:  # no file before the verdict
         raise OrchestrationError("ORCHESTRATION_RECEIPT", rows or [_diag("/receipt", "ORCHESTRATION_VERIFY_RECEIPT")])
     candidate_receipt = _receipt_copy(candidate_receipt)
     if review_value is None:
@@ -1433,7 +1436,7 @@ def orchestrate_revision(candidate: Mapping[str, Any], candidate_receipt: Receip
     successor_receipt = None
     if effective is not None and not dry_run:  # the accepted set — the files of the bundle, the import CSV among them — is written now
         try:
-            published_set = publisher(_plain(effective), output_dir, csv_profile, **extra, mode_b=candidate_receipt.mode_b, naming=candidate_receipt.naming)
+            published_set = publisher(_plain(effective), output_dir, csv_profile, **extra, **built)
         except Exception:
             raise OrchestrationError("ORCHESTRATION_PUBLICATION", [_diag("", "ORCHESTRATION_PUBLICATION")], candidate_receipt) from None
         if second:
@@ -1443,17 +1446,17 @@ def orchestrate_revision(candidate: Mapping[str, Any], candidate_receipt: Receip
             raise OrchestrationError("ORCHESTRATION_RECEIPT", rows, candidate_receipt, successor_receipt) from None
         if extra:  # the cases taken out, whole, with what the reviewer said of them — never a CSV
             shown, extras, intro = rejected_cases(candidate_value, extra["partial"], Path(run_root).name)
-            write_status_files(run_root, shown, output_dir, csv_profile, "REJECTED-CASES", extras=extras, intro=intro, mode_b=candidate_receipt.mode_b)
+            write_status_files(run_root, shown, output_dir, csv_profile, "REJECTED-CASES", extras=extras, intro=intro, mode_b=candidate_receipt.mode_b, setup_shown=candidate_receipt.setup_shown)
     if effective is None:
         if not dry_run:  # the rejected set with the blocking findings beside it — what the person has after a rejection
-            write_status_files(run_root, candidate_value, output_dir, csv_profile, VERDICT_REJECTED, _blocking_notes(report), mode_b=candidate_receipt.mode_b)
+            write_status_files(run_root, candidate_value, output_dir, csv_profile, VERDICT_REJECTED, _blocking_notes(report), mode_b=candidate_receipt.mode_b, setup_shown=candidate_receipt.setup_shown)
         rework_facts = {"attempt_state": "TERMINAL", "completion": "PARTIAL", "verification": "NOT_APPLICABLE", "coverage": None, "reason_code": "REWORK", "accepted": False, "reviewer_session_digest": facts["reviewer_session_digest"]}
         return OrchestrationResult(_freeze(candidate_value), candidate_receipt, "UNREVIEWED", None, None, None, None, "REWORK", _freeze(rework_facts), ())
     if dry_run and second:  # the successor is not published: its bundle is checked when it is
         return OrchestrationResult(_freeze(candidate_value), candidate_receipt, "UNREVIEWED", None if successor is None else _freeze(successor), None, _freeze(effective), None, "EFFECTIVE_SELECTED", _freeze({"reviewer_session_digest": facts["reviewer_session_digest"]}), ())
     try:
-        verified = (planned_receipt(_plain(effective), output_dir, csv_profile, **extra, mode_b=candidate_receipt.mode_b, naming=candidate_receipt.naming) if dry_run
-                    else verifier(_plain(effective), output_dir, csv_profile, **extra, mode_b=candidate_receipt.mode_b, naming=candidate_receipt.naming))  # a dry run has no files to read
+        verified = (planned_receipt(_plain(effective), output_dir, csv_profile, **extra, **built) if dry_run
+                    else verifier(_plain(effective), output_dir, csv_profile, **extra, **built))  # a dry run has no files to read
     except Exception:
         raise OrchestrationError("ORCHESTRATION_VERIFICATION", [_diag("", "ORCHESTRATION_VERIFICATION")], candidate_receipt, successor_receipt) from None
     rows = _receipt_rows(verified, effective, output_dir, csv_profile)
@@ -1465,7 +1468,7 @@ def orchestrate_revision(candidate: Mapping[str, Any], candidate_receipt: Receip
     try:
         from tools.pilot_state import publish_effective_canonical
 
-        second = _write_new_only(run_root, attempt_id, _plain(effective), csv_profile, candidate_receipt.naming)  # before the set is effective: no accepted set without its second file
+        second = _write_new_only(run_root, attempt_id, _plain(effective), csv_profile, candidate_receipt.naming, candidate_receipt.setup_shown)  # before the set is effective: no accepted set without its second file
         published_effective = publish_effective_canonical(
             Path(run_root), attempt_id, _plain(effective), {**_receipt_value(publication_receipt), **(second or {})}, str(facts["reviewer_session_digest"]),
         )
@@ -1489,7 +1492,7 @@ def _readback_rows(receipt: Any, document: Mapping[str, Any]) -> list[dict[str, 
     if len({path.parent.resolve() for path in paths}) != 1:
         return [_diag("/receipt", "ORCHESTRATION_RECEIPT")]
     try:
-        verified = planned_receipt(dict(document), paths[0].parent, receipt.csv_profile, mode_b=receipt.mode_b, naming=receipt.naming)
+        verified = planned_receipt(dict(document), paths[0].parent, receipt.csv_profile, mode_b=receipt.mode_b, naming=receipt.naming, setup_shown=receipt.setup_shown)
     except Exception:
         return [_diag("/receipt", "ORCHESTRATION_PUBLICATION_READBACK")]
     return [] if verified == receipt else [_diag("/receipt", "ORCHESTRATION_VERIFY_RECEIPT")]
@@ -1497,7 +1500,7 @@ def _readback_rows(receipt: Any, document: Mapping[str, Any]) -> list[dict[str, 
 
 def _receipt_json(receipt: Receipt | None) -> dict[str, Any] | None:
     return None if receipt is None else {**{field: getattr(receipt, field) for field in ("document_id", "revision", "csv_profile", "json_path", "preview_path", "csv_path", "document_sha256", "preview_sha256", "csv_sha256")},
-                                         **({"mode_b": True} if receipt.mode_b else {}), **_naming_json(receipt.naming)}  # only a set of mode B / of a project with a setting says so: the receipts of the others keep their bytes
+                                         **({"mode_b": True} if receipt.mode_b else {}), **({"setup_shown": True} if receipt.setup_shown else {}), **_naming_json(receipt.naming)}  # only a set of mode B / with the data shown / with a setting says so: the receipts of the others keep their bytes
 
 
 def publish_command(candidate: Mapping[str, Any], output_dir: Path, csv_profile: str, *, run_root: Path, attempt_id: str) -> dict[str, Any]:
@@ -1831,8 +1834,8 @@ def review_inputs(run_root: Path, attempt_id: str, *, output_dir: Path | None = 
     if output_dir is not None and candidate is not None:
         try:
             mode_b = _mode_b(run_root, attempt_id)
-            profile, naming = (csv_profile, _naming(run_root)) if csv_profile else _run_setting(run_root, candidate, output_dir, bound, mode_b)
-            journal["candidate_receipt"] = planned_receipt(_plain(candidate), output_dir, profile, mode_b=mode_b, naming=naming)
+            profile, naming, setup_shown = (csv_profile, _naming(run_root), True) if csv_profile else _run_setting(run_root, candidate, output_dir, bound, mode_b)
+            journal["candidate_receipt"] = planned_receipt(_plain(candidate), output_dir, profile, mode_b=mode_b, naming=naming, setup_shown=setup_shown)
         except (OSError, ValueError) as error:
             missing["candidate_receipt"] = f"bundle кандидата в {output_dir} не проверен ({error})"
     else:

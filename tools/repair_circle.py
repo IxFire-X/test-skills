@@ -15,11 +15,11 @@ from __future__ import annotations
 
 import json
 import re
-import unicodedata
 from pathlib import Path
 from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
 from tools import autotest_guard, quarantine
+from tools.case_projections import visible
 from tools.stages import RULES_UPDATED
 
 REPAIR_OFFERED = False  # step 3b: the one line that turns the circle on
@@ -61,11 +61,6 @@ def selected_rows(rows: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     """The failed rows a repair may touch: the class of the failure is one of ``REPAIRABLE`` and the stand was reached — a stand that is silent (a refused connection, a time out) is
     not the test's to mend."""
     return [row for row in rows if row.get("failure_class") in REPAIRABLE and answer_of_stand(str(row.get("failure_type") or ""), str(row.get("message") or "")) != "нет соединения"]
-
-
-def visible(text: str) -> str:
-    """*text* without the signs that are not seen or that turn a text over (the format signs of Unicode: zero width, the direction of the text), the other control signs a space."""
-    return "".join(" " if unicodedata.category(sign) == "Cc" and sign not in "\n\t" else sign for sign in text if unicodedata.category(sign) != "Cf")
 
 
 FAILED = " failed:"  # what a set-up of a generated test says before the answer of the stand: ``…SetupFailed: SETUP-1-1 failed: HTTP 403, body: …``

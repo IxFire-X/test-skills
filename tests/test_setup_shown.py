@@ -22,8 +22,9 @@ SHOWN = {"setup_shown": True}
 
 
 def _setup(*values: tuple[str, Any]) -> list[dict[str, Any]]:
-    return [{"setup_id": "SETUP-B1-002-01", "display_order": 1, "precondition_index": 0, "operation": {"kind": "project_action", "capability_id": "CAP-a"},
-             "inputs": [_arg(number, name, value) for number, (name, value) in enumerate(values, 1)], "outputs": []}]
+    operation = with_setup()["test_cases"][1]["setup"][0]["operation"]  # of a step of the example: a capability it declares
+    return [{"setup_id": "SETUP-B1-002-01", "display_order": 1, "precondition_index": 0, "operation": operation,
+             "inputs": [{**_arg(number, name, value), "input_id": f"INPUT-B1-002-{number:02d}"} for number, (name, value) in enumerate(values, 1)], "outputs": []}]
 
 
 def _document(*values: tuple[str, Any], line: str = LINE) -> dict[str, Any]:
@@ -152,11 +153,21 @@ def test_the_common_block_holds_a_line_only_when_every_case_has_the_same_data() 
 def test_the_variants_of_a_group_with_other_data_are_numbered() -> None:
     document = grouped(("Анна", "Борис"))
     for number, case in enumerate(document["test_cases"][:2], 1):
+        case["steps"] = copy.deepcopy(document["test_cases"][0]["steps"])  # the setup alone differs: the variants stay one section
         case["preconditions"], case["setup"] = [LINE], _setup(("login", f"user-{number}0"))
-    assert LINE + ' Данные подготовки по вариантам — 1: login: "user\\-10"; 2: login: "user\\-20".' in _md(document).replace('"user-', '"user\\-')
+    assert LINE + ' Данные подготовки по вариантам — 1: login: "user-10"; 2: login: "user-20".' in _md(document)
 
 
 # --- old sets keep their bytes; a new one says in its receipt how its files are built (В11-У11) -----------------------------
+
+def _valid() -> dict[str, Any]:
+    """A document whose setup passes the checks of a publication: a declared capability with its declared argument."""
+    document = _document()
+    setup = _setup(("records", ["alice-7"]))
+    setup[0]["operation"] = {"kind": "project_action", "capability_id": "CAP-B1-prepare"}
+    setup[0]["inputs"][0]["semantic_type"] = {"kind": "json", "type": "array"}
+    document["test_cases"][1]["setup"] = setup
+    return document
 
 def test_without_the_mark_the_files_are_as_they_were_and_the_page_is_always() -> None:
     document = _document(("username", "alice-7"))
@@ -168,8 +179,7 @@ def test_without_the_mark_the_files_are_as_they_were_and_the_page_is_always() ->
 
 
 def test_the_receipt_of_a_new_set_says_that_its_files_show_the_data(tmp_path: Path) -> None:
-    document = _document(("username", "alice-7"))
-    old, new = planned_receipt(document, tmp_path), planned_receipt(document, tmp_path, setup_shown=True)
+    old, new = planned_receipt(_valid(), tmp_path), planned_receipt(_valid(), tmp_path, setup_shown=True)
     assert (old.setup_shown, new.setup_shown) == (False, True)
     assert (old.preview_sha256 == new.preview_sha256, old.csv_sha256 == new.csv_sha256) == (True, False)
 
@@ -179,7 +189,7 @@ def test_a_run_keeps_the_way_its_review_was_opened_with(tmp_path: Path, shown: b
     from tests.test_reviewer_protocol import _new_run
 
     run_root, _attempt = _new_run(tmp_path / "run")
-    document = _document(("username", "alice-7"))
+    document = _valid()
     bound = orchestrate._receipt_digest(planned_receipt(document, tmp_path / "out", setup_shown=shown))
     assert orchestrate._run_setting(run_root, document, tmp_path / "out", bound, False)[2] is shown
 
