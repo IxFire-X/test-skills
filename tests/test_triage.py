@@ -278,7 +278,7 @@ def test_the_draft_names_the_defect_and_leads_to_its_case() -> None:
 
     text = ft.draft_text(cause, DOCUMENT)
 
-    assert text.startswith("Черновик. Пакет в баг-трекер ничего не отправил: проверьте и перенесите сами.\n")
+    assert text.startswith("Черновик. Пакет в баг-трекер ничего не отправил: проверьте, нет ли в тексте паролей, и перенесите сами.\n")
     for part in ("Owner is not created", "Send the form of the owner", "name: Ann", "The answer is 201", "An owner is created with the answer 201", "expected 201 but was 200",
                  "`src/app/Owners.java:12`", "вывод модели"):
         assert part in text, part
