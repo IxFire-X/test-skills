@@ -805,8 +805,9 @@ def _scan_execution_baseline(
         raise InventoryError("execution baseline lacks .skillsrc")
     module_path = str(inventory.get("module"))
     prefix = "" if module_path == "." else module_path.rstrip("/") + "/"
-    # a file the flags name (a task document, the CSV of cases) outside the module is a proved dependency file of the baseline, not a parent build manifest
-    outside_docs = set(_flag_files(project, getattr(args, "docs", None), getattr(args, "cases", None))) if prefix else set()
+    # a file the flags name (a task document, the CSV of cases) or a change brings with it (``_openspec_beside``) outside the module is a proved dependency file of the baseline, not a parent build manifest
+    named = _flag_files(project, getattr(args, "docs", None), getattr(args, "cases", None)) if prefix else []
+    outside_docs = {*named, *_openspec_beside(project, named)}
     dependency_ids = [
         str(item["opaque_id"]) for item in files
         if isinstance(item, Mapping) and item.get("origin") != "context" and item.get("project_path") in outside_docs
@@ -1421,6 +1422,22 @@ def _flag_files(project: Path, docs: list[str] | None, cases: str | None) -> lis
     return [*named, *([cases] if cases and cases not in named else [])]
 
 
+_OPENSPEC_DELTA = re.compile(r"^openspec/changes/((?:archive/)?[^/]+)/specs/.+/spec\.md$")
+
+
+def _openspec_beside(project: Path, named: Sequence[str]) -> list[str]:
+    """What the walk of a module at the root of the project takes for a change ``--docs`` names by a delta, and a module in a folder of its own does not: the spec.md of every area
+    (the base of the comparison and the neighbours) and the files of that change.  No link is followed; what the rules of the inventory leave out stays out, with no stop of its own."""
+    changes = sorted({match.group(1) for path in named if (match := _OPENSPEC_DELTA.match(path))})
+    root, found = project.resolve(), []
+    for top, name in [*([("openspec/specs", "spec.md")] if changes else []), *((f"openspec/changes/{change}", "") for change in changes)]:
+        if through_link(root, root / top):
+            continue
+        for folder, _folders, files, _links in walk_confined(root / top):
+            found += [(folder / file).relative_to(root).as_posix() for file in files if (file == name if name else file.endswith(".md"))]
+    return sorted(set(found) - set(named))
+
+
 def _secret_numbers(project: Path, path: str) -> list[int]:
     """The lines of the secret of a file of the project that the inventory leaves out, a plain file with no link on the way; empty where none can be told."""
     try:
@@ -1489,9 +1506,10 @@ def outside_task_problems(project: Path, module_root: Path, docs: list[str] | No
     for the CSV inside the module and outside it alike.  ``scan`` stops on the first of the stops, ``ready`` says them all."""
     from tools.project_inventory import outside_task_documents
 
-    files, problems = outside_task_documents(project, module_root, _flag_files(project, docs, cases), skill_pack_root=_scan_skill_pack_root(project))
+    named = _flag_files(project, docs, cases)
+    files, problems = outside_task_documents(project, module_root, [*named, *_openspec_beside(project, named)], skill_pack_root=_scan_skill_pack_root(project))
     stops = [(path, _outside_stop(project, path, problem, f"документ задачи {path} не может войти в inventory: {problem} — модель его не получит"))
-             for path, problem in problems.items() if not (path == cases and path not in [row["path"] for row in _docs_entries(project, docs)])]
+             for path, problem in problems.items() if path in named and not (path == cases and path not in [row["path"] for row in _docs_entries(project, docs)])]
     return files, stops
 
 
