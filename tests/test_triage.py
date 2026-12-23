@@ -60,15 +60,20 @@ def test_the_input_holds_the_requirements_of_the_cases_of_a_group_and_masks_the_
     asked, _silent = _asked([_row("F::a", message="expected 201 but was 200 from http://stand.local:8080/owners")])
 
     group = asked["groups"][0]
-    assert group["requirements"] == [{"id": "R1", "text": "An owner is created with the answer 201."}]
+    assert group["requirements"] == ["R1"] and asked["requirements"] == {"R1": "An owner is created with the answer 201."}
     assert "stand.local" not in group["message"] and "<адрес>" in group["message"]
 
 
-def test_equal_failures_are_one_group_and_every_test_is_in_exactly_one() -> None:
-    asked, _silent = _asked([_row("F::a"), _row("F::b"), _row("F::c", message="expected: <1> but was: <9> in ownerName")])
+def test_every_failed_test_is_a_group_until_there_are_too_many_then_equal_failures_join(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = [_row("F::a"), _row("F::b"), _row("F::c", message="expected: <1> but was: <9> in ownerName")]
+    assert [group["count"] for group in _asked(rows)[0]["groups"]] == [1, 1, 1]
 
-    assert [group["count"] for group in asked["groups"]] == [2, 1]
-    assert [group["group"] for group in asked["groups"]] == ["G1", "G2"]
+    monkeypatch.setattr(ft, "MAX_GROUPS", 2)
+    assert [group["count"] for group in _asked(rows)[0]["groups"]] == [2, 1]
+
+    monkeypatch.setattr(ft, "MAX_GROUPS", 1)
+    asked = _asked(rows)[0]
+    assert [group["count"] for group in asked["groups"]] == [2] and asked["groups_omitted"] == 1
 
 
 # --- the answer ------------------------------------------------------------------------------------------------------------------------------
@@ -119,6 +124,7 @@ def test_an_answer_of_another_form_is_refused(broken: dict) -> None:
 def _closed(tmp_path: Path, capsys) -> tuple[Path, Path]:
     """A closed run of the fixture project whose one test failed on its check."""
     def build(home: Path) -> Path:
+        home.rmdir()  # ``_failed_run`` copies the fixture project to this very folder
         project, run_root, _attempt = _failed_run(home.parent, capsys)
         code, _output = ingest(project, run_root, capsys)
         assert code == 1
@@ -173,4 +179,4 @@ def test_triage_writes_only_its_names(tmp_path: Path, capsys) -> None:
 
     after = _files(run_root)
     changed = {name for name in after if before.get(name) != after[name]}
-    assert changed == {"triage.json", "incoming/triage.json", "published/defects/D1.md"} and set(before) <= set(after)
+    assert changed == {"triage.json", "incoming/triage.json"} and set(before) <= set(after)

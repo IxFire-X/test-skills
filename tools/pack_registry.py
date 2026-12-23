@@ -45,7 +45,7 @@ CASES_ONLY_EXCLUDED_FILES = (
     # mode B (generation and run of automated tests): the core reaches these only through ``execution_gate.load_mode_b``
     "tools/run_tests.py", "tools/generated_delta.py", "tools/automation_validation.py", "tools/execution_adapters.py",
     "tools/autotest_hints.py", "tools/trace_check.py", "tools/build_trace_document.py", "tools/quarantine.py", "tools/code_slices.py", "tools/automation_text.py",
-    "tools/execution_journal.py", "tools/automation_acceptance.py", "tools/autotest_guard.py", "tools/repair_circle.py", "tools/repair_shown.py",
+    "tools/execution_journal.py", "tools/automation_acceptance.py", "tools/autotest_guard.py", "tools/repair_circle.py", "tools/repair_shown.py", "tools/failure_triage.py",
     # the inserts of the stand (W3.2): read only by a run whose module tests against a stand, and that is mode B (``stand.module_stand``)
     "skills/tc-generator/modes/stand.md", "skills/tc-reviewer/modes/stand.md",
 )

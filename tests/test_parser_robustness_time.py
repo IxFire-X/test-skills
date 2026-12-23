@@ -961,3 +961,13 @@ def run():
     for text in texts:
         _IDS.sub("x", text)
 """, 1.0)
+
+
+def test_the_host_of_a_triage_word_over_long_runs_of_labels_digits_and_hyphens() -> None:  # covers: _HOST
+    _time(r"""
+from tools.failure_triage import _HOST
+lines = ["a." * 50_000 + ":1", "1." * 50_000, "a-" * 50_000 + ".b:12", "localhost:" * 10_000, "a" * 100_000 + ".zz"]
+def run():
+    for line in lines:
+        _HOST.sub("x", line)
+""", 0.5)

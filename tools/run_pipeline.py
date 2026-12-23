@@ -72,7 +72,7 @@ _ARGS: list[Any] = []  # the arguments of the running command: the refusal journ
 
 
 _READING = ("status", "report")
-_BESIDE_THE_JOURNAL = ("select",)  # writes only its own files beside a closed run: its refusals are said, not journalled — the journal stays byte for byte
+_BESIDE_THE_JOURNAL = ("select", "triage")  # writes only its own files beside a closed run: its refusals are said, not journalled — the journal stays byte for byte
 
 
 def _journal_refusal(payload: Mapping[str, Any]) -> None:
@@ -799,6 +799,26 @@ def cmd_select(args: Any) -> int:
     return 0
 
 
+def cmd_triage(args: Any) -> int:
+    """V6: the triage of the failed tests of a closed run of autotests (``failure_triage``); the agent makes the one model call, the journal is not touched."""
+    _refuse_run_of_full_delivery(args)
+    from tools.model_records import as_recorded  # a closed run is read as it was recorded
+    from tools.run_journal import closure_cache
+
+    triage = execution_gate.load_mode_b("failure_triage")
+    project = Path(args.project).resolve()
+    root, _run, _state = _read_run_coordinate(project, args.run)
+    try:
+        with closure_cache(), as_recorded(root):
+            result = triage.submit(project, root) if args.submit else triage.prepare(project, root)
+    except triage.TriageRefused as error:
+        _print({"status": "error", "reason": error.code, "message": str(error), **({"fix": error.fix} if error.fix else {}), **({"diagnostics": error.rows} if error.rows else {})})
+        return 2
+    again = {"next_command": f"{printed(sys.executable)} -m tools.run_pipeline triage --project {printed(project)} --run {printed(args.run)} --submit"} if result["triage"] == "asked" else report_next(project, root)
+    _print({"status": "ok", "stage": "triage", "run_id": args.run, **result, **again})
+    return 0
+
+
 def cmd_status(args: Any) -> int:
     _refuse_run_of_full_delivery(args)
     from tools.pilot_state import closure_cache, moved_project_allowed
@@ -945,6 +965,10 @@ def build_parser() -> JsonArgumentParser:
     chosen.add_argument("--drop", help="Numbers of the cases to take out: 25,26 or 25:дубль, 42.2 is a variant")
     chosen.add_argument("--keep-all", action="store_true", help="Return every case of the accepted set into the file")
     select_parser.add_argument("--yes", action="store_true", help="The person said yes to the words of the run without it")
+    if execution_gate.mode_b_available():  # the triage of failed tests is of mode B
+        triage_parser = sub.add_parser("triage", parents=[shared], help="V6: what to read to tell who is at fault for the failed tests and where; --submit takes the answer.")
+        triage_parser.add_argument("--run", required=True, help="Exact durable run ID")
+        triage_parser.add_argument("--submit", action="store_true", help="Check the answer of the slot and record the verdicts")
     return parser
 
 
@@ -968,6 +992,7 @@ def main(argv: list[str] | None = None) -> int:
         "finish": cmd_finish,
         "report": cmd_report,
         "select": cmd_select,
+        "triage": cmd_triage,
     }
     execution = execution_gate.load("exec_commands")
     if execution is not None:
