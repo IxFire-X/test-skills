@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from tests.helpers_canon import grouped
+from tests.helpers_canon import automated_document, grouped
 from tests.test_request_block import _arg
 from tests.test_setup_canon import with_setup
 from tools import orchestrate_test_case_revision as orchestrate
@@ -256,3 +256,70 @@ def test_the_effective_receipt_keeps_the_mark(tmp_path: Path) -> None:
 def test_the_effective_receipt_takes_no_other_mark(tmp_path: Path, mark: Any) -> None:
     with pytest.raises(ValueError):
         _effective(tmp_path, mark)
+
+
+# --- the parts of a word, and the places that build the files of a marked set ------------------------------------------------
+
+@pytest.mark.parametrize(("value", "words"), [("logo", "Файл logo.txt."), ("item", "Список items."), ("items", "Путь /items."), ("main", "Модуль shop.main.")],
+                         ids=["of-a-file-name", "of-a-longer-word", "of-a-path", "of-a-dotted-name"])
+def test_a_part_of_a_longer_word_or_name_is_not_said(value: str, words: str) -> None:
+    document = _document(("name", value))
+    document["test_cases"][1]["steps"][0]["test_data"] = words
+    assert f'name: "{value}"' in _cell(document)
+
+
+def test_the_mark_is_under_the_digest_of_a_receipt_even_where_no_file_changes(tmp_path: Path) -> None:
+    document = _valid()
+    del document["test_cases"][1]["setup"]
+    old, new = planned_receipt(document, tmp_path), planned_receipt(document, tmp_path, setup_shown=True)
+    assert old.csv_sha256 == new.csv_sha256 and orchestrate._receipt_digest(old) != orchestrate._receipt_digest(new)
+    assert "setup_shown" not in orchestrate._receipt_json(old) and orchestrate._receipt_json(new)["setup_shown"] is True
+    assert orchestrate._readback_rows(new, document) == [] == orchestrate._readback_rows(old, document)
+
+
+def _reviewable() -> dict[str, Any]:
+    """The one-case document of the review fixtures, its case prepared by a declared capability."""
+    document = automated_document()
+    document["schema_version"] = "1.2.0"
+    document["operation_capabilities"].append(next(item for item in with_setup()["operation_capabilities"] if item["capability_id"] == "CAP-B1-prepare"))
+    case = document["test_cases"][0]
+    case["preconditions"], case["setup"] = [LINE], _valid()["test_cases"][1]["setup"]
+    return document
+
+
+def test_the_set_a_review_accepts_shows_the_data_and_is_compared_as_it_was_built(tmp_path: Path) -> None:
+    from tests.helpers_review import reviewer_protocol_inputs
+    from tests.helpers_run import self_review_run
+    from tools import pilot_state
+
+    run_root, attempt_id = self_review_run(tmp_path, "cases-only-v1", flag=False)
+    document, bundle = _reviewable(), run_root / "bundle"
+    session, package, review, receipt = reviewer_protocol_inputs(document, run_root, attempt_id, bundle_root=bundle)
+    for written in bundle.iterdir():  # the helper leaves the set as a version before the mark wrote it
+        written.unlink()
+    assert receipt.setup_shown is True
+    orchestrate.orchestrate_revision(document, receipt, package, session, review, bundle, run_root=run_root, attempt_id=attempt_id)
+    effective = pilot_state.read_effective_canonical(run_root, attempt_id)["effective_bundle_receipt"]
+    data = next(bundle.glob("*.zephyr-scale.csv")).read_bytes()
+    assert effective["setup_shown"] is True and 'records: ""alice-7""' in data.decode("utf-8-sig")
+    assert 'records: "alice-7"' in next(bundle.glob("*.md")).read_text(encoding="utf-8")
+    assert orchestrate.published_csv_of(run_root, attempt_id, document, effective) == data
+    assert orchestrate.published_csv(run_root, attempt_id, document, PROFILE) != data  # without a receipt: as a set before the mark
+
+
+def test_the_csv_of_a_choice_and_of_the_cases_written_anew_keep_the_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.helpers_run import new_run
+    from tools import carry
+    from tools.case_selection import Published, derive
+
+    run_root, attempt_id = new_run(tmp_path)
+    document = _valid()
+    kept = document["test_cases"][1]["case_id"]
+    receipt = {"csv_profile": PROFILE, "setup_shown": True}
+    published = Published(tmp_path, run_root, attempt_id, {}, document, receipt, run_root / "full.csv")
+    monkeypatch.setattr(carry, "written_anew", lambda *args: [kept])
+    chosen, anew, _rows = derive(published, [document["test_cases"][0]["case_id"]])
+    assert 'records: ""alice-7""' in chosen.decode("utf-8-sig") and 'records: ""alice-7""' in anew.decode("utf-8-sig")
+    (run_root / "published").mkdir(exist_ok=True)
+    written = orchestrate._write_new_only(run_root, attempt_id, document, PROFILE, None, True)
+    assert written and 'records: ""alice-7""' in next((run_root / "published").glob("*.csv")).read_bytes().decode("utf-8-sig")
