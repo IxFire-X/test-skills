@@ -1562,7 +1562,7 @@ def _read_past_the_room(project: Path, root: Path, state: Mapping[str, Any], att
 
 def left_out_named_line(project: Path, root: Path, state: Mapping[str, Any], attempt_id: Any) -> str | None:
     """The one line of report and ``status`` on the files the reviewer named though the package gives them to no model: the paths, never a byte or a kind of a secret."""
-    from tools.review_ledger import read_reviewer_session_ledger_with_state
+    from tools.review_ledger import read_reviewer_session_ledger_with_state  # the reader that takes the journal already read
 
     try:
         events = read_reviewer_session_ledger_with_state(project, root, state, str(attempt_id))["events"] if attempt_id else []
@@ -1573,7 +1573,7 @@ def left_out_named_line(project: Path, root: Path, state: Mapping[str, Any], att
     if not paths:
         return None
     from tools.case_projections import escape_inline  # a name is a word of the reviewer or of a file: as ``said_of`` of the questions shows one
-    from tools.pause_text import one_line
+    from tools.pause_text import one_line  # it takes the documents of the run through the journal: up the layers only inside a function
 
     shown = ", ".join(escape_inline(shown_words(one_line(path))[:200]) for path in paths[:5]) + (f" и ещё {len(paths) - 5}" if len(paths) > 5 else "")
     kind = "" if not secret else " (похоже на пароль или токен)" if secret >= set(paths) else " (среди них похожие на пароль или токен)"
