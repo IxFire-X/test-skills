@@ -55,6 +55,7 @@ def test_the_report_says_it_at_the_top_and_in_its_facts(walked: dict) -> None:
 def test_the_reviewer_sees_the_requirement_its_question_and_its_line(walked: dict) -> None:
     part = walked["view"].split("## Требования без кейса", 1)[1].split("## ", 1)[0]
     assert walked["id"] in part and WHY in part and "Пользователь видит список значений." in part
+    assert "набор не возвращает" in part  # how a dispute is written, so the reviewer does not hang it on a case
 
 
 def test_the_page_says_the_requirement_waits(walked: dict) -> None:

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -10,6 +11,8 @@ from tools.batch_assembly import BatchAssemblyError, assemble_candidate, validat
 from tools.canonical_document import validate_canonical_document
 
 WHY = "Какой код ответа при повторном запросе?"
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def _plan(sources: int = 10):
@@ -179,3 +182,69 @@ def test_a_listed_requirement_that_is_not_of_the_document_is_refused() -> None:
     document = _built()
     document["requirements_without_case"] = ["CREQ-none"]
     assert "SEMANTIC_UNCOVERED_REQUIREMENT" in {row["code"] for row in validate_canonical_document(document)}
+
+
+def _blocking(*related: str, message: str = "Исход в документе задан.") -> dict:
+    return {"severity": "BLOCKING", "code": "OUTCOME_IS_SET", "message": message, "evidence": ["requirements"], "related_ids": list(related)}
+
+
+def _reviewed(*findings: dict) -> tuple[dict, str]:
+    from tools.revision_selection import review_outcome
+
+    document = _built(canon=3, cased=[1, 3], asked=[(2,)])
+    asked = document["requirements_without_case"][0]
+    said = [{**row, "related_ids": [asked if item == "ASKED" else document["test_cases"][-1]["case_id"] if item == "CASE" else
+                                    document["requirements"][0]["requirement_id"] if item == "OTHER" else item for item in row["related_ids"]]} for row in findings]
+    return review_outcome(document, {"findings": said}), asked
+
+
+def test_a_dispute_of_a_requirement_without_a_case_takes_nothing_out() -> None:
+    outcome, _asked = _reviewed(_blocking("ASKED"))
+    assert outcome["kind"] == "ACCEPTED_WHOLE" and not outcome["rejected"]
+
+
+@pytest.mark.parametrize("finding, kind", [(_blocking("ASKED", "CASE"), "PARTIAL"), (_blocking("ASKED", "OTHER"), "REWORK"), (_blocking("OTHER"), "REWORK"),
+                                           (_blocking("ASKED", message="TC-B1-0001 проверяет это иначе."), "REWORK")],
+                         ids=["a-case-too", "another-requirement-too", "a-covered-requirement", "a-case-in-its-words"])
+def test_anything_more_than_the_listed_requirements_is_judged_as_before(finding: dict, kind: str) -> None:
+    assert _reviewed(finding)[0]["kind"] == kind
+
+
+def test_a_dispute_does_not_make_the_reviewer_be_asked_about_a_finding_without_a_case() -> None:
+    from tools.revision_selection import blocking_without_case
+
+    document = _built(canon=3, cased=[1, 3], asked=[(2,)])
+    report = {"findings": [_blocking(document["requirements_without_case"][0]), _blocking(document["test_cases"][0]["case_id"])]}
+    assert blocking_without_case(document, report) == []
+
+
+def test_the_second_review_rejects_nothing_for_a_dispute() -> None:
+    from tools.revision_selection import _second_round
+
+    document = _built(canon=3, cased=[1, 3], asked=[(2,)])
+    case = document["test_cases"][0]["case_id"]
+    report = {"verdict": "ТРЕБУЕТ ДОРАБОТКИ", "findings": [_blocking(document["requirements_without_case"][0])]}
+    assert _second_round(report, document, {case})[0] == set()
+
+
+def test_the_words_of_a_dispute_are_one_clean_line() -> None:
+    from tools.canonical_document import dispute_words
+
+    said = dispute_words([_blocking("x", message="Задано:\n200 | ![img](http://x)\u202e"), _blocking("x", message="второе")])
+    assert "\n" not in said and "\u202e" not in said and said.startswith("Задано: 200") and "второе" in said
+    assert len(dispute_words([_blocking("x", message="слово " * 200)])) <= 302
+    assert "секрет" in dispute_words([_blocking("x", message="password=Zx9!kQ2#vB7pLm4 в примере")])
+
+
+def test_every_requirement_without_a_case_is_named() -> None:
+    from tools.canonical_document import awaiting_said
+    from tools.run_report import _names_said
+
+    names = [f"REQ-{number}" for number in range(1, 13)]
+    assert awaiting_said([{"requirement": name, "number": None, "name": name} for name in names]) == ", ".join(names)
+    assert _names_said(names, [], every=True) == ", ".join(names)
+
+
+def test_the_generator_is_told_that_only_an_undefined_outcome_takes_a_case_away() -> None:
+    contract = (ROOT / "skills" / "tc-generator" / "references" / "case-generation-contract.md").read_text(encoding="utf-8")
+    assert "is the only reason for no case" in contract and "any other doubt gets the case and the question both" in contract
