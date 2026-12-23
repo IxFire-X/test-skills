@@ -14,7 +14,7 @@ import pytest
 
 from tests.test_review_canaries import _answer, _generated_run, _open, _select
 from tests.test_zephyr_template import _cases_only_run, _template_bytes
-from tools import run_pipeline, run_report
+from tools import cases_import, run_pipeline, run_report
 from tools.zephyr_csv import detect_delimiter
 
 NONE_WORDS = ("Файл не загрузится, если в вашем Zephyr есть обязательные поля (АС, Команда…): в нём они пустые. Создайте в Zephyr пустой кейс с заполненными "
@@ -140,11 +140,19 @@ def _fields_written(bundle: Path, but: str | None) -> None:
 
 
 @pytest.mark.parametrize("missing", [None, "Команда"])
-def test_a_file_whose_cases_have_the_fields_says_they_are_filled(tmp_path: Path, capsys: pytest.CaptureFixture[str], missing: str | None) -> None:
+def test_a_file_whose_cases_have_the_fields_says_they_are_filled(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, missing: str | None) -> None:
     project, run_root, bundle = _cases_only_run(tmp_path, capsys)
+    monkeypatch.setattr(cases_import, "cases_path", lambda _root: "qa/given.csv")  # a run of --cases: the fields are those of the person's file
     _no_template(project)
     _fields_written(bundle, missing)
     assert _state(project, run_root, bundle).get("filled", False) is (missing is None)
+
+
+def test_a_run_without_the_cases_of_a_file_is_not_asked_about_the_fields(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    project, run_root, bundle = _cases_only_run(tmp_path, capsys)
+    _no_template(project)
+    _fields_written(bundle, None)
+    assert "filled" not in _state(project, run_root, bundle)
 
 
 def test_nothing_is_said_of_empty_fields_where_they_are_filled() -> None:

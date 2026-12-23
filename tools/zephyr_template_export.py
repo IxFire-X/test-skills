@@ -333,8 +333,12 @@ def _built(root: Path, target: Path, setting: str, second: Path | None = None) -
 _REQUIRED_FIELDS = ("АС", "Вид тестирования", "Команда", "Приоритет теста")  # the fields the words of ``NO_FIELDS`` are about
 
 
-def _fields_filled(project: Path, csv_file: Path) -> bool:
+def _fields_filled(project: Path, root: Path, csv_file: Path) -> bool:
     """Whether every case of the file already has those fields — the cases of the person's own CSV keep theirs — so nothing is to be said of empty fields."""
+    from tools.cases_import import cases_path  # asked first: the package fills none of the fields, so only a run of --cases has a file to read
+
+    if cases_path(root) is None:
+        return False
     try:
         cases = parse_zephyr_csv(read_confined_bytes(project, csv_file.parent, csv_file) or b"")
     except (OSError, ValueError):
@@ -360,7 +364,7 @@ def zephyr_file(project: Path, root: Path, bundle_csv: Path, second: Path | None
             return None
         setting = None  # the settings do not read: the file of a choice is still the one to name, never the whole set in silence
     if setting is None:
-        filled = {"filled": True} if _fields_filled(project, bundle_csv) else {}
+        filled = {"filled": True} if _fields_filled(project, Path(root), bundle_csv) else {}
         return {"state": "none", "file": _shown(project, bundle_csv), **filled, **({"new_file": _shown(project, second)} if second else {}), **extra}
     target = bundle_csv.with_name(import_name(bundle_csv.name))
     new_target = None if second is None else second.with_name(import_name(second.name))
