@@ -18,6 +18,11 @@ NUMBERS = "# Требования\n\n" + "".join(f"1.{n}. Общее полож�
 TABLE = NUMBERS + "## Правила\n\n| Код | Правило |\n|---|---|\n" + "".join(f"| FR-{n} | Правило {n}. |\n" for n in range(1, 7))
 TABLE_LINES = [number for number, line in enumerate(TABLE.split("\n"), 1) if line.startswith("| FR-")]
 NAMED = "номера в таблице, жирным или с неразрывным пробелом"
+CHOICE = "строка, которая задаёт поведение, — требование; коды ошибок, версии и ссылки на требования — нет"
+MAIN = "# ТЗ\n\n" + "".join(f"FR-{n}. Требование {n}.\n" for n in range(1, 10))  # nine plain numbers of one series
+CODES = "\n## Ошибки\n\n| Код | Ответ |\n|---|---|\n" + "".join(f"| E-0{n} | 40{n} |\n" for n in range(1, 9))
+HISTORY = "\n## История\n\n| Версия | Что |\n|---|---|\n| V1 | черновик |\n| V2 | правки |\n"
+TRACE = "\n## Макеты\n\n| Требование | Макет |\n|---|---|\n| FR-1 | главный |\n| FR-2 | корзина |\n"
 
 
 def _listed(ranges: str) -> set[int]:
@@ -39,13 +44,13 @@ def test_a_name_alone_of_its_letters_a_line_without_a_mark_and_a_heading_are_no_
 
 def test_the_view_of_the_marker_names_them_apart(tmp_path: Path) -> None:
     view = build_context.numbering_view({DOC: TABLE}, tmp_path)
-    assert f"строки {TABLE_LINES[0]}–{TABLE_LINES[-1]} — {NAMED} (FR-1…FR-6): это тоже требования" in view
+    assert f"строки {TABLE_LINES[0]}–{TABLE_LINES[-1]} — {NAMED} (FR-1…FR-6): {CHOICE}" in view
     assert not _listed(view.split("строки без номера: ")[1].split(";")[0]) & set(TABLE_LINES)
 
 
 def test_a_document_labelled_only_so_is_named_beside_a_numbered_one(tmp_path: Path) -> None:
     view = build_context.numbering_view({DOC: NUMBERS, "docs/rules.md": "| FR-1 | а |\n| FR-2 | б |\n"}, tmp_path)
-    assert f"- docs/rules.md: строки 1–2 — {NAMED} (FR-1…FR-2): это тоже требования" in view
+    assert f"- docs/rules.md: строки 1–2 — {NAMED} (FR-1…FR-2): {CHOICE}" in view
 
 
 def test_a_document_without_such_labels_has_the_view_it_had(tmp_path: Path) -> None:
@@ -53,6 +58,27 @@ def test_a_document_without_such_labels_has_the_view_it_had(tmp_path: Path) -> N
     assert build_context.numbering_view({DOC: text}, tmp_path) == (
         "Номера документа, как их читает код: требование — пункт с номером; строки без номера — контекст, не требования.\n\n"
         f"- {DOC}: пунктов с номерами 10: FR-01…FR-10 (строки 3–15); строки без номера: нет\n")
+
+
+def test_the_view_gives_a_range_to_each_series(tmp_path: Path) -> None:
+    view = build_context.numbering_view({DOC: MAIN + CODES + HISTORY}, tmp_path)
+    assert f"{NAMED} (E-01…E-08, V1…V2): {CHOICE}" in view
+
+
+@pytest.mark.parametrize("table", [CODES, HISTORY], ids=["error codes", "history of versions"])
+def test_a_table_of_another_series_than_the_plain_numbers_is_not_counted(table: str, tmp_path: Path) -> None:
+    every = build_context.label_counts({DOC: MAIN + table}, tmp_path)[1]
+    assert every == {DOC: [f"FR-{n}" for n in range(1, 10)]} and build_context.label_warning(9, every) is None
+
+
+def test_a_reference_to_a_plain_number_is_no_second_label(tmp_path: Path) -> None:
+    assert build_context.marked_labels(MAIN + TRACE) == []
+    assert NAMED not in build_context.numbering_view({DOC: MAIN + TRACE}, tmp_path)
+
+
+def test_a_reference_from_another_document_is_not_counted(tmp_path: Path) -> None:
+    every = build_context.label_counts({DOC: MAIN, "docs/screens.md": TRACE}, tmp_path)[1]
+    assert sum(map(len, every.values())) == 9, every
 
 
 def test_the_warning_of_the_submit_counts_them_and_no_refusal_does(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
