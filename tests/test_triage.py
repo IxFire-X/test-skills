@@ -118,6 +118,7 @@ def test_a_place_may_be_left_out() -> None:
 
 def test_a_requirement_the_set_does_not_have_is_refused() -> None:
     assert _codes(["G1"], [_verdict("G1", requirement="R9")]) == ["TRIAGE_REQUIREMENT"]
+    assert _codes(["G1"], [_verdict("G1", side="unclear", file=None, line=None, requirement="R9")]) == ["TRIAGE_REQUIREMENT"]
     assert _codes(["G1"], [_verdict("G1", side="unclear", file=None, line=None, requirement=None)]) == []
 
 
