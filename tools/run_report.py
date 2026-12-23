@@ -27,7 +27,7 @@ from tools.pause_text import shown_words
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.openspec_scope import PARTIAL, QUESTIONS, SCOPE_HEADS, question as openspec_question
 from tools.report_canon import canon_lines, canon_numbers
-from tools.run_journal import check_kind
+from tools.run_journal import CHECK_ANSWER_KIND, CHECK_SECOND_KIND, check_kind
 from tools.requirement_lines import changed_document_lines, changed_documents, doubt_said, mark_said, receipt_documents, run_documents, run_views
 from tools.project_inventory import LARGE_ADVICE, frozen_digests, large_sources, large_sources_words
 from tools.requirements_file import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE, named_report_lines
@@ -616,6 +616,30 @@ def _size(project: Path, root: Path, call: dict[str, Any], raw_sizes: Mapping[st
         call.update(tokens_est=round(total * TOKENS_PER_BYTE), budget_bytes=budget, fits=total <= budget)
 
 
+_CHECK_KINDS = (CHECK_ANSWER_KIND, CHECK_SECOND_KIND)
+
+
+def _check_calls(project: Path, root: Path, events: Sequence[Mapping[str, Any]], limits: Mapping[str, Any] | None) -> list[dict[str, Any]]:
+    """The rows of the steps of a check the model answered with no request in the journal: the bytes it read as ``prepare`` measured them, its answer as it lies in the slot, the time from the event before."""
+    from tools.step_size import TOKENS_PER_BYTE, output_warning, recorded_step
+
+    ordered, rows = sorted(events, key=lambda event: event["seq"]), []
+    for before, event in zip(ordered, ordered[1:]):
+        if event.get("event_type") != "ARTIFACT_PUBLISHED" or event.get("kind") not in _CHECK_KINDS:
+            continue
+        stage = check_run.SECOND_STEP if event["kind"] == CHECK_SECOND_KIND else "check:change" if check_run.shape_of(root) == "change" else check_run.STEP
+        read = recorded_step(root, stage) or {}
+        slot = root / "incoming" / (stage.replace(":", "-") + ".json")
+        answer = slot.stat().st_size if slot.is_file() else None
+        rows.append({"stage": stage, "attempt_id": event.get("attempt_id"), "requested_at": None, "received_at": event.get("observed_at"),
+                     "step_sec": _seconds(before.get("observed_at"), event.get("observed_at")), "journal_request_to_response_sec": None, "transport_attempts": None,
+                     "request_digest": None, "response_digest": None, "model_id": None, "by": "model", "input_basis": None, "composition": None,
+                     "input_bytes": read.get("bytes", 0), "role_bytes": 0, "unresolved_inputs": 0, "size_complete": bool(read), "tokens_est": round(read.get("bytes", 0) * TOKENS_PER_BYTE),
+                     "budget_bytes": read.get("budget_bytes"), "fits": read.get("fits"), "output_bytes": answer, "output_raw_bytes": None, "output_basis": None,
+                     "output_tokens_est": None if answer is None else round(answer * TOKENS_PER_BYTE), "output_large": None if answer is None else output_warning(project, answer, limits) is not None})
+    return rows
+
+
 _STEP_KEYS = ("step", "bytes", "input_bytes", "role_bytes", "role", "files", "tokens_est", "budget_bytes", "fits", "warning", "at")
 
 
@@ -725,6 +749,9 @@ def _phase_spans(events: Sequence[Mapping[str, Any]]) -> list[tuple[str, Mapping
     phase("ревью", review_request, review_response)
     if autotest_response:  # the cases review is over: the generator and the review of the autotests are a phase of their own, not the closing
         phase("автотесты", review_response, autotest_response)
+    for before, event in zip(ordered, ordered[1:]):  # a step of a check asks no request: from the event before to its answer
+        if event["event_type"] == "ARTIFACT_PUBLISHED" and event.get("kind") in _CHECK_KINDS:
+            phase("проверка", before, event)
     phase("закрытие", autotest_response or review_response, _find(ordered, "ATTEMPT_TERMINAL", last=True))
     return rows
 
@@ -1713,6 +1740,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         limits, limits_note = run_limits(project, root, state, attempt_id)  # the limits of the .skillsrc the run froze
     for call in calls:
         _size(project, root, call, raw_sizes, state=state, journals=journals, limits=limits)
+    calls += _check_calls(project, root, events, limits)
     measured = step_sizes(root)
     composition = input_composition(calls)
 
@@ -2811,7 +2839,7 @@ def _spent(steps: Sequence[Mapping[str, Any]]) -> tuple[dict[str, float], float 
     """``({phase: seconds}, seconds of the run, seconds of its breaks)`` of the steps of a report: batches written at once count once, a revision inside the review counts in
     the generation and not in the review, the run lasts from its first event to the close of the attempt (to the last event while it is open), and a silence over an hour
     is a break — no time of a phase or of the run."""
-    events = sorted(({"seq": row.get("seq"), "event_type": row.get("event"), "stage_instance_id": row.get("stage"), "observed_at": row.get("at")} for row in steps), key=lambda row: row["seq"])
+    events = sorted(({"seq": row.get("seq"), "event_type": row.get("event"), "stage_instance_id": row.get("stage"), "kind": row.get("batch"), "observed_at": row.get("at")} for row in steps), key=lambda row: row["seq"])
     stamps = [moment for row in events if (moment := _time(row["observed_at"]))]
     if not stamps:
         return {}, None, 0.0
@@ -2826,7 +2854,7 @@ def _spent(steps: Sequence[Mapping[str, Any]]) -> tuple[dict[str, float], float 
         first, last = _time((start or {}).get("observed_at")), _time((finish or {}).get("observed_at"))
         spans.setdefault(name, []).extend([(work(first), work(last))] if first and last else [])
     written = spans.get("генерация", [])
-    seconds = {name: _covered(spans[name]) for name in ("разметка", "генерация", "автотесты") if name in spans}
+    seconds = {name: _covered(spans[name]) for name in ("разметка", "генерация", "проверка", "автотесты") if name in spans}
     if "ревью" in spans:
         seconds["ревью"] = _covered([*written, *spans["ревью"]]) - _covered(written)
     return seconds, max((work(end) - work(stamps[0])).total_seconds(), 0.0), sum(last - first for first, last in quiet)
@@ -2841,7 +2869,7 @@ def _numbers_lines(report: Mapping[str, Any]) -> list[str]:
     """«Числа прогона»: how many steps, how long (the clock of the run and its phases, ``_spent``), how much the model read and wrote, how big the biggest step was against the window — numbers only, no name of a step and no path."""
     counts, totals = report.get("counts") or {}, report.get("model_totals") or (model_totals(report["model_calls"]) if report.get("model_calls") else {})
     seconds, total, broken = _spent(report.get("steps") or []) if report.get("phases") else ({}, None, 0.0)
-    parts = [f"{name} {_minutes_ru(seconds[name])}" for name in ("разметка", "генерация", "ревью", "автотесты") if name in seconds]
+    parts = [f"{name} {_minutes_ru(seconds[name])}" for name in ("разметка", "генерация", "проверка", "ревью", "автотесты") if name in seconds]
     rest = max((total or 0.0) - sum(seconds.values()), 0.0)  # the time outside them, the wait for the person in it
     over = sum(1 for row in report.get("step_sizes") or [] if row.get("fits") is False)
     window, biggest, reused = totals.get("window_bytes"), totals.get("largest_step_bytes"), counts.get("reused_calls") or 0
@@ -3090,6 +3118,8 @@ def _outputs(project: Path, run_id: str) -> tuple[dict[str, bytes], str | None, 
     questions = _with_main_questions(analyst_questions(warnings, *_attempt_notes(root), imported=imported, unclear=unclear, generated=generated, code=pilot_state.openspec_code_lines(root, last, state)), facts)
     if said and not facts.get("said"):
         questions = pult.say_ids(questions, said, kinds=("TC-",), place=False)
+    if page.get("asked") and questions == NO_QUESTIONS:  # the questions of a check stand on its page: the file does not say there are none
+        questions = f"# Вопросы аналитику\n\nВопросы — на странице проверки .pilot-runs/{run_id}/{check_run.PAGE_FILE}.\n"
     pictures = doc_pictures.of_bytes(run_documents(root, last, state)) if last else []
     questions = doc_pictures.with_questions(questions, pictures, NO_QUESTIONS)
     outputs = {
@@ -3158,12 +3188,12 @@ def _check_page(root: Path, kind: str, attempt_id: str | None, state: Mapping[st
         return None, None, said
     if kind == "doc":
         view = check_run.doc_view(root, state, str(attempt_id))
-        said.update({"html": f".pilot-runs/{root.name}/{check_run.PAGE_FILE}", "summary": view["summary"], "notes": view["notes"]})
+        said.update({"html": f".pilot-runs/{root.name}/{check_run.PAGE_FILE}", "summary": view["summary"], "notes": view["notes"], **({"asked": True} if view.get("asked") else {})})
         return check_run.PAGE_FILE, check_page.document_page(view, check_run.STALE if stale else ""), said
     hidden = check_run.restore_text(root, state, str(attempt_id))[1]  # the file the report names is built again from what the journal binds
     view = check_run.review(root, state, str(attempt_id))
     said.update({"answer": f".pilot-runs/{root.name}/{check_run.ANSWER_TEXT}", "html": f".pilot-runs/{root.name}/check.html", **({"hidden": hidden} if hidden else {}),
-                 "summary": view["summary"], "notes": view["notes"]})
+                 "summary": view["summary"], "notes": view["notes"], **({"asked": True} if view["questions"] else {})})
     return check_run.PAGE_FILE, check_page.page(view, check_run.STALE if stale else "", hidden), said
 
 

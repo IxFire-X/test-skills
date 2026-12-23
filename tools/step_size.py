@@ -794,6 +794,16 @@ def inventory_view_bytes(project: Path, root: Path, inventory_digest: str) -> by
                                for row in sorted(inventory["files"], key=lambda item: str(item["project_path"]))]})
 
 
+def write_inventory_view(project: Path, root: Path, attempt: Mapping[str, Any]) -> str:
+    """The view of the inventory of *attempt* written where a marker step has it; its path."""
+    from tools.pilot_state import frozen_baseline
+
+    digest = str(frozen_baseline(root, attempt)["inventory_digest"])
+    target = inventory_view_path(root, digest)
+    _write_view(project, root, target, inventory_view_bytes(project, root, digest), True)
+    return str(target)
+
+
 def plan_view_bytes(plan: Mapping[str, Any]) -> bytes:
     """The batch plan without the copy of the marker rows - the generator reads the texts, ``provenance`` and ``digest`` in the markup (the plan
     rows are those of the marker, byte for byte); a row keeps its id and order.  The plan the journal keeps is not changed."""

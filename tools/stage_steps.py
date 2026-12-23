@@ -17,6 +17,7 @@ from tools import stand as stand_rules
 from tools.context_marker_merge import with_requirements
 from tools.fixes import CLOSE_RUN_FIX, fix_for, WINDOW_ABANDON, WINDOW_ABORT, refused_answer, reviewer_stage, abort_command, spent_abandon, spent_abort
 from tools.json_cli import error_fields, last_answer_refusal, spent_stages
+from tools.marker_notes import unread_questions
 from tools.model_inputs import ModelReuseMismatch, context_receipts, quote_sources
 from tools.model_steps import BAD_INVOCATION, ModelRequestInvalid, read_model_request, refuse_unchanged
 from tools.names import PROFILE_CASES_ONLY
@@ -821,6 +822,8 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
         word = {"nonce_note": pilot_state.codeword_lost_note(root, state, attempt_id, stage).strip()}
         _mark_lost_word(project, root, stage)
     told = {key: opened[key] for key in ("reviewer_view", "canaries", "for_human", "generator_checks") if key in opened}
+    if stage == "tc-reviewer:canonical":  # the paths the evidence of the review is named from: the view is written and named, the reviewer builds no path
+        told["inventory_view"] = step_size.write_inventory_view(project, root, state["attempts"][-1])
     summary = step_size.compact_inputs(root, stage, found)
     read = {**summary["files_summary"], **{key: summary[key] for key in ("adapter", "java_level", "junit_params", "occupied_paths", "stand") if key in summary},  # what the automation stages keep to
             "role_files": [str(path) for path in step_size.role_files(stage.split(":", 1)[0], _modes(project, root, state, attempt_id, stage, summary))]}  # the files of the role the stage is done by
@@ -830,6 +833,13 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
         _refuse_over_window(root, state, attempt_id, stage, (measured["bytes"], measured["role_bytes"]))  # the bytes the budget measured: nothing is measured twice
     return {"stage": stage, "request_digest": request["digest"], "answer_slot": str(slot(root, stage)), "read": read,
             "budget": budget, **word, **told, **({"prior_capabilities": prior} if prior and stage.startswith("tc-generator:BATCH-") else {})}  # only the batch's: the automation's ``before`` returns the whole view of the document
+
+
+def _numbers_of(marker: Mapping[str, Any]) -> set[str]:
+    """The numbers of the requirements of an answer of the marking, as far as it has a readable form (the check of the schema comes after)."""
+    found = marker.get("artifacts")
+    rows = found.get("analytics_documentation", {}).get("requirements") if isinstance(found, Mapping) and isinstance(found.get("analytics_documentation", {}), Mapping) else None
+    return {str(row.get("source_requirement_id")) for row in rows if isinstance(row, Mapping)} if isinstance(rows, list) else set()
 
 
 def _submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, dry_run: bool = False, transport_attempts: int = 1, abort: str | None = None) -> dict[str, Any]:
@@ -878,6 +888,8 @@ def _submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, dry
         value, extra = ({k: v for k, v in answer.value.items() if k != key}, answer.value.get(key)) if key and isinstance(answer.value, Mapping) else (answer.value, None)
         if stage.startswith("context-marker:batch-"):  # the requirements of a part are the step's: code puts them in, the model writes its observations only
             value = with_requirements(value, cases_import.requirements_answer(root, attempt_id))
+        if dry_run and stage.startswith("context-marker:") and isinstance(value, Mapping) and isinstance(value.get("warnings"), list) and (lost := unread_questions(value["warnings"], _numbers_of(value))):
+            told["unread_questions"] = lost
         published = pilot_state.publish_model_stage_artifact(root, attempt_id, stage, value, transport_attempts=transport_attempts, raw_bytes=answer.raw_bytes,
                                                              dry_run=dry_run, before_write=(lambda value: told.update(check(root, stage, value, dry_run, extra) or {})) if check else None)
     except Exception as error:

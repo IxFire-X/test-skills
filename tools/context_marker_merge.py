@@ -52,12 +52,14 @@ def requirements_of(artifact: Mapping[str, Any]) -> Any:
 
 def with_requirements(part: Any, answer: Mapping[str, Any]) -> Any:
     """``part`` with the requirements of the requirements answer in place of its own (or of none): code copies them, the model writes the code
-    observations only.  What is no shape of a part stays as it is, for the check of the schema to refuse."""
+    observations only — none (``sources`` ``[]``) stands as the placeholder the merge drops.  What is no shape of a part stays as it is, for the check of the schema to refuse."""
     artifacts = part.get("artifacts") if isinstance(part, Mapping) else None
     documentation = artifacts.get("analytics_documentation", {}) if isinstance(artifacts, Mapping) else None
     if not isinstance(documentation, Mapping):
         return part
-    return {**part, "artifacts": {**artifacts, "analytics_documentation": {**documentation, "requirements": copy.deepcopy(requirements_of(answer))}}}
+    observed = artifacts.get("source_code_and_diff")
+    none = {"source_code_and_diff": {**observed, "sources": [REQUIREMENTS_PLACEHOLDER]}} if isinstance(observed, Mapping) and observed.get("sources") == [] else {}
+    return {**part, "artifacts": {**artifacts, **none, "analytics_documentation": {**documentation, "requirements": copy.deepcopy(requirements_of(answer))}}}
 
 
 def merge_marker_artifacts(requirements: Mapping[str, Any], parts: Sequence[Mapping[str, Any]],

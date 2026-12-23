@@ -650,7 +650,7 @@ def rework_review_request(candidate: dict[str, Any], outcome: dict[str, Any], an
 
     cases = answer["test_cases"]
     wanted = {item for case in cases for item in case["requirement_ids"]}
-    names = {(step.get("operation") or {}).get("capability_id") for case in cases for step in case["steps"]}
+    names = {(step.get("operation") or {}).get("capability_id") for case in cases for step in [*case["steps"], *case.get("setup", [])]}
     return {"view": "rework-review-view-v1", "candidate": {"document_id": r3["document_id"], "revision": r3["revision"], "document_sha256": document_sha256(r3)},
             "cases": cases, "reviewed_case_ids": [case["case_id"] for case in cases], "first_round": rework_request(candidate, outcome)["findings"],
             "requirements": [row for row in candidate["requirements"] if row["requirement_id"] in wanted],

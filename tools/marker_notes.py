@@ -128,6 +128,12 @@ def parse_note(line: Any, known: Collection[str] = ()) -> Note:
     return note
 
 
+def unread_questions(warnings: Iterable[Any], known: Collection[str]) -> list[str]:
+    """The lines that look like a question (they end with «?») and are of no known form: the code shows them as free remarks, not as questions."""
+    found = (" ".join(str(warning).split()) for warning in warnings)
+    return [text for text in found if text.endswith("?") and parse_note(text, known)["kind"] == "sentence"][:10]
+
+
 def marker_notes(warnings: Iterable[Any], known: Collection[str] = ()) -> list[Note]:
     """``parse_note`` of every line of *warnings*, in their order; an empty line has no note."""
     return [parse_note(warning, known) for warning in warnings if str(warning).strip()]
