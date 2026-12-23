@@ -1071,6 +1071,13 @@ def _triage_facts(project: Path, root: Path, digest: str | None) -> list[str]:
     return execution_gate.from_mode_b("failure_triage", "report_lines")[0](project, root, digest)
 
 
+def _defect_facts(project: Path, root: Path, manifest: Mapping[str, Any], execution: Mapping[str, Any], digest: str | None) -> list[str]:
+    """What the closed run of a test from a description of a defect says of the defect (mode B, ``defect_source.report_lines``); ``[]`` for every other run."""
+    if not (manifest.get("scan_request") or {}).get("defect"):
+        return []
+    return execution_gate.from_mode_b("defect_source", "report_lines")[0](project, root, execution, digest)
+
+
 REASON_CHARS = 300  # the reason of a verdict and of the second model: what the schemas and the checks of the answers hold them to
 _SIDE_SAID = {"application": "виновато приложение", "test": "виноват тест", "stand": "виноват стенд", "unclear": "по требованиям не определить"}
 _REST_SAID = (("check", "проверка"), ("project", "код проекта"), ("unclear", "по трассе не определить"), ("stand", "стенд не ответил"), ("other", "другого вида"))
@@ -1893,6 +1900,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         "execution_stats": execution.get("stats"),
         **({"repair": found} if (found := _repair_facts(project, root, attempt_id, events)) and not other_files else {}),  # only a run that had a repair: the reports of the others keep their bytes
         **({"triage": said} if (said := _triage_facts(project, root, tested)) and not other_files else {}),  # only a run that has a record of its triage
+        **({"defect": said} if attempt and attempt["state"] == "TERMINAL" and not other_files and (said := _defect_facts(project, root, manifest, execution, tested)) else {}),
         **({"moved_run": elsewhere} if elsewhere else {}), **({"run_record_unread": True} if unread else {}),  # a moved project; a record of the run that does not read back
         "quarantine": classed_rows,
         **kinds,
@@ -2330,7 +2338,7 @@ def _acceptance_lines(report: Mapping[str, Any], under: Sequence[str] = (), revi
     from tools.publish_test_case_bundle import plural
     from tools.case_projections import escape_inline
 
-    under = [*_record_lines(report), *under]
+    under = [*report.get("defect", []), *_record_lines(report), *under]  # a run of a test from a defect says first what the test says of it
     acc = report.get("acceptance")
     if not acc:
         scope = _scope_headline(report)

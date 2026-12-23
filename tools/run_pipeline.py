@@ -292,6 +292,8 @@ def cmd_scan(args: Any) -> int:
         except HostStop as stop:
             _print(scan_plan.refusal_payload({"code": stop.code, "detail": str(stop), "fix": stop.fix}))
             return 2
+    if getattr(args, "defect", None):
+        _refuse_defect_flags(args)
     if kind := getattr(args, "check", None):
         _refuse_check_flags(args, kind)
         args.profile = PROFILE_CASES_ONLY
@@ -299,7 +301,7 @@ def cmd_scan(args: Any) -> int:
     # of the plan, and no run or file of the project is written for it.  The plan reads the files of the request once; the command goes on with what it found.
     plan = scan_plan.build_plan(project, list(getattr(args, "docs", None) or []), profile=getattr(args, "profile", None), module=getattr(args, "module", None),
                                 target=getattr(args, "target", None), cases=getattr(args, "cases", None), reference=getattr(args, "reference", None), full=False,
-                                accept_self_review=bool(getattr(args, "accept_self_review", False)))
+                                accept_self_review=bool(getattr(args, "accept_self_review", False)), defect=getattr(args, "defect", None))
     if refusals := scan_plan.refusals(plan):
         _print(scan_plan.refusal_payload(refusals[0]))
         return 2
@@ -310,6 +312,10 @@ def cmd_scan(args: Any) -> int:
         except ValueError as mixed:
             _print(scan_plan.refusal_payload({"code": "INVALID_ARGUMENT", "detail": str(mixed), "fix": "scan --check doc --docs openspec/changes/<имя>"}))
             return 2
+    if plan["defect"]:
+        if plan["mode"]["profile"] != PROFILE_LOCAL_PILOT:  # a case with no test says nothing about the defect
+            raise HostStop("DEFECT_NEEDS_TESTS", "по этому модулю пакет не напишет и не запустит автотест, а без теста дефект не проверить")
+        args.defect, args.defect_sha256, args.defect_bytes = plan["defect"]
     if plan["cases"]:
         args.cases, args.cases_read, args.cases_hidden, args.cases_sha256 = plan["cases"]
     args.plan_notes = scan_plan.plan_note_rows(plan)
@@ -324,6 +330,15 @@ def cmd_scan(args: Any) -> int:
         call_trace.note_run(run_id)  # the trace of the campaign (TRASSA_TRACE=1) names the run scan made
         print(f"run_id: {run_id}")
     return code
+
+
+def _refuse_defect_flags(args: Any) -> None:
+    """``--defect`` is a test from a description: it goes with ``--docs`` (to compare) and nothing else that makes another request."""
+    other = [f"--{name}" for name in ("cases", "check", "complement", "reference") if getattr(args, name, None)]
+    problem = (f"--defect не идёт вместе с {', '.join(other)}" if other else
+               "--defect пишет автотест, у прогона только кейсов его нет: --profile local-pilot-v1" if getattr(args, "profile", None) == PROFILE_CASES_ONLY else None)
+    if problem:
+        raise HostStop("INVALID_ARGUMENT", problem, "тест по дефекту: scan --defect <файл в проекте> --profile local-pilot-v1 (документ для сверки — --docs)")
 
 
 def _refuse_check_flags(args: Any, kind: str) -> None:
@@ -372,6 +387,7 @@ def _scan(args: Any) -> int:
     stopped = _skillsrc_receipt_exit(project, run_root, receipt, getattr(args, "module", None), run["manifest"].get("requested_policy_profile", run["manifest"]["policy_profile"]) != PROFILE_CASES_ONLY, getattr(args, "target", None))
     if stopped is not None:
         return stopped
+    _keep_defect(project, run_root, args)
     scope: dict[str, Any] = {"module": None, "parent_files": None, "dependency_files": []}
     try:
         from tools.pilot_state import (
@@ -450,6 +466,12 @@ def _scan(args: Any) -> int:
     return 0
 
 
+def _keep_defect(project: Path, run_root: Path, args: Any) -> None:
+    """The copy of the description of ``--defect`` in the run (the steps read it, the slot of the chat is used again)."""
+    if getattr(args, "defect", None):
+        execution_gate.from_mode_b("defect_source", "keep")[0](project, run_root, args.defect_bytes)
+
+
 def _resume_scan(project: Path, args: Any, run_root: Path, abandoned: Sequence[str]) -> int | str:
     """The repeat of a scan finishes the run it cut.  The frozen inventory and baseline of the run are read from the
     journal, the batches are made again from the request, the ones the run has must be the same (by digest), the missing ones are
@@ -487,6 +509,7 @@ def _resume_scan(project: Path, args: Any, run_root: Path, abandoned: Sequence[s
                 if event.get("attempt_id") == attempt_id and event["event_type"] == "CONTEXT_SELECTED"}
         if not have <= {str(batch["receipt"]["digest"]) for batch in plan["batches"]}:
             return "пачки контекста пересчитались иначе, чем записаны"
+        _keep_defect(project, run_root, args)
         _publish_context(run_root, attempt_id, plan)
     except (ContextSelectionError, InventoryError, HostStop, ValueError, OSError, KeyError) as error:
         return f"пересчёт пачек не удался ({type(error).__name__})"
@@ -787,6 +810,7 @@ def cmd_finish(args: Any) -> int:
         **_quarantine_summary(root, attempt_id),
         **_review_notes_summary(root, attempt_id),
         **built_at_finish(project, root, _outcome_facts(project, root, attempt_id, manifest, state, True)),  # the journal as ``finish`` read it before the closing: its steps are the ones to judge; human_summary (cases only) and zephyr_file (either mode: the fields of Zephyr, the file by the template built here where it is set)
+        **_defect_summary(project, root, attempt_id, manifest),
         **_style_notes(project, root, attempt_id),
         **_report_mismatch(root, attempt_id),
         **_automation_split(root, attempt_id),
@@ -863,6 +887,31 @@ def cmd_triage(args: Any) -> int:
     again = {"next_command": f"{printed(sys.executable)} -m tools.run_pipeline triage --project {printed(project)} --run {printed(args.run)} --submit"} if result["triage"] == "asked" else report_next(project, root)
     _print({"status": "ok", "stage": "triage", "run_id": args.run, **result, **again})
     return 0
+
+
+def cmd_defect_slot(args: Any) -> int:
+    """V6: the one place the agent writes the text of a defect from the chat (``defect_source.slot``), and the scan that takes it."""
+    project = Path(args.project).resolve()
+    target = execution_gate.load_mode_b("defect_source").slot(project)
+    named = target.relative_to(project).as_posix()
+    _print({"status": "ok", "stage": "defect-slot", "defect_slot": named, "defect_path": str(target),
+            "next_command": f"{printed(sys.executable)} -m tools.run_pipeline scan --project {printed(project)} --defect {printed(named)} --profile {PROFILE_LOCAL_PILOT}"})
+    return 0
+
+
+def _defect_summary(project: Path, root: Path, attempt_id: str, manifest: Mapping[str, Any]) -> dict[str, Any]:
+    """``human_summary`` of ``finish`` of a test from a description of a defect: what the run of the test says of it (``defect_source``, mode B)."""
+    if not (manifest.get("scan_request") or {}).get("defect"):
+        return {}
+    from tools.pilot_state import read_attempt_receipt
+
+    try:
+        receipt = read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]
+        execution, digest = receipt["payload"], receipt.get("digest")
+    except (KeyError, OSError, TypeError, ValueError):
+        execution, digest = {}, None  # the tests did not run
+    lines = execution_gate.from_mode_b("defect_source", "report_lines")[0](project, root, execution, digest)
+    return {"human_summary": "\n".join(lines)}
 
 
 def cmd_status(args: Any) -> int:
@@ -1029,6 +1078,8 @@ def build_parser() -> JsonArgumentParser:
     scan_parser.add_argument("--complement", metavar="RUN", help="«Дополни набор»: an accepted run of cases; the new run takes its set whole and writes only what it lacks.")
     scan_parser.add_argument("--new-run", action="store_true",
                              help="FaT-G: start a new run although an unfinished run of the same request exists.")
+    if execution_gate.mode_b_available():  # a test from a description of a defect is of mode B
+        scan_parser.add_argument("--defect", help="V6: a .md/.txt description of a defect inside the project; one case and its autotest from it alone (--docs only to compare)")
     if execution_gate.execution_available():  # the policy of failed generated tests is a flag of mode B, not of a delivery of cases
         scan_parser.add_argument("--disposition-policy", choices=("quarantine", "cleanup"),
                                  help="FaT-8: on FAIL quarantine failed methods (default) or clean every generated file as before.")
@@ -1051,7 +1102,8 @@ def build_parser() -> JsonArgumentParser:
     chosen.add_argument("--drop", help="Numbers of the cases to take out: 25,26 or 25:дубль, 42.2 is a variant")
     chosen.add_argument("--keep-all", action="store_true", help="Return every case of the accepted set into the file")
     select_parser.add_argument("--yes", action="store_true", help="The person said yes to the words of the run without it")
-    if execution_gate.mode_b_available():  # the triage of failed tests is of mode B
+    if execution_gate.mode_b_available():  # the place of a description of a defect taken from the chat, and the triage of failed tests: of mode B
+        sub.add_parser("defect-slot", parents=[shared], help="V6: the one place to write the text of a defect from the chat; then scan --defect of it.")
         triage_parser = sub.add_parser("triage", parents=[shared], help="V6: what to read to tell who is at fault for the failed tests and where; --submit takes the answer.")
         triage_parser.add_argument("--run", required=True, help="Exact durable run ID")
         triage_parser.add_argument("--submit", action="store_true", help="Check the answer of the slot and record the verdicts")
@@ -1079,6 +1131,7 @@ def main(argv: list[str] | None = None) -> int:
         "report": cmd_report,
         "select": cmd_select,
         "triage": cmd_triage,
+        "defect-slot": cmd_defect_slot,
     }
     execution = execution_gate.load("exec_commands")
     if execution is not None:

@@ -74,7 +74,7 @@ def test_the_modes_go_in_one_order(plain) -> None:
 
 def test_every_insert_is_small() -> None:
     inserts = sorted((PACK / "skills").glob("*/modes/*.md"))
-    assert len(inserts) == 15 and all(path.stat().st_size <= {"repair.md": 5600, "triage.md": 3600}.get(path.name, 1600) for path in inserts), [(path.name, path.stat().st_size) for path in inserts]  # the triage is the whole role of its one call; the repair says what may change and how it is judged: two inserts of twice the size, read by its two steps only; 4200 → 5600 with the four outcomes, the pytest words and the order not to apply the change; 3600 → 4000 in round 5 (the file a quotation is copied from, the request it has to touch: +447 bytes of the repairer's insert); 4000 → 4200 in rule 1 of that round (the helper of the checked request is not the repairer's: +209 bytes, else it spends its answer on a file that is set aside whole)
+    assert len(inserts) == 18 and all(path.stat().st_size <= {"repair.md": 5600, "triage.md": 3600}.get(path.name, 1600) for path in inserts), [(path.name, path.stat().st_size) for path in inserts]  # the triage is the whole role of its one call; the repair says what may change and how it is judged: two inserts of twice the size, read by its two steps only; 4200 → 5600 with the four outcomes, the pytest words and the order not to apply the change; 3600 → 4000 in round 5 (the file a quotation is copied from, the request it has to touch: +447 bytes of the repairer's insert); 4000 → 4200 in rule 1 of that round (the helper of the checked request is not the repairer's: +209 bytes, else it spends its answer on a file that is set aside whole)
 
 
 @pytest.mark.parametrize(("role", "mode", "words"), [

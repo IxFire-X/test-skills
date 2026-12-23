@@ -5,6 +5,8 @@ from __future__ import annotations
 
 PROFILE_CASES_ONLY = "cases-only-v1"
 PROFILE_LOCAL_PILOT = "local-pilot-v1"
+DEFECT_COPY = "defect.md"  # the run's copy of the description of ``scan --defect``
+DEFECT_SLOT = ".pilot-runs/init/" + DEFECT_COPY  # the one place of a description taken from the chat
 
 VERDICT_ACCEPTED = "ACCEPTED"
 VERDICT_REJECTED = "REJECTED"

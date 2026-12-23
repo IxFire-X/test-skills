@@ -1,0 +1,214 @@
+"""V6, part B: a test written from the description of a defect (mode B only).
+
+The description is a file of the project that ``scan --defect`` names, or the text of the chat that the agent writes with its file tool at the one place :func:`slot` gives.  The scan reads it by the
+rules of a document, pins its sha256 in the manifest and keeps a copy in the run: the requirements of the run are of that copy alone, one requirement and one case.  The words the person reads of the
+result are code's (:func:`verdict_lines`); nothing here runs a test."""
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import stat
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+from tools import confined_output, quarantine, repair_circle, run_store
+from tools.confined_output import OutputConfinementError, is_reparse
+from tools.names import DEFECT_COPY, DEFECT_SLOT
+from tools.secret_rules import secret_rule
+
+MAX_BYTES = 32 * 1024
+SAID_CHARS = 300  # a text of the description in a line for the person
+_NOT_SAID, _ASK = "в описании не сказано, как должно быть", "что должно происходить?"
+_NOW = re.compile(r"^\s*сейчас\s*—\s*(.+?)\s*(?:\((?=[^()]*(?:\.md|:\d))[^()]*\))?\s*$", re.IGNORECASE)
+
+REPRODUCED = "Воспроизведён: тест упал на проверке{message}. После исправления запустите ту же команду: прошёл — исправлено."
+NOT_REPRODUCED = "Не воспроизведён: тест прошёл. Это не значит, что дефекта нет — проверьте шаги и данные в описании."
+NOT_CHECKED = "Не проверено: тест не дошёл до проверки, о дефекте это ничего не говорит."
+NOT_RUN = "Не проверено: тест не запускался, о дефекте это ничего не говорит."
+NO_ANSWER = "Не проверено: стенд не ответил, о дефекте это ничего не говорит."
+OF_THE_TEST = "Не проверено: разбор падений относит падение к самому тесту, о дефекте это ничего не говорит."
+
+
+def _sha(data: bytes) -> str:
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def slot(project: Path) -> Path:
+    """``<project>/.pilot-runs/init/defect.md``, the one place of a description taken from the chat: the folders are made without a link on the way, the name is free or a regular file."""
+    from tools.run_scan import HostStop, project_not_found  # up the layers only inside a function
+
+    project = Path(project).resolve()
+    if missing := project_not_found(project):
+        raise missing
+    if (unsafe := run_store.run_root_problem(project)) is not None:
+        raise HostStop("RUN_ROOT_UNSAFE", unsafe[0], unsafe[1])
+    target = project / DEFECT_SLOT
+    refused = HostStop("DEFECT_SLOT_UNSAFE", f"место описания дефекта {DEFECT_SLOT} занято ссылкой, junction или не файлом: пакет туда не пишет")
+    try:
+        confined_output.ensure_project_child_directory(project, project / ".pilot-runs")
+        if not os.path.lexists(target.parent):
+            target.parent.mkdir()
+        if any(is_reparse(folder) or not folder.is_dir() for folder in (target.parent.parent, target.parent)):
+            raise refused
+        if os.path.lexists(target) and (is_reparse(target) or not stat.S_ISREG(os.lstat(target).st_mode)):
+            raise refused
+    except (OSError, OutputConfinementError):
+        raise refused from None
+    return target
+
+
+def read(project: Path, raw: str) -> tuple[str, bytes]:
+    """The description ``--defect`` names, as ``(path from the root, bytes)``: a file inside the project with no link on the way, ≤32 KiB of UTF-8 that is not blank and holds no secret."""
+    from tools.run_scan import HostStop, input_files
+
+    [(rel, data)] = input_files(Path(project).resolve(), [raw], "--defect")
+    if len(data) > MAX_BYTES:
+        raise HostStop("DEFECT_FILE_TOO_LARGE", f"{rel}: описание дефекта больше {MAX_BYTES // 1024} КБ ({len(data) // 1024} КБ)")
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise HostStop("DEFECT_FILE_UNREADABLE", f"{rel}: описание дефекта — не текст в UTF-8") from None
+    if not text.strip():
+        raise HostStop("DEFECT_FILE_UNREADABLE", f"{rel}: описание дефекта пустое")
+    if (found := secret_rule(Path(rel), data, rel)) is not None:
+        raise HostStop("DEFECT_FILE_SECRET", f"{rel}: в описании дефекта есть то, что пакет читает как секрет (правило {found[0]}): значение не повторяется")
+    return rel, data
+
+
+def keep(project: Path, run_root: Path, data: bytes) -> None:
+    """The copy of the description in the run, which the steps read; a copy already there stays."""
+    target = run_root / DEFECT_COPY
+    if confined_output.read_confined_bytes(project, run_root, target) is None:
+        confined_output.atomic_write_confined_bytes_at_root(project, run_root, target, data)
+
+
+def drift_of(project: Path, request: Mapping[str, Any]) -> str | None:
+    """The path of the description where it is not the bytes ``scan`` pinned (changed, gone, a link now), else None."""
+    from tools.run_scan import HostStop, input_files
+
+    rel = str(request["defect"])
+    try:
+        [(_rel, data)] = input_files(Path(project).resolve(), [rel], "--defect")
+    except (HostStop, OSError):
+        return rel
+    return None if _sha(data) == request.get("defect_sha256") else rel
+
+
+# --- the answers of the models -----------------------------------------------------------------------------------------------------------
+
+def check_marker(run_root: Path, value: Mapping[str, Any]) -> None:
+    """The requirements of a defect run are one, and of the copy of the description alone: the documents of ``--docs`` are read to compare, they give no case."""
+    from tools.context_marker_merge import requirements_of
+    from tools.requirement_lines import mark_place
+
+    rows = requirements_of(value)
+    copy = f".pilot-runs/{run_root.name}/{DEFECT_COPY}"
+    if len(rows) != 1:
+        raise ValueError(f"DEFECT_ONE_CASE: один дефект — одно требование и один кейс, а требований в ответе {len(rows)}: что должно быть по описанию, соберите в одно требование")
+    marks = rows[0].get("provenance") or []
+    if not marks or any((place := mark_place(mark)[0]) != copy and not place.endswith("/" + copy) for mark in marks):
+        raise ValueError(f"DEFECT_REQUIREMENT_SOURCE: требование берётся из описания дефекта: provenance — только строки {copy} (путь:строка); другой документ упоминают в warnings")
+
+
+def check_cases(value: Mapping[str, Any]) -> None:
+    """One defect — one case in the answer of the generator."""
+    if (count := len(value.get("test_cases") or [])) != 1:
+        raise ValueError(f"DEFECT_ONE_CASE: один дефект — один кейс, а в ответе кейсов {count}: оставьте тот, что проверяет «должно быть» из описания")
+
+
+# --- what the person reads ----------------------------------------------------------------------------------------------------------------
+
+def _said(text: Any) -> str:
+    from tools.pause_text import one_line, shown_words
+
+    said = shown_words(one_line(text))
+    return said if len(said) <= SAID_CHARS else said[:SAID_CHARS - 1] + "…"
+
+
+def _question(marker: Mapping[str, Any]) -> tuple[str, str] | None:
+    """``(what is unclear, the question)`` where the outcome of the one requirement is not set: the question the marking wrote, else the plain one; None where it is set."""
+    from tools.context_marker_merge import requirements_of
+    from tools.scope_pause import question_row, unset_ids
+
+    rows = requirements_of(marker)
+    if len(rows) != 1 or not unset_ids(rows):
+        return None
+    sid = str(rows[0]["source_requirement_id"])
+    asked = next((row for warning in marker.get("warnings") or [] if (row := question_row(warning, {sid})) and row["source_requirement_id"] == sid), None)
+    return (str(asked["unclear"]), str(asked["question"])) if asked else (_NOT_SAID, _ASK)
+
+
+def pause_rows(marker: Mapping[str, Any], named: Sequence[str]) -> list[dict[str, Any]]:
+    """The stop of a defect run whose outcome is not set, as a gap of the pause (``scope_pause``): the plan never leaves out the only requirement, so the stop is asked for here.
+    *named*: the requirements the gaps of the marking name already."""
+    from tools.context_marker_merge import requirements_of
+
+    asked = _question(marker)
+    if asked is None or (sid := str(requirements_of(marker)[0]["source_requirement_id"])) in named:
+        return []
+    return [{"requirement": sid, "source_requirement_ids": [sid], "missing": asked[0], "blocks": "тест по описанию", "question": asked[1], "warning": f"{sid}: {asked[0]}. {asked[1]}"}]
+
+
+def _sentence(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def understood(run_root: Path, attempt_id: str, state: Mapping[str, Any]) -> str | None:
+    """What the person is told once the marking stands: «Понял так: должно быть «…», сейчас «…». Пишу тест на это.», or, where the outcome is not set, the question; None before the marking."""
+    from tools.context_marker_merge import requirements_of
+    from tools.pilot_state import read_model_stage_artifact
+
+    stage = "context-marker:baseline"
+    digest = next((str(event["artifact_digest"]) for event in reversed(state["events"])
+                   if event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") == stage), None)
+    if digest is None:
+        return None
+    marker = read_model_stage_artifact(run_root, attempt_id, stage, digest, state)["artifact"]
+    rows = requirements_of(marker)
+    if len(rows) != 1:
+        return None
+    if asked := _question(marker):
+        unclear, question = (_said(part).rstrip(".") for part in asked)
+        return f"{_sentence(unclear)}. {_sentence(question)}"
+    now = next((found.group(1) for warning in marker.get("warnings") or [] if (found := _NOW.match(str(warning)))), None)
+    return f"Понял так: должно быть «{_said(rows[0].get('text'))}»" + (f", сейчас «{_said(now)}»" if now else "") + ". Пишу тест на это."
+
+
+def _on_check(row: Mapping[str, Any]) -> bool:
+    kind = row.get("failure_class")
+    return kind == "check" or (not kind and row.get("kind") == "assertion_failed")
+
+
+def _silent(row: Mapping[str, Any]) -> bool:
+    kind, message = str(row.get("failure_type") or ""), str(row.get("message") or "")
+    return quarantine.stand_is_silent(kind, message) or repair_circle.answer_of_stand(kind, message) == "нет соединения"
+
+
+def verdict_lines(payload: Mapping[str, Any], sides: Sequence[str]) -> list[str]:
+    """What the run of the test says about the defect: reproduced only by a failed check, not reproduced only by a passed test, else not checked.  *payload*: the execution receipt;
+    *sides*: the sides of the causes of the triage of the failures, where there was one."""
+    from tools.failure_triage import words
+
+    stats = payload.get("stats") or {}
+    rows = [row for row in payload.get("failed_methods") or [] if isinstance(row, Mapping)]
+    if not rows:
+        if stats.get("failed") or stats.get("errors"):
+            return [NOT_CHECKED]
+        return [NOT_REPRODUCED if stats.get("passed") else NOT_RUN]
+    if any(_silent(row) for row in rows):
+        return [NO_ANSWER]
+    if "test" in sides:
+        return [OF_THE_TEST]
+    checked = next((row for row in rows if _on_check(row)), None)
+    if checked is None:
+        return [NOT_CHECKED]
+    message = words(" ".join(str(checked.get("message") or "").split()), SAID_CHARS).rstrip(". ")
+    return [REPRODUCED.format(message=f" — {message}" if message else "")]
+
+
+def report_lines(project: Path, root: Path, payload: Mapping[str, Any], digest: str | None) -> list[str]:
+    """The lines of the result of a closed defect run for the report and ``finish``; only reads."""
+    from tools.failure_triage import recorded_sides
+
+    return verdict_lines(payload, recorded_sides(project, root, digest) if digest else [])

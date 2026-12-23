@@ -485,6 +485,12 @@ def report_lines(project: Path, root: Path, digest: str) -> list[str]:
         return []
 
 
+def recorded_sides(project: Path, root: Path, digest: str) -> list[str]:
+    """The sides of the causes of the triage recorded for this execution receipt (*digest*), ``[]`` without one; only reads."""
+    record = _record({"project": project, "root": root, "run_id": root.name, "digest": digest})
+    return [str(cause["side"]) for cause in ((record or {}).get("result") or {}).get("causes") or []]
+
+
 def _write_drafts(context: Mapping[str, Any], result: Mapping[str, Any]) -> list[str]:
     """One draft for each cause of the application, built from the record; a file that is there and differs is the person's and is left as it is.  The names of those left."""
     from tools.orchestrate_test_case_revision import published_dir  # the review is above this module: loaded where a draft is written

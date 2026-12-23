@@ -11,7 +11,7 @@ import pytest
 from tests.helpers import prepare_stage, submit_stage
 from tests.helpers_canon import batch_fragment, self_digest
 from tests.helpers_project import junction
-from tests.helpers_run import csv_project, csv_scan, published_plan_of, submit_plan
+from tests.helpers_run import api_with_capsys, csv_project, csv_scan, published_plan_of, submit_plan
 from tools import pilot_state, run_pipeline, run_scan, step_size
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
 
@@ -70,7 +70,7 @@ def _marked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str = "combin
 
 
 def _status(project: Path, root: Path) -> dict:
-    return run_scan._durable_status(project, root, stage="status")
+    return run_pipeline._status_result(project, root.name)
 
 
 # --- the file -------------------------------------------------------------------------------------------------------------------------------
@@ -94,7 +94,7 @@ def test_the_defect_file_is_read_inside_the_project_only(named: str, tmp_path: P
 
     code, refused = _scan(project, monkeypatch, defect=named)
 
-    assert code != 0 and refused.get("code") == "SNAPSHOT_DOCS" and "--defect" in json.dumps(refused), refused
+    assert code != 0 and refused.get("code") == "SNAPSHOT_DOCS" and "defect" in json.dumps(refused), refused
     assert not list((project / ".pilot-runs").glob("*/defect.md"))
 
 
@@ -110,12 +110,12 @@ def test_a_file_that_cannot_be_taken_stops_the_scan_and_is_not_quoted(text: str,
 
 def test_a_defect_file_changed_after_scan_is_drift(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project, root, _attempt = _run(tmp_path, monkeypatch)
-    assert _status(project, root)["status"] == "ok"
+    assert _status(project, root)["state"] != "drift"
 
     (project / NAMED).write_bytes(DEFECT.encode("utf-8") + b"more\n")
 
     changed = _status(project, root)
-    assert changed["status"] == "DECLARED_INPUT_DRIFT" and NAMED in changed["changed"], changed
+    assert changed["state"] == "drift" and NAMED in changed["drift"]["changed"], changed
 
 
 def test_two_descriptions_at_one_slot_are_two_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -131,9 +131,10 @@ def test_two_descriptions_at_one_slot_are_two_runs(tmp_path: Path, monkeypatch: 
 def test_a_defect_is_not_taken_with_another_request(flags: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _project(tmp_path)
 
-    code, refused = csv_scan(project, monkeypatch, **{"cases": None, "defect": NAMED, **flags})
+    with pytest.raises(run_scan.HostStop) as refused:
+        csv_scan(project, monkeypatch, **{"cases": None, "defect": NAMED, **flags})
 
-    assert code != 0 and refused["code"] == "INVALID_ARGUMENT" and not list((project / ".pilot-runs").glob("*/defect.md")), refused
+    assert refused.value.code == "INVALID_ARGUMENT" and "--defect" in str(refused.value) and not list((project / ".pilot-runs").glob("*/defect.md"))
 
 
 # --- the slot of the text of the chat -----------------------------------------------------------------------------------------------------
@@ -221,14 +222,15 @@ def test_one_defect_one_case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ca
 
 # --- what the person reads ----------------------------------------------------------------------------------------------------------------
 
-def test_no_expected_result_is_a_question(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_no_expected_result_is_a_question(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     project, root, _attempt = _marked(tmp_path, monkeypatch, "combine: требует уточнения, что должно происходить.",
                                       ["SREQ-0001 вопрос (defect.md:3) — в описании не сказано, как должно быть — что должно происходить?"])
 
     told = _status(project, root)
+    code, asked = api_with_capsys(capsys, ["prepare", "--run-root", str(root), "--stage", "scope"])
 
-    assert told.get("pause_text") and "что должно происходить?" in told["pause_text"], told
-    assert "defect_text" not in told
+    assert told["state"] == "scope_pause" and told["defect_text"] == "В описании не сказано, как должно быть. Что должно происходить?", told
+    assert code == 0 and asked["result"]["pause_text"].count("Что должно происходить?") == 1, asked
 
 
 def test_the_words_of_what_was_understood_stand_after_the_marking(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

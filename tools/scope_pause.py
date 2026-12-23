@@ -20,6 +20,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
+from tools import execution_gate
 from tools.doc_sections import SectionMissing, find_section, is_answers_file, resolve_spec, text_lines
 from tools.fixes import fix_for
 from tools.marker_notes import marker_notes, parse_note, question_theme, says_5xx
@@ -496,6 +497,8 @@ def scope_state(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None
     decision = None if undecided else read_decision(root, attempt_id, state)
     gaps = [*gap_rows(marker), *cut_gaps(marker, root, attempt_id, state, {row["source_requirement_id"] for row in out_of_scope(decision)}, kept_of(decision)), *theme_rows(marker)] if marker is not None else []
     request = _request(root)  # one read of the manifest: the human's two flags
+    if marker is not None and request.get("defect"):  # a test from a description whose outcome is not set stops and asks (mode B)
+        gaps += execution_gate.from_mode_b("defect_source", "pause_rows")[0](marker, {sid for row in gaps for sid in row["source_requirement_ids"]})
     no_pause, requested = bool(request.get("no_pause")), bool(request.get("pause")) and marker is not None
     named = named_of(root, attempt_id, state, marker, request)
     sections = [row for row in named if row["section"]]  # a section the human named and the marking took nothing from stops; a file with nothing is a line only

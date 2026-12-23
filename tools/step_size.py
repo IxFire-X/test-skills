@@ -29,6 +29,7 @@ from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 # by the attribute: a test that replaces stand.module_stand reaches step_modes and with_test_env
 from tools import stand as stand_rules
 from tools.clock import utc_now_z
+from tools.names import DEFECT_COPY
 from tools.json_cli import JsonArgumentParser, cli_error, one_closure
 from tools.output_guard import OutputRefused, input_file, project_path, run_name
 from tools.requirement_lines import mark_place
@@ -294,6 +295,8 @@ def _section_files(project: Path, root: Path) -> tuple[list[Path], list[tuple[st
             if heading not in headings.setdefault(rel, []):
                 headings[rel].append(heading)
     files = [root / "doc-sections" / view_name(item, headings[item]) if isinstance(item, str) else item for item in files]
+    if request.get("defect"):
+        files.append(root / DEFECT_COPY)  # the description of the defect: the requirements of the run are of it alone
     if docs_run(root):
         files.append(requirement_csv(project, root))  # the CSV, or the view of its cases where a value is hidden
     files = list(dict.fromkeys(files))
@@ -1136,7 +1139,7 @@ def build_file_rows(project: Path, inventory: Mapping[str, Any], module_root: Pa
             for row, path in found if row and (raw := held_bytes(project, row)) is not None]
 
 
-MODES = ("stand", "shared-data", "import", "param-groups", "repair", "complement")  # one order for every step: a repeat reads the same files in the same order
+MODES = ("stand", "shared-data", "import", "param-groups", "repair", "complement", "defect")  # one order for every step: a repeat reads the same files in the same order
 REVIEW_MODES = tuple(mode for mode in MODES if mode != "repair")  # what a review of the plan may read: the repair of the autotests is a stage of its own, after the run
 _STAND_STAGES = ("tc-generator:BATCH-", "tc-generator:rework-", "tc-reviewer:rework-", "tc-to-autotest:", "autotest-reviewer:")  # the steps whose read carries ``stand`` (compact_inputs), and the review of the cases
 
@@ -1163,11 +1166,11 @@ def step_modes(root: Path, stage: str, attempt_id: str | None = None, state: Map
     """The inserts of rare modes a step reads (W3.2), in the order of ``MODES`` — the one source of prepare's ``read.role_files``, the budget of the
     step, the record of its size and the report: ``stand`` when the module tests against a stand (a batch with a baseline, the automation, its review
     and the review of the cases); ``shared-data`` for the generator and the review of the cases when the module's data are shared (``shared_data``);
-    ``import`` for the generator and the review of the cases of a run with ``--cases``; ``repair`` for the two steps of the repair (``tc-to-autotest:repair``, ``autotest-reviewer:repair``); ``param-groups`` when the document
+    ``import`` for the generator and the review of the cases of a run with ``--cases``; ``defect`` for the marker, the generator and the review of the cases of a run with ``--defect``; ``repair`` for the two steps of the repair (``tc-to-autotest:repair``, ``autotest-reviewer:repair``); ``param-groups`` when the document
     of the review or of the automation has a parameter group — never for the generator (it decides on a group itself).  Everything is read from the
     run and does not change after the step: the report rebuilds the modes of a call made earlier.  *state*: the journal the caller holds (no second read)."""
     from tools.cases_import import cases_path
-    from tools.pilot_state import derive_state
+    from tools.pilot_state import derive_state, read_run
 
     root = Path(root)
     attempts = (state if state is not None else derive_state(root))["attempts"]
@@ -1186,6 +1189,12 @@ def step_modes(root: Path, stage: str, attempt_id: str | None = None, state: Map
         found.add("shared-data")
     if family in ("tc-generator", "tc-reviewer") and cases_path(root) is not None:
         found.add("import")
+    if family in ("context-marker", "tc-generator", "tc-reviewer"):
+        try:
+            if (read_run(root)["manifest"].get("scan_request") or {}).get("defect"):
+                found.add("defect")
+        except (OSError, KeyError, TypeError, ValueError):
+            pass
     if family == "tc-generator" and complement.of_run(root):
         found.add("complement")
     if family in ("tc-reviewer", "tc-to-autotest", "autotest-reviewer") and _grouped(root, str(attempt["attempt_id"]), family):

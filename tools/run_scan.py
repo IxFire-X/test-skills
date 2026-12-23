@@ -142,6 +142,8 @@ def _durable_status(project: Path, run_root: Path, *, stage: str, status: str = 
             state = _state_of(Path(run_root))  # one read for the stop and for the words of the disagreements
             scope = _scope_pause(Path(run_root), str(result["attempt_id"]), state)
             apart = _differences(Path(run_root), str(result["attempt_id"]), state) if state is not None else None
+            if state is not None and isinstance(request, Mapping) and request.get("defect") and (said := _understood(Path(run_root), str(result["attempt_id"]), state)):
+                result["defect_text"] = said
         if cut is not None and not left:  # nothing goes on from half a context
             result["scan_incomplete"] = f"scan оборван: записано {cut}; повтори тот же scan (scan_command) — он достроит недостающее в этом прогоне"
         if (left or cut is not None) and isinstance(request, Mapping):  # after /clear the flags of the request are nowhere else
@@ -240,6 +242,14 @@ def _differences(run_root: Path, attempt_id: str, state: Mapping[str, Any]) -> s
         return None
 
 
+def _understood(run_root: Path, attempt_id: str, state: Mapping[str, Any]) -> str | None:
+    """«Понял так: …» of a run made from a description of a defect (``defect_source.understood``, mode B).  Only reads; a run that does not read says nothing here."""
+    try:
+        return execution_gate.from_mode_b("defect_source", "understood")[0](run_root, attempt_id, state)
+    except (OSError, KeyError, TypeError, ValueError, IndexError, StopIteration):
+        return None
+
+
 def _scope_pause(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> dict[str, Any] | None:
     """After the marker the plan of the batches waits for the human's answer on the gaps of the marker.  Only reads; ``None`` until the
     marker has gaps, the human has not answered and the run keeps its pause."""
@@ -318,6 +328,9 @@ def _input_files(project: Path, paths: Sequence[str] | None, flag: str, *, outsi
             raise HostStop("SNAPSHOT_DOCS", f"{rel}: не читается ({error.strerror or type(error).__name__})",
                            fix="проверьте, что файл есть и его может читать тот, кто запускает scan, и повторите команду") from error
     return files
+
+
+input_files = _input_files  # defect_source reads the file of --defect by the same rules
 
 
 def _is_zephyr_csv(data: bytes) -> bool:
@@ -748,7 +761,8 @@ def _uncut_ids(inventory: Mapping[str, Any], documents: Sequence[str], target: s
 
 
 def _without_cases_csv(ids: list[str], inventory: Mapping[str, Any], *paths: str | None) -> list[str]:
-    """The CSV of ``--cases`` (the model gets its skeleton) and of ``--reference`` (a hint) is never context of a model; the inventory keeps it."""
+    """The CSV of ``--cases`` (the model gets its skeleton), of ``--reference`` (a hint) and the description of ``--defect`` (the steps read its copy) are never context of a model;
+    the inventory keeps them."""
     named = {str(item["opaque_id"]) for item in inventory["files"] if item["project_path"] in paths and item["project_path"]}
     return [opaque for opaque in ids if opaque not in named]
 
@@ -879,6 +893,7 @@ def _scan_execution_baseline(
         # the CSV of --cases is the requirement document of an import; its bytes bind the requirement digest
         **({"cases": [{"path": rel, "sha256": _digest_bytes(data)} for rel, data in _input_files(project, [args.cases], "--cases")]}
            if getattr(args, "cases", None) else {}),
+        **({"defect": {"path": args.defect, "sha256": args.defect_sha256}} if getattr(args, "defect", None) else {}),  # the requirement document of a defect run
     }
     requirement_digest = _digest_bytes(
         json.dumps(requirement, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -909,6 +924,7 @@ def _scan_request(args: Any) -> dict[str, Any]:
         **({"no_pause": True} if getattr(args, "no_pause", False) else {}),  # a run without the pause after the marker
         **({"pause": True} if getattr(args, "pause", False) else {}),  # the human's own request of the pause after the marker: of this run only, the scan command does not repeat it
         **({"reference": str(args.reference)} if getattr(args, "reference", None) else {}),
+        **({"defect": str(args.defect)} if getattr(args, "defect", None) else {}), **({"defect_sha256": args.defect_sha256} if getattr(args, "defect_sha256", None) else {}),
         **({"cases": str(cases)} if cases else {}), **({"cases_sha256": args.cases_sha256} if getattr(args, "cases_sha256", None) else {}),
         **({"check": args.check} if getattr(args, "check", None) else {}),  # scan --check: a check run, nothing for Zephyr
         **({"complement": args.complement} if isinstance(getattr(args, "complement", None), Mapping) else {}),
@@ -944,7 +960,8 @@ def _request_key(project: Path, request: Mapping[str, Any]) -> tuple[Any, ...]:
     cases = relative_to_project(project, request["cases"]) if request.get("cases") else None
     check = (request["check"],) if request.get("check") else ()  # a check is another request than the generation from the same files
     of_complement = (request["complement"].get("run_id"),) if request.get("complement") else ()  # and a complement of another run
-    return module, tuple(sorted(docs)), request.get("profile"), request.get("reference"), cases, *check, *of_complement
+    of_defect = (relative_to_project(project, request["defect"]), request.get("defect_sha256")) if request.get("defect") else ()  # the same slot, other words: another request
+    return module, tuple(sorted(docs)), request.get("profile"), request.get("reference"), cases, *check, *of_complement, *of_defect
 
 
 def _open_run_of(project: Path, request: Mapping[str, Any], skip: Sequence[Path] = ()) -> tuple[Path | None, list[str]]:
@@ -1040,7 +1057,9 @@ def _scan_command(project: Path, request: Mapping[str, Any], *, extra: Sequence[
     if request.get("module"):
         parts.append(f"--module {printed(request['module'])}")
     parts += [f"--docs {printed(doc)}" for doc in request.get("docs") or []]
-    if not request.get("docs") and not request.get("cases"):  # a scan with neither is DOCS_REQUIRED: the command says where the document goes
+    if request.get("defect"):
+        parts.append(f"--defect {printed(request['defect'])}")
+    if not request.get("docs") and not request.get("cases") and not request.get("defect"):  # a scan with none is DOCS_REQUIRED: the command says where the document goes
         parts.append("--docs <документ>")
     if request.get("target"):
         parts.append(f"--target {printed(request['target'])}")
@@ -1111,7 +1130,7 @@ def _baseline_check(project: Path, root: Path, attempt: Mapping[str, Any], modul
         runtime_identity,
         validate_execution_baseline,
     )
-    from tools.pilot_state import frozen_baseline, read_attempt_receipt
+    from tools.pilot_state import frozen_baseline, read_attempt_receipt, read_run
 
     baseline = frozen_baseline(root, attempt)
     try:
@@ -1161,6 +1180,10 @@ def _baseline_check(project: Path, root: Path, attempt: Mapping[str, Any], modul
         baseline, current, requirements=baseline["requirements"], adapter_id=adapter_id, build_profile=build_profile,
         adapter_parameters=parameters, runtime_identity_value=identity, policy_profile=policy, project_root=project,
     )
+    pinned = read_run(root)["manifest"].get("scan_request") or {}
+    if pinned.get("defect") and (moved := execution_gate.from_mode_b("defect_source", "drift_of")[0](project, pinned)) is not None:
+        rest = [path for path in result.get("changed") or [] if path != moved]  # a file of the module is in the list already
+        result = {**result, "status": "DECLARED_INPUT_DRIFT", "changed": [moved, *rest]}
     if vanished is None:
         return _of_the_rules(project, root, baseline, current, result)
     return {**result, "status": "DECLARED_INPUT_DRIFT", "changed": [vanished, *(result.get("changed") or [])]}
@@ -1269,7 +1292,7 @@ def _scan_context_plan(project: Path, args: Any, run_root: Path, frozen_inventor
     by_id = {str(item["opaque_id"]): str(item["project_path"]) for item in frozen_inventory["files"]}
     reference = _reference_cases(project, getattr(args, "reference", None))
     samples = _style_samples(project)  # the form of the team's cases: a receipt, an input of the generator, never context
-    selected_ids = _without_cases_csv(selected_ids, frozen_inventory, getattr(args, "cases", None), reference and reference[0], samples and samples[0])
+    selected_ids = _without_cases_csv(selected_ids, frozen_inventory, getattr(args, "cases", None), reference and reference[0], samples and samples[0], getattr(args, "defect", None))
     context_summary["code_files"] = sum(1 for opaque in selected_ids if opaque not in task_ids and "to_do" not in by_id[opaque].split("/"))
     budget = _scan_context_budget(frozen_inventory, project)
     own, unread = own_tests(project, frozen_inventory)

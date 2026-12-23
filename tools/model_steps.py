@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
 from tools.confined_output import OutputConfinementError, create_confined_bytes_exclusive, read_confined_bytes
+from tools import execution_gate
 from tools.fixes import ABORT_LEAD, CODE_ANSWER_FIX, RETRY_SPENT, REVIEW_CHAIN, abort_command, delete_field_fix, human_for, refused_answer, reviewer_stage, spent_abandon
 from tools.names import PROFILE_CASES_ONLY
 from tools.project_inventory import ContextSelectionError, freeze_context_receipt, validate_context_receipt_binding
@@ -169,6 +170,8 @@ def openspec_marker_by_code(run_root: Path) -> bool:
     from tools.cases_import import cases_path
 
     project, root = _run_root(run_root)
+    if (read_run(root)["manifest"].get("scan_request") or {}).get("defect"):
+        return False  # the requirements of a defect run are of the description, the documents only compare
     named = _named_docs(project, root) if cases_path(root) is None else []
     return bool(named) and all(path.startswith("openspec/") for path in named) and any(OPENSPEC_PATH.fullmatch(path) for path in named)
 
@@ -782,6 +785,8 @@ def _publish_model_stage_artifact(
     if stage_instance_id.startswith("tc-generator:BATCH-"):
         from tools.batch_assembly import BatchAssemblyError, require_batch_coverage, validate_fragment
 
+        if isinstance(value, dict) and value.get("status") == "COMPLETE" and (read_run(root)["manifest"].get("scan_request") or {}).get("defect"):
+            execution_gate.from_mode_b("defect_source", "check_cases")[0](value)
         try:
             published = _published_generator_inputs(project, root, state, attempt_id)
             if published is None:

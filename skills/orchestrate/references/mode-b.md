@@ -65,6 +65,16 @@ Pass `style_checks_skipped` and `format_hint` to the human as is; do not format 
 
 `report.md` has the line «Уровень автотестов: …» — `in-process` or `stand` (by `service_url_env`): pass it to the human as is. The level is derived, not set (`TEST_LEVEL_DERIVED`) — say that the line `test.level: <level>` in the block `test` of the module in `.skillsrc` makes it explicit; the human edits the file.
 
+## 8. A test from a description of a defect
+
+The human describes a defect and asks for a test that reproduces it: one case and one autotest, from the description alone. The same explicit request of mode B; the package runs no test and changes no code.
+
+- A description in a file of the project (`.md`/`.txt`, ≤32 KB): `python -m tools.run_pipeline scan --defect <path> --project "$project" --profile local-pilot-v1` (`--docs <document>` only to compare: no case comes from the documents).
+- A description in the chat: `python -m tools.run_pipeline defect-slot --project "$project"`, write the text **verbatim** into `defect_slot` with your file tool — never into a command line (no `echo`, no heredoc, no `Set-Content` with the text in it) —, then run `next_command`.
+- A refusal (`DEFECT_*`) — do what `fix` says; never repeat a value the refusal withholds.
+- The stages are as usual. After the marking run `status` and tell the human `defect_text` as is. It is a question (the run waits at the pause): ask it and do not answer the pause yourself; add the human's words to the description (the slot, or their file only on their word) and `scan` the same request again.
+- `finish` prints `human_summary`: «Воспроизведён…», «Не воспроизведён…» or «Не проверено…» — pass it as is. «Запустите ту же команду после исправления» is said to the human: you do not run it.
+
 ## What mode B writes and how to roll it back
 
 Beyond `<project>/.pilot-runs/`: generated tests in the module's test root (`materialize`), finding marks (`test-skills-finding`) after `FAIL` and `.skillsrc` — only by the switch to the system `mvn` on the human's confirmation. Rollback: `finish`/`ingest` remove the tests by the receipts only after `NOT_RUNNABLE`, after `FAIL` of a run started with `--disposition-policy cleanup`, and a file of `quarantine_unresolved`; otherwise the files stay — delete the files of `files_to_review`; files changed after `materialize` are restored by `materialize --restore`; the directory `<run>` is deleted whole. For mode B this replaces the rule "the project's code is not run": the human runs the tests and the build.

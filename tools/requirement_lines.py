@@ -13,6 +13,7 @@ from typing import Any, Collection, Mapping, Sequence
 from tools.build_context import counted_labels, numbering_view
 from tools.cases_import import cases_path, hidden_bytes, read_cases, run_csv
 from tools.doc_sections import headings, resolve_spec, text_lines, view_name
+from tools.names import DEFECT_COPY
 from tools.model_records import named_docs, read_context_selection
 from tools.output_guard import bound_bytes
 from tools.run_store import project_of, read_run
@@ -55,10 +56,14 @@ def run_documents(root: Path, attempt_id: str, state: Mapping[str, Any], *, live
         root = Path(root).resolve()
         project = project_of(root)
         named, csv = set(named_docs(project, root)), cases_path(root)
+        request = read_run(root)["manifest"].get("scan_request") or {}
     except _UNREAD:
         return found
     for path, row in _selected(root, project, named, attempt_id, state, live).items():
         found[path] = _bound(project, path, str(row["content_digest"]))
+    if request.get("defect"):  # the description of ``--defect``: the run's copy, by the digest the manifest pins
+        copy = (root / DEFECT_COPY).relative_to(project).as_posix()
+        found[copy] = _bound(project, copy, str(request.get("defect_sha256")))
     if csv is not None:
         try:
             found[csv.replace("\\", "/")] = hidden_bytes(run_csv(root, next(item for item in state["attempts"] if str(item["attempt_id"]) == attempt_id))[1])

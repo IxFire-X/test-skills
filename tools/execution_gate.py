@@ -22,7 +22,7 @@ from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 
 EXEC_MODULES = ("exec_commands", "exec_runner")
 MODE_B_MODULES = ("run_tests", "generated_delta", "automation_validation", "execution_adapters", "autotest_hints", "trace_check",
-                  "build_trace_document", "quarantine", "code_slices", "automation_text", "execution_journal", "automation_acceptance", "autotest_guard", "repair_circle", "repair_shown", "failure_triage")
+                  "build_trace_document", "quarantine", "code_slices", "automation_text", "execution_journal", "automation_acceptance", "autotest_guard", "repair_circle", "repair_shown", "failure_triage", "defect_source")
 LOCAL_PILOT = PROFILE_LOCAL_PILOT
 CASES_ONLY = PROFILE_CASES_ONLY
 NOT_OFFERED = "в этой поставке нет файлов исполнения (tools/exec_*.py): local-pilot-v1 она не предлагает"

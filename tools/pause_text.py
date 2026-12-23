@@ -202,7 +202,8 @@ def _pool(marker: Mapping[str, Any], gaps: Sequence[Mapping[str, Any]], order: M
     for rows in by_requirement.values():
         rows = sorted(rows, key=lambda row: (rank[row["group"]], not row["five"]))  # the order of the marking stays inside a group
         main = next((row for row in rows if not row["code"]), rows[0])
-        merged.append({**main, "five": any(row["five"] for row in rows), "also": [(row["unclear"], row["ask"]) for row in rows if row is not main]})
+        merged.append({**main, "five": any(row["five"] for row in rows),
+                       "also": [(row["unclear"], row["ask"]) for row in rows if row is not main and (row["unclear"], row["ask"]) != (main["unclear"], main["ask"])]})  # the same words are said once
     return sorted(merged, key=lambda item: (rank[item["group"]], not item["five"], order.get(item["requirement"], len(order))))
 
 

@@ -16,6 +16,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator, Mapping, Sequence
 
+from tools import execution_gate
 from tools.confined_output import OutputConfinementError, read_confined_bytes
 from tools.digests import digest_bytes
 from tools.project_inventory import ContextFilesDrifted, ContextSelectionError, validate_context_receipt_binding
@@ -256,6 +257,8 @@ def _validate_context_marker_sources(
 
     stage_instance_id = str(request["stage_instance_id"])
     attempt_id = str(attempt["attempt_id"])
+    if stage_instance_id in ("context-marker:requirements", "context-marker:baseline") and (read_run(root)["manifest"].get("scan_request") or {}).get("defect"):
+        execution_gate.from_mode_b("defect_source", "check_marker")[0](root, value)
     snapshots = [] if _read_as_recorded(root) else _context_marker_snapshots(project, root, state, attempt, stage_instance_id, request["input_digests"])  # as_recorded
     requirements, batches = _context_marker_parts(state, attempt_id)
     if stage_instance_id.startswith("context-marker:batch-"):

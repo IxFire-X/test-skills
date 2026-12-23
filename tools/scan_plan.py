@@ -600,7 +600,8 @@ def request_verdicts(project: Path, typed: Sequence[str], cases: str | None, ref
     """The request as typed: a document (or the cases) is named, every value prints in a command, each document reads, the CSV of ``--cases`` is the file ``scan`` takes.
     The files are read once, into ``state`` (``docs``, ``entries``, ``texts``, ``cases``)."""
     rows: list[dict[str, Any]] = []
-    if not typed and not cases:
+    defect = getattr(request, "defect", None)
+    if not typed and not cases and not defect:
         rows.append(verdict("docs", "STOP", "DOCS_REQUIRED", "не указан ни один документ требований", "добавьте --docs <путь внутри проекта>"))
     try:
         run_scan.scan_command(project, run_scan.scan_request(request))  # a value no shell takes as it is is no request: said before anything else
@@ -625,6 +626,13 @@ def request_verdicts(project: Path, typed: Sequence[str], cases: str | None, ref
         except (run_scan.HostStop, cases_import.CasesImportError) as refusal:
             state["cases"] = None
             rows.append(stop_of(refusal, "cases"))
+    if defect:
+        try:
+            rel, data = execution_gate.from_mode_b("defect_source", "read")[0](project, defect)
+            state["defect"] = (rel, "sha256:" + hashlib.sha256(data).hexdigest(), data)
+            rows.append(_row("defect", CASES, "OK", f"{rel}: описание дефекта — scan --defect возьмёт его"))
+        except run_scan.HostStop as refusal:
+            rows.append(stop_of(refusal, "defect"))
     return rows
 
 
@@ -824,13 +832,15 @@ def notes_of(project: Path, profile: str, selected: Mapping[str, Any] | None, mo
     return rows
 
 
-def request_of(project: Path, typed: Sequence[str], profile: str | None, module: str | None, target: str | None, cases: str | None, reference: str | None) -> Any:
+def request_of(project: Path, typed: Sequence[str], profile: str | None, module: str | None, target: str | None, cases: str | None, reference: str | None,
+               defect: str | None = None) -> Any:
     """The request as the namespace of the flags of ``scan`` (``run_scan._scan_request`` reads it)."""
-    return types.SimpleNamespace(project=str(project), docs=list(typed), profile=profile or PROFILE_LOCAL_PILOT, module=module, target=target, cases=cases, reference=reference)
+    return types.SimpleNamespace(project=str(project), docs=list(typed), profile=profile or PROFILE_LOCAL_PILOT, module=module, target=target, cases=cases, reference=reference,
+                                 **({"defect": defect} if defect else {}))
 
 
 def build_plan(project: Path, docs: Sequence[str], *, profile: str | None = None, module: str | None = None, target: str | None = None,
-               cases: str | None = None, reference: str | None = None, full: bool = True, accept_self_review: bool = False) -> dict[str, Any]:
+               cases: str | None = None, reference: str | None = None, full: bool = True, accept_self_review: bool = False, defect: str | None = None) -> dict[str, Any]:
     """The plan of ``scan`` for a request — only reads (nothing is written, no process is started).  ``full``: also what ``ready`` alone stops on (the questions of ``.skillsrc``,
     its drift from the project); ``scan`` leaves them to its own questions, so a stop of the plan made for ``scan`` always has its code.
 
@@ -840,7 +850,7 @@ def build_plan(project: Path, docs: Sequence[str], *, profile: str | None = None
     project = Path(project).resolve()
     requested = profile or execution_gate.default_profile()  # what this package can do
     effective, refused = execution_gate.resolve_profile(profile or None)  # "" is no profile; a refused profile runs as cases-only: no execution rows
-    plan: dict[str, Any] = {"verdicts": [], "notes": [], "profile": effective, "requested_profile": requested, "typed": list(docs), "docs": list(docs), "cases": None,
+    plan: dict[str, Any] = {"verdicts": [], "notes": [], "profile": effective, "requested_profile": requested, "typed": list(docs), "docs": list(docs), "cases": None, "defect": None,
                             "inventory": None, "inventory_key": None, "module": None, "paths": [], "excludes": (), "halt": None,
                             "mode": {"profile": effective, "requested": requested, "skipped": None, "stopped": False}}
     out: list[dict[str, Any]] = plan["verdicts"]
@@ -849,7 +859,7 @@ def build_plan(project: Path, docs: Sequence[str], *, profile: str | None = None
         out.append(stop_of(missing, "project"))
         return plan
     token = run_store.CLOSURE_CACHE.set({}) if run_store.CLOSURE_CACHE.get() is None else None  # the files of the request are read once for the stages that follow
-    state: dict[str, Any] = {"docs": list(docs), "full": full}
+    state: dict[str, Any] = {"docs": list(docs), "full": full, "asked_defect": defect}
     try:
         _stages(plan, state, project, docs, (requested, effective, refused), module, target, cases, reference, full, accept_self_review)
         if full and plan["module"] is None:  # where no inventory says it, the documents are judged on the files themselves
@@ -876,9 +886,9 @@ def _stages(plan: dict[str, Any], state: dict[str, Any], project: Path, docs: Se
         out.append(verdict("profile", "STOP", "PROFILE_NOT_IN_PACKAGE", refused, _fix("PROFILE_NOT_IN_PACKAGE")))
     if (unsafe := run_store.run_root_problem(project)) is not None:
         out.append(verdict("run_root", "STOP", "RUN_ROOT_UNSAFE", unsafe[0], unsafe[1] or _fix("RUN_ROOT_UNSAFE")))
-    request = request_of(project, docs, requested, module, target, cases, reference)
+    request = request_of(project, docs, requested, module, target, cases, reference, state.get("asked_defect"))
     out.extend(request_verdicts(project, docs, cases, reference, state, request))
-    plan["docs"], plan["cases"] = state.get("docs", list(docs)), state.get("cases")
+    plan["docs"], plan["cases"], plan["defect"] = state.get("docs", list(docs)), state.get("cases"), state.get("defect")
     if state.get("halt"):
         plan["halt"] = "command"
         return
