@@ -16,8 +16,9 @@ from tests.helpers_project import python_project
 from tests.helpers_review import candidate_file, open_review, review_events, select_verdict
 from tests.helpers_run import generated_run, generator_run, paused_run, put_json, write_review_answer, write_slot
 from tests.test_abandon_closure import _scan_not_blocked
+from tests.test_partial_acceptance_run import _fixture_run
 from tests.test_p4_ingest import REPORT, _human_run, _junit, _materialize, _word, _project as _build_project
-from tests.test_rework_stage import STAGE as REWORK, _prepared_rework, _reworked
+from tests.test_rework_stage import STAGE as REWORK, _prepared_rework, _reviewed, _reworked
 from tools import api, run_pipeline
 
 
@@ -97,6 +98,19 @@ def test_finish_after_the_retry_of_the_review_is_spent_names_the_one_abort(tmp_p
     assert code == 0, done
     code, closed = _finish(run)
     assert closed["status"] == "ok" and closed["reason_code"] == "REVIEW_UNUSABLE", closed
+
+
+@pytest.mark.slow
+def test_finish_during_the_review_of_a_rework_of_a_build_run_names_the_next_step_and_no_abort(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _fixture_run(monkeypatch)
+    run = _reviewed(tmp_path, monkeypatch, answered=capsys)[0]
+    assert _api("prepare", run["run_root"], "tc-reviewer:rework-1", "--invocation-id", "reviewer-2", "--fresh-context", "yes")[0] == 0
+
+    code, refused = _finish(run)
+
+    assert (code, refused["code"]) == (2, "FINISH_FACT_UNDETERMINED"), refused
+    (command,) = _commands(refused["fix"])
+    assert "tc-reviewer:rework-1" in command and "--abort" not in command, refused["fix"]
 
 
 @pytest.mark.slow
