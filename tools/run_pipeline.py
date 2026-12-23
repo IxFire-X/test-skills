@@ -12,7 +12,7 @@ import re
 from typing import Any, Mapping, Sequence
 
 from tools import call_trace, check_run, complement, execution_gate
-from tools.fixes import NOTHING_LEFT, REPORT_ASK, envelope_human, family_of, fix_for, named_human
+from tools.fixes import REPORT_ASK, envelope_human, family_of, fix_for, named_human
 from tools.digests import digest_bytes
 from tools.json_cli import JsonArgumentParser, emit_json, one_closure
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
@@ -778,7 +778,7 @@ def cmd_report(args: Any) -> int:
     root, run, state = _read_run_coordinate(project, args.run, allow_moved=True)
     written = {Path(path).name: path for path in write_report(project, run["manifest"]["run_id"])}
     closed = bool(state["attempts"]) and state["attempts"][-1].get("state") == "TERMINAL"
-    ask = {"ask": _report_ask(written["report.md"], _closed_follow_up(project, root, run["manifest"], state))} if closed else {}
+    ask = {"ask": REPORT_ASK.format(path=written["report.md"])} if closed else {}
     _print(_with_moved_note({"status": "ok", "stage": "report", "run_id": run["manifest"]["run_id"], "report_md": written["report.md"], **ask,
                              "report_json": written["report.json"], "questions": written["questions-for-analyst.md"],
                              "guarantee": GUARANTEE, "warnings": []}, project, root))
@@ -867,29 +867,22 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
 
         if (drift := drift_warning(project, root, attempt)) is not None:  # the module at a stand, the .skillsrc changed after the scan
             result["warnings"] = [*(result.get("warnings") or []), drift]
-    result.update(follow := _closed_follow_up(project, root, run["manifest"], state))
+    if attempt is not None and attempt.get("state") == "TERMINAL":
+        from tools.pilot_state import read_terminal_result
+
+        try:
+            reason = read_terminal_result(root, str(attempt["attempt_id"])).get("reason_code")
+            result.update(_next_run(project, run["manifest"], reason, _window_closed(root, state, str(attempt["attempt_id"]), reason)))
+        except (KeyError, OSError, TypeError, ValueError):
+            pass
     if result["state"] == "done" and (report := _current_report(root)):  # nothing is left to run: the person opens the report
-        result["next"], result["waiting_for"], result["ask"] = {"verb": None, "stage": None}, "human", _report_ask(report, follow)
+        result["next"], result["waiting_for"], result["ask"] = {"verb": None, "stage": None}, "human", REPORT_ASK.format(path=report)
         result.pop("next_command", None)
     if attempt is not None and (code := receipts_warning(project, root, str(attempt["attempt_id"]), state)):
         from tools.run_report import RECEIPT_WARNINGS
 
         result["warnings"] = [*result.get("warnings", []), f"{code}: {RECEIPT_WARNINGS[code]}"]
     return _with_moved_note(result, project, root)
-
-
-def _closed_follow_up(project: Path, root: Path, manifest: Mapping[str, Any], state: Mapping[str, Any]) -> dict[str, Any]:
-    """The next run a closed attempt proposes (``_next_run``); ``{}`` for an open one, one that proposes none, and a result that does not read."""
-    attempt = state["attempts"][-1] if state["attempts"] else None
-    if attempt is None or attempt.get("state") != "TERMINAL":
-        return {}
-    from tools.pilot_state import read_terminal_result
-
-    try:
-        reason = read_terminal_result(root, str(attempt["attempt_id"])).get("reason_code")
-        return _next_run(project, manifest, reason, _window_closed(root, state, str(attempt["attempt_id"]), reason))
-    except (KeyError, OSError, TypeError, ValueError):
-        return {}
 
 
 def _current_report(root: Path) -> str | None:
@@ -903,10 +896,6 @@ def _current_report(root: Path) -> str | None:
     except (OSError, ValueError):
         return None
     return str(report) if written >= changed else None
-
-
-def _report_ask(report: str, follow: Mapping[str, Any]) -> str:
-    return REPORT_ASK.format(path=report) + ("" if follow else f" {NOTHING_LEFT}")
 
 
 status_result = _status_result  # the same facts for the next step of prepare and submit (tools.next_step)
