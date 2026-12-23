@@ -521,8 +521,8 @@ def _second_import(root: Path, attempt_id: str, bundle_csv: Path, document: Mapp
     ids = carry.written_anew(root, attempt_id, document)
     if not ids:
         return None
-    name = carry.new_only_name(document, len(ids))
-    path = bundle_csv.with_name(name)
+    path = carry.new_only_path(bundle_csv.parent, document, len(ids))
+    name = path.name
     if path.is_symlink() or not path.is_file():
         return None
     data, naming = path.read_bytes(), receipt.get("naming")

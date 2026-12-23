@@ -374,12 +374,12 @@ def _zephyr_state(project: Path, root: Path, csv: Path | None, second: Path | No
 def _new_only(project: Path, root: Path, attempt_id: str, document: Mapping[str, Any], state: Mapping[str, Any] | None) -> tuple[str | None, int] | None:
     """Of a run that carries cases: its second CSV (the path from the project; ``None`` where there is not exactly one of the set — none written, none by a package before, two of a cut run and
     its repeat) and the number of its cases; ``None`` for a run that carries none.  The file is looked for by its name — the start of the CSV of the set — in the folder: nothing of the carry is read."""
-    from tools.carry import NEW_ONLY, carries, new_only_file_changed  # the carry is above this module: up the layers only inside a function
+    from tools.carry import NEW_ONLY, NEW_ONLY_BEFORE, carries, new_only_file_changed  # the carry is above this module: up the layers only inside a function
 
     if not document or not carries(root, attempt_id, state):
         return None
-    base = f"{document['document_id']}.r{document['revision']}.zephyr-scale.{NEW_ONLY}-"
-    found = sorted((path, int(path.name.removeprefix(base).removesuffix(".csv"))) for path in (root / "published").glob(f"{base}*.csv") if path.name.removeprefix(base).removesuffix(".csv").isdigit())
+    bases = [f"{document['document_id']}.r{document['revision']}.zephyr-scale.{part}-" for part in (NEW_ONLY, NEW_ONLY_BEFORE)]
+    found = sorted((path, int(count)) for base in bases for path in (root / "published").glob(f"{base}*.csv") if (count := path.name.removeprefix(base).removesuffix(".csv")).isdigit())
     if len(found) != 1:  # none, or a cut run and its repeat: which one is the latest is no knowledge
         return None, 0
     path, count = found[0]

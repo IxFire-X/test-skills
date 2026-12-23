@@ -16,6 +16,7 @@ import functools
 import hashlib
 import itertools
 import json
+import os
 import re
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
@@ -2043,7 +2044,9 @@ def generator_labels(root: Path, attempt_id: str) -> list[str]:
 
 REQUIREMENTS_SHOWN = 10  # the requirements the report names to the human; the rest is counted
 CASES_SHOWN = 40  # the numbers of cases the report names to the human, as ranges; the rest is counted
-NEW_ONLY = "только-новые"  # the part of the name of the second CSV of a repeat: the cases written anew, and no other
+# the part of the name of the second CSV of a repeat (the cases written anew, and no other): short, so its file by the template fits under ``confined_output.LONGEST_BELOW_ROOT``
+NEW_ONLY = "новые"
+NEW_ONLY_BEFORE = "только-новые"  # the part before v0.11: a run made then has its file under it
 
 
 def cases_said(count: int) -> str:
@@ -2142,9 +2145,15 @@ def new_case_ids(document: Mapping[str, Any], listed: Collection[tuple[str, str]
     return [case["case_id"] for case in document["test_cases"] if (case["case_id"], case_digest(case)) not in listed]
 
 
-def new_only_name(document: Mapping[str, Any], count: int) -> str:
+def new_only_name(document: Mapping[str, Any], count: int, part: str = NEW_ONLY) -> str:
     """The name of the second CSV: beside the CSV of the set, the cases written anew, *count* of them."""
-    return f"{document['document_id']}.r{document['revision']}.zephyr-scale.{NEW_ONLY}-{count}.csv"
+    return f"{document['document_id']}.r{document['revision']}.zephyr-scale.{part}-{count}.csv"
+
+
+def new_only_path(folder: Path, document: Mapping[str, Any], count: int) -> Path:
+    """The second CSV of *count* cases in *folder*: under the name of a run made before v0.11 where something lies under it, else under today's name."""
+    before = folder / new_only_name(document, count, NEW_ONLY_BEFORE)
+    return before if os.path.lexists(before) else folder / new_only_name(document, count)
 
 
 def new_only_csv(document: Mapping[str, Any], ids: Sequence[str], profile: str, naming: tuple[str, str] | None) -> bytes:
@@ -2265,7 +2274,7 @@ def write_new_only_bound(root: Path, attempt_id: str, effective: Mapping[str, An
     ids = written_anew(root, attempt_id, effective)
     if not ids:
         return None
-    target = published_dir(root) / new_only_name(effective, len(ids))
+    target = new_only_path(published_dir(root), effective, len(ids))
     data = new_only_csv(effective, ids, profile, naming)
     create_confined_bytes_exclusive(project_of(root), root, target, data)
     return target, "sha256:" + hashlib.sha256(data).hexdigest()
@@ -2365,6 +2374,7 @@ def _set_facts(root: Path, accepted: Mapping[str, Any], numbers: Mapping[str, in
     name, full = new_only_name(accepted, anew), f"{accepted['document_id']}.r{accepted['revision']}.zephyr-scale.csv"
     try:
         folder = published_dir(root)
+        name = new_only_path(folder, accepted, anew).name
         lies, there = anew > 0 and (folder / name).is_file(), (folder / full).is_file()
     except OSError:
         lies = there = False
