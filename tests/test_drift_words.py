@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
@@ -11,7 +10,7 @@ from tests.helpers import prepare_stage
 from tests.helpers_mode_b import autotest_run, finish_project
 from tests.helpers_project import CSV, csv_project, python_project
 from tests.helpers_review import open_review
-from tests.helpers_run import csv_scan, generated_run, shared_generator_run, stage_call as call, write_slot as put
+from tests.helpers_run import csv_scan, generated_run, shared_generator_run, stage_call as call
 from tests.test_advice_works import _do
 from tests.test_one_command import _pipeline
 from tools import run_pipeline

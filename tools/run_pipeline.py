@@ -248,8 +248,8 @@ def _status_drift(project: Path, root: Path, manifest: Mapping[str, Any], attemp
 def _drift_code(root: Path, state: Mapping[str, Any], attempt_id: str, changed: Sequence[str]) -> str:
     """The one code of a project that changed since the scan, by the files that changed: a file of the context is what ``prepare`` and ``submit`` refuse with, the CSV of an
     import is theirs too; of any other file, the code of ``materialize``."""
-    from tools.cases_import import cases_path
-    from tools.model_records import read_context_selection
+    from tools.cases_import import cases_path  # asked of an open run with a drift only
+    from tools.model_records import read_context_selection  # the same
 
     paths = {str(item).replace("\\", "/") for item in changed}
     try:
