@@ -63,6 +63,27 @@ def _copies(project: Path, root: Path) -> list[Path]:
     return copies
 
 
+def _size(project: Path, root: Path, files: list[Path]) -> tuple[dict[str, Any], bool]:
+    """The input of the check against the budget of a step and the window of the model, measured and recorded as the other model steps are
+    (``step_size.measure``, ``step-sizes.jsonl``): over either, a warning before the model works — never a stop.  ``(the budget of the answer, over the window)``."""
+    from tools import step_size
+    from tools.batch_assembly import WINDOW_SHARE  # the share of the window that leaves room for the answer
+    from tools.fixes import human_for
+
+    state = derive_state(root)
+    limits, _note = step_size.run_limits(project, root, state, str(state["attempts"][-1]["attempt_id"]))  # the limits the run froze
+    report = step_size.measure(project, [*files, ROLE_FILE], budget=step_size.step_budget(project, limits), limits=limits)
+    window = step_size.step_window(project, limits)
+    if step_size.recorded_step(root, STEP) is None:  # a repeat of prepare adds no row
+        step_size.record(project, root.name, STEP, {**report, "window_bytes": window})
+    total, over = report["bytes"], bool(window) and report["bytes"] > int(window * WINDOW_SHARE)
+    if report["fits"] and not over:
+        return {"bytes": total, "budget_bytes": report["budget_bytes"], "fits": True, "hint": None}, False
+    limit = f"окна модели ({window} Б, limits.step_window_bytes)" if over else f"бюджета шага ({report['budget_bytes']} Б, limits.step_input_bytes)"
+    return {"bytes": total, "budget_bytes": report["budget_bytes"], "fits": False, "human": human_for("STEP_OVER_WINDOW" if over else step_size.OVER_BUDGET, "check"),
+            "hint": f"вход проверки {total} Б велик для {limit}: проверять по частям — документ по разделам (--docs путь#раздел) или выгрузка с меньшим числом кейсов"}, over
+
+
 def ask(root: Path, step: Mapping[str, Any]) -> dict[str, Any]:
     """What the model reads for the check of cases and what it answers; the copies are written while the step waits for its answer."""
     from tools import cases_import
@@ -82,8 +103,12 @@ def ask(root: Path, step: Mapping[str, Any]) -> dict[str, Any]:
                 error.fix = "CSV изменился после scan; новая проверка того же набора: " + scan_command(project, request, extra=("--new-run",))
             raise
         documents = _copies(project, root)
-    return {"read": {"cases": str(cases_import.cases_view(root)), "documents": [str(path) for path in documents], "role_files": [str(ROLE_FILE)]},
-            "for_human": "Выполни задание из role_files по файлам из read, запиши ответ JSON в answer_slot и сделай submit этой стадии."}
+    asked = {"read": {"cases": str(cases_import.cases_view(root)), "documents": [str(path) for path in documents], "role_files": [str(ROLE_FILE)]}}
+    if not step["done"]:
+        asked["budget"], over = _size(project, root, [cases_import.cases_view(root), *documents])
+        if over:  # over the window the answer may be cut short: the person hears it before the model works
+            asked["for_human"] = asked["budget"]["human"]
+    return asked
 
 
 def _page(value: Any) -> str:

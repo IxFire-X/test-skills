@@ -636,6 +636,7 @@ _OVER_BUDGET_NARROWER = _OVER_BUDGET_HEAD + "в следующий раз суз
 OVER_BUDGET_REASONS: tuple[tuple[str, str | None, str | None], ...] = (
     ("context-marker", None, _OVER_BUDGET_NARROWER), ("tc-generator", None, _OVER_BUDGET_NARROWER),
     ("tc-reviewer", None, _OVER_BUDGET_FEWER), ("tc-to-autotest", None, _OVER_BUDGET_FEWER), ("autotest-reviewer", None, _OVER_BUDGET_FEWER),
+    ("check", None, _OVER_BUDGET_HEAD + "в следующий раз проверяйте по частям: один раздел документа за раз."),
 )
 
 # STEP_OVER_WINDOW of a review (C5): the stage is left without an answer by the command the fix names — the review of the cases by ``submit --abort`` and ``finish``, the review of the
@@ -650,6 +651,8 @@ WINDOW_REASONS: tuple[tuple[str, str | None, str | None], ...] = (
      _WINDOW_HUMAN + "Кейсы, написанные в этом прогоне, без ревью не выйдут."),
     ("autotest-reviewer", "ревью автотестов этого набора не вести: закрой прогон `python -m tools.run_pipeline finish --project <проект> --run <id прогона> --abandon STAGE_RETRY_EXHAUSTED`; " + _WINDOW_NEW_RUN,
      _WINDOW_HUMAN + "Автотесты этого прогона без ревью не выйдут."),
+    ("check", None, "Документ и кейсы вместе не помещаются в окно модели: она может прочесть не всё, и замечания будут неполными. Можно начать заново по частям — "
+                    "назовите агенту один раздел документа."),
 )
 
 # the codes with several causes, each with the table of its causes: a refusal of an OpenSpec change, a refused CSV, a document the inventory leaves out, a step over the budget
