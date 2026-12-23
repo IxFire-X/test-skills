@@ -5,13 +5,15 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import re
 import shlex
 from pathlib import Path
 
 import pytest
 
+from tests.helpers_project import python_project
 from tests.helpers_review import candidate_file, open_review, review_events, select_verdict
-from tests.helpers_run import generated_run, put_json, write_review_answer
+from tests.helpers_run import generated_run, generator_run, paused_run, put_json, write_review_answer, write_slot
 from tests.test_p4_ingest import _human_run, _materialize, _project as _build_project
 from tools import api, run_pipeline
 
@@ -20,8 +22,12 @@ def _cli(module, *argv: str) -> tuple[int, dict]:
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         code = module.main([str(part) for part in argv])
-    printed = out.getvalue()
-    return code, json.loads(printed[printed.index("{"):])
+    printed, decoder, found = out.getvalue(), json.JSONDecoder(), None
+    at = printed.find("{")
+    while at >= 0:  # the last object a command prints is its answer
+        found, end = decoder.raw_decode(printed, at)
+        at = printed.find("{", end)
+    return code, found
 
 
 def _finish(run: dict) -> tuple[int, dict]:
@@ -105,3 +111,69 @@ def test_finish_after_materialize_sends_to_the_build_and_ingest_not_to_materiali
     assert taken["status"] == "ok", taken
     code, closed = _finish({"project": project, "run_root": run_root})
     assert closed["status"] == "ok", closed
+
+
+def _api(command: str, root: Path, stage: str, *flags: str) -> tuple[int, dict]:
+    return _cli(api, command, "--run-root", root, "--stage", stage, *flags)
+
+
+@pytest.mark.slow
+def test_a_second_decision_about_the_scope_does_not_end_the_run(tmp_path: Path) -> None:
+    root, _attempt_id, _baseline, _receipts = paused_run(tmp_path)
+    ids = sorted(set(re.findall(r"SREQ-[A-Za-z0-9._-]+", json.dumps(_api("prepare", root, "scope")[1], ensure_ascii=False))))
+    write_slot(root, "scope", {"decision": "continue"})
+    assert _api("submit", root, "scope")[0] == 0
+    write_slot(root, "scope", {"decision": "exclude", "excluded": ids[:1], "reason": "r"})
+
+    code, refused = _api("submit", root, "scope")
+
+    assert (code, refused["code"], refused["family"]) == (2, "SCOPE_DECISION_CONFLICT", "FOLLOW_NEXT"), refused
+    assert "прогон идёт" in refused["human"], refused["human"]
+    code, done = _do(refused["next"])
+    assert code == 0, done
+
+
+@pytest.mark.slow
+def test_an_unknown_step_is_named_no_other_than_the_one_next_runs(tmp_path: Path) -> None:
+    run = generator_run(tmp_path)
+
+    code, refused = _api("prepare", run["root"], "context-marker:nothing")
+
+    assert (code, refused["code"]) == (2, "STAGE_UNKNOWN"), refused
+    assert "context-marker:baseline" not in refused["message"] and "next.verb" not in refused["message"], refused["message"]  # a step the run does not wait for
+    code, done = _do(refused["next"])
+    assert code == 0, done
+
+
+@pytest.mark.slow
+def test_a_left_run_names_the_scan_that_starts_anew(tmp_path: Path) -> None:
+    project = python_project(tmp_path, runtime=False)
+    code, scanned = _cli(run_pipeline, "scan", "--project", project, "--profile", "cases-only-v1", "--module", "services/api", "--docs", "services/api/docs/feature.md")
+    assert code == 0 and scanned.get("state") == "marker", scanned
+    root = Path(scanned["run_root"])
+    code, left = _cli(run_pipeline, "finish", "--project", project, "--run", root.name, "--abandon", "LEFT_BEFORE_REVIEW")
+    assert code == 0, left
+
+    code, refused = _api("prepare", root, "context-marker:baseline")
+
+    assert (code, refused["code"]) == (2, "RUN_LEFT"), refused
+    assert "уже закрыт" in refused["human"] and " scan " in str(refused["next"]), refused
+    code, anew = _do(refused["next"])
+    assert code == 0 and anew["run_root"] != str(root), anew
+
+
+@pytest.mark.slow
+def test_a_review_under_the_label_of_the_writer_opens_under_another(tmp_path: Path) -> None:
+    run = generator_run(tmp_path)
+    for stage, value in zip(run["stages"], run["values"]):
+        assert _api("prepare", run["root"], stage, "--model-id", "m-1", "--invocation-id", "gen-1")[0] == 0
+        write_slot(run["root"], stage, {key: item for key, item in value.items() if key != "digest"})
+        assert _api("submit", run["root"], stage)[0] == 0
+    review = ("--model-id", "m-1", "--fresh-context", "yes", "--invocation-id")
+
+    code, refused = _api("prepare", run["root"], "tc-reviewer:canonical", *review, "gen-1")
+
+    assert (code, refused["code"]) == (2, "INDEPENDENCE_UNVERIFIED"), refused
+    assert "--invocation-id" in refused["fix"], refused["fix"]
+    code, opened = _api("prepare", run["root"], "tc-reviewer:canonical", *review, "reviewer-1")  # «отдельной сессией», под своим именем
+    assert code == 0, opened
