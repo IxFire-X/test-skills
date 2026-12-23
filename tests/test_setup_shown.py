@@ -119,6 +119,11 @@ def test_a_secret_named_by_its_neighbour_is_hidden(values: list[tuple[str, Any]]
     assert "значение скрыто" in _cell(document)
 
 
+def test_the_whole_addition_is_read_once_more() -> None:  # a token of a header under a key that names none: no leaf alone reads it
+    cell = _cell(_document(("proxy", "Bearer " + _BEARER)))
+    assert cell == LINE + " Данные подготовки скрыты: похоже на пароль.", ascii(cell)
+
+
 def test_the_other_values_stand_beside_a_hidden_one() -> None:
     assert _cell(_document(("username", "alice-7"), ("password", _WORD))) == LINE + ' Данные подготовки: username: "alice-7"; password: значение скрыто.'
 
