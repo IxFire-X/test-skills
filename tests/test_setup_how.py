@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import csv
 import io
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -13,6 +14,8 @@ from tests.test_request_block import _arg, _in
 from tests.test_setup_canon import with_setup
 from tools.case_projections import DEFAULT_PROFILE as PROFILE, render_html_preview_validated, render_markdown_validated, render_zephyr_csv_validated
 from tools.carry import new_only_csv
+from tools import orchestrate_test_case_revision as orchestrate
+from tools.publish_test_case_bundle import build_bundle
 
 LINE = "Записи созданы."
 SHOWN = {"setup_shown": True}
@@ -35,7 +38,7 @@ def _document(setup: list[dict[str, Any]], *capabilities: dict[str, Any], lines:
     document = with_setup()
     case = document["test_cases"][1]
     case["preconditions"], case["setup"] = list(lines), setup
-    document["operation_capabilities"] += capabilities
+    document["operation_capabilities"] = sorted([*document["operation_capabilities"], *capabilities], key=lambda item: item["capability_id"])
     return document
 
 
@@ -45,19 +48,21 @@ def _asks(document: dict[str, Any], *setup_numbers: int) -> None:
     names = [f"a{position}" for position in range(len(setup_numbers))]
     step["operation"] = {"kind": "http", "binding_profile": "http-binding-v1", "method": "GET", "path": "/x/" + "/".join("{" + name + "}" for name in names),
                          "base_url_source": {"kind": "environment", "name": "URL", "provenance": ["README"]}}
-    step["inputs"] = [_in(position, {"location": "path", "name": name}, {"kind": "setup_output", "setup_id": f"SETUP-B1-002-{number:02d}", "output_id": "appointment_id"}, "integer")
-                      for position, (name, number) in enumerate(zip(names, setup_numbers), 1)]
+    step["inputs"] = [{**_in(position, {"location": "path", "name": name}, {"kind": "setup_output", "setup_id": f"SETUP-B1-002-{number:02d}", "output_id": "appointment_id"}, "integer"),
+                       "input_id": f"INPUT-B1-002-01-{position}"} for position, (name, number) in enumerate(zip(names, setup_numbers), 1)]
 
 
 def _md(document: dict[str, Any], extras: dict[str, Any] = SHOWN) -> str:
-    return render_markdown_validated(document, PROFILE, extras).payload.decode("utf-8")
+    """Case 2 of the ``.md``: the other cases of the example have project actions of their own."""
+    return render_markdown_validated(document, PROFILE, extras).payload.decode("utf-8").split("\n## ТК-2. ")[1].split("\n## ")[0]
 
 
 def _rows(document: dict[str, Any], **marks: bool) -> list[dict[str, str]]:
-    """The rows of case 2 of the CSV."""
+    """The rows of case 2 of the CSV alone."""
     data = render_zephyr_csv_validated(document, PROFILE, None, **{"setup_shown": True, **marks}).payload.decode("utf-8-sig")
     rows = list(csv.DictReader(io.StringIO(data, newline="")))
-    return rows[[number for number, row in enumerate(rows) if row["Name"]][1]:]
+    starts = [number for number, row in enumerate(rows) if row["Name"]]
+    return rows[starts[1]:starts[2]]
 
 
 def _cell(document: dict[str, Any]) -> str:
@@ -89,7 +94,7 @@ def test_one_record_keeps_its_words() -> None:
 def test_a_project_action_says_how_it_is_done() -> None:
     document = _document([_prepare(1, "book", "appointment_id")], _capability("book", BOOK))
     line = LINE + f" Как подготовить: book: {BOOK}."
-    assert _cell(document) == line and "Как подготовить: book: POST /appointments; appointment\\_id" in _md(document)
+    assert _cell(document) == line and f"Как подготовить: book: {BOOK}." in _md(document)
 
 
 def test_a_line_without_a_full_stop_gets_one_before_how() -> None:
@@ -154,11 +159,11 @@ def test_a_step_whose_words_name_no_request_says_how() -> None:
     document = _counting("Подсчитать записи")
     how = "Как выполнить: count: подсчёт в хранилище."
     assert _rows(document)[0]["Test Script (Step-by-Step) - Test Data"] == "user_id из шага\n\n" + how
-    assert how.replace("_", "\\_") in _md(document)
+    assert how in _md(document)
 
 
 def test_a_step_that_names_its_request_takes_none() -> None:
-    assert "Как выполнить" not in _md(_counting("Отправить GET /items/"))
+    assert "Как выполнить: count" not in _md(_counting("Отправить GET /items/"))
 
 
 def test_mode_b_and_an_old_set_keep_their_words() -> None:
@@ -184,3 +189,13 @@ def test_the_second_file_of_mode_b_says_nothing_new() -> None:
     ids = [case["case_id"] for case in document["test_cases"]]
     assert "Как подготовить" in new_only_csv(document, ids, PROFILE, None, True).decode("utf-8-sig")
     assert "Как подготовить" not in new_only_csv(document, ids, PROFILE, None, True, mode_b=True).decode("utf-8-sig")
+
+
+@pytest.mark.parametrize("mode_b", [False, True])
+def test_the_file_a_receipt_names_is_rebuilt_by_its_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode_b: bool) -> None:
+    monkeypatch.setattr(orchestrate, "restored_tail", lambda run_root, attempt_id: b"")  # no run here: nothing of a person to restore
+    document = with_setup()  # a set the check accepts; its setup is a project action of the example
+    receipt = {"csv_profile": PROFILE, "setup_shown": True, **({"mode_b": True} if mode_b else {})}
+    built = build_bundle(document, PROFILE, mode_b=mode_b, setup_shown=True).csv_bytes
+    assert ("Как подготовить" in built.decode("utf-8-sig")) is not mode_b
+    assert orchestrate.published_csv_of(tmp_path, "attempt-1", document, receipt) == built

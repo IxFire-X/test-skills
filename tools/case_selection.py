@@ -62,6 +62,10 @@ class Published(NamedTuple):
     def setup_shown(self) -> bool:
         return self.receipt.get("setup_shown") is True
 
+    @property
+    def mode_b(self) -> bool:
+        return self.receipt.get("mode_b") is True
+
 
 def _read(project: Path, root: Path, path: Path) -> bytes | None:
     """The bytes of the regular file *path* of the run; ``None`` where there is none, and where it is a link or cannot be read."""
@@ -155,10 +159,11 @@ def derive(published: Published, removed: Sequence[str]) -> tuple[bytes, bytes |
 
     profile = published.receipt["csv_profile"]
     rows = dropped_rows(published.root, published.attempt_id, published.document, removed)
-    data = (build_bundle(_of_choice(published.document, removed), profile, naming=published.naming, setup_shown=published.setup_shown).csv_bytes
+    data = (build_bundle(_of_choice(published.document, removed), profile, naming=published.naming, setup_shown=published.setup_shown,
+                         mode_b=published.mode_b).csv_bytes
             + restored_tail(published.root, published.attempt_id) + restored_csv([row for _case, row in rows]))
     anew = [case_id for case_id in _written_anew(published) if case_id not in set(removed)]
-    new = new_only_csv(published.document, anew, profile, published.naming, published.setup_shown) if anew else None
+    new = new_only_csv(published.document, anew, profile, published.naming, published.setup_shown, mode_b=published.mode_b) if anew else None
     return data, new, rows
 
 

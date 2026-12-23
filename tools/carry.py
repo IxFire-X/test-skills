@@ -2174,11 +2174,11 @@ def new_only_path(folder: Path, document: Mapping[str, Any], count: int) -> Path
     return before if os.path.lexists(before) else folder / new_only_name(document, count)
 
 
-def new_only_csv(document: Mapping[str, Any], ids: Sequence[str], profile: str, naming: tuple[str, str] | None, setup_shown: bool = False) -> bytes:
+def new_only_csv(document: Mapping[str, Any], ids: Sequence[str], profile: str, naming: tuple[str, str] | None, setup_shown: bool = False, *, mode_b: bool = False) -> bytes:
     """The CSV of *document* with the cases *ids* alone, as the CSV of the set renders them."""
     from tools.case_projections import render_zephyr_csv_validated  # the files of a set are above this module: up the layers only inside a function
 
-    return render_zephyr_csv_validated({**document, "test_cases": [case for case in document["test_cases"] if case["case_id"] in set(ids)]}, profile, naming, setup_shown=setup_shown).payload
+    return render_zephyr_csv_validated({**document, "test_cases": [case for case in document["test_cases"] if case["case_id"] in set(ids)]}, profile, naming, setup_shown=setup_shown, mode_b=mode_b).payload
 
 
 def _receipt_on_disk(root: Path, attempt_id: str) -> bool:
@@ -2292,8 +2292,10 @@ def write_new_only_bound(root: Path, attempt_id: str, effective: Mapping[str, An
     ids = written_anew(root, attempt_id, effective)
     if not ids:
         return None
+    from tools.orchestrate_test_case_revision import _mode_b  # the same
+
     target = new_only_path(published_dir(root), effective, len(ids))
-    data = new_only_csv(effective, ids, profile, naming, setup_shown)
+    data = new_only_csv(effective, ids, profile, naming, setup_shown, mode_b=_mode_b(root, attempt_id))
     create_confined_bytes_exclusive(project_of(root), root, target, data)
     return target, "sha256:" + hashlib.sha256(data).hexdigest()
 

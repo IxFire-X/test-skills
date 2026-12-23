@@ -592,8 +592,8 @@ def _held(key: str, value: Any, words: str, keys: tuple[str, ...], depth: int) -
     return [[*pieces, (")", 0, -1)], *uncounted]
 
 
-def _within(pieces: list[_Piece]) -> str:
-    """The pieces that fit ``_ADDED_LIMIT``, the brackets closed, and the count of the values left out."""
+def _within(pieces: list[_Piece], words: tuple[str, str, str] = ("значение", "значения", "значений")) -> str:
+    """The pieces that fit ``_ADDED_LIMIT``, the brackets closed, and the count of the values left out (*words*: what is counted)."""
     kept: list[str] = []
     size, unclosed, left, full = 0, 0, 0, False
     for text, held, opened in pieces:
@@ -606,7 +606,7 @@ def _within(pieces: list[_Piece]) -> str:
     body = "".join(kept) + ")" * max(unclosed, 0)
     if not left:
         return body
-    word = "значение" if left % 10 == 1 and left % 100 != 11 else "значения" if left % 10 in (2, 3, 4) and left % 100 not in (12, 13, 14) else "значений"
+    word = words[0] if left % 10 == 1 and left % 100 != 11 else words[1] if left % 10 in (2, 3, 4) and left % 100 not in (12, 13, 14) else words[2]
     return f"{body} … ещё {left} {word}".lstrip()
 
 
@@ -626,6 +626,88 @@ def _setup_data(case: dict[str, Any]) -> dict[str, str]:
         for name, value in given:
             found.setdefault(lines[index], []).extend(_held(name, value, words, _under(name, (), named), 0))
     return {line: _within(_joined(parts, "; ")) for line, parts in found.items() if parts}
+
+
+# --- how to do what only a project action does: the words of its capability ---------------------------------------------------
+
+_HOW_HEAD = "Как подготовить"
+_STEP_HOW_HEAD = "Как выполнить"
+_HOW_LIMIT = 300  # the words of one action
+_CODE_FILE = (r"(?:[\w.-]+/)*[\w.-]+\.(?:java|kt|py|ts|tsx|js|jsx|cs|go|rs|rb|php|scala|sql|ya?ml|json|xml|md|properties|toml|gradle|feature)\b"
+              r"(?::\d+(?:-\d+)?(?:,\s*\d+(?:-\d+)?)*)?")
+_CODE_FILES = rf"(?<![\w/.-]){_CODE_FILE}(?:(?:,\s*|\s+и\s+){_CODE_FILE})*"
+_REF_ASIDE = re.compile(rf"\s*\(\s*{_CODE_FILES}\s*\)|\s+как в {_CODE_FILES}")  # «(src/x.py:5-9)», «как в tests/conftest.py:90»
+_REF_AHEAD = re.compile(rf"^{_CODE_FILES}\s*(?:—\s*|:\s+|$)")  # «File.java:33-37 — words», or the whole piece
+_REF_BEHIND = re.compile(rf"\s*—\s*{_CODE_FILES}\.?$")  # «words — File.java:33»
+_NAMES_ONLY = re.compile(r"[A-Za-z_][\w.]*(?:,\s*[A-Za-z_][\w.]*)*")  # what is left of «openapi.yml: listPets, addPet»
+_SAYS_REQUEST = re.compile(r"\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+/")
+
+
+def _without_code_refs(text: str) -> str:
+    """*text* without the places of the code it was read from: a tester has no code.  A place inside a sentence stays, the sentence needs it."""
+    kept: list[str] = []
+    for piece in _REF_ASIDE.sub("", text).split("; "):
+        rest = _REF_BEHIND.sub("", _REF_AHEAD.sub("", piece.strip()))
+        if rest and not (rest != piece.strip() and _NAMES_ONLY.fullmatch(rest)):
+            kept.append(rest)
+    return "; ".join(kept)
+
+
+def _how(capability: Mapping[str, Any]) -> str:
+    """The words of one project action for a tester; nothing where its provenance only points at the code."""
+    from tools.cases_import import hide_text  # the module reads the CSV this one writes: an import at the top would be a cycle
+
+    said = "; ".join(filter(None, (_without_code_refs(" ".join(visible(item).split())) for item in capability["provenance"])))
+    if not said:
+        return ""
+    said = hide_text(said)  # a password alone is hidden, the words around it stay; before the cut: no half of it is left
+    return said.rstrip(".") if len(said) <= _HOW_LIMIT else said[:_HOW_LIMIT] + "…"
+
+
+def _how_line(head: str, items: list[str]) -> str:
+    """One line of the actions that fit, a password nowhere in it."""
+    body = _within(_joined([[(item, 1, 0)] for item in items], "; "), ("действие", "действия", "действий"))
+    line = f"{head}: {body}" + ("" if body.endswith("…") else ".")
+    return f"{head} скрыто: похоже на пароль." if quoted_line_rule("", line) is not None else line
+
+
+def _how_to(case: dict[str, Any], capabilities: Mapping[str, Mapping[str, Any]]) -> tuple[dict[str, str], dict[str, str]]:
+    """``(precondition line -> how its setups are done, step -> how it is done)`` for the project actions of *case*: a setup in the order it runs, a step
+    where its own words name no request; an action is described once in a case."""
+    lines, described = case["preconditions"], set()
+    numbers = _record_numbers(case)
+    found: dict[str, list[str]] = {}
+    for setup in sorted(case.get("setup") or [], key=lambda item: (item["precondition_index"], item["display_order"])):
+        operation, index = setup["operation"], setup["precondition_index"]
+        if operation["kind"] != "project_action" or index >= len(lines):
+            continue
+        capability = capabilities[operation["capability_id"]]
+        which = ", ".join(f"{name} {number} из {total}" for (setup_id, name), (number, total) in numbers.items() if setup_id == setup["setup_id"])
+        label = capability["action"] + (f" ({which})" if which else "")
+        if operation["capability_id"] in described:
+            if which:  # the record is still named, the action is not said again
+                found.setdefault(lines[index], []).append(f"{label} — так же")
+            continue
+        words = _how(capability)
+        if words:
+            described.add(operation["capability_id"])
+            found.setdefault(lines[index], []).append(f"{label}: {words}")
+    steps: dict[str, str] = {}
+    for step in case["steps"]:
+        operation = step["operation"]
+        if operation is None or operation["kind"] != "project_action" or operation["capability_id"] in described or _is_request(step) or _SAYS_REQUEST.search(f"{step['action']} {step['test_data']}"):
+            continue
+        capability = capabilities[operation["capability_id"]]
+        words = _how(capability)
+        if words:
+            described.add(operation["capability_id"])
+            steps[step["step_id"]] = _how_line(_STEP_HOW_HEAD, [f"{capability['action']}: {words}"])
+    return {line: _how_line(_HOW_HEAD, items) for line, items in found.items()}, steps
+
+
+def _after(text: str, how: str) -> str:
+    """*how* as it follows *text*, a sentence of its own."""
+    return ("" if text.rstrip().endswith((".", "!", "?", ":", "…")) else ".") + " " + how
 
 
 def _data_tails(cases: list[dict[str, Any]]) -> dict[str, str]:
@@ -718,11 +800,28 @@ def _literal_url_value(value: Any) -> str:
     return str(value)
 
 
-def _orders(case: dict[str, Any]) -> dict[str, int]:
+def _record_numbers(case: dict[str, Any]) -> dict[tuple[str, str], tuple[int, int]]:
+    """``(setup, output) -> (number, of how many)`` where two or more setups of one precondition give an output of one name (two records booked
+    for one line), numbered in the order the setups run; an output its name alone tells takes none."""
+    given: dict[tuple[int, str], list[str]] = {}
+    for item in sorted(case.get("setup") or [], key=lambda row: row["display_order"]):
+        for output in item["outputs"]:
+            given.setdefault((item["precondition_index"], output["output_id"]), []).append(item["setup_id"])
+    return {(setup_id, name): (number, len(ids)) for (_line, name), ids in given.items() if len(ids) > 1 for number, setup_id in enumerate(ids, 1)}
+
+
+def _orders(case: dict[str, Any], *, numbered: bool = False) -> dict[Any, Any]:
     """``id -> number`` of the case for the text a tester reads: a step by its display order, a setup (canonical 1.2.0) by the number of the
-    precondition line it prepares (from 1) — the ids never collide (``STEP-…``, ``SETUP-…``)."""
+    precondition line it prepares (from 1) — the ids never collide (``STEP-…``, ``SETUP-…``).  *numbered*: the records of ``_record_numbers`` too."""
     return {**{step["step_id"]: step["display_order"] for step in case["steps"]},
-            **{item["setup_id"]: item["precondition_index"] + 1 for item in case.get("setup") or []}}
+            **{item["setup_id"]: item["precondition_index"] + 1 for item in case.get("setup") or []},
+            **(_record_numbers(case) if numbered else {})}
+
+
+def _record(source: dict[str, Any], display_orders: dict[Any, Any] | None) -> str:
+    """The output of a setup as a text names it: « appointment_id 1 из 2,» where the name alone does not say which record."""
+    found = (display_orders or {}).get((source["setup_id"], source["output_id"]))
+    return source["output_id"] if found is None else f"{source['output_id']} {found[0]} из {found[1]},"
 
 
 def _setup_origin(source: dict[str, Any], display_orders: dict[str, int] | None) -> str:
@@ -742,7 +841,7 @@ def _url_placeholder(source: dict[str, Any], display_orders: dict[str, int] | No
     if kind == "environment":
         return f"<переменная окружения {source['name']}>"
     if kind == "setup_output":
-        return f"<{source['output_id']} из {_setup_origin(source, display_orders)}>"
+        return f"<{_record(source, display_orders)} из {_setup_origin(source, display_orders)}>"
     return f"<{source['safe_label']}>" if kind == "secret_handle" else f"<{kind}>"  # a kind no branch knows: its name, never a KeyError
 
 
@@ -837,7 +936,10 @@ def _variable(source: dict[str, Any], display_orders: dict[str, int], setups: di
     if kind == "step_output":
         name, line, tail = source["output_id"], f"{source['output_id']} из ответа шага {display_orders[source['step_id']]}", f"шаг{display_orders[source['step_id']]}"
     elif kind == "setup_output":
-        name, line, tail = source["output_id"], f"{source['output_id']} из подготовки к предусловию {setups[source['setup_id']] + 1}", f"подготовка{setups[source['setup_id']] + 1}"
+        name, line, tail = source["output_id"], f"{_record(source, display_orders)} из подготовки к предусловию {setups[source['setup_id']] + 1}", f"подготовка{setups[source['setup_id']] + 1}"
+        found = display_orders.get((source["setup_id"], name))
+        if found is not None:  # two records of one name are two variables
+            name, tail = f"{name}_{found[0]}", f"{tail}_{found[0]}"
     elif kind == "environment":
         name, line = source["name"], f"переменная окружения {source['name']}"
     elif kind == "fixture":
@@ -1157,6 +1259,10 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
     shown = _grouped_cases(document, (extras or {}).get("labels")) if current else [(case, None, []) for case in document["test_cases"]]
     shown = [_md_group(view, group, rows) if group else (view, group, rows) for view, group, rows in shown]
     added = [_data_tails(group["cases"] if group else [case]) if current and (extras or {}).get("setup_shown") else {} for case, group, _rows in shown]
+    by_hand = current and bool((extras or {}).get("setup_shown")) and not (extras or {}).get("setup_by_autotest")  # in mode B the autotest prepares
+    capabilities = {item["capability_id"]: item for item in document["operation_capabilities"]}
+    how = [_how_to(case, capabilities) if by_hand else ({}, {}) for case, _group, _rows in shown]
+    added = [{line: own.get(line, "") + (_after(line + own.get(line, ""), words[line]) if line in words else "") for line in {*own, *words}} for own, (words, _steps) in zip(added, how)]
     facts, common = _facts(shown, extras), _common_preconditions(shown) if current else []
     common = [line for line in common if len({own.get(line, "") for own in added}) == 1]  # the block speaks for every case: its data too
     lines = [
@@ -1194,8 +1300,7 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
             lines.extend(["", "**Шаги:**", "", "| № | Действие | Тестовые данные / запрос | Ожидаемый результат |", "|---|---|---|---|"])
         else:
             lines.extend(["", "**Шаги:**"])
-        display_orders = _orders(case)
-        capabilities = {item["capability_id"]: item for item in document["operation_capabilities"]}
+        display_orders = _orders(case, numbered=by_hand)
         for step_number, step in enumerate(case["steps"], 1):
             if profile == _PROFILE_V1:
                 expectations = "<br>".join(escape_inline(item["text"]) for item in step["expectations"])
@@ -1213,7 +1318,8 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
                 else:
                     lines.extend([
                         "", f"### Шаг {step_number}", "", esc(_human_action(step, display_orders)) if current else step["action"], "",
-                        f"**{_data_label([step]) if current else 'Тестовые данные / запрос'}**", "", *_markdown_human_blocks(data, literal=current, escape=esc), "",
+                        f"**{_data_label([step]) if current else 'Тестовые данные / запрос'}**", "", *_markdown_human_blocks(data, literal=current, escape=esc),
+                        *(["", esc(how[case_number - 1][1][step["step_id"]])] if step["step_id"] in how[case_number - 1][1] else []), "",
                         "**Ожидаемый результат**", "", *_markdown_human_blocks(expected.replace(SLOT, EXPECTED_SLOT) if current and group else expected, literal=current, escape=esc),
                     ])
         if group:
@@ -1269,7 +1375,7 @@ def _input_source(source: dict[str, Any], display_orders: dict[str, int]) -> str
     if kind == "environment":
         return "env:" + source["name"]
     if kind == "setup_output":
-        return f"{source['output_id']}, полученный в {_setup_origin(source, display_orders).replace('подготовки', 'подготовке', 1)}"
+        return f"{_record(source, display_orders).rstrip(',')}, полученный в {_setup_origin(source, display_orders).replace('подготовки', 'подготовке', 1)}"
     return "secret:" + source["safe_label"] if kind == "secret_handle" else str(kind)
 
 
@@ -1300,7 +1406,7 @@ def _assertion_value(value: dict[str, Any], display_orders: dict[str, int]) -> s
     if kind == "step_output":
         return f"{value['output_id']}, полученный на шаге {display_orders[value['step_id']]}"
     if kind == "setup_output":
-        return f"{value['output_id']}, полученный в {_setup_origin(value, display_orders).replace('подготовки', 'подготовке', 1)}"
+        return f"{_record(value, display_orders).rstrip(',')}, полученный в {_setup_origin(value, display_orders).replace('подготовки', 'подготовке', 1)}"
     if kind in {"fixture", "environment"}:
         return kind + ":" + value["name"]
     if kind == "secret_handle":
@@ -1532,15 +1638,17 @@ def _case_of_v7(case: dict[str, Any], naming: tuple[str, str] | None, codes, war
     return shown
 
 
-def _with_data(case: dict[str, Any]) -> dict[str, Any]:
+def _with_data(case: dict[str, Any], how: Mapping[str, str]) -> dict[str, Any]:
     """The case as its CSV shows its preconditions: each followed by the data of its setup; a case with a Key of Zephyr is the person's and keeps them."""
     if case["management"]["external_keys"].get("zephyr_scale"):
         return case
     tails = _data_tails([case])
-    return {**case, "preconditions": [line + tails.get(line, "") for line in case["preconditions"]]}
+    shown = [line + tails.get(line, "") for line in case["preconditions"]]
+    return {**case, "preconditions": [text + (_after(text, how[line]) if line in how else "") for line, text in zip(case["preconditions"], shown)]}
 
 
-def _render_zephyr_csv_validated(document: dict[str, Any], profile: str = _PROFILE, naming: tuple[str, str] | None = None, *, setup_shown: bool = False) -> Projection:
+def _render_zephyr_csv_validated(document: dict[str, Any], profile: str = _PROFILE, naming: tuple[str, str] | None = None, *, setup_shown: bool = False,
+                                 mode_b: bool = False) -> Projection:
     """Render the fixed CSV profile after the public facade has validated input.  *setup_shown*: the set says in its receipt that its files show the data of a setup."""
     if naming is not None and profile != _PROFILE_V7:
         raise ValueError(f"NAME_TEMPLATE_PROFILE: the name of a case is set by profile {_PROFILE_V7}, not by {profile}")
@@ -1550,10 +1658,12 @@ def _render_zephyr_csv_validated(document: dict[str, Any], profile: str = _PROFI
     numbers = _requirement_numbers(document) if profile == _PROFILE_V7 and setup_shown else None  # a set without the mark keeps the column it was published with
     for case in document["test_cases"]:
         warnings.extend(_custom_field_warnings(case))
-        display_orders = _orders(case)
         capabilities = {item["capability_id"]: item for item in document["operation_capabilities"]}
+        by_hand = setup_shown and not mode_b and not case["management"]["external_keys"].get("zephyr_scale")  # a case with a Key is the person's
+        preparing, doing = _how_to(case, capabilities) if by_hand else ({}, {})
+        display_orders = _orders(case, numbered=by_hand)
         shown = _case_of_v7(case, naming, codes, warnings, numbers) if profile == _PROFILE_V7 else case
-        metadata = _case_metadata(_with_data(shown) if setup_shown else shown, tidy=profile in _HUMAN_PROFILES)  # the older profiles keep their bytes: a receipt of theirs still has to verify
+        metadata = _case_metadata(_with_data(shown, preparing) if setup_shown else shown, tidy=profile in _HUMAN_PROFILES)  # the older profiles keep their bytes: a receipt of theirs still has to verify
         for step_index, step in enumerate(case["steps"]):
             record = metadata if step_index == 0 else [""] * 19
             if profile in _HUMAN_PROFILES:
@@ -1562,6 +1672,8 @@ def _render_zephyr_csv_validated(document: dict[str, Any], profile: str = _PROFI
                 expected = "\n\n".join(_expected_texts(step))
                 block = request_block(step, display_orders, case) if profile in _REQUEST_PROFILES else None
                 data = step["test_data"] if block is None else step["test_data"] + "\n\n" + block
+                if step["step_id"] in doing:
+                    data = data + "\n\n" + doing[step["step_id"]]
                 record = list(record) + [_human_action(step, display_orders), data, expected, "", ""]
                 records.append([_formula_safe(value) for value in record])
                 continue

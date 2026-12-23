@@ -121,7 +121,7 @@ def build_bundle(document: dict[str, Any], csv_profile: str = _PROFILE, *, _allo
     if setup_shown:
         extras = {**(extras or {}), "setup_shown": True}
     preview = _render_html_preview_validated(document, csv_profile, extras) if csv_profile in _CURRENT_PROFILES else _render_markdown_validated(document, csv_profile)
-    csv = _render_zephyr_csv_validated(document, csv_profile, naming, setup_shown=setup_shown)
+    csv = _render_zephyr_csv_validated(document, csv_profile, naming, setup_shown=setup_shown, mode_b=mode_b)
     markdown = _render_markdown_validated(document, csv_profile, extras).payload if csv_profile in _CURRENT_PROFILES else b""
     if partial is not None:
         warnings, preview, markdown = preview.warnings, _partial_html(preview.payload, partial), _partial_markdown(markdown, partial)

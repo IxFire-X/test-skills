@@ -549,7 +549,7 @@ def _second_import(root: Path, attempt_id: str, bundle_csv: Path, document: Mapp
     if "new_only_sha256" in receipt:
         same = not carry.new_only_changed(receipt, data)
     else:
-        same = data == carry.new_only_csv(document, ids, receipt["csv_profile"], None if not naming else (naming["template"], naming["system"]), receipt.get("setup_shown") is True)
+        same = data == carry.new_only_csv(document, ids, receipt["csv_profile"], None if not naming else (naming["template"], naming["system"]), receipt.get("setup_shown") is True, mode_b=receipt.get("mode_b") is True)
     if not same:
         return {"changed": name}
     new_cases = {**document, "test_cases": [case for case in document["test_cases"] if case["case_id"] in set(ids)]}
