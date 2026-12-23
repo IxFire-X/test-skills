@@ -484,6 +484,8 @@ def visible(text: str) -> str:
 _DATA_HEAD = "Данные подготовки"
 _SERVICE_NAMES = frozenset(("import_name", "var"))  # the name of a module and of a variable: they say nothing about the data
 _ANCHORS = ("name", "rule", "blueprint", "path")  # what tells whose values an item of a list holds
+_NAMING_KEYS = frozenset(("name", "key", "field", "header", "param", "parameter"))  # their word may say what the value beside them is…
+_VALUE_KEYS = frozenset(("value", "values", "val", "default", "content"))  # …of these
 _VALUE_LIMIT = 200  # as a literal in the view of the reviewer
 _ADDED_LIMIT = 1000  # the whole addition of a precondition line
 _DEPTH_LIMIT = 5
@@ -513,6 +515,16 @@ def _one_line(text: str) -> str:
 
 def _scalar(value: Any) -> str:
     return ("true" if value else "false") if isinstance(value, bool) else str(value)
+
+
+def _named(pairs: Iterable[tuple[str, Any]]) -> tuple[str, ...]:
+    """The words a neighbour says a value is of: «password» as the name of a pair whose value is beside it (a header, a parameter, a setting)."""
+    return tuple(item for key, item in pairs if str(key).lower() in _NAMING_KEYS and isinstance(item, str))
+
+
+def _under(key: str, way: tuple[str, ...], named: tuple[str, ...]) -> tuple[str, ...]:
+    """The keys a value under *key* is judged by: its way down and, for a value of a named pair, the name."""
+    return (*way, *named) if key.lower() in _VALUE_KEYS else way
 
 
 def _leaf_line(key: str, value: Any, keys: Sequence[str]) -> str:
@@ -550,9 +562,11 @@ def _held(key: str, value: Any, words: str, keys: tuple[str, ...], depth: int) -
     if depth > _DEPTH_LIMIT:  # the levels under the value itself
         return [[("", 1, 0)]]  # not opened: counted as one value more
     if isinstance(value, dict):
-        return [part for inner, item in value.items() for part in _held(str(inner), item, words, way, depth + 1)]
+        named = _named(value.items())
+        return [part for inner, item in value.items() for part in _held(str(inner), item, words, _under(str(inner), way, named), depth + 1)]
     if not any(isinstance(item, (dict, list)) for item in value):
-        missing = [part[0] for item in value for part in _held(key, item, words, way, depth + 1)]
+        first = (value[0],) if len(value) == 2 and isinstance(value[0], str) else ()  # a pair: its first word names the second
+        missing = [part[0] for number, item in enumerate(value) for part in _held(key, item, words, (*way, *first) if number else way, depth + 1)]
         head = f"{_one_line(key)}: "  # said once, before the first value
         bare = [(text.removeprefix(head), held, opened) for text, held, opened in missing]
         return [[(head + bare[0][0], bare[0][1], 0), *((", " + text, held, opened) for text, held, opened in bare[1:])]] if bare else []
@@ -604,12 +618,11 @@ def _setup_data(case: dict[str, Any]) -> dict[str, str]:
         index = operation["precondition_index"]
         if index >= len(lines) or _DATA_HEAD in lines[index]:
             continue
-        for item in operation["inputs"]:
-            source, target = item["source"], item["target"]
-            if source["kind"] != "literal" or target.get("sensitive"):
-                continue
-            name = str(target.get("name") or str(target.get("pointer") or target.get("location")).rstrip("/").split("/")[-1])
-            found.setdefault(lines[index], []).extend(_held(name, source["value"], words, (), 0))
+        given = [(str(target.get("name") or str(target.get("pointer") or target.get("location")).rstrip("/").split("/")[-1]), source["value"])
+                 for source, target in ((item["source"], item["target"]) for item in operation["inputs"]) if source["kind"] == "literal" and not target.get("sensitive")]
+        named = _named(given)
+        for name, value in given:
+            found.setdefault(lines[index], []).extend(_held(name, value, words, _under(name, (), named), 0))
     return {line: _within(_joined(parts, "; ")) for line, parts in found.items() if parts}
 
 
