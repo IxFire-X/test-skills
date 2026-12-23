@@ -1345,6 +1345,8 @@ def _scan_payload(project: Path, run_root: Path, args: Any, module: Mapping[str,
         **_skillsrc_defaults(project, module),
         **({"abandoned_runs": list(abandoned)} if abandoned else {}),
         **({"plan_notes": list(notes)} if (notes := getattr(args, "plan_notes", None)) else {}),
+        **({"human_summary": f"Проверяю ваш набор (кейсов: {args.cases_read}) по документу {', '.join(args.docs)}. Новых кейсов не пишу, ваш файл не меняю. Это займёт несколько минут."}
+           if getattr(args, "check", None) == "cases" else {}),
         **extra,
         reuse=reuse,
     )

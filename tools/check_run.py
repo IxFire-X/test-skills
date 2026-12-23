@@ -24,6 +24,7 @@ FAMILIES = {"cases": ("check",), "doc": ("context-marker",)}  # the stages ``pre
 STEP, SECOND_STEP = "check:cases", "check:second"  # the steps a check of cases asks the model; a check of a document is the marking, the step an ordinary run has too
 PAGE_LIMIT = 200_000
 ANSWER_FILE, SECOND_FILE, RESULT_FILE = "check-answer.json", "check-second.json", "check-result.json"
+PAGE_FILE = "check.html"
 PACK_NAME = "check-second-pack.json"  # what the second look reads, in doc-sections
 ANSWER_TEXT = "check-answer.txt"  # the page of the answer for the person: plain text, so no markup and no link of a model's answer is ever run by opening it
 ROLE_FILE = Path(__file__).resolve().parents[1] / "skills" / "orchestrate" / "references" / "audit.md"
@@ -93,6 +94,17 @@ def _write_text(project: Path, root: Path, page: str) -> int:
     text, hidden = check_page.readable(page)
     atomic_write_confined_bytes_at_root(project, root, root / ANSWER_TEXT, f"{check_page.ANSWER_HEAD}\n\n{text}\n".encode("utf-8"))
     return hidden
+
+
+def close_cases(root: Path, state: Mapping[str, Any], attempt_id: str, hidden: int) -> str:
+    """The page of a check of cases, written as the check is closed, and the words the person gets with it."""
+    view, project = review(root, state, attempt_id), project_of(root)
+    note = STALE if stale(root, state, attempt_id) else ""
+    atomic_write_confined_bytes_at_root(project, root, root / PAGE_FILE, check_page.page(view, note, hidden))
+    summary = view["summary"]
+    said = "Проверка готова: " + summary[0].lower() + summary[1:] if view["counted"] else "Проверка готова. " + summary
+    return " ".join([said, f"Откройте .pilot-runs/{root.name}/{PAGE_FILE} — на ней тексты документа, за пределы компании не отправляйте. Что из этого править, решаете вы.",
+                     "Это не приёмка: для Zephyr ничего не создано.", *view["notes"], *([note] if note else []), *([check_page.HIDDEN_LINES.format(hidden)] if hidden else [])])
 
 
 def restore_text(root: Path, state: Mapping[str, Any], attempt_id: str) -> tuple[str, int]:
@@ -218,6 +230,8 @@ def take(root: Path, value: Any, dry_run: bool) -> dict[str, Any]:
                                                 json.dumps(case_audit.pack(found, cases, documents), ensure_ascii=False, indent=1).encode("utf-8"))
         _bind(root, attempt_id, ANSWER_FILE, {"attempt_id": attempt_id, "page": page, "found": found}, CHECK_ANSWER_KIND, "check answer")
         _write_text(project, root, page)
+        if found["items"]:
+            return {"answered": True, "note": f"замечания перепроверяет свежий субагент: prepare --stage {SECOND_STEP} --fresh-context yes, ему read и answer_slot; субагента нет — сразу finish"}
     return {"answered": True}
 
 

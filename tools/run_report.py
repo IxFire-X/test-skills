@@ -3074,7 +3074,7 @@ def _check_page(root: Path, kind: str, attempt_id: str | None, state: Mapping[st
     view = check_run.review(root, state, str(attempt_id))
     said.update({"answer": f".pilot-runs/{root.name}/{check_run.ANSWER_TEXT}", "html": f".pilot-runs/{root.name}/check.html", **({"hidden": hidden} if hidden else {}),
                  "summary": view["summary"], "notes": view["notes"]})
-    return "check.html", check_page.page(view, check_run.STALE if stale else "", hidden), said
+    return check_run.PAGE_FILE, check_page.page(view, check_run.STALE if stale else "", hidden), said
 
 
 def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attempt_id: str | None, state: Mapping[str, Any], unclear: Sequence[Mapping[str, Any]],

@@ -11,7 +11,7 @@ import json
 import re
 from typing import Any, Mapping, Sequence
 
-from tools import call_trace, check_page, check_run, execution_gate
+from tools import call_trace, check_run, execution_gate
 from tools.fixes import envelope_human, family_of, fix_for
 from tools.digests import digest_bytes
 from tools.json_cli import JsonArgumentParser, emit_json, one_closure
@@ -285,6 +285,8 @@ def _refuse_check_flags(args: Any, kind: str) -> None:
     problem = ("--check cases идёт вместе с --cases и --docs" if kind == "cases" and not (cases and docs) else
                "--check doc идёт с --docs и без --cases" if kind == "doc" and (cases or not docs) else
                "у проверки один профиль, cases-only-v1: --profile local-pilot-v1 с --check не называют" if getattr(args, "profile", None) == PROFILE_LOCAL_PILOT else None)
+    if problem and kind == "cases" and cases and not docs:
+        problem += ". Человеку: «Кейсы я сравниваю с документом требований. Назовите файл с требованиями.»"
     if problem:
         raise HostStop("INVALID_ARGUMENT", problem, "проверка набора: scan --check cases --cases <выгрузка.csv> --docs <документ>; проверка документа: scan --check doc --docs <документ>")
 
@@ -603,9 +605,8 @@ def _finish_check(project: Path, root: Path, state: Mapping[str, Any], attempt_i
         raise HostStop("FINISH_FACT_UNDETERMINED", "проверка ещё не сделана: ответа её шага в прогоне нет",
                        _exact_fix("следующий шаг покажет python -m tools.run_pipeline status --project <project> --run <run_id>", project, root, attempt_id))
     hidden = check_run.restore_text(root, state, attempt_id)[1] if kind == "cases" else 0  # no «ready» without the file of the answer
-    sorted_out = check_run.review(root, state, attempt_id) if kind == "cases" else None
-    said = " ".join([check_run.SAID, *([sorted_out["summary"], *sorted_out["notes"]] if sorted_out else []), *([check_run.STALE] if check_run.stale(root, state, attempt_id) else []),
-                     *([check_page.HIDDEN_LINES.format(hidden)] if hidden else [])])
+    said = (check_run.close_cases(root, state, attempt_id, hidden) if kind == "cases" else
+            " ".join([check_run.SAID, *([check_run.STALE] if check_run.stale(root, state, attempt_id) else [])]))
     _print({"status": "ok", "stage": "finish", "run_id": root.name, "attempt_id": attempt_id, **check_run.close(root, attempt_id), "exit_code": 0,
             "policy_profile": PROFILE_CASES_ONLY, "human_summary": said, **report_next(project, root)})
     return 0

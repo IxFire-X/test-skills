@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from typing import Any
+from tools.publish_test_case_bundle import plural
 
 SECTIONS = ("Требования без кейсов", "Ветки внутри требований без кейса", "Повторы", "Кейсы, которые не следуют из требований",
             "Кейсы, которые противоречат требованиям", "Слабые проверки", "Главные вопросы аналитику")
@@ -149,13 +150,15 @@ def person(found: Mapping[str, Any], second: Mapping[str, Mapping[str, str]] | N
     the report and the page."""
     view = windows(found, second)
     empty = not view["total"] and not view["removed"] and not found["missing"]
+    removed = view["removed"]
     summary = ("Замечаний не нашлось. Это не значит, что набор полон: проверка находит большинство дыр, не все." if empty else
-               f"Замечаний: {view['total']}, вопросов аналитику: {len(found['questions'])}" + (f"; второй взгляд снял ещё: {view['removed']}" if view["removed"] else "") + ".")
+               f"Замечаний {view['total']}, вопросов аналитику {len(found['questions'])}"
+               + (f"; ещё {removed} {plural(removed, 'замечание', 'замечания', 'замечаний')} снял второй взгляд" if removed else "") + ".")
     notes = ["Модель не написала разделы: «" + "», «".join(found["missing"]) + "» — замечаний по ним нет не потому, что всё хорошо."] if found["missing"] else []
     notes += ["Замечания не перепроверены: свежего взгляда не было — отнеситесь к ним строже."] if view["total"] and second is None else []
     notes += [f"{said}: {count} — {where}." for said, count, where in (
         ("Кодом выброшено замечаний с несуществующим кейсом", found["unknown"], ""),
         ("Ещё замечаний не показано (предел списка)", view["hidden"], "все они в check-answer.txt"),
         ("Строк вне пунктов", found["other"], "они в check-answer.txt")) if count]
-    return {"main": view["main"], "fold": view["fold"], "questions": list(found["questions"]), "summary": summary, "notes": [note.replace(" — .", ".") for note in notes]}
+    return {"main": view["main"], "fold": view["fold"], "questions": list(found["questions"]), "summary": summary, "counted": not empty, "notes": [note.replace(" — .", ".") for note in notes]}
 
