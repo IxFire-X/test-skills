@@ -36,7 +36,7 @@ from tools.run_store import moved_recorded, project_of
 from tools.stages import ROLES
 
 GUARANTEE = ("без кода проекта, документа и ответов модели целиком; бывают короткие слова моделей, в них — слова документа, и правка автотеста; из кейсов — только строка предусловия, если её подготовка не удалась; "
-             "есть пути тестовых файлов, имена методов, коды "
+             "есть пути тестовых файлов (после разбора упавших тестов бывает файл и строка приложения), имена методов, коды "
              "и ID требований, кейсов, параметров и классов")
 CLOCK_NOTE = "время по часам машины, не проверяется"
 HUMAN_RESULT_NOTE = "результат запуска предоставлен человеком, пакет его не воспроизводил"
@@ -1064,6 +1064,13 @@ def _repair_facts(project: Path, root: Path, attempt_id: str | None, events: Seq
         return None
 
 
+def _triage_facts(project: Path, root: Path) -> list[str]:
+    """The block of the triage of the failed tests (mode B, ``failure_triage.report_lines``); ``[]`` where there is none."""
+    if not execution_gate.mode_b_available():
+        return []
+    return execution_gate.from_mode_b("failure_triage", "report_lines")[0](project, root)
+
+
 REASON_CHARS = 300  # the reason of a verdict and of the second model: what the schemas and the checks of the answers hold them to
 _SIDE_SAID = {"application": "виновато приложение", "test": "виноват тест", "stand": "виноват стенд", "unclear": "по требованиям не определить"}
 _REST_SAID = (("check", "проверка"), ("project", "код проекта"), ("unclear", "по трассе не определить"), ("stand", "стенд не ответил"), ("other", "другого вида"))
@@ -1140,7 +1147,8 @@ def _repair_lines(report: Mapping[str, Any]) -> list[str]:
         return []
     state = found.get("state") or {}
     listed = report.get("quarantine") or report.get("quarantine_unresolved")  # «Находки» is written from these, and the closing fills them: before it the section is not there
-    lines = _group_lines(found, "они в «Находках»" if listed else "они появятся в «Находках» после завершения прогона")
+    found_at = ("о них — ниже, в разборе упавших тестов" if report.get("triage") else "они в «Находках»" if listed else "они появятся в «Находках» после завершения прогона")
+    lines = _group_lines(found, found_at)
     warned = found.get("warnings") or []
     shown, chars = execution_gate.from_mode_b("repair_circle", "WARNINGS_SHOWN", "WARNING_CHARS")
     for text in warned[:shown]:  # what the repairer wrote for the person (a decision that is his, a doubt): the person is not told only the lines above
@@ -1882,6 +1890,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         "autotest_review_notes": {"count": autotest_notes["count"], "items": autotest_notes["items"]},
         "execution_stats": execution.get("stats"),
         **({"repair": found} if (found := _repair_facts(project, root, attempt_id, events)) and not other_files else {}),  # only a run that had a repair: the reports of the others keep their bytes
+        **({"triage": said} if (said := _triage_facts(project, root)) and not other_files else {}),  # only a run that has a record of its triage
         **({"moved_run": elsewhere} if elsewhere else {}), **({"run_record_unread": True} if unread else {}),  # a moved project; a record of the run that does not read back
         "quarantine": classed_rows,
         **kinds,
@@ -2323,7 +2332,7 @@ def _acceptance_lines(report: Mapping[str, Any], under: Sequence[str] = (), revi
     acc = report.get("acceptance")
     if not acc:
         scope = _scope_headline(report)
-        return [*(["## Итог", ""] if under else []), *(scope[:-1] if under else scope), *under, *([""] if under else []), *_label_lines(report)]  # no review (a set the review could not hold): the scope and the warning of the numbers still stand first
+        return [*(["## Итог", ""] if under else []), *(scope[:-1] if under else scope), *under, *([""] if under else []), *_label_lines(report), *([*report["triage"], ""] if report.get("triage") else [])]  # no review (a set the review could not hold): the scope and the warning of the numbers still stand first
     total, accepted, removed, rework = acc["generated"], acc["accepted"], acc["removed"], acc.get("rework")
     left, tests = total - accepted, _tests_clause(report)  # the cases not in the set
     done = (report.get("counts") or {}).get("completion") is not None  # a closed run has its terminal result; an open one is not called accepted
@@ -2354,6 +2363,7 @@ def _acceptance_lines(report: Mapping[str, Any], under: Sequence[str] = (), revi
         lines += [f"**Упали все автотесты ({stats['total']}).** Автотесты ходят в стенд: {address}.{set_up}", ""]
     lines += _flaky_lines(report)
     lines += _repair_lines(report)
+    lines += [*report["triage"], ""] if report.get("triage") else []
     if report.get("quarantine"):
         kinds_said = ("вид падения: «проверка» — не совпала проверка, возможный дефект приложения; «подготовка» — проверка кейса не выполнялась: на подготовительный запрос пришёл "
                       "не тот ответ; причина — данные, доступ, адрес стенда или само приложение, прочтите ответ в тексте падения; «исключение в коде проекта» — тест дошёл до приложения, "

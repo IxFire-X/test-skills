@@ -76,7 +76,7 @@ _CAUSE = {"type": "object", "required": ["side", "confidence", "file", "line", "
                          "messages": {"type": "array", "items": {"type": "object", "required": ["test", "message"]}}}}
 # the parts of the record the package reads back; a record of another form is no record (its file is in the run, a person can change it)
 _KEPT = {"type": "object", "required": ["refused", "result"], "properties": {"refused": _WORDS, "result": {"type": ["object", "null"], "required": ["causes"], "properties": {
-    "causes": {"type": "array", "items": _CAUSE}, "warnings": _WORDS, "silent": {"type": "integer"}, "omitted": {"type": "integer"}}}}}
+    "causes": {"type": "array", "items": _CAUSE}, "warnings": _WORDS, "silent": {"type": "integer"}, "omitted": {"type": "integer"}, "files_omitted": {"type": "integer"}}}}}
 
 
 class TriageRefused(ValueError):
@@ -216,6 +216,10 @@ def check_answer(asked: Mapping[str, Any], value: Any, *, kinds: Mapping[str, st
             rows.append(_row(f"{at}/requirement", "TRIAGE_REQUIREMENT", f"группа {group}: такого требования в наборе нет — ID из requirements входа, или null"))
     rows += [_row("/verdicts", "TRIAGE_GROUP_MISSING", f"нет вердикта группы {group}") for group in groups if group not in seen]
     return rows
+
+
+def _spent(rows: Sequence[Mapping[str, str]] = ()) -> TriageRefused:
+    return TriageRefused("TRIAGE_ANSWER_SPENT", "ответ разбора отклонён дважды: разбор не принят, отчёт остаётся без него", "ничего не делай: скажи человеку, что разбор не получился", rows)
 
 
 # --- the run ---------------------------------------------------------------------------------------------------------------------------------
@@ -412,6 +416,8 @@ def report_section(result: Mapping[str, Any]) -> list[str]:
         lines.append(f"> - Стенд не ответил: {_tests(silent)}.")
     if omitted := int(result.get("omitted") or 0):
         lines.append(f"> - Не разобраны (слишком много разных падений): {_tests(omitted)}.")
+    if cut := int(result.get("files_omitted") or 0):
+        lines.append(f"> - Список файлов приложения неполный: {cut} не вошли во вход модели (в нём первые {MAX_FILES}: сначала код, по алфавиту) — место дефекта могло быть в них.")
     noted = result.get("warnings") or []
     lines += [f"> - Замечание разбора (слова модели): {_md(text)}" for text in noted[:repair_circle.WARNINGS_SHOWN]]
     if len(noted) > repair_circle.WARNINGS_SHOWN:
@@ -471,11 +477,15 @@ def _write_drafts(context: Mapping[str, Any], result: Mapping[str, Any]) -> list
             continue
         path = published_dir(context["root"]) / "defects" / f"{cause['id']}.md"
         data = draft_text(cause, context["document"]).encode("utf-8")
-        existing = confined_output.read_confined_bytes(context["project"], context["root"], path)
-        if existing is None:
-            confined_output.atomic_write_confined_bytes_at_root(context["project"], context["root"], path, data)
-        elif existing != data:
-            kept.append(path.name)
+        try:
+            existing = confined_output.read_confined_bytes(context["project"], context["root"], path)
+            if existing is None:
+                confined_output.atomic_write_confined_bytes_at_root(context["project"], context["root"], path, data)
+            elif existing != data:
+                kept.append(path.name)
+        except (OSError, ValueError):
+            raise TriageRefused("TRIAGE_DRAFTS_UNSAFE", f"черновик {DRAFTS}/{path.name} не записан: на месте папки или файла ссылка, либо файл занят другой программой",
+                                f"человек убирает ссылку или закрывает файл на месте <run>/{DRAFTS}, потом повтори `triage`") from None
     return kept
 
 
@@ -501,6 +511,8 @@ def prepare(project: Path, root: Path) -> dict[str, Any]:
     record = _record(context)
     if record and record.get("result") is not None:
         return _recorded(context, record)
+    if record and len(record["refused"]) >= MAX_REFUSALS:  # no call of the model for an answer that could not be taken
+        raise _spent()
     asked, groups, silent, _ids = _input(context)
     if not asked["groups"]:
         _store(context, asked=None, refused=[], result={"causes": [], "silent": silent, "omitted": asked["groups_omitted"], "warnings": []})
@@ -524,9 +536,9 @@ def submit(project: Path, root: Path) -> dict[str, Any]:
         return _recorded(context, record)
     if record is None:
         raise TriageRefused("TRIAGE_NOT_PREPARED", "вход разбора ещё не записан", "сначала `triage` без --submit, потом модель, потом `triage --submit`")
-    refused = list(record.get("refused") or [])
+    refused = list(record["refused"])
     if len(refused) >= MAX_REFUSALS:
-        raise TriageRefused("TRIAGE_ANSWER_SPENT", "ответ разбора отклонён дважды: разбор не принят, отчёт остаётся без него", "ничего не делай: скажи человеку, что разбор не получился")
+        raise _spent()
     asked, groups, silent, ids = _input(context)
     try:
         raw = confined_output.read_confined_bytes(project, root, root.joinpath(*SLOT))
@@ -548,9 +560,13 @@ def submit(project: Path, root: Path) -> dict[str, Any]:
     if rows:
         mark = hashlib.sha256(raw).hexdigest()
         if mark not in refused:
-            _store(context, asked=asked, refused=[*refused, mark], result=None)
+            refused = [*refused, mark]
+            _store(context, asked=asked, refused=refused, result=None)
+        if len(refused) >= MAX_REFUSALS:
+            raise _spent(rows)
         raise TriageRefused("TRIAGE_ANSWER_INVALID", "ответ разбора отклонён: исправь по строкам diagnostics и повтори один раз", "исправь файл в answer_slot и повтори `triage --submit`",
                             rows)
-    result = {"causes": causes(value, groups), "silent": silent, "omitted": asked["groups_omitted"], "warnings": [words(text, 500) for text in value.get("warnings") or []]}
+    result = {"causes": causes(value, groups), "silent": silent, "omitted": asked["groups_omitted"], "files_omitted": asked["source_files_omitted"],
+              "warnings": [words(text, 500) for text in value.get("warnings") or []]}
     _store(context, asked=asked, refused=refused, result=result)  # the record first: a draft cut short is written by the next call
     return {"triage": "recorded", "for_human": _said(context, result, _write_drafts(context, result))}

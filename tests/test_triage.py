@@ -509,4 +509,4 @@ def test_a_list_of_files_cut_short_is_said_in_the_report(tmp_path: Path, capsys,
 
     text = "\n".join(ft.report_lines(project, run_root))
 
-    assert "Список файлов приложения неполный: 1 не вошли во вход модели" in text
+    assert "Список файлов приложения неполный: 3 не вошли во вход модели" in text
