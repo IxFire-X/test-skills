@@ -89,12 +89,16 @@ def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, An
 
     try:
         root, _run, state = _read_run_coordinate(project, run_id)
-        docs = [str(item) for item in (pilot.read_run(root)["manifest"].get("scan_request") or {}).get("docs") or []]
+        manifest = pilot.read_run(root)["manifest"]
+        docs = [str(item) for item in (manifest.get("scan_request") or {}).get("docs") or []]
     except JournalRefusal:  # a busy run or a damaged journal says so, by its own code
         raise
     except Exception:  # noqa: BLE001 - any other run that cannot be read is one answer
         raise AssembleRefused("ASSEMBLE_RUN", run_id) from None
-    fact: dict[str, Any] = {"run_id": run_id, "docs": docs, "started": str(state["events"][0]["observed_at"]), "csv": None, "code": None, "titles": [], "names": []}
+    from tools.run_journal import check_kind  # read with the manifest; lazy, as the journal is read by this command only
+
+    fact: dict[str, Any] = {"run_id": run_id, "docs": docs, "started": str(state["events"][0]["observed_at"]), "csv": None, "code": None, "titles": [], "names": [],
+                            "check": bool(check_kind(manifest))}
     if state["attempts"]:  # what tells whether the document was edited since
         fact.update(root=str(root), baseline=str(state["attempts"][-1].get("baseline_digest")))
     if not state["attempts"] or state["attempts"][-1]["state"] != "TERMINAL":
@@ -298,7 +302,8 @@ def where(project: Path, doc: str) -> dict[str, Any]:
         if re.fullmatch(r"[0-9a-f]{32}", item.name):
             try:
                 with run_lock.for_one_read(project, item.resolve()):  # for this read only: the command does not keep every run of the project
-                    runs.append(_facts(project, item.name))
+                    fact = _facts(project, item.name)
+                runs += [] if fact["check"] else [fact]  # a check of a section writes nothing for Zephyr: it covers none
             except (AssembleRefused, JournalRefusal) as error:  # a run that cannot be read now (busy, damaged) may have been the answer to a section: said, with its code
                 unreadable.append({"run_id": item.name, "code": str(getattr(error, "code", "ASSEMBLE_RUN"))})
     runs.sort(key=lambda fact: fact["started"])
