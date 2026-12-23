@@ -528,8 +528,15 @@ def _leaf_line(key: str, value: Any, keys: Sequence[str]) -> str:
 
 
 def _joined(parts: list[list[_Piece]], separator: str) -> list[_Piece]:
-    """The pieces of *parts* in a row, *separator* before every part but the first."""
-    return [(separator + text if number and place == 0 else text, held, opened) for number, part in enumerate(parts) for place, (text, held, opened) in enumerate(part)]
+    """The pieces of *parts* in a row, *separator* before every part with words but the first of them: a piece with none only counts what was not opened."""
+    joined: list[_Piece] = []
+    said = False
+    for part in parts:
+        if said and part[0][0]:
+            part = [(separator + part[0][0], *part[0][1:]), *part[1:]]
+        said = said or bool(part[0][0])
+        joined += part
+    return joined
 
 
 def _held(key: str, value: Any, words: str, keys: tuple[str, ...], depth: int) -> list[list[_Piece]]:
@@ -540,7 +547,7 @@ def _held(key: str, value: Any, words: str, keys: tuple[str, ...], depth: int) -
     if not isinstance(value, (dict, list)):
         said = " ".join(_scalar(value).split()).lower()
         return [] if said and _said(said, words) else [[(_leaf_line(key, value, way), 1, 0)]]
-    if depth >= _DEPTH_LIMIT:
+    if depth > _DEPTH_LIMIT:  # the levels under the value itself
         return [[("", 1, 0)]]  # not opened: counted as one value more
     if isinstance(value, dict):
         return [part for inner, item in value.items() for part in _held(str(inner), item, words, way, depth + 1)]
@@ -549,30 +556,33 @@ def _held(key: str, value: Any, words: str, keys: tuple[str, ...], depth: int) -
         head = f"{_one_line(key)}: "  # said once, before the first value
         bare = [(text.removeprefix(head), held, opened) for text, held, opened in missing]
         return [[(head + bare[0][0], bare[0][1], 0), *((", " + text, held, opened) for text, held, opened in bare[1:])]] if bare else []
-    groups = []
+    groups: list[list[_Piece]] = []
+    uncounted: list[list[_Piece]] = []  # items with nothing that was opened: no group of their own, their values counted
     for item in value:
         parts = _held(key, item, words, way, depth + 1)
-        if not parts:
+        if not any(part[0][0] for part in parts):
+            uncounted += parts
             continue
         anchor = next((name for name in _ANCHORS if isinstance(item.get(name), str) and item[name]), None) if isinstance(item, dict) else None
         if anchor:
             parts = [[(_leaf_line(anchor, item[anchor], (*way, anchor)), 1, 0)], *(part for part in parts if not part[0][0].startswith(f"{anchor}: "))]
         groups.append(_joined(parts, ", "))
     if not groups:
-        return []
+        return uncounted
     pieces: list[_Piece] = []
     for number, group in enumerate(groups):
         text, held, opened = group[0]
         pieces += [((f"{_one_line(key)}: (" if number == 0 else ") (") + text, held, opened + (number == 0)), *group[1:]]
-    return [[*pieces, (")", 0, -1)]]
+    return [[*pieces, (")", 0, -1)], *uncounted]
 
 
 def _within(pieces: list[_Piece]) -> str:
     """The pieces that fit ``_ADDED_LIMIT``, the brackets closed, and the count of the values left out."""
     kept: list[str] = []
-    size, unclosed, left = 0, 0, 0
+    size, unclosed, left, full = 0, 0, 0, False
     for text, held, opened in pieces:
-        if text and not left and size + len(text) <= _ADDED_LIMIT - 60:
+        full = full or size + len(text) > _ADDED_LIMIT - 60  # once one does not fit, none after it: the line is a beginning, not a selection
+        if text and not full:
             kept.append(text)
             size, unclosed = size + len(text), unclosed + opened
         else:

@@ -129,7 +129,7 @@ def test_five_levels_under_a_value_are_opened_the_sixth_is_counted() -> None:
 
 
 def test_an_item_with_nothing_but_what_is_cut_gets_no_group_of_its_own() -> None:
-    cell = _cell(_document(("items", [{"name": "shop", "more": _nested(5, "pong-7")}, {"name": "desk", "size": 3}])))
+    cell = _cell(_document(("items", [{"more": _nested(5, "pong-7")}, {"name": "desk", "size": 3}])))
     assert cell == LINE + ' Данные подготовки: items: (name: "desk", size: 3) … ещё 1 значение.', cell
 
 
