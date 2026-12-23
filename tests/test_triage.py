@@ -13,9 +13,11 @@ import pytest
 
 from tests.p4_flow import ingest
 from tests.snapshots import restored
+from tests.test_failure_kinds_report import _report
 from tests.test_repair_offer import _failed_run
 from tools import confined_output, run_pipeline
 from tools import failure_triage as ft
+from tools.run_report import _acceptance_lines
 
 NAMES = {"F::a": "T.a", "F::b": "T.b", "F::c": "T.c", "F::d": "T.d"}
 CASES = {"F::a": ["TC-1"], "F::b": ["TC-2"], "F::c": ["TC-3"], "F::d": ["TC-1"]}
@@ -448,3 +450,63 @@ def test_a_record_that_is_not_of_its_form_is_no_record(tmp_path: Path, capsys) -
         assert ft.report_lines(project, run_root) == [], wrong
     code, again = _triage(project, run_root, capsys)
     assert code == 0 and again["triage"] == "asked", again
+
+
+@pytest.mark.parametrize("listed", [[{"failure_class": "check"}], []])
+def test_the_report_has_the_block_and_the_line_of_the_repair_points_to_it(listed: list) -> None:
+    verdict = {"group": "G1", "side": "application", "case_id": "TC-1", "quote": "", "reason": "r", "count": 1, "class": "setup", "answer_code": 403, "of": "requirement",
+               "unchanged": True, "reviewer": None}
+    repair = {"state": {"generator": "ответил", "reviewer": "не просили", "files": 0, "verdict": None, "disagree": []}, "verdicts": [verdict], "files": [], "shared": [], "self": None,
+              "rest": {"check": 3}}
+
+    text = "\n".join(_acceptance_lines(_report({"check": 3}, 3, quarantine=listed * 3, repair=repair, triage=["> Разбор упавших тестов", "> - D1 — x", ">"])))
+
+    assert "разбор не судит: о них — ниже, в разборе упавших тестов." in text and "> - D1 — x" in text
+
+
+def test_the_report_of_a_run_with_a_triage_has_its_block(tmp_path: Path, capsys) -> None:
+    project, run_root = _recorded(tmp_path, capsys)
+    capsys.readouterr()
+
+    assert run_pipeline.main(["report", "--project", str(project), "--run", run_root.name]) == 0
+
+    said = (run_root / "report.md").read_text(encoding="utf-8")
+    assert "D1 — виновато приложение" in said and "бывает файл и строка приложения" in said
+
+
+def test_after_two_refusals_the_model_is_not_asked_again(tmp_path: Path, capsys) -> None:
+    project, run_root = _closed(tmp_path, capsys)
+    _code, asked = _triage(project, run_root, capsys)
+
+    refusals = []
+    for line in (999, 998):
+        _answer(asked, line=line)
+        refusals.append(_triage(project, run_root, capsys, "--submit")[1]["reason"])
+    again = _triage(project, run_root, capsys)[1]
+
+    assert refusals == ["TRIAGE_ANSWER_INVALID", "TRIAGE_ANSWER_SPENT"] and again["reason"] == "TRIAGE_ANSWER_SPENT", again
+
+
+def test_a_link_in_place_of_the_drafts_is_refused_with_its_own_words(tmp_path: Path, capsys) -> None:
+    project, run_root = _closed(tmp_path, capsys)
+    _code, asked = _triage(project, run_root, capsys)
+    _answer(asked)
+    (tmp_path / "elsewhere").mkdir()
+    (run_root / "published").mkdir(exist_ok=True)
+    _link(run_root / "published" / "defects", tmp_path / "elsewhere")
+
+    refused = _triage(project, run_root, capsys, "--submit")[1]
+
+    assert refused["reason"] == "TRIAGE_DRAFTS_UNSAFE" and "published/defects" in refused["fix"], refused
+    assert list((tmp_path / "elsewhere").iterdir()) == []
+    os.rmdir(run_root / "published" / "defects") if os.name == "nt" else (run_root / "published" / "defects").unlink()
+    assert _triage(project, run_root, capsys)[1]["triage"] == "recorded" and (run_root / "published" / "defects" / "D1.md").is_file()
+
+
+def test_a_list_of_files_cut_short_is_said_in_the_report(tmp_path: Path, capsys, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ft, "MAX_FILES", 1)
+    project, run_root = _recorded(tmp_path, capsys)
+
+    text = "\n".join(ft.report_lines(project, run_root))
+
+    assert "Список файлов приложения неполный: 1 не вошли во вход модели" in text
