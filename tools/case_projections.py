@@ -551,44 +551,71 @@ def _joined(parts: list[list[_Piece]], separator: str) -> list[_Piece]:
     return joined
 
 
-def _held(key: str, value: Any, words: str, keys: tuple[str, ...], depth: int) -> list[list[_Piece]]:
-    """The values of a literal under *key* that *words* do not say, a part each; a list of values is one part, a list of objects a group per item, led by what names it."""
+def _leaves_at(value: Any, depth: int, way: tuple[Any, ...] = ()) -> dict[tuple[Any, ...], str]:
+    """Way inside an item -> the value there, as far as ``_held`` opens it."""
+    if not isinstance(value, (dict, list)) or depth > _DEPTH_LIMIT:
+        return {way: repr(value)}
+    pairs = value.items() if isinstance(value, dict) else enumerate(value)
+    return {at: said for name, item in pairs for at, said in _leaves_at(item, depth + 1, (*way, name)).items()}
+
+
+def _held(key: str, value: Any, words: str, keys: tuple[str, ...], depth: int, at: tuple[Any, ...] = (), told: frozenset[tuple[Any, ...]] = frozenset()) -> list[list[_Piece]]:
+    """The values of a literal under *key* that *words* do not say, a part each; a list of values is one part, a list of objects a group per item, led by what names it.
+    Two items of a list that would read alike show the values they differ in, said or not (*told*: the ways, from the literal, *at* this one); two that are alike are one, counted."""
     if key in _SERVICE_NAMES or value is None or value == "":
         return []
     way = keys if keys[-1:] == (key,) else (*keys, key)
     if not isinstance(value, (dict, list)):
         said = " ".join(_scalar(value).split()).lower()
-        return [] if said and _said(said, words) else [[(_leaf_line(key, value, way), 1, 0)]]
+        return [] if said and at not in told and _said(said, words) else [[(_leaf_line(key, value, way), 1, 0)]]
     if depth > _DEPTH_LIMIT:  # the levels under the value itself
         return [[("", 1, 0)]]  # not opened: counted as one value more
     if isinstance(value, dict):
         named = _named(value.items())
-        return [part for inner, item in value.items() for part in _held(str(inner), item, words, _under(str(inner), way, named), depth + 1)]
+        return [part for inner, item in value.items() for part in _held(str(inner), item, words, _under(str(inner), way, named), depth + 1, (*at, inner), told)]
     if not any(isinstance(item, (dict, list)) for item in value):
         first = (value[0],) if len(value) == 2 and isinstance(value[0], str) else ()  # a pair: its first word names the second
-        missing = [part[0] for number, item in enumerate(value) for part in _held(key, item, words, (*way, *first) if number else way, depth + 1)]
+        missing = [part[0] for number, item in enumerate(value) for part in _held(key, item, words, (*way, *first) if number else way, depth + 1, (*at, number), told)]
         head = f"{_one_line(key)}: "  # said once, before the first value
         bare = [(text.removeprefix(head), held, opened) for text, held, opened in missing]
         return [[(head + bare[0][0], bare[0][1], 0), *((", " + text, held, opened) for text, held, opened in bare[1:])]] if bare else []
-    groups: list[list[_Piece]] = []
-    uncounted: list[list[_Piece]] = []  # items with nothing that was opened: no group of their own, their values counted
-    for item in value:
-        parts = _held(key, item, words, way, depth + 1)
+    def group_of(number: int, item: Any, ways: frozenset[tuple[Any, ...]]) -> tuple[list[list[_Piece]], list[_Piece]]:
+        """``(parts not opened, the group)`` of one item: a group, or nothing opened and no group."""
+        parts = _held(key, item, words, way, depth + 1, (*at, number), ways)
         if not any(part[0][0] for part in parts):
-            uncounted += parts
-            continue
+            return parts, []
         anchor = next((name for name in _ANCHORS if isinstance(item.get(name), str) and item[name]), None) if isinstance(item, dict) else None
         if anchor:  # the item's own name leads it, said once; a name deeper in the item stays
             head = _leaf_line(anchor, item[anchor], (*way, anchor))
             own = next((number for number, part in enumerate(parts) if part[0][0] == head), None)
             parts = [[(head, 1, 0)], *(part for number, part in enumerate(parts) if number != own)]
-        groups.append(_joined(parts, ", "))
-    if not groups:
+        return [], _joined(parts, ", ")
+
+    read = [group_of(number, item, told) for number, item in enumerate(value)]
+    uncounted = [part for parts, _group in read for part in parts]  # items with nothing that was opened: no group of their own, their values counted
+    alike: dict[str, list[int]] = {}
+    for number, (_parts, group) in enumerate(read):
+        if group:
+            alike.setdefault("".join(piece[0] for piece in group), []).append(number)
+    if not alike:
         return uncounted
+    for numbers in [numbers for numbers in alike.values() if len(numbers) > 1]:
+        leaves = [_leaves_at(value[number], depth + 1) for number in numbers]
+        differ = {spot for own in leaves for spot in own if any(other.get(spot) != own[spot] for other in leaves)}
+        ways = told | {(*at, number, *spot) for number in numbers for spot in differ}
+        for number in numbers:
+            read[number] = group_of(number, value[number], ways)
+    times: dict[tuple[str, str], list[int]] = {}
+    for number, (_parts, group) in enumerate(read):
+        if group:  # one line for two items only where they are one in fact: two that differ in a hidden value stay two
+            times.setdefault(("".join(piece[0] for piece in group), repr(value[number])), []).append(number)
     pieces: list[_Piece] = []
-    for number, group in enumerate(groups):
+    for position, numbers in enumerate(sorted(times.values())):
+        group = read[numbers[0]][1]
         text, held, opened = group[0]
-        pieces += [((f"{_one_line(key)}: (" if number == 0 else ") (") + text, held, opened + (number == 0)), *group[1:]]
+        head = f"{_one_line(key)}: " if position == 0 else ") "
+        count = f"×{len(numbers)} " if len(numbers) > 1 else ""  # before the bracket: a cut of the line cannot take it from its item
+        pieces += [(f"{head}{count}({text}", held, opened + (position == 0)), *group[1:]]
     return [[*pieces, (")", 0, -1)], *uncounted]
 
 
@@ -707,8 +734,8 @@ def _how_to(case: dict[str, Any], capabilities: Mapping[str, Mapping[str, Any]])
 
 
 def _after(text: str, how: str) -> str:
-    """*how* as it follows *text*, a sentence of its own."""
-    return ("" if text.rstrip().endswith((".", "!", "?", ":", "…")) else ".") + " " + how
+    """*how* (an addition to a precondition) as it follows *text*, a sentence of its own."""
+    return ("" if text.rstrip().endswith((".", "!", "?", ":", ";", "…")) else ".") + " " + how
 
 
 def _data_tails(cases: list[dict[str, Any]]) -> dict[str, str]:
@@ -732,7 +759,7 @@ def _data_tails(cases: list[dict[str, Any]]) -> dict[str, str]:
             tail = f"{_DATA_HEAD} по вариантам — {'; '.join(rows)}" + (f"; … ещё вариантов: {left}." if left else ".")
         if quoted_line_rule("", tail) is not None:  # the whole addition once more: what no leaf showed on its own
             tail = f"{_DATA_HEAD} скрыты: похоже на пароль."
-        tails[line] = " " + tail
+        tails[line] = tail
     return tails
 
 
@@ -1263,7 +1290,7 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
     by_hand = current and bool((extras or {}).get("setup_shown")) and not (extras or {}).get("setup_by_autotest")  # in mode B the autotest prepares
     capabilities = {item["capability_id"]: item for item in document["operation_capabilities"]}
     how = [_how_to(case, capabilities) if by_hand else ({}, {}) for case, _group, _rows in shown]
-    added = [{line: own.get(line, "") + (_after(line + own.get(line, ""), words[line]) if line in words else "") for line in {*own, *words}} for own, (words, _steps) in zip(added, how)]
+    added = [{line: " ".join(filter(None, (own.get(line), words.get(line)))) for line in {*own, *words}} for own, (words, _steps) in zip(added, how)]
     facts, common = _facts(shown, extras), _common_preconditions(shown) if current else []
     common = [line for line in common if len({own.get(line, "") for own in added}) == 1]  # the block speaks for every case: its data too
     lines = [
@@ -1276,7 +1303,7 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
         *(["", RUN_MARK_NOTE] if current and RUN_MARK in json.dumps(document["test_cases"], ensure_ascii=False) else []),  # the .md alone: the receipt of a set holds the bytes of its .html
     ]
     if common:
-        lines.extend(["", "**Общие предусловия:**", *("- " + esc(item + added[0].get(line, "")) for line, item in zip(common, _common_tailed(shown, common, extras)))])
+        lines.extend(["", "**Общие предусловия:**", *("- " + esc(item + (_after(item, added[0][line]) if line in added[0] else "")) for line, item in zip(common, _common_tailed(shown, common, extras)))])
     if current:
         table = _overview(facts)
         lines.extend(["", "**Кейсы набора**", "", "| " + " | ".join(table[0]) + " |", "|" + "---|" * len(table[0]),
@@ -1284,7 +1311,8 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
     for case_number, (case, group, variants) in enumerate(shown, 1):
         start = len(lines)
         kept = [item for item in case["preconditions"] if item not in common]
-        own = [item + added[case_number - 1].get(line, "") for line, item in zip(kept, _tailed(kept, _prepared(extras, case)))]
+        more = added[case_number - 1]
+        own = [item + (_after(item, more[line]) if line in more else "") for line, item in zip(kept, _tailed(kept, _prepared(extras, case)))]
         lines.extend(["", "---", "", f"## ТК-{_number(extras, case_number, case, group)}. {esc(case['title'])}", ""])
         if current:
             lines.extend([f"**Приоритет:** {facts[case_number - 1][4]}.", ""])
@@ -1644,8 +1672,8 @@ def _with_data(case: dict[str, Any], how: Mapping[str, str]) -> dict[str, Any]:
     if case["management"]["external_keys"].get("zephyr_scale"):
         return case
     tails = _data_tails([case])
-    shown = [line + tails.get(line, "") for line in case["preconditions"]]
-    return {**case, "preconditions": [text + (_after(text, how[line]) if line in how else "") for line, text in zip(case["preconditions"], shown)]}
+    added = {line: " ".join(filter(None, (tails.get(line), how.get(line)))) for line in case["preconditions"]}
+    return {**case, "preconditions": [line + (_after(line, added[line]) if added[line] else "") for line in case["preconditions"]]}
 
 
 def _render_zephyr_csv_validated(document: dict[str, Any], profile: str = _PROFILE, naming: tuple[str, str] | None = None, *, setup_shown: bool = False,

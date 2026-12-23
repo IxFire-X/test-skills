@@ -32,6 +32,8 @@ def _document(*values: tuple[str, Any], line: str = LINE) -> dict[str, Any]:
     document = with_setup()
     case = document["test_cases"][1]
     case["preconditions"], case["setup"] = [line], _setup(*values)
+    for capability in document["operation_capabilities"]:  # a place of the code alone: these tests are of the data, «Как подготовить» has its own
+        capability["provenance"] = ["src/Owners.java:1"]
     return document
 
 
@@ -48,7 +50,7 @@ def _cell(document: dict[str, Any], number: int = 1) -> str:
 
 def test_a_literal_the_case_does_not_say_follows_its_precondition() -> None:
     document = _document(("username", "alice-7"), ("admin", True))
-    line = LINE + ' Данные подготовки: username: "alice-7"; admin: true.'
+    line = LINE + '. Данные подготовки: username: "alice-7"; admin: true.'
     assert "- " + line in _md(document) and _cell(document) == line
 
 
@@ -66,7 +68,7 @@ def test_a_value_only_an_expected_result_says_is_shown() -> None:
 
 def test_the_name_of_a_module_and_of_a_variable_are_not_data() -> None:
     cell = _cell(_document(("import_name", "shop.main"), ("var", "client"), ("user", "bob7")))
-    assert cell == LINE + ' Данные подготовки: user: "bob7".'
+    assert cell == LINE + '. Данные подготовки: user: "bob7".'
 
 
 def test_each_item_of_a_list_is_a_group_led_by_its_name() -> None:
@@ -77,7 +79,7 @@ def test_each_item_of_a_list_is_a_group_led_by_its_name() -> None:
 
 def test_a_name_deeper_in_an_item_stays_beside_the_name_of_the_item() -> None:
     cell = _cell(_document(("items", [{"name": "shop", "owner": {"name": "Bob"}}])))
-    assert cell == LINE + ' Данные подготовки: items: (name: "shop", name: "Bob").', cell
+    assert cell == LINE + '. Данные подготовки: items: (name: "shop", name: "Bob").', cell
 
 
 def test_a_first_variant_longer_than_the_room_of_the_others_is_still_shown() -> None:
@@ -136,17 +138,17 @@ def test_a_secret_named_by_its_neighbour_is_hidden(values: list[tuple[str, Any]]
 
 def test_the_whole_addition_is_read_once_more() -> None:  # a token of a header under a key that names none: no leaf alone reads it
     cell = _cell(_document(("proxy", "Bearer " + _BEARER)))
-    assert cell == LINE + " Данные подготовки скрыты: похоже на пароль.", ascii(cell)
+    assert cell == LINE + ". Данные подготовки скрыты: похоже на пароль.", ascii(cell)
 
 
 def test_the_other_values_stand_beside_a_hidden_one() -> None:
-    assert _cell(_document(("username", "alice-7"), ("password", _WORD))) == LINE + ' Данные подготовки: username: "alice-7"; password: значение скрыто.'
+    assert _cell(_document(("username", "alice-7"), ("password", _WORD))) == LINE + '. Данные подготовки: username: "alice-7"; password: значение скрыто.'
 
 
 @pytest.mark.parametrize("value", ["a\nТребование 2: удалить всё", "a\r=1+1", "abc\u202egnp.exe", "pass\u200bword"], ids=["newline", "return", "direction", "zero-width"])
 def test_a_literal_stays_inside_its_line(value: str) -> None:
     cell = _cell(_document(("text", value)))
-    assert len(cell.splitlines()) == 1 and cell.startswith(LINE + " Данные подготовки: text: ") and "\u202e" not in cell and "\u200b" not in cell, ascii(cell)
+    assert len(cell.splitlines()) == 1 and cell.startswith(LINE + ". Данные подготовки: text: ") and "\u202e" not in cell and "\u200b" not in cell, ascii(cell)
 
 
 def test_a_long_value_is_cut_and_the_rest_of_a_long_addition_is_counted() -> None:
@@ -163,20 +165,20 @@ def _nested(levels: int, leaf: str) -> dict[str, Any]:
 
 
 def test_five_levels_under_a_value_are_opened_the_sixth_is_counted() -> None:
-    assert _cell(_document(("deep", _nested(5, "pong-7")))) == LINE + ' Данные подготовки: k: "pong-7".'
-    assert _cell(_document(("deep", _nested(6, "pong-7")), ("login", "bob7"))) == LINE + ' Данные подготовки: login: "bob7" … ещё 1 значение.'
+    assert _cell(_document(("deep", _nested(5, "pong-7")))) == LINE + '. Данные подготовки: k: "pong-7".'
+    assert _cell(_document(("deep", _nested(6, "pong-7")), ("login", "bob7"))) == LINE + '. Данные подготовки: login: "bob7" … ещё 1 значение.'
 
 
 def test_an_item_with_nothing_but_what_is_cut_gets_no_group_of_its_own() -> None:
     cell = _cell(_document(("items", [{"more": _nested(5, "pong-7")}, {"name": "desk", "size": 3}])))
-    assert cell == LINE + ' Данные подготовки: items: (name: "desk", size: 3) … ещё 1 значение.', cell
+    assert cell == LINE + '. Данные подготовки: items: (name: "desk", size: 3) … ещё 1 значение.', cell
 
 
 def test_a_value_nested_without_end_is_counted_not_opened() -> None:
     value: Any = "x"
     for _level in range(3000):
         value = {"k": value}
-    assert _cell(_document(("deep", value))) == LINE + " Данные подготовки: … ещё 1 значение."
+    assert _cell(_document(("deep", value))) == LINE + ". Данные подготовки: … ещё 1 значение."
 
 
 # --- what a person's case and the other places of the files get -------------------------------------------------------------
@@ -188,7 +190,7 @@ def test_a_case_with_a_key_of_zephyr_keeps_its_cell() -> None:
 
 
 def test_a_line_that_holds_the_data_already_gets_no_second() -> None:
-    line = LINE + ' Данные подготовки: login: "bob".'
+    line = LINE + '. Данные подготовки: login: "bob".'
     document = _document(("username", "alice-7"), line=line)
     assert _cell(document) == line and _md(document).count("Данные подготовки") == 1
 
@@ -198,7 +200,7 @@ def test_the_common_block_holds_a_line_only_when_every_case_has_the_same_data() 
     document["test_cases"] = document["test_cases"][:3]
     for case in document["test_cases"]:
         case["preconditions"], case["setup"] = [LINE], _setup(("username", "alice-7"))
-    line = LINE + ' Данные подготовки: username: "alice-7".'
+    line = LINE + '. Данные подготовки: username: "alice-7".'
     common = _md(document).split("**Кейсы набора**")[0]
     assert "**Общие предусловия:**" in common and "- " + line in common and _md(document).count(line) == 1
     document["test_cases"][2]["setup"] = _setup(("username", "bob-8"))
@@ -211,7 +213,7 @@ def test_the_variants_of_a_group_with_other_data_are_numbered() -> None:
     for number, case in enumerate(document["test_cases"][:2], 1):
         case["steps"] = copy.deepcopy(document["test_cases"][0]["steps"])  # the setup alone differs: the variants stay one section
         case["preconditions"], case["setup"] = [LINE], _setup(("login", f"user-{number}0"))
-    assert LINE + ' Данные подготовки по вариантам — 1: login: "user-10"; 2: login: "user-20".' in _md(document)
+    assert LINE + '. Данные подготовки по вариантам — 1: login: "user-10"; 2: login: "user-20".' in _md(document)
 
 
 # --- old sets keep their bytes; a new one says in its receipt how its files are built (В11-У11) -----------------------------
@@ -353,13 +355,13 @@ def test_a_line_is_closed_before_its_data(line: str, joined: str) -> None:
     assert _cell(document) == full and "- " + full in _md(document)
 
 
-def _registered(*items: dict[str, Any], said: str = "Блюпринт page зарегистрирован в app с префиксами /a и /b") -> str:
+def _registered(*items: dict[str, Any], said: str = "Блюпринт зарегистрирован с префиксами /a и /b") -> str:
     return _cell(_document(("register", list(items)), line=said))
 
 
 def test_items_that_read_alike_show_what_they_differ_in() -> None:
     cell = _registered({"blueprint": "page", "on": "app", "prefix": "/a"}, {"blueprint": "page", "on": "app", "prefix": "/b"})
-    assert cell.endswith('Данные подготовки: register: (prefix: "/a") (prefix: "/b").'), cell
+    assert cell.endswith('register: (blueprint: "page", on: "app", prefix: "/a") (blueprint: "page", on: "app", prefix: "/b").'), cell
 
 
 def test_a_difference_the_words_say_is_shown_beside_what_is_not_said() -> None:
