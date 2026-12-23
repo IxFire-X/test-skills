@@ -67,15 +67,20 @@ def ask(root: Path, step: Mapping[str, Any]) -> dict[str, Any]:
     """What the model reads for the check of cases and what it answers; the copies are written while the step waits for its answer."""
     from tools import cases_import
     from tools.doc_sections import view_name
-    from tools.run_scan import docs_entries
+    from tools.run_scan import docs_entries, scan_command
     from tools import pilot_state
 
     project = project_of(root)
+    request = pilot_state.read_run(root)["manifest"]["scan_request"]
     if step["done"]:
-        request = pilot_state.read_run(root)["manifest"]["scan_request"]
         documents = [root / "doc-sections" / view_name(entry["path"], "check") for entry in docs_entries(project, request["docs"])]
     else:
-        cases_import.write_cases_view(project, root)
+        try:
+            cases_import.write_cases_view(project, root)
+        except cases_import.CasesImportError as error:
+            if error.code == "IMPORT_CSV_CHANGED":  # the fix of the table is the scan of an import, without --check: the person would get new cases, not a check
+                error.fix = "CSV изменился после scan; новая проверка того же набора: " + scan_command(project, request, extra=("--new-run",))
+            raise
         documents = _copies(project, root)
     return {"read": {"cases": str(cases_import.cases_view(root)), "documents": [str(path) for path in documents], "role_files": [str(ROLE_FILE)]},
             "for_human": "Выполни задание из role_files по файлам из read, запиши ответ JSON в answer_slot и сделай submit этой стадии."}
