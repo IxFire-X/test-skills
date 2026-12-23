@@ -452,7 +452,7 @@ def export_import_csv(project: Path, run_id: str, bundle_csv: Path) -> dict[str,
 
     root, _run, state = _read_run_coordinate(project, run_id)
     if is_reparse(root / "zephyr-import.json"):  # said before anything is written: the record could not be written over a link
-        raise ZephyrTemplateError("ZEPHYR_EXPORT_CONFLICT", hint="zephyr-import.json в папке прогона — ссылка: пакет по ссылкам не читает и не пишет; удалите её и повторите выгрузку")
+        raise ZephyrTemplateError("ZEPHYR_EXPORT_CONFLICT", hint="zephyr-import.json в папке прогона — ссылка: пакет по ссылкам не читает и не пишет; ссылку убирает человек, потом повторите выгрузку")
     from tools.model_records import as_recorded  # a closed run is read as it was recorded (like its report): a file of the project edited since is no part of it; lazy: read by this command only
 
     with as_recorded(root) if state["attempts"] and state["attempts"][-1]["state"] == "TERMINAL" else contextlib.nullcontext():
