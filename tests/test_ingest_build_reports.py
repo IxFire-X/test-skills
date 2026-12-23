@@ -318,6 +318,11 @@ def test_the_line_of_an_import_error_goes_through_the_secret_rules() -> None:
     assert any("значение скрыто" in error for error in errors) and not any("Qx7" in error for error in errors), errors
 
 
+def test_a_cookie_in_the_line_of_an_import_error_is_not_shown() -> None:
+    errors = _collection("E   ValueError: Cookie: session=" + "Zk3q9Lm2" + "Xv7Rt1Ab")  # invented
+    assert any("значение скрыто" in error for error in errors) and not any("Zk3q9" in error for error in errors), errors
+
+
 @pytest.mark.parametrize("row", [{"classname": "tests.test_g"}, {"name": "tests.test_other"}, {"name": "test_g"}, {"message": "boom"}, {"tag": "failure"}],
                          ids=["a class name", "another file", "a part of the name", "another message", "a failure"])
 def test_no_other_row_is_called_a_file_that_does_not_import(row: dict[str, str]) -> None:
