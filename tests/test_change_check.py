@@ -363,7 +363,7 @@ def test_a_change_of_new_requirements_only_stales_nothing(tmp_path: Path, monkey
 
 # --- an edited plain document ------------------------------------------------------------------------------------------------------------
 
-def _document_checked(source: dict, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], lines: list[str]) -> tuple[str, dict]:
+def _document_checked(source: dict, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], lines: list[str]) -> tuple[str, dict]:  # noqa: F811 — the fixture
     """«проверь документ» on the project of ``source`` after its document says ``lines``; one requirement a line."""
     project = source["project"]
     (project / DOCUMENT).write_text("# Требования\n\n" + "\n".join(lines) + "\n", encoding="utf-8")
@@ -379,12 +379,12 @@ def _document_checked(source: dict, monkeypatch: pytest.MonkeyPatch, capsys: pyt
     return done["human_summary"], _data((root / "check.html").read_bytes())
 
 
-def test_an_edited_document_names_the_cases_it_leaves_stale(source: dict, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_an_edited_document_names_the_cases_it_leaves_stale(source: dict, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:  # noqa: F811 — the fixture
     said, page = _document_checked(source, monkeypatch, capsys, _lines(2))
     assert "Устареют кейсы после правки: ТК-2 (1 из 3)." in said, said
     assert source["run_root"].name[:8] in _groups(page)["Устареют кейсы"]["text"], page["groups"]
 
 
-def test_a_document_not_edited_names_no_stale_cases(source: dict, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_document_not_edited_names_no_stale_cases(source: dict, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:  # noqa: F811 — the fixture
     said, page = _document_checked(source, monkeypatch, capsys, _lines())
     assert "Устареют" not in said and "Устареют кейсы" not in _groups(page), said
