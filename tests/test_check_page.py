@@ -1,0 +1,66 @@
+"""v0.11 В5, step 2: the page of a check run (``tools.check_page``) — the answer of the model by its sections, as text only, in the look of the acceptance page."""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from tests.test_check_run import _closed, _command
+from tools import check_page
+
+TOOLS = Path(__file__).resolve().parents[1] / "tools"
+TITLES = ["1. Требования без кейсов", "2. Ветки внутри требований без кейса", "3. Повторы", "4. Кейсы, которые не следуют из требований",
+          "5. Кейсы, которые противоречат требованиям", "6. Слабые проверки", "7. Главные вопросы аналитику"]
+
+
+def _answer(**items: str) -> str:
+    return "\n\n".join(f"## {title}\n{items.get('s' + title[0], '- нет')}" for title in TITLES)
+
+
+def _data(page: bytes) -> dict:
+    return json.loads(re.search(r'<script type="application/json" id="data">(.*?)</script>', page.decode("utf-8"), re.S).group(1))
+
+
+def _style(html: str) -> str:
+    return html.split("<style>", 1)[1].split("</style>", 1)[0]
+
+
+def test_the_page_shows_the_answer_by_its_sections() -> None:
+    data = _data(check_page.page(_answer(s3="- KEY-T1 повторяет KEY-T2\n- KEY-T3 повторяет KEY-T4")))
+    assert [section["title"] for section in data["sections"]] == TITLES
+    assert data["sections"][2]["items"] == ["KEY-T1 повторяет KEY-T2", "KEY-T3 повторяет KEY-T4"]
+    assert data["sections"][0]["items"] == [] and data["sections"][0]["text"] == []  # «- нет» is an empty section
+
+
+def test_the_page_keeps_what_the_model_wrote_outside_the_list() -> None:
+    data = _data(check_page.page("Вступление\n\n" + _answer(s6="KEY-T9 без ожидаемого результата")))
+    assert "Вступление" in data["lead"] and data["sections"][5]["text"] == ["KEY-T9 без ожидаемого результата"]
+
+
+def test_the_page_shows_text_as_text() -> None:
+    page = check_page.page(_answer(s1='- </script><img src=x onerror="alert(1)">')).decode("utf-8")
+    assert "<img" not in page and "\\u003c/script>\\u003cimg" in page
+    assert not re.search(r"innerHTML|insertAdjacentHTML|document\.write", (TOOLS / "check_page.html").read_text(encoding="utf-8"))
+    assert "default-src 'none'" in page
+
+
+def test_a_password_in_the_answer_is_not_on_the_page() -> None:
+    assert b"Zorro2024" not in check_page.page(_answer(s7="- The password is Zorro2024?"))
+
+
+def test_the_page_says_these_are_the_words_of_a_model() -> None:
+    assert "это её слова, не приёмка" in _data(check_page.page(_answer()))["said"]
+
+
+def test_the_page_has_the_styles_of_the_acceptance_page() -> None:
+    shared = _style((TOOLS / "pult_page.html").read_text(encoding="utf-8"))
+    assert _style(check_page.page(_answer()).decode("utf-8")).startswith(shared)
+
+
+def test_the_report_of_a_check_of_cases_leads_to_its_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _closed(tmp_path, monkeypatch, capsys)
+    code, told = _command(capsys, "report", root)
+    said = Path(told["report_md"]).read_text(encoding="utf-8")
+    assert code == 0 and (root / "check.html").is_file() and f".pilot-runs/{root.name}/check.html" in said, said
