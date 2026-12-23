@@ -35,8 +35,15 @@ class SkillsrcError(ValueError):
         self.fix = fix
 
 
+def _unreadable(problem: str) -> SkillsrcError:
+    return SkillsrcError("skillsrc_unreadable", f"SKILLSRC_UNREADABLE: {problem}",
+                         fix="положите .skillsrc обычным файлом в корень проекта (не каталогом, junction или ссылкой) и начните новый прогон: scan --new-run")
+
+
 def load_skillsrc(path: Path, schema_path: Path | None = None) -> dict[str, Any]:
-    """Load a JSON manifest and validate it against the bundled schema."""
+    """Load a JSON manifest and validate it against the bundled schema.  A ``.skillsrc`` that is a link is refused: a file of the project is read as it lies, never through a link."""
+    if path.name == ".skillsrc" and _is_reparse(path):
+        raise _unreadable(".skillsrc — не обычный файл (каталог, junction или ссылка)")
     return parse_skillsrc_bytes(path.read_bytes(), schema_path, project=path.parent if path.name == ".skillsrc" else None)
 
 
@@ -182,7 +189,7 @@ def name_setting(project: Path, *, frozen: bool | None = None) -> tuple[str, str
     refused (``skillsrc_file_problem``), and *frozen* — whether its bytes are those the run froze at ``scan`` (``frozen_skillsrc_matches``; None where that cannot be told) — False is a drift."""
     path = Path(project) / ".skillsrc"
     if (problem := skillsrc_file_problem(path)) is not None:
-        raise SkillsrcError("skillsrc_unreadable", f"SKILLSRC_UNREADABLE: {problem}", fix="положите .skillsrc обычным файлом в корень проекта (не каталогом, junction или ссылкой) и начните новый прогон: scan --new-run")
+        raise _unreadable(problem)
     if not path.is_file():
         return None
     if frozen is False:

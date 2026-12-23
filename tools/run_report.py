@@ -21,6 +21,7 @@ from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
 from tools import call_trace, carry, case_selection, doc_pictures, execution_gate, fixes, output_guard, pult, pult_page
 from tools.clock import parse_z
+from tools.confined_output import is_reparse
 from tools.marker_notes import marker_notes, parse_note
 from tools.pause_text import shown_words
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
@@ -1228,6 +1229,8 @@ def _zephyr_import(root: Path) -> Any:
     ``finish``, the attempt is closed): it is printed only for the template it names — the digest of the file at ``template_path`` in the project — and
     labelled as the file's."""
     try:
+        if is_reparse(root / "zephyr-import.json"):  # never read through a link
+            return None
         record = json.loads((root / "zephyr-import.json").read_text(encoding="utf-8"))
         shown = {key: record[key] for key in ("template_path", "template_digest", "columns_added", "rows")}
         template = output_guard.project_file(project_of(root), str(shown["template_path"]))  # its text and place first, then the bytes

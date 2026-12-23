@@ -8,10 +8,13 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers_project import csv_project
 from tests.test_pack_copies import _copy
 from tests.test_zephyr_template import _template_bytes
 from tests.test_zephyr_template_carry import OLD, TEMPLATE, WITH, _differences
 from tools import carry, zephyr_template_export as export
+from tools.run_report import _zephyr_import
+from tools.skillsrc_manifest import SkillsrcError, load_skillsrc
 from tools.stack_catalog import is_pack_copy, pack_copies
 
 
@@ -108,3 +111,39 @@ def test_a_template_the_models_of_the_source_were_given_stays_code(tmp_path: Pat
     assert carry.code_differences(tmp_path, "mine", {}, {}, earlier) == [TEMPLATE]
     source.clear()  # the source had no such file: it is set between the two runs and only the new one reads it (a module at the root of the project)
     assert carry.code_differences(tmp_path, "mine", {}, {}, earlier) == []
+
+
+def _file_link(link: Path, target: Path) -> None:
+    try:
+        link.symlink_to(target)
+    except OSError as error:
+        pytest.skip(f"no link to a file can be made here: {error}")
+
+
+def test_settings_that_are_a_link_are_not_read(tmp_path: Path) -> None:
+    project = csv_project(tmp_path)
+    (project / ".skillsrc").rename(tmp_path / "away.json")
+    _file_link(project / ".skillsrc", tmp_path / "away.json")
+    with pytest.raises(SkillsrcError, match="SKILLSRC_UNREADABLE: .skillsrc — не обычный файл"):
+        load_skillsrc(project / ".skillsrc")
+
+
+def test_settings_in_a_folder_reached_through_a_link_are_read(tmp_path: Path) -> None:
+    project = csv_project(tmp_path)
+    _link(tmp_path / "mapped", project)
+    assert load_skillsrc(tmp_path / "mapped" / ".skillsrc")["modules"]
+
+
+def test_a_record_of_the_export_that_is_a_link_is_no_record(tmp_path: Path) -> None:
+    root = tmp_path / ".pilot-runs" / "r"
+    root.mkdir(parents=True)
+    template = _template_bytes()
+    (tmp_path / "stubs.csv").write_bytes(template)
+    record = {"template_path": "stubs.csv", "template_digest": export._digest(template), "columns_added": [], "rows": 1}
+    (tmp_path / "away.json").write_text(export.json.dumps(record), encoding="utf-8")
+    (root / "zephyr-import.json").write_bytes((tmp_path / "away.json").read_bytes())
+    assert export._recorded(root) and _zephyr_import(root)  # the same record as a file of the run is read
+    (root / "zephyr-import.json").unlink()
+    _file_link(root / "zephyr-import.json", tmp_path / "away.json")
+    assert export._recorded(root) == {} and _zephyr_import(root) is None
+

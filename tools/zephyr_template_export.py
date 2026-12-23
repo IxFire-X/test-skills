@@ -230,8 +230,9 @@ def _digest(data: bytes) -> str:
 
 def _recorded(root: Path) -> Mapping[str, Any]:
     """``zephyr-import.json`` of the run as it lies: what the last export said it wrote; ``{}`` where it is not there or not a record."""
+    path = root / "zephyr-import.json"
     try:
-        record = json.loads((root / "zephyr-import.json").read_text(encoding="utf-8"))
+        record = {} if is_reparse(path) else json.loads(path.read_text(encoding="utf-8"))  # never through a link
     except (OSError, ValueError, RecursionError):
         return {}
     return record if isinstance(record, dict) else {}
