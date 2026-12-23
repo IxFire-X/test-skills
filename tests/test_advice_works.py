@@ -270,6 +270,22 @@ def test_a_file_of_the_run_in_the_evidence_of_the_reviewer_is_left_out(tmp_path:
 
 
 @pytest.mark.slow
+def test_a_file_of_the_package_in_the_evidence_of_the_reviewer_is_left_out(tmp_path: Path) -> None:
+    run = generated_run(tmp_path)
+    assert open_review(run, "--model-id", "model-v1")[0] == 0
+    candidate_file(run)
+    role = str(Path(api.__file__).resolve().parents[1] / "skills" / "tc-reviewer" / "SKILL.md")  # the reviewer reads it, and it is no file of the project
+    good = json.loads(Path(write_review_answer(run, "ПРИНЯТО")).read_bytes())
+
+    code, refused = select_verdict(run, put_json(run["tmp"] / "wrong.json", {**good, "evidence": [role]}))
+
+    assert (code, refused["code"]) == (2, "REVIEWER_EVIDENCE_PATH_UNKNOWN"), refused
+    assert "самого пакета" in refused["fix"], refused["fix"]  # «a read file stays in the list» alone kept it there, and the review was lost
+    code, done = select_verdict(run, put_json(run["tmp"] / "mended.json", good), "--transport-attempts", "2")
+    assert code == 0, done
+
+
+@pytest.mark.slow
 def test_a_rework_of_a_wrong_shape_is_mended_and_given_once_more(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     run, root = _prepared_rework(tmp_path, monkeypatch, capsys)
     good = _reworked(run)
