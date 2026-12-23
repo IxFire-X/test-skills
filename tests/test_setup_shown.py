@@ -286,6 +286,8 @@ def test_a_part_of_a_longer_word_or_name_is_not_said(value: str, words: str) -> 
 def test_the_mark_is_under_the_digest_of_a_receipt_even_where_no_file_changes(tmp_path: Path) -> None:
     document = _valid()
     del document["test_cases"][1]["setup"]
+    for row in document["source_requirements"]:
+        row["text"] = "Требование без номера"  # a number would be in the Labels of a marked set
     old, new = planned_receipt(document, tmp_path), planned_receipt(document, tmp_path, setup_shown=True)
     assert old.csv_sha256 == new.csv_sha256 and orchestrate._receipt_digest(old) != orchestrate._receipt_digest(new)
     assert "setup_shown" not in orchestrate._receipt_json(old) and orchestrate._receipt_json(new)["setup_shown"] is True
