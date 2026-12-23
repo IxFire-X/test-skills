@@ -100,7 +100,7 @@ _VALUE_END = r"""(?=$|[\s|,;\]*`'"\x01}]|[.)](?!\w))"""  # what may stand right 
 _FIELD_TYPE = re.compile(
     r"(?i)(?:n?varchar2?|n?char(?:acter)?|n?text|string|number|numeric|decimal|int(?:eger)?|bigint|smallint|tinyint|float|double|real|binary|varbinary"
     r"|raw|bit|timestamp|datetime2?|time|blob|n?clob|uuid|guid|строка|число|целое|дробное|текст|символы)\(\d{1,5}(?:,[ \t]?\d{1,5})?\)" + _VALUE_END)
-_SEGMENT = r"(?:v\d++|[a-z]++(?:[A-Z][a-z]++)*+(?:[-_.][a-z0-9]++)*+|\{\w++\}|:\w++)"  # «v1» first: the group of the route gives nothing back
+_SEGMENT = r"(?:v\d{1,3}|[a-z]++(?:[A-Z][a-z]++)*+(?:[-_.][a-z]++)*+|\{[A-Za-z_]++\}|:[A-Za-z_]++)"  # «v1» first: the group of the route gives nothing back
 _ROUTE = re.compile(r"/" + _SEGMENT + r"(?:/" + _SEGMENT + r")++/?" + _VALUE_END)
 _PHRASE_WORD = re.compile(r"""[«"'(]*+(?:[А-Яа-яЁё]++(?:-[А-Яа-яЁё]++)*+|[A-Za-z]{1,5}+|\d{1,4}+)?+[.,!?:;)»"'…%—–-]*+""")  # Latin words and numbers stay short
 _CYRILLIC_WORD = re.compile(r"[А-Яа-яЁё]{2}")
