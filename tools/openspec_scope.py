@@ -12,6 +12,7 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
+from functools import lru_cache
 from typing import Iterable, Sequence
 
 SCOPE_HEADS = ("Объём OpenSpec:", "Проверьте регресс:", "Объём неполный:", "Не применено:")
@@ -28,6 +29,7 @@ _STOP = {"систе", "shall", "когда", "тогда", "scenario", "require
          "между", "также", "этого", "этому", "будет", "может", "нужно", "только"}
 
 
+@lru_cache(maxsize=4096)  # the neighbours of a change take every text of the base once for each requirement of the change
 def stems(text: str) -> frozenset[str]:
     lowered = text.lower()
     found = set(re.findall(r'[«"]([^«»"]{3,40})[»"]', lowered))

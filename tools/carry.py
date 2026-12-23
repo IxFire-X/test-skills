@@ -586,7 +586,7 @@ def _replaced(order: Sequence[str], new_order: Sequence[str], matched: Mapping[s
 
 def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, Any]],
                same: Callable[[str, str], bool] = lambda _old, _new: True, answers: Sequence[Mapping[str, Any]] = (),
-               earlier: Mapping[str, Any] | None = None, views: Views | None = None) -> dict[str, Any]:
+               earlier: Mapping[str, Any] | None = None, views: Views | None = None, orders: tuple[Sequence[str], Sequence[str]] | None = None) -> dict[str, Any]:
     """Which cases of *source* — an accepted canonical document — are carried into a run whose marker names *requirements*, its source requirements (``case_verdict``):
 
     ``carried``  — ``{requirements: {id in the source → id in the new run}, case_ids}`` of each group the cases tie, of the requirements that go and the cases
@@ -617,7 +617,7 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
     matched = _found_again(source["source_requirements"], requirements, views)
     changed = {item for item in old if item not in matched or not same(item, matched[item])}
     new = [row["source_requirement_id"] for row in requirements]
-    replaced, unsure = _replaced([row["source_requirement_id"] for row in source["source_requirements"]], new, matched, changed)
+    replaced, unsure = _replaced(*(orders or ([row["source_requirement_id"] for row in source["source_requirements"]], new)), matched, changed)
     removed = {item for item in changed if not replaced.get(item)}  # nothing of the new run stands where it stood
     text = {row["source_requirement_id"]: row["text"] for row in requirements}
     new_texts = {item: "\n".join(text[new_id] for new_id in replaced[item] if new_id in text) for item in changed if replaced.get(item)}  # what stands in place of a changed line
@@ -692,6 +692,14 @@ def _documents_differ(source: Mapping[str, Any], blocks: Mapping[str, Any], matc
     return None
 
 
+def _in_document_order(blocks: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -> list[str]:
+    """The ids of *rows* in the order they stand in the documents (``requirement-blocks``) — a run of 0.10.1 numbered the requirements of OpenSpec by the alphabet; the order of
+    *rows* where not each of them stands on a line of one document."""
+    ids = [row["source_requirement_id"] for row in rows]
+    stand = [item for document in blocks["documents"] for item in document["order"]]
+    return stand if sorted(stand) == sorted(ids) else ids
+
+
 def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], requirements: Sequence[Mapping[str, Any]],
                  blocks: Mapping[str, Any], answers: Sequence[Mapping[str, Any]] = (), earlier: Mapping[str, Any] | None = None, views: Views | None = None) -> dict[str, Any]:
     """:func:`carry_plan` held by the documents: *source_blocks* and *blocks* are the ``requirement-blocks`` of the source and of the new run.  Nothing is
@@ -710,7 +718,8 @@ def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], re
             return (reason is None and before is not None and after is not None and before["print"] == prints[old]
                     and before["verbatim"] and after["verbatim"] and bool(after["blocks"]) and before["blocks"] == after["blocks"])
 
-        plan = carry_plan(source, requirements, same, answers, earlier, views)
+        orders = _in_document_order(source_blocks, source["source_requirements"]), _in_document_order(blocks, requirements)  # what stands in place of what
+        plan = carry_plan(source, requirements, same, answers, earlier, views, orders)
         found = _found_again(source["source_requirements"], requirements, views)
         whole = {row["source_requirement_id"] for row in requirements}
         removed = max(0, len({row["source_requirement_id"] for row in source["source_requirements"]} - found.keys()) - len(whole - set(found.values())))  # named no more, and no edit of another

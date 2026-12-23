@@ -45,6 +45,8 @@ OTHER_WORDS_TITLE = "Как записала разметка (это перес
 HIDDEN_WORDS = "(слова не показаны: в них есть похожее на секрет)"
 WORDS_LIMIT = 300  # characters of the marker's words of one requirement
 AND_MORE = "и ещё {count}"
+RENAMED_LINE = "- {code}: переименовано: было {old}, стало {new} — в документе пока старое имя."
+_RENAMED_MARK = " — RENAMED Requirement: "  # the mark the composition of OpenSpec gives a renamed requirement: «old -> new»
 REPORT_LINE = "- Что взято в требования: requirements.md (строки из ваших документов)"
 
 
@@ -86,15 +88,23 @@ def _render(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], ma
         if place is not None and place[1] is not None:
             cited.setdefault(place[0], set()).add(place[1])
     head, status = _scope(root, state, attempt, marker, requirements)
-    rows, other_words, said = [], [], {str(row["source_requirement_id"]): " ".join(str(row.get("text") or "").split()) for row in requirements}
+    rows, other_words, renamed, said = [], [], [], {str(row["source_requirement_id"]): " ".join(str(row.get("text") or "").split()) for row in requirements}
     for requirement in requirements:
         code = str(requirement["source_requirement_id"])
         source = requirement_source(requirement, documents, cited, unread, csv)
         if source["text"] is not None and not _as_recorded(str(requirement.get("text") or ""), source, documents):
-            other_words.append(code)
+            names = _renamed(requirement, source, documents)
+            if names is None:
+                other_words.append(code)
+            else:
+                renamed.append((code, *names))
         rows.append(_row((escape_human(code, cell=True), _cell(source), _where(source), status[code])))
     empty = scope_pause.named_of(root, attempt_id, state, marker)  # what the human named and the marking took nothing from: said before the table, which may be long
     lines = [f"# {TITLE}", "", INTRO, "", NEXT_STOPPED if stopped else head, "", *([*(named_line(row) for row in empty), ""] if empty else []), _row(COLUMNS), "|---|---|---|---|", *rows]
+    if renamed:
+        word = lambda name: "(имя не показано)" if quoted_line_rule("", name) else f"«{escape_human(_clip(name))}»"
+        lines += ["", *(RENAMED_LINE.format(code=escape_human(code), old=word(old), new=word(new)) for code, old, new in renamed[:NAMED_CODES])]
+        lines += [AND_MORE.format(count=len(renamed) - NAMED_CODES)] if len(renamed) > NAMED_CODES else []
     if other_words:
         named = ", ".join(other_words[:NAMED_CODES]) + ("" if len(other_words) <= NAMED_CODES else " " + AND_MORE.format(count=len(other_words) - NAMED_CODES))
         lines += ["", OTHER_WORDS.format(codes=escape_human(named)), "", OTHER_WORDS_TITLE,
@@ -148,6 +158,16 @@ def _as_recorded(text: str, source: Mapping[str, Any], documents: Mapping[str, b
     if source["record"] is not None:
         return recorded_from_line(text, [source["text"]], 1)
     return recorded_from_line(text, document_lines(documents[source["path"]]), source["lines"][0])
+
+
+def _renamed(requirement: Mapping[str, Any], source: Mapping[str, Any], documents: Mapping[str, bytes]) -> tuple[str, str] | None:
+    """``(old name, new name)`` of a requirement a change renamed whose lines stand word for word under the old heading; None for any other."""
+    header, _, body = str(requirement.get("text") or "").partition("\n")
+    new = header.partition(":")[2].strip()
+    old = next((mark.partition(_RENAMED_MARK)[2].removesuffix(f" -> {new}") for mark in map(str, requirement.get("provenance") or []) if _RENAMED_MARK in mark and mark.endswith(f" -> {new}")), None)
+    if old is None or body.strip() and not _as_recorded(body, source, documents):
+        return None
+    return old, new
 
 
 def named_line(row: Mapping[str, Any]) -> str:

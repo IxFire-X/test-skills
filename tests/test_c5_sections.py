@@ -153,14 +153,16 @@ def test_a_chapter_whose_run_ended_without_a_set_and_that_has_no_parts_is_no_csv
 
 def _rewrite(project: Path, old: str, new: str) -> None:
     path = project / DOC
-    path.write_bytes(path.read_bytes().replace(old.encode("utf-8"), new.encode("utf-8"), 1))
+    data = path.read_bytes()
+    assert old.encode("utf-8") in data
+    path.write_bytes(data.replace(old.encode("utf-8"), new.encode("utf-8"), 1))
 
 
 def test_a_section_edited_after_its_run_is_said_and_the_document_is_not_complete(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _project(tmp_path, _chapters(43, 43, 42))
     runs = tuple(_run(project, monkeypatch, f"{DOC}#{chapter}. Глава {chapter}") for chapter in (1, 2, 3))
     _outcomes(monkeypatch, csv=runs)
-    _rewrite(project, "Утверждение 2.1.1.", "Утверждение переписано.")
+    _rewrite(project, "Утверждение 2.1.", "Утверждение переписано.")
     found = where(project, DOC)
     assert [row["state"] for row in found["sections"]] == ["passed", "changed", "passed"] and found["complete"] is False
     said = "раздел «2. Глава 2» изменён после прогона: кейсы по прежнему тексту"

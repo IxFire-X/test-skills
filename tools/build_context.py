@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import bisect
+import contextlib
 import difflib
 import hashlib
 import json
@@ -16,9 +17,12 @@ from typing import Any, Mapping, Sequence
 from tools import doc_pictures
 from tools.doc_sections import is_answers_file
 from tools.json_cli import JsonArgumentParser, emit_error
+from tools.openspec_headings import Heading, renames
+from tools.openspec_headings import headings as read_headings
 from tools.openspec_scope import SCOPE_HEADS, SHOWN
 from tools.openspec_scope import lines as scope_lines
 from tools.schema_validation import diagnostic, schema_diagnostics
+from tools.secret_rules import quoted_line_rule
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SCHEMA = _ROOT / "schemas" / "context-marker-output.schema.json"
@@ -495,9 +499,7 @@ class RequirementConflict(ValueError):
 
 _OPENSPEC_PATH = re.compile(r"^openspec/(?:(specs)/(.+)|changes/([^/]+)/specs/(.+))/spec\.md$")
 OPENSPEC_PATH = _OPENSPEC_PATH  # a spec or a delta of OpenSpec (public: the other modules of the package do not take the private name)
-_OPENSPEC_HEADING = re.compile(r"^(##\s+[^\n]+|### Requirement:\s*[^\n]+|#### Scenario:\s*[^\n]+)$", re.M)
-
-
+UNREAD = " — не прочитано: "  # the line of a file about its headings that are read neither as a requirement nor as a scenario
 _OPENSPEC_CHANGE = re.compile(r"^openspec/changes/(?!archive/)([^/]+)/")
 
 
@@ -626,23 +628,28 @@ def _close(baseline: Mapping[tuple[str, str], Any], key: tuple[str, str]) -> str
 
 def _blocks(text: str, section: str = "") -> list[tuple[str, str]]:
     """``(name, block)`` of every «### Requirement:» of a specification (of its ``## <section>`` only, when given)."""
-    headings = list(_OPENSPEC_HEADING.finditer(text))
+    headings = read_headings(text)
     found, current = [], ""
     for index, heading in enumerate(headings):
-        title = heading.group().strip()
-        if title.startswith("## "):
-            current = title[3:].strip()
-        elif title.startswith("### Requirement:") and (not section or current == section):
-            stop = next((item.start() for item in headings[index + 1:] if not item.group().startswith("#### Scenario:")), len(text))
-            found.append((title[len("### Requirement:"):].strip(), text[heading.start():stop].strip()))
+        if heading.kind == "section":
+            current = heading.name
+        elif heading.kind == "requirement" and (not section or current == section):
+            found.append((heading.name, text[heading.start:_block_end(headings, index, text)].strip()))
     return found
+
+
+def _block_end(headings: list[Heading], index: int, text: str) -> int:
+    """Where the block of the requirement ``headings[index]`` ends: at the next requirement or section."""
+    return next((item.start for item in headings[index + 1:] if item.kind in ("section", "requirement", "")), len(text))
 
 
 def _scenarios(block: str) -> tuple[list[str], dict[str, list[str]]]:
     """The lines of a requirement before its first scenario, and the lines of each scenario by its title."""
-    head, *parts = re.split(r"^#### Scenario:[ \t]*", block, flags=re.M)
-    return ([line.strip() for line in head.splitlines()[1:] if line.strip()],
-            {part.splitlines()[0].strip(): [line.strip() for line in part.splitlines()[1:] if line.strip()] for part in parts})
+    found = [item for item in read_headings(block) if item.kind in ("scenario", "empty")]
+    ends = [item.start for item in found[1:]] + [len(block)]
+    said = lambda text: [line.strip() for line in text.splitlines() if line.strip()]
+    return (said(block[:found[0].start] if found else block)[1:],
+            {item.name: said(block[item.end:end]) for item, end in zip(found, ends) if item.kind == "scenario"})  # an empty scenario is none
 
 
 def openspec_change_diff(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -673,18 +680,39 @@ def openspec_change_diff(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return found
 
 
-def _openspec_rows(entries: list[dict[str, str]], applied: Counter[str] | None = None, shown: int | None = None) -> tuple[list[dict[str, Any]], list[str]]:
+def _shown(heading: str) -> str:
+    """A heading of a document as a warning quotes it: on one line, short, no field separator of a note, and nothing the rules read as a secret."""
+    text = "".join(char for char in heading if char.isprintable()).strip().replace(" — ", " - ")
+    if quoted_line_rule(".md", text):
+        return "(строка скрыта)"
+    return text if len(text) <= 60 else text[:60] + "…"
+
+
+def _unread_line(path: str, found: list[tuple[int, str, str]]) -> str:
+    """The one warning of a file about what of it is not read — ``(line, kind, heading)`` each: the places and what to write."""
+    said = []
+    for kind, note in (("other", "требование пишется «### Requirement: <имя>»"), ("empty", "пустой сценарий, под ним ни строки")):
+        rows = [f"строка {line} «{_shown(heading)}»" for line, at, heading in found if at == kind]
+        if rows:
+            more = f" и ещё {len(rows) - 5}" if len(rows) > 5 else ""
+            said.append(f"{', '.join(rows[:5])}{more} ({note})")
+    return f"{path}:{found[0][0]}{UNREAD}{'; '.join(said)}"
+
+
+def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None = None, shown: int | None = None, legacy: bool = False) -> tuple[list[dict[str, Any]], list[str]]:
     """Compose only standard spec documents explicitly present in authorized inputs.  ``applied`` counts, by change, what its delta
     says and the specification already has (ADDED or MODIFIED with the same text, REMOVED gone, RENAMED under the new name).
 
     Change only (an entry ``base``: the spec.md of an area the run does not name): the requirements of that area the change does
     not touch are context, no rows; a MODIFIED its spec.md lacks and an ADDED it has with another text leave the run as lines
     (``openspec_scope``), not a stop.  Entries ``context`` (the other spec.md, the proposal) give the neighbours only.
-    ``shown`` cuts the list of the neighbours in the line (None: all of them)."""
+    ``shown`` cuts the list of the neighbours in the line (None: all of them).  ``legacy``: the headings as 0.10.1 read them (``openspec_headings``).
+    An entry with ``ranges`` (``path#Section``) gives the requirements that begin on those lines; the whole of it is composed."""
     applied = Counter() if applied is None else applied
+    unread: dict[str, list[tuple[int, str, str]]] = {}  # path → ``(line, kind, heading)`` of what is read neither as a requirement nor as a scenario
     baseline: dict[tuple[str, str], dict[str, Any]] = {}
     operations: list[tuple[str, tuple[str, str], dict[str, Any]]] = []
-    renames: list[tuple[tuple[str, str], str, str, str]] = []
+    renames_found: list[tuple[tuple[str, str], str, str, str]] = []
     warnings: list[str] = []
     changes: set[str] = set()
     based: set[str] = set()  # the areas whose spec.md is among the entries, with requirements or without
@@ -716,27 +744,26 @@ def _openspec_rows(entries: list[dict[str, str]], applied: Counter[str] | None =
             changes.add(change)
         capability = capability or delta_capability
         text = entry["content"]
-        headings = list(_OPENSPEC_HEADING.finditer(text))
+        headings = read_headings(text, legacy)
         section = "Requirements" if is_baseline else ""
         for index, heading in enumerate(headings):
-            title = heading.group().strip()
-            if title.startswith("## "):
-                section = title[3:].strip()
+            if heading.kind == "section":
+                section = heading.name
                 if section == "RENAMED Requirements":
-                    stop = next((item.start() for item in headings[index + 1:] if item.group().startswith("## ")), len(text))
-                    pairs = re.findall(r"^\s*(?:[-*+]\s+)?(FROM|TO):\s*`?### Requirement:\s*(.+?)`?\s*$", text[heading.end():stop], re.M)
+                    pairs = renames(text, headings, index, legacy)
                     if not pairs or len(pairs) % 2 or any(pairs[i][0] != "FROM" or pairs[i + 1][0] != "TO" for i in range(0, len(pairs), 2)):
                         raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"unpaired rename: {path}", "unpaired-rename")
                     for position in range(0, len(pairs), 2):
-                        renames.append(((capability, pairs[position][1]), pairs[position + 1][1], path, entry["sha256"]))
+                        renames_found.append(((capability, pairs[position][1]), pairs[position + 1][1], path, entry["sha256"]))
                 continue
-            if not title.startswith("### Requirement:"):
+            if heading.kind == "empty" or heading.kind == "other" and change and section in ("ADDED Requirements", "MODIFIED Requirements"):
+                unread.setdefault(path, []).append((heading.line, heading.kind, text[heading.start:heading.end]))
+            if heading.kind != "requirement":
                 continue
-            name = title[len("### Requirement:"):].strip()
-            stop = next((item.start() for item in headings[index + 1:] if not item.group().startswith("#### Scenario:")), len(text))
-            block = text[heading.start():stop].strip()
-            scenarios = [(item.group()[len("#### Scenario:"):].strip(), text.count("\n", 0, item.start()) + 1) for item in headings[index + 1:] if heading.start() < item.start() < stop and item.group().startswith("#### Scenario:")]
-            line = text.count("\n", 0, heading.start()) + 1
+            name, line = heading.name, heading.line
+            stop = _block_end(headings, index, text)
+            block = text[heading.start:stop].strip()
+            scenarios = [(item.name, item.line) for item in headings[index + 1:] if item.start < stop and item.kind == "scenario"]
             row = {"capability": capability, "name": name, "text": block, "path": path, "digest": entry["sha256"], "line": line, "scenarios": scenarios, "rename_provenance": []}
             key = (capability, name)
             if is_baseline:
@@ -750,8 +777,11 @@ def _openspec_rows(entries: list[dict[str, str]], applied: Counter[str] | None =
                 operations.append((operation, key, row))
     if len(changes) > 1:
         raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", "authorize one selected OpenSpec change, not multiple pending changes", "several-changes")
+    lost = [_unread_line(path, found) for path, found in sorted(unread.items())]
+    if not operations and not renames_found and (others := [_unread_line(path, found) for path, found in sorted(unread.items()) if any(kind == "other" for _line, kind, _heading in found)]):
+        raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", "; ".join(others), "unread-headings")  # the delta says nothing the package reads
     changed: dict[tuple[str, str], tuple[str, str]] = {}  # (operation, text) of the requirements of the change that give cases
-    for key, new_name, path, digest in renames:
+    for key, new_name, path, digest in renames_found:
         new_key = (key[0], new_name)
         if key not in baseline and new_key in baseline:  # the specification already has it under the new name
             applied[path.split("/")[2]] += 1
@@ -763,7 +793,7 @@ def _openspec_rows(entries: list[dict[str, str]], applied: Counter[str] | None =
             raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"rename does not match baseline: {path} — {key[1]} -> {new_name}{_close(baseline, key)}", "rename-mismatch")
         row = baseline.pop(key)
         row["name"] = new_name
-        row["text"] = re.sub(r"^### Requirement:[^\n]+", lambda _: "### Requirement: " + new_name, row["text"], count=1)
+        row["text"] = re.sub(r"^###[ \t]*requirement:[^\n]*", lambda _: "### Requirement: " + new_name, row["text"], count=1, flags=re.IGNORECASE)
         row["rename_provenance"] = [f"{path} — RENAMED Requirement: {key[1]} -> {new_name}", f"{path} — {digest}"]
         baseline[new_key] = row
         changed[new_key] = ("RENAMED", row["text"])
@@ -804,15 +834,18 @@ def _openspec_rows(entries: list[dict[str, str]], applied: Counter[str] | None =
                 row["rename_provenance"] = have["rename_provenance"]
             baseline[key] = row
             changed[key] = (operation, row["text"])
-    rows = sorted((row for key, row in baseline.items() if key[0] not in based_only or key in changed), key=lambda row: (row["path"], row["line"], row["name"]))
+    within = {entry["path"].replace("\\", "/"): entry["ranges"] for entry in entries if entry.get("ranges")}  # ``path#Section``: the lines the run is of
+    rows = sorted((row for key, row in baseline.items() if (key[0] not in based_only or key in changed)
+                   and (row["path"] not in within or any(first <= row["line"] <= last for first, last in within[row["path"]]))), key=lambda row: (row["path"], row["line"], row["name"]))
     if based_only and not rows:  # change only: no case to write — nothing of the change applied, or it only removes
         raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", "no requirement of the change applies: " + ("; ".join(
-            f"{operation} {name} ({path}:{line}) — {cause}" for operation, _area, name, _text, path, line, cause in disputed) or "the change only removes requirements"))
+            [f"{operation} {name} ({path}:{line}) — {cause}" for operation, _area, name, _text, path, line, cause in disputed] + lost) or "the change only removes requirements"))
     for row in rows:
         if not row["scenarios"]:
             warnings.append(f"{row['path']}:{row['line']} — Requirement: {row['name']}; missing: scenario/observable outcome; blocks: complete scenario coverage; question: which conditions and result are required?")
         if len({name for name, _ in row["scenarios"]}) != len(row["scenarios"]):
             raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"duplicate scenario: {row['path']} — {row['name']}", "duplicate-scenario")
+    warnings += lost
     if based_only:
         pool += [(*key, row["text"]) for key, row in baseline.items() if key[0] in based_only and key not in changed]
         warnings += scope_lines(min(changes), sorted(based_only), [(operation, *key, text) for key, (operation, text) in changed.items()],
@@ -824,15 +857,15 @@ def openspec_unmarked_areas(entries: list[dict[str, str]]) -> list[str]:
     """The areas a delta of ``entries`` changes whose spec.md (among ``entries``) has no «### Requirement:» — no requirement of the area comes from it, so the run has no regression of it."""
     matched = [(match, entry["content"]) for entry in entries if (match := _OPENSPEC_PATH.fullmatch(entry["path"].replace("\\", "/")))]
     bases = {match.group(2): text for match, text in matched if match.group(1)}
-    return sorted({match.group(4) for match, _text in matched if match.group(3) and match.group(4) in bases and not re.search(r"^### Requirement:", bases[match.group(4)], re.M)})
+    return sorted({match.group(4) for match, _text in matched if match.group(3) and match.group(4) in bases and not any(item.kind == "requirement" for item in read_headings(bases[match.group(4)]))})
 
 
 def openspec_applied(entries: list[dict[str, str]]) -> tuple[dict[str, int], list[str]]:
-    """By change, how many requirements its delta shows already written in the specification, and the lines of the REMOVED whose name the specification lacks
-    and of the scope of a change only (whole files only); ``RequirementConflict`` when they do not compose."""
+    """By change, how many requirements its delta shows already written in the specification, and the lines of the REMOVED whose name the specification lacks,
+    of what is not read (``UNREAD``) and of the scope of a change only (whole files only); ``RequirementConflict`` when they do not compose."""
     applied: Counter[str] = Counter()
     warnings = _openspec_rows([row for row in entries if not row.get("section")], applied, SHOWN)[1]
-    return dict(applied), [line for line in warnings if " — REMOVED: " in line or line.startswith(SCOPE_HEADS)]
+    return dict(applied), [line for line in warnings if " — REMOVED: " in line or UNREAD in line or line.startswith(SCOPE_HEADS)]
 
 
 def openspec_gone_names(entries: list[dict[str, str]]) -> tuple[list[str], int]:
@@ -854,9 +887,24 @@ def _openspec_marks(row: dict[str, Any]) -> list[str]:
     return marks
 
 
-def openspec_diagnostics(context: dict[str, Any], docs_snapshot: list[dict[str, str]]) -> list[dict[str, str]]:
-    """Reconcile final identities and origins; semantic body review is still required."""
-    expected, warnings = _openspec_rows(docs_snapshot)
+def openspec_diagnostics(context: dict[str, Any], docs_snapshot: list[dict[str, str]], *, recorded: bool = False) -> list[dict[str, str]]:
+    """Reconcile final identities and origins; semantic body review is still required.  ``recorded``: the answer of the journal is read again, or merged with a requirements
+    answer that is — what the headings of 0.10.1 give passes too, so a run started on them goes on; a new answer is held by the rules of today alone."""
+    try:
+        found, refused = _differences(context, docs_snapshot, legacy=False), None
+    except RequirementConflict as conflict:
+        found, refused = [], conflict
+    if recorded and (found or refused):
+        with contextlib.suppress(RequirementConflict):
+            if not _differences(context, docs_snapshot, legacy=True):
+                return []
+    if refused:
+        raise refused
+    return found
+
+
+def _differences(context: dict[str, Any], docs_snapshot: list[dict[str, str]], legacy: bool) -> list[dict[str, str]]:
+    expected, warnings = _openspec_rows(docs_snapshot, legacy=legacy)
     marks = {mark: row for row in expected for mark in _openspec_marks(row)}
     actual: set[str] = set()
     diagnostics: list[dict[str, str]] = []
@@ -960,15 +1008,17 @@ def build_context(
 
     openspec_rows, openspec_warnings = _openspec_rows(openspec_entries)
     warnings.extend(openspec_warnings)
+    at: dict[tuple[str, str, str, str], int] = {}  # the line of an OpenSpec row: it orders the row and is no ``path:line`` mark of its own
     for row in openspec_rows:
         key = (_compare_key(row["path"]), row["digest"], row["text"], row["name"])
         normalized_rows.append(key)
         openspec_provenance[key] = _openspec_marks(row) + row["rename_provenance"]
+        at[key] = row["line"]
 
     # Snapshot order is not provenance. Collect/dedupe/sort the complete normalized set
     # before assigning any generated SREQ ID, so a resumed/controller-provided snapshot
     # has exactly the same identity as an equivalent CLI snapshot.
-    deduped_rows = sorted(set(normalized_rows), key=lambda row: (row[0], row[1], lines.get(row, 0), _compare_key(row[2]), row[2], row[3]))
+    deduped_rows = sorted(set(normalized_rows), key=lambda row: (row[0], row[1], lines.get(row, 0) or at.get(row, 0), _compare_key(row[2]), row[2], row[3]))
     for index, (rel, digest, snippet, title) in enumerate(deduped_rows, start=1):
         req_id = _source_requirement_id(index)
         mark = f"{rel} — {_nfc(title)}: {_nfc(snippet)}"

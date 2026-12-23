@@ -789,3 +789,28 @@ def run():
         _CATALOG_REF.findall(text)
     assert len(_catalog_libraries(root, root)) == 6
 """, 1.0)
+
+
+def test_the_headings_of_openspec_are_read_in_one_pass() -> None:  # covers: openspec_headings.headings, renames; _FENCE _CLOSING _SECTION _REQUIREMENT _SCENARIO _OTHER _BODY_END _SCENARIO_WORD _BULLET _PAIR _LEGACY _LEGACY_PAIR, _openspec_rows
+    _time(r"""
+import hashlib
+from tools.build_context import _openspec_rows
+from tools.openspec_headings import headings, renames
+n = 100_000
+texts = ["```\n" + "### Requirement: x\n" * (n // 20), "``` " + " " * n + "`", "`" * n + " x `", "~~~\n" * (n // 4), "```\n" + "`" * n + " x",
+         "## a" + " " * n + "x", "## a " + "#" * n + "x", "###" + " " * n + "x", "#### Scenario:" + " " * n + "x", "#### a" + " #" * (n // 2), "#### Scenario:\n" * (n // 14),
+         "## REMOVED Requirements\n- " + " " * n + "x", "## RENAMED Requirements\n- FROM:" + " " * n + "x", "## RENAMED Requirements\nFROM: `### Requirement: a" + " " * n + "x"]
+def entry(path, text):
+    return {"path": path, "sha256": "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest(), "content": text}
+entries = [entry("openspec/specs/a/spec.md", "## Requirements\n###" + " " * n + "Requirement: A\nA.\n"),
+           entry("openspec/changes/c/specs/a/spec.md", "## RENAMED Requirements\n- FROM: `### Requirement: A`\n- TO: `### Requirement: B`\n")]
+def run():
+    for text in texts:
+        found = headings(text)
+        for index, item in enumerate(found):
+            if item.kind == "section":
+                renames(text, found, index)
+    blank = "## RENAMED Requirements" + "\n" * n + "x"  # what 0.10.1 read n squared
+    renames(blank, headings(blank, True), 0, True)
+    _openspec_rows(entries)
+""", 2.0)

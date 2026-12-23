@@ -28,7 +28,7 @@ JOURNAL = ("run_store", "run_journal", "run_receipts", "review_ledger", "pilot_s
            "model_inputs", "model_steps", "execution_journal")  # a module takes only the ones to its left
 BASE = ("confined_output", "output_guard", "schema_validation", "schema_engine", "digests", "clock", "run_lock", "json_cli", "fixes", "secret_rules",
         # not named by § 2: the helpers the journal and the base take
-        "call_trace", "doc_sections", "java_text", "module_ids", "names", "openspec_scope", "reuse_evidence", "scan_rules", "skillsrc_manifest",
+        "call_trace", "doc_sections", "java_text", "module_ids", "names", "openspec_headings", "openspec_scope", "reuse_evidence", "scan_rules", "skillsrc_manifest",
         "stack_catalog", "validate_artifact", "execution_gate", "pack_registry")
 OUTSIDE = ("automation_acceptance", "automation_text", "automation_validation", "autotest_guard", "repair_circle", "autotest_hints", "build_trace_document", "code_slices", "execution_adapters", "quarantine",
            "trace_check", "exec_commands", "exec_runner", "run_tests", "generated_delta",  # mode B: the core takes it only through the gate

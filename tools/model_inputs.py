@@ -52,6 +52,7 @@ from tools.model_records import (  # the names of the records of a step these bo
     model_stage_artifact_bytes as _model_stage_artifact_bytes,
     model_stage_artifact_digest as _model_stage_artifact_digest,
     named_docs as _named_docs,
+    named_sections as _named_sections,
     read_context_selection,
     read_model_request_with_state as _read_model_request_with_state,
     read_model_stage_artifact_with_state as _read_model_stage_artifact_with_state,
@@ -61,20 +62,6 @@ from tools.effective_canonical import (  # the names of the effective canonical 
     read_effective_canonical_with_state as _read_effective_canonical_with_state,
 )
 from tools.run_store import project_of
-
-
-def _named_sections(project: Path, root: Path) -> dict[str, list[str]]:
-    """path → the headings ``--docs`` names of the file (none: the whole file), the paths as ``_named_docs`` gives them."""
-    from tools.doc_sections import resolve_spec
-    from tools.run_scan import relative_to_project
-
-    named: dict[str, list[str]] = {}
-    for doc in (read_run(root)["manifest"].get("scan_request") or {}).get("docs") or []:
-        path, heading = resolve_spec(project, doc)
-        headings = named.setdefault(relative_to_project(project.resolve(), path), [])
-        if heading and heading not in headings:
-            headings.append(heading)
-    return named
 
 
 def _label_texts(project: Path, root: Path, attempt: Mapping[str, Any], receipts: Sequence[str], read: Mapping[str, str] | None = None,

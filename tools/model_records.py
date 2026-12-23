@@ -178,6 +178,7 @@ def _context_marker_snapshots(
         items += receipt["files"]
     from tools.build_context import openspec_change_only, openspec_selected_changes, openspec_unnamed_baseline
     from tools.cases_import import cases_path
+    from tools.doc_sections import find_section  # the journal takes the sections of a file as the scan found them
 
     named = _named_docs(project, root)
     base = openspec_change_only(named, [str(item["project_path"]).replace("\\", "/") for item in items], cases_path(root) is not None)
@@ -194,6 +195,10 @@ def _context_marker_snapshots(
         except UnicodeDecodeError as error:
             raise ValueError("context-marker OpenSpec source is not UTF-8") from error
         snapshots[path] = {"path": path, "sha256": item["content_digest"], "content": content}
+    for path, headings in _named_sections(project, root).items():
+        if headings and path in snapshots:  # ``path#Section``: the composition takes the requirements that begin on these lines
+            sections = [find_section(snapshots[path]["content"], heading, path) for heading in headings]
+            snapshots[path] = {**snapshots[path], "ranges": [(section.first, section.last) for section in sections]}
     if not base:
         return [row for row in snapshots.values() if not (named and openspec_unnamed_baseline(row["path"], named))]  # the areas --docs does not name are context, no requirements
     # change only (decision of 25.11): the spec.md of an area of the change is the base of the composition, the other spec.md and the
@@ -218,8 +223,22 @@ def _named_docs(project: Path, root: Path) -> list[str]:
     return [relative_to_project(project.resolve(), resolve_spec(project, doc)[0]) for doc in (read_run(root)["manifest"].get("scan_request") or {}).get("docs") or []]
 
 
+def _named_sections(project: Path, root: Path) -> dict[str, list[str]]:
+    """path → the headings ``--docs`` names of the file (none: the whole file), the paths as ``_named_docs`` gives them."""
+    from tools.doc_sections import resolve_spec
+    from tools.run_scan import relative_to_project
+
+    named: dict[str, list[str]] = {}
+    for doc in (read_run(root)["manifest"].get("scan_request") or {}).get("docs") or []:
+        path, heading = resolve_spec(project, doc)
+        headings = named.setdefault(relative_to_project(project.resolve(), path), [])
+        if heading and heading not in headings:
+            headings.append(heading)
+    return named
+
+
 def _validate_context_marker_sources(
-    project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], request: Mapping[str, Any], value: Mapping[str, Any],
+    project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], request: Mapping[str, Any], value: Mapping[str, Any], *, recorded: bool = False,
 ) -> None:
     from tools.build_context import openspec_diagnostics
     from tools.context_marker_merge import merge_marker_artifacts, requirements_of
@@ -249,8 +268,8 @@ def _validate_context_marker_sources(
 
         if is_code_requirements(root, attempt, answer):
             return  # the requirements of an import without documents are its cases, not an OpenSpec reading
-    if snapshots:
-        diagnostics = openspec_diagnostics(dict(value), snapshots)
+    if snapshots:  # a merged marker holds the requirements answer as it was written: its rules may be those of 0.10.1
+        diagnostics = openspec_diagnostics(dict(value), snapshots, recorded=recorded or bool(batches))
         if diagnostics:
             raise ValueError("CONTEXT_MARKER_OPENSPEC: context-marker OpenSpec reconciliation failed: " + json.dumps(diagnostics, ensure_ascii=False))
 
@@ -542,7 +561,7 @@ def _read_model_stage_artifact_checked(
     )
     _validate_model_stage_artifact(stage_instance_id, value)
     if stage_instance_id.startswith("context-marker:"):
-        _validate_context_marker_sources(project, root, state, attempt, request, value)
+        _validate_context_marker_sources(project, root, state, attempt, request, value, recorded=True)
     _validate_generator_artifact_binding(root, attempt_id, request, value)
     return {
         "artifact": dict(value),
@@ -636,6 +655,7 @@ model_stage_artifact_bytes = _model_stage_artifact_bytes
 model_stage_artifact_digest = _model_stage_artifact_digest
 model_stage_artifact_target = _model_stage_artifact_target
 named_docs = _named_docs
+named_sections = _named_sections
 published_context_receipts = _published_context_receipts
 read_model_request_with_state = _read_model_request_with_state
 read_model_stage_artifact_with_state = _read_model_stage_artifact_with_state

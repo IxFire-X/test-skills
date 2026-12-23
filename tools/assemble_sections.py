@@ -2,7 +2,8 @@
 
 ``python -m tools.assemble_sections --project <abs> --doc <path>`` reads the runs of the project (their journals) and says, for each section the document is told
 apart by (the sections ``ready`` names), whether a run has passed it (closed, its set published and its CSV the one the receipt of the publication stands for),
-has no CSV (``UNREVIEWED``, rejected, not closed — with the code) or was not started.  Nothing is written.
+has no CSV (``UNREVIEWED``, rejected, not closed — with the code) or was not started; a passed section edited since is ``changed`` and the line ``changed``
+says so.  Nothing is written.
 With ``--write`` — or with ``--run <id>`` (once for each run, in the order of the CSV) — the CSVs of the runs are put into one: one header, the records of every
 run in order, byte for byte as published.  It lies, with the summary (numbers, codes, run ids and the sections as the scans recorded them — no text of a case or
 of a requirement), in ``<last run>/assembled/``.  The files of the runs never change.
@@ -94,6 +95,8 @@ def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, An
     except Exception:  # noqa: BLE001 - any other run that cannot be read is one answer
         raise AssembleRefused("ASSEMBLE_RUN", run_id) from None
     fact: dict[str, Any] = {"run_id": run_id, "docs": docs, "started": str(state["events"][0]["observed_at"]), "csv": None, "code": None, "titles": [], "names": []}
+    if state["attempts"]:  # what tells whether the document was edited since
+        fact.update(root=str(root), baseline=str(state["attempts"][-1].get("baseline_digest")))
     if not state["attempts"] or state["attempts"][-1]["state"] != "TERMINAL":
         return {**fact, "code": "NOT_CLOSED"}
     from tools.model_records import as_recorded  # a closed run is read as it was recorded (like its report): a file of the project edited since is no part of it; lazy: read by this command only
@@ -225,6 +228,46 @@ def _covers(project: Path, fact: Mapping[str, Any], rel: str, text: str, first: 
     return False
 
 
+def _section_lines(text: str, heading: str) -> list[str]:
+    from tools.doc_sections import find_section, text_lines  # as ``_leaves``: read when a document is looked at
+
+    section = find_section(text, heading)
+    return "\n".join(line.rstrip() for line in text_lines(text)[section.first - 1:section.last]).rstrip().split("\n")
+
+
+def _edited(project: Path, fact: Mapping[str, Any], rel: str, raw: bytes, title: str | None) -> bool:
+    """Whether the lines of the section *title* (None: of the whole file) are no longer those the run *fact* read.  The file the run froze — no.  Else: of a run of the
+    whole file — yes; of a run of sections — by the view of them in its folder.  What cannot be told is said as edited: it is a warning, no refusal."""
+    from tools.confined_output import read_confined_bytes  # as ``_covers``: read when a document is looked at
+    from tools.doc_sections import resolve_spec, view_name  # as ``_covers``
+    from tools.project_inventory import frozen_digests  # as ``_covers``
+    from tools.run_scan import relative_to_project  # as ``_covers``
+
+    try:
+        root, headings = Path(fact["root"]), []
+        if frozen_digests(project, root, fact["baseline"]).get(rel) == "sha256:" + hashlib.sha256(raw).hexdigest():
+            return False
+        for doc in fact["docs"]:
+            path, heading = resolve_spec(project, doc)
+            if relative_to_project(project.resolve(), path) == rel:
+                if heading is None:
+                    return True
+                headings += [heading] * (heading not in headings)
+        view = read_confined_bytes(project, root, root / "doc-sections" / view_name(rel, headings))
+        if view is None:
+            return True
+        then, now = view.decode("utf-8"), raw.decode("utf-8")
+        return any(_section_lines(then, name) != _section_lines(now, name) for name in ([title] if title else headings))
+    except (KeyError, OSError, ValueError):  # a section or a file of the run that is gone
+        return True
+
+
+def _changed_line(titles: Sequence[str | None]) -> str:
+    one = len(titles) == 1
+    named = "документ изменён" if titles == [None] else f"{'раздел' if one else 'разделы'} {', '.join(f'«{title}»' for title in titles)} {'изменён' if one else 'изменены'}"
+    return f"{named} после прогона: кейсы по прежнему тексту"
+
+
 def _state_of(fact: Mapping[str, Any]) -> str:
     return "passed" if fact["csv"] is not None else "no_csv"
 
@@ -233,7 +276,8 @@ def where(project: Path, doc: str) -> dict[str, Any]:
     """Each section of the document: the latest run that covers it (a run with a CSV first) and its state."""
     project = project.resolve()
     rel, leaves = _leaves(project, doc)
-    text = output_guard.input_file(doc, project, base=project).read_bytes().decode("utf-8")
+    raw = output_guard.input_file(doc, project, base=project).read_bytes()
+    text = raw.decode("utf-8")
     from tools.run_store import run_roots  # read only by the command that lists the runs of a project
 
     runs, unreadable = [], []
@@ -247,13 +291,17 @@ def where(project: Path, doc: str) -> dict[str, Any]:
     runs.sort(key=lambda fact: fact["started"])
     if runs:  # the sections the runs name, and a run of the whole file with a CSV, decide what is shown
         rel, leaves = _leaves(project, doc, runs)
-    sections = []
+    sections, changed = [], []
     for title, first, last, number in leaves:
         covering = [fact for fact in runs if _covers(project, fact, rel, text, first, last)]
         best = next((fact for fact in reversed(covering) if fact["csv"] is not None), covering[-1] if covering else None)
-        sections.append({"section": title, "numbers": number, "state": _state_of(best) if best else "not_started", "run_id": best["run_id"] if best else None,
-                         "code": best["code"] if best else None})
-    return {"document": rel, "sections": sections, "unreadable": unreadable, "complete": all(row["state"] != "not_started" for row in sections) and not unreadable}
+        state = _state_of(best) if best else "not_started"
+        if state == "passed" and _edited(project, best, rel, raw, title):
+            state = "changed"
+            changed.append(title)
+        sections.append({"section": title, "numbers": number, "state": state, "run_id": best["run_id"] if best else None, "code": best["code"] if best else None})
+    complete = all(row["state"] not in ("not_started", "changed") for row in sections) and not unreadable
+    return {"document": rel, "sections": sections, "unreadable": unreadable, "complete": complete, **({"changed": _changed_line(changed)} if changed else {})}
 
 
 def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> dict[str, Any]:
@@ -312,6 +360,7 @@ def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> di
     lost = [(f"п. {gap['number']} " if gap["number"] else "") + f"({gap['requirement']}, прогон {number} — нет принятого кейса)" for number, row in enumerate(runs, 1) for gap in row.get("uncovered", [])]
     return {"status": "ok", "output": str(root / "assembled" / f"{stem}.zephyr-scale.csv"), "summary": str(root / "assembled" / f"{stem}.summary.json"), **{key: summary[key] for key in ("cases", "title_repeats")},
             "runs": [{key: row[key] for key in ("run_id", "csv", "code")} for row in runs], **({"without_case": "без кейса: " + "; ".join(lost)} if lost else {}),
+            **({"changed": where_found["changed"]} if where_found and "changed" in where_found else {}),
             **({"chosen": "; ".join(f"прогон {row['run_id'][:8]}: {row['chosen']}" for row in runs if "chosen" in row)} if any("chosen" in row for row in runs) else {})}
 
 

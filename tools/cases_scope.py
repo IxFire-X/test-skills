@@ -16,10 +16,11 @@ from __future__ import annotations
 import re
 from typing import Any, Mapping, NamedTuple, Sequence
 
+from tools.openspec_headings import headings as read_headings
+from tools.openspec_headings import renames
+
 _ARCHIVE = "openspec/changes/archive/"
 _DELTA = re.compile(r"^openspec/changes/(?:archive/)?(?P<change>[^/]+)/specs/(?P<capability>.+)/spec\.md$")
-_HEADING = re.compile(r"^(##\s+[^\n]+|### Requirement:\s*[^\n]+)$", re.M)
-_PAIR = re.compile(r"^\s*(?:[-*+]\s+)?(FROM|TO):\s*`?### Requirement:\s*(.+?)`?\s*$", re.M)
 _IDENTITY = re.compile(r"capability=(?P<capability>.+?); ### Requirement: (?P<name>.+?)(?:; #### Scenario: .*)?$")
 
 Name = tuple[str, str]  # (capability, requirement name)
@@ -53,16 +54,16 @@ def _delta(entries: Sequence[Mapping[str, str]]) -> tuple[set[Name], set[Name], 
     for entry in entries:
         capability = _DELTA.fullmatch(_path(entry))["capability"]
         text, section = entry["content"], ""
-        headings = list(_HEADING.finditer(text))
+        headings = read_headings(text)
         for index, heading in enumerate(headings):
-            title = heading.group().strip()
-            if title.startswith("## "):
-                section = title[3:].strip().removesuffix(" Requirements")
+            if heading.kind == "section":
+                section = heading.name.removesuffix(" Requirements")
                 if section == "RENAMED":
-                    stop = next((item.start() for item in headings[index + 1:] if item.group().startswith("## ")), len(text))
-                    affected |= {(capability, name.strip()) for kind, name in _PAIR.findall(text[heading.end():stop]) if kind == "TO"}
+                    affected |= {(capability, name) for kind, name in renames(text, headings, index) if kind == "TO"}
                 continue
-            name = (capability, title[len("### Requirement:"):].strip())
+            if heading.kind != "requirement":
+                continue
+            name = (capability, heading.name)
             if section in ("ADDED", "MODIFIED"):
                 affected.add(name)
                 if section == "ADDED":

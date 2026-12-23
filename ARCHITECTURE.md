@@ -134,6 +134,7 @@
 | `context_marker_merge` | обе | слияние частей маркера кодом |
 | `code_skeleton` | обе | скелет кодовых файлов, которые генератор не читает целиком: строки объявлений с номерами, без тел |
 | `doc_sections` | обе | `--docs файл#раздел` — один раздел Markdown |
+| `openspec_headings` | обе | что читается как заголовок spec.md и дельты: как у самого OpenSpec, и как читал 0.10.1 — для записанных прогонов |
 | `openspec_scope` | обе | объём прогона по одному изменению OpenSpec |
 | `existing_tests` | обе | карта того, что уже проверяют тесты проекта (подсказка генератору и ревьюеру) |
 | `java_text` | обе | лексер Java для карты тестов и проверок автотестов |
@@ -201,7 +202,7 @@
 | новый код отказа или его подсказка | `fixes.py` (таблица) | тексты — по-русски; `grep -rn "<код>" tests/` |
 | новая стадия или шаг | `stages.py`, `stage_steps.py`, `contracts/pipeline.json` (`stage_registry`) | `render_contract_docs`, `test_stages` |
 | новый вид квитанции | `run_receipts.RECEIPT_KINDS` + `RECEIPT_CHECKS` модуля-владельца | строка `published_artifacts` в `pipeline.json` (`contract_check` сверяет путь `receipts/<attempt>.<вид>.json`) |
-| правило OpenSpec | `build_context` (разбор), `openspec_scope` (объём), `model_steps` (код-шаг разметки) | `ready` печатает объём |
+| правило OpenSpec | `openspec_headings` (заголовки), `build_context` (разбор), `openspec_scope` (объём), `model_steps` (код-шаг разметки) | `ready` печатает объём |
 | проекция кейсов в Zephyr | `case_projections` (профили `zephyr-scale-step-row-24-v*`), `zephyr_csv` (чтение), `zephyr_template_export` | профиль — и в `contracts/pipeline.json`, `contract_check` |
 | роль модели | `skills/<роль>/SKILL.md`, `references/` | бюджет — `tests/contract/role_bytes.py` |
 | ключ `.skillsrc` | `skillsrc_manifest`, `schemas/skillsrc.schema.json` | `init_skillsrc`, `ready` |

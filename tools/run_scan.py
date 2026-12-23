@@ -1611,7 +1611,7 @@ def _task_document_scope(inventory: Mapping[str, Any], project: Path, docs: list
     files = [item for item in inventory.get("files", []) if isinstance(item, Mapping)]
     by_path = {str(item["project_path"]): item for item in files}
     to_do = [item for item in files if _under_to_do(str(item["project_path"]))]
-    from tools.build_context import (RequirementConflict, openspec_applied, openspec_change_only, openspec_unmarked_areas, openspec_context_only, openspec_gone_names, openspec_live_changes,
+    from tools.build_context import (OPENSPEC_PATH, RequirementConflict, openspec_applied, openspec_change_only, openspec_unmarked_areas, openspec_context_only, openspec_gone_names, openspec_live_changes,
                                      openspec_partial_archives, openspec_selected_changes, openspec_unnamed_archive_areas, openspec_unnamed_areas, openspec_unnamed_baseline,
                                      openspec_unselected)
     from tools.scan_rules import include_mode
@@ -1636,11 +1636,14 @@ def _task_document_scope(inventory: Mapping[str, Any], project: Path, docs: list
     _bound_docs(inventory, raw)
     others = {str(item["opaque_id"]) for item in to_do if str(item["project_path"]) not in task_paths}
     task_count = len(others)
+    sectioned = [row["path"] for row in entries if row.get("section") and OPENSPEC_PATH.fullmatch(row["path"])]  # ``path#Section`` of a file of OpenSpec
+    if deltas := [path for path in sectioned if not path.startswith("openspec/specs/")]:
+        raise HostStop("OPENSPEC_SOURCE_CONFLICT", "дельта OpenSpec названа разделом (путь#Раздел): " + ", ".join(deltas), cause="delta-section")
     base = openspec_change_only(task_paths, list(by_path), bool(cases))
     if unnamed := [path for path in openspec_unnamed_areas(task_paths, list(by_path)) if path not in base]:  # a change of an area whose spec.md is no requirements of the run
         raise HostStop("OPENSPEC_SOURCE_CONFLICT", "изменение OpenSpec меняет область, чей spec.md не назван в --docs: " + ", ".join(unnamed),
                        fix="назовите spec.md области изменения: " + " ".join(f"--docs {printed(path)}" for path in unnamed))
-    composed = entries
+    composed = [row for row in entries if row["path"] not in sectioned] + _docs_entries(project, sectioned)  # a change is compared with the whole spec.md of an area
     if base:  # change only (25.11): the spec.md of its areas is the base, the other spec.md and the proposal give the neighbours — as the marker composes them
         excludes = skillsrc_exclude(project, module_root) if module_root else ()
         areas = [path for path in by_path if openspec_unnamed_baseline(path, task_paths) and path not in base and include_mode(path, excludes) != "full"]
@@ -1651,7 +1654,7 @@ def _task_document_scope(inventory: Mapping[str, Any], project: Path, docs: list
                 context += _docs_entries(project, [path])
             except (HostStop, ValueError):
                 continue
-        composed = entries + [{**row, "base": True} for row in _docs_entries(project, base)] + [{**row, "context": True} for row in context]
+        composed += [{**row, "base": True} for row in _docs_entries(project, base)] + [{**row, "context": True} for row in context]
     try:  # what the delta says, composed with the specification: a real difference stops the scan here, not after the step of the model
         applied, removed = openspec_applied(composed)
     except RequirementConflict as conflict:

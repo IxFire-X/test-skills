@@ -334,12 +334,17 @@ def lay_out_http_step(step: dict[str, Any], counts: dict[str, int]) -> None:
         expectation["text"] = new
 
 
+def _note_of_a_requirement(item: str) -> bool:
+    return item.startswith("SREQ-") and item.rstrip().endswith("?") and len(_DASH.split(item)) in (3, 4)
+
+
 def with_marker_separators(value: Any) -> tuple[Any, list[str]]:
     """A context marker whose warning separates the source from the observation by ``-``, ``--`` or ``–`` in place of the « — » the schema asks for: the first
-    one becomes « — ».  A warning that already has it is not touched.  Returns the value and the summary of what was done."""
+    one becomes « — »; in a note of a requirement (it begins with its number, ends with «?» and has the three fields of a question or the four of a gap) every
+    one does — with one mended the note would be read as neither.  A warning that already has « — » is not touched.  Returns the value and the summary."""
     warnings = value.get("warnings") if isinstance(value, Mapping) else None
     if not isinstance(warnings, list):
         return value, []
-    mended = [_DASH.sub(SEPARATOR, item, count=1) if isinstance(item, str) and SEPARATOR not in item else item for item in warnings]
+    mended = [_DASH.sub(SEPARATOR, item, count=0 if _note_of_a_requirement(item) else 1) if isinstance(item, str) and SEPARATOR not in item else item for item in warnings]
     changed = sum(before != after for before, after in zip(warnings, mended))
     return ({**value, "warnings": mended}, [f"warning_separator ×{changed}"]) if changed else (value, [])

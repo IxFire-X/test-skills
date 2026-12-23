@@ -1,0 +1,124 @@
+"""What OpenSpec reads as a heading of a spec.md or of a delta — one reading for the composition of the requirements and for the scope of an update of cases.
+
+The rules are those of OpenSpec 2.3.0: a line of a fenced block is no heading, the case of the letters of a heading does not matter, any ``####`` line is a scenario and one with nothing under it is
+none, a removal may be a list.  ``legacy=True`` reads as the package did up to 0.10.1: the marking of a run recorded then is reconciled with its sources at every read and must come out as it
+was written.  Offsets are those of the text as it is given; a byte order mark is no part of the first line.  Pure: no input, no output.
+"""
+from __future__ import annotations
+
+import re
+from typing import NamedTuple
+
+BOM = "\ufeff"
+_LEGACY = re.compile(r"^(##\s+[^\n]+|### Requirement:\s*[^\n]+|#### Scenario:\s*[^\n]+)$", re.M)
+_LEGACY_PAIR = re.compile(r"^[^\S\n]*(?:[-*+]\s+)?(FROM|TO):\s*`?### Requirement:\s*(.+?)`?\s*$", re.M)  # 0.10.1 began with ``^\s*``: the same pairs, n squared on blank lines
+_FENCE = re.compile(r"\s*(`{3,}|~{3,})(.*)")
+_CLOSING = re.compile(r"\s*(`{3,}|~{3,})\s*$")
+_SECTION = re.compile(r"##(?!#)[ \t]+(\S.*)")
+_REQUIREMENT = re.compile(r"###[ \t]*requirement:(.*)", re.IGNORECASE)
+_SCENARIO = re.compile(r"####(?!#)[ \t]+(.*)")
+_OTHER = re.compile(r"###(?!#)[ \t]*\S")
+_BODY_END = re.compile(r"#{1,4}[ \t]")
+_SCENARIO_WORD = re.compile(r"^(?:scenario|сценарий):\s*", re.IGNORECASE)
+_BULLET = re.compile(r"[ \t]*[-*+][ \t]*`?###[ \t]*requirement:(.*)", re.IGNORECASE)
+_PAIR = re.compile(r"[ \t]*(?:[-*+][ \t]*)?(FROM|TO):[ \t]*`?###[ \t]*(?i:requirement):(.*)")
+_SECTIONS = {name.casefold(): name for name in ("Requirements", "ADDED Requirements", "MODIFIED Requirements", "REMOVED Requirements", "RENAMED Requirements")}
+
+
+class Heading(NamedTuple):
+    kind: str  # "section", "requirement", "scenario", "empty" (a scenario with nothing under it), "other" (a ### that names no requirement); "" — legacy: only ends the block above
+    name: str
+    start: int
+    end: int
+    line: int  # 1-based
+
+
+def _masked(lines: list[str]) -> list[bool]:
+    """Which of ``lines`` belong to a fenced block, its fences too."""
+    mask, fence = [], ""
+    for line in lines:
+        if fence:
+            mask.append(True)
+            if (closing := _CLOSING.match(line)) and closing[1].startswith(fence):
+                fence = ""
+            continue
+        opening = _FENCE.match(line)
+        if opening and not (opening[1][0] == "`" and "`" in opening[2]):  # ```a``` is code in a line, no fence
+            fence = opening[1]
+        mask.append(bool(fence))
+    return mask
+
+
+def _title(text: str) -> str:
+    """*text* without its closing run of hashes (``Title ##``), cut by hand: a regex for it is n squared on a long run of blanks."""
+    text = text.rstrip(" \t")
+    bare = text.rstrip("#")
+    if bare != text and (not bare or bare.endswith((" ", "\t"))):
+        text = bare
+    return text.strip()
+
+
+def _legacy(text: str) -> list[Heading]:
+    found, number, counted = [], 1, 0
+    for item in _LEGACY.finditer(text):
+        number, counted = number + text.count("\n", counted, item.start()), item.start()
+        title = item.group().strip()
+        if title.startswith("## "):
+            kind, name = "section", title[3:].strip()
+        elif title.startswith("### Requirement:"):
+            kind, name = "requirement", title[len("### Requirement:"):].strip()
+        elif item.group().startswith("#### Scenario:"):
+            kind, name = "scenario", item.group()[len("#### Scenario:"):].strip()
+        else:
+            kind, name = "", title
+        found.append(Heading(kind, name, item.start(), item.end(), number))
+    return found
+
+
+def headings(text: str, legacy: bool = False) -> list[Heading]:
+    """The headings of *text* in its order."""
+    if legacy:
+        return _legacy(text)
+    raws = text.split("\n")
+    lines = [raw.removeprefix(BOM if number == 0 else "").rstrip("\r") for number, raw in enumerate(raws)]
+    found: list[Heading] = []
+    offset, section = 0, ""
+    waiting: int | None = None  # the scenario nothing stands under yet
+    for number, (raw, line, fenced) in enumerate(zip(raws, lines, _masked(lines)), start=1):
+        at = offset + (1 if number == 1 and raw.startswith(BOM) else 0)
+        offset += len(raw) + 1
+        if waiting is not None and line.strip():
+            if not fenced and (_BODY_END.match(line) or _REQUIREMENT.match(line)):
+                found[waiting] = found[waiting]._replace(kind="empty")
+            waiting = None
+        if fenced:
+            continue
+        kind = name = ""
+        if match := _SECTION.match(line):
+            title = _title(match[1])
+            kind, name = "section", _SECTIONS.get(title.casefold(), title)
+            section = name
+        elif (match := _REQUIREMENT.match(line)) and match[1].strip():
+            kind, name = "requirement", match[1].strip()
+        elif match := _SCENARIO.match(line):
+            kind, name = "scenario", _SCENARIO_WORD.sub("", _title(match[1]), count=1).strip()
+            waiting = len(found)
+        elif _OTHER.match(line):
+            kind, name = "other", line.strip()
+        elif section == "REMOVED Requirements" and (match := _BULLET.match(line)) and (listed := match[1].strip().removesuffix("`").strip()):
+            kind, name = "requirement", listed
+        if kind:
+            found.append(Heading(kind, name, at, at + len(line), number))
+    if waiting is not None:
+        found[waiting] = found[waiting]._replace(kind="empty")
+    return found
+
+
+def renames(text: str, found: list[Heading], index: int, legacy: bool = False) -> list[tuple[str, str]]:
+    """``(FROM | TO, name)`` of the lines of the ``## RENAMED Requirements`` section that ``found[index]`` opens."""
+    stop = next((item.start for item in found[index + 1:] if item.kind == "section"), len(text))
+    body = text[found[index].end:stop]
+    if legacy:
+        return _LEGACY_PAIR.findall(body)
+    lines = [line.rstrip("\r") for line in body.split("\n")]
+    return [(match[1], match[2].strip().removesuffix("`").strip()) for line, fenced in zip(lines, _masked(lines)) if not fenced and (match := _PAIR.match(line))]
