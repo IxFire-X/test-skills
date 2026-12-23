@@ -855,6 +855,16 @@ def run():
 """, 0.5)
 
 
+def test_a_word_of_three_numbers_is_read_in_one_pass() -> None:  # covers: execution_journal._THREE_NUMBERS
+    _time(r"""
+from tools.execution_journal import _THREE_NUMBERS
+texts = ["1" * 200_000, "1." * 100_000, "." * 200_000, "1.2." + "3" * 200_000]
+def run():
+    for text in texts:
+        _THREE_NUMBERS.fullmatch(text)
+""", 0.5)
+
+
 def test_a_private_key_mark_and_the_lines_of_one_word() -> None:  # covers: _KEY_BLOCK, _ONE_TOKEN; blank lines and blanks after a BEGIN mark, a long run of a key and no end, thousands of marks
     _time(r"""
 from tools.cases_import import _KEY_BLOCK, _ONE_TOKEN

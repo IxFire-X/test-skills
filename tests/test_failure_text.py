@@ -57,6 +57,16 @@ def test_a_password_under_pwd_or_a_russian_key_is_hidden(message: str) -> None:
     assert _recorded(message) == "<redacted>"
 
 
+@pytest.mark.parametrize("message", ["Дата начала 31.12.2025 раньше сегодняшней", "версия 1.2.3 не найдена", "31.12.2025"])
+def test_a_date_and_a_version_of_digits_hide_nothing(message: str) -> None:  # the user's word of 23.12.2026: three parts of digits alone, in the text of a failure alone
+    assert _recorded(message) == message
+
+
+@pytest.mark.parametrize("word", ["api.company.example", "1.2.3b", "Ab1.Cd2.Ef3", "31.12.20251231235959", "пароль: 31.12.2025"])
+def test_any_other_word_of_three_parts_is_hidden_as_before(word: str) -> None:
+    assert _recorded(f"отказ {word} конец") == "<redacted>"
+
+
 def test_a_word_after_the_russian_key_is_a_text() -> None:
     assert _recorded("пароль: неверный") == "пароль: неверный"
 
