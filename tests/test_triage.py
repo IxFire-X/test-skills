@@ -368,7 +368,8 @@ def test_a_record_that_is_not_of_its_form_is_no_record(tmp_path: Path, capsys) -
     record = run_root / "triage.json"
     kept = json.loads(record.read_text(encoding="utf-8"))
 
-    for wrong in ({"result": "x"}, {"result": {"causes": ["x"]}}, {"refused": 5, "result": None}):
+    renamed = {"result": {**kept["result"], "causes": [{**kept["result"]["causes"][0], "id": "../../x"}]}}  # the id names a draft: only the package's own
+    for wrong in (renamed, {"result": "x"}, {"result": {"causes": ["x"]}}, {"refused": 5, "result": None}):
         record.write_text(json.dumps({**kept, **wrong}), encoding="utf-8")
         assert ft.report_lines(project, run_root) == [], wrong
     code, again = _triage(project, run_root, capsys)
