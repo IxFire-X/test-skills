@@ -15,7 +15,7 @@ from tools import run_lock
 from tools.execution_gate import LOCAL_PILOT
 from tools.fixes import CONTINUE_NOTHING, CONTINUE_OFFER, CONTINUE_SEVERAL, CONTINUE_UNREADABLE, MODE_WORDS
 from tools.names import PROFILE_CASES_ONLY
-from tools.run_journal import check_kind, derive_state, is_checked
+from tools.run_journal import derive_state, is_checked
 from tools.run_lock import JournalRefusal
 from tools.run_store import read_run, run_roots
 
