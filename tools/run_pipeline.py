@@ -967,7 +967,7 @@ def _continue_result(project: Path) -> dict[str, Any]:
         if of_full and not unfinished:
             _refuse_run_of_full_delivery(SimpleNamespace(project=str(project), run=of_full[0].root.name))
     answers = []
-    for run in unfinished:
+    for run in unfinished[:open_runs.RUNS_SHOWN]:  # a status compares the files of the project: of the newest few only
         try:
             answers.append((run, _status_result(project, run.root.name)))
         except (HostStop, OSError, KeyError, TypeError, ValueError) as error:  # one run that does not answer does not block the others
@@ -977,10 +977,10 @@ def _continue_result(project: Path) -> dict[str, Any]:
     answers = live or answers  # a run stopped by a changed file, or made in another folder, is no choice beside one that goes on
     if not answers and runs and runs[0].closed and _current_report(runs[0].root) is None:  # the report of the last run is still to be built
         answers = [(runs[0], _status_result(project, runs[0].root.name))]
-    if len(answers) == 1:
+    if len(answers) == 1 and len(unfinished) <= open_runs.RUNS_SHOWN:  # with more runs than are read, one that answers is still a choice
         return open_runs.with_unreadable(answers[0][1], unreadable)
     if answers:
-        named = [run for run, _result in answers[:open_runs.RUNS_SHOWN]]
+        named = [run for run, _result in answers]
         commands = [f"{printed(sys.executable)} -m tools.run_pipeline status --project {printed(project)} --run {run.root.name}" for run in named]
         return open_runs.with_unreadable(open_runs.several(named, commands), unreadable)
     request = open_runs.offered(runs)

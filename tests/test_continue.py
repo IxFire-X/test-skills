@@ -11,7 +11,7 @@ from tests.helpers_review import open_review, select_verdict, verdict_file
 from tests.helpers_run import generated_run
 from tests.test_advice_works import _do
 from tests.test_one_command import _pipeline
-from tools import run_pipeline
+from tools import open_runs, run_pipeline
 
 DOC = "services/api/docs/feature.md"
 ASK_NEW = f"Незаконченных прогонов нет. Начать новый по тем же документам: {DOC}, режим «Только кейсы»?"  # the lead's words (v0.11)
@@ -65,6 +65,17 @@ def test_two_unfinished_runs_are_named_and_the_human_chooses(tmp_path: Path, cap
     assert (out["ask"], out["waiting_for"], out["next"]["verb"]) == (ASK_SEVERAL, "human", None), out
     assert "next_command" not in out and {row["run_id"] for row in out["runs"]} == ids, out
     assert [(row["docs"], row["mode"]) for row in out["runs"]] == [([DOC], "Только кейсы")] * 2, out
+
+
+def test_with_more_runs_than_are_read_the_person_chooses(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path)
+    _scan(capsys, project)
+    newest = _scan(capsys, project, "--new-run")
+    monkeypatch.setattr(open_runs, "RUNS_SHOWN", 1)
+
+    out = _continue(capsys, project)
+
+    assert out["ask"] == ASK_SEVERAL and [row["run_id"] for row in out["runs"]] == [newest], out
 
 
 def test_the_command_of_a_named_run_is_its_status(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -140,8 +151,6 @@ def test_a_closed_run_without_its_report_is_continued_by_the_report(tmp_path: Pa
 
 
 def test_a_name_of_a_document_is_shown_without_hidden_signs_and_passwords() -> None:
-    from tools import open_runs
-
     token = "gh" + "p_" + "A1b2C3d4E5f6G7h8J9k0L1m2"
 
     assert open_runs.shown_name("docs/a\u202eb\u200b\nc.md") == "docs/ab c.md"
