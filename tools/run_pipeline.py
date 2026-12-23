@@ -740,7 +740,7 @@ def _moved_project_read(command: Any) -> Any:
 @_moved_project_read
 @one_closure
 def cmd_report(args: Any) -> int:
-    """Write the run report and the analyst questions; only reads the journal."""
+    """Write the run report, the analyst questions and the files beside them (the page, the collection of the accepted set where it is missing); writes nothing in the journal."""
     _refuse_run_of_full_delivery(args)
     from tools.run_report import GUARANTEE, write_report
 

@@ -310,7 +310,7 @@ def run():
 """, 2.0)
 
 
-def test_the_expressions_of_the_collection_over_long_texts() -> None:  # covers: _OPENING, _RESERVED, _SECRET_NAMES, _PATH_BAD, _PATH_PARAMETER, _ESCAPED, _CLASS, _STACKED, _OPEN_REPEAT, build
+def test_the_expressions_of_the_collection_over_long_texts() -> None:  # covers: _OPENING, _RESERVED, _SECRET_NAMES, _PATH_BAD, _PATH_PARAMETER, _ESCAPED, _CLASS, _STACKED, _REPEAT, build
     _time(r"""
 from tools.collection_postman import _RESERVED, _SECRET_NAMES, _plain_path, literal, safe_pattern
 texts = ["{" * 300_000, "{a" * 100_000 + "{" + "b" * 100_000, "api-" * 60_000, "x-auth" * 40_000, "/" + "{a" * 100_000, "/" + "a" * 300_000]

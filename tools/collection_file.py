@@ -30,8 +30,11 @@ def collection(project: Path, root: Path, published: Path, document: Mapping[str
         if requests * 100 < SHARE * steps:
             return {"share": [requests, steps]}
         data, path = render(built), published / name
-        if not os.path.lexists(path):
-            confined_output.atomic_write_confined_bytes_at_root(project, root, path, data)
+        try:
+            confined_output.create_confined_bytes_exclusive(project, root, path, data)  # never over a file that is there, one of a moment ago too
+        except Exception:
+            if not os.path.lexists(path):  # nothing lies under the name: the write itself failed
+                raise
     except Exception as error:  # noqa: BLE001 - the file is beside the set: whatever fails here, the run goes on
         return {"failed": name, "code": type(error).__name__}
     try:

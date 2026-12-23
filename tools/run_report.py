@@ -2984,7 +2984,7 @@ def _own_page(name: str, data: bytes) -> bool:
 
 
 def _outputs(project: Path, run_id: str) -> tuple[dict[str, bytes], str | None, bytes | None]:
-    """``(the three files by name, the name of the page, its bytes)`` of the report of the run — only read."""
+    """``(the three files by name, the name of the page, its bytes)`` of the report of the run; none of them is written here.  The one file that may be written is the collection of the accepted set, where nothing lies under its name."""
     from tools import pilot_state
 
     root = project / ".pilot-runs" / run_id

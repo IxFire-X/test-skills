@@ -35,7 +35,10 @@ _REGEX_LIMIT = 200
 _ESCAPED = re.compile(r"\\.")
 _CLASS = re.compile(r"\[[^\]]*\]")
 _STACKED = re.compile(r"[*+?}]\+|\)[*+{]|\(\?(?!:)|\\[1-9]|\\[AZzk]")  # possessive, a repeated group, a look or a named group, a reference, the ends Python writes its own way
-_OPEN_REPEAT = re.compile(r"[*+]|\{\d*,\}")
+_REPEAT = re.compile(r"(?<!\()(?:[*+?]|\{(?!\})(\d*)(,?)(\d*)\})\??")  # every repeat with its lazy form; «(?:» is none
+_SPAN = 64  # a repeat with more counts than this is as costly as an open one
+_CHOICES = 1024  # how many ways the short repeats may share out a text, with no open repeat; every open one costs _OPEN_COST of them
+_OPEN_COST = 8
 _TEXT_LIMIT = 300
 _NAME_LIMIT = 80
 
@@ -59,7 +62,22 @@ def safe_pattern(pattern: str) -> bool:
     if len(pattern) > _REGEX_LIMIT:
         return False
     bare = _CLASS.sub("x", _ESCAPED.sub(lambda match: match.group() if match.group()[1] in "123456789AZzk" else "x", pattern))
-    return not _STACKED.search(bare) and len(_OPEN_REPEAT.findall(bare)) <= 2
+    if _STACKED.search(bare):
+        return False
+    opened, choices = 0, 1
+    for repeat in _REPEAT.finditer(bare):
+        sign, low, comma, high = repeat[0][0], repeat[1], repeat[2], repeat[3]
+        if sign == "{":
+            span = 1 if not comma else max(int(high) - int(low or 0) + 1, 1) if high else None
+        else:
+            span = 2 if sign == "?" else None
+        if span is None or span > _SPAN:
+            opened += 1
+        else:
+            choices *= span
+        if opened > 2 or choices * _OPEN_COST ** opened > _CHOICES:
+            return False
+    return True
 
 
 def _secret(text: str) -> bool:
