@@ -386,6 +386,7 @@ def test_the_runs_of_the_project_stay_what_they_were_after_the_assembly(tmp_path
         main(["report", "--project", str(tmp_path), "--run", second.name])
         return status, capsys.readouterr().out
 
+    seen()  # the first report changes what status says: from then on it names the report
     before = seen()
     assemble(tmp_path, [first.name, second.name])
     assert seen() == before

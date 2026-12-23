@@ -364,6 +364,8 @@ _NAMED = __import__("re").compile(r"tools\.(api|run_pipeline)\s+([a-z](?:[a-z-]*
 # (profile, file of the profile, "module command") → why a text may name a command its profile lacks: the text is reached only
 # where the command is (mode B in a delivery of cases) or is a text of the development build
 _NOT_REACHABLE = {
+    ("cases-only", "tools/finalize_attempt.py", "run_pipeline ingest"): "the tests are laid out by materialize, which only a run of mode B has",
+    ("cases-only", "tools/run_pipeline.py", "run_pipeline triage"): "the answer of the command itself, which a delivery of cases does not have",
     ("cases-only", "tools/finalize_attempt.py", "run_pipeline materialize"): "the accepted automation exists only in a run of mode B",
     ("cases-only", "tools/run_pipeline.py", "run_pipeline ingest"): "an attempt with a start of execution, which a delivery of cases cannot make",
 }
