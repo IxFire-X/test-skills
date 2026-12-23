@@ -1,7 +1,7 @@
 """C20 step 3a: the two stages of the repair — what ``status`` names, what ``prepare`` gives the model, what ``submit`` refuses and records, and that nothing is written to the project.
 
-The fixture project is Python (the failures of Java alone have a class: rule J), so its failures are given the class of a failed set-up and the guard, which reads Java, is
-given a free hand; what the guard says of a file is the business of ``test_repair_circle`` and ``test_autotest_guard``."""
+The fixture project is Python: its failures are given the class of a failed set-up, and ``checked_files`` — the guard, which reads Java alone — is replaced, so that a test says
+what the guard says; what the guard says of a file is the business of ``test_repair_circle`` and ``test_autotest_guard``."""
 from __future__ import annotations
 
 import hashlib

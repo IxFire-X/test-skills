@@ -114,13 +114,22 @@ PASSWORD = "Adm1n" + "Secret99"
 
 
 @pytest.mark.parametrize("line, secret", [(f'header("Authorization", "Bearer {TOKEN}");', TOKEN), (f'String password = "{PASSWORD}";', PASSWORD),
-                                          (f'header("Authorization", "Basic " + "x"); apiKey = "{PASSWORD}";', PASSWORD)])
+                                          (f'header("Authorization", "Basic " + "x"); apiKey = "{PASSWORD}";', PASSWORD),
+                                          (f'// password: {PASSWORD}', PASSWORD)])  # a comment of a source: the rules of a file do not read it, the rules of a shown text do
 def test_a_token_in_the_change_hides_it(monkeypatch: pytest.MonkeyPatch, line: str, secret: str) -> None:
     added = _Circle(monkeypatch, after=BEFORE.replace("old();", line)).text()
     removed = _Circle(monkeypatch, before=BEFORE.replace("old();", line)).text()
 
     for text in (added, removed):
         assert "Правку не показываю: в правке похожее на пароль или токен — смотрите файлы прогона." in text and secret not in text and "```" not in text
+
+
+def test_a_token_elsewhere_in_the_file_hides_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    before = BEFORE.replace("class OwnerTest {\n", f'class OwnerTest {{\n    String password = "{PASSWORD}";\n\n\n\n\n')
+
+    text = _Circle(monkeypatch, before=before, after=before.replace("old();", "fresh();")).text()
+
+    assert "Правку не показываю: в правке похожее на пароль или токен — смотрите файлы прогона." in text and "```" not in text and PASSWORD not in text
 
 
 @pytest.mark.parametrize("line", ["assertThat(x).isEqualTo(1);", "with pytest.raises(ValueError):", "self.assertRaises(ValueError, f)", "pytest.skip('later')",
