@@ -17,8 +17,8 @@ from tests.test_repair_offer import _failed_run
 from tools import confined_output, run_pipeline
 from tools import failure_triage as ft
 
-NAMES = {"F::a": "T.a", "F::b": "T.b", "F::c": "T.c"}
-CASES = {"F::a": ["TC-1"], "F::b": ["TC-2"], "F::c": ["TC-3"]}
+NAMES = {"F::a": "T.a", "F::b": "T.b", "F::c": "T.c", "F::d": "T.d"}
+CASES = {"F::a": ["TC-1"], "F::b": ["TC-2"], "F::c": ["TC-3"], "F::d": ["TC-1"]}
 REQUIREMENTS = {"TC-1": [("R1", "An owner is created with the answer 201.")], "TC-2": [("R2", "A pet is listed.")], "TC-3": [("R3", "A visit is saved.")]}
 KINDS = {"src/app/Owners.java": "app", "tests/test_owners.py": "test"}
 LINES = {"src/app/Owners.java": 80, "tests/test_owners.py": 40}
@@ -40,7 +40,7 @@ def _verdict(group: str, **changes) -> dict:
 
 
 def _codes(groups: list[str], verdicts: list[dict], lines=LINES.get) -> list[str]:
-    asked = {"groups": [{"group": group} for group in groups]}
+    asked = {"groups": [{"group": group, "requirements": ["R1", "R2"]} for group in groups]}
     return [row["code"] for row in ft.check_answer(asked, {"verdicts": verdicts, "warnings": []}, kinds=KINDS, lines=lines, requirement_ids={"R1", "R2"})]
 
 
@@ -67,16 +67,16 @@ def test_the_input_holds_the_requirements_of_the_cases_of_a_group_and_masks_the_
     assert "stand.local" not in group["message"] and "<адрес>" in group["message"]
 
 
-def test_every_failed_test_is_a_group_until_there_are_too_many_then_equal_failures_join(monkeypatch: pytest.MonkeyPatch) -> None:
-    rows = [_row("F::a"), _row("F::b"), _row("F::c", message="expected: <1> but was: <9> in ownerName")]
+def test_every_failed_test_is_a_group_until_there_are_too_many_then_only_equal_failures_join(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = [_row("F::a"), _row("F::d"), _row("F::b")]  # a and d: one requirement; b: another
     assert [group["count"] for group in _asked(rows)[0]["groups"]] == [1, 1, 1]
 
     monkeypatch.setattr(ft, "MAX_GROUPS", 2)
-    assert [group["count"] for group in _asked(rows)[0]["groups"]] == [2, 1]
+    assert [group["tests"] for group in _asked(rows)[0]["groups"]] == [["T.a", "T.d"], ["T.b"]]
 
-    monkeypatch.setattr(ft, "MAX_GROUPS", 1)
-    asked = _asked(rows)[0]
-    assert [group["count"] for group in asked["groups"]] == [2] and asked["groups_omitted"] == 1
+    other = [_row("F::a"), _row("F::d", message="expected: <404> but was: <200>"), _row("F::b")]  # another number is another failure
+    asked = _asked(other)[0]
+    assert [group["count"] for group in asked["groups"]] == [1, 1] and asked["groups_omitted"] == 1
 
 
 # --- the answer ------------------------------------------------------------------------------------------------------------------------------
@@ -114,7 +114,16 @@ def test_a_place_may_be_left_out() -> None:
 
 def test_a_requirement_the_set_does_not_have_is_refused() -> None:
     assert _codes(["G1"], [_verdict("G1", requirement="R9")]) == ["TRIAGE_REQUIREMENT"]
-    assert _codes(["G1"], [_verdict("G1", requirement=None)]) == []
+    assert _codes(["G1"], [_verdict("G1", side="unclear", file=None, line=None, requirement=None)]) == []
+
+
+@pytest.mark.parametrize(("own", "said"), [(["R1"], None), (["R1"], "R2"), ([], None)])
+def test_the_application_is_at_fault_only_by_a_requirement_of_its_own_group(own: list[str], said: str | None) -> None:
+    asked = {"groups": [{"group": "G1", "requirements": own}]}
+
+    rows = ft.check_answer(asked, {"verdicts": [_verdict("G1", requirement=said)], "warnings": []}, kinds=KINDS, lines=LINES.get, requirement_ids={"R1", "R2"})
+
+    assert [row["code"] for row in rows] == ["TRIAGE_REQUIREMENT"]
 
 
 @pytest.mark.parametrize("broken", [{"side": "broken"}, {"confidence": "sure"}, {"line": "12"}, {"extra": "x"}, {"wrong": "w" * 2000}, {"title": "t" * 300}])
@@ -208,6 +217,41 @@ def test_tests_of_one_place_are_one_cause() -> None:
     causes = ft.causes({"verdicts": [_verdict("G1"), _verdict("G2"), _verdict("G3", line=13)]}, _groups(*rows))
 
     assert [(cause["id"], cause["line"], cause["tests"]) for cause in causes] == [("D1", 12, ["T.a", "T.b"]), ("D2", 13, ["T.c"])]
+
+
+def test_causes_of_one_place_take_the_lowest_confidence_and_every_requirement() -> None:
+    result = _result([_verdict("G1", confidence="high"), _verdict("G2", confidence="low", requirement="R2")], _row("F::a"), _row("F::b"))
+    document = {**DOCUMENT, "source_requirements": [*DOCUMENT["source_requirements"], {"source_requirement_id": "R2", "text": "A pet is listed."}]}
+
+    [cause] = result["causes"]
+
+    assert (cause["confidence"], cause["requirements"]) == ("low", ["R1", "R2"])
+    assert "Требования R1, R2." in "\n".join(ft.report_section(result))
+    draft = ft.draft_text(cause, document)
+    assert "An owner is created" in draft and "A pet is listed" in draft
+
+
+def test_a_group_the_second_model_did_not_agree_with_is_asked_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = [_row("F::a", "setup", "boom one"), _row("F::b", "setup", "boom two")]
+    verdicts = [{"group": "G1", "side": "application"}, {"group": "G2", "side": "application"}]
+    monkeypatch.setattr(ft.repair_circle, "answer_of", lambda root, attempt_id: {"verdicts": verdicts})
+    monkeypatch.setattr(ft.repair_circle, "repair_state", lambda root, attempt_id: {"disagree": ["G2"]})
+    monkeypatch.setattr(ft, "read_attempt_receipt", lambda *args: {"record": {"payload": {"groups": [1, 2]}}})
+
+    judged = ft._judged({"root": Path("."), "attempt_id": "a", "tables": {"names": NAMES, "cases": CASES}, "failed": rows})
+
+    assert judged == {"F::a": "application"}
+
+
+def test_an_application_of_the_repair_that_the_triage_does_not_bear_out_is_undecided() -> None:
+    asked, groups, _silent = ft.build_input([_row("F::a", "setup", "403")], names=NAMES, cases=CASES, requirements=REQUIREMENTS, judged={"F::a": "application"},
+                                            test_files=[], source_files=[])
+    value = {"verdicts": [_verdict("G1", side="unclear", file=None, line=None, requirement=None, wrong="no rule says it")], "warnings": []}
+
+    assert ft.check_answer(asked, value, kinds=KINDS, lines=LINES.get, requirement_ids={"R1"}) == []
+    result = {"causes": ft.causes(value, groups), "silent": 0, "omitted": 0, "warnings": []}
+    assert [(cause["side"], "id" in cause) for cause in result["causes"]] == [("unclear", False)]
+    assert "Не определить: no rule says it" in "\n".join(ft.report_section(result))
 
 
 def test_the_report_says_the_words_of_the_plan() -> None:
