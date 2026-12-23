@@ -1502,11 +1502,14 @@ def _same_file(project: Path, name: str, digest: str | None) -> bool:
         return False
 
 
-def _tests_left(root: Path, attempt: Mapping[str, Any]) -> dict[str, str | None]:
-    """The tests the run wrote and what it left of them: the digest of the file (the quarantined one where the run marked it), ``None`` where it took the file out."""
+def _tests_left(root: Path, attempt: Mapping[str, Any], published: Collection[str] | None = None) -> dict[str, str | None]:
+    """The tests the run wrote and what it left of them: the digest of the file (the quarantined one where the run marked it), ``None`` where it took the file out.
+    ``published``: the kinds of the records the journal names for the attempt — one it does not name was never written, as in every run of cases."""
     module = "" if attempt["module"] == "." else str(attempt["module"]).rstrip("/") + "/"
 
     def files(kind: str, key: str) -> Sequence[Mapping[str, Any]]:
+        if published is not None and kind not in published:
+            return []
         try:
             return read_attempt_receipt(root, str(attempt["attempt_id"]), kind, "ARTIFACT_PUBLISHED")["record"][key]["files"]
         except KeyError:
@@ -1521,14 +1524,15 @@ def _tests_left(root: Path, attempt: Mapping[str, Any]) -> dict[str, str | None]
     return left
 
 
-def _elsewhere(project: Path, root: Path, attempt: Mapping[str, Any] | None, ran: bool) -> dict[str, Any] | None:
+def _elsewhere(project: Path, root: Path, attempt: Mapping[str, Any] | None, ran: bool, events: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
     """``None`` for a run read in the folder it was made in; else ``{"changed": N, "ran"}`` — how many files of the run differ here: the files of the inventory its last attempt
     froze and the tests it wrote.  The same names may be another project's, so the result of the run is shown only where none differs; N is ``None`` where the files of the run can
     not be read back, which shows no result either."""
     if moved_recorded(project) is None:  # set by the boundary of the run, where report and status read a moved project: no file is read again for it
         return None
     try:
-        expected: dict[str, str | None] = {**frozen_digests(project, root, str(attempt["baseline_digest"])), **_tests_left(root, attempt)}
+        published = {str(row.get("kind")) for row in events if row["event_type"] == "ARTIFACT_PUBLISHED" and row.get("attempt_id") == attempt["attempt_id"]}
+        expected: dict[str, str | None] = {**frozen_digests(project, root, str(attempt["baseline_digest"])), **_tests_left(root, attempt, published)}
     except (KeyError, OSError, TypeError, ValueError):
         return {"changed": None, "ran": ran}
     return {"changed": sum(not _same_file(project, name, digest) for name, digest in expected.items()), "ran": ran}
@@ -1544,7 +1548,8 @@ def _record_lines(report: Mapping[str, Any]) -> list[str]:
         return []
     changed, said = moved["changed"], "Запуск был в другой папке" if moved["ran"] else "Прогон сделан в другой папке"
     if changed == 0:
-        return [f"**{said}.** Файлы тестов и описи здесь те же" + (" — числа запуска показаны по записи прогона." if moved["ran"] else ".")]
+        same = "Файлы проекта" if report.get("policy_profile") == execution_gate.CASES_ONLY else "Файлы тестов и описи"  # a run of cases wrote no test
+        return [f"**{said}.** {same} здесь те же" + (" — числа запуска показаны по записи прогона." if moved["ran"] else ".")]
     found = "файлы прогона здесь сверить нельзя" if changed is None else f"здесь файлы другие (изменено {changed})"
     return [f"**{said}, {found}" + (" — его результат к ним не относится.**" if moved["ran"] else ".**")]
 
@@ -1602,7 +1607,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
             execution = pilot.read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
         except (KeyError, OSError, TypeError, ValueError):
             execution, unread = {}, ran
-    elsewhere = _elsewhere(project, root, attempt, ran)
+    elsewhere = _elsewhere(project, root, attempt, ran, events)
     other_files = elsewhere is not None and elsewhere["changed"] != 0
     if other_files:  # the result of the run says nothing of the files here
         execution, unread = {}, False
