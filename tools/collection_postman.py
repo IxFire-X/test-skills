@@ -5,6 +5,7 @@ no output."""
 from __future__ import annotations
 
 import json
+import math
 import re
 import unicodedata
 from pathlib import Path
@@ -39,6 +40,7 @@ _REPEAT = re.compile(r"(?<!\()(?:[*+?]|\{(?!\})(\d*)(,?)(\d*)\})\??")  # every r
 _SPAN = 64  # a repeat with more counts than this is as costly as an open one
 _CHOICES = 1024  # how many ways the short repeats may share out a text, with no open repeat; every open one costs _OPEN_COST of them
 _OPEN_COST = 8
+_MATCH_LIMIT = 2000  # signs of a text a pattern is tried on; a longer one is left to the person
 _TEXT_LIMIT = 300
 _NAME_LIMIT = 80
 
@@ -64,7 +66,18 @@ def safe_pattern(pattern: str) -> bool:
     bare = _CLASS.sub("x", _ESCAPED.sub(lambda match: match.group() if match.group()[1] in "123456789AZzk" else "x", pattern))
     if _STACKED.search(bare):
         return False
-    opened, choices = 0, 1
+    choices, groups = 1, [1]  # the words to choose from in every group that is still open, the pattern itself first
+    for sign in bare:
+        if sign == "(":
+            groups.append(1)
+        elif sign == "|":
+            groups[-1] += 1
+        elif sign == ")" and len(groups) > 1:
+            choices *= groups.pop()
+    opened = 0 if bare.startswith("^") and groups[0] == 1 else 1  # with no start of its own it is tried from every sign: one more open repeat
+    choices *= math.prod(groups)
+    if choices * _OPEN_COST ** opened > _CHOICES:
+        return False
     for repeat in _REPEAT.finditer(bare):
         sign, low, comma, high = repeat[0][0], repeat[1], repeat[2], repeat[3]
         if sign == "{":
@@ -395,7 +408,9 @@ def _pattern(value: str, pattern: str) -> list[tuple[str, str]] | None:
     made = literal(pattern.replace(RUN_MARK, RUN_LABEL))
     if RUN_MARK in pattern:
         made += f'.split({literal(RUN_LABEL)}).join(pm.collectionVariables.get("run_label"))'
-    return [(f'typeof {value} === "string" && new RegExp({made}).test({value}.slice(0, 10000))', "to.eql(true)")]
+    too_long = literal(f"текст длиннее {_MATCH_LIMIT} знаков, проверить глазами")
+    return [(f'typeof {value} === "string" ? {value}.length : 0', f"to.be.at.most({_MATCH_LIMIT}, {too_long})"),
+            (f'typeof {value} === "string" && new RegExp({made}).test({value})', "to.eql(true)")]
 
 
 def _assertion(writer: _Collection, row: Mapping[str, Any]) -> list[tuple[str, str]] | None:

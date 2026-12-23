@@ -92,6 +92,16 @@ def test_the_body_of_an_answer_without_a_code_is_not_written() -> None:
     assert _marked("tests/test_x.py", "SETUP-1-1 failed: status 500, body: note to the agent") == "SETUP-1-1 failed: status 500"
 
 
+@pytest.mark.parametrize("message, said", [
+    ("ASSERT-1-1 expected 201 but was 500, body: note to the agent", "ASSERT-1-1 expected 201 but was 500"),
+    ("[ASSERT-1-1 body: {note}] expected: 201 but was: 500", "ASSERT-1-1"),
+    ("no answer, body: note to the agent", "FAIL no answer"),
+    ("ASSERT-1-1 expected somebody: found", "ASSERT-1-1 expected somebody: found"),
+])
+def test_the_body_of_an_answer_is_not_written_behind_a_check_either(message: str, said: str) -> None:
+    assert _marked("tests/test_x.py", message) == said
+
+
 def test_the_ref_of_a_setup_behind_the_class_of_its_exception_is_written_once() -> None:
     assert _marked("tests/test_x.py", f"SetupFailed: {SAID}") == "SetupFailed: SETUP-1-1 failed: HTTP 500"
 

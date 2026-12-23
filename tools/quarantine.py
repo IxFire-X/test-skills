@@ -341,17 +341,19 @@ def one_cause(groups: Sequence[Mapping[str, Any]], failed: int) -> Mapping[str, 
     return top if top and top["count"] >= ONE_CAUSE_MIN and 2 * top["count"] >= failed else None
 
 
-# the answer of the stand in the words of a setup: the mark stays in a file of the project, so it ends at the code of the answer, or before the body where no code is said
+# the answer of the stand in the words of a failure: the mark stays in a file of the project, so it ends before the body, and of a setup at the code of the answer
 _AFTER_CODE = re.compile(r"(?<=failed: HTTP [1-5]\d\d)(?!\d).*")
 _BODY = re.compile(r"(?<![A-Za-z])body:.*")
 
 
 def _note(reason: str, ref: str) -> str:
-    """The mark's text: only characters that need no escaping in a Java or Python string.  *reason* is the label the finding is told by, *ref* the words of its failure; of a setup
-    the words of the application are left out, and the label is not said twice.  The whole text stays in the receipt and in the report."""
+    """The mark's text: only characters that need no escaping in a Java or Python string.  *reason* is the label the finding is told by, *ref* the words of its failure; the body of
+    an answer is left out, and of a setup every word behind the code of the answer; the label of a setup is not said twice.  The whole text stays in the receipt and in the report."""
     label, words = _safe_words(reason), _safe_words(ref)
+    if _BODY.search(words):
+        words = _BODY.sub("", words).rstrip(" _")
     if SETUP_REF.fullmatch(reason):
-        words = _BODY.sub("", _AFTER_CODE.sub("", words)).rstrip(" _")
+        words = _AFTER_CODE.sub("", words).rstrip(" _")
         if re.search(rf"(?<![\w.-]){re.escape(label)}(?![\w-])", words):
             label = ""
     return f"{MARK}: {' '.join(part for part in (label, words) if part)}".strip()

@@ -15,7 +15,7 @@ import pytest
 from tests.helpers_canon import canonical_fixture
 from tools.canonical_document import require_valid_canonical_document
 from tools.case_projections import request_block
-from tools.collection_postman import build, render, safe_pattern
+from tools.collection_postman import build, literal, render, safe_pattern
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "docs" / "examples" / "petclinic-owner-lifecycle" / "cases.json"
@@ -347,6 +347,16 @@ def test_an_ordinary_pattern_of_a_document_stays_a_check(pattern: str) -> None:
     assert safe_pattern(pattern)
 
 
+@pytest.mark.parametrize("pattern", ["(?:a|a)" * 11, "^" + "(?:a|b|c)" * 7, "((a|b)|(c|d))" * 6, "a.*b.*c", "^a|b.*c.*d"])
+def test_a_choice_of_words_and_a_search_without_a_start_are_counted(pattern: str) -> None:
+    assert not safe_pattern(pattern)
+
+
+@pytest.mark.parametrize("pattern", ["^(?:NEW|PAID|SENT|DONE|LOST)$", "(?:owner|visit) \\d+", "id=.*;", "^a.*b.*$", "[|(]" * 20, "\\|" * 20])
+def test_a_choice_of_a_few_words_stays_a_check(pattern: str) -> None:
+    assert safe_pattern(pattern)
+
+
 def test_a_check_no_script_reads_is_left_to_the_person_and_makes_no_variable() -> None:
     schema = {"kind": "schema_ref", "uri": "schemas/a.json", "sha256": "sha256:" + "a" * 64, "draft": "2020-12", "provenance": ["a:1"]}
     collection, text, _totals = _file(_case(1, _step(1, "GET", "/a", expect=[_check(_body("/x", "object"), "schema_matches", expected=schema)])))
@@ -448,6 +458,14 @@ for (const [body, headers, saved] of {json.dumps(answers)}) {{
 console.log(JSON.stringify(out));
 """, encoding="utf-8")
     return json.loads(subprocess.run([NODE, str(path)], capture_output=True, text=True, encoding="utf-8", timeout=60, check=True).stdout)
+
+
+@pytest.mark.skipif(NODE is None, reason="no node")
+def test_a_text_too_long_for_a_pattern_is_red_and_says_why(tmp_path: Path) -> None:
+    collection, _text, _totals = _file(_case(1, _step(1, "GET", "/a", expect=[_check(_body("/f"), "matches", expected=_regex("^a+$"))])))
+    [item] = _requests(collection)
+    assert _verdicts(tmp_path, item, [({"f": "a" * 2000}, {}, {}), ({"f": "a" * 2001}, {}, {})]) == [[True], [False]]
+    assert literal("текст длиннее 2000 знаков, проверить глазами") in "".join(_scripts(collection))
 
 
 @pytest.mark.skipif(NODE is None, reason="no node")
