@@ -81,7 +81,7 @@ def safe_pattern(pattern: str) -> bool:
     for repeat in _REPEAT.finditer(bare):
         sign, low, comma, high = repeat[0][0], repeat[1], repeat[2], repeat[3]
         if sign == "{":
-            span = 1 if not comma else max(int(high) - int(low or 0) + 1, 1) if high else None
+            span = (1 if int(low) <= _SPAN else None) if not comma else max(int(high) - int(low or 0) + 1, 1) if high else None
         else:
             span = 2 if sign == "?" else None
         if span is None or span > _SPAN:

@@ -100,6 +100,13 @@ def test_line_by_line_hides_all_the_whole_text_rule_hid(text: str) -> None:
         assert value not in hidden, hidden
 
 
+@pytest.mark.parametrize("before, after", [("> ", ""), ("- ", ""), ("| ", " |"), ("# ", ""), ("// ", ""), ('"', '\\n" +'), ("12. ", ""), ("", "<br>")])
+def test_a_private_key_with_a_mark_before_its_lines_is_hidden(before: str, after: str) -> None:
+    key = ["-----BEGIN " + "PRIVATE KEY-----", "Qwerty123Qwerty123", "Asdf4567Asdf4567", "-----END " + "PRIVATE KEY-----"]
+    hidden = cases_import.hide_document("до\n" + "\n".join(before + line + after for line in key) + "\nдалее")[0]
+    assert "Qwerty123" not in hidden and "Asdf4567" not in hidden and hidden.startswith("до\n") and hidden.endswith("\nдалее")
+
+
 def test_a_token_in_the_answer_hides_its_line_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     root = _checked(tmp_path, monkeypatch)
     assert _submitted(root, capsys, "## Главные вопросы\n- первый\n- см. https://user:Qwerty123@example.invalid/x\n- третий")[0] == 0

@@ -347,12 +347,12 @@ def test_an_ordinary_pattern_of_a_document_stays_a_check(pattern: str) -> None:
     assert safe_pattern(pattern)
 
 
-@pytest.mark.parametrize("pattern", ["(?:a|a)" * 11, "^" + "(?:a|b|c)" * 7, "((a|b)|(c|d))" * 6, "a.*b.*c", "^a|b.*c.*d"])
+@pytest.mark.parametrize("pattern", [".*.{999}b", "a+a{900}b", "(?:a|a)" * 11, "^" + "(?:a|b|c)" * 7, "((a|b)|(c|d))" * 6, "a.*b.*c", "^a|b.*c.*d"])
 def test_a_choice_of_words_and_a_search_without_a_start_are_counted(pattern: str) -> None:
     assert not safe_pattern(pattern)
 
 
-@pytest.mark.parametrize("pattern", ["^(?:NEW|PAID|SENT|DONE|LOST)$", "(?:owner|visit) \\d+", "id=.*;", "^a.*b.*$", "[|(]" * 20, "\\|" * 20])
+@pytest.mark.parametrize("pattern", ["^[0-9a-f]{64}$", "^[0-9A-F]{128}$", "^(?:NEW|PAID|SENT|DONE|LOST)$", "(?:owner|visit) \\d+", "id=.*;", "^a.*b.*$", "[|(]" * 20, "\\|" * 20])
 def test_a_choice_of_a_few_words_stays_a_check(pattern: str) -> None:
     assert safe_pattern(pattern)
 

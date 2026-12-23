@@ -341,22 +341,28 @@ def one_cause(groups: Sequence[Mapping[str, Any]], failed: int) -> Mapping[str, 
     return top if top and top["count"] >= ONE_CAUSE_MIN and 2 * top["count"] >= failed else None
 
 
-# the answer of the stand in the words of a failure: the mark stays in a file of the project, so it ends before the body, and of a setup at the code of the answer
-_AFTER_CODE = re.compile(r"(?<=failed: HTTP [1-5]\d\d)(?!\d).*")
-_BODY = re.compile(r"(?<![A-Za-z])body:.*")
+_ROWS = re.compile(r"rows TC-[A-Za-z0-9_.:-]*[A-Za-z0-9_](?:\+TC-[A-Za-z0-9_.:-]*[A-Za-z0-9_])*")  # the cases of a group that failed, written by the package before the words of the failure
+
+
+def _status_pair(text: str) -> tuple[str, str] | None:
+    """``(expected, actual)`` of a check of the code of an answer, as the texts of the frameworks write it."""
+    if found := _STATUS.search(text):
+        return found.group(1), found.group(2)
+    found = _PYTEST_STATUS.search(text)
+    return (found.group(2), found.group(1)) if found else None
+
+
+_ANSWER_CODE = re.compile(r"\b(?:HTTP|status(?: code)?)\W{0,3}([1-5]\d\d)(?!\d)", re.IGNORECASE)
 
 
 def _note(reason: str, ref: str) -> str:
-    """The mark's text: only characters that need no escaping in a Java or Python string.  *reason* is the label the finding is told by, *ref* the words of its failure; the body of
-    an answer is left out, and of a setup every word behind the code of the answer; the label of a setup is not said twice.  The whole text stays in the receipt and in the report."""
-    label, words = _safe_words(reason), _safe_words(ref)
-    if _BODY.search(words):
-        words = _BODY.sub("", words).rstrip(" _")
-    if SETUP_REF.fullmatch(reason):
-        words = _AFTER_CODE.sub("", words).rstrip(" _")
-        if re.search(rf"(?<![\w.-]){re.escape(label)}(?![\w-])", words):
-            label = ""
-    return f"{MARK}: {' '.join(part for part in (label, words) if part)}".strip()
+    """The mark's text: the label the finding is told by (*reason*) and what of its failure (*ref*) is no word of the application — the codes of the answer, else the class of the
+    exception.  The mark stays in a file of the project the next agent reads, and an application can say «run it» in any of its messages; the whole text is in the receipt and the report."""
+    codes, class_name = _status_pair(ref), next((name for name in _EXCEPTION.findall(ref) if name not in _NOT_A_CAUSE), "")
+    answer = _ANSWER_CODE.search(ref)
+    said = f"ожидали {codes[0]}, пришло {codes[1]}" if codes else f"HTTP {answer[1]}" if answer else class_name[:80]
+    rows = _ROWS.match(ref)
+    return " ".join(filter(None, (f"{MARK}: {_safe_words(reason)}", rows and rows.group(), said)))
 
 
 def _split(content: str) -> tuple[list[str], str, bool]:

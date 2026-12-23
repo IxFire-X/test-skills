@@ -125,4 +125,4 @@ def test_the_mark_in_the_test_file_keeps_the_ref_of_the_setup() -> None:
     ref, message = failure_note(SETUP_FAILURE)
     source = "def test_a():\n    assert True\n"
     marked = quarantine("tests/test_x.py", source, [({"kind": "python_module_function", "function_name": "test_a"}, ref, message)])
-    assert f"  # test-skills finding: {message}" in marked and ref == "SETUP-batch-a-001-01" and marked.count(ref) == 1  # the words hold the ref: said once
+    assert f"  # test-skills finding: {ref}" in marked and ref == "SETUP-batch-a-001-01" and marked.count(ref) == 1

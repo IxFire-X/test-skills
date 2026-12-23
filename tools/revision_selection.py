@@ -230,6 +230,10 @@ def _successor_diagnostics(candidate: dict[str, Any], successor: dict[str, Any])
     if _locked(successor) != _locked(candidate):
         return [_diagnostic("/test_cases", "SUCCESSOR_FIELD_NOT_EDITABLE",
                             "a reviewer successor may change only the fields an edit may change (title, objective, precondition, action, test_data, expectation text)")]
+    held = set(candidate.get("base_cases") or ())  # «дополни набор»: accepted by the review of another run and said to be taken as they are
+    if changed := [case["case_id"] for case, was in zip(successor["test_cases"], candidate["test_cases"]) if was["case_id"] in held and case != was]:
+        return [_diagnostic("/test_cases", "SUCCESSOR_FIELD_NOT_EDITABLE",
+                            f"a case of the base is taken as it is ({', '.join(changed)}): do not edit it, write a finding about it instead")]
 
     source, revised = _identity_graph(candidate), _identity_graph(successor)
     revised_by_local: dict[tuple[str, str], list[_Identity]] = {}

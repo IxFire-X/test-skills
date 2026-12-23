@@ -18,7 +18,6 @@ from typing import Any, Callable, Mapping, Sequence
 from tools import confined_output, quarantine, repair_circle
 from tools.case_projections import escape_inline
 from tools.effective_canonical import read_effective_canonical  # the accepted cases
-from tools.execution_journal import canonical_runner_output  # the scanner of a written output
 from tools.names import PROFILE_LOCAL_PILOT
 from tools.project_inventory import frozen_digests, read_execution_baseline
 from tools.run_journal import derive_state
@@ -98,10 +97,22 @@ def words(text: Any, limit: int) -> str:
 
 # --- the input of the call -------------------------------------------------------------------------------------------------------------------
 
+_OPAQUE = re.compile(r"[A-Za-z0-9_-]{20,}")  # a word this long of letters and digits is no word: an id of a session, a token with no name beside it
+
+
+def _opaque(found: re.Match[str]) -> str:
+    word = found.group()
+    plain = word.startswith(("ASSERT-", "SETUP-")) or word.isalpha() or not any(sign.isdigit() for sign in word) or not any(sign.isalpha() for sign in word)
+    return word if plain else "<значение>"
+
+
 def _fact(message: Any) -> str:
-    """A message of a failure from the receipt as it is shown: the scan of the text of a run once more (a secret is replaced there), then ``words``."""
-    said = canonical_runner_output(str(message or ""), limit=1 << 30, headers=True).decode("utf-8", errors="replace")
-    return HIDDEN if said == "<redacted>" else words(said, MAX_MESSAGE)
+    """A message of a failure from the receipt as it is shown: the scan of the text of a run once more (a secret is replaced there, the label of the check stays), the opaque values
+    out, for the draft goes to a tracker, then ``words``."""
+    from tools.run_tests import masked_failure_text  # the same scan the receipt got
+
+    said = _OPAQUE.sub(_opaque, masked_failure_text(str(message or "")))
+    return words(said.replace("<redacted>", HIDDEN), MAX_MESSAGE)
 
 def _silent(row: Mapping[str, Any]) -> bool:
     kind, message = str(row.get("failure_type") or ""), str(row.get("message") or "")
@@ -433,7 +444,7 @@ def draft_text(cause: Mapping[str, Any], document: Mapping[str, Any]) -> str:
     cases = {case["case_id"]: case for case in document.get("test_cases") or []}
     sources = {item["source_requirement_id"]: str(item.get("text") or "") for item in document.get("source_requirements") or []}
     known = [case_id for case_id in cause["cases"] if case_id in cases]
-    lines = ["Черновик. Пакет в баг-трекер ничего не отправил: проверьте и перенесите сами.", "",
+    lines = ["Черновик. Пакет в баг-трекер ничего не отправил: проверьте, нет ли в тексте паролей, и перенесите сами.", "",
              f"# {_md(cause['title'], 150)}", "",
              f"Заголовок, место и «что не так» — вывод модели (уверенность {_SIDE_CONFIDENCE[cause['confidence']]}): проверьте перед тем, как заводить.", ""]
     lines += [f"- Требование {_md(sid, 80)}: {_md(sources[sid])}" for sid in cause["requirements"] if sid in sources]

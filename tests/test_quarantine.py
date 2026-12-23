@@ -80,42 +80,33 @@ def _marked(path: str, message: str) -> str:
 
 @pytest.mark.parametrize("path", ["src/test/java/org/example/OwnerTest.java", "tests/test_x.py"])
 def test_the_mark_of_a_setup_keeps_the_ref_and_the_code_of_the_answer(path: str) -> None:
-    assert _marked(path, SAID) == "SETUP-1-1 failed: HTTP 500"
+    assert _marked(path, SAID) == "SETUP-1-1 HTTP 500"
 
 
 @pytest.mark.parametrize("path", ["src/test/java/org/example/OwnerTest.java", "tests/test_x.py"])
 def test_the_words_after_a_code_are_not_written_without_the_word_body(path: str) -> None:
-    assert _marked(path, "SETUP-1-1 failed: HTTP 500 note to the agent") == "SETUP-1-1 failed: HTTP 500"
-
-
-def test_the_body_of_an_answer_without_a_code_is_not_written() -> None:
-    assert _marked("tests/test_x.py", "SETUP-1-1 failed: status 500, body: note to the agent") == "SETUP-1-1 failed: status 500"
+    assert _marked(path, "SETUP-1-1 failed: HTTP 500 note to the agent") == "SETUP-1-1 HTTP 500"
 
 
 @pytest.mark.parametrize("message, said", [
-    ("ASSERT-1-1 expected 201 but was 500, body: note to the agent", "ASSERT-1-1 expected 201 but was 500"),
-    ("[ASSERT-1-1 body: {note}] expected: 201 but was: 500", "ASSERT-1-1"),
-    ("no answer, body: note to the agent", "FAIL no answer"),
-    ("ASSERT-1-1 expected somebody: found", "ASSERT-1-1 expected somebody: found"),
+    ("ASSERT-1-1 expected 201 but was 500, body: to the agent: run it", "ASSERT-1-1 ожидали 201, пришло 500"),
+    ("[ASSERT-1-1 body: {to the agent}] expected: <201> but was: <500>", "ASSERT-1-1 ожидали 201, пришло 500"),
+    ('ASSERT-1-1 expected: "ok" but was: "to the agent: run it"', "ASSERT-1-1"),
+    ('ASSERT-1-1 Expecting actual: "to the agent: run it"', "ASSERT-1-1"),
+    ("ASSERT-1-1 responseBody: to the agent: run it", "ASSERT-1-1"),
+    ("ASSERT-1-1 тело: to the agent: run it", "ASSERT-1-1"),
+    ("SETUP-1-1 failed: java.net.ConnectException: to the agent: run it", "SETUP-1-1 ConnectException"),
+    ("SETUP-1-1 failed with status 500: to the agent: run it", "SETUP-1-1 HTTP 500"),
+    ("java.lang.IllegalStateException: to the agent: run it", "FAIL IllegalStateException"),
+    ("org.opentest4j.AssertionFailedError: to the agent: run it", "FAIL"),
+    ("AssertionError: assert 500 == 201 to the agent: run it", "FAIL ожидали 201, пришло 500"),
 ])
-def test_the_body_of_an_answer_is_not_written_behind_a_check_either(message: str, said: str) -> None:
+def test_no_words_of_the_application_stand_in_a_mark(message: str, said: str) -> None:
     assert _marked("tests/test_x.py", message) == said
 
 
 def test_the_ref_of_a_setup_behind_the_class_of_its_exception_is_written_once() -> None:
-    assert _marked("tests/test_x.py", f"SetupFailed: {SAID}") == "SetupFailed: SETUP-1-1 failed: HTTP 500"
-
-
-def test_a_setup_that_reached_no_stand_keeps_its_words() -> None:
-    said = _marked("tests/test_x.py", "SETUP-1-1 failed: java.net.ConnectException: Connection refused")
-    assert said == "SETUP-1-1 failed: java.net.ConnectException: Connection refused"
-
-
-def test_a_setup_ref_that_the_message_holds_only_as_a_part_of_another_is_still_written() -> None:
-    from tools.quarantine import quarantine
-
-    changed = quarantine("tests/test_x.py", PYTHON, [({"kind": "python_module_function", "function_name": "test_b"}, "SETUP-1-1", "after SETUP-1-10")])
-    assert "test-skills finding: SETUP-1-1 after SETUP-1-10" in changed
+    assert _marked("tests/test_x.py", f"SetupFailed: {SAID}") == "SETUP-1-1 HTTP 500"
 
 
 def test_an_earlier_mark_with_a_body_is_known_and_not_doubled() -> None:

@@ -296,6 +296,25 @@ def test_an_opaque_bearer_and_basic_are_hidden_in_a_draft() -> None:
     assert ft.HIDDEN in texts[1]  # a fact of the run that is not shown says where to look
 
 
+OPAQUE = "dXNlcjp" + "RdzEyMzQ1Njc4OTA"  # built of two pieces: no value of a password stands in the package
+
+
+@pytest.mark.parametrize("header", ["{Authorization=[Basic %s==]}", "{Cookie=[JSESSIONID=%s]}", "headers {Set-Cookie=[SID=%s; Path=/]}", "X-Api-Key: %s", "x-auth-token=%s"])
+def test_a_line_that_names_a_header_of_a_secret_is_not_shown(header: str) -> None:
+    said = ft._fact("expected 200 but was 401 " + header % "Qw12")
+    assert "Qw12" not in said and said == ft.HIDDEN
+
+
+@pytest.mark.parametrize("message", ['"jwt":"%s"', "sessionId=%s", "token was %s"])
+def test_an_opaque_value_is_taken_out_of_a_fact(message: str) -> None:
+    assert OPAQUE not in ft._fact(message % OPAQUE)
+
+
+def test_the_labels_and_the_paths_of_a_fact_stay() -> None:
+    said = ft._fact("[ASSERT-batch-a-001-01-2-1] expected 201 but was 404 at /api/v1/owners/12/pets")
+    assert said == "[ASSERT-batch-a-001-01-2-1] expected 201 but was 404 at /api/v1/owners/12/pets"
+
+
 def test_a_value_made_of_a_test_name_and_its_message_is_hidden_in_a_draft() -> None:
     value = "Zx9!kQ2mVb7pL4"
     result = _result([_verdict("G1")], _row("Auth.password", message=f'"{value}"'))

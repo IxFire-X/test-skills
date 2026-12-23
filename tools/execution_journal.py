@@ -890,6 +890,10 @@ RECEIPT_CHECKS = {
 _THREE_NUMBERS = re.compile(r"[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}")  # «31.12.2025», «1.2.3»: the rule of three parts (a token) would hide the whole line of a failure for a date
 
 
+# the name of a header that carries a secret, before whatever holds its value: «Authorization=[Basic …]» of a Java map has no form the rules of the values read, so the name alone hides the line
+_SECRET_HEADER = re.compile(r"(?<![A-Za-z])(?:(?:proxy-|www-)?authorization|(?:set-)?cookie|x-(?:[a-z]{1,20}-){0,3}(?:key|token|auth))(?![A-Za-z])\W{0,4}[=:,(\[]", re.I)
+
+
 def _token_like(word: str) -> bool:
     return _THREE_NUMBERS.fullmatch(word) is None and _credential_like(word)
 
@@ -903,7 +907,7 @@ def _canonical_runner_output(text: str, *, limit: int = 2000, headers: bool = Fa
     lines: list[str] = []
     for line in normalized.splitlines(keepends=True):
         content = line[:-1] if line.endswith("\n") else line
-        if token_signature_rule(content.encode("utf-8", errors="replace"), headers=headers) or headers and worded_password(content) or _token_like(content) or any(_token_like(fragment) for fragment in content.split()) or URL_CREDENTIALS_TEXT.search(
+        if token_signature_rule(content.encode("utf-8", errors="replace"), headers=headers) or headers and (_SECRET_HEADER.search(content) or worded_password(content)) or _token_like(content) or any(_token_like(fragment) for fragment in content.split()) or URL_CREDENTIALS_TEXT.search(
             content,
         ):
             line = "<redacted>" + ("\n" if line.endswith("\n") else "")

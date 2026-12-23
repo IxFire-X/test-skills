@@ -138,6 +138,12 @@ def test_the_words_of_the_marking_are_cleaned(tmp_path: Path, monkeypatch: pytes
     assert "Qwerty123" not in said + json.dumps(page, ensure_ascii=False)
 
 
+def test_a_quote_of_the_document_is_cleaned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _said, page = _finished(_marked(tmp_path, monkeypatch, capsys, spec=SPEC.replace("На странице 5", 'На странице 5 с телом {"password": "Qwerty123"}\u202e', 1)), capsys)
+    shown = json.dumps(page, ensure_ascii=False)
+    assert "На странице 5" in shown and "Qwerty123" not in shown and "\u202e" not in shown
+
+
 def test_no_scope_pause_stops_a_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     status = durable_status(_marked(tmp_path, monkeypatch, capsys))
     assert (status["state"], status["next"]["verb"]) == ("closure", "finish") and "pause_text" not in status, status

@@ -82,6 +82,20 @@ def test_a_whole_successor_changes_only_the_fields_an_edit_may_change(field, val
     assert [row["code"] for row in validate_successor(candidate, successor)] == ([code] if code else [])
 
 
+@pytest.mark.parametrize("based", [True, False], ids=["base", "added"])
+def test_a_successor_does_not_edit_a_case_of_the_base(based: bool) -> None:
+    from tools.revision_selection import validate_successor
+
+    candidate = canonical_fixture()
+    first = candidate["test_cases"][0]["case_id"]
+    candidate["base_cases"] = [first] if based else ["TC-another"]
+    successor = deepcopy(candidate)
+    successor["revision"], successor["parent_sha256"] = 2, document_sha256(candidate)
+    successor["test_cases"][0]["title"] = "Уточнённый заголовок"
+    rows = validate_successor(candidate, successor)
+    assert [(row["code"], first in row["message"]) for row in rows if row["code"] == "SUCCESSOR_FIELD_NOT_EDITABLE"] == ([("SUCCESSOR_FIELD_NOT_EDITABLE", True)] if based else []), rows
+
+
 def test_auto_fix_successor_is_produced_by_the_reviewer_artifact():
     candidate = canonical_fixture()
     successor = deepcopy(candidate)

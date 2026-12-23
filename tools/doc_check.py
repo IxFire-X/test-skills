@@ -48,7 +48,7 @@ def view(marker: Mapping[str, Any], documents: Mapping[str, bytes | None], views
     def item(sids: Sequence[str], text: str, whose: str = "", named: str = "") -> tuple[int, dict[str, Any]]:
         found = sorted({by_id[sid] for sid in sids if sid in by_id})
         return (found[0] if found else len(rows)), {"label": " и ".join(label(rows[at]) for at in found) or named,
-                                                    "quotes": [" ".join(filter(None, (rows[at]["lead"], rows[at]["rest"]))) for at in found], "text": text, "said": whose}
+                                                    "quotes": [check_page.readable(" ".join(filter(None, (rows[at]["lead"], rows[at]["rest"]))))[0] for at in found], "text": text, "said": whose}
 
     notes = marker_notes(marker.get("warnings") or [], set(by_id))
     questions = [note for note in notes if note["kind"] == "question"]
