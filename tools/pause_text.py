@@ -7,16 +7,21 @@ its answer in the document: it is no item; a question of the environment — an 
 status, a text, the rest), a status the code answers with 5xx first, then the order of the document; seven items at once and twenty for «покажи все».  Code only: nothing is written, no model is called."""
 from __future__ import annotations
 
+import os
+import stat
 from pathlib import Path
 from typing import Any, Callable, Collection, Mapping, Sequence
 
 from tools import cases_import
+from tools.confined_output import is_reparse
+from tools.doc_sections import ANSWERS_NAME, is_answers_file
 from tools.marker_notes import marker_notes, question_theme, says_5xx
 from tools.requirement_lines import document_lines, quoted_place, requirement_source, run_documents
 from tools.requirements_file import named_line
 from tools.run_store import project_of
 from tools.scope_pause import gap_rows, marker_of, plan_of, requirements_of, unclear_of
 from tools.secret_rules import quoted_line_rule
+from tools.stack_catalog import through_link
 
 AT_ONCE = 7  # items shown at once; the rest by the word «покажи все»
 ALL = 20  # items of «покажи все»; the rest are in questions-for-analyst.md
@@ -33,6 +38,8 @@ NO_QUESTIONS = "Вопросов к документу нет: скажите «
 NOT_AS_IN_CODE = ("Ответ «как в коде» не принимаем: код мог быть неправ. Правку в документ вносит ваш агент с вашего согласия; "
                   "если документ — копия из другой системы, внесите правку и там.")
 OR_EXCLUDE = "Если хотите не отвечать, а исключить требования или продолжить как есть — так и скажите."
+ANSWERS_OFFER = "Не хотите править документ — запишу ответы в {path} рядом с ним, пакет прочитает их вместе с документом."
+ANSWERS_LINKED = "Файл ответов рядом с документом не предлагаю: на его месте или на пути к нему ссылка — ответы внесём в сам документ."
 SECRET_LINE = "(строка не показана: в ней похоже на секрет)"
 NO_PLACE = "Место в документе не названо"
 GROUPS = (("gap", "Нет результата, который можно проверить"), ("tbd", "Помечено как неясное"), ("статус", "Каким статусом отвечать"), ("текст", "Каким текстом отвечать"), ("другое", "Другое"))
@@ -263,7 +270,7 @@ def _block_end(lines: Sequence[str], first: int, last: int) -> int | None:
 
 
 def render(items: Sequence[Mapping[str, Any]], reasons: Sequence[str], requirements_file: str | None, more: int, *, show_all: bool = False, in_file: bool = True,
-           named: Sequence[str] = ()) -> str:
+           named: Sequence[str] = (), answers: str | None = None) -> str:
     """The text for the human: what stopped the run, how to answer, the items by group (each is two lines), the rest.  *in_file*: ``questions-for-analyst.md`` holds the rest."""
     lines = [FIRST if items else FIRST_NONE, *([f"Остановка: {'; '.join(reasons)}."] if reasons else [])]
     if requirements_file is not None:
@@ -285,12 +292,33 @@ def render(items: Sequence[Mapping[str, Any]], reasons: Sequence[str], requireme
         rest = f"Ещё {requirements_count(more)}"
         lines += ["", (f"{rest}: откройте {FILE}." if in_file else f"{rest} не показаны.") if show_all
                   else (f"{rest}: скажите «покажи все» или откройте {FILE}." if in_file else f"{rest}: скажите «покажи все».")]
-    return "\n".join([*lines, "", NOT_AS_IN_CODE, OR_EXCLUDE])
+    offered = [ANSWERS_OFFER.format(path=answers)] if answers else [ANSWERS_LINKED] if answers == "" else []  # "" a link stands where the file would
+    return "\n".join([*lines, "", NOT_AS_IN_CODE, *offered, OR_EXCLUDE])
 
 
 def no_stop(drafted: bool) -> str:
     """What ``prepare --stage scope`` says where no stop is in force (no reason, ``--no-pause``, or a round that lifted it): the next step is the plan; *drafted* — the questions are in the file."""
     return NO_STOP + (f" Вопросы к документу — в {FILE}." if drafted else "")
+
+
+def answers_slot(project: Path, documents: Sequence[str]) -> str | None:
+    """The file of answers the agent may append to: ``otvety.md`` beside the first plain document of *documents* (paths from the root of the project), where the folder is a plain folder of
+    the project and the name is free or a plain file.  ``""`` where a link stands in the way (nothing is followed); None where no document can have one (OpenSpec, none)."""
+    project = Path(project)
+    for document in documents:
+        if document.startswith("openspec/") or is_answers_file(document):
+            continue
+        folder = document.rsplit("/", 1)[0] + "/" if "/" in document else ""
+        try:
+            if through_link(project, project / folder) or through_link(project.resolve(), (project / folder)):
+                return ""
+            details = os.lstat(project / folder / ANSWERS_NAME)
+        except FileNotFoundError:
+            return folder + ANSWERS_NAME
+        except OSError:
+            return ""
+        return folder + ANSWERS_NAME if stat.S_ISREG(details.st_mode) and not is_reparse(project / folder / ANSWERS_NAME) else ""
+    return None
 
 
 def build(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Mapping[str, Any]], drafted: bool = False,
@@ -304,7 +332,11 @@ def build(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapping
         shown = file.relative_to(Path(project_of(root)).resolve()).as_posix() if file.is_file() else None  # from the root of the project: no path of the machine
     except ValueError:
         shown = file.name if file.is_file() else None
-    return compose(marker, reasons, gaps, {path: data for path, data in found.items() if data is not None}, [path for path, data in found.items() if data is None], csv, shown, drafted, empty, only)
+    from tools.model_records import named_docs  # up the layers only inside a function
+
+    project = Path(project_of(root))
+    answers = answers_slot(project, named_docs(project, root))
+    return compose(marker, reasons, gaps, {path: data for path, data in found.items() if data is not None}, [path for path, data in found.items() if data is None], csv, shown, drafted, empty, only, answers)
 
 
 def _namer(marker: Mapping[str, Any], documents: Mapping[str, bytes], unread: Sequence[str], csv: str | None):
@@ -414,19 +446,26 @@ def differences_of(root: Path, attempt_id: str, state: Mapping[str, Any]) -> str
 
 
 def compose(marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Mapping[str, Any]], documents: Mapping[str, bytes], unread: Sequence[str], csv: str | None, shown: str | None,
-            drafted: bool = False, empty: Sequence[Mapping[str, Any]] = (), only: Collection[str] | None = None) -> dict[str, Any]:
+            drafted: bool = False, empty: Sequence[Mapping[str, Any]] = (), only: Collection[str] | None = None, answers: str | None = None) -> dict[str, Any]:
     """``pause_text`` (seven items at most), ``pause_text_all`` (twenty at most, only where there are more than seven) and ``pause_items`` (for the agent: each item with its requirement,
     its place and its phrase, as many as the longer text shows).  *documents*: path -> bytes of the documents of the run; *shown*: the path of the file of the requirements as the human sees it."""
     requirements, order, cited, by_code, named = _namer(marker, documents, unread, csv)
     pool = _pool(marker, gaps, order, {*documents, *unread}, only)
     items = [_item(at, row, documents, unread, cited, by_code.get(row["requirement"]), csv, named) for at, row in enumerate(pool[:ALL], 1)]
+    if answers:  # the words an answer of the file begins with, made by code: the agent appends them with the phrase or the sentence
+        for item in items:
+            if item["line"] is not None:
+                text = " ".join(document_lines(documents[item["path"]])[item["line"] - 1].split())
+                label = label_of(text) if shown_line(item["path"], text) is not None else ""
+                item["answer_head"] = f"Ответ{' к ' + label if label else ''} ({item['path']}, строка {item['line']}): "
     listed = {str(row["source_requirement_id"]) for row in unclear_of(marker)} | {str(sid) for row in gap_rows(marker) for sid in row["source_requirement_ids"]}  # what the file holds
 
     def in_file(left: Sequence[Mapping[str, Any]]) -> bool:
         return drafted and all(row["requirement"] in listed for row in left)
 
     lines = [named_line(row) for row in empty if row["section"]]  # the sections named and nothing taken from
-    view = {"pause_text": render(items[:AT_ONCE], reasons, shown, max(len(pool) - AT_ONCE, 0), in_file=in_file(pool[AT_ONCE:]), named=lines), "pause_items": items}
+    view = {"pause_text": render(items[:AT_ONCE], reasons, shown, max(len(pool) - AT_ONCE, 0), in_file=in_file(pool[AT_ONCE:]), named=lines, answers=answers), "pause_items": items,
+            **({"answers_file": answers} if answers else {})}
     if len(pool) > AT_ONCE:
-        view["pause_text_all"] = render(items, reasons, shown, len(pool) - len(items), show_all=True, in_file=in_file(pool[ALL:]), named=lines)
+        view["pause_text_all"] = render(items, reasons, shown, len(pool) - len(items), show_all=True, in_file=in_file(pool[ALL:]), named=lines, answers=answers)
     return view

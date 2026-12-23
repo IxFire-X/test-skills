@@ -13,12 +13,14 @@ import difflib
 import json
 import os
 import re
+import stat
 import uuid
 from typing import Any, Mapping, Sequence
 
 from tools import doc_pictures, execution_gate, run_lock
 from tools.confined_output import WINDOWS_PATH_ROOM, is_reparse as _is_reparse, is_temporary_of, path_room_exceeded, read_confined_bytes
 from tools.stack_catalog import through_link, walk_confined
+from tools.doc_sections import is_answers_file
 from tools.digests import digest_bytes as _digest_bytes, json_digest
 from tools.drift_scan import scanner_digest
 from tools.existing_tests import own_tests
@@ -1560,6 +1562,34 @@ def left_out_documents(inventory: Mapping[str, Any], entries: Sequence[Mapping[s
     return left
 
 
+ANSWERS_BESIDE = "Рядом с документом лежит {path}, а в --docs его нет: ответы не учтены. Повторите тот же scan с --docs {flag} и --new-run."
+ANSWERS_BESIDE_LINK = "Рядом с документом лежит ссылка {path}: пакет по ней не ходит, ответы из неё не учтены."
+
+
+def _answers_left(project: Path, task_paths: Sequence[str]) -> list[str]:
+    """What ``scan`` says of a file of answers that stands beside a document of --docs and is not named.  Told by its record alone (``os.scandir``): a link is named and never followed."""
+    from tools.case_selection import shown  # it takes the writer of the run: up the layers only inside a function
+
+    found: dict[str, str] = {}
+    for folder in {path.rsplit("/", 1)[0] + "/" if "/" in path else "" for path in task_paths if not path.startswith("openspec/")}:
+        if through_link(project, project / folder):
+            continue
+        try:
+            with os.scandir(project / folder) as entries:
+                for entry in entries:
+                    path = folder + entry.name
+                    if path in task_paths or not is_answers_file(path):
+                        continue
+                    details = entry.stat(follow_symlinks=False)
+                    if entry.is_symlink() or getattr(details, "st_file_attributes", 0) & 0x400:
+                        found[path] = ANSWERS_BESIDE_LINK.format(path=shown(path, 200))
+                    elif stat.S_ISREG(details.st_mode):
+                        found[path] = ANSWERS_BESIDE.format(path=shown(path, 200), flag=printed_or(path, "<путь к файлу ответов>"))
+        except OSError:
+            continue
+    return [found[path] for path in sorted(found)]
+
+
 def _task_document_scope(inventory: Mapping[str, Any], project: Path, docs: list[str] | None, module_root: Path | None = None,
                          cases: bool = False) -> tuple[list[str], set[str], dict[str, Any], list[str]]:
     """``(ids of the task documents, ids of other tasks' files in to_do, summary, warnings)``.
@@ -1638,6 +1668,7 @@ def _task_document_scope(inventory: Mapping[str, Any], project: Path, docs: list
         size = sum(int(by_path[path].get("size") or 0) for path in skipped)
         warnings.append("OpenSpec: не применяются и в модель не идут: " + ", ".join(names + ([f"архив ({archive} файл(ов))"] if archive else []))
                         + f" — {len(skipped)} файл(ов), {size} байт; изменение выбирают файлы в --docs")
+    warnings += _answers_left(project, task_paths)
     return task_ids, others, {"task_documents": task_paths, "other_tasks_skipped": task_count}, warnings
 
 

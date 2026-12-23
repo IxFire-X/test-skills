@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from tools import doc_pictures
+from tools.doc_sections import is_answers_file
 from tools.json_cli import JsonArgumentParser, emit_error
 from tools.openspec_scope import SCOPE_HEADS, SHOWN
 from tools.openspec_scope import lines as scope_lines
@@ -380,7 +381,8 @@ def _series(found: list[tuple[int, str]]) -> str:
 
 
 def _plain_documents(documents: Mapping[str, str]) -> dict[str, str]:
-    return {path: text for path, text in documents.items() if not _OPENSPEC_PATH.fullmatch(path) and not path.startswith("openspec/")}
+    return {path: text for path, text in documents.items()
+            if not _OPENSPEC_PATH.fullmatch(path) and not path.startswith("openspec/") and not is_answers_file(path)}  # an answer begins with the number it answers
 
 
 def numbering_view(documents: Mapping[str, str], project: Path) -> str | None:

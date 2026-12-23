@@ -26,7 +26,7 @@ from typing import Any, NamedTuple
 from tools.canonical_document import canonical_bytes
 from tools.confined_output import read_confined_bytes
 from tools.digests import json_digest
-from tools.doc_sections import headings
+from tools.doc_sections import headings, is_answers_file
 from tools.requirement_lines import document_lines, mark_place, recorded_from_line, requirement_marks, run_documents, run_views
 from tools.schema_validation import schema_diagnostics
 
@@ -67,6 +67,7 @@ REASONS = {
     "DOCS_SET": "другой набор документов задачи",
     "DOCS_OUTSIDE": "изменены строки вне требований: {path}. Ответ на вопрос аналитика ставьте в строку требования или сразу под ней: новый раздел заставляет писать все кейсы заново",
     "DOCS_ORDER": "общие требования стоят в другом порядке: {path}",
+    "ANSWERS_CHANGED": "изменён файл ответов: все кейсы пишутся заново{count}; CSV того прогона остаётся на месте",
     "DOC_GONE": "документ этого прогона изменён или пропал",
     "CANON_BROKEN": "канон прогона-источника не разбирается: {error}",
     "MOSTLY_PARAPHRASED": "дословно в документе стоят требований: {verbatim}; остальные разметка записала своими словами — затронуто больше половины: кейсы пишутся заново",
@@ -664,19 +665,22 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
             "through_with": through_with, "changed": now, "removed": gone, **({"removed_among": among} if among else {})}
 
 
-def _outside_differs(source: Mapping[str, Any], blocks: Mapping[str, Any]) -> Refusal | None:
+def _outside_differs(source: Mapping[str, Any], blocks: Mapping[str, Any], cases: int | None = None) -> Refusal | None:
     """Why the documents of two runs differ besides the blocks of the requirements — the set of them or a line outside every block —, or None: the two
-    receipts ``requirement-blocks`` alone say it."""
+    receipts ``requirement-blocks`` alone say it.  Where only files of answers differ, the words say so, with the count of the cases of the source (*cases*) where it is known."""
     before = {row["path"]: row["rest"] for row in source["documents"]}
     after = {row["path"]: row["rest"] for row in blocks["documents"]}
+    differing = [path for path in {*before, *after} if before.get(path) != after.get(path)]
+    if differing and before.keys() <= after.keys() and all(is_answers_file(path) for path in differing):
+        return reason_for("ANSWERS_CHANGED", count="" if cases is None else f" (в прошлом наборе их {cases})")
     if before.keys() != after.keys():
         return reason_for("DOCS_SET")
     return next((reason_for("DOCS_OUTSIDE", path=path) for path, rest in after.items() if rest != before[path]), None)
 
 
-def _documents_differ(source: Mapping[str, Any], blocks: Mapping[str, Any], matched: Mapping[str, str]) -> Refusal | None:
+def _documents_differ(source: Mapping[str, Any], blocks: Mapping[str, Any], matched: Mapping[str, str], cases: int | None = None) -> Refusal | None:
     """Why the documents of the two runs (``requirement-blocks``) let nothing be carried, or None."""
-    outside = _outside_differs(source, blocks)
+    outside = _outside_differs(source, blocks, cases)
     if outside:
         return outside
     before = {row["path"]: row["order"] for row in source["documents"]}
@@ -695,7 +699,7 @@ def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], re
     line it cites, on both sides, with the same blocks.  Nothing is carried, too, where over half of the requirements are affected and over half of the
     cases of the source stay out."""
     try:
-        reason = _documents_differ(source_blocks, blocks, _found_again(source["source_requirements"], requirements, views))
+        reason = _documents_differ(source_blocks, blocks, _found_again(source["source_requirements"], requirements, views), len(source["test_cases"]))
         prints = {row["source_requirement_id"]: requirement_print(row, (views or (None, None))[0]) for row in source["source_requirements"]}
         theirs = {row["source_requirement_id"]: row for row in source_blocks["requirements"]}
         mine = {row["source_requirement_id"]: row for row in blocks["requirements"]}
@@ -1054,6 +1058,16 @@ def _said(run_id: str, refused: Refusal, *, decided: bool = False) -> dict[str, 
     return {"reason": reason_line(run_id, refused), "code": refused.code, **({"decided": True} if decided else {})}
 
 
+def _case_count(source_root: Path, attempt_id: str) -> int | None:
+    """The cases of the accepted set of the source, for the words; None where it does not read."""
+    from tools.effective_canonical import read_effective_canonical  # the set a run published: above this module, up the layers only inside a function
+
+    try:
+        return len(read_effective_canonical(source_root, attempt_id)["document"]["test_cases"])
+    except (OSError, KeyError, TypeError, ValueError, IndexError, StopIteration):
+        return None
+
+
 def cheap_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], source: Mapping[str, Any], own: _Own, pack: str | None,
                   *, documents: bool = True) -> tuple[Refusal | None, Mapping[str, Any] | None]:
     """Every condition on the earlier run *source* (read with ``run_source(whole=False)``, inside ``as_recorded``) that asks no answer of it: the module, the review, the
@@ -1073,6 +1087,8 @@ def cheap_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt: 
     if refused is None and documents:
         held = model_inputs.strict_read(run_id, BLOCKS_KIND, lambda: pilot_state.read_attempt_receipt(source["root"], satt, BLOCKS_KIND, "ARTIFACT_PUBLISHED"))
         if (mine := own.blocks()) is not None and (outside := _outside_differs(held["record"]["blocks"], mine)):
+            if outside.code == "ANSWERS_CHANGED":
+                outside = _outside_differs(held["record"]["blocks"], mine, _case_count(source["root"], satt))
             return outside, held  # as the choice would say after the source was read whole
     refused = refused or code_refusal(project, root, state, attempt, source, own.files) or model_inputs.outcome_refusal(source, "plan")
     return refused, held
@@ -1140,7 +1156,7 @@ def _earlier(project: Path, source: Mapping[str, Any]) -> Mapping[str, Any] | No
     return model_inputs.strict_read(source["run_id"], CARRIED_KIND, lambda: _recorded_carry(source["root"], attempt_id, source["state"], plan["digest"]))
 
 
-_DECIDED = frozenset({"DOCS_SET", "DOCS_OUTSIDE"})  # the refusals of ``cheap_refusal`` the choice would make after the source was read whole
+_DECIDED = frozenset({"DOCS_SET", "DOCS_OUTSIDE", "ANSWERS_CHANGED"})  # the refusals of ``cheap_refusal`` the choice would make after the source was read whole
 
 
 def plan_source(run_root: Path, only: str | None = None, runs: Sequence[Path] | None = None) -> tuple[str | None, str | None]:

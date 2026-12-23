@@ -12,6 +12,7 @@ import pytest
 from tests.helpers_project import junction
 from tests.helpers_run import api_with_capsys
 from tests.test_c12_pause import DOC, STATUS_1, TEXT, TEXT_3, _mark, _scope
+from tests.test_carry import PAGE, TEXT_OF_PAGE, _accepted, _document, _follow, _found, _read
 from tools import carry, pause_text, run_pipeline
 from tools.build_context import document_label_counts
 
@@ -140,6 +141,17 @@ def test_cases_written_anew_for_the_answers_say_so(tmp_path: Path) -> None:
         assert carry.say(refused) == "изменён файл ответов: все кейсы пишутся заново (в прошлом наборе их 27); CSV того прогона остаётся на месте"
     other = {"documents": [*source["documents"], {"path": "docs/second.md", "rest": "b"}]}
     assert carry._outside_differs(source, other).code == "DOCS_SET"
+
+
+def test_a_run_with_the_answers_says_how_many_cases_are_written_anew(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = _accepted(tmp_path, monkeypatch)
+    run_root = _follow(source, reuse_marker=False)["run_root"]
+    monkeypatch.setattr(carry, "run_documents", lambda *_run: {PAGE: "Оплата.\nВозврат.\n".encode(), ANSWERS: ANSWER.encode()})
+    assert _found(source, run_root)["reason"].endswith("изменён файл ответов: все кейсы пишутся заново (в прошлом наборе их 2); CSV того прогона остаётся на месте")
+    rows, blocks = _read(TEXT_OF_PAGE)
+    added = {**blocks, "documents": [*blocks["documents"], {"path": ANSWERS, "rest": "x", "order": []}]}
+    chosen = carry.carry_choice({**_document(["", "", ""], [(1,), (2,), (3,)]), "source_requirements": rows}, blocks, rows, added)
+    assert chosen["carried"] == [] and "(в прошлом наборе их 3)" in chosen["reason"]
 
 
 def test_the_instructions_name_the_file_and_the_write() -> None:

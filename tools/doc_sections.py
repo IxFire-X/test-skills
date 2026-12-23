@@ -41,6 +41,15 @@ class SectionMissing(ValueError):
     code = "TASK_DOC_SECTION_MISSING"
 
 
+ANSWERS_NAME = "otvety.md"  # the file of the answers of the human beside a document: «otvety.md» or «<name>.otvety.md»
+
+
+def is_answers_file(path: str) -> bool:
+    """A document of --docs that is the file of answers: no list of requirements, its lines are no numbers of them, its adding is a round of questions."""
+    name = str(path).replace("\\", "/").rsplit("/", 1)[-1]
+    return name == ANSWERS_NAME or name.endswith("." + ANSWERS_NAME)
+
+
 def split_spec(raw: str) -> tuple[str, str | None]:
     """``docs/a.md#Раздел`` → ``("docs/a.md", "Раздел")``; without ``#`` the whole file (``None``)."""
     path, found, heading = str(raw).partition("#")

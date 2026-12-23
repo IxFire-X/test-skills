@@ -20,7 +20,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
-from tools.doc_sections import SectionMissing, find_section, resolve_spec, text_lines
+from tools.doc_sections import SectionMissing, find_section, is_answers_file, resolve_spec, text_lines
 from tools.fixes import fix_for
 from tools.marker_notes import marker_notes, parse_note, question_theme, says_5xx
 from tools.run_journal import DECISION_KIND, derive_state, refuse_left
@@ -29,7 +29,7 @@ from tools.run_store import project_of
 DECISION_NAME = "scope-decision.json"
 REASON_LIMIT = 200  # the reason is the human's text and goes into the report: a line, not a document
 LISTED = 20  # the gaps `status` lists inline; the whole list is the draft questions-for-analyst.md
-ROUND_LINE = "без остановки: круг вопросов уже был в прогоне {run}, документ с тех пор правили"  # the line of the report where a round was before the run
+ROUND_LINE = "без остановки: круг вопросов уже был в прогоне {run}, с тех пор правили документ или добавили файл ответов"  # the line of the report where a round was before the run
 ROUNDS_READ = 5  # the earlier runs of the project `round_before` reads; past them the run stops as usual
 THROUGH = "through"  # what ``_fixed`` says of a run the round of an earlier one let go on to its plan: it stopped nowhere, and what stood before it stands after it
 ANCHOR = 40  # characters of the start of the words of an earlier requirement looked for at the start of the lines of the document as it is now
@@ -771,6 +771,9 @@ def _nearest(root: Path, attempt_id: str, state: Mapping[str, Any]) -> tuple[Pat
             theirs = requirement_lines.document_digests(path, read[1], read[0])
             common = mine.keys() & theirs.keys()
             if common and any(mine[name] != theirs[name] for name in common):
+                return path, read
+            added = mine.keys() - theirs.keys()
+            if theirs and added and theirs.keys() <= mine.keys() and all(is_answers_file(name) for name in added):  # only the file of answers came: the same round, answered
                 return path, read
     return None
 

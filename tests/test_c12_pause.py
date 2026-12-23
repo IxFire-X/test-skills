@@ -389,4 +389,4 @@ def test_the_report_says_where_the_round_was(tmp_path: Path, monkeypatch: pytest
     code, out = submit_plan(capsys, root)
     assert code == 0, out
     write_report(tmp_path, root.name)
-    assert f"без остановки: круг вопросов уже был в прогоне {first.name[:8]}, документ с тех пор правили" in (root / "report.md").read_text(encoding="utf-8")
+    assert f"без остановки: круг вопросов уже был в прогоне {first.name[:8]}, с тех пор правили документ или добавили файл ответов" in (root / "report.md").read_text(encoding="utf-8")
