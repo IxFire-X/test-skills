@@ -33,6 +33,8 @@ Q = "test_c10_quoted::"
 # of a file the inventory or ``refuse_secrets`` judged first; id — numbers, digests, codes, closed words, paths; carrier — the error class; pattern — no message; debt — v0.10.
 ROWS = (
     ("closed", "zephyr_csv:parse_zephyr_csv", "hide_text", (B + "test_no_steps_refusal_does_not_print_a_token_of_the_name", S + "test_a_header_that_is_a_token_of_a_service_is_not_printed"), "Name, header cells; the rest: numbers of rows, columns of a closed list", 6),
+    ("closed", "repair_shown:shown_files", "hide_text", ("test_repair_shown::test_a_token_in_the_change_hides_it", "test_repair_shown::test_a_change_of_a_check_is_not_shown"),
+     "the names of the files of the repair and the lines of their change, printed only where the rules of secrets read nothing in them; the rest: closed words of the reason", 0),
     ("closed", "doc_sections:find_section", "quoted_line_rule", (B + "test_missing_section_listing_does_not_print_a_heading_with_a_secret",), "headings of a missing section", 6),
     ("closed", "requirements_file:named_line", "quoted_line_rule", ("test_c12_named::test_the_name_of_a_section_that_looks_like_a_secret_is_not_shown",), "the name of a section --docs named", 4),
     ("closed", "requirements_file:_cell", "quoted_line_rule", ("test_requirements_file::test_a_line_the_inventory_would_call_a_secret_is_not_shown",), "lines quoted in requirements.md", 0),

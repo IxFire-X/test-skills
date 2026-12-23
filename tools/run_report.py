@@ -1116,6 +1116,19 @@ def _group_lines(found: Mapping[str, Any]) -> list[str]:
     return ["> Разбор упавших (слова модели, не проверка):", *lines, ">", *([f"> Остальные падения ({', '.join(rest)}) разбор не судит: они в «Находках».", ">"] if rest else [])]
 
 
+def _change_lines(files: Sequence[Sequence[str]], self_review: bool) -> list[str]:
+    """The accepted change as a block of the quote: its fence has more backticks than any run of them in the text and every line has the mark of the quote, so nothing in it is
+    read as Markdown (security V3-U6)."""
+    said = "ревью в той же сессии (SELF) её приняло" if self_review else "вторая модель приняла"
+    lines = [f"> Готовая правка — {said}. В проект пакет её не записал: примените сами и запустите тесты."]
+    for diff in files:
+        fence = "```"
+        while any(fence in line for line in diff):
+            fence += "`"
+        lines += [">", f"> {fence}diff", *(f"> {line}" for line in diff), f"> {fence}"]
+    return lines
+
+
 def _repair_lines(report: Mapping[str, Any]) -> list[str]:
     """The lines of the repair in the report: what the model decided is told as its word (``_group_lines``), then what the repairer wrote for the person, the change offered and its
     review, the helpers and the files the change reaches."""
@@ -1132,9 +1145,17 @@ def _repair_lines(report: Mapping[str, Any]) -> list[str]:
         lines.append(f"> Починка: замечание правщика (слова модели): {_model_words(str(text), chars)}")
     if len(warned) > shown:
         lines.append(f"> Починка: ещё замечаний правщика: {len(warned) - shown}.")
-    if found.get("files"):
+    change = found.get("shown") or {}
+    if change.get("files"):  # the change the second model accepted and the text allows: printed as it stands, the person applies it
+        lines += _change_lines(change["files"], found.get("self") is True)
+    elif found.get("refusal") is not None:
+        second = "Ревью в той же сессии (SELF) правку не приняло" if found.get("self") is True else "Вторая модель правку не приняла"
+        lines.append(f"> {second}: {_model_words(found['refusal'], REASON_CHARS).rstrip(' .')}. Правку не показываю — разберите эти тесты сами.")
+    elif found.get("files"):
         review = (f"ревью: {state['verdict']}" if state.get("verdict") else {"не просили": "ревью не запрашивали", "спросили": "ревью запрошено, ответа нет"}.get(str(state.get("reviewer")), "ревью: ответ без решения"))
         lines.append(f"> Починка: правка предложена в файлах — {len(found['files'])}; в проект она не записана; {review}.")
+    if change.get("why"):
+        lines.append(f"> Правку не показываю: {change['why']}.")
     for row in (found.get("shared") or [])[:3]:
         lines.append(f"> Починка: изменённый помощник подготовки {escape_inline(str(row['helper']))} готовит данные и кейсам, которые чинить не просили ({escape_inline(', '.join(row['cases'][:5]))}): они его тоже получат.")
     for row in (found.get("closed") or [])[:3]:

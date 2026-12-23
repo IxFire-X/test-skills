@@ -21,6 +21,7 @@ from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 from tools import autotest_guard, quarantine
 from tools.case_projections import visible
 from tools.quarantine import mask_addresses
+from tools.repair_shown import shown_files
 from tools.stages import RULES_UPDATED
 
 REPAIR_OFFERED = True  # the one switch of the circle
@@ -779,6 +780,22 @@ def state_text(state: Mapping[str, Any]) -> str:
             + (f" Не взято починкой файлов: {state['closed']} — {_set_aside_words(state['closed'] - (state.get('outside') or 0), state.get('outside') or 0)}" if state.get("closed") else ""))
 
 
+def shown_change(root: Path, attempt_id: str, before: Mapping[str, tuple[str, str]], answer: Mapping[str, Any]) -> dict[str, Any]:
+    """The change of an accepted repair as the report may print it (``repair_shown.shown_files``) — only where the answer that is shown is the one the reviewer was asked of
+    (security V3-U5): else ``{"why": …}``."""
+    from tools.run_journal import derive_state  # the digest the review was asked of against the digest of the answer
+
+    events = [event for event in derive_state(root)["events"] if event.get("attempt_id") == attempt_id]
+
+    def digests(kind: str, stage: str) -> list[Any]:
+        return [event.get("artifact_digest") for event in events if event["event_type"] == kind and event.get("stage_instance_id") == stage]
+
+    asked, given = digests("REVIEW_REQUESTED", REVIEWER_STAGE), digests("MODEL_RESPONSE_RECEIVED", GENERATOR_STAGE)
+    if not asked or not given or asked[-1] != given[-1]:
+        return {"why": "ответ правщика не тот, что смотрела вторая модель"}
+    return shown_files(before, answer.get("files") or [])
+
+
 def report_facts(project: Path, root: Path, attempt_id: str) -> dict[str, Any] | None:
     """What the report of a run says of its repair: ``None`` where there was none; else for each verdict of the repairer the group, the case, the quotation and whether it is a
     quotation of the requirement or of the case (which the person is told), whether the files that hold the tests of the group are byte for byte what ran, and what the reviewer
@@ -792,9 +809,12 @@ def report_facts(project: Path, root: Path, attempt_id: str) -> dict[str, Any] |
         context = _read_context(project, root, attempt_id)
     except (KeyError, StopIteration, OSError, TypeError, ValueError):
         return {"state": state, "warnings": warnings}
-    answer = answer_of(root, attempt_id) or {}
+    taken = answer_of(root, attempt_id)
+    answer = taken or {}
     review = (_published(root, attempt_id, REVIEWER_STAGE) or {}).get("repair_review") or {}
     said = {str(item.get("group")): item for item in review.get("group_reviews") or [] if isinstance(item, Mapping)}
+    accepted = review.get("verdict") == "ПРИНЯТЬ"
+    change = ({"why": "ответ правщика не читается"} if taken is None else shown_change(root, attempt_id, context["before"], taken)) if accepted else {}
     groups = {group["group"]: group for group in context["document"].get("groups", ())}
     given = {str(item.get("path")): item.get("content") for item in answer.get("files") or [] if isinstance(item, Mapping)}
     found = []
@@ -816,7 +836,7 @@ def report_facts(project: Path, root: Path, attempt_id: str) -> dict[str, Any] |
     return {"state": state, "warnings": warnings, "verdicts": found, "unjudged": unjudged, "rest": rest_kinds(context["rows"]), "omitted": omitted, "files": [str(item.get("path")) for item in answer.get("files") or [] if isinstance(item, Mapping)], "shared": shared,
             "closed": [{"path": path, "helpers": helpers, "groups": _closed_groups(context, path), "outside": path in (answer.get("outside") or ())}
                        for path, helpers in (answer.get("closed") or {}).items()],
-            "self": _self_review(root, attempt_id)}
+            "shown": change, "refusal": str(review.get("reason") or "") if review.get("verdict") == "ОТКЛОНИТЬ" else None, "self": _self_review(root, attempt_id)}
 
 
 def _closed_groups(context: Mapping[str, Any], path: str) -> list[str]:
