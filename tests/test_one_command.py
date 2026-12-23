@@ -1,4 +1,4 @@
-"""One command after an answer and after a refusal: ``next`` is a line to run as it is, and where there is none the person is told the one thing to do."""
+"""One command after an answer and after a refusal: ``next`` is a line run here as it is printed, and where there is none the person is told the one thing to do."""
 
 from __future__ import annotations
 
@@ -11,8 +11,9 @@ import pytest
 
 from tests.helpers_mode_b import autotest_run, run_generator
 from tests.helpers_project import python_project
-from tests.helpers_review import open_review, select_verdict, verdict_file
-from tests.helpers_run import generated_run, shared_generator_run, stage_call as call, write_slot as put
+from tests.helpers_review import candidate_file, open_review, select_verdict, verdict_file
+from tests.helpers_run import generated_run, shared_generator_run, stage_call as call, write_review_answer, write_slot as put
+from tests.test_advice_works import _do
 from tests.test_p4_ingest import _project as _build_project
 from tools import run_pipeline
 
@@ -45,7 +46,7 @@ def test_a_refused_answer_names_its_retry(tmp_path: Path, capsys: pytest.Capture
     assert code == 2 and refused["next"] == _command("submit", root, stage) + " --transport-attempts 2", refused
     assert "answer_slot" in refused["next_command_add"], refused  # the file first: the same bytes would be refused again
     put(root, stage, run["values"][0])
-    assert call(capsys, "submit", root, stage, "--transport-attempts", "2")[0] == 0
+    assert _do(refused["next"])[0] == 0
 
 
 def test_a_refused_review_names_its_retry_for_the_reviewer(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -58,6 +59,9 @@ def test_a_refused_review_names_its_retry_for_the_reviewer(tmp_path: Path, capsy
 
     assert code == 2 and refused["next"] == _command("submit", root, REVIEW) + " --transport-attempts 2", refused
     assert "ревьюер" in refused["next_command_add"], refused  # the session of the writer does not mend the words of the reviewer
+    candidate_file(run)
+    put(root, REVIEW, json.loads(Path(write_review_answer(run, "ПРИНЯТО")).read_bytes()))
+    assert _do(refused["next"])[0] == 0
 
 
 def test_a_review_without_a_label_names_its_prepare_and_the_flags(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -67,7 +71,10 @@ def test_a_review_without_a_label_names_its_prepare_and_the_flags(tmp_path: Path
 
     assert (code, refused["code"]) == (2, "REVIEW_INVOCATION_REQUIRED"), refused
     assert refused["next"] == _command("prepare", root, REVIEW), refused
-    assert "--invocation-id" in refused["next_command_add"] and "--fresh-context yes" in refused["next_command_add"], refused
+    assert "--invocation-id" in refused["next_command_add"] and "--model-id" in refused["next_command_add"], refused
+    assert "--fresh-context yes|no" in refused["next_command_add"], refused  # whether the session is fresh is the host's own statement
+    code, opened = _do(refused["next"] + " --fresh-context yes --invocation-id reviewer-1 --model-id m1")
+    assert code == 0, opened
 
 
 def test_a_wrong_call_without_a_command_promises_none(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -86,7 +93,9 @@ def test_a_run_in_progress_names_the_status_command(tmp_path: Path, capsys: pyte
     code, again = _pipeline(capsys, *scan)
 
     assert (code, again["reason"]) == (2, "SCAN_RUN_IN_PROGRESS"), again
-    assert isinstance(again["next"], str) and " status " in again["next"] and again["next"].endswith(first["run_id"]), again["next"]
+    assert isinstance(again["next"], str) and " status " in again["next"], again["next"]
+    code, status = _do(again["next"])
+    assert code == 0 and status["run_id"] == first["run_id"] and status["next_command"], status
 
 
 def test_ingest_before_materialize_names_materialize(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -95,7 +104,9 @@ def test_ingest_before_materialize_names_materialize(tmp_path: Path, capsys: pyt
     code, refused = _pipeline(capsys, "ingest", "--project", project, "--run", run_root.name)
 
     assert (code, refused["reason"]) == (2, "INGEST_WITHOUT_MATERIALIZE"), refused
-    assert refused["next"] and " materialize " in refused["next"] and refused["next"] in refused["fix"], refused
+    assert refused["next"] in refused["fix"], refused
+    code, laid = _do(refused["next"])
+    assert code == 0 and laid["stage"] == "materialize", laid
 
 
 def test_materialize_before_the_review_names_the_review(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -106,6 +117,9 @@ def test_materialize_before_the_review_names_the_review(tmp_path: Path, capsys: 
 
     assert (code, refused["reason"]) == (2, "EXECUTION_NOT_PREPARED"), refused
     assert refused["next"] == _command("prepare", run["root"], "autotest-reviewer:r1"), refused
+    assert "--invocation-id" in refused["next_command_add"], refused
+    code, opened = _do(refused["next"] + " --fresh-context yes --invocation-id autotest-reviewer-1 --model-id m1")
+    assert code == 0, opened
 
 
 def test_materialize_asks_the_person_to_run_the_tests(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -113,7 +127,7 @@ def test_materialize_asks_the_person_to_run_the_tests(tmp_path: Path, capsys: py
 
     code, laid = _pipeline(capsys, "materialize", "--project", project, "--run", run_root.name)
 
-    assert code == 0 and "Запустите тесты" in laid["ask"] and " ingest " in laid["next"], laid
+    assert code == 0 and "Запустите тесты" in laid["ask"] and " ingest " in laid["next"], laid  # the person runs the tests first
 
 
 def _reported(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> tuple[Path, str, dict]:
@@ -134,6 +148,7 @@ def test_after_the_report_the_person_opens_it_and_status_names_no_command(tmp_pa
 
     assert report["report_md"] in report["ask"], report
     assert status["next"]["verb"] is None and "next_command" not in status and report["report_md"] in status["ask"], status
+    assert status["waiting_for"] == "human", status
 
 
 def test_a_report_older_than_the_run_is_written_again(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
