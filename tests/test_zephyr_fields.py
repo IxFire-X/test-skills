@@ -4,6 +4,8 @@ Three states of one run: the template is not set (the file for Zephyr has empty 
 The key ``zephyr_file`` carries the state in both modes; the words of a person are made from it."""
 from __future__ import annotations
 
+import csv
+import io
 import json
 import sys
 from pathlib import Path
@@ -12,7 +14,8 @@ import pytest
 
 from tests.test_review_canaries import _answer, _generated_run, _open, _select
 from tests.test_zephyr_template import _cases_only_run, _template_bytes
-from tools import run_pipeline
+from tools import run_pipeline, run_report
+from tools.zephyr_csv import detect_delimiter
 
 NONE_WORDS = ("Файл не загрузится, если в вашем Zephyr есть обязательные поля (АС, Команда…): в нём они пустые. Создайте в Zephyr пустой кейс с заполненными "
               "обязательными полями, выгрузите его в CSV, положите в проект и скажите агенту: «возьми поля Zephyr из файла <путь>».")
@@ -120,6 +123,33 @@ def test_no_template_is_the_state_none_with_the_file_to_load(tmp_path: Path, cap
     project, run_root, bundle = _cases_only_run(tmp_path, capsys)
     _no_template(project)
     assert _state(project, run_root, bundle) == {"state": "none", "file": _rel(project, bundle)}
+
+
+def _fields_written(bundle: Path, but: str | None) -> None:
+    """The fields of Zephyr in every case of the file, as the person's own CSV keeps them — all of them, or all but *but*."""
+    text = bundle.read_text(encoding="utf-8-sig")
+    delimiter = detect_delimiter(text)
+    head, *rows = list(csv.reader(io.StringIO(text), delimiter=delimiter))
+    for row in rows:
+        for field in ("АС", "Вид тестирования", "Команда", "Приоритет теста"):
+            if row[head.index("Name")] and field != but:
+                row[head.index(field)] = "x"
+    out = io.StringIO()
+    csv.writer(out, delimiter=delimiter).writerows([head, *rows])
+    bundle.write_text(out.getvalue(), encoding="utf-8")
+
+
+@pytest.mark.parametrize("missing", [None, "Команда"])
+def test_a_file_whose_cases_have_the_fields_says_they_are_filled(tmp_path: Path, capsys: pytest.CaptureFixture[str], missing: str | None) -> None:
+    project, run_root, bundle = _cases_only_run(tmp_path, capsys)
+    _no_template(project)
+    _fields_written(bundle, missing)
+    assert _state(project, run_root, bundle).get("filled", False) is (missing is None)
+
+
+def test_nothing_is_said_of_empty_fields_where_they_are_filled() -> None:
+    assert _said(WHOLE, {**NONE, "filled": True}) == f"Кейсы приняты (12 из 12), файл для Zephyr готов: {CSV}."
+    assert run_report._zephyr_bullets({"zephyr_file": {**NONE, "filled": True}}, WHOLE) == ["- Набор для импорта в Zephyr: published/x.zephyr-scale.csv (12 кейсов)"]
 
 
 def test_a_template_without_the_file_by_it_is_the_state_set_with_the_command(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

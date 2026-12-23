@@ -20,11 +20,11 @@ from pathlib import Path
 from typing import Any, Callable, Collection, Mapping
 
 from tools import output_guard
-from tools.confined_output import is_reparse
+from tools.confined_output import is_reparse, read_confined_bytes
 from tools.fixes import fix_for
 from tools.json_cli import JsonArgumentParser
 from tools.case_projections import CUSTOM_KEYS as _CUSTOM_KEYS, HEADERS as _HEADERS, formula_safe as _formula_safe
-from tools.zephyr_csv import detect_delimiter
+from tools.zephyr_csv import detect_delimiter, parse_zephyr_csv
 
 TEMPLATE_LIMIT = 1024 * 1024
 CHOICE_END = ".zephyr-scale.выбор.csv"  # the file of a choice of cases (``case_selection.CHOSEN``)
@@ -329,8 +329,20 @@ def _built(root: Path, target: Path, setting: str, second: Path | None = None) -
     return zephyr_import_made_from(root, setting)
 
 
+_REQUIRED_FIELDS = ("АС", "Вид тестирования", "Команда", "Приоритет теста")  # the fields the words of ``NO_FIELDS`` are about
+
+
+def _fields_filled(project: Path, csv_file: Path) -> bool:
+    """Whether every case of the file already has those fields — the cases of the person's own CSV keep theirs — so nothing is to be said of empty fields."""
+    try:
+        cases = parse_zephyr_csv(read_confined_bytes(project, csv_file.parent, csv_file) or b"")
+    except (OSError, ValueError):
+        return False
+    return bool(cases) and all(case["management"]["custom_fields"].get(key) for case in cases for key in _REQUIRED_FIELDS)
+
+
 def zephyr_file(project: Path, root: Path, bundle_csv: Path, second: Path | None = None) -> dict[str, Any] | None:
-    """Where the file for Zephyr of an accepted set stands with the fields of Zephyr: ``none`` (no template: its fields are empty), ``set`` (a template, the file by it is not built:
+    """Where the file for Zephyr of an accepted set stands with the fields of Zephyr: ``none`` (no template: its fields are empty — ``filled`` says they are not), ``set`` (a template, the file by it is not built:
     ``import_file`` is where it will be, ``command`` builds it) or ``built``; ``file`` is the file to load, from the project.  The name of the built file is made from the set, not read from the record.
     A repeat that wrote cases anew has a second file, *second* (the second CSV the package wrote, which ``carry.new_only_file_changed`` does not call changed): the same states and the same keys with
     ``new_`` before them — ``new_file``, ``new_import_file`` —, and ``built`` only where both files by the template are there.  ``None`` where the settings do not read.
@@ -347,7 +359,8 @@ def zephyr_file(project: Path, root: Path, bundle_csv: Path, second: Path | None
             return None
         setting = None  # the settings do not read: the file of a choice is still the one to name, never the whole set in silence
     if setting is None:
-        return {"state": "none", "file": _shown(project, bundle_csv), **({"new_file": _shown(project, second)} if second else {}), **extra}
+        filled = {"filled": True} if _fields_filled(project, bundle_csv) else {}
+        return {"state": "none", "file": _shown(project, bundle_csv), **filled, **({"new_file": _shown(project, second)} if second else {}), **extra}
     target = bundle_csv.with_name(import_name(bundle_csv.name))
     new_target = None if second is None else second.with_name(import_name(second.name))
     template = _template_words(project, setting)

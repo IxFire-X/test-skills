@@ -276,7 +276,7 @@ def _no_fields(zephyr: Mapping[str, Any] | None) -> str:
     """The words after a file for Zephyr whose fields are empty (no template), with a space before them; nothing where the template is set or is not known."""
     from tools.zephyr_template_export import NO_FIELDS, THREE_STEPS  # the words are the template's: one place for them; loaded where a line is made
 
-    return f" {NO_FIELDS} {THREE_STEPS}" if (zephyr or {}).get("state") == "none" else ""
+    return f" {NO_FIELDS} {THREE_STEPS}" if (zephyr or {}).get("state") == "none" and not zephyr.get("filled") else ""
 
 
 def _outcome_facts(project: Path, root: Path, attempt_id: str, manifest: Mapping[str, Any], state: Mapping[str, Any] | None = None, closed: bool | None = None) -> dict[str, Any]:

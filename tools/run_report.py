@@ -1299,7 +1299,7 @@ def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], ke
         lead = f"Набор для импорта в Zephyr: {csv} ({count}{fields})"
     if choice:
         lead = f"{lead if lead.endswith('.') else lead + '.'} {_choice_words(choice, page)}"
-    if state == "none":
+    if state == "none" and not found.get("filled"):
         return [f"- {lead}", f"- {NO_FIELDS} {THREE_STEPS}"]
     if state == "set":
         command = None if page or not found.get("command") else _code_span(found["command"])
