@@ -578,6 +578,8 @@ row("FOUND_MARKS COMMON_MARKS: _MARK mark_of", sp.mark_of, lambda n: "контр
 row("_CUT _cuts", sp._cuts, lambda n: "открыт" * (n // 6), lambda n: "открыт" + "ы" * n, lambda n: "открытых вопросов нет. " * (n // 23), lambda n: "требует" + " " * n + "x", lambda n: "требует уточнения" + " " * n, lambda n: "нужно" + " " * n + "уточнить",
     lambda n: "TBD " * (n // 4), lambda n: "уточнить" + " " * n + "x")
 row("read_decision", lambda text: sp.re.fullmatch(sp._number_pattern(), text), lambda n: "SREQ-" + "a" * n + "!", lambda n: "SREQ-" * (n // 5), lambda n: "SREQ-" + "-" * n + " ")
+from tools import quarantine as qn
+row("_SAFE failure_note", qn.failure_note, lambda n: "Договор не найден; " * (n // 19), lambda n: "«" * n, lambda n: "а" * n, lambda n: "boom (" * (n // 6))
 """,
     "the files": r"""
 from tools import build_context as bc

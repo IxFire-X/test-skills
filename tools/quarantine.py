@@ -24,7 +24,7 @@ _JAVA_LINE = re.compile(r'^\s*(?:@org\.junit\.jupiter\.api\.Tag\("' + TAG + r'"\
                         r'@org\.junit\.jupiter\.api\.Disabled\("' + _OLD + r':[^\n]*\))\s*$')
 _PYTHON_LINE = re.compile(r'^\s*(?:@pytest\.mark\.test_skills_finding  # ' + re.escape(MARK) + r':[^\n]*|'
                           r'@pytest\.mark\.xfail\(strict=True, reason="' + _OLD + r':[^\n]*\))\s*$')
-_SAFE = re.compile(r"[^A-Za-z0-9 ._:/#@=+-]")
+_SAFE = re.compile(r"[^A-Za-zА-Яа-яЁё0-9 ._:/#@=+-]")
 
 
 _ASSERT_REF = re.compile(r"ASSERT-[A-Za-z0-9_.:-]*[A-Za-z0-9_]")  # a ref ends on a letter, a digit or «_»: the «:» or «.» after the id is not its part
@@ -79,6 +79,12 @@ def failure_line(text: str) -> str:
     return lines[0] if lines else ""
 
 
+def _safe_words(text: str) -> str:
+    """The words of a mark, Russian ones too, anything else is ``_``.  «И» is written small: its UTF-8 has the one byte a compiler told
+    windows-1251 cannot read, and it fails on that byte in a comment as well."""
+    return _SAFE.sub("_", text).replace("И", "и")
+
+
 def failure_note(message: str) -> tuple[str, str]:
     """``(ref, message)`` of a framework failure — the ``ASSERT-…`` label or ``FAIL``, and its first line made safe."""
     from tools.run_tests import masked_failure_text  # the same check as the receipt: a secret is not written into the source file
@@ -89,8 +95,8 @@ def failure_note(message: str) -> tuple[str, str]:
         # The mark already shows the ref, so the note does not repeat it.
         first = first[match.end():].lstrip(" :-]")
     elif not match and (setup := SETUP_REF.search(first)):  # a setup that did not succeed: no check of the case ran, the ref is the setup
-        return setup.group(0), _SAFE.sub("_", first)[:NOTE_LIMIT].rstrip()
-    return (match.group(0) if match else "FAIL"), _SAFE.sub("_", first)[:NOTE_LIMIT].rstrip()
+        return setup.group(0), _safe_words(first)[:NOTE_LIMIT].rstrip()
+    return (match.group(0) if match else "FAIL"), _safe_words(first)[:NOTE_LIMIT].rstrip()
 
 
 # --- the causes of the failures (handoff/v08/failure-groups-design.md) --------------------------------------------------------------
@@ -330,7 +336,7 @@ def one_cause(groups: Sequence[Mapping[str, Any]], failed: int) -> Mapping[str, 
 
 def _note(reason: str, ref: str) -> str:
     """The mark's text: only characters that need no escaping in a Java or Python string."""
-    return f"{MARK}: {_SAFE.sub('_', reason)} {_SAFE.sub('_', ref)}".strip()
+    return f"{MARK}: {_safe_words(reason)} {_safe_words(ref)}".strip()
 
 
 def _split(content: str) -> tuple[list[str], str, bool]:

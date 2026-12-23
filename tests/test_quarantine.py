@@ -454,3 +454,15 @@ def test_a_nested_helper_is_inside_the_lines_of_its_caller_and_is_no_helper_of_i
     case = Member("case", "function", 1, 10, calls={"inner", "outer"})
     inner, outer = Member("inner", "function", 3, 5), Member("outer", "function", 20, 25)  # inner is a nested function of the case
     assert [item.name for item in _helpers(case, [case, inner, outer], set())] == ["outer"]
+
+
+def test_the_note_keeps_the_russian_words_of_a_failure() -> None:
+    from tools.quarantine import failure_note
+
+    assert failure_note("java.lang.IllegalStateException: Счёт не найден; удалён") == ("FAIL", "java.lang.IllegalStateException: Счёт не найден_ удалён")
+
+
+def test_the_note_is_read_by_a_compiler_told_windows_1251() -> None:
+    from tools.quarantine import failure_note
+
+    assert failure_note("Идентификатор Ирины не найден")[1].encode("utf-8").decode("windows-1251")
