@@ -12,6 +12,7 @@ import pytest
 
 from tests.helpers_review import candidate_file, open_review, review_events, select_verdict
 from tests.helpers_run import generated_run, put_json, write_review_answer
+from tests.test_p4_ingest import _human_run, _materialize, _project as _build_project
 from tools import api, run_pipeline
 
 
@@ -87,3 +88,20 @@ def test_finish_after_the_retry_of_the_review_is_spent_names_the_one_abort(tmp_p
     assert code == 0, done
     code, closed = _finish(run)
     assert closed["status"] == "ok" and closed["reason_code"] == "REVIEW_UNUSABLE", closed
+
+
+@pytest.mark.slow
+def test_finish_after_materialize_sends_to_the_build_and_ingest_not_to_materialize_again(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    project, run_root, _attempt_id = _build_project(tmp_path)
+    printed = _materialize(project, run_root, capsys)
+
+    code, refused = _finish({"project": project, "run_root": run_root})
+
+    assert (code, refused["code"]) == (2, "FINISH_FACT_UNDETERMINED"), refused
+    (command,) = _commands(refused["fix"])
+    assert " ingest " in command and "command_text" in refused["fix"], refused["fix"]  # the tests lie in the project: run them, then take the reports
+    assert _human_run(project, printed).returncode == 0  # the build of command_text, as the person runs it
+    code, taken = _do(command)
+    assert taken["status"] == "ok", taken
+    code, closed = _finish({"project": project, "run_root": run_root})
+    assert closed["status"] == "ok", closed
