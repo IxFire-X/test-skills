@@ -75,3 +75,11 @@ def test_a_precondition_that_differs_has_its_slot_and_its_value_in_the_table() -
 def test_the_page_of_the_set_is_as_before() -> None:
     page = _render_html_preview_validated(_document(), PROFILE).payload.decode("utf-8")
     assert "/owners/0/pets" in page and "C-zero" in page  # the receipt of the set holds these bytes
+
+
+def test_a_value_the_texts_already_give_is_not_said_twice() -> None:  # the newcomer sets r01, r09: «01» of the text and «2024-02-01» of the body in one cell
+    document = _document()
+    for case, day in zip(document["test_cases"][:2], ("01", "29")):
+        case["steps"][0]["test_data"] = f"День {day} февраля"
+    assert [row.split("|")[2].strip() for row in variant_rows(_case(document))] == ["01", "29"]
+

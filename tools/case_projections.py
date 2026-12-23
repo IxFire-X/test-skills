@@ -326,6 +326,46 @@ def _read_alike(cases: list[dict[str, Any]]) -> bool:
     return len({json.dumps([case["preconditions"], case["priority"], case["management"]["folder"]], ensure_ascii=False) for case in cases}) == 1
 
 
+def _md_group(view: dict[str, Any], group: dict[str, Any], rows: list[dict[str, str]]) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, str]]]:
+    """A group for the ``.md`` alone (the ``.html`` and the CSV keep their bytes: the receipt of the set holds them): a precondition that differs and a literal of an input that differs have their slot too —
+    the texts do not always tell the variants apart —, and the table gives the values they send, not the names the design calls them by (№ 155)."""
+    cases = group["cases"]
+    view = json.loads(json.dumps(view))
+    name = "<" + group["parameter"]["name"].replace("\n", " ") + ">"
+    found: list[list[str]] = [[] for _ in cases]
+    for index in range(len(view["steps"])):
+        for key in ("action", "test_data"):
+            add_middles(found, template_texts([case["steps"][index][key] for case in cases])[1])
+    told = any(found)  # the texts give the values themselves: the table of ``_group_view`` holds them, nothing is said twice
+    if len({len(case["preconditions"]) for case in cases}) == 1:
+        for index in range(len(view["preconditions"])):
+            view["preconditions"][index], middles = template_texts([case["preconditions"][index] for case in cases])
+            add_middles(found, middles)
+    places: dict[tuple[int, str], int] = {}
+    for index, step in enumerate(view["steps"]):
+        for position, item in enumerate(step["inputs"]):
+            sources = [case["steps"][index]["inputs"][position]["source"] for case in cases]
+            if item["target"].get("sensitive") or any(source["kind"] != "literal" for source in sources):
+                continue
+            given = [dict(_leaves(source["value"], places)) for source in sources]
+            differing = [place for place in {place for own in given for place in own} if len({own.get(place) for own in given}) > 1]
+            for place in differing:
+                add_middles(found, [_leaf_shown(own.get(place)) for own in given])
+            if differing and item["target"].get("location") in ("path", "query"):  # the address of the step is built from these: it takes the slot
+                item["source"] = {**item["source"], "value": name}
+    if not told and all(found):  # else the variants would be named by the classes of the design
+        rows = [{**row, "values": "; ".join(values)} for row, values in zip(rows, found)]
+    return view, group, rows
+
+
+def _leaf_shown(value: str | None) -> str:
+    """A leaf of ``_leaves`` as a person reads it: a string as it is, a number or a word of JSON as JSON writes it; a place a variant has not."""
+    if value is None:
+        return "—"
+    loaded = json.loads(value)
+    return loaded if isinstance(loaded, str) else value
+
+
 def shown_groups(document: dict[str, Any]) -> list[dict[str, Any]]:
     """The parameter groups shown as one section: those whose cases differ in at most one value of their inputs and read the same in what the section prints (``_read_alike``).  The others
     are shown case by case; the canonical keeps the group."""
@@ -884,6 +924,7 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
         warnings = ('MISSING_DOCUMENTATION: metadata.documentation is empty; rendered as "Не предоставлена"',)
 
     shown = _grouped_cases(document, (extras or {}).get("labels")) if current else [(case, None, []) for case in document["test_cases"]]
+    shown = [_md_group(view, group, rows) if group else (view, group, rows) for view, group, rows in shown]
     facts, common = _facts(shown, extras), _common_preconditions(shown) if current else []
     lines = [
         _markdown_subject(metadata["subject"], esc), "",
