@@ -131,6 +131,12 @@ def test_a_token_in_the_change_hides_it(monkeypatch: pytest.MonkeyPatch, line: s
         assert "Правку не показываю: в правке похожее на пароль или токен — смотрите файлы прогона." in text and secret not in text and "```" not in text
 
 
+def test_a_token_in_the_name_of_the_module_hides_the_change(monkeypatch: pytest.MonkeyPatch) -> None:
+    text = _Circle(monkeypatch, module=TOKEN).text()
+
+    assert "Правку не показываю: в правке похожее на пароль или токен — смотрите файлы прогона." in text and TOKEN not in text and "```" not in text
+
+
 def test_a_token_elsewhere_in_the_file_hides_it(monkeypatch: pytest.MonkeyPatch) -> None:
     before = BEFORE.replace("class OwnerTest {\n", f'class OwnerTest {{\n    String password = "{PASSWORD}";\n\n\n\n\n')
 
