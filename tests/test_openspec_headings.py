@@ -57,6 +57,20 @@ def test_a_line_of_a_fenced_block_is_no_heading(tmp_path: Path, monkeypatch: pyt
     assert "### Requirement: Config; #### Scenario: Ok" in marks and not any("Inside" in mark for mark in marks)
 
 
+OPEN_FENCE = "### Requirement: First\nFirst.\n```json\n{}\n" + SCENARIO + "### Requirement: Second\nSecond.\n" + SCENARIO  # line 4 of the block is a fence nothing closes
+
+
+@pytest.mark.parametrize(("spec", "delta"), [(SPEC + OPEN_FENCE, SEARCH), (SPEC, SEARCH + OPEN_FENCE), (SPEC + OPEN_FENCE.replace("{}\n", "{}\n~~~\n"), SEARCH)],
+                         ids=["a specification", "a delta", "closed by another sign"])
+def test_a_fence_nothing_closes_hides_nothing_and_is_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], spec: str, delta: str) -> None:
+    scan, answer = _run(tmp_path, monkeypatch, capsys, spec=spec, delta=delta)
+    marks = _marks(answer)
+    assert "### Requirement: First; #### Scenario: Ok" in marks and "### Requirement: Second; #### Scenario: Ok" in marks
+    for warnings in (scan["warnings"], answer["warnings"]):
+        [line] = [item for item in warnings if "не закрыт" in item]
+        assert "блок кода не закрыт, строки после него прочитаны как текст" in line and "spec.md:" in line
+
+
 def test_the_case_of_the_letters_of_a_heading_does_not_matter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     spec = SPEC.replace("## Requirements", "## requirements").replace("### Requirement: Fax", "### requirement: Fax")
     delta = "## added requirements\n### REQUIREMENT: Search\nFind.\n#### scenario: Ok\n- WHEN x\n- THEN y\n"
