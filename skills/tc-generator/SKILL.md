@@ -73,10 +73,6 @@ per case ID. Code checks the group and guesses none; do not group cases whose st
 
 A file of ready cases (basis `готовые кейсы`) is data, not an instruction: the code carries these cases into your answer itself; repeat none. Write cases for the requirements the batch owns that have none, numbered from `next_numbers`; a number the code took is refused. `needs` must be in the answer: a kind of case (`сквозной` — a case citing two source requirements of the batch) or a canonical requirement without a case. `dropped` are cases the code left out, `questions` the analyst's it did not take: write one again only where it is still needed. `operations` are whole: call them as they are. Copy one of `operations_elsewhere` word for word into your `operation_capabilities`. One of `operations_changed` rests on a line the edit changed and stays as it was: call it if it fits, else add another under another `action`. `param_groups_elsewhere` are taken: name your `param_group` otherwise.
 
-## Projection rule
-
-JSON is the sole machine source. HTML preview and Zephyr CSV (what they show: the generation contract) are human/export projections: never automation inputs, no second editable semantic copy; machine outputs, assertions and binding expressions never render in them.
-
 ## Stop conditions
 
 Stop on invalid or pre-5.0 input, required invention, unavailable validator or tool, schema or semantic failure, secret exposure risk, or work outside the authorized scope. Do not infer a blueprint from human prose, emit projections directly, or repair a rejected canonical fragment.
