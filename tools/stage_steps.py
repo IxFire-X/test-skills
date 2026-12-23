@@ -470,9 +470,11 @@ def _locate(run_root: Path, stage: str) -> tuple[Path, Path, Mapping[str, Any], 
     if step is None and stage.startswith("context-marker:batch-") and any(item["stage"] == "context-marker:requirements" and not item["done"] for item in steps):
         raise ValueError(f"STAGE_WAITS: {stage}: ждёт ответа context-marker:requirements — по нему считаются части; fix: сначала prepare и submit этой стадии")
     if step is None:
-        # no step of the asked family is named: the run may wait for another one, and ``next`` of the envelope is the one it runs
-        why = "" if steps else " (эта стадия идёт своей командой или её в этом прогоне нет; у scope — разметка ещё не принята)"
-        raise ValueError(f"STAGE_UNKNOWN: {stage} — не стадия, которую ведут prepare и submit{why}; fix: выполни `next` этого отказа или `next_command` у `status`: там шаг, которого ждёт прогон")
+        waiting = next((item["stage"] for item in steps if not item["done"]), None)  # the step `status` names; the others are done or later
+        # every step of the asked family done: the run waits for another one, and naming a done one contradicted `next`
+        told = waiting or ("другую: шаги этой роли уже сделаны" if steps else "эта стадия идёт своей командой или её в этом прогоне нет (scope: разметка ещё не принята) — next.verb")
+        raise ValueError(f"STAGE_UNKNOWN: {stage} — не стадия, которую ведут prepare и submit; fix: возьми команду из `next` этого отказа или `next_command` у `status`; прогон ждёт стадию "
+                         f"({told})")
     return project, root, state, str(state["attempts"][-1]["attempt_id"]), step
 
 
