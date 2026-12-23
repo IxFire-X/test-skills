@@ -1185,6 +1185,7 @@ print_payload = _print
 read_run_coordinate = _read_run_coordinate
 drift_report = _drift_report
 automation_split_fields = _automation_split
+defect_summary = _defect_summary
 
 
 if __name__ == "__main__":

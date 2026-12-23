@@ -12,8 +12,12 @@ from tests.helpers import prepare_stage, submit_stage
 from tests.helpers_canon import batch_fragment, self_digest
 from tests.helpers_project import junction
 from tests.helpers_run import api_with_capsys, csv_project, csv_scan, published_plan_of, submit_plan
-from tools import pilot_state, run_pipeline, run_scan, step_size
+from tests.p4_flow import ingest
+from tests.test_repair_offer import _failed_run
+from tests.test_triage import _closed
+from tools import exec_commands, pilot_state, run_pipeline, run_scan, step_size
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
+from tools.run_journal import derive_state
 
 DEFECT = "# BUG-1\n\nСейчас combine(\"a\", \"b\") возвращает «ab».\nДолжно быть: «a:b».\n"
 NAMED = "tasks/BUG-1.md"
@@ -152,7 +156,7 @@ def test_the_package_names_the_slot_of_a_defect_from_the_chat(tmp_path: Path, ca
     assert code == 0 and named["defect_slot"] == ".pilot-runs/init/defect.md" and (project / ".pilot-runs" / "init").is_dir(), named
 
 
-@pytest.mark.parametrize("where", ["init", "defect.md"])
+@pytest.mark.parametrize("where", ["init", "defect.md", "dangling"])
 def test_the_defect_slot_refuses_a_link(where: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     project, outside = _project(tmp_path), tmp_path / "outside"
     outside.mkdir()
@@ -162,7 +166,11 @@ def test_the_defect_slot_refuses_a_link(where: str, tmp_path: Path, capsys: pyte
         junction(home, outside)
     else:
         home.mkdir(parents=True)
-        junction(home / "defect.md", outside)
+        target = outside / "gone" if where == "dangling" else outside
+        target.mkdir(exist_ok=True)
+        junction(home / "defect.md", target)
+        if where == "dangling":
+            target.rmdir()
 
     code, refused = _slot(project, capsys)
 
@@ -190,8 +198,8 @@ def test_a_defect_run_reads_the_inserts_of_its_mode(tmp_path: Path, monkeypatch:
         assert step_size.role_files(role, modes)[-1].as_posix().endswith(f"skills/{role}/modes/defect.md"), stage
 
 
-def _batch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> tuple[Path, dict, str]:
-    _project_dir, root, attempt_id = _marked(tmp_path, monkeypatch)
+def _batch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], warnings: list[str] | None = None) -> tuple[Path, dict, str]:
+    _project_dir, root, attempt_id = _marked(tmp_path, monkeypatch, warnings=warnings)
     code, planned = submit_plan(capsys, root)
     assert code == 0, planned
     plan = published_plan_of(root, attempt_id)
@@ -218,6 +226,25 @@ def test_one_defect_one_case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ca
 
     code, accepted = submit_stage(root, f"tc-generator:{batch_id}", fragment, "--transport-attempts", "2")
     assert code == 0, accepted
+
+
+def test_what_happens_now_is_never_the_expected_result(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    now = ["сейчас — combine возвращает «ab» (defect.md:3)"]
+    project, root, attempt_id = _run(tmp_path, monkeypatch)
+    _ask_marker(root, attempt_id)
+
+    with pytest.raises(ValueError, match="DEFECT_NOW_EXPECTED"):
+        _answer_marker(root, attempt_id, _requirements(root, f"{_copy_name(root)}:3", "Сейчас combine возвращает «ab»."), now)
+
+
+def test_a_case_does_not_expect_what_happens_now(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root, fragment, batch_id = _batch(tmp_path, monkeypatch, capsys, ["сейчас — combine возвращает «ab» (defect.md:3)"])
+    wrong = copy.deepcopy(fragment)
+    wrong["test_cases"][0]["steps"][0]["expectations"][0]["text"] = "Combine возвращает «ab»."
+    wrong["digest"] = self_digest(wrong)
+
+    code, refused = submit_stage(root, f"tc-generator:{batch_id}", wrong)
+    assert code == 2 and refused["code"] == "DEFECT_NOW_EXPECTED", refused
 
 
 # --- what the person reads ----------------------------------------------------------------------------------------------------------------
@@ -274,6 +301,24 @@ def test_a_secret_in_the_message_of_the_failure_is_not_repeated() -> None:
     [line] = verdict_lines(_payload(_failed(message="expected token=Kx9vQ2mLp7Rt4Zs to be refused")), [])
 
     assert "Kx9vQ2mLp7Rt4Zs" not in line
+
+
+def test_the_closing_of_a_defect_run_says_the_result(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    project, run_root = _closed(tmp_path, capsys)  # a closed run of the fixture project whose one test failed on its check
+    attempt_id = derive_state(run_root)["attempts"][-1]["attempt_id"]
+
+    assert run_pipeline.defect_summary(project, run_root, attempt_id, {"scan_request": {}}) == {}
+    said = run_pipeline.defect_summary(project, run_root, attempt_id, {"scan_request": {"defect": NAMED}})
+    assert said["human_summary"].startswith("Воспроизведён:"), said
+
+
+def test_ingest_says_the_result_of_the_run(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(exec_commands, "_defect_summary", lambda *_args: {"human_summary": "итог дефекта"})
+    project, run_root, _attempt = _failed_run(tmp_path, capsys)
+
+    _code, output = ingest(project, run_root, capsys)
+
+    assert output["human_summary"] == "итог дефекта", output
 
 
 def test_the_instructions_tell_the_agent_how_a_defect_is_taken() -> None:

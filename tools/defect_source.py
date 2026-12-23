@@ -19,6 +19,7 @@ from tools.secret_rules import secret_rule
 
 MAX_BYTES = 32 * 1024
 SAID_CHARS = 300  # a text of the description in a line for the person
+NOW_CHARS = 12  # the fewest signs of «сейчас» that are compared with an expected result
 _NOT_SAID, _ASK = "в описании не сказано, как должно быть", "что должно происходить?"
 _NOW = re.compile(r"^\s*сейчас\s*—\s*(.+?)\s*(?:\((?=[^()]*(?:\.md|:\d))[^()]*\))?\s*$", re.IGNORECASE)
 
@@ -97,6 +98,22 @@ def drift_of(project: Path, request: Mapping[str, Any]) -> str | None:
 
 # --- the answers of the models -----------------------------------------------------------------------------------------------------------
 
+def _plain(text: Any) -> str:
+    return " ".join(re.findall(r"\w+", str(text or "").casefold()))
+
+
+def _now_of(marker: Mapping[str, Any]) -> str | None:
+    """What happens now, as the marking wrote it (the warning «сейчас — …»)."""
+    return next((found.group(1) for warning in marker.get("warnings") or [] if (found := _NOW.match(str(warning)))), None)
+
+
+def _refuse_now(now: str | None, texts: Sequence[Any]) -> None:
+    """The observed behaviour repeated as an expected one is a test that passes while the defect is there.  A short «сейчас» («500») says too little to compare."""
+    said = _plain(now)
+    if len(said) >= NOW_CHARS and any(said in _plain(text) for text in texts):
+        raise ValueError("DEFECT_NOW_EXPECTED: «сейчас» из описания стоит как ожидаемое: ожидается то, что должно быть по описанию, а не то, что происходит")
+
+
 def check_marker(run_root: Path, value: Mapping[str, Any]) -> None:
     """The requirements of a defect run are one, and of the copy of the description alone: the documents of ``--docs`` are read to compare, they give no case."""
     from tools.context_marker_merge import requirements_of
@@ -109,12 +126,26 @@ def check_marker(run_root: Path, value: Mapping[str, Any]) -> None:
     marks = rows[0].get("provenance") or []
     if not marks or any((place := mark_place(mark)[0]) != copy and not place.endswith("/" + copy) for mark in marks):
         raise ValueError(f"DEFECT_REQUIREMENT_SOURCE: требование берётся из описания дефекта: provenance — только строки {copy} (путь:строка); другой документ упоминают в warnings")
+    _refuse_now(_now_of(value), [rows[0].get("text")])
 
 
-def check_cases(value: Mapping[str, Any]) -> None:
-    """One defect — one case in the answer of the generator."""
-    if (count := len(value.get("test_cases") or [])) != 1:
-        raise ValueError(f"DEFECT_ONE_CASE: один дефект — один кейс, а в ответе кейсов {count}: оставьте тот, что проверяет «должно быть» из описания")
+def _marking(run_root: Path, attempt_id: str, state: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """The marking of the attempt as recorded, None before it."""
+    from tools.pilot_state import read_model_stage_artifact
+
+    stage = "context-marker:baseline"
+    digest = next((str(event["artifact_digest"]) for event in reversed(state["events"])
+                   if event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") == stage), None)
+    return None if digest is None else read_model_stage_artifact(run_root, attempt_id, stage, digest, state)["artifact"]
+
+
+def check_cases(run_root: Path, attempt_id: str, state: Mapping[str, Any], value: Mapping[str, Any]) -> None:
+    """One defect — one case in the answer of the generator, and it does not expect what happens now."""
+    cases = value.get("test_cases") or []
+    if len(cases) != 1:
+        raise ValueError(f"DEFECT_ONE_CASE: один дефект — один кейс, а в ответе кейсов {len(cases)}: оставьте тот, что проверяет «должно быть» из описания")
+    expected = [expectation.get("text") for step in cases[0].get("steps") or [] for expectation in step.get("expectations") or []]
+    _refuse_now(_now_of(_marking(run_root, attempt_id, state) or {}), expected)
 
 
 # --- what the person reads ----------------------------------------------------------------------------------------------------------------
@@ -157,21 +188,16 @@ def _sentence(text: str) -> str:
 def understood(run_root: Path, attempt_id: str, state: Mapping[str, Any]) -> str | None:
     """What the person is told once the marking stands: «Понял так: должно быть «…», сейчас «…». Пишу тест на это.», or, where the outcome is not set, the question; None before the marking."""
     from tools.context_marker_merge import requirements_of
-    from tools.pilot_state import read_model_stage_artifact
 
-    stage = "context-marker:baseline"
-    digest = next((str(event["artifact_digest"]) for event in reversed(state["events"])
-                   if event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") == stage), None)
-    if digest is None:
+    if (marker := _marking(run_root, attempt_id, state)) is None:
         return None
-    marker = read_model_stage_artifact(run_root, attempt_id, stage, digest, state)["artifact"]
     rows = requirements_of(marker)
     if len(rows) != 1:
         return None
     if asked := _question(marker):
         unclear, question = (_said(part).rstrip(".") for part in asked)
         return f"{_sentence(unclear)}. {_sentence(question)}"
-    now = next((found.group(1) for warning in marker.get("warnings") or [] if (found := _NOW.match(str(warning)))), None)
+    now = _now_of(marker)
     return f"Понял так: должно быть «{_said(rows[0].get('text'))}»" + (f", сейчас «{_said(now)}»" if now else "") + ". Пишу тест на это."
 
 

@@ -36,6 +36,7 @@ from tools.pilot_state import ReceiptFileUnbound, canonical_digest as _canonical
 from tools.run_facts import quarantine_summary as _quarantine_summary, report_mismatch as _report_mismatch, run_numbers as _run_numbers, style_notes as _style_notes, execution_payload as _execution_payload
 from tools.run_pipeline import (
     automation_split_fields as _automation_split,
+    defect_summary as _defect_summary,
     drift_report as _drift_report,
     print_payload as _print,
     read_run_coordinate as _read_run_coordinate, report_next as _report_next,
@@ -1297,6 +1298,7 @@ def _finish_ingest(coordinates: Mapping[str, Any], report: Mapping[str, Any]) ->
         **_automation_split(root, attempt_id), **_report_next(Path(coordinates["manifest"]["project"]), root),
         **stand_skip_note(Path(coordinates["manifest"]["project"]), root, coordinates["attempt"], report, result.get("verification")),
         **_failure_lines(Path(coordinates["manifest"]["project"]), root, coordinates["attempt"], report),
+        **_defect_summary(Path(coordinates["manifest"]["project"]), root, attempt_id, coordinates["manifest"]),  # a test from a defect: ingest closes the run, so it says what of the defect
     })
     return int(closed["exit_code"])
 

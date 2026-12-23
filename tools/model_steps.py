@@ -786,7 +786,7 @@ def _publish_model_stage_artifact(
         from tools.batch_assembly import BatchAssemblyError, require_batch_coverage, validate_fragment
 
         if isinstance(value, dict) and value.get("status") == "COMPLETE" and (read_run(root)["manifest"].get("scan_request") or {}).get("defect"):
-            execution_gate.from_mode_b("defect_source", "check_cases")[0](value)
+            execution_gate.from_mode_b("defect_source", "check_cases")[0](root, attempt_id, state, value)
         try:
             published = _published_generator_inputs(project, root, state, attempt_id)
             if published is None:
