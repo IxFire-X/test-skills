@@ -66,7 +66,6 @@ def _refused_review(tmp_path: Path, times: int = 1) -> dict:
     return run
 
 
-@pytest.mark.slow
 def test_finish_in_open_review_names_the_retry(tmp_path: Path) -> None:
     run = _refused_review(tmp_path)
 
@@ -85,7 +84,6 @@ def test_finish_in_open_review_names_the_retry(tmp_path: Path) -> None:
     assert not any(row["event_type"] == "REVIEW_SESSION_ABORTED" for row in review_events(run["run_root"]))
 
 
-@pytest.mark.slow
 def test_finish_without_status_names_no_abort(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run = _refused_review(tmp_path)
 
@@ -100,7 +98,6 @@ def test_finish_without_status_names_no_abort(tmp_path: Path, monkeypatch: pytes
     assert "--abort REVIEW" not in refused["fix"] and "run_pipeline status" in refused["fix"], refused["fix"]
 
 
-@pytest.mark.slow
 def test_finish_after_spent_retry_names_the_abort(tmp_path: Path) -> None:
     run = _refused_review(tmp_path, times=2)
 
@@ -115,7 +112,6 @@ def test_finish_after_spent_retry_names_the_abort(tmp_path: Path) -> None:
     assert closed["status"] == "ok" and closed["reason_code"] == "REVIEW_UNUSABLE", closed
 
 
-@pytest.mark.slow
 def test_finish_in_rework_review_names_no_abort(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     _fixture_run(monkeypatch)
     run = _reviewed(tmp_path, monkeypatch, answered=capsys)[0]
@@ -128,7 +124,6 @@ def test_finish_in_rework_review_names_no_abort(tmp_path: Path, monkeypatch: pyt
     assert "tc-reviewer:rework-1" in command and "--abort" not in command, refused["fix"]
 
 
-@pytest.mark.slow
 def test_needless_abandon_keeps_its_advice(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     run = _reviewed(tmp_path, monkeypatch, answered=capsys)[0]
     assert _api("prepare", run["run_root"], "tc-reviewer:rework-1", "--invocation-id", "reviewer-2", "--fresh-context", "yes")[0] == 0
@@ -143,7 +138,6 @@ def test_needless_abandon_keeps_its_advice(tmp_path: Path, monkeypatch: pytest.M
     assert closed["status"] == "ok" and closed["reason_code"] == "PARTIAL_ACCEPTED", closed  # exit 1: part of the cases is not in the file
 
 
-@pytest.mark.slow
 def test_finish_after_materialize_leads_to_ingest(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     project, run_root, _attempt_id = _build_project(tmp_path)
     printed = _materialize(project, run_root, capsys)
@@ -165,7 +159,6 @@ def _api(command: str, root: Path, stage: str, *flags: str) -> tuple[int, dict]:
     return _cli(api, command, "--run-root", root, "--stage", stage, *flags)
 
 
-@pytest.mark.slow
 def test_second_scope_decision_keeps_the_run(tmp_path: Path) -> None:
     root, _attempt_id, _baseline, _receipts = paused_run(tmp_path)
     ids = sorted(set(re.findall(r"SREQ-[A-Za-z0-9._-]+", json.dumps(_api("prepare", root, "scope")[1], ensure_ascii=False))))
@@ -181,7 +174,6 @@ def test_second_scope_decision_keeps_the_run(tmp_path: Path) -> None:
     assert code == 0, done
 
 
-@pytest.mark.slow
 def test_unknown_step_names_no_other_than_next(tmp_path: Path) -> None:
     run = generator_run(tmp_path)
 
@@ -193,7 +185,6 @@ def test_unknown_step_names_no_other_than_next(tmp_path: Path) -> None:
     assert code == 0, done
 
 
-@pytest.mark.slow
 def test_left_run_names_the_new_scan(tmp_path: Path) -> None:
     project = python_project(tmp_path, runtime=False)
     code, scanned = _cli(run_pipeline, "scan", "--project", project, "--profile", "cases-only-v1", "--module", "services/api", "--docs", "services/api/docs/feature.md")
@@ -210,7 +201,6 @@ def test_left_run_names_the_new_scan(tmp_path: Path) -> None:
     assert code == 0 and anew["run_root"] != str(root), anew
 
 
-@pytest.mark.slow
 def test_reviewer_label_of_writer_takes_another(tmp_path: Path) -> None:
     run = generator_run(tmp_path)
     for stage, value in zip(run["stages"], run["values"]):
@@ -236,7 +226,6 @@ def _again(run_root: Path, stage: str, value: object) -> tuple[int, dict]:
     return _api("submit", run_root, stage, "--transport-attempts", "2")
 
 
-@pytest.mark.slow
 def test_broken_batch_rule_is_mended(tmp_path: Path) -> None:
     run = generator_run(tmp_path)
     stage, value = run["stages"][0], {key: item for key, item in run["values"][0].items() if key != "digest"}
@@ -253,7 +242,6 @@ def test_broken_batch_rule_is_mended(tmp_path: Path) -> None:
     assert code == 0, done
 
 
-@pytest.mark.slow
 def test_run_file_leaves_the_evidence(tmp_path: Path) -> None:
     run = generated_run(tmp_path)
     assert open_review(run, "--model-id", "model-v1")[0] == 0
@@ -269,7 +257,6 @@ def test_run_file_leaves_the_evidence(tmp_path: Path) -> None:
     assert code == 0, done
 
 
-@pytest.mark.slow
 def test_package_file_leaves_the_evidence(tmp_path: Path) -> None:
     run = generated_run(tmp_path)
     assert open_review(run, "--model-id", "model-v1")[0] == 0
@@ -285,7 +272,6 @@ def test_package_file_leaves_the_evidence(tmp_path: Path) -> None:
     assert code == 0, done
 
 
-@pytest.mark.slow
 def test_broken_rework_is_given_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     run, root = _prepared_rework(tmp_path, monkeypatch, capsys)
     good = _reworked(run)
@@ -299,7 +285,6 @@ def test_broken_rework_is_given_again(tmp_path: Path, monkeypatch: pytest.Monkey
     assert code == 0, done
 
 
-@pytest.mark.slow
 def test_wrong_reports_go_after_the_full_command(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     project, run_root, _attempt_id = _build_project(tmp_path)
     printed = _materialize(project, run_root, capsys)
@@ -317,7 +302,6 @@ def test_wrong_reports_go_after_the_full_command(tmp_path: Path, capsys: pytest.
     assert taken["status"] == "ok", taken
 
 
-@pytest.mark.slow
 def test_cut_close_is_done_by_ingest_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     from tools import finalize_attempt
 
@@ -339,7 +323,6 @@ def test_cut_close_is_done_by_ingest_again(tmp_path: Path, monkeypatch: pytest.M
     assert taken["status"] == "ok", taken
 
 
-@pytest.mark.slow
 def test_drift_at_materialize_closes_the_run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     project, run_root, _attempt_id = _build_project(tmp_path)
     source = next(path for path in sorted(project.rglob("*.py")) if ".pilot-runs" not in path.parts and ".venv" not in path.parts)
@@ -356,7 +339,6 @@ def test_drift_at_materialize_closes_the_run(tmp_path: Path, capsys: pytest.Capt
     _scan_not_blocked(run_root)
 
 
-@pytest.mark.slow
 def test_secret_name_of_document_is_mended(tmp_path: Path) -> None:
     project = python_project(tmp_path, runtime=False)
     document = project / "services" / "api" / "docs" / "feature.md"

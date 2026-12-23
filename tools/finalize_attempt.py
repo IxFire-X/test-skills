@@ -17,6 +17,7 @@ from tools.digests import digest_bytes
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.pilot_state import closure_cached as _closure_cached
+from tools.run_receipts import is_published
 
 
 class FinalizationError(ValueError):
@@ -1109,8 +1110,6 @@ def _automation_refusal(run_root: Path, attempt_id: str, effective: Mapping[str,
     if outcome == VERDICT_ACCEPTED:
         if abandon == "AUTOMATION_NOT_MATERIALIZABLE" and _accepted_unprepared(run_root, attempt_id):
             return abandon
-        from tools.run_receipts import is_published  # read from the file that owns it (the refs of the facade only fall)
-
         if is_published(run_root, attempt_id, "generated-delta"):  # materialize is done (a part of it closes by the delta, above): saying it again was a circle
             raise FinalizationError("FINISH_FACT_UNDETERMINED: тесты уже разложены в проект, а отчётов сборки ещё нет — попытку закрывает ingest",
                                     fix="покажи человеку обе формы команды из ответа materialize (command_text и command_text_powershell; повторный materialize напечатает их снова) — тесты запускает он, не агент; "
