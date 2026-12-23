@@ -338,10 +338,45 @@ def carried_drops(dropped: Mapping[str, str | None], now: Mapping[str, str], car
     return {case_id: why for case_id, why in dropped.items() if case_id in now and now[case_id] == carried.get(case_id)}
 
 
+def _choice_left_behind(project: Path, root: Path) -> str | None:
+    """The newest earlier run on the documents of *root* whose record holds a choice — what a run that carries nothing says; ``None`` where there is none, and where a
+    newer record of those documents holds neither a case nor a source: «верни все кейсы» turned the choice off."""
+    from tools.carry import earlier_runs  # the one search of the earlier runs: above this module
+    from tools.run_scan import relative_to_project  # a path as the person typed it: above this module
+
+    def documents(run: Path) -> list[str]:
+        request = json.loads(_read(project, run, run / "run-manifest.json") or b"{}").get("scan_request") or {}  # read as the scan compares requests: a moved run too
+        return sorted(relative_to_project(project, item) for item in request.get("docs") or [])
+
+    ours = documents(root)
+    for run in earlier_runs(project, root) if ours else []:
+        if not os.path.lexists(run / RECORD):
+            continue
+        record, _unreadable = read_record(project, run)
+        if record is None or not record["dropped"] and record["source"]:  # unreadable, or it only says a choice did not carry there: looked further
+            continue
+        try:
+            same = documents(run) == ours
+        except (AttributeError, KeyError, OSError, TypeError, ValueError):
+            continue
+        if same:
+            return run.name if record["dropped"] else None
+    return None
+
+
+def _record_lost(project: Path, root: Path, ours: Published, source: str) -> None:
+    """A record with no case that names the run whose choice did not carry here: every place of this run says it."""
+    try:
+        written, _unreadable = read_record(project, root)  # what a write cut short had recorded stays the package's
+        _store(project, root, {**_record(ours, {}, source, {}), "files": (written or {}).get("files", {})})
+    except (KeyError, OSError, TypeError, ValueError):
+        return
+
+
 def carry_over(run_root: Path, attempt_id: str) -> None:
     """The choice of the earlier run whose cases this run carried — or whose whole set it took — applies here without a new «да», and only to the cases carried
-    unchanged; a case written anew is a new decision.  A choice that does not carry is recorded as such, so that the places of this run say it; the publication
-    of the set never fails for it."""
+    unchanged; a case written anew is a new decision.  A choice that does not carry is recorded as such, so that the places of this run say it — so is the choice of
+    an earlier run on the same documents where this run carries nothing; the publication of the set never fails for it."""
     from tools.carry import carried_from, case_digest, whole_set_source  # the carry is above this module: loaded where a choice is built
     from tools.model_records import as_recorded  # the journal is read where a run has a choice
     from tools.run_journal import derive_state  # the journal is read where a run has a choice
@@ -354,11 +389,15 @@ def carry_over(run_root: Path, attempt_id: str) -> None:
         project, state = project_of(root), derive_state(root)
         carried = carried_from(root, attempt_id, state)
         source = carried[0] if carried else whole_set_source(root, attempt_id, state)
+        if not source:  # no case of an earlier run is here: a choice left behind is only named
+            if left := _choice_left_behind(project, root):
+                _record_lost(project, root, published_set(project, root, state), left)
+            return
         source_root = project / ".pilot-runs" / str(source)
-        if not source or not os.path.lexists(source_root / RECORD):
+        if not os.path.lexists(source_root / RECORD):
             return
         ours = published_set(project, root, state)
-    except (KeyError, OSError, TypeError, ValueError, IndexError):
+    except (AttributeError, KeyError, OSError, TypeError, ValueError, IndexError):
         return  # the set of this run does not read: its own places say what they can
     try:
         with as_recorded(source_root):
@@ -377,11 +416,7 @@ def carry_over(run_root: Path, attempt_id: str) -> None:
                 return
     except (KeyError, OSError, TypeError, ValueError, IndexError):
         pass  # said below as a choice that did not carry
-    try:
-        written, _unreadable = read_record(project, root)  # what a write cut short had recorded stays the package's
-        _store(project, root, {**_record(ours, {}, str(source), {}), "files": (written or {}).get("files", {})})
-    except (KeyError, OSError, TypeError, ValueError):
-        return
+    _record_lost(project, root, ours, str(source))
 
 
 # ---- the command -----------------------------------------------------------------------------------------------------------------------------
@@ -547,8 +582,9 @@ def _keep_all(published: Published, yes: bool) -> dict[str, Any]:
     foreign, held = _remove(published, order, record, derived, whole=True)
     if held:
         return {"written": False, "human_summary": f"Не убрал {', '.join(held)}: файл занят другой программой (например, открыт в Excel). Закройте его и повторите «верни все кейсы»."}
-    lies = _read(published.project, published.root, published.root / RECORD)
-    if lies is not None:
+    if record is not None:  # kept, with no case and no source: a later run that carries nothing must not tell of an older choice
+        _store(published.project, published.root, _record(published, {}, None, {}))
+    elif (lies := _read(published.project, published.root, published.root / RECORD)) is not None:
         confined_output.remove_confined_bytes_if_equal(published.project, published.root, published.root / RECORD, lies)
     return {"written": True, "left": foreign}
 
