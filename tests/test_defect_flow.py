@@ -15,8 +15,7 @@ from tests.helpers_run import api_with_capsys, csv_project, csv_scan, published_
 from tests.p4_flow import ingest
 from tests.test_repair_offer import _failed_run
 from tests.test_triage import _closed
-from tools import exec_commands, pilot_state, run_pipeline, run_scan, step_size
-from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
+from tools import exec_commands, model_steps, pilot_state, run_pipeline, run_report, run_scan, scan_plan, step_size
 from tools.run_journal import derive_state
 
 DEFECT = "# BUG-1\n\nСейчас combine(\"a\", \"b\") возвращает «ab».\nДолжно быть: «a:b».\n"
@@ -89,6 +88,8 @@ def test_the_scan_of_a_defect_pins_the_file_and_keeps_its_copy(tmp_path: Path, m
     files = [row["project_path"] for event in pilot_state.derive_state(root)["events"] if event["event_type"] == "CONTEXT_SELECTED"
              for row in pilot_state.read_context_selection(root, pilot_state.derive_state(root)["attempts"][-1]["attempt_id"], event["artifact_digest"])["files"]]
     assert NAMED not in files and "src/sample.py" in files
+    assert f'--defect "{NAMED}"' in run_scan._scan_command(project, request)
+    assert root / "defect.md" in step_size._requirement_files(project, root)
 
 
 @pytest.mark.parametrize("named", ["../outside.md", "tasks/none.md", "tasks"])
@@ -141,6 +142,27 @@ def test_a_defect_is_not_taken_with_another_request(flags: dict, tmp_path: Path,
     assert refused.value.code == "INVALID_ARGUMENT" and "--defect" in str(refused.value) and not list((project / ".pilot-runs").glob("*/defect.md"))
 
 
+def _from_chat(project: Path, monkeypatch: pytest.MonkeyPatch, text: str, **flags) -> tuple[Path, str]:
+    target = project / ".pilot-runs" / "init" / "defect.md"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(text.encode("utf-8"))
+    code, scan = _scan(project, monkeypatch, defect=".pilot-runs/init/defect.md", **flags)
+    assert code == 0, scan
+    return Path(scan["run_root"]), scan["attempt_id"]
+
+
+def test_the_text_of_the_chat_is_pinned_apart_from_the_files_of_the_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path)
+    first, _attempt = _from_chat(project, monkeypatch, DEFECT)
+
+    second, _attempt = _from_chat(project, monkeypatch, DEFECT.replace("a:b", "a;b"), new_run=False)
+
+    digests = [pilot_state.frozen_baseline(root, pilot_state.derive_state(root)["attempts"][-1])["requirements"]["digest"] for root in (first, second)]
+    assert first != second and digests[0] != digests[1]  # else the answer of the first description is taken for the second
+    assert _status(project, first)["state"] == "drift"
+    assert _status(project, second)["state"] != "drift"
+
+
 # --- the slot of the text of the chat -----------------------------------------------------------------------------------------------------
 
 def _slot(project: Path, capsys: pytest.CaptureFixture[str]) -> tuple[int, dict]:
@@ -187,6 +209,37 @@ def test_the_docs_give_no_cases_of_their_own(tmp_path: Path, monkeypatch: pytest
         _answer_marker(root, attempt_id, _requirements(root, "docs/req.md:3"))
 
     _answer_marker(root, attempt_id, _requirements(root, f"{_copy_name(root)}:4"))
+
+
+def test_one_defect_one_requirement(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project, root, attempt_id = _run(tmp_path, monkeypatch)
+    _ask_marker(root, attempt_id)
+    [first] = _requirements(root, f"{_copy_name(root)}:4")
+
+    with pytest.raises(ValueError, match="DEFECT_ONE_CASE"):
+        _answer_marker(root, attempt_id, [first, {**first, "source_requirement_id": "SREQ-0002", "display_order": 2, "text": "Ещё одно."}])
+
+
+def test_the_documents_of_openspec_give_no_requirements_by_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path)
+    spec = project / "openspec" / "specs" / "pay" / "spec.md"
+    spec.parent.mkdir(parents=True)
+    spec.write_text("# pay\n\n## Requirements\n\n### Requirement: Склейка\nThe system SHALL join two strings.\n\n#### Scenario: два значения\n- **WHEN** два значения\n- **THEN** строка\n", encoding="utf-8")
+
+    code, scan = _scan(project, monkeypatch, docs=["openspec/specs/pay/spec.md"])
+
+    assert code == 0 and not model_steps.openspec_marker_by_code(Path(scan["run_root"])), scan
+
+
+def test_a_module_that_runs_no_tests_takes_no_defect(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path)
+    lowered = {"profile": "cases-only-v1", "requested": "local-pilot-v1", "skipped": None, "stopped": False}
+    monkeypatch.setattr(scan_plan, "mode_verdicts", lambda *_args: ([], lowered))
+
+    with pytest.raises(run_scan.HostStop) as refused:
+        _scan(project, monkeypatch)
+
+    assert refused.value.code == "DEFECT_NEEDS_TESTS"
 
 
 def test_a_defect_run_reads_the_inserts_of_its_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -257,7 +310,8 @@ def test_no_expected_result_is_a_question(tmp_path: Path, monkeypatch: pytest.Mo
     code, asked = api_with_capsys(capsys, ["prepare", "--run-root", str(root), "--stage", "scope"])
 
     assert told["state"] == "scope_pause" and told["defect_text"] == "В описании не сказано, как должно быть. Что должно происходить?", told
-    assert code == 0 and asked["result"]["pause_text"].count("Что должно происходить?") == 1, asked
+    said = asked["result"]["pause_text"]
+    assert code == 0 and said.count("Что должно происходить?") == 1 and "Должно быть: «a:b»." in said, asked
 
 
 def test_the_words_of_what_was_understood_stand_after_the_marking(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -303,13 +357,16 @@ def test_a_secret_in_the_message_of_the_failure_is_not_repeated() -> None:
     assert "Kx9vQ2mLp7Rt4Zs" not in line
 
 
-def test_the_closing_of_a_defect_run_says_the_result(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_the_closing_of_a_defect_run_says_the_result(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     project, run_root = _closed(tmp_path, capsys)  # a closed run of the fixture project whose one test failed on its check
     attempt_id = derive_state(run_root)["attempts"][-1]["attempt_id"]
 
     assert run_pipeline.defect_summary(project, run_root, attempt_id, {"scan_request": {}}) == {}
     said = run_pipeline.defect_summary(project, run_root, attempt_id, {"scan_request": {"defect": NAMED}})
     assert said["human_summary"].startswith("Воспроизведён:"), said
+    monkeypatch.setattr(run_report, "_defect_facts", lambda *_args: ["итог дефекта"])
+    report, _rows = run_report.build_report(project, run_root.name)
+    assert report["defect"] == ["итог дефекта"]
 
 
 def test_ingest_says_the_result_of_the_run(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
