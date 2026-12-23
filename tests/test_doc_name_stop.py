@@ -120,7 +120,7 @@ def test_ready_stops_while_no_module_can_be_chosen(tmp_path: Path) -> None:
 def test_ready_judges_the_bytes_it_has_read(tmp_path: Path) -> None:
     jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJlLXNpZ25hdHVyZQ"
     row = _row(_no_module(tmp_path, "docs/req.md", f"Пример: {jwt}\n"), "docs/req.md")
-    assert row["level"] == "STOP" and "jwt-v1" in row["message"], row
+    assert row["level"] == "STOP" and "в строке 1 значение похоже на пароль или токен" in row["message"], row
 
 
 def test_the_fix_names_the_word_as_it_stands_in_the_name() -> None:
