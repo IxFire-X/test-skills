@@ -340,3 +340,38 @@ def test_the_csv_of_a_choice_and_of_the_cases_written_anew_keep_the_data(tmp_pat
     (run_root / "published").mkdir(exist_ok=True)
     written = orchestrate._write_new_only(run_root, attempt_id, document, PROFILE, None, True)
     assert written and 'records: ""alice-7""' in next((run_root / "published").glob("*.csv")).read_bytes().decode("utf-8-sig")
+
+
+# --- what a live run showed (23.12): the addition glued to the line, two items of a list that read alike ------------------------
+
+
+@pytest.mark.parametrize(("line", "joined"), [("Заказ создан", "Заказ создан. "), ("Заказ создан.", "Заказ создан. "), ("Что дальше?", "Что дальше? "),
+                                              ("Есть записи:", "Есть записи: "), ("Один; два;", "Один; два; ")])
+def test_a_line_is_closed_before_its_data(line: str, joined: str) -> None:
+    document = _document(("user", "bob7"), line=line)
+    full = joined + 'Данные подготовки: user: "bob7".'
+    assert _cell(document) == full and "- " + full in _md(document)
+
+
+def _registered(*items: dict[str, Any], said: str = "Блюпринт page зарегистрирован в app с префиксами /a и /b") -> str:
+    return _cell(_document(("register", list(items)), line=said))
+
+
+def test_items_that_read_alike_show_what_they_differ_in() -> None:
+    cell = _registered({"blueprint": "page", "on": "app", "prefix": "/a"}, {"blueprint": "page", "on": "app", "prefix": "/b"})
+    assert cell.endswith('Данные подготовки: register: (prefix: "/a") (prefix: "/b").'), cell
+
+
+def test_a_difference_the_words_say_is_shown_beside_what_is_not_said() -> None:
+    cell = _registered({"mode": "fast", "options": {"prefix": "/a"}}, {"mode": "fast", "options": {"prefix": "/b"}})
+    assert cell.endswith('register: (mode: "fast", prefix: "/a") (mode: "fast", prefix: "/b").'), cell
+
+
+def test_items_alike_in_fact_are_written_once_and_counted() -> None:
+    cell = _registered({"mode": "fast"}, {"mode": "slow"}, {"mode": "fast"})
+    assert cell.endswith('register: ×2 (mode: "fast") (mode: "slow").'), cell
+
+
+def test_items_that_differ_in_a_password_alone_stay_two() -> None:
+    cell = _registered({"user": "u", "password": _WORD}, {"user": "u", "password": _WORD + "x"})
+    assert "×2" not in cell and _WORD not in cell and cell.count('user: "u"') == 2, cell
