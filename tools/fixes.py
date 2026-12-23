@@ -32,7 +32,7 @@ FIXES: dict[str, str] = {
                             "сессия ещё ждёт вердикта — закрой её `tools.api submit --run-root <run> --stage tc-reviewer:canonical "
                             "--abort REVIEW_CONTEXT_LIMIT`; вердикт уже записан — начни новый прогон (scan --new-run) и открой ревью заново командой `tools.api prepare --stage tc-reviewer:canonical`",
     "PROJECT_PATH_TOO_LONG": "проект лежит слишком глубоко для этой настройки Windows, прогон не создан: покажите человеку поле human; после переноса проекта "
-                             "(или включения длинных путей) повторите `run_pipeline scan` той же командой",
+                             "(или включения длинных путей) повторите ту же команду scan с теми же документами",
     "REVIEWER_PROTOCOL": "входы не совпадают с журналом: повтори `tools.api prepare` / `submit` со стадией `tc-reviewer:canonical` — код берёт входы из журнала",
     "ORCHESTRATION_INPUT": "входы ревью не прошли проверку: их перечень называет diagnostics; файлов у агента нет — повтори `tools.api submit --stage tc-reviewer:canonical`",
     "ORCHESTRATION_PUBLICATION": "публикация не прочиталась обратно: ничего не правь руками, повтори команду; повторный отказ — "
