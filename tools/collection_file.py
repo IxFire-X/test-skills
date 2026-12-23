@@ -32,7 +32,7 @@ def collection(project: Path, root: Path, published: Path, document: Mapping[str
         data, path = render(built), published / name
         if not os.path.lexists(path):
             confined_output.atomic_write_confined_bytes_at_root(project, root, path, data)
-    except Exception as error:  # the file is beside the set: whatever fails here, the run goes on
+    except Exception as error:  # noqa: BLE001 - the file is beside the set: whatever fails here, the run goes on
         return {"failed": name, "code": type(error).__name__}
     try:
         lies = confined_output.read_confined_bytes(project, root, path)

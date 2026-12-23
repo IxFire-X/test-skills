@@ -175,4 +175,4 @@ def test_the_skill_forbids_the_agent_to_run_or_import_the_collection() -> None:
 
 def test_the_how_to_tells_the_person_what_the_file_is() -> None:
     [line] = [line for line in (PACK / "HOW-TO-USE.md").read_text(encoding="utf-8").splitlines() if "postman.json" in line]
-    assert "Postman" in line and "Insomnia" in line and "тестовом стенде" in line
+    assert "Postman" in line and "Insomnia" in line and "тестовой среде" in line
