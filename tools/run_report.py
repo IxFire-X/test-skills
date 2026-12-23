@@ -19,7 +19,7 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
-from tools import call_trace, carry, case_selection, collection_file, doc_pictures, execution_gate, fixes, output_guard, pult, pult_page
+from tools import call_trace, carry, case_selection, check_run, collection_file, doc_pictures, execution_gate, fixes, output_guard, pult, pult_page
 from tools.clock import parse_z
 from tools.confined_output import is_reparse
 from tools.marker_notes import marker_notes, parse_note
@@ -27,6 +27,7 @@ from tools.pause_text import shown_words
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.openspec_scope import PARTIAL, QUESTIONS, SCOPE_HEADS, question as openspec_question
 from tools.report_canon import canon_lines, canon_numbers
+from tools.run_journal import check_kind
 from tools.requirement_lines import changed_document_lines, changed_documents, doubt_said, mark_said, receipt_documents, run_documents, run_views
 from tools.project_inventory import LARGE_ADVICE, frozen_digests, large_sources, large_sources_words
 from tools.requirements_file import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE, named_report_lines
@@ -1785,6 +1786,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
 
     report = {
         "schema_version": "1.0.0", "run_id": run["manifest"]["run_id"], "policy_profile": run["manifest"]["policy_profile"], "test_level": test_level(project, root, attempt),
+        **({"check": kind} if (kind := check_kind(run["manifest"])) else {}),  # scan --check: the report says what the run is, not that a set waits for its review
         "guarantee": GUARANTEE, "clock": CLOCK_NOTE,
         "started_at": events[0].get("observed_at") if events else None,
         "finished_at": events[-1].get("observed_at") if events else None,
@@ -2641,6 +2643,11 @@ def _largest_step_lines(totals: Mapping[str, Any]) -> list[str]:
 
 def _page_lines(report: Mapping[str, Any]) -> list[str]:
     page = report.get("page") or {}
+    if "check" in page:
+        lines = ["Это прогон проверки: кейсов для Zephyr он не создаёт."]
+        if page["check"] == "cases":
+            lines.append(f"Ответ проверки: {page['answer']} — обычный текст, откройте в редакторе." if "answer" in page else "Ответа проверки ещё нет.")
+        return lines
     if "file" in page:
         return [f"Страница приёмки: {page['file']} — откройте в браузере. В ней тексты вашего документа: за пределы компании не отправляйте."]
     if "error" in page:
@@ -3020,6 +3027,9 @@ def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attemp
     from tools import scope_pause  # the pause is above this module: loaded where the page is built, and only where the report names a requirement the plan left out
     from tools.orchestrate_test_case_revision import shown_numbers  # the module of the journal of the cases: loaded where the page is built, as the other steps of this report do
 
+    if check := report.get("check"):  # a check run has no set and no page of acceptance: what the run is and where its answer lies
+        found = (root / check_run.ANSWER_TEXT).is_file()
+        return None, None, {"check": check, **({"answer": f".pilot-runs/{root.name}/{check_run.ANSWER_TEXT}"} if found else {})}
     document, unreadable = handed.get("document"), handed.get("unreadable")
     if document is None:
         return None, None, {"error": "UNREADABLE"} if unreadable else {"none": "NO_SET", "facts": pult.build(report, None, {}, {})}

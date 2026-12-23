@@ -9,14 +9,22 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from tools import cases_import, step_size
+from tools.batch_assembly import WINDOW_SHARE  # the share of the window that leaves room for the answer
+from tools.confined_output import atomic_write_confined_bytes_at_root
+from tools.doc_sections import view_name
+from tools.fixes import human_for
 from tools.run_journal import CHECK_ANSWER_KIND, CHECK_KIND, check_kind, derive_state, is_checked
-from tools.run_store import project_of
+from tools.run_receipts import bind_bytes
+from tools.run_store import project_of, read_run
 
 KINDS = ("cases", "doc")
 FAMILIES = {"cases": ("check",), "doc": ("context-marker",)}  # the stages ``prepare`` and ``submit`` take in a check run of each kind
 STEP = "check:cases"  # the step a check of cases asks the model; a check of a document is the marking, the step an ordinary run has too
 PAGE_LIMIT = 200_000
 ANSWER_FILE, RESULT_FILE = "check-answer.json", "check-result.json"
+ANSWER_TEXT = "check-answer.txt"  # the page of the answer for the person: plain text, so no markup and no link of a model's answer is ever run by opening it
+ANSWER_HEAD = "Ниже — ответ модели на проверку: это её слова, не приёмка."
 ROLE_FILE = Path(__file__).resolve().parents[1] / "skills" / "orchestrate" / "references" / "audit.md"
 OUTCOME = {"reason_code": "CHECK_ONLY", "completion": "PARTIAL", "verification": "NOT_APPLICABLE", "accepted": False}
 SAID = "Проверка готова. Это не приёмка: для Zephyr ничего не создано, что править — решаете вы."
@@ -24,9 +32,7 @@ SAID = "Проверка готова. Это не приёмка: для Zephyr
 
 def kind_of(root: Path) -> str | None:
     """``cases``, ``doc`` or None (an ordinary run) — from the manifest of the run, read the strict way."""
-    from tools import pilot_state
-
-    return check_kind(pilot_state.read_run(Path(root))["manifest"])
+    return check_kind(read_run(Path(root))["manifest"])
 
 
 def answered(state: Mapping[str, Any], attempt_id: str, kind: str) -> bool:
@@ -48,17 +54,13 @@ def steps(root: Path) -> list[dict[str, Any]]:
 
 def _copies(project: Path, root: Path) -> list[Path]:
     """``<run>/doc-sections/`` — what the model reads of each document of ``--docs``: the text with every value that reads as a password hidden."""
-    from tools import pilot_state
-    from tools.cases_import import hide_text
-    from tools.confined_output import atomic_write_confined_bytes_at_root
-    from tools.doc_sections import view_name
-    from tools.run_scan import docs_entries
+    from tools.run_scan import docs_entries  # up the layers: run_scan reaches this module through run_facts
 
-    request = pilot_state.read_run(root)["manifest"]["scan_request"]
+    request = read_run(root)["manifest"]["scan_request"]
     copies = []
     for entry in docs_entries(project, request["docs"]):
         target = root / "doc-sections" / view_name(entry["path"], "check")
-        atomic_write_confined_bytes_at_root(project, root, target, hide_text(entry["content"]).encode("utf-8"))
+        atomic_write_confined_bytes_at_root(project, root, target, cases_import.hide_text(entry["content"]).encode("utf-8"))
         copies.append(target)
     return copies
 
@@ -66,10 +68,6 @@ def _copies(project: Path, root: Path) -> list[Path]:
 def _size(project: Path, root: Path, files: list[Path]) -> tuple[dict[str, Any], bool]:
     """The input of the check against the budget of a step and the window of the model, measured and recorded as the other model steps are
     (``step_size.measure``, ``step-sizes.jsonl``): over either, a warning before the model works — never a stop.  ``(the budget of the answer, over the window)``."""
-    from tools import step_size
-    from tools.batch_assembly import WINDOW_SHARE  # the share of the window that leaves room for the answer
-    from tools.fixes import human_for
-
     state = derive_state(root)
     limits, _note = step_size.run_limits(project, root, state, str(state["attempts"][-1]["attempt_id"]))  # the limits the run froze
     report = step_size.measure(project, [*files, ROLE_FILE], budget=step_size.step_budget(project, limits), limits=limits)
@@ -86,13 +84,10 @@ def _size(project: Path, root: Path, files: list[Path]) -> tuple[dict[str, Any],
 
 def ask(root: Path, step: Mapping[str, Any]) -> dict[str, Any]:
     """What the model reads for the check of cases and what it answers; the copies are written while the step waits for its answer."""
-    from tools import cases_import
-    from tools.doc_sections import view_name
-    from tools.run_scan import docs_entries, scan_command
-    from tools import pilot_state
+    from tools.run_scan import docs_entries, scan_command  # up the layers: run_scan reaches this module through run_facts
 
     project = project_of(root)
-    request = pilot_state.read_run(root)["manifest"]["scan_request"]
+    request = read_run(root)["manifest"]["scan_request"]
     if step["done"]:
         documents = [root / "doc-sections" / view_name(entry["path"], "check") for entry in docs_entries(project, request["docs"])]
     else:
@@ -120,8 +115,6 @@ def _page(value: Any) -> str:
 
 
 def _bind(root: Path, attempt_id: str, name: str, value: Mapping[str, Any], kind: str, label: str) -> None:
-    from tools.pilot_state import bind_bytes
-
     data = json.dumps(value, ensure_ascii=False, sort_keys=True).encode("utf-8")
     bind_bytes(root, attempt_id, root / name, data, digest="sha256:" + hashlib.sha256(data).hexdigest(), kind=kind, label=label)
 
@@ -132,6 +125,7 @@ def take(root: Path, value: Any, dry_run: bool) -> dict[str, Any]:
     if not dry_run:
         attempt_id = str(derive_state(root)["attempts"][-1]["attempt_id"])
         _bind(root, attempt_id, ANSWER_FILE, {"attempt_id": attempt_id, "page": page}, CHECK_ANSWER_KIND, "check answer")
+        atomic_write_confined_bytes_at_root(project_of(root), root, root / ANSWER_TEXT, f"{ANSWER_HEAD}\n\n{cases_import.hide_text(page)}\n".encode("utf-8"))
     return {"answered": True}
 
 
