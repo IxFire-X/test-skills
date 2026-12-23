@@ -49,7 +49,7 @@ def test_status_does_not_show_a_secret_or_the_address_of_a_warning(monkeypatch: 
 
 
 def test_the_rules_read_the_whole_line_before_it_is_cut(monkeypatch: pytest.MonkeyPatch) -> None:
-    words = "а " * ((rc.WARNING_CHARS - 40) // 2) + f"Authorization: Bearer {TOKEN}"  # the cut falls inside the token: a part of it reads as no token
+    words = "а " * ((rc.WARNING_CHARS - 40) // 2) + f"токен {TOKEN}"  # the cut falls inside the token, and no header names it: a part of it reads as no token
     monkeypatch.setattr(rc, "_published_warnings", lambda root, attempt_id, stage: [words])
 
     assert TOKEN[:12] not in rc.warnings_note("root", "A")["repair_warnings"]
