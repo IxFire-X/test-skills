@@ -312,7 +312,7 @@ def test_an_opaque_value_is_taken_out_of_a_fact(message: str) -> None:
 
 def test_a_value_of_base64_is_taken_out_whole() -> None:
     value = "Qw/12+Er" * 5
-    said = ft._fact(f"token was {value}== at /api/v1/owners/12/pets")
+    said = ft._fact(f"expected 200 but was 401 for {value}== at /api/v1/owners/12/pets")
     assert not any(value[at:at + 12] in said for at in range(len(value) - 12)) and said.endswith("at /api/v1/owners/12/pets")
 
 
