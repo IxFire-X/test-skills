@@ -32,7 +32,8 @@
 /* Замечания модели, разложенные кодом. Любой текст проекта и модели попадает на страницу как текст, разметкой не становится. */
 const D = JSON.parse(document.getElementById("data").textContent);
 const el = (tag, text, cls) => { const node = document.createElement(tag); if (text) node.textContent = text; if (cls) node.className = cls; return node; };
-document.getElementById("lead").append(el("h1", D.title || "Проверка набора"), ...(D.note ? [el("p", D.note, "note")] : []), el("p", D.summary), ...D.notes.map(line => el("p", line)),
+document.getElementById("lead").append(el("h1", D.title || "Проверка набора"), ...(D.lead ? [el("p", D.lead, "note")] : []), ...(D.note ? [el("p", D.note, "note")] : []),
+  el("p", D.summary), ...D.notes.map(line => el("p", line)),
   el("p", D.said), ...(D.hidden ? [el("p", D.hidden)] : []));
 if (D.title) document.title = "Камертон — " + D.title.toLowerCase();
 const list = rows => {
@@ -40,7 +41,7 @@ const list = rows => {
   node.append(...rows.map(row => {
     const item = el("li");
     item.append(el("span", row.label, "mark"), ...(row.quotes || []).map(words => el("span", "«" + words + "»", "quote")), el("span", row.text),
-      ...(row.doubt ? [el("span", "сомнительно — " + row.doubt, "doubt")] : []), ...(row.said ? [el("span", row.said, "doubt")] : []));
+      ...(row.doubt ? [el("span", "сомнительно — " + row.doubt, "doubt")] : []), ...(row.said ? [el("span", row.said, "doubt")] : []), ...(row.rows ? [list(row.rows)] : []));
     return item;
   }));
   return node;

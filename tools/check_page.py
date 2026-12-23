@@ -35,8 +35,8 @@ def page(view: Mapping[str, Any], note: str = "", hidden: int = 0) -> bytes:
 
 def document_page(view: Mapping[str, Any], note: str = "") -> bytes:
     """The bytes of the page of a check of a document or of a change: what the code sorted (``doc_check``, ``change_check``), in its groups."""
-    return _render({"title": view.get("title", "Проверка документа"), "said": view.get("said", MARKING_HEAD), "note": note, "summary": view["summary"], "notes": view["notes"],
-                    "groups": view["groups"]})
+    return _render({"title": view.get("title", "Проверка документа"), "lead": view.get("lead", ""), "said": view.get("said", MARKING_HEAD), "note": note,
+                    "summary": view["summary"], "notes": view["notes"], "groups": view["groups"]})
 
 
 def _render(data: Mapping[str, Any]) -> bytes:

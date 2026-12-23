@@ -26,6 +26,7 @@ STEP = "check:change"
 ROLE_FILE = Path(__file__).resolve().parents[1] / "skills" / "orchestrate" / "references" / "check-change.md"
 BASE_FILE, ITEMS_FILE = "change-base.md", "change-items.md"
 MOST = 3  # «not said» of an item
+SAID_MOST, NAME_MOST = 1200, 80  # the words of the chat on any change, and the name of the change in them
 ROWS, LETTERS, WHOLE = 60, 2000, 200_000  # the answer: rows of a list, a string, the whole of it
 START = "Проверяю изменение {} против действующих требований: что противоречит и чего не сказано. Кейсы не пишу, файлы не меняю."
 MIXED = ("--check doc проверяет изменение OpenSpec по одной его папке: openspec/changes/<имя> без других документов; spec.md областей берётся сам. "
@@ -38,6 +39,7 @@ NO_CASES = "Принятых кейсов по этим требованиям �
 NEW_ONLY = "Действующие требования изменение не меняет и не удаляет — кейсы по связям не устаревают."
 NO_BASE = "Действующих требований по областям изменения нет: противоречия с ними не искал."
 NOTHING = "Это не значит, что в изменении нет дыр: проверка видит только то, что можно заметить по тексту."
+NOT_APPLIED = "Не применено"  # the points of the change the composition of the requirements did not take
 
 
 def change_of(docs: Sequence[str]) -> str | None:
@@ -103,7 +105,8 @@ def _renamed(text: str) -> dict[str, str]:
 
 def compose(held: Mapping[str, str], docs: Sequence[str]) -> dict[str, Any]:
     """What the model reads, from the texts *held* (path → text) of the run and the files ``--docs`` names: the requirements of the areas of the change (``R01``..), its
-    items, what it removes and renames, and the names (``wanted``) of the requirements that stand and that it changes.  Values read as passwords are hidden."""
+    items, what it removes and renames, the names (``wanted``) of the requirements that stand and that it changes, how many ``points`` it has and how many of them edit a
+    requirement that is not there (``missing``).  Values read as passwords are hidden."""
     deltas = sorted((path, found[4]) for path in docs if (found := OPENSPEC_PATH.fullmatch(path)) and found[3])
     areas = sorted({area for _path, area in deltas})
     requirements: list[dict[str, str]] = []
@@ -123,13 +126,18 @@ def compose(held: Mapping[str, str], docs: Sequence[str]) -> dict[str, Any]:
     removed: list[str] = []
     renamed: list[tuple[str, str]] = []
     wanted: set[tuple[str, str]] = set()
+    points = missing = 0
     for path, area in deltas:
         text = held.get(path, "")
         pairs = _renamed(text)
         renamed += [(ids.get((area, old), old), clean(new)) for new, old in pairs.items()]
         wanted |= {(area, old) for old in pairs.values()}
+        points += len(pairs)
+        missing += sum((area, old) not in ids and (area, new) not in ids for new, old in pairs.items())  # renamed already: no loss
         for section, name, body in _blocks(text):
             old = pairs.get(name, name)
+            points += section in ("ADDED", "MODIFIED", "REMOVED")
+            missing += section in ("MODIFIED", "REMOVED") and (area, old) not in ids and (area, name) not in ids
             if section == "REMOVED":
                 removed.append(ids.get((area, old), ""))
                 wanted.add((area, old))
@@ -139,7 +147,7 @@ def compose(held: Mapping[str, str], docs: Sequence[str]) -> dict[str, Any]:
                 if section == "MODIFIED" and (area, old) in ids:
                     wanted.add((area, old))
     return {"areas": areas, "requirements": requirements, "items": items, "removed": [sid for sid in removed if sid], "renamed": renamed,
-            "wanted": sorted(wanted), "hidden": hidden}
+            "wanted": sorted(wanted), "hidden": hidden, "points": points, "missing": missing}
 
 
 def _base_text(composed: Mapping[str, Any]) -> str:
@@ -270,7 +278,8 @@ def _sorted(composed: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -> d
                 continue
             held = requirements[sid]
             contradicted.add((held["area"], held["name"]))
-            against.append({"label": f"{who} против {sid} «{_said(held['name'])}»", "quotes": [_said(found["quote"])], "text": _said(found["why"]), "said": ""})
+            to = f"против {sid} «{_said(held['name'])}»"
+            against.append({"label": f"{who} {to}", "item": who, "against": to, "quotes": [_said(found["quote"])], "text": _said(found["why"]), "said": ""})
         not_said += [{"label": who, "quotes": [], "text": _said(text), "said": ""} for text in row["not_said"][:MOST]]
         cut += max(0, len(row["not_said"]) - MOST)
     return {"against": against, "folded": folded, "not_said": not_said, "clean": clean, "cut": cut, "contradicted": sorted(contradicted)}
@@ -289,29 +298,59 @@ def _linked(links: Mapping[str, Any], names: Collection[tuple[str, str]], skip: 
 
 
 def _stale(project: Path, root: Path, wanted: set[tuple[str, str]], contradicted: set[tuple[str, str]]) -> dict[str, str]:
-    """``{words, stale, doubt}`` of the cases: *words* for the person, the two texts of the page (``""`` where there is none).  *wanted*: the requirements that stand
-    and that the change changes or removes; *contradicted*: those a confirmed contradiction stands against."""
+    """``{words, short, stale, doubt}`` of the cases: *words* for the person and *short* (their counts alone, where the words would not fit the chat), the two texts of the
+    page (``""`` where there is none).  *wanted*: the requirements that stand and that the change changes or removes; *contradicted*: those a confirmed contradiction
+    stands against."""
     contradicted = contradicted - wanted
     if not wanted and not contradicted:
-        return {"words": NEW_ONLY, "stale": "", "doubt": ""}
+        return {"words": NEW_ONLY, "short": NEW_ONLY, "stale": "", "doubt": ""}
     links = (carry.accepted_links(project, root, wanted) if wanted else None) or (carry.accepted_links(project, root, contradicted) if contradicted else None)
     if links is None:
-        return {"words": " ".join(filter(None, [NO_CASES, "" if wanted else NEW_ONLY])), "stale": "", "doubt": ""}
+        none = " ".join(filter(None, [NO_CASES, "" if wanted else NEW_ONLY]))
+        return {"words": none, "short": none, "stale": "", "doubt": ""}
     source = f"По принятому набору прогона {carry.earlier_said(links['run_id'], links['day'])} (кейсов в нём {links['total']})."
-    words, stale, doubt, numbers = [], "", "", []
+    words, short, stale, doubt, numbers = [], [], "", "", []
     if wanted:
-        numbers, wide, _found = _linked(links, wanted)
+        numbers, wide, count = _linked(links, wanted)
         listed = f"{carry.id_ranges(numbers)} ({len(numbers)} из {links['total']})" if numbers else "" if wide else f"нет (0 из {links['total']})"
         stale = "; ".join(filter(None, [listed, *wide]))
         words.append(f"{STALE_CASES}: {stale}.")
+        short.append(f"{STALE_CASES}: {count} из {links['total']}, номера на странице." if count else words[-1])
     else:
         words.append(NEW_ONLY)
-    listed_doubt, wide, _found = _linked(links, contradicted, numbers)
+        short.append(NEW_ONLY)
+    listed_doubt, wide, count = _linked(links, contradicted, numbers)
     if listed_doubt or wide:
-        count = f" (кейсов {len(listed_doubt)})" if len(listed_doubt) > 2 else ""  # they are said as ranges: a live check named 57 numbers in a row
-        doubt = "; ".join(filter(None, [carry.id_ranges(listed_doubt) + count, *wide]))
+        many = f" (кейсов {len(listed_doubt)})" if len(listed_doubt) > 2 else ""  # they are said as ranges: a live check named 57 numbers in a row
+        doubt = "; ".join(filter(None, [carry.id_ranges(listed_doubt) + many, *wide]))
         words.append(f"{DOUBT_CASES}: {doubt}.")
-    return {"words": " ".join(words), "stale": f"{source} {stale}." if stale else "", "doubt": f"{source} {doubt}." if doubt else ""}
+        short.append(f"{DOUBT_CASES}: {count}, номера на странице.")
+    return {"words": " ".join(words), "short": " ".join(short), "stale": f"{source} {stale}." if stale else "", "doubt": f"{source} {doubt}." if doubt else ""}
+
+
+def _lead(points: int, missing: int) -> str:
+    """What the person hears first where points of the change edit requirements that are not there: most likely it was written for another version of them."""
+    if not missing:
+        return ""
+    rows = "пункта" if points % 10 == 1 and points % 100 != 11 else "пунктов"
+    what = "правит требование, которого в действующих нет." if missing % 10 == 1 and missing % 100 != 11 else "правят требования, которых в действующих нет."
+    said = f"{missing} из {points} {rows} {what}"
+    if missing == 1:
+        return said
+    return f"Похоже, изменение написано к другой версии требований: {said} Сначала сверьте его с текущими требованиями."
+
+
+def _by_item(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """The contradictions under their point, the point once (an answer recorded before that names no point keeps its flat rows)."""
+    grouped: list[dict[str, Any]] = []
+    for row in rows:
+        if "item" not in row:
+            grouped.append(dict(row))
+            continue
+        if not grouped or grouped[-1].get("label") != row["item"] or "rows" not in grouped[-1]:
+            grouped.append({"label": row["item"], "rows": []})
+        grouped[-1]["rows"].append({"label": row["against"], **{key: row[key] for key in ("quotes", "text", "said")}})
+    return grouped
 
 
 def take(root: Path, value: Any, dry_run: bool) -> dict[str, Any]:
@@ -330,35 +369,53 @@ def take(root: Path, value: Any, dry_run: bool) -> dict[str, Any]:
         cases = _stale(project, root, wanted, {(area, title) for area, title in found.pop("contradicted")})
         lines = [line for line in openspec_code_lines(root, attempt_id) if line.startswith((DISPUTED, PARTIAL))]
         record = {"attempt_id": attempt_id, "change": name, "areas": composed["areas"], "requirements": len(composed["requirements"]), "lines": lines, "found": found,
-                  "cases": cases}
+                  "points": composed["points"], "missing": composed["missing"], "cases": cases}
         check_run.bind(root, attempt_id, check_run.ANSWER_FILE, record, CHECK_ANSWER_KIND, "check answer")
     return {"answered": True}
 
 
 def view(root: Path, state: Mapping[str, Any], attempt_id: str) -> dict[str, Any]:
-    """What the person reads of the check of the change, from the record the journal binds: ``{title, said, summary, notes, groups, words}``."""
+    """What the person reads of the check of the change, from the record the journal binds: ``{title, said, lead, summary, notes, groups}`` of the page; ``compared_short``,
+    ``left``, ``cases``, ``cases_short``, ``change`` and ``asked`` for the words of the chat."""
     record = check_run.recorded(root, state, attempt_id)
     if record is None:
         raise check_run.unbound(check_run.ANSWER_FILE)
     found, cases = record["found"], record["cases"]
     summary = f"Противоречий действующим требованиям {len(found['against'])}, не сказано {len(found['not_said'])}."
-    compared = (f"Сравнивал с действующими требованиями областей: {', '.join(map(_said, record['areas']))}." if record["requirements"] else NO_BASE)
-    notes = [compared, *record["lines"], *([f"Не подтвердились по тексту требований и свёрнуты: {len(found['folded'])}."] if found["folded"] else []),
+    areas = ", ".join(map(_said, record["areas"]))
+    compared = f"Сравнивал с действующими требованиями областей: {areas}." if record["requirements"] else NO_BASE
+    compared_short = f"Сравнивал с действующими требованиями областей: {len(record['areas'])} — список на странице." if record["requirements"] else NO_BASE
+    notes = [compared, *([f"Не подтвердились по тексту требований и свёрнуты: {len(found['folded'])}."] if found["folded"] else []),
              *([f"Не сказано сверх трёх на пункт не показано: {found['cut']}."] if found["cut"] else []),
              *([] if found["against"] or found["not_said"] else [NOTHING])]
-    groups: list[dict[str, Any]] = [{"title": AGAINST, "items": found["against"]}] if found["against"] else []
+    left = [{"label": "", "quotes": [], "text": _said(line.removeprefix(DISPUTED)), "said": ""} for line in record["lines"] if line.startswith(DISPUTED)]
+    groups: list[dict[str, Any]] = [{"title": AGAINST, "items": _by_item(found["against"])}] if found["against"] else []
     groups += [{"title": title, "text": text} for title, text in ((STALE_CASES, cases["stale"]), (DOUBT_CASES, cases["doubt"])) if text]
-    groups += [{"title": title, "items": rows, "fold": True} for title, rows in ((NOT_SAID, found["not_said"]), (FOLDED, found["folded"])) if rows]
+    groups += [{"title": title, "items": rows, "fold": True} for title, rows in ((NOT_SAID, found["not_said"]), (NOT_APPLIED, left), (FOLDED, found["folded"])) if rows]
     if found["clean"]:
         groups.append({"title": CLEAN, "text": ", ".join(found["clean"])})
-    return {"title": TITLE, "said": HEAD, "summary": summary, "notes": notes, "groups": groups, "cases": cases["words"], "change": record["change"],
+    return {"title": TITLE, "said": HEAD, "lead": _lead(record.get("points", 0), record.get("missing", 0)), "summary": summary, "notes": notes, "groups": groups,
+            "compared_short": compared_short, "left": len(left), "cases": cases["words"], "cases_short": cases.get("short", cases["words"]), "change": record["change"],
             "asked": bool(found["against"] or found["not_said"])}
 
 
 def words(run_id: str, shown: Mapping[str, Any], note: str) -> str:
-    """The words the person gets as the check of the change is closed, of the same :func:`view` the page is written from; *note*: a document changed since."""
-    summary = shown["summary"]
-    said = f"Изменение {_said(shown['change'])}: " + summary[0].lower() + summary[1:]
+    """The words the person gets as the check of the change is closed, of the same :func:`view` the page is written from, no longer than ``SAID_MOST`` on any change: the
+    cases, then the areas, are said by their counts where they would not fit.  *note*: a document changed since."""
+    name, summary = _said(shown["change"]), shown["summary"]
+    name = name if len(name) <= NAME_MOST else name[:NAME_MOST - 1] + "…"
+    said = f"Изменение {name}: " + summary[0].lower() + summary[1:]
+    left = f"Не применено требований изменения: {shown['left']} — список на странице." if shown["left"] else ""
     reply = "Ответьте здесь — впишу в изменение с вашего согласия." if shown["asked"] else ""
     page = f"Откройте .pilot-runs/{run_id}/{check_run.PAGE_FILE}. На ней тексты изменения и требований, за пределы компании не отправляйте."
-    return " ".join(filter(None, [said, shown["cases"], page, reply, *shown["notes"], note]))
+    compared, rest = shown["notes"][0], shown["notes"][1:]
+
+    def told(cases: str, areas: str) -> str:
+        return " ".join(filter(None, [shown["lead"], said, left, cases, page, reply, areas, *rest, note]))
+
+    text = told(shown["cases"], compared)
+    if len(text) > SAID_MOST:
+        text = told(shown["cases_short"], compared)
+    if len(text) > SAID_MOST:
+        text = told(shown["cases_short"], shown["compared_short"])
+    return text
