@@ -17,7 +17,7 @@ import shutil
 import stat
 from collections import Counter
 from pathlib import Path
-from typing import Any, Iterable, Iterator, Mapping
+from typing import Any, Callable, Iterable, Iterator, Mapping, Sequence
 
 from tools.confined_output import OutputConfinementError, create_confined_bytes_exclusive, read_confined_bytes, remove_confined_bytes_if_equal
 from tools.digests import digest_bytes, json_bytes as _canonical_bytes, json_digest as _digest

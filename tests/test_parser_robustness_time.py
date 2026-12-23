@@ -769,11 +769,18 @@ def run():
 """, 1.0)
 
 
-def test_the_references_to_a_version_catalog_over_long_runs_of_names_and_dots() -> None:  # covers: _CATALOG_REF
+def test_the_references_to_a_version_catalog_over_long_runs_of_names_and_dots() -> None:  # covers: _CATALOG_REF, _catalog_libraries, accessor
     _time(r"""
-from tools.discover_project import _CATALOG_REF
+import tempfile
+from pathlib import Path
+from tools.discover_project import _CATALOG_REF, _catalog_libraries
+root = Path(tempfile.mkdtemp())
+(root / "gradle").mkdir()
+aliases = "".join("a" + "-_" * 10_000 + f'{i} = "g:a{i}"\n' for i in range(5))
+(root / "gradle" / "libs.versions.toml").write_text("[libraries]\n" + aliases + '[bundles]\nb = ["' + "-_" * 50_000 + '"]\n', encoding="utf-8")
 texts = ["libs." * 40_000, "libs.a" + ".a" * 100_000, "libs." + "a" * 200_000, "libs" + "." * 200_000]
 def run():
     for text in texts:
         _CATALOG_REF.findall(text)
-""", 0.25)
+    assert len(_catalog_libraries(root, root)) == 6
+""", 1.0)

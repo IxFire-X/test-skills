@@ -2,7 +2,6 @@
 names in ``--target`` stops as before, and so does a run with autotests."""
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
