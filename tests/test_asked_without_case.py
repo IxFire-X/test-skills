@@ -111,7 +111,7 @@ def test_a_question_about_a_requirement_with_a_case_lists_nothing() -> None:
 
 def test_a_listed_requirement_that_has_a_case_is_refused() -> None:
     document = _built(canon=3, cased=[1, 3], asked=[(2,)])
-    document["requirements_without_case"] = [document["test_cases"][0]["requirement_ids"][0]]
+    document["requirements_without_case"].append(document["test_cases"][0]["requirement_ids"][0])  # beside the one that really has none
     assert "SEMANTIC_UNCOVERED_REQUIREMENT" in {row["code"] for row in validate_canonical_document(document)}
 
 
