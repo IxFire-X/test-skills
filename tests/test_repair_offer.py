@@ -163,6 +163,7 @@ def test_a_pytest_run_is_offered_the_circle(tmp_path: Path, capsys, monkeypatch:
     code, output = ingest(project, run_root, capsys)
 
     assert code == 0 and "repair" in output and pilot_state.publication_in(pilot_state.derive_state(run_root), attempt_id, "repair-input") is not None
+    assert repair_circle._read_context(project, run_root, attempt_id)["language"] == "python"
 
 
 def test_the_question_carries_what_the_agent_shows_runs_and_leaves_alone(tmp_path: Path, capsys, monkeypatch: pytest.MonkeyPatch) -> None:

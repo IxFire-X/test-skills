@@ -31,9 +31,15 @@ def _answer(content: str = AFTER, path: str = PATH) -> dict:
 
 
 def test_a_pytest_answer_is_not_judged_by_the_java_guard(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(rc, "_read_context", lambda project, root, attempt: _context())
+    for name in ("guard", "junit_tests", "new_surface", "helper_reach", "new_signatures", "new_calls"):
+        monkeypatch.setattr(rc.autotest_guard, name, lambda *args, **kwargs: pytest.fail("the guard of Java was asked about a Python file"))
+    context, answer = _context(), _answer()["artifacts"]
+    monkeypatch.setattr(rc, "_read_context", lambda project, root, attempt: context)
+    monkeypatch.setattr(rc, "answer_of", lambda root, attempt: answer)
 
     assert rc.answer_rows("project", "root", "A", _answer()) == []
+    assert rc.without_closed(context, answer) == answer and rc._shared_helpers(context, answer, {PATH: AFTER}) == []
+    assert rc.review_view_bytes("project", "root", "A")
 
 
 def test_a_java_answer_is_still_judged_by_the_guard(monkeypatch: pytest.MonkeyPatch) -> None:
