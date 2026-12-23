@@ -71,6 +71,15 @@ def test_a_forgotten_one_is_said_by_scan(tmp_path: Path, monkeypatch: pytest.Mon
     assert not any("otvety.md" in text for text in said.get("warnings", []))
 
 
+def test_the_answers_of_another_document_are_not_offered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    # FR numbers of two documents often coincide: the answers to the one would fall on the requirements of the other
+    files = {"docs/a.md": TEXT, "docs/b.md": TEXT, "docs/a.otvety.md": ANSWER}
+    said = _scan(tmp_path, monkeypatch, capsys, ("docs/b.md",), files)[1]
+    assert not any("otvety.md" in text for text in said.get("warnings", []))
+    said = _scan(tmp_path, monkeypatch, capsys, ("docs/a.md",), files)[1]
+    assert any("docs/a.otvety.md" in text for text in said["warnings"])
+
+
 def test_a_password_in_it_stops_the_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     code, said = _scan(tmp_path, monkeypatch, capsys, (DOC, ANSWERS), {ANSWERS: ANSWER + f'password = "{VALUE}"\n'})
     text = json.dumps(said, ensure_ascii=False)
