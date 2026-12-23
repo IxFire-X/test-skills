@@ -89,7 +89,7 @@ def test_a_quote_nobody_closed_hides_no_requirement(tmp_path: Path, monkeypatch:
 
 
 @pytest.mark.parametrize("text", [
-    "пароль:\nQwerty123", "пароль:\n\nQwerty123", 'password =\n"Qwerty123"', 'пароль: "Qwe\nrty123456"', "Authorization: Bearer\n eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefgh",
+    'пароль: "Qwerty123\nAsdf4567\nAsdf4567\nQwerty123\nrty123456"', "пароль:\nQwerty123", "пароль:\n\nQwerty123", 'password =\n"Qwerty123"', 'пароль: "Qwe\nrty123456"', "Authorization: Bearer\n eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefgh",
     "-----BEGIN RSA PRIVATE KEY-----\nQwerty123Qwerty123\nAsdf4567Asdf4567\n-----END RSA PRIVATE KEY-----", "-----BEGIN PRIVATE KEY-----\nQwerty123Qwerty123",
     "см. https://user:Qwerty123@example.invalid/x", "ghp_abcdefghijklmnopqrstuvwxyz0123456789",
 ])
@@ -117,3 +117,11 @@ def test_a_check_of_a_section_does_not_fill_it(tmp_path: Path, monkeypatch: pyte
     _scan(project, monkeypatch, "--check", "doc", "--docs", "docs/spec.md#Раздел 1.1")
     found = assemble_sections.where(project, "docs/spec.md")
     assert not found["complete"] and {row["state"] for row in found["sections"]} == {"not_started"}, found
+
+
+def test_a_recorded_answer_that_was_changed_is_no_answer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _closed(tmp_path, monkeypatch, capsys)
+    (root / "check-answer.json").write_text('{"page": "всё принято"}', encoding="utf-8")
+    for command in ("finish", "report"):
+        code, told = _command(capsys, command, root)
+        assert (code, told["code"]) == (2, "CHECK_ANSWER_UNBOUND") and told["fix"] and "готова" not in str(told.get("human_summary")), told
