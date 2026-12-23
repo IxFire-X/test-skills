@@ -7,7 +7,7 @@ import pytest
 
 from tests.p4_flow import ingest, junit, materialize, word, write_report
 from tests.test_exec_prepares import _project
-from tools import exec_commands, exec_runner, pilot_state, repair_circle
+from tools import exec_runner, pilot_state, repair_circle
 
 REPORT = "test-results/pytest.xml"
 

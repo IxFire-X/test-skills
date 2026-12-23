@@ -327,7 +327,7 @@ def test_the_set_aside_file_is_out_of_the_answer_the_repair_takes_and_the_other_
     rows = _rows()
     groups = rc.group_rows(rows, names=NAMES, cases=CASES)
     context = {"document": rc.repair_input(rows, names=NAMES, cases=CASES, clean=lambda text: text, execution_receipt_digest="sha256:" + "a" * 64), "groups": groups,
-               "tables": {"setup": SETUP, "setup_cases": {}, "names": NAMES, "cases": CASES}, "main_types": frozenset(), "stand_env": None, "before": BEFORE, "requirements": REQUIREMENTS}
+               "tables": {"setup": SETUP, "setup_cases": {}, "names": NAMES, "cases": CASES}, "main_types": frozenset(), "stand_env": None, "before": BEFORE, "requirements": REQUIREMENTS, "language": "java"}
     verdicts = [{"group": f"G{n}", "side": "test", "case_id": group["cases"][0], "quote": "x", "reason": "y"} for n, group in enumerate(groups, 1)]
     answer = {"verdicts": verdicts, "files": [{"file_id": BEFORE[path][0], "path": path, "content": text} for path, text in closed.items()]}
 

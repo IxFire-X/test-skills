@@ -137,7 +137,7 @@ def _context(rows: list[dict]) -> dict:
 
     groups = repair_circle.group_rows(rows, names=NAMES, cases=CASES)
     return {"document": repair_circle.repair_input(rows, names=NAMES, cases=CASES, clean=lambda text: text, execution_receipt_digest="sha256:" + "a" * 64), "groups": groups,
-            "tables": {"setup": SETUP, "setup_cases": {}, "names": NAMES, "cases": CASES}, "main_types": frozenset(), "stand_env": None, "before": WITH_CLIENT,
+            "tables": {"setup": SETUP, "setup_cases": {}, "names": NAMES, "cases": CASES}, "main_types": frozenset(), "stand_env": None, "language": "java", "before": WITH_CLIENT,
             "requirements": REQUIREMENTS}
 
 

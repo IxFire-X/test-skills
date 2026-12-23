@@ -1070,7 +1070,7 @@ _REST_SAID = (("check", "проверка"), ("project", "код проекта"
 
 def _model_words(text: str, limit: int) -> str:
     """Words of a model as the person is shown them in the report: ``repair_circle.one_line``, plain text in Markdown."""
-    from tools.case_projections import escape_inline
+    from tools.case_projections import escape_inline  # the Markdown of a word of the model, asked only where a repair was
 
     (one_line,) = execution_gate.from_mode_b("repair_circle", "one_line")
     return escape_inline(one_line(text, limit))
@@ -1079,7 +1079,7 @@ def _model_words(text: str, limit: int) -> str:
 def _group_lines(found: Mapping[str, Any]) -> list[str]:
     """A line for every group of the input of the repair: who is at fault by the repairer's word, its reason, what the second model said of it — the quotation only where that model
     agreed (the code checked that the words are in the requirements, not that they speak of this failure) — and, under them, one line of the failures the repair does not judge."""
-    from tools.case_projections import escape_inline
+    from tools.case_projections import escape_inline  # the Markdown of a word of the model, asked only where a repair was
     from tools.publish_test_case_bundle import plural  # the word of a number, as the other lines of the report have it
 
     state = found.get("state") or {}
@@ -1148,6 +1148,9 @@ def _repair_lines(report: Mapping[str, Any]) -> list[str]:
     change = found.get("shown") or {}
     if change.get("files"):  # the change the second model accepted and the text allows: printed as it stands, the person applies it
         lines += _change_lines(change["files"], found.get("self") is True)
+        if found.get("language") == "python":  # no guard of Python: who alone looked at the change is said under it
+            who = "проверяло только ревью в той же сессии (SELF)" if found.get("self") is True else "проверяла только вторая модель"
+            lines += [">", f"> Для pytest правку {who}: перед применением убедитесь, что проверки и ожидаемые значения не тронуты."]
     elif found.get("refusal") is not None:
         second = "Ревью в той же сессии (SELF) правку не приняло" if found.get("self") is True else "Вторая модель правку не приняла"
         lines.append(f"> {second}: {_model_words(found['refusal'], REASON_CHARS).rstrip(' .')}. Правку не показываю — разберите эти тесты сами.")
@@ -1175,14 +1178,6 @@ def _repair_lines(report: Mapping[str, Any]) -> list[str]:
     while lines and lines[-1] == ">":
         lines.pop()
     return [*lines, ""] if lines else []
-
-
-def _no_repair_lines(report: Mapping[str, Any]) -> list[str]:
-    """A pytest run that failed while the circle is on: the repair is not offered — the guard of it judges Java only — and the report says so in one line, with no question."""
-    if (report.get("counts") or {}).get("execution") != "FAIL" or not execution_gate.execution_available() or not execution_gate.from_mode_b("repair_circle", "REPAIR_OFFERED")[0]:
-        return []
-    (pytest_adapter,) = execution_gate.from_mode_b("execution_adapters", "PYTEST")
-    return ["> Починка упавших тестов для pytest не предлагается: её охранник проверяет только Java.", ""] if (report.get("environment") or {}).get("adapter") == pytest_adapter else []
 
 
 def _flaky_lines(report: Mapping[str, Any]) -> list[str]:
@@ -2297,7 +2292,6 @@ def _acceptance_lines(report: Mapping[str, Any], under: Sequence[str] = (), revi
         lines += [f"**Упали все автотесты ({stats['total']}).** Автотесты ходят в стенд: {address}.{set_up}", ""]
     lines += _flaky_lines(report)
     lines += _repair_lines(report)
-    lines += _no_repair_lines(report)
     if report.get("quarantine"):
         kinds_said = ("вид падения: «проверка» — не совпала проверка, возможный дефект приложения; «подготовка» — проверка кейса не выполнялась: на подготовительный запрос пришёл "
                       "не тот ответ; причина — данные, доступ, адрес стенда или само приложение, прочтите ответ в тексте падения; «исключение в коде проекта» — тест дошёл до приложения, "

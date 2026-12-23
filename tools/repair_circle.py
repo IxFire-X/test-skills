@@ -407,7 +407,7 @@ def requirements_view_bytes(document: Mapping[str, Any], cases: Collection[str])
 
 def check_answer(document: Mapping[str, Any], groups: Sequence[Mapping[str, Any]], artifacts: Mapping[str, Any], *, before: Mapping[str, tuple[str, str]],
                  requirements: Mapping[str, Sequence[str]], case_texts: Mapping[str, str], setup: frozenset[str], main_types: frozenset[str],
-                 stand_env: str | None, setup_cases: Mapping[str, Collection[str]] | None = None) -> tuple[list[dict[str, str]], dict[str, Any]]:
+                 stand_env: str | None, setup_cases: Mapping[str, Collection[str]] | None = None, language: str = "java") -> tuple[list[dict[str, str]], dict[str, Any]]:
     """The rows of refusal of the answer of the repairer and the report of the guard the reviewer reads.
 
     *document*: the input of the repair; *groups*: ``group_rows`` of the same failures; *artifacts*: the ``artifacts`` of the answer (``verdicts``, ``files``); *before*: path → (file id,
@@ -440,7 +440,7 @@ def check_answer(document: Mapping[str, Any], groups: Sequence[Mapping[str, Any]
             changed[path] = (known[1].encode("utf-8"), text.encode("utf-8"))
             places[path] = index
         seen.add(str(path))
-    report = checked_files(changed, selected=frozenset(selected), setup=setup, main_types=main_types, stand_env=stand_env)
+    report = checked_files(changed, selected=frozenset(selected), setup=setup, main_types=main_types, stand_env=stand_env, language=language)
     closed = closed_files(report)  # a file that changes the helper of a checked request, or has no test in it, is set aside whole: its groups are the person's, the others go on
     rows += _stranded_rows(changed, places, closed)
     if selected and not any(a != b for a, b in changed.values()):
@@ -455,6 +455,8 @@ def _stranded_rows(changed: Mapping[str, tuple[bytes, bytes]], places: Mapping[s
     """The refusals of a file that is taken and calls what only a file set aside has: a method that the repair declared in the file set aside (a shared client) and the taken file calls anew,
     by its name and the number of its arguments.  The file set aside is out of the answer, so the taken file would not build; the repairer is told, and its repeat is spent as it was
     before files were set aside."""
+    if not closed:
+        return []
     offered: dict[str, list[tuple[int | None, str]]] = {}
     for path in sorted(closed):
         for name, arity in sorted(autotest_guard.new_signatures("java", *changed[path]), key=lambda item: (item[0], item[1] or 0)):
@@ -493,7 +495,7 @@ def without_closed(context: Mapping[str, Any], answer: Mapping[str, Any]) -> Map
     shown = len(context["document"].get("groups", ()))
     selected = selected_after_verdicts(context["groups"], verdicts, shown)
     setup = allowed_setup(context["tables"]["setup"], context["tables"]["setup_cases"], context["groups"], verdicts, shown)
-    report = checked_files(_changed_files(context, answer), selected=frozenset(selected), setup=setup, main_types=context["main_types"], stand_env=context["stand_env"])
+    report = checked_files(_changed_files(context, answer), selected=frozenset(selected), setup=setup, main_types=context["main_types"], stand_env=context["stand_env"], language=context["language"])
     closed = closed_files(report)
     if not closed:
         return answer
@@ -515,6 +517,7 @@ def _read_context(project: Path, root: Path, attempt_id: str) -> dict[str, Any]:
     """What the answer of the repair is held against, from the journal and the receipts of the attempt: the input of the repair, the failures of the first run in groups again, the
     files of the automation that ran, the effective document, the classes of the project and the variable of the stand.  A piece that does not read is an error, never an empty set."""
     from tools.effective_canonical import read_effective_canonical  # the document the cases are
+    from tools.execution_adapters import PYTEST  # the one build of Python
     from tools.project_inventory import java_classes, read_execution_baseline, read_inventory_receipt  # the main classes of the project, as the frozen inventory has them
     from tools.run_journal import derive_state  # the journal: the attempt and the automation that ran
     from tools.run_receipts import read_attempt_receipt  # the receipts of the input and of the first run
@@ -534,7 +537,7 @@ def _read_context(project: Path, root: Path, attempt_id: str) -> dict[str, Any]:
     requirements, case_texts = requirement_texts(read_effective_canonical(root, attempt_id)["document"])
     module = stand.module_stand(project, root, attempt)
     return {"document": document, "rows": failed, "groups": groups, "tables": tables, "requirements": requirements, "case_texts": case_texts, "main_types": java_classes(inventory)[0],
-            "stand_env": module["service_url_env"] if module else None,
+            "stand_env": module["service_url_env"] if module else None, "language": "python" if baseline["adapter_id"] == PYTEST else "java",
             "before": {row["path"]: (row["file_id"], row["content"]) for row in automation["artifacts"]["generated_files"]}}
 
 
@@ -546,7 +549,7 @@ def answer_rows(project: Path, root: Path, attempt_id: str, value: Mapping[str, 
         return [_row("/", "REPAIR_INPUT_UNREADABLE", f"вход починки или тесты, которые запускали, не читаются ({str(error)[:80]}): ответ не проверить")]
     rows, _report = check_answer(context["document"], context["groups"], value.get("artifacts") or {}, before=context["before"], requirements=context["requirements"],
                                  case_texts=context["case_texts"], setup=context["tables"]["setup"], main_types=context["main_types"], stand_env=context["stand_env"],
-                                 setup_cases=context["tables"]["setup_cases"])
+                                 setup_cases=context["tables"]["setup_cases"], language=context["language"])
     return rows
 
 
@@ -680,8 +683,9 @@ def review_view_bytes(project: Path, root: Path, attempt_id: str) -> bytes:
     changed = _changed_files(context, answer)
     setup = allowed_setup(context["tables"]["setup"], context["tables"]["setup_cases"], groups, list(verdicts.values()), len(document["groups"]))
     report = checked_files(changed, selected=frozenset(selected), setup=setup, main_types=context["main_types"], stand_env=context["stand_env"],
-                           setup_cases=context["tables"]["setup_cases"], chosen=chosen_cases(groups, list(verdicts.values()), len(document["groups"])))
-    lines += ["", "## Что изменено (охранник пропустил: проверки, ожидаемые значения и аннотации не тронуты)"]
+                           setup_cases=context["tables"]["setup_cases"], chosen=chosen_cases(groups, list(verdicts.values()), len(document["groups"])), language=context["language"])
+    lines += ["", "## Что изменено (" + ("охранника для pytest нет: проверки, ожидаемые значения и метки смотри в разнице сам)" if context["language"] == "python"
+                                      else "охранник пропустил: проверки, ожидаемые значения и аннотации не тронуты)")]
     for path in sorted(changed):
         lines += ["", f"### {path}"]
         lines += [f"- {kind} · {method}:{line} · {text}" for file, kind, method, line, text in report["shown"] if file == path]
@@ -836,7 +840,7 @@ def report_facts(project: Path, root: Path, attempt_id: str) -> dict[str, Any] |
     return {"state": state, "warnings": warnings, "verdicts": found, "unjudged": unjudged, "rest": rest_kinds(context["rows"]), "omitted": omitted, "files": [str(item.get("path")) for item in answer.get("files") or [] if isinstance(item, Mapping)], "shared": shared,
             "closed": [{"path": path, "helpers": helpers, "groups": _closed_groups(context, path), "outside": path in (answer.get("outside") or ())}
                        for path, helpers in (answer.get("closed") or {}).items()],
-            "shown": change, "refusal": str(review.get("reason") or "") if review.get("verdict") == "ОТКЛОНИТЬ" else None, "self": _self_review(root, attempt_id)}
+            "shown": change, "language": context["language"], "refusal": str(review.get("reason") or "") if review.get("verdict") == "ОТКЛОНИТЬ" else None, "self": _self_review(root, attempt_id)}
 
 
 def _closed_groups(context: Mapping[str, Any], path: str) -> list[str]:
@@ -874,7 +878,7 @@ def _shared_helpers(context: Mapping[str, Any], answer: Mapping[str, Any], given
     shown = len(context["document"]["groups"])
     chosen = chosen_cases(context["groups"], verdicts, shown)
     report = checked_files(_changed_files(context, answer), selected=frozenset(), setup=frozenset(), main_types=context["main_types"], stand_env=context["stand_env"],
-                           setup_cases=context["tables"]["setup_cases"], chosen=chosen)
+                           setup_cases=context["tables"]["setup_cases"], chosen=chosen, language=context["language"])
     return [{"path": path, "helper": helper, "cases": cases} for path, helper, cases in report["shared"]]
 
 
@@ -1008,13 +1012,15 @@ def selected_after_verdicts(groups: Sequence[Mapping[str, Any]], verdicts: Seque
 
 
 def checked_files(files: Mapping[str, tuple[bytes, bytes]], *, selected: frozenset[str], setup: frozenset[str], main_types: frozenset[str],
-                  stand_env: str | None, setup_cases: Mapping[str, Collection[str]] | None = None, chosen: Collection[str] = frozenset()) -> dict[str, Any]:
+                  stand_env: str | None, setup_cases: Mapping[str, Collection[str]] | None = None, chosen: Collection[str] = frozenset(), language: str = "java") -> dict[str, Any]:
     """The guard over every file the repair changed: ``files`` is path → (the bytes before, the bytes after).
 
     ``{"violations": [(path, rule, method, line, text)], "shown": [(path, kind, method, line, text)], "helpers": [(path, helper, tests)], "outside": {path: [methods]}}``: what the
     guard refuses, what the person is to see, the helpers the change reaches — and how many tests each reaches — and the files with no test in them that the guard refuses something in.  *selected* and *setup* are the names of the whole run (``Class.method``); each file is
     judged with the tests and the set-up methods of its own classes."""
     out: dict[str, Any] = {"violations": [], "shown": [], "helpers": [], "shared": [], "outside": {}}
+    if language != "java":  # there is no guard of Python: nothing is refused and nothing is said of the change by it — the reviewer and the person judge it
+        return out
     for path, (before, after) in sorted(files.items()):
         if before == after:
             continue

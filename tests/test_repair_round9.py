@@ -79,7 +79,7 @@ def _journal(monkeypatch: pytest.MonkeyPatch, answer: dict, warnings: list) -> N
 
 def test_the_facts_of_the_report_hold_the_warnings_of_the_answer(monkeypatch: pytest.MonkeyPatch) -> None:
     _journal(monkeypatch, {"verdicts": [], "files": []}, ["w1", "w2"])
-    monkeypatch.setattr(rc, "_read_context", lambda project, root, attempt: {"document": {"groups": [], "groups_omitted": 0, "selected_count": 0}, "rows": [], "requirements": {}, "before": {}, "tables": {"names": {}}, "groups": []})
+    monkeypatch.setattr(rc, "_read_context", lambda project, root, attempt: {"document": {"groups": [], "groups_omitted": 0, "selected_count": 0}, "rows": [], "requirements": {}, "before": {}, "tables": {"names": {}}, "groups": [], "language": "java"})
     monkeypatch.setattr(rc, "_shared_helpers", lambda context, answer, given: [])
 
     assert rc.report_facts("project", "root", "A")["warnings"] == ["w1", "w2"]

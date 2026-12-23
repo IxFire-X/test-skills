@@ -15,7 +15,7 @@ def _warned(run_root: Path, attempt_id: str, *warnings: str) -> dict:
     return {**_answer(run_root, attempt_id), "warnings": list(warnings)}
 
 
-def test_status_and_the_answer_of_the_step_carry_the_warnings_until_the_closing(offered) -> None:
+def test_status_and_the_answer_of_the_step_carry_the_warnings_until_the_closing(offered) -> None:  # noqa: F811  # the fixture of test_repair_stages, taken by its name
     _project_dir, run_root, attempt_id = offered
     prepare_stage(run_root, "tc-to-autotest:repair")
 
@@ -29,7 +29,7 @@ def test_status_and_the_answer_of_the_step_carry_the_warnings_until_the_closing(
     assert durable_status(run_root)["repair_warnings"] == expected  # the reviewer's answer does not take them away
 
 
-def test_a_run_with_no_warning_has_no_key(offered) -> None:
+def test_a_run_with_no_warning_has_no_key(offered) -> None:  # noqa: F811  # the fixture of test_repair_stages, taken by its name
     _project_dir, run_root, attempt_id = offered
     prepare_stage(run_root, "tc-to-autotest:repair")
 
@@ -39,7 +39,7 @@ def test_a_run_with_no_warning_has_no_key(offered) -> None:
     assert "repair_warnings" not in output["result"] and "repair_warnings" not in durable_status(run_root)
 
 
-def test_three_warnings_of_a_limited_length_are_said_and_the_rest_counted(offered) -> None:
+def test_three_warnings_of_a_limited_length_are_said_and_the_rest_counted(offered) -> None:  # noqa: F811  # the fixture of test_repair_stages, taken by its name
     _project_dir, run_root, attempt_id = offered
     prepare_stage(run_root, "tc-to-autotest:repair")
 
