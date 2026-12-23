@@ -119,15 +119,23 @@ def counted_labels(text: str) -> list[tuple[int, str]]:
 
 def label_counts(documents: Mapping[str, str], project: Path) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
     """``(plain, with the marked)``, each path → the distinct labels of a plain document (OpenSpec paths are no case), ``{}`` where they are fewer than LABELS_MIN; both ``{}`` for a project
-    with ``requirements.id_pattern``.  The refusal of a marker counts the first — a table of error codes looks like labels — a warning the second, with those of ``marked_labels``."""
+    with ``requirements.id_pattern``.  The refusal of a marker counts the first — a table of error codes looks like labels — a warning the second, with those of ``marked_labels``: of
+    the series of letters of the plain numbers only (error codes and versions have their own), all of them where the plain numbers have no letters; a plain number of another document is a reference."""
     if _project_id_pattern(project) is not None:
         return {}, {}
-    counts = []
-    for read in (counted_labels, lambda text: sorted([*counted_labels(text), *marked_labels(text)])):
-        found = {path: list(dict.fromkeys(label for _line, label in read(text))) for path, text in _plain_documents(documents).items()}
-        found = {path: labels for path, labels in found.items() if labels}
-        counts.append(found if sum(len(labels) for labels in found.values()) >= LABELS_MIN else {})
-    return counts[0], counts[1]
+    texts = _plain_documents(documents)
+    plain = {path: counted_labels(text) for path, text in texts.items()}
+    known = {label for found in plain.values() for _line, label in found}
+    letters = {match.group() for label in known if (match := _NAME.match(label))}
+    every = {path: sorted([*plain[path], *((line, label) for line, label in marked_labels(text) if label not in known and (not letters or _NAME.match(label).group() in letters))])
+             for path, text in texts.items()}
+    return _enough(plain), _enough(every)
+
+
+def _enough(found: Mapping[str, list[tuple[int, str]]]) -> dict[str, list[str]]:
+    """path → the distinct labels of ``(line, label)``; ``{}`` where all the documents together have fewer than LABELS_MIN."""
+    rows = {path: list(dict.fromkeys(label for _line, label in labels)) for path, labels in found.items() if labels}
+    return rows if sum(map(len, rows.values())) >= LABELS_MIN else {}
 
 
 def document_label_counts(documents: dict[str, str], project: Path) -> dict[str, list[str]]:
@@ -349,17 +357,26 @@ def _ranges(numbers: list[int], shown: int = 12) -> str:
 
 def marked_labels(text: str) -> list[tuple[int, str]]:
     """``(line, label)`` of the labels the plain reading (``counted_labels``) does not see and the model takes for requirements all the same: in the first cell of a table row, in bold,
-    in a quote, before a no-break space.  A label alone of its letters is a name (``UTF-8``, ``MP3``), not a numbering; so is one of small letters (``int64``)."""
+    in a quote, before a no-break space.  A number the plain reading has is a reference to it there (a table of traceability), not another label.  A label alone of its letters is a
+    name (``UTF-8``, ``MP3``), not a numbering; so is one of small letters (``int64``)."""
     plain = counted_labels(text)
-    taken = {line for line, _label in plain}
+    known = {label for _line, label in plain}
     ends = [match.start() for match in re.finditer("\n", text)]
     found = []
     for match in _MARKED.finditer(text):
         line, mark = bisect.bisect_left(ends, match.start()) + 1, match.group()
-        if line not in taken and _NAME.match(match.group(1)).group().isupper() and ("|" in mark or "**" in mark or "__" in mark or mark.lstrip().startswith(">") or text[match.end():match.end() + 1] == "\xa0"):
+        if match.group(1) not in known and _NAME.match(match.group(1)).group().isupper() and ("|" in mark or "**" in mark or "__" in mark or mark.lstrip().startswith(">") or text[match.end():match.end() + 1] == "\xa0"):
             found.append((line, match.group(1)))
     series = Counter(match.group() for label in {label for _line, label in [*plain, *found]} if (match := _NAME.match(label)))
     return [(line, label) for line, label in found if series[_NAME.match(label).group()] > 1]
+
+
+def _series(found: list[tuple[int, str]]) -> str:
+    """«E-01…E-08, V1…V2»: the labels of ``(line, label)``, a range for each series of letters."""
+    rows: dict[str, dict[str, None]] = {}
+    for _line, label in found:
+        rows.setdefault(_NAME.match(label).group(), {})[label] = None
+    return ", ".join(f"{labels[0]}…{labels[-1]}" if len(labels) > 1 else labels[0] for labels in map(list, rows.values()))
 
 
 def _plain_documents(documents: Mapping[str, str]) -> dict[str, str]:
@@ -376,8 +393,8 @@ def numbering_view(documents: Mapping[str, str], project: Path) -> str | None:
     marked = {path: rows_ for path, text in _plain_documents(documents).items() if (rows_ := marked_labels(text))}
     for path in sorted({*found, *marked}):
         hidden = marked.get(path, [])
-        apart = (f"строки {_ranges([line for line, _label in hidden])} — номера в таблице, жирным или с неразрывным пробелом ({hidden[0][1]}…{hidden[-1][1]}): это тоже требования"
-                 if hidden else "")
+        apart = (f"строки {_ranges([line for line, _label in hidden])} — номера в таблице, жирным или с неразрывным пробелом ({_series(hidden)}): "
+                 "строка, которая задаёт поведение, — требование; коды ошибок, версии и ссылки на требования — нет") if hidden else ""
         if path not in found:
             rows.append(f"- {path}: {apart}")
             continue
