@@ -7,10 +7,12 @@ from pathlib import Path
 import pytest
 
 from tests import test_profile_flows as flows
+from tests import test_rework_stage as rework
 from tests.helpers_project import junction
 from tests.test_collection_postman import _at, _case, _doc, _from, _out, _step
 from tests.test_pack_profile import copy_profile
-from tools import confined_output, run_report
+from tools import collection_file, confined_output, run_report
+from tools import orchestrate_test_case_revision as revision
 from tools.collection_file import collection, file_name, lines
 from tools.collection_postman import ONLY_STAND, WARNING, build, render
 
@@ -123,6 +125,13 @@ def test_a_choice_of_cases_does_not_touch_the_collection_and_the_line_says_so() 
     assert "выбор" not in "\n".join(lines(found))
 
 
+def test_the_report_tells_the_collection_apart_from_the_applied_choice() -> None:
+    found = {"file": "a.postman.json", "requests": 1, "steps": 1, "deletes": 0, "ready_deletes": 0, "delete_cases": [], "scheme": False}
+    applied = {"collection": found, "zephyr_file": {"choice": {"state": "applied"}}}
+    assert "выбор кейсов на неё не действует" in run_report._collection_bullets(applied)[-1]
+    assert "выбор" not in "\n".join(run_report._collection_bullets({"collection": found, "zephyr_file": {}}))
+
+
 # ---- a run ------------------------------------------------------------------------------------------------------------------------------------
 
 
@@ -141,6 +150,17 @@ def test_the_accepted_set_of_a_run_has_its_collection_and_the_report_names_it(pa
     flows._status(pack, run["project"], run["run_root"].name, "closure", "finish")
     report = run_report.write_report(run["project"], run["run_root"].name)
     assert f"published/{found.name}" in (run["run_root"] / "report.md").read_text(encoding="utf-8"), report
+
+
+def test_a_set_published_after_a_rework_gets_its_collection_and_the_line_of_a_partial_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    made: list[dict] = []
+    run, _said = rework._reviewed(tmp_path, monkeypatch)
+    monkeypatch.setattr(revision, "collection", lambda _project, _root, _published, document: made.append(document) or {})
+    rework._closed(run, capsys)
+    assert [document["revision"] for document in made] == [2]
+    monkeypatch.setattr(collection_file, "collection", lambda *_arguments: {"share": [1, 9]})
+    run_report.write_report(run["run_root"].parent.parent, run["run_root"].name)
+    assert "запрос есть у 1 шага из 9" in (run["run_root"] / "report.md").read_text(encoding="utf-8")
 
 
 # ---- the agent does not run it -----------------------------------------------------------------------------------------------------------------
