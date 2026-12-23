@@ -13,13 +13,13 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal, Mapping, Sequence
 
-from tools.canonical_document import CanonicalDocumentError, awaiting_rows, canonical_bytes, document_sha256, require_valid_canonical_document
+from tools.canonical_document import CanonicalDocumentError, awaiting_rows, canonical_bytes, dispute_words, document_sha256, require_valid_canonical_document
 from tools.digests import json_digest
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.output_guard import project_relative_text, run_output_directory
 from tools.publish_test_case_bundle import Receipt, partial_context, planned_receipt, publish_bundle, rejected_cases, status_payloads, verify_bundle
 from tools.revision_selection import (DEFAULT_REJECT_SHARE, DEFAULT_REWORK_ROUNDS, REWORK_REVIEW_STAGE, REWORK_STAGE, SelectionError, candidate_rows, check_rework,
-                                      finding_code, review_outcome, reviewer_verdict_is_bound, rework_final, select_effective_document, validate_review_decision)
+                                      disputes, finding_code, review_outcome, reviewer_verdict_is_bound, rework_final, select_effective_document, validate_review_decision)
 from tools.review_edits import reviewer_successor
 from tools.schema_validation import classify_version, schema_diagnostics
 from tools.pilot_state import closure_cached as _closure_cached
@@ -588,6 +588,8 @@ def acceptance_summary(run_root: Path, attempt_id: str, answer: Mapping[str, Any
         summary["awaiting"] = waiting
     if report.get("verdict") != "ТРЕБУЕТ ДОРАБОТКИ":
         return summary
+    disputed = disputes(candidate, _plain(report))  # a dispute of the reviewer with a question of the generator: it takes nothing out, the person is told of it
+    _mark_disputes(summary, disputed, texts)
     share = reject_share(run_root, attempt_id)
     outcome = review_outcome(candidate, _plain(report), verify(run_root, attempt_id) or (), share)
     if (ledger["authoritative_verdict"] == VERDICT_ACCEPTED) != (outcome["kind"] != "REWORK"):
@@ -601,6 +603,7 @@ def acceptance_summary(run_root: Path, attempt_id: str, answer: Mapping[str, Any
             summary["rework"] = {"state": state, "sent": len(outcome["rejected"]), "accepted": len(final["accepted_after"]) if final else 0, "accepted_first": total - outcome["removed"], "over_share": outcome["removed"] * 100 > summary["share_set"] * total,
                                  **({"ignored": final["ignored"], "independent": rework_independent(run_root, attempt_id)} if final else {})}
         if final:
+            _mark_disputes(summary, [*disputed, *disputes(candidate, rework_round_data(run_root, attempt_id)["report2"])], texts)  # the rework review may dispute too
             left = len(final["rejected"]) + len(final["with_group"])
             summary.update(accepted=len(final["effective"]["test_cases"]), removed=left, rejected_with_group=len(final["with_group"]))
             if final["kind"] == "ALL":  # every case came back: a whole set, no file of the rejected
@@ -616,6 +619,18 @@ def acceptance_summary(run_root: Path, attempt_id: str, answer: Mapping[str, Any
                        rejected_cases=[{"case_id": row["case_id"], "label": row["label"], "with_group": row["with_group"], "codes": codes([row])} for row in partial["rejected"]],
                        files={"csv": f"{name}.zephyr-scale.csv", "set": f"{name}.html, .md", "rejected": f"{name}.REJECTED-CASES.html, .md"})
     return summary
+
+
+def _mark_disputes(summary: dict[str, Any], found: Sequence[Mapping[str, Any]], texts: bool) -> None:
+    """``disputes``: how many findings of the reviewer dispute a requirement left without a case; its row says so, and with *texts* carries the words (never in ``report.json``)."""
+    if not found:
+        return
+    summary["disputes"] = len(found)
+    for row in summary.get("awaiting") or []:
+        if said := [finding for finding in found if row["requirement"] in finding["related_ids"]]:
+            row["disputed"] = True
+            if texts:
+                row["said"] = dispute_words(said)
 
 
 def rework_rounds(run_root: Path, attempt_id: str) -> int:

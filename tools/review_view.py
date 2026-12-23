@@ -695,7 +695,7 @@ def _without_case_lines(document: Mapping[str, Any], questions: Sequence[Mapping
     texts = {row["requirement_id"]: row["text"] for row in document["requirements"]}
     lines_of = {row["source_requirement_id"]: row["text"] for row in document["source_requirements"]}
     lines = ["## Требования без кейса", "",
-             "Генератор спросил аналитика и кейс не написал. Проверь по строке документа, задан ли исход: задан — это замечание «исход в документе задан».", ""]
+             "Генератор спросил аналитика и кейс не написал. Проверь по строке документа, задан ли исход: задан — это замечание «исход в документе задан»: в related_ids только CREQ- отсюда, без кейсов; такое замечание набор не возвращает, его увидит человек.", ""]
     for requirement_id in waiting:
         lines.append(f"- {requirement_id}: {texts.get(requirement_id, '')}")
         lines += [f"  - Вопрос генератора: {escape_inline(shown_words(one_line(row['question'])))}" for row in questions if row.get("requirement_ids") == [requirement_id]]

@@ -8,9 +8,9 @@ import json
 import re
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
-from tools.canonical_document import canonical_bytes, document_sha256
+from tools.canonical_document import WITHOUT_CASE, canonical_bytes, document_sha256
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.schema_validation import diagnostic as _diagnostic
 
@@ -362,7 +362,7 @@ def candidate_rows(document: dict[str, Any]) -> list[dict[str, str]]:
 
 def coverage_gaps(document: dict[str, Any]) -> list[str]:
     """The requirements of a subtraction successor that no case covers - computed, never stored (r1 was fully covered but for those asked about, which are no gap of the review)."""
-    from tools.canonical_document import WITHOUT_CASE, uncovered_requirements
+    from tools.canonical_document import uncovered_requirements
 
     asked = set(document.get(WITHOUT_CASE) or ())
     return [identifier for index in uncovered_requirements(document["requirements"], document["test_cases"]) if (identifier := document["requirements"][index]["requirement_id"]) not in asked]
@@ -382,13 +382,23 @@ def case_owners(document: dict[str, Any]) -> dict[str, str]:
     return owners
 
 
+def disputes(candidate: dict[str, Any], report: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The blocking findings that name requirements of ``requirements_without_case`` and nothing else, no case in their ids, words or evidence: the reviewer says the document
+    does set the outcome the generator asked about.  Such a requirement is already said to be uncovered, so it takes no case out and does not reject the set; the person is told."""
+    from tools.review_canaries import FOR_NOTE, named_cases
+
+    listed, owners = set(candidate.get(WITHOUT_CASE) or ()), case_owners(candidate)
+    return [finding for finding in report.get("findings") or [] if finding.get("severity") == "BLOCKING" and (related := finding.get("related_ids"))
+            and set(related) <= listed and not named_cases(finding, owners, FOR_NOTE)]
+
+
 def _blocking_named(candidate: dict[str, Any], report: dict[str, Any], canaries: Sequence[Any]) -> list[tuple[dict[str, Any], set[str]]]:
     """Every blocking finding that counts with the cases it names (none: a requirement or a step of no case) — a finding on a control error is no one's."""
     from tools.review_canaries import FOR_REFUSAL, canary_finding, named_cases
 
-    owners, found = case_owners(candidate), []
+    owners, found, disputed = case_owners(candidate), [], disputes(candidate, report)
     for finding in report.get("findings") or []:
-        if finding.get("severity") != "BLOCKING":
+        if finding.get("severity") != "BLOCKING" or finding in disputed:
             continue
         named = {owners[item] for item in finding.get("related_ids") or [] if item in owners}
         if not canary_finding(canaries, finding, named_cases(finding, owners, FOR_REFUSAL)):  # a TC- the document does not know is named too: a doubt is no control error's
@@ -580,8 +590,8 @@ def _second_round(report: dict[str, Any], r3: dict[str, Any], reworked: set[str]
     rejects them all; one that names only other cases is ``ignored`` (what the first round accepted the second cannot reject)."""
     if report.get("verdict") == "ПРИНЯТО":
         return set(), {}, 0
-    owners, rejected, said, ignored = case_owners(r3), set(), {}, 0
-    blocking = [finding for finding in report.get("findings") or [] if finding.get("severity") == "BLOCKING"]
+    owners, rejected, said, ignored, disputed = case_owners(r3), set(), {}, 0, disputes(r3, report)
+    blocking = [finding for finding in report.get("findings") or [] if finding.get("severity") == "BLOCKING" and finding not in disputed]
     for finding in blocking:
         related = [item for item in finding.get("related_ids") or [] if item in owners]
         named = {owners[item] for item in related} & reworked
@@ -591,7 +601,7 @@ def _second_round(report: dict[str, Any], r3: dict[str, Any], reworked: set[str]
         for case_id in named or reworked:
             said.setdefault(case_id, []).append(finding)
         rejected |= named or reworked
-    return (rejected, said, ignored) if blocking else (set(reworked), {}, 0)  # sent back with nothing that blocks: no case passes
+    return (rejected, said, ignored) if blocking or disputed else (set(reworked), {}, 0)  # sent back with nothing that blocks: no case passes
 
 
 def rework_final(candidate: dict[str, Any], outcome: dict[str, Any], answer: Any, report: dict[str, Any], successor: Any = None) -> dict[str, Any]:

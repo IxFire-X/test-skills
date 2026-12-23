@@ -130,10 +130,21 @@ def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, An
             chosen = None if not found else case_selection.words(found)
         names = [" ".join(row.get("Name", "").split()).casefold() for row in csv.DictReader(io.StringIO(bytes(data).removeprefix(_BOM).decode("utf-8"), newline=""))]  # the column of the file that is assembled
         return {**fact, "csv": data, "titles": [" ".join(str(case["title"]).split()).casefold() for case in document["test_cases"]], "names": names,
-                **(_numbers(root, attempt) if numbers else {}), **_uncovered(document), **({"chosen": chosen} if chosen else {})}
+                **(_numbers(root, attempt) if numbers else {}), **_uncovered(document, _disputed(root, attempt) if document.get("requirements_without_case") else set()), **({"chosen": chosen} if chosen else {})}
 
 
-def _uncovered(document: Mapping[str, Any]) -> dict[str, Any]:
+def _disputed(root: Path, attempt_id: str) -> set[str]:
+    """The requirements left without a case that the reviewer disputes; none where the review of the run cannot be read."""
+    from tools import review_canaries
+    from tools.orchestrate_test_case_revision import acceptance_summary
+
+    with contextlib.suppress(KeyError, OSError, TypeError, ValueError):
+        rows = (acceptance_summary(root, attempt_id, review_canaries.recorded_answer(root, attempt_id)) or {}).get("awaiting") or []
+        return {row["requirement"] for row in rows if row.get("disputed")}
+    return set()
+
+
+def _uncovered(document: Mapping[str, Any], disputed: set[str] = frozenset()) -> dict[str, Any]:
     """The requirements of the accepted set with no case (the rule of «Пробелы покрытия»), each by its id and its number in the document («4.3.4»), never its text."""
     from tools.canonical_document import WITHOUT_CASE, awaiting_rows, section_number
     from tools.revision_selection import coverage_gaps
@@ -143,7 +154,7 @@ def _uncovered(document: Mapping[str, Any]) -> dict[str, Any]:
     gaps = [{"requirement": sid, "number": section_number(texts.get(sid, ""))}
             for row in document["source_to_canonical_mappings"] if (sid := row["source_requirement_id"]) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}", sid)
             and gone.intersection(row["canonical_requirement_ids"]) and bare.issuperset(row["canonical_requirement_ids"])]
-    return {**({"uncovered": gaps} if gaps else {}), **({"awaiting": waiting} if (waiting := awaiting_rows(document)) else {})}
+    return {**({"uncovered": gaps} if gaps else {}), **({"awaiting": waiting} if (waiting := [{**row, **({"disputed": True} if row["requirement"] in disputed else {})} for row in awaiting_rows(document)]) else {})}
 
 
 def _named_by(project: Path, rel: str, text: str, runs: Sequence[Mapping[str, Any]]) -> list[Any]:
@@ -367,7 +378,7 @@ def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> di
 
 def _without_case(runs: Sequence[Mapping[str, Any]]) -> dict[str, str]:
     """``without_case``: the requirements of the runs with no case — the ones the accepted set lacks, then the ones that wait for the analyst — each by its number, its run and why."""
-    said = [(f"п. {gap['number']} " if gap["number"] else "") + f"({gap['requirement']}, прогон {number} — {why})"
+    said = [(f"п. {gap['number']} " if gap["number"] else "") + f"({gap['requirement']}, прогон {number} — {why}{', ревьюер спорит' if gap.get('disputed') else ''})"
             for key, why in (("uncovered", "нет принятого кейса"), ("awaiting", "ждёт ответа аналитика")) for number, row in enumerate(runs, 1) for gap in row.get(key) or ()]
     return {"without_case": "без кейса: " + "; ".join(said)} if said else {}
 

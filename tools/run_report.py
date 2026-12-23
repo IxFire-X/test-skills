@@ -389,7 +389,7 @@ def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict
     """
     from tools import pilot_state as pilot, review_canaries
     from tools.model_inputs import read_model_stage_artifact  # the owner of the reader: the facade is not reached for more often (test_pilot_state_refs)
-    from tools.revision_selection import case_owners
+    from tools.revision_selection import case_owners, disputes
 
     root = Path(run_root)
     empty: dict[str, Any] = {"count": 0, "path": None, "items": [], "texts": []}
@@ -429,6 +429,7 @@ def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict
         effective, known, owners = None, set(), {}  # no effective document yet: no ID is confirmed, all are counted as dropped
     controls = list(canaries)  # the twins too: a note on the place of a harmless rewording is no question about the case
     read = {str(item) for row in first_rows for item in row.get("related_ids") or [] if str(item).startswith("TC-")}  # the cases the review named: the removed ones among them
+    disputed = [] if effective is None else disputes(effective, {"findings": rows})  # a dispute with a question of the generator sends no case back and silences no note
     shown: list[tuple[Mapping[str, Any], str | None]] = []  # a note and its group: the first review's notes of a set that cases went back from, the rework review's, or none
     automation = None  # the answer of the automation the last review of it read, once read: the second review's plan and the IDs of the notes
     if first is not None:
@@ -436,12 +437,12 @@ def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict
             before = [] if effective is None or not first_rows else _live_notes(first_rows, controls, owners, _changed_cases(root, attempt_id, effective, state), read)
         else:  # the second review of the automation reads what changed: of the places it did not read the first review speaks
             before, automation = _first_notes_after_a_short_second_review(root, attempt_id, state, first_rows, first_publication, effective, owners, known, (first["seq"], responses[-1]["seq"]))
-        after = [] if any(row.get("severity") == "BLOCKING" for row in rows) else [row for row in rows if row.get("severity") in _NOTE_SEVERITIES]  # a blocking finding of the rework silences its own notes
+        after = [] if any(row.get("severity") == "BLOCKING" and row not in disputed for row in rows) else [row for row in rows if row.get("severity") in _NOTE_SEVERITIES]  # a blocking finding of the rework silences its own notes
         shown = [*((row, "kept") for row in before), *((row, "rework") for row in after)]
         sources = [first_publication if before else None, publication if after else None]
     else:
         own = _own_by_canaries(canaries, rows, owners)
-        if any(row.get("severity") == "BLOCKING" and not own[id(row)] for row in rows):
+        if any(row.get("severity") == "BLOCKING" and not own[id(row)] and row not in disputed for row in rows):
             if review != "cases" or effective is None:
                 return empty  # the review sent real cases back: the set is not accepted as it stands
             shown = [(row, "kept") for row in _live_notes(rows, controls, owners, _changed_cases(root, attempt_id, effective, state), read)]  # a partial set: the cases kept as they were read
@@ -1681,6 +1682,9 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
             acceptance = {**acceptance, "restored": [{"row": row["row"], "key": _identifier(row["key"]), "codes": row["codes"]} for row in acceptance["restored"]]}
         if answer is not None:
             codeword = review_canaries.codeword_state(root, attempt_id, answer)
+        spoken = {row["requirement"]: row.pop("said") for row in (acceptance or {}).get("awaiting") or [] if "said" in row}  # the reviewer's words: not in report.json
+        if handed is not None and spoken:
+            handed["disputed_words"] = spoken
     if handed is not None:  # what the page of the acceptance takes from here, so that it does not read the journal for them again: the accepted set (none for a candidate), the answer of the review
         handed.update(document=document if canon_basis is None else None, unreadable=effective_unreadable, answer=answer)
     reviewed_from = next((str(call.get("reused_from") or "")[:8] for call in calls if call.get("stage") == "tc-reviewer:canonical" and call.get("by") == "reuse"), None)
@@ -2086,9 +2090,9 @@ def _named(report: Mapping[str, Any]) -> tuple[Mapping[str, str], Mapping[str, A
     return (facts.get("said") or {}).get("SREQ-") or {}, scope if scope and facts.get("said") else None
 
 
-def _names_said(whole: Sequence[str], part: Sequence[str]) -> str:
-    """The requirements of one group: those left out whole (five at most) and «часть № n» for those left out in part."""
-    items = ", ".join(whole[:5]) + (f" и ещё {len(whole) - 5}" if len(whole) > 5 else "")
+def _names_said(whole: Sequence[str], part: Sequence[str], every: bool = False) -> str:
+    """The requirements of one group: those left out whole (five at most; all of them with *every*) and «часть № n» for those left out in part."""
+    items = ", ".join(whole if every else whole[:5]) + (f" и ещё {len(whole) - 5}" if len(whole) > 5 and not every else "")
     tail = ("часть " if len(part) == 1 else "части ") + ", ".join(part) if part else ""
     return f"{items} и {tail}" if items and tail else items or tail
 
@@ -2107,14 +2111,14 @@ def _scope_headline(report: Mapping[str, Any]) -> list[str]:
     if scope is None:
         total = (report.get("counts") or {}).get("requirements")
         if not cut or not isinstance(total, int):
-            return [_awaiting_line(waiting), ""] if waiting else []
+            return [_awaiting_line(waiting), *_dispute_lines(report), ""] if waiting else []
         by_words: dict[str, list[str]] = {}
         for item in cut:
             by_words.setdefault(mark_said(marks.get(item) or "", origins.get(item), many=True), []).append(item)
         said = "; ".join(f"{', '.join(items[:5]) + (f' и ещё {len(items) - 5}' if len(items) > 5 else '')} вынесено — {words}" for words, items in by_words.items())
         reasons = "; ".join(dict.fromkeys(escape_inline(row["reason"]) for row in human if row.get("reason")))
         more = f"; ещё {len(human)} — " + ("по решению человека" if decided == HUMAN_DECIDED else decided + (f": {reasons}" if reasons else "")) if human else ""
-        asked = [_awaiting_line(waiting)] if waiting else []
+        asked = [_awaiting_line(waiting), *_dispute_lines(report)] if waiting else []
         return [*asked, f"Охват {total - len(cut) - len(human)} из {total} записей разметки: {said}{more}.", ""]
     if not (scope["without"] or scope["part"]):
         return []
@@ -2126,8 +2130,21 @@ def _scope_headline(report: Mapping[str, Any]) -> list[str]:
         found = part if name in scope["part"] and name not in scope["without"] else whole
         if name not in found:
             found.append(name)
-    said = "; ".join(f"{_names_said(whole, part)} — {words}" for words, (whole, part) in groups.items())
-    return [f"Кейсы есть у {scope['requirements'] - len(scope['without'])} из {scope['requirements']} требований документа. Без кейса: {said}.", ""]
+    said = "; ".join(f"{_names_said(whole, part, words.startswith(('ждёт', 'ждут')))} — {words}" for words, (whole, part) in groups.items())
+    return [f"Кейсы есть у {scope['requirements'] - len(scope['without'])} из {scope['requirements']} требований документа. Без кейса: {said}.", *_dispute_lines(report), ""]
+
+
+def _dispute_lines(report: Mapping[str, Any]) -> list[str]:
+    """For each requirement left without a case that the reviewer disputes: his words beside it (cleaned by ``dispute_words``, a model's text — escaped), and what to do."""
+    from tools.canonical_document import awaiting_said
+    from tools.case_projections import escape_inline
+
+    words = report.get("disputed_words") or {}
+    lines = [f"Ревьюер считает, что по {awaiting_said([row])} исход в документе задан: «{escape_inline(words[row['requirement']])}»."
+             for row in (report.get("acceptance") or {}).get("awaiting") or [] if row.get("disputed") and row["requirement"] in words]
+    if lines:
+        lines.append("Что делать: ответьте на вопрос в документе или в файле ответов otvety.md и повторите прогон — требование снова получит генератор.")
+    return lines
 
 
 def _awaiting_line(rows: Sequence[Mapping[str, Any]]) -> str:
@@ -2874,7 +2891,7 @@ def _outputs(project: Path, run_id: str) -> tuple[dict[str, bytes], str | None, 
     outputs = {
         "report.json": json.dumps({**report, **({"calls": calls} if (calls := call_trace.summary(project, run_id)) else {})}, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8") + b"\n",  # calls: TRASSA_TRACE=1
         "report.md": render_markdown({**report, "requirements_file": (root / REQUIREMENTS_FILE).is_file(), "named_empty": named_report_lines(root, state), "analyst_other": other_questions(questions),
-                                      "analyst_file": questions != NO_QUESTIONS, "analyst_pairs": PAIRS_HEADING + "\n" in questions, "page": page, "said": said, "pictures": doc_pictures.report_line(pictures)}).encode("utf-8"),  # the count is for the text only
+                                      "analyst_file": questions != NO_QUESTIONS, "analyst_pairs": PAIRS_HEADING + "\n" in questions, "page": page, "said": said, "pictures": doc_pictures.report_line(pictures), "disputed_words": handed.get("disputed_words")}).encode("utf-8"),  # the count is for the text only
         "questions-for-analyst.md": questions.encode("utf-8"),
     }
     return outputs, page_name, page_data
@@ -2913,14 +2930,18 @@ def left_out(report: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], known
     return found
 
 
-def awaiting_left(report: Mapping[str, Any], document: Mapping[str, Any]) -> tuple[list[dict[str, Any]], Mapping[str, Any]]:
+def awaiting_left(report: Mapping[str, Any], document: Mapping[str, Any], spoken: Mapping[str, str] | None = None) -> tuple[list[dict[str, Any]], Mapping[str, Any]]:
     """For the page, which the code alone builds: the rows of the source requirements asked about, each with why it has no case, and the document without the ones all of whose
     canonical requirements wait — a part of a line that has cases stays and says beside them what is left."""
     waiting = {str(row["requirement"]) for row in (report.get("acceptance") or {}).get("awaiting") or []}
     if not waiting:
         return [], document
     mapped = {row["source_requirement_id"]: set(row["canonical_requirement_ids"]) for row in document["source_to_canonical_mappings"]}
-    rows = [{**row, "why": "ждёт ответа аналитика"} for row in document["source_requirements"] if mapped.get(row["source_requirement_id"], set()) & waiting]
+    rows = []
+    for row in document["source_requirements"]:
+        if asked := mapped.get(row["source_requirement_id"], set()) & waiting:  # beside it, what the reviewer says where he disputes the question
+            said = "; ".join(spoken[item] for item in sorted(asked) if item in (spoken or {}))
+            rows.append({**row, "why": "ждёт ответа аналитика" + (f"; ревьюер считает, что исход задан: «{said}» — ответьте в документе или в otvety.md и повторите прогон" if said else "")})
     whole = {row["source_requirement_id"] for row in rows if mapped[row["source_requirement_id"]] <= waiting}
     return rows, {**document, "source_requirements": [row for row in document["source_requirements"] if row["source_requirement_id"] not in whole]}
 
@@ -2956,7 +2977,7 @@ def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attemp
             except scope_pause.ScopeRefused:
                 return None, None, {"error": "SCOPE_UNREADABLE"}
             out = left_out(report, scope_pause.requirements_of(marker), known) if marker else []
-        asked_rows, paged = awaiting_left(report, document)
+        asked_rows, paged = awaiting_left(report, document, handed.get("disputed_words"))
         words, _accepted = _tests_said(report)
         facts = pult.build(report, paged, receipt_documents(root, str(attempt_id), state), shown_numbers(root, str(attempt_id), document, handed.get("answer")),
                            marker_notes(warnings, known | {str(row["source_requirement_id"]) for row in out}), asked, execution, automation, tied,

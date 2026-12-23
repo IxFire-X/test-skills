@@ -506,9 +506,19 @@ def awaiting_rows(document: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 
 def awaiting_said(rows: Sequence[Mapping[str, Any]]) -> str:
-    """The requirements of ``awaiting_rows`` as a person reads them: «п. 4.3» where the document numbers them, else the id; ten at most, then how many more."""
-    named = list(dict.fromkeys(f"п. {row['number']}" if row.get("number") else str(row["requirement"]) for row in rows))
-    return ", ".join(named[:10]) + (f" и ещё {len(named) - 10}" if len(named) > 10 else "")
+    """The requirements of ``awaiting_rows`` as a person reads them: «п. 4.3» where the document numbers them, else the id; every one of them by its name."""
+    return ", ".join(dict.fromkeys(f"п. {row['number']}" if row.get("number") else str(row["requirement"]) for row in rows))
+
+
+DISPUTE_WORDS = 300  # the length of the words of a reviewer beside one requirement
+
+
+def dispute_words(findings: Iterable[Mapping[str, Any]]) -> str:
+    """The words of the reviewer about one requirement as a person reads them: a model's text, so one visible line, no word the rule of the secrets reads as one, cut at ``DISPUTE_WORDS``."""
+    from tools.pause_text import one_line, shown_words  # up the layers only inside a function
+
+    said = "; ".join(shown_words(one_line(finding.get("message", ""))) for finding in findings)  # the rule reads the whole line, the cut comes after it
+    return said if len(said) <= DISPUTE_WORDS else said[:DISPUTE_WORDS - 1] + "…"
 
 
 def without_case_limit(source_requirements: int) -> int:
