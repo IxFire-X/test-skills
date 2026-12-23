@@ -603,7 +603,9 @@ def _finish_check(project: Path, root: Path, state: Mapping[str, Any], attempt_i
         raise HostStop("FINISH_FACT_UNDETERMINED", "проверка ещё не сделана: ответа её шага в прогоне нет",
                        _exact_fix("следующий шаг покажет python -m tools.run_pipeline status --project <project> --run <run_id>", project, root, attempt_id))
     hidden = check_run.restore_text(root, state, attempt_id)[1] if kind == "cases" else 0  # no «ready» without the file of the answer
-    said = " ".join([check_run.SAID, *([check_run.STALE] if check_run.stale(root, state, attempt_id) else []), *([check_page.HIDDEN_LINES.format(hidden)] if hidden else [])])
+    sorted_out = check_run.review(root, state, attempt_id) if kind == "cases" else None
+    said = " ".join([check_run.SAID, *([sorted_out["summary"], *sorted_out["notes"]] if sorted_out else []), *([check_run.STALE] if check_run.stale(root, state, attempt_id) else []),
+                     *([check_page.HIDDEN_LINES.format(hidden)] if hidden else [])])
     _print({"status": "ok", "stage": "finish", "run_id": root.name, "attempt_id": attempt_id, **check_run.close(root, attempt_id), "exit_code": 0,
             "policy_profile": PROFILE_CASES_ONLY, "human_summary": said, **report_next(project, root)})
     return 0

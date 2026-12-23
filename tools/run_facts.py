@@ -10,13 +10,13 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from tools import execution_gate
-from tools.check_run import ANSWER_FILE, OUTCOME, RESULT_FILE, SAID
+from tools.check_run import ANSWER_FILE, OUTCOME, RESULT_FILE, SAID, SECOND_FILE, second_pending
 from tools.fixes import envelope_human
 from tools.json_cli import jsonl_lines
 from tools.names import PROFILE_CASES_ONLY
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.run_journal import REPAIR_GENERATOR, REPAIR_REVIEWER, REPAIR_STAGES  # the stages after the result: the circle of the repair
-from tools.run_journal import CHECK_ANSWER_KIND, check_kind, is_checked
+from tools.run_journal import CHECK_ANSWER_KIND, CHECK_SECOND_KIND, check_kind, is_checked
 from tools.run_receipts import publication_in  # the receipts the journal publishes, from the file that owns them
 from tools.stages import (AUTOMATION, AUTOMATION_REVIEW, CHECK, CLOSURE, DRIFT, GENERATOR, HUMAN_RUN, MARKER, MATERIALIZE, REVIEW, REVIEW_ANSWER, SCAN,
                           answer_of)
@@ -541,7 +541,9 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
         except (OSError, KeyError, TypeError, ValueError):
             unreadable(path)
     if check == "cases" and (page := next((row for row in reversed(events) if row.get("kind") == CHECK_ANSWER_KIND), None)):
-        record(page["artifact_digest"], "check-answer", CLOSURE, ANSWER_FILE)
+        record(page["artifact_digest"], "check-answer", CHECK if second_pending(root, {"events": events}, attempt_id) else CLOSURE, ANSWER_FILE)
+    if check == "cases" and (second := next((row for row in reversed(events) if row.get("kind") == CHECK_SECOND_KIND), None)):
+        record(second["artifact_digest"], "check-second", CLOSURE, SECOND_FILE)
     assembly = next((row for row in reversed(events) if row["event_type"] == "CANDIDATE_PUBLISHED" and row.get("stage_instance_id") == "assembly"), None)
     if assembly:
         # The journal has the candidate digest, but its bundle path arrives with

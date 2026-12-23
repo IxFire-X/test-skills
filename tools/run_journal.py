@@ -61,7 +61,8 @@ SELF_KIND, LEFT_KIND, DECISION_KIND = "self-review-accepted", "left-before-revie
 # the publications that are no receipt of the attempt: the lists of the receipts of an attempt pass them by
 CHECK_KIND = "check-result"  # the closing of a check run (``scan --check``): a mark, never a terminal result — a check accepts nothing
 CHECK_ANSWER_KIND = "check-answer"  # the answer of the check step: a file of the run the closing needs, no receipt of an attempt
-MARK_KINDS = frozenset({LEDGER_KIND, REWORK_KIND, "review-canaries", SELF_KIND, LEFT_KIND, DECISION_KIND, CHECK_KIND, CHECK_ANSWER_KIND})
+CHECK_SECOND_KIND = "check-second"  # the verdicts of the second look at it, the same kind of file
+MARK_KINDS = frozenset({LEDGER_KIND, REWORK_KIND, "review-canaries", SELF_KIND, LEFT_KIND, DECISION_KIND, CHECK_KIND, CHECK_ANSWER_KIND, CHECK_SECOND_KIND})
 CHECK_STAGES = {"cases": (), "doc": ("context-marker:",)}  # the model stages a check run of each kind has
 _REWORK_STAGE = "tc-generator:rework-1"
 CANDIDATE_STAGES = ("tc-generator:", "tc-to-autotest:")  # a stage of these is answered by two events: the response and its candidate
@@ -623,7 +624,7 @@ def _refuse_outside_check(manifest: Mapping[str, Any], event_type: str, kind: st
     """One door for both sides: a check run gets no candidate, review, execution or terminal result, and an ordinary run never closes as a check."""
     check = check_kind(manifest)
     if check is None:
-        if kind in (CHECK_KIND, CHECK_ANSWER_KIND):
+        if kind in (CHECK_KIND, CHECK_ANSWER_KIND, CHECK_SECOND_KIND):
             raise ValueError(CHECK_RUN_STEP)
     elif (event_type in ("ATTEMPT_TERMINAL", "CANDIDATE_PUBLISHED", "EXECUTION_STARTED", "EXECUTION_UNKNOWN") or kind in (LEDGER_KIND, REWORK_KIND)
           or stage is not None and not stage.startswith(CHECK_STAGES.get(check, ()))):

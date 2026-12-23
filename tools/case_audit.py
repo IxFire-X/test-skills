@@ -47,7 +47,8 @@ def _sections(page: str) -> tuple[dict[int, list[str]], int]:
             continue
         if heading := _HEADING.fullmatch(line):
             number, title = heading.group(1), _plain(heading.group(2))
-            section = int(number) if number and 1 <= int(number) <= len(SECTIONS) else next((at for at, name in enumerate(SECTIONS, 1) if _plain(name) == title), None)
+            named = [at for at, name in enumerate(SECTIONS, 1) if len(title) >= 5 and (_plain(name).startswith(title) or title.startswith(_plain(name)))]
+            section = int(number) if number and 1 <= int(number) <= len(SECTIONS) else named[0] if len(named) == 1 else None
             item = None
             if section:
                 found.setdefault(section, [])
@@ -141,3 +142,20 @@ def windows(found: Mapping[str, Any], second: Mapping[str, Mapping[str, str]] | 
     main = [row for row in ranked[:MAIN] if not row["doubt"]]
     fold = ranked[len(main):len(main) + FOLD]
     return {"main": main, "fold": fold, "hidden": len(ranked) - len(main) - len(fold), "removed": removed, "total": len(rows)}
+
+
+def person(found: Mapping[str, Any], second: Mapping[str, Mapping[str, str]] | None) -> dict[str, Any]:
+    """What the person reads of a check: the two windows, the questions, the sentence of the counts and what else they must know — the one text of ``finish``,
+    the report and the page."""
+    view = windows(found, second)
+    empty = not view["total"] and not view["removed"] and not found["missing"]
+    summary = ("Замечаний не нашлось. Это не значит, что набор полон: проверка находит большинство дыр, не все." if empty else
+               f"Замечаний: {view['total']}, вопросов аналитику: {len(found['questions'])}" + (f"; второй взгляд снял ещё: {view['removed']}" if view["removed"] else "") + ".")
+    notes = ["Модель не написала разделы: «" + "», «".join(found["missing"]) + "» — замечаний по ним нет не потому, что всё хорошо."] if found["missing"] else []
+    notes += ["Замечания не перепроверены: свежего взгляда не было — отнеситесь к ним строже."] if view["total"] and second is None else []
+    notes += [f"{said}: {count} — {where}." for said, count, where in (
+        ("Кодом выброшено замечаний с несуществующим кейсом", found["unknown"], ""),
+        ("Ещё замечаний не показано (предел списка)", view["hidden"], "все они в check-answer.txt"),
+        ("Строк вне пунктов", found["other"], "они в check-answer.txt")) if count]
+    return {"main": view["main"], "fold": view["fold"], "questions": list(found["questions"]), "summary": summary, "notes": [note.replace(" — .", ".") for note in notes]}
+

@@ -87,7 +87,7 @@ def test_the_verdicts_reach_the_words_the_report_and_the_page(tmp_path: Path, mo
     root = _checked(tmp_path, monkeypatch, capsys, _page(FINDINGS))
     _second(root, capsys, VERDICTS)
     code, done = _command(capsys, "finish", root)
-    said = "Замечаний: 2, вопросов аналитику: 1; ещё 1 замечаний снял второй взгляд."
+    said = "Замечаний: 2, вопросов аналитику: 1; второй взгляд снял ещё: 1."
     assert code == 0 and said in done["human_summary"] and "перепроверены" not in done["human_summary"], done
     page, report = _reported(root, capsys)
     assert page["summary"] == said and said in report

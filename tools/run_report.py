@@ -2683,7 +2683,8 @@ def _largest_step_lines(totals: Mapping[str, Any]) -> list[str]:
 def _page_lines(report: Mapping[str, Any]) -> list[str]:
     page = report.get("page") or {}
     if "check" in page:
-        lines = ["Это прогон проверки: кейсов для Zephyr он не создаёт.", *([check_run.STALE] if page.get("stale") else []),
+        lines = ["Это прогон проверки: кейсов для Zephyr он не создаёт.", *([page["summary"], *page["notes"]] if "summary" in page else []),
+                 *([check_run.STALE] if page.get("stale") else []),
                  *([check_page.HIDDEN_LINES.format(page["hidden"])] if page.get("hidden") else [])]
         if "html" in page:
             lines.append(f"Страница проверки: {page['html']} — откройте в браузере. В ней тексты вашего документа: за пределы компании не отправляйте.")
@@ -3069,9 +3070,11 @@ def _check_page(root: Path, kind: str, attempt_id: str | None, state: Mapping[st
     said: dict[str, Any] = {"check": kind, **({"stale": True} if stale else {})}
     if kind != "cases" or not attempt_id or not check_run.answered(state, str(attempt_id), kind):
         return None, None, said
-    answer, hidden = check_run.restore_text(root, state, str(attempt_id))  # the file the report names is built again from what the journal binds
-    said.update({"answer": f".pilot-runs/{root.name}/{check_run.ANSWER_TEXT}", "html": f".pilot-runs/{root.name}/check.html", **({"hidden": hidden} if hidden else {})})
-    return "check.html", check_page.page(answer, check_run.STALE if stale else ""), said
+    hidden = check_run.restore_text(root, state, str(attempt_id))[1]  # the file the report names is built again from what the journal binds
+    view = check_run.review(root, state, str(attempt_id))
+    said.update({"answer": f".pilot-runs/{root.name}/{check_run.ANSWER_TEXT}", "html": f".pilot-runs/{root.name}/check.html", **({"hidden": hidden} if hidden else {}),
+                 "summary": view["summary"], "notes": view["notes"]})
+    return "check.html", check_page.page(view, check_run.STALE if stale else "", hidden), said
 
 
 def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attempt_id: str | None, state: Mapping[str, Any], unclear: Sequence[Mapping[str, Any]],

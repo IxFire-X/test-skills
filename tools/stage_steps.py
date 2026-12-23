@@ -15,7 +15,7 @@ from typing import Any, Callable, Mapping
 from tools import batch_assembly, carry, cases_import, check_run, confined_output, context_marker_parts, output_guard, pilot_state, run_journal, scope_pause, step_size
 from tools import stand as stand_rules
 from tools.context_marker_merge import with_requirements
-from tools.fixes import CLOSE_RUN_FIX, WINDOW_ABANDON, WINDOW_ABORT, refused_answer, reviewer_stage, abort_command, spent_abandon, spent_abort
+from tools.fixes import CLOSE_RUN_FIX, fix_for, WINDOW_ABANDON, WINDOW_ABORT, refused_answer, reviewer_stage, abort_command, spent_abandon, spent_abort
 from tools.json_cli import error_fields, last_answer_refusal, spent_stages
 from tools.model_inputs import ModelReuseMismatch, context_receipts, quote_sources
 from tools.model_steps import BAD_INVOCATION, ModelRequestInvalid, read_model_request, refuse_unchanged
@@ -738,6 +738,8 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
         _refuse_unready(stage, step)
         return _by_code(root, state, attempt_id, step)
     if "direct" in step:  # no request of a model: the step says what the answer needs and takes it itself
+        if step.get("fresh") and fresh_context is not True and not step["done"]:  # the second look at a check: the host states a fresh subagent, or does without
+            raise ValueError(f"CHECK_SECOND_NOT_FRESH: {stage} без --fresh-context yes; fix: {fix_for('CHECK_SECOND_NOT_FRESH')}")
         noted: Mapping[str, Any] = {}
         if reuse_from is not None and stage == "plan" and not step["done"]:  # the plan of the source repeated, or one that carries its cases
             _refuse_terminal(state, attempt_id)  # as the submit of the plan does

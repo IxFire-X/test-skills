@@ -10,9 +10,11 @@
 #list{max-width:1100px;margin:0 auto;padding:10px var(--side) 40px}
 #list section{margin-top:28px}
 #list h2{font:600 clamp(20px,1.65vw,28px)/1.2 var(--num);margin:0 0 10px;border-bottom:1px solid var(--hair);padding-bottom:6px}
-#list ul{margin:0;padding-left:1.2em}
+#list ul,#list ol{margin:0;padding-left:1.4em}
+#list summary{cursor:pointer;margin:7px 0}
+#list .mark{display:inline-block;margin-right:.6em;color:var(--mute)}
+#list .doubt{display:block;color:var(--mute)}
 #list li,#list p{margin:7px 0;max-width:80ch;overflow-wrap:anywhere}
-#list .empty{color:var(--mute)}
 .lead{grid-template-columns:minmax(0,1fr)}
 .note{background:var(--loud);color:var(--ink);border-radius:8px;padding:10px 14px}
 @media print{.hero{background:#fff;color:#000}}
@@ -25,22 +27,38 @@
 <script type="application/json" id="data">/*DATA*/</script>
 <script>
 "use strict";
-/* Ответ модели по разделам. Любой текст проекта и модели попадает на страницу как текст, разметкой не становится. */
+/* Замечания модели, разложенные кодом. Любой текст проекта и модели попадает на страницу как текст, разметкой не становится. */
 const D = JSON.parse(document.getElementById("data").textContent);
 const el = (tag, text, cls) => { const node = document.createElement(tag); if (text) node.textContent = text; if (cls) node.className = cls; return node; };
-document.getElementById("lead").append(el("h1", "Проверка набора"), ...(D.note ? [el("p", D.note, "note")] : []), el("p", D.said), ...(D.hidden ? [el("p", D.hidden)] : []), ...D.lead.map(line => el("p", line)));
-for (const section of D.sections) {
-  const box = document.createElement("section");
-  box.append(el("h2", section.title));
-  if (section.items.length) {
-    const list = document.createElement("ul");
-    list.append(...section.items.map(item => el("li", item)));
-    box.append(list);
-  }
-  box.append(...section.text.map(line => el("p", line)));
-  if (!section.items.length && !section.text.length) box.append(el("p", "Замечаний нет.", "empty"));
-  document.getElementById("list").append(box);
+document.getElementById("lead").append(el("h1", "Проверка набора"), ...(D.note ? [el("p", D.note, "note")] : []), el("p", D.summary), ...D.notes.map(line => el("p", line)),
+  el("p", D.said), ...(D.hidden ? [el("p", D.hidden)] : []));
+const list = rows => {
+  const node = document.createElement("ol");
+  node.append(...rows.map(row => {
+    const item = el("li");
+    item.append(el("span", row.label, "mark"), el("span", row.text), ...(row.doubt ? [el("span", "сомнительно: " + row.doubt, "doubt")] : []));
+    return item;
+  }));
+  return node;
+};
+const block = (title, ...parts) => {
+  const node = document.createElement("section");
+  node.append(el("h2", title), ...parts);
+  return node;
+};
+const blocks = [];
+if (D.main.length) blocks.push(block("Главное", list(D.main)));
+if (D.fold.length) {
+  const more = document.createElement("details");
+  more.append(el("summary", "Ещё замечаний: " + D.fold.length), list(D.fold));
+  blocks.push(block("Остальное", more));
 }
+if (D.questions.length) {
+  const questions = document.createElement("ul");
+  questions.append(...D.questions.map(line => el("li", line)));
+  blocks.push(block("Вопросы аналитику", questions));
+}
+document.getElementById("list").append(...blocks);
 </script>
 </body>
 </html>
