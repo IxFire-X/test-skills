@@ -220,3 +220,16 @@ def test_the_file_a_receipt_names_is_rebuilt_by_its_mode(tmp_path: Path, monkeyp
     built = build_bundle(document, PROFILE, mode_b=mode_b, setup_shown=True).csv_bytes
     assert ("Как подготовить" in built.decode("utf-8-sig")) is not mode_b
     assert orchestrate.published_csv_of(tmp_path, "attempt-1", document, receipt) == built
+
+
+def test_a_line_that_says_how_already_gets_no_second() -> None:  # a case that came back through a CSV (В11-У12, Ж31)
+    line = f"{LINE} Как подготовить: book: {BOOK}."
+    document = _document([_prepare(1, "book")], _capability("book", BOOK), lines=(line,))
+    assert _cell(document) == line
+
+
+def test_a_step_that_says_how_already_gets_no_second() -> None:
+    document = _counting("Подсчитать записи")
+    data = "user_id из шага. Как выполнить: count: подсчёт в хранилище."
+    document["test_cases"][1]["steps"][0]["test_data"] = data
+    assert _rows(document)[0]["Test Script (Step-by-Step) - Test Data"] == data

@@ -7,7 +7,7 @@ from tests.helpers_canon import grouped
 from tests.test_requirement_traceability import canonical_fixture
 from tools.case_projections import render_html_preview, render_markdown, render_zephyr_csv
 
-NOTE = "<метка прогона> — подставьте любое своё слово или дату: так данные разных прогонов не пересекутся."
+NOTE = "<метка прогона> — подставьте любое своё слово из букв, каждый раз новое: так данные разных прогонов не пересекутся."
 
 
 def _marked() -> dict:
