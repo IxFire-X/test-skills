@@ -49,8 +49,9 @@ def split_spec(raw: str) -> tuple[str, str | None]:
 
 def text_lines(text: str) -> list[str]:
     """The lines of a document as an editor numbers them and ``<path>:<line>`` cites them: only LF ends one, the CR of CRLF goes with it.  ``str.splitlines`` ends a line at U+2028,
-    U+2029, NEL, VT, FF and a lone CR too — a break no editor shows, and every number below it would move.  The one reading of the lines of a document."""
-    lines = text.split("\n")
+    U+2029, NEL, VT, FF and a lone CR too — a break no editor shows, and every number below it would move.  A text with no LF at all (the old Mac form) ends its lines at CR.
+    The one reading of the lines of a document."""
+    lines = text.split("\n" if "\n" in text else "\r")
     if lines[-1] == "":
         lines.pop()
     return [line.removesuffix("\r") for line in lines]
