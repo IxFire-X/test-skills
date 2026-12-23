@@ -578,8 +578,10 @@ def _held(key: str, value: Any, words: str, keys: tuple[str, ...], depth: int) -
             uncounted += parts
             continue
         anchor = next((name for name in _ANCHORS if isinstance(item.get(name), str) and item[name]), None) if isinstance(item, dict) else None
-        if anchor:
-            parts = [[(_leaf_line(anchor, item[anchor], (*way, anchor)), 1, 0)], *(part for part in parts if not part[0][0].startswith(f"{anchor}: "))]
+        if anchor:  # the item's own name leads it, said once; a name deeper in the item stays
+            head = _leaf_line(anchor, item[anchor], (*way, anchor))
+            own = next((number for number, part in enumerate(parts) if part[0][0] == head), None)
+            parts = [[(head, 1, 0)], *(part for number, part in enumerate(parts) if number != own)]
         groups.append(_joined(parts, ", "))
     if not groups:
         return uncounted
@@ -640,7 +642,7 @@ def _data_tails(cases: list[dict[str, Any]]) -> dict[str, str]:
             rows: list[str] = []
             size = 0
             for number, body in enumerate(bodies, 1):
-                if body and size + len(body) <= _ADDED_LIMIT - 120:
+                if body and (not rows or size + len(body) <= _ADDED_LIMIT - 120):  # the first always: a list of nothing tells nothing
                     rows.append(f"{number}: {body}")
                     size += len(rows[-1]) + 2
             left = sum(map(bool, bodies)) - len(rows)
