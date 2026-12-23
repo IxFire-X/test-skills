@@ -7,8 +7,8 @@ Only functions of values: the failed rows of the first run in, a document out; n
   expect (``setup``); a failure of a check is a finding and a failure of the project is the project's — never selected;
 * ``repair_input`` — the document the repairing model reads: the selected failures in groups (one type, one masked message, one place), each group with a few names, a short
   masked message, the place and the cases it belongs to; the warnings of the review; a note that all of it is data of the stand, not instructions;
-* ``verdict_rows`` — the answer of the repairer for every group of the set-up: who is right by the document, the test or the application — one row a group, with the case and a
-  quotation that stands in the text of a requirement of that case;
+* ``verdict_rows`` — the answer of the repairer for every group of the set-up: who is at fault by the document — the test, the application, the stand, or not to be told
+  (``SIDES``) — one row a group, with the case and, for the test and the application, a quotation that stands in the text of a requirement of that case;
 * ``review_rows`` — the reviewer's agreement with each of those rows;
 * ``checked_files`` — the guard over every file the repair changed (``tools.autotest_guard``) and what the person has to see."""
 from __future__ import annotations
@@ -28,6 +28,8 @@ REVIEWER_STAGE = "autotest-reviewer:repair"
 
 SCHEMA = "repair-input/v1"
 REPAIRABLE = ("test_code", "setup")
+QUOTED_SIDES = ("test", "application")  # the verdicts that stand on a quotation of a requirement; the other two have none to give
+NOT_THE_TESTS = ("application", "stand", "unclear")  # the verdicts after which the tests of the group are not changed
 MAX_MESSAGE = 500  # signs of the message of a failure that the model reads
 MAX_GROUP = 2048  # bytes of a group of the input
 MAX_INPUT = 32768  # bytes of the whole input
@@ -265,11 +267,15 @@ EMPTY_REPAIR_NOTE = "модель считает неправым приложе
 
 def repair_note(answer: Mapping[str, Any]) -> str:
     """The word of the status over an answer of the repairer that has no file to review: its files were set aside (``SET_ASIDE_NOTE``, and, where the model also called a group the
-    application's, that as the second sentence), or the model called the application wrong and changed nothing (``EMPTY_REPAIR_NOTE``)."""
-    if not answer.get("closed"):
+    application's, that as the second sentence), or the model called no test at fault and changed nothing: ``EMPTY_REPAIR_NOTE`` where every group is the application's, else
+    the count of the groups of each side."""
+    sides = [item.get("side") for item in answer.get("verdicts") or [] if isinstance(item, Mapping)]
+    if answer.get("closed"):
+        return SET_ASIDE_NOTE + (". Модель считает неправым приложение." if "application" in sides else "")
+    if not {"stand", "unclear"} & set(sides):
         return EMPTY_REPAIR_NOTE
-    blamed = any(isinstance(item, Mapping) and item.get("side") == "application" for item in answer.get("verdicts") or [])
-    return SET_ASIDE_NOTE + (". Модель считает неправым приложение." if blamed else "")
+    counted = ", ".join(f"{SIDE_WORDS[side]}: {sides.count(side)}" for side in NOT_THE_TESTS if side in sides)
+    return f"модель не назвала ни один тест виноватым — правки нет (групп: {counted}); второй моделью не проверено"
 
 
 def _plural(number: int, one: str, few: str, many: str) -> str:
@@ -436,7 +442,7 @@ def check_answer(document: Mapping[str, Any], groups: Sequence[Mapping[str, Any]
     if selected and not any(a != b for a, b in changed.values()):
         rows.append(_row("/artifacts/files", "REPAIR_NO_FILES", f"отобрано тестов для правки: {len(selected)}, а файлов с изменением нет"))
     if not selected and any(a != b for a, b in changed.values()):
-        rows.append(_row("/artifacts/files", "REPAIR_FILES_FOR_APPLICATION", "все группы названы приложением, а файлы с изменением есть: тесты таких групп не меняются, files — пустой список"))
+        rows.append(_row("/artifacts/files", "REPAIR_FILES_FOR_APPLICATION", "ни одна группа не названа ошибкой теста, а файлы с изменением есть: тесты таких групп не меняются, files — пустой список"))
     rows += [_guard_row(f"/artifacts/files/{places[path]}/content", path, rule, method, line, text) for path, rule, method, line, text in report["violations"] if path not in closed]
     return rows, {**report, "selected": selected, "closed": closed}
 
@@ -517,12 +523,13 @@ def _read_context(project: Path, root: Path, attempt_id: str) -> dict[str, Any]:
     executed = read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]
     automation = automation_artifact(root, state["events"])
     tables = automation_tables(automation)
-    groups = group_rows([row for row in executed["payload"].get("failed_methods") or [] if isinstance(row, Mapping)], names=tables["names"], cases=tables["cases"])
+    failed = [row for row in executed["payload"].get("failed_methods") or [] if isinstance(row, Mapping)]
+    groups = group_rows(failed, names=tables["names"], cases=tables["cases"])
     baseline = read_execution_baseline(project, root, root / "baselines" / (str(attempt["baseline_digest"]).removeprefix("sha256:") + ".json"))
     inventory = read_inventory_receipt(project, root, root / "inventories" / (str(baseline["inventory_digest"]).removeprefix("sha256:") + ".json"))
     requirements, case_texts = requirement_texts(read_effective_canonical(root, attempt_id)["document"])
     module = stand.module_stand(project, root, attempt)
-    return {"document": document, "groups": groups, "tables": tables, "requirements": requirements, "case_texts": case_texts, "main_types": java_classes(inventory)[0],
+    return {"document": document, "rows": failed, "groups": groups, "tables": tables, "requirements": requirements, "case_texts": case_texts, "main_types": java_classes(inventory)[0],
             "stand_env": module["service_url_env"] if module else None,
             "before": {row["path"]: (row["file_id"], row["content"]) for row in automation["artifacts"]["generated_files"]}}
 
@@ -625,7 +632,7 @@ def open_review(root: Path, attempt_id: str, model_id: str | None, invocation_id
             "answer_slot": str(slot(root, REVIEWER_STAGE))}
 
 
-SIDE_WORDS = {"test": "тест", "application": "приложение"}
+SIDE_WORDS = {"test": "тест", "application": "приложение", "stand": "стенд", "unclear": "по требованиям не определить"}
 MAX_DIFF = 12000  # signs of the diff of one file that the reviewer reads: a repair with a longer one is refused — the reviewer is not asked to accept what it is not shown
 MAX_FILE = 262144  # bytes of a test file a repair hands in
 
@@ -640,14 +647,15 @@ def diff_of(before: str, after: str) -> str:
 
 def verdict_lines(document: Mapping[str, Any], verdicts: Mapping[str, Mapping[str, Any]]) -> list[str]:
     """The part of the view of the reviewer that says who the repairer called wrong: every group of the input it gave a verdict on — a set-up group has one always, a group of the code
-    of a test when the repairer called it the application's — with the quotation and the reason; the reviewer agrees or not with each."""
+    of a test when the repairer did not call it the test's — with the reason and, where the verdict has one, the quotation; the reviewer agrees or not with each."""
     lines = ["## Кто прав: тест или приложение"]
     for group in document.get("groups", ()):
         verdict = verdicts.get(group["group"])
         if verdict is None:
             continue
         lines.append(f"- {group['group']} ({CAUSE_WORDS[group['class']]}{', ответ сервера ' + str(group['answer_code']) if group.get('answer_code') else ''}; тестов: {group['count']}): "
-                     f"правщик — {SIDE_WORDS.get(verdict.get('side'), '?')}; кейс {verdict.get('case_id')}; цитата «{verdict.get('quote')}»; причина: {verdict.get('reason')}")
+                     f"правщик — {SIDE_WORDS.get(verdict.get('side'), '?')}; кейс {verdict.get('case_id')}; "
+                     + (f"цитата «{verdict['quote']}»; " if verdict.get("quote") else "") + f"причина: {verdict.get('reason')}")
     if len(lines) == 1:
         lines.append("- вердиктов нет")
     return lines
@@ -784,12 +792,16 @@ def report_facts(project: Path, root: Path, attempt_id: str) -> dict[str, Any] |
         group = groups[verdict["group"]]
         own = [text for text in context["requirements"].get(str(verdict.get("case_id")), ()) if _norm(str(verdict.get("quote"))) in _norm(text)]
         heard = said.get(str(verdict["group"]))
-        found.append({"group": verdict["group"], "side": verdict.get("side"), "case_id": verdict.get("case_id"), "quote": verdict.get("quote"), "count": group["count"],
+        found.append({"group": verdict["group"], "side": verdict.get("side"), "case_id": verdict.get("case_id"), "quote": verdict.get("quote"), "reason": str(verdict.get("reason") or ""), "count": group["count"],
                       "class": group["class"], "answer_code": group.get("answer_code"), "of": "requirement" if own else "case",
                       "unchanged": _group_untouched(context, int(str(verdict["group"]).removeprefix("G")) - 1, given),
                       "reviewer": None if heard is None else {"agree": heard.get("agree"), "reason": str(heard.get("reason") or "")}})
     shared = _shared_helpers(context, answer, given)
-    return {"state": state, "warnings": warnings, "verdicts": found, "files": [str(item.get("path")) for item in answer.get("files") or [] if isinstance(item, Mapping)], "shared": shared,
+    document = context["document"]
+    judged = {row["group"] for row in found}
+    unjudged = [{"group": name, "count": group["count"], "cases": list(group["cases"])} for name, group in groups.items() if name not in judged] if answer else []  # groups of the code of a test
+    omitted = max(0, document["selected_count"] - sum(group["count"] for group in groups.values())) if document["groups_omitted"] else 0  # tests of the groups the input does not hold
+    return {"state": state, "warnings": warnings, "verdicts": found, "unjudged": unjudged, "rest": rest_kinds(context["rows"]), "omitted": omitted, "files": [str(item.get("path")) for item in answer.get("files") or [] if isinstance(item, Mapping)], "shared": shared,
             "closed": [{"path": path, "helpers": helpers, "groups": _closed_groups(context, path), "outside": path in (answer.get("outside") or ())}
                        for path, helpers in (answer.get("closed") or {}).items()],
             "self": _self_review(root, attempt_id)}
@@ -871,11 +883,11 @@ def _norm(text: str) -> str:
 def verdict_rows(document: Mapping[str, Any], verdicts: Any, requirements: Mapping[str, Sequence[str]], *, case_texts: Mapping[str, str] | None = None) -> list[dict[str, str]]:
     """The rows of refusal of the verdicts of the repairer; empty when they are good.
 
-    One verdict ``{group, side, case_id, quote, reason}`` for each set-up group of *document*, none more, none twice: ``side`` is ``test`` or ``application``; ``case_id`` is a case
-    of the group; ``quote`` stands, with spaces and case ignored, in the text of one of the requirements of that case (*requirements*: case → their texts) — and only where the
+    One verdict ``{group, side, case_id, quote, reason}`` for each set-up group of *document*, none more, none twice: ``side`` is one of the four (the schema holds them); ``case_id``
+    is a case of the group.  A verdict of the stand or «not to be told» needs no quotation and one given with it is not read.  For the test and the application ``quote`` stands, with spaces and case ignored, in the text of one of the requirements of that case (*requirements*: case → their texts) — and only where the
     requirement of the case has no text of its own, in the text of the case (*case_texts*), which the person is told."""
     required = {group["group"] for group in setup_groups(document)}
-    groups = {group["group"]: group for group in document.get("groups", ())}  # a group of the code of a test may be called the application's too (it is then left alone)
+    groups = {group["group"]: group for group in document.get("groups", ())}  # a group of the code of a test may be called not the test's too (it is then left alone)
     rows: list[dict[str, str]] = []
     if not isinstance(verdicts, list):
         return [_row("/verdicts", "REPAIR_VERDICT_MISSING", "ответ без списка verdicts: нужна строка «кто прав» на каждую группу подготовки")] if required else []
@@ -895,7 +907,9 @@ def verdict_rows(document: Mapping[str, Any], verdicts: Any, requirements: Mappi
             rows.append(_row(f"{at}/case_id", "REPAIR_VERDICT_CASE", f"case_id — один из кейсов группы {group}: {', '.join(groups[group].get('cases', ())) or 'у группы кейсов нет'}"))
             continue
         quote, reason = verdict.get("quote"), verdict.get("reason")
-        if not isinstance(quote, str) or not quote.strip() or len(quote) > MAX_QUOTE:
+        if verdict.get("side") not in QUOTED_SIDES:
+            pass
+        elif not isinstance(quote, str) or not quote.strip() or len(quote) > MAX_QUOTE:
             rows.append(_row(f"{at}/quote", "REPAIR_VERDICT_QUOTE", f"quote — дословная цитата требования, не длиннее {MAX_QUOTE} знаков"))
         else:
             texts = list(requirements.get(verdict["case_id"], ()))
@@ -942,18 +956,23 @@ def allowed_setup(setup: frozenset[str], setup_cases: Mapping[str, Collection[st
     return frozenset(name for name in setup if set(setup_cases.get(name, ())) & chosen)
 
 
+def _left_alone(verdicts: Sequence[Any]) -> set[Any]:
+    """The groups the repairer does not call the test's (``NOT_THE_TESTS``)."""
+    return {verdict.get("group") for verdict in verdicts if isinstance(verdict, Mapping) and verdict.get("side") in NOT_THE_TESTS}
+
+
 def chosen_cases(groups: Sequence[Mapping[str, Any]], verdicts: Sequence[Any], shown: int) -> frozenset[str]:
-    """The cases of the groups the repair may change: those of the groups of the input less the groups the repairer calls the application's."""
-    application = {verdict.get("group") for verdict in verdicts if isinstance(verdict, Mapping) and verdict.get("side") == "application"}
-    return frozenset(case for number, group in enumerate(groups[:shown], 1) if f"G{number}" not in application for case in group["cases"])
+    """The cases of the groups the repair may change: those of the groups of the input less the groups the repairer does not call the test's."""
+    alone = _left_alone(verdicts)
+    return frozenset(case for number, group in enumerate(groups[:shown], 1) if f"G{number}" not in alone for case in group["cases"])
 
 
 def selected_after_verdicts(groups: Sequence[Mapping[str, Any]], verdicts: Sequence[Mapping[str, Any]], shown: int) -> list[str]:
-    """The tests the repair may change: those of the groups of the input (*groups* of ``group_rows``; *shown*: how many of them the input holds), less every set-up group the
-    repairer calls the application's — a change in them is a change of a test that, by the repairer's own word, did not fail by its fault.  A set-up group the input does not hold
-    has no verdict and is not repaired."""
-    application = {verdict.get("group") for verdict in verdicts if isinstance(verdict, Mapping) and verdict.get("side") == "application"}
-    return [name for number, group in enumerate(groups[:shown], 1) if f"G{number}" not in application for name in group["tests"]]
+    """The tests the repair may change: those of the groups of the input (*groups* of ``group_rows``; *shown*: how many of them the input holds), less every group the repairer
+    does not call the test's — a change in them is a change of a test that, by the repairer's own word, did not fail by its fault.  A set-up group the input does not hold has no
+    verdict and is not repaired."""
+    alone = _left_alone(verdicts)
+    return [name for number, group in enumerate(groups[:shown], 1) if f"G{number}" not in alone for name in group["tests"]]
 
 
 def checked_files(files: Mapping[str, tuple[bytes, bytes]], *, selected: frozenset[str], setup: frozenset[str], main_types: frozenset[str],

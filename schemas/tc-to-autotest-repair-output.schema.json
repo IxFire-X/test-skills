@@ -38,7 +38,6 @@
               "group",
               "side",
               "case_id",
-              "quote",
               "reason"
             ],
             "properties": {
@@ -49,7 +48,9 @@
               "side": {
                 "enum": [
                   "test",
-                  "application"
+                  "application",
+                  "stand",
+                  "unclear"
                 ]
               },
               "case_id": {

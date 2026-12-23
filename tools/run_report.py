@@ -1065,40 +1065,75 @@ def _repair_facts(project: Path, root: Path, attempt_id: str | None, events: Seq
 
 WARNINGS_SHOWN = 3  # the warnings of the repairer the report names; the rest is counted
 WARNING_CHARS = 500  # a warning longer than this is cut in the report
+REASON_CHARS = 300  # the reason of a verdict and of the second model: what the schemas and the checks of the answers hold them to
+_SIDE_SAID = {"application": "виновато приложение", "test": "виноват тест", "stand": "виноват стенд", "unclear": "по требованиям не определить"}
+_REST_SAID = (("check", "проверка"), ("project", "код проекта"), ("unclear", "по трассе не определить"), ("stand", "стенд не ответил"), ("other", "другого вида"))
+
+
+def _model_words(text: str, limit: int) -> str:
+    """Words of a model as the person is shown them: no invisible signs, one line, cut at *limit*, plain text in Markdown."""
+    from tools.case_projections import escape_inline
+
+    (visible,) = execution_gate.from_mode_b("repair_circle", "visible")
+    line = " ".join(visible(text).split())
+    return escape_inline(line if len(line) <= limit else line[:limit - 1] + "…")
+
+
+def _group_lines(found: Mapping[str, Any]) -> list[str]:
+    """A line for every group of the input of the repair: who is at fault by the repairer's word, its reason, what the second model said of it — the quotation only where that model
+    agreed (the code checked that the words are in the requirements, not that they speak of this failure) — and, under them, one line of the failures the repair does not judge."""
+    from tools.case_projections import escape_inline
+    from tools.publish_test_case_bundle import plural  # the word of a number, as the other lines of the report have it
+
+    state = found.get("state") or {}
+    second = "Ревью в той же сессии (SELF)" if found.get("self") is True else "Вторая модель"  # one session is not a second opinion, and is not called one
+    unheard = "ответа нет" if state.get("reviewer") == "спросили" else "не проверяла"
+
+    def head(row: Mapping[str, Any], code: str = "") -> str:
+        return f"> - {row['group']} — {row['count']} {plural(row['count'], 'тест', 'теста', 'тестов')}{code}"
+
+    lines = []
+    for verdict in found.get("verdicts") or []:
+        heard = verdict.get("reviewer")
+        if not heard:
+            answered = unheard
+        elif heard.get("agree") is True:
+            answered = "согласна"
+            if verdict.get("quote"):
+                source = "требования" if verdict.get("of") == "requirement" else "текста кейса (у требования своего текста нет)"
+                answered += f"; цитата {source}: «{_model_words(str(verdict['quote']), REASON_CHARS)}»"
+        else:
+            answered = f"не согласна: {_model_words(str(heard.get('reason') or ''), REASON_CHARS).rstrip(' .')}"
+        reason = _model_words(str(verdict.get("reason") or ""), REASON_CHARS).rstrip(" .")
+        code = f" (ответ сервера {verdict['answer_code']})" if verdict.get("answer_code") else ""
+        changed = "" if verdict.get("side") == "test" or verdict.get("unchanged") else " Файл с тестами этой группы в правке изменён (тесты этой группы менять не полагалось)."
+        lines.append(f"{head(verdict, code)}, кейс {escape_inline(str(verdict['case_id']))}: {_SIDE_SAID.get(verdict.get('side'), '?')}" + (f" — {reason}" if reason else "")
+                     + f". {second}: {answered}.{changed}")
+    for group in found.get("unjudged") or []:  # a group of the code of a test the repairer gave no verdict on: it is mended as the test's
+        cases = ", ".join(group.get("cases") or [])
+        lines.append(head(group) + (f", кейс {escape_inline(cases)}" if cases else "") + ": ошибка в коде самого теста — чинится без вердикта «кто прав».")
+    if not lines:
+        return []
+    rest = [f"{words} — {found['rest'][kind]}" for kind, words in _REST_SAID if (found.get("rest") or {}).get(kind)]
+    rest += [f"не вошли во вход починки — {found['omitted']}"] if found.get("omitted") else []
+    return ["> Разбор упавших (слова модели, не проверка):", *lines, ">", *([f"> Остальные падения ({', '.join(rest)}) разбор не судит: они в «Находках».", ">"] if rest else [])]
 
 
 def _repair_lines(report: Mapping[str, Any]) -> list[str]:
-    """The lines of the repair in the report: what the model decided is told as its word — who it called wrong with the quotation it gave and whether the quotation is of the
-    requirement or of the case — and what the second model said of each group and of the change; the words «не менялись» only where the bytes say so."""
-    from tools.case_projections import escape_inline  # a quotation of the model goes into the report as plain text
-    from tools.publish_test_case_bundle import plural  # the word of a number, as the other lines of the report have it
+    """The lines of the repair in the report: what the model decided is told as its word (``_group_lines``), then what the repairer wrote for the person, the change offered and its
+    review, the helpers and the files the change reaches."""
+    from tools.case_projections import escape_inline  # a word of the model goes into the report as plain text
 
     found = report.get("repair")
     if not found:
         return []
     state = found.get("state") or {}
-    asked = {"не просили": "и вторая модель его не проверяла", "спросили": "ответа второй модели нет"}.get(str(state.get("reviewer")), "вторая модель этой группы не видела")
-    lines = []
-    for verdict in [row for row in found.get("verdicts") or [] if row.get("side") == "application"][:3]:
-        said = f"ответ сервера {verdict['answer_code']}, " if verdict.get("answer_code") else ""
-        source = "требования" if verdict.get("of") == "requirement" else "текста кейса (у требования своего текста нет)"
-        heard = verdict.get("reviewer")
-        second = ("вторая модель согласна" if heard.get("agree") is True else f"вторая модель не согласна: {escape_inline(str(heard.get('reason')))}") if heard else asked
-        kept = "Тесты этой группы не менялись" if verdict.get("unchanged") else "Файл с тестами этой группы в правке изменён (тесты группы, названной приложением, менять не полагалось)"
-        if heard and heard.get("agree") is True:  # the quotation is shown only where the second model held it against the failed request and agreed
-            quoted = f"цитата {source}: «{escape_inline(str(verdict['quote']))}»"
-        else:  # the code checked that the words are in the requirements, not that they speak of this failure: a quotation nobody confirmed is not put before the person
-            quoted = "цитату вторая модель не подтвердила" if heard else "смысл цитаты не проверялся"
-        lines.append(f"> Починка: модель сочла неправым приложение, а не тест — {verdict['count']} {plural(verdict['count'], 'тест', 'теста', 'тестов')} ({said}группа {verdict['group']}), "
-                     f"кейс {escape_inline(str(verdict['case_id']))}, {quoted}. {kept}; это вывод модели, а не проверка; {second}.")
+    lines = _group_lines(found)
     warned = found.get("warnings") or []
-    for text in warned[:WARNINGS_SHOWN]:  # what the repairer wrote for the person (a decision that is his, a doubt): the person is not told only the line above
-        lines.append(f"> Починка: замечание правщика: {escape_inline(text if len(text) <= WARNING_CHARS else text[:WARNING_CHARS - 1] + '…')}")
+    for text in warned[:WARNINGS_SHOWN]:  # what the repairer wrote for the person (a decision that is his, a doubt): the person is not told only the lines above
+        lines.append(f"> Починка: замечание правщика (слова модели): {_model_words(str(text), WARNING_CHARS)}")
     if len(warned) > WARNINGS_SHOWN:
         lines.append(f"> Починка: ещё замечаний правщика: {len(warned) - WARNINGS_SHOWN}.")
-    for verdict in [row for row in found.get("verdicts") or [] if row.get("side") == "test" and (row.get("reviewer") or {}).get("agree") is False][:3]:
-        lines.append(f"> Починка: вторая модель не согласна, что группа {verdict['group']} ({verdict['count']} {plural(verdict['count'], 'тест', 'теста', 'тестов')}) — вина теста: "
-                     f"{escape_inline(str(verdict['reviewer'].get('reason')))}.")
     if found.get("files"):
         review = (f"ревью: {state['verdict']}" if state.get("verdict") else {"не просили": "ревью не запрашивали", "спросили": "ревью запрошено, ответа нет"}.get(str(state.get("reviewer")), "ревью: ответ без решения"))
         lines.append(f"> Починка: правка предложена в файлах — {len(found['files'])}; в проект она не записана; {review}.")
@@ -1118,6 +1153,8 @@ def _repair_lines(report: Mapping[str, Any]) -> list[str]:
         lines.append(f"> Починка: правщик запрошен, ответа, который можно принять, нет{said}; правка не предложена, тесты не менялись.")
     if found.get("self") is True:
         lines.append("> Ревью починки сделано в той же сессии (SELF): результат не называется независимым.")
+    while lines and lines[-1] == ">":
+        lines.pop()
     return [*lines, ""] if lines else []
 
 

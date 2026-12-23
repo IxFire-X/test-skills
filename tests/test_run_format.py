@@ -146,7 +146,7 @@ def test_scan_names_an_earlier_run_with_a_linked_folder(tmp_path: Path, folder: 
 
 # the schemas that are of no file of a run (the pack, the project's settings); the digest of all the others under the number of the format
 NOT_OF_A_RUN = {"pipeline", "release-manifest", "skillsrc", "skillsrc-init-output", "project-discovery-output"}
-HELD = {2: "sha256:7e372a17ae38eb60d5f60418a9fd70d63ad86ca3b885ea8167d7c0e262f6de05"}
+HELD = {2: "sha256:5f29b70eae997474ea360c4e7d65001601a2eb75509e2c5275037aaa2cab65e6"}
 
 
 def test_a_changed_schema_of_a_run_asks_for_its_format() -> None:
