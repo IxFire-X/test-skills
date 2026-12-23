@@ -174,6 +174,12 @@ def test_the_page_counts_by_the_rules_of_its_core_and_done_asks_with_no_answer_o
     assert [rule for rule in rules if rule + "(" not in screen] == [] and 'addEventListener("click", () => finish())' in screen
 
 
+def test_a_case_has_no_string_of_its_own_and_a_requirement_takes_out_its_cases_from_its_row() -> None:
+    text = TEMPLATE.read_text(encoding="utf-8")
+    case, row = (text[text.index("function " + name + "("):].split("\n}\n", 1)[0] for name in ("caseLine", "rowOf"))
+    assert ("string(" in case, "allOf(g, true)" in row, 'title: (some ? "Снять все "' in text) == (False, True, True)
+
+
 def test_the_question_before_the_line_starts_on_the_way_back() -> None:
     text = TEMPLATE.read_text(encoding="utf-8")
     question = text[text.index("Всё равно собрать строку?"):]  # the first button of a window gets the focus: Enter must not take the cases out

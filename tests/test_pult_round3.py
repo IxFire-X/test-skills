@@ -144,6 +144,22 @@ def test_the_column_of_the_code_says_that_it_is_read_where_the_tests_did_not_run
     assert "Что делает код — по чтению, тесты не запускались" in TEMPLATE
 
 
+# what a person sees first (23.12): a line per point, the rest opens; the warnings stay in sight
+def test_the_first_screen_keeps_the_reason_and_the_empty_fields_in_sight_and_opens_the_rest() -> None:
+    lead = TEMPLATE[TEMPLATE.index("const more = (node, name, text)"):TEMPLATE.index('"Скопировать вопросы"')]
+    seen = lead[lead.index("SETSAY,"):lead.index('"Как проверяли"')]
+    assert ("SETWHY" in seen, "OWN" in seen, "sown" in seen) == (True, False, False)
+    assert "fields.slice(0, cut)" in lead[:lead.index('"Что сделать"')]  # «файл не загрузится, если…» is a warning: it is not folded
+
+
+def test_a_name_that_starts_with_an_abbreviation_keeps_its_letters_in_the_list() -> None:
+    assert 'replace(/^[А-ЯЁA-Z](?![А-ЯЁA-Z])/, x => x.toLowerCase())' in TEMPLATE and "ask[0].ask[0].toLowerCase()" not in TEMPLATE
+
+
+def test_the_word_of_a_quiet_requirement_does_not_share_the_class_of_the_empty_list() -> None:
+    assert ('cls: "fine"}, "замечаний нет"' in TEMPLATE, len(re.findall(r"^\.none\{|\}\.none\{", TEMPLATE, re.M))) == (True, 1)
+
+
 def test_the_page_does_not_say_that_every_requirement_has_a_case_where_a_part_of_a_line_has_none() -> None:
     assert all("cut_part" in line for line in TEMPLATE.splitlines() if "и у каждого есть кейс" in line)
 

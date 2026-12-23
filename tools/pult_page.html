@@ -43,7 +43,7 @@ h1{margin:0;font:600 clamp(32px,3.75vw,72px)/1.04 var(--num);letter-spacing:-.01
 .two i{grid-row:1/3;font:700 16px/1 var(--text);display:grid;place-content:center;width:30px;height:30px;border-radius:50%;border:2px solid #fff;margin-top:1px}
 .two i.ok{background:#fff;color:var(--blue)}.two i.no{background:var(--coral);border-color:var(--coral);color:var(--ink)}
 .two b{font:600 clamp(20px,1.65vw,28px)/1.2 var(--num)}
-.two span{grid-column:2;font-size:15px;line-height:1.42}
+.two span,.two details{grid-column:2;font-size:15px;line-height:1.42}.two summary{width:max-content;margin-top:3px;cursor:pointer;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}.two summary:hover{text-decoration-thickness:2px}.two details p{margin:5px 0 0;font-size:15px}
 .link{text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}.link:hover{text-decoration-thickness:2px}
 .count{display:flex;gap:18px;align-items:flex-end;justify-content:flex-end}
 .count b{font:600 clamp(84px,9.4vw,168px)/.76 var(--num);letter-spacing:-.035em;font-variant-numeric:tabular-nums}
@@ -78,12 +78,12 @@ h1{margin:0;font:600 clamp(32px,3.75vw,72px)/1.04 var(--num);letter-spacing:-.01
 .loss{flex:none;border-radius:999px;padding:7px 16px;white-space:nowrap;color:var(--mute)}.loss.on{background:var(--loud);color:var(--ink);font-weight:600}
 .go{flex:none;background:var(--blue);color:#fff;border-radius:999px;padding:8px 22px;font-weight:600;white-space:nowrap}.go:hover{background:var(--blue-ink)}
 .heads{display:grid;grid-template-columns:var(--cols);gap:0 var(--gap);align-items:center;min-height:38px;font-size:14px;line-height:1.15;color:var(--mute)}.heads b{font:600 20px/1.2 var(--num);color:var(--ink)}
-.heads>:first-child{grid-column:1/4}.heads>:nth-child(2){text-align:center}.heads>:last-child{text-align:right}
+.heads small{margin-left:9px;font:400 14px/1.15 var(--text);color:var(--mute)}.heads>:first-child{grid-column:1/4}.heads>:nth-child(2){text-align:center}.heads>:last-child{text-align:right}
 .strip{margin:0;padding:10px var(--side);background:var(--loud);font-size:15px}
 
 /* строка: требование натянуто между документом и кодом */
 main{padding:14px 0 30px}
-.rq{scroll-margin-top:calc(var(--bar) + 8px)}
+.rq{scroll-margin-top:calc(var(--bar) + 8px)}.pick-on .rq{display:grid;grid-template-columns:minmax(0,1fr)}.pick-on .rq>.ln,.rq>.all{grid-area:1/1}.rq>.all{z-index:2;align-self:center;justify-self:end;margin:0 calc(var(--side) + 92px) 0 0;font-size:14.5px;line-height:1.3}
 .rq.first{margin-top:15px}.rq.first:first-child{margin-top:0}
 .ln{display:grid;grid-template-columns:var(--cols);gap:0 var(--gap);align-items:center;width:100%;min-height:var(--h);padding:0 var(--side);color:var(--mute);font-size:15.5px;line-height:1.3}
 .ln>*{grid-row:1;position:relative;z-index:1}.ln .p{grid-column:1}.ln .n{grid-column:2}.ln .t{grid-column:3}.ln .z{grid-column:4}.ln .r{grid-column:5}.ln .x{grid-column:6}
@@ -99,7 +99,7 @@ main{padding:14px 0 30px}
 .rq.ask:not(.div,.fail,.hole) .ln .r{color:var(--blue-ink)}.rq.ask .ln:not(.pairs) .t{color:var(--ink)}
 .rq.div .ln .t::after,.rq.fail .ln .t::after{background:#ffc4bb}
 .rq.hole .ln .r{color:var(--ink);font-weight:600}.rq.hole .ln .t::after{background:none}
-.tick{color:var(--blue);font-weight:700}.none{color:var(--soft-on);font-weight:400}.tp{font-weight:600;color:var(--ink)}.hot{font-weight:700}
+.tick{color:var(--blue);font-weight:700}.fine{color:var(--mute);font-weight:400}.tp{font-weight:600;color:var(--ink)}.hot{font-weight:700}
 .ln.pairs{align-items:start;padding-block:9px;color:var(--ink)}.ln.pairs>.p{align-self:start;margin:1px 0 -1.2em}.ln.pairs>.n{top:2px}.ln.pairs>.x{line-height:1.35;font-size:.92em}.ln.pairs .tp{grid-column:3/6}.ln.pairs .tp~.tp{margin-top:13px}
 .rq.div .ln.pairs .t,.rq.div .ln.pairs .r{display:block;font-weight:400;line-height:1.35}.ln.pairs .t::after{display:none}.ln.pairs .r,.ln.pairs .t{color:#5a5d78}.ln.pairs .t .hot{color:var(--ink)}.ln.pairs .r .hot{color:var(--coral-ink)}.rq.div .ln.pairs>.z{align-self:center;height:30px}
 .more-n{color:var(--coral-ink)}.q-n{color:var(--blue-ink)}
@@ -197,8 +197,7 @@ main{padding:14px 0 30px}
 .pick-on .rq .ln{color:var(--ink);padding-top:2px}.listed .rq{margin-top:12px}.listed .rq .ln .t{font-weight:600}.listed .rq .ln .t>span{white-space:normal}.listed .rq .ln .t::after{background:none}.listed .rq.first{margin-top:26px}.listed .rq:first-child{margin-top:0}
 .ci{display:grid;grid-template-columns:var(--cols);gap:0 var(--gap);align-items:center;min-height:30px;padding:0 var(--side);font-size:15.5px;line-height:1.3;scroll-margin-top:calc(var(--bar) + 40px)}.ci:hover{background:var(--soft)}
 .ci>.p{grid-column:1;grid-row:1;font:600 15.5px/1.2 var(--num)}.ci .pick{grid-column:2;grid-row:1;padding:0;justify-self:end;display:grid;place-content:center;width:34px;height:30px;margin-right:-8px}.ci .pick input{width:20px;height:20px}.ci .pick input::after{width:9px;height:5px;border-width:0 0 2.3px 2.3px}
-.ci .nm{grid-column:3;grid-row:1;display:grid;grid-template-columns:minmax(54px,max-content) minmax(0,1fr);column-gap:6px;align-items:baseline;line-height:1.3;padding:4px 0}.ci .nm b{font:600 14.5px/1.3 var(--num);color:var(--mute)}.ci .nm:hover span{color:var(--blue-ink);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
-.ci .z{grid-column:4;grid-row:1;height:26px}.ci .z::before,.ci .z::after{width:5px;height:5px;margin:-2.5px}.ci .z path{stroke-width:1.1}.ci.one .z path{stroke:var(--blue);stroke-width:2.6}.ci.one .z::before,.ci.one .z::after{width:9px;height:9px;margin:-4.5px}.ci.off .z::before,.ci.off .z::after{background:#fff;box-shadow:inset 0 0 0 1.3px #a5aacb}
+.ci .nm{grid-column:3/5;grid-row:1;display:grid;grid-template-columns:minmax(54px,max-content) minmax(0,1fr);column-gap:6px;align-items:baseline;line-height:1.3;padding:4px 0}.ci .nm b{font:600 14.5px/1.3 var(--num);color:var(--mute)}.ci .nm:hover span{color:var(--blue-ink);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
 .ci>.r{grid-column:5/7;grid-row:1;font-size:14.5px;color:var(--mute)}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--blue);margin:0 9px 1px 1px}.dots em{position:absolute;left:-99em}.ci .k>span{white-space:nowrap}.ci .k>.solo{font-size:14.5px;color:var(--ink);white-space:normal;padding:3px 0}.ci .solo::before{display:none}.ci .nm>span,.ln .t>span,.ln .r{overflow-wrap:anywhere}
 .ci.off .nm span{text-decoration:line-through;color:var(--mute)}.ci.extra.off .nm span{text-decoration:none;color:var(--ink)}.ci.extra .pick input{border-style:dashed}.ci.extra .pick input:checked{border-style:solid}.ci .shut{color:var(--blue-ink);font-weight:600;line-height:1.3;padding:4px 0}
 .ci .why{display:flex;flex-wrap:nowrap;gap:6px;align-items:center}.ci .why button{padding:0 11px;font-size:14px;line-height:22px}
@@ -249,7 +248,7 @@ dialog{border:0;padding:0}html:has(dialog[open]){overflow:hidden}
 #one-back,#one-next{padding:0 16px;margin:0 -16px}.walk .x{border:1.5px solid #6d73ad;border-radius:999px;padding:0 22px}
 .walk .where{display:grid;gap:8px;font-size:14.5px;color:#c5caf0}.seq{display:flex;gap:4px}.seq button{flex:1;min-width:3px;height:6px;border-radius:3px;background:#3b3f7c;position:relative}.seq button::after{content:"";position:absolute;inset:-10px 0}.seq .seen{background:var(--coral)}.seq .q.seen{background:#9aa6ff}.seq .here{background:#fff}
 
-#done{width:min(860px,calc(100vw - 24px));max-height:calc(100dvh - 32px);border-radius:18px;background:var(--field);color:#fff;box-shadow:inset 0 0 0 1px #34386f}.mini{--p:1;display:flex;gap:2px;height:38px;margin:0 0 38px}.mini .cord{height:38px}
+#done{scrollbar-color:#5a608f transparent;width:min(860px,calc(100vw - 24px));max-height:calc(100dvh - 32px);border-radius:18px;background:var(--field);color:#fff;box-shadow:inset 0 0 0 1px #34386f}.mini{--p:1;display:flex;gap:2px;height:38px;margin:0 0 38px}.mini .cord{height:38px}
 dialog::backdrop{background:rgba(6,7,26,.74)}#done :focus-visible{outline-color:#fff}
 .dl{padding:38px 46px 42px}.dl .big{margin:0;display:flex;gap:18px;align-items:flex-end;font:600 26px/1.12 var(--num)}.dl .big b{font:600 124px/.78 var(--num);letter-spacing:-.03em}
 .dl>p{margin:16px 0 0}.dl p+.acts{margin-top:16px}.dl ul+.acts{margin-top:18px}.gloss{background:var(--loud);color:var(--ink);border-radius:12px;padding:11px 18px}
@@ -263,8 +262,8 @@ dialog::backdrop{background:rgba(6,7,26,.74)}#done :focus-visible{outline-color:
   :root{--cols:60px minmax(0,1.1fr) minmax(170px,17vw) minmax(0,1.1fr) 76px;--gap:24px}
   .ln .p{display:none}.ln .n{grid-column:1}.ln .t{grid-column:2}.ln .z{grid-column:3}.ln .r{grid-column:4}.ln .x{grid-column:5}.rq.lost .ln::before{grid-column:3/-1}.heads>:first-child{grid-column:1/3}
   .cap{display:block;margin:46px var(--side) 12px;font:600 25px/1.2 var(--num)}.cap:first-child{margin-top:20px}.rq.first{margin-top:0}
-  .ln.pairs .tp{grid-column:2/5}.ci .pick{grid-column:1}.ci .nm{grid-column:2}.ci .z{grid-column:3}.ci>.r{grid-column:4/6}.ci .full{grid-column:2/-1}.near,.rest{margin-left:0;padding-left:calc(var(--side) + 46px + var(--gap))}.listed .rq.first{margin-top:12px}
-  .adding .ci>.p{grid-column:2;grid-row:1;margin-bottom:2px}.adding .ci .nm{grid-row:2}.adding .ci .pick,.adding .ci .z,.adding .ci>.r{grid-row:1/3}.adding .ci .full{grid-row:3}
+  .ln.pairs .tp{grid-column:2/5}.ci .pick{grid-column:1}.ci .nm{grid-column:2/4}.ci>.r{grid-column:4/6}.ci .full{grid-column:2/-1}.near,.rest{margin-left:0;padding-left:calc(var(--side) + 46px + var(--gap))}.listed .rq.first{margin-top:12px}
+  .adding .ci>.p{grid-column:2;grid-row:1;margin-bottom:2px}.adding .ci .nm{grid-row:2}.adding .ci .pick,.adding .ci>.r{grid-row:1/3}.adding .ci .full{grid-row:3}
   .pair{grid-template-columns:minmax(0,1fr) minmax(130px,17vw) minmax(0,1fr)}
 }
 @media (max-width:1190px){.pick-on .find{display:none}.pick-on .loss{margin-left:0}}
@@ -279,7 +278,7 @@ dialog::backdrop{background:rgba(6,7,26,.74)}#done :focus-visible{outline-color:
   main{padding-top:4px}
   .ln,.whole .ln{grid-template-columns:44px minmax(0,1fr) auto;gap:0 8px;padding-block:13px;border-top:1px solid var(--hair);align-items:start;font-size:16px}
   .dots .dot{display:none}.dots em{position:static;font-style:normal}.rail{display:none}:root{--strip:45px;--gut:0px!important}.tag{display:none}
-  .ci{grid-template-columns:44px minmax(0,1fr);gap:0 8px;padding-block:5px;font-size:16px}.ci .pick{grid-column:1;grid-row:1;justify-self:start;margin:-3px 0 0 -6px;width:40px;height:34px}.ci .pick input{width:23px;height:23px}.ci .nm{grid-column:2;grid-template-columns:minmax(54px,max-content) minmax(0,1fr)}.ci .z{display:none}.ci>.r{grid-column:2;grid-row:2;display:block;padding-left:54px}.ci>.why{display:flex;flex-wrap:wrap;padding:4px 0 6px 54px}.ci .full{grid-column:1/-1;grid-row:3}.adding .ci .pick{grid-row:1/3}.adding .ci>.r{grid-row:3}.adding .ci .full{grid-row:4}
+  .ci{grid-template-columns:44px minmax(0,1fr);gap:0 8px;padding-block:5px;font-size:16px}.ci .pick{grid-column:1;grid-row:1;justify-self:start;margin:-3px 0 0 -6px;width:40px;height:34px}.ci .pick input{width:23px;height:23px}.ci .nm{grid-column:2;grid-template-columns:minmax(54px,max-content) minmax(0,1fr)}.ci>.r{grid-column:2;grid-row:2;display:block;padding-left:54px}.ci>.why{display:flex;flex-wrap:wrap;padding:4px 0 6px 54px}.ci .full{grid-column:1/-1;grid-row:3}.adding .ci .pick{grid-row:1/3}.adding .ci>.r{grid-row:3}.adding .ci .full{grid-row:4}
   .near,.rest{padding-left:calc(var(--side) + 52px)}#snap{bottom:12px;padding:11px 12px}#snap .see{font-size:15px}
   .ln>*{grid-row:auto}.ln .n{grid-row:1;padding-top:3px}.ln .t{display:block;grid-column:2;grid-row:1}.ln .t::after{display:none}.ln .t>span{white-space:normal;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
   .ln .x{grid-column:3;grid-row:1;padding-top:2px}.ln .z{grid-column:2/4;height:30px;margin:8px 12px 2px 12px;align-self:auto}
@@ -377,7 +376,7 @@ const storeKey = (run, set, mark) => "vybor-" + run + "-" + set + (mark ? "-" + 
 const startMarks = (cases, named) => ({on: cases.map(c => [c.key, !c.extra && !(c.key in named)]), why: Object.entries(named).filter(pair => pair[1])});
 /* конец ядра выбора */
 const KEY = storeKey(D.run, D.set, D.chosen && D.chosen.mark), store = () => D.both ? sessionStorage : localStorage;  // показ каждый раз начинается с чистого набора
-/* где хранилище запрещено, файл для показа помнит отметки в имени вкладки: переход «Приёмка» ↔ «Выбор» их не теряет */
+/* где хранилище запрещено, файл для показа помнит отметки в имени вкладки: переход «Расхождения» ↔ «Выбор» их не теряет */
 const tab = {getItem: k => { try { return JSON.parse(window.name)[k] || null; } catch (e) { return null; } }, setItem: (k, v) => { let all = {}; if (D.both) try { all = JSON.parse(window.name) || {}; } catch (e) { /* имя вкладки пустое */ } window.name = JSON.stringify({...all, [k]: v}); }};  // у страницы пакета в имени вкладки только свой черновик
 const keep = () => { try { store().getItem(KEY); return store(); } catch (e) { if (D.both || D.pick) return tab; throw e; } };
 const $ = id => document.getElementById(id);
@@ -419,6 +418,7 @@ function clip(text, font, w, rows) {
   }
   return text;
 }
+const nearFile = text => text.replace(/(?:[\w.-]+\/){2,}(?=[\w.-]+\.\w+(?::\d+)?)/g, "");  // крупно — имя файла и строка; путь целиком — в вопросе для аналитика и в подсказке
 const coded = (text, raw) => text.startsWith("```") ? el("pre", {cls: "fence"}, text.replace(/^```\w*\n?|\n?```$/g, "")) : text.split("`").map((part, i, all) => i % 2 && i < all.length - 1 ? el("code", {}, part) : raw ? part : glue(part));  // raw: шаги кейса, как в документе кейсов, без склейки
 /* абзацы и списки документа; одиночный перенос строки — просто пробел */
 const blocks = text => text ? text.split(/(```[\s\S]*?```)/).flatMap(part => part.startsWith("```") ? [part] : lines(part)) : [];
@@ -444,7 +444,7 @@ const own = ownCase;
 /* требование: его код, состояния, кейсы */
 const shown = r => r.plain ? "№ " + r.code : r.code;
 const short = r => (r.name || r.lead).replaceAll("`", "").replace(/[.:;]$/, "");
-const GROUPS = D.requirements.map(r => ({...r, main: MAIN.filter(c => c.home === r.code), extra: EXTRA.filter(c => c.home === r.code),
+const GROUPS = D.requirements.map(r => ({...r, div: r.div.map(d => ({...d, topic: up(d.topic)})), main: MAIN.filter(c => c.home === r.code), extra: EXTRA.filter(c => c.home === r.code),
   shared: D.cases.filter(c => c.home !== r.code && own(c) && c.reqs.includes(r.code)), wide: MAIN.filter(c => !own(c) && c.reqs.includes(r.code))}));
 const groupOf = new Map(GROUPS.map(g => [g.code, g]));
 const WIDE = MAIN.filter(c => !own(c));
@@ -770,7 +770,7 @@ function rightText(g) {
   if (g.unsure || g.bad) return [proof(g).text, 1];
   if (!checks(g).length && !g.wide.length) return [g.cut ? "Кейса нет: " + g.cut : "Нет ни одного кейса", 1];
   if (g.cut_part) return ["Частично без кейса: " + g.cut_part, 2];
-  if (g.ask.length) return ["Спросить: " + g.ask[0].ask[0].toLowerCase() + g.ask[0].ask.slice(1), 1];
+  if (g.ask.length) return ["Спросить: " + g.ask[0].ask.replace(/^[А-ЯЁA-Z](?![А-ЯЁA-Z])/, x => x.toLowerCase()), 1];  // «POST …» остаётся как есть
   return g.stuck.length ? [STUCK_WORD(STUCK.get(g.stuck[0].key)[0]), 1] : null;
 }
 const KINDS = [["pos", "обычный"], ["edge", "граница"], ["neg", "отказ"]];
@@ -787,7 +787,7 @@ function kindCells(g) {
 let COL = null;
 function measure() {
   const t = el("span", {cls: "t"}, el("span", {}, "Текст")), r = el("span", {cls: "r"}, "Текст"), nm = el("button", {cls: "nm"}, el("b", {}, "ТК-000"), el("span", {}, "Текст"));
-  const probe = el("section", {cls: "rq div"}, el("button", {cls: "ln"}, el("span", {cls: "p"}), el("span", {cls: "n"}, "О00"), t, el("span", {cls: "z"}), r, el("span", {cls: "x"}, "0")), el("div", {cls: "ci"}, el("label", {cls: "pick"}), nm, el("span", {cls: "z"}), el("span", {cls: "r"}, "1")));
+  const probe = el("section", {cls: "rq div"}, el("button", {cls: "ln"}, el("span", {cls: "p"}), el("span", {cls: "n"}, "О00"), t, el("span", {cls: "z"}), r, el("span", {cls: "x"}, "0")), el("div", {cls: "ci"}, el("label", {cls: "pick"}), nm, el("span", {cls: "r"}, "1")));
   $("list").replaceChildren(probe);
   const font = (node, bold) => { const c = getComputedStyle(node); return (bold || c.fontWeight) + " " + c.fontSize + " " + c.fontFamily; };
   COL = {phone: innerWidth <= 860, t: t.clientWidth - 16, tf: font(t.firstChild), tb: font(t.firstChild, 600), r: r.clientWidth - 4, rf: font(r, 400), rb: font(r, 600), nm: nm.lastChild.clientWidth - 4, nf: font(nm.lastChild, 400)};
@@ -816,11 +816,11 @@ function lineOf(g, part, i) {
   return el("button", {type: "button", cls: "ln", "aria-expanded": String(is), title: wide ? name : short(g), style: "--i:" + (i || 0), on: {click: () => toggle(g.code)}},
     el("span", {cls: "p"}, part || ""), el("span", {cls: "n"}, wide ? "" : g.code), el("span", {cls: "t"}, el("span", {}, left)),
     stringOf(g, i),
-    PICK ? el("span", {cls: "r k"}, kindCells(g)) : el("span", {cls: "r" + (said ? "" : " calm"), title: said ? said[0] : null}, said ? right() : g.tested === "passed" ? el("span", {cls: "tick", "aria-label": "замечаний нет, автотест прошёл", title: "Автотест прошёл"}, "✓") : el("span", {cls: "none"}, "замечаний нет")),
+    PICK ? el("span", {cls: "r k"}, kindCells(g)) : el("span", {cls: "r" + (said ? "" : " calm"), title: said ? said[0] : null}, said ? right() : g.tested === "passed" ? el("span", {cls: "tick", "aria-label": "замечаний нет, автотест прошёл", title: "Автотест прошёл"}, "✓") : el("span", {cls: "fine"}, "замечаний нет")),
     el("span", {cls: "x"}, PICK ? g.main.length ? g.main.concat(g.extra).filter(on).length + "\u00a0из\u00a0" + g.main.length : "—" : tally(g)));
 }
 const kindWords = (c, solo) => { const names = KINDS.filter(([kind]) => c.kinds.includes(kind)).map(x => x[1]).join(" и "); return glue(names + (!solo ? "" : names.includes(" ") || solo.length > 1 || solo[0].code !== c.home ? ": " + soloText(c) : solo[0].kind === "edge" ? ", единственная" : ", единственный")); };
-/* выбор: кейс — своя нить под струной требования. Нить целая — берём, пунктир — сняли, толстая — держит проверку один */
+/* выбор: струна — у требования, у кейса — название целиком. Снятый зачёркнут, единственный подписан */
 function caseLine(c, first, plain) {
   const off = !on(c), open = state.open.has(c.key), solo = SOLO.get(c.key), closes = c.closes && c.closes.length ? glue(plain ? up(c.closes.join("; ")) : "закрывает пропуск: " + c.closes.join("; ")) : "";
   const turn = e => { set([c], e.target.checked); changed(c); };
@@ -828,7 +828,6 @@ function caseLine(c, first, plain) {
     first ? el("span", {cls: "p"}, first) : null,
     el("label", {cls: "pick", title: off ? "Взять в CSV" : "Снять"}, el("input", {type: "checkbox", checked: !off, "aria-label": c.id + " " + c.title, on: {change: turn}})),
     el("button", {cls: "nm", type: "button", "aria-expanded": String(open), title: c.title, on: {click: () => { open ? state.open.delete(c.key) : state.open.add(c.key); redraw(c); }}}, el("b", {}, c.id), el("span", {}, clip(glue(c.title), COL.nf, COL.nm, COL.phone || c.extra ? 4 : 2))),
-    string("calm", {cases: [c]}),
     off && !c.extra ? el("span", {cls: "r why", role: "group", "aria-label": "Почему сняли"}, el("span", {}, "Почему?"), WHY.map(w => el("button", {type: "button", "aria-pressed": String(state.why.get(c.key) === w), on: {click: () => { state.why.get(c.key) === w ? state.why.delete(c.key) : state.why.set(c.key, w); save(); redraw(c); }}}, w)))
       : c.extra && closes ? el("span", {cls: "r shut"}, closes)
         : el("span", {cls: "r k"}, solo ? el("span", {cls: "solo", style: "grid-column:" + (KINDS.findIndex(([kind]) => c.kinds.includes(kind)) + 1) + "/-1"}, el("i", {cls: "dot"}), kindWords(c, solo).replace(/^[а-я]+, /, "")) : KINDS.map(([kind, name]) => c.kinds.includes(kind) ? el("span", {cls: "dots", title: name}, el("i", {cls: "dot"}), el("em", {}, name)) : el("span", {cls: "nil"}))),
@@ -878,11 +877,11 @@ function openOf(g) {
   if (g === E2E) return el("div", {cls: "op"}, el("div", {cls: "under-it"}, el("div", {cls: "stick said"}, glue("Один кейс проходит через много требований сразу. Проверкой отдельного требования он не считается.")), el("div", {}, PICK ? null : WIDE.map(c => caseRow(c, redraw)))));
   if (PICK) return el("div", {cls: "op"}, el("div", {cls: "under-it"}, el("div", {}, saidOf(g)),
     el("div", {}, g.div.map(d => el("div", {cls: "flaw"}, el("i", {"aria-hidden": "true"}, "≠"), d.topic ? el("div", {}, el("b", {}, glue(d.topic)), el("br"), "По коду ", glue(d.code), el("small", {}, "По документу ", glue(d.doc))) : el("div", {}, coded(bare(d.code)), el("small", {}, "Так делает код. Документ ждёт: ", coded(d.doc))))), g.ask.map(q => el("div", {cls: "flaw a"}, el("i", {"aria-hidden": "true"}, "?"), el("div", {}, coded(up(q.ask))))),
-      g.main.length > 1 ? el("button", {cls: "link all", type: "button", on: {click: () => { set(g.main, !g.main.some(on)); changed(); }}}, g.main.some(on) ? "Снять все " + num(g.main.length, ...CASE) + " требования" : "Вернуть все " + num(g.main.length, ...CASE)) : g.main.length ? null : nearOf(g))));
+      g.main.length > 1 && innerWidth <= 860 ? allOf(g) : g.main.length ? null : nearOf(g))));
   return el("div", {cls: "op"},
     g.div.map((d, i) => pairOf(g, d, i === g.div.length - 1)),
     !g.div.length && g.fell.length ? pair([el("p", {cls: "who"}, "Документ говорит"), bigText(short(g), short(g).length > 105)], string("wave", {lobes: 5}), [el("p", {cls: "who"}, "Автотест"), bigText(proof(g).text, short(g).length > 105), el("div", {cls: "ev"}, ids(g.fell), el("p", {style: "margin-top:8px"}, "По чтению кода расхождений не названо: разберите, ошибся код или сам тест."))]) : null,
-    g.ask.map(q => pair([el("p", {cls: "who"}, "Документ не отвечает"), q.what ? el("p", {cls: "w s"}, coded(up(q.what))) : bigText(short(g), true)], string("calm", {cases: [0], ask: true}), [el("p", {cls: "who"}, "Спросить у аналитика"), bigText(q.ask)])),
+    g.ask.map(q => pair([el("p", {cls: "who"}, "Документ не отвечает"), q.what ? el("p", {cls: "w s", title: q.what}, coded(up(nearFile(q.what)))) : bigText(short(g), true)], string("calm", {cases: [0], ask: true}), [el("p", {cls: "who"}, "Спросить у аналитика"), bigText(q.ask)])),
     g.note.map(n => el("div", {cls: "nt"}, el("p", {cls: "who"}, "Заметка при чтении кода"), el("p", {}, glue(n.text)), n.at.length ? el("p", {cls: "why-t"}, n.at.join(", ")) : null)),
     el("div", {cls: "under-it"}, el("div", {cls: "stick"}, saidOf(g)), el("div", {}, casesOf(g))));
 }
@@ -891,9 +890,16 @@ function nextOf(g) {
   const rest = GROUPS.slice(g === E2E ? GROUPS.length : GROUPS.indexOf(g) + 1), to = rest.find(x => x.div.length || x.fell.length || x.ask.length);
   return to && !PICK ? el("div", {cls: "on-next"}, el("button", {type: "button", cls: "btn", on: {click: () => { go(to.code); $("g-" + to.code).querySelector(".ln").focus({preventScroll: true}); }}}, "Дальше: " + shown(to) + " ↓")) : null;
 }
+/* снять или вернуть все кейсы требования: на широком экране — в его строке, на узком — в раскрытом */
+function allOf(g, short) {
+  const some = g.main.some(on), n = num(g.main.length, ...CASE);
+  return el("button", {cls: "link all", type: "button", title: (some ? "Снять все " : "Вернуть все ") + n + " требования", on: {click: () => { set(g.main, !some); changed(); const to = short && $("g-" + g.code); if (to) to.querySelector(".all").focus({preventScroll: true}); }}},
+    (some ? "Снять все" : "Вернуть все") + (short ? "" : " " + n + (some ? " требования" : "")));
+}
 function rowOf(g, part, i) {
   const box = el("section", {cls: "rq " + toneOf(g) + (justLost.has(g.code) ? " now" : "") + (opened === g.code ? " open" : "") + (part ? " first" : ""), id: "g-" + g.code}, lineOf(g, part, i));
   box.dataset.part = part || ""; box.dataset.i = i || 0;
+  if (PICK && g.main.length > 1 && innerWidth > 860) box.append(allOf(g, true));
   if (opened === g.code) { const op = openOf(g), next = nextOf(g); if (next) op.append(next); box.append(op); }
   if (PICK && (state.list || opened === g.code || state.q || view === "off")) box.append(el("div", {cls: "cis"}, linesOf(g)));
   return box;
@@ -1189,7 +1195,7 @@ function drawOne(at, from) {
   const [doc, code] = d ? halves(d) : [], cls = d ? "w " + size(Math.max(d.doc.length, d.code.length)) + (d.topic ? " two-tone" : "") : "";
   $("one").replaceChildren(
     el("div", {cls: "duo" + (d && d.topic ? " about" : "")}, d && d.topic ? el("p", {cls: "tp"}, glue(d.topic)) : null,
-      d ? top(d.topic ? "По документу" : "Документ ждёт", el("p", {cls}, doc)) : top("Документ не отвечает", el("p", {cls: "w c"}, coded(q.what ? up(q.what) : short(g)))),
+      d ? top(d.topic ? "По документу" : "Документ ждёт", el("p", {cls}, doc)) : top("Документ не отвечает", el("p", {cls: "w c", title: q.what || null}, coded(q.what ? up(nearFile(q.what)) : short(g)))),
       string(d ? "wave" : "calm", {lobes: shapeOf(g).lobes, amp: .55 + .45 * shapeOf(g).amp, cases: [0], ask: !d}),
       el("section", {cls: "half s"}, el("div", {}, el("p", {cls: "who"}, d ? d.topic ? "По коду" : "Код делает" : "Спросить у аналитика"), d ? el("p", {cls: cls + " c-side"}, code) : sized(q.ask)),
         d ? el("div", {cls: "u"}, d.why ? el("p", {cls: "why-t"}, glue(up(d.why))) : null, el("p", {}, proofs()), p && p.yes && p.why.length ? el("p", {}, up(p.why.join("; "))) : null, el("div", {}, d.at.map(placeOf))) : el("div"))),
@@ -1209,7 +1215,7 @@ document.title = (PICK ? "Что пойдёт в Zephyr" : HEAD.h) + " · Кам
 document.body.classList.toggle("pick-on", PICK);
 const swapPart = pick => { if (D.both) keep().setItem("part", "1"); location.hash = pick ? "vybor" : D.both ? "" : "priemka"; location.reload(); };
 const fork = svg("0 0 30 46", "M7 2V23a8 8 0 0 0 16 0", "M15 31V44", "M23 2C17.6 5.8 17.6 9 23 12.5C28.4 16 28.4 19.2 23 23", "M23 2C28.4 5.8 28.4 9 23 12.5C17.6 16 17.6 19.2 23 23"); fork.removeAttribute("preserveAspectRatio"); for (const k of [2, 3]) fork.children[k].setAttribute("class", "hum");
-$("mast").replaceChildren(fork, el("b", {}, "Камертон"), D.both || D.pick ? el("div", {cls: "parts", role: "group", "aria-label": "Часть страницы"}, [["Приёмка", false], ["Выбор", true]].map(([name, pick]) => el("button", {type: "button", "aria-pressed": String(PICK === pick), on: {click: () => { if (PICK !== pick) swapPart(pick); }}}, name))) : el("span", {}, PICK ? "выбор кейсов" : "приёмка прогона"),
+$("mast").replaceChildren(fork, el("b", {}, "Камертон"), D.both || D.pick ? el("div", {cls: "parts", role: "group", "aria-label": "Часть страницы"}, [["Расхождения", false], ["Выбор", true]].map(([name, pick]) => el("button", {type: "button", "aria-pressed": String(PICK === pick), on: {click: () => { if (PICK !== pick) swapPart(pick); }}}, name))) : el("span", {}, PICK ? "выбор кейсов" : "приёмка прогона"),
   el("span", {cls: "run"}, (D.note ? D.note + ", " : "") + "прогон " + D.run + " от " + D.date));
 if (PICK) {
   $("lead").replaceChildren(el("div", {}, el("h1", {}, "Что пойдёт в Zephyr"), el("p", {}, glue(up(D.title) + ". " + (CHOSEN ? "Сейчас в файле " + CHOSEN.kept + " из " + CHOSEN.total + ": сняты " + CHOSEN.removed.slice(0, 12).join(", ") + (CHOSEN.removed.length > 12 ? " и ещё " + (CHOSEN.removed.length - 12) : "") + ". Вернуть — напишите «верни все кейсы» или отметьте кейс и соберите новую строку." : "Весь набор уже отмечен: снимите лишнее.") + " Снимете последнюю проверку — струна порвётся.")),
@@ -1218,11 +1224,15 @@ if (PICK) {
   $("heads").replaceChildren(el("b", {}, "Требования"), el("span", {}, ""), el("span", {cls: "k"}, [...KINDS.map(k => k[1]), EXTRA.length ? "можно добавить" : ""].map(t => el("span", {}, t))), el("span", {}, "берём"));
 } else {
   const fact = (cls, sign, head, ...rest) => el("div", {}, el("i", {cls, "aria-hidden": "true"}, sign), el("b", {}, head), el("span", {}, rest.map(x => typeof x === "string" ? glue(x) : x)));
+  const more = (node, name, text) => { if (text) node.append(el("details", {}, el("summary", {}, name), el("p", {}, glue(text)))); return node; };  // первый экран: по строке на пункт, остальное раскрывают
+  const said = list => list.map(f => f.n + " " + f.t).join(", "), good = SETOK && WHOLE, last = FACTS[FACTS.length - 1], sown = FACTS.slice(1, -1);  // почему нужен просмотр и чему не хватает кейса — на виду; чем проверяли ревьюера — под раскрытием
+  const seen = said([...(WHOLE ? [FACTS[0]] : []), ...(/^[а-яё]+$/i.test(last.t) ? [] : [last])]);
+  const [file, fields] = [ZEPHYR.slice(0, 1), ZEPHYR.slice(1)].map(lines => lines.map(line => line.replace(/\.$/, "")).join(". ")), cut = fields.search(/(?<=\.) (?=[А-ЯЁ])/);  // первая фраза о полях предупреждает, дальше — что сделать
   $("lead").replaceChildren(el("div", {}, el("h1", {}, hitNumber(HEAD.h)), el("div", {cls: "act"}, STORY && innerWidth > 860 ? el("button", {cls: "btn", type: "button", id: "b-show", on: {click: STORY.open}}, "Начать показ") : null, WALK.length ? walkButton() : null, el("span", {}, glue(RUNSAY + "." + (SUB ? " " + SUB : "") + (D.pick ? " Лишние кейсы можно снять на части «Выбор»." : ""))))),
-    el("div", {cls: "two"}, fact(SETOK ? "ok" : "no", SETOK ? "✓" : "!", SETSAY, SETWHY + FACTS.filter((f, i) => i || WHOLE).map(f => f.n + " " + f.t).join(", ") + "." + OWN),
-      ZEPHYR.length ? fact("", "→", "Какой файл грузить в Zephyr", ZEPHYR.map(line => line.replace(/\.$/, "")).join(". ") + ".") : null,
+    el("div", {cls: "two"}, more(fact(SETOK ? "ok" : "no", SETOK ? "✓" : "!", SETSAY, (good ? "" : SETWHY) + (seen ? seen + "." : "")), "Как проверяли", ((good ? SETWHY : "") + (sown.length ? said(sown) + "." : "") + OWN).trim()),
+      file ? more(fact("", "→", "Какой файл грузить в Zephyr", file + ". " + (fields && (cut < 0 ? fields + "." : fields.slice(0, cut)))), "Что сделать", cut < 0 ? "" : fields.slice(cut + 1) + ".") : null,
       N.ask ? fact("", "?", "По " + N.ask + " " + plural(N.ask, "требованию", "требованиям", "требованиям") + " есть вопросы к документу", "Надо спросить аналитика. ", copyButton("Скопировать вопросы", askText, "link")) : null));
-  $("heads").replaceChildren(el("b", {}, "Что требует документ"), el("span", {}, ""), el("b", {}, CODE_HEAD), el("span", {}, "кейсов"));
+  $("heads").replaceChildren(el("b", {}, "Что требует документ"), el("span", {}, ""), el("b", {}, CODE_HEAD.split(" — ")[0], el("small", {}, CODE_HEAD.split(" — ")[1] || "")), el("span", {}, "кейсов"));
 }
 $("foot").textContent = up(D.title) + ". " + DOCS + ". " + (PICK ? "" : HEAD.p.replace(/ Аналитику стоит.*$/, "") + " Сквозной сценарий отдельным требованиям не засчитан.");
 if (PICK) { $("b-loss").hidden = $("b-go").hidden = false; $("b-go").addEventListener("click", () => finish()); $("b-loss").addEventListener("click", () => { if (LOST.length) go(LOST[0].code); }); }
