@@ -75,6 +75,20 @@ def test_each_item_of_a_list_is_a_group_led_by_its_name() -> None:
     assert 'items: (name: "x", qty: 2) (name: "y", qty: 3)' in _cell(document)
 
 
+def test_a_name_deeper_in_an_item_stays_beside_the_name_of_the_item() -> None:
+    cell = _cell(_document(("items", [{"name": "shop", "owner": {"name": "Bob"}}])))
+    assert cell == LINE + ' Данные подготовки: items: (name: "shop", name: "Bob").', cell
+
+
+def test_a_first_variant_longer_than_the_room_of_the_others_is_still_shown() -> None:
+    document = grouped(("Анна", "Борис"))
+    for number, case in enumerate(document["test_cases"][:2], 1):
+        case["steps"] = copy.deepcopy(document["test_cases"][0]["steps"])
+        case["preconditions"], case["setup"] = [LINE], _setup(*[(f"field{index}", f"{number}" + "z" * 150) for index in range(8)])
+    text = _md(document)
+    assert " по вариантам — 1: field0: " in text and "; … ещё вариантов: 1." in text
+
+
 # --- passwords: each leaf as «key: value», then the whole addition (В11-У8); a PIN of four digits is the known remainder ----
 
 _WORD = "Qw" + "erty" + "12" + "3!"
