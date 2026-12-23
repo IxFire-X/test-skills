@@ -27,6 +27,9 @@ FORMS = {
     "sql-password": ("init.sql", f"CREATE ROLE app LOGIN PASSWORD '{V}';", PASSWORD),
     "kubeconfig": ("kube/config.yaml", "users:\n- user:\n    client-key-data: " + "LS0tLS1CRUdJTiBS" * 4 + "\n", KEY),
     "backticks": ("src/api.ts", f"const password = `{V}`;", TOKEN),
+    "backticks-go-short": ("src/a.go", f"password := `{V}`", TOKEN),
+    "backticks-go-typed": ("src/a.go", f"var password string = `{V}`", TOKEN),
+    "backticks-ts-typed": ("src/api.ts", f"const password: string = `{V}`;", TOKEN),
 }
 SHOWN = {name: form for name, form in FORMS.items() if name not in {"netrc", "pgpass"}}  # those two fall out by the name of the file
 
@@ -59,6 +62,11 @@ def test_a_short_password_of_a_build_or_a_setting_is_read(name: str, text: str) 
 @pytest.mark.parametrize("text", ['user.setPassword("password");', 'User.builder().password("secret")', 'props.put("password", "changeme")'])
 def test_the_word_of_an_example_in_a_new_call_is_no_secret(text: str) -> None:
     assert _rule("src/Cfg.java", text) is None
+
+
+@pytest.mark.parametrize("line", [f"password := `two words {V}`", "password := `${DB_PASSWORD}`", "var password string = `********`"])
+def test_a_sentence_or_a_stub_in_backticks_after_a_type_is_no_password(line: str) -> None:
+    assert _rule("src/a.go", line) is None
 
 
 def test_the_word_of_an_example_set_to_a_key_is_a_secret_as_before() -> None:

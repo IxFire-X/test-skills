@@ -244,6 +244,9 @@ _PASSWORD_CALLS = (
 )
 _PASS_VARIABLE = re.compile(rb"""(?:(?<![A-Za-z])(?:pass|PASS)|(?<=[a-z0-9])Pass)(?![A-Za-z])['"]?[ \t]*(?::=|[:=])[ \t]*""" + _SET)  # dbPass = "v"
 _TICKS = re.compile(rb"""(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)['"]?[ \t]*[:=][ \t]*(`)(?P<value>(?:(?!\$\{)[^`\r\n]){8,})`""")
+# Go ``password := `v` `` and ``var password string = `v` `` (TypeScript ``password: string = `v` `` the same): after a type or ``:=`` a value with no blank, as ``_SOURCE_TYPED_LITERAL``
+_TYPED_TICKS = re.compile(rb"""(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|token)(?:[ \t]*:=|:[ \t]*""" + _TYPE + rb"""[ \t]*=|[ \t]+""" + _TYPE
+                          + rb"""[ \t]+=)[ \t]*(`)(?P<value>(?:(?!\$\{)[^`\s]){8,})`""")
 _TICK_SUFFIXES = frozenset({".js", ".jsx", ".ts", ".tsx", ".go"})  # the languages where backticks hold a string
 _FORM_WORD = re.compile(rb"(?i)pass|pwd|getconnection|`")  # a line with none of them has no such form
 _COMMENT_LINE = re.compile(rb"[ \t]*(?://|/\*|\*(?!\w)|#|--|<!--)")
@@ -269,7 +272,7 @@ def _set_places(contents: bytes, *, ticks: bool, loose: frozenset[str]) -> Itera
     for at, line in _lines_with(_FORM_WORD, contents, b"\n"):
         found = [] if _COMMENT_LINE.match(line) else [match for call in _PASSWORD_CALLS for match in call.finditer(line) if match["value"] not in _EXAMPLE_VALUES]
         found += _PASS_VARIABLE.finditer(line)
-        found += _TICKS.finditer(line) if ticks else ()
+        found += [match for pattern in (_TICKS, _TYPED_TICKS) for match in pattern.finditer(line)] if ticks else []
         yield from (at + match.start("value") for match in found if not (_no_value(match["value"]) or _loosened_value(match["value"], loose)))
 
 

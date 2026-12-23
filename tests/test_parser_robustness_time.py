@@ -710,14 +710,15 @@ def run():
 """, 0.5)
 
 
-def test_the_new_forms_of_a_password_are_linear_on_one_long_line() -> None:  # covers: _PASSWORD_CALLS, _SET, _PASS_VARIABLE, _TICKS, _FORM_WORD, _COMMENT_LINE, _BUILD_PASSWORD, _IMAGE_PASSWORD, _SQL_PASSWORD, _CLIENT_KEY, _PASS_SETTING, _PASS_MEMBER, _NUMBER (v0.11, В20: 200 KB with no line break)
+def test_the_new_forms_of_a_password_are_linear_on_one_long_line() -> None:  # covers: _PASSWORD_CALLS, _SET, _PASS_VARIABLE, _TICKS, _TYPED_TICKS, _FORM_WORD, _COMMENT_LINE, _BUILD_PASSWORD, _IMAGE_PASSWORD, _SQL_PASSWORD, _CLIENT_KEY, _PASS_SETTING, _PASS_MEMBER, _NUMBER (v0.11, В20: 200 KB with no line break)
     _time(r"""
 from pathlib import Path
 from tools.secret_rules import _new_form
 n = 200_000
 lines = [b"x.setPassword(" * (n // 14), b"setpasswor" * (n // 10), b'x.put("password' * (n // 15), b"getConnection(" * (n // 14), b"dbPass :" + b" " * n,
          b"password=`" * (n // 10), b"password=`" + b"password=" * (n // 9), b"ENV " + b"A" * n, b"password" + b" " * n, b"a_pass" * (n // 6) + b":",
-         b'"a' * (n // 2), b"x_pass: " + b"1" * n + b"x", b"password '" * (n // 10), b"client-key-data: " * (n // 17), b"a-" * (n // 2) + b"Pass"]
+         b'"a' * (n // 2), b"x_pass: " + b"1" * n + b"x", b"password '" * (n // 10), b"client-key-data: " * (n // 17), b"a-" * (n // 2) + b"Pass",
+         b"password:=`" * (n // 11), b"password " + b"a" * n, b"password: a" + b" " * n + b"=`", b"password " * (n // 9) + b"`"]
 def run():
     for line in lines:
         for name, place in (("a.ts", "shown"), ("a.yml", "settings"), ("a.json", "settings")):

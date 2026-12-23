@@ -150,7 +150,7 @@ def test_the_readme_opening_names_the_declaration_with_a_type_and_the_value_of_a
     section = (root / "README.md").read_text(encoding="utf-8").split("\n## Пароли в документах и кейсах\n", 1)[1].split("\n## ", 1)[0]
     flat = " ".join(section.split())
     assert ('В исходном коде он читает и строку с типом между именем и значением: Kotlin `val password: String = "…"`, TypeScript `const password: string = "…"`, '
-            'Go `password := "…"`, `var password string = "…"`; значение — в кавычках, от 8 знаков.') in flat
+            'Go `password := "…"`, `var password string = "…"`; значение — в кавычках (в Go, TypeScript и JavaScript — и в обратных), от 8 знаков.') in flat
     assert "значение из вызова: `val password: String = read()`" in flat
 
 
@@ -354,7 +354,7 @@ def test_the_readme_names_the_profiles_v5_to_v7_for_the_import_of_cases() -> Non
 
 def test_the_readme_lists_what_of_the_cases_the_package_does_not_check() -> None:
     flat = _readme()
-    assert "- объявление с составным типом, с необязательным полем (`password?: string`), а с типом или с `:=` — и со значением в обратных кавычках или на следующей строке;" in flat
+    assert "- объявление с составным типом, с необязательным полем (`password?: string`), а с типом или с `:=` — и со значением на следующей строке или в обратных кавычках с пробелом;" in flat
     for words in ("- значение короче 6 знаков в колонке Key и токен в имени файла CSV или документа;",
                   "- секрет, который модель записала на месте номера кейса или требования: в сообщении пакета он останется как есть;",
                   "(«password: string», «password: required»)"):
