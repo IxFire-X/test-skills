@@ -231,7 +231,8 @@ def test_the_second_file_of_a_run_made_before_is_built_and_named_under_its_name(
     try:
         assert Path(_export(project, root)["new_output"]).name == twin
         status = _status(project, root)
-        assert Path(status["zephyr_file"]["new_import_file"]).name == twin and twin in _places(project, root, status)["todo"], status
+        assert status["zephyr_file"]["state"] == "built" and Path(status["zephyr_file"]["new_file"]).name == twin, status
+        assert twin in _places(project, root, status)["todo"]
     finally:
         former.rename(scale)
         former.with_name(twin).unlink(missing_ok=True)
