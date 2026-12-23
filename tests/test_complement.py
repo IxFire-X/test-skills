@@ -281,6 +281,15 @@ def test_a_blocking_note_to_the_base_is_in_the_report(complemented: dict) -> Non
     assert report["acceptance"]["removed"] == 0 and "Замечания ревью к основе" in markdown and "Нужна доработка." in markdown.split("## Дополнение", 1)[1], markdown[:2000]
 
 
+@pytest.mark.parametrize(("message", "hidden"), [("Вход по password=Qwerty12345 в шаге", "Qwerty12345"), ("Шаг \u202eзадом наперёд", "\u202e")], ids=["secret", "bidi"])
+def test_a_note_to_the_base_is_cleaned_like_any_words_of_a_model(monkeypatch: pytest.MonkeyPatch, message: str, hidden: str) -> None:
+    monkeypatch.setattr(complement, "journal_assembly", lambda *_: ({}, None))
+    monkeypatch.setattr(complement, "verify", lambda *_: None)
+    monkeypatch.setattr(complement, "blocking_named", lambda *_: [({"message": message}, {"TC-1"})])
+    [note] = complement._base_notes(Path("."), "attempt-1", {"artifacts": {"validation_report": {}}}, {"TC-1"}, {"TC-1": 1})
+    assert note.startswith("ТК-1: ") and hidden not in note, ascii(note)
+
+
 def test_status_names_the_source_of_a_complement(complemented: dict) -> None:
     said = _command("status", "--project", str(complemented["project"]), "--run", complemented["root"].name)
     assert said["complement"]["from"][:8] == complemented["from"] and said["complement"]["review"].startswith("Основа принята ревью"), said
