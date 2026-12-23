@@ -7,8 +7,10 @@ from pathlib import Path
 import pytest
 
 from tests.test_check_page import _data
+from tools import case_audit, run_pipeline
 from tests.test_check_run import CASES, _command, _project, _scan
 from tests.helpers_run import stage_call, write_slot
+from tests.test_release_ways_out import _main
 
 HEADER = "Key,Name,Objective,Precondition,Priority,Test Script (Step-by-Step) - Step,Test Script (Step-by-Step) - Test Data,Test Script (Step-by-Step) - Expected Result"
 CSV = (HEADER + "\r\nKEY-T1,Склейка двух значений,Проверить склейку,,High,Вызвать combine с двумя значениями,—,Возвращена строка через двоеточие\r\n"
@@ -87,10 +89,12 @@ def test_the_verdicts_reach_the_words_the_report_and_the_page(tmp_path: Path, mo
     root = _checked(tmp_path, monkeypatch, capsys, _page(FINDINGS))
     _second(root, capsys, VERDICTS)
     code, done = _command(capsys, "finish", root)
-    said = "Замечаний: 2, вопросов аналитику: 1; второй взгляд снял ещё: 1."
-    assert code == 0 and said in done["human_summary"] and "перепроверены" not in done["human_summary"], done
+    said = "замечаний 2, вопросов аналитику 1; ещё 1 замечание снял второй взгляд."
+    assert code == 0 and done["human_summary"].startswith("Проверка готова: " + said) and "перепроверены" not in done["human_summary"], done
+    assert f"Откройте .pilot-runs/{root.name}/check.html — на ней тексты документа, за пределы компании не отправляйте. Что из этого править, решаете вы." in done["human_summary"]
+    assert _data((root / "check.html").read_bytes())["summary"] == "З" + said[1:]  # the page the words name is there before the report
     page, report = _reported(root, capsys)
-    assert page["summary"] == said and said in report
+    assert page["summary"] == "З" + said[1:] and page["summary"] in report
     assert [row["text"] for row in page["main"]] == [THIRD] and [(row["text"], row["label"]) for row in page["fold"]] == [(SECOND, "повтор")]
     assert "второй взгляд не уверен" in page["fold"][0]["doubt"] and "Qwerty123" not in str(page) and FIRST not in str(page)
     assert page["questions"] == FINDINGS[7] and "Кодом выброшено замечаний с несуществующим кейсом: 1." in page["notes"]
@@ -127,3 +131,35 @@ def test_a_changed_answer_of_the_second_look_is_no_answer(tmp_path: Path, monkey
     for command in ("finish", "report"):
         code, told = _command(capsys, command, root)
         assert (code, told["code"]) == (2, "CHECK_ANSWER_UNBOUND"), told
+
+
+@pytest.mark.parametrize(("removed", "word"), [(1, "замечание"), (3, "замечания"), (5, "замечаний"), (11, "замечаний"), (21, "замечание")])
+def test_the_count_of_the_removed_remarks_reads_in_russian(removed: int, word: str) -> None:
+    items = [{"id": f"P{at:03}", "section": 3, "text": "повтор", "keys": [], "doubt": ""} for at in range(removed)]
+    found = {"items": items, "questions": [], "unknown": 0, "other": 0, "missing": []}
+    said = case_audit.person(found, {item["id"]: {"v": "снять", "why": ""} for item in items})["summary"]
+    assert said == f"Замечаний 0, вопросов аналитику 0; ещё {removed} {word} снял второй взгляд."
+
+
+def test_the_scan_of_a_check_says_what_it_is_about_to_do(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    project, printed = _project(tmp_path, csv_text=CSV), []
+    with monkeypatch.context() as patched:
+        patched.setattr(run_pipeline, "_print", printed.append)
+        run_pipeline.cmd_scan(run_pipeline.build_parser().parse_args(["scan", "--project", str(project), "--module", "python-pytest", *CASES]))
+    assert printed[-1]["human_summary"] == ("Проверяю ваш набор (кейсов: 2) по документу docs/spec.md. Новых кейсов не пишу, ваш файл не меняю. "
+                                                   "Это займёт несколько минут."), printed
+
+
+def test_the_answer_of_the_page_names_the_second_look(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _scan(_project(tmp_path, csv_text=CSV), monkeypatch, *CASES)
+    assert stage_call(capsys, "prepare", root, "check:cases")[0] == 0
+    write_slot(root, "check:cases", {"page": _page(FINDINGS)})
+    code, told = stage_call(capsys, "submit", root, "check:cases")
+    assert code == 0 and "check:second --fresh-context yes" in told["result"]["note"], told
+
+
+def test_a_check_of_cases_without_a_document_is_asked_for_one(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    project = _project(tmp_path, csv_text=CSV)
+    code, told = _main(capsys, ["scan", "--project", str(project), "--check", "cases", "--cases", "cases/zephyr.csv"])
+    assert code == 2 and "Кейсы я сравниваю с документом требований. Назовите файл с требованиями." in json.dumps(told, ensure_ascii=False), told
+
