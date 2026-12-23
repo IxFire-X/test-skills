@@ -1,0 +1,151 @@
+"""v0.11 В13: the answers of the human stand in a file beside the document, not in the document.  The round of questions knows the file, its lines are no numbers of requirements, a
+forgotten one is said, cases written anew for it say why, and the file is offered only where the agent can append to it without leaving the project."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from tests.helpers_project import junction
+from tests.helpers_run import api_with_capsys
+from tests.test_c12_pause import DOC, STATUS_1, TEXT, TEXT_3, _mark, _scope
+from tools import carry, pause_text, run_pipeline
+from tools.build_context import document_label_counts
+
+ANSWERS = "docs/otvety.md"
+ANSWER = "Ответ к FR-01 (docs/requirements.md, строка 3): статус ответа — 400.\n"
+ASKED = [STATUS_1, TEXT_3]
+VALUE = "Qw" + "erty" + "-9137x"
+OFFER = f"Не хотите править документ — запишу ответы в {ANSWERS} рядом с ним, пакет прочитает их вместе с документом."
+FORGOTTEN = f"Рядом с документом лежит {ANSWERS}, а в --docs его нет: ответы не учтены. Повторите тот же scan с --docs {ANSWERS} и --new-run."
+LINKED = f"Рядом с документом лежит ссылка {ANSWERS}: пакет по ней не ходит, ответы из неё не учтены."
+
+
+def _scan(project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], docs: tuple[str, ...] = (DOC,), files: dict[str, str] | None = None) -> tuple[int, dict]:
+    (project / "docs").mkdir(parents=True, exist_ok=True)
+    for path, text in {DOC: TEXT, **(files or {})}.items():
+        (project / path).write_bytes(text.encode("utf-8"))
+    payloads: list[dict] = []
+    monkeypatch.setattr(run_pipeline, "_print", payloads.append)
+    args = SimpleNamespace(project=str(project), module=None, target=None, docs=list(docs), profile="cases-only-v1", new_run=True, cases=None, pause=False, no_pause=False)
+    code = run_pipeline.cmd_scan(args)
+    monkeypatch.undo()
+    capsys.readouterr()
+    return code, payloads[-1]
+
+
+def _run(project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], docs: tuple[str, ...] = (DOC,), files: dict[str, str] | None = None) -> Path:
+    code, said = _scan(project, monkeypatch, capsys, docs, files)
+    assert code == 0, said
+    root = Path(said["run_root"])
+    _mark(capsys, root, TEXT, ASKED)
+    return root
+
+
+def test_an_added_answers_file_goes_on_after_the_stop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    first = _run(tmp_path, monkeypatch, capsys)
+    assert _scope(first)["pending"] is True
+    scope = _scope(_run(tmp_path, monkeypatch, capsys, (DOC, ANSWERS), {ANSWERS: ANSWER}))
+    assert scope["pending"] is False and scope["round"] == first.name
+
+
+def test_another_added_document_stops_as_before(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _run(tmp_path, monkeypatch, capsys)
+    assert _scope(_run(tmp_path, monkeypatch, capsys, (DOC, "docs/second.md"), {"docs/second.md": "# Второй документ\n"}))["pending"] is True
+
+
+def test_its_lines_are_no_numbers(tmp_path: Path) -> None:
+    documents = {"docs/r.md": "".join(f"FR-{n:02d}. Правило {n}.\n" for n in range(1, 11)),
+                 ANSWERS: "".join(f"FR-{n:02d} (docs/r.md, строка {n}): 409.\n" for n in range(1, 9)), "docs/r.otvety.md": "FR-01 (docs/r.md, строка 1): 409.\n"}
+    assert list(document_label_counts(documents, tmp_path)) == ["docs/r.md"]
+
+
+def test_a_forgotten_one_is_said_by_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    said = _scan(tmp_path, monkeypatch, capsys, files={ANSWERS: ANSWER})[1]
+    assert FORGOTTEN in said["warnings"]
+    said = _scan(tmp_path, monkeypatch, capsys, (DOC, ANSWERS), {ANSWERS: ANSWER})[1]
+    assert not any("otvety.md" in text for text in said.get("warnings", []))
+
+
+def test_a_password_in_it_stops_the_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    code, said = _scan(tmp_path, monkeypatch, capsys, (DOC, ANSWERS), {ANSWERS: ANSWER + f'password = "{VALUE}"\n'})
+    text = json.dumps(said, ensure_ascii=False)
+    assert code != 0 and "TASK_DOC_OUTSIDE_CONTEXT" in text and VALUE not in text
+
+
+def test_the_pause_offers_the_answers_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _run(tmp_path, monkeypatch, capsys)
+    code, out = api_with_capsys(capsys, ["prepare", "--run-root", str(root), "--stage", "scope"])
+    result = out["result"]
+    assert code == 0 and result["answers_file"] == ANSWERS and OFFER in result["pause_text"]
+    assert result["pause_items"][0]["answer_head"] == "Ответ к FR-01 (docs/requirements.md, строка 3): "
+
+
+def test_the_file_is_offered_beside_the_first_plain_document(tmp_path: Path) -> None:
+    (tmp_path / "docs").mkdir()
+    (tmp_path / DOC).write_text("x", encoding="utf-8")
+    assert pause_text.answers_slot(tmp_path, [DOC]) == ANSWERS and pause_text.answers_slot(tmp_path, [ANSWERS, DOC]) == ANSWERS
+    (tmp_path / ANSWERS).write_text("x", encoding="utf-8")
+    assert pause_text.answers_slot(tmp_path, [DOC]) == ANSWERS
+    assert pause_text.answers_slot(tmp_path, ["openspec/specs/a/spec.md"]) is None
+
+
+@pytest.mark.parametrize("case", ["the name is a link", "the name is a dangling link", "the folder is a link"])
+def test_no_answers_file_is_offered_over_a_link(tmp_path: Path, case: str) -> None:
+    project, outside = tmp_path / "p", tmp_path / "outside"
+    project.mkdir()
+    outside.mkdir()
+    if case == "the folder is a link":
+        (outside / "requirements.md").write_text("x", encoding="utf-8")
+        junction(project / "docs", outside)
+    else:
+        (project / "docs").mkdir()
+        (project / DOC).write_text("x", encoding="utf-8")
+        target = outside / "gone"
+        target.mkdir()
+        junction(project / ANSWERS, target)
+        if "dangling" in case:
+            target.rmdir()
+    before = sorted(outside.iterdir())
+    assert pause_text.answers_slot(project, [DOC]) == "" and sorted(outside.iterdir()) == before
+
+
+def test_a_linked_one_is_named_and_not_followed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    project, outside = tmp_path / "p", tmp_path / "outside"
+    (project / "docs").mkdir(parents=True)
+    outside.mkdir()
+    junction(project / ANSWERS, outside)
+    followed, real = [], os.stat
+
+    def stat(path, *args, **kwargs):
+        if str(path).replace("\\", "/").endswith(ANSWERS) and kwargs.get("follow_symlinks", True):
+            followed.append(str(path))
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", stat)
+    said = _scan(project, monkeypatch, capsys)[1]
+    assert LINKED in said["warnings"] and followed == []
+
+
+def test_cases_written_anew_for_the_answers_say_so(tmp_path: Path) -> None:
+    source = {"documents": [{"path": DOC, "rest": "a"}]}
+    added = {"documents": [*source["documents"], {"path": ANSWERS, "rest": "b"}]}
+    changed = {"documents": [{"path": DOC, "rest": "a"}, {"path": ANSWERS, "rest": "c"}]}
+    for blocks, before in ((added, source), (changed, added)):
+        refused = carry._outside_differs(before, blocks, 27)
+        assert refused.code == "ANSWERS_CHANGED"
+        assert carry.say(refused) == "изменён файл ответов: все кейсы пишутся заново (в прошлом наборе их 27); CSV того прогона остаётся на месте"
+    other = {"documents": [*source["documents"], {"path": "docs/second.md", "rest": "b"}]}
+    assert carry._outside_differs(source, other).code == "DOCS_SET"
+
+
+def test_the_instructions_name_the_file_and_the_write() -> None:
+    skill = Path("skills/orchestrate/SKILL.md").read_text(encoding="utf-8")
+    assert "the answers file `otvety.md` / `<name>.otvety.md` next to a document of the run, at the path the package names, lines appended" in skill
+    step = skill.split("2. **Pause.**", 1)[1].split("3. **Plan**", 1)[0]
+    assert "`answers_file`" in step and "`answer_head`" in step and "never a password or a token" in step
+    role = Path("skills/context-marker/SKILL.md").read_text(encoding="utf-8")
+    assert "Файл ответов — не список требований: каждый ответ впиши в текст названного требования, строку файла — вторым местом." in role
