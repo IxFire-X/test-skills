@@ -193,9 +193,19 @@ def test_complement_of_changed_documents_is_refused(pack: Path, tmp_path: Path) 
     assert code == 2 and refused["code"] == "COMPLEMENT_SOURCE_CHANGED", refused
 
 
-def test_a_flag_of_the_source_is_not_given_beside_a_complement(pack: Path, source: dict) -> None:  # noqa: F811 — the fixture
-    code, refused = flows._scan(pack, "--project", str(source["project"]), "--complement", source["run_root"].name, "--docs", "docs/requirements.md")
-    assert code == 2 and "--docs" in refused["message"], refused
+@pytest.mark.parametrize("flag", [("--docs", "docs/requirements.md"), ("--check", "cases")], ids=["docs", "check"])
+def test_a_flag_of_the_source_is_not_given_beside_a_complement(pack: Path, source: dict, flag: tuple[str, str]) -> None:  # noqa: F811 — the fixture
+    code, refused = flows._scan(pack, "--project", str(source["project"]), "--complement", source["run_root"].name, *flag)
+    assert code == 2 and f"не даются {flag[0]}" in refused["message"], refused
+
+
+def test_a_finished_run_of_a_check_is_no_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from tests.test_check_run import _closed
+    from tests.test_release_ways_out import _main
+
+    root = _closed(tmp_path, monkeypatch, capsys)  # a real check run, taken to its end
+    code, refused = _main(capsys, ["scan", "--project", str(root.parents[1]), "--complement", root.name])
+    assert code == 2 and refused["code"] == "COMPLEMENT_SOURCE_NOT_ACCEPTED" and "прогон проверки" in refused["message"], refused
 
 
 def test_the_only_new_file_holds_the_added(pack: Path, source: dict) -> None:  # noqa: F811 — the fixture
