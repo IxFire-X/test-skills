@@ -74,7 +74,7 @@ def shown_name(name: object) -> str:
 
 def _documents(request: Mapping[str, Any]) -> list[str]:
     docs = request.get("docs")  # a run folder may come with somebody's repository: a request of another shape names nothing
-    return [shown_name(name) for name in [*(docs if isinstance(docs, list) else []), *([request["cases"]] if request.get("cases") else [])]]
+    return [shown_name(name) for name in [*(docs if isinstance(docs, list) else []), *(request[key] for key in ("cases", "defect") if request.get(key))]]
 
 
 def _mode(request: Mapping[str, Any]) -> str:

@@ -162,3 +162,8 @@ def test_a_request_without_a_document_asks_for_one() -> None:
 
     said = open_runs.no_open({"profile": "cases-only-v1", "docs": []}, "scan")
     assert said["ask"] == fixes.CONTINUE_NOTHING and "after_yes" not in said
+
+
+def test_the_offer_names_the_description_of_a_defect() -> None:
+    said = open_runs.no_open({"profile": "local-pilot-v1", "docs": [], "defect": "docs/bug.md"}, "scan")
+    assert "docs/bug.md, режим «Кейсы и автотесты»" in said["ask"] and said["after_yes"] == "scan"
