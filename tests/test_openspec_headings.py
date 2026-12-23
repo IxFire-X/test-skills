@@ -12,7 +12,7 @@ from tests.test_openspec_change_only import _entry
 from tests.test_openspec_marker import _answer_of, _part, _prepare
 from tests.test_openspec_selection import ADD, BASE, SPEC, _project, _scan
 from tests.test_task_docs_context import _write
-from tools import api, build_context, openspec_headings, pilot_state
+from tools import api, build_context, openspec_headings, pilot_state, requirements_file
 from tools.carry import carry_choice, requirement_blocks
 from tools.cases_scope import scope
 
@@ -198,6 +198,20 @@ def test_a_requirement_rewritten_since_a_run_of_0_10_1_keeps_the_count_of_its_ca
     chosen = carry_choice(source, requirement_blocks(old, {BASE: before.encode("utf-8")}), new, requirement_blocks(new, {BASE: after.encode("utf-8")}))
     [rewritten] = [row["source_requirement_id"] for row in new if "lock." in row["text"]]
     assert chosen["affected"] == [rewritten] and chosen["fewer"] == {rewritten: 1}
+
+
+def test_a_heading_that_reads_as_a_secret_is_not_quoted() -> None:
+    line = openspec_headings.unread_line("openspec/specs/a/spec.md", [(2, "other", "### Требование: password: gapsecret99")])
+    assert "gapsecret99" not in line and "строка 2 «(строка скрыта)»" in line
+
+
+def test_a_renamed_name_that_reads_as_a_secret_is_not_shown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(requirements_file, "quoted_line_rule", lambda _suffix, line: "rule" if line == "Fax" else None)
+    delta = "## RENAMED Requirements\n- FROM: `### Requirement: Fax`\n- TO: `### Requirement: Mail`\n" + SEARCH
+    scan = _run(tmp_path, monkeypatch, capsys, delta=delta)[0]
+    root = Path(scan["run_root"])
+    _merged(root, scan["attempt_id"], capsys)
+    assert "было (имя не показано), стало «Mail»" in (root / "requirements.md").read_text(encoding="utf-8")
 
 
 def test_a_renamed_requirement_is_said_as_renamed_not_as_a_retelling(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

@@ -102,7 +102,7 @@ def _render(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], ma
     empty = scope_pause.named_of(root, attempt_id, state, marker)  # what the human named and the marking took nothing from: said before the table, which may be long
     lines = [f"# {TITLE}", "", INTRO, "", NEXT_STOPPED if stopped else head, "", *([*(named_line(row) for row in empty), ""] if empty else []), _row(COLUMNS), "|---|---|---|---|", *rows]
     if renamed:
-        word = lambda name: "(имя не показано)" if quoted_line_rule("", name) else f"«{escape_human(_clip(name))}»"
+        word = lambda name: "(имя не показано)" if quoted_line_rule(".md", name) else f"«{escape_human(_clip(name))}»"
         lines += ["", *(RENAMED_LINE.format(code=escape_human(code), old=word(old), new=word(new)) for code, old, new in renamed[:NAMED_CODES])]
         lines += [AND_MORE.format(count=len(renamed) - NAMED_CODES)] if len(renamed) > NAMED_CODES else []
     if other_words:

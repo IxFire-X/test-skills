@@ -85,10 +85,14 @@ def test_a_named_archive_file_that_cannot_be_read_as_a_delta_is_refused(named: s
         scope([_base()], [named])
 
 
-@pytest.mark.parametrize("content", ["", "## Added Requirements\n### Requirement: Added\nNew.\n", "# a file of another schema\nText.\n"])
+@pytest.mark.parametrize("content", ["", "## Added Things\n### Requirement: Added\nNew.\n", "# a file of another schema\nText.\n"])
 def test_a_named_archive_file_without_one_operation_is_refused(content: str) -> None:
     with pytest.raises(ScopeSourceError, match="нет операций ADDED / MODIFIED / REMOVED / RENAMED"):
         scope([_base(), _entry(ARCHIVE, content)], [ARCHIVE])
+
+
+def test_the_case_of_the_letters_of_a_section_does_not_matter() -> None:  # as OpenSpec reads it
+    assert scope([_base(), _entry(ARCHIVE, "## Added Requirements\n### Requirement: Added\nNew.\n")], [ARCHIVE]).source == "archive"
 
 
 def _requirements() -> list[dict[str, object]]:

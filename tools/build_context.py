@@ -17,12 +17,11 @@ from typing import Any, Mapping, Sequence
 from tools import doc_pictures
 from tools.doc_sections import is_answers_file
 from tools.json_cli import JsonArgumentParser, emit_error
-from tools.openspec_headings import Heading, renames
+from tools.openspec_headings import UNCLOSED, UNREAD, Heading, renames, unread_line
 from tools.openspec_headings import headings as read_headings
 from tools.openspec_scope import SCOPE_HEADS, SHOWN
 from tools.openspec_scope import lines as scope_lines
 from tools.schema_validation import diagnostic, schema_diagnostics
-from tools.secret_rules import quoted_line_rule
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SCHEMA = _ROOT / "schemas" / "context-marker-output.schema.json"
@@ -499,8 +498,6 @@ class RequirementConflict(ValueError):
 
 _OPENSPEC_PATH = re.compile(r"^openspec/(?:(specs)/(.+)|changes/([^/]+)/specs/(.+))/spec\.md$")
 OPENSPEC_PATH = _OPENSPEC_PATH  # a spec or a delta of OpenSpec (public: the other modules of the package do not take the private name)
-UNREAD = " — не прочитано: "  # the line of a file about its headings that are read neither as a requirement nor as a scenario
-UNCLOSED = "блок кода не закрыт, строки после него прочитаны как текст"  # in the same line of a file: a fence that nothing closes
 _OPENSPEC_CHANGE = re.compile(r"^openspec/changes/(?!archive/)([^/]+)/")
 
 
@@ -681,27 +678,6 @@ def openspec_change_diff(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return found
 
 
-def _shown(heading: str) -> str:
-    """A heading of a document as a warning quotes it: on one line, short, no field separator of a note, and nothing the rules read as a secret."""
-    text = "".join(char for char in heading if char.isprintable()).strip().replace(" — ", " - ")
-    if quoted_line_rule(".md", text):
-        return "(строка скрыта)"
-    return text if len(text) <= 60 else text[:60] + "…"
-
-
-def _unread_line(path: str, found: list[tuple[int, str, str]]) -> str:
-    """The one warning of a file about what of it is not read — ``(line, kind, heading)`` each: the places and what to write."""
-    said = []
-    for kind, note in (("other", "требование пишется «### Requirement: <имя>»"), ("empty", "пустой сценарий, под ним ни строки")):
-        rows = [f"строка {line} «{_shown(heading)}»" for line, at, heading in found if at == kind]
-        if rows:
-            more = f" и ещё {len(rows) - 5}" if len(rows) > 5 else ""
-            said.append(f"{', '.join(rows[:5])}{more} ({note})")
-    head = UNREAD if said else " — "
-    said += [f"строка {line}: {UNCLOSED}" for line, kind, _heading in found if kind == "fence"][:1]  # the first: the lines after it are all read as text
-    return f"{path}:{found[0][0]}{head}{'; '.join(said)}"
-
-
 def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None = None, shown: int | None = None, legacy: bool = False) -> tuple[list[dict[str, Any]], list[str]]:
     """Compose only standard spec documents explicitly present in authorized inputs.  ``applied`` counts, by change, what its delta
     says and the specification already has (ADDED or MODIFIED with the same text, REMOVED gone, RENAMED under the new name).
@@ -780,8 +756,8 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
                 operations.append((operation, key, row))
     if len(changes) > 1:
         raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", "authorize one selected OpenSpec change, not multiple pending changes", "several-changes")
-    lost = [_unread_line(path, found) for path, found in sorted(unread.items())]
-    if not operations and not renames_found and (others := [_unread_line(path, found) for path, found in sorted(unread.items()) if any(kind == "other" for _line, kind, _heading in found)]):
+    lost = [unread_line(path, found) for path, found in sorted(unread.items())]
+    if not operations and not renames_found and (others := [unread_line(path, found) for path, found in sorted(unread.items()) if any(kind == "other" for _line, kind, _heading in found)]):
         raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", "; ".join(others), "unread-headings")  # the delta says nothing the package reads
     changed: dict[tuple[str, str], tuple[str, str]] = {}  # (operation, text) of the requirements of the change that give cases
     for key, new_name, path, digest in renames_found:

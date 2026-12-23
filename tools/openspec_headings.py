@@ -1,4 +1,5 @@
-"""What OpenSpec reads as a heading of a spec.md or of a delta — one reading for the composition of the requirements and for the scope of an update of cases.
+"""What OpenSpec reads as a heading of a spec.md or of a delta — one reading for the composition of the requirements and for the scope of an update of cases — and the one warning
+of a file about what of it is not read.
 
 The rules are those of OpenSpec 2.3.0: a line of a fenced block is no heading, the case of the letters of a heading does not matter, any ``####`` line is a scenario and one with nothing under it is
 none, a removal may be a list.  Where the package leaves them on purpose: a fence that no line closes is no block (OpenSpec reads the rest of the file as code) — the lines after it are read as text
@@ -8,9 +9,13 @@ was written.  Offsets are those of the text as it is given; a byte order mark is
 from __future__ import annotations
 
 import re
-from typing import NamedTuple
+from typing import NamedTuple, Sequence
+
+from tools.secret_rules import quoted_line_rule
 
 BOM = "\ufeff"
+UNREAD = " — не прочитано: "  # the line of a file about its headings that are read neither as a requirement nor as a scenario
+UNCLOSED = "блок кода не закрыт, строки после него прочитаны как текст"  # in the same line of a file: a fence that nothing closes
 _LEGACY = re.compile(r"^(##\s+[^\n]+|### Requirement:\s*[^\n]+|#### Scenario:\s*[^\n]+)$", re.M)
 _LEGACY_PAIR = re.compile(r"^[^\S\n]*(?:[-*+]\s+)?(FROM|TO):\s*`?### Requirement:\s*(.+?)`?\s*$", re.M)  # 0.10.1 began with ``^\s*``: the same pairs, n squared on blank lines
 _FENCE = re.compile(r"\s*(`{3,}|~{3,})(.*)")
@@ -134,3 +139,24 @@ def renames(text: str, found: list[Heading], index: int, legacy: bool = False) -
         return _LEGACY_PAIR.findall(body)
     lines = [line.rstrip("\r") for line in body.split("\n")]
     return [(match[1], match[2].strip().removesuffix("`").strip()) for line, fenced in zip(lines, _masked(lines)[0]) if not fenced and (match := _PAIR.match(line))]
+
+
+def shown_heading(heading: str) -> str:
+    """A heading of a document as a warning quotes it: on one line, short, no field separator of a note, and nothing the rules read as a secret."""
+    text = "".join(char for char in heading if char.isprintable()).strip().replace(" — ", " - ")
+    if quoted_line_rule(".md", text):
+        return "(строка скрыта)"
+    return text if len(text) <= 60 else text[:60] + "…"
+
+
+def unread_line(path: str, found: Sequence[tuple[int, str, str]]) -> str:
+    """The one warning of a file about what of it is not read — ``(line, kind, heading)`` each: the places and what to write."""
+    said = []
+    for kind, note in (("other", "требование пишется «### Requirement: <имя>»"), ("empty", "пустой сценарий, под ним ни строки")):
+        rows = [f"строка {line} «{shown_heading(heading)}»" for line, at, heading in found if at == kind]
+        if rows:
+            more = f" и ещё {len(rows) - 5}" if len(rows) > 5 else ""
+            said.append(f"{', '.join(rows[:5])}{more} ({note})")
+    head = UNREAD if said else " — "
+    said += [f"строка {line}: {UNCLOSED}" for line, kind, _heading in found if kind == "fence"][:1]  # the first: the lines after it are all read as text
+    return f"{path}:{found[0][0]}{head}{'; '.join(said)}"
