@@ -179,3 +179,58 @@ def test_a_second_json_block_in_an_http_expectation_is_refused() -> None:
     diagnostics: list[dict] = []
     _human_http_alignment(step, (), diagnostics)
     assert [item["code"] for item in diagnostics] == ["SEMANTIC_HUMAN_EXPECTATION_BODY_DUPLICATE"]
+
+
+# A response body can be one value — the number of the articles a delete removed, ``true``, ``null``: the code lays it out under the label, and the check reads it.
+
+
+def _one(operator: str, expected: Any, kind: str = "integer") -> dict:
+    row = _body("", "equals", expected)
+    row["actual"]["semantic_type"] = {"kind": "json", "type": kind}
+    return {**row, "operator": operator}
+
+
+def _example(value: str, prose: str = "Ответ.\n\nHTTP 200 OK") -> str:
+    return f"{prose}\n\nПример тела:\n{value}"
+
+
+@pytest.mark.parametrize(("value", "kind"), [(1, "integer"), ("ok", "string"), (True, "boolean"), (False, "boolean"), (None, "null")])
+def test_a_body_of_one_value_is_laid_out_and_accepted(value: Any, kind: str) -> None:
+    document, _summary = _laid(_step("/articles", _one("equals", value, kind)))
+    assert _codes(document) == [] and _text(document) == _example(json.dumps(value))
+
+
+def test_the_one_value_the_model_wrote_stays() -> None:
+    document, summary = _laid(_step("/articles", _one("equals", 1), text=_example("1")))
+    assert _text(document) == _example("1") and not any("http_body" in name for name in summary)
+
+
+def test_another_value_the_model_wrote_is_replaced() -> None:
+    document, _summary = _laid(_step("/articles", _one("equals", 1), text=_example("2")))
+    assert _codes(document) == [] and _text(document) == _example("1")
+
+
+def test_the_status_line_goes_above_the_one_value() -> None:
+    document, _summary = _laid(_step("/articles", _one("equals", 1), text="Ответ.\n\nПример тела:\n1"))
+    assert _codes(document) == [] and _text(document) == _example("1")
+
+
+def test_a_body_checked_otherwise_takes_the_value_the_model_wrote() -> None:
+    document, _summary = _laid(_step("/articles", _one("greater_than", 0), text=_example("2")))
+    assert _codes(document) == [] and _text(document) == _example("2")
+
+
+def test_a_value_without_the_label_is_no_body() -> None:
+    document, _summary = _laid(_step("/articles", _one("greater_than", 0), text="Ответ.\n\nHTTP 200 OK\n\n2"))
+    assert "SEMANTIC_HUMAN_EXPECTATION_BODY_MISSING" in _codes(document)
+
+
+def test_an_empty_string_is_no_body() -> None:  # an empty body is said by not_exists
+    document, _summary = _laid(_step("/articles", _one("equals", "", "string")))
+    assert "SEMANTIC_HUMAN_EXPECTATION_BODY_MISSING" in _codes(document)
+
+
+@pytest.mark.parametrize("first", ['{\n  "a": 1\n}', "Пример тела:\n3"])
+def test_a_second_body_before_the_one_value_is_refused(first: str) -> None:
+    document, _summary = _laid(_step("/articles", _one("greater_than", 0), text=_example("2", f"Ответ.\n\nHTTP 200 OK\n\n{first}")))
+    assert "SEMANTIC_HUMAN_EXPECTATION_BODY_DUPLICATE" in _codes(document)
