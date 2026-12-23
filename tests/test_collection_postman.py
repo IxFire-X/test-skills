@@ -101,19 +101,19 @@ def test_a_folder_a_case_in_the_order_of_the_document_with_the_preparations_firs
 def test_the_collection_and_the_csv_say_the_same_request() -> None:
     document = json.loads(EXAMPLE.read_text(encoding="utf-8"))
     collection, _totals = build(document)
-    built = {(folder["name"].split(" · ")[0], item["name"].split(" · ")[0]): item["request"] for folder in collection["item"] for item in folder["item"] if "request" in item}
     masked = lambda text: re.sub(r"\{\{[^{}]*\}\}", "*", text)  # noqa: E731
     seen = 0
     for number, case in enumerate(sorted(document["test_cases"], key=lambda item: item["display_order"]), 1):
         orders = {step["step_id"]: step["display_order"] for step in case["steps"]}
+        built = {item["name"].split(" · ")[0]: item["request"] for item in collection["item"][number - 1]["item"] if "request" in item}
         for step in case["steps"]:
             block = request_block(step, orders, case)
             if block is None:
                 continue
             seen += 1
             words = shlex.split(block.splitlines()[1])
-            request = next(value for (folder, name), value in built.items() if name == f"Шаг {step['display_order']}" and value["url"] and masked(value["url"]) == masked(words[3]))
-            assert request["method"] == words[2]
+            request = built[f"Шаг {step['display_order']}"]
+            assert (request["method"], masked(request["url"])) == (words[2], masked(words[3]))
             headers = [word for flag, word in zip(words, words[1:]) if flag == "-H"]
             assert [masked(f"{item['key']}: {item['value']}") for item in request["header"]] == [masked(item) for item in headers]
             data = next((word for flag, word in zip(words, words[1:]) if flag == "--data-raw"), None)
@@ -180,6 +180,7 @@ def test_a_literal_that_reads_as_a_secret_is_a_variable_and_a_token_of_a_step_is
     second = _requests(collection)[1]["request"]
     assert jwt not in text and re.fullmatch(r'\{"t":"\{\{sec\d+\}\}"\}', second["body"]["raw"])
     assert second["header"][0] == {"key": "Authorization", "value": "{{auth_scheme}}{{tk1_s1_1}}"}
+    assert "auth_scheme" in [row["key"] for row in collection["variable"]]
 
 
 def test_a_preparation_that_deletes_is_left_to_the_person() -> None:

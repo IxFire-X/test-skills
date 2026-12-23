@@ -96,7 +96,7 @@ class _Names:
     def of(self, key: tuple[str, ...], prefix: str, said: str) -> str:
         if key not in self.taken:
             self.count[prefix] = self.count.get(prefix, 0) + 1
-            name = f"{prefix}{self.count[prefix]}" if prefix != "base_url" or self.count[prefix] > 1 else prefix
+            name = prefix if prefix in ("base_url", "auth_scheme") and self.count[prefix] == 1 else f"{prefix}{self.count[prefix]}"  # the one of its kind has no number
             self.taken[key] = name
             self.legend[name] = said
         return self.taken[key]
