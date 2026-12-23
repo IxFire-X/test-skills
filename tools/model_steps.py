@@ -39,8 +39,6 @@ from tools.pilot_state import (  # the names of the journal these bodies read (Ğ
     read_run,
     refuse_left,
     run_root_of as _run_root,
-    credential_like as _credential_like,
-    safe_label as _safe_label,
     safe_model_label as _safe_model_label,
     sealed as _sealed,
     self_review_accepted_at as _self_review_accepted_at,
@@ -99,7 +97,7 @@ from tools.model_inputs import (  # the names of the inputs of a step these bodi
     reuse_source as _reuse_source,
     skill_pack_digest,
 )
-from tools.run_store import project_of
+from tools.run_store import credential_like as _credential_like, project_of, safe_label as _safe_label
 
 
 def _outside_sections(project: Path, root: Path, attempt: Mapping[str, Any], receipts: Sequence[str], rows: Sequence[Any]) -> list[str]:
