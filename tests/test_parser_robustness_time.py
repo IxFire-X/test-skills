@@ -791,6 +791,18 @@ def run():
 """, 1.0)
 
 
+def test_the_path_of_a_delta_is_matched_in_one_pass() -> None:  # covers: run_scan._OPENSPEC_DELTA
+    _time(r"""
+from tools.run_scan import _OPENSPEC_DELTA
+n = 100_000
+paths = ["openspec/changes/" + "a" * n, "openspec/changes/archive/" + "a/specs/" * (n // 8), "openspec/changes/c/specs/" + "a/" * (n // 2) + "spec.md x",
+         "openspec/changes/c/specs/" + "spec.md" * (n // 7) + "x"]
+def run():
+    for path in paths:
+        _OPENSPEC_DELTA.match(path)
+""", 0.5)
+
+
 def test_the_headings_of_openspec_are_read_in_one_pass() -> None:  # covers: openspec_headings.headings, renames; _FENCE _CLOSING _SECTION _REQUIREMENT _SCENARIO _OTHER _BODY_END _SCENARIO_WORD _BULLET _PAIR _LEGACY _LEGACY_PAIR, _openspec_rows
     _time(r"""
 import hashlib
