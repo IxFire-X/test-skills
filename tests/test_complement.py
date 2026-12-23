@@ -483,3 +483,20 @@ def test_a_complement_is_the_source_of_the_next_one(pack: Path, complemented: di
     root, attempt_id = _done(pack, {"project": complemented["project"], "run_root": complemented["root"]})
     assert published_plan_of(root, attempt_id)["base_cases"] == [case["case_id"] for case in kept]
     assert _set(root, attempt_id)["test_cases"] == kept
+
+
+def test_without_a_number_the_last_accepted_set_is_complemented_and_named(pack: Path, tmp_path: Path) -> None:  # noqa: F811 — the fixture
+    run = _source(pack, tmp_path)
+
+    code, said = flows._scan(pack, "--project", str(run["project"]), "--complement")
+
+    assert code == 0 and complement.of_run(Path(said["run_root"]))["run_id"] == run["run_root"].name, said
+    assert run["run_root"].name[:8] in said["human_summary"], said
+
+
+def test_without_a_number_and_without_an_accepted_set_there_is_no_source(pack: Path, tmp_path: Path) -> None:  # noqa: F811 — the fixture
+    open_run = flows._front(pack, tmp_path, "cases-only-v1", requirements=3)
+
+    code, refused = flows._scan(pack, "--project", str(open_run["project"]), "--complement", "--new-run")
+
+    assert code == 2 and refused["code"] == "COMPLEMENT_SOURCE_NOT_ACCEPTED" and "нет" in refused["message"], refused

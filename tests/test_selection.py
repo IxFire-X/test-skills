@@ -11,8 +11,9 @@ import pytest
 
 from tests import test_profile_flows as flows
 from tests.helpers_canon import grouped
+from tests.test_advice_works import _do
 from tests.test_pack_profile import copy_profile
-from tools import case_selection, run_pipeline, run_report
+from tools import case_selection, open_runs, run_pipeline, run_report
 from tools.selection_line import line_code, parse_drop
 
 
@@ -351,3 +352,61 @@ def test_titles_in_the_words_are_one_visible_line() -> None:
 def test_the_losses_are_named_by_the_requirements_of_the_document(removed: set, said: list) -> None:
     rows = [("A-1", [("c1", ["neg"]), ("c2", ["pos"])]), ("A-2", [("c3", ["pos"])])]
     assert case_selection.losses(rows, removed) == said
+
+
+# ---- the run is not named (the live run y1-3: the agent looked for it in the folders of .pilot-runs) ----------------------------------
+
+def test_without_a_run_number_the_last_accepted_run_is_taken_and_named(run: dict) -> None:
+    code, said = _command("select", "--project", str(run["project"]), "--drop", "1:дубль")
+
+    assert code == 0 and said["run_id"] == run["run_root"].name and said["written"] is False, said
+    assert said["human_summary"].startswith(f"Прогон {run['run_root'].name[:8]}, в наборе 3 кейса."), said
+
+
+def test_the_ready_command_after_yes_writes_the_choice_of_that_run(run: dict) -> None:
+    _code, said = _command("select", "--project", str(run["project"]), "--drop", "1:дубль")
+
+    code, written = _do(said["after_yes"])
+
+    assert code == 0 and written["written"] is True and written["run_id"] == run["run_root"].name, written
+
+
+def test_the_line_of_the_page_names_the_run_itself(run: dict) -> None:
+    data = _page(run)
+
+    code, said = _command("select", "--project", str(run["project"]), "--line", _line(data, ("ТК-1", "дубль")))
+    other = _command("select", "--project", str(run["project"]), "--line", _line(data, ("ТК-1", None), run_id="0" * 8))
+
+    assert code == 0 and said["run_id"] == run["run_root"].name, said
+    assert (other[0], other[1]["code"]) == (2, "SELECTION_OTHER_RUN"), other
+
+
+def test_keeping_all_names_the_run_before_yes(run: dict) -> None:
+    _select(run, "--drop", "1", "--yes")
+
+    code, said = _command("select", "--project", str(run["project"]), "--keep-all")
+
+    assert code == 0 and said["human_summary"].startswith(f"Прогон {run['run_root'].name[:8]}."), said
+
+
+def test_without_a_closed_run_there_is_nothing_to_choose_from(pack: Path, tmp_path: Path) -> None:
+    opened = _accepted(pack, tmp_path, close=False)
+
+    code, said = _command("select", "--project", str(opened["project"]), "--drop", "1")
+
+    assert (code, said["code"]) == (2, "SELECTION_NO_RUN") and said["human"].endswith("(SELECTION_NO_RUN)"), said
+
+
+def test_the_last_run_is_chosen_among_the_closed_runs_of_cases_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = [("opened", False, False, {}), ("autotests", True, True, {}), ("check", False, True, {"check": "cases"}), ("cases", False, True, {})]  # newest first
+    runs = [open_runs.Run(Path(name), "", request, full, not closed, closed) for name, full, closed, request in rows]
+    monkeypatch.setattr(open_runs, "found", lambda _project: (runs, []))
+
+    assert open_runs.closed_cases(Path(".")) == ["cases"]
+
+
+@pytest.mark.parametrize(("total", "words"), [(181, "В файле 179 из 181 кейса."), (182, "В файле 180 из 182 кейсов.")])
+def test_the_number_of_cases_is_declined(total: int, words: str) -> None:
+    found = {"source": None, "dropped": [("ТК-3", "дубль")], "kept": total - 2, "total": total, "restored": []}
+
+    assert words in case_selection.words(found), case_selection.words(found)
