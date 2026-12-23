@@ -23,7 +23,7 @@ def test_status_and_the_answer_of_the_step_carry_the_warnings_until_the_closing(
 
     assert code == 0, output
     expected = SAID + "the token may be old | second"
-    assert output["repair_warnings"] == expected == durable_status(run_root)["repair_warnings"]
+    assert output["result"]["repair_warnings"] == expected == durable_status(run_root)["repair_warnings"]
     prepare_stage(run_root, "autotest-reviewer:repair", *FRESH)
     assert submit_stage(run_root, "autotest-reviewer:repair", _review())[0] == 0
     assert durable_status(run_root)["repair_warnings"] == expected  # the reviewer's answer does not take them away
@@ -36,7 +36,7 @@ def test_a_run_with_no_warning_has_no_key(offered) -> None:
     code, output = submit_stage(run_root, "tc-to-autotest:repair", _answer(run_root, attempt_id))
 
     assert code == 0, output
-    assert "repair_warnings" not in output and "repair_warnings" not in durable_status(run_root)
+    assert "repair_warnings" not in output["result"] and "repair_warnings" not in durable_status(run_root)
 
 
 def test_three_warnings_of_a_limited_length_are_said_and_the_rest_counted(offered) -> None:
