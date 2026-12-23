@@ -7,9 +7,10 @@ from pathlib import Path
 import pytest
 
 from tests.helpers_project import CSV, csv_project, csv_row
-from tests.helpers_run import durable_status, new_run, stage_call, step_events, write_slot
+from tests.helpers_run import durable_status, marker_answer, new_run, stage_call, step_events, write_slot
 from tests.test_release_ways_out import _main
-from tools import pilot_state, run_pipeline, stage_steps
+from tools import context_marker_parts, pilot_state, run_pipeline, stage_steps
+from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
 
 SPEC = "# Склейка\n\nФункция combine соединяет значения через двоеточие.\n"
 CASES = ("--check", "cases", "--cases", "cases/zephyr.csv", "--docs", "docs/spec.md")
@@ -48,6 +49,18 @@ def _answered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.Ca
     write_slot(root, "check:cases", {"page": "## Главные вопросы аналитику\nНет."})
     code, answer = stage_call(capsys, "submit", root, "check:cases")
     assert code == 0, answer
+    return root
+
+
+def _marked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Path:
+    """A check of a document with its whole marking answered, not closed yet."""
+    root = _checked(tmp_path, monkeypatch, DOC)
+    for part in context_marker_parts.plan(root)["parts"]:
+        stage = part["stage"]
+        assert stage_call(capsys, "prepare", root, stage)[0] == 0
+        write_slot(root, stage, marker_answer([REQUIREMENTS_PLACEHOLDER] if stage.endswith("requirements") else ["src — наблюдение"]))
+        code, answer = stage_call(capsys, "submit", root, stage)
+        assert code == 0, answer
     return root
 
 
@@ -94,13 +107,14 @@ def test_a_check_run_refuses_the_steps_of_a_generation(tmp_path: Path, monkeypat
 
 
 def test_the_check_step_reads_copies_with_passwords_hidden(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    project = _project(tmp_path, csv_row(data="пароль: Qwerty123"), "# Вход\n\nВойти с паролем: Zorro-2024.\n")
+    project = _project(tmp_path, csv_row(data="пароль: Qwerty123"), "# Вход\n\nThe password is Zorro2024\n")
     root = _scan(project, monkeypatch, *CASES)
     code, told = stage_call(capsys, "prepare", root, "check:cases")
     assert code == 0, told
-    paths = [Path(told["read"]["cases"]), *map(Path, told["read"]["documents"])]
+    read = told["result"]["read"]
+    paths = [Path(read["cases"]), *map(Path, read["documents"])]
     text = "".join(path.read_text(encoding="utf-8") for path in paths)
-    assert "Qwerty123" not in text and "Zorro-2024" not in text and "Вход" in text
+    assert "Qwerty123" not in text and "Zorro2024" not in text and "Вход" in text
     assert all(path.is_relative_to(root) for path in paths)
 
 
@@ -180,7 +194,7 @@ def test_a_closed_check_takes_no_further_write(tmp_path: Path, monkeypatch: pyte
 def test_a_check_run_is_no_source_of_anything_accepted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     root = _closed(tmp_path, monkeypatch, capsys)
     code, refused = _command(capsys, "select", root, "--drop", "1")
-    assert (code, refused["code"]) == (2, "SELECTION_MODE"), refused
+    assert (code, refused["code"]) == (2, "SELECTION_NOT_ACCEPTED"), refused
     for command in ("status", "report", "finish"):
         code, told = _command(capsys, command, root)
         assert code == 0 and "zephyr_file" not in told and "accepted" not in str(told.get("human_summary")), told
@@ -197,3 +211,34 @@ def test_the_next_scan_of_a_closed_check_starts_a_new_run(tmp_path: Path, monkey
     monkeypatch.setattr(run_pipeline, "_print", printed.append)
     args = run_pipeline.build_parser().parse_args(["scan", "--project", str(root.parents[1]), "--module", "python-pytest", *CASES])
     assert run_pipeline.cmd_scan(args) == 0 and printed[-1]["run_root"] != str(root), printed[-1]
+
+
+def test_the_answer_of_the_check_step_leads_to_finish(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    status = durable_status(_answered(tmp_path, monkeypatch, capsys))
+    assert (status["state"], status["next"]["verb"]) == ("closure", "finish"), status
+
+
+def test_a_check_of_a_document_closes_after_its_marking(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _marked(tmp_path, monkeypatch, capsys)
+    status = durable_status(root)
+    assert (status["state"], status["next"]["verb"]) == ("closure", "finish"), status
+    code, done = _command(capsys, "finish", root)
+    assert code == 0 and done["reason_code"] == "CHECK_ONLY" and durable_status(root)["state"] == "done", done
+
+
+def test_an_open_check_does_not_block_the_generation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = _checked(tmp_path, monkeypatch)
+    printed: list[dict] = []
+    monkeypatch.setattr(run_pipeline, "_print", printed.append)
+    scan = ["scan", "--project", str(root.parents[1]), "--module", "python-pytest"]
+    assert run_pipeline.cmd_scan(run_pipeline.build_parser().parse_args([*scan, *CASES])) == 2
+    assert printed[-1]["reason"] == "SCAN_RUN_IN_PROGRESS" and "--check cases" in json.dumps(printed[-1], ensure_ascii=False), printed[-1]
+    generation = [*scan, "--docs", "docs/spec.md", "--cases", "cases/zephyr.csv", "--profile", "cases-only-v1"]
+    assert run_pipeline.cmd_scan(run_pipeline.build_parser().parse_args(generation)) == 0 and printed[-1]["run_root"] != str(root), printed[-1]
+
+
+def test_a_project_changed_after_a_closed_check_is_not_its_drift(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _closed(tmp_path, monkeypatch, capsys)
+    (root.parents[1] / "docs" / "spec.md").write_text(SPEC + "Ещё строка.\n", encoding="utf-8")
+    _code, status = _command(capsys, "status", root)
+    assert status["state"] == "done" and "drift" not in status, status

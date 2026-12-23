@@ -10,13 +10,15 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from tools import execution_gate
+from tools.check_run import ANSWER_FILE, OUTCOME, RESULT_FILE, SAID
 from tools.fixes import envelope_human
 from tools.json_cli import jsonl_lines
 from tools.names import PROFILE_CASES_ONLY
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.run_journal import REPAIR_GENERATOR, REPAIR_REVIEWER, REPAIR_STAGES  # the stages after the result: the circle of the repair
+from tools.run_journal import CHECK_ANSWER_KIND, check_kind, is_checked
 from tools.run_receipts import publication_in  # the receipts the journal publishes, from the file that owns them
-from tools.stages import (AUTOMATION, AUTOMATION_REVIEW, CLOSURE, DRIFT, GENERATOR, HUMAN_RUN, MARKER, MATERIALIZE, REVIEW, REVIEW_ANSWER, SCAN,
+from tools.stages import (AUTOMATION, AUTOMATION_REVIEW, CHECK, CLOSURE, DRIFT, GENERATOR, HUMAN_RUN, MARKER, MATERIALIZE, REVIEW, REVIEW_ANSWER, SCAN,
                           answer_of)
 
 
@@ -283,6 +285,11 @@ def _outcome_facts(project: Path, root: Path, attempt_id: str, manifest: Mapping
     """What ``finish`` and ``status`` say of the outcome of the review, from one reading of it: ``human_summary`` (a run of cases only, from the same outcome the report draws) and ``zephyr_file``
     (either mode: where the template of Zephyr stands for the file of the set); nothing before the verdict of the review.  *closed* — the attempt is closed (``finish`` has just closed it, ``status`` reads
     it from the journal; by the *state* where it is not said): a closed attempt is read as it was recorded, like its report — a file of the project edited since (the settings, a template) is no part of it."""
+    if check_kind(manifest):  # a check run has no review: its line only, once its mark closed it
+        from tools.run_journal import derive_state
+
+        state = derive_state(root) if state is None else state
+        return {"human_summary": SAID} if is_checked(state["events"], attempt_id) else {}
     if closed is None:
         from tools.run_journal import derive_state  # the journal (its owner, not the facade), taken where the line is made
 
@@ -438,6 +445,7 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
     if summary is not None:
         result["exclusion_summary"] = summary
     attempt_id = attempt["attempt_id"]
+    check = check_kind(run["manifest"])
     events = [row for row in state["events"] if row.get("attempt_id") == attempt_id]
     confirmed: list[tuple[int, dict[str, Any]]] = []
 
@@ -465,6 +473,9 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
             result["warning_evidence_path"] = str(root / publication["path"])
         except (OSError, KeyError, TypeError, ValueError):
             unreadable(marker_path)
+    if check and is_checked(state["events"], attempt_id):  # closed by its mark: no terminal result, nothing accepted
+        result.update(OUTCOME, last_confirmed_stage="checked", next_step=None, evidence_path=str(root / RESULT_FILE), stop_reason=OUTCOME["reason_code"])
+        return result
     if attempt["state"] == "TERMINAL":
         terminal = pilot.read_terminal_result(root, attempt_id)
         result.update(last_confirmed_stage="terminal", next_step=None,
@@ -487,7 +498,7 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
         path = f"context-selections/{attempt_id}/{context['artifact_digest'][7:]}.json"
         try:
             pilot.read_context_selection(root, attempt_id, context["artifact_digest"])
-            record(context["artifact_digest"], "authorized-context", MARKER, path)
+            record(context["artifact_digest"], "authorized-context", CHECK if check == "cases" else MARKER, path)
         except (OSError, KeyError, TypeError, ValueError):
             unreadable(path)
     if responses:
@@ -523,10 +534,14 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
                                  else AUTOMATION if outcome == "PENDING" or correction_offered(root, attempt_id) else CLOSURE)
             if stage_id in (REPAIR_GENERATOR, REPAIR_REVIEWER):  # what the repairer wrote for the person stays in the status until the closing
                 repair_facts.update(execution_gate.from_mode_b("repair_circle", "warnings_note")[0](root, attempt_id))
+            if check == "doc" and next_artifact == GENERATOR:  # a check of a document ends at its whole marking: no plan, no pause
+                next_artifact = CLOSURE
             marker_done = stage_id.startswith("context-marker:") and next_artifact == GENERATOR  # the plan may wait for the human here (scope pause)
             record(digest, stage_id, next_artifact, publication["path"], **({"after_marker": True} if marker_done else {}), **repair_facts)
         except (OSError, KeyError, TypeError, ValueError):
             unreadable(path)
+    if check == "cases" and (page := next((row for row in reversed(events) if row.get("kind") == CHECK_ANSWER_KIND), None)):
+        record(page["artifact_digest"], "check-answer", CLOSURE, ANSWER_FILE)
     assembly = next((row for row in reversed(events) if row["event_type"] == "CANDIDATE_PUBLISHED" and row.get("stage_instance_id") == "assembly"), None)
     if assembly:
         # The journal has the candidate digest, but its bundle path arrives with

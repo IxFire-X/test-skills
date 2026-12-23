@@ -15,6 +15,7 @@ from typing import Any, Mapping, NamedTuple, Sequence
 from tools import confined_output
 from tools.canonical_document import document_sha256
 from tools.digests import digest_bytes
+from tools.run_journal import check_kind
 from tools.revision_selection import subtract
 from tools.selection_line import WHY, Choice, SelectionRefused, parse_drop, parse_line
 
@@ -638,6 +639,8 @@ def select(project: Path, run_id: str, *, line: str | None = None, drop: str | N
         raise SelectionRefused("SELECTION_PROJECT_MOVED", "прогон сделан в другой папке: выбор меняется только там или в новом прогоне")
     choice = None if keep_all else parse_line(line) if line is not None else parse_drop(drop or "")
     root, run, state = read_run_coordinate(project, run_id)
+    if check_kind(run["manifest"]):
+        raise _not_accepted()  # a check run accepts nothing: it has no set to choose from
     if run["manifest"]["policy_profile"] != PROFILE_CASES_ONLY:
         raise SelectionRefused("SELECTION_MODE", "выбор кейсов пока только для «Только кейсы»")
     if not state["attempts"] or state["attempts"][-1]["state"] != "TERMINAL":

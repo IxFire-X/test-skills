@@ -21,6 +21,7 @@
         "no_pause": {"const": true, "description": "FaT-P3: scan --no-pause, a run without the stop after the context marker; absent otherwise"},
         "pause": {"const": true, "description": "C12: scan --pause, the human asks to see the marking first: the run stops after the context marker (of this run only); absent otherwise"},
         "reference": {"type": "string", "minLength": 1, "description": "FaT-REF: scan --reference, the Zephyr CSV of reference cases"},
+        "check": {"enum": ["cases", "doc"], "description": "scan --check: a check of a ready set of cases or of a document — no case for Zephyr, nothing accepted"},
         "cases": {"type": ["string", "null"], "minLength": 1, "description": "FaT-IMP: the Zephyr CSV of scan --cases, the requirement document of the run"},
         "cases_sha256": {"$ref": "#/$defs/digest", "description": "the sha256 of the bytes of the --cases CSV the inventory leaves out by a rule of «key — value» (a password in a cell); the run reads that file by these bytes, hidden; absent otherwise"}
       }},

@@ -59,10 +59,16 @@ REWORK_KIND = "rework-round"  # its publication says that the first review sent 
 LEDGER_KIND = "reviewer-ledger"  # the one kind an attempt publishes again and again, a file a revision
 SELF_KIND, LEFT_KIND, DECISION_KIND = "self-review-accepted", "left-before-review", "scope-decision"  # the marks of a run
 # the publications that are no receipt of the attempt: the lists of the receipts of an attempt pass them by
-MARK_KINDS = frozenset({LEDGER_KIND, REWORK_KIND, "review-canaries", SELF_KIND, LEFT_KIND, DECISION_KIND})
+CHECK_KIND = "check-result"  # the closing of a check run (``scan --check``): a mark, never a terminal result — a check accepts nothing
+CHECK_ANSWER_KIND = "check-answer"  # the answer of the check step: a file of the run the closing needs, no receipt of an attempt
+MARK_KINDS = frozenset({LEDGER_KIND, REWORK_KIND, "review-canaries", SELF_KIND, LEFT_KIND, DECISION_KIND, CHECK_KIND, CHECK_ANSWER_KIND})
+CHECK_STAGES = {"cases": (), "doc": ("context-marker:",)}  # the model stages a check run of each kind has
 _REWORK_STAGE = "tc-generator:rework-1"
 CANDIDATE_STAGES = ("tc-generator:", "tc-to-autotest:")  # a stage of these is answered by two events: the response and its candidate
 RUN_LEFT = "RUN_LEFT: прогон оставлен до ревью кейсов (finish --abandon LEFT_BEFORE_REVIEW); fix: простой scan того же запроса начнёт новый"
+CHECK_RUN_STEP = ("CHECK_RUN_STEP: у прогона проверки (scan --check) свои шаги и свой конец, у обычного прогона — свои; "
+                  "fix: следующий шаг покажет run_pipeline status (next_command)")
+RUN_CHECKED = "RUN_CHECKED: проверка готова, прогон закрыт; fix: простой scan той же проверки начнёт новую"
 
 
 _EVENT_TYPES = {"MODULE_SELECTED", "EXECUTION_BASELINE_FROZEN", "CONTEXT_SELECTED", "ATTEMPT_CREATED", *_MODEL_EVENT_TYPES, "ARTIFACT_PUBLISHED", "WAITING_FOR_INPUT", "WAITING_FOR_MODEL", "EXECUTION_STARTED", "EXECUTION_UNKNOWN", "ATTEMPT_TERMINAL", "COMMAND_REFUSED"}
@@ -601,6 +607,29 @@ def refuse_left(events: Sequence[Mapping[str, Any]], attempt_id: str) -> None:
         raise ValueError(RUN_LEFT)
 
 
+def check_kind(manifest: Mapping[str, Any]) -> str | None:
+    """What ``scan --check`` asked to check (``cases`` or ``doc``), None for an ordinary run — read from the manifest of the run only."""
+    value = (manifest.get("scan_request") or {}).get("check")
+    return str(value) if value else None
+
+
+def is_checked(events: Sequence[Mapping[str, Any]], attempt_id: str) -> bool:
+    """The check of the attempt is closed: the journal holds the publication of its mark."""
+    return any(event.get("kind") == CHECK_KIND and event.get("attempt_id") == attempt_id and event.get("event_type") == "ARTIFACT_PUBLISHED"
+               for event in events)
+
+
+def _refuse_outside_check(manifest: Mapping[str, Any], event_type: str, kind: str | None, stage: str | None) -> None:
+    """One door for both sides: a check run gets no candidate, review, execution or terminal result, and an ordinary run never closes as a check."""
+    check = check_kind(manifest)
+    if check is None:
+        if kind in (CHECK_KIND, CHECK_ANSWER_KIND):
+            raise ValueError(CHECK_RUN_STEP)
+    elif (event_type in ("ATTEMPT_TERMINAL", "CANDIDATE_PUBLISHED", "EXECUTION_STARTED", "EXECUTION_UNKNOWN") or kind in (LEDGER_KIND, REWORK_KIND)
+          or stage is not None and not stage.startswith(CHECK_STAGES.get(check, ()))):
+        raise ValueError(CHECK_RUN_STEP)
+
+
 def model_lifecycle_projection(
     run_root: Path,
     attempt_id: str,
@@ -656,6 +685,8 @@ def _append_event(project: Path, root: Path, event_type: str, *, actor: str, att
     if batch_id is not None and not _safe_label(batch_id):
         raise ValueError("invalid event")
     if attempt_id is not None:
+        if existing is None:
+            _refuse_outside_check(manifest, event_type, kind, stage_instance_id)
         if event_type == "ATTEMPT_CREATED":
             if not any(event["event_type"] == "MODULE_SELECTED" for event in events) or not any(event["event_type"] == "EXECUTION_BASELINE_FROZEN" for event in events):
                 raise ValueError("execution baseline must be frozen first")
@@ -677,6 +708,8 @@ def _append_event(project: Path, root: Path, event_type: str, *, actor: str, att
         if _state_for(attempt_id, events) == "TERMINAL":
             raise ValueError("terminal attempt is immutable")
         refuse_left(events, attempt_id)  # the mark is the last event of its attempt; a refusal names no attempt and is taken
+        if is_checked(events, attempt_id):  # so is the mark of a closed check
+            raise ValueError(RUN_CHECKED)
     elif existing is not None:
         return existing
     value: dict[str, Any] = {"schema_version": "1.0.0", "seq": len(events) + 1, "event_type": event_type, "run_id": manifest["run_id"], "actor": actor, "observed_at": utc_now_z(), "prev_digest": events[-1]["digest"] if events else None}

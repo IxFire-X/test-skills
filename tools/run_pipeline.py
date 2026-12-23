@@ -16,6 +16,7 @@ from tools.fixes import envelope_human, family_of, fix_for
 from tools.digests import digest_bytes
 from tools.json_cli import JsonArgumentParser, emit_json, one_closure
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
+from tools.run_journal import check_kind
 from tools.run_facts import (
     human_summary,  # noqa: F401  # the tests of the summary take it from here
     quarantine_summary as _quarantine_summary,
@@ -250,6 +251,9 @@ def cmd_scan(args: Any) -> int:
 
     _PRINTED.clear()
     project = Path(args.project).resolve()
+    if kind := getattr(args, "check", None):
+        _refuse_check_flags(args, kind)
+        args.profile = PROFILE_CASES_ONLY
     # The plan of scan: every refusal that is known before a run is made — the request, .skillsrc, the module, the inventory, the documents, the context, the mode — is said here, by the first stop
     # of the plan, and no run or file of the project is written for it.  The plan reads the files of the request once; the command goes on with what it found.
     plan = scan_plan.build_plan(project, list(getattr(args, "docs", None) or []), profile=getattr(args, "profile", None), module=getattr(args, "module", None),
@@ -273,6 +277,16 @@ def cmd_scan(args: Any) -> int:
         call_trace.note_run(run_id)  # the trace of the campaign (TRASSA_TRACE=1) names the run scan made
         print(f"run_id: {run_id}")
     return code
+
+
+def _refuse_check_flags(args: Any, kind: str) -> None:
+    """``--check cases`` takes the CSV and the document, ``--check doc`` the document alone; a check writes no autotest."""
+    cases, docs = getattr(args, "cases", None), getattr(args, "docs", None)
+    problem = ("--check cases идёт вместе с --cases и --docs" if kind == "cases" and not (cases and docs) else
+               "--check doc идёт с --docs и без --cases" if kind == "doc" and (cases or not docs) else
+               "у проверки один профиль, cases-only-v1: --profile local-pilot-v1 с --check не называют" if getattr(args, "profile", None) == PROFILE_LOCAL_PILOT else None)
+    if problem:
+        raise HostStop("INVALID_ARGUMENT", problem, "проверка набора: scan --check cases --cases <выгрузка.csv> --docs <документ>; проверка документа: scan --check doc --docs <документ>")
 
 
 def _scan(args: Any) -> int:
@@ -581,6 +595,20 @@ def _refuse_run_of_full_delivery(args: Any) -> None:
         raise HostStop("MODE_B_NOT_IN_PACKAGE", f"прогон {run} сделан профилем {profile}, а в этой поставке нет режима автотестов")
 
 
+def _finish_check(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, kind: str, abandon: str | None) -> int:
+    """``finish`` of a check run: its mark, never a terminal result (``check_run``) — no CSV, nothing accepted."""
+    from tools import check_run
+
+    if abandon is not None:
+        raise HostStop("ABANDON_NOT_NEEDED", "прогон проверки закрывает finish без --abandon", _exact_fix("python -m tools.run_pipeline finish --project <project> --run <run_id>", project, root, attempt_id))
+    if not check_run.answered(state, attempt_id, kind):
+        raise HostStop("FINISH_FACT_UNDETERMINED", "проверка ещё не сделана: ответа её шага в прогоне нет",
+                       _exact_fix("следующий шаг покажет python -m tools.run_pipeline status --project <project> --run <run_id>", project, root, attempt_id))
+    _print({"status": "ok", "stage": "finish", "run_id": root.name, "attempt_id": attempt_id, **check_run.close(root, attempt_id), "exit_code": 0,
+            "policy_profile": PROFILE_CASES_ONLY, "human_summary": check_run.SAID, **report_next(project, root)})
+    return 0
+
+
 @one_closure
 def cmd_finish(args: Any) -> int:
     """Close the current attempt in one command — the same order and checks as the manual sequence."""
@@ -595,6 +623,8 @@ def cmd_finish(args: Any) -> int:
         raise HostStop("FINISH_FACT_UNDETERMINED", "the run has no attempt yet")
     attempt = state["attempts"][-1]
     attempt_id = str(attempt["attempt_id"])
+    if kind := check_kind(run["manifest"]):
+        return _finish_check(project, root, state, attempt_id, kind, getattr(args, "abandon", None))
     # the branch is the journal's - the start event, or an execution receipt the journal binds (a NOT_RUNNABLE
     # execution has a receipt and no start); a bare file receipts/<attempt>.execution-receipt.json decides nothing
     executed = (any(event.get("attempt_id") == attempt_id and event["event_type"] == "EXECUTION_STARTED" for event in derive_state(root)["events"])
@@ -748,9 +778,14 @@ def cmd_status(args: Any) -> int:
 
 
 def _left(root: Path) -> bool:
+    """The run was left before the review, or its check is closed: the project may change after it."""
     from tools.pilot_state import left_attempt
+    from tools.run_journal import derive_state, is_checked
 
     try:
+        state = derive_state(root)
+        if state["attempts"] and is_checked(state["events"], str(state["attempts"][-1]["attempt_id"])):
+            return True
         return bool(left_attempt(root))
     except (OSError, ValueError):
         return False
@@ -816,6 +851,8 @@ def build_parser() -> JsonArgumentParser:
     scan_parser = sub.add_parser("scan", parents=[shared])
     scan_parser.add_argument("--profile", choices=(PROFILE_LOCAL_PILOT, PROFILE_CASES_ONLY), default=None,
                              help="P8a-1: default is what this package can do — local-pilot-v1 with its execution files, else cases-only-v1.")
+    scan_parser.add_argument("--check", choices=("cases", "doc"),
+                             help="v0.11: check a ready set of cases (with --cases and --docs) or a document (--docs); no case for Zephyr is written, nothing is accepted.")
     scan_parser.add_argument("--cases", help="FaT-IMP: a Zephyr CSV of ready test cases inside the project; autotests from them, without --docs")
     scan_parser.add_argument("--accept-self-review", action="store_true",
                              help="FaT-4b: the human accepts a reviewer in the same session, without a fresh context (marked SELF).")

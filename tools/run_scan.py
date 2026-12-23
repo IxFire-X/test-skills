@@ -909,6 +909,7 @@ def _scan_request(args: Any) -> dict[str, Any]:
         **({"pause": True} if getattr(args, "pause", False) else {}),  # the human's own request of the pause after the marker: of this run only, the scan command does not repeat it
         **({"reference": str(args.reference)} if getattr(args, "reference", None) else {}),
         **({"cases": str(cases)} if cases else {}), **({"cases_sha256": args.cases_sha256} if getattr(args, "cases_sha256", None) else {}),
+        **({"check": args.check} if getattr(args, "check", None) else {}),  # scan --check: a check run, nothing for Zephyr
     }
 
 
@@ -939,7 +940,8 @@ def _request_key(project: Path, request: Mapping[str, Any]) -> tuple[Any, ...]:
             module = None
     docs = [relative_to_project(project, raw) for raw in request.get("docs") or []]
     cases = relative_to_project(project, request["cases"]) if request.get("cases") else None
-    return module, tuple(sorted(docs)), request.get("profile"), request.get("reference"), cases
+    check = (request["check"],) if request.get("check") else ()  # a check is another request than the generation from the same files
+    return module, tuple(sorted(docs)), request.get("profile"), request.get("reference"), cases, *check
 
 
 def _open_run_of(project: Path, request: Mapping[str, Any], skip: Sequence[Path] = ()) -> tuple[Path | None, list[str]]:
@@ -950,6 +952,7 @@ def _open_run_of(project: Path, request: Mapping[str, Any], skip: Sequence[Path]
     ``(the live run that blocks, the abandoned ones)``.  An unfinished run whose baseline check finds
     drift or fails is abandoned: it cannot go on, so it never blocks; the scan names it and leaves it as it is."""
     from tools import pilot_state as pilot
+    from tools.run_journal import is_checked
 
     roots = run_roots(project)
     abandoned: list[str] = []
@@ -973,7 +976,7 @@ def _open_run_of(project: Path, request: Mapping[str, Any], skip: Sequence[Path]
                                for event in state["events"])
                 if not selected and attempt.get("state") != "TERMINAL":  # a scan cut before its first context batch
                     abandoned.append(f"{root.name} (scan оборван до первой пачки контекста)")
-                if selected and attempt.get("state") != "TERMINAL":
+                if selected and attempt.get("state") != "TERMINAL" and not is_checked(state["events"], str(attempt["attempt_id"])):  # a closed check is closed
                     why = _left_mark(root) or _abandoned(project, root, attempt)
                     if why is None:
                         return root, abandoned
@@ -1048,6 +1051,8 @@ def _scan_command(project: Path, request: Mapping[str, Any], *, extra: Sequence[
         parts.append(f"--reference {printed(request['reference'])}")
     if request.get("cases"):  # the import of the same CSV, never a run of cases from code
         parts.append(f"--cases {printed(request['cases'])}")
+    if request.get("check"):
+        parts.append(f"--check {command_token(request['check'])}")
     return " ".join([*parts, *extra])
 
 

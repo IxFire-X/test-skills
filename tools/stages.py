@@ -7,17 +7,18 @@ from typing import Any, Mapping
 from tools.names import PROFILE_CASES_ONLY
 
 STAGES = ("scan", "marker", "scope_pause", "generator", "review", "automation", "automation_review", "materialize", "human_run",
-          "closure", "done", "drift", "left", "unknown")
+          "closure", "done", "drift", "left", "check", "unknown")
 ROLES = ("context-marker", "tc-generator", "tc-reviewer", "tc-to-autotest", "autotest-reviewer")
 # The verb is the command of the step by its one name (flags and paths are gone): ``prepare`` and ``submit`` for every stage that asks a model.
 VERBS = ("scan", "prepare", "submit", "materialize", "ingest", "finish", "report", None)
 _ROLE_OF_STATE = {"marker": "context-marker", "generator": "tc-generator", "review": "tc-reviewer", "automation": "tc-to-autotest",
-                  "automation_review": "autotest-reviewer"}
+                  "automation_review": "autotest-reviewer", "check": "check"}  # ``check``: the step of ``scan --check``, no role of its own
 _STATE_OF_ROLE = {role: state for state, role in _ROLE_OF_STATE.items()}
 
 # the next step the facts of a run name (``tools.run_facts``): (state, verb); None — the attempt is closed
 SCAN = ("scan", "scan")
 MARKER = ("marker", "prepare")
+CHECK = ("check", "prepare")
 GENERATOR = ("generator", "prepare")
 REVIEW = ("review", "prepare")
 REVIEW_ANSWER = ("review", "submit")

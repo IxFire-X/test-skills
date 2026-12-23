@@ -1,0 +1,112 @@
+"""The check run (``scan --check``): a set of ready cases (``cases``) or a document (``doc``) is checked.  It writes no case for Zephyr and accepts
+nothing: ``finish`` closes it by a mark of the journal (``CHECK_ONLY``: partial, not accepted), never by a terminal result — so no reader of an accepted
+set can take it for one.  The kind is the manifest's only; the journal refuses the events of an ordinary run in it (``run_journal._refuse_outside_check``)."""
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+from tools.run_journal import CHECK_ANSWER_KIND, CHECK_KIND, check_kind, derive_state, is_checked
+from tools.run_store import project_of
+
+KINDS = ("cases", "doc")
+FAMILIES = {"cases": ("check",), "doc": ("context-marker",)}  # the stages ``prepare`` and ``submit`` take in a check run of each kind
+STEP = "check:cases"  # the step a check of cases asks the model; a check of a document is the marking, the step an ordinary run has too
+PAGE_LIMIT = 200_000
+ANSWER_FILE, RESULT_FILE = "check-answer.json", "check-result.json"
+ROLE_FILE = Path(__file__).resolve().parents[1] / "skills" / "orchestrate" / "references" / "audit.md"
+OUTCOME = {"reason_code": "CHECK_ONLY", "completion": "PARTIAL", "verification": "NOT_APPLICABLE", "accepted": False}
+SAID = "Проверка готова. Это не приёмка: для Zephyr ничего не создано, что править — решаете вы."
+
+
+def kind_of(root: Path) -> str | None:
+    """``cases``, ``doc`` or None (an ordinary run) — from the manifest of the run, read the strict way."""
+    from tools import pilot_state
+
+    return check_kind(pilot_state.read_run(Path(root))["manifest"])
+
+
+def answered(state: Mapping[str, Any], attempt_id: str, kind: str) -> bool:
+    """The check of the attempt has its answer: the page of the check step, or the whole marking of a document."""
+    if kind == "doc":
+        return any(event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_RESPONSE_RECEIVED"
+                   and event.get("stage_instance_id") == "context-marker:baseline" for event in state["events"])
+    return any(event.get("attempt_id") == attempt_id and event.get("kind") == CHECK_ANSWER_KIND for event in state["events"])
+
+
+def steps(root: Path) -> list[dict[str, Any]]:
+    """The one step of a check of cases, asked without a model request (as the plan of the batches is); none in any other run."""
+    if kind_of(root) != "cases":
+        return []
+    state = derive_state(root)
+    done = answered(state, str(state["attempts"][-1]["attempt_id"]), "cases")
+    return [{"stage": STEP, "input_digests": [], "done": done, "direct": (ask, take), "waiting_for": "model"}]
+
+
+def _copies(project: Path, root: Path) -> list[Path]:
+    """``<run>/doc-sections/`` — what the model reads of each document of ``--docs``: the text with every value that reads as a password hidden."""
+    from tools import pilot_state
+    from tools.cases_import import hide_text
+    from tools.confined_output import atomic_write_confined_bytes_at_root
+    from tools.doc_sections import view_name
+    from tools.run_scan import docs_entries
+
+    request = pilot_state.read_run(root)["manifest"]["scan_request"]
+    copies = []
+    for entry in docs_entries(project, request["docs"]):
+        target = root / "doc-sections" / view_name(entry["path"], "check")
+        atomic_write_confined_bytes_at_root(project, root, target, hide_text(entry["content"]).encode("utf-8"))
+        copies.append(target)
+    return copies
+
+
+def ask(root: Path, step: Mapping[str, Any]) -> dict[str, Any]:
+    """What the model reads for the check of cases and what it answers; the copies are written while the step waits for its answer."""
+    from tools import cases_import
+    from tools.doc_sections import view_name
+    from tools.run_scan import docs_entries
+    from tools import pilot_state
+
+    project = project_of(root)
+    if step["done"]:
+        request = pilot_state.read_run(root)["manifest"]["scan_request"]
+        documents = [root / "doc-sections" / view_name(entry["path"], "check") for entry in docs_entries(project, request["docs"])]
+    else:
+        cases_import.write_cases_view(project, root)
+        documents = _copies(project, root)
+    return {"read": {"cases": str(cases_import.cases_view(root)), "documents": [str(path) for path in documents], "role_files": [str(ROLE_FILE)]},
+            "for_human": "Выполни задание из role_files по файлам из read, запиши ответ JSON в answer_slot и сделай submit этой стадии."}
+
+
+def _page(value: Any) -> str:
+    """The answer is closed: one object of one key, a text that is not empty and not longer than the limit."""
+    if not (isinstance(value, Mapping) and set(value) == {"page"} and isinstance(value["page"], str) and value["page"].strip() and len(value["page"]) <= PAGE_LIMIT):
+        raise ValueError(f'MODEL_STAGE_ARTIFACT_INVALID: ответ проверки — один JSON {{"page": "<страница>"}}: непустой текст до {PAGE_LIMIT} знаков, других полей нет; '
+                         "fix: исправь файл в answer_slot и повтори submit")
+    return value["page"]
+
+
+def _bind(root: Path, attempt_id: str, name: str, value: Mapping[str, Any], kind: str, label: str) -> None:
+    from tools.pilot_state import bind_bytes
+
+    data = json.dumps(value, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    bind_bytes(root, attempt_id, root / name, data, digest="sha256:" + hashlib.sha256(data).hexdigest(), kind=kind, label=label)
+
+
+def take(root: Path, value: Any, dry_run: bool) -> dict[str, Any]:
+    """Record the page of the check: a file of the run bound to the journal, once."""
+    page = _page(value)
+    if not dry_run:
+        attempt_id = str(derive_state(root)["attempts"][-1]["attempt_id"])
+        _bind(root, attempt_id, ANSWER_FILE, {"attempt_id": attempt_id, "page": page}, CHECK_ANSWER_KIND, "check answer")
+    return {"answered": True}
+
+
+def close(root: Path, attempt_id: str) -> dict[str, Any]:
+    """``finish`` of a check run whose step has its answer: the mark (written once) and the facts of the outcome."""
+    if not is_checked(derive_state(root)["events"], attempt_id):
+        _bind(root, attempt_id, RESULT_FILE, {"attempt_id": attempt_id, **OUTCOME}, CHECK_KIND, "check result")
+    return dict(OUTCOME)

@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from tools import batch_assembly, carry, cases_import, confined_output, context_marker_parts, output_guard, pilot_state, run_journal, scope_pause, step_size
+from tools import batch_assembly, carry, cases_import, check_run, confined_output, context_marker_parts, output_guard, pilot_state, run_journal, scope_pause, step_size
 from tools import stand as stand_rules
 from tools.context_marker_merge import with_requirements
 from tools.fixes import CLOSE_RUN_FIX, WINDOW_ABANDON, WINDOW_ABORT, refused_answer, reviewer_stage, abort_command, spent_abandon, spent_abort
@@ -23,7 +23,7 @@ from tools.names import PROFILE_CASES_ONLY
 from tools.project_inventory import read_inventory_receipt
 from tools.requirements_file import write_requirements_file
 from tools.revision_selection import REWORK_REVIEW_STAGE, REWORK_STAGE
-from tools.run_journal import REPAIR_GENERATOR, REPAIR_REVIEWER  # the two stages of the repair circle
+from tools.run_journal import CHECK_RUN_STEP, REPAIR_GENERATOR, REPAIR_REVIEWER  # the two stages of the repair circle
 from tools.run_store import project_of
 from tools.design_hints import left_behind, quality_pass, quoted_from_code
 
@@ -428,6 +428,7 @@ STEPS: dict[str, tuple[Callable, Callable, Callable | None]] = {
     "tc-to-autotest": (lambda root: _automation_steps(root, "tc-to-autotest"), lambda root, _stage: {}, lambda root, stage, value, _dry, _extra, fresh=True: _automation_check(root, stage, value, fresh=fresh)),
     "autotest-reviewer": (lambda root: _automation_steps(root, "autotest-reviewer"), lambda root, _stage: {}, lambda root, stage, value, _dry, _extra: _automation_review_check(root, stage, value)),
     "scope": (_scope_steps, lambda root, _stage: {}, None),
+    "check": (check_run.steps, lambda root, _stage: {}, None),
     "plan": (_plan_steps, lambda root, _stage: {}, None),
 }
 
@@ -457,6 +458,8 @@ def _locate(run_root: Path, stage: str) -> tuple[Path, Path, Mapping[str, Any], 
     if not state["attempts"]:
         raise ValueError("STAGE_NO_ATTEMPT: the run has no attempt yet; fix: scan создаёт попытку — повтори scan")
     row = STEPS.get(stage.split(":", 1)[0])
+    if (kind := check_run.kind_of(root)) and stage.split(":", 1)[0] not in check_run.FAMILIES[kind]:  # before the first file of the step
+        raise ValueError(CHECK_RUN_STEP)
     if stage.split(":", 1)[0] in ("tc-generator", "tc-reviewer") and (refusal := _no_plan(root, state, str(state["attempts"][-1]["attempt_id"]))):
         raise ValueError(refusal)
     if stage.split(":", 1)[0] in ("tc-to-autotest", "autotest-reviewer") and state["attempts"][-1]["policy_profile"] == PROFILE_CASES_ONLY:
