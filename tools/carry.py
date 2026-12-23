@@ -1068,7 +1068,7 @@ def _csv_given(root: Path) -> bool:
 
 def _of_defect(root: Path) -> bool:
     """A run of a description of a defect takes nothing from an earlier one: its requirement is of its own copy, an answer of another run would be refused."""
-    from tools.pilot_state import read_run
+    from tools.run_store import read_run  # the owner of the name; the store takes no module above it
 
     return bool((read_run(root)["manifest"].get("scan_request") or {}).get("defect"))
 
