@@ -4,14 +4,12 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 from tests.helpers_run import api_with_capsys, submit_plan
 from tests.test_c12_pause import ASK, TEXT, _rows, _scan
 from tools import run_report
-from tools.run_journal import derive_state
 from tools.run_report import write_report
 from tools.run_scan import durable_status
 

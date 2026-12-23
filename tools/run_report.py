@@ -135,7 +135,7 @@ def analyst_questions(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]
     pairs: list[Mapping[str, Any]] = []  # the disagreements of the code and the document in the form of a pair (marker_notes)
     asked = {row["warning"] for row in unclear if "warning" in row}  # the questions of the marker have their own section
     changed: list[str] = []  # a run of the change only: what did not apply, and an ADDED beside it (texts of 25.11)
-    from tools.case_projections import escape_inline
+    from tools.case_projections import escape_inline  # the words of the document and of the marking go into the file as plain text
     from tools.pause_text import one_line  # it takes the documents of the run through the journal: up the layers only inside a function
 
     def said_of(value: Any) -> str:  # a word of the document or of the marking as it stands in the file: one visible line, under the rule of the secrets, no markup

@@ -133,8 +133,9 @@ def _durable_status(project: Path, run_root: Path, *, stage: str, status: str = 
         cut = _scan_cut(Path(run_root), request if isinstance(request, Mapping) else None)
         left = _left_mark(Path(run_root)) is not None  # a left run goes nowhere; the plain scan of its request starts anew
         if result.get("after_marker"):
-            scope = _scope_pause(Path(run_root), str(result["attempt_id"]))
-            apart = _differences(Path(run_root), str(result["attempt_id"]))
+            state = _state_of(Path(run_root))  # one read for the stop and for the words of the disagreements
+            scope = _scope_pause(Path(run_root), str(result["attempt_id"]), state)
+            apart = _differences(Path(run_root), str(result["attempt_id"]), state) if state is not None else None
         if cut is not None and not left:  # nothing goes on from half a context
             result["scan_incomplete"] = f"scan оборван: записано {cut}; повтори тот же scan (scan_command) — он достроит недостающее в этом прогоне"
         if (left or cut is not None) and isinstance(request, Mapping):  # after /clear the flags of the request are nowhere else
@@ -213,24 +214,33 @@ def _scope_mismatch(run_root: Path, attempt_id: str) -> str | None:
     return published["note"] if published is not None and published["mismatch"] else None
 
 
-def _differences(run_root: Path, attempt_id: str) -> str | None:
-    """The words of the places where the code does one thing and the document says another (``pause_text.differences_of``).  Only reads; a run that does not read says nothing here."""
-    from tools import pause_text
-    from tools.pilot_state import derive_state
+def _state_of(run_root: Path) -> Mapping[str, Any] | None:
+    """The state of the run, or None where it does not read."""
+    from tools.run_journal import derive_state  # the journal takes this module: up the layers only inside a function
 
     try:
-        return pause_text.differences_of(run_root, attempt_id, derive_state(run_root))
+        return derive_state(run_root)
     except (OSError, KeyError, TypeError, ValueError, IndexError, StopIteration):
         return None
 
 
-def _scope_pause(run_root: Path, attempt_id: str) -> dict[str, Any] | None:
+def _differences(run_root: Path, attempt_id: str, state: Mapping[str, Any]) -> str | None:
+    """The words of the places where the code does one thing and the document says another (``pause_text.differences_of``).  Only reads; a run that does not read says nothing here."""
+    from tools import pause_text  # the words read the documents of the run through the journal: up the layers only inside a function
+
+    try:
+        return pause_text.differences_of(run_root, attempt_id, state)
+    except (OSError, KeyError, TypeError, ValueError, IndexError, StopIteration):
+        return None
+
+
+def _scope_pause(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> dict[str, Any] | None:
     """After the marker the plan of the batches waits for the human's answer on the gaps of the marker.  Only reads; ``None`` until the
     marker has gaps, the human has not answered and the run keeps its pause."""
     from tools import scope_pause
 
     try:
-        scope = scope_pause.scope_state(run_root, attempt_id)
+        scope = scope_pause.scope_state(run_root, attempt_id, state)
     except scope_pause.ScopeRefused as error:  # a decision file that is not the human's answer: fail closed, say so
         return {"scope_warning": {"code": error.code, "detail": str(error)}}
     except (OSError, KeyError, TypeError, ValueError):

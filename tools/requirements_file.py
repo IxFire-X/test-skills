@@ -48,10 +48,11 @@ AND_MORE = "и ещё {count}"
 REPORT_LINE = "- Что взято в требования: requirements.md (строки из ваших документов)"
 
 
-def write_requirements_file(run_root: Path, stopped: bool = False) -> dict[str, str]:
+def write_requirements_file(run_root: Path, stopped: bool = False, *, draft: bool = False) -> dict[str, str]:
     """Write the file anew from the journal: ``{"requirements_file": path}``; ``{}`` where there is nothing to write (the markup is not accepted, the attempt
     is closed or left); ``{"requirements_file_error": what}`` where it cannot be written.  ``stopped`` — ``finish --abandon`` has just closed or left the
-    attempt: the file is written once more and says so, the column «Дальше» as at the stop.  Never raises: the answer it shows is already recorded."""
+    attempt: the file is written once more and says so, the column «Дальше» as at the stop.  *draft*: the markup has just been accepted — where no ``questions-for-analyst.md`` stands yet, its
+    draft is written over the same reads (``scope_pause.write_draft``; the report writes the file anew).  Never raises: the answer it shows is already recorded."""
     try:
         root = Path(run_root).resolve()
         state = derive_state(root)
@@ -64,11 +65,12 @@ def write_requirements_file(run_root: Path, stopped: bool = False) -> dict[str, 
         marker = scope_pause.marker_of(root, state, attempt_id)
         if marker is None:
             return {}
+        drafted = scope_pause.write_draft(root, attempt_id, state, marker=marker) if draft and not (root / "questions-for-analyst.md").is_file() else None
         target = root / FILE_NAME
         atomic_write_confined_bytes_at_root(project_of(root), root, target, _render(root, state, attempt, marker, stopped).encode("utf-8"))
     except Exception as error:  # noqa: BLE001 — a view of an accepted answer: nothing here may fail the call that accepted it
         return {"requirements_file_error": f"{type(error).__name__}: {error}"[:300]}
-    return {"requirements_file": str(target)}
+    return {"requirements_file": str(target), **({"questions_draft": str(drafted)} if drafted else {})}
 
 
 def _render(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], marker: Mapping[str, Any], stopped: bool) -> str:
