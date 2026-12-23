@@ -10,7 +10,8 @@ from tools import fixes, run_report
 
 _TOOLS = Path(__file__).resolve().parents[1] / "tools"
 _RAISED = "\n".join(path.read_text(encoding="utf-8") for path in _TOOLS.glob("*.py") if path.name != "fixes.py")  # a code no tool raises needs no words
-OF_A_PERSON = sorted(code for code, family in fixes.FAMILY.items() if family in ("ASK_HUMAN", "STOP_NEW_RUN") and code in _RAISED)
+OF_A_PERSON = sorted(code for code, family in fixes.FAMILY.items() if family in ("ASK_HUMAN", "STOP_NEW_RUN") and code in _RAISED
+                     and code != "ZEPHYR_CSV_ROWS")  # its words are of its cause; without one the message names the rows, which a phrase would hide
 
 
 @pytest.mark.parametrize("code", OF_A_PERSON)

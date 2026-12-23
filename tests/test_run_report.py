@@ -421,7 +421,7 @@ def test_every_model_answer_is_measured_and_a_large_one_is_a_warning(tmp_path: P
     assert all(call["output_large"] == (call["output_bytes"] > 500) for call in answered)
     assert step_size.OUTPUT_LARGE in report["warnings"]
     markdown = (run_root / "report.md").read_text(encoding="utf-8")
-    assert "Байты ответа" in markdown and f"{step_size.OUTPUT_LARGE}:" in markdown
+    assert "Байты ответа" in markdown and "- Один ответ модели был очень большим" in markdown
 
 
 def test_the_answer_warning_reads_the_skillsrc_threshold_and_never_stops(tmp_path: Path) -> None:

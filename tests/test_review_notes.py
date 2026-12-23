@@ -122,7 +122,7 @@ def test_the_report_lists_the_notes_without_the_model_text(tmp_path: Path) -> No
     markdown = (run_root / "report.md").read_text(encoding="utf-8")
     report = json.loads(report_json)
     assert report["review_notes"]["count"] == 2 and "texts" not in report["review_notes"]
-    assert "## Замечания ревью" in markdown and "WORDING_IMPRECISE" in markdown and "отброшено ID: 1" in markdown
+    assert "## Замечания ревью" in markdown and "- замечание: " in markdown and "WORDING_IMPRECISE" not in markdown and "отброшено ID: 1" in markdown
     for text in (report_json, markdown):
         assert MESSAGE not in text and "вопрос аналитику: формулировка" not in text and "TC-not-in-the-document" not in text
     questions = (run_root / "questions-for-analyst.md").read_text(encoding="utf-8")
