@@ -155,7 +155,8 @@ def person(found: Mapping[str, Any], second: Mapping[str, Mapping[str, str]] | N
     summary = ("Замечаний не нашлось. Это не значит, что набор полон: проверка находит большинство дыр, не все." if empty else
                f"Замечаний {view['total']}, вопросов аналитику {len(found['questions'])}"
                + (f"; ещё {removed} {plural(removed, 'замечание', 'замечания', 'замечаний')} снял второй взгляд" if removed else "") + ".")
-    notes = ["Модель не написала разделы: «" + "», «".join(found["missing"]) + "» — замечаний по ним нет не потому, что всё хорошо."] if found["missing"] else []
+    missing, one = "», «".join(found["missing"]), len(found["missing"]) == 1
+    notes = [f"Модель не написала {'раздел' if one else 'разделы'}: «{missing}» — замечаний по {'нему' if one else 'ним'} нет не потому, что всё хорошо."] if missing else []
     notes += ["Замечания не перепроверены: свежего взгляда не было — отнеситесь к ним строже."] if view["total"] and second is None else []
     notes += [f"{said}: {count} — {where}." for said, count, where in (
         ("Кодом выброшено замечаний с несуществующим кейсом", found["unknown"], ""),

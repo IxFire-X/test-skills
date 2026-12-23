@@ -36,7 +36,7 @@ const list = rows => {
   const node = document.createElement("ol");
   node.append(...rows.map(row => {
     const item = el("li");
-    item.append(el("span", row.label, "mark"), el("span", row.text), ...(row.doubt ? [el("span", "сомнительно: " + row.doubt, "doubt")] : []));
+    item.append(el("span", row.label, "mark"), el("span", row.text), ...(row.doubt ? [el("span", "сомнительно — " + row.doubt, "doubt")] : []));
     return item;
   }));
   return node;

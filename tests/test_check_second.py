@@ -173,3 +173,8 @@ def test_the_second_look_answers_every_remark_and_no_other(tmp_path: Path, monke
     assert (code, told["code"]) == (2, "MODEL_STAGE_ARTIFACT_INVALID"), told
     assert not (root / "check-second.json").exists()
 
+
+def test_one_section_not_written_is_said_of_one() -> None:
+    found = {"items": [], "questions": [], "unknown": 0, "other": 0, "missing": ["Повторы"]}
+    assert case_audit.person(found, None)["notes"] == ["Модель не написала раздел: «Повторы» — замечаний по нему нет не потому, что всё хорошо."]
+
