@@ -11,7 +11,7 @@ import pytest
 
 from tests.test_pack_profile import copy_profile
 from tests.test_pult_pick import END, START, TEMPLATE
-from tests.test_selection import _accepted, _files, _page, _select
+from tests.test_selection import _accepted, _command, _files, _page, _select
 
 HARNESS = """
 const ask = JSON.parse(require("fs").readFileSync(0, "utf8"));
@@ -100,6 +100,25 @@ def test_the_screen_starts_from_the_record_and_keeps_its_draft_apart() -> None:
     wiring = ["storeKey(D.run, D.set, D.chosen && D.chosen.mark)", "on: new Map(started.on), why: new Map(started.why)", 'el("p", {cls: "gloss"}, D.chosen.note)']
     assert [words for words in wiring if words not in text] == []
 
+
+@pytest.fixture
+def moved(run: dict, tmp_path: Path) -> dict:
+    """The closed run with a choice written, its project copied to another folder."""
+    _written(run, "1")
+    shutil.copytree(run["project"], tmp_path / "moved")
+    return {"project": tmp_path / "moved", "run_root": tmp_path / "moved" / ".pilot-runs" / run["run_root"].name}
+
+
+def _reported(run: dict) -> dict:
+    """The data of the page the command ``report`` writes: the one that reads a moved project."""
+    _code, said = _command("report", "--project", str(run["project"]), "--run", run["run_root"].name)
+    assert said["status"] == "ok", said
+    [page] = (run["run_root"] / "published").glob("*.priemka.html")
+    return json.loads(page.read_text(encoding="utf-8").split('<script type="application/json" id="data">', 1)[1].split("</script>", 1)[0])
+
+
+def test_the_page_of_a_moved_project_offers_no_choice(moved: dict) -> None:
+    assert _reported(moved)["pick"] is False  # ``select`` refuses there: the line of the page would do nothing
 
 def test_the_page_says_what_the_file_holds_now() -> None:
     text = TEMPLATE.read_text(encoding="utf-8")
