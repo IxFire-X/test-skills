@@ -3,7 +3,7 @@
 Pure: a dict of facts in, a dict out — no read, no write, no path, no flag.  The answer is a hint: nothing here runs a step."""
 from __future__ import annotations
 
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 from tools.names import PROFILE_CASES_ONLY
 
 STAGES = ("scan", "marker", "scope_pause", "generator", "review", "automation", "automation_review", "materialize", "human_run",
@@ -29,6 +29,38 @@ HUMAN_RUN = ("human_run", "ingest")
 CLOSURE = ("closure", "finish")
 DRIFT = ("drift", "scan")
 UNKNOWN = ("unknown", None)
+
+
+# the steps a person is told (В14): of a run with the automation; a run of cases only has the first three and the last
+_STEPS = ("разбираем требования", "пишем кейсы", "проверяем кейсы", "пишем автотесты", "проверяем автотесты", "запускаем тесты", "собираем результат")
+_STEP_OF_STATE = {"marker": 0, "scope_pause": 0, "generator": 1, "review": 2, "automation": 3, "automation_review": 4, "materialize": 5, "human_run": 5, "closure": 6}
+BREAK_SECONDS = 3600  # a longer silence of a journal is a break, not work: a step of a model over an hour is rare (p95 — 19 minutes)
+
+
+def step_line(full: bool, state: str, stage: object = None, part: tuple[int, int] | None = None) -> str | None:
+    """«Шаг N из M: …» of a run that waits at ``stage`` in ``state``; ``full``: the run has the automation; ``part``: which of the parts of the cases; None where the
+    state is no step (done, left, a drift, a check)."""
+    index = _STEP_OF_STATE.get(state)
+    if stage == "plan":
+        index = 0
+    elif str(stage or "").startswith("tc-generator:rework"):  # the rework is a part of the check of the cases
+        index = 2
+    if index is not None and not full:
+        index = 3 if index == 6 else index if index < 3 else None
+    if index is None:
+        return None
+    names = _STEPS if full else (*_STEPS[:3], _STEPS[-1])
+    return f"Шаг {index + 1} из {len(names)}: {names[index]}" + (f", пачка {part[0]} из {part[1]}" if part and part[1] > 1 else "") + "."
+
+
+def breaks(moments: Sequence[float]) -> list[tuple[float, float]]:
+    """``(from, to)`` of the silences over ``BREAK_SECONDS`` between the moments of a journal, in their order."""
+    return [(first, last) for first, last in zip(moments, moments[1:]) if last - first > BREAK_SECONDS]
+
+
+def working_seconds(moments: Sequence[float]) -> float:
+    """The time from the first moment to the last without the breaks."""
+    return moments[-1] - moments[0] - sum(last - first for first, last in breaks(moments)) if moments else 0.0
 
 
 def answer_of(stage_instance_id: str) -> tuple[str, str | None]:

@@ -17,7 +17,7 @@ from tools.model_steps import read_model_request
 from tools.run_journal import closure_cache, derive_state
 
 # what ``status`` says of the way on, as it says it
-_KEYS = ("state", "waiting_for", "next", "next_command", "recovery", "abandon", "drift", "drift_check_error", "scan_command", "scan_incomplete", "scope_warning", "next_command_add", "carry_reason", "close_now", "repair_note", "repair_warnings", "ready", "differences_text")
+_KEYS = ("state", "waiting_for", "next", "next_command", "recovery", "abandon", "drift", "drift_check_error", "scan_command", "scan_incomplete", "scope_warning", "next_command_add", "carry_reason", "close_now", "repair_note", "repair_warnings", "ready", "differences_text", "step_line")
 _RUN_WARNINGS = ("STAND_SKILLSRC_DRIFT:", "RUN_OF_OTHER_VERSION:", "RECEIPTS_UNREADABLE:")  # warnings of ``status`` that no answer of a step carries
 NO_MODEL_NOTE = ("без --model-id в отчёте у этого шага не будет модели; не повторяй prepare ради --model-id: запрос от повторного prepare не меняется; "
                  "у следующих prepare называй --model-id <ID модели твоей сессии>")
@@ -165,13 +165,18 @@ def after_prepare(run_root: Path, stage: str, result: Mapping[str, Any], model_i
         return after_submit(run_root, result, advise=False)
     try:
         project, root = output_guard.existing_run(run_root)
-        attempt_id = str(derive_state(root)["attempts"][-1]["attempt_id"])
+        journal = derive_state(root)
+        attempt_id = str(journal["attempts"][-1]["attempt_id"])
         if stage in spent_stages(root, attempt_id):  # the one retry was refused: ``status`` names the way out
             return after_submit(run_root, result, advise=False)
         step = {"verb": "submit", "stage": stage}
         if stage == "plan" and (said := _as_status(run_root, False)).get("state") == "scope_pause":  # a pause of the scope: ``status`` names the step, the answer does not make one up
             return {**result, **said}
         found: dict[str, Any] = {"state": stages.state_of(stage), "waiting_for": "model", "next": step}
+        from tools.run_facts import step_line_of  # up the layers
+
+        if line := step_line_of(root, journal["attempts"][-1].get("policy_profile"), found["state"], stage, journal):
+            found["step_line"] = line
         from tools.run_scan import next_command  # up the layers
 
         if command := next_command(project, root, step):

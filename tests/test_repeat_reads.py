@@ -562,7 +562,7 @@ READS_AT_MOST["repeat"] = {
     ("report", "skillsrc"): 14,  # load_skillsrc and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it
     ("status", "docs"): 2,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
     ("status", "inventory"): 3,  # each reader of a frozen inventory reads it again
-    ("status", "journal"): 50,  # a confined read per derive_state (the key of the cache) and the two full reads (needed)
+    ("status", "journal"): 51,  # a confined read per derive_state (the key of the cache) and the two full reads (needed); +1: the journal of the earlier run of the project, for «обычно около N минут» beside the step line (В14) — another run, read once
     ("status", "project file"): 2,  # each inventory build and each context check by bytes (scan: the window, needed)
     ("status", "skillsrc"): 5,  # load_skillsrc and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it
 }
@@ -578,9 +578,9 @@ CALLS_AT_MOST["repeat"] = {
     ("finish", "load_skillsrc"): 1,  # the setting of the template of Zephyr, read where the fields are said (0.10.1): a person puts it in after the run, no record holds it
     ("status", "load_skillsrc"): 1,  # the setting of the template of Zephyr, read where the fields are said (0.10.1): a person puts it in after the run, no record holds it
     ("status", "_build_inventory"): 1,
-    ("status", "_derive_state"): 1,  # a miss after each event the command appends
-    ("status", "_events_full"): 2,  # the first and the final full read (needed)
-    ("status", "derive_state"): 44,  # callers derive the state instead of taking it; a hit reads the journal again
+    ("status", "_derive_state"): 2,  # a miss after each event the command appends; +1: the journal of the earlier run of the project, for «обычно около N минут» beside the step line (В14) — another run, read once
+    ("status", "_events_full"): 3,  # the first and the final full read (needed); +1: the journal of the earlier run of the project, for «обычно около N минут» beside the step line (В14) — another run, read once
+    ("status", "derive_state"): 45,  # callers derive the state instead of taking it; a hit reads the journal again; +1: the journal of the earlier run of the project, for «обычно около N минут» beside the step line (В14) — another run, read once
 }
 
 

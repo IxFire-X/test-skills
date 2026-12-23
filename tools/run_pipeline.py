@@ -26,6 +26,7 @@ from tools.run_facts import (
     report_mismatch as _report_mismatch,
     review_notes_summary as _review_notes_summary,
     run_outcome_facts as _outcome_facts,
+    step_line_of,
     style_notes as _style_notes,
 )
 from tools.run_lock import JournalRefusal
@@ -462,8 +463,8 @@ def _scan(args: Any) -> int:
         _print(_durable_status(project, run_root, stage="scan", status="error", reason="INVENTORY_INVALID", detail=_inventory_invalid_detail(error),
                                fix=fix_for("INVENTORY_INVALID"), scope=scope))
         return 2
-    _print(_scan_payload(project, run_root, args, module, scope, frozen_inventory, exclusion_receipt, frozen["baseline"]["digest"],
-                         str(attempt["attempt_id"]), plan, context_summary, context_warnings, abandoned))
+    _print(_scan_said(project, run_root, _scan_payload(project, run_root, args, module, scope, frozen_inventory, exclusion_receipt, frozen["baseline"]["digest"],
+                                                       str(attempt["attempt_id"]), plan, context_summary, context_warnings, abandoned)))
     return 0
 
 
@@ -514,8 +515,8 @@ def _resume_scan(project: Path, args: Any, run_root: Path, abandoned: Sequence[s
         _publish_context(run_root, attempt_id, plan)
     except (ContextSelectionError, InventoryError, HostStop, ValueError, OSError, KeyError) as error:
         return f"пересчёт пачек не удался ({type(error).__name__})"
-    _print(_scan_payload(project, run_root, args, module, scope, frozen_inventory, build_exclusion_receipt(frozen_inventory),
-                         str(attempt["baseline_digest"]), attempt_id, plan, context_summary, context_warnings, abandoned, resumed=True))
+    _print(_scan_said(project, run_root, _scan_payload(project, run_root, args, module, scope, frozen_inventory, build_exclusion_receipt(frozen_inventory),
+                                                       str(attempt["baseline_digest"]), attempt_id, plan, context_summary, context_warnings, abandoned, resumed=True)))
     return 0
 
 
@@ -923,8 +924,23 @@ def cmd_status(args: Any) -> int:
     # the block's final full journal check.
     with moved_project_allowed(), closure_cache():  # status of a moved project works (the final check of closure_cache too)
         result = _status_result(project, args.run) if args.run else _continue_result(project)
-    _print(result)
+    _print(_with_usual_time(project, result))
     return 0
+
+
+def _scan_said(project: Path, run_root: Path, payload: dict[str, Any]) -> dict[str, Any]:
+    """The answer of a scan with its step line: the person hears at once which step is first and how long a run takes here."""
+    if line := step_line_of(run_root, payload.get("policy_profile"), payload.get("state"), (payload.get("next") or {}).get("stage")):
+        payload["step_line"] = line
+    return _with_usual_time(project, payload)
+
+
+def _with_usual_time(project: Path, result: dict[str, Any]) -> dict[str, Any]:
+    """Beside the step line of ``status`` and ``scan``: how long a run of this mode usually takes here, from the closed ones."""
+    if result.get("step_line") and (minutes := open_runs.usual_minutes(project, result.get("policy_profile") == execution_gate.LOCAL_PILOT, str(result.get("run_id") or ""))):
+        word = "минуты" if minutes % 10 == 1 and minutes % 100 != 11 else "минут"
+        result["step_line"] += f" Здесь весь прогон обычно около {minutes} {word}."
+    return result
 
 
 def _left(root: Path) -> bool:
@@ -999,6 +1015,8 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
     if result["state"] == "done" and (report := _current_report(root)):  # nothing is left to run: the person opens the report
         result["next"], result["waiting_for"], result["ask"] = {"verb": None, "stage": None}, "human", _asked(project, run["manifest"]["run_id"], report)
         result.pop("next_command", None)
+    if attempt is not None and (line := step_line_of(root, result.get("policy_profile"), result["state"], (result.get("next") or {}).get("stage"), state)):
+        result["step_line"] = line
     if attempt is not None and (code := receipts_warning(project, root, str(attempt["attempt_id"]), state)):
         from tools.run_report import RECEIPT_WARNINGS
 

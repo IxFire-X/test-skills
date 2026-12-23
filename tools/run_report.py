@@ -15,7 +15,7 @@ import platform
 import re
 import sys
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
@@ -33,7 +33,7 @@ from tools.project_inventory import LARGE_ADVICE, frozen_digests, large_sources,
 from tools.requirements_file import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE, named_report_lines
 from tools.run_receipts import read_attempt_receipt
 from tools.run_store import moved_recorded, project_of
-from tools.stages import ROLES
+from tools.stages import ROLES, breaks
 
 GUARANTEE = ("без кода проекта, документа и ответов модели целиком; бывают короткие слова моделей, в них — слова документа, и правка автотеста; из кейсов — только строка предусловия, если её подготовка не удалась; "
              "есть пути тестовых файлов (после разбора упавших тестов бывает файл и строка приложения), имена методов, коды "
@@ -2801,35 +2801,46 @@ def _covered(spans: Sequence[tuple[datetime, datetime]]) -> float:
     return total
 
 
-def _spent(steps: Sequence[Mapping[str, Any]]) -> tuple[dict[str, float], float | None]:
-    """``({phase: seconds}, seconds of the run)`` of the steps of a report: batches written at once count once, a revision inside the review counts in the
-    generation and not in the review, and the run lasts from its first event to the close of the attempt (to the last event while it is open)."""
+def _spent(steps: Sequence[Mapping[str, Any]]) -> tuple[dict[str, float], float | None, float]:
+    """``({phase: seconds}, seconds of the run, seconds of its breaks)`` of the steps of a report: batches written at once count once, a revision inside the review counts in
+    the generation and not in the review, the run lasts from its first event to the close of the attempt (to the last event while it is open), and a silence over an hour
+    is a break — no time of a phase or of the run."""
     events = sorted(({"seq": row.get("seq"), "event_type": row.get("event"), "stage_instance_id": row.get("stage"), "observed_at": row.get("at")} for row in steps), key=lambda row: row["seq"])
-    spans: dict[str, list[tuple[datetime, datetime]]] = {}
-    for name, start, end, _batch in _phase_spans(events):
-        first, last = _time((start or {}).get("observed_at")), _time((end or {}).get("observed_at"))
-        spans.setdefault(name, []).extend([(first, last)] if first and last else [])
     stamps = [moment for row in events if (moment := _time(row["observed_at"]))]
     if not stamps:
-        return {}, None
-    closed = _time((_find(events, "ATTEMPT_TERMINAL", last=True) or {}).get("observed_at"))
+        return {}, None, 0.0
+    end = _time((_find(events, "ATTEMPT_TERMINAL", last=True) or {}).get("observed_at")) or stamps[-1]
+    quiet = breaks([moment.timestamp() for moment in stamps if moment <= end])
+
+    def work(moment: datetime) -> datetime:
+        return moment - timedelta(seconds=sum(max(0.0, min(moment.timestamp(), last) - first) for first, last in quiet))
+
+    spans: dict[str, list[tuple[datetime, datetime]]] = {}
+    for name, start, finish, _batch in _phase_spans(events):
+        first, last = _time((start or {}).get("observed_at")), _time((finish or {}).get("observed_at"))
+        spans.setdefault(name, []).extend([(work(first), work(last))] if first and last else [])
     written = spans.get("генерация", [])
     seconds = {name: _covered(spans[name]) for name in ("разметка", "генерация", "автотесты") if name in spans}
     if "ревью" in spans:
         seconds["ревью"] = _covered([*written, *spans["ревью"]]) - _covered(written)
-    return seconds, max(((closed or stamps[-1]) - stamps[0]).total_seconds(), 0.0)
+    return seconds, max((work(end) - work(stamps[0])).total_seconds(), 0.0), sum(last - first for first, last in quiet)
+
+
+def _long_ru(seconds: float) -> str:
+    hours, minutes = divmod(round(seconds / 60), 60)
+    return " ".join(part for part in (f"{hours} ч" if hours else "", f"{minutes} мин" if minutes else "") if part)
 
 
 def _numbers_lines(report: Mapping[str, Any]) -> list[str]:
     """«Числа прогона»: how many steps, how long (the clock of the run and its phases, ``_spent``), how much the model read and wrote, how big the biggest step was against the window — numbers only, no name of a step and no path."""
     counts, totals = report.get("counts") or {}, report.get("model_totals") or (model_totals(report["model_calls"]) if report.get("model_calls") else {})
-    seconds, total = _spent(report.get("steps") or []) if report.get("phases") else ({}, None)
+    seconds, total, broken = _spent(report.get("steps") or []) if report.get("phases") else ({}, None, 0.0)
     parts = [f"{name} {_minutes_ru(seconds[name])}" for name in ("разметка", "генерация", "ревью", "автотесты") if name in seconds]
     rest = max((total or 0.0) - sum(seconds.values()), 0.0)  # the time outside them, the wait for the person in it
     over = sum(1 for row in report.get("step_sizes") or [] if row.get("fits") is False)
     window, biggest, reused = totals.get("window_bytes"), totals.get("largest_step_bytes"), counts.get("reused_calls") or 0
     lines = [f"Шагов модели {counts.get('model_calls')}, шагов кодом {counts.get('code_steps')}" + (f"; ещё {reused} взято из прошлого прогона без вызова модели" if reused else "") + "."]
-    lines += [f"Время, мин: {'; '.join([*parts, *([f'остальное {_minutes_ru(rest)}'] if rest else [])])}; всего {_minutes_ru(total)}."] if total is not None else []
+    lines += [f"Время, мин: {'; '.join([*parts, *([f'остальное {_minutes_ru(rest)}'] if rest else [])])}; всего {_minutes_ru(total)}." + (f" Перерыв {_long_ru(broken)} не считали." if broken else "")] if total is not None else []
     lines += [f"Вход шагов модели — {round(totals['input_bytes'] / 1000)} КБ, ответы — {round(totals.get('output_bytes', 0) / 1000)} КБ" + (f"; самый крупный шаг — {round(100 * biggest / window)} % окна" if window and biggest else "")
               + (f"; шагов больше бюджета: {over}" if over else "") + "."] if isinstance(totals.get("input_bytes"), int) else []
     return lines

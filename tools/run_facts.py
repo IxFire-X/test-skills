@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from tools import execution_gate
+from tools import check_run, execution_gate, stages
 from tools.change_check import of_run as change_of_run
 from tools.check_run import ANSWER_FILE, OUTCOME, RESULT_FILE, SAID, SECOND_FILE, second_pending
 from tools.fixes import envelope_human
@@ -37,6 +37,25 @@ def _exclusion_summary(run_root: Path, attempt: Mapping[str, Any]) -> dict[str, 
     except (KeyError, OSError, ValueError):
         return None
     return exclusion_summary(inventory["exclusions"], str(attempt.get("module") or "."))
+
+
+def step_line_of(root: Path, profile: object, state: object, stage: object, journal: Mapping[str, Any] | None = None) -> str | None:
+    """«Шаг N из M» of a run of ``profile`` that waits at ``stage`` in ``state`` (``stages.step_line``), with the part of the cases from the published plan where the caller
+    has the ``journal`` of the run; None for a check run, whose steps are its own (only reads)."""
+    from tools import pilot_state as pilot  # up the layers
+
+    if check_run.kind_of(root):
+        return None
+    part = None
+    if journal is not None and str(stage or "").startswith("tc-generator:"):
+        try:
+            attempt_id = str(journal["attempts"][-1]["attempt_id"])
+            receipt = pilot.read_attempt_receipt_with_state(root.parents[1], root, journal, attempt_id, "batch-plan", "ARTIFACT_PUBLISHED")
+            names = [f"tc-generator:{row['batch_id']}" for row in receipt["record"]["plan"]["batches"]]
+            part = (names.index(str(stage)) + 1, len(names)) if stage in names else None
+        except (OSError, KeyError, IndexError, TypeError, ValueError):  # a plan that does not read names no part
+            part = None
+    return stages.step_line(profile == execution_gate.LOCAL_PILOT, str(state), stage, part)
 
 
 def _batches_all_answered(root: Path, attempt_id: str, responses: Sequence[Mapping[str, Any]]) -> bool:

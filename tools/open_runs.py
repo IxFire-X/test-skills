@@ -5,12 +5,14 @@ command: the scan of the request of the last run is offered under ``after_yes``,
 from __future__ import annotations
 
 from datetime import datetime
+import statistics
 from pathlib import Path
 from typing import Any, Mapping, NamedTuple, Sequence
 
 from tools.case_projections import visible
 from tools.case_selection import shown
 from tools.cases_import import hide_text
+from tools.clock import parse_z
 from tools import run_lock
 from tools.execution_gate import LOCAL_PILOT
 from tools.fixes import CONTINUE_NOTHING, CONTINUE_OFFER, CONTINUE_SEVERAL, CONTINUE_UNREADABLE, MODE_WORDS
@@ -18,8 +20,10 @@ from tools.names import PROFILE_CASES_ONLY
 from tools.run_journal import derive_state, is_checked
 from tools.run_lock import JournalRefusal
 from tools.run_store import read_run, run_roots
+from tools.stages import working_seconds
 
 RUNS_SHOWN, DOCS_SHOWN, NAME_CHARS = 5, 3, 120
+USUAL_OF, LOOKED_AT = 5, 20
 _ONE_RUN = ("accept_self_review", "no_pause", "pause", "complement")  # the consent and the choices of that run, and what only its source gives: never carried into an offer
 
 
@@ -59,6 +63,53 @@ def found(project: Path) -> tuple[list[Run], list[str]]:
             continue
         runs.append(Run(root, started, request if isinstance(request, Mapping) else {}, manifest.get("policy_profile") == LOCAL_PILOT, unfinished, closed))
     return sorted(runs, key=lambda run: run.started, reverse=True), unreadable
+
+
+def usual_minutes(project: Path, full: bool, skip: str) -> int | None:
+    """How long a run of this mode takes here: the median working time of the newest ``USUAL_OF`` runs that reached their end, among the newest ``LOOKED_AT`` folders, in whole
+    minutes; None where there is none of a minute.  ``skip``: the run that is answered for.  A look for a hint: a busy run is passed by, not waited for."""
+    times: list[float] = []
+    for root in sorted(run_roots(project), key=_written, reverse=True)[:LOOKED_AT]:
+        if root.name != skip and (timed := _timed(project, root)) is not None and timed[0] == full:
+            times.append(timed[1])
+            if len(times) == USUAL_OF:
+                break
+    return round(statistics.median(times) / 60) or None if times else None
+
+
+def _written(root: Path) -> float:
+    """When the run was made, by its manifest — written once, at the scan."""
+    try:
+        return (root / "run-manifest.json").lstat().st_mtime
+    except OSError:
+        return 0.0
+
+
+def _timed(project: Path, root: Path) -> tuple[bool, float] | None:
+    """``(with the automation, working seconds)`` of a run that reached its end; None for any other, a check, a «дополни набор» and one that does not read or is busy."""
+    if len(root.name) != 32 or root.name.strip("0123456789abcdef"):
+        return None
+    try:
+        with run_lock.for_one_read(project, root.resolve(), wait=0):
+            manifest = read_run(root)["manifest"]
+            events = derive_state(root)["events"]
+        request = manifest.get("scan_request") or {}
+        full = manifest.get("policy_profile") == LOCAL_PILOT
+        seconds = None if request.get("check") or request.get("complement") else _worked(events, full)
+    except (OSError, KeyError, TypeError, ValueError, AttributeError, OverflowError):  # a hint is never a reason to refuse an answer
+        return None
+    return None if seconds is None else (full, seconds)
+
+
+def _worked(events: Sequence[Mapping[str, Any]], full: bool) -> float | None:
+    """The working time of a closed run that got to the review of its cases — with the automation, to the start of its tests — from its first event to the close, breaks over
+    an hour out; None for a run that is open or was ended before that."""
+    closed = [at for at, event in enumerate(events) if event["event_type"] == "ATTEMPT_TERMINAL"]
+    reached = any(event["event_type"] == "EXECUTION_STARTED" if full else
+                  event["event_type"] == "MODEL_RESPONSE_RECEIVED" and str(event.get("stage_instance_id")).startswith("tc-reviewer:") for event in events)
+    if not closed or not reached:
+        return None
+    return working_seconds([parse_z(str(event["observed_at"])).timestamp() for event in events[:closed[-1] + 1]])
 
 
 def refuse_busy(error: BaseException) -> None:
