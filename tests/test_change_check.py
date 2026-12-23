@@ -29,6 +29,7 @@ DOCS = ("--check", "doc", "--docs", CHANGE)
 STEP = "check:change"
 BATCH = "context-marker:batch-001"
 NO_CASES = "Принятых кейсов по этим требованиям в проекте нет — какие устареют, не считаю."
+NEW_ONLY = "Действующие требования изменение не меняет и не удаляет — кейсы по связям не устаревают."
 
 
 def _requirement(name: str, text: str, then: str = "stored") -> str:
@@ -229,8 +230,105 @@ def test_a_model_answer_beyond_the_schema_is_refused(tmp_path: Path, monkeypatch
 def test_contradictions_stand_first(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     _said, page = _checked(tmp_path, monkeypatch, capsys)
     assert page["title"] == "Проверка изменения" and page["groups"][0]["title"] == "Противоречит действующему"
-    (row,) = page["groups"][0]["items"]
-    assert row["label"] == "Пункт 1 (Search) против R03 «List»" and row["quotes"] == ["list at most 10 owners on a page"] and "поиск отдаёт всех" in row["text"], row
+    (item,) = page["groups"][0]["items"]
+    (row,) = item["rows"]
+    assert item["label"] == "Пункт 1 (Search)" and row["label"] == "против R03 «List»", item
+    assert row["quotes"] == ["list at most 10 owners on a page"] and "поиск отдаёт всех" in row["text"], row
+
+
+def test_an_item_stands_once_above_all_it_contradicts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    said, page = _checked(tmp_path, monkeypatch, capsys, _answer((_against(), _against("R01", "create an owner", "без имени не создать"))))
+    (item,) = _groups(page)["Противоречит действующему"]["items"]
+    assert [row["label"] for row in item["rows"]] == ["против R03 «List»", "против R01 «Create»"] and "противоречий действующим требованиям 2" in said, item
+
+
+def test_an_answer_recorded_before_the_grouping_is_shown_flat(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import change_check, check_run
+
+    row = {"label": "Пункт 1 (Search) против R03 «List»", "quotes": ["ten"], "text": "why", "said": ""}
+    record = {"change": "add-search", "areas": ["owners"], "requirements": 3, "lines": [], "cases": {"words": NEW_ONLY, "stale": "", "doubt": ""},
+              "found": {"against": [row], "folded": [], "not_said": [], "clean": [], "cut": 0}}
+    monkeypatch.setattr(check_run, "recorded", lambda *_args: record)
+    assert change_check.view(Path("."), {}, "a")["groups"][0]["items"] == [row]
+
+
+# --- a change written for other requirements --------------------------------------------------------------------------------------------
+
+def test_edits_of_missing_requirements_are_said_first(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    delta = ADDED + "## MODIFIED Requirements\n" + _requirement("Gone", "The system SHALL go.") + _requirement("Lost", "The system SHALL be lost.")
+    said, page = _finished(_marked(_change_project(tmp_path, delta), monkeypatch, capsys), capsys, {"items": [_item(1), _item(2), _item(3)]})
+    first = ("Похоже, изменение написано к другой версии требований: 2 из 3 пунктов правят требования, которых в действующих нет. "
+             "Сначала сверьте его с текущими требованиями.")
+    assert said.startswith(first + " Изменение add-search:") and page["lead"] == first, said
+
+
+def test_one_missing_requirement_is_said_without_a_guess(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    delta = ADDED + REMOVED.replace("Fax", "Telex")
+    said, page = _finished(_marked(_change_project(tmp_path, delta), monkeypatch, capsys), capsys, {"items": [_item(1)]})
+    first = "1 из 2 пунктов правит требование, которого в действующих нет."
+    assert said.startswith(first + " Изменение add-search:") and page["lead"] == first, said
+
+
+def test_a_change_of_requirements_that_stand_says_no_such_thing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    said, page = _checked(tmp_path, monkeypatch, capsys)
+    assert said.startswith("Изменение add-search:") and not page["lead"] and "которых в действующих нет" not in said, said
+
+
+@pytest.mark.parametrize(("delta", "points", "missing"), [
+    ("## RENAMED Requirements\n- FROM: `### Requirement: Telex`\n- TO: `### Requirement: Mail`\n", 1, 1),
+    ("## RENAMED Requirements\n- FROM: `### Requirement: Fax`\n- TO: `### Requirement: Telefax`\n", 1, 0),
+    (ADDED + MODIFIED + REMOVED, 3, 0),
+    (REMOVED.replace("Fax", "Telex") + MODIFIED, 2, 1),
+], ids=["renamed from a name that is not there", "renamed from a name that stands", "all there", "removes what is not there"])
+def test_the_points_that_edit_a_missing_requirement_are_counted(delta: str, points: int, missing: int) -> None:
+    from tools import change_check
+
+    composed = change_check.compose({BASE: SPEC, DELTA_PATH: delta}, [DELTA_PATH])
+    assert (composed["points"], composed["missing"]) == (points, missing), composed
+
+
+@pytest.mark.parametrize(("points", "missing", "phrase"), [
+    (21, 1, "1 из 21 пункта правит требование, которого в действующих нет."),
+    (30, 21, "Похоже, изменение написано к другой версии требований: 21 из 30 пунктов правит требование, которого в действующих нет. Сначала сверьте его с текущими требованиями."),
+    (30, 5, "Похоже, изменение написано к другой версии требований: 5 из 30 пунктов правят требования, которых в действующих нет. Сначала сверьте его с текущими требованиями."),
+    (3, 0, ""),
+], ids=["one of twenty one", "twenty one of thirty", "five of thirty", "none"])
+def test_the_phrase_agrees_with_its_numbers(points: int, missing: int, phrase: str) -> None:
+    from tools import change_check
+
+    assert change_check._lead(points, missing) == phrase
+
+
+# --- the words of the chat -------------------------------------------------------------------------------------------------------------
+
+AREAS = [f"a-very-long-name-of-a-capability-{at:02}" for at in range(20)]
+
+
+def _long_change(tmp_path: Path) -> Path:
+    """200 points over 20 areas: half of them edit requirements that are not there."""
+    project = _project(tmp_path)
+    for area in AREAS:
+        delta = "## ADDED Requirements\n" + "".join(_requirement(f"New {area} {n}", "The system SHALL do.") for n in range(4))
+        delta += "## MODIFIED Requirements\n" + "".join(_requirement(f"Gone {area} {n}", "The system SHALL go.") for n in range(5))
+        delta += _requirement("Create", "The system SHALL create an owner without a name.")
+        for path, text in ((f"openspec/specs/{area}/spec.md", SPEC), (f"{CHANGE}/specs/{area}/spec.md", delta)):
+            write_source(project, path, text)
+    write_source(project, f"{CHANGE}/proposal.md", "# Proposal\n\nMany changes.\n")
+    return project
+
+
+def test_the_words_of_a_long_check_stay_short(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from tools import carry
+
+    rows = [(f"ТК-{n}", [(AREAS[n % 20], "Create")]) for n in range(1, 400, 2)]
+    monkeypatch.setattr(carry, "accepted_links", lambda *_args: {"run_id": "a" * 32, "day": None, "total": 400, "rows": rows})
+    root = _marked(_long_change(tmp_path), monkeypatch, capsys)
+    answer = {"items": [_item(at, (_against(),), ("что при пустом имени", "сколько на странице")) for at in range(1, 201)]}
+    said, page = _finished(root, capsys, answer)
+    assert len(said) <= 1200, (len(said), said)
+    assert said.startswith("Похоже, изменение написано к другой версии требований: 100 из 200 пунктов") and "check.html" in said, said
+    assert "Не применено требований изменения: 100 — список на странице." in said and "Устареют кейсы: 200 из 400, номера на странице." in said, said
+    assert "ТК-399" in _groups(page)["Устареют кейсы"]["text"] and len(_groups(page)["Не применено"]["items"]) == 100
 
 
 def test_finish_says_the_numbers_and_makes_no_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -275,10 +373,12 @@ def test_words_of_the_model_are_cleaned(tmp_path: Path, monkeypatch: pytest.Monk
     assert "Qwerty123" not in said + json.dumps(page, ensure_ascii=False) and "‮" not in json.dumps(page, ensure_ascii=False)
 
 
-def test_a_line_of_the_change_not_applied_stands_on_the_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_line_of_the_change_not_applied_is_folded_on_the_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     delta = ADDED + MODIFIED.replace("### Requirement: Create", "### Requirement: Creat")
     said, page = _checked(tmp_path, monkeypatch, capsys, _answer(), delta)
-    assert any(note.startswith("Не применено: MODIFIED «Creat»") for note in page["notes"]) and "Объём неполный" in said, page["notes"]
+    group = _groups(page)["Не применено"]
+    assert group["fold"] and group["items"][0]["text"].startswith("MODIFIED «Creat»") and not any("Не применено" in note or "Объём" in note for note in page["notes"]), page
+    assert "Не применено требований изменения: 1 — список на странице." in said and "Creat»" not in said, said
 
 
 def test_a_specification_changed_after_the_start_is_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
