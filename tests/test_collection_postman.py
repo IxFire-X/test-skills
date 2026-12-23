@@ -381,3 +381,76 @@ console.log(JSON.stringify(out));
     assert [row["accepted"] for row in answers] == [False, False, True, False, True, False]
     assert [row["url"].split("?")[0].split("/")[1:] for row in answers if row["url"] != url] == [["articles", "..%2Fusers%2F1"], ["articles", "%22%2C%22admin%22%3Atrue%2C%22x%22%3A%22"]]
     assert all(json.loads(row["body"]).keys() == {"note"} for row in answers if "{{" not in row["body"])
+
+
+# A check of a script is run, not read: what chai does on a value of a wrong type is repeated here, the guard against a missing value is the script's own.
+_CHECKS = """
+const vars = new Map(); let results = []; let answer = undefined; let head = {};
+const same = (a, b) => a === b || (a !== undefined && b !== undefined && JSON.stringify(a) === JSON.stringify(b));
+const chai = (value, negate) => {
+  const check = (ok) => { if (ok === negate) { throw new Error("no"); } };
+  const number = () => { if (typeof value !== "number") { throw new Error("type"); } };
+  const self = {
+    get to() { return self; }, get be() { return self; }, get have() { return self; }, get at() { return self; }, get deep() { return self; },
+    get not() { return chai(value, !negate); },
+    eql: (other) => check(same(value, other)),
+    include: (other) => { if (typeof value !== "string" && !Array.isArray(value)) { throw new Error("type"); } check(value.includes(other)); },
+    above: (x) => { number(); check(value > x); }, least: (x) => { number(); check(value >= x); },
+    below: (x) => { number(); check(value < x); }, most: (x) => { number(); check(value <= x); },
+    lengthOf: (n) => { if (value === null || value === undefined || value.length === undefined) { throw new Error("type"); } check(value.length === n); },
+  };
+  return self;
+};
+const pm = { collectionVariables: { get: (k) => vars.get(k), set: (k, v) => vars.set(k, String(v)), unset: (k) => vars.delete(k) },
+  response: { json: () => { if (answer === undefined) { throw new Error("not json"); } return answer; }, code: 200, headers: { get: (name) => head[name] } },
+  test: (name, fn) => { try { fn(); results.push(true); } catch (error) { results.push(false); } },
+  expect: (value) => chai(value, false) };
+"""
+
+
+def _verdicts(tmp_path: Path, item: dict, answers: list[tuple[dict, dict, dict]]) -> list[list[bool]]:
+    """What each check of *item* says of each answer ``(body, headers, saved variables)``."""
+    [script] = ["\n".join(event["script"]["exec"]) for event in item["event"] if event["listen"] == "test"]
+    path = tmp_path / "checks.js"
+    path.write_text(_CHECKS + f"""
+const out = [];
+for (const [body, headers, saved] of {json.dumps(answers)}) {{
+  vars.clear(); results = []; answer = body; head = headers;
+  for (const [name, value] of Object.entries(saved)) {{ vars.set(name, value); }}
+  (() => {{ {script} }})();
+  out.push(results);
+}}
+console.log(JSON.stringify(out));
+""", encoding="utf-8")
+    return json.loads(subprocess.run([NODE, str(path)], capture_output=True, text=True, encoding="utf-8", timeout=60, check=True).stdout)
+
+
+@pytest.mark.skipif(NODE is None, reason="no node")
+def test_a_check_of_what_an_answer_does_not_have_is_red(tmp_path: Path) -> None:
+    field, header = _body("/f"), {"kind": "http_header", "name": "X-F"}
+    on_field = [_check(field, "exists"), _check(field, "not_exists"), _check(field, "equals", "abc"), _check(field, "not_equals", "x"), _check(field, "contains", "b"),
+                _check(_body("/n", "integer"), "greater_than", 1), _check(field, "length_equals", 3), _check(field, "matches", expected=_regex("^.+$"))]
+    on_header = [_check(header, "exists"), _check(header, "not_exists"), _check(header, "equals", "abc"), _check(header, "not_equals", "x"), _check(header, "contains", "b"),
+                 _check(header, "matches", expected=_regex(".+"))]
+    collection, _text, _totals = _file(_case(1, _step(1, "GET", "/a", expect=[*on_field, *on_header])))
+    [item] = _requests(collection)
+    absent, null, empty, text = _verdicts(tmp_path, item, [({}, {}, {}), ({"f": None, "n": None}, {}, {}), ({"f": "", "n": 0}, {"X-F": ""}, {}), ({"f": "abc", "n": 2}, {"X-F": "abc"}, {})])
+    nothing = [False, True, False, False, False, False]
+    assert absent == [False, True, False, False, False, False, False, False, *nothing]
+    assert null == [True, False, False, True, False, False, False, False, *nothing]
+    assert empty == [True, False, False, True, False, False, False, False, True, False, False, True, False, False]
+    assert text == [True, False, True, True, True, False, True, True, True, False, True, True, True, True]
+
+
+@pytest.mark.skipif(NODE is None, reason="no node")
+def test_a_check_against_a_value_no_step_saved_is_red(tmp_path: Path) -> None:
+    field = _body("/f")
+    checks = [_check(_from("STEP-1", "v"), "not_equals", "x"), _check(_from("STEP-1", "v"), "matches", expected=_regex(".+")),
+              _check(field, "not_equals", expected=_from("STEP-1", "v")), _check(field, "contains", expected=_from("STEP-1", "v"))]
+    collection, _text, _totals = _file(_case(1, _step(1, "POST", "/a", outputs=[_out("v", "/v")], expect=[_check({"kind": "http_status"}, "equals", 200)]), _step(2, "GET", "/b", expect=checks)))
+    second = _requests(collection)[1]
+    [variable] = re.findall(r"tk1_s1_\w+", json.dumps(second))[:1]
+    nothing, held, missing = _verdicts(tmp_path, second, [({"f": "undefined"}, {}, {}), ({"f": "abc"}, {}, {variable: "b"}), ({}, {}, {variable: "undefined"})])
+    assert nothing == [False, False, False, False]
+    assert held == [True, True, True, True]
+    assert missing[2:] == [False, False]
