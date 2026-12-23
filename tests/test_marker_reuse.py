@@ -200,7 +200,7 @@ def test_a_reused_marker_goes_through_the_same_openspec_reconciliation(tmp_path:
     seen: list[str] = []
     original = pilot_state._validate_context_marker_sources
     monkeypatch.setattr(pilot_state, "_validate_context_marker_sources",
-                        lambda *args: seen.append(args[4]["stage_instance_id"]) or original(*args))
+                        lambda *args, **said: seen.append(args[4]["stage_instance_id"]) or original(*args, **said))
     pilot_state.publish_model_stage_artifact(run_root, attempt_id, "context-marker:baseline", marker)
     assert seen and set(seen) == {"context-marker:baseline"}  # on the write and on its read-back
 
