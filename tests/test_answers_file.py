@@ -59,8 +59,8 @@ def test_another_added_document_stops_as_before(tmp_path: Path, monkeypatch: pyt
 
 
 def test_its_lines_are_no_numbers(tmp_path: Path) -> None:
-    documents = {"docs/r.md": "".join(f"FR-{n:02d}. Правило {n}.\n" for n in range(1, 11)),
-                 ANSWERS: "".join(f"FR-{n:02d} (docs/r.md, строка {n}): 409.\n" for n in range(1, 9)), "docs/r.otvety.md": "FR-01 (docs/r.md, строка 1): 409.\n"}
+    answers = "".join(f"FR-{n:02d} (docs/r.md, строка {n}): 409.\n" for n in range(1, 9))
+    documents = {"docs/r.md": "".join(f"FR-{n:02d}. Правило {n}.\n" for n in range(1, 11)), ANSWERS: answers, "docs/r.otvety.md": answers}
     assert list(document_label_counts(documents, tmp_path)) == ["docs/r.md"]
 
 
