@@ -20,7 +20,7 @@ from typing import Any, Mapping, Sequence
 from tools import doc_pictures, execution_gate, run_lock
 from tools.confined_output import WINDOWS_PATH_ROOM, is_reparse as _is_reparse, is_temporary_of, path_room_exceeded, read_confined_bytes
 from tools.stack_catalog import through_link, walk_confined
-from tools.doc_sections import is_answers_file
+from tools.doc_sections import ANSWERS_NAME, is_answers_file
 from tools.digests import digest_bytes as _digest_bytes, json_digest
 from tools.drift_scan import scanner_digest
 from tools.existing_tests import own_tests
@@ -1567,10 +1567,12 @@ ANSWERS_BESIDE_LINK = "Рядом с документом лежит ссылк�
 
 
 def _answers_left(project: Path, task_paths: Sequence[str]) -> list[str]:
-    """What ``scan`` says of a file of answers that stands beside a document of --docs and is not named.  Told by its record alone (``os.scandir``): a link is named and never followed."""
+    """What ``scan`` says of a file of answers that stands beside a document of --docs and is not named: ``otvety.md``, and ``<name>.otvety.md`` only beside ``<name>.*`` of --docs —
+    the numbers of two documents often coincide.  Told by its record alone (``os.scandir``): a link is named and never followed."""
     from tools.case_selection import shown  # it takes the writer of the run: up the layers only inside a function
 
     found: dict[str, str] = {}
+    own = {path.rsplit(".", 1)[0] + "." + ANSWERS_NAME for path in task_paths}  # the answers named after a document of --docs
     for folder in {path.rsplit("/", 1)[0] + "/" if "/" in path else "" for path in task_paths if not path.startswith("openspec/")}:
         if through_link(project, project / folder):
             continue
@@ -1578,7 +1580,7 @@ def _answers_left(project: Path, task_paths: Sequence[str]) -> list[str]:
             with os.scandir(project / folder) as entries:
                 for entry in entries:
                     path = folder + entry.name
-                    if path in task_paths or not is_answers_file(path):
+                    if path in task_paths or not is_answers_file(path) or (entry.name != ANSWERS_NAME and path not in own):
                         continue
                     details = entry.stat(follow_symlinks=False)
                     if entry.is_symlink() or getattr(details, "st_file_attributes", 0) & 0x400:
