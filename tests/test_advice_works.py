@@ -129,6 +129,20 @@ def test_finish_during_the_review_of_a_rework_of_a_build_run_names_the_next_step
 
 
 @pytest.mark.slow
+def test_an_abandon_of_a_cases_only_run_in_the_second_review_is_told_to_finish_without_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    run = _reviewed(tmp_path, monkeypatch, answered=capsys)[0]
+    assert _api("prepare", run["run_root"], "tc-reviewer:rework-1", "--invocation-id", "reviewer-2", "--fresh-context", "yes")[0] == 0
+    finish = ("finish", "--project", run["project"], "--run", run["run_root"].name)
+
+    code, refused = _cli(run_pipeline, *finish, "--abandon", "STAGE_RETRY_EXHAUSTED")
+
+    assert (code, refused["code"]) == (2, "ABANDON_NOT_NEEDED"), refused
+    (command,) = _commands(refused["fix"])
+    assert " finish " in command and "--abandon" not in command, refused["fix"]
+    assert _do(command)[0] == 0
+
+
+@pytest.mark.slow
 def test_finish_after_materialize_sends_to_the_build_and_ingest_not_to_materialize_again(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     project, run_root, _attempt_id = _build_project(tmp_path)
     printed = _materialize(project, run_root, capsys)
