@@ -527,6 +527,20 @@ def requirement_cases(document: Mapping[str, Any], sources: Mapping[str, bytes],
     return [(f"№ {row['code']}" if row.get("plain") else row["code"], [(case_id, kinds[case_id]) for case_id in held.get(at, [])]) for at, row in enumerate(rows)]
 
 
+def _complement(facts: Mapping[str, Any], cases: Sequence[dict[str, Any]], names: Mapping[str, str]) -> dict[str, Any]:
+    """«Дополни набор» on the page: the added cases are marked (and ticked, as every case) with the gaps they close; the words of the block."""
+    from tools.complement import gap_words
+
+    added = set(facts["added"])
+    for case in cases:
+        if case["key"] in added:
+            case["added"] = True
+            if gaps := facts["closes"].get(case["key"]):
+                case["closes"] = gap_words(gaps, names)
+    words = f"Дописаны по вашей просьбе: {len(added)}. Они отмечены; снимите лишние." if added else f"Недостающих проверок не нашлось: набор тот же, что в прогоне {facts['from'][:8]}."
+    return {"added": len(added), "words": words, "review": facts["review"]}
+
+
 def pickable(report: Mapping[str, Any]) -> bool:
     """Whether the page of the run offers the choice of cases: a closed run of cases whose set the review accepted, whole or in part, read in the folder it was made in —
     the runs ``select`` takes."""
@@ -622,6 +636,10 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
         row["div"], row["note"], row["ask"] = divergences.get(row["code"], []), read_notes.get(row["code"], []), questions.get(row["code"], [])
         del row["sids"]
 
+    extra: dict[str, Any] = {}
+    if "added" in (report.get("complement") or {}):
+        extra = {"complement": _complement(report["complement"], cases, {sid: name(code) for sid, code in code_of.items()})}
+
     state, stats = _tests_state(report), report.get("execution_stats") or {}
     tests = {"total": stats["total"], "passed": stats.get("passed", 0), "failed": stats.get("failed", 0) + stats.get("errors", 0)} if state == "ran" else None
     fallen, unsure = _falls(report, document, tied) if state == "ran" else ([], [])
@@ -647,7 +665,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     data = {"mode": "review", "run": str(report["run_id"])[:8], "set": set_mark(document, labels), "date": _date(document, report), "title": (metadata.get("subject") or {}).get("name") or "",
             "docs": docs, "written": generated, "accepted": accepted, "left": left, "verdict": acceptance.get("outcome") == "ACCEPTED_WHOLE", "gaps": gaps, "sown": canaries.get("seeded"),
             "caught": canaries.get("caught"), "norun": state == "norun", "tests_state": state, "tests": tests, "fallen": fallen, "unsure": unsure, "red": red, "requirements": rows, "cases": cases,
-            "result": {"state": given["state"], "line": _result_line(given, state, shown)}, "zephyr": list(zephyr), "pick": pickable(report), "restored": shown["restored"], "chosen": chosen}
+            "result": {"state": given["state"], "line": _result_line(given, state, shown)}, "zephyr": list(zephyr), "pick": pickable(report), "restored": shown["restored"], "chosen": chosen, **extra}
 
     cited = {code for codes in own.values() for code in codes}
     without = [row["code"] for row in rows if row["code"] not in cited]
@@ -657,7 +675,8 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
         reasons.append({"code": "NOT_ACCEPTED"})
     elif acceptance.get("outcome") != "ACCEPTED_WHOLE":
         reasons.append({"code": "NOT_WHOLE", "left": left})
-    if not (report.get("reviewer_isolation_state") == "verified" and rework.get("independent", True)):
+    added = report.get("complement") or {}
+    if not (report.get("reviewer_isolation_state") == "verified" and rework.get("independent", True) and added.get("base_review") != "self"):  # a complement: the base has a review of its own
         reasons.append({"code": "SELF"})
     if canaries.get("status") == "MISMATCH":
         reasons.append({"code": "CANARY_MISMATCH"})

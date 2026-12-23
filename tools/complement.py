@@ -17,7 +17,9 @@ ONLY_CASES = "Дополнить можно только принятый наб
 MOVED_ON = "Документ или код изменились после того прогона. Сначала обычный повтор, потом «дополни набор»."
 UPDATED = "Пакет обновился после того прогона. Сначала обычный повтор, потом «дополни набор»."
 PROFILE = "cases-only-v1"
-TAKEN = ("--docs", "--module", "--profile", "--target", "--cases", "--reference")  # what a complement takes from its source: not given beside --complement
+KIND_WORDS = {"neg": "проверки отказа", "edge": "проверки границы", "pos": "проверки обычного случая", "none": "ни одной проверки"}  # «закрывает пропуск: у LIST-2 не было …»
+NOTES_SHOWN, NOTE_CHARS = 10, 300  # the notes of the review to the base the report carries
+TAKEN = ("--docs", "--module", "--profile", "--target", "--cases", "--reference", "--pause")  # what a complement takes from its source: not given beside --complement
 
 
 class ComplementRefused(ValueError):
@@ -48,23 +50,25 @@ def read_source(project: Path, run_id: str, wait: float | None = None) -> tuple[
     """``(source, its scan request, its effective canon)`` of an accepted run of cases, read strictly under its lock; reads only."""
     from tools import model_inputs, pilot_state, run_lock
 
-    if not re.fullmatch(r"[0-9a-f]{32}", run_id):
+    run = Path(project) / ".pilot-runs" / run_id
+    if not re.fullmatch(r"[0-9a-f]{32}", run_id) or not (run / "events.jsonl").is_file():
         raise ComplementRefused(NOT_ACCEPTED, f"{ONLY_CASES} Нет такого прогона.")
     try:
-        with pilot_state.as_recorded(Path(project) / ".pilot-runs" / run_id):  # its documents may have changed since: compared apart
+        with pilot_state.as_recorded(run):  # its documents may have changed since: compared apart
             source = model_inputs.run_source(project, run_id, wait=wait)
             manifest = read_run(source["root"])["manifest"]
-            effective = pilot_state.read_effective_canonical(source["root"], str(source["attempt"]["attempt_id"]))
+            request = manifest.get("scan_request") or {}
+            why = kind_refused({"profile": manifest.get("policy_profile"), "check": request.get("check"), "cases": request.get("cases")})
+            if not why and source["attempt"].get("state") != "TERMINAL":
+                why = "Тот прогон не закрыт: сначала `finish`."
+            accepted = not why and source["verdict"] in (*model_inputs.ACCEPTED_REVIEW, "ТРЕБУЕТ ДОРАБОТКИ")
+            effective = pilot_state.read_effective_canonical_if_present(source["root"], str(source["attempt"]["attempt_id"])) if accepted else None
     except run_lock.JournalRefusal:
         raise
     except (OSError, KeyError, TypeError, ValueError, IndexError, StopIteration) as error:
         raise ComplementRefused(NOT_ACCEPTED, f"{ONLY_CASES} {str(error).partition('; fix: ')[0][:200]}") from error
-    request = manifest.get("scan_request") or {}
-    why = kind_refused({"profile": manifest.get("policy_profile"), "check": request.get("check"), "cases": request.get("cases")})
-    if not why and source["attempt"].get("state") != "TERMINAL":
-        why = "Тот прогон не закрыт: сначала `finish`."
-    if why or source["verdict"] not in (*model_inputs.ACCEPTED_REVIEW, "ТРЕБУЕТ ДОРАБОТКИ"):
-        raise ComplementRefused(NOT_ACCEPTED, f"{ONLY_CASES} {why or 'Ревью того прогона набор не приняло.'}".strip())
+    if effective is None:
+        raise ComplementRefused(NOT_ACCEPTED, f"{ONLY_CASES} {why or 'Ревью того прогона набор не приняло.'}")
     return source, request, effective
 
 
@@ -91,9 +95,99 @@ def adopt(project: Path, args: Any) -> None:
     if model_inputs.skill_pack_digest() != source["pack"]:
         raise HostStop(CHANGED, UPDATED)
     args.docs, args.module, args.target, args.reference = list(request.get("docs") or []), request.get("module"), request.get("target"), request.get("reference")
-    args.profile, args.no_pause, args.pause = PROFILE, True, False  # the scope is the source's: nothing to stop for
-    args.accept_self_review = bool(args.accept_self_review or request.get("accept_self_review"))
-    args.complement = {"run_id": run_id, "base_digest": effective["document_digest"]}
+    args.profile, args.no_pause = PROFILE, True  # the scope is the source's: nothing to stop for; a consent to a review in the same session is of this run alone
+    args.complement = {"run_id": run_id, "base_digest": effective["document_digest"], "base_review": _review_of(project, source)}
+
+
+def _review_of(project: Path, source: Mapping[str, Any]) -> str:
+    """``fresh`` or ``self``: what the report of the source says of its review, frozen into the manifest — ``self`` where it does not say or does not read."""
+    from tools import pilot_state
+    from tools.run_report import build_report
+
+    try:
+        with pilot_state.closure_cache(), pilot_state.as_recorded(source["root"]):
+            said = build_report(project, str(source["run_id"]))[0]["review"]
+    except (OSError, KeyError, TypeError, ValueError, IndexError, StopIteration):
+        return "self"
+    return "fresh" if said and "SELF" not in said else "self"
+
+
+def how_reviewed(of: Mapping[str, Any]) -> str:
+    return "в свежем контексте" if of.get("base_review") == "fresh" else "в той же сессии (SELF)"
+
+
+def review_words(of: Mapping[str, Any]) -> str:
+    """Who accepted what, for the report, ``status`` and the page: the base by the review of the source, what is added by the review of this run."""
+    return f"Основа принята ревью прогона {str(of['run_id'])[:8]} ({how_reviewed(of)}), дописанное — ревью этого прогона."
+
+
+def closes(document: Mapping[str, Any], base: set[str]) -> dict[str, list[list[str]]]:
+    """Added case id -> ``[source requirement id, kind]``: the kinds of check the requirement had none of in the base (``none``: no case at all).  Code alone counts it."""
+    from tools.pult import _kinds  # the one rule of the kinds of a case
+
+    owners = {name: row["source_requirement_id"] for row in document["source_to_canonical_mappings"] for name in row["canonical_requirement_ids"]}
+
+    def sources(case: Mapping[str, Any]) -> list[str]:
+        return list(dict.fromkeys(owners[name] for name in case["requirement_ids"] if name in owners))
+
+    had: dict[str, set[str]] = {}
+    for case in document["test_cases"]:
+        if case["case_id"] in base:
+            for item in sources(case):
+                had.setdefault(item, set()).update(_kinds(case["categories"]))
+    found: dict[str, list[list[str]]] = {}
+    for case in document["test_cases"]:
+        if case["case_id"] in base:
+            continue
+        gaps = [[item, kind] for item in sources(case) for kind in (_kinds(case["categories"]) if item in had else ["none"]) if item not in had or kind not in had[item]]
+        if gaps:
+            found[case["case_id"]] = gaps
+    return found
+
+
+def gap_words(gaps: list[list[str]], names: Mapping[str, str]) -> list[str]:
+    return [f"у {names.get(item, '—')} не было {KIND_WORDS[kind]}" for item, kind in gaps]
+
+
+def _base_notes(root: Path, attempt_id: str, answer: Mapping[str, Any] | None, base: set[str], numbers: Mapping[str, int]) -> list[str]:
+    """The blocking findings that name cases of the base and no other: they take nothing out, the person is told (the words of the reviewer: one line, cut)."""
+    from tools.case_projections import visible
+    from tools.orchestrate_test_case_revision import journal_assembly
+    from tools.review_canaries import verify
+    from tools.revision_selection import blocking_named
+
+    report = ((answer or {}).get("artifacts") or {}).get("validation_report")
+    if not isinstance(report, Mapping):
+        return []
+    candidate = journal_assembly(Path(root), attempt_id)[0]
+    notes = []
+    for finding, named in blocking_named(candidate, dict(report), verify(Path(root), attempt_id) or ()):
+        if named and named <= base:
+            who = ", ".join(f"ТК-{numbers[item]}" for item in sorted(named) if item in numbers)
+            notes.append(f"{who or '—'}: {' '.join(visible(str(finding.get('message') or '')).split())[:NOTE_CHARS]}")
+    return notes[:NOTES_SHOWN]
+
+
+def report_facts(root: Path, attempt_id: str, document: Mapping[str, Any] | None, answer: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """``complement`` of the report: the source, who reviewed what and — for an accepted set — what was added, what gaps it closes and the notes to the base."""
+    from tools.orchestrate_test_case_revision import shown_numbers
+
+    of = of_run(root)
+    if of is None:
+        return None
+    facts: dict[str, Any] = {"from": of["run_id"], "base_review": of.get("base_review") or "self", "review": review_words(of)}
+    base = set((document or {}).get("base_cases") or ())
+    if not base:
+        return facts
+    try:
+        numbers = shown_numbers(Path(root), attempt_id, document)
+        added = [case["case_id"] for case in document["test_cases"] if case["case_id"] not in base]
+        facts.update(kept=len(base), added=added, labels=[f"ТК-{numbers[item]}" for item in added], closes=closes(document, base))
+        if notes := _base_notes(root, attempt_id, answer, base, numbers):
+            facts["base_notes"] = notes
+    except (OSError, KeyError, TypeError, ValueError, IndexError, StopIteration):
+        pass  # the words of who reviewed what stay; the report says no number it does not know
+    return facts
 
 
 def choice(canon: Mapping[str, Any]) -> dict[str, Any]:

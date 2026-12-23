@@ -392,7 +392,7 @@ def disputes(candidate: dict[str, Any], report: Mapping[str, Any]) -> list[dict[
             and set(related) <= listed and not named_cases(finding, owners, FOR_NOTE)]
 
 
-def _blocking_named(candidate: dict[str, Any], report: dict[str, Any], canaries: Sequence[Any]) -> list[tuple[dict[str, Any], set[str]]]:
+def blocking_named(candidate: dict[str, Any], report: dict[str, Any], canaries: Sequence[Any]) -> list[tuple[dict[str, Any], set[str]]]:
     """Every blocking finding that counts with the cases it names (none: a requirement or a step of no case) — a finding on a control error is no one's."""
     from tools.review_canaries import FOR_REFUSAL, canary_finding, named_cases
 
@@ -409,7 +409,7 @@ def _blocking_named(candidate: dict[str, Any], report: dict[str, Any], canaries:
 def blocking_without_case(candidate: dict[str, Any], report: dict[str, Any], canaries: Sequence[Any] = ()) -> list[dict[str, Any]]:
     """The blocking findings that name no case where others name one: what the reviewer is asked about once before the whole set goes back for them.  None where every blocking
     finding lacks a case (the set is refused on purpose) or none does."""
-    found = _blocking_named(candidate, report, canaries)
+    found = blocking_named(candidate, report, canaries)
     lone = [finding for finding, named in found if not named]
     return lone if len(lone) < len(found) else []
 
@@ -421,7 +421,7 @@ def _rejection(candidate: dict[str, Any], report: dict[str, Any], canaries: Sequ
     kept = set(candidate.get(BASE_CASES) or ())  # «дополни набор»: the base is accepted, only what was added can be taken out
     if not any(item.get("severity") == "BLOCKING" for item in report.get("findings") or []):
         return "NO_BLOCKING", [], [], {}  # sent back with nothing that blocks: the schema forbids it, and the code does not lean on that
-    for finding, named in _blocking_named(candidate, report, canaries):
+    for finding, named in blocking_named(candidate, report, canaries):
         if not named:
             if not kept:
                 return "NO_CASES", [], [], {}

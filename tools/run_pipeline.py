@@ -825,6 +825,8 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
         result["drift"] = _drift_report(project, run["manifest"], result["drift"]["changed"], stops="files", updated=bool(result["drift"].get("rules_changed")))
     if result["state"] == "closure" and result.get("recovery") and "drift" in result:  # the circle answers the drift with the closing: no second way out (a new scan ends the run) beside it
         result["drift"] = {"changed": result["drift"].get("changed", [])}
+    if added := complement.of_run(root):  # «дополни набор»: who accepted what
+        result["complement"] = {"from": added["run_id"], "review": complement.review_words(added)}
     if attempt is not None:
         result.update(_review_notes_summary(root, str(attempt["attempt_id"])))
         result.update(_outcome_facts(project, root, str(attempt["attempt_id"]), run["manifest"], state, attempt.get("state") == "TERMINAL"))  # status writes nothing: its journal holds

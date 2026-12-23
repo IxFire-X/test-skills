@@ -23,8 +23,8 @@
         "reference": {"type": "string", "minLength": 1, "description": "FaT-REF: scan --reference, the Zephyr CSV of reference cases"},
         "check": {"enum": ["cases", "doc"], "description": "scan --check: a check of a ready set of cases or of a document — no case for Zephyr, nothing accepted"},
         "cases": {"type": ["string", "null"], "minLength": 1, "description": "FaT-IMP: the Zephyr CSV of scan --cases, the requirement document of the run"},
-        "complement": {"type": "object", "additionalProperties": false, "required": ["run_id", "base_digest"], "description": "scan --complement: the accepted run of cases this one adds to, and the digest of its set",
-          "properties": {"run_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"}, "base_digest": {"$ref": "#/$defs/digest"}}},
+        "complement": {"type": "object", "additionalProperties": false, "required": ["run_id", "base_digest", "base_review"], "description": "scan --complement: the accepted run of cases this one adds to, the digest of its set and what its report says of its review",
+          "properties": {"run_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"}, "base_digest": {"$ref": "#/$defs/digest"}, "base_review": {"enum": ["fresh", "self"]}}},
         "cases_sha256": {"$ref": "#/$defs/digest", "description": "the sha256 of the bytes of the --cases CSV the inventory leaves out by a rule of «key — value» (a password in a cell); the run reads that file by these bytes, hidden; absent otherwise"}
       }},
     "digest": {"$ref": "#/$defs/digest"}

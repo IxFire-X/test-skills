@@ -935,3 +935,18 @@ def run():
         sort_out(page, cases, ["Требование."])
 """, 2.0)
 
+
+def test_the_numbers_of_a_complement_are_read_in_one_pass() -> None:  # covers: complement.beyond_base_rows (the case number), read_source (the run id)
+    _time(r"""
+from pathlib import Path
+from tools.complement import ComplementRefused, beyond_base_rows, read_source
+n = 100_000
+entry = {"namespace": "B1", "next_numbers": {"case": 2}}
+answer = {"status": "COMPLETE", "requirements": [], "test_cases": [{"case_id": "TC-B1-" + "1" * n}, {"case_id": "TC-B1-1" + "x" * n}, {"case_id": "TC-B1-" + "-1" * n}]}
+def run():
+    beyond_base_rows(entry, {}, answer)
+    try:
+        read_source(Path("."), "0" * n)
+    except ComplementRefused:
+        pass
+""", 0.5)

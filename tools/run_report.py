@@ -19,7 +19,7 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
-from tools import call_trace, carry, case_selection, check_page, check_run, collection_file, doc_pictures, execution_gate, fixes, output_guard, pult, pult_page
+from tools import call_trace, carry, case_selection, check_page, check_run, collection_file, complement, doc_pictures, execution_gate, fixes, output_guard, pult, pult_page
 from tools.clock import parse_z
 from tools.confined_output import is_reparse
 from tools.marker_notes import marker_notes, parse_note
@@ -1807,6 +1807,9 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
     classed_rows, kinds = _failure_kinds([{key: row[key] for key in ("file", "method", "ref", "kind", "failed_rows", "disabled_passed_rows") if key in row}
                                           for row in status.get("quarantine") or []], execution, automation)
     moved = carry_facts(root, attempt_id, state, document if canon_basis is None else None)  # what the run carried: the warnings and the lines say it
+    added = complement.report_facts(root, attempt_id, document if canon_basis is None else None, answer) if attempt_id else None
+    if added and review:  # the review of this run judged what was added; the base was accepted by another review
+        review = f"основа — ревью прогона {added['from'][:8]} ({complement.how_reviewed(added)}); дописанное — {review}"
     retold = found if attempt_id and not moved and (found := paraphrase_counts(root, attempt_id, state)) and _paraphrase_line(found["verbatim"], found["total"]) else None  # the first report: a document the marking mostly retold
 
     report = {
@@ -1841,6 +1844,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         "scope": scope,  # the answer on the gaps and the excluded requirements with reasons
         **({"openspec_scope": found} if (found := openspec_scope_lines(pilot.openspec_code_lines(root, attempt_id, state))) else {}),  # a run of the change only; none in any other run
         **({"carried_cases": moved} if moved else {}), **({"paraphrase": retold} if retold else {}),  # a run that carries only; a document that is carried badly
+        **({"complement": added} if added else {}),  # «дополни набор» only
         **({"reused_set": taken} if not moved and canon_basis is None and (taken := _reused_set(project, root, attempt_id, document, calls)) else {}),  # a run that took the whole set of an earlier one
         **({"own_tests_of_earlier_runs": left["total"]} if run["manifest"]["policy_profile"] != execution_gate.CASES_ONLY and attempt_id and (left := own_tests_left(root, attempt_id)) else {}),  # a run of cases runs no tests
         **({"large_sources": large} if attempt_id and (large := large_sources(skipped_rows(root, attempt_id, state))) else {}),  # only a run that left one out
@@ -2589,6 +2593,9 @@ def _repeat_lines(report: Mapping[str, Any]) -> list[str]:
     """What a repeat took and what it wrote anew — from the records of this run, the earlier run read only for the numbers of its cases.  A carry by groups: the part «Подробнее о повторе» —
     the approved line, what was written anew and the requirements that changed or are gone, what the reviewer was told; a marker or a whole run taken: where from and what.  A run that takes nothing: none."""
     carried = report.get("carried_cases")
+    if (added := report.get("complement")) and "added" in added:
+        names = _page_names(report)
+        return _added_lines(added, names, _unmet_lines(carried, names) if carried else [])
     if carried:  # a requirement that was dropped writes nothing anew, and its cases stay in Zephyr: the lines are there whatever was written
         names = _page_names(report)
         return ["## Подробнее о повторе", "", _carried_line(carried), *_operation_lines(carried), _anew_line(carried, names), *_fewer_lines(carried, names), *_unmet_lines(carried, names), ""]
@@ -2599,6 +2606,21 @@ def _repeat_lines(report: Mapping[str, Any]) -> list[str]:
     whence = sorted({str(row["reused_from"])[:8] for row in reused})
     left = " (из оставленного прогона, ревью не было)" if any(row.get("reused_left") for row in reused) else ""
     return [f"- Повтор: из {'прогона' if len(whence) == 1 else 'прогонов'} {', '.join(whence)} взято без вызова модели — {', '.join(kinds)}{left}."]
+
+
+def _added_lines(added: Mapping[str, Any], names: Mapping[str, str], unmet: Sequence[str]) -> list[str]:
+    """The part «Дополнение» of the report: what was added and the gaps it closes (the code's count), who accepted what, the notes of the review to the base."""
+    from tools.case_projections import escape_inline
+
+    source, labels = added["from"][:8], added.get("labels") or []
+    lines = [f"- Дописаны по вашей просьбе: {len(labels)} ({carry.said_list(labels)}). Прежние {added['kept']} кейсов прогона {source} взяты как есть." if labels
+             else f"- Недостающих проверок не нашлось: набор тот же, что в прогоне {source}.", f"- {added['review']}"]
+    closed = [f"{label} — {', '.join(complement.gap_words(added['closes'][case_id], names))}" for case_id, label in zip(added["added"], labels) if case_id in added["closes"]]
+    if closed:
+        lines.append(f"- Закрывают пропуски: {escape_inline('; '.join(closed[:carry.REQUIREMENTS_SHOWN]))}" + (f" и ещё {len(closed) - carry.REQUIREMENTS_SHOWN}." if len(closed) > carry.REQUIREMENTS_SHOWN else "."))
+    if notes := added.get("base_notes"):
+        lines += ["- Замечания ревью к основе (набор из-за них не менялся):", *(f"  - {escape_inline(note)}" for note in notes)]
+    return ["## Дополнение", "", *lines, *unmet, ""]
 
 
 def _taken_whole(calls: Sequence[Mapping[str, Any]]) -> str | None:

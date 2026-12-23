@@ -12,7 +12,7 @@ from tests import test_profile_flows as flows
 from tests.helpers_canon import batch_fragment, self_digest
 from tests.helpers_run import published_plan_of
 from tests.test_carry_flow import pack  # noqa: F401  (the fixture of the flow, taken by its name)
-from tools import case_selection, complement, run_pipeline, run_report
+from tools import case_selection, complement, run_pipeline, run_report, step_size
 from tools.batch_assembly import canonical_bytes
 from tools.pilot_state import read_context_selection, read_effective_canonical
 
@@ -193,6 +193,11 @@ def test_complement_of_changed_documents_is_refused(pack: Path, tmp_path: Path) 
     assert code == 2 and refused["code"] == "COMPLEMENT_SOURCE_CHANGED", refused
 
 
+def test_a_flag_of_the_source_is_not_given_beside_a_complement(pack: Path, source: dict) -> None:  # noqa: F811
+    code, refused = flows._scan(pack, "--project", str(source["project"]), "--complement", source["run_root"].name, "--docs", "docs/requirements.md")
+    assert code == 2 and "--docs" in refused["message"], refused
+
+
 def test_the_only_new_file_holds_the_added(pack: Path, source: dict) -> None:  # noqa: F811
     root, attempt_id = _begin(pack, source)
     _written(pack, root, attempt_id, {1: [_new_case(root, attempt_id, 1, 3, title="Отказ без прав")]})
@@ -235,3 +240,103 @@ def test_setup_and_requirements_without_a_case_pass_unchanged(pack: Path, tmp_pa
     mine = _set(root, attempt_id)
     assert mine["requirements_without_case"] == ["CREQ-B1-0009"]
     assert canonical_bytes(mine["test_cases"]) == canonical_bytes(theirs["test_cases"])
+
+
+@pytest.fixture(scope="module")
+def complemented(pack: Path, source: dict) -> dict:  # noqa: F811
+    """One case added to the first requirement (a refusal check, the base has none); the review also blocks a case of the base; closed, report written."""
+    root, attempt_id = _begin(pack, source)
+    added = _new_case(root, attempt_id, 0, 2, title="Отказ без прав")
+    added["categories"] = ["negative"]
+    _written(pack, root, attempt_id, {0: [added]})
+    assert _reviewed(pack, root, attempt_id, [["TC-B2-0002"]]) == "EFFECTIVE_SELECTED"
+    _command("finish", "--project", str(source["project"]), "--run", root.name)
+    run_report.write_report(source["project"], root.name)
+    return {"project": source["project"], "root": root, "attempt_id": attempt_id, "from": source["run_root"].name[:8]}
+
+
+def _report(run: dict) -> tuple[dict, str]:
+    return json.loads((run["root"] / "report.json").read_text(encoding="utf-8")), (run["root"] / "report.md").read_text(encoding="utf-8")
+
+
+def _page(run: dict) -> dict:
+    [page] = (run["root"] / "published").glob("*.priemka.html")
+    return json.loads(page.read_text(encoding="utf-8").split('<script type="application/json" id="data">', 1)[1].split("</script>", 1)[0])
+
+
+def test_the_report_says_who_accepted_what(complemented: dict) -> None:
+    report, markdown = _report(complemented)
+    assert report["review"].startswith(f"основа — ревью прогона {complemented['from']} (в свежем контексте); дописанное — "), report["review"]
+    assert f"Основа принята ревью прогона {complemented['from']} (в свежем контексте), дописанное — ревью этого прогона." in markdown
+
+
+def test_the_report_names_what_was_added_and_the_gap_it_closes(complemented: dict) -> None:
+    _report_json, markdown = _report(complemented)
+    part = markdown.split("## Дополнение", 1)[1].split("\n## ", 1)[0]
+    assert "Дописаны по вашей просьбе: 1 (" in part and "не было проверки отказа" in part, part
+
+
+def test_a_blocking_note_to_the_base_is_in_the_report(complemented: dict) -> None:
+    report, markdown = _report(complemented)
+    assert report["acceptance"]["removed"] == 0 and "Замечания ревью к основе" in markdown and "Нужна доработка." in markdown.split("## Дополнение", 1)[1], markdown[:2000]
+
+
+def test_status_names_the_source_of_a_complement(complemented: dict) -> None:
+    said = _command("status", "--project", str(complemented["project"]), "--run", complemented["root"].name)
+    assert said["complement"]["from"][:8] == complemented["from"] and said["complement"]["review"].startswith("Основа принята ревью"), said
+
+
+def test_the_page_marks_the_added(complemented: dict) -> None:
+    data = _page(complemented)
+    [added] = [case for case in data["cases"] if case.get("added")]
+    assert added["title"] == "Отказ без прав" and added["closes"][0].endswith("не было проверки отказа"), added
+    assert data["complement"]["words"] == "Дописаны по вашей просьбе: 1. Они отмечены; снимите лишние.", data["complement"]
+
+
+def test_a_base_reviewed_in_the_same_session_is_said_and_not_trusted(pack: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    run = _source(pack, tmp_path)
+    monkeypatch.setattr(complement, "_review_of", lambda project, source: "self")
+    root, attempt_id = _done(pack, run)
+    run_report.write_report(run["project"], root.name)
+    mine = {"root": root}
+    report, _markdown = _report(mine)
+    assert "(SELF)" in report["review"] and _page(mine)["says"]["ok"] is False, report["review"]
+
+
+@pytest.mark.parametrize(("review", "word"), [("ревью в свежем контексте", "fresh"), ("ревью в той же сессии (SELF), принято по согласию человека", "self"), (None, "self")],
+                         ids=["fresh", "self", "no-word"])
+def test_the_review_of_the_base_is_what_the_source_says(review: str | None, word: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(run_report, "build_report", lambda project, run_id: ({"review": review}, []))
+    assert complement._review_of(tmp_path, {"root": tmp_path, "run_id": "a" * 32}) == word
+
+
+def test_the_gaps_an_added_case_closes_are_counted_by_code() -> None:
+    def case(number: str, creq: str, *categories: str) -> dict:
+        return {"case_id": number, "requirement_ids": [creq], "categories": list(categories)}
+
+    document = {"source_to_canonical_mappings": [{"source_requirement_id": "SREQ-1", "canonical_requirement_ids": ["CREQ-1"]},
+                                                 {"source_requirement_id": "SREQ-2", "canonical_requirement_ids": ["CREQ-2"]}],
+                "test_cases": [case("TC-1", "CREQ-1", "positive"), case("TC-2", "CREQ-1", "negative"), case("TC-3", "CREQ-1", "positive"), case("TC-4", "CREQ-2", "positive")]}
+    assert complement.closes(document, {"TC-1"}) == {"TC-2": [["SREQ-1", "neg"]], "TC-4": [["SREQ-2", "none"]]}
+
+
+def test_a_new_canonical_requirement_is_refused(pack: Path, source: dict) -> None:  # noqa: F811
+    root, attempt_id = _begin(pack, source)
+    plan = published_plan_of(root, attempt_id)
+    batch = plan["batches"][0]
+    stage = f"tc-generator:{batch['batch_id']}"
+    code, asked = flows._api(pack, "prepare", "--run-root", str(root), "--stage", stage, "--model-id", "model-generator", "--invocation-id", f"generator-new-{root.name[:8]}")
+    assert code == 0, asked
+    fragment = batch_fragment(plan, read_context_selection(root, attempt_id, batch["context_receipt_digest"]), 0)
+    extra = {**fragment["requirements"][0], "requirement_id": "CREQ-B1-0099", "display_order": 2}
+    fragment.update(requirements=[extra], source_to_canonical_mappings=[], operation_capabilities=[], test_cases=[])
+    fragment["digest"] = self_digest(fragment)
+    flows._put(Path(asked["result"]["answer_slot"]), fragment)
+    code, refused = flows._api(pack, "submit", "--run-root", str(root), "--stage", stage)
+    assert code == 2 and "новых канонических требований" in json.dumps(refused, ensure_ascii=False), refused
+
+
+def test_the_generator_of_a_complement_gets_its_role_text(pack: Path, source: dict) -> None:  # noqa: F811
+    root, attempt_id = _begin(pack, source)
+    stage = f"tc-generator:{published_plan_of(root, attempt_id)['batches'][0]['batch_id']}"
+    assert "complement" in step_size.step_modes(root, stage, attempt_id), stage

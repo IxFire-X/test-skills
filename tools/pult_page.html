@@ -199,7 +199,7 @@ main{padding:14px 0 30px}
 .ci>.p{grid-column:1;grid-row:1;font:600 15.5px/1.2 var(--num)}.ci .pick{grid-column:2;grid-row:1;padding:0;justify-self:end;display:grid;place-content:center;width:34px;height:30px;margin-right:-8px}.ci .pick input{width:20px;height:20px}.ci .pick input::after{width:9px;height:5px;border-width:0 0 2.3px 2.3px}
 .ci .nm{grid-column:3/5;grid-row:1;display:grid;grid-template-columns:minmax(54px,max-content) minmax(0,1fr);column-gap:6px;align-items:baseline;line-height:1.3;padding:4px 0}.ci .nm b{font:600 14.5px/1.3 var(--num);color:var(--mute)}.ci .nm:hover span{color:var(--blue-ink);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
 .ci>.r{grid-column:5/7;grid-row:1;font-size:14.5px;color:var(--mute)}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--blue);margin:0 9px 1px 1px}.dots em{position:absolute;left:-99em}.ci .k>span{white-space:nowrap}.ci .k>.solo{font-size:14.5px;color:var(--ink);white-space:normal;padding:3px 0}.ci .solo::before{display:none}.ci .nm>span,.ln .t>span,.ln .r{overflow-wrap:anywhere}
-.ci.off .nm span{text-decoration:line-through;color:var(--mute)}.ci.extra.off .nm span{text-decoration:none;color:var(--ink)}.ci.extra .pick input{border-style:dashed}.ci.extra .pick input:checked{border-style:solid}.ci .shut{color:var(--blue-ink);font-weight:600;line-height:1.3;padding:4px 0}
+.ci.off .nm span{text-decoration:line-through;color:var(--mute)}.ci.extra.off .nm span{text-decoration:none;color:var(--ink)}.ci.extra .pick input{border-style:dashed}.ci.extra .pick input:checked{border-style:solid}.ci .shut{color:var(--blue-ink);font-weight:600;line-height:1.3;padding:4px 0}.ci .add{font-style:normal;font-size:13px;font-weight:600;color:var(--blue-ink)}
 .ci .why{display:flex;flex-wrap:nowrap;gap:6px;align-items:center}.ci .why button{padding:0 11px;font-size:14px;line-height:22px}
 .ci .full{grid-column:3/-1;grid-row:2;margin:4px 0 14px;background:var(--soft)}.ci.open:hover{background:none}
 .near{margin:0;padding:3px var(--side) 5px calc(var(--side) + 122px + 46px + 2*var(--gap));font-size:15px;color:var(--mute)}
@@ -430,6 +430,7 @@ const up = text => /^[а-яё]/.test(text || "") ? text[0].toUpperCase() + text.
 
 const byId = new Map(D.cases.map(c => [c.key, c])), byCode = new Map(D.requirements.map(r => [r.code, r]));
 const MAIN = D.cases.filter(c => !c.extra), EXTRA = D.cases.filter(c => c.extra);
+const ADDED = MAIN.filter(c => c.added);  // «дополни набор»: дописанные — отмечены, как все
 const RARE = MAIN.filter(c => c.high).length * 2 < MAIN.length;  // если важны почти все, слово ничего не говорит
 const FELL = new Map(), STUCK = new Map();  // упала сама проверка; упала подготовка теста
 const SETUP = "Автотест упал на подготовке", SETUP_WHY = SETUP + ": проверка кейса не выполнялась";  // слова отчёта о таком падении
@@ -665,6 +666,7 @@ function paper(head, mark) {
   const tr = (...cells) => el("tr", {}, cells.map(c => c && c.td ? c.td : el("td", {}, c)));
   const cell = (cls, ...kids) => ({td: el("td", {cls}, kids)}), code = g => [el("b", {}, shown(g)), g.line ? el("small", {}, where(g)) : null];
   const out = [el("p", {cls: "pm"}, "Камертон, " + (PICK ? "выбор кейсов" : "приёмка прогона") + ". Прогон " + D.run + " от " + D.date + ". " + up(D.title) + ". " + DOCS)];
+  if (D.complement) out.push(el("p", {}, D.complement.words + " " + D.complement.review));
   if (PICK) {
     const got = choice(), list = cases => cases.map(c => el("div", {}, c.id + " " + c.title, state.why.has(c.key) ? " — " + state.why.get(c.key) : ""));
     out.push(el("h1", {}, "Что пойдёт в Zephyr: " + num(got.n, ...CASE)), el("p", {}, got.off.length || got.extra.length ? "Снято " + got.off.length + (EXTRA.length ? ", добавлено " + got.extra.length : "") + "." : "Ничего не снято: идёт весь основной набор."),
@@ -827,9 +829,9 @@ function caseLine(c, first, plain) {
   return el("div", {cls: "ci" + (off ? " off" : "") + (c.extra ? " extra" : "") + (solo ? " one" : "") + (open ? " open" : ""), id: "c-" + c.key},
     first ? el("span", {cls: "p"}, first) : null,
     el("label", {cls: "pick", title: off ? "Взять в CSV" : "Снять"}, el("input", {type: "checkbox", checked: !off, "aria-label": c.id + " " + c.title, on: {change: turn}})),
-    el("button", {cls: "nm", type: "button", "aria-expanded": String(open), title: c.title, on: {click: () => { open ? state.open.delete(c.key) : state.open.add(c.key); redraw(c); }}}, el("b", {}, c.id), el("span", {}, clip(glue(c.title), COL.nf, COL.nm, COL.phone || c.extra ? 4 : 2))),
+    el("button", {cls: "nm", type: "button", "aria-expanded": String(open), title: c.title, on: {click: () => { open ? state.open.delete(c.key) : state.open.add(c.key); redraw(c); }}}, el("b", {}, c.id), el("span", {}, clip(glue(c.title), COL.nf, COL.nm, COL.phone || c.extra ? 4 : 2), c.added ? el("em", {cls: "add"}, " дописан") : null)),
     off && !c.extra ? el("span", {cls: "r why", role: "group", "aria-label": "Почему сняли"}, el("span", {}, "Почему?"), WHY.map(w => el("button", {type: "button", "aria-pressed": String(state.why.get(c.key) === w), on: {click: () => { state.why.get(c.key) === w ? state.why.delete(c.key) : state.why.set(c.key, w); save(); redraw(c); }}}, w)))
-      : c.extra && closes ? el("span", {cls: "r shut"}, closes)
+      : (c.extra || c.added) && closes ? el("span", {cls: "r shut"}, closes)
         : el("span", {cls: "r k"}, solo ? el("span", {cls: "solo", style: "grid-column:" + (KINDS.findIndex(([kind]) => c.kinds.includes(kind)) + 1) + "/-1"}, el("i", {cls: "dot"}), kindWords(c, solo).replace(/^[а-я]+, /, "")) : KINDS.map(([kind, name]) => c.kinds.includes(kind) ? el("span", {cls: "dots", title: name}, el("i", {cls: "dot"}), el("em", {}, name)) : el("span", {cls: "nil"}))),
     open ? caseBody(c) : null);
 }
@@ -838,7 +840,7 @@ function extrasOf(g) {
   const list = g.extra.filter(fits), top = list.filter(c => c.closes.length || on(c)), rest = list.filter(c => !top.includes(c)), all = state.more.has(g.code) || state.q;
   return [top.map(c => caseLine(c)), all ? rest.map(c => caseLine(c)) : rest.length ? el("button", {cls: "rest link", type: "button", on: {click: () => { state.more.add(g.code); swap(g.code); }}}, "Можно добавить ещё " + rest.length) : null];
 }
-const fits = c => (view !== "off" || (!c.extra && !on(c))) && (view !== "extra" || c.extra) && found(c);
+const fits = c => (view !== "off" || (!c.extra && !on(c))) && (view !== "extra" || c.extra) && (view !== "added" || c.added) && found(c);
 function linesOf(g) {
   if (g === E2E) return WIDE.filter(fits).map(c => caseLine(c));
   const main = g.main.filter(fits);
@@ -901,14 +903,14 @@ function rowOf(g, part, i) {
   box.dataset.part = part || ""; box.dataset.i = i || 0;
   if (PICK && g.main.length > 1 && innerWidth > 860) box.append(allOf(g, true));
   if (opened === g.code) { const op = openOf(g), next = nextOf(g); if (next) op.append(next); box.append(op); }
-  if (PICK && (state.list || opened === g.code || state.q || view === "off")) box.append(el("div", {cls: "cis"}, linesOf(g)));
+  if (PICK && (state.list || opened === g.code || state.q || view === "off" || view === "added")) box.append(el("div", {cls: "cis"}, linesOf(g)));
   return box;
 }
 const inView = g => {
   if (state.q) return (g === E2E ? "сквозной сценарий " + WIDE.map(c => c.id + c.title).join(" ") : [g.code, g.name, g.lead, g.rest, ...g.main.concat(g.extra).map(c => c.id + " " + c.title + " " + c.aim)].join(" ")).toLowerCase().includes(state.q);
   if (view === "all") return true;
-  if (g === E2E) return view === "off" ? WIDE.some(c => !on(c)) : view === "code" && (g.fell.length > 0 || g.unsure);
-  return {code: g.div.length + g.fell.length, ask: g.ask.length, off: g.main.filter(c => !on(c)).length, extra: g.extra.length}[view] > 0;
+  if (g === E2E) return view === "off" ? WIDE.some(c => !on(c)) : view === "added" ? WIDE.some(c => c.added) : view === "code" && (g.fell.length > 0 || g.unsure);
+  return {code: g.div.length + g.fell.length, ask: g.ask.length, off: g.main.filter(c => !on(c)).length, extra: g.extra.length, added: g.main.filter(c => c.added).length}[view] > 0;
 };
 function drawList() {
   document.body.classList.toggle("listed", PICK && state.list); document.body.classList.toggle("adding", PICK && view === "extra");
@@ -1068,7 +1070,7 @@ function fit() {
   root.style.setProperty("--H", Math.round(H) + "px"); root.style.setProperty("--bar", barH() + "px"); lift();
 }
 function drawBar() {
-  const t = totals(), tabs = PICK ? [["all", "Все требования", N.req], ["off", "Снятые", t.off], ...(EXTRA.length ? [["extra", "Можно добавить", EXTRA.length]] : [])]
+  const t = totals(), tabs = PICK ? [["all", "Все требования", N.req], ["off", "Снятые", t.off], ...(ADDED.length ? [["added", "Дописанные", ADDED.length]] : []), ...(EXTRA.length ? [["extra", "Можно добавить", EXTRA.length]] : [])]
     : [["all", "Все требования", N.req], ...(N.red ? [["code", "Код делает иначе", N.red]] : []), ...(N.ask ? [["ask", "Спросить", N.ask]] : [])];
   $("seg").replaceChildren(...tabs.map(([key, name, n]) => el("button", {type: "button", "aria-pressed": String(view === key), on: {click: () => { view = key; opened = null; drawBar(); drawList(); }}}, name, el("b", {}, String(n)))));
   if (!PICK) return;
@@ -1219,7 +1221,8 @@ $("mast").replaceChildren(fork, el("b", {}, "Камертон"), D.both || D.pic
   el("span", {cls: "run"}, (D.note ? D.note + ", " : "") + "прогон " + D.run + " от " + D.date));
 if (PICK) {
   $("lead").replaceChildren(el("div", {}, el("h1", {}, "Что пойдёт в Zephyr"), el("p", {}, glue(up(D.title) + ". " + (CHOSEN ? "Сейчас в файле " + CHOSEN.kept + " из " + CHOSEN.total + ": сняты " + CHOSEN.removed.slice(0, 12).join(", ") + (CHOSEN.removed.length > 12 ? " и ещё " + (CHOSEN.removed.length - 12) : "") + ". Вернуть — напишите «верни все кейсы» или отметьте кейс и соберите новую строку." : "Весь набор уже отмечен: снимите лишнее.") + " Снимете последнюю проверку — струна порвётся.")),
-    D.chosen && D.chosen.note ? el("p", {cls: "gloss"}, D.chosen.note) : null),
+    D.chosen && D.chosen.note ? el("p", {cls: "gloss"}, D.chosen.note) : null,
+    D.complement ? el("p", {cls: "gloss"}, D.complement.words + " " + D.complement.review) : null),
     el("div", {cls: "count"}, el("b", {id: "n-all"}), el("span", {}, el("span", {id: "n-word"}), el("small", {id: "n-main"}), el("small", {id: "n-more"}))));
   $("heads").replaceChildren(el("b", {}, "Требования"), el("span", {}, ""), el("span", {cls: "k"}, [...KINDS.map(k => k[1]), EXTRA.length ? "можно добавить" : ""].map(t => el("span", {}, t))), el("span", {}, "берём"));
 } else {
@@ -1230,6 +1233,7 @@ if (PICK) {
   const [file, fields] = [ZEPHYR.slice(0, 1), ZEPHYR.slice(1)].map(lines => lines.map(line => line.replace(/\.$/, "")).join(". ")), cut = fields.search(/(?<=\.) (?=[А-ЯЁ])/);  // первая фраза о полях предупреждает, дальше — что сделать
   $("lead").replaceChildren(el("div", {}, el("h1", {}, hitNumber(HEAD.h)), el("div", {cls: "act"}, STORY && innerWidth > 860 ? el("button", {cls: "btn", type: "button", id: "b-show", on: {click: STORY.open}}, "Начать показ") : null, WALK.length ? walkButton() : null, el("span", {}, glue(RUNSAY + "." + (SUB ? " " + SUB : "") + (D.pick ? " Лишние кейсы можно снять на части «Выбор»." : ""))))),
     el("div", {cls: "two"}, more(fact(SETOK ? "ok" : "no", SETOK ? "✓" : "!", SETSAY, (good ? "" : SETWHY) + (seen ? seen + "." : "")), "Как проверяли", ((good ? SETWHY : "") + (sown.length ? said(sown) + "." : "") + OWN).trim()),
+      D.complement ? fact("", "+", "Дописанные по вашей просьбе: " + D.complement.added, D.complement.review) : null,
       file ? more(fact("", "→", "Какой файл грузить в Zephyr", file + ". " + (fields && (cut < 0 ? fields + "." : fields.slice(0, cut)))), "Что сделать", cut < 0 ? "" : fields.slice(cut + 1) + ".") : null,
       N.ask ? fact("", "?", "По " + N.ask + " " + plural(N.ask, "требованию", "требованиям", "требованиям") + " есть вопросы к документу", "Надо спросить аналитика. ", copyButton("Скопировать вопросы", askText, "link")) : null));
   $("heads").replaceChildren(el("b", {}, "Что требует документ"), el("span", {}, ""), el("b", {}, CODE_HEAD.split(" — ")[0], el("small", {}, CODE_HEAD.split(" — ")[1] || "")), el("span", {}, "кейсов"));
