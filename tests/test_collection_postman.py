@@ -1,0 +1,291 @@
+"""В19, step 1: the cases as a collection of Postman v2.1, built by the code from the machine layer.  A literal never becomes a template, a script holds data as literals only,
+the address of a stand is a variable, nothing is sent or run by the package."""
+from __future__ import annotations
+
+import json
+import re
+import shlex
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from tools.case_projections import request_block
+from tools.collection_postman import build, render, safe_pattern
+
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLE = ROOT / "docs" / "examples" / "petclinic-owner-lifecycle" / "cases.json"
+OURS = re.compile(r"\{\{(?:base_url\d*|auth_scheme|run_label|(?:env|fix|sec)\d+|tk\d+_[sp]\d+_\d+(?:_u|_j)?)\}\}")
+OPENINGS = ("{{", "{%", "{#")
+NODE = shutil.which("node")
+HOSTILE = ["{{slug}}", "{{$guid}}", "{{vault:x}}", "{% file 'x' %}", "{# x #}"]
+PAY = '");alert(1);//`${process.exit()}</script>\u2028\\'
+
+
+def _in(order: int, target: dict, source: dict, kind: str = "string") -> dict:
+    return {"input_id": f"IN-{order}", "display_order": order, "target": {"sensitive": source["kind"] == "secret_handle", **target}, "source": source, "semantic_type": {"kind": "json", "type": kind}}
+
+
+def _lit(value) -> dict:
+    return {"kind": "literal", "value": value}
+
+
+def _from(step: str, output: str) -> dict:
+    return {"kind": "step_output", "step_id": step, "output_id": output}
+
+
+def _at(order: int, location: str, name: str, source: dict, kind: str = "string") -> dict:
+    target = {"location": location, "pointer": name} if location == "body" else {"location": location, "name": name}
+    return _in(order, target, source, kind)
+
+
+def _http(method: str, path: str) -> dict:
+    return {"kind": "http", "binding_profile": "http-binding-v1", "method": method, "path": path, "base_url_source": {"kind": "environment", "name": "STAND", "provenance": ["README"]}}
+
+
+def _step(order: int, method: str, path: str, *inputs: dict, action: str = "Шаг", outputs: list | None = None, expect: list | None = None, operation: dict | None = None) -> dict:
+    return {"step_id": f"STEP-{order}", "display_order": order, "action": action, "test_data": "", "manual_only": False, "manual_reason": None, "automation_blockers": [],
+            "operation": operation or _http(method, path), "inputs": list(inputs), "outputs": outputs or [], "expectations": expect or []}
+
+
+def _out(name: str, pointer: str) -> dict:
+    return {"output_id": name, "display_order": 1, "source": {"kind": "http_body", "pointer": pointer}, "semantic_type": {"kind": "json", "type": "string"}, "type_provenance": ["a:1"]}
+
+
+def _check(actual: dict, operator: str, value=None) -> dict:
+    row = {"assertion_id": "ASSERT-1", "display_order": 1, "actual": actual, "operator": operator}
+    return {"expectation_id": "EXP-1", "display_order": 1, "text": "Ожидается", "assertions": [row if value is None else {**row, "expected": _lit(value)}]}
+
+
+def _body(pointer: str) -> dict:
+    return {"kind": "http_body", "pointer": pointer, "semantic_type": {"kind": "json", "type": "string"}, "type_provenance": ["a:1"]}
+
+
+def _case(order: int, *steps: dict, title: str = "Кейс", setup: list | None = None, preconditions: list | None = None) -> dict:
+    return {"case_id": f"TC-{order}", "display_order": order, "title": title, "preconditions": preconditions or [], "steps": list(steps), **({"setup": setup} if setup else {})}
+
+
+def _doc(*cases: dict) -> dict:
+    return {"schema_version": "1.0.0", "document_id": "TCDOC-1", "metadata": {"subject": {"name": "Набор"}}, "test_cases": list(cases)}
+
+
+def _file(*cases: dict) -> tuple[dict, str, dict]:
+    collection, totals = build(_doc(*cases))
+    return collection, render(collection).decode("utf-8"), totals
+
+
+def _requests(collection: dict) -> list[dict]:
+    found, queue = [], list(collection["item"])
+    while queue:
+        item = queue.pop(0)
+        queue[:0] = item.get("item", [])
+        found += [item] if "request" in item else []
+    return found
+
+
+def _scripts(collection: dict, listen: str = "test") -> list[str]:
+    return ["\n".join(event["script"]["exec"]) for item in _requests(collection) for event in item["event"] if event["listen"] == listen]
+
+
+def test_a_folder_a_case_in_the_order_of_the_document_with_the_preparations_first() -> None:
+    setup = [{"setup_id": "SETUP-1", "display_order": 1, "precondition_index": 0, "operation": _http("POST", "/owners"), "inputs": [], "outputs": []}]
+    collection, _text, _totals = _file(_case(1, _step(2, "GET", "/a2"), _step(1, "GET", "/a1"), title="Первый", setup=setup, preconditions=["Есть владелец", "Открыта база"]),
+                                       _case(2, _step(1, "GET", "/b"), title="Второй"))
+    first, second = collection["item"]
+    assert (first["name"], second["name"]) == ("ТК-1 · Первый", "ТК-2 · Второй")
+    assert [item["name"] for item in first["item"]] == ["Подготовка", "Шаг 1 · Шаг", "Шаг 2 · Шаг"]
+    assert "Открыта база" in first["description"]["content"] and "Есть владелец" not in first["description"]["content"]  # prepared by a request
+
+
+def test_the_collection_and_the_csv_say_the_same_request() -> None:
+    document = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    collection, _totals = build(document)
+    built = {(folder["name"].split(" · ")[0], item["name"].split(" · ")[0]): item["request"] for folder in collection["item"] for item in folder["item"] if "request" in item}
+    masked = lambda text: re.sub(r"\{\{[^{}]*\}\}", "*", text)  # noqa: E731
+    seen = 0
+    for number, case in enumerate(sorted(document["test_cases"], key=lambda item: item["display_order"]), 1):
+        orders = {step["step_id"]: step["display_order"] for step in case["steps"]}
+        for step in case["steps"]:
+            block = request_block(step, orders, case)
+            if block is None:
+                continue
+            seen += 1
+            words = shlex.split(block.splitlines()[1])
+            request = next(value for (folder, name), value in built.items() if name == f"Шаг {step['display_order']}" and value["url"] and masked(value["url"]) == masked(words[3]))
+            assert request["method"] == words[2]
+            headers = [word for flag, word in zip(words, words[1:]) if flag == "-H"]
+            assert [masked(f"{item['key']}: {item['value']}") for item in request["header"]] == [masked(item) for item in headers]
+            data = next((word for flag, word in zip(words, words[1:]) if flag == "--data-raw"), None)
+            if data is not None:
+                assert json.loads(masked(request["body"]["raw"]).replace("*", "0")) == json.loads(masked(data).replace("*", "0"))
+    assert seen == len(_requests(collection)) and seen > 10
+
+
+def test_no_template_opening_of_a_literal() -> None:
+    steps = []
+    for order, bad in enumerate(HOSTILE, 1):
+        steps.append(_step(order, "POST", "/a/{id}", _at(1, "path", "id", _lit(bad)), _at(2, "query", "q", _lit(bad)), _at(3, "body", "/x", _lit(bad)),
+                           action=bad, expect=[_check(_body("/y"), "equals", bad)]))
+        steps.append(_step(order + 10, "POST", "/a", _at(1, "header", "X-A", _lit(bad))))
+        steps.append(_step(order + 20, "POST", "", operation={"kind": "project_action", "capability_id": "CAP-1"}, action=bad))
+        steps[-1]["inputs"] = [_in(1, {"location": "arg", "name": "method"}, _lit("POST")), _in(2, {"location": "arg", "name": "path"}, _lit("/a" + bad.replace(" ", ""))),
+                               _in(3, {"location": "arg", "name": "body"}, _lit({"x": bad, bad: 1}))]
+    collection, text, _totals = _file(_case(1, *steps, title=" ".join(HOSTILE), preconditions=HOSTILE))
+    left = OURS.sub("", text)
+    assert [mark for mark in OPENINGS if mark in left] == []
+    sent = [item["request"] for item in _requests(collection)]
+    assert [json.loads(item["body"]["raw"])["x"] for item in sent if item["url"].startswith("{{base_url}}/a/")] == HOSTILE  # the stand gets the literal as it is
+
+
+def test_a_variable_is_a_name_of_the_code_and_stands_for_one_thing() -> None:
+    first = _case(1, _step(1, "POST", "/a", outputs=[_out("id x", "/id")]), _step(2, "GET", "/a/{id}", _at(1, "path", "id", _from("STEP-1", "id x")),
+                  _at(2, "query", "f", {"kind": "fixture", "name": "x}}{{vault:db"})))
+    second = _case(2, _step(1, "POST", "/a", outputs=[_out("id x", "/id")]), _step(2, "GET", "/a/{id}", _at(1, "path", "id", _from("STEP-1", "id x"))))
+    collection, text, _totals = _file(first, second)
+    used = re.findall(r"\{\{([^{}]*)\}\}", "\n".join(item["request"]["url"] for item in _requests(collection)))
+    assert all(re.fullmatch(r"[A-Za-z0-9_]+", name) for name in used) and {"tk1_s1_1_u", "tk2_s1_1_u", "fix1"} <= set(used)
+    assert "{{vault" not in text
+
+
+def test_a_literal_with_a_mark_of_the_builder_gives_no_request() -> None:
+    collection, _text, totals = _file(_case(1, _step(1, "POST", "/a", _at(1, "body", "/x", _lit("a\ue001b")))))
+    assert _requests(collection) == [] and totals["requests"] == 0 and "служебный знак" in collection["item"][0]["description"]["content"]
+
+
+@pytest.mark.parametrize("path", ["//evil.example/x", "/a/../b", "/a/%2e%2e/b", "/a\\b", "/a b", "/a#f", "/a/{x y}", "/a/{unfilled}", "http://x.example/a", "/a/./b", "/a//b", "a/b", "/a<b", "/a?x=1#y"])
+def test_a_path_that_leaves_the_stand_or_its_folder_gives_no_request(path: str) -> None:
+    collection, _text, _totals = _file(_case(1, _step(1, "GET", path)))
+    assert _requests(collection) == []
+
+
+def test_a_literal_of_a_path_parameter_cannot_leave_the_folder_and_every_address_is_a_variable() -> None:
+    steps = [_step(order, "GET", "/a/{id}/b", _at(1, "path", "id", _lit(value))) for order, value in enumerate(("..", ".", "", "../x", "x"), 1)]
+    collection, _text, _totals = _file(_case(1, *steps))
+    assert [item["request"]["url"] for item in _requests(collection)] == ["{{base_url}}/a/..%2Fx/b", "{{base_url}}/a/x/b"]
+    assert [row["value"] for row in collection["variable"] if row["key"] == "base_url"] == ["https://adres-stenda.invalid"]
+
+
+@pytest.mark.parametrize("name", ["Authorization", "Cookie", "X-Auth", "X-Session-Id", "Ocp-Apim-Subscription-Key", "X-CSRF-Token", "X-Signature", "X-Access-Key", "Api-Key", "X-Secret"])
+def test_a_header_of_a_secret_name_holds_a_variable(name: str) -> None:
+    collection, text, _totals = _file(_case(1, _step(1, "GET", "/a", _at(1, "header", name, _lit("Zz9-marker-value")))))
+    [header] = _requests(collection)[0]["request"]["header"]
+    assert header["value"].startswith("{{sec") and "Zz9-marker-value" not in text
+
+
+def test_a_literal_that_reads_as_a_secret_is_a_variable_and_a_token_of_a_step_is_behind_the_scheme() -> None:
+    jwt = "eyJ" + "hbGciOiJIUzI1NiJ9." + "eyJzdWIiOiIxIn0." + "c2lnbmF0dXJlMTIzNDU2Nzg5"
+    collection, text, _totals = _file(_case(1, _step(1, "POST", "/login", outputs=[_out("token", "/token")]), _step(2, "POST", "/a", _at(1, "body", "/t", _lit(jwt)),
+                                                                                                              _at(2, "header", "Authorization", _from("STEP-1", "token")))))
+    second = _requests(collection)[1]["request"]
+    assert jwt not in text and re.fullmatch(r'\{"t":"\{\{sec\d+\}\}"\}', second["body"]["raw"])
+    assert second["header"][0] == {"key": "Authorization", "value": "{{auth_scheme}}{{tk1_s1_1}}"}
+
+
+def test_a_preparation_that_deletes_is_left_to_the_person() -> None:
+    setup = [{"setup_id": f"SETUP-{n}", "display_order": n, "precondition_index": n - 1, "operation": _http(method, "/a"), "inputs": inputs, "outputs": []}
+             for n, method, inputs in ((1, "DELETE", []), (2, "POST", [_at(1, "header", "X-HTTP-Method-Override", _lit("DELETE"))]))]
+    action = {"kind": "project_action", "capability_id": "CAP-1"}
+    inputs = [_in(n, {"location": "arg", "name": name}, _lit(value)) for n, (name, value) in enumerate((("method", "POST"), ("path", "/a"), ("params", {"_method": "delete"})), 1)]
+    setup.append({"setup_id": "SETUP-3", "display_order": 3, "precondition_index": 2, "operation": action, "inputs": inputs, "outputs": []})
+    collection, _text, _totals = _file(_case(1, _step(1, "GET", "/a"), setup=setup, preconditions=["Удалить старое", "Подменить метод", "Подменить формой"]))
+    [folder] = collection["item"]
+    assert [item["name"] for item in folder["item"]] == ["Шаг 1 · Шаг"]
+    assert all(text in folder["description"]["content"] for text in ("Удалить старое", "Подменить метод", "Подменить формой"))
+
+
+def test_the_requests_that_delete_are_counted_with_their_cases() -> None:
+    delete = lambda order, source: _step(order, "DELETE", "/a/{id}", _at(1, "path", "id", source))  # noqa: E731
+    own = _case(1, _step(1, "POST", "/a", outputs=[_out("id", "/id")]), delete(2, _from("STEP-1", "id")))
+    ready = _case(2, delete(1, _lit(5)))
+    found = _case(3, _step(1, "GET", "/a", outputs=[_out("id", "/0/id")]), delete(2, _from("STEP-1", "id")))  # an id a search gave is of data that were there
+    collection, _text, totals = _file(own, ready, found)
+    assert (totals["deletes"], totals["ready_deletes"], totals["delete_cases"]) == (3, 2, ["ТК-1", "ТК-2", "ТК-3"])
+    said = collection["info"]["description"]["content"]
+    assert "удаляют данные: 3 (ТК-1, ТК-2, ТК-3), из них 2 — по готовому адресу" in said and "только на тестовом стенде" in said and "в своё облако" in said
+    assert all("только на тестовом стенде" in folder["description"]["content"] and "просмотри их до запуска" in folder["description"]["content"] for folder in collection["item"])
+
+
+def test_a_variable_the_person_writes_by_hand_is_named_and_never_unset() -> None:
+    manual = _step(1, "POST", "", operation={"kind": "project_action", "capability_id": "CAP-1"}, outputs=[_out("id", "/id")])
+    collection, _text, _totals = _file(_case(1, manual, _step(2, "GET", "/a/{id}", _at(1, "path", "id", _from("STEP-1", "id")))))
+    assert "tk1_s1_1_u" in collection["item"][0]["description"]["content"]
+    assert not [script for script in _scripts(collection, "prerequest") if "unset" in script]
+
+
+def test_the_run_label_is_one_variable_the_collection_makes_itself() -> None:
+    collection, text, _totals = _file(_case(1, _step(1, "POST", "/a", _at(1, "body", "/x", _lit("имя-{<метка прогона>")), expect=[_check(_body("/x"), "equals", "имя-<метка прогона>")])))
+    assert "{{{" not in text and _requests(collection)[0]["request"]["body"]["raw"].endswith('{{run_label}}"}')
+    assert 'pm.collectionVariables.set("run_label"' in _scripts(collection, "prerequest")[0] and 'join(pm.collectionVariables.get("run_label"))' in _scripts(collection)[0]
+
+
+def test_a_text_of_a_document_is_shown_as_text_and_a_token_in_it_is_not_shown() -> None:
+    hostile = "![x](http://evil.example/p.png) <img src=x> a\u202eb"
+    jwt = "eyJ" + "hbGciOiJIUzI1NiJ9." + "eyJzdWIiOiIxIn0." + "c2lnbmF0dXJlMTIzNDU2Nzg5"
+    step = _step(1, "GET", "/a", action="Вызвать с " + jwt, expect=[_check(_body("/t"), "equals", {"t": jwt})])
+    collection, text, _totals = _file(_case(1, step, title=hostile, preconditions=[hostile]))
+    said = collection["item"][0]["description"]["content"]
+    assert jwt not in text and "\u202e" not in text and not re.search(r"(?<!\\)<img|!\[x\]\(", said)
+
+
+@pytest.mark.parametrize("pattern, kept", [("(a+)+$", False), ("(?i)a", False), ("a++", False), ("a\\Z", False), ("(a)\\1", False), ("a*b*c*", False), ("x" * 201, False), ("^[a-z]+$", True),
+                                           ("(?:ab){2}", False), ("(?:ab)?c", True), ("\\d{3}-\\d{4}", True)])
+def test_a_pattern_that_can_run_for_ever_or_read_otherwise_is_left_to_the_person(pattern: str, kept: bool) -> None:
+    collection, _text, _totals = _file(_case(1, _step(1, "GET", "/a", expect=[_check(_body("/x"), "matches", pattern)])))
+    script = "".join(_scripts(collection))
+    assert safe_pattern(pattern) is kept and ("new RegExp" in script) is kept and ("Проверить глазами" in _requests(collection)[0]["request"].get("description", {}).get("content", "")) is (not kept)
+
+
+def test_a_script_holds_the_data_of_a_document_as_literals_only() -> None:
+    expect = [_check(_body("/" + PAY), "equals", PAY), _check({"kind": "http_header", "name": PAY}, "contains", PAY), _check({"kind": "http_status"}, "equals", 200)]
+    collection, _text, _totals = _file(_case(1, _step(1, "GET", "/a", expect=expect, outputs=[_out("v", "/" + PAY)]),
+                                             _step(2, "GET", "/a/{v}", _at(1, "path", "v", _from("STEP-1", "v")), action=PAY), title=PAY))
+    lines = [line for script in _scripts(collection) for line in script.splitlines()]
+    shapes = [re.sub(r'"(?:[^"\\]|\\.)*"', "S", line) for line in lines]
+    assert lines and not [shape for shape in shapes if "alert(1)" in shape or "process.exit" in shape]
+    assert not [line for line in lines if any(mark in line for mark in OPENINGS)]
+
+
+def test_two_builds_of_one_document_are_equal() -> None:
+    document = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    assert render(build(document)[0]) == render(build(document)[0])
+
+
+_FAKE = """
+const vars = new Map(); const fails = [];
+let response = null;
+const pm = { collectionVariables: { get: (k) => vars.get(k), set: (k, v) => vars.set(k, String(v)), unset: (k) => vars.delete(k) },
+  response: { json: () => response, get code() { return 200; }, headers: { get: () => undefined } },
+  test: (name, fn) => { try { fn(); } catch (error) { fails.push(name); } },
+  expect: (value) => ({ to: { eql: (other) => { if (JSON.stringify(value) !== JSON.stringify(other)) { throw new Error("no"); } } } }) };
+const subst = (text) => text.replace(/[{][{]([A-Za-z0-9_]+)[}][}]/g, (all, name) => (vars.has(name) ? vars.get(name) : all));
+"""
+
+
+@pytest.mark.skipif(NODE is None, reason="no node")
+def test_a_value_of_an_answer_cannot_change_the_next_address_or_body(tmp_path: Path) -> None:
+    outputs = [_out("slug", "/article/slug")]
+    steps = [_step(1, "POST", "/articles", outputs=outputs),
+             _step(2, "DELETE", "/articles/{slug}", _at(1, "path", "slug", _from("STEP-1", "slug")), _at(2, "body", "/note", _from("STEP-1", "slug")))]
+    collection, _text, _totals = _file(_case(1, *steps))
+    first, second = (item for item in _requests(collection))
+    save = next("\n".join(event["script"]["exec"]) for event in first["event"] if event["listen"] == "test")
+    url, body = second["request"]["url"], second["request"]["body"]["raw"]
+    values = ["{{tk1_p1_token}}", "{% file 'x' %}", "../users/1", "", '","admin":true,"x":"', ".."]
+    script = _FAKE + f"""
+const values = {json.dumps(values)};
+const out = [];
+for (const value of values) {{
+  vars.clear(); fails.length = 0; response = {{ article: {{ slug: value }} }};
+  (() => {{ {save} }})();
+  out.push({{ url: subst({json.dumps(url)}), body: subst({json.dumps(body)}), accepted: fails.length === 0 }});
+}}
+console.log(JSON.stringify(out));
+"""
+    path = tmp_path / "run.js"
+    path.write_text(script, encoding="utf-8")
+    done = subprocess.run([NODE, str(path)], capture_output=True, text=True, encoding="utf-8", timeout=60, check=True)
+    answers = json.loads(done.stdout)
+    assert [row["accepted"] for row in answers] == [False, False, True, False, True, False]
+    assert [row["url"].split("?")[0].split("/")[1:] for row in answers if row["url"] != url] == [["articles", "..%2Fusers%2F1"], ["articles", "%22%2C%22admin%22%3Atrue%2C%22x%22%3A%22"]]
+    assert all(json.loads(row["body"]).keys() == {"note"} for row in answers if "{{" not in row["body"])
