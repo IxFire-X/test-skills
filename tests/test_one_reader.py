@@ -354,7 +354,7 @@ def test_the_readme_names_the_profiles_v5_to_v7_for_the_import_of_cases() -> Non
 
 def test_the_readme_lists_what_of_the_cases_the_package_does_not_check() -> None:
     flat = _readme()
-    assert "- объявление с составным типом, с необязательным полем (`password?: string`), со значением в обратных кавычках или на следующей строке;" in flat
+    assert "- объявление с составным типом, с необязательным полем (`password?: string`), а с типом или с `:=` — и со значением в обратных кавычках или на следующей строке;" in flat
     for words in ("- значение короче 6 знаков в колонке Key и токен в имени файла CSV или документа;",
                   "- секрет, который модель записала на месте номера кейса или требования: в сообщении пакета он останется как есть;",
                   "(«password: string», «password: required»)"):

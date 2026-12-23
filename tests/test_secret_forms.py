@@ -150,15 +150,17 @@ def test_every_form_of_the_table_meets_its_rule() -> None:
 # every token in backticks of the section is an example, but for these words; some examples stand for a line of their own
 README_WORDS = {"scan", "SECRET_SUSPECTED", ".yml", ".properties", ".md", ".txt", ".bru", ".http", "password", "secret", "token", "pass",
                 "passphrase", "!", "?", "->", "→", "api_key", "access_token", "auth_token", ";", ",", "'", ":", ":+", "://", "--cases",
-                "scan --reference", "--reference", "style.samples", "ready", "curl", "-u", "projection.zephyr.template", "Qwerty123!"}
+                "scan --reference", "--reference", "style.samples", "ready", "curl", "-u", "projection.zephyr.template", "Qwerty123!",
+                "getConnection", "Dockerfile", "build.gradle", "X-Api-Key", "Cookie", "Map<String, String>", ":="}
 README_LINES = {"userPassword: …": f"userPassword: {P}", 'password = "…"': f'password = "{P}"',
                 'val password: String = "…"': f'val password: String = "{P}"', 'const password: string = "…"': f'const password: string = "{P}"',
                 'password := "…"': f'password := "{P}"', 'var password string = "…"': f'var password string = "{P}"',
+                'setPassword("…")': f'setPassword("{P}")', 'map.put("password", "…")': f'map.put("password", "{P}")', "Authorization: Bearer …": "Authorization: Bearer A1b2C3d4E5f6G7h8J9k0L1m2",
                 **{key: f"{key} {V}" for key in ("passwd:", "passphrase:", "Passwort:")},
                 **{value: f"password: {value}" for value in ("$adminpass", '"$Adm1n.Pass$"', "<your password 123>", "#{S3cretPass99}", "{{…}}",
                                                              "***", "${DB:Ab1!x}", "${DB_PASS}", "<your-password>", "{user_password}")}}
 TYPED = {'val password: String = "…"': "src/A.kt", 'const password: string = "…"': "src/a.ts", 'password := "…"': "src/a.go",
-         'var password string = "…"': "src/a.go"}  # the examples of the opening that are caught in a source file with a type between the name and the value (v0.10)
+         'var password string = "…"': "src/a.go", 'setPassword("…")': "src/A.java", 'map.put("password", "…")': "src/A.java", "Authorization: Bearer …": "conf/application.yml"}  # the examples of the opening that are caught in a source file with a type between the name and the value (v0.10)
 SUBSTITUTIONS = {"<пароль>", "${DB_PASSWORD}", "${ИМЯ}"}  # what the opening of the section advises: a document takes each
 DOCUMENT_PARTS = ("docs/a.md", "docs/a.txt", "docs/a.bru", "docs/a.http")
 HEADINGS = {"### Чего пакет не ловит": None, "В документах и файлах запросов": "documents", "В исходном коде": "source",
@@ -190,6 +192,9 @@ def _readme_wants(part: str, token: str, line: str) -> list[tuple[str, bool]]:
     if part == "source":
         return [("src/A.java", token == 'password = "…"')]  # the one line of a source the section says is caught
     documents = ["docs/a.txt"] if "&quot;" in token else list(DOCUMENT_PARTS)
+    if token in ("password: VARCHAR(255)", "password: /auth/reset"):  # «кроме файлов .http»
+        assert verdict("docs/a.http", line) is not None, token
+        documents.remove("docs/a.http")
     if token == "Пароль: Секретик":  # «вне предусловия и шагов»
         columns = ["cell Name", "cell Objective"]
     return [(where, False) for where in {"documents": documents, "cells": columns, "both": [*documents, *columns]}[part]]
