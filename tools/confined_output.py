@@ -818,6 +818,19 @@ def open_confined_lock_descriptor(project_root: Path, confined_root: Path, targe
         return None
 
 
+def is_held(project_root: Path, confined_root: Path, target: Path) -> bool:
+    """Whether another program holds *target* so that it cannot be replaced or removed: Windows refuses to open it for removal with a sharing violation (32, 33).
+    A write over such a file answers «access denied», as a forbidden write does — only this tells the two apart.  Nothing is written or removed."""
+    if os.name != "nt":
+        return False
+    try:
+        with _acquire_confined_native_output(project_root, confined_root, target, create_parents=False) as record:
+            os.close(_open_native_descriptor(record, delete=True))
+    except (OSError, ValueError) as error:
+        return getattr(error, "winerror", None) in (32, 33)
+    return False
+
+
 def remove_confined_bytes_if_equal(
     project_root: Path,
     confined_root: Path,

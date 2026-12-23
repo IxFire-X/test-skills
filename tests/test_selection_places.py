@@ -15,7 +15,7 @@ from tests.test_carry_flow import pack  # noqa: F401  (the fixture of the flow, 
 from tests.test_zephyr_what_to_load import KINDS, PLACES, STATES, _built_run, _page_lines, _section, _settings
 from tools import run_pipeline, run_report, zephyr_template_export
 
-NAMED = re.compile(r"[\w.\-]+?\.zephyr-(?:scale|import)(?:\.только-новые-\d+|\.выбор(?:-новые)?)?\.csv")
+NAMED = re.compile(r"[\w.\-]+?\.zephyr-(?:scale|import)(?:\.только-новые-\d+|\.выбор(?:-нов)?)?\.csv")
 
 
 def _json(main, *argv: str) -> dict:
@@ -65,8 +65,8 @@ def test_each_place_offers_the_chosen_files_with_the_count_and_the_cases(walked:
     kind, _project, root, said = walked
     text = re.sub(r"`[^`]*`", "", said[state][place])  # the command that builds the file has its own paths: it advises nothing
     names = set(NAMED.findall(text))
-    allowed = {f"zephyr-scale.выбор.csv", "zephyr-scale.выбор-новые.csv"} if state == "none" else {"zephyr-import.выбор.csv", "zephyr-import.выбор-новые.csv",
-                                                                                                  *(("zephyr-scale.выбор.csv", "zephyr-scale.выбор-новые.csv") if state == "set" else ())}
+    allowed = {f"zephyr-scale.выбор.csv", "zephyr-scale.выбор-нов.csv"} if state == "none" else {"zephyr-import.выбор.csv", "zephyr-import.выбор-нов.csv",
+                                                                                                  *(("zephyr-scale.выбор.csv", "zephyr-scale.выбор-нов.csv") if state == "set" else ())}
     assert all(any(name.endswith(end) for end in allowed) for name in names), (kind, state, place, names, text)
     if names:
         assert "ТК-1" in text and re.search(r"\d+ из \d+ кейсов", text), (kind, state, place, text)

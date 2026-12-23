@@ -19,7 +19,9 @@ from tools.selection_line import WHY, Choice, SelectionRefused, parse_drop, pars
 
 RECORD = "selection.json"
 MAX_RECORD = 200_000  # bytes; a choice of 300 cases is about 30 000
-CHOSEN, CHOSEN_NEW = "выбор", "выбор-новые"  # not the start of the name of the second file of a repeat (``carry.NEW_ONLY``): that one is found by its name
+# not the start of the name of the second file of a repeat (``carry.NEW_ONLY``): that one is found by its name; no longer than «выбор-нов», so the file by the template
+# of the longest name of a document fits under ``confined_output.LONGEST_BELOW_ROOT``
+CHOSEN, CHOSEN_NEW = "выбор", "выбор-нов"
 LISTED = 12  # cases named one by one in the words, the rest are counted
 TITLE = 80  # characters of a title or a number of a requirement in the words
 _HEX = frozenset("0123456789abcdef")
@@ -28,6 +30,7 @@ IGNORED_UNREADABLE = "Запись выбора не читается и не п
 IGNORED_FOREIGN = "Запись выбора не от этого набора и не применена: в файле все кейсы. Выберите кейсы заново."
 LOST = "Выбор прошлого прогона ({run}) в этот набор не перенесён: в файле все кейсы. Чтобы убрать их снова, назовите кейсы."
 BROKEN = "Файл с выбором не тот, что записал пакет: не грузите его. Удалите или переименуйте его и выберите кейсы заново."
+MOVED = "Выбор меняется только в той папке, где сделан прогон, или в новом прогоне."  # of a moved project: no command of a choice works there
 
 
 def shown(text: object, limit: int = TITLE) -> str:
@@ -199,12 +202,13 @@ def _restored_words(rows: Sequence[Sequence[Any]]) -> str:
 
 
 def words(found: Mapping[str, Any]) -> str:
-    """What a place that offers the file of a choice says of it: every case taken out, how many are in the file, the way back."""
+    """What a place that offers the file of a choice says of it: every case taken out, how many are in the file, the way back — none in a moved project."""
     if "ignored" in found or "broken" in found or "lost" in found:
-        return str(found.get("ignored") or found.get("broken") or found["lost"])
+        said = str(found.get("ignored") or found.get("broken") or found["lost"])
+        return f"{said.split('. ')[0].removesuffix('.')}. {MOVED}" if found.get("moved") else said  # the first sentence is the fact, the rest the advice
     head = f"Как в прошлый раз (прогон {found['source'][:8]}{', ' + found['day'] if found.get('day') else ''}), сняты" if found["source"] else "Сняты вами"
-    return (f"{head}: {listed(found['dropped'])}. В файле {found['kept']} из {found['total']} кейсов. Вернуть — «верни все кейсы»."
-            + _restored_words(found["restored"]))
+    back = MOVED if found.get("moved") else "Вернуть — «верни все кейсы»."
+    return f"{head}: {listed(found['dropped'])}. В файле {found['kept']} из {found['total']} кейсов. {back}{_restored_words(found['restored'])}"
 
 
 def choice_key(found: Mapping[str, Any]) -> dict[str, Any]:
@@ -272,6 +276,16 @@ def _removed(published: Published, record: Mapping[str, Any]) -> tuple[dict[str,
 def applied(project: Path, root: Path, state: Mapping[str, Any] | None = None) -> dict[str, Any] | None:
     """The choice of the run as it stands: ``None`` where there is none; ``{"ignored": words}`` for a record that is not applied; ``{"broken": words}`` where the
     file is not the one the record gives; else the files to load (``csv``, ``new``) with the numbers and names the words need.  The files are derived again here."""
+    found = _applied(project, root, state)
+    if found is not None:
+        from tools.run_store import run_project_move  # the store of the runs: loaded where a choice is read
+
+        if run_project_move(project, root) is not None:
+            found["moved"] = True
+    return found
+
+
+def _applied(project: Path, root: Path, state: Mapping[str, Any] | None) -> dict[str, Any] | None:
     record, unreadable = read_record(project, root)
     if record is None:
         return {"ignored": IGNORED_UNREADABLE} if unreadable else None
@@ -434,9 +448,9 @@ def _foreign(published: Published, path: Path, data: bytes, record: Mapping[str,
 
 
 def _remove(published: Published, names: Sequence[str], record: Mapping[str, Any] | None, derived: Mapping[str, bytes], *, whole: bool = False) -> tuple[list[str], list[str]]:
-    """Remove the package's own files *names*: ``(the names left because they are not its own, the names held by another program)``.  *whole*: a held file
-    leaves every file as it was."""
-    paths, foreign, stuck, gone = choice_files(published), [], [], []
+    """Remove the package's own files *names*: ``(the names left because they are not its own, the names held by another program)``.  *whole*: a file that stays
+    leaves every file as it was.  A removal the system forbids is a write that failed (``RUN_WRITE_FAILED``), not a held file."""
+    paths, foreign, stuck, gone, forbidden = choice_files(published), [], [], [], None
     for name in names:
         path = paths[name]
         if not os.path.lexists(path):
@@ -447,13 +461,17 @@ def _remove(published: Published, names: Sequence[str], record: Mapping[str, Any
             continue
         try:
             removed = confined_output.remove_confined_bytes_if_equal(published.project, published.root, path, lies)
-        except (OSError, ValueError):
+        except (OSError, ValueError) as error:
             removed = False
+            if isinstance(error, OSError) and not confined_output.is_held(published.project, published.root, path):
+                error.filename, error.code, forbidden = str(path), "RUN_WRITE_FAILED", error
         gone += [(path, lies)] if removed else []
         stuck += [] if removed else [name]
     if stuck and whole:
         for path, data in gone:
             confined_output.atomic_write_confined_bytes_at_root(published.project, published.root, path, data)
+    if forbidden is not None:
+        raise forbidden
     return foreign, stuck
 
 
@@ -505,8 +523,13 @@ def write_choice(published: Published, dropped: Mapping[str, str | None], remove
         _store(published.project, published.root, _record(published, dropped, source, {other: [digest_bytes(value)] for other, value in files.items()}))
     except SelectionRefused:
         raise
-    except (OSError, ValueError):
-        raise _busy(name) from None
+    except (OSError, ValueError) as error:
+        if getattr(error, "code", None) != "RUN_WRITE_FAILED":
+            raise _busy(name) from None
+        path = Path(error.filename)
+        if confined_output.is_held(published.project, published.root, path):
+            raise _busy(path.name) from None
+        raise  # a full disk, a forbidden write: the words of the package name the system's reason
 
 
 def _keep_all(published: Published, yes: bool) -> dict[str, Any]:
@@ -553,7 +576,10 @@ def select(project: Path, run_id: str, *, line: str | None = None, drop: str | N
     from tools.model_records import as_recorded  # the journal is read where a run has a choice
     from tools.names import PROFILE_CASES_ONLY  # the profile of a run: read by the command only
     from tools.run_pipeline import read_run_coordinate  # the one reader of a run of a command: above this module
+    from tools.run_store import run_project_move  # the store of the runs: loaded by the command
 
+    if len(run_id) == 32 and set(run_id) <= _HEX and run_project_move(project, Path(project).resolve() / ".pilot-runs" / run_id) is not None:
+        raise SelectionRefused("SELECTION_PROJECT_MOVED", "прогон сделан в другой папке: выбор меняется только там или в новом прогоне")
     choice = None if keep_all else parse_line(line) if line is not None else parse_drop(drop or "")
     root, run, state = read_run_coordinate(project, run_id)
     if run["manifest"]["policy_profile"] != PROFILE_CASES_ONLY:
