@@ -14,14 +14,22 @@ from typing import Any, Mapping, Sequence
 
 from tools import confined_output, quarantine, repair_circle, run_store
 from tools.confined_output import OutputConfinementError, is_reparse
+from tools.context_marker_merge import requirements_of
+from tools.failure_triage import recorded_sides, words
+from tools.model_inputs import read_model_stage_artifact
 from tools.names import DEFECT_COPY, DEFECT_SLOT
+from tools.pause_text import one_line, shown_words
+from tools.requirement_lines import mark_place
+from tools.run_scan import HostStop, input_files, project_not_found
+from tools.scope_pause import question_row, unset_ids
 from tools.secret_rules import secret_rule
 
 MAX_BYTES = 32 * 1024
 SAID_CHARS = 300  # a text of the description in a line for the person
 NOW_CHARS = 12  # the fewest signs of «сейчас» that are compared with an expected result
 _NOT_SAID, _ASK = "в описании не сказано, как должно быть", "что должно происходить?"
-_NOW = re.compile(r"^\s*сейчас\s*—\s*(.+?)\s*(?:\((?=[^()]*(?:\.md|:\d))[^()]*\))?\s*$", re.IGNORECASE)
+_NOW = re.compile(r"сейчас ?— ?", re.IGNORECASE)  # over a line with its blanks folded
+_PLACE = re.compile(r"\((?=[^()]*(?:\.md|:\d))[^()]*\)$")  # the place at the end of a warning: (defect.md:3)
 
 REPRODUCED = "Воспроизведён: тест упал на проверке{message}. После исправления запустите ту же команду: прошёл — исправлено."
 NOT_REPRODUCED = "Не воспроизведён: тест прошёл. Это не значит, что дефекта нет — проверьте шаги и данные в описании."
@@ -37,8 +45,6 @@ def _sha(data: bytes) -> str:
 
 def slot(project: Path) -> Path:
     """``<project>/.pilot-runs/init/defect.md``, the one place of a description taken from the chat: the folders are made without a link on the way, the name is free or a regular file."""
-    from tools.run_scan import HostStop, project_not_found  # up the layers only inside a function
-
     project = Path(project).resolve()
     if missing := project_not_found(project):
         raise missing
@@ -49,7 +55,7 @@ def slot(project: Path) -> Path:
     try:
         confined_output.ensure_project_child_directory(project, project / ".pilot-runs")
         if not os.path.lexists(target.parent):
-            target.parent.mkdir()
+            confined_output.create_confined_directory_exclusive(project, project / ".pilot-runs", target.parent)
         if any(is_reparse(folder) or not folder.is_dir() for folder in (target.parent.parent, target.parent)):
             raise refused
         if os.path.lexists(target) and (is_reparse(target) or not stat.S_ISREG(os.lstat(target).st_mode)):
@@ -61,8 +67,6 @@ def slot(project: Path) -> Path:
 
 def read(project: Path, raw: str) -> tuple[str, bytes]:
     """The description ``--defect`` names, as ``(path from the root, bytes)``: a file inside the project with no link on the way, ≤32 KiB of UTF-8 that is not blank and holds no secret."""
-    from tools.run_scan import HostStop, input_files
-
     [(rel, data)] = input_files(Path(project).resolve(), [raw], "--defect")
     if len(data) > MAX_BYTES:
         raise HostStop("DEFECT_FILE_TOO_LARGE", f"{rel}: описание дефекта больше {MAX_BYTES // 1024} КБ ({len(data) // 1024} КБ)")
@@ -86,8 +90,6 @@ def keep(project: Path, run_root: Path, data: bytes) -> None:
 
 def drift_of(project: Path, request: Mapping[str, Any]) -> str | None:
     """The path of the description where it is not the bytes ``scan`` pinned (changed, gone, a link now), else None."""
-    from tools.run_scan import HostStop, input_files
-
     rel = str(request["defect"])
     try:
         [(_rel, data)] = input_files(Path(project).resolve(), [rel], "--defect")
@@ -104,7 +106,8 @@ def _plain(text: Any) -> str:
 
 def _now_of(marker: Mapping[str, Any]) -> str | None:
     """What happens now, as the marking wrote it (the warning «сейчас — …»)."""
-    return next((found.group(1) for warning in marker.get("warnings") or [] if (found := _NOW.match(str(warning)))), None)
+    lines = (" ".join(str(warning).split()) for warning in marker.get("warnings") or [])
+    return next((said for line in lines if (head := _NOW.match(line)) and (said := _PLACE.sub("", line[head.end():]).rstrip())), None)
 
 
 def _refuse_now(now: str | None, texts: Sequence[Any]) -> None:
@@ -116,9 +119,6 @@ def _refuse_now(now: str | None, texts: Sequence[Any]) -> None:
 
 def check_marker(run_root: Path, value: Mapping[str, Any]) -> None:
     """The requirements of a defect run are one, and of the copy of the description alone: the documents of ``--docs`` are read to compare, they give no case."""
-    from tools.context_marker_merge import requirements_of
-    from tools.requirement_lines import mark_place
-
     rows = requirements_of(value)
     copy = f".pilot-runs/{run_root.name}/{DEFECT_COPY}"
     if len(rows) != 1:
@@ -131,8 +131,6 @@ def check_marker(run_root: Path, value: Mapping[str, Any]) -> None:
 
 def _marking(run_root: Path, attempt_id: str, state: Mapping[str, Any]) -> Mapping[str, Any] | None:
     """The marking of the attempt as recorded, None before it."""
-    from tools.pilot_state import read_model_stage_artifact
-
     stage = "context-marker:baseline"
     digest = next((str(event["artifact_digest"]) for event in reversed(state["events"])
                    if event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") == stage), None)
@@ -151,17 +149,12 @@ def check_cases(run_root: Path, attempt_id: str, state: Mapping[str, Any], value
 # --- what the person reads ----------------------------------------------------------------------------------------------------------------
 
 def _said(text: Any) -> str:
-    from tools.pause_text import one_line, shown_words
-
     said = shown_words(one_line(text))
     return said if len(said) <= SAID_CHARS else said[:SAID_CHARS - 1] + "…"
 
 
 def _question(marker: Mapping[str, Any]) -> tuple[str, str] | None:
     """``(what is unclear, the question)`` where the outcome of the one requirement is not set: the question the marking wrote, else the plain one; None where it is set."""
-    from tools.context_marker_merge import requirements_of
-    from tools.scope_pause import question_row, unset_ids
-
     rows = requirements_of(marker)
     if len(rows) != 1 or not unset_ids(rows):
         return None
@@ -173,8 +166,6 @@ def _question(marker: Mapping[str, Any]) -> tuple[str, str] | None:
 def pause_rows(marker: Mapping[str, Any]) -> list[dict[str, Any]]:
     """The one reason a defect run stops after the marking, as a gap of the pause (``scope_pause``): its outcome is not set.  The gaps the marking lists (what the description leaves
     out) are no reason, and the plan never leaves out the only requirement, so the stop is asked for here."""
-    from tools.context_marker_merge import requirements_of
-
     if (asked := _question(marker)) is None:
         return []
     sid = str(requirements_of(marker)[0]["source_requirement_id"])
@@ -187,8 +178,6 @@ def _sentence(text: str) -> str:
 
 def understood(run_root: Path, attempt_id: str, state: Mapping[str, Any]) -> str | None:
     """What the person is told once the marking stands: «Понял так: должно быть «…», сейчас «…». Пишу тест на это.», or, where the outcome is not set, the question; None before the marking."""
-    from tools.context_marker_merge import requirements_of
-
     if (marker := _marking(run_root, attempt_id, state)) is None:
         return None
     rows = requirements_of(marker)
@@ -214,8 +203,6 @@ def _silent(row: Mapping[str, Any]) -> bool:
 def verdict_lines(payload: Mapping[str, Any], sides: Sequence[str]) -> list[str]:
     """What the run of the test says about the defect: reproduced only by a failed check, not reproduced only by a passed test, else not checked.  *payload*: the execution receipt;
     *sides*: the sides of the causes of the triage of the failures, where there was one."""
-    from tools.failure_triage import words
-
     stats = payload.get("stats") or {}
     rows = [row for row in payload.get("failed_methods") or [] if isinstance(row, Mapping)]
     if not rows:
@@ -235,6 +222,4 @@ def verdict_lines(payload: Mapping[str, Any], sides: Sequence[str]) -> list[str]
 
 def report_lines(project: Path, root: Path, payload: Mapping[str, Any], digest: str | None) -> list[str]:
     """The lines of the result of a closed defect run for the report and ``finish``; only reads."""
-    from tools.failure_triage import recorded_sides
-
     return verdict_lines(payload, recorded_sides(project, root, digest) if digest else [])

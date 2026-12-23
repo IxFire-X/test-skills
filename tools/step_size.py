@@ -36,7 +36,7 @@ from tools.requirement_lines import mark_place
 from tools.revision_selection import REWORK_REVIEW_STAGE, REWORK_STAGE, REWORK_VIEW
 from tools.run_journal import REPAIR_GENERATOR, REPAIR_REVIEWER  # the two stages of the repair circle
 from tools import complement, stages
-from tools.run_store import project_of
+from tools.run_store import project_of, read_run
 
 PACK = Path(__file__).resolve().parents[1]
 DEFAULT_BUDGET = 500_000
@@ -1170,7 +1170,7 @@ def step_modes(root: Path, stage: str, attempt_id: str | None = None, state: Map
     of the review or of the automation has a parameter group — never for the generator (it decides on a group itself).  Everything is read from the
     run and does not change after the step: the report rebuilds the modes of a call made earlier.  *state*: the journal the caller holds (no second read)."""
     from tools.cases_import import cases_path
-    from tools.pilot_state import derive_state, read_run
+    from tools.pilot_state import derive_state
 
     root = Path(root)
     attempts = (state if state is not None else derive_state(root))["attempts"]

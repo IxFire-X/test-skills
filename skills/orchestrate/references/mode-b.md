@@ -67,7 +67,7 @@ Pass `style_checks_skipped` and `format_hint` to the human as is; do not format 
 
 ## 8. A test from a description of a defect
 
-The human describes a defect and asks for a test that reproduces it: one case and one autotest, from the description alone. The same explicit request of mode B; the package runs no test and changes no code.
+The human describes a defect and asks for a test that reproduces it («напиши тест по дефекту <файл>», «вот описание ошибки, нужен тест»): one case and one autotest, from the description alone. The same explicit request of mode B; the package runs no test and changes no code.
 
 - A description in a file of the project (`.md`/`.txt`, ≤32 KB): `python -m tools.run_pipeline scan --defect <path> --project "$project" --profile local-pilot-v1` (`--docs <document>` only to compare: no case comes from the documents).
 - A description in the chat: `python -m tools.run_pipeline defect-slot --project "$project"`, write the text **verbatim** into `defect_slot` with your file tool — never into a command line (no `echo`, no heredoc, no `Set-Content` with the text in it) —, then run `next_command`.

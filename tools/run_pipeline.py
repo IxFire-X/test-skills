@@ -18,6 +18,7 @@ from tools.digests import digest_bytes
 from tools.json_cli import JsonArgumentParser, emit_json, one_closure
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.run_journal import check_kind, derive_state, is_checked
+from tools.run_receipts import read_attempt_receipt
 from tools.run_facts import (
     human_summary,  # noqa: F401  # the tests of the summary take it from here
     quarantine_summary as _quarantine_summary,
@@ -895,7 +896,7 @@ def cmd_defect_slot(args: Any) -> int:
     target = execution_gate.load_mode_b("defect_source").slot(project)
     named = target.relative_to(project).as_posix()
     _print({"status": "ok", "stage": "defect-slot", "defect_slot": named, "defect_path": str(target),
-            "next_command": f"{printed(sys.executable)} -m tools.run_pipeline scan --project {printed(project)} --defect {printed(named)} --profile {PROFILE_LOCAL_PILOT}"})
+            "next_command": f"{printed(sys.executable)} -m tools.run_pipeline scan --project {printed(project)} --defect {printed(named)} --profile local-pilot-v1"})
     return 0
 
 
@@ -903,8 +904,6 @@ def _defect_summary(project: Path, root: Path, attempt_id: str, manifest: Mappin
     """``human_summary`` of ``finish`` of a test from a description of a defect: what the run of the test says of it (``defect_source``, mode B)."""
     if not (manifest.get("scan_request") or {}).get("defect"):
         return {}
-    from tools.pilot_state import read_attempt_receipt
-
     try:
         receipt = read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]
         execution, digest = receipt["payload"], receipt.get("digest")

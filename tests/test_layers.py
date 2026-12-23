@@ -30,7 +30,7 @@ BASE = ("confined_output", "output_guard", "schema_validation", "schema_engine",
         # not named by § 2: the helpers the journal and the base take
         "call_trace", "doc_sections", "java_text", "module_ids", "names", "openspec_headings", "openspec_scope", "reuse_evidence", "scan_rules", "skillsrc_manifest",
         "stack_catalog", "validate_artifact", "execution_gate", "pack_registry")
-OUTSIDE = ("automation_acceptance", "automation_text", "automation_validation", "autotest_guard", "repair_circle", "repair_shown", "failure_triage", "autotest_hints", "build_trace_document", "code_slices", "execution_adapters", "quarantine",
+OUTSIDE = ("automation_acceptance", "automation_text", "automation_validation", "autotest_guard", "repair_circle", "repair_shown", "failure_triage", "defect_source", "autotest_hints", "build_trace_document", "code_slices", "execution_adapters", "quarantine",
            "trace_check", "exec_commands", "exec_runner", "run_tests", "generated_delta",  # mode B: the core takes it only through the gate
            "ci_gate", "contract_check", "release_manifest", "render_contract_docs")  # the tools of development: nothing of the package takes them
 

@@ -31,7 +31,7 @@ from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.scan_rules import CONTENT_RULES, SECRET_DIRS
 from tools.secret_rules import header_lines, secret_lines, secret_rule, shown_word
 from tools.run_facts import durable_status_facts as _durable_status_facts
-from tools.run_store import CLOSURE_CACHE, earlier_run_note, run_roots
+from tools.run_store import CLOSURE_CACHE, earlier_run_note, read_run, run_roots
 from tools.project_inventory import (
     ContextSelectionError,
     InventoryError,
@@ -1130,7 +1130,7 @@ def _baseline_check(project: Path, root: Path, attempt: Mapping[str, Any], modul
         runtime_identity,
         validate_execution_baseline,
     )
-    from tools.pilot_state import frozen_baseline, read_attempt_receipt, read_run
+    from tools.pilot_state import frozen_baseline, read_attempt_receipt
 
     baseline = frozen_baseline(root, attempt)
     try:
