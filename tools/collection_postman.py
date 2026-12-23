@@ -369,6 +369,16 @@ def _checks(step: Mapping[str, Any], names: _Names, index: int, orders: dict[str
     return lines, by_eye
 
 
+def _pattern(value: str, pattern: str) -> tuple[str, str] | None:
+    """The check of a text against the pattern of an accepted document; None where a script cannot run it safely or it holds a token."""
+    if not safe_pattern(pattern) or _secret(pattern) or _RESERVED.search(pattern):
+        return None
+    made = literal(pattern.replace(RUN_MARK, RUN_LABEL))
+    if RUN_MARK in pattern:
+        made += f'.split({literal(RUN_LABEL)}).join(pm.collectionVariables.get("run_label"))'
+    return f"new RegExp({made}).test(String({value}).slice(0, 10000))", "to.eql(true)"
+
+
 def _assertion(writer: _Collection, row: Mapping[str, Any]) -> tuple[str, str] | None:
     """``(what is looked at, the chain of chai)`` of one assertion; None where the record does not say it in a way a script can check."""
     actual, operator, expected = row["actual"], row["operator"], row.get("expected")
@@ -387,6 +397,8 @@ def _assertion(writer: _Collection, row: Mapping[str, Any]) -> tuple[str, str] |
         return f"{value} !== undefined", "to.eql(true)"
     if operator == "not_exists":
         return f"{value} === undefined", "to.eql(true)"
+    if expected["kind"] == "regex":
+        return _pattern(value, expected["pattern"]) if operator == "matches" else None
     if expected["kind"] == "literal":
         wanted, secrets = expected["value"], []
         try:
@@ -407,9 +419,11 @@ def _assertion(writer: _Collection, row: Mapping[str, Any]) -> tuple[str, str] |
     elif expected["kind"] in ("step_output", "setup_output"):
         wanted, said = None, f"pm.collectionVariables.get({literal(writer.response(expected, ''))})"
         value = f"String({value})"
-    else:
+    elif expected["kind"] in ("environment", "fixture", "secret_handle"):
         wanted, said = None, f"pm.collectionVariables.get({literal(writer.variable(expected, 'header').strip('{}'))})"
         value = f"String({value})"
+    else:
+        return None  # the schema of a file, or a kind this module does not know: the person checks it
     if operator in ("equals", "not_equals"):
         return value, ("to.not.eql(" if operator == "not_equals" else "to.eql(") + said + ")"
     if operator == "contains":
@@ -418,8 +432,6 @@ def _assertion(writer: _Collection, row: Mapping[str, Any]) -> tuple[str, str] |
         return (value, f"to.be.{_NUMBERED[operator]}({said})") if isinstance(wanted, (int, float)) and not isinstance(wanted, bool) else None
     if operator == "length_equals":
         return (value, f"to.have.lengthOf({said})") if isinstance(wanted, int) and not isinstance(wanted, bool) else None
-    if operator == "matches" and isinstance(wanted, str) and safe_pattern(wanted):
-        return f"new RegExp({literal(wanted)}).test(String({value}).slice(0, 10000))", "to.eql(true)"
     return None
 
 
