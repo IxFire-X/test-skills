@@ -32,7 +32,7 @@ def test_a_note_of_the_report_has_its_weight_and_not_the_name_the_model_made() -
 def test_the_report_says_the_control_errors_in_words() -> None:
     text = "\n".join(run_report._canary_lines({"review_canaries": {"status": "ALL_CAUGHT", "seeded": 3, "caught": 3, "note": "поймано 3 из 3 контрольных ошибок"}}))
 
-    assert "проверяющий нашёл все подложенные ошибки" in text and "ALL_CAUGHT" not in text, text
+    assert "ревьюер нашёл все подложенные ошибки" in text and "ALL_CAUGHT" not in text, text
 
 
 def test_the_report_says_a_design_hint_in_words() -> None:
