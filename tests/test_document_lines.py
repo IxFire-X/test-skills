@@ -87,3 +87,10 @@ def test_the_whole_document_of_the_assembly_has_the_lines_of_the_editor(tmp_path
 
 def test_windows_line_ends_end_a_line_as_before() -> None:
     assert requirement_lines.document_lines(b"\xef\xbb\xbfa\r\n\r\nb\r\n") == ["a", "", "b"]
+
+
+def test_a_file_with_no_lf_at_all_ends_its_lines_at_cr() -> None:
+    text = _text("").replace("\n", "\r")
+    lines = requirement_lines.document_lines(text.encode("utf-8"))
+    assert len(lines) == 7 and lines[5].startswith("FR-2")
+    assert doc_sections.find_section(text, "Деньги")[2:] == (5, 7)
