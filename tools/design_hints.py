@@ -16,7 +16,7 @@ import itertools
 import json
 import re
 from collections import Counter
-from typing import Any, Callable, Iterable, Mapping, Sequence
+from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
 HINT_LIMIT = 50
 HINT_BYTES = 4096
@@ -59,6 +59,17 @@ def with_technique_label(labels: Sequence[str], technique: str | None) -> list[s
             result.append(label if label.casefold() == word else word)
             placed = True
     return result if placed else [*result, word]
+
+
+def with_requirement_labels(labels: Sequence[str], numbers: Sequence[str], known: Collection[str]) -> list[str]:
+    """The labels of a case without a Key with the numbers of its requirements before the word of its technique: a label that reads as a number of the document (*known*) is one the
+    package put earlier and goes for the numbers of today.  No number today: the labels stay as they are."""
+    if not numbers:
+        return list(labels)
+    old = {number.casefold() for number in known}
+    kept = [label for label in labels if label.casefold() not in old]
+    at = next((index for index, label in enumerate(kept) if label.casefold() in _LABEL_WORDS), len(kept))
+    return [*kept[:at], *numbers, *kept[at:]]
 
 
 _COMBINING = {"DT", "PAIRWISE"}

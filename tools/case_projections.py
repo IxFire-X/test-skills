@@ -17,7 +17,7 @@ from urllib.parse import quote, urlencode
 
 from tools.canonical_document import param_groups, require_valid_canonical_document
 from tools.skillsrc_manifest import NAME_FIELDS
-from tools.design_hints import technique_name, with_technique_label
+from tools.design_hints import technique_name, with_requirement_labels, with_technique_label
 from tools.secret_rules import quoted_line_rule
 
 
@@ -1380,9 +1380,18 @@ NAME_LIMIT = 255  # the longest name of a case Zephyr takes, counted as its cell
 _CODE = "\x00"  # stands for the code where a prefix of the template is looked for in a title: no text of a title holds it
 
 
+_NUMBERS_IN_LABELS = 5  # the most numbers of requirements one case puts into its Labels
+
+
 def _requirement_codes(document: dict[str, Any]):
-    """case → the code of its requirement in the team's document: the first label at the start of the first line of the text of a source requirement the case traces to,
-    the requirements of the case in their order.  The package's own numbers (CREQ-, SREQ-) are never a code; none — an empty string.  Where the document has a numbering (two labels
+    """case → the code of its requirement in the team's document: the first of ``_requirement_numbers``; none — an empty string."""
+    every, _known = _requirement_numbers(document)
+    return lambda case: next(iter(every(case)), "")
+
+
+def _requirement_numbers(document: dict[str, Any]):
+    """``(case → the codes of its requirements, every code of the document)``.  A code is the first label at the start of the first line of the text of a source requirement,
+    the requirements of the case in their order, one code once.  The package's own numbers (CREQ-, SREQ-) are never a code.  Where the document has a numbering (two labels
     or more of one kind: ``REQ-1`` ``REQ-2``, or ``1.1`` ``1.2``) a lone label of another kind (``UTF-8``, ``1.5``) is a name, not a code."""
     from tools.build_context import document_labels  # the one reader of what a label is; lazy: it takes the context of a run, which this module need not load
 
@@ -1401,14 +1410,11 @@ def _requirement_codes(document: dict[str, Any]):
         for requirement_id in row["canonical_requirement_ids"]:
             sources.setdefault(requirement_id, []).append(row["source_requirement_id"])
 
-    def code(case: dict[str, Any]) -> str:
-        for requirement_id in case["requirement_ids"]:
-            for source_id in sources.get(requirement_id, ()):
-                if first[source_id] and sure(first[source_id]):
-                    return first[source_id]
-        return ""
+    def every(case: dict[str, Any]) -> list[str]:
+        found = (first[source_id] for requirement_id in case["requirement_ids"] for source_id in sources.get(requirement_id, ()))
+        return list(dict.fromkeys(label for label in found if label and sure(label)))
 
-    return code
+    return every, {label for label in first.values() if label and sure(label)}
 
 
 def _fill(word: str, values: dict[str, str]) -> str:
@@ -1503,12 +1509,24 @@ def _prefixed_title(case: dict[str, Any], naming: tuple[str, str], code: str, wa
     return name
 
 
-def _case_of_v7(case: dict[str, Any], naming: tuple[str, str] | None, codes, warnings: list[str]) -> dict[str, Any]:
-    """The case as v7 shows it in the CSV: the word of its technique last among its labels and, by the setting, the prefix before its name — the document keeps what the model wrote.
+def _numbered(labels: list[str], case: dict[str, Any], numbers) -> list[str]:
+    """*labels* with the numbers of the requirements of *case*, passed by the one reader of passwords (a number it would hide is left out; the reader of the labels yields one word, no
+    space or comma in it)."""
+    from tools import cases_import  # lazy: it takes this module
+
+    every, known = numbers
+    return with_requirement_labels(labels, [code for code in every(case) if cases_import.hide_text(code) == code][:_NUMBERS_IN_LABELS], known)
+
+
+def _case_of_v7(case: dict[str, Any], naming: tuple[str, str] | None, codes, warnings: list[str], numbers=None) -> dict[str, Any]:
+    """The case as v7 shows it in the CSV: the numbers of its requirements (*numbers*) and the word of its technique last among its labels and, by the setting, the prefix before its name — the document keeps what the model wrote.
     A case with a Key of Zephyr is the person's: its name and its labels are as they are."""
     if case["management"]["external_keys"].get("zephyr_scale"):
         return case
-    shown = {**case, "management": {**case["management"], "labels": with_technique_label(case["management"]["labels"], case.get("technique"))}}
+    labels = with_technique_label(case["management"]["labels"], case.get("technique"))
+    if numbers is not None:
+        labels = _numbered(labels, case, numbers)
+    shown = {**case, "management": {**case["management"], "labels": labels}}
     if naming is not None:
         shown["title"] = _prefixed_title(case, naming, codes(case), warnings)
     return shown
@@ -1529,11 +1547,12 @@ def _render_zephyr_csv_validated(document: dict[str, Any], profile: str = _PROFI
     records: list[list[Any]] = [list(_HEADERS)]
     warnings: list[str] = []
     codes = _requirement_codes(document) if naming is not None else None
+    numbers = _requirement_numbers(document) if profile == _PROFILE_V7 and setup_shown else None  # a set without the mark keeps the column it was published with
     for case in document["test_cases"]:
         warnings.extend(_custom_field_warnings(case))
         display_orders = _orders(case)
         capabilities = {item["capability_id"]: item for item in document["operation_capabilities"]}
-        shown = _case_of_v7(case, naming, codes, warnings) if profile == _PROFILE_V7 else case
+        shown = _case_of_v7(case, naming, codes, warnings, numbers) if profile == _PROFILE_V7 else case
         metadata = _case_metadata(_with_data(shown) if setup_shown else shown, tidy=profile in _HUMAN_PROFILES)  # the older profiles keep their bytes: a receipt of theirs still has to verify
         for step_index, step in enumerate(case["steps"]):
             record = metadata if step_index == 0 else [""] * 19
