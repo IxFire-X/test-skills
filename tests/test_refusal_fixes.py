@@ -30,6 +30,7 @@ def _request(run: dict, **extra):
     ({"invocation_id": "bad id with spaces"}, "--invocation-id is not a safe label"),
     ({"invocation_id": "session:gen-1"}, "--invocation-id is not a safe label"),  # the boundary of the review takes no «:»: the cases would be written and never reviewed
     ({"invocation_id": "g" * 65}, "--invocation-id is not a safe label"),
+    ({"invocation_id": "g" * 65, "model_id": None}, "--invocation-id is not a safe label"),  # a host need not name its model
 ])
 def test_an_invalid_model_request_names_its_condition(tmp_path: Path, extra: dict, named: str) -> None:
     run = _generated_run(tmp_path, generated=False)

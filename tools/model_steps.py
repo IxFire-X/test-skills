@@ -288,7 +288,7 @@ def publish_model_request(
         (declaration is None, f"unknown stage {stage!r}; known: {', '.join(sorted(_MODEL_STAGE_REGISTRY))}",
          "--stage одной из стадий " + ", ".join(sorted(_MODEL_STAGE_REGISTRY)) + ", например " + _STAGE_EXAMPLES),
         (model_id is not None and not _safe_model_label(model_id), "--model-id is not a safe label (letters, digits, . _ -, no secret-like value)",
-         _model_label_fix(model_id)),
+         lambda: _model_label_fix(str(model_id))),  # only on this refusal: a host need not name its model
         (not (_safe_label if reuse_from is None else _safe_model_label)(invocation_id), *BAD_INVOCATION),  # a repeat takes the label the earlier run recorded
         (not inputs, f"MODEL_INPUTS_REQUIRED: the journal does not fix the inputs of {stage_instance_id}, no --input-digest given",
          "--input-digest на каждый вход стадии, в её порядке (для context-marker — вход строит `prepare`; при неверном входе "
