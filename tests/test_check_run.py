@@ -71,6 +71,12 @@ def _closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.Capt
     return root
 
 
+def _finished(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], root: Path) -> Path:
+    code, done = _command(capsys, "finish", root)
+    assert code == 0, done
+    return root
+
+
 @pytest.mark.parametrize("flags", [
     ("--check", "cases", "--docs", "docs/spec.md"),
     ("--check", "cases", "--cases", "cases/zephyr.csv"),
@@ -267,3 +273,30 @@ def test_the_size_of_a_check_is_measured_once(tmp_path: Path, monkeypatch: pytes
     assert told["budget"]["fits"] and "for_human" not in told, told
     rows = [json.loads(line) for line in (root / "step-sizes.jsonl").read_text(encoding="utf-8").splitlines()]
     assert [row["step"] for row in rows] == ["check:cases"] and rows[0]["bytes"] == told["budget"]["bytes"] > 0, rows
+
+
+def _report(capsys: pytest.CaptureFixture[str], root: Path) -> str:
+    code, told = _command(capsys, "report", root)
+    assert code == 0, told
+    return Path(told["report_md"]).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("closed", [_closed, lambda *at: _finished(*at, _marked(*at))], ids=["cases", "doc"])
+def test_the_report_of_a_check_says_it_is_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], closed) -> None:
+    said = _report(capsys, closed(tmp_path, monkeypatch, capsys))
+    assert "Это прогон проверки: кейсов для Zephyr он не создаёт." in said, said
+    assert "не проверен ревью" not in said and "Страницы приёмки нет" not in said, said
+
+
+def test_the_report_of_a_check_of_cases_names_the_answer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _closed(tmp_path, monkeypatch, capsys)
+    assert f"Ответ проверки: .pilot-runs/{root.name}/check-answer.txt" in _report(capsys, root)
+    assert "## Главные вопросы аналитику\nНет." in (root / "check-answer.txt").read_text(encoding="utf-8")
+
+
+def test_the_answer_text_hides_a_password(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _checked(tmp_path, monkeypatch)
+    stage_call(capsys, "prepare", root, "check:cases")
+    write_slot(root, "check:cases", {"page": "## Главные вопросы\nThe password is Zorro2024"})
+    assert stage_call(capsys, "submit", root, "check:cases")[0] == 0
+    assert "Zorro2024" not in (root / "check-answer.txt").read_text(encoding="utf-8")
