@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_check_run import _closed, _command
+from tests.test_check_run import _answered, _closed, _command, _marked
 from tools import check_page
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
@@ -64,3 +64,29 @@ def test_the_report_of_a_check_of_cases_leads_to_its_page(tmp_path: Path, monkey
     code, told = _command(capsys, "report", root)
     said = Path(told["report_md"]).read_text(encoding="utf-8")
     assert code == 0 and (root / "check.html").is_file() and f".pilot-runs/{root.name}/check.html" in said, said
+
+
+FORMER = ("Документ изменили после начала проверки: замечания — о прежней версии. Нужна проверка новой — скажите агенту проверить ещё раз.")
+
+
+@pytest.mark.parametrize(("waiting", "changed"), [(_answered, "docs/spec.md"), (_answered, "cases/zephyr.csv"), (_marked, "docs/spec.md")],
+                         ids=["cases-document", "cases-csv", "doc-document"])
+def test_a_change_after_the_start_of_a_check_is_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+                                                     waiting, changed: str) -> None:
+    root = waiting(tmp_path, monkeypatch, capsys)
+    target = root.parents[1] / changed
+    target.write_bytes(target.read_bytes() + b"\n")
+    code, done = _command(capsys, "finish", root)
+    assert code == 0 and FORMER in done["human_summary"], done
+    code, told = _command(capsys, "report", root)
+    assert code == 0 and FORMER in Path(told["report_md"]).read_text(encoding="utf-8"), told
+    if waiting is _answered:
+        assert _data((root / "check.html").read_bytes())["note"] == FORMER
+
+
+def test_an_unchanged_check_says_nothing_of_a_former_version(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _closed(tmp_path, monkeypatch, capsys)
+    _code, done = _command(capsys, "finish", root)
+    _code, told = _command(capsys, "report", root)
+    assert "прежней версии" not in done["human_summary"] + Path(told["report_md"]).read_text(encoding="utf-8")
+    assert _data((root / "check.html").read_bytes())["note"] == ""
