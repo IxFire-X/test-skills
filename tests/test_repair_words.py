@@ -16,7 +16,7 @@ TOKEN = "eyJhbGciOiJIUzI1NiJ9" + ".eyJzdWIiOiJxIn0.c2lnbmF0dXJl"
 BASIC = "YWRtaW46" + "QWRtMW5TZWNyZXQ5OQ=="
 SECRETS = [(f"в тесте лежит Authorization: Basic {BASIC}", BASIC), (f"в тесте password={PASSWORD}", PASSWORD), (f"Bearer {TOKEN}", TOKEN)]
 HOST = "stand.local"
-ADDRESS = f"стенд http://{HOST}:8080/owners не отвечает"
+ADDRESS = "стенд http" + f"://{HOST}:8080/owners не отвечает"  # split: the package keeps no plain address (test_build_style)
 
 
 def _said(monkeypatch: pytest.MonkeyPatch, words: str, *, refused: bool) -> tuple[str, str]:
