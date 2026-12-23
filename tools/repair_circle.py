@@ -68,9 +68,17 @@ def selected_rows(rows: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     return [row for row in rows if row.get("failure_class") in REPAIRABLE and answer_of_stand(str(row.get("failure_type") or ""), str(row.get("message") or "")) != "нет соединения"]
 
 
+def said_words(text: str) -> str:
+    """Words of a model as a person may see them: no invisible signs, one line; the words a rule reads as a secret are not shown and the address of the stand is hidden — both over the
+    whole line, so a cut that comes after finds nothing half read (security H4)."""
+    from tools.pause_text import shown_words  # the one rule of the secrets of a text a person is shown: up the layers only inside a function
+
+    return mask_addresses(shown_words(" ".join(visible(text).split())))
+
+
 def one_line(text: str, limit: int) -> str:
-    """Words of a model as a person is shown them: no invisible signs, one line, cut at *limit*."""
-    return _cut(" ".join(visible(text).split()), limit)
+    """Words of a model as a person is shown them (``said_words``), cut at *limit* after the rules."""
+    return _cut(said_words(text), limit)
 
 
 FAILED = " failed:"  # what a set-up of a generated test says before the answer of the stand: ``…SetupFailed: SETUP-1-1 failed: HTTP 403, body: …``
@@ -808,7 +816,7 @@ def report_facts(project: Path, root: Path, attempt_id: str) -> dict[str, Any] |
     state = repair_state(root, attempt_id)
     if state is None:
         return None
-    warnings = _published_warnings(root, attempt_id, GENERATOR_STAGE)  # what the repairer wrote for the person: the report has it whatever else reads
+    warnings = [said_words(text) for text in _published_warnings(root, attempt_id, GENERATOR_STAGE)]  # what the repairer wrote for the person: the report has it whatever else reads
     try:
         context = _read_context(project, root, attempt_id)
     except (KeyError, StopIteration, OSError, TypeError, ValueError):
@@ -828,10 +836,11 @@ def report_facts(project: Path, root: Path, attempt_id: str) -> dict[str, Any] |
         group = groups[verdict["group"]]
         own = [text for text in context["requirements"].get(str(verdict.get("case_id")), ()) if _norm(str(verdict.get("quote"))) in _norm(text)]
         heard = said.get(str(verdict["group"]))
-        found.append({"group": verdict["group"], "side": verdict.get("side"), "case_id": verdict.get("case_id"), "quote": verdict.get("quote"), "reason": str(verdict.get("reason") or ""), "count": group["count"],
+        quote = said_words(str(verdict["quote"])) if verdict.get("quote") else verdict.get("quote")  # report.json keeps these words too: the rules are asked here
+        found.append({"group": verdict["group"], "side": verdict.get("side"), "case_id": verdict.get("case_id"), "quote": quote, "reason": said_words(str(verdict.get("reason") or "")), "count": group["count"],
                       "class": group["class"], "answer_code": group.get("answer_code"), "of": "requirement" if own else "case",
                       "unchanged": _group_untouched(context, int(str(verdict["group"]).removeprefix("G")) - 1, given),
-                      "reviewer": None if heard is None else {"agree": heard.get("agree"), "reason": str(heard.get("reason") or "")}})
+                      "reviewer": None if heard is None else {"agree": heard.get("agree"), "reason": said_words(str(heard.get("reason") or ""))}})
     shared = _shared_helpers(context, answer, given)
     document = context["document"]
     judged = {row["group"] for row in found}
@@ -840,7 +849,7 @@ def report_facts(project: Path, root: Path, attempt_id: str) -> dict[str, Any] |
     return {"state": state, "warnings": warnings, "verdicts": found, "unjudged": unjudged, "rest": rest_kinds(context["rows"]), "omitted": omitted, "files": [str(item.get("path")) for item in answer.get("files") or [] if isinstance(item, Mapping)], "shared": shared,
             "closed": [{"path": path, "helpers": helpers, "groups": _closed_groups(context, path), "outside": path in (answer.get("outside") or ())}
                        for path, helpers in (answer.get("closed") or {}).items()],
-            "shown": change, "language": context["language"], "refusal": str(review.get("reason") or "") if review.get("verdict") == "ОТКЛОНИТЬ" else None, "self": _self_review(root, attempt_id)}
+            "shown": change, "language": context["language"], "refusal": said_words(str(review.get("reason") or "")) if review.get("verdict") == "ОТКЛОНИТЬ" else None, "self": _self_review(root, attempt_id)}
 
 
 def _closed_groups(context: Mapping[str, Any], path: str) -> list[str]:
