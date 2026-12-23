@@ -63,6 +63,16 @@ ANSWER = {
 }
 
 
+_WORDS = {"type": "array", "items": {"type": "string"}}
+_CAUSE = {"type": "object", "required": ["side", "confidence", "file", "line", "symbol", "title", "wrong", "requirement", "tests", "cases", "messages"],
+          "properties": {"side": {"enum": list(SIDES)}, "confidence": {"enum": list(CONFIDENCE)}, "id": {"enum": [f"{letter}{n}" for letter in "DT" for n in range(1, MAX_GROUPS + 1)]},
+                         "file": {"type": ["string", "null"]}, "line": {"type": ["integer", "null"]}, "tests": _WORDS, "cases": _WORDS,
+                         "messages": {"type": "array", "items": {"type": "object", "required": ["test", "message"]}}}}
+# the parts of the record the package reads back; a record of another form is no record (its file is in the run, a person can change it)
+_KEPT = {"type": "object", "required": ["refused", "result"], "properties": {"refused": _WORDS, "result": {"type": ["object", "null"], "required": ["causes"], "properties": {
+    "causes": {"type": "array", "items": _CAUSE}, "warnings": _WORDS, "silent": {"type": "integer"}, "omitted": {"type": "integer"}}}}}
+
+
 class TriageRefused(ValueError):
     """A refusal of ``triage``: its code, what to do and, for an answer, the rows of what is wrong in it."""
 
@@ -291,7 +301,7 @@ def _line_count(project: Path, path: str) -> int | None:
 # --- the record ------------------------------------------------------------------------------------------------------------------------------
 
 def _record(context: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The record of this run — read strictly, with the mark of the run and of the receipt of its first run; anything else is no record."""
+    """The record of this run — read strictly, of its form, with the mark of the run and of the receipt of its first run; anything else is no record."""
     try:
         data = confined_output.read_confined_bytes(context["project"], context["root"], context["root"] / RECORD)
         if data is None or len(data) > MAX_RECORD:
@@ -299,7 +309,8 @@ def _record(context: Mapping[str, Any]) -> dict[str, Any] | None:
         found = loads_json_strict(data.decode("utf-8"))
     except (OSError, UnicodeDecodeError, ValueError):
         return None
-    mine = isinstance(found, dict) and found.get("schema") == SCHEMA and found.get("run_id") == context["run_id"] and found.get("execution_receipt_digest") == context["digest"]
+    mine = (Draft202012Validator(_KEPT).is_valid(found) and found.get("schema") == SCHEMA and found.get("run_id") == context["run_id"]
+            and found.get("execution_receipt_digest") == context["digest"])
     return found if mine else None
 
 
@@ -379,6 +390,10 @@ def report_section(result: Mapping[str, Any]) -> list[str]:
         lines.append(f"> - Стенд не ответил: {_tests(silent)}.")
     if omitted := int(result.get("omitted") or 0):
         lines.append(f"> - Не разобраны (слишком много разных падений): {_tests(omitted)}.")
+    noted = result.get("warnings") or []
+    lines += [f"> - Замечание разбора (слова модели): {_md(text)}" for text in noted[:repair_circle.WARNINGS_SHOWN]]
+    if len(noted) > repair_circle.WARNINGS_SHOWN:
+        lines.append(f"> - Ещё замечаний разбора: {len(noted) - repair_circle.WARNINGS_SHOWN}.")
     if not lines:
         return []
     return ["> Разбор упавших тестов (вывод модели, не проверка; проверьте перед тем, как заводить дефект):", *lines, ">"]

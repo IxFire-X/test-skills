@@ -16,4 +16,4 @@ The answer is one JSON, nothing around it, written into `answer_slot`:
  "warnings": []}
 ```
 
-No other key, at most 24 verdicts and 10 warnings. `triage --submit` checks every field and refuses with `diagnostics`; fix the file and submit once more — there is one repeat.
+`warnings` — short notes for the person in Russian (a doubt, a thing that is theirs to decide), usually none. No other key, at most 24 verdicts and 10 warnings. `triage --submit` checks every field and refuses with `diagnostics`; fix the file and submit once more — there is one repeat.
