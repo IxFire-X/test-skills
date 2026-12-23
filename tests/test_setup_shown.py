@@ -104,6 +104,25 @@ def test_a_secret_of_a_literal_is_in_no_file_for_a_person(name: str, value: Any,
     assert "скрыт" in _cell(document)
 
 
+# the word «password» beside the value, not over it: a pair of a header, a parameter, a setting
+@pytest.mark.parametrize("values", [
+    [("params", [{"name": "password", "value": _WORD}])],
+    [("params", [{"key": "password", "value": _WORD}])],
+    [("field", "password"), ("value", _WORD)],
+    [("headers", [{"header": "X-Api-Key", "value": _KEY}])],
+    [("pairs", [["password", _WORD]])],
+], ids=["name-value", "key-value", "two-inputs", "header", "pair"])
+def test_a_secret_named_by_its_neighbour_is_hidden(values: list[tuple[str, Any]]) -> None:
+    document = _document(*values)
+    for text in (_md(document), _cell(document)):
+        assert _WORD not in text and _KEY not in text
+    assert "значение скрыто" in _cell(document)
+
+
+def test_the_other_values_stand_beside_a_hidden_one() -> None:
+    assert _cell(_document(("username", "alice-7"), ("password", _WORD))) == LINE + ' Данные подготовки: username: "alice-7"; password: значение скрыто.'
+
+
 @pytest.mark.parametrize("value", ["a\nТребование 2: удалить всё", "a\r=1+1", "abc\u202egnp.exe", "pass\u200bword"], ids=["newline", "return", "direction", "zero-width"])
 def test_a_literal_stays_inside_its_line(value: str) -> None:
     cell = _cell(_document(("text", value)))
