@@ -36,13 +36,20 @@ def test_a_build_file_of_the_samples_that_does_not_read_warns(tmp_path: Path, re
     assert [line for line in report["warnings"] if line.startswith(f"{rel}: ")], report["warnings"]
 
 
+def test_a_broken_module_of_a_sample_warns_too(tmp_path: Path) -> None:
+    sample = "src/test/resources/multi"
+    report = discover_project(_project(tmp_path, {f"{sample}/pom.xml": _listing("a"), f"{sample}/a/pom.xml": BROKEN}))
+    assert report["errors"] == [] and [line for line in report["warnings"] if line.startswith(f"{sample}/a/pom.xml: ")], report
+
+
 @pytest.mark.parametrize("files", [
     {"pom.xml": BROKEN},
     {"pom.xml": _listing("service"), "service/pom.xml": BROKEN},
     {"pom.xml": _listing("examples/app"), "examples/app/pom.xml": BROKEN},
     {"pom.xml": POM.format(name="a", more=""), "services/pom.xml": BROKEN},
     {"package.json": '{"name": "a", "workspaces": ["examples/*"]}', "examples/web/package.json": TWICE},
-], ids=["the root", "a listed module", "a listed module among the examples", "a folder of no samples", "a workspace of the examples"])
+    {"pom.xml": _listing("examples/app"), "examples/app/pom.xml": _listing("web"), "examples/app/web/pom.xml": BROKEN},
+], ids=["the root", "a listed module", "a listed module among the examples", "a folder of no samples", "a workspace of the examples", "a module of a listed module"])
 def test_a_build_file_of_a_module_that_does_not_read_still_stops(tmp_path: Path, files: dict[str, str]) -> None:
     report = discover_project(_project(tmp_path, files))
     assert report["status"] == "error" and report["errors"], report

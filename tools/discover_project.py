@@ -163,6 +163,13 @@ def _sample_build(rel: str) -> bool:
     """A build file under ``src/test`` or in a folder of test data or examples: a sample the project reads, not a build of it."""
     folders = rel.casefold().split("/")[:-1]
     return not _SAMPLE_FOLDERS.isdisjoint(folders) or ("src", "test") in zip(folders, folders[1:])
+def _is_named(folder: str, named: Sequence[str]) -> bool: return any(fnmatch.fnmatchcase(folder, ref) for ref in named)
+def _named_folders(root: Path, parsed: Mapping[Path,Any]) -> list[str]:
+    """The folders (or workspace patterns) the builds of the project name; a sample names one only where a build of the project names the sample."""
+    named: list[str]=[]; left=dict(parsed)
+    while taken := [p for p in left if not _sample_build(_rel(root, p)) or _is_named(_rel(root, p.parent), named)]:
+        named += [posixpath.normpath(posixpath.join(_rel(root, p.parent), ref)) for p in taken for ref in _refs(p, left.pop(p))]
+    return named
 def _safe_parse(root: Path, manifests: Sequence[Path]) -> tuple[dict[Path,Any],list[str],list[str]]:
     """``(what reads, errors, warnings)``: a sample that does not read and no build names as its module warns."""
     parsed={}; failed=[]
@@ -177,11 +184,11 @@ def _safe_parse(root: Path, manifests: Sequence[Path]) -> tuple[dict[Path,Any],l
                 if not isinstance(refs,list) or not all(isinstance(item,str) for item in refs): raise ValueError
             parsed[p]=value
         except (json.JSONDecodeError, tomllib.TOMLDecodeError, ET.ParseError, StrictJsonError, ValueError): failed.append(p)
-    named = [posixpath.normpath(posixpath.join(_rel(root, p.parent), ref)) for p, data in parsed.items() for ref in _refs(p, data)]  # the folders (or workspace patterns) builds name
+    named=_named_folders(root,parsed)
     errors=[]; warnings=[]
     for p in failed:
         rel = _rel(root, p)
-        if _sample_build(rel) and not any(fnmatch.fnmatchcase(_rel(root, p.parent), ref) for ref in named):
+        if _sample_build(rel) and not _is_named(_rel(root, p.parent), named):
             warnings.append(f"{''.join(c if c.isprintable() else '?' for c in rel)}: {SAMPLE_BUILD} — образец среди тестовых данных или примеров, модулем не считается")
         else: errors.append(f"invalid manifest: {rel}")
     return parsed,errors,warnings
