@@ -45,6 +45,7 @@ def test_a_refused_answer_names_its_retry(tmp_path: Path, capsys: pytest.Capture
 
     assert code == 2 and refused["next"] == _command("submit", root, stage) + " --transport-attempts 2", refused
     assert "answer_slot" in refused["next_command_add"], refused  # the file first: the same bytes would be refused again
+    assert _do(refused["next"])[0] == 2  # run before the answer is mended: the same file is refused again and spends nothing
     put(root, stage, run["values"][0])
     assert _do(refused["next"])[0] == 0
 
@@ -158,4 +159,5 @@ def test_a_report_older_than_the_run_is_written_again(tmp_path: Path, capsys: py
 
     status = run_pipeline.status_result(project, run_id)
 
-    assert status["next"]["verb"] == "report" and " report " in status["next_command"] and "ask" not in status, status
+    assert status["next"]["verb"] == "report" and "ask" not in status, status
+    assert _do(status["next_command"])[0] == 0 and run_pipeline.status_result(project, run_id)["next"]["verb"] is None

@@ -917,7 +917,12 @@ def _unprepared_next(project: Path, run_id: str) -> dict[str, str]:
     try:
         status = _status_result(project, run_id)
         command = status.get("next_command")
-        return {"next": command} if command and status["next"]["verb"] != "materialize" else {}
+        if not command or status["next"]["verb"] == "materialize":
+            return {}
+        from tools.next_step import review_add  # the words of the flags stand with the other words of ``next``
+
+        add = review_add(command)
+        return {"next": command, **({"next_command_add": add} if add else {})}
     except Exception:  # noqa: BLE001  # the refusal stays itself
         return {}
 

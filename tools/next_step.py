@@ -171,7 +171,7 @@ def after_prepare(run_root: Path, stage: str, result: Mapping[str, Any], model_i
 # what a refused call needs beside its command: a command run as it is would be refused again
 RETRY_ADD = "сначала исправь ответ в answer_slot по fix, потом выполни next"
 REVIEW_RETRY_ADD = "сначала сессия ревьюера исправляет ответ в answer_slot по fix, потом выполни next"
-REVIEW_LABEL_ADD = "next без добавок не пройдёт: добавь к нему --fresh-context и --invocation-id, как сказано в fix, и --model-id модели ревьюера"
+REVIEW_LABEL_ADD = "допиши к next --fresh-context yes|no, --invocation-id сессии ревьюера (не генератора и не прежнего ревью) и --model-id её модели"
 
 
 def _refused_model_answer(command: str, code: str | None, fix: str | None) -> bool:
@@ -179,11 +179,18 @@ def _refused_model_answer(command: str, code: str | None, fix: str | None) -> bo
     return command == "submit" and refused_answer(code, fix) and not str(fix or "").startswith(RETRY_SPENT)
 
 
-def refusal_add(command: str, stage: str, code: str | None, fix: str | None) -> str | None:
+def review_add(next_command: str) -> str | None:
+    """The flags a ``prepare`` of a review takes beside the printed line: the label of the reviewer's session and whether it is fresh are the host's own
+    statement, the code writes neither."""
+    words = next_command.split(" -m tools.api ", 1)[-1]
+    return REVIEW_LABEL_ADD if words.startswith("prepare ") and "reviewer:" in words.rsplit("--stage", 1)[-1] else None
+
+
+def refusal_add(command: str, stage: str, code: str | None, fix: str | None, next_command: str) -> str | None:
     """The words beside the ``next`` of a refusal, where the command alone does not get through."""
     if _refused_model_answer(command, code, fix):
         return REVIEW_RETRY_ADD if _is_review(stage) else RETRY_ADD
-    return REVIEW_LABEL_ADD if code == "REVIEW_INVOCATION_REQUIRED" else None
+    return review_add(next_command)
 
 
 def _step_command(run_root: Path, verb: str, stage: str) -> str | None:

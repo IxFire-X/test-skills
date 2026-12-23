@@ -232,7 +232,7 @@ def _refusal(args: argparse.Namespace, error: Exception, dry_run: bool) -> dict[
     if _says_next(args):
         code, fix = envelope.get("code"), envelope.get("fix")
         envelope["next"] = next_step.of_refusal(args.run_root, args.command, args.stage, code, fix)
-        if envelope["next"] and (add := next_step.refusal_add(args.command, args.stage, code, fix)):
+        if envelope["next"] and (add := next_step.refusal_add(args.command, args.stage, code, fix, envelope["next"])):
             envelope["next_command_add"] = add
     envelope["human"] = named_human(envelope["human"], envelope.get("next"))
     return envelope
