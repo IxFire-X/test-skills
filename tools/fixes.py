@@ -437,6 +437,8 @@ FIXES: dict[str, str] = {
     "CHECK_SECOND_NOT_FRESH": "второй взгляд делает только свежий субагент: есть — повтори prepare с --fresh-context yes; нет — finish, замечания пометятся «не перепроверены»",
     "RUN_CHECKED": "проверка закрыта, ничего не записано: новая проверка — простой `scan` того же запроса",
     "SELECTION_FILE_BUSY": "файл выбора занят другой программой (обычно открыт в Excel), запись не доведена до конца: человек закрывает его, потом повтори ту же команду",
+    "COMPLEMENT_SOURCE_NOT_ACCEPTED": "дополнить можно только принятый и закрытый набор «Только кейсы»: назови номер такого прогона (причина названа в сообщении) или скажи это человеку",
+    "COMPLEMENT_SOURCE_CHANGED": "сначала обычный повтор — `scan` без `--complement` — до принятия, потом «дополни набор» от нового прогона",
 }
 
 # not a row of the table: ``MATERIALIZATION_CONFLICT`` has many causes, and the table is read for any refusal of that code — this text belongs to the held path of ``submit`` only
@@ -522,6 +524,8 @@ HUMAN: dict[str, str] = {
     "SELECTION_NOT_ACCEPTED": "В этом прогоне нет принятого набора кейсов — выбирать не из чего.",
     "SELECTION_FILE_FOREIGN": "Файл с выбором изменён не пакетом, и я его не заменяю. Удалите или переименуйте его и повторите.",
     "SELECTION_FILE_BUSY": "Файл с выбором занят другой программой (например, открыт в Excel). Закройте его и повторите.",
+    "COMPLEMENT_SOURCE_NOT_ACCEPTED": "Дополнить можно только принятый набор «Только кейсы».",
+    "COMPLEMENT_SOURCE_CHANGED": "Документ или код изменились после того прогона. Сначала обычный повтор, потом «дополни набор».",
     "REVIEWER_EVIDENCE_CHANGED": "Пока ревьюер работал, изменили файл проекта, который он прочитал. Верните файл как был — тот же ответ примут; или скажите агенту убрать этот файл из списка прочитанного и подать ответ снова.",
     "RUN_WRITE_FAILED": "Файл не записался: диск полон, запись запрещена или файл открыт в другой программе (например, отчёт в Word или Excel). Освободите место или закройте файл и скажите агенту повторить.",
     "ATTEMPT_TERMINAL": "Этот прогон уже закрыт, итог в отчёте. Делать ничего не нужно.",
@@ -762,6 +766,7 @@ _FAMILY_CODES = {
         ASSEMBLE_CONFLICT ASSEMBLE_CSV_MISMATCH ASSEMBLE_DOC ASSEMBLE_NOTHING ASSEMBLE_RUN ASSEMBLE_RUN_UNREADABLE ASSEMBLE_SECTIONS_MISSING
         SELECTION_LINE_BROKEN SELECTION_ADD_NOT_YET SELECTION_REASON_UNKNOWN SELECTION_OTHER_RUN SELECTION_OTHER_SET SELECTION_UNKNOWN_CASE
         SELECTION_NOTHING_LEFT SELECTION_MODE SELECTION_NOT_ACCEPTED SELECTION_FILE_FOREIGN SELECTION_FILE_BUSY SELECTION_PROJECT_MOVED
+        COMPLEMENT_SOURCE_NOT_ACCEPTED COMPLEMENT_SOURCE_CHANGED
         PROFILE_NOT_IN_PACKAGE MODEL_STAGE_NOT_IN_PROFILE EXECUTION_RUNTIME_UNAVAILABLE MATERIALIZATION_CONFLICT NOT_RUNNABLE RUNNER_ADAPTER
         RUNNER_COMPATIBILITY RUNNER_NATIVE_REPORT_INVALID RUNNER_NATIVE_REPORT_LIMIT RUNNER_NATIVE_REPORT_SECRET RUNNER_REPORT_SCHEMA RUNNER_REQUEST
         INGEST_CHALLENGE_MISMATCH INGEST_CHALLENGE_MISSING INGEST_REPORT_MISMATCH INGEST_REPORT_MISSING INGEST_REPORT_OUTSIDE_MODULE INGEST_REPORT_STALE

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Mapping, Sequence
 
-from tools.canonical_document import WITHOUT_CASE, canonical_bytes, document_sha256
+from tools.canonical_document import BASE_CASES, WITHOUT_CASE, canonical_bytes, document_sha256
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.schema_validation import diagnostic as _diagnostic
 
@@ -418,11 +418,15 @@ def _rejection(candidate: dict[str, Any], report: dict[str, Any], canaries: Sequ
     """``(reason, rejected, with_group, said)`` without the share (``said``: the blocking findings of each rejected case): ``NO_BLOCKING`` - nothing blocks; ``NO_CASES`` - a blocking finding names no case (the whole set); else the cases the
     blocking findings name, canary findings excepted, and the cases of a group that is left with one variant."""
     rejected, said = set(), {}
+    kept = set(candidate.get(BASE_CASES) or ())  # «дополни набор»: the base is accepted, only what was added can be taken out
     if not any(item.get("severity") == "BLOCKING" for item in report.get("findings") or []):
         return "NO_BLOCKING", [], [], {}  # sent back with nothing that blocks: the schema forbids it, and the code does not lean on that
     for finding, named in _blocking_named(candidate, report, canaries):
         if not named:
-            return "NO_CASES", [], [], {}
+            if not kept:
+                return "NO_CASES", [], [], {}
+            named = {case["case_id"] for case in candidate["test_cases"]}  # a finding that names no case takes out all that was added
+        named = named - kept
         rejected |= named
         for case_id in named:
             said.setdefault(case_id, []).append(finding)
@@ -430,7 +434,7 @@ def _rejection(candidate: dict[str, Any], report: dict[str, Any], canaries: Sequ
     for case in candidate["test_cases"]:
         if "param_group" in case:
             groups.setdefault(case["param_group"], []).append(case["case_id"])
-    dragged = {case_id for members in groups.values() if rejected & set(members) and len(set(members) - rejected) < 2 for case_id in members} - rejected
+    dragged = {case_id for members in groups.values() if rejected & set(members) and len(set(members) - rejected) < 2 for case_id in members} - rejected - kept
     order = [case["case_id"] for case in candidate["test_cases"]]
     return None, [item for item in order if item in rejected], [item for item in order if item in dragged], said
 
@@ -468,7 +472,7 @@ def review_outcome(candidate: dict[str, Any], report: dict[str, Any], canaries: 
     base = {"rejected": rejected, "with_group": dragged, "removed": removed, "total": total, "share": share, "reason": reason, "effective": None, "said": said}
     if reason is None and not rejected:
         return {**base, "kind": "ACCEPTED_WHOLE", "effective": candidate}
-    if reason is None and removed * 100 > share * total:
+    if reason is None and removed * 100 > share * total and not candidate.get(BASE_CASES):  # no rework of a complement: what is rejected is taken out
         reason = "OVER_SHARE"
     return {**base, "kind": "REWORK", "reason": reason} if reason else {**base, "kind": "PARTIAL", "effective": subtract(candidate, [*rejected, *dragged])}
 

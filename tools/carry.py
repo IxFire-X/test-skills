@@ -1156,6 +1156,10 @@ def carry_from(project: Path, root: Path, state: Mapping[str, Any], attempt: Map
                requirements: Sequence[Mapping[str, Any]], wait: float | None = None, own: _Own | None = None) -> dict[str, Any]:
     """What a plan of this run that plans *requirements* — those of its marker left in the scope — carries from run *run_id*: the source
     (:func:`read_source`) and ``choice`` (:func:`carry_choice`), or ``reason`` (and its ``code``) alone.  *own*: of a search that asks many runs."""
+    from tools import complement
+
+    if complement.of_run(root):  # «дополни набор»: its one source is taken whole — the manifest names it
+        return complement.found(project, root, run_id, wait)
     own = own or _own(project, root, state, attempt)
     found = read_source(project, root, state, attempt, run_id, own, wait)
     if "reason" in found:
@@ -1238,12 +1242,14 @@ def reuse_advice(run_root: Path, verb: str, stage: str, offer: Mapping[str, Any]
     plan, where it offers none, the run the plan carries cases from (:func:`plan_source`).  Only the scan searches the earlier runs (its suggestion is
     *offer*); after it the source is the run the journal of this run took its last model stage from, asked again for that run alone, and a stage done
     anew takes no flag on.  Before any model stage was asked the search is the scan's again.  No source, no flag.  The earlier runs are searched once, for both."""
-    from tools import pilot_state
+    from tools import complement, pilot_state
     from tools.run_scan import command_token
     from tools.run_store import project_of  # as ``plan_source`` takes it
 
     found = reason = note = None
     runs: list[Path] | None = None
+    if complement.of_run(run_root):  # its source is the manifest's and the code takes it itself: no flag to add
+        return "", None, None
     if verb == "prepare" and pilot_state.reuse_family(stage) is not None:
         with contextlib.suppress(IndexError, KeyError, OSError, TypeError, ValueError):
             root = Path(run_root).resolve()
@@ -1541,7 +1547,8 @@ def _carried_entry(found: Mapping[str, Any], plan: Mapping[str, Any], rows: Sequ
     cut = _cut(found, plan, rows, row, batch, {"digest": batch["context_receipt_digest"]})
     needs = asked_of(row["needs"], found.get("choice", {}).get("through_with", {}), owned)  # a through case is asked for where the batch holds the other requirement of it
     fragment = row["fragment"]
-    mixed = bool(fresh or needs or row["dropped"])  # a case of the batch that does not go is its generator's to write again, whatever the requirements say
+    mixed = bool(fresh or needs or row["dropped"] or "base" in found.get("choice", {}))  # a case of the batch that does not go is its generator's to write again, whatever the
+    # requirements say; in a complement every batch is asked for what it lacks
     entry = {"batch_id": batch["batch_id"], "namespace": batch["namespace"], "origin": row["origin"],
              "content": pasted_digest(cut, carried, {case["case_id"] for case in part["cases"]}, {item["capability_id"] for item in part["operations"]}) if mixed else content_digest(cut),
              "requirements": [{"source_requirement_id": new, "carried_from": old, "print": prints[old]} for old, new in row["pairs"].items()],
@@ -1932,10 +1939,13 @@ def paste_checked(root: Path, attempt_id: str, state: Mapping[str, Any], batch_i
     entry = _mixed_entry(root, attempt_id, state, batch_id)
     if entry is None:
         return Pasted(value, [], [], {})
+    from tools import complement
+
     cut, row, proved = _cut_of(root, attempt_id, batch_id)
     glued, filled = glue(cut, value)
     other = row["batch"]["namespace"]
-    return Pasted(glued, filled, occupied_rows(cut, value, str(cut["namespace"]), held_ids(row["fragment"]), entry.get("fresh", ())),
+    beyond = complement.beyond_base_rows(entry, cut, value) if complement.of_run(root) else []
+    return Pasted(glued, filled, [*occupied_rows(cut, value, str(cut["namespace"]), held_ids(row["fragment"]), entry.get("fresh", ())), *beyond],
                   {"carried_operations": pasted_operations(proved, other), "carried_cases": pasted_cases(proved, other)})
 
 
@@ -2531,6 +2541,8 @@ def carry_left(choice: Mapping[str, Any]) -> list[dict[str, Any]]:
 def carried_note(choice: Mapping[str, Any]) -> str:
     """The note of a plan that carries — the human reads it as it is: how many cases of the source go, how many requirements are written anew, and how many cases do not
     go, by the reason (:func:`carry_left` names them)."""
+    if "base" in choice:
+        return f"Дополняется набор прошлого прогона: кейсов {len(choice['base'])} берутся как есть, дописывается только недостающее."
     why = "; ".join(f"{row['reason']}: {row['count']}" for row in carry_left(choice))
     return f"Кейсов переносится: {choice['cases']['kept']} из {choice['cases']['total']}; требований пишется заново: {len(choice['affected'])}." + (f" Не идут — {why}." if why else "")
 
@@ -2631,11 +2643,40 @@ def _plan_builder(found: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -
                            for ordinal, (namespace, owned) in enumerate(members, 1)]
         if affected or "order" in source:  # batches written anew stand among the carried ones, as the source's did
             body["order"] = "requirements"
+        if "base" in found["choice"]:  # «дополни набор»: the base stands as it was, what is added after it
+            body["base_cases"] = list(found["choice"]["base"])
         plan = BatchPlan(with_digest(body))
         plan.notes = [*(basis.notes[:-1] if affected else ()), carried_note(found["choice"]), volume_note(plan)]
         return plan
 
     return build
+
+
+def plan_complement(run_root: Path, attempt_id: str) -> dict[str, Any]:
+    """``prepare --stage plan`` of a run that complements another: the batches of the source, every one mixed, under the scope the source had — the code's work, no
+    model is asked."""
+    from tools import complement, model_inputs, pilot_state, scope_pause
+    from tools.run_store import project_of
+
+    root = Path(run_root).resolve()
+    run_id = str(complement.of_run(root)["run_id"])
+    project, state = project_of(root), pilot_state.derive_state(root)
+    attempt = next(row for row in state["attempts"] if row["attempt_id"] == attempt_id)
+    found = carry_from(project, root, state, attempt, run_id, ())
+    source = found["source"]
+    satt = str(source["attempt"]["attempt_id"])
+    with pilot_state.as_recorded(source["root"]):
+        decision = scope_pause.read_decision(source["root"], satt)
+        header = model_inputs.strict_read(run_id, "generator-header", lambda: model_inputs.generator_input(project, source["root"], source["state"], satt, "header"))
+    if decision and scope_pause.read_decision(root, attempt_id) is None:  # what the person left out of the source stays out
+        scope_pause.take(root, attempt_id, complement.scope_answer(decision), False)
+    rows = carried_batches(project, found)
+
+    def record(plan: Mapping[str, Any]) -> None:
+        pilot_state.publish_bound(root, attempt_id, CARRIED_KIND, {"carried": carried_value(found, plan, rows)})
+
+    shown = model_inputs.publish_plan(root, attempt_id, {"subject": header["metadata"]["subject"]["name"]}, carried=Carrying(_plan_builder(found, rows), record))
+    return {"answered": True, "model_call": False, "reused_from": run_id, **{key: shown[key] for key in ("plan", "notes", "context") if key in shown}}
 
 
 def plan_from(run_root: Path, attempt_id: str, run_id: str) -> dict[str, Any]:

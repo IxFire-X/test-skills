@@ -11,7 +11,7 @@ import json
 import re
 from typing import Any, Mapping, Sequence
 
-from tools import call_trace, check_run, execution_gate
+from tools import call_trace, check_run, complement, execution_gate
 from tools.fixes import envelope_human, family_of, fix_for
 from tools.digests import digest_bytes
 from tools.json_cli import JsonArgumentParser, emit_json, one_closure
@@ -251,6 +251,12 @@ def cmd_scan(args: Any) -> int:
 
     _PRINTED.clear()
     project = Path(args.project).resolve()
+    if getattr(args, "complement", None):  # every condition on the source before anything is written; its request is the request of this run
+        try:
+            complement.adopt(project, args)
+        except HostStop as stop:
+            _print(scan_plan.refusal_payload({"code": stop.code, "detail": str(stop), "fix": stop.fix}))
+            return 2
     if kind := getattr(args, "check", None):
         _refuse_check_flags(args, kind)
         args.profile = PROFILE_CASES_ONLY
@@ -870,6 +876,7 @@ def build_parser() -> JsonArgumentParser:
                              help="C12: stop after the context marker to show it, whatever it holds — once, for this run (kept in the run manifest, not in the next scan command).")
     scan_parser.add_argument("--reference", default=None,
                              help="FaT-REF: a Zephyr Scale CSV of reference cases — compared with the new cases as a review hint")
+    scan_parser.add_argument("--complement", metavar="RUN", help="«Дополни набор»: an accepted run of cases; the new run takes its set whole and writes only what it lacks.")
     scan_parser.add_argument("--new-run", action="store_true",
                              help="FaT-G: start a new run although an unfinished run of the same request exists.")
     if execution_gate.execution_available():  # the policy of failed generated tests is a flag of mode B, not of a delivery of cases

@@ -1424,6 +1424,10 @@ def _document(header: dict[str, Any], plan: dict[str, Any], ordered: list[dict[s
     })
     _setup_version(document)
     in_requirement_order(plan, ordered, document)  # a plan that carries and writes anew; any other keeps the order of its batches
+    if base := plan.get("base_cases"):  # «дополни набор»: the base as it stood, what is added after it
+        held = {case["case_id"]: case for case in document["test_cases"]}
+        document["base_cases"] = [item for item in base if item in held]
+        document["test_cases"] = [*(held[item] for item in document["base_cases"]), *(case for case in document["test_cases"] if case["case_id"] not in set(base))]
     for name in ("requirements", "test_cases"):
         for index, item in enumerate(document[name], start=1):
             item["display_order"] = index

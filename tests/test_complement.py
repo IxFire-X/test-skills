@@ -29,6 +29,7 @@ def _source(pack: Path, folder: Path, edit=None, requirements: int = 3) -> dict:
             fragment["digest"] = self_digest(fragment)
             flows._put(Path(path), fragment)
     flows._cases_to_effective(pack, run)
+    _command("finish", "--project", str(run["project"]), "--run", run["run_root"].name)
     return run
 
 
@@ -38,7 +39,7 @@ def source(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:  # noq
 
 
 def _scan(pack: Path, run: dict) -> tuple[int, dict]:  # noqa: F811
-    return flows._scan(pack, "--project", str(run["project"]), "--complement", run["run_root"].name)
+    return flows._scan(pack, "--project", str(run["project"]), "--complement", run["run_root"].name, "--new-run")  # beside the complement another test left open
 
 
 def _begin(pack: Path, run: dict) -> tuple[Path, str]:  # noqa: F811
@@ -172,6 +173,13 @@ def test_a_run_without_an_accepted_set_is_no_source(pack: Path, tmp_path: Path) 
     assert code == 2 and refused["code"] == "COMPLEMENT_SOURCE_NOT_ACCEPTED", refused
 
 
+def test_an_accepted_run_that_is_not_closed_is_no_source(pack: Path, tmp_path: Path) -> None:  # noqa: F811
+    open_run = flows._front(pack, tmp_path, "cases-only-v1", requirements=3)
+    flows._cases_to_effective(pack, open_run)
+    code, refused = _scan(pack, open_run)
+    assert code == 2 and refused["code"] == "COMPLEMENT_SOURCE_NOT_ACCEPTED" and "finish" in refused["message"], refused
+
+
 @pytest.mark.parametrize("request_", [{"check": "cases", "profile": "cases-only-v1"}, {"profile": "local-pilot-v1"}], ids=["a-check-run", "autotests"])
 def test_only_an_ordinary_run_of_cases_is_a_source(request_: dict) -> None:
     assert complement.kind_refused(request_)
@@ -197,8 +205,7 @@ def test_the_only_new_file_holds_the_added(pack: Path, source: dict) -> None:  #
 
 def test_the_cases_the_person_dropped_stay_dropped(pack: Path, tmp_path: Path) -> None:  # noqa: F811
     run = _source(pack, tmp_path)
-    for argv in (("finish",), ("select", "--drop", "2", "--yes")):
-        _command(argv[0], "--project", str(run["project"]), "--run", run["run_root"].name, *argv[1:])
+    _command("select", "--project", str(run["project"]), "--run", run["run_root"].name, "--drop", "2", "--yes")
     root, attempt_id = _begin(pack, run)
     _written(pack, root, attempt_id, {0: [_new_case(root, attempt_id, 0, 2)]})
     assert _reviewed(pack, root, attempt_id) == "EFFECTIVE_SELECTED"

@@ -910,6 +910,7 @@ def _scan_request(args: Any) -> dict[str, Any]:
         **({"reference": str(args.reference)} if getattr(args, "reference", None) else {}),
         **({"cases": str(cases)} if cases else {}), **({"cases_sha256": args.cases_sha256} if getattr(args, "cases_sha256", None) else {}),
         **({"check": args.check} if getattr(args, "check", None) else {}),  # scan --check: a check run, nothing for Zephyr
+        **({"complement": args.complement} if isinstance(getattr(args, "complement", None), Mapping) else {}),
     }
 
 
@@ -941,7 +942,8 @@ def _request_key(project: Path, request: Mapping[str, Any]) -> tuple[Any, ...]:
     docs = [relative_to_project(project, raw) for raw in request.get("docs") or []]
     cases = relative_to_project(project, request["cases"]) if request.get("cases") else None
     check = (request["check"],) if request.get("check") else ()  # a check is another request than the generation from the same files
-    return module, tuple(sorted(docs)), request.get("profile"), request.get("reference"), cases, *check
+    of_complement = (request["complement"].get("run_id"),) if request.get("complement") else ()  # and a complement of another run
+    return module, tuple(sorted(docs)), request.get("profile"), request.get("reference"), cases, *check, *of_complement
 
 
 def _open_run_of(project: Path, request: Mapping[str, Any], skip: Sequence[Path] = ()) -> tuple[Path | None, list[str]]:
@@ -1031,6 +1033,8 @@ def _scan_command(project: Path, request: Mapping[str, Any], *, extra: Sequence[
     ``printed`` (``COMMAND_NOT_PRINTABLE`` for one that cmd.exe, PowerShell or sh would read otherwise).  *pause*: the request of the human to stop after the marking is kept — for
     the request that was refused just now, not for the scan of the next run after one that was left (it is of one run)."""
     parts = [f"{printed(sys.executable)} -m tools.run_pipeline scan --project {printed(project)}"]
+    if added := request.get("complement"):  # everything else is the source's
+        return " ".join([*parts, f"--complement {printed(added['run_id'])}", *extra])
     if request.get("module"):
         parts.append(f"--module {printed(request['module'])}")
     parts += [f"--docs {printed(doc)}" for doc in request.get("docs") or []]
@@ -1320,7 +1324,7 @@ def _scan_payload(project: Path, run_root: Path, args: Any, module: Mapping[str,
     if unread:  # the human must see why the input is larger than it was meant to be (a moved project, a damaged run), and which runs
         context_warnings = [*context_warnings, f"OWN_TESTS_UNREAD: прошлых прогонов не прочитано: {len(unread)} ({', '.join(unread[:5])}{f' и ещё {len(unread) - 5}' if len(unread) > 5 else ''}; папка проекта перенесена или скопирована, "
                             "прогон повреждён или занят другой командой); это не ошибка, работу можно продолжать — тесты, записанные ими в проект, остаются во входе модели, вход больше"]
-    reuse = _marker_reuse(run_root, attempt_id)
+    reuse = {} if getattr(args, "complement", None) else _marker_reuse(run_root, attempt_id)
     context_warnings = [*context_warnings, *_section_reuse_warnings(project, args.docs, reuse)]
     return _durable_status(
         project,
@@ -1348,7 +1352,7 @@ def _scan_payload(project: Path, run_root: Path, args: Any, module: Mapping[str,
         **({"human_summary": f"Проверяю ваш набор (кейсов: {args.cases_read}) по документу {', '.join(args.docs)}. Новых кейсов не пишу, ваш файл не меняю. Это займёт несколько минут."}
            if getattr(args, "check", None) == "cases" else {}),
         **extra,
-        reuse=reuse,
+        **({} if getattr(args, "complement", None) else {"reuse": reuse}),  # a complement has its source: nothing to suggest
     )
 
 

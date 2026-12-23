@@ -34,7 +34,7 @@ from tools.output_guard import OutputRefused, input_file, project_path, run_name
 from tools.requirement_lines import mark_place
 from tools.revision_selection import REWORK_REVIEW_STAGE, REWORK_STAGE, REWORK_VIEW
 from tools.run_journal import REPAIR_GENERATOR, REPAIR_REVIEWER  # the two stages of the repair circle
-from tools import stages
+from tools import complement, stages
 from tools.run_store import project_of
 
 PACK = Path(__file__).resolve().parents[1]
@@ -1136,7 +1136,7 @@ def build_file_rows(project: Path, inventory: Mapping[str, Any], module_root: Pa
             for row, path in found if row and (raw := held_bytes(project, row)) is not None]
 
 
-MODES = ("stand", "shared-data", "import", "param-groups", "repair")  # one order for every step: a repeat reads the same files in the same order
+MODES = ("stand", "shared-data", "import", "param-groups", "repair", "complement")  # one order for every step: a repeat reads the same files in the same order
 REVIEW_MODES = tuple(mode for mode in MODES if mode != "repair")  # what a review of the plan may read: the repair of the autotests is a stage of its own, after the run
 _STAND_STAGES = ("tc-generator:BATCH-", "tc-generator:rework-", "tc-reviewer:rework-", "tc-to-autotest:", "autotest-reviewer:")  # the steps whose read carries ``stand`` (compact_inputs), and the review of the cases
 
@@ -1186,6 +1186,8 @@ def step_modes(root: Path, stage: str, attempt_id: str | None = None, state: Map
         found.add("shared-data")
     if family in ("tc-generator", "tc-reviewer") and cases_path(root) is not None:
         found.add("import")
+    if family == "tc-generator" and complement.of_run(root):
+        found.add("complement")
     if family in ("tc-reviewer", "tc-to-autotest", "autotest-reviewer") and _grouped(root, str(attempt["attempt_id"]), family):
         found.add("param-groups")
     if stage in (REPAIR_GENERATOR, REPAIR_REVIEWER):  # the repair of the tests after a failed run: the rules of what it may change and of how it is judged

@@ -500,6 +500,7 @@ def uncovered_requirements(requirements: Sequence[Mapping[str, Any]], cases: Seq
 
 # the field of a document the code alone writes: the requirements that have no case and wait for the analyst's answer (``asked_without_case``)
 WITHOUT_CASE = "requirements_without_case"
+BASE_CASES = "base_cases"  # written by the code into a complement: the cases taken whole from the accepted set of another run
 
 
 def asked_without_case(requirements: Sequence[Mapping[str, Any]], cases: Sequence[Mapping[str, Any]], questions: Iterable[Any]) -> list[str]:
