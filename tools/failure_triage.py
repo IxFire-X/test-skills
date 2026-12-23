@@ -17,7 +17,13 @@ from typing import Any, Callable, Mapping, Sequence
 
 from tools import confined_output, quarantine, repair_circle
 from tools.case_projections import escape_inline
+from tools.effective_canonical import read_effective_canonical  # the accepted cases
+from tools.execution_journal import canonical_runner_output  # the scanner of a written output
 from tools.names import PROFILE_LOCAL_PILOT
+from tools.project_inventory import frozen_digests, read_execution_baseline
+from tools.run_journal import derive_state
+from tools.run_receipts import read_attempt_receipt
+from tools.run_store import read_run
 from tools.schema_engine import Draft202012Validator
 from tools.schema_validation import StrictJsonError, loads_json_strict
 from tools.secret_rules import quoted_line_rule, token_signature_rule
@@ -94,9 +100,8 @@ def words(text: Any, limit: int) -> str:
 
 def _fact(message: Any) -> str:
     """A message of a failure from the receipt as it is shown: the scan of the text of a run once more (a secret is replaced there), then ``words``."""
-    from tools.execution_journal import canonical_runner_output  # the scanner of a written output: at the call, as the other modules of the package take it
-
-    return words(canonical_runner_output(str(message or ""), limit=1 << 30, headers=True).decode("utf-8", errors="replace"), MAX_MESSAGE)
+    said = canonical_runner_output(str(message or ""), limit=1 << 30, headers=True).decode("utf-8", errors="replace")
+    return HIDDEN if said == "<redacted>" else words(said, MAX_MESSAGE)
 
 def _silent(row: Mapping[str, Any]) -> bool:
     kind, message = str(row.get("failure_type") or ""), str(row.get("message") or "")
@@ -202,12 +207,7 @@ def check_answer(asked: Mapping[str, Any], value: Any, *, kinds: Mapping[str, st
 
 def _context(project: Path, root: Path) -> dict[str, Any]:
     """What the triage reads of a closed run: the manifest, the journal, the receipt of the run, the tests that ran, the accepted cases and the frozen inventory.  Only reads."""
-    from tools.effective_canonical import read_effective_canonical  # the accepted cases
-    from tools.project_inventory import frozen_digests, read_execution_baseline
-    from tools.run_journal import derive_state
-    from tools.run_receipts import read_attempt_receipt
-    from tools.run_report import automation_artifact
-    from tools.run_store import read_run
+    from tools.run_report import automation_artifact  # the report calls this module for its block: up only inside a function
 
     manifest = read_run(root)["manifest"]
     if manifest.get("policy_profile") != PROFILE_LOCAL_PILOT:
@@ -256,8 +256,6 @@ def _requirements(document: Mapping[str, Any]) -> tuple[dict[str, list[tuple[str
 
 def _judged(context: Mapping[str, Any]) -> dict[str, str]:
     """``node id → side`` of the failures the repair circle judged (empty when the circle did not run or cannot be read): it is taken as it is."""
-    from tools.run_receipts import read_attempt_receipt
-
     root, attempt_id = context["root"], context["attempt_id"]
     try:
         answer = repair_circle.answer_of(root, attempt_id)
@@ -370,7 +368,9 @@ def _place(cause: Mapping[str, Any]) -> str:
 
 
 def _tests(count: int) -> str:
-    return f"{count} {repair_circle._plural(count, 'тест', 'теста', 'тестов')}"
+    from tools.publish_test_case_bundle import plural  # the review is above this module: loaded where a number is said
+
+    return f"{count} {plural(count, 'тест', 'теста', 'тестов')}"
 
 
 def report_section(result: Mapping[str, Any]) -> list[str]:
@@ -431,9 +431,6 @@ def draft_text(cause: Mapping[str, Any], document: Mapping[str, Any]) -> str:
 
 def report_lines(project: Path, root: Path) -> list[str]:
     """The block of the report of a run that has a record of its triage; ``[]`` for every other run.  Only reads; never an error of the report."""
-    from tools.run_journal import derive_state
-    from tools.run_receipts import read_attempt_receipt
-
     try:
         attempt_id = str(derive_state(root)["attempts"][-1]["attempt_id"])
         digest = read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["digest"]

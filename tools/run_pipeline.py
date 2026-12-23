@@ -803,7 +803,7 @@ def cmd_triage(args: Any) -> int:
     """V6: the triage of the failed tests of a closed run of autotests (``failure_triage``); the agent makes the one model call, the journal is not touched."""
     _refuse_run_of_full_delivery(args)
     from tools.model_records import as_recorded  # a closed run is read as it was recorded
-    from tools.run_journal import closure_cache
+    from tools.run_journal import closure_cache  # the cache of one command: taken where the command runs, as the others do
 
     triage = execution_gate.load_mode_b("failure_triage")
     project = Path(args.project).resolve()
