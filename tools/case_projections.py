@@ -628,7 +628,7 @@ def _variable(source: dict[str, Any], display_orders: dict[str, int], setups: di
         name, line = source["safe_label"], "секрет, в файл не попадает"
     else:  # a kind no branch knows: its name, never a KeyError
         name, line = str(kind), str(kind)
-    if legend.get(name, line) != line:  # an output is named once in its step alone: the name that stands for another source gets its own variable
+    if kind != "environment" and legend.get(name, line) != line:  # an output is named once in its step alone: a name that stands for another source gets its own variable; an environment variable is one by its name
         name = f"{name}_{tail}"
     legend.setdefault(name, line)
     return "{{" + name + "}}"
