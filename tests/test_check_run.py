@@ -243,3 +243,11 @@ def test_a_project_changed_after_a_closed_check_is_not_its_drift(tmp_path: Path,
     (root.parents[1] / "docs" / "spec.md").write_text(SPEC + "Ещё строка.\n", encoding="utf-8")
     _code, status = _command(capsys, "status", root)
     assert status["state"] == "done" and "drift" not in status, status
+
+
+def test_a_changed_csv_names_the_scan_of_this_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _checked(tmp_path, monkeypatch)
+    (root.parents[1] / "cases" / "zephyr.csv").write_bytes((root.parents[1] / "cases" / "zephyr.csv").read_bytes() + b"\n")
+    code, refused = stage_call(capsys, "prepare", root, "check:cases")
+    assert (code, refused["code"]) == (2, "IMPORT_CSV_CHANGED"), refused
+    assert "--check cases" in refused["fix"] and "--new-run" in refused["fix"], refused["fix"]
