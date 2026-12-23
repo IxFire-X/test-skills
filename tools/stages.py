@@ -65,9 +65,12 @@ def _of_other_rules(facts: Mapping[str, Any]) -> bool:
     return bool((facts.get("drift") or {}).get("rules_changed"))
 
 
+_STOPPING_FILES = ("CONTEXT_DRIFTED", "IMPORT_CSV_CHANGED")  # of a cases-only run: the files every step of it reads again
+
+
 def stops_on_drift(policy_profile: object) -> bool:
     """The one rule of a project that changed after ``scan``: the files of mode B stop the run (``materialize`` closes it); a cases-only run goes on by the
-    snapshot, the change is a note (its files of the context are caught by ``CONTEXT_DRIFTED`` at the step).  What cannot be read stops, the stricter way."""
+    snapshot, the change is a note (but a file of its context or the CSV of an import stops it: ``prepare`` refuses, so ``status`` says so).  What cannot be read stops, the stricter way."""
     return str(policy_profile) != PROFILE_CASES_ONLY
 
 
@@ -96,7 +99,7 @@ def next_action(facts: Mapping[str, Any]) -> dict[str, Any]:
         recovery = (_RECOVERY["files_repair_tests"].format(files=", ".join(files[:3]) + (f" и ещё {len(files) - 3}" if len(files) > 3 else "")) if files else _RECOVERY["files_repair"])
         if _of_other_rules(facts) and (not files or files == [RULES_UPDATED]):
             recovery = _RECOVERY["rules_repair"]
-    elif facts.get("stop_reason") == "EVIDENCE_UNVERIFIED" or (facts.get("drift") and stops_on_drift(facts.get("policy_profile"))) or tuple(step) == DRIFT:
+    elif facts.get("stop_reason") == "EVIDENCE_UNVERIFIED" or (facts.get("drift") and (stops_on_drift(facts.get("policy_profile")) or facts["drift"].get("code") in _STOPPING_FILES)) or tuple(step) == DRIFT:
         state, verb = "drift", "scan"
         recovery = _RECOVERY[("rules" if _of_other_rules(facts) else "files" if stops_on_drift(facts.get("policy_profile")) else "files_cases") if facts.get("drift") else "run"]
     elif facts.get("scan_cut"):

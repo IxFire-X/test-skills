@@ -229,6 +229,10 @@ def _refusal(args: argparse.Namespace, error: Exception, dry_run: bool) -> dict[
     envelope = {**error_envelope(error), "command": args.command,
                 **({"diagnostics": [dict(row) for row in error.diagnostics]} if hasattr(error, "diagnostics") else {})}
     _record_refusal(args, envelope, getattr(error, "row_codes", ()), dry_run, getattr(error, "answer_sha256", None))
+    if envelope.get("code") in ("CONTEXT_DRIFTED", "IMPORT_CSV_CHANGED"):  # the words of ``status``, with the command of the new run: the reader that refused knows no run to say them of
+        drift = next_step.drift_of(args.run_root)
+        if drift.get("code") == envelope["code"]:
+            envelope["fix"], envelope["drift"] = drift["fix"], drift
     if _says_next(args):
         code, fix = envelope.get("code"), envelope.get("fix")
         envelope["next"] = next_step.of_refusal(args.run_root, args.command, args.stage, code, fix)

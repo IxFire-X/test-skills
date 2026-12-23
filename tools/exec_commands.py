@@ -157,6 +157,7 @@ def _reject_prestart_execution(
     request: Any = None,
     automation_artifact: Mapping[str, Any] | None = None,
     autotest_review: Mapping[str, Any] | None = None,
+    fix: str | None = None,
 ) -> int:
     """Persist an attempt-bound pre-process rejection from durable facts only."""
     from tools.execution_adapters import GRADLE, MAVEN, SYSTEM_MAVEN, PYTEST
@@ -226,9 +227,10 @@ def _reject_prestart_execution(
         })
         return 2
     _print({
-        "status": "error", "reason": reason, "message": message,
+        "status": "error", "reason": reason, "message": message, **({"fix": fix} if fix else {}),
+        **({"cause": "closed"} if reason == "BASELINE_DRIFT" and str(fix).startswith("прогон закрыт: проект") else {}),  # not of a run other rules froze
         "attempt_id": coordinates["attempt"]["attempt_id"], "verdict": "NOT_RUNNABLE",
-        "accepted": closed["result"]["accepted"], "finalization": "complete",
+        "accepted": closed["result"]["accepted"], "finalization": "complete", "next": _report_next(project, root).get("next_command"),
     })
     return int(closed["exit_code"])
 
@@ -350,9 +352,9 @@ _REVIEW_NOTICE = ("код этих тестов написала модель и
 
 
 class _NotBuilt(Exception):
-    def __init__(self, code: str, message: str, request: Any = None):
+    def __init__(self, code: str, message: str, request: Any = None, fix: str | None = None):
         super().__init__(message)
-        self.code, self.message, self.request = code, message, request
+        self.code, self.message, self.request, self.fix = code, message, request, fix
 
 
 def _terminal_answer(coordinates: Mapping[str, Any], stage: str) -> int | None:
@@ -408,7 +410,7 @@ def _closed_request(project: Path, coordinates: Mapping[str, Any], args: Any, ca
             run_root=Path(coordinates["run_root"]), attempt_id=str(coordinates["attempt"]["attempt_id"]),
         )
     except HostStop as error:
-        raise _NotBuilt(error.code, str(error), request) from error
+        raise _NotBuilt(error.code, str(error), request, error.fix) from error
     except (ValueError, TypeError, OSError) as error:
         raise _NotBuilt("BASELINE_INCOMPLETE", str(error), request) from error
     if eligibility.get("ready") is not True:
@@ -972,7 +974,7 @@ def cmd_materialize(args: Any) -> int:
         request, language, coordinates, execution_root = _closed_request(project, coordinates, args, carriers, closes=True)  # materialize: a changed project closes the run
     except _NotBuilt as error:
         return _reject_prestart_execution(coordinates, error.code, error.message, request=error.request,
-                                          automation_artifact=carriers["automation"], autotest_review=carriers["review"])
+                                          automation_artifact=carriers["automation"], autotest_review=carriers["review"], fix=error.fix)
     delta = carriers["delta"]["delta"]
     digest = request_digest(request)
     nonce = hashlib.sha256(f"{attempt_id}\n{delta['digest']}\n{digest}".encode("utf-8")).hexdigest()[:16]

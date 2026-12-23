@@ -168,7 +168,7 @@ def test_plan_after_a_context_file_drift_names_the_drift(tmp_path: Path, capsys)
     _put(run["run_root"] / "incoming" / "plan.json", {"subject": "Предмет"})
     code, refused = _main(capsys, ["submit", "--run-root", str(run["run_root"]), "--stage", "plan"])
     assert code == 2, refused
-    assert refused["code"] == "CONTEXT_DRIFTED" and "scan --new-run" in str(refused.get("fix")), refused
+    assert refused["code"] == "CONTEXT_DRIFTED" and "--new-run" in str(refused.get("fix")), refused
     assert "not a context receipt" not in refused["message"], refused["message"]
 
 

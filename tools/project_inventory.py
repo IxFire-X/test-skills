@@ -49,6 +49,10 @@ class ContextSelectionError(ValueError):
         self.fix = fix
 
 
+class ContextFilesDrifted(ContextSelectionError):
+    """A file of a context receipt is no longer the one the scan froze: changed or gone."""
+
+
 _BINARY_SUFFIXES = frozenset({
     ".7z", ".a", ".bin", ".class", ".dll", ".dylib", ".exe", ".gif", ".gz", ".ico", ".jar", ".jpeg",
     ".jpg", ".lock", ".mp3", ".mp4", ".o", ".pdf", ".png", ".pyc", ".so", ".tar", ".war", ".webp", ".zip",
@@ -1693,9 +1697,9 @@ def validate_context_receipt_binding(inventory: Mapping[str, Any], project_root:
             resolved.relative_to(project)
             contents = candidate.read_bytes()
         except (OSError, ValueError) as error:
-            raise ContextSelectionError("context receipt file readback failed") from error
+            raise ContextFilesDrifted("context receipt file readback failed") from error
         if _is_reparse(candidate) or "sha256:" + hashlib.sha256(contents).hexdigest() != item["content_digest"] or len(contents) != item["size"]:
-            raise ContextSelectionError("context receipt file bytes drifted")
+            raise ContextFilesDrifted("context receipt file bytes drifted")
         byte_count += len(contents)
         byte_set.extend(str(opaque_id).encode("ascii") + b"\0" + contents)
     if value.get("byte_count") != byte_count or value.get("byte_set_digest") != "sha256:" + hashlib.sha256(bytes(byte_set)).hexdigest():

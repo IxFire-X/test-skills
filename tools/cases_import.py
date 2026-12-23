@@ -909,7 +909,10 @@ def run_csv(root: Path, attempt: Mapping[str, Any]) -> tuple[str, bytes] | None:
     if row is None and not left_out:
         raise CasesImportError("IMPORT_CSV_CHANGED", path)
     expected = _pinned(root, path, secret) if left_out else row["content_digest"]
-    data = bound_bytes(project_of(root), path, expected)  # read once in a command: the digest and the parse are of these bytes
+    try:
+        data = bound_bytes(project_of(root), path, expected)  # read once in a command: the digest and the parse are of these bytes
+    except OSError:  # deleted or unreadable is changed: the same refusal and the same way out
+        data = None
     if data is None:
         raise CasesImportError("IMPORT_CSV_CHANGED", path)
     scanned_cases(project_of(root), path, data)  # the one reader of the CSV of a run judges the bytes it reads: the text after the replacement passes the rule of the file whole, else the file stays refused

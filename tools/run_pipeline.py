@@ -245,6 +245,37 @@ def _status_drift(project: Path, root: Path, manifest: Mapping[str, Any], attemp
     return {"drift": _drift_report(project, manifest, result.get("changed") or [], closing, stops_on_drift(attempt.get("policy_profile")), bool(result.get("rules_changed")))}
 
 
+def _drift_code(root: Path, state: Mapping[str, Any], attempt_id: str, changed: Sequence[str]) -> str:
+    """The one code of a project that changed since the scan, by the files that changed: a file of the context is what ``prepare`` and ``submit`` refuse with, the CSV of an
+    import is theirs too; of any other file, the code of ``materialize``."""
+    from tools.cases_import import cases_path
+    from tools.model_records import read_context_selection
+
+    paths = {str(item).replace("\\", "/") for item in changed}
+    try:
+        digests = dict.fromkeys(str(event["artifact_digest"]) for event in state["events"] if event.get("attempt_id") == attempt_id and event["event_type"] == "CONTEXT_SELECTED")
+        if any(str(row["project_path"]).replace("\\", "/") in paths for digest in digests for row in read_context_selection(root, attempt_id, digest, live=False)["files"]):
+            return "CONTEXT_DRIFTED"
+        if (csv := cases_path(root)) and csv.replace("\\", "/") in paths:
+            return "IMPORT_CSV_CHANGED"
+    except (KeyError, OSError, TypeError, ValueError):  # what cannot be read is no file of the context to name: the code of the baseline
+        pass
+    return "BASELINE_DRIFT"
+
+
+def _drift_stop(project: Path, root: Path, abandon: str | None) -> None:
+    """``finish`` of an open run whose files changed since the scan: what it cannot do over that is said with the code and the words of ``status``, not as a step that is missing."""
+    if abandon is not None:
+        return
+    try:
+        status = _status_result(project, root.name)
+    except (HostStop, JournalRefusal, KeyError, OSError, TypeError, ValueError):
+        return
+    drift = status.get("drift") or {}
+    if status.get("state") == "drift" and drift.get("code") and not drift.get("rules_changed"):
+        raise HostStop(drift["code"], "файлы проекта изменились после scan, поэтому прогон не закрыт", drift["fix"], cause="open")
+
+
 @one_closure
 def cmd_scan(args: Any) -> int:
     """Scan, then ``run_id: <id>`` as the last line of the output."""
@@ -704,9 +735,11 @@ def cmd_finish(args: Any) -> int:
         except FinalizationError as error:
             code, fix = str(error).split(":", 1)[0], _exact_fix(error.fix, project, root, attempt_id)
             if code == "FINISH_FACT_UNDETERMINED":  # an abandon that is not needed and a lost receipt keep their own way out
+                _drift_stop(project, root, abandon)
                 fix = _review_step_fix(project, root, fix)
             raise HostStop(code, str(error), fix) from error
         except (KeyError, TypeError, ValueError) as error:  # a rework that does not read (its receipt is not the answer's): status would lead back here
+            _drift_stop(project, root, abandon)
             raise HostStop("FINISH_FACT_UNDETERMINED", f"закрыть доработку не удалось ({str(error).split(':', 1)[0][:80]})", _exact_fix(NEW_RUN_FIX, project, root, attempt_id)) from error
     if executed and attempt.get("state") != "TERMINAL":
         _refuse_unrecorded_drift(root, attempt_id)
@@ -716,6 +749,8 @@ def cmd_finish(args: Any) -> int:
         closed = (finalize_durable_execution_attempt(root, attempt_id) if executed
                   else finalize_durable_branch_attempt(root, attempt_id, abandon))
     except FinalizationError as error:
+        if not executed and str(error).startswith("FINISH_FACT_UNDETERMINED"):
+            _drift_stop(project, root, abandon)
         if not executed and str(error).startswith("FINISH_FACT_UNDETERMINED") and _before_canonical_review(root, attempt_id):
             _print(_closed_before_review(project, run["manifest"]))
             return 2
@@ -727,6 +762,8 @@ def cmd_finish(args: Any) -> int:
         raise HostStop(code, str(error), fix) from error
     except (KeyError, TypeError, ValueError, OSError) as error:
         if not executed or _execution_receipt_bound(root, attempt_id):  # a file of the run that no event binds is no receipt
+            if not executed:
+                _drift_stop(project, root, abandon)
             raise
         raise HostStop("FINISH_FACT_UNDETERMINED", f"the started execution has no receipt yet ({error})", _INTERRUPTED_FIX) from error
     result = closed["result"]
@@ -872,9 +909,14 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
     # drift of no file at all; the PROJECT_MOVED note says that the check is not made here
     drift = _status_drift(project, root, run["manifest"], attempt) if open_run else {}
     drift.update(_status_repair_files(project, root, state, attempt) if open_run else {})
-    result = _durable_status(project, root, stage="status", **drift)  # next_action: only mode B stops on a drift of its own; a cases-only run stops on a file of its context
+    if "drift" in drift and not drift["drift"].get("rules_changed"):  # of a run another version of the package froze nobody changed a file: no code of a changed file
+        drift["drift"]["code"] = _drift_code(root, state, str(attempt["attempt_id"]), drift["drift"]["changed"])
+    code = (drift.get("drift") or {}).get("code")
+    result = _durable_status(project, root, stage="status", **drift)  # next_action: mode B stops on any drift of its own, a cases-only run on a file of its context or on its CSV
     if result["state"] == "drift" and "drift" in result and not stops_on_drift(result.get("policy_profile")):
-        result["drift"] = _drift_report(project, run["manifest"], result["drift"]["changed"], stops="files", updated=bool(result["drift"].get("rules_changed")))
+        result["drift"] = {**_drift_report(project, run["manifest"], result["drift"]["changed"], stops="files", updated=bool(result["drift"].get("rules_changed"))), **({"code": code} if code else {})}
+    elif result["state"] != "drift" and "drift" in result:
+        result["drift"] = {key: value for key, value in result["drift"].items() if key != "code"}  # a note refuses nothing: no code
     if result["state"] == "closure" and result.get("recovery") and "drift" in result:  # the circle answers the drift with the closing: no second way out (a new scan ends the run) beside it
         result["drift"] = {"changed": result["drift"].get("changed", [])}
     if added := complement.of_run(root):  # «дополни набор»: who accepted what

@@ -15,6 +15,7 @@ from typing import Any, Literal, Mapping, Sequence
 
 from tools.canonical_document import CanonicalDocumentError, awaiting_rows, canonical_bytes, dispute_words, document_sha256, require_valid_canonical_document
 from tools.digests import json_digest
+from tools.model_records import ContextDrifted
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.output_guard import project_file, project_relative_text, run_output_directory
 from tools.collection_file import collection
@@ -276,6 +277,8 @@ def reviewer_package_binding(
     for item in contexts:
         try:
             readback = read_context_selection(Path(run_root), attempt_id, str(item.get("digest", "")))
+        except ContextDrifted:
+            raise  # a changed file is said so, not as an invalid receipt
         except ValueError:
             readback = None
         if schema_diagnostics(item, CONTEXT_RECEIPT_SCHEMA, ROOT) or item.get("digest") != _session_digest(item) or item.get("inventory_digest") != inventory["digest"] or readback != item:
@@ -1176,6 +1179,8 @@ def validate_reviewer_session(session: Mapping[str, Any], package_binding: Mappi
         try:
             from tools.pilot_state import read_context_selection
             readback = read_context_selection(Path(run_root), attempt_id, str(item.get("digest", "")))
+        except ContextDrifted:
+            raise
         except ValueError:
             readback = None
         if schema_diagnostics(item, CONTEXT_RECEIPT_SCHEMA, ROOT) or item.get("digest") != _session_digest(item) or item.get("inventory_digest") != package["inventory_digest"] or item.get("digest") in package["context_receipt_digests"] or readback != item:

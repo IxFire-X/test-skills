@@ -45,6 +45,7 @@ from tools.pilot_state import (  # the names of the journal these bodies read (�
     run_root_of as _run_root,
 )
 from tools.model_records import (  # the names of the records of a step these bodies read (П1 of the cut of v0.8)
+    ContextDrifted,
     context_selection_target as _context_selection_target,
     model_stage_artifact_bytes as _model_stage_artifact_bytes,
     model_stage_artifact_digest as _model_stage_artifact_digest,
@@ -1214,8 +1215,7 @@ def context_receipts(root: Path, attempt_id: str, state: Mapping[str, Any]) -> l
     try:
         return sorted((read_context_selection(root, attempt_id, digest) for digest in digests), key=lambda receipt: int(receipt["batch_index"]))
     except ValueError as error:  # the receipts are the attempt's: one that does not read back is a changed file of the context
-        raise ValueError("CONTEXT_DRIFTED: a context receipt of the attempt does not match the files of the context any more; fix: `run_pipeline status` shows "
-                         "drift.changed — restore those files, or start the run again with `scan --new-run`") from error
+        raise ContextDrifted() from error
 
 
 @closure_cached
@@ -1233,9 +1233,7 @@ def _check_plan_against(root: Path, attempt_id: str, item: Mapping[str, Any], st
                 selected = sorted({str(event["artifact_digest"]) for event in state["events"]
                                    if event.get("attempt_id") == attempt_id and event["event_type"] == "CONTEXT_SELECTED"})
                 if context in selected:  # the receipt is the attempt's, its bytes no longer match the project
-                    raise ValueError(f"CONTEXT_DRIFTED: the context receipt {context} of batch {row['batch_id']} is the attempt's, but the "
-                                     "files of the context changed after the scan; fix: `run_pipeline status` shows drift.changed — "
-                                     "restore those files, or start the run again with `scan --new-run`") from error
+                    raise ContextDrifted(f"файлы контекста пачки {row['batch_id']} изменились после scan") from error
                 raise ValueError(f"GENERATOR_INPUT_CONTEXT: batch {row['batch_id']} binds the context {context}, which "
                                  f"is not a context receipt of this attempt; the attempt has: {', '.join(selected) or 'none'}") from error
     # the plan reads a prefix, in batch_index order, of every context receipt of the attempt — a skipped

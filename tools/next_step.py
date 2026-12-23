@@ -66,6 +66,21 @@ def _as_status(run_root: Path, compare: bool = True) -> dict[str, Any]:
     return {**{key: found[key] for key in _KEYS if key in found}, **({"run_warnings": warnings} if warnings else {})}
 
 
+def drift_of(run_root: Path | None) -> dict[str, Any]:
+    """The ``drift`` of ``status`` where the files changed since the scan stop the run — compared in every mode, unlike the step it answers beside; ``{}`` else."""
+    if run_root is None:
+        return {}
+    try:
+        from tools.run_pipeline import status_result  # up the layers: the command ``status`` computes it
+
+        project, root = output_guard.existing_run(run_root)
+        with closure_cache():
+            found = status_result(project, root.name)
+    except Exception:  # noqa: BLE001  # whatever fails here, the refusal stays itself
+        return {}
+    return dict(found.get("drift") or {}) if found.get("state") == "drift" else {}
+
+
 def _joined(result: Mapping[str, Any], found: Mapping[str, Any]) -> dict[str, Any]:
     return {**result, **{key: value for key, value in found.items() if key not in result}}  # a step that already says who it waits for keeps its word
 

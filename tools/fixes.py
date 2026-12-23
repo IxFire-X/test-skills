@@ -54,6 +54,7 @@ FIXES: dict[str, str] = {
     "RECEIPT_FILE_UNBOUND": "файл квитанции лежит без событий журнала, а его байты не те, что публикуются: повтори команду с теми же входами, что дали "
                             "файл (она допишет события), иные входы — новый прогон (scan --new-run)",
     "BASELINE_UNBOUND": "baseline прогона не сходится с записью попытки (файл подменён или прогон повреждён): начни новый прогон тем же scan с --new-run",
+    "BASELINE_DRIFT": "файлы проекта изменились после scan: верните их к состоянию на момент scan или начните новый прогон тем же scan с --new-run",
     "REVIEW_CLOSED": "ревью закрыто (сессия прервана или завершена), вердикт в него не добавить; новое ревью — новый прогон (scan --new-run)",
     "REVIEW_CANARY_MISMATCH": "карта канареек или вид ревьюера не совпадают с квитанцией review-canaries журнала: ничего не правь руками; "
                               "вид и карту строит `tools.api prepare --stage tc-reviewer:canonical` (или `python -m tools.review_view --candidate`) — если файлы "
@@ -122,7 +123,7 @@ FIXES: dict[str, str] = {
     "ZEPHYR_CSV_NOT_CSV": "нужен экспорт тест-кейсов Zephyr Scale в CSV",
     "ZEPHYR_CSV_DELIMITER": "нужен CSV с разделителем «,» или «;» и колонками Zephyr (Name, …)",
     "IMPORT_NOT_CASES_RUN": "импорт — для прогона scan --cases; у этого прогона требования размечает модель",
-    "IMPORT_CSV_CHANGED": "CSV изменился после scan: повторите scan --cases --new-run",
+    "IMPORT_CSV_CHANGED": "CSV изменился после scan: верните его — прогон продолжится; или начните новый прогон: scan --cases --new-run",
     "IMPORT_REQUIREMENTS_INVALID": "требования собрал код пакета из CSV, а не модель — повтор их не исправит: это дефект пакета; "
                                    "покажи человеку это сообщение и сохрани папку прогона для разработчиков пакета",  # read_cases refuses every CSV that could fail it
     "ZEPHYR_CSV_PROFILE": "профиль CSV — zephyr-scale-step-row-24-v7 (по умолчанию: v6 и слово техники в Labels), zephyr-scale-step-row-24-v6 (текст человека и запрос HTTP-шага), "
@@ -684,10 +685,14 @@ WINDOW_REASONS: tuple[tuple[str, str | None, str | None], ...] = (
                     "назовите агенту один раздел документа."),
 )
 
+# the closing gate of ``materialize`` has closed the run: nothing put back reopens it (approved by the lead on 23.12)
+DRIFT_CLOSED_HUMAN = "Файлы проекта изменились после начала прогона, прогон закрыт. Начните новый."
+BASELINE_DRIFT_REASONS = (("closed", None, DRIFT_CLOSED_HUMAN), ("open", None, HUMAN["CONTEXT_DRIFTED"]))
+
 # the codes with several causes, each with the table of its causes: a refusal of an OpenSpec change, a refused CSV, a document the inventory leaves out, a step over the budget
 # (by its role), a review over the window (by its role)
 REASONS = {"OPENSPEC_SOURCE_CONFLICT": OPENSPEC_REASONS, "ZEPHYR_CSV_ROWS": CSV_REASONS, "TASK_DOC_OUTSIDE_CONTEXT": TASK_DOC_REASONS, "STEP_OVER_BUDGET": OVER_BUDGET_REASONS,
-           "STEP_OVER_WINDOW": WINDOW_REASONS}
+           "STEP_OVER_WINDOW": WINDOW_REASONS, "BASELINE_DRIFT": BASELINE_DRIFT_REASONS}
 
 
 def _reason(code: object, cause: str) -> tuple[str, str | None, str | None] | None:
@@ -702,6 +707,7 @@ CODE_ANSWER_FIX = ("ответ собрал код пакета из файло�
 CODE_ANSWER_HUMAN = ("Требования собрал код пакета, и они не прошли проверку формата — это ошибка пакета, а не модели. "
                      "Покажите это сообщение разработчикам пакета.")
 HUMAN["IMPORT_REQUIREMENTS_INVALID"] = CODE_ANSWER_HUMAN  # the requirements of an import are always the code's (cases_import.requirements_answer)
+HUMAN["IMPORT_CSV_CHANGED"] = HUMAN["CONTEXT_DRIFTED"]  # the CSV is a file of the project: put back, the run goes on
 
 
 # SCOPE_PENDING says the reason the run stands on: what the person is told by the reason of the stop (``scope_pause.REASONS``) and what the agent asks of them.  The words of a gap are those of the table
@@ -775,7 +781,7 @@ _FAMILY_CODES = {
         STEP_INPUT_UNRESOLVED AUTOMATION_RESPONSE_MISSING AUTOMATION_REVISION_INVALID EXEC_REPLACED EXECUTION_NOT_PREPARED INGEST_WITHOUT_MATERIALIZE
         INGEST_REASON_AFTER_RESULT INGEST_REASON_UNKNOWN INGEST_REASON_WITH_REPORTS MATERIALIZE_RESTORE_NOTHING ZEPHYR_EXPORT_NOT_CLOSED ASSEMBLE_ARGUMENTS
         SELECTION_DROP_BROKEN SELECTION_NOT_CLOSED TRIAGE_NOT_PREPARED TRIAGE_RUN_OPEN""",
-    "ASK_HUMAN": """RUN_WRITE_FAILED CHECK_ANSWER_LINKED INDEPENDENCE_UNVERIFIED CONTEXT_DRIFTED PROJECT_PATH_TOO_LONG REVIEWER_EVIDENCE_CHANGED FRESH_CONTEXT_REQUIRED REVIEW_CODEWORD_NAMED SCOPE_PENDING SCOPE_EMPTY SCOPE_REASON_REQUIRED SCAN_RUN_IN_PROGRESS
+    "ASK_HUMAN": """RUN_WRITE_FAILED CHECK_ANSWER_LINKED INDEPENDENCE_UNVERIFIED CONTEXT_DRIFTED BASELINE_DRIFT IMPORT_CSV_CHANGED PROJECT_PATH_TOO_LONG REVIEWER_EVIDENCE_CHANGED FRESH_CONTEXT_REQUIRED REVIEW_CODEWORD_NAMED SCOPE_PENDING SCOPE_EMPTY SCOPE_REASON_REQUIRED SCAN_RUN_IN_PROGRESS
         OPENSPEC_SOURCE_CONFLICT NEED_DOCS_LIMIT SNAPSHOT_DOCS DOCS_ENCODING DOCS_ZEPHYR_CSV TASK_DOC_OUTSIDE_CONTEXT CASES_CSV_NOT_IN_INVENTORY SKILLSRC_NOT_IN_INVENTORY NO_SUPPORTED_MODULE TASK_DOC_SECTION_CONFLICT
         TASK_DOC_SECTION_MISSING CONTEXT_ALL_SKIPPED CONTEXT_EXCLUDE_TASK_DOCUMENT CONTEXT_FILE_TOO_LARGE CONTEXT_ROOT_INVALID CONTEXT_TASK_DOCUMENT_TOO_LARGE
         GENERATOR_CONTEXT_NOT_IMPLEMENTED PROJECT_NOT_FOUND MODULE_UNKNOWN NO_BUILD_MODULE NO_AUTOTEST_LANGUAGE SOURCE_TARGET_INVALID SKILLSRC_UNREADABLE INVENTORY_INVALID DOCS_REQUIRED MODULE_REQUIRED MODULE_ROOT_INVALID
@@ -797,7 +803,7 @@ _FAMILY_CODES = {
     "STOP_NEW_RUN": """RUN_LEFT CHECK_ANSWER_UNBOUND RUN_CHECKED RUN_FORMAT_OLD JOURNAL_CORRUPT BASELINE_UNBOUND REVIEW_CLOSED REVIEW_UNUSABLE REVIEWER_VERDICT_INVALID
         REVIEW_CANARY_MISMATCH CONTEXT_MARKER_MERGE_INVALID CONTEXT_MARKER_PARTS_REGROUPED CONTEXT_MARKER_REQUIREMENTS_CHANGED PROJECT_MOVED
         STAGE_INBOX_UNSAFE STAGE_NO_PLAN SCOPE_DECISION_INVALID SCOPE_DECISION_MISMATCH SCOPE_MARKER_UNREADABLE SCOPE_PLAN_UNREADABLE
-        MODEL_STAGE_RETRY_EXHAUSTED PLAN_REVIEW_TOO_LARGE STEP_OVER_WINDOW IMPORT_CSV_CHANGED IMPORT_REQUIREMENTS_INVALID EVIDENCE_UNVERIFIED INGEST_REPORT_CHANGED
+        MODEL_STAGE_RETRY_EXHAUSTED PLAN_REVIEW_TOO_LARGE STEP_OVER_WINDOW IMPORT_REQUIREMENTS_INVALID EVIDENCE_UNVERIFIED INGEST_REPORT_CHANGED
         PACK_INCOMPLETE MODE_B_NOT_IN_PACKAGE""",
 }
 FAMILY: dict[str, str] = {code: family for family, codes in _FAMILY_CODES.items() for code in codes.split()}

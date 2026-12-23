@@ -18,7 +18,7 @@ from typing import Any, Iterator, Mapping, Sequence
 
 from tools.confined_output import OutputConfinementError, read_confined_bytes
 from tools.digests import digest_bytes
-from tools.project_inventory import ContextSelectionError, validate_context_receipt_binding
+from tools.project_inventory import ContextFilesDrifted, ContextSelectionError, validate_context_receipt_binding
 from tools.run_journal import REPAIR_GENERATOR, REPAIR_REVIEWER  # the two model stages after the result: their names are the journal's
 from tools.run_store import AS_RECORDED as _AS_RECORDED, read_mode
 from tools.schema_validation import StrictJsonError, loads_json_strict, schema_diagnostics
@@ -44,6 +44,17 @@ from tools.pilot_state import (  # the names of the journal these bodies read (�
     run_root_of as _run_root,
     validate_schema as _validate_schema,
 )
+
+
+class ContextDrifted(ValueError):
+    """A file of the context is no longer the one the scan froze.  The words with the ready command are those of ``status``
+    (``run_pipeline._drift_report``), and the refusal of a command takes them from there; these are of a reader that has no run to compare."""
+
+    code = "CONTEXT_DRIFTED"
+
+    def __init__(self, what: str = "файлы контекста изменились после scan") -> None:
+        super().__init__(f"{self.code}: {what}; fix: верните их к состоянию на момент scan — прогон продолжится; "
+                         "или начните новый прогон: повторите scan --new-run с теми же флагами")
 
 
 def _context_selection_target(root: Path, attempt_id: str, receipt_digest: str) -> Path:
@@ -330,6 +341,8 @@ def _validate_model_request_predecessors(
 def _is_context_selection(root: Path, attempt_id: str, digest: str) -> bool:
     try:
         read_context_selection(root, attempt_id, digest)
+    except ContextDrifted:
+        raise  # a changed file is said so, not as a fragment that does not match its request
     except (ValueError, OSError):
         return False
     return True
@@ -621,6 +634,8 @@ def _read_context_selection_checked(run_root: Path, attempt_id: str, receipt_dig
             body = json.dumps({key: value for key, value in receipt.items() if key != "digest"}, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")  # as the scan sealed it
             if receipt.get("digest") != "sha256:" + hashlib.sha256(body).hexdigest() or receipt.get("inventory_digest") != inventory.get("digest"):
                 raise ContextSelectionError("context receipt digest or inventory binding is invalid")
+    except ContextFilesDrifted as error:  # not a damaged receipt: the project moved under it
+        raise ContextDrifted() from error
     except (OSError, UnicodeDecodeError, StrictJsonError, ContextSelectionError, OutputConfinementError) as error:
         raise ValueError("invalid context selection readback") from error
     state = derive_state(root)
