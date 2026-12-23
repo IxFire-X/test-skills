@@ -67,7 +67,7 @@ def _refused_review(tmp_path: Path, times: int = 1) -> dict:
 
 
 @pytest.mark.slow
-def test_finish_during_a_review_that_can_still_answer_names_the_retry_and_no_abort(tmp_path: Path) -> None:
+def test_finish_in_open_review_names_the_retry(tmp_path: Path) -> None:
     run = _refused_review(tmp_path)
 
     code, refused = _finish(run)
@@ -86,7 +86,7 @@ def test_finish_during_a_review_that_can_still_answer_names_the_retry_and_no_abo
 
 
 @pytest.mark.slow
-def test_finish_where_status_cannot_be_read_still_names_no_abort(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_finish_without_status_names_no_abort(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run = _refused_review(tmp_path)
 
     def unreadable(*_args: object, **_kwargs: object) -> dict:
@@ -101,7 +101,7 @@ def test_finish_where_status_cannot_be_read_still_names_no_abort(tmp_path: Path,
 
 
 @pytest.mark.slow
-def test_finish_after_the_retry_of_the_review_is_spent_names_the_one_abort(tmp_path: Path) -> None:
+def test_finish_after_spent_retry_names_the_abort(tmp_path: Path) -> None:
     run = _refused_review(tmp_path, times=2)
 
     code, refused = _finish(run)
@@ -116,7 +116,7 @@ def test_finish_after_the_retry_of_the_review_is_spent_names_the_one_abort(tmp_p
 
 
 @pytest.mark.slow
-def test_finish_during_the_review_of_a_rework_of_a_build_run_names_the_next_step_and_no_abort(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_finish_in_rework_review_names_no_abort(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     _fixture_run(monkeypatch)
     run = _reviewed(tmp_path, monkeypatch, answered=capsys)[0]
     assert _api("prepare", run["run_root"], "tc-reviewer:rework-1", "--invocation-id", "reviewer-2", "--fresh-context", "yes")[0] == 0
@@ -129,7 +129,7 @@ def test_finish_during_the_review_of_a_rework_of_a_build_run_names_the_next_step
 
 
 @pytest.mark.slow
-def test_an_abandon_of_a_cases_only_run_in_the_second_review_is_told_to_finish_without_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_needless_abandon_keeps_its_advice(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     run = _reviewed(tmp_path, monkeypatch, answered=capsys)[0]
     assert _api("prepare", run["run_root"], "tc-reviewer:rework-1", "--invocation-id", "reviewer-2", "--fresh-context", "yes")[0] == 0
     finish = ("finish", "--project", run["project"], "--run", run["run_root"].name)
@@ -144,7 +144,7 @@ def test_an_abandon_of_a_cases_only_run_in_the_second_review_is_told_to_finish_w
 
 
 @pytest.mark.slow
-def test_finish_after_materialize_sends_to_the_build_and_ingest_not_to_materialize_again(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_finish_after_materialize_leads_to_ingest(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     project, run_root, _attempt_id = _build_project(tmp_path)
     printed = _materialize(project, run_root, capsys)
 
@@ -166,7 +166,7 @@ def _api(command: str, root: Path, stage: str, *flags: str) -> tuple[int, dict]:
 
 
 @pytest.mark.slow
-def test_a_second_decision_about_the_scope_does_not_end_the_run(tmp_path: Path) -> None:
+def test_second_scope_decision_keeps_the_run(tmp_path: Path) -> None:
     root, _attempt_id, _baseline, _receipts = paused_run(tmp_path)
     ids = sorted(set(re.findall(r"SREQ-[A-Za-z0-9._-]+", json.dumps(_api("prepare", root, "scope")[1], ensure_ascii=False))))
     write_slot(root, "scope", {"decision": "continue"})
@@ -182,7 +182,7 @@ def test_a_second_decision_about_the_scope_does_not_end_the_run(tmp_path: Path) 
 
 
 @pytest.mark.slow
-def test_an_unknown_step_is_named_no_other_than_the_one_next_runs(tmp_path: Path) -> None:
+def test_unknown_step_names_no_other_than_next(tmp_path: Path) -> None:
     run = generator_run(tmp_path)
 
     code, refused = _api("prepare", run["root"], "context-marker:nothing")
@@ -194,7 +194,7 @@ def test_an_unknown_step_is_named_no_other_than_the_one_next_runs(tmp_path: Path
 
 
 @pytest.mark.slow
-def test_a_left_run_names_the_scan_that_starts_anew(tmp_path: Path) -> None:
+def test_left_run_names_the_new_scan(tmp_path: Path) -> None:
     project = python_project(tmp_path, runtime=False)
     code, scanned = _cli(run_pipeline, "scan", "--project", project, "--profile", "cases-only-v1", "--module", "services/api", "--docs", "services/api/docs/feature.md")
     assert code == 0 and scanned.get("state") == "marker", scanned
@@ -211,7 +211,7 @@ def test_a_left_run_names_the_scan_that_starts_anew(tmp_path: Path) -> None:
 
 
 @pytest.mark.slow
-def test_a_review_under_the_label_of_the_writer_opens_under_another(tmp_path: Path) -> None:
+def test_reviewer_label_of_writer_takes_another(tmp_path: Path) -> None:
     run = generator_run(tmp_path)
     for stage, value in zip(run["stages"], run["values"]):
         assert _api("prepare", run["root"], stage, "--model-id", "m-1", "--invocation-id", "gen-1")[0] == 0
@@ -237,7 +237,7 @@ def _again(run_root: Path, stage: str, value: object) -> tuple[int, dict]:
 
 
 @pytest.mark.slow
-def test_a_fragment_with_a_broken_rule_is_mended_by_its_diagnostics(tmp_path: Path) -> None:
+def test_broken_batch_rule_is_mended(tmp_path: Path) -> None:
     run = generator_run(tmp_path)
     stage, value = run["stages"][0], {key: item for key, item in run["values"][0].items() if key != "digest"}
     assert _api("prepare", run["root"], stage)[0] == 0
@@ -254,7 +254,7 @@ def test_a_fragment_with_a_broken_rule_is_mended_by_its_diagnostics(tmp_path: Pa
 
 
 @pytest.mark.slow
-def test_a_file_of_the_run_in_the_evidence_of_the_reviewer_is_left_out(tmp_path: Path) -> None:
+def test_run_file_leaves_the_evidence(tmp_path: Path) -> None:
     run = generated_run(tmp_path)
     assert open_review(run, "--model-id", "model-v1")[0] == 0
     candidate_file(run)
@@ -270,7 +270,7 @@ def test_a_file_of_the_run_in_the_evidence_of_the_reviewer_is_left_out(tmp_path:
 
 
 @pytest.mark.slow
-def test_a_file_of_the_package_in_the_evidence_of_the_reviewer_is_left_out(tmp_path: Path) -> None:
+def test_package_file_leaves_the_evidence(tmp_path: Path) -> None:
     run = generated_run(tmp_path)
     assert open_review(run, "--model-id", "model-v1")[0] == 0
     candidate_file(run)
@@ -286,7 +286,7 @@ def test_a_file_of_the_package_in_the_evidence_of_the_reviewer_is_left_out(tmp_p
 
 
 @pytest.mark.slow
-def test_a_rework_of_a_wrong_shape_is_mended_and_given_once_more(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_broken_rework_is_given_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     run, root = _prepared_rework(tmp_path, monkeypatch, capsys)
     good = _reworked(run)
     steps = good["test_cases"][0]["steps"]
@@ -300,7 +300,7 @@ def test_a_rework_of_a_wrong_shape_is_mended_and_given_once_more(tmp_path: Path,
 
 
 @pytest.mark.slow
-def test_reports_of_other_tests_go_after_the_whole_command_of_materialize(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_wrong_reports_go_after_the_full_command(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     project, run_root, _attempt_id = _build_project(tmp_path)
     printed = _materialize(project, run_root, capsys)
     report = project / REPORT
@@ -318,7 +318,7 @@ def test_reports_of_other_tests_go_after_the_whole_command_of_materialize(tmp_pa
 
 
 @pytest.mark.slow
-def test_a_close_cut_in_ingest_is_done_by_ingest_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_cut_close_is_done_by_ingest_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     from tools import finalize_attempt
 
     project, run_root, _attempt_id = _build_project(tmp_path)
@@ -340,7 +340,7 @@ def test_a_close_cut_in_ingest_is_done_by_ingest_again(tmp_path: Path, monkeypat
 
 
 @pytest.mark.slow
-def test_a_project_changed_after_scan_closes_the_run_and_a_new_one_is_not_blocked(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_drift_at_materialize_closes_the_run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     project, run_root, _attempt_id = _build_project(tmp_path)
     source = next(path for path in sorted(project.rglob("*.py")) if ".pilot-runs" not in path.parts and ".venv" not in path.parts)
     before = source.read_bytes()
@@ -357,7 +357,7 @@ def test_a_project_changed_after_scan_closes_the_run_and_a_new_one_is_not_blocke
 
 
 @pytest.mark.slow
-def test_a_document_with_a_secret_word_in_its_name_is_taken_under_another(tmp_path: Path) -> None:
+def test_secret_name_of_document_is_mended(tmp_path: Path) -> None:
     project = python_project(tmp_path, runtime=False)
     document = project / "services" / "api" / "docs" / "feature.md"
     named = document.rename(document.with_name("token.md"))
