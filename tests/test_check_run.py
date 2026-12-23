@@ -9,7 +9,7 @@ import pytest
 from tests.helpers_project import CSV, csv_project, csv_row
 from tests.helpers_run import durable_status, marker_answer, new_run, stage_call, step_events, write_slot
 from tests.test_release_ways_out import _main
-from tools import context_marker_parts, pilot_state, run_pipeline, stage_steps
+from tools import context_marker_parts, pilot_state, run_pipeline, stage_steps, step_size
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
 
 SPEC = "# Склейка\n\nФункция combine соединяет значения через двоеточие.\n"
@@ -251,3 +251,19 @@ def test_a_changed_csv_names_the_scan_of_this_check(tmp_path: Path, monkeypatch:
     code, refused = stage_call(capsys, "prepare", root, "check:cases")
     assert (code, refused["code"]) == (2, "IMPORT_CSV_CHANGED"), refused
     assert "--check cases" in refused["fix"] and "--new-run" in refused["fix"], refused["fix"]
+
+
+def test_a_check_larger_than_the_window_is_warned_before_the_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(step_size, "DEFAULT_WINDOW", 100)  # the window the scan freezes: nothing of a check fits it
+    root = _checked(tmp_path, monkeypatch)
+    code, told = stage_call(capsys, "prepare", root, "check:cases")
+    budget = told["result"]["budget"]
+    assert code == 0 and not budget["fits"] and "окно модели" in budget["human"] and told["result"]["for_human"] == budget["human"], told
+
+
+def test_the_size_of_a_check_is_measured_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _checked(tmp_path, monkeypatch)
+    told = [stage_call(capsys, "prepare", root, "check:cases")[1]["result"] for _ in range(2)][-1]
+    assert told["budget"]["fits"] and "for_human" not in told, told
+    rows = [json.loads(line) for line in (root / "step-sizes.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [row["step"] for row in rows] == ["check:cases"] and rows[0]["bytes"] == told["budget"]["bytes"] > 0, rows
