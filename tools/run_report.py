@@ -2133,6 +2133,9 @@ def _scope_headline(report: Mapping[str, Any]) -> list[str]:
         found = part if name in scope["part"] and name not in scope["without"] else whole
         if name not in found:
             found.append(name)
+    listed = {name for whole, part in groups.values() for name in (*whole, *part)}
+    if rest := [name for name in scope["without"] if name not in listed]:  # neither asked about nor left out by the marker or the human: the review took its cases
+        groups["кейсы не прошли ревью"] = (rest, [])
     said = "; ".join(f"{_names_said(whole, part, words.startswith(('ждёт', 'ждут')))} — {words}" for words, (whole, part) in groups.items())
     return [f"Кейсы есть у {scope['requirements'] - len(scope['without'])} из {scope['requirements']} требований документа. Без кейса: {said}.", *_dispute_lines(report), ""]
 

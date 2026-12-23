@@ -51,6 +51,12 @@ def test_the_scope_line_says_a_requirement_the_human_left_out_with_the_words_of_
     assert "№ 3 — исключено по решению человека: не наше." in run_report._scope_headline(report)[0]
 
 
+def test_the_requirements_whose_cases_the_review_took_are_named_apart_from_the_ones_asked_about() -> None:
+    scope = {"requirements": 24, "without": ["E03", "E04", "E05"], "part": []}
+    report = {"acceptance": {"awaiting": [{"source": "SREQ-2"}]}, "page": {"facts": {"summary": {"scope": scope}, "said": {"SREQ-": {"SREQ-2": "E03"}}}}}
+    assert run_report._scope_headline(report) == ["Кейсы есть у 21 из 24 требований документа. Без кейса: E03 — ждёт ответа аналитика; E04, E05 — кейсы не прошли ревью.", ""]
+
+
 def test_a_report_without_a_page_counts_the_records_of_the_marker_and_says_so() -> None:
     report = {"counts": {"requirements": 20}, "unconfirmed": {"without_case": ["SREQ-0020"], "cut_marks": {"SREQ-0020": "TBD"}}}
     assert run_report._scope_headline(report) == ["Охват 19 из 20 записей разметки: SREQ-0020 вынесено — в тексте «TBD».", ""]
