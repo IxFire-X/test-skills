@@ -279,10 +279,11 @@ def test_pack_updated_is_one_text_with_fingerprints_apart(tmp_path: Path, monkey
 
 
 def test_a_section_document_edit_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A file named by a section (``--docs file#Section``) is no document of the task: the model reads only the section, so an edit anywhere in the file keeps a carry."""
+    """A file named by a section (``--docs file#Section``) is no document of the task: an edit of it outside the section keeps a carry out."""
     project = python_project(tmp_path, runtime=False)
     seen = []
-    for text in ("# Раздел\n\nПользователь видит список.\n", "# Раздел\n\nПользователь видит список и пустое состояние.\n"):
+    for other in ("Отчёт строится раз в день.", "Отчёт строится раз в неделю."):
+        text = f"# Раздел\n\nПользователь видит список.\n\n# Прочее\n\n{other}\n"
         write(project, DOCS, text)
         code, scanned = scan_nested(project, monkeypatch, docs=[f"{DOCS}#Раздел"], new_run=bool(seen))
         assert code == 0, scanned

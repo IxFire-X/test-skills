@@ -59,12 +59,15 @@ def _lines(*changed: int) -> list[str]:
     return [f"REQ-{number} " + ("Пользователь видит пустой список. " if number in changed else "Пользователь видит список значений. ") * 60 for number in (1, 2, 3)]
 
 
-def _repeat(pack: Path, source: dict, lines: list[str], *, title: str = "Требования", warnings: tuple[str, ...] = (), tail: str = "") -> tuple[Path, str]:
+def _repeat(pack: Path, source: dict, lines: list[str], *, title: str = "Требования", warnings: tuple[str, ...] = (), tail: str = "",
+            spec: str = DOCUMENT, said: list[dict] | None = None) -> tuple[Path, str]:
     """The document of the project of ``source`` says ``title`` and ``lines`` now (``tail``: blank lines, no part of any requirement); a new scan and its
     marker, one requirement a line: the new run waits for its plan."""
     (source["project"] / DOCUMENT).write_text(f"# {title}\n\n" + "\n".join(lines) + "\n" + tail, encoding="utf-8")
-    code, scanned = flows._scan(pack, "--project", str(source["project"]), "--docs", DOCUMENT, "--profile", "cases-only-v1", "--module", "python-pytest", "--new-run")
+    code, scanned = flows._scan(pack, "--project", str(source["project"]), "--docs", spec, "--profile", "cases-only-v1", "--module", "python-pytest", "--new-run")
     assert code == 0, scanned
+    if said is not None:
+        said.append(scanned)  # the answer of the scan, for a test of its words
     root = Path(scanned["run_root"])
     code, prepared = flows._api(pack, "prepare", "--run-root", str(root), "--stage", "context-marker:baseline", "--model-id", "model-context")
     assert code == 0, prepared

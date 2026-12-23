@@ -106,7 +106,8 @@ def _skillsrc(project: Path, window: int | None) -> None:
     }, ensure_ascii=False), encoding="utf-8")
 
 
-def _front(pack: Path, tmp_path: Path, profile: str, *, requirements: int = 1, gap: bool = False) -> dict:
+def _front(pack: Path, tmp_path: Path, profile: str, *, requirements: int = 1, gap: bool = False, heading: str = "# Требования", tail: str = "",
+           spec: str = "docs/requirements.md") -> dict:
     """The path of a delivery up to the answers of the generator, by the commands of the profile copy ``pack`` alone.
 
     A project of the fixtures, a requirements document of ``requirements`` long lines (the plan splits the batches by the size of the
@@ -121,12 +122,12 @@ def _front(pack: Path, tmp_path: Path, profile: str, *, requirements: int = 1, g
     shutil.copytree(ROOT / "tests" / "fixtures" / "projects" / "python-pytest", project)
     (project / "docs").mkdir()
     lines = [f"REQ-{number} " + "Пользователь видит список значений. " * 60 for number in range(1, requirements + 1)]
-    (project / "docs" / "requirements.md").write_text("# Требования\n\n" + "\n".join(lines) + "\n", encoding="utf-8")
+    (project / "docs" / "requirements.md").write_text(f"{heading}\n\n" + "\n".join(lines) + "\n" + tail, encoding="utf-8")
     _skillsrc(project, 200_000 if requirements > 1 else None)
     if profile == "local-pilot-v1":
         _module_python(project)
     before = _tree(pack), _tree(project)
-    scope = ("--project", str(project), "--docs", "docs/requirements.md", "--profile", profile)
+    scope = ("--project", str(project), "--docs", spec, "--profile", profile)
     code, ready = _cli(pack, "tools.ready", *scope)
     assert code == 0 and ready["status"] == "READY", [row for row in ready["checks"] if row["level"] == "STOP"]
     code, scanned = _scan(pack, *scope, "--module", "python-pytest")
