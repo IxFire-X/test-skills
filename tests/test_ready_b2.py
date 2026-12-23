@@ -63,9 +63,9 @@ def test_ready_target_previews_the_narrowed_context(tmp_path: Path) -> None:
     project = _project(tmp_path)
     _write(project, f"{MODULE}/src/other/Big.java", "class Big {\n" + "  int a = 1;\n" * (BIG // 13 + 1) + "}\n")
     wide = check(project, [DOCS], profile="cases-only-v1")
-    assert [row["id"] for row in wide["checks"] if row["level"] == "STOP"] == ["context:too-large"]
+    assert [row["id"] for row in wide["checks"] if row["id"].startswith("context:") and row["level"] != "OK"] == ["context:large"]
     narrow = check(project, [DOCS], profile="cases-only-v1", target="src/app.py")
-    assert not [row for row in narrow["checks"] if row["level"] == "STOP"], narrow["checks"]
+    assert not [row for row in narrow["checks"] if row["level"] == "STOP" or row["id"] == "context:large"], narrow["checks"]
     completed = run_cli("tools.ready", "--project", project, "--docs", DOCS, "--profile", "cases-only-v1", "--target", "src/app.py")
     assert completed.returncode == 0 and json.loads(completed.stdout)["status"] == "READY", completed.stderr[-2000:]
 
