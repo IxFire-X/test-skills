@@ -116,6 +116,23 @@ def test_a_long_value_is_cut_and_the_rest_of_a_long_addition_is_counted() -> Non
     assert "я" * 200 + "…" in cell and "я" * 201 not in cell and "… ещё " in cell and len(cell) - len(LINE) - 1 <= 1000, len(cell)
 
 
+def _nested(levels: int, leaf: str) -> dict[str, Any]:
+    value: Any = leaf
+    for _level in range(levels):
+        value = {"k": value}
+    return {"spec": value}
+
+
+def test_five_levels_under_a_value_are_opened_the_sixth_is_counted() -> None:
+    assert _cell(_document(("deep", _nested(5, "pong-7")))) == LINE + ' Данные подготовки: k: "pong-7".'
+    assert _cell(_document(("deep", _nested(6, "pong-7")), ("login", "bob7"))) == LINE + ' Данные подготовки: login: "bob7" … ещё 1 значение.'
+
+
+def test_an_item_with_nothing_but_what_is_cut_gets_no_group_of_its_own() -> None:
+    cell = _cell(_document(("items", [{"name": "shop", "more": _nested(5, "pong-7")}, {"name": "desk", "size": 3}])))
+    assert cell == LINE + ' Данные подготовки: items: (name: "desk", size: 3) … ещё 1 значение.', cell
+
+
 def test_a_value_nested_without_end_is_counted_not_opened() -> None:
     value: Any = "x"
     for _level in range(3000):
