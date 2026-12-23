@@ -52,7 +52,7 @@ No report — `UNKNOWN`; a timeout of an exact test by the framework's report �
 
 `ingest` goes through the closing itself; a repeated call returns the same outcome. `finish` at the wrong time — `FINISH_FACT_UNDETERMINED` with what is missing: do that step. The automation chain does not go on — `finish --abandon <code>` from `fix`. An outcome with `FINALIZATION_INVALID` — the run is closed invalid, `accepted=false`: pass it as is, do not repeat `finish`, do not edit files.
 After a run by reports `ingest` prints `for_human` (the numbers of the reports and the failed methods): pass it to the human as is.
-`ingest` may answer `finalization: open` with `repair`: show `repair.text` as is, wait for the human's word, then do what `repair.how` says.
+`ingest` may answer `finalization: open` with `repair`: show `repair.text` as is, wait for the human's word, then do what `repair.how` says. The human puts the change into the tests: you do not apply it, neither when asked «примените» nor after the attempt is closed.
 `ingest` may also print `flaky_note` (tests that failed and passed on a rerun: the run has no result) and `stand_fail_note` (no test passed and the set-up of the tests broke the same way at a stand: the address or the access first, then the answer of the application): pass them to the human as they are. `failure_classes` is for the report.
 Partial automation (cases with canon blockers are manual): `ingest` prints `automation_split` — pass the human its `summary` as is; the outcome is `PARTIAL`/`AUTOMATION_PARTIAL`, `accepted=false`.
 
