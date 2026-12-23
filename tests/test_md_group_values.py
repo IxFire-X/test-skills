@@ -11,7 +11,7 @@ from tools.case_projections import _render_html_preview_validated, _render_markd
 PROFILE = "zephyr-scale-step-row-24-v7"
 
 
-def _document(*, precondition: tuple[str, str] | None = None) -> dict:
+def _document() -> dict:
     """The first example case twice: the same texts, the literal of the path differs; the design names the two values only by their classes."""
     document = json.loads(EXAMPLE.read_text(encoding="utf-8"))
     document["schema_version"] = "1.1.0"
@@ -42,9 +42,6 @@ def _document(*, precondition: tuple[str, str] | None = None) -> dict:
     for case, kind in ((first, "C-zero"), (second, "C-neg")):
         case["param_group"] = "PG-owner"
         case["design_refs"] = [{"parameter": "P-owner", "class": kind}]
-    if precondition:
-        first["preconditions"] = [precondition[0], *first["preconditions"]]
-        second["preconditions"] = [precondition[1], *second["preconditions"]]
     document["test_cases"] = [first, second, *document["test_cases"][1:]]
     for order, case in enumerate(document["test_cases"], 1):
         case["display_order"] = order
@@ -65,11 +62,6 @@ def test_the_table_gives_the_values_the_variants_send_not_the_names_of_the_desig
     case = _case(_document())
     rows = variant_rows(case)
     assert [row.split("|")[2].strip() for row in rows] == ["0", "-1"] and "C-zero" not in case, rows
-
-
-def test_a_precondition_that_differs_has_its_slot_and_its_value_in_the_table() -> None:
-    case = _case(_document(precondition=("Есть владелец 0.", "Есть владелец -1.")))
-    assert "Есть владелец <номер владельца>." in case and "Есть владелец 0." not in case, case
 
 
 def test_the_page_of_the_set_is_as_before() -> None:

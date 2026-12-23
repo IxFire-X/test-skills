@@ -151,7 +151,7 @@ def test_every_form_of_the_table_meets_its_rule() -> None:
 README_WORDS = {"scan", "SECRET_SUSPECTED", ".yml", ".properties", ".md", ".txt", ".bru", ".http", "password", "secret", "token", "pass",
                 "passphrase", "!", "?", "->", "→", "api_key", "access_token", "auth_token", ";", ",", "'", ":", ":+", "://", "--cases",
                 "scan --reference", "--reference", "style.samples", "ready", "curl", "-u", "projection.zephyr.template", "Qwerty123!",
-                "getConnection", "Dockerfile", "build.gradle", "X-Api-Key", "Cookie", "Map<String, String>", ":="}
+                "getConnection", "Dockerfile", "X-Api-Key", "Cookie", "Map<String, String>", ":="}
 README_LINES = {"userPassword: …": f"userPassword: {P}", 'password = "…"': f'password = "{P}"',
                 'val password: String = "…"': f'val password: String = "{P}"', 'const password: string = "…"': f'const password: string = "{P}"',
                 'password := "…"': f'password := "{P}"', 'var password string = "…"': f'var password string = "{P}"',

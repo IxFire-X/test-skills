@@ -327,8 +327,8 @@ def _read_alike(cases: list[dict[str, Any]]) -> bool:
 
 
 def _md_group(view: dict[str, Any], group: dict[str, Any], rows: list[dict[str, str]]) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, str]]]:
-    """A group for the ``.md`` alone (the ``.html`` and the CSV keep their bytes: the receipt of the set holds them): a precondition that differs and a literal of an input that differs have their slot too —
-    the texts do not always tell the variants apart —, and the table gives the values they send, not the names the design calls them by (№ 155)."""
+    """A group for the ``.md`` alone (the ``.html`` and the CSV keep their bytes: the receipt of the set holds them): a literal of an input that differs has its slot too — the texts do not
+    always tell the variants apart —, and the table gives the values they send, not the names the design calls them by (№ 155)."""
     cases = group["cases"]
     view = json.loads(json.dumps(view))
     name = "<" + group["parameter"]["name"].replace("\n", " ") + ">"
@@ -337,10 +337,6 @@ def _md_group(view: dict[str, Any], group: dict[str, Any], rows: list[dict[str, 
         for key in ("action", "test_data"):
             add_middles(found, template_texts([case["steps"][index][key] for case in cases])[1])
     told = any(found)  # the texts give the values themselves: the table of ``_group_view`` holds them, nothing is said twice
-    if len({len(case["preconditions"]) for case in cases}) == 1:
-        for index in range(len(view["preconditions"])):
-            view["preconditions"][index], middles = template_texts([case["preconditions"][index] for case in cases])
-            add_middles(found, middles)
     places: dict[tuple[int, str], int] = {}
     for index, step in enumerate(view["steps"]):
         for position, item in enumerate(step["inputs"]):

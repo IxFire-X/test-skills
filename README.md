@@ -61,7 +61,7 @@
 
 Пакет страхует от случайно оставленного пароля. Он ищет обычную запись «ключ — значение»: `password: P@ssw0rd!2024`,
 `пароль = "S3cretPass99"`, `userPassword: …`. В исходном коде он читает и строку с типом между именем и значением: Kotlin `val password: String = "…"`, TypeScript `const password: string = "…"`, Go `password := "…"`, `var password string = "…"`; значение — в кавычках, от 8 знаков.
-Читает он и пароль в вызове (`setPassword("…")`, `map.put("password", "…")`, `getConnection`), в `Dockerfile`, `build.gradle` и SQL, а в коде
+Читает он и пароль в вызове (`setPassword("…")`, `map.put("password", "…")`, `getConnection`), в `Dockerfile`, файле сборки и SQL, а в коде
 и настройках — ещё токен в заголовке запроса: `Authorization: Bearer …`, `X-Api-Key`, `Cookie`.
 
 - **Файл проекта** с такой строкой пакет не читает и модели не отдаёт; в ответе `scan` он стоит среди исключённых с причиной

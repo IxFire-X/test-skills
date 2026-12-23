@@ -10,7 +10,6 @@ from tests.test_f1 import _opened
 from tests.test_stage_steps import _junction
 from tools import pilot_state
 from tools.project_inventory import (
-    ContextSelectionError,
     InventoryError,
     _canonical_bytes,
     build_exclusion_receipt,
@@ -225,9 +224,9 @@ def test_a_failed_write_of_a_context_receipt_leaves_no_receipt_and_the_repeat_go
         real(descriptor)
 
     monkeypatch.setattr(os, "fsync", fsync_that_fails_once)
-    with pytest.raises(ContextSelectionError):
+    with pytest.raises(OSError) as refused:
         freeze_context_receipt(tmp_path, tmp_path / "run", target, receipt)
-    assert not target.exists()
+    assert refused.value.code == "RUN_WRITE_FAILED" and not target.exists()
     assert freeze_context_receipt(tmp_path, tmp_path / "run", target, receipt) == receipt
 
 
