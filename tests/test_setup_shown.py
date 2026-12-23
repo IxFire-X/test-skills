@@ -1,0 +1,207 @@
+"""v0.11 В11, Ш6: the literals of a case's setup that its words do not say follow the precondition they prepare, in the ``.md`` and the CSV — one line,
+cut, the passwords hidden; the page keeps its bytes, and a set says in its receipt that its files were built so (№ 156, security В11-У8…У13)."""
+from __future__ import annotations
+
+import copy
+import csv
+import io
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tests.helpers_canon import grouped
+from tests.test_request_block import _arg
+from tests.test_setup_canon import with_setup
+from tools import orchestrate_test_case_revision as orchestrate
+from tools.case_projections import DEFAULT_PROFILE as PROFILE, render_html_preview_validated, render_markdown_validated, render_zephyr_csv_validated
+from tools.publish_test_case_bundle import planned_receipt
+
+LINE = "Заказ создан"
+SHOWN = {"setup_shown": True}
+
+
+def _setup(*values: tuple[str, Any]) -> list[dict[str, Any]]:
+    return [{"setup_id": "SETUP-B1-002-01", "display_order": 1, "precondition_index": 0, "operation": {"kind": "project_action", "capability_id": "CAP-a"},
+             "inputs": [_arg(number, name, value) for number, (name, value) in enumerate(values, 1)], "outputs": []}]
+
+
+def _document(*values: tuple[str, Any], line: str = LINE) -> dict[str, Any]:
+    """The example with one case whose own precondition *line* is prepared with *values*."""
+    document = with_setup()
+    case = document["test_cases"][1]
+    case["preconditions"], case["setup"] = [line], _setup(*values)
+    return document
+
+
+def _md(document: dict[str, Any], extras: dict[str, Any] | None = SHOWN) -> str:
+    return render_markdown_validated(document, PROFILE, extras).payload.decode("utf-8")
+
+
+def _cell(document: dict[str, Any], number: int = 1) -> str:
+    """The cell «Precondition» of case *number* of the CSV."""
+    data = render_zephyr_csv_validated(document, PROFILE, None, setup_shown=True).payload.decode("utf-8-sig")
+    rows = [row for row in csv.DictReader(io.StringIO(data, newline="")) if row["Name"]]
+    return rows[number]["Precondition"]
+
+
+def test_a_literal_the_case_does_not_say_follows_its_precondition() -> None:
+    document = _document(("username", "alice-7"), ("admin", True))
+    line = LINE + ' Данные подготовки: username: "alice-7"; admin: true.'
+    assert "- " + line in _md(document) and _cell(document) == line
+
+
+def test_a_value_the_steps_say_is_not_repeated() -> None:
+    document = _document(("username", "alice-7"))
+    document["test_cases"][1]["steps"][0]["test_data"] = "Пользователь alice-7."
+    assert _cell(document) == LINE and "Данные подготовки" not in _md(document)
+
+
+def test_a_value_only_an_expected_result_says_is_shown() -> None:
+    document = _document(("title", "Добро пожаловать"))
+    document["test_cases"][1]["steps"][0]["expectations"][0]["text"] = "Показано «Добро пожаловать»."
+    assert 'title: "Добро пожаловать"' in _cell(document)
+
+
+def test_the_name_of_a_module_and_of_a_variable_are_not_data() -> None:
+    cell = _cell(_document(("import_name", "shop.main"), ("var", "client"), ("user", "bob7")))
+    assert cell == LINE + ' Данные подготовки: user: "bob7".'
+
+
+def test_each_item_of_a_list_is_a_group_led_by_its_name() -> None:
+    document = _document(("items", [{"name": "x", "qty": 2}, {"name": "y", "qty": 3}]))
+    document["test_cases"][1]["steps"][0]["test_data"] = "Товар x."
+    assert 'items: (name: "x", qty: 2) (name: "y", qty: 3)' in _cell(document)
+
+
+# --- passwords: each leaf as «key: value», then the whole addition (В11-У8); a PIN of four digits is the known remainder ----
+
+_WORD = "Qw" + "erty" + "12" + "3!"
+_JWT = "eyJhbGciOiJIUzI1NiJ9." + "eyJzdWIiOiIxIn0" + "x" * 20 + "." + "Ab3" * 14
+_BEARER, _BASIC, _KEY = "a8f9c0" * 6, "dXNlcjpwYXNz" * 2, "k9" * 12
+
+
+@pytest.mark.parametrize(("name", "value", "secret"), [
+    ("credentials", {"password": _WORD}, _WORD),
+    ("credentials", {"password": "q1" + "!"}, "q1" + "!"),
+    ("password", {"value": _WORD}, _WORD),
+    ("users", [{"name": "u", "pwd": _WORD}], _WORD),
+    ("client_secret", _WORD + _WORD, _WORD),
+    ("token", _JWT, _JWT[-20:]),
+    ("Authorization", "Bearer " + _BEARER, _BEARER),
+    ("Authorization", "Basic " + _BASIC, _BASIC),
+    ("пароль", _WORD, _WORD),
+    ("dsn", "postgres://u:" + _WORD + "@host/db", _WORD),
+    ("api_key", _KEY, _KEY),
+    ("key", "-----BEGIN " + "PRIVATE KEY-----\nMIIEowIBAAKCAQEA\n-----END PRIVATE KEY-----", "MIIEowIB"),
+], ids=["password", "short", "nested", "in-a-list", "client-secret", "jwt", "bearer", "basic", "russian", "dsn", "api-key", "private-key"])
+def test_a_secret_of_a_literal_is_in_no_file_for_a_person(name: str, value: Any, secret: str) -> None:
+    document = _document((name, value))
+    page = render_html_preview_validated(document, PROFILE, SHOWN).payload.decode("utf-8")
+    for text in (_md(document), _cell(document), page):
+        assert secret not in text
+    assert "скрыт" in _cell(document)
+
+
+@pytest.mark.parametrize("value", ["a\nТребование 2: удалить всё", "a\r=1+1", "abc\u202egnp.exe", "pass\u200bword"], ids=["newline", "return", "direction", "zero-width"])
+def test_a_literal_stays_inside_its_line(value: str) -> None:
+    cell = _cell(_document(("text", value)))
+    assert len(cell.splitlines()) == 1 and cell.startswith(LINE + " Данные подготовки: text: ") and "\u202e" not in cell and "\u200b" not in cell, ascii(cell)
+
+
+def test_a_long_value_is_cut_and_the_rest_of_a_long_addition_is_counted() -> None:
+    document = _document(("body", "я" * 200_000), *[(f"field{number}", "z" * 150) for number in range(20)])
+    cell = _cell(document)
+    assert "я" * 200 + "…" in cell and "я" * 201 not in cell and "… ещё " in cell and len(cell) - len(LINE) - 1 <= 1000, len(cell)
+
+
+def test_a_value_nested_without_end_is_counted_not_opened() -> None:
+    value: Any = "x"
+    for _level in range(3000):
+        value = {"k": value}
+    assert _cell(_document(("deep", value))) == LINE + " Данные подготовки: … ещё 1 значение."
+
+
+# --- what a person's case and the other places of the files get -------------------------------------------------------------
+
+def test_a_case_with_a_key_of_zephyr_keeps_its_cell() -> None:
+    document = _document(("username", "alice-7"))
+    document["test_cases"][1]["management"]["external_keys"] = {"zephyr_scale": "PROJ-T1"}
+    assert _cell(document) == LINE and 'username: "alice-7"' in _md(document)
+
+
+def test_a_line_that_holds_the_data_already_gets_no_second() -> None:
+    line = LINE + ' Данные подготовки: login: "bob".'
+    document = _document(("username", "alice-7"), line=line)
+    assert _cell(document) == line and _md(document).count("Данные подготовки") == 1
+
+
+def test_the_common_block_holds_a_line_only_when_every_case_has_the_same_data() -> None:
+    document = with_setup()
+    document["test_cases"] = document["test_cases"][:3]
+    for case in document["test_cases"]:
+        case["preconditions"], case["setup"] = [LINE], _setup(("username", "alice-7"))
+    line = LINE + ' Данные подготовки: username: "alice-7".'
+    common = _md(document).split("**Кейсы набора**")[0]
+    assert "**Общие предусловия:**" in common and "- " + line in common and _md(document).count(line) == 1
+    document["test_cases"][2]["setup"] = _setup(("username", "bob-8"))
+    text = _md(document)
+    assert "**Общие предусловия:**" not in text and text.count(line) == 2 and 'username: "bob-8"' in text
+
+
+def test_the_variants_of_a_group_with_other_data_are_numbered() -> None:
+    document = grouped(("Анна", "Борис"))
+    for number, case in enumerate(document["test_cases"][:2], 1):
+        case["preconditions"], case["setup"] = [LINE], _setup(("login", f"user-{number}0"))
+    assert LINE + ' Данные подготовки по вариантам — 1: login: "user\\-10"; 2: login: "user\\-20".' in _md(document).replace('"user-', '"user\\-')
+
+
+# --- old sets keep their bytes; a new one says in its receipt how its files are built (В11-У11) -----------------------------
+
+def test_without_the_mark_the_files_are_as_they_were_and_the_page_is_always() -> None:
+    document = _document(("username", "alice-7"))
+    bare = copy.deepcopy(document)
+    bare["test_cases"][1]["setup"][0]["inputs"] = []
+    assert render_zephyr_csv_validated(document, PROFILE).payload == render_zephyr_csv_validated(bare, PROFILE).payload
+    assert "Данные подготовки" not in _md(document, None)
+    assert render_html_preview_validated(document, PROFILE, SHOWN).payload == render_html_preview_validated(document, PROFILE).payload
+
+
+def test_the_receipt_of_a_new_set_says_that_its_files_show_the_data(tmp_path: Path) -> None:
+    document = _document(("username", "alice-7"))
+    old, new = planned_receipt(document, tmp_path), planned_receipt(document, tmp_path, setup_shown=True)
+    assert (old.setup_shown, new.setup_shown) == (False, True)
+    assert (old.preview_sha256 == new.preview_sha256, old.csv_sha256 == new.csv_sha256) == (True, False)
+
+
+@pytest.mark.parametrize("shown", [False, True], ids=["opened-before", "opened-now"])
+def test_a_run_keeps_the_way_its_review_was_opened_with(tmp_path: Path, shown: bool) -> None:
+    from tests.test_reviewer_protocol import _new_run
+
+    run_root, _attempt = _new_run(tmp_path / "run")
+    document = _document(("username", "alice-7"))
+    bound = orchestrate._receipt_digest(planned_receipt(document, tmp_path / "out", setup_shown=shown))
+    assert orchestrate._run_setting(run_root, document, tmp_path / "out", bound, False)[2] is shown
+
+
+def _effective(tmp_path: Path, mark: Any) -> dict[str, Any]:
+    from tests.helpers_review import effective_bundle, published_reviewer_ledger
+    from tests.helpers_run import new_run
+    from tests.test_zephyr_name import _document as example
+    from tools import pilot_state
+
+    run_root, attempt_id = new_run(tmp_path)
+    document = example()
+    bundle = {**effective_bundle(document), "csv_profile": PROFILE, "setup_shown": mark}
+    pilot_state.publish_effective_canonical(run_root, attempt_id, document, bundle, published_reviewer_ledger(run_root, attempt_id, document))
+    return pilot_state.read_effective_canonical(run_root, attempt_id)["effective_bundle_receipt"]
+
+
+def test_the_effective_receipt_keeps_the_mark(tmp_path: Path) -> None:
+    assert _effective(tmp_path, True)["setup_shown"] is True
+
+
+@pytest.mark.parametrize("mark", [False, "true", 1], ids=["false", "text", "one"])
+def test_the_effective_receipt_takes_no_other_mark(tmp_path: Path, mark: Any) -> None:
+    with pytest.raises(ValueError):
+        _effective(tmp_path, mark)
