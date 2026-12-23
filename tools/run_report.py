@@ -390,7 +390,7 @@ def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict
     """
     from tools import pilot_state as pilot, review_canaries
     from tools.model_inputs import read_model_stage_artifact  # the owner of the reader: the facade is not reached for more often (test_pilot_state_refs)
-    from tools.revision_selection import case_owners, disputes
+    from tools.revision_selection import case_owners, disputes  # who owns a case and what the reviewer disputes: asked by this block alone
 
     root = Path(run_root)
     empty: dict[str, Any] = {"count": 0, "path": None, "items": [], "texts": []}
@@ -2142,8 +2142,8 @@ def _scope_headline(report: Mapping[str, Any]) -> list[str]:
 
 def _dispute_lines(report: Mapping[str, Any]) -> list[str]:
     """For each requirement left without a case that the reviewer disputes: his words beside it (cleaned by ``dispute_words``, a model's text — escaped), and what to do."""
-    from tools.canonical_document import awaiting_said
-    from tools.case_projections import escape_inline
+    from tools.canonical_document import awaiting_said  # the words of a requirement without a case: the canon's
+    from tools.case_projections import escape_inline  # the words of a model go into the report as plain text
 
     words = report.get("disputed_words") or {}
     lines = [f"Ревьюер считает, что по {awaiting_said([row])} исход в документе задан: «{escape_inline(words[row['requirement']])}»."

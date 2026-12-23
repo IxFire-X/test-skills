@@ -135,8 +135,8 @@ def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, An
 
 def _disputed(root: Path, attempt_id: str) -> set[str]:
     """The requirements left without a case that the reviewer disputes; none where the review of the run cannot be read."""
-    from tools import review_canaries
-    from tools.orchestrate_test_case_revision import acceptance_summary
+    from tools import review_canaries  # the disputes of a review, as the report of its run reads them
+    from tools.orchestrate_test_case_revision import acceptance_summary  # the same acceptance the report counts
 
     with contextlib.suppress(KeyError, OSError, TypeError, ValueError):
         rows = (acceptance_summary(root, attempt_id, review_canaries.recorded_answer(root, attempt_id)) or {}).get("awaiting") or []
@@ -146,7 +146,7 @@ def _disputed(root: Path, attempt_id: str) -> set[str]:
 
 def _uncovered(document: Mapping[str, Any], disputed: set[str] = frozenset()) -> dict[str, Any]:
     """The requirements of the accepted set with no case (the rule of «Пробелы покрытия»), each by its id and its number in the document («4.3.4»), never its text."""
-    from tools.canonical_document import WITHOUT_CASE, awaiting_rows, section_number
+    from tools.canonical_document import WITHOUT_CASE, awaiting_rows, section_number  # the words and the numbers of a requirement without a case: the canon's
     from tools.revision_selection import coverage_gaps
 
     gone, texts = set(coverage_gaps(dict(document))), {row["source_requirement_id"]: str(row["text"]) for row in document["source_requirements"]}

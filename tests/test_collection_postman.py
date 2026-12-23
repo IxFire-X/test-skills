@@ -179,7 +179,7 @@ def test_a_folder_a_case_in_the_order_of_the_document_with_the_preparations_firs
 def test_the_collection_and_the_csv_say_the_same_request() -> None:
     document = json.loads(EXAMPLE.read_text(encoding="utf-8"))
     collection, _totals = build(document)
-    masked = lambda text: re.sub(r"\{\{[^{}]*\}\}", "*", text)  # noqa: E731
+    masked = lambda text: re.sub(r"\{\{[^{}]*\}\}", "*", text)  # noqa: E731 (a short rule of this one test, named where it is used)
     seen = 0
     for number, case in enumerate(sorted(document["test_cases"], key=lambda item: item["display_order"]), 1):
         orders = {step["step_id"]: step["display_order"] for step in case["steps"]}
@@ -277,7 +277,7 @@ def test_a_preparation_that_deletes_is_left_to_the_person() -> None:
 
 
 def test_the_requests_that_delete_are_counted_with_their_cases() -> None:
-    delete = lambda order, source: _step(order, "DELETE", "/a/{id}", _at(1, "path", "id", source))  # noqa: E731
+    delete = lambda order, source: _step(order, "DELETE", "/a/{id}", _at(1, "path", "id", source))  # noqa: E731 (a short rule of this one test, named where it is used)
     own = _case(1, _step(1, "POST", "/a", outputs=[_out("id", "/id")]), delete(2, _from("STEP-1", "id")))
     ready = _case(2, delete(1, _lit(5)))
     found = _case(3, _step(1, "GET", "/a", outputs=[_out("id", "/0/id")]), delete(2, _from("STEP-1", "id")))  # an id a search gave is of data that were there

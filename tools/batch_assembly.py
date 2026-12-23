@@ -1174,7 +1174,7 @@ def validate_fragment(fragment: dict[str, Any], plan: dict[str, Any], header: di
     before = len(rows)
     check(require_batch_coverage, fragment)
     uncovered = len(rows) > before  # the same fact assemble calls SEMANTIC_UNCOVERED_REQUIREMENT: said once
-    from tools.canonical_document import without_case_limit
+    from tools.canonical_document import without_case_limit  # how many requirements may stay without a case: the canon's limit
 
     asked, total = _asked(fragment), without_case_limit(len(plan["source_requirements"]))
     if asked and (asked_before := sum(len(_asked(part)) for part in earlier)) + len(asked) > total:
@@ -1253,7 +1253,7 @@ def _audit_rows(fragment: dict[str, Any], plan: dict[str, Any], header: dict[str
 
 def _list_asked(document: dict[str, Any], fragments: list[dict[str, Any]]) -> None:
     """The requirements asked about that have no case, listed in *document* by the code; a document with none has no such field and keeps its bytes."""
-    from tools.canonical_document import WITHOUT_CASE
+    from tools.canonical_document import WITHOUT_CASE  # the name of the field of the canon
 
     if asked := {identifier for fragment in fragments for identifier in _asked(fragment)}:
         document[WITHOUT_CASE] = [row["requirement_id"] for row in document["requirements"] if row["requirement_id"] in asked]
@@ -1313,7 +1313,7 @@ def require_batch_coverage(fragment: dict[str, Any]) -> None:
 
 def _asked(fragment: Mapping[str, Any]) -> list[str]:
     """The requirements of a fragment that need no case (``canonical_document.asked_without_case``)."""
-    from tools.canonical_document import asked_without_case
+    from tools.canonical_document import asked_without_case  # the one rule of which requirement needs no case
 
     return asked_without_case([item for item in fragment.get("requirements") or [] if isinstance(item, dict)], [item for item in fragment.get("test_cases") or [] if isinstance(item, dict)],
                               fragment.get("analyst_questions"))

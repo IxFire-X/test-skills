@@ -14,7 +14,7 @@ from tests.test_selection_repeat import _command, _finished, _source, _titles
 
 
 @pytest.fixture(scope="module")
-def chain(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:  # noqa: F811
+def chain(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:  # noqa: F811  (pytest takes the fixture of the module by its name)
     """``accepted`` with its first case taken out; the document edited; ``left`` — a repeat that carried and was left before the review; ``new`` — the next scan."""
     accepted = _source(pack, tmp_path_factory.mktemp("left-carry"), "1")
     left, _attempt = carry_flow._answered(pack, accepted)
@@ -36,7 +36,7 @@ def test_the_scan_and_status_say_the_marking_is_of_the_left_run_and_the_cases_of
     assert "разметка берётся" in chain["status"]["reuse_note"] and accepted in chain["status"]["reuse_note"], chain["status"]
 
 
-def test_the_plan_is_carried_from_the_accepted_run_and_the_case_taken_out_stays_out(pack: Path, chain: dict) -> None:  # noqa: F811
+def test_the_plan_is_carried_from_the_accepted_run_and_the_case_taken_out_stays_out(pack: Path, chain: dict) -> None:  # noqa: F811  (pytest takes the fixture of the module by its name)
     accepted, new, attempt_id = chain["accepted"], chain["new"], chain["attempt_id"]
     status = chain["status"]
     for _step in range(3):
@@ -57,7 +57,7 @@ def test_the_plan_is_carried_from_the_accepted_run_and_the_case_taken_out_stays_
     assert _titles(accepted["project"], new) == ["ТК-1"]
 
 
-def test_the_ordinary_plan_and_batches_of_a_left_run_are_still_taken(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811
+def test_the_ordinary_plan_and_batches_of_a_left_run_are_still_taken(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (pytest takes the fixture of the module by its name)
     accepted = _source(pack, tmp_path_factory.mktemp("left-ordinary"), "1")
     left, attempt_id = carry_flow._repeat(pack, accepted, carry_flow._lines(2))
     code, asked = flows._api(pack, "prepare", "--run-root", str(left), "--stage", "plan")  # the ordinary plan of a repeat: no --reuse-from
@@ -75,7 +75,7 @@ def test_the_ordinary_plan_and_batches_of_a_left_run_are_still_taken(pack: Path,
     assert [row["stage"] for row in reuse["stages"]] == ["context-marker:baseline", "plan", stage], reuse
 
 
-def test_where_the_accepted_run_is_gone_the_reason_stays_and_no_plan_is_promised(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811
+def test_where_the_accepted_run_is_gone_the_reason_stays_and_no_plan_is_promised(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (pytest takes the fixture of the module by its name)
     accepted = _source(pack, tmp_path_factory.mktemp("left-alone"), "1")
     left, _attempt = carry_flow._answered(pack, accepted)
     assert _command("finish", "--project", str(accepted["project"]), "--run", left.name, "--abandon", "LEFT_BEFORE_REVIEW")["status"] == "ok"
@@ -90,7 +90,7 @@ def test_where_the_accepted_run_is_gone_the_reason_stays_and_no_plan_is_promised
     assert "разметка берётся" in note and "переносил кейсы" in note and "пачки берутся" not in note, note
 
 
-def test_an_accepted_run_that_carried_is_still_offered_for_the_plan(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811
+def test_an_accepted_run_that_carried_is_still_offered_for_the_plan(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (pytest takes the fixture of the module by its name)
     accepted = _source(pack, tmp_path_factory.mktemp("carried-accepted"), "1")
     repeated, attempt_id = carry_flow._answered(pack, accepted)
     carry_flow._accepted_by_review(pack, repeated, attempt_id)

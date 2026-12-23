@@ -385,7 +385,7 @@ def case_owners(document: dict[str, Any]) -> dict[str, str]:
 def disputes(candidate: dict[str, Any], report: Mapping[str, Any]) -> list[dict[str, Any]]:
     """The blocking findings that name requirements of ``requirements_without_case`` and nothing else, no case in their ids, words or evidence: the reviewer says the document
     does set the outcome the generator asked about.  Such a requirement is already said to be uncovered, so it takes no case out and does not reject the set; the person is told."""
-    from tools.review_canaries import FOR_NOTE, named_cases
+    from tools.review_canaries import FOR_NOTE, named_cases  # the one reading of the cases a note names
 
     listed, owners = set(candidate.get(WITHOUT_CASE) or ()), case_owners(candidate)
     return [finding for finding in report.get("findings") or [] if finding.get("severity") == "BLOCKING" and (related := finding.get("related_ids"))

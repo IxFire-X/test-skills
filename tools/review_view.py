@@ -687,7 +687,7 @@ def render(document: Mapping[str, Any], profile: str = "review", groups: Mapping
 def _without_case_lines(document: Mapping[str, Any], questions: Sequence[Mapping[str, Any]], sources: Mapping[str, Sequence[str]]) -> list[str]:
     """The requirements the document lists without a case, each with the question the generator asked and the line of the document it comes from: the reviewer judges whether the
     document really does not set the outcome.  The question is the model's words: one line, no mark that hides in it, the words a secret rule reads are not shown."""
-    from tools.pause_text import one_line, shown_words
+    from tools.pause_text import one_line, shown_words  # a model's words shown to the reviewer: one line, the secrets out
 
     waiting = document.get("requirements_without_case") or []
     if not waiting:
@@ -835,7 +835,7 @@ def _run_render(root: Path, state: Mapping[str, Any], document: Mapping[str, Any
     questions: list[Any] = []
     if review and attempt_id is not None and document.get("requirements_without_case"):
         try:  # the words of the generator are the journal's; without them the block names the requirements and their lines all the same
-            from tools.orchestrate_test_case_revision import journal_assembly
+            from tools.orchestrate_test_case_revision import journal_assembly  # the answers of the generator as the journal joined them
 
             questions = [row for fragment in journal_assembly(Path(root), attempt_id)[2] for row in fragment.get("analyst_questions") or []]
         except (OSError, ValueError, KeyError, TypeError):

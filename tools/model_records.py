@@ -225,8 +225,8 @@ def _named_docs(project: Path, root: Path) -> list[str]:
 
 def _named_sections(project: Path, root: Path) -> dict[str, list[str]]:
     """path → the headings ``--docs`` names of the file (none: the whole file), the paths as ``_named_docs`` gives them."""
-    from tools.doc_sections import resolve_spec
-    from tools.run_scan import relative_to_project
+    from tools.doc_sections import resolve_spec  # a --docs value is split as the scan splits it
+    from tools.run_scan import relative_to_project  # the scan stands above the records: up the layers only inside a function
 
     named: dict[str, list[str]] = {}
     for doc in (read_run(root)["manifest"].get("scan_request") or {}).get("docs") or []:
