@@ -12,6 +12,9 @@ from tools import code_files
 
 ROOT = Path(__file__).resolve().parent.parent
 OWNER = "src/main/java/Owner.java"
+HIDDEN = "src/main/java/hidden/H.java"
+CLOSED = ["src/main/java/hidden/**"]
+HELD = 'class Db { String password = "Zk9-qR7wLm2xT"; }\n'
 
 
 def _project(tmp_path: Path, files: dict[str, str]) -> Path:
@@ -27,17 +30,24 @@ def _ask(capsys: pytest.CaptureFixture[str], project: Path, *arguments: str) -> 
     return code, json.loads(capsys.readouterr().out)
 
 
+def _settings(*modules: tuple[str, str, list[str]]) -> str:
+    """``.skillsrc`` of ``(id, root, paths.exclude)`` modules."""
+    example = json.loads((ROOT / ".skillsrc.example").read_text(encoding="utf-8"))
+    first = example["modules"][0]
+    example["modules"] = [{**first, "id": name, "root": root, "paths": {**first["paths"], "exclude": exclude}} for name, root, exclude in modules]
+    return json.dumps(example)
+
+
 def test_the_list_holds_the_sources_and_none_of_what_the_inventory_leaves_out(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     left = {name: "class X {}\n" for name in ("target/Gen.java", "secrets/Key.java", ".git/Hook.java", ".claude/Own.java", "node_modules/dep.js", "notes.md")}
     left["src/main/java/Blob.java"] = "class Blob {}\0"  # a source left out as binary is no source with a secret
     project = _project(tmp_path, {OWNER: "class Owner {}\n", "src/main/resources/application.yml": "spring:\n  password: hunter2secret\n", ".env": "TOKEN=abc\n", **left})
     code, said = _ask(capsys, project)
-    assert code == 0 and said["result"] == {"module": ".", "files": [OWNER], "more": 0, "not_opened": [], "links": [], "unnamed": 0}
+    assert code == 0 and said["result"] == {"module": ".", "files": [OWNER], "more": 0, "not_opened": [], "links": [], "unnamed": 0, "excluded": 0}
 
 
 def test_a_source_with_a_password_is_named_and_not_given_to_open(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    held = 'class Db { String password = "Zk9-qR7wLm2xT"; }\n'
-    result = _ask(capsys, _project(tmp_path, {OWNER: "class Owner {}\n", "src/main/java/Db.java": held}))[1]["result"]
+    result = _ask(capsys, _project(tmp_path, {OWNER: "class Owner {}\n", "src/main/java/Db.java": HELD}))[1]["result"]
     assert result["files"] == [OWNER] and result["not_opened"] == ["src/main/java/Db.java"]
 
 
@@ -46,6 +56,24 @@ def test_a_link_is_named_and_not_followed(tmp_path: Path, capsys: pytest.Capture
     junction(project / "src" / "linked", outside)
     result = _ask(capsys, project)[1]["result"]
     assert result["files"] == [OWNER] and result["links"] == ["src/linked"]
+
+
+def test_what_skillsrc_keeps_from_the_model_is_not_listed_and_is_counted(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    project = _project(tmp_path, {OWNER: "class Owner {}\n", HIDDEN: "class H {}\n", "src/main/java/hidden/Db.java": HELD, ".skillsrc": _settings(("app", ".", CLOSED))})
+    junction(project / "src/main/java/hidden/linked", _project(tmp_path / "other", {"Out.java": "class Out {}\n"}))
+    result = _ask(capsys, project)[1]["result"]
+    assert (result["files"], result["not_opened"], result["links"], result["excluded"]) == ([OWNER], [], [], 3)
+
+
+def test_a_folder_does_not_open_what_any_module_keeps_from_the_model(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    project = _project(tmp_path, {HIDDEN: "class H {}\n", "lib/L.java": "class L {}\n", ".skillsrc": _settings(("app", ".", []), ("lib", "lib", CLOSED))})
+    result = _ask(capsys, project, "--folder", "src/main/java/hidden")[1]["result"]
+    assert (result["files"], result["excluded"]) == ([], 1)
+
+
+def test_a_broken_skillsrc_is_a_refusal_for_a_folder_too(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    code, said = _ask(capsys, _project(tmp_path, {OWNER: "class Owner {}\n", ".skillsrc": "{ not json"}), "--folder", "src")
+    assert code == 2 and said["status"] == "error" and "result" not in said
 
 
 def test_the_module_is_that_of_skillsrc(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -62,8 +90,9 @@ def test_the_module_is_that_of_skillsrc(tmp_path: Path, capsys: pytest.CaptureFi
 def test_a_linked_skillsrc_is_not_read(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     project = _project(tmp_path, {OWNER: "class Owner {}\n"})
     junction(project / ".skillsrc", _project(tmp_path / "other", {"x.txt": "x"}))
-    code, said = _ask(capsys, project)
-    assert code == 2 and said["code"] == "SKILLSRC_LINK"
+    for arguments in ((), ("--folder", "src")):
+        code, said = _ask(capsys, project, *arguments)
+        assert code == 2 and said["code"] == "SKILLSRC_LINK"
 
 
 @pytest.mark.parametrize("folder", ["..", "../other", "src/../..", "{other}", "/absent-root", "absent"])  # «{other}»: a folder outside the project by its whole path
@@ -125,6 +154,7 @@ def test_only_the_listed_files_are_opened_and_the_rest_is_named() -> None:
     text = _check()
     assert "Open those of `files` with your file tool and no other file of the project" in text
     assert "`not_opened` and `links` — name them to the human, do not open them" in text and "`more`" in text and "`MODULE_REQUIRED`" in text
+    assert "`excluded` above 0 — say «N файлов закрыты в .skillsrc (paths.exclude)»" in text
 
 
 def test_no_value_reaches_the_answer_and_the_list_is_short() -> None:
