@@ -297,7 +297,7 @@ def reviewer_protocol_inputs(
 
     plan_digest, header_digest = "sha256:" + "1" * 64, "sha256:" + "2" * 64  # FaT-DG: no real plan — pre-DG requests below
     for index, source in enumerate(document["source_requirements"], start=1):
-        batch_id = f"BATCH-fixture-{'a' if index == 1 else 'b'}"
+        batch_id = f"BATCH-fixture-{'ab'[index - 1] if index < 3 else index}"
         fragment = {
             "schema_version": "1.0.0", "status": "COMPLETE",
             "batch_id": batch_id, "namespace": f"B{index}",
