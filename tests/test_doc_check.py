@@ -188,6 +188,22 @@ def test_a_checked_document_is_no_source_of_anything_accepted(tmp_path: Path, mo
     assert not (root / "published").exists() and not pult.pickable(report) and "collection" not in report
 
 
+def test_a_question_asked_after_a_check_goes_to_the_report_of_the_cases_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """A check of a document is a round of questions: the next run of the edited document stops no more, and what it asks anew is written, not lost."""
+    check = _marked(tmp_path, monkeypatch, capsys)
+    _finished(check, capsys)
+    (check.parents[1] / "docs" / "spec.md").write_text(SPEC + "R-7. Корзина очищается.\n", encoding="utf-8")
+    root, _reuse = _generation(monkeypatch, check.parents[1])
+    assert stage_call(capsys, "prepare", root, STAGE)[0] == 0
+    asked = "SREQ-0007 вопрос (docs/spec.md:9) — не сказано, когда очищается — когда очищается корзина?"
+    write_slot(root, STAGE, marker_answer(["src — наблюдение"], [asked, GAP], requirements=_requirements(root, range(3, 10), {})))
+    assert stage_call(capsys, "submit", root, STAGE)[0] == 0
+    assert durable_status(root)["next"] == {"verb": "prepare", "stage": "plan"}  # no stop
+    code, told = _command(capsys, "report", root)
+    assert code == 0 and f"круг вопросов уже был в прогоне {check.name[:8]}" in Path(told["report_md"]).read_text(encoding="utf-8"), told
+    assert "когда очищается корзина?" in (root / "questions-for-analyst.md").read_text(encoding="utf-8")
+
+
 def test_an_open_check_of_a_document_gives_no_marking(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     check = _marked(tmp_path, monkeypatch, capsys)
     _root, reuse = _generation(monkeypatch, check.parents[1])
