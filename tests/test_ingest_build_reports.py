@@ -3,6 +3,7 @@
 The shapes are those of real runs of Surefire 2.22.2-3.6.0, Gradle 9 and pytest 9, with the names made neutral."""
 from __future__ import annotations
 
+import base64
 import json
 from pathlib import Path
 
@@ -318,9 +319,18 @@ def test_the_line_of_an_import_error_goes_through_the_secret_rules() -> None:
     assert any("значение скрыто" in error for error in errors) and not any("Qx7" in error for error in errors), errors
 
 
-def test_a_cookie_in_the_line_of_an_import_error_is_not_shown() -> None:
-    errors = _collection("E   ValueError: Cookie: session=" + "Zk3q9Lm2" + "Xv7Rt1Ab")  # invented
-    assert any("значение скрыто" in error for error in errors) and not any("Zk3q9" in error for error in errors), errors
+_SESSION = "Zk3q9Lm2" + "Xv7Rt1Ab"  # invented
+_BASIC = base64.b64encode(("ci:" + "Qw3rty" + "Zx9").encode()).decode()
+
+
+@pytest.mark.parametrize("line, value", [
+    ("Cookie: session=" + _SESSION, _SESSION),
+    ("Set-Cookie: SESSION=" + _SESSION + "; Path=/", _SESSION),
+    ("Authorization: Basic " + _BASIC, _BASIC),
+], ids=["cookie", "set-cookie", "basic"])
+def test_a_header_in_the_line_of_an_import_error_is_not_shown(line: str, value: str) -> None:
+    errors = _collection("E   ValueError: " + line)
+    assert any("значение скрыто" in error for error in errors) and not any(value in error for error in errors), errors
 
 
 @pytest.mark.parametrize("row", [{"classname": "tests.test_g"}, {"name": "tests.test_other"}, {"name": "test_g"}, {"message": "boom"}, {"tag": "failure"}],
