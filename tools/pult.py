@@ -630,7 +630,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     generated, accepted = acceptance.get("generated"), acceptance.get("accepted")
     left = generated - accepted if acceptance.get("outcome") == "PARTIAL" and isinstance(generated, int) and isinstance(accepted, int) else 0
     metadata = document.get("metadata") or {}
-    gaps = list(dict.fromkeys(code for gap in acceptance.get("coverage_gaps") or [] for code in [said["CREQ-"].get(str(gap.get("requirement")))] if code for code in code.split(", ")))
+    gaps = list(dict.fromkeys(code_of[sid] for gap in acceptance.get("coverage_gaps") or [] for sid in by_canon.get(str(gap.get("requirement")), ())))  # codes: the page finds the row by one and says «№» itself
     for row in rows:
         if row["code"] in gaps:
             row["gap"] = True

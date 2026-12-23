@@ -1,0 +1,57 @@
+"""The whole script of the page runs on the data of ``pult.build`` with a poor stand-in of the screen: a throw at its top is a page that shows nothing.  Run with node,
+skipped where there is none."""
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from tests.test_pult_data import DOC, _document, _report
+from tools import pult, pult_page
+
+STAND_IN = r"""
+const fs = require("fs"), html = fs.readFileSync(process.argv[2], "utf8");
+const data = /<script type="application\/json" id="data">([\s\S]*?)<\/script>/.exec(html)[1];
+const js = html.slice(html.lastIndexOf("<script>") + 8, html.lastIndexOf("</script>"));
+const any = () => new Proxy(function () {}, {get: (o, k) => k === Symbol.toPrimitive ? () => 0 : k === "textContent" ? data : k === Symbol.iterator ? function* () {} : k === "length" ? 0 : any(),
+  apply: () => any(), construct: () => any(), set: () => true, has: () => true});
+const no = () => {}, store = () => ({getItem: () => null, setItem: no});
+const screen = {document: any(), window: any(), location: {hash: process.argv[3] || "", reload: no}, history: {}, localStorage: store(), sessionStorage: store(), innerWidth: 1440, innerHeight: 1000,
+  devicePixelRatio: 1, scrollY: 0, matchMedia: () => any(), addEventListener: no, removeEventListener: no, requestAnimationFrame: no, cancelAnimationFrame: no, setTimeout: no, clearTimeout: no,
+  getComputedStyle: () => any(), ResizeObserver: any(), IntersectionObserver: any(), MutationObserver: any(), navigator: any(), performance: {now: () => 0}, scrollTo: no, Node: any(), CSS: any()};
+// in the part of the choice one case is taken out and «Готово» is pressed: that is the screen of the choice too
+const then = "\nif (PICK) { set([MAIN[0]], false); recount(); changed(MAIN[0]); finish(true); }\nreturn PICK;";
+process.stdout.write(String(new Function(...Object.keys(screen), js + then)(...Object.values(screen))));
+"""
+
+# a document with no numbers of its own: the page names its requirements «№ n»
+TEXT = "## Статьи\nСоздание статьи с заголовком.\nУдаление своей статьи.\n".encode()
+
+
+def _page_with_a_gap() -> dict:
+    """Every requirement has a case, and a case of one of them was rejected: the page says «подробность без кейса» and names the requirement."""
+    document = _document([("TC-1", ["SREQ-1"], ["positive"], "HIGH"), ("TC-2", ["SREQ-2"], ["negative"], "MEDIUM")], lines={"SREQ-1": 2, "SREQ-2": 3})
+    report = _report(acceptance={"outcome": "PARTIAL", "generated": 3, "accepted": 2, "removed": 1, "coverage_gaps": [{"requirement": "CREQ-2"}], "rework": None})
+    report["counts"] = {**report["counts"], "completion": "COMPLETE"}
+    return pult.build(report, document, {DOC: TEXT}, {"TC-1": 1, "TC-2": 2})["data"]
+
+
+def test_a_gap_is_named_by_the_code_of_its_requirement() -> None:
+    data = _page_with_a_gap()
+    assert data["gaps"] == ["2"] and [row["code"] for row in data["requirements"] if row.get("gap")] == ["2"]  # the word «№» is put by the page
+
+
+@pytest.mark.parametrize("part, choice", [("", "false"), ("#vybor", "true")], ids=["acceptance", "choice"])
+def test_the_script_of_the_page_runs_to_its_end(tmp_path: Path, part: str, choice: str) -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not on PATH: the script of the page is run only where it is")
+    page, script = tmp_path / "page.html", tmp_path / "stand_in.js"
+    page.write_bytes(pult_page.page(_page_with_a_gap()))
+    script.write_text(STAND_IN, encoding="utf-8")
+    done = subprocess.run([node, str(script), str(page), part], capture_output=True, timeout=60)
+    assert done.returncode == 0, done.stderr.decode("utf-8", errors="replace")[-900:]
+    assert done.stdout.decode("utf-8") == choice
