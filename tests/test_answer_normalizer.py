@@ -150,6 +150,22 @@ def test_the_separator_of_a_marker_warning_is_mended(dash: str) -> None:
     assert value["warnings"] == ["src/a.py — нет проверки - совсем", "src/b.py — уже так - и так"] and summary == ["warning_separator ×1"]
 
 
+@pytest.mark.parametrize("note", [
+    "SREQ-0001 сценарий (docs/a.md#1) — нет наблюдаемого результата — кейс — что видит человек?",
+    "SREQ-0002 вопрос статус (docs/a.md:2) — статус отказа не назван — какой статус?",
+], ids=["gap", "question"])
+@pytest.mark.parametrize("dash", ["-", "--", "–"])
+def test_every_separator_of_a_note_of_a_requirement_is_mended(dash: str, note: str) -> None:
+    value, _summary = with_marker_separators({"warnings": [note.replace(" — ", f" {dash} ")]})
+    assert value["warnings"] == [note]
+
+
+@pytest.mark.parametrize("line", ["SREQ-0001 (docs/a.md:1) - статус - не назван", "src/a.py - нет проверки - что ждать - какой статус?"], ids=["no-question", "no-requirement"])
+def test_only_the_first_separator_of_any_other_line_is_mended(line: str) -> None:
+    value, _summary = with_marker_separators({"warnings": [line]})
+    assert value["warnings"] == [line.replace(" - ", " — ", 1)]
+
+
 def test_a_warning_with_no_separator_stays_for_the_check() -> None:
     value = {"warnings": ["src/a.py: нет проверки", "src/a-b.py"]}
     assert with_marker_separators(value) == (value, [])
