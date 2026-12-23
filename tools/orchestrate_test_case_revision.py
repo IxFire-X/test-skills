@@ -13,7 +13,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal, Mapping, Sequence
 
-from tools.canonical_document import CanonicalDocumentError, canonical_bytes, document_sha256, require_valid_canonical_document
+from tools.canonical_document import CanonicalDocumentError, awaiting_rows, canonical_bytes, document_sha256, require_valid_canonical_document
 from tools.digests import json_digest
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.output_guard import project_relative_text, run_output_directory
@@ -584,6 +584,8 @@ def acceptance_summary(run_root: Path, attempt_id: str, answer: Mapping[str, Any
     total = len(candidate["test_cases"])
     summary: dict[str, Any] = {"verdict_given": report.get("verdict"), "outcome": "ACCEPTED_WHOLE", "reason": None, "generated": total, "accepted": total, "removed": 0,
                                "rejected_by_findings": 0, "rejected_with_group": 0, "coverage_gaps": [], "rejected_cases": [], "files": None, "rework": None}
+    if waiting := awaiting_rows(candidate):  # the requirements asked about: they have no case and no line of the summary says they are covered
+        summary["awaiting"] = waiting
     if report.get("verdict") != "ТРЕБУЕТ ДОРАБОТКИ":
         return summary
     share = reject_share(run_root, attempt_id)

@@ -361,10 +361,11 @@ def candidate_rows(document: dict[str, Any]) -> list[dict[str, str]]:
 
 
 def coverage_gaps(document: dict[str, Any]) -> list[str]:
-    """The requirements of a subtraction successor that no case covers - computed, never stored (r1 was fully covered)."""
-    from tools.canonical_document import uncovered_requirements
+    """The requirements of a subtraction successor that no case covers - computed, never stored (r1 was fully covered but for those asked about, which are no gap of the review)."""
+    from tools.canonical_document import WITHOUT_CASE, uncovered_requirements
 
-    return [document["requirements"][index]["requirement_id"] for index in uncovered_requirements(document["requirements"], document["test_cases"])]
+    asked = set(document.get(WITHOUT_CASE) or ())
+    return [identifier for index in uncovered_requirements(document["requirements"], document["test_cases"]) if (identifier := document["requirements"][index]["requirement_id"]) not in asked]
 
 
 def case_owners(document: dict[str, Any]) -> dict[str, str]:

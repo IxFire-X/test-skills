@@ -315,6 +315,7 @@ def _outcome_facts(project: Path, root: Path, attempt_id: str, manifest: Mapping
 def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any] | None, found: tuple[Mapping[str, Any], Mapping[str, Any], Path | None],
                         zephyr: Mapping[str, Any] | None, new_only: tuple[str | None, int] | None) -> dict[str, str]:
     from tools.carry import earlier_run_said, earlier_said, ended_on, whole_set_source  # the carry is above this module: up the layers only inside a function
+    from tools.canonical_document import awaiting_said  # the words of a requirement without a case: the canon's
     from tools.openspec_scope import summary_tail
     from tools.pilot_state import openspec_code_lines
     from tools.run_store import project_of  # the store of the runs: the project of a run named by its folder
@@ -332,6 +333,8 @@ def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mappi
         previous = None if taken is None else earlier_said(taken, ended_on(Path(project_of(root)), Path(project_of(root)) / ".pilot-runs" / taken))
     present = csv is not None and csv.is_file()
     said = human_summary(acceptance, shown, present, new_only, previous, zephyr, taken is not None)
+    if waiting := acceptance.get("awaiting"):  # no case and no word of being covered: they wait for the analyst
+        said += f" Без кейса, ждут ответа аналитика: {awaiting_said(waiting)} — вопросы в questions-for-analyst.md."
     if (choice := (zephyr or {}).get("choice")) and choice["state"] == "ignored":  # a record of a choice that is not applied: said after the line of the whole set
         said = f"{said} {choice['words']}"
     elif choice and choice["state"] == "lost":  # the choice of an earlier run did not carry: said first

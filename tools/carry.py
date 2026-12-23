@@ -1734,10 +1734,11 @@ def unmet_needs(needs: Sequence[Mapping[str, Any]], fragment: Mapping[str, Any])
         for name in names:
             owners.setdefault(name, set()).add(item)
     cases = [case for case in fragment.get("test_cases") or () if isinstance(case, dict)]
+    asked = _asked_in(fragment)  # a canonical requirement asked about needs no case: the generator told to write one may ask instead
     unmet: list[dict[str, str]] = []
     for row in needs:
         if "creq" in row:
-            if not any(row["creq"] in case.get("requirement_ids", ()) for case in cases):
+            if row["creq"] not in asked and not any(row["creq"] in case.get("requirement_ids", ()) for case in cases):
                 unmet.append({"creq": row["creq"]})
             continue
         held = frozenset().union(*(_kinds(case) | (frozenset({THROUGH}) if len({item for name in case.get("requirement_ids", ()) for item in owners.get(name, ())}) > 1 else frozenset())
@@ -1752,7 +1753,16 @@ def unmet_fresh(entry: Mapping[str, Any], fragment: Mapping[str, Any]) -> list[s
     pasted = {row["case_id"] for row in entry.get("cases", ())}
     mapped = {row["source_requirement_id"]: set(row.get("canonical_requirement_ids") or ()) for row in fragment.get("source_to_canonical_mappings") or () if isinstance(row, dict)}
     own = [set(case.get("requirement_ids") or ()) for case in fragment.get("test_cases") or () if isinstance(case, dict) and case.get("case_id") not in pasted]
-    return [item for item in entry.get("fresh", ()) if not any(mapped.get(item, set()) & checked for checked in own)]
+    asked = _asked_in(fragment)
+    return [item for item in entry.get("fresh", ()) if not (mapped.get(item) and mapped[item] <= asked) and not any(mapped.get(item, set()) & checked for checked in own)]
+
+
+def _asked_in(value: Mapping[str, Any]) -> set[str]:
+    """The canonical requirements of a fragment — or of a built document, which lists them — that need no case: asked about."""
+    from tools.canonical_document import WITHOUT_CASE, asked_without_case  # the canon's own decision
+
+    return set(value.get(WITHOUT_CASE) or ()) | set(asked_without_case([row for row in value.get("requirements") or () if isinstance(row, dict)],
+                                                                      [case for case in value.get("test_cases") or () if isinstance(case, dict)], value.get("analyst_questions")))
 
 
 def unmet_rows(unmet: Sequence[Mapping[str, str]]) -> list[dict[str, str]]:

@@ -135,13 +135,14 @@ def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, An
 
 def _uncovered(document: Mapping[str, Any]) -> dict[str, Any]:
     """The requirements of the accepted set with no case (the rule of «Пробелы покрытия»), each by its id and its number in the document («4.3.4»), never its text."""
+    from tools.canonical_document import awaiting_rows, section_number
     from tools.revision_selection import coverage_gaps
 
     gone, texts = set(coverage_gaps(dict(document))), {row["source_requirement_id"]: str(row["text"]) for row in document["source_requirements"]}
-    gaps = [{"requirement": sid, "number": number.group(1) if (number := re.match(r"\s*(\d+(?:\.\d+)*)", texts.get(sid, ""))) else None}
+    gaps = [{"requirement": sid, "number": section_number(texts.get(sid, ""))}
             for row in document["source_to_canonical_mappings"] if (sid := row["source_requirement_id"]) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}", sid)
             and row["canonical_requirement_ids"] and gone.issuperset(row["canonical_requirement_ids"])]
-    return {"uncovered": gaps} if gaps else {}
+    return {**({"uncovered": gaps} if gaps else {}), **({"awaiting": waiting} if (waiting := awaiting_rows(document)) else {})}
 
 
 def _named_by(project: Path, rel: str, text: str, runs: Sequence[Mapping[str, Any]]) -> list[Any]:
@@ -343,7 +344,7 @@ def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> di
         repeats = sum(name in seen for name in fact["names"])  # by the Name of the CSV: what the person sees in Zephyr, with the system and the code before the title
         seen.update(fact["names"])
         runs.append({"run_id": fact["run_id"], "docs": fact["docs"], "csv": "none" if fact["csv"] is None else "included", "code": fact["code"], "cases": len(fact["titles"]),
-                     "title_repeats": repeats, **{key: fact[key] for key in ("outcome", "generated", "accepted", "canaries", "uncovered", "chosen") if key in fact}})
+                     "title_repeats": repeats, **{key: fact[key] for key in ("outcome", "generated", "accepted", "canaries", "uncovered", "awaiting", "chosen") if key in fact}})
     from tools.skillsrc_manifest import load_skillsrc
 
     manifest = project / ".skillsrc"

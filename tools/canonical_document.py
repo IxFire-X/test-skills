@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from itertools import islice
 from types import MappingProxyType
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterable, Mapping, Sequence
 
 from tools.digests import digest_bytes
 from tools.schema_validation import diagnostic as _diagnostic, schema_diagnostics
@@ -458,9 +458,16 @@ def _requirement_coverage(index: _DocumentIndex, document: dict[str, Any], diagn
         for requirement_index, requirement_id in enumerate(requirement_ids):
             if requirement_id not in index.requirements:
                 diagnostics.append(_diagnostic(_pointer("test_cases", case_index, "requirement_ids", requirement_index), "SEMANTIC_UNKNOWN_REQUIREMENT", f"unknown requirement_id: {requirement_id}"))
+    listed = document.get(WITHOUT_CASE) or []  # asked about, so without a case; a requirement that has one, or is not of the document, is no such
+    cited = {requirement_id for case in index.cases for requirement_id in case["requirement_ids"]}
+    for place, requirement_id in enumerate(listed):
+        if requirement_id not in index.requirements or requirement_id in cited:
+            diagnostics.append(_diagnostic(_pointer(WITHOUT_CASE, place), "SEMANTIC_UNCOVERED_REQUIREMENT", "a requirement listed as without a case is one of the document that no case cites"))
+    if len(listed) > without_case_limit(len(document["source_requirements"])):
+        diagnostics.append(_diagnostic(_pointer(WITHOUT_CASE), "SEMANTIC_WITHOUT_CASE_SHARE", "too many requirements without a case: at most a fifth of the source requirements of the document"))
     # a subtraction successor (revision >= 2 with a parent) may leave requirements without a case: r1 was fully covered, so they are its gaps
     for requirement_index in [] if document["revision"] >= 2 and document["parent_sha256"] is not None else uncovered_requirements(document["requirements"], index.cases):
-        if document["requirements"][requirement_index]["requirement_id"] in index.requirements:
+        if document["requirements"][requirement_index]["requirement_id"] in index.requirements and document["requirements"][requirement_index]["requirement_id"] not in listed:
             diagnostics.append(_diagnostic(_pointer("requirements", requirement_index, "requirement_id"), "SEMANTIC_UNCOVERED_REQUIREMENT", "every requirement must be covered by a test case"))
 
 
@@ -468,6 +475,45 @@ def uncovered_requirements(requirements: Sequence[Mapping[str, Any]], cases: Seq
     """The indexes of requirements no case references — the one coverage rule of assemble and of one batch fragment."""
     covered = {requirement_id for case in cases for requirement_id in case.get("requirement_ids") or ()}
     return [index for index, requirement in enumerate(requirements) if requirement.get("requirement_id") not in covered]
+
+
+# the field of a document the code alone writes: the requirements that have no case and wait for the analyst's answer (``asked_without_case``)
+WITHOUT_CASE = "requirements_without_case"
+
+
+def asked_without_case(requirements: Sequence[Mapping[str, Any]], cases: Sequence[Mapping[str, Any]], questions: Iterable[Any]) -> list[str]:
+    """The requirements of a batch that need no case: none has one, and a question of the generator is about it alone and has three words or more (the code does not judge what
+    they say: the reviewer does).  One decision for the check of a batch and for the document: in their order."""
+    missing = {requirements[index].get("requirement_id") for index in uncovered_requirements(requirements, cases)}
+    asked = {row["requirement_ids"][0] for row in questions or () if isinstance(row, Mapping) and len(row.get("requirement_ids") or ()) == 1 and len(str(row.get("question") or "").split()) >= 3}
+    return [requirement["requirement_id"] for requirement in requirements if requirement.get("requirement_id") in missing & asked]
+
+
+_SECTION_NUMBER = re.compile(r"\s*(\d+(?:\.\d+)*)")  # the number a requirement's words begin with («4.3.4»)
+
+
+def section_number(text: Any) -> str | None:
+    """The number of the section the words of a requirement begin with; None where they begin with no number."""
+    found = _SECTION_NUMBER.match(str(text))
+    return found.group(1) if found else None
+
+
+def awaiting_rows(document: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The requirements of a document without a case that wait for the analyst's answer: each by its id, by the source requirement it comes from and by its number there."""
+    texts = {row["source_requirement_id"]: row["text"] for row in document.get("source_requirements") or []}
+    owner = {requirement_id: mapping["source_requirement_id"] for mapping in document.get("source_to_canonical_mappings") or [] for requirement_id in mapping["canonical_requirement_ids"]}
+    return [{"requirement": item, "source": owner.get(item), "number": section_number(texts.get(owner.get(item), ""))} for item in document.get(WITHOUT_CASE) or []]
+
+
+def awaiting_said(rows: Sequence[Mapping[str, Any]]) -> str:
+    """The requirements of ``awaiting_rows`` as a person reads them: «п. 4.3» where the document numbers them, else the id; ten at most, then how many more."""
+    named = list(dict.fromkeys(f"п. {row['number']}" if row.get("number") else str(row["requirement"]) for row in rows))
+    return ", ".join(named[:10]) + (f" и ещё {len(named) - 10}" if len(named) > 10 else "")
+
+
+def without_case_limit(source_requirements: int) -> int:
+    """How many requirements of a document may stand without a case: a fifth of its source requirements, rounded down."""
+    return source_requirements // 5
 
 
 _GROUP_FREE_CASE_FIELDS = frozenset({"case_id", "display_order", "title", "objective", "design_refs", "param_group"})

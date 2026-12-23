@@ -2103,21 +2103,24 @@ def _scope_headline(report: Mapping[str, Any]) -> list[str]:
     cut, marks, origins = unconfirmed.get("without_case") or [], unconfirmed.get("cut_marks") or {}, unconfirmed.get("cut_origin") or {}
     human = [row for row in (report.get("scope") or {}).get("out_of_scope") or [] if row.get("source_requirement_id") not in cut]
     decided = _decided(report)
+    waiting = (report.get("acceptance") or {}).get("awaiting") or []  # asked about: no case, no word of being covered
     if scope is None:
         total = (report.get("counts") or {}).get("requirements")
         if not cut or not isinstance(total, int):
-            return []
+            return [_awaiting_line(waiting), ""] if waiting else []
         by_words: dict[str, list[str]] = {}
         for item in cut:
             by_words.setdefault(mark_said(marks.get(item) or "", origins.get(item), many=True), []).append(item)
         said = "; ".join(f"{', '.join(items[:5]) + (f' и ещё {len(items) - 5}' if len(items) > 5 else '')} вынесено — {words}" for words, items in by_words.items())
         reasons = "; ".join(dict.fromkeys(escape_inline(row["reason"]) for row in human if row.get("reason")))
         more = f"; ещё {len(human)} — " + ("по решению человека" if decided == HUMAN_DECIDED else decided + (f": {reasons}" if reasons else "")) if human else ""
-        return [f"Охват {total - len(cut) - len(human)} из {total} записей разметки: {said}{more}.", ""]
+        asked = [_awaiting_line(waiting)] if waiting else []
+        return [*asked, f"Охват {total - len(cut) - len(human)} из {total} записей разметки: {said}{more}.", ""]
     if not (scope["without"] or scope["part"]):
         return []
     groups: dict[str, tuple[list[str], list[str]]] = {}
-    for sid, words in [*((sid, mark_said(marks.get(sid) or "", origins.get(sid), many=True)) for sid in cut),
+    asked = list(dict.fromkeys(str(row["source"]) for row in waiting))
+    for sid, words in [*((sid, "ждёт ответа аналитика" if len(asked) == 1 else "ждут ответа аналитика") for sid in asked), *((sid, mark_said(marks.get(sid) or "", origins.get(sid), many=True)) for sid in cut),
                        *((str(row["source_requirement_id"]), decided + (f": {escape_inline(row['reason'])}" if row.get("reason") else "")) for row in human)]:
         name, (whole, part) = names.get(sid, sid), groups.setdefault(words, ([], []))
         found = part if name in scope["part"] and name not in scope["without"] else whole
@@ -2125,6 +2128,13 @@ def _scope_headline(report: Mapping[str, Any]) -> list[str]:
             found.append(name)
     said = "; ".join(f"{_names_said(whole, part)} — {words}" for words, (whole, part) in groups.items())
     return [f"Кейсы есть у {scope['requirements'] - len(scope['without'])} из {scope['requirements']} требований документа. Без кейса: {said}.", ""]
+
+
+def _awaiting_line(rows: Sequence[Mapping[str, Any]]) -> str:
+    """The line of a report with no page about the requirements asked about, which have no case."""
+    from tools.canonical_document import awaiting_said  # the words of a requirement without a case: the canon's
+
+    return f"Без кейса, ждут ответа аналитика: {awaiting_said(rows)} — вопросы в questions-for-analyst.md."
 
 
 def _unclear_line(report: Mapping[str, Any]) -> str:
@@ -2242,7 +2252,7 @@ def _acceptance_lines(report: Mapping[str, Any], under: Sequence[str] = (), revi
               f"| Не принято (вынесено отдельно) | {left} |", "",
               *([said] if said else []),
               (f"Пробелы покрытия: {len(gaps)} {plural(len(gaps), 'требование осталось', 'требования остались', 'требований остались')} без принятого кейса — см. «Пробелы покрытия»." if gaps
-               else "Пробелов покрытия нет: у каждого требования остался принятый кейс."),
+               else "Пробелов покрытия из-за ревью нет." if acc.get("awaiting") else "Пробелов покрытия нет: у каждого требования остался принятый кейс."),
               *([f"Из CSV отклонено ревью и вошло в выгрузку прежним: {', '.join(names)}; коды замечаний: {', '.join(sorted({code for row in kept for code in row['codes']})) or '—'}."] if kept else []), "",
               "Файлы для работы:", *_zephyr_bullets(report, acc, kept), f"- Набор для чтения: {files['set']}",
               f"- Не принятые кейсы — не импортировать: {files['rejected']}", "- Вопросы аналитику: questions-for-analyst.md", ""]
@@ -2903,6 +2913,18 @@ def left_out(report: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], known
     return found
 
 
+def awaiting_left(report: Mapping[str, Any], document: Mapping[str, Any]) -> tuple[list[dict[str, Any]], Mapping[str, Any]]:
+    """For the page, which the code alone builds: the rows of the source requirements asked about, each with why it has no case, and the document without the ones all of whose
+    canonical requirements wait — a part of a line that has cases stays and says beside them what is left."""
+    waiting = {str(row["requirement"]) for row in (report.get("acceptance") or {}).get("awaiting") or []}
+    if not waiting:
+        return [], document
+    mapped = {row["source_requirement_id"]: set(row["canonical_requirement_ids"]) for row in document["source_to_canonical_mappings"]}
+    rows = [{**row, "why": "ждёт ответа аналитика"} for row in document["source_requirements"] if mapped.get(row["source_requirement_id"], set()) & waiting]
+    whole = {row["source_requirement_id"] for row in rows if mapped[row["source_requirement_id"]] <= waiting}
+    return rows, {**document, "source_requirements": [row for row in document["source_requirements"] if row["source_requirement_id"] not in whole]}
+
+
 def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attempt_id: str | None, state: Mapping[str, Any], unclear: Sequence[Mapping[str, Any]],
           generated: Sequence[Mapping[str, Any]], handed: Mapping[str, Any]) -> tuple[str | None, bytes | None, dict[str, str]]:
     """``(name, bytes, what the report says)`` of the page of the acceptance of the accepted set, built from ``pult.build`` (the numbers of the first lines of the report are its numbers too).
@@ -2934,10 +2956,11 @@ def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attemp
             except scope_pause.ScopeRefused:
                 return None, None, {"error": "SCOPE_UNREADABLE"}
             out = left_out(report, scope_pause.requirements_of(marker), known) if marker else []
+        asked_rows, paged = awaiting_left(report, document)
         words, _accepted = _tests_said(report)
-        facts = pult.build(report, document, receipt_documents(root, str(attempt_id), state), shown_numbers(root, str(attempt_id), document, handed.get("answer")),
+        facts = pult.build(report, paged, receipt_documents(root, str(attempt_id), state), shown_numbers(root, str(attempt_id), document, handed.get("answer")),
                            marker_notes(warnings, known | {str(row["source_requirement_id"]) for row in out}), asked, execution, automation, tied,
-                           {"state": run_state(report), "tests": words}, out, run_views(root), zephyr_lines(report))
+                           {"state": run_state(report), "tests": words}, [*out, *asked_rows], run_views(root), zephyr_lines(report))
         if facts["data"] is None:
             return None, None, {"error": facts["reason"]}
         name = f"published/{document['document_id']}.r{document['revision']}.priemka.html"

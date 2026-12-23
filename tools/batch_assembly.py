@@ -1175,6 +1175,13 @@ def validate_fragment(fragment: dict[str, Any], plan: dict[str, Any], header: di
     before = len(rows)
     check(require_batch_coverage, fragment)
     uncovered = len(rows) > before  # the same fact assemble calls SEMANTIC_UNCOVERED_REQUIREMENT: said once
+    from tools.canonical_document import without_case_limit
+
+    asked, total = _asked(fragment), without_case_limit(len(plan["source_requirements"]))
+    if asked and (asked_before := sum(len(_asked(part)) for part in earlier)) + len(asked) > total:
+        add("BATCH_UNCOVERED_REQUIREMENT", "BATCH_UNCOVERED_REQUIREMENT", "/analyst_questions",
+            f"too many requirements without a test case in the whole set: at most {total} of them ({asked_before} in the batches before), this batch leaves {len(asked)}: {', '.join(asked)}; "
+            "write the cases of what the document does set")
     try:
         audit = _audit_rows(fragment, plan, header, earlier)
     except BatchAssemblyError as error:
@@ -1212,6 +1219,7 @@ def validate_fragment(fragment: dict[str, Any], plan: dict[str, Any], header: di
 # name of an earlier batch is _taken_groups
 DOCUMENT_WIDE_CODES = frozenset({
     "SEMANTIC_RU_RU_HUMAN_FIELDS",  # Russian prose anywhere in the document
+    "SEMANTIC_WITHOUT_CASE_SHARE",  # a fifth of the source requirements of the whole document
 })
 
 
@@ -1239,8 +1247,17 @@ def _audit_rows(fragment: dict[str, Any], plan: dict[str, Any], header: dict[str
     for name in ("requirements", "test_cases"):
         for index, item in enumerate(probe[name], start=1):
             item["display_order"] = index
+    _list_asked(probe, [fragment])
     _setup_version(probe)
     return [row for row in validate_canonical_document_all(probe) if row["code"] not in DOCUMENT_WIDE_CODES]
+
+
+def _list_asked(document: dict[str, Any], fragments: list[dict[str, Any]]) -> None:
+    """The requirements asked about that have no case, listed in *document* by the code; a document with none has no such field and keeps its bytes."""
+    from tools.canonical_document import WITHOUT_CASE
+
+    if asked := {identifier for fragment in fragments for identifier in _asked(fragment)}:
+        document[WITHOUT_CASE] = [row["requirement_id"] for row in document["requirements"] if row["requirement_id"] in asked]
 
 
 def _taken_groups(fragment: dict[str, Any], earlier: list[dict[str, Any]], carried: Sequence[Mapping[str, Any]] = ()) -> list[tuple[str, str]]:
@@ -1270,21 +1287,37 @@ def _taken_setups(fragment: dict[str, Any], carried: Sequence[Mapping[str, Any]]
 
 
 def require_batch_coverage(fragment: dict[str, Any]) -> None:
-    """Every canonical requirement of this batch is referenced by a case — the rule assemble applies as
-    SEMANTIC_UNCOVERED_REQUIREMENT (canonical_document.uncovered_requirements), checked on the batch alone."""
+    """Every canonical requirement of this batch is referenced by a case or asked about (``canonical_document.asked_without_case``) — the rule assemble applies as
+    SEMANTIC_UNCOVERED_REQUIREMENT, checked on the batch alone — and no more than a fifth, or two, of its requirements are asked about, with one case at least left."""
     from tools.canonical_document import uncovered_requirements
 
     if fragment.get("status") != "COMPLETE":
         return
     requirements = [item for item in fragment.get("requirements") or [] if isinstance(item, dict)]
     cases = [item for item in fragment.get("test_cases") or [] if isinstance(item, dict)]
-    missing = [requirements[index].get("requirement_id") for index in uncovered_requirements(requirements, cases)]
+    asked = _asked(fragment)
+    missing = [identifier for index in uncovered_requirements(requirements, cases) if (identifier := requirements[index].get("requirement_id")) not in asked]
     if missing:
         raise BatchAssemblyError(
             "BATCH_UNCOVERED_REQUIREMENT",
-            f"requirements without a test case: {', '.join(map(str, missing))}; every requirement of the batch needs a case "
-            "(or a case with an explicit blocker) — this is an error of the answer, it takes the one retry of the stage",
+            f"requirements without a test case: {', '.join(map(str, missing))}; every requirement of the batch needs a case, or one question of analyst_questions about it alone "
+            "that says what the document lacks — this is an error of the answer, it takes the one retry of the stage",
         )
+    limit = max(2, len(requirements) // 5)
+    if asked and (len(asked) > limit or not cases):
+        raise BatchAssemblyError(
+            "BATCH_UNCOVERED_REQUIREMENT",
+            f"too many requirements without a test case: {', '.join(asked)}; a batch may leave {limit} of its {len(requirements)} requirements to a question and keeps one case at least — "
+            "write the cases of what the document does set, this is an error of the answer, it takes the one retry of the stage",
+        )
+
+
+def _asked(fragment: Mapping[str, Any]) -> list[str]:
+    """The requirements of a fragment that need no case (``canonical_document.asked_without_case``)."""
+    from tools.canonical_document import asked_without_case
+
+    return asked_without_case([item for item in fragment.get("requirements") or [] if isinstance(item, dict)], [item for item in fragment.get("test_cases") or [] if isinstance(item, dict)],
+                              fragment.get("analyst_questions"))
 
 
 def _unique_by_id(items: list[dict[str, Any]], key: str, code: str, *, permit_equal: bool = False) -> dict[str, dict[str, Any]]:
@@ -1395,4 +1428,5 @@ def _document(header: dict[str, Any], plan: dict[str, Any], ordered: list[dict[s
     for name in ("requirements", "test_cases"):
         for index, item in enumerate(document[name], start=1):
             item["display_order"] = index
+    _list_asked(document, ordered)
     return document

@@ -16,7 +16,8 @@
     "source_requirements": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/source_requirement"}},
     "requirements": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/requirement"}},
     "source_to_canonical_mappings": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/source_to_canonical_mapping"}},
-    "test_cases": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/test_case"}}
+    "test_cases": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/test_case"}},
+    "requirements_without_case": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "^CREQ-[A-Za-z0-9_.:-]+$"}, "description": "written by the code: the requirements the generator asked the analyst about that have no case"}
   },
   "allOf": [{"if": {"properties": {"test_cases": {"contains": {"required": ["param_group"]}}}, "required": ["test_cases"]}, "then": {"properties": {"schema_version": {"enum": ["1.1.0", "1.2.0"]}}}},
             {"if": {"properties": {"test_cases": {"contains": {"required": ["setup"]}}}, "required": ["test_cases"]}, "then": {"properties": {"schema_version": {"const": "1.2.0"}}}}],

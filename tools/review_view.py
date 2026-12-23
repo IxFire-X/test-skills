@@ -36,7 +36,7 @@ from typing import Any, Collection, Iterable, Mapping, Sequence
 from tools.json_cli import JsonArgumentParser, cli_error
 from tools.reference_match import reference_match
 from tools.style_samples import hint_lines as style_hint_lines
-from tools.case_projections import SLOT, add_middles, shown_groups, template_texts
+from tools.case_projections import SLOT, add_middles, escape_inline, shown_groups, template_texts
 from tools.run_store import project_of
 
 VIEW_VERSION = "review-view-v2"
@@ -605,7 +605,8 @@ def render(document: Mapping[str, Any], profile: str = "review", groups: Mapping
            context: str | None = None, import_gaps: tuple[list[str], list[str]] | None = None,
            basis: Mapping[str, Any] | None = None, moved: Iterable[tuple[str, str, str]] = (),
            style: Mapping[str, Sequence[str]] | None = None, human: Collection[str] | None = None, only: Collection[str] | None = None,
-           carried: Mapping[str, Sequence[str]] | None = None, unmet: Sequence[Mapping[str, Any]] = (), carry: Mapping[str, Any] | None = None) -> bytes:
+           carried: Mapping[str, Sequence[str]] | None = None, unmet: Sequence[Mapping[str, Any]] = (), carry: Mapping[str, Any] | None = None,
+           questions: Sequence[Mapping[str, Any]] = ()) -> bytes:
     """The deterministic view of a valid canonical document: ``review`` for the reviewer, ``autotest`` for the
     automation generator. With the requirement *groups* (and *batches*) the review view adds ``CV_NO_END_TO_END``;
     without them the bytes are the same as before. With the map of *existing* project tests the hints add
@@ -620,7 +621,8 @@ def render(document: Mapping[str, Any], profile: str = "review", groups: Mapping
     *unmet* — what the generator of a mixed batch was asked and the set lacks, the requirements with fewer cases than they had (``carry.unmet_after``):
     ``CV_CARRIED_KIND``, ``CV_CARRIED_COUNT``; none, the same bytes.
     *carry* — what the receipt of a repeat says to the reviewer (``carry.review_facts``): the requirements an operation rested on, the line of a repeat
-    (``CV_CARRIED_CHANGED``), the line of a list that was not built; none, the same bytes."""
+    (``CV_CARRIED_CHANGED``), the line of a list that was not built; none, the same bytes.
+    *questions* — the ``analyst_questions`` of the generator: the block of the requirements without a case shows each with its question and its line of the document; none such, the same bytes."""
     from tools.canonical_document import document_sha256, require_valid_canonical_document
 
     if profile not in PROFILES:
@@ -662,6 +664,7 @@ def render(document: Mapping[str, Any], profile: str = "review", groups: Mapping
         "## Требования", "",
         *(f"- {row['requirement_id']} (из {', '.join(sources.get(row['requirement_id'], [])) or '—'}): {row['text']}"
           for row in document["requirements"]), "",
+        *_without_case_lines(document, questions, sources),
         "## Подсказки кода", "", *(path_hint + _hint_lines(hints) or ["- нет"]), "",
         "## Операции (capabilities)", "",
         *([_capability(row) for row in document.get("operation_capabilities") or []] or ["- нет"]), "",
@@ -679,6 +682,25 @@ def render(document: Mapping[str, Any], profile: str = "review", groups: Mapping
     # a line of the import is the code's, in the head: a text with a line break in the body (a requirement, a case) is not to make one
     body = "".join(" " + line if line.startswith("- Импорт") else line for line in body.splitlines(keepends=True))  # every break of ``str.splitlines``
     return (head + found + body).encode("utf-8")
+
+
+def _without_case_lines(document: Mapping[str, Any], questions: Sequence[Mapping[str, Any]], sources: Mapping[str, Sequence[str]]) -> list[str]:
+    """The requirements the document lists without a case, each with the question the generator asked and the line of the document it comes from: the reviewer judges whether the
+    document really does not set the outcome.  The question is the model's words: one line, no mark that hides in it, the words a secret rule reads are not shown."""
+    from tools.pause_text import one_line, shown_words
+
+    waiting = document.get("requirements_without_case") or []
+    if not waiting:
+        return []
+    texts = {row["requirement_id"]: row["text"] for row in document["requirements"]}
+    lines_of = {row["source_requirement_id"]: row["text"] for row in document["source_requirements"]}
+    lines = ["## Требования без кейса", "",
+             "Генератор спросил аналитика и кейс не написал. Проверь по строке документа, задан ли исход: задан — это замечание «исход в документе задан».", ""]
+    for requirement_id in waiting:
+        lines.append(f"- {requirement_id}: {texts.get(requirement_id, '')}")
+        lines += [f"  - Вопрос генератора: {escape_inline(shown_words(one_line(row['question'])))}" for row in questions if row.get("requirement_ids") == [requirement_id]]
+        lines += [f"  - Строка документа ({source}): {one_line(lines_of.get(source, ''))}" for source in sources.get(requirement_id, [])]
+    return [*lines, ""]
 
 
 def _case_lines(case: Mapping[str, Any], actions: Mapping[str, str]) -> list[str]:
@@ -810,11 +832,19 @@ def _run_render(root: Path, state: Mapping[str, Any], document: Mapping[str, Any
     except (OSError, ValueError, KeyError, TypeError):
         unmet = []
     imported = review and cases_path(root) is not None
+    questions: list[Any] = []
+    if review and attempt_id is not None and document.get("requirements_without_case"):
+        try:  # the words of the generator are the journal's; without them the block names the requirements and their lines all the same
+            from tools.orchestrate_test_case_revision import journal_assembly
+
+            questions = [row for fragment in journal_assembly(Path(root), attempt_id)[2] for row in fragment.get("analyst_questions") or []]
+        except (OSError, ValueError, KeyError, TypeError):
+            questions = []
     data = render(document, profile, *(grouping or (None, None)), existing=existing,
                   reference=None if reference is None else reference["cases"],
                   imported=imported, human=(_human_cases(root, state, real) if human is None else human) if imported else None,
                   normalized=_normalized(root, state) if imported else 0,
-                  context=context, import_gaps=_import_gaps(root, state) if imported else None, basis=basis, style=style, carried=carried, unmet=unmet, carry=facts)
+                  context=context, import_gaps=_import_gaps(root, state) if imported else None, basis=basis, style=style, carried=carried, unmet=unmet, carry=facts, questions=questions)
     return data, grouping, reference
 
 
