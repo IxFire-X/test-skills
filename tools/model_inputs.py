@@ -1840,6 +1840,7 @@ imported_for_answer = _imported_for_answer
 inputs_mismatch = _inputs_mismatch
 is_source_answer = _is_source_answer
 label_found = _label_found
+labelled_texts = _label_texts
 named_sections = _named_sections
 named_texts = _named_texts
 new_run_fix = _new_run_fix

@@ -85,6 +85,7 @@ from tools.model_inputs import (  # the names of the inputs of a step these bodi
     inputs_mismatch as _inputs_mismatch,
     is_source_answer as _is_source_answer,
     label_found as _label_found,
+    labelled_texts as _label_texts,
     named_sections as _named_sections,
     named_texts as _named_texts,
     new_run_fix as _new_run_fix,
@@ -134,17 +135,33 @@ def _check_requirement_labels(project: Path, root: Path, state: Mapping[str, Any
     why = label_refusal(len(rows), plain)
     if why:
         raise ValueError(f"CONTEXT_MARKER_REQUIREMENT_LABELS: {why}; отдай исправленный ответ единственным повтором стадии (--transport-attempts 2), ничего не записано")
-    return label_warning(len(rows), every)
+    if sum(map(len, every.values())) <= len(rows):
+        return None
+    from tools.requirement_lines import missing_said  # up the layers only inside a function
+
+    return label_warning(len(rows), every, missing_said(_missing_numbers(project, root, attempt, receipts, rows), len(every)))
 
 
-def requirement_label_counts(run_root: Path, attempt_id: str, requirements: int) -> dict[str, Any] | None:
-    """For the report: ``{"documents": [{"path", "labels"}], "requirements": n}`` where the marker has fewer requirements than its documents have labels (the warning of the submit), else None."""
+def _missing_numbers(project: Path, root: Path, attempt: Mapping[str, Any], receipts: Sequence[str], rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """``requirement_lines.missing_numbers`` of *rows* against the documents the labels are counted in."""
+    from tools.build_context import label_places
+    from tools.requirement_lines import missing_numbers, run_views
+
+    texts = _label_texts(project, root, attempt, receipts)
+    return missing_numbers([row for row in rows if isinstance(row, Mapping)], label_places(texts, project), texts, run_views(root))
+
+
+def requirement_label_counts(run_root: Path, attempt_id: str, requirements: int, rows: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any] | None:
+    """For the report: ``{"documents": [{"path", "labels"}], "requirements": n}`` where the marker has fewer requirements than its documents have labels (the warning of the submit), else
+    None; ``missing`` beside them where *rows* of the marker tell which numbers it did not take."""
     project, root = _run_root(run_root)
     state = derive_state(root)
-    found = _label_found(project, root, _attempt_of(state, attempt_id), _published_context_receipts(state, attempt_id, "context-marker:baseline"))[1]
+    attempt, receipts = _attempt_of(state, attempt_id), _published_context_receipts(state, attempt_id, "context-marker:baseline")
+    found = _label_found(project, root, attempt, receipts)[1]
     if sum(len(labels) for labels in found.values()) <= requirements:
         return None
-    return {"documents": [{"path": path, "labels": len(labels)} for path, labels in sorted(found.items())], "requirements": requirements}
+    missing = _missing_numbers(project, root, attempt, receipts, rows) if rows else []
+    return {"documents": [{"path": path, "labels": len(labels)} for path, labels in sorted(found.items())], "requirements": requirements, **({"missing": missing} if missing else {})}
 
 
 def openspec_marker_by_code(run_root: Path) -> bool:

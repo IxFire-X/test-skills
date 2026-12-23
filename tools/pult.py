@@ -292,11 +292,11 @@ def _reason_words(reason: Mapping[str, Any], name: Callable[[str], str] = str) -
     return f"без кейса {'осталось требование' if len(names) == 1 else 'остались требования'} {', '.join(names[:TOP])}{more}"
 
 
-def _trust_words(reasons: Sequence[Mapping[str, Any]], canaries: Mapping[str, Any], name: Callable[[str], str] = str) -> tuple[str, str]:
-    """The first words of the report and of the page as ``(head, why)``: the cases may be trusted, or what to look at before they are loaded (two reasons at most)."""
+def _trust_words(reasons: Sequence[Mapping[str, Any]], canaries: Mapping[str, Any], name: Callable[[str], str] = str, *, numbered: bool = True) -> tuple[str, str]:
+    """The first words of the report and of the page as ``(head, why)``: the cases may be trusted, or what to look at before they are loaded (two reasons at most).  *numbered*: False where the numbers of the documents and the requirements differ."""
     if reasons:
         return "Кейсы можно загружать в Zephyr после просмотра", "; ".join(_reason_words(reason, name) for reason in reasons[:2])
-    return "Кейсы можно загружать в Zephyr", f"ревьюер нашёл {canaries.get('caught')} из {canaries.get('seeded')} нарочно подложенных ошибок, у каждого требования есть кейс"
+    return "Кейсы можно загружать в Zephyr", f"ревьюер нашёл {canaries.get('caught')} из {canaries.get('seeded')} нарочно подложенных ошибок" + (", у каждого требования есть кейс" if numbered else "")
 
 
 def _tests_state(report: Mapping[str, Any]) -> str:
@@ -664,7 +664,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     parted = [row["code"] for row in rows if "cut_part" in row and row["code"] not in without]  # a line the plan holds in part: the cases of the rest cannot stand for the whole of it
     if parted:
         reasons.append({"code": "PART_CUT", "codes": parted})
-    head, why = _trust_words(reasons, canaries, name)
+    head, why = _trust_words(reasons, canaries, name, numbered=not report.get("requirement_labels"))
     line = f"{head}: {why}."
     others = "; ".join(_reason_words(reason, name) for reason in [reason for reason in reasons if reason["code"] not in LISTS][:2])  # the report names the requirements without a case once, in its scope line: its trust line has the rest
     short = f"{head}: {others}." if others else f"{head}." if reasons else line

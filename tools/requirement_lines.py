@@ -3,6 +3,7 @@ case of ``--cases``.  The bytes are the user's files, each only where it still i
 opens nothing."""
 from __future__ import annotations
 
+import bisect
 import re
 import unicodedata
 from functools import lru_cache
@@ -191,6 +192,54 @@ def _placed_mark(mark: object, views: Mapping[str, str] | None) -> object:
         return mark
     path = place_path(found["path"], views)
     return mark if path == found["path"] and plain == head.strip() else path + plain[len(found["path"]):] + split + rest
+
+
+MISSING_SHOWN = 5
+_WRITTEN = re.compile(r"\w+(?:[-_]\w+)*(?:\.\d+)*")  # a word as a number of a statement is written: «O06», «FR-12.4», «1.2.3»
+
+
+def missing_numbers(rows: Sequence[Mapping[str, Any]], places: Mapping[str, Sequence[tuple[int, str]]], texts: Mapping[str, str],
+                    views: Mapping[str, str] | None = None) -> list[dict[str, Any]]:
+    """``{path, label, line}`` of the numbered statements of *places* (``build_context.label_places``) that no requirement of *rows* stands for: none cites a line of the statement
+    (from its label to the next label or heading) and none writes its number.  Empty where the rows cannot be matched with the numbers — a row that cites no line with words and
+    writes no number: a number is named only where the matching holds, never guessed."""
+    lines = {path: text.split("\n") for path, text in texts.items()}
+    words = {path: {number for number, line in enumerate(found, start=1) if line.strip() and not line.startswith("#")} for path, found in lines.items()}
+    first: dict[tuple[str, str], int] = {}  # (path, label) → its first line
+    owners: dict[tuple[str, int], tuple[str, str]] = {}  # a line with words → the statement it is of
+    for path, found in places.items():
+        heads = [number for number, line in enumerate(lines[path], start=1) if line.startswith("#")]
+        stops = sorted({*(line for line, _label in found), *heads, len(lines[path]) + 1})
+        for line, label in sorted(found):
+            first.setdefault((path, label), line)
+            owners.update({(path, number): (path, label) for number in range(line, stops[bisect.bisect_right(stops, line)]) if number in words[path]})
+    known = {label for _path, label in first}
+    cited, named = set(), set()
+    for row in rows:
+        places_cited = [(path, line) for path, line in (mark_place(mark, views) for mark in row.get("provenance") or ()) if line in words.get(path, ())]
+        written = known.intersection(_WRITTEN.findall(str(row.get("text") or "")))
+        if not places_cited and not written:
+            return []
+        cited.update(owners[place] for place in places_cited if place in owners)
+        named |= written
+    if not cited and not named:
+        return []
+    return [{"path": path, "label": label, "line": line} for (path, label), line in first.items() if (path, label) not in cited and label not in named]
+
+
+def missing_said(missing: Sequence[Mapping[str, Any]], documents: int = 1) -> str:
+    """«нет O06 (строка 25)», the file named where the run has more than one document with numbers; at most ``MISSING_SHOWN``; "" for none."""
+    shown = [f"{row['label']} (строка {row['line']}{', ' + str(row['path']).rsplit('/', 1)[-1] if documents > 1 and row['path'] else ''})" for row in missing[:MISSING_SHOWN]]
+    more = len(missing) - len(shown)
+    return ("нет " + ", ".join(shown) + (f" и ещё {more}" if more else "")) if shown else ""
+
+
+def words_about(warnings: Sequence[Any], missing: Sequence[Mapping[str, Any]]) -> list[str]:
+    """The warnings of a reviewer that write a number of *missing*, as a person reads the words of a reviewer (``canonical_document.dispute_words``); at most three."""
+    from tools.canonical_document import dispute_words  # up the layers only inside a function
+
+    numbers = {row["label"] for row in missing}
+    return [dispute_words([{"message": text}]) for text in warnings if isinstance(text, str) and numbers.intersection(_WRITTEN.findall(text))][:3]
 
 
 def placed_answer(root: Path, value: Any) -> Any:

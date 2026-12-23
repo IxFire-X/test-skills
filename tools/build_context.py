@@ -125,6 +125,17 @@ def label_counts(documents: Mapping[str, str], project: Path) -> tuple[dict[str,
     """``(plain, with the marked)``, each path → the distinct labels of a plain document (OpenSpec paths are no case), ``{}`` where they are fewer than LABELS_MIN; both ``{}`` for a project
     with ``requirements.id_pattern``.  The refusal of a marker counts the first — a table of error codes looks like labels — a warning the second, with those of ``marked_labels``: of
     the series of letters of the plain numbers only (error codes and versions have their own), all of them where the plain numbers have no letters; a plain number of another document is a reference."""
+    plain, every = _label_rows(documents, project)
+    return _enough(plain), _enough(every)
+
+
+def label_places(documents: Mapping[str, str], project: Path) -> dict[str, list[tuple[int, str]]]:
+    """``(line, label)`` of the labels the second count of ``label_counts`` counts, by path."""
+    found = _label_rows(documents, project)[1]
+    return {path: found[path] for path in _enough(found)}
+
+
+def _label_rows(documents: Mapping[str, str], project: Path) -> tuple[dict[str, list[tuple[int, str]]], dict[str, list[tuple[int, str]]]]:
     if _project_id_pattern(project) is not None:
         return {}, {}
     texts = _plain_documents(documents)
@@ -133,7 +144,7 @@ def label_counts(documents: Mapping[str, str], project: Path) -> tuple[dict[str,
     letters = {match.group() for label in known if (match := _NAME.match(label))}
     every = {path: sorted([*plain[path], *((line, label) for line, label in marked_labels(text) if label not in known and (not letters or _NAME.match(label).group() in letters))])
              for path, text in texts.items()}
-    return _enough(plain), _enough(every)
+    return plain, every
 
 
 def _enough(found: Mapping[str, list[tuple[int, str]]]) -> dict[str, list[str]]:
@@ -159,12 +170,12 @@ def label_refusal(requirements: int, found: dict[str, list[str]]) -> str | None:
             "список, приложение), проверку снимает человек: requirements.id_pattern в .skillsrc, затем новый scan")
 
 
-def label_warning(requirements: int, found: dict[str, list[str]]) -> str | None:
-    """The warning for fewer requirements than labels (not fewer than half: that is the refusal) — paths and numbers only."""
+def label_warning(requirements: int, found: dict[str, list[str]], missing: str = "") -> str | None:
+    """The warning for fewer requirements than labels (not fewer than half: that is the refusal) — paths and numbers only; *missing*: ``requirement_lines.missing_said``."""
     total = sum(len(labels) for labels in found.values())
     if not found or requirements >= total:
         return None
-    return f"ВНИМАНИЕ: в документе {', '.join(sorted(found))[:300]} номеров {total}, требований в разметке {requirements} — сверьте, что ни одно требование не пропущено и не склеено"
+    return f"ВНИМАНИЕ: в документе {', '.join(sorted(found))[:300]} номеров {total}, требований в разметке {requirements}{': ' + missing if missing else ''} — сверьте, что ни одно требование не пропущено и не склеено"
 
 
 # Measures of the live runs of 16–17.11 (view of the review, B per number of the document; control errors caught of 3); the document of 128 numbers (967 883 B, no review came)

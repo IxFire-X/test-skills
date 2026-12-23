@@ -1718,8 +1718,8 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
     labels = None  # fewer requirements than the numbers of the documents (the warning of the submit of the marker): the paths and the numbers
     if requirements is not None:
         try:
-            labels = pilot.requirement_label_counts(root, marker["attempt_id"], requirements)
-            labels = labels and {**labels, "documents": [{**row, "path": _plain_path(row["path"])} for row in labels["documents"]]}  # the name of a file is no text for the report unless it is one plain line
+            labels = pilot.requirement_label_counts(root, marker["attempt_id"], requirements, artifact["artifacts"]["analytics_documentation"]["requirements"])
+            labels = labels and {**labels, **{key: [{**row, "path": _plain_path(row["path"])} for row in labels[key]] for key in ("documents", "missing") if key in labels}}  # the name of a file is no text for the report unless it is one plain line
         except (KeyError, OSError, TypeError, ValueError):
             labels = None
     changed = changed_documents(root, attempt_id, state) if attempt and attempt["state"] == "TERMINAL" else []  # no number counted and no mark read in these
@@ -1776,6 +1776,10 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         spoken = {row["requirement"]: row.pop("said") for row in (acceptance or {}).get("awaiting") or [] if "said" in row}  # the reviewer's words: not in report.json
         if handed is not None and spoken:
             handed["disputed_words"] = spoken
+    if handed is not None and labels and labels.get("missing") and answer:  # the reviewer's words about a number the marker did not take: for report.md, not report.json
+        from tools.requirement_lines import words_about
+
+        handed["uncovered_words"] = words_about(answer.get("warnings") or [], labels["missing"])
     if handed is not None:  # what the page of the acceptance takes from here, so that it does not read the journal for them again: the accepted set (none for a candidate), the answer of the review
         handed.update(document=document if canon_basis is None else None, unreadable=effective_unreadable, answer=answer)
     reviewed_from = next((str(call.get("reused_from") or "")[:8] for call in calls if call.get("stage") == "tc-reviewer:canonical" and call.get("by") == "reuse"), None)
@@ -2143,9 +2147,22 @@ def run_state(report: Mapping[str, Any]) -> str:
 
 def _label_lines(report: Mapping[str, Any]) -> list[str]:
     """The warning for fewer requirements than the numbers of the documents (the paths and the numbers), whatever the outcome of the review."""
+    from tools.case_projections import escape_inline
+
     found = report.get("requirement_labels")
-    return [] if not found else [f"> **Внимание: в документе {', '.join(_one_line(row['path']) or '?' for row in found['documents'])} номеров {sum(row['labels'] for row in found['documents'])}, требований в разметке {found['requirements']}.** "
-                                 "Сверьте, что ни одно требование не пропущено и не склеено.", ""]
+    if not found:
+        return []
+    missing = _missing_said(found)
+    heard = [line for words in report.get("uncovered_words") or [] for line in (">", f"> Ревьюер об этом (его слова): «{escape_inline(words)}»")]
+    return [f"> **Внимание: в документе {', '.join(_one_line(row['path']) or '?' for row in found['documents'])} номеров {sum(row['labels'] for row in found['documents'])}, требований в разметке {found['requirements']}{': ' + missing if missing else ''}.** "
+            "Сверьте, что ни одно требование не пропущено и не склеено.", *heard, ""]
+
+
+def _missing_said(found: Mapping[str, Any]) -> str:
+    """The numbers the marker did not take, as ``requirement_lines.missing_said`` writes them; "" for a report that names none."""
+    from tools.requirement_lines import missing_said
+
+    return missing_said(found.get("missing") or [], len(found["documents"]))
 
 
 def _scope_lines(report: Mapping[str, Any]) -> list[str]:
@@ -2365,7 +2382,7 @@ def _acceptance_lines(report: Mapping[str, Any], under: Sequence[str] = (), revi
               f"| Не принято (вынесено отдельно) | {left} |", "",
               *([said] if said else []),
               (f"Пробелы покрытия: {len(gaps)} {plural(len(gaps), 'требование осталось', 'требования остались', 'требований остались')} без принятого кейса — см. «Пробелы покрытия»." if gaps
-               else "Пробелов покрытия из-за ревью нет." if acc.get("awaiting") else "Пробелов покрытия нет: у каждого требования остался принятый кейс."),
+               else "Пробелов покрытия из-за ревью нет." if acc.get("awaiting") or report.get("requirement_labels") else "Пробелов покрытия нет: у каждого требования остался принятый кейс."),
               *([f"Из CSV отклонено ревью и вошло в выгрузку прежним: {', '.join(names)}; коды замечаний: {', '.join(sorted({code for row in kept for code in row['codes']})) or '—'}."] if kept else []), "",
               "Файлы для работы:", *_zephyr_bullets(report, acc, kept), *_collection_bullets(report), f"- Набор для чтения: {files['set']}",
               f"- Не принятые кейсы — не импортировать: {files['rejected']}", "- Вопросы аналитику: questions-for-analyst.md", ""]
@@ -2840,7 +2857,8 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         f"{totals['output_bytes']} | {totals['output_tokens_est']} |", "",
         "## Предупреждения", "", *(_warning_line(code, report) for code in report["warnings"]),
         *(f"  - {row['case_id']} {row['step_id']}: {row['count']}" for row in report.get("data_mismatch") or []),
-        *([*(f"  - {_one_line(row['path']) or '?'}: номеров {row['labels']}" for row in report["requirement_labels"]["documents"]), f"  - требований в разметке: {report['requirement_labels']['requirements']}"]
+        *([*(f"  - {_one_line(row['path']) or '?'}: номеров {row['labels']}" for row in report["requirement_labels"]["documents"]), f"  - требований в разметке: {report['requirement_labels']['requirements']}",
+           *([f"  - {said}"] if (said := _missing_said(report["requirement_labels"])) else [])]
           if report.get("requirement_labels") else []),
         *([f"  - групп требований {report['end_to_end']['groups']}, связывающих кейсов 0"] if report.get("end_to_end") else []),
         *([f"  - кейсов, повторяющих тесты проекта: {len(report['existing_tests']['repeating'])} из {report['existing_tests']['cases']}"
@@ -2989,7 +3007,7 @@ def _outputs(project: Path, run_id: str) -> tuple[dict[str, bytes], str | None, 
     outputs = {
         "report.json": json.dumps({**report, **({"calls": calls} if (calls := call_trace.summary(project, run_id)) else {})}, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8") + b"\n",  # calls: TRASSA_TRACE=1
         "report.md": render_markdown({**report, "requirements_file": (root / REQUIREMENTS_FILE).is_file(), "named_empty": named_report_lines(root, state), "analyst_other": other_questions(questions),
-                                      "analyst_file": questions != NO_QUESTIONS, "analyst_pairs": PAIRS_HEADING + "\n" in questions, "page": page, "said": said, "pictures": doc_pictures.report_line(pictures), "disputed_words": handed.get("disputed_words")}).encode("utf-8"),  # the count is for the text only
+                                      "analyst_file": questions != NO_QUESTIONS, "analyst_pairs": PAIRS_HEADING + "\n" in questions, "page": page, "said": said, "pictures": doc_pictures.report_line(pictures), "disputed_words": handed.get("disputed_words"), "uncovered_words": handed.get("uncovered_words")}).encode("utf-8"),  # the count is for the text only
         "questions-for-analyst.md": questions.encode("utf-8"),
     }
     return outputs, page_name, page_data
