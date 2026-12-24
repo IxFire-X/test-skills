@@ -1053,5 +1053,5 @@ lines = ["Ответ к " + "a" * 100_000, "Ответ к " + "(" * 100_000, "О
 def run():
     for line in lines:
         _ANSWER.match(line), _NO_ANSWER.match(line)
-    _answers("Ответ к aa (b, строка 1): x", {"text": "a" * 100_000}, {("c", "1")}, {"c": "a-" * 50_000})
+    _answers("Ответ к aa (b, строка 1): x", {("c", "1")}, {"c": "a-" * 50_000})
 """, 0.5)

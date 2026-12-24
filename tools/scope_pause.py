@@ -151,19 +151,20 @@ def mark_of(text: Any) -> str | None:
 
 
 _ANSWER = re.compile(r"Ответ(?: к (.{1,80}?))? \((.{1,300}?), строка (\d{1,7})\):\s{0,20}(.{0,60})")  # the head the code writes (``pause_text``: answer_head) and the first words after it
-_NO_ANSWER = re.compile(r"(?:пока\s{1,5})?(?:не\s{1,5}зна(?:ю|ем)|неизвестно|нет\s{1,5}ответа)\b", re.IGNORECASE)
+_NO_ANSWER = re.compile(r"\b(?:не\s{1,5}зна(?:ю|ем)|неизвестно)\s{0,5}(?:$|[.,;:!?)…—-])", re.IGNORECASE)  # said and nothing after it; «нет ответа от сервиса — ошибка» is an answer
 
 
-def _answers(line: str, row: Mapping[str, Any], places: Collection[tuple[str, str]], texts: Mapping[str, str]) -> bool:
-    """Whether a line of the file of answers answers this very requirement: its head names a place the requirement was taken from, or the number of the requirement.  The model
-    names the lines a requirement rests on, and the answer to another one lifts no stop; neither does «не знаю»."""
+def _answers(line: str, places: Collection[tuple[str, str]], texts: Mapping[str, str]) -> bool:
+    """Whether a line of the file of answers answers this very requirement: its head names the number the document gives it — the line may have moved since —, or, where there is
+    no number, a place the requirement was taken from.  The model names the lines a requirement rests on, and the answer to another one lifts no stop; neither does an empty one
+    or «не знаю»."""
+    from tools.pause_text import label_of  # the number as the head of an answer writes it; that module takes this one
+
     head = _ANSWER.match(line)
-    if head is None or _NO_ANSWER.match(head[4]):
+    if head is None or re.search(r"\w", head[4]) is None or _NO_ANSWER.search(head[4]):
         return False
-    if (head[2], head[3]) in places:
-        return True
-    own = [str(row.get("text") or ""), *(lines[int(at) - 1] for path, at in places if 0 < int(at) <= len(lines := text_lines(texts.get(path, ""))))]
-    return bool(head[1]) and any(re.search(r"(?<![\w.-])" + re.escape(head[1]) + r"(?![\w-])", text) for text in own)
+    own = {label for path, at in places if 0 < int(at) <= len(lines := text_lines(texts.get(path, ""))) and (label := label_of(lines[int(at) - 1]))}
+    return head[1] in own if head[1] and own else (head[2], head[3]) in places
 
 
 def doc_lines(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str]) -> dict[str, str]:
@@ -176,7 +177,7 @@ def doc_lines(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str
         found = [re.match(r"(.+?):(\d+)", str(item)) for item in row.get("provenance") or [""]]
         own = {match.groups() for match in found if match and not is_answers_file(match.group(1))}
         return next((match for match in found if match and is_answers_file(match.group(1)) and 0 < int(match.group(2)) <= len(lines := text_lines(texts.get(match.group(1), "")))
-                     and _answers(lines[int(match.group(2)) - 1], row, own, texts)), found[0])
+                     and _answers(lines[int(match.group(2)) - 1], own, texts)), next((match for match in found if match and not is_answers_file(match.group(1))), found[0]))
 
     places = [place(row) for row in requirements]
     count = Counter(found.groups() for found in places if found)
