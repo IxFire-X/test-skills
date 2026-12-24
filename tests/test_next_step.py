@@ -13,7 +13,7 @@ NEXT_KEYS = {"state", "waiting_for", "next", "next_command"}
 
 
 def _command(verb: str, root: Path, stage: str) -> str:
-    return f'"{sys.executable}" -m tools.api {verb} --run-root "{root}" --stage "{stage}"'
+    return f'"{sys.executable}" -m tools.api {verb} --run-root "{root}" --stage "{stage}"' + (" --follow" if verb == "submit" else "")
 
 
 def test_a_submit_says_the_next_step_as_status_does(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -228,7 +228,7 @@ def test_the_texts_say_not_to_repeat_the_prepare_and_the_dry_run() -> None:
     assert "не повторяй prepare ради --model-id: запрос от повторного prepare не меняется" in next_step.NO_MODEL_NOTE
     assert "этот prepare не повторяй" not in next_step.NO_MODEL_NOTE
     skill = (Path(__file__).resolve().parents[1] / "skills" / "orchestrate" / "SKILL.md").read_text(encoding="utf-8")
-    assert "once per answer: after a clean dry run, `submit` at once" in skill
+    assert "--stage <id> --follow` accepts" in skill
 
 
 def test_prepare_of_the_plan_under_a_scope_pause_says_what_status_says(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
