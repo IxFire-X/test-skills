@@ -489,7 +489,9 @@ def export_import_csv(project: Path, run_id: str, bundle_csv: Path) -> dict[str,
         except Exception:  # noqa: BLE001 - a document that cannot build its bundle is not a document to export
             raise ZephyrTemplateError("ZEPHYR_EXPORT_CASES", str(bundle_csv)) from None
         if expected != cases_bytes:
-            raise ZephyrTemplateError("ZEPHYR_EXPORT_CASES", f"{bundle_csv}: файл не соответствует документу рядом (.json); пересоберите bundle: submit --stage tc-reviewer:canonical")
+            raise ZephyrTemplateError("ZEPHYR_EXPORT_CASES", f"{bundle_csv}: файл не соответствует документу рядом (.json); пересоберите bundle: submit --stage tc-reviewer:canonical",
+                                      hint=f"файл набора {bundle_csv.name} изменён после записи пакетом (так бывает, если пересохранить его в Excel): поля вписываются только в файл пакета. "
+                                           "Верните прежний файл или повторите `submit --stage tc-reviewer:canonical` — пакет запишет его заново")
         from tools.cases_import import run_hidden_cases
 
         hidden = run_hidden_cases(root, state["attempts"][-1]["attempt_id"])

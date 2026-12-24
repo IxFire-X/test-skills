@@ -302,6 +302,15 @@ def test_the_schema_describes_the_key_and_its_default() -> None:
     assert key["type"] == "integer" and "default 5 for the parts of the marker, 1 for the batches" in key["description"] and "10" in key["description"]
 
 
+def test_a_part_open_under_another_label_is_gone_on_with_by_its_prepare(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """A new session after a cut: the part has a request and no answer.  ``next`` named a ``submit`` with nothing to submit."""
+    root = _answered_requirements(tmp_path)
+    assert stage_call(capsys, "prepare", root, _part(1), "--model-id", "model-1", "--invocation-id", "gone")[0] == 0
+    code, out = stage_call(capsys, "prepare", root, _part(1), "--model-id", "model-1", "--invocation-id", "new")
+    assert code != 0 and "STAGE_CLAIMED" in json.dumps(out) and " -m tools.api prepare " in out["next"] and "--invocation-id" not in out["next"], out
+    assert stage_call(capsys, "prepare", root, _part(1))[0] == 0
+
+
 def test_no_text_of_the_lead_forbids_what_another_asks_of_the_subagents() -> None:
     """Until 24.12 requests.md gave a subagent the review only, beside the words of SKILL.md that give it a part."""
     requests = (ROOT / "skills" / "orchestrate" / "references" / "requests.md").read_text(encoding="utf-8")

@@ -250,7 +250,7 @@ def step_command(run_root: Path, verb: str, stage: str | None) -> str | None:
 
 def of_refusal(run_root: Path, command: str, stage: str, code: str | None = None, fix: str | None = None) -> str | None:
     """The command for a refusal of ``prepare`` or ``submit``: a refused answer with its retry left — the same stage with ``--transport-attempts 2``
-    (mended first, as ``fix`` says); a review asked without its label — its ``prepare``; else the step ``status`` names, only where it is another one
+    (mended first, as ``fix`` says); a review asked without its label, a part open under another one — its ``prepare``; else the step ``status`` names, only where it is another one
     than the refused (repeating a refused call as it is leads nowhere)."""
     if code in UNTOUCHED_RUN:  # ``status`` would meet the same run: a second wait for a busy lock, to say nothing
         return None
@@ -259,6 +259,8 @@ def of_refusal(run_root: Path, command: str, stage: str, code: str | None = None
         return found_retry and found_retry + " --transport-attempts 2"
     if code == "REVIEW_INVOCATION_REQUIRED":
         return step_command(run_root, command, stage)
+    if code == "STAGE_CLAIMED":  # the part is open under another label: with no label its ``prepare`` gives the same request and slot, while ``status`` may name a ``submit`` no answer is written for
+        return step_command(run_root, "prepare", stage)
 
     def other(compare: bool) -> str | None:
         found = _as_status(run_root, compare)
