@@ -729,7 +729,7 @@ def _imported_refusal(basis: Mapping[str, Any], value: Mapping[str, Any], import
 
 
 REWORK_FIX = ("ответ — {schema_version: \"1.0.0\", status: \"COMPLETE\", batch_id: \"rework-1\", test_cases: [...]} с ровно отклонёнными кейсами; у каждого те же case_id, "
-              "requirement_ids, display_order и param_group, что в виде; исправь ответ и отдай единственным повтором стадии (--transport-attempts 2), ничего не записано; "
+              "requirement_ids, display_order и param_group, что в виде (кейсу группы нужен новый шаг — убери у него param_group: он станет отдельным кейсом); исправь ответ и отдай единственным повтором стадии (--transport-attempts 2), ничего не записано; "
               "не получается — submit --stage tc-generator:rework-1 --abort REWORK_UNUSABLE: набор выйдет без доработки, прогон пойдёт дальше")
 
 

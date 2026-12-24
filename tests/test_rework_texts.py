@@ -23,6 +23,14 @@ def test_the_text_of_the_rework_names_the_form_the_code_checks() -> None:
         assert word in text, word
 
 
+def test_the_text_of_the_rework_says_how_a_variant_of_a_group_gets_a_step() -> None:  # № 171: the step was swapped for another or not added
+    text = REWORK.read_text(encoding="utf-8")
+    assert "leave `param_group` out of that case" in text and "never swap one check for another" in text
+    from tools.orchestrate_test_case_revision import REWORK_FIX
+
+    assert "убери у него param_group" in REWORK_FIX
+
+
 def test_the_text_of_the_rework_tells_no_one_to_build_install_or_call_the_network() -> None:
     text = REWORK.read_text(encoding="utf-8")
     assert re.search(r"Do not run the build, do not install dependencies, do not go to the network", text) and not re.search(r"\b(pip|mvn|gradle|npm|curl|git)\b", text)

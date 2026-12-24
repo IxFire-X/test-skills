@@ -527,20 +527,34 @@ def _refuse(code: str, message: str) -> SelectionError:
     return SelectionError([_diagnostic("/test_cases", code, message)])
 
 
-def _regroup(candidate: dict[str, Any], outcome: dict[str, Any], passed: Sequence[str]) -> tuple[set[str], set[str]]:
-    """``(back, dropped)``: the one rule of the groups after the rework.  A group that left r2 whole (every variant rejected or taken out with them) is a group
-    again only with two live variants — those of ``passed`` and the ones taken out with it; its variants come back (r1's bytes), else the passed ones with it stay out."""
+def _left_group(candidate: dict[str, Any], answer: dict[str, Any]) -> set[str]:
+    """The reworked cases that came without the ``param_group`` they had: the variants of a group have the same steps, so one that got a step is a case of its own."""
+    grouped = {case["case_id"] for case in candidate["test_cases"] if "param_group" in case}
+    return {case["case_id"] for case in answer["test_cases"] if case["case_id"] in grouped and "param_group" not in case}
+
+
+def _regroup(candidate: dict[str, Any], outcome: dict[str, Any], passed: Sequence[str], left: set[str]) -> tuple[set[str], set[str], set[str]]:
+    """``(back, dropped, alone)``: the one rule of the groups after the rework.  A group that left r2 whole (every variant rejected or taken out with them) is a group
+    again only with two live variants — those of ``passed`` and the ones taken out with it, without the ones that *left* it; its variants come back (r1's bytes), else the
+    passed ones with it stay out.  ``alone``: the last variant beside a live one that left comes back too, as a case of its own (without ``param_group``)."""
     groups: dict[str, list[str]] = {}
     for case in candidate["test_cases"]:
         if "param_group" in case:
             groups.setdefault(case["param_group"], []).append(case["case_id"])
     kept = {case["case_id"] for case in outcome["effective"]["test_cases"]}
-    back, dropped = set(), set()
+    back, dropped, alone = set(), set(), set()
     for members in groups.values():
         if not kept & set(members):
             alive = {item for item in members if item in passed or item in outcome["with_group"]}
-            (back if len(alive) >= 2 else dropped).update(alive)
-    return back, dropped
+            stay = alive - left
+            if len(stay) == 1 and stay != alive:
+                alone |= stay
+            (back if len(stay) >= 2 or stay <= alone else dropped).update(stay)
+    return back, dropped, alone
+
+
+def _placed(case: dict[str, Any], alone: set[str]) -> dict[str, Any]:
+    return {key: copy.deepcopy(value) for key, value in case.items() if key != "param_group" or case["case_id"] not in alone}
 
 
 def _rework_place(r3: dict[str, Any], path: str) -> str:
@@ -551,7 +565,8 @@ def _rework_place(r3: dict[str, Any], path: str) -> str:
 
 def check_rework(candidate: dict[str, Any], outcome: dict[str, Any], answer: Any, *, recorded: bool = False) -> dict[str, Any]:
     """r3 = r2 plus the answer's cases at r1's places, or ``SelectionError``: the answer is exactly the rejected cases (no other, none missing, none twice), each
-    keeps its ``case_id``, ``requirement_ids``, ``display_order`` and ``param_group`` and names the same Key and links of a tracker as in r1, every other case is r2's byte for byte, and r3 passes the validator.
+    keeps its ``case_id``, ``requirement_ids``, ``display_order`` and ``param_group`` (it may leave its group, ``_left_group``, never take another) and names the same Key and links of a tracker
+    as in r1, every other case is r2's byte for byte, and r3 passes the validator.
     ``recorded``: the answer is read from the journal, where it stood when the run began on a version that did not look at a Key: the rule of the tracker judges an answer
     when it is given, never again."""
     from tools.canonical_document import validate_canonical_document
@@ -570,7 +585,7 @@ def check_rework(candidate: dict[str, Any], outcome: dict[str, Any], answer: Any
         raise _refuse("REWORK_CASE_SET", f"the answer must hold exactly the rejected cases {rejected}, it holds {given}")
     before = {case["case_id"]: case for case in candidate["test_cases"]}
     for case in answer["test_cases"]:
-        differs = [key for key in _CASE_IDENTITY if case.get(key) != before[case["case_id"]].get(key) or (key in case) != (key in before[case["case_id"]])]
+        differs = [key for key in _CASE_IDENTITY if (key in case or key != "param_group") and (case.get(key) != before[case["case_id"]].get(key) or (key in case) != (key in before[case["case_id"]]))]
         if differs:
             raise _refuse("REWORK_CASE_IDENTITY", f"{case['case_id']}: {', '.join(differs)} differ from what the reviewer saw: the identity of a reworked case does not change")
         if not recorded and tracker_fields(case.get("management")) != tracker_fields(before[case["case_id"]].get("management")):  # a Key or a link of a tracker is the CSV's, never the answer's
@@ -579,10 +594,10 @@ def check_rework(candidate: dict[str, Any], outcome: dict[str, Any], answer: Any
             refusal.tracker = True  # of an imported case the rule of its human fields speaks first (``orchestrate_test_case_revision.check_rework_answer``)
             raise refusal
     by_id = {case["case_id"]: case for case in answer["test_cases"]}
-    back = _regroup(candidate, outcome, rejected)[0]  # the variants taken out with their group come back beside the reworked ones, as when every case passes
+    back, _dropped, alone = _regroup(candidate, outcome, rejected, _left_group(candidate, answer))  # the variants taken out with their group come back beside the reworked ones, as when every case passes
     r3 = copy.deepcopy(r2)
     r3["revision"], r3["parent_sha256"] = r2["revision"] + 1, document_sha256(r2)
-    r3["test_cases"] = [copy.deepcopy(by_id[item] if item in by_id else kept[item] if item in kept else before[item]) for item in before if item in kept or item in by_id or item in back]
+    r3["test_cases"] = [_placed(by_id[item] if item in by_id else kept[item] if item in kept else before[item], alone) for item in before if item in kept or item in by_id or item in back]
     if any(case["case_id"] not in by_id and case["case_id"] not in back and canonical_bytes(case) != canonical_bytes(kept[case["case_id"]]) for case in r3["test_cases"]):
         raise _refuse("REWORK_FOREIGN_CASE_CHANGED", "a case outside the answer is not r2's byte for byte")
     rows = validate_canonical_document(r3)
@@ -624,7 +639,7 @@ def rework_final(candidate: dict[str, Any], outcome: dict[str, Any], answer: Any
     reworked = {case["case_id"]: case for case in answer["test_cases"]}
     out, said, ignored = _second_round(report, r3, set(reworked))
     passed = [item for item in reworked if item not in out]
-    back, dropped = _regroup(candidate, outcome, passed)
+    back, dropped, alone = _regroup(candidate, outcome, passed, _left_group(candidate, answer))
     final = [item for item in passed if item not in dropped]
     out_with_group = [item for item in [*outcome["with_group"], *dropped] if item not in back]  # taken out with a group: nobody rejected them in the second round
     result = {"kind": "NONE" if not final else "ALL" if len(final) == len(reworked) and not out_with_group else "PARTIAL",
@@ -635,7 +650,7 @@ def rework_final(candidate: dict[str, Any], outcome: dict[str, Any], answer: Any
         effective = copy.deepcopy(r2)
         effective["revision"], effective["parent_sha256"] = r2["revision"] + 1, document_sha256(r2)
         old = {case["case_id"]: case for case in r2["test_cases"]}
-        effective["test_cases"] = [copy.deepcopy(pick.get(case["case_id"]) or old[case["case_id"]]) for case in candidate["test_cases"] if case["case_id"] in pick or case["case_id"] in old]
+        effective["test_cases"] = [_placed(pick.get(case["case_id"]) or old[case["case_id"]], alone) for case in candidate["test_cases"] if case["case_id"] in pick or case["case_id"] in old]
         rows = validate_canonical_document(effective)
         if rows:
             raise SelectionError([_diagnostic(row["path"], "REWORK_FINAL_INVALID", f"{row['code']}: {row['message']}") for row in rows[:5]])

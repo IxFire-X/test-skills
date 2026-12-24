@@ -4,6 +4,8 @@ Pure functions of ``tools.revision_selection`` over the example document; the co
 from __future__ import annotations
 
 import copy
+import json
+import re
 
 import pytest
 
@@ -228,6 +230,76 @@ def test_a_variant_taken_out_with_its_group_is_no_case_of_the_rework() -> None:
     outcome = _outcome(document, [_finding("BLOCKING", ids[:2])])  # the third variant is out with them but no finding names it
     answer = {"schema_version": "1.0.0", "status": "COMPLETE", "batch_id": "rework-1", "test_cases": [copy.deepcopy(case) for case in document["test_cases"] if case["case_id"] in ids]}
     assert _code(lambda: check_rework(document, outcome, answer)) == "REWORK_CASE_SET"
+
+
+def _one_step_more(case: dict) -> dict:
+    """The case with one more step, as a finding asks for it: its form is opened once again at the end."""
+    step, last = json.loads(re.sub(r"(STEP|EXP|ASSERT|INPUT)-B1-(\d+)-02", r"\1-B1-\2-99", json.dumps(case["steps"][1], ensure_ascii=False))), len(case["steps"])
+    return {**case, "steps": [*case["steps"], {**step, "display_order": last + 1}]}
+
+
+def _left(document: dict, ids: list[str], *chosen: int, leave: tuple[int, ...] = (0,)) -> dict:
+    """The answer where the variants *leave* got a step and came without ``param_group``."""
+    answer = _variants(document, ids, *chosen)
+    answer["test_cases"] = [{key: value for key, value in _one_step_more(case).items() if key != "param_group"} if case["case_id"] in [ids[number] for number in leave] else case
+                            for case in answer["test_cases"]]
+    return answer
+
+
+def _groups(document: dict, ids: list[str]) -> list[bool]:
+    return ["param_group" in case for case in document["test_cases"] if case["case_id"] in ids]
+
+
+def test_a_variant_that_needs_one_more_step_cannot_stay_in_its_group() -> None:
+    document, ids = _pair()
+    answer = _variants(document, ids, 0)
+    answer["test_cases"] = [_one_step_more(case) for case in answer["test_cases"]]
+    assert _code(lambda: check_rework(document, _outcome(document, [_finding("BLOCKING", [ids[0]])]), answer)) == "REWORK_INVALID"
+
+
+def test_a_reworked_variant_may_leave_its_group_and_the_last_one_becomes_a_case_of_its_own() -> None:  # № 171: the step a finding asked for could not be added
+    document, ids = _pair()
+    outcome, answer = _outcome(document, [_finding("BLOCKING", [ids[0]])]), _left(document, ids, 0)
+    r3 = check_rework(document, outcome, answer)
+    final = rework_final(document, outcome, answer, _review(document, "ПРИНЯТО"))
+    assert _groups(r3, ids) == _groups(final["effective"], ids) == [False, False]
+    assert (final["kind"], final["accepted_after"], final["with_group"]) == ("ALL", [ids[0]], [])
+    assert len(final["effective"]["test_cases"]) == len(document["test_cases"])
+
+
+def test_the_group_a_variant_left_stays_a_group_of_the_other_two() -> None:
+    document = _grouped()
+    ids = _group_ids(document)
+    outcome, answer = _outcome(document, [_finding("BLOCKING", [ids[0]])]), _left(document, ids, 0)
+    final = rework_final(document, outcome, answer, _review(document, "ПРИНЯТО"))
+    assert _groups(final["effective"], ids) == [False, True, True]
+
+
+def test_the_last_variant_beside_one_that_left_is_kept_though_the_second_review_rejects_another() -> None:
+    document = _grouped()
+    ids = _group_ids(document)
+    outcome, answer = _outcome(document, [_finding("BLOCKING", ids[:2])]), _left(document, ids, 0, 1)
+    final = rework_final(document, outcome, answer, _review(document, "ТРЕБУЕТ ДОРАБОТКИ", _finding("BLOCKING", [ids[1]])))
+    assert (final["accepted_after"], final["rejected"], final["with_group"]) == ([ids[0]], [ids[1]], [])
+    assert [case["case_id"] for case in final["effective"]["test_cases"] if case["case_id"] in ids] == [ids[0], ids[2]] and _groups(final["effective"], ids) == [False, False]
+
+
+def test_a_variant_that_left_and_was_rejected_again_leaves_the_group_as_a_rejection_does() -> None:
+    document, ids = _pair()
+    outcome, answer = _outcome(document, [_finding("BLOCKING", [ids[0]]), *_real(document, 5)]), _left(document, ids, 0)
+    answer["test_cases"] += [copy.deepcopy(case) for case in document["test_cases"] if case["case_id"] in outcome["rejected"] and case["case_id"] not in ids]
+    final = rework_final(document, outcome, answer, _review(document, "ТРЕБУЕТ ДОРАБОТКИ", _finding("BLOCKING", [ids[0]])))
+    assert (final["rejected"], final["with_group"]) == ([ids[0]], [ids[1]]) and len(final["accepted_after"]) == 1
+
+
+def test_a_reworked_case_takes_no_other_group_and_no_new_one() -> None:
+    document, ids = _pair()
+    outcome = _outcome(document, [_finding("BLOCKING", [ids[0]])])
+    other = _variants(document, ids, 0)
+    other["test_cases"][0]["param_group"] = "PG-other"
+    assert _code(lambda: check_rework(document, outcome, other)) == "REWORK_CASE_IDENTITY"
+    plain = r1_document()
+    assert _code(lambda: check_rework(plain, _first(plain, 3), _answer(plain, 3, param_group="PG-new"))) == "REWORK_CASE_IDENTITY"
 
 
 # ---- the second round: the view and the binding of the set to the two answers --------------------------------------------------------------
