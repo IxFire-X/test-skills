@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Mapping, Sequence
 
+from tools.names import new_session
+
 # one rule for the three blocker codes (audit of the work: 6 refusals, 3 iterations over one question)
 _BLOCKER_RULE = (
     "блокер ставится только на отсутствующий или неподтверждённый технический элемент шага; пара code → field_path: "
@@ -65,7 +67,7 @@ FIXES: dict[str, str] = {
     "REVIEW_BLOCKING_NO_CASE": "BLOCKING-замечание не называет кейсов, и пакет отклонил бы весь набор: о части кейсов — назови их в related_ids; общее пожелание — "
                                "severity WARNING; негоден весь набор — подай тот же ответ ещё раз единственным повтором стадии (--transport-attempts 2)",
     "REVIEW_CODEWORD_NAMED": "ревьюер назвал контрольное слово генератора — он видел задачу генератора: проведи ревью в новой сессии "
-                             "(/clear или новое окно: «проведи ревью test-skills <run_id>») и подай её ответ; ревью в той же сессии — "
+                             "(/clear или новое окно: " + new_session("Проведи ревью прогона <run_id>") + ") и подай её ответ; ревью в той же сессии — "
                              "только если человек согласен: prepare с --fresh-context no --accept-self-review",
     "MODEL_OUTPUT_TRUNCATED": "повтори стадию один раз (--transport-attempts 2) и попроси модель ответить тем же JSON целиком, компактно, без "
                               "отступов и переносов; дальше — finish, если повтор тоже оборван",

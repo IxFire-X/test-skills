@@ -14,6 +14,7 @@ from tools import output_guard, stages, step_size
 from tools.fixes import RETRY_SPENT, refused_answer
 from tools.json_cli import UNTOUCHED_RUN, jsonl_rows as json_rows, spent_stages
 from tools.model_steps import read_model_request
+from tools.names import new_session
 from tools.run_journal import closure_cache, derive_state
 
 # what ``status`` says of the way on, as it says it
@@ -25,7 +26,14 @@ MODEL_ID_ADVICE = "добавь --model-id с ID модели твоей сес�
 REVIEWER_ID_ADVICE = "добавь --model-id с ID модели той сессии, что делает ревью, к prepare из next_command, в submit его не давай: без него у шага не будет модели в отчёте"
 _MODEL_STATES = tuple(stages.state_of(role) for role in stages.ROLES)  # the steps a model answers (what the table of the stages names); the plan and the scope pause take no model
 SESSION_ADVICE = ("Эта сессия агента уже прочитала {size} КБ. Чтобы модель не теряла внимание, выполните /clear или откройте новую сессию "
-                  "и напишите: «продолжай test-skills {run_id}»")
+                  "и напишите: {phrase}")
+
+
+def session_phrase(run_id: str) -> str:
+    """The words a new session is given to go on with *run_id*."""
+    return new_session(f"Продолжай {run_id}")
+
+
 _CODE_LABEL = re.compile(r"tc-generator-(B[1-9][0-9]*|rework-[1-9][0-9]*)|tc-to-autotest-r[1-9][0-9]*|autotest-review-self-r[1-9][0-9]*|openspec-[0-9a-f]{12}")  # the labels the code gives a step when the host names none, in the very form it writes them (a batch B<n>, a revision r<n>, twelve hex digits of the attempt)
 
 
@@ -37,7 +45,7 @@ def code_label(label: str) -> bool:
 def model_id_advice(found: Mapping[str, Any]) -> str | None:
     """The advice to add ``--model-id`` where ``next_command`` is a ``prepare`` of a step a model answers (not the plan, not a step of the code, not a step taken from an earlier run); the code never writes the id itself."""
     step = found.get("next") or {}
-    if step.get("verb") != "prepare" or "answer_slot" not in found or not found.get("next_command") or " --reuse-from " in found["next_command"] or step.get("stage") in ("plan", "scope") or found.get("state") not in _MODEL_STATES:
+    if step.get("verb") != "prepare" or found.get("waiting_for") == "model" or "answer_slot" not in found or not found.get("next_command") or " --reuse-from " in found["next_command"] or step.get("stage") in ("plan", "scope") or found.get("state") not in _MODEL_STATES:
         return None
     return REVIEWER_ID_ADVICE if found["state"] in ("review", "automation_review") else MODEL_ID_ADVICE
 
@@ -148,7 +156,7 @@ def session_advice(run_root: Path, found: Mapping[str, Any]) -> str | None:
         total = held_total(rows, answered, step_size.SESSION_ADVICE_BYTES)
     except (OSError, ValueError, KeyError, IndexError, TypeError):  # an advice is never a reason to refuse an answer that was recorded
         return None
-    return None if total is None else SESSION_ADVICE.format(size=total // 1000, run_id=root.name)
+    return None if total is None else SESSION_ADVICE.format(size=total // 1000, phrase=session_phrase(root.name))
 
 
 def after_submit(run_root: Path, result: Mapping[str, Any], advise: bool = True) -> dict[str, Any]:

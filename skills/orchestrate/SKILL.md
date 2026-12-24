@@ -90,7 +90,7 @@ At the end, once, `python -m tools.run_pipeline report --project <abs> --run <id
 ## Resume and drift
 
 If the answer has `session_advice`, pass it to the human word for word and end your turn; do not sum `budget.bytes` yourself. In the new session first run `python -m tools.run_pipeline status --project <abs> --run <run_id>`:
-go on from `state` and `next` (`waiting_for: model` — the answer to the request from `pending_request_path`; `human` — wait); `recovery` — tell the human. Do not repeat what the journal confirms. `state: left` (`RUN_LEFT`) —
+go on from `state` and `next` (`waiting_for: model`: `prepare` — no answer is written, run `next_command` without `--invocation-id` (same request and slot; it prints the files to read — read them); `submit` — the answer is in `answer_slot`, but with `ready` give each part to a subagent anew; an unanswered review has `read.role_files` in `status`; `human` — wait); `recovery` — tell the human. Do not repeat what the journal confirms. `state: left` (`RUN_LEFT`) —
 `finish --abandon LEFT_BEFORE_REVIEW`, then `scan_command`. An answer's `drift` — before `report` pass the human `drift.changed` and `drift.fix`, do not edit files, do not start a run yourself; `drift` alone is no stop, the run goes on by `state` and `waiting_for` (a cases-only run goes on by the snapshot). After `finish` with `next_run` — first `report` by `next_command`, then the command `next_run.command` as is; with `next_request` — tell the human its words and start nothing.
 
 ## Stop conditions

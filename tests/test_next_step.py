@@ -35,8 +35,9 @@ def test_a_prepare_that_opens_a_request_leads_to_submit_of_its_stage(tmp_path: P
     run = shared_generator_run(tmp_path)
     _code, out = call(capsys, "prepare", run["root"], run["stages"][0], "--model-id", "m1")
     status = durable_status(run["root"])
-    assert {key: out["result"][key] for key in NEXT_KEYS} == {key: status[key] for key in NEXT_KEYS}
+    assert (out["result"]["state"], out["result"]["waiting_for"]) == (status["state"], status["waiting_for"])
     assert out["result"]["next_command"] == _command("submit", run["root"], run["stages"][0]) and "note" not in out["result"]
+    assert status["next_command"] == _command("prepare", run["root"], run["stages"][0])  # a session that holds no list of files asks ``status``
 
 
 def test_a_prepare_without_a_model_id_says_what_the_report_misses(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

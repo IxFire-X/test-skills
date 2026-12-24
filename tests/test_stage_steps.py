@@ -152,8 +152,9 @@ def test_status_names_each_step_with_its_stage_slot_and_size(tmp_path: Path, cap
     assert first["answer_slot"] == str(stage_steps.slot(root, REQUIREMENTS)) and first["budget"]["fits"]
     _call(capsys, "prepare", root, REQUIREMENTS)
     asked = _status(root)
-    assert (asked["waiting_for"], asked["next"]) == ("model", {"verb": "submit", "stage": REQUIREMENTS})
+    assert (asked["waiting_for"], asked["next"]) == ("model", {"verb": "prepare", "stage": REQUIREMENTS})
     _put(root, REQUIREMENTS, _marker(["src/part0.py — x"]))
+    assert _status(root)["next"] == {"verb": "submit", "stage": REQUIREMENTS}
     _call(capsys, "submit", root, REQUIREMENTS)
     assert _status(root)["next"] == {"verb": "prepare", "stage": PART}
 
@@ -163,6 +164,7 @@ def test_status_next_command_for_prepare_and_submit_names_the_api_module(tmp_pat
     python = f'"{sys.executable}"'
     assert _status(root)["next_command"] == f'{python} -m tools.api prepare --run-root "{root}" --stage "{REQUIREMENTS}"'
     _call(capsys, "prepare", root, REQUIREMENTS)
+    _put(root, REQUIREMENTS, _marker(["src/part0.py — x"]))
     assert _status(root)["next_command"] == f'{python} -m tools.api submit --run-root "{root}" --stage "{REQUIREMENTS}" --follow'
 
 
@@ -658,7 +660,7 @@ def test_the_status_names_each_step_of_the_generator(tmp_path: Path, capsys: pyt
     assert (seen["state"], seen["waiting_for"], seen["next"]) == ("generator", "agent", {"verb": "prepare", "stage": first}) and "budget" not in seen
     _call(capsys, "prepare", run["root"], first)
     seen = _status(run["root"])
-    assert (seen["waiting_for"], seen["next"], seen["answer_slot"]) == ("model", {"verb": "submit", "stage": first}, str(stage_steps.slot(run["root"], first)))
+    assert (seen["waiting_for"], seen["next"], seen["answer_slot"]) == ("model", {"verb": "prepare", "stage": first}, str(stage_steps.slot(run["root"], first)))
     assert seen["budget"]["bytes"] > 0
     _put(run["root"], first, run["values"][0])
     _call(capsys, "submit", run["root"], first)

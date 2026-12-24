@@ -9,7 +9,7 @@ import pytest
 from tests.helpers import prepare_stage, put_in_slot, submit_stage
 from tests.helpers_mode_b import run_reviewer, shared_autotest_run
 from tests.test_automation_revision_budget import automation
-from tools import step_size
+from tools import next_step, step_size
 
 GENERATOR = "tc-to-autotest:r1"
 
@@ -37,7 +37,7 @@ def test_advice_comes_once_when_the_sum_crosses(tmp_path: Path, monkeypatch: pyt
     code, out = _after_a_review(run, "--invocation-id", "generator-session")
     advice = out["result"]["session_advice"]
     assert code == 0 and advice.startswith("Эта сессия агента уже прочитала ") and " КБ. Чтобы модель не теряла внимание, выполните /clear или откройте новую сессию" in advice
-    assert f"«продолжай test-skills {Path(run['root']).name}»" in advice
+    assert next_step.session_phrase(Path(run['root']).name) in advice
 
 
 def test_a_label_of_the_host_that_begins_like_one_of_the_code_is_the_session_of_the_agent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

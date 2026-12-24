@@ -983,6 +983,12 @@ def stage_status(root: Path, family: str) -> dict[str, Any]:
     refused = _answer_refused(root, state, attempt_id, step["stage"]) if model else {}
     if ready:  # each part of the list whose answer was refused says so: its command carries the retry
         ready = [{**row, **({"answer_refused": True} if row["verb"] == "submit" and _answer_refused(root, state, attempt_id, row["stage"]) else {})} for row in ready]
-    return {"next": {"verb": verb, "stage": step["stage"]}, "waiting_for": "model" if model else "agent", **refused,
+    read: dict[str, Any] = {}
+    if model and not refused and not slot(root, step["stage"]).is_file():  # a new session holds no list of files: only ``prepare`` gives it
+        if reviewer_stage(step["stage"]):  # its ``prepare`` takes the labels of the reviewer's session, which no command of the code writes: the files of the role stand here
+            read = {"read": {"role_files": [str(path) for path in step_size.role_files(step["stage"].split(":", 1)[0], step_size.step_modes(root, step["stage"], attempt_id, state))]}}
+        elif not ready:  # parts at once: a part with a request is in flight, and the subagent it is given to anew calls ``prepare`` itself
+            verb = "prepare"  # the same request and slot, no retry spent
+    return {"next": {"verb": verb, "stage": step["stage"]}, "waiting_for": "model" if model else "agent", **refused, **read,
             **({"budget": _budget(root, step, None, state)} if "bytes" in step or model else {}), **({} if "by_code" in step else {"answer_slot": str(slot(root, step["stage"]))}),
             **({"ready": ready} if ready else {})}
