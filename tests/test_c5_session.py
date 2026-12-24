@@ -27,8 +27,11 @@ def _after_a_review(run: dict, *flags: str) -> tuple[int, dict]:
     return run_reviewer(run, "ТРЕБУЕТ ДОРАБОТКИ")
 
 
-def test_the_number_of_the_advice_is_the_one_of_the_skill() -> None:
-    assert step_size.SESSION_ADVICE_BYTES == 250_000
+def test_three_batches_of_a_big_project_stay_in_one_chat() -> None:
+    """A live run of 24.12: 403 KB for the first batch, 6 and 11 more for the next two.  The advice asked for a new chat after each."""
+    rows = [("tc-generator:a", "main", 403_000), ("tc-generator:b", "main", 6_000), ("tc-generator:c", "main", 11_000)]
+    assert [step_size.session_crossed(rows[:count], step_size.SESSION_ADVICE_BYTES) for count in (1, 2, 3)] == [None] * 3
+    assert step_size.SESSION_ADVICE_BYTES < step_size.DEFAULT_WINDOW
 
 
 def test_advice_comes_once_when_the_sum_crosses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
