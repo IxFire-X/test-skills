@@ -177,7 +177,8 @@ def _durable_status(project: Path, run_root: Path, *, stage: str, status: str = 
         result.pop(gone, None)
     again = result.get("waiting_for") == "model" and result["next"].get("verb") == "prepare"  # the request is open: its repeat takes no flag of a reuse
     beside = "ready" in result if result["state"] == "marker" else None  # the plan of the parts said it: no command below makes the plan again
-    if not bare and (said := _next_command(project, Path(run_root), result["next"], result.get("abandon"), result.get("reuse"), again, beside)) and (command := said[0]):
+    searched: dict[str, Any] = {}  # the earlier runs are searched once for the step of next and the rows of ready
+    if not bare and (said := _next_command(project, Path(run_root), result["next"], result.get("abandon"), result.get("reuse"), again, beside, searched)) and (command := said[0]):
         result["next_command"] = command + (" --transport-attempts 2" if result.get("answer_refused") else "")  # the answer before was refused: this one is the retry
         if said[1]:
             result["carry_reason"] = said[1]  # the plan of a repeat is asked in full: why no case is carried
@@ -189,7 +190,7 @@ def _durable_status(project: Path, run_root: Path, *, stage: str, status: str = 
             result["next_command_add"] = advice
     if not bare and result.get("ready"):  # limits.parts_at_once above 1: each part that may go now comes with its own command, built as the command of next
         result["ready"] = [{**row, **({"next_command": command + (" --transport-attempts 2" if row.get("answer_refused") else "")}
-                                      if (command := _next_command(project, Path(run_root), row, None, result.get("reuse"), beside=beside)[0]) else {})} for row in result["ready"]]
+                                      if (command := _next_command(project, Path(run_root), row, None, result.get("reuse"), beside=beside, searched=searched)[0]) else {})} for row in result["ready"]]
     return result
 
 
@@ -199,14 +200,15 @@ def next_command(project: Path, run_root: Path, step: Mapping[str, Any], abandon
 
 
 def _next_command(project: Path, run_root: Path, step: Mapping[str, Any], abandon: str | None = None,
-                  reuse: Mapping[str, Any] | None = None, again: bool = False, beside: bool | None = None) -> tuple[str | None, str | None, str | None]:
+                  reuse: Mapping[str, Any] | None = None, again: bool = False, beside: bool | None = None,
+                  searched: dict[str, Any] | None = None) -> tuple[str | None, str | None, str | None]:
     """:func:`next_command`, for the plan that carries no case from an earlier run the reason, and the words of a source left before its review — one search of the
     earlier runs gives all.  *beside*: whether the step goes beside others, where the caller has the plan (:func:`_beside_others` makes it)."""
     verb, stage = step.get("verb"), step.get("stage")
     if verb in ("prepare", "submit") and stage:
         from tools.carry import reuse_advice
 
-        flag, reason, note = ("", None, None) if again else reuse_advice(run_root, verb, stage, reuse)
+        flag, reason, note = ("", None, None) if again else reuse_advice(run_root, verb, stage, reuse, searched)
         if verb == "submit" and not (_beside_others(project, run_root, str(stage)) if beside is None else beside):
             flag += " --follow"
         return f"{printed(sys.executable)} -m tools.api {verb} --run-root {printed(run_root)} --stage {printed(stage)}" + flag, reason, note

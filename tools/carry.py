@@ -1273,13 +1273,14 @@ def _taken_from(run_root: Path) -> tuple[str, bool, str | None]:
     return attempt_id, False, None
 
 
-def reuse_advice(run_root: Path, verb: str, stage: str, offer: Mapping[str, Any] | None = None) -> tuple[str, str | None, str | None]:
+def reuse_advice(run_root: Path, verb: str, stage: str, offer: Mapping[str, Any] | None = None,
+                 searched: dict[str, Any] | None = None) -> tuple[str, str | None, str | None]:
     """What ``next`` adds to its command, for the plan with no source the reason it carries nothing (:func:`plan_source`), and the words of a source that was
     left before its review, as ``(flag, reason, note)``;
     the flag: ``--reuse-from`` of the run the suggestion of the scan (``marker_reuse_suggestion``) offers for *stage*, and for the
     plan, where it offers none, the run the plan carries cases from (:func:`plan_source`).  Only the scan searches the earlier runs (its suggestion is
     *offer*); after it the source is the run the journal of this run took its last model stage from, asked again for that run alone, and a stage done
-    anew takes no flag on.  Before any model stage was asked the search is the scan's again.  No source, no flag.  The earlier runs are searched once, for both."""
+    anew takes no flag on.  *searched*: what a command that asks for several stages of one run keeps between them — the search is made once.  Before any model stage was asked the search is the scan's again.  No source, no flag.  The earlier runs are searched once, for both."""
     from tools import complement  # lazy: complement imports this module
     from tools import pilot_state
     from tools.run_scan import command_token
@@ -1291,12 +1292,16 @@ def reuse_advice(run_root: Path, verb: str, stage: str, offer: Mapping[str, Any]
         return "", None, None
     if verb == "prepare" and pilot_state.reuse_family(stage) is not None:
         with contextlib.suppress(IndexError, KeyError, OSError, TypeError, ValueError):
-            root = Path(run_root).resolve()
-            runs = earlier_runs(project_of(root), root)
-            suggestion = offer
-            if suggestion is None and runs:
-                attempt_id, asked, source = _taken_from(run_root)
-                suggestion = pilot_state.marker_reuse_suggestion(run_root, attempt_id, only=source, runs=runs) if source else None if asked else pilot_state.marker_reuse_suggestion(run_root, attempt_id, runs=runs)
+            searched = {} if searched is None else searched
+            if "suggestion" not in searched:  # kept only when the whole search went through: a run that failed to read is asked again
+                root = Path(run_root).resolve()
+                runs = earlier_runs(project_of(root), root)
+                suggestion = offer
+                if suggestion is None and runs:
+                    attempt_id, asked, source = _taken_from(run_root)
+                    suggestion = pilot_state.marker_reuse_suggestion(run_root, attempt_id, only=source, runs=runs) if source else None if asked else pilot_state.marker_reuse_suggestion(run_root, attempt_id, runs=runs)
+                searched.update(runs=runs, suggestion=suggestion)
+            runs, suggestion = searched["runs"], searched["suggestion"]
             found = (suggestion or {}).get("run_id") if any(row.get("stage") == stage and row.get("by") != "code" for row in (suggestion or {}).get("stages") or []) else None
             note = suggestion.get("left") if found else None
             if note and (cases := suggestion.get("cases")):  # where the cases come from, or why none come
