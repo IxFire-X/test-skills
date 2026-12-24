@@ -185,6 +185,12 @@ def test_a_password_in_the_words_of_an_action_is_in_no_file(secret: str) -> None
         assert "erty123" not in text
 
 
+def test_a_value_left_beside_a_hidden_word_hides_the_line() -> None:  # the name with «:» hid the word «password» and left the value after it
+    document = _document([_prepare(1, "set_password")], _capability("set_password", "password Qw" + "erty123 для администратора"))
+    for text in (_md(document), _cell(document)):
+        assert "erty123" not in text and "скрыто: похоже на пароль" in text
+
+
 def _counting(action_text: str) -> dict[str, Any]:
     document = _document([], _capability("count", "items.py:43-71 — подсчёт в хранилище"))
     step = document["test_cases"][1]["steps"][0]

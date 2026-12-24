@@ -429,6 +429,15 @@ def test_a_secret_in_the_message_of_the_failure_is_not_repeated() -> None:
     assert "Kx9vQ2mLp7Rt4Zs" not in line
 
 
+def test_a_value_with_no_name_in_the_message_is_not_repeated_too() -> None:
+    from tools.defect_source import verdict_lines
+
+    value = "Kx9vQ2mLp7" + "Rt4Zs8Wd3Nf6Hb1Yc5"
+    [line] = verdict_lines(_payload(_failed(message=f"expected 200 but was 401 for {value}")), [])
+
+    assert value not in line and "expected 200 but was 401" in line
+
+
 def test_the_closing_of_a_defect_run_says_the_result(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     project, run_root = _closed(tmp_path, capsys)  # a closed run of the fixture project whose one test failed on its check
     attempt_id = derive_state(run_root)["attempts"][-1]["attempt_id"]

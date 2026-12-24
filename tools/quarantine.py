@@ -345,7 +345,7 @@ _ROWS = re.compile(r"rows TC-[A-Za-z0-9_.:-]*[A-Za-z0-9_](?:\+TC-[A-Za-z0-9_.:-]
 
 
 # a check of two plain values — a number, true, false, null — in the words of the frameworks: no text of an application fits it
-_PLAIN = r"(-?\d{1,12}(?:\.\d{1,6})?|true|false|null)(?![^\W_]|\.)"  # «<» and «>» come as «_» from a note
+_PLAIN = r"(-?\d{1,6}(?:\.\d{1,6})?|true|false|null)(?![^\W_]|\.)"  # «<» and «>» come as «_» from a note; a longer number may be a phone or a tax number of an answer
 _PLAIN_PAIR = re.compile(rf"expected(?:\s+status\s+code)?:?\s{{0,4}}[<_]?\s?{_PLAIN}\s?[>_]?\s{{0,4}},?\s{{0,4}}but was:?\s{{0,4}}[<_]?\s?{_PLAIN}", re.IGNORECASE)
 
 

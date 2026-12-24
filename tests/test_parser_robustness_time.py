@@ -912,7 +912,7 @@ def test_a_private_key_mark_and_the_lines_of_one_word() -> None:  # covers: _KEY
     _time(r"""
 from tools.cases_import import _KEY_BLOCK, _KEY_CUT, _KEY_SPAN, _ONE_TOKEN
 mark = "-----BEGIN PRIVATE KEY-----"
-texts = [mark + "\n" + "    \n" * 50_000 + "x", mark + "\n" + " \t" * 100_000 + "x", mark + "\n" + "A" * 200_000 + " x", (mark + "\n\n") * 5_000, mark + "\n" + "AAAA\n" * 40_000,
+texts = [mark + "\n" + "    \n" * 50_000 + "x", mark + "\n" + " \t" * 100_000 + "x", mark + "\n" + "A" * 200_000 + " x", (mark + "\n\n") * 5_000, mark * 7_000, mark + "\n" + "AAAA\n" * 40_000,
          "\n" * 100_000 + " " * 100_000 + "a b", ("a " * 100 + "\n") * 1_000, "x" * 200_000 + " y"]
 def run():
     for text in texts:

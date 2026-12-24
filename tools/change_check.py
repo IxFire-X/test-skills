@@ -201,12 +201,15 @@ def ask(root: Path, step: Mapping[str, Any]) -> dict[str, Any]:
     project = project_of(root)
     name, composed = _composed(root)
     _requirements_by_code(root)
+    hidden = composed["hidden"]
     for file, text in ((BASE_FILE, _base_text(composed)), (ITEMS_FILE, _items_text(name, composed))):
+        text, lines = hide_document(text)  # the texts of the requirements are clean already, their names are not
+        hidden += lines
         atomic_write_confined_bytes_at_root(project, root, folder / file, text.encode("utf-8"))
     asked["budget"], over = check_run.size(project, root, [folder / BASE_FILE, folder / ITEMS_FILE, ROLE_FILE], STEP, "разделить изменение на два поменьше")
     said = [asked["budget"]["human"]] if over else []
-    if composed["hidden"]:
-        said.append(check_run.HIDDEN_DOCS.format(composed["hidden"]))
+    if hidden:
+        said.append(check_run.HIDDEN_DOCS.format(hidden))
     if said:
         asked["for_human"] = " ".join(said)
     return asked

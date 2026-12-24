@@ -16,7 +16,7 @@ from tools import confined_output, quarantine, repair_circle, run_store
 from tools.confined_output import OutputConfinementError, is_reparse
 from tools.context_marker_merge import requirements_of
 from tools.effective_canonical import read_effective_canonical  # the accepted case
-from tools.failure_triage import recorded_sides, words
+from tools.failure_triage import fact, recorded_sides, words
 from tools.model_inputs import read_model_stage_artifact
 from tools.names import DEFECT_COPY, DEFECT_SLOT
 from tools.pause_text import one_line, shown_words
@@ -247,7 +247,7 @@ def verdict_lines(payload: Mapping[str, Any], sides: Sequence[str]) -> list[str]
     checked = next((row for row in rows if _on_check(row)), None)
     if checked is None and not of_application:
         return [EXCEPTION if any(row.get("failure_class") == "project" for row in rows) else NOT_CHECKED]
-    message = words(" ".join(str((checked or rows[0]).get("message") or "").split()), SAID_CHARS).rstrip(". ")
+    message = words(" ".join(fact((checked or rows[0]).get("message")).split()), SAID_CHARS).rstrip(". ")  # as in the draft of the defect
     message = f" — {message}" if message else ""
     if checked is None:
         return [BY_TRIAGE.format(message=message)]

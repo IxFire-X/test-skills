@@ -210,8 +210,9 @@ def test_the_step_reads_numbered_requirements_and_items(tmp_path: Path, monkeypa
 
 def test_the_step_reads_no_password(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     spec = SPEC.replace("create an owner.", "create an owner. The password is Zorro2024")  # a delta with one is refused by the scan itself
+    spec = spec.replace("### Requirement: Fax", "### Requirement: The password is Zorro2025")
     base, _change = _read(_started(_change_project(tmp_path, spec=spec), monkeypatch), capsys)
-    assert "create an owner" in base and "Zorro2024" not in base
+    assert "create an owner" in base and "Zorro202" not in base
 
 
 def test_ordinary_openspec_run_stays_by_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

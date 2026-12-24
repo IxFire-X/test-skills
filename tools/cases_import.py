@@ -234,7 +234,7 @@ _KEY_BLOCK = re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----"
 # the same key with a mark before or after its lines («> », «- », a quote, «<br>»): from BEGIN to END whatever stands between, unless another key begins there
 _KEY_SPAN = re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----(?:(?!-----BEGIN )[\s\S]){0,20000}?-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----")
 # a key cut before its END, with marks beside its lines: the lines after BEGIN that hold a long run of its signs
-_KEY_CUT = re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----[^\n]*(?:\n[^\n]*[A-Za-z0-9+/=]{40,}[^\n]*)+")
+_KEY_CUT = re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----(?:(?!-----BEGIN )[^\n])*(?:\n[^\n]*[A-Za-z0-9+/=]{40,}[^\n]*)+")
 _SWALLOWS = 2  # a value may stand over so many line breaks; a longer one is read line by line — most likely a quote nobody closed, which takes the document with it
 _ONE_TOKEN = re.compile(r"^[ \t]*(\S+)[ \t\r]*$", re.M)  # a line of one word: what a value of many lines is made of, and a line of a requirement is not
 

@@ -769,14 +769,18 @@ def _how(capability: Mapping[str, Any]) -> str:
     return said.rstrip(".") if len(said) <= _HOW_LIMIT else _cut(said)
 
 
+_CODED = re.compile(r"(?<![\w/.-])(?=\w*\d)(?=\w*[^\W\d_])\w{6,}(?!\w|[/(-]|\.\w)")  # a word of letters and digits that is no place, no path and no call
+
+
 def _how_line(head: str, items: list[str]) -> str:
-    """One line of the actions that fit, a password nowhere in it: only the words a rule reads as one are hidden (a name «…_token:» makes one of the word after it), the
-    whole line where a rule still reads one."""
+    """One line of the actions that fit, a password nowhere in it: only the words a rule reads as one are hidden (a name «…_token:» makes one of the word after it); the
+    whole line where a rule still reads one, or where a word of letters and digits stands beside a hidden one: the name may have hidden the word before the value."""
     from tools.cases_import import hide_text  # the module reads the CSV this one writes: an import at the top would be a cycle
 
     body = _within(_joined([[(item, 1, 0)] for item in items], "; "), ("действие", "действия", "действий"))
-    line = hide_text(f"{head}: {body}" + ("" if body.endswith("…") else "."))
-    return f"{head} скрыто: похоже на пароль." if quoted_line_rule("", line) is not None else line
+    said = f"{head}: {body}" + ("" if body.endswith("…") else ".")
+    line = hide_text(said)
+    return f"{head} скрыто: похоже на пароль." if quoted_line_rule("", line) is not None or (line != said and _CODED.search(line)) else line
 
 
 def _how_to(case: dict[str, Any], capabilities: Mapping[str, Mapping[str, Any]]) -> tuple[dict[str, str], dict[str, str]]:

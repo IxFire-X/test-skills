@@ -119,7 +119,7 @@ def _opaque(found: re.Match[str]) -> str:
     return word if plain else "<значение>"
 
 
-def _fact(message: Any) -> str:
+def fact(message: Any) -> str:
     """A message of a failure from the receipt as it is shown: the scan of the text of a run once more (a secret is replaced there, the label of the check stays), the opaque values
     out, for the draft goes to a tracker, then ``words``."""
     from tools.run_tests import masked_failure_text  # the same scan the receipt got
@@ -177,7 +177,7 @@ def build_input(rows: Sequence[Mapping[str, Any]], *, names: Mapping[str, str], 
         ids = list(dict.fromkeys(sid for case in group["cases"] for sid, _text in requirements.get(case, ())))[:MAX_REQUIREMENTS]
         texts.update({sid: words(text, MAX_REQUIREMENT_TEXT) for case in group["cases"] for sid, text in requirements.get(case, ()) if sid in ids})
         shown.append({"group": group["group"], "class": str(row.get("failure_class") or ""), "count": len(group["tests"]), "tests": [words(name, 200) for name in group["tests"][:MAX_NAMES]],
-                      "type": words(row.get("failure_type"), 200), "message": _fact(row.get("message")), "place": words(row.get("place"), 200),
+                      "type": words(row.get("failure_type"), 200), "message": fact(row.get("message")), "place": words(row.get("place"), 200),
                       "cases": list(group["cases"])[:MAX_CASES], "requirements": ids, **({"side": "application"} if group["side"] else {})})
     wanted = {case for entry in shown for case in entry["cases"]}
     document = {"note": _NOTE, "groups": shown, "groups_omitted": omitted, "requirements": texts,
@@ -453,7 +453,7 @@ def causes(value: Mapping[str, Any], groups: Sequence[Mapping[str, Any]], guesse
             cause["requirements"].append(named)
         cause["tests"] += [words(name, 200) for name in group["tests"]]
         cause["cases"] += [case for case in group["cases"] if case not in cause["cases"]]
-        cause["messages"].append({"test": words(group["tests"][0], 200), "message": _fact(group["row"].get("message"))})
+        cause["messages"].append({"test": words(group["tests"][0], 200), "message": fact(group["row"].get("message"))})
     for cause in found.values():
         marks = [(guessed or {}).get(case) for case in cause["cases"]]
         if any(marks):
