@@ -24,8 +24,8 @@ SAID = {
     ("HOW-TO-USE.md", "HOW-TO-USE-AUTOTESTS.md"): "если файла нет, поставка — только для кейсов",
     ("README.md", "HOW-TO-USE-AUTOTESTS.md"): "есть только в поставке с файлом",
     ("skills/orchestrate/SKILL.md", "references/mode-b.md"): "`cases-only` has none",
-    ("CONTRACTS.md", "skills/tc-to-autotest/SKILL.md"): "in the delivery of the profile `mode-b` only",
-    ("CONTRACTS.md", "skills/autotest-reviewer/SKILL.md"): "in the delivery of the profile `mode-b` only",
+    ("CONTRACTS.md", "skills/tc-to-autotest/SKILL.md"): "in the delivery of the profile `cases-and-autotests` only",
+    ("CONTRACTS.md", "skills/autotest-reviewer/SKILL.md"): "in the delivery of the profile `cases-and-autotests` only",
 }
 
 

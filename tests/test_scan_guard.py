@@ -159,7 +159,7 @@ def test_the_second_pass_starts_from_the_printed_command(tmp_path: Path, monkeyp
     finished = payloads[-1]
     assert finished["reason_code"] == reason and finished["next_run"]["command"], finished
     command = finished["next_run"]["command"]
-    assert "--accept-self-review" in command and "--new-run" not in command and "--profile local-pilot-v1" in command
+    assert "--accept-self-review" in command and "--new-run" not in command and "--profile cases-and-autotests" in command
     assert _status(project, scan["run_id"], monkeypatch)["next_run"] == finished["next_run"]
     completed = _run_command(command)
     assert completed.returncode == 0, completed.stdout[-2000:] + completed.stderr[-2000:]

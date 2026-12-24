@@ -72,7 +72,7 @@ def test_scan_refuses_autotests_where_the_tests_folder_is_kotlin_in_words_before
     project = _kotlin(tmp_path, **layout)
     code, scanned = _run(run_pipeline, capsys, "scan", "--project", str(project), "--profile", "local-pilot-v1", "--docs", DOC)
     assert code == 2 and scanned["reason"] == "NO_AUTOTEST_LANGUAGE", scanned
-    assert SAID in scanned["message"] and "--profile cases-only-v1" in scanned["fix"], scanned
+    assert SAID in scanned["message"] and "--profile cases-only —" in scanned["fix"], scanned
     assert not (project / ".pilot-runs").exists() and (project / ".skillsrc").exists() is layout.get("answered", False)
 
 
@@ -83,7 +83,7 @@ def test_ready_says_the_same_refusal_as_scan(tmp_path: Path, capsys: pytest.Capt
     code, report = _run(ready, capsys, "--project", str(_kotlin(tmp_path, **layout)), "--profile", "local-pilot-v1", "--docs", DOC)
     stops = [row for row in report["checks"] if row["level"] == "STOP"]
     assert report["status"] == "BLOCKED" and [row["id"] for row in stops] == ["execution:build"], report
-    assert SAID in stops[0]["message"] and "--profile cases-only-v1" in stops[0]["fix"], stops
+    assert SAID in stops[0]["message"] and "--profile cases-only —" in stops[0]["fix"], stops
 
 
 @pytest.mark.parametrize("layout", [row[0] for row in KEPT], ids=[row[1] for row in KEPT])

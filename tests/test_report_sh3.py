@@ -255,7 +255,7 @@ def test_guarantee_and_time_are_under_the_heading_of_the_run(finished: tuple[dic
 
 def test_the_numbers_of_the_run_stand_after_the_facts_of_the_run_and_before_the_old_numbers(finished: tuple[dict, list[str], str]) -> None:
     _run, lines, _questions = finished
-    assert lines.index("- Профиль: cases-only-v1") < lines.index("## Числа прогона") < lines.index("## Числа")
+    assert lines.index("- Профиль: Только кейсы") < lines.index("## Числа прогона") < lines.index("## Числа")
 
 
 def test_the_numbers_of_the_run_name_no_step_and_no_path(finished: tuple[dict, list[str], str]) -> None:

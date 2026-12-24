@@ -174,7 +174,7 @@ def test_ready_says_the_snapshot_when_the_pilot_request_goes_as_cases_only(tmp_p
     from tools.ready import check
 
     rows = check(_python_project(tmp_path, runtime=False), [], "local-pilot-v1", "nested")["checks"]  # no build: the row says the run goes as cases-only
-    assert any("пойдёт как cases-only-v1" in row["message"] for row in rows)
+    assert any("пойдёт в режиме «Только кейсы»" in row["message"] for row in rows)
     assert "materialize" not in next(row for row in rows if row["id"] == "run:freeze")["message"]
 
 

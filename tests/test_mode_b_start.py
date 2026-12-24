@@ -15,8 +15,8 @@ def _request(name: str) -> list[str]:
 
 def test_the_mode_b_text_starts_with_the_way_to_begin() -> None:
     text = (ROOT / "HOW-TO-USE-AUTOTESTS.md").read_text(encoding="utf-8")
-    assert text.index("## 0. С чего начать") < text.index("## 1. Что делает режим Б")
-    assert "--profile local-pilot-v1" in text and "<python пакета> -m tools.ready --project <проект>" in text
+    assert text.index("## 0. С чего начать") < text.index("## 1. Что делает режим с автотестами")
+    assert "--profile cases-and-autotests" in text and "<python пакета> -m tools.ready --project <проект>" in text
 
 
 def test_the_full_run_request_keeps_the_lines_of_the_cases_request_and_asks_the_human_to_run() -> None:

@@ -437,5 +437,5 @@ def test_a_run_of_cases_only_v1_refuses_the_stages_of_the_automation_before_any_
     for command, *argv in commands:
         before = _journal(run["run_root"])
         code, refused = _api(cwd, command, *flags, *argv)
-        assert code == 2 and refused["code"] == "MODEL_STAGE_NOT_IN_PROFILE" and "local-pilot-v1" in refused["fix"], (where, command, refused)
+        assert code == 2 and refused["code"] == "MODEL_STAGE_NOT_IN_PROFILE" and "«Кейсы и автотесты»" in refused["fix"], (where, command, refused)
         assert_refused_once(run["run_root"], before, refused["code"], command)

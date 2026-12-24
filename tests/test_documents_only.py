@@ -76,7 +76,7 @@ def test_local_pilot_without_a_build_is_refused_not_lowered(tmp_path: Path, caps
 
     project = _documents_project(tmp_path)
     code, scanned = _run(run_pipeline, capsys, "scan", "--project", str(project), "--profile", "local-pilot-v1", "--docs", DOC)
-    assert code == 2 and scanned["reason"] == "NO_BUILD_MODULE" and "--profile cases-only-v1" in scanned["fix"], scanned
+    assert code == 2 and scanned["reason"] == "NO_BUILD_MODULE" and "--profile cases-only —" in scanned["fix"], scanned
     assert not (project / ".skillsrc").exists() and not (project / ".pilot-runs").exists()
     code, report = _run(ready, capsys, "--project", str(project), "--profile", "local-pilot-v1", "--docs", DOC)
     assert report["status"] == "BLOCKED"
@@ -124,7 +124,7 @@ def test_the_orchestrate_skill_describes_the_documents_mode_as_the_code_does() -
     skill = (root / "skills" / "orchestrate" / "SKILL.md").read_text(encoding="utf-8")
     start = skill.index("A project with documents only:")
     paragraph = skill[start:skill.index("\n\n", start)]
-    for fact in ("`root`", "the root `.`", "`stack.language: documents`", "`cases-only-v1`", "`manual_only`",
+    for fact in ("`root`", "the root `.`", "`stack.language: documents`", "`cases-only`", "`manual_only`",
                  "`coverage: MANUAL_ONLY`", "`accepted: false`"):
         assert fact in paragraph, fact
     # PT: the refusal of local-pilot-v1 is mode B — its text is in the development build's reference, not in the delivered SKILL

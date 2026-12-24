@@ -206,7 +206,7 @@ def test_scan_refuses_local_pilot_on_a_language_without_an_adapter_in_words(tmp_
     project = _go(tmp_path) if fixture == "go" else _typescript(tmp_path)
     code, scanned = _run(run_pipeline, capsys, "scan", "--project", str(project), "--profile", "local-pilot-v1", "--docs", DOC)
     assert code == 2 and scanned["reason"] == "NO_AUTOTEST_LANGUAGE", scanned
-    assert REFUSAL.format(language) in scanned["message"] and "--profile cases-only-v1" in scanned["fix"], scanned
+    assert REFUSAL.format(language) in scanned["message"] and "--profile cases-only —" in scanned["fix"], scanned
     assert "init_skillsrc" not in scanned["fix"] and "execution_skipped" not in scanned
     assert not (project / ".pilot-runs").exists()
 
@@ -219,9 +219,9 @@ def test_ready_refuses_local_pilot_on_a_language_without_an_adapter_in_words(tmp
     code, report = _run(ready, capsys, "--project", str(project), "--profile", "local-pilot-v1", "--docs", DOC)
     stops = [row for row in report["checks"] if row["level"] == "STOP"]
     assert report["status"] == "BLOCKED" and [row["id"] for row in stops] == ["execution:build"], report
-    assert REFUSAL.format(language) in stops[0]["message"] and "--profile cases-only-v1" in stops[0]["fix"], stops
+    assert REFUSAL.format(language) in stops[0]["message"] and "--profile cases-only —" in stops[0]["fix"], stops
     assert not any("init_skillsrc" in str(row.get("fix")) for row in report["checks"])
-    assert not any("cases-only-v1" in row["message"] and row["level"] == "WARN" for row in report["checks"])  # no «прогон пойдёт как cases-only-v1»
+    assert not any("«Только кейсы»" in row["message"] and row["level"] == "WARN" for row in report["checks"])  # no «прогон пойдёт в режиме «Только кейсы»»
 
 
 def test_the_command_of_the_refusal_works(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -348,7 +348,7 @@ def test_the_refusal_of_autotests_says_no_run_is_made(tmp_path: Path) -> None:
     from tools.stack_catalog import no_autotest_message
 
     said = no_autotest_message("go")
-    assert said == "автотесты на Go пакет не пишет: local-pilot-v1 недоступен, на Go — только кейсы", said
+    assert said == "автотесты на Go пакет не пишет: режим «Кейсы и автотесты» недоступен, на Go — только кейсы", said
     assert "прогон идёт" not in said
 
 
