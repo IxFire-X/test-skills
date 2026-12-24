@@ -310,6 +310,8 @@ def cmd_scan(args: Any) -> int:
     args.profile, args.docs = plan["profile"], plan["docs"]
     if plan.get("module_taken"):  # a check of a change reads no code: the run goes on with the module the plan took
         args.module = args.module_taken = plan["module_taken"]
+    if plan.get("module_by_path"):  # named by the paths of the request: the run records it as a named one, and the answer says which
+        args.module = plan["module_by_path"]
     if getattr(args, "check", None) == "doc":
         try:
             args.change = change_check.of_docs(project, args.docs)  # a check of an OpenSpec change asks of one folder of it alone
@@ -328,6 +330,8 @@ def cmd_scan(args: Any) -> int:
     args.plan_skillsrc = _skillsrc_stamp(project)
     args.plan_warnings = [f"{row['message'].rstrip('.')}; {row['fix']}" if row["id"] != "docs:size" else row["message"]  # the size line holds its advice; the others have their fix beside them
                           for row in plan["verdicts"] if row["id"] in {"docs:size", "docs:section", "docs:pictures", "build:samples"} and row["level"] == "WARN"]
+    if plan.get("module_by_path"):
+        args.plan_warnings += [row["message"] for row in plan["verdicts"] if row["id"] == "module" and row["level"] == "OK"]
     code = _scan(args)
     run_id = _PRINTED[-1].get("run_id") if _PRINTED else None
     if run_id:

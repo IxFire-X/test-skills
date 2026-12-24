@@ -79,7 +79,9 @@ def test_ready_with_a_named_module_asks_nothing_about_the_others(tmp_path: Path)
 
 def test_ready_without_a_module_still_asks_to_name_one(tmp_path: Path) -> None:
     project = _click_like(tmp_path)
-    report = check(project, ["app/docs/req.md"], "cases-only-v1", None)
+    (project / "docs").mkdir()
+    (project / "docs" / "req.md").write_text("Приложение считает.\n", encoding="utf-8")  # outside every module: a document inside one names it
+    report = check(project, ["docs/req.md"], "cases-only-v1", None)
     [row] = [row for row in report["checks"] if row["id"] == "module"]
     assert row["level"] == "STOP" and "назовите модуль" in row["message"], row
 

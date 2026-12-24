@@ -1,10 +1,10 @@
 # Scan: module, `.skillsrc`, exclusions, a section of a document, a repeat of the marking
 
 Scan itself makes the read-only inventory, excludes `.git`, dependencies, build outputs, binaries and files with possible secrets, freezes the baseline (requirements,
-`.skillsrc`, source/config/fixture inputs, parent dependencies, module) and creates one attempt. Yours — choose the exact module and pass `--docs`, `--module`, `--profile`.
+`.skillsrc`, source/config/fixture inputs, parent dependencies, module) and creates one attempt. Yours — pass `--docs`, `--profile`, and `--module` when the human named one.
 The model's context is all documents of the folder, not only `--docs` (with `--docs` given — except other live OpenSpec changes and an unnamed archive).
 
-- **Module.** One exact module: automatically — the only one or the one proven to contain the user's path; otherwise ask the human and wait (scan without an exact `--module` creates no attempt).
+- **Module.** One exact module: the only one, or code takes it by `--target`/`--docs` (the `module` row says so); else ask the human and wait (no run is made).
   `--module` is an ID from the inventory or `.skillsrc`, not a path: the root is `root`, the others — the folder path (`api`, `services/core`); names with a dot or not in Latin letters — `root--<hex>`.
   The requirements document may lie outside the module.
 - **`.skillsrc`.** A valid existing one is authoritative; a missing one scan creates itself; a drift of significant fields — one confirmation by the human.

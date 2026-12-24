@@ -440,6 +440,9 @@ def _resolve_explicit_target(root: Path, value: str | None) -> Path | None:
     return resolved
 
 
+resolve_explicit_target = _resolve_explicit_target  # public name for the plan of scan
+
+
 def _resolve_source_answer(root: Path, base: str, item: str) -> Path | None:
     """The folder an answer about the sources names: a path from the module root, or «.» — the module root itself (Go keeps its sources there)."""
     if item != ".":
