@@ -586,7 +586,7 @@ def test_the_role_and_the_orchestrator_tell_what_the_reviewer_may_not_see_and_wh
     root = Path(__file__).resolve().parents[1]
     contract = (root / "skills/autotest-reviewer/references/autotest-review-contract.md").read_text(encoding="utf-8")
     assert "A file the tables list under «не менялись с r1» is not missing declared content" in contract
-    assert "`paths`" in (root / "skills/orchestrate/SKILL.md").read_text(encoding="utf-8") and "`paths` — оба ответа" in (root / "USAGE.md").read_text(encoding="utf-8")
+    assert "their number in one line, no path of `incoming/`" in (root / "skills/orchestrate/SKILL.md").read_text(encoding="utf-8") and "`paths` — оба ответа" in (root / "USAGE.md").read_text(encoding="utf-8")
 
 
 def test_an_id_that_only_begins_like_a_read_one_is_no_mention_of_it() -> None:

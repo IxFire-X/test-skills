@@ -419,7 +419,7 @@ def shown_groups(document: dict[str, Any], mark: Any = False) -> list[dict[str, 
     for group in groups:
         if _folds(group["cases"]):
             shown.append(group)
-        elif mark >= NUMBERS_FOLDED and _OWN not in text and (marked := _own_numbered(group)) and _folds(marked["cases"]):
+        elif (mark or 0) >= NUMBERS_FOLDED and _OWN not in text and (marked := _own_numbered(group)) and _folds(marked["cases"]):
             shown.append(marked)
     return shown
 
@@ -1336,7 +1336,7 @@ def _render_html_preview_validated(document: dict[str, Any], profile: str = _PRO
         ))
         display_orders = _orders(case)
         for step_number, step in enumerate(case["steps"], 1):
-            block = request_block(step, display_orders, case, (extras or {}).get("setup_shown", 0) >= MARKS_KEPT) if profile in _REQUEST_PROFILES and group is None else None
+            block = request_block(step, display_orders, case, ((extras or {}).get("setup_shown") or 0) >= MARKS_KEPT) if profile in _REQUEST_PROFILES and group is None else None
             request = "" if block is None else f"<pre>{html.escape(block, quote=True)}</pre>"
             rows.append(f"<tr><td><strong>Шаг {step_number}</strong><br>{_html_action(step, display_orders)}</td><td>{_html_test_data(step)}{request}</td><td>{_html_expected(step)}</td></tr>")
         rows.append("</tbody></table>" + (_html_variants(group, variants) if group else "") + "</section>")
