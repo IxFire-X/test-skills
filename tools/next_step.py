@@ -26,7 +26,7 @@ MODEL_ID_ADVICE = "добавь --model-id с ID модели твоей сес�
 REVIEWER_ID_ADVICE = "добавь --model-id с ID модели той сессии, что делает ревью, к prepare из next_command, в submit его не давай: без него у шага не будет модели в отчёте"
 _MODEL_STATES = tuple(stages.state_of(role) for role in stages.ROLES)  # the steps a model answers (what the table of the stages names); the plan and the scope pause take no model
 SESSION_ADVICE = ("Эта сессия агента уже прочитала {size} КБ. Чтобы модель не теряла внимание, выполните /clear или откройте новую сессию "
-                  "и напишите: {phrase}")
+                  "и напишите: {phrase} Свои особые просьбы к этому прогону допишите туда же: новая сессия их не видела.")
 
 
 def session_phrase(run_id: str) -> str:

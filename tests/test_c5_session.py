@@ -37,7 +37,7 @@ def test_advice_comes_once_when_the_sum_crosses(tmp_path: Path, monkeypatch: pyt
     code, out = _after_a_review(run, "--invocation-id", "generator-session")
     advice = out["result"]["session_advice"]
     assert code == 0 and advice.startswith("Эта сессия агента уже прочитала ") and " КБ. Чтобы модель не теряла внимание, выполните /clear или откройте новую сессию" in advice
-    assert next_step.session_phrase(Path(run['root']).name) in advice
+    assert next_step.session_phrase(Path(run['root']).name) in advice and advice.endswith("новая сессия их не видела.")
 
 
 def test_a_label_of_the_host_that_begins_like_one_of_the_code_is_the_session_of_the_agent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

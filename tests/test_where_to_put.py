@@ -77,12 +77,13 @@ def test_the_request_for_the_cases_of_the_guide_has_the_same_code_line_and_the_w
     assert "кода нет или называть его не хотите — уберите слова «Код: …» из строки" in text
 
 
-BEFORE_THE_RUN = "Лучше сделать это до первого прогона; если прогон уже идёт — после его конца."
+BEFORE_THE_RUN = "Файл положите в проект заранее, до прогона, а фразу скажите, когда прогон закончится."
 
 
-def test_the_guides_say_to_put_the_file_of_the_template_before_the_first_run_or_after_its_end() -> None:
+def test_the_guides_say_the_file_goes_before_the_run_and_the_phrase_after_it() -> None:
     for name in ("QUICKSTART.md", "HOW-TO-USE.md"):
         assert BEFORE_THE_RUN in _text(name), name
+    assert "there is no `.skillsrc` yet — it appears with the first run: do this after it" in _text("skills", "orchestrate", "references", "requests.md")
 
 
 def test_no_text_of_the_package_tells_to_put_the_file_into_the_project_while_the_agent_writes_the_cases() -> None:
