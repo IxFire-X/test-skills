@@ -27,7 +27,7 @@ def test_doctor_of_cases_only_says_nothing_of_qualification(monkeypatch) -> None
 def test_files_line_says_the_numbers_when_variants_share_them() -> None:
     said = {"TC-": {"TC-1": "ТК-1 (вариант 1)", "TC-2": "ТК-1 (вариант 2)", "TC-3": "ТК-2"}}
     line = run_report._zephyr_bullets({"said": said}, {"accepted": 3, "files": {"csv": "published/a.csv"}})[0]
-    assert "(3 кейса под номерами ТК-1…ТК-2: у части кейсов — варианты)" in line
+    assert "(3 кейса; на странице приёмки это ТК-1…ТК-2: у части кейсов — варианты)" in line
 
 
 def test_review_note_names_up_to_three_cases_by_title() -> None:

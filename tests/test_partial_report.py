@@ -47,7 +47,7 @@ def test_a_missed_control_error_is_a_warning_under_the_line_of_the_outcome() -> 
 def test_the_other_outcomes_are_a_line_each() -> None:
     whole = _acceptance(outcome="ACCEPTED_WHOLE", accepted=66, removed=0, verdict_given="ПРИНЯТО")
     assert _lines(whole) == "## Итог\n\n**ПРИНЯТ: 66 из 66 кейсов.**\n"
-    assert _lines(_acceptance(outcome="REWORK", reason="NO_CASES", accepted=0)) == "## Итог\n\n**ТРЕБУЕТ ДОРАБОТКИ:** замечание ревьюера относится ко всему набору.\n"
+    assert _lines(_acceptance(outcome="REWORK", reason="NO_CASES", accepted=0, files={})) == "## Итог\n\n**ТРЕБУЕТ ДОРАБОТКИ:** замечание ревьюера относится ко всему набору.\n"
     over = _lines(_acceptance(outcome="REWORK", reason="OVER_SHARE", accepted=0, removed=14))
     assert "**ТРЕБУЕТ ДОРАБОТКИ:** отклонено 14 из 66 кейсов — больше допустимого (20 %)." in over and "Файлы для работы" not in over
 

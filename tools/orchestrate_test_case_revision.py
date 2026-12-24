@@ -624,6 +624,9 @@ def acceptance_summary(run_root: Path, attempt_id: str, answer: Mapping[str, Any
         return None  # the limit changed since the select: the report names no outcome the ledger does not
     summary.update(outcome=outcome["kind"], reason=outcome["reason"], share=share, share_set=configured_share(run_root, attempt_id), removed=outcome["removed"], rejected_by_findings=len(outcome["rejected"]),
                    rejected_with_group=len(outcome["with_group"]), accepted=0 if outcome["kind"] == "REWORK" else total - outcome["removed"])
+    sent_back = f"published/{candidate['document_id']}.r{candidate['revision']}.{VERDICT_REJECTED}.html"
+    if outcome["kind"] == "REWORK" and (Path(run_root) / sent_back).is_file():  # the set with the words of the reviewer: the only thing the person has to read of such a run
+        summary.update(files={"rejected": f"{sent_back}, .md"})
     if outcome["kind"] == "PARTIAL":
         state, final, partial = _partial_of(run_root, attempt_id, candidate, outcome)
         name = f"published/{candidate['document_id']}.r{partial['revision']}"

@@ -222,20 +222,21 @@ def _last_refusal(root: Path, events: Sequence[Mapping[str, Any]]) -> Mapping[st
 
 
 def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool, new_only: tuple[str | None, int] | None = None, previous: str | None = None,
-                  zephyr: Mapping[str, Any] | None = None, whole_taken: bool = False) -> str:
+                  zephyr: Mapping[str, Any] | None = None, whole_taken: bool = False, sent_back: str | None = None) -> str:
     """The outcome of the review of a set of cases in one line for a person (``human_summary`` of finish and status).  *new_only* — of a repeat that carries cases: its second CSV
     and the number of the cases in it (``None``, 0 where nothing was written anew): two files, and which of them to load where the earlier set is in Zephyr and where it is not;
     *previous* — the earlier run and the day it ended (``carry.earlier_said``): its CSV has the name of this run's, so the sets are told apart by their runs, as in the report; *whole_taken* — the run
     took the whole set of that run: the same set, nothing to load where it is in Zephyr; *zephyr* — ``zephyr_template_export.zephyr_file`` of the set: the files to load are those it decides
     (``files_to_load``) — the file by the template where the template is set, said to be still to build where it is not built — and where the template is not set the file is said to have empty fields
-    and the steps to fill them."""
+    and the steps to fill them; *sent_back* — of a set rejected whole, the file of its cases with the words of the reviewer."""
     from tools.zephyr_template_export import files_to_load  # the one decision of the file to load: the template's; loaded where a line is made
 
     total, accepted = acceptance["generated"], acceptance["accepted"]
     if acceptance["outcome"] == "REWORK":
         why = (f"ревью отклонило {acceptance['removed']} из {total} (больше допустимой доли)" if acceptance.get("reason") == "OVER_SHARE"
                else "замечание ревьюера относится ко всему набору")
-        return f"Кейсы требуют доработки: {why}, файл для Zephyr не создан."
+        said = f"Кейсы требуют доработки: {why}, файл для Zephyr не создан."
+        return said if sent_back is None else f"{said} Кейсы с замечаниями — {sent_back}: прочтите их, поправьте документ, если дело в нём, и скажите агенту начать новый прогон."
     whole = acceptance["outcome"] == "ACCEPTED_WHOLE"
     head = f"Кейсы приняты ({accepted} из {total})" if whole else f"Кейсы приняты частично ({accepted} из {total}): {total - accepted} не вошли в файл (отклонены ревью или сняты вместе со своей группой)"
     if not present:
@@ -359,7 +360,9 @@ def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mappi
         taken = whole_set_source(root, attempt_id, state)
         previous = None if taken is None else earlier_said(taken, ended_on(Path(project_of(root)), Path(project_of(root)) / ".pilot-runs" / taken))
     present = csv is not None and csv.is_file()
-    said = human_summary(acceptance, shown, present, new_only, previous, zephyr, taken is not None)
+    sent_back = ((acceptance.get("files") or {}).get("rejected") or "").partition(",")[0] if acceptance["outcome"] == "REWORK" else ""
+    sent_back = (Path(root).resolve() / sent_back).relative_to(Path(project).resolve()).as_posix() if sent_back else None
+    said = human_summary(acceptance, shown, present, new_only, previous, zephyr, taken is not None, sent_back)
     if waiting := acceptance.get("awaiting"):  # no case and no word of being covered: they wait for the analyst
         said += f" Без кейса, ждут ответа аналитика: {awaiting_said(waiting)} — вопросы в questions-for-analyst.md."
         if disputed := [row for row in waiting if row.get("disputed")]:  # the reviewer's words are in report.md: here only that there is a dispute

@@ -1422,7 +1422,7 @@ def _numbers_said(said: Mapping[str, Any] | None, accepted: int) -> str:
     numbers = sorted({int(label[3:]) for label in labels if label.startswith("ТК-") and label[3:].isdigit()})
     if len(labels) != accepted or not numbers or len(numbers) == accepted:
         return ""
-    return f" под номерами ТК-{numbers[0]}…ТК-{numbers[-1]}: у части кейсов — варианты"
+    return f"; на странице приёмки это ТК-{numbers[0]}…ТК-{numbers[-1]}: у части кейсов — варианты"
 
 
 def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], kept: Sequence[Any] = (), page: bool = False) -> list[str]:
@@ -2443,6 +2443,8 @@ def _acceptance_lines(report: Mapping[str, Any], under: Sequence[str] = (), revi
     else:
         head = "**ТРЕБУЕТ ДОРАБОТКИ:** замечание ревьюера относится ко всему набору."
     lines = ["## Итог", "", *_scope_headline(report)[:-1], head, *under, ""]  # no blank line between the scope and the first line: the page line is still among the first ten lines
+    if acc["outcome"] == "REWORK" and (sent_back := (acc.get("files") or {}).get("rejected")):
+        lines += [f"Кейсы с замечаниями — `{sent_back.partition(',')[0]}`: прочтите их, поправьте документ, если дело в нём, и скажите агенту начать новый прогон.", ""]
     for told in (line for line in report.get("openspec_scope") or [] if line.startswith((NEIGHBOURS, GONE))):  # what the person does by hand after the set: at the top, not among the lines of the scope alone
         lines += [escape_inline(told), ""]
     lines += [escape_inline(line), ""] if (line := next((line for line in report.get("openspec_scope") or [] if line.startswith(PARTIAL)), None)) else []  # never a clean «ПРИНЯТ» with a scope not whole

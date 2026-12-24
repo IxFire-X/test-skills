@@ -52,6 +52,13 @@ def test_a_rework_says_there_is_no_file() -> None:
     assert text == "Кейсы требуют доработки: ревью отклонило 5 из 12 (больше допустимой доли), файл для Zephyr не создан."
 
 
+def test_a_rework_names_the_cases_with_the_words_of_the_reviewer() -> None:
+    """Neither the line nor the report named the file, and nothing said what comes next."""
+    acceptance = {"outcome": "REWORK", "reason": "OVER_SHARE", "generated": 10, "accepted": 0, "removed": 6}
+    text = run_pipeline.human_summary(acceptance, None, False, sent_back="runs/x/published/a.r1.REJECTED.html")
+    assert "Кейсы с замечаниями — runs/x/published/a.r1.REJECTED.html" in text and "начать новый прогон" in text
+
+
 def test_an_accepted_set_whose_csv_is_gone_says_so() -> None:
     text = run_pipeline.human_summary({"outcome": "ACCEPTED_WHOLE", "generated": 2, "accepted": 2, "removed": 0}, "p/x.zephyr-scale.csv", False)
     assert text == "Кейсы приняты (2 из 2), но файла для Zephyr в прогоне нет: p/x.zephyr-scale.csv."

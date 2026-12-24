@@ -60,6 +60,16 @@ def test_a_rejected_set_has_no_csv_and_a_rejected_file_with_the_blocking_finding
     assert "<body><div" in page and "ОТКЛОНЁН РЕВЬЮЕРОМ" in page and "REVIEW_REJECTED" in page
 
 
+def test_the_outcome_of_a_rejected_set_names_the_file_that_lies_there(tmp_path: Path) -> None:
+    """The person was told «файл для Zephyr не создан» and nothing of the file with the words of the reviewer."""
+    from tools.review_canaries import recorded_answer
+
+    run = _rejected_run(tmp_path)
+    root, attempt_id = Path(run["run_root"]), run["attempt_id"]
+    named = orchestrate.acceptance_summary(root, attempt_id, recorded_answer(root, attempt_id))["files"]["rejected"].partition(",")[0]
+    assert (root / named).is_file() and named.endswith(".REJECTED.html")
+
+
 def test_the_reviewer_text_is_escaped_in_both_files(tmp_path: Path) -> None:
     run = _rejected_run(tmp_path, "<script>alert(1)</script></body> **x**")
     html = _files(run, "*.REJECTED.html")[0].read_text(encoding="utf-8")
