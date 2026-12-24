@@ -145,6 +145,14 @@ def test_model_calls_are_timed_from_request_to_response_and_show_attempts() -> N
     assert second["step_sec"] is None and second["transport_attempts"] == 1
 
 
+def test_the_guarantee_names_the_failure_text_of_a_defect_run_in_the_report_and_in_the_guide() -> None:
+    from tools.run_report import GUARANTEE
+
+    said = "у прогона по дефекту — начало текста падения теста, в нём бывает ответ приложения"
+    guide = " ".join((Path(__file__).resolve().parents[1] / "USAGE.md").read_text(encoding="utf-8").split())
+    assert said in GUARANTEE and said in guide
+
+
 def test_the_report_has_steps_counts_and_no_project_content(tmp_path: Path) -> None:
     from tools.run_report import GUARANTEE, write_report
 
