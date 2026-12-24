@@ -18,7 +18,7 @@ from bisect import bisect_left, bisect_right
 from collections import Counter
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Collection, Mapping, Sequence
 
 from tools import execution_gate
 from tools.doc_sections import SectionMissing, find_section, is_answers_file, resolve_spec, text_lines
@@ -150,6 +150,22 @@ def mark_of(text: Any) -> str | None:
     return " ".join(found.group(0).split()) if found else None
 
 
+_ANSWER = re.compile(r"Ответ(?: к (.{1,80}?))? \((.{1,300}?), строка (\d{1,7})\):\s{0,20}(.{0,60})")  # the head the code writes (``pause_text``: answer_head) and the first words after it
+_NO_ANSWER = re.compile(r"(?:пока\s{1,5})?(?:не\s{1,5}зна(?:ю|ем)|неизвестно|нет\s{1,5}ответа)\b", re.IGNORECASE)
+
+
+def _answers(line: str, row: Mapping[str, Any], places: Collection[tuple[str, str]], texts: Mapping[str, str]) -> bool:
+    """Whether a line of the file of answers answers this very requirement: its head names a place the requirement was taken from, or the number of the requirement.  The model
+    names the lines a requirement rests on, and the answer to another one lifts no stop; neither does «не знаю»."""
+    head = _ANSWER.match(line)
+    if head is None or _NO_ANSWER.match(head[4]):
+        return False
+    if (head[2], head[3]) in places:
+        return True
+    own = [str(row.get("text") or ""), *(lines[int(at) - 1] for path, at in places if 0 < int(at) <= len(lines := text_lines(texts.get(path, ""))))]
+    return bool(head[1]) and any(re.search(r"(?<![\w.-])" + re.escape(head[1]) + r"(?![\w-])", text) for text in own)
+
+
 def doc_lines(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str]) -> dict[str, str]:
     """Requirement -> the line of the document its first provenance ``path:line`` points at (``texts``: path -> text, as the receipts of the run hold it) — only where no
     other requirement points at the same line: a line of two requirements says nothing of either.  A requirement the person answered in the file of answers rests on the line
@@ -158,7 +174,9 @@ def doc_lines(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str
 
     def place(row: Mapping[str, Any]) -> re.Match[str] | None:
         found = [re.match(r"(.+?):(\d+)", str(item)) for item in row.get("provenance") or [""]]
-        return next((match for match in found if match and is_answers_file(match.group(1))), found[0])
+        own = {match.groups() for match in found if match and not is_answers_file(match.group(1))}
+        return next((match for match in found if match and is_answers_file(match.group(1)) and 0 < int(match.group(2)) <= len(lines := text_lines(texts.get(match.group(1), "")))
+                     and _answers(lines[int(match.group(2)) - 1], row, own, texts)), found[0])
 
     places = [place(row) for row in requirements]
     count = Counter(found.groups() for found in places if found)

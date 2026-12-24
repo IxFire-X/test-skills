@@ -135,7 +135,7 @@ def test_the_printed_forms_name_the_wrapper_by_its_absolute_path_and_the_array_k
     absolute = str(module / name)
     go, called = shown.split(" && ", 1)
     assert called.startswith(f'"{absolute}"' if "\\" in absolute or " " in absolute else absolute) and f'; & "{absolute}"' in powershell
-    assert str(module) in go and powershell.startswith(f'Push-Location "{module}"')
+    assert str(module) in go and powershell.startswith(f'Push-Location -LiteralPath "{module}"')
     assert " && " not in printed_forms(module, ".", command)[0]  # the module is the project: the line is the one it was
     assert command[0] == name
 
@@ -152,6 +152,16 @@ def test_the_plain_form_run_from_the_root_of_the_project_works_in_the_folder_of_
     shown = printed_forms(tmp_path, "services/core", _where_it_ran(tmp_path))[0]
     done = subprocess.run(shown, shell=True, cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", timeout=120)
     assert done.returncode == 0 and done.stdout.strip().endswith("core"), (shown, done.stdout, done.stderr)
+
+
+@pytest.mark.skipif(shutil.which("powershell") is None, reason="no PowerShell here")
+def test_a_folder_with_brackets_is_no_pattern_for_powershell(tmp_path: Path) -> None:
+    for name in ("mod[1]", "mod1"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "where.py").write_text("import os\nprint(os.path.basename(os.getcwd()))\n", encoding="utf-8")
+    shown = printed_forms(tmp_path, "mod[1]", [sys.executable, "where.py"])[1]
+    done = subprocess.run([shutil.which("powershell"), "-NoProfile", "-NonInteractive", "-Command", shown], cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert done.stdout.strip() == "mod[1]", (shown, done.stdout, done.stderr)
 
 
 @pytest.mark.skipif(shutil.which("powershell") is None, reason="no PowerShell here")

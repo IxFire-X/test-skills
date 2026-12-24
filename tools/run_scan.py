@@ -329,10 +329,11 @@ def _missing_path_fix(project: Path, missing: Path, flag: str) -> str:
 def _archived(project: Path, missing: Path) -> str | None:
     """The folder of the archive a live change that is not there any more went to: ``openspec/changes/archive/<date>-<name>``."""
     parts = missing.relative_to(project.resolve()).parts
-    if len(parts) < 3 or parts[:2] != ("openspec", "changes") or parts[2] == "archive":
+    archive = project.resolve() / "openspec" / "changes" / "archive"
+    if len(parts) < 3 or parts[:2] != ("openspec", "changes") or parts[2] == "archive" or through_link(project.resolve(), archive):  # a link leads out of the project: nothing behind it is looked at
         return None
     try:
-        names = sorted(entry.name for entry in os.scandir(project / "openspec" / "changes" / "archive") if re.fullmatch(r"\d{4}-\d{2}-\d{2}-" + re.escape(parts[2]), entry.name))
+        names = sorted(entry.name for entry in os.scandir(archive) if re.fullmatch(r"\d{4}-\d{2}-\d{2}-" + re.escape(parts[2]), entry.name))
     except OSError:
         return None
     return f"openspec/changes/archive/{names[-1]}" if names else None

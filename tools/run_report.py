@@ -3284,8 +3284,11 @@ def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attemp
             out = left_out(report, scope_pause.requirements_of(marker), known) if marker else []
         asked_rows, paged = awaiting_left(report, document, handed.get("disputed_words"))
         words, _accepted = _tests_said(report)
+        from tools.model_steps import openspec_code_lines  # the lines of the scope the code wrote: a question of the model that begins with the same words is a question
+
+        code_lines = set(openspec_code_lines(root, str(attempt_id), state))
         facts = pult.build(report, paged, receipt_documents(root, str(attempt_id), state), shown_numbers(root, str(attempt_id), document, handed.get("answer")),
-                           marker_notes([line for line in warnings if not scope_only(line)], known | {str(row["source_requirement_id"]) for row in out}), asked, execution, automation, tied,
+                           marker_notes([line for line in warnings if line not in code_lines or not scope_only(line)], known | {str(row["source_requirement_id"]) for row in out}), asked, execution, automation, tied,
                            {"state": run_state(report), "tests": words}, [*out, *asked_rows], run_views(root), zephyr_lines(report), case_selection.page_choice(root.parent.parent, root, state))
         if facts["data"] is None:
             return None, None, {"error": facts["reason"]}

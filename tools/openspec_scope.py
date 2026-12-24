@@ -15,6 +15,8 @@ from collections import Counter
 from functools import lru_cache
 from typing import Iterable, Sequence
 
+from tools.openspec_headings import shown_heading
+
 SCOPE_HEADS = ("Объём OpenSpec:", "Проверьте регресс:", "Объём неполный:", "Не применено:", "Удалено изменением:")
 SCOPE, NEIGHBOURS, PARTIAL, DISPUTED, GONE = SCOPE_HEADS
 GONE_SHOWN = 10  # the names of the removed requirements in the line; the delta has them all
@@ -120,7 +122,7 @@ def lines(change: str, areas: Sequence[str], applied: Sequence[tuple[str, str, s
 
 def gone_line(removed: Sequence[tuple[str, str, int]]) -> str:
     """The line of the requirements the change takes away — ``(name, path, line)`` —: no case is written of them, and nothing else tells the tester that the old cases are of no use."""
-    names = "; ".join(f"«{name}» ({path}:{line})" for name, path, line in removed[:GONE_SHOWN]) + (f" и ещё {len(removed) - GONE_SHOWN}" if len(removed) > GONE_SHOWN else "")
+    names = "; ".join(f"«{shown_heading(name)}» ({path}:{line})" for name, path, line in removed[:GONE_SHOWN]) + (f" и ещё {len(removed) - GONE_SHOWN}" if len(removed) > GONE_SHOWN else "")
     return f"{GONE} {names} — новых кейсов на это нет; старые кейсы на {'это требование' if len(removed) == 1 else 'эти требования'} пора убрать или пометить устаревшими"
 
 

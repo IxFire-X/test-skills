@@ -117,6 +117,24 @@ def test_a_change_with_no_requirement_stops_before_the_model(tmp_path: Path, mon
     assert human_for("OPENSPEC_SOURCE_CONFLICT", "no-delta").startswith("В этом изменении ещё нет требований")
 
 
+def test_an_archive_behind_a_link_is_not_looked_at(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.helpers_project import junction
+
+    project, outside = _project(tmp_path), tmp_path / "outside"
+    (outside / "2026-12-01-gone").mkdir(parents=True)
+    shutil.rmtree(project / "openspec" / "changes" / "archive")
+    junction(project / "openspec" / "changes" / "archive", outside)
+    said = _scan(project, monkeypatch, ["openspec/changes/gone"], expect=2)
+    assert "2026-12-01-gone" not in json.dumps(said, ensure_ascii=False) and said["code"] == "SNAPSHOT_DOCS", said
+
+
+def test_the_name_of_a_removed_requirement_is_shown_as_a_heading_is() -> None:
+    from tools.openspec_scope import gone_line
+
+    said = gone_line([("Отмена\u202e\u200b\x07 " + "я" * 30_000, "a.md", 3)])
+    assert all(char.isprintable() for char in said) and len(said) < 400
+
+
 def test_a_change_that_went_to_the_archive_is_said_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _project(tmp_path)
     (project / "openspec" / "changes" / "archive").mkdir(exist_ok=True)

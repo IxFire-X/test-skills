@@ -90,3 +90,9 @@ def test_a_size_that_is_no_number_is_made_again(tmp_path: Path) -> None:
     record = json.loads((root / SIZES).read_bytes())
     (root / SIZES).write_bytes(canonical_bytes(sealed({"rules": record["rules"], "sizes": dict.fromkeys(record["sizes"], "много")})))
     assert plan(root)["parts"] == first
+
+
+def test_a_record_nested_too_deep_is_made_again(tmp_path: Path) -> None:
+    root, first = _planned(tmp_path)
+    (root / SIZES).write_text("[" * 100_000 + "]" * 100_000, encoding="utf-8")
+    assert plan(root)["parts"] == first

@@ -651,7 +651,7 @@ def printed_forms(project: Path, working: str, command: Sequence[str]) -> tuple[
     if working in ("", "."):
         return shown, powershell
     folder = os.path.normpath(os.path.join(project, working))
-    return f"{'pushd' if os.name == 'nt' else 'cd'} {command_token(folder)} && {shown}", f'Push-Location {command_text_powershell([folder])[2:]}; {powershell}'
+    return f"{'pushd' if os.name == 'nt' else 'cd'} {command_token(folder)} && {shown}", f'Push-Location -LiteralPath {command_text_powershell([folder])[2:]} -ErrorAction Stop; {powershell}'
 
 
 def _pipeline_line(subcommand: str, project: Any, run_id: str, *tail: str) -> str:
