@@ -50,7 +50,7 @@ def test_the_quickstart_gives_the_fingerprint_a_place_to_be_compared_with() -> N
 
 def test_the_quickstart_has_a_request_for_a_plain_document_beside_the_one_for_a_change() -> None:
     text = _text("QUICKSTART.md")
-    assert "Проверь документ docs/feature.md: только ready, кейсы не пиши." in text and "Проверь изменение OpenSpec <имя>: только ready, кейсы не пиши." in text
+    assert "Проверь готовность по документу docs/feature.md: только ready, кейсы не пиши." in text and "Проверь готовность по изменению OpenSpec <имя>: только ready, кейсы не пиши." in text
 
 
 def test_the_request_for_the_cases_has_a_code_line_that_can_be_pasted_as_it_is() -> None:

@@ -78,7 +78,7 @@ def test_doctor_prints_the_fingerprint_of_a_whole_pack_only(tmp_path: Path) -> N
 def test_doctor_gives_the_phrase_for_the_agent_with_the_real_path_of_the_pack_only_where_it_passes(tmp_path: Path) -> None:
     pack = _pack_copy(tmp_path)
     assert inspect_environment(pack)["next_phrase"] == (
-        f"Пакет цел. Скажите агенту: «Выполни {pack.resolve().as_posix()}/skills/orchestrate/SKILL.md. Проверь изменение OpenSpec <имя>: только ready, кейсы не пиши.» "
-        "(для обычного документа вместо «изменение OpenSpec <имя>» — «документ <путь>»).")
+        f"Пакет цел. Скажите агенту: «Выполни {pack.resolve().as_posix()}/skills/orchestrate/SKILL.md. Проверь готовность по изменению OpenSpec <имя>: только ready, кейсы не пиши.» "
+        "(для обычного документа вместо «изменению OpenSpec <имя>» — «документу <путь>»).")
     (pack / "tools" / "doctor.py").write_bytes(b"# changed\n")
     assert "next_phrase" not in inspect_environment(pack)
