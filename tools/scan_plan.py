@@ -173,9 +173,24 @@ def check_skillsrc(project: Path, module: str | None = None, autotests: bool = T
     builds: list[tuple[str, list[tuple[str, str]]]] = []
     taken: list[tuple[str, str]] = []
     offered: list[tuple[str, list[str]]] = []
-    rows = _skillsrc_rows(project, module, autotests, code, builds, taken, offered)
-    return (rows + [_code_folder_row(name, folder) for name, folder in taken] + [_module_folders_row(name, folders) for name, folders in offered]
+    noted: list[tuple[str, str]] = []
+    rows = _skillsrc_rows(project, module, autotests, code, builds, taken, offered, noted)
+    return (rows + [_row("skillsrc:note", CASES, level, text) for level, text in noted] + [_code_folder_row(name, folder) for name, folder in taken] + [_module_folders_row(name, folders) for name, folders in offered]
             + [_build_tool_row(name, files) for name, files in builds])
+
+
+def preview_notes(receipt: Mapping[str, Any], autotests: bool = True) -> list[tuple[str, str]]:
+    """``(level, words)`` of what the init of ``.skillsrc`` notes beside its receipt, without its codes: an open run the write would stop is a warning.  Left out: the record of a
+    runner taken for a module outside the task, the build files the ``build:samples`` row says already, and, for cases only, the level of autotests."""
+    found = []
+    for note in map(str, receipt.get("warnings") or []):
+        if note.endswith(init_skillsrc.NOT_SELECTED_EVIDENCE) or discover_project.SAMPLE_BUILD in note or (not autotests and note.startswith("TEST_LEVEL_")):
+            continue
+        found.append(("WARN" if note.startswith("OPEN_RUN:") else "OK", shown_word(_NOTE_CODE.sub("", note), ".skillsrc: заметка о записи")))
+    return found
+
+
+_NOTE_CODE = re.compile(r"^[A-Z][A-Z_]+: ")
 
 
 def _module_folders_row(module: str, folders: Sequence[str]) -> dict[str, Any]:
@@ -200,7 +215,7 @@ def _build_tool_row(module: str, files: Sequence[tuple[str, str]]) -> dict[str, 
 
 
 def _skillsrc_rows(project: Path, module: str | None, autotests: bool, code: str | None, builds: list[tuple[str, list[tuple[str, str]]]], taken: list[tuple[str, str]],
-                   offered: list[tuple[str, list[str]]]) -> list[dict[str, Any]]:
+                   offered: list[tuple[str, list[str]]], noted: list[tuple[str, str]]) -> list[dict[str, Any]]:
     unreadable = skillsrc_manifest.skillsrc_file_problem(Path(project) / ".skillsrc")  # the scan's SKILLSRC_UNREADABLE, seen here first
     if unreadable is not None:
         return [_row("skillsrc", CASES, "STOP", f"SKILLSRC_UNREADABLE: {unreadable}", fixes.fix_for("SKILLSRC_UNREADABLE"))]
@@ -221,6 +236,8 @@ def _skillsrc_rows(project: Path, module: str | None, autotests: bool, code: str
     taken.extend(receipt.get("_taken") or [])
     offered.extend(receipt.get("_offered") or [])
     status = receipt.get("status")
+    if status == "preview":  # nothing is written yet: what the write would say is heard before it, not after
+        noted.extend(preview_notes(receipt, autotests))
     if receipt.get("_appended") and status in {"preview", "needs_input"}:  # the file has no module of the task: scan adds it, the written ones stay
         if status == "preview":
             return [_row("skillsrc", CASES, "OK", f".skillsrc валиден; модуля {shown_word(receipt['_appended'], '--module')} в нём нет — первый scan допишет его по проекту, записанные модули не тронет")]

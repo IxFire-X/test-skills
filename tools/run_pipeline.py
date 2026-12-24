@@ -391,6 +391,13 @@ def _scan(args: Any) -> int:
     stopped = _skillsrc_receipt_exit(project, run_root, receipt, getattr(args, "module", None), run["manifest"].get("requested_policy_profile", run["manifest"]["policy_profile"]) != PROFILE_CASES_ONLY, getattr(args, "target", None))
     if stopped is not None:
         return stopped
+    if appended := receipt.get("_appended"):  # the file of the person was written to: the answer says it
+        from tools.scan_plan import preview_notes  # the plan is read where a scan has written to .skillsrc
+        from tools.secret_rules import shown_word  # the one check of a text a person is shown
+
+        autotests = run["manifest"]["policy_profile"] != PROFILE_CASES_ONLY
+        args.plan_warnings = [*getattr(args, "plan_warnings", ()), f"в .skillsrc дописан модуль {shown_word(appended, '--module')} по проекту; записанные модули не тронуты",
+                              *(text for _level, text in preview_notes(receipt, autotests))]
     _keep_defect(project, run_root, args)
     scope: dict[str, Any] = {"module": None, "parent_files": None, "dependency_files": []}
     try:

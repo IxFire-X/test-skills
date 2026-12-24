@@ -978,8 +978,8 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
     if appended is not None and isinstance(existing, Mapping) and isinstance(existing.get("modules"), list):
         document = {**existing, "modules": [*existing["modules"], *proposed["modules"]]}  # the written modules are not touched
         if open_runs := _open_runs(root):  # .skillsrc is in the baseline of a run: the write is a drift of the runs that wait
-            notes.append(f"OPEN_RUN: в .skillsrc дописывается модуль {appended}; открытый прогон {', '.join(open_runs)} увидит это как drift (изменился .skillsrc) — "
-                         "закончите его (finish) до записи или начните новый прогон после")
+            notes.append(f"OPEN_RUN: в .skillsrc дописывается модуль {appended}; есть незаконченный прогон {', '.join(open_runs)} — после записи он увидит, что .skillsrc изменился: "
+                         "сначала закончите его или начните новый после записи")
         try:
             actual_modules = normalize_skillsrc(document)["modules"]
         except (SkillsrcError, TypeError, ValueError, KeyError) as error:
