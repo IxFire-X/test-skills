@@ -1379,7 +1379,7 @@ def _blocking_notes(report: Mapping[str, Any], run_root: Path, attempt_id: str, 
 
     canaries, cases = verify(run_root, attempt_id) or (), {str(case["case_id"]) for case in document["test_cases"]}
     labels = section_labels(_plain(document), mark)
-    named = lambda item: f"ТК-{labels[item]}" if item in labels else str(item)  # noqa: E731
+    named = lambda item: f"ТК-{labels[item]}" if item in labels else str(item)  # noqa: E731 — a name for one expression
     return [f"{row.get('code', '—')} ({', '.join(named(str(item)) for item in row.get('related_ids') or []) or '—'}): {row.get('message', '')}"
             for row in report.get("findings") or [] if row.get("severity") == "BLOCKING" and not canary_finding(canaries, row, cases)]
 

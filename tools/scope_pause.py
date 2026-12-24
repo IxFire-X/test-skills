@@ -245,8 +245,8 @@ def _answers_read(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str,
     from tools.pause_text import answer_head, first_words, label_of, plain_words  # as ``_reading``
 
     split = {path: text_lines(text) for path, text in texts.items()}
-    held = lambda match: 0 < int(match.group(2)) <= len(split.get(match.group(1), ()))  # noqa: E731
-    words = lambda match: split[match.group(1)][int(match.group(2)) - 1]  # noqa: E731
+    held = lambda match: 0 < int(match.group(2)) <= len(split.get(match.group(1), ()))  # noqa: E731 — a name for one expression
+    words = lambda match: split[match.group(1)][int(match.group(2)) - 1]  # noqa: E731 — a name for one expression
     cited = [[match for item in row.get("provenance") or [""] if (match := re.match(r"(.+?):(\d+)", str(item)))] for row in requirements]
     documents = [[match for match in found if not is_answers_file(match.group(1))] for found in cited]
     marks = {_Mark(*match.groups(), label_of(words(match)), first_words(words(match)), plain_words(words(match))) for found in documents for match in found if held(match)}
