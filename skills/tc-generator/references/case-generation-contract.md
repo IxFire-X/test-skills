@@ -95,7 +95,7 @@ An `operation_capability` describes the exact operation a step performs. It need
 application helper or a preinstalled runtime provider. A capability may compose
 confirmed application and existing test-framework APIs for cohesive preparation,
 execution and observation. Record the exact calls, order, state/transaction boundary,
-argument meaning and result extraction in its provenance; declare all typed arguments,
+argument meaning and result extraction in its provenance (first entry: what a person does by hand, no library names); declare all typed arguments,
 results and step bindings. A composition label is a test contract, not a claim that
 an application method with that name exists. Reuse a capability across cases when its
 contract is the same; do not invent a new adapter or dependency to supply it. A `fixture`/`environment`/`secret_handle` input needs the argument's `semantic_type` and a `type_provenance`; a literal's type is its value's.
