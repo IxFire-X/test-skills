@@ -209,7 +209,7 @@ def test_the_report_shows_the_measured_steps_and_warns_over_the_budget(tmp_path:
     assert "STEP_OVER_BUDGET" not in markdown.split("## Предупреждения", 1)[1].split("##", 1)[0]
 
 
-def test_a_data_mismatch_is_in_the_report_by_id_and_count_without_the_values(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_data_mismatch_is_in_the_json_of_the_report_by_id_and_count_without_the_values(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tools import run_report
     from tools.review_view import DATA_MISMATCH
 
@@ -225,7 +225,7 @@ def test_a_data_mismatch_is_in_the_report_by_id_and_count_without_the_values(tmp
     assert DATA_MISMATCH in report["warnings"]
     # FaT-CV2 (2.10): the example also has «3» written as a word in other steps; this test watches the changed step
     assert {"case_id": document["test_cases"][0]["case_id"], "step_id": step["step_id"], "count": 1} in report["data_mismatch"]
-    assert re.search(rf"ТК-\d+ {step['step_id']}: 1", markdown) and document["test_cases"][0]["case_id"] not in markdown  # the case is said as «ТК-n» in the report (C22 step 3), the step by its id
+    assert DATA_MISMATCH not in markdown  # a hint for the reviewer: the report of the person does not carry it
     assert b"Zebra-Street-77" not in (run_root / "report.json").read_bytes() + markdown.encode("utf-8")
 
 
@@ -429,7 +429,7 @@ def test_every_model_answer_is_measured_and_a_large_one_is_a_warning(tmp_path: P
     assert all(call["output_large"] == (call["output_bytes"] > 500) for call in answered)
     assert step_size.OUTPUT_LARGE in report["warnings"]
     markdown = (run_root / "report.md").read_text(encoding="utf-8")
-    assert "Байты ответа" in markdown and "- Один ответ модели был очень большим" in markdown
+    assert "Байты ответа" in markdown and "только замер" not in markdown  # the person has nothing to do with it: the size stands in the table of the calls
 
 
 def test_the_answer_warning_reads_the_skillsrc_threshold_and_never_stops(tmp_path: Path) -> None:

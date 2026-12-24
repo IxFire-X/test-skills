@@ -2557,11 +2557,12 @@ def _coverage_lines(report: Mapping[str, Any]) -> list[str]:
     return lines
 
 
+_QUIET = ("STEP_OUTPUT_LARGE", "CV_DATA_MISMATCH")  # a measure of ours and a hint for the reviewer: nothing in them is for the person to do, and they stood in nine reports of ten; ``report.json`` keeps them
+
+
 def _warning_line(code: str, report: Mapping[str, Any]) -> str:
     """A line of «Предупреждения»; a weak or unreliable review says how many control errors of its view it caught (the numbers of the run, not a guess)."""
     canaries = report.get("review_canaries") or {}
-    if code == "STEP_OUTPUT_LARGE":  # said in words alone (В14): the numbers of the answer are in the table of the calls
-        return "- Один ответ модели был очень большим — это только замер, деление выключено."
     if code == "CV_PARAPHRASED" and (found := report.get("paraphrase")) and (line := _paraphrase_line(found["verbatim"], found["total"])):
         return line  # the line carries its own words, as the numbers are the run's
     if code in {"REVIEW_UNRELIABLE", "REVIEW_WEAK"} and type(canaries.get("seeded")) is int and type(canaries.get("caught")) is int:
@@ -3007,8 +3008,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
           for c in report["model_calls"]),
         f"| Итого по прогону | шагов модели {totals['calls']} | | | {totals['input_bytes']} | {totals['input_tokens_est']} | | | "
         f"{totals['output_bytes']} | {totals['output_tokens_est']} |", "",
-        "## Предупреждения", "", *(_warning_line(code, report) for code in report["warnings"]),
-        *(f"  - {row['case_id']} {row['step_id']}: {row['count']}" for row in report.get("data_mismatch") or []),
+        "## Предупреждения", "", *(_warning_line(code, report) for code in report["warnings"] if code not in _QUIET),
         *([*(f"  - {_one_line(row['path']) or '?'}: номеров {row['labels']}" for row in report["requirement_labels"]["documents"]), f"  - требований в разметке: {report['requirement_labels']['requirements']}",
            *([f"  - {said}"] if (said := _missing_said(report["requirement_labels"])) else [])]
           if report.get("requirement_labels") else []),

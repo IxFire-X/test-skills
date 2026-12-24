@@ -323,6 +323,8 @@ def test_the_steps_are_planned_with_the_bytes_they_read(tmp_path: Path) -> None:
     read = {stage: _read(root, stage) for stage in ("context-marker:requirements", "context-marker:batch-001")}
     planned = {part["stage"]: part["bytes"]["total"] - part["bytes"]["role"] for part in plan(root)["parts"][:2]}
     assert planned == read
+    basis = {stage: {row.get("basis") for row in step_size.stage_inputs(root, stage)["files"]} for stage in read}
+    assert [step_size.INVENTORY_VIEW in basis[stage] for stage in read] == [True, False]  # the step of the documents reads the inventory, a part of the code does not
 
 
 def test_a_single_marker_is_planned_with_the_bytes_it_reads(tmp_path: Path) -> None:  # review 9b2e8a65 M1

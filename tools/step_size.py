@@ -626,6 +626,8 @@ def stage_inputs(run_root: Path, stage: str, *, attempt_id: str | None = None, w
         elif position == 0 and stage.startswith("autotest-reviewer:") and (text := automation_text_rows(project, root, journal.files.get(digest, []), digest, write_views, effective and effective["document"],
                                                                                                          *(_first_revision(project, root, journal, state, attempt_id) if stage == "autotest-reviewer:r2" else ()))) is not None:
             files.extend(text)  # the answer of the automation as files of code and tables, not its JSON
+        elif digest == journal.inventory_digest and stage.startswith("context-marker:batch-"):  # a part answers for its own files, which its maps name: the request binds the inventory, nothing of it is read
+            continue
         elif digest == journal.inventory_digest:  # the model reads the projection of the inventory, not the receipt
             data = inventory_view_bytes(project, root, digest)
             target = inventory_view_path(root, digest)

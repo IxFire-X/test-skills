@@ -83,12 +83,14 @@ def test_a_part_with_a_gap_or_out_of_order_is_refused(tmp_path, order):
         _part(root, attempt_id, baseline, 1, [receipts[index] for index in order], requirements)
 
 
-def test_the_inventory_view_counts_in_the_worst_case_of_a_part(tmp_path, monkeypatch):  # review 9b2e8a65 M1
-    monkeypatch.setattr(step_size, "DEFAULT_WINDOW", 240_000)  # two receipts a part without the inventory view (the test above)
-    monkeypatch.setattr(step_size, "inventory_view_bytes", lambda *_args: b"x" * 60_000)
-    root, attempt_id, baseline, receipts = _run(tmp_path)
+def test_a_part_neither_reads_nor_counts_the_inventory(tmp_path, monkeypatch):
+    """On a project of 1414 files the view of the inventory was 107 of the 163 KB of every part, and no word of the role asks for it."""
+    monkeypatch.setattr(step_size, "DEFAULT_WINDOW", 240_000)
+    root, attempt_id, baseline, _receipts = _run(tmp_path)
     _publish_requirements(root, attempt_id, baseline)
-    assert _groups(root) == [[receipt["digest"]] for receipt in receipts]
+    groups = _groups(root)
+    monkeypatch.setattr(step_size, "inventory_view_bytes", lambda *_args: b"x" * 60_000)
+    assert _groups(root) == groups and all("inventory" not in part["bytes"] for part in plan(root)["parts"][1:]) and "inventory" in plan(root)["parts"][0]["bytes"]
 
 
 def test_a_part_asked_past_a_regrouped_receipt_is_refused(tmp_path, monkeypatch):  # review 9b2e8a65 M5
