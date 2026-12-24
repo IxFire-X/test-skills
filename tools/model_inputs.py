@@ -872,8 +872,8 @@ def _marker_differences(project: Path, root: Path, state: Mapping[str, Any], att
     there = _strict(source["run_id"], "context-selections", lambda: _tokens(project, source["root"], source["state"], source["attempt"], live=False))
     names = ["requirements", "inventory", *(f"квитанция контекста {index}" for index in range(1, max(len(mine), len(theirs))))]
     rows = [{"input": name, "given": given, "source": other} for name, given, other in zip(names, mine, theirs) if here.get(given, given) != there.get(other, other)]
-    if [row["input"] for row in rows] == ["inventory"] and _of_the_template(project, root, attempt, source):
-        rows = []
+    if any(row["input"] == "inventory" for row in rows) and _of_the_template(project, root, attempt, source):
+        rows = [row for row in rows if row["input"] == "requirements"]  # the receipts are made of the inventory: they differ by the same two files
     return rows + ([{"input": "число квитанций контекста", "given": len(mine) - 2, "source": len(theirs) - 2}] if len(mine) != len(theirs) else [])
 
 
