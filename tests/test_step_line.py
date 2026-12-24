@@ -76,12 +76,24 @@ def test_a_scan_says_the_first_step_and_how_long_a_run_takes_here(tmp_path: Path
     assert code == 0 and said["step_line"] == "Шаг 1 из 7: разбираем требования. Здесь весь прогон обычно около 35 минут.", said
 
 
-def test_status_adds_how_long_a_run_takes_here(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_status_of_a_run_does_not_read_the_earlier_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run = shared_generator_run(tmp_path)
-    monkeypatch.setattr(open_runs, "usual_minutes", lambda _project, _full, _skip: 21)
+    monkeypatch.setattr(open_runs, "usual_minutes", lambda _project, _full, _skip: pytest.fail("read"))
 
     said = _status(run)
 
+    assert said["step_line"] == "Шаг 2 из 4: пишем кейсы, пачка 1 из 2.", said
+
+
+def test_continue_adds_how_long_a_run_takes_here(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run = shared_generator_run(tmp_path)
+    monkeypatch.setattr(open_runs, "usual_minutes", lambda _project, _full, _skip: 21)
+    out = io.StringIO()
+
+    with contextlib.redirect_stdout(out):
+        run_pipeline.main(["status", "--project", str(run["project"])])
+
+    said = json.loads(out.getvalue())
     assert said["step_line"] == "Шаг 2 из 4: пишем кейсы, пачка 1 из 2. Здесь весь прогон обычно около 21 минуты.", said
 
 

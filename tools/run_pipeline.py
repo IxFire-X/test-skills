@@ -944,7 +944,7 @@ def cmd_status(args: Any) -> int:
     # the block's final full journal check.
     with moved_project_allowed(), closure_cache():  # status of a moved project works (the final check of closure_cache too)
         result = _status_result(project, args.run) if args.run else _continue_result(project)
-    _print(_with_usual_time(project, result))
+    _print(result if args.run else _with_usual_time(project, result))  # asked about one run, mid-way: the earlier runs are not read for a phrase
     return 0
 
 
