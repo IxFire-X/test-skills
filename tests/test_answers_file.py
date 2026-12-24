@@ -79,6 +79,31 @@ def test_an_unset_requirement_answered_in_the_file_does_not_stop_the_next_run(tm
     assert code == 0 and scope["pending"] is False and scope["reasons"] == [], scope
 
 
+@pytest.mark.parametrize(("answer", "stops"), [("Срок — 30 дней.\n", True), ("Ответ к FR-01 (docs/requirements.md, строка 3): не знаю.\n", False), ("FR-01: 30 дней.\n", False)])
+def test_an_answer_that_is_not_understood_stops_again_and_says_how_to_write_it(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], answer: str, stops: bool) -> None:
+    """The run went on in silence and the requirement had no case, though the person had answered; «не знаю» is a decision and goes on as before."""
+    from tests import test_c12_pause as pause
+
+    lines = TEXT.splitlines()
+    text = "\n".join([*lines[:2], lines[2] + " Срок — TBD.", *lines[3:]]) + "\n"
+    rows = pause._rows
+    keep = monkeypatch.undo
+    monkeypatch.undo = lambda: None  # type: ignore[method-assign]  # as in the test above
+    first = Path(_scan(tmp_path, monkeypatch, capsys, files={DOC: text})[1]["run_root"])
+    _mark(capsys, first, text, [])
+    assert _scope(first)["pending"] is True
+    monkeypatch.setattr(pause, "_rows", lambda source: [{**row, **({"provenance": [*row["provenance"], f"{ANSWERS}:1"]} if number == 0 else {})} for number, row in enumerate(rows(source))])
+    second = Path(_scan(tmp_path, monkeypatch, capsys, (DOC, ANSWERS), {DOC: text, ANSWERS: answer})[1]["run_root"])
+    _mark(capsys, second, text, [])
+    scope = _scope(second)
+    keep()
+    assert scope["pending"] is stops, scope
+    if stops:
+        [gap] = scope["fresh_gaps"]
+        assert "docs/otvety.md (строка 1) не засчитан" in gap["missing"] and "«Ответ к FR-01 (docs/requirements.md, строка 3): …»" in gap["question"], gap
+
+
 def test_a_stop_is_still_asked_beside_a_run_of_another_document(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     first = _run(tmp_path, monkeypatch, capsys)
     _run(tmp_path, monkeypatch, capsys, (DOC, "docs/second.md"), {"docs/second.md": "# Второй документ\n"})

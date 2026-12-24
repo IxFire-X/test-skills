@@ -49,7 +49,11 @@ def test_the_mark_of_an_unset_result_stays_on_its_requirement(mark: str) -> None
                                             ("Ответ к FR-3 (docs/a.md, строка 7): 14 дней.\n", {"SREQ-0002"}), ("Срок — 14 дней.\n", {"SREQ-0002"}),
                                             ("Ответ к FR-3 (docs/a.md, строка 6): 14 дней.\n", {"SREQ-0002"}), ("Ответ к FR-2 (docs/a.md, строка 6):\n", {"SREQ-0002"}),
                                             ("Ответ к FR-2 (docs/a.md, строка 6): не знаю.\n", {"SREQ-0002"}), ("Ответ к FR-2 (docs/a.md, строка 6): срок — пока не знаю\n", {"SREQ-0002"}),
-                                            ("Ответ к FR-2 (docs/a.md, строка 6): нет ответа от сервиса 30 секунд — ошибка.\n", set())])
+                                            ("Ответ к FR-2 (docs/a.md, строка 6): нет ответа от сервиса 30 секунд — ошибка.\n", set()),
+                                            ("FR-2: 14 дней.\n", set()), ("- **FR-2** — 14 дней.\n", set()), ("FR-2 (docs/a.md, строка 6): 14 дней.\n", set()),
+                                            ("Ответ к FR-2 (docs/a.md, строка 6):\n14 дней.\n", set()), ("Ответ к FR-2 (docs/a.md, строка 6): 14 дней; кто решил — не знаю.\n", set()),
+                                            ("FR-3: 14 дней.\n", {"SREQ-0002"}), ("Ответ к FR-2 (docs/a.md, строка 6):\nОтвет к FR-3 (docs/a.md, строка 7): 14 дней.\n", {"SREQ-0002"}),
+                                            ("Ответ к FR-2 (docs/a.md, строка 6): 14 дней, но точно не знаю\n", {"SREQ-0002"})])
 def test_an_answer_of_the_file_of_answers_stands_for_the_line_it_answers(answer: str, unset: set[str]) -> None:
     """The document keeps its «TBD», the person answered beside it: the requirement gets its cases.  An answer that is itself unclear,
     one to another requirement and «не знаю» change nothing: the model names the lines, and only the head of the answer says what it answers."""
@@ -108,3 +112,22 @@ def test_a_file_with_no_lf_at_all_ends_its_lines_at_cr() -> None:
     lines = requirement_lines.document_lines(text.encode("utf-8"))
     assert len(lines) == 7 and lines[5].startswith("FR-2")
     assert doc_sections.find_section(text, "Деньги")[2:] == (5, 7)
+
+
+@pytest.mark.parametrize("answer, why", [
+    ("Срок — 14 дней.\n", scope_pause.WHOSE), ("30 дней.\n", scope_pause.WHOSE), ("Ответ к FR-9 (docs/a.md, строка 6): 14 дней.\n", scope_pause.WHOSE),
+    ("Ответ к FR-2 (docs/a.md, строка 6):\n", scope_pause.NO_WORDS), ("Ответ к FR-2 (docs/a.md, строка 6): 14 дней, но точно не знаю\n", scope_pause.DOUBT),
+    ("Ответ к FR-2 (docs/a.md, строка 6): не знаю.\n", None), ("Ответ к FR-2 (docs/a.md, строка 6): срок — пока не знаю\n", None), ("Ответ к FR-3 (docs/a.md, строка 7): 14 дней.\n", None),
+    ("FR-2: 14 дней.\n", None)])
+def test_an_answer_the_code_did_not_understand_is_told_and_no_other(answer: str, why: str | None) -> None:
+    rows = _rows()
+    rows[0] = {**rows[0], "provenance": ["docs/a.md:6", "docs/otvety.md:1"]}
+    found = scope_pause.unheard_answers(rows, {"docs/a.md": _text(" "), "docs/otvety.md": answer})
+    assert found == ({} if why is None else {"SREQ-0002": ("docs/otvety.md", 1, why, "Ответ к FR-2 (docs/a.md, строка 6): …")})
+
+
+def test_the_words_of_an_answer_named_without_its_head_are_of_the_head_above() -> None:
+    rows = _rows()
+    rows[0] = {**rows[0], "text": "Срок возврата — 14 дней", "provenance": ["docs/a.md:6", "docs/otvety.md:2"]}
+    texts = {"docs/a.md": _text(" "), "docs/otvety.md": "Ответ к FR-2 (docs/a.md, строка 6):\n14 дней.\n"}
+    assert scope_pause.unset_marks(rows, texts) == {} == scope_pause.unheard_answers(rows, texts)
