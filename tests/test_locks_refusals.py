@@ -66,7 +66,7 @@ import sys, time
 from pathlib import Path
 from tools import run_lock
 from tools.run_scan import _open_run_of
-run_lock.WAIT_SECONDS = 3
+run_lock.LOOK_SECONDS = 3
 start = time.monotonic()
 _open_run_of(Path(sys.argv[1]).resolve(), {"module": ".", "docs": ["docs/a.md"]})
 print(round(time.monotonic() - start, 2))

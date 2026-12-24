@@ -14,7 +14,8 @@ from pathlib import Path
 
 from tools.confined_output import open_confined_lock_descriptor
 
-WAIT_SECONDS = 30.0  # a test sets the attribute in its own process; there is no other switch
+WAIT_SECONDS = 90.0  # its own run: the parts of a step come at once, up to ten commands in a queue; less than the two minutes the hosts give a command.  A test sets it in its own process; there is no other switch
+LOOK_SECONDS = 30.0  # another run, for one read: a busy one is counted unread
 _POLL_SECONDS = 0.05
 _WINDOWS_LOCK_OFFSET = 1 << 30  # a locked byte cannot be read on Windows: the one that is locked lies far behind the end of the manifest
 _ENABLED = True
@@ -91,16 +92,16 @@ def _unlock(descriptor: int) -> None:
 
 class for_one_read:  # noqa: N801 — used as a function: ``with run_lock.for_one_read(project, root):``
     """The lock of another run for one read only (the receipts of the earlier runs of the project): taken as ``hold`` takes it — a short
-    command of another process is waited for, a run busy past ``WAIT_SECONDS`` is ``CONCURRENT_WRITER`` and the reader counts it unread
+    command of another process is waited for, a run busy past ``LOOK_SECONDS`` is ``CONCURRENT_WRITER`` and the reader counts it unread
     — and given back after the read, so a scan does not keep every old run of the project.  A run this process already holds stays held
-    (``hold`` inside is a no-op).  ``wait`` — shorter for a look that may skip a busy run (a suggestion), None for ``WAIT_SECONDS``."""
+    (``hold`` inside is a no-op).  ``wait`` — shorter for a look that may skip a busy run (a suggestion), None for ``LOOK_SECONDS``."""
 
     def __init__(self, project: Path, root: Path, wait: float | None = None) -> None:
         self._project, self._key, self._descriptor, self._wait = project, str(root), None, wait
 
     def __enter__(self) -> None:
         if _ENABLED and self._key not in _HELD:
-            self._descriptor = _take(self._project, Path(self._key), self._wait)
+            self._descriptor = _take(self._project, Path(self._key), LOOK_SECONDS if self._wait is None else self._wait)
             if self._descriptor is not None:
                 _HELD[self._key] = self._descriptor
 

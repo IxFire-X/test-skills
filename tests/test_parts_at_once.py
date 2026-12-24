@@ -11,8 +11,9 @@ from pathlib import Path
 import pytest
 
 from tests.helpers_run import ROOT, durable_status, marker_answer, parts_run, publish_part, publish_requirements, shared_parts_run, stage_call, step_events, write_slot
-from tools import pilot_state, step_size
+from tools import context_marker_parts, pilot_state, run_journal, run_lock, step_size
 from tools.context_marker_parts import _ready
+from tools.fixes import FIXES
 from tools.skillsrc_manifest import SkillsrcError, parse_skillsrc_bytes
 from tools.stage_steps import stage_status
 
@@ -157,6 +158,38 @@ def test_the_parts_of_the_marker_go_at_once_with_no_key_in_the_settings(tmp_path
     code, out = _go(capsys, root, 1)
     assert code == 0 and _words(out["result"]["ready"]) == [("prepare", _part(2)), ("prepare", _part(3))]
     assert step_size.parts_at_once(tmp_path) == 1
+
+
+def _calls(monkeypatch: pytest.MonkeyPatch, module: object, name: str) -> list[int]:
+    """Counts the calls of ``module.name``."""
+    seen, real = [], getattr(module, name)
+    monkeypatch.setattr(module, name, lambda *args, **kwargs: (seen.append(1), real(*args, **kwargs))[1])
+    return seen
+
+
+def test_a_command_reads_the_inventory_once_whatever_the_number_of_portions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """The run is locked while a command works: 38 readings of one inventory held the four other parts out for eight seconds each."""
+    root = _answered_requirements(tmp_path)
+    reads = _calls(monkeypatch, run_journal, "read_inventory_receipt")
+    assert stage_call(capsys, "prepare", root, _part(1), "--model-id", "model-1", "--invocation-id", "part-1")[0] == 0
+    assert len(reads) == 1
+
+
+def test_the_commands_of_the_parts_do_not_plan_them_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _answered_requirements(tmp_path)
+    for index in (1, 2, 3):
+        assert stage_call(capsys, "prepare", root, _part(index), "--model-id", "model-1", "--invocation-id", f"part-{index}")[0] == 0
+    plans = _calls(monkeypatch, context_marker_parts, "plan")
+    found = durable_status(root)
+    assert len(found["ready"]) == 3 and all(not row["next_command"].endswith(" --follow") for row in found["ready"])
+    assert len(plans) == 1
+
+
+def test_the_lock_waits_for_the_other_parts_and_its_refusal_does_not_forbid_them() -> None:
+    """Ten parts of nine seconds, and less than the two minutes the hosts give a command."""
+    assert 90 <= run_lock.WAIT_SECONDS <= 100
+    assert "не запускай параллельно" not in FIXES["CONCURRENT_WRITER"] and "повтори ту же команду" in FIXES["CONCURRENT_WRITER"] and run_lock.LOOK_SECONDS <= 30
+    assert "не запускайте параллельно" not in " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
 
 
 def test_one_part_alone_is_the_work_of_the_lead(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

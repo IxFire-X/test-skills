@@ -1039,11 +1039,16 @@ def freeze_phase_two_inputs(run_root: Path, project_root: Path, module_root: Pat
 
 
 def _frozen_inventory(project: Path, root: Path, inventory_digest: str) -> dict[str, Any]:
-    """The inventory receipt that a baseline the journal froze names (``EXECUTION_BASELINE_FROZEN``, the latest first)."""
+    """The inventory receipt that a baseline the journal froze names (``EXECUTION_BASELINE_FROZEN``, the latest first).  Checked once for a command: the receipt is
+    content-addressed and its event stays in the journal, while each portion of the code asks for it (38 of them — a third of the command).  Read only: no reader changes it."""
     from tools.project_inventory import read_execution_baseline
 
     if not _DIGEST.fullmatch(inventory_digest):
         raise ValueError("invalid frozen inventory digest")
+    kept = _CLOSURE_CACHE.get()
+    key = ("frozen-inventory", str(project), str(root), inventory_digest)
+    if kept is not None and key in kept:
+        return kept[key]
     receipt = read_inventory_receipt(project, root, root / "inventories" / (inventory_digest.removeprefix("sha256:") + ".json"))
     if receipt.get("digest") != inventory_digest:
         raise ValueError("unbound frozen inventory")
@@ -1053,6 +1058,8 @@ def _frozen_inventory(project: Path, root: Path, inventory_digest: str) -> dict[
         digest = str(event["artifact_digest"])
         baseline = read_execution_baseline(project, root, root / "baselines" / (digest.removeprefix("sha256:") + ".json"))
         if baseline.get("digest") == digest and baseline.get("inventory_digest") == inventory_digest:
+            if kept is not None:
+                kept[key] = receipt
             return receipt
     raise ValueError("unbound frozen inventory")
 
