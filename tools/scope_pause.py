@@ -211,7 +211,7 @@ def _reading(lines: Sequence[str], at: int, marks: Collection[_Mark]) -> tuple[s
     if head is None:
         def rest(text: str) -> str:
             """The words after the number; none where the line only names the requirement — a heading, or its own words again."""
-            copied = plain_words(text)
+            copied = plain_words(text[:2000])  # enough to know a requirement by; a longer line costs no more
             named = text.lstrip().startswith("#") or copied and any(mark.label == label_of(text) and mark.whole.startswith(copied) for mark in marks)
             return "" if named else (text.lstrip(LABEL_SKIPS).split(None, 1) + [""])[1]
 
