@@ -123,6 +123,7 @@ def test_an_answer_the_code_did_not_understand_is_told_and_no_other(answer: str,
     rows = _rows()
     rows[0] = {**rows[0], "provenance": ["docs/a.md:6", "docs/otvety.md:1"]}
     found = scope_pause.unheard_answers(rows, {"docs/a.md": _text(" "), "docs/otvety.md": answer})
+    found.pop("SREQ-0003", None)  # the answer to FR-3 was cited for FR-2: that is said of FR-3
     assert found == ({} if why is None else {"SREQ-0002": ("docs/otvety.md", 1, why, "Ответ к FR-2 (docs/a.md, строка 6): …")})
 
 
@@ -194,3 +195,11 @@ def test_a_repeated_number_brings_the_first_words_into_the_head_and_a_number_of_
     assert answer_head("docs/a.md", 4, lines[3], lines) == "Ответ к 1 (docs/a.md, строка 4, «Срок возврата — TBD.»): "
     assert (label_of("5 % скидки"), label_of("| 1000 | рублей |"), label_of("5. Скидка"), label_of("5) Скидка")) == ("", "", "5", "5")
     assert "order_id" in answer_head("docs/a.md", 1, "Поле _order_id_ обязательно — TBD.")
+
+
+def test_an_answer_the_marking_gave_to_another_requirement_is_said_not_lost() -> None:
+    rows = _rows()
+    rows[1] = {**rows[1], "provenance": ["docs/a.md:7", "docs/otvety.md:1"]}  # the answer to FR-2, cited for FR-3
+    texts = {"docs/a.md": _text(" "), "docs/otvety.md": "Ответ к FR-2 (docs/a.md, строка 6): 14 дней.\n"}
+    assert scope_pause.unheard_answers(rows, texts) == {"SREQ-0002": ("docs/otvety.md", 1, scope_pause.NOT_TAKEN, "")}
+    assert set(scope_pause.unset_marks(rows, texts)) == {"SREQ-0002"}

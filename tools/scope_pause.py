@@ -156,6 +156,7 @@ _NO_ANSWER = re.compile(rf"(?:[^\W\d]{{1,30}}[\s—–:-]{{1,5}}){{0,3}}{_NOT_KN
 _IN_DOUBT = re.compile(rf"\b{_NOT_KNOWN}\s{{0,5}}$", re.IGNORECASE)  # «30 дней, но точно не знаю»: the person says which
 _NEXT = 3  # the answer may stand under its head: so many lines are looked at
 HEARD, NOT_GIVEN = "heard", "not given"  # how a line of the file of answers reads; any other word is why it was not understood
+NOT_TAKEN = "агент отнёс его к другому требованию"  # the answer is there and says whose it is, the marking did not cite it for that requirement
 NO_WORDS, WHOSE, DOUBT = "после двоеточия ничего нет", "не видно, на какое требование он отвечает", "в нём есть «не знаю», и не видно, ответ это или нет"
 
 
@@ -226,6 +227,11 @@ def _answers_read(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str,
     cited = [[match for item in row.get("provenance") or [""] if (match := re.match(r"(.+?):(\d+)", str(item)))] for row in requirements]
     documents = [[match for match in found if not is_answers_file(match.group(1))] for found in cited]
     marks = {_Mark(*match.groups(), label_of(words(match)), first_words(words(match))) for found in documents for match in found if held(match)}
+    spoken: dict[tuple[str, str], tuple[str, int]] = {}  # the place of a requirement → the line of the answer to it, cited by the marking or not
+    for path in filter(is_answers_file, split):
+        for at, line in enumerate(split[path], 1):
+            if (_ANSWER.match(line) or label_of(line)) and (read_so := _reading(split[path], at, marks))[0] == HEARD and read_so[2] is not None:
+                spoken.setdefault(read_so[2], (path, at))
     places, unheard = [], {}
     for row, found, stands in zip(requirements, cited, documents):
         own = {match.groups() for match in stands}
@@ -238,6 +244,8 @@ def _answers_read(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str,
             match, how = missed
             form = next((answer_head(place.group(1), int(place.group(2)), words(place), split[place.group(1)]) for place in stands if held(place)), "Ответ (документ, строка N): ") + "…"
             unheard[str(row["source_requirement_id"])] = (match.group(1), int(match.group(2)), how, form)
+        elif heard is None and (lost := next((spoken[place] for place in sorted(own) if place in spoken), None)):
+            unheard[str(row["source_requirement_id"])] = (*lost, NOT_TAKEN, "")
     return places, unheard
 
 
@@ -405,7 +413,8 @@ def cut_gaps(marker: Mapping[str, Any], root: Path, attempt_id: str, state: Mapp
         missing, blocks, question = f"{_said(marks[sid], origins.get(sid))} — похоже, результат не задан", "кейса не будет", CUT_ASK_MARKER if from_marker else CUT_ASK
         if sid in unheard:  # the person did answer: why it is not taken and how to write it, instead of the question asked before
             path, line, why, form = unheard[sid]
-            missing, question = f"ответ в {path} (строка {line}) не засчитан: {why}", f"Записать его одной строкой «{form}» или оставить требование без кейса?"
+            missing = f"ответ в {path} (строка {line}) не засчитан: {why}"
+            question = f"Записать его одной строкой «{form}» или оставить требование без кейса?" if form else "Разобрать требования заново (новый прогон) или оставить это требование без кейса?"
         rows.append({"requirement": sid, "source_requirement_ids": [sid], "missing": missing, "blocks": blocks, "question": question, "cut": True, **({"unheard": True} if sid in unheard else {}),
                      "warning": f"{sid}: {missing}, {blocks}. {question}"})
     return rows
