@@ -237,6 +237,11 @@ def test_a_label_with_no_json_does_not_stay_beside_the_block_of_the_code(tail: s
     assert _text(document) == _example('"Pet deleted"') and _codes(document) == []
 
 
+def test_the_line_after_a_label_with_its_value_is_an_expectation_and_stays() -> None:
+    document, _summary = _laid(_step("/pets", _one("contains", "Pet deleted", "string"), text="Ответ.\n\nHTTP 200 OK\n\nПример тела: Pet deleted\nСписок питомцев стал короче."))
+    assert "Список питомцев стал короче." in _text(document) and _text(document).endswith('Пример тела:\n"Pet deleted"') and _codes(document) == []
+
+
 def test_the_one_value_the_model_wrote_stays() -> None:
     document, summary = _laid(_step("/articles", _one("equals", 1), text=_example("1")))
     assert _text(document) == _example("1") and not any("http_body" in name for name in summary)

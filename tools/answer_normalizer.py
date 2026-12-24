@@ -306,11 +306,12 @@ def _root_holds(text: str, rows: Sequence[tuple[Any, Any, Any]]) -> bool:
 
 def _without_unread_label(text: str) -> str:
     """``text`` without a label of the example body left with no JSON block under it — ``Пример тела: X``, the label and one line of words: beside the block of
-    the code it would be a second body."""
+    the code it would be a second body.  A label with its value on its own line goes alone: the line after it is another expectation."""
     lines = text.rstrip().split("\n")
     for index in range(max(0, len(lines) - 2), len(lines)):
         if lines[index].strip().startswith(_BODY_LABELS) and not any(_STATUS_LINE.match(line) for line in lines[index + 1:]):
-            return "\n".join(lines[:index])
+            alone = lines[index].strip().rstrip("*_") in _BODY_LABELS
+            return "\n".join([*lines[:index], *([] if alone else lines[index + 1:])])
     return text
 
 
