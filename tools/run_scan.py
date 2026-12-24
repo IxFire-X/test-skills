@@ -205,10 +205,29 @@ def _next_command(project: Path, run_root: Path, step: Mapping[str, Any], abando
         from tools.carry import reuse_advice
 
         flag, reason, note = reuse_advice(run_root, verb, stage, reuse)
+        if verb == "submit" and not _beside_others(project, run_root, str(stage)):
+            flag += " --follow"
         return f"{printed(sys.executable)} -m tools.api {verb} --run-root {printed(run_root)} --stage {printed(stage)}" + flag, reason, note
     if verb in ("finish", "report"):
         return f"{printed(sys.executable)} -m tools.run_pipeline {verb} --project {printed(project)} --run {printed(run_root.name)}" + (f" --abandon {abandon}" if abandon and verb == "finish" else ""), None, None
     return None, None, None
+
+
+_PARTS = ("context-marker:requirements", "context-marker:batch-", "tc-generator:BATCH-")
+
+
+def _beside_others(project: Path, run_root: Path, stage: str) -> bool:
+    """Whether the answer of *stage* is a part that a subagent takes beside others (``limits.parts_at_once`` above 1): the steps behind it are the lead's, so its
+    command names no ``--follow``.  A run that does not read says no."""
+    if not stage.startswith(_PARTS):
+        return False
+    from tools.step_size import run_parts_at_once  # read only for a part of a step, and the budgets load the journal
+
+    state = _state_of(run_root)
+    try:
+        return state is not None and run_parts_at_once(project, run_root, state, str(state["attempts"][-1]["attempt_id"])) > 1
+    except (OSError, KeyError, TypeError, ValueError, IndexError):
+        return False
 
 
 def _scope_mismatch(run_root: Path, attempt_id: str) -> str | None:

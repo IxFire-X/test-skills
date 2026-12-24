@@ -163,7 +163,7 @@ def test_status_next_command_for_prepare_and_submit_names_the_api_module(tmp_pat
     python = f'"{sys.executable}"'
     assert _status(root)["next_command"] == f'{python} -m tools.api prepare --run-root "{root}" --stage "{REQUIREMENTS}"'
     _call(capsys, "prepare", root, REQUIREMENTS)
-    assert _status(root)["next_command"] == f'{python} -m tools.api submit --run-root "{root}" --stage "{REQUIREMENTS}"'
+    assert _status(root)["next_command"] == f'{python} -m tools.api submit --run-root "{root}" --stage "{REQUIREMENTS}" --follow'
 
 
 def test_status_next_command_for_finish_and_report_names_run_pipeline_with_project_and_run() -> None:

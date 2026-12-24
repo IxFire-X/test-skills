@@ -213,8 +213,8 @@ def refusal_add(command: str, stage: str, code: str | None, fix: str | None, nex
     return review_add(next_command)
 
 
-def _step_command(run_root: Path, verb: str, stage: str) -> str | None:
-    """The line of ``prepare`` or ``submit`` of *stage*; None where it cannot be printed or the run is not found."""
+def step_command(run_root: Path, verb: str, stage: str | None) -> str | None:
+    """The line of the step *verb* of *stage*; None where it cannot be printed or the run is not found."""
     try:
         project, root = output_guard.existing_run(run_root)
         from tools.run_scan import next_command  # up the layers
@@ -231,10 +231,10 @@ def of_refusal(run_root: Path, command: str, stage: str, code: str | None = None
     if code in UNTOUCHED_RUN:  # ``status`` would meet the same run: a second wait for a busy lock, to say nothing
         return None
     if _refused_model_answer(command, code, fix):
-        found_retry = _step_command(run_root, "submit", stage)
+        found_retry = step_command(run_root, "submit", stage)
         return found_retry and found_retry + " --transport-attempts 2"
     if code == "REVIEW_INVOCATION_REQUIRED":
-        return _step_command(run_root, command, stage)
+        return step_command(run_root, command, stage)
 
     def other(compare: bool) -> str | None:
         found = _as_status(run_root, compare)

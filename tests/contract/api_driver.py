@@ -120,6 +120,19 @@ def drive(tmp_path: Path, monkeypatch) -> Observed:
             observed.note(argv, code, payload, variant)
             return code, payload
 
+        # (4b) submit --follow: the marking is followed by the form of the plan, the last review by the closing and the report
+        (tmp_path / "follow").mkdir()
+        from tests.helpers_run import marker_answer, parts_run, write_slot
+
+        followed_root, _attempt, _baseline, _receipts = parts_run(tmp_path / "follow", files=1)
+        assert call_in_process(["prepare", "--run-root", str(followed_root), "--stage", "context-marker:baseline"])[0] == 0
+        write_slot(followed_root, "context-marker:baseline", marker_answer(["src/part0.py — x"], []))
+        assert direct(["submit", "--run-root", str(followed_root), "--stage", "context-marker:baseline", "--follow"], "follow to the plan")[0] == 0
+        run = rr._generated_run(tmp_path / "closing")
+        assert review(run, "prepare")[0] == 0
+        _slot(run, _verdict(run))
+        assert direct(["submit", "--run-root", str(run["run_root"]), "--stage", "tc-reviewer:canonical", "--follow"], "follow to the report")[0] == 0
+
         # (5) an import of ready cases: the requirements part answered by code
         from tests.test_cases_import import _project as csv_project
         from tests.test_cases_import import _scan
@@ -179,4 +192,5 @@ def drive(tmp_path: Path, monkeypatch) -> Observed:
             assert call_in_process(["prepare", "--run-root", str(parts_root), "--stage", part, "--model-id", "m", "--invocation-id", "part-1"])[0] == 0
             write_slot(parts_root, part, marker_answer(["src/part0.py — x"]))
             assert direct(["submit", "--run-root", str(parts_root), "--stage", part], "parts at once")[0] == 0
+
     return observed

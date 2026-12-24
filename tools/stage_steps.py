@@ -485,6 +485,17 @@ def _accepted(root: Path, stage: str) -> Mapping[str, Any]:
     return STEPS[stage.split(":", 1)[0]][1](root, stage)
 
 
+def _answered_and_closed(run_root: Path, stage: str) -> bool:
+    """Whether the answer of *stage* is in the journal and its attempt is closed: what a repeated ``submit --follow`` of the last review meets when the chain
+    was cut after ``finish``.  Only reads; a run that does not read says no."""
+    try:
+        state = pilot_state.derive_state(output_guard.existing_run(run_root)[1])
+        attempt = state["attempts"][-1]
+        return attempt.get("state") == "TERMINAL" and _answered(state, str(attempt["attempt_id"]), stage)
+    except (OSError, KeyError, TypeError, ValueError, IndexError):
+        return False
+
+
 def _complete(root: Path, state: Mapping[str, Any], attempt_id: str, stage: str, dry_run: bool) -> None:
     """For a stage with a recorded response that is no whole answer — a command was cut between the two events: the response goes through
     the checks of a submit once more and the candidate is written.  The slot is not read, no model is asked."""
@@ -666,10 +677,23 @@ def prepare(run_root: Path, stage: str, **kwargs: Any) -> dict[str, Any]:
         return _prepare(run_root, stage, **kwargs)
 
 
-def submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], **kwargs: Any) -> dict[str, Any]:
-    """Take the answer of ``stage`` from its slot and record it (see ``_submit``)."""
+UNWRITTEN = "unwritten"  # the mark of an answer that ``follow`` checked and did not record
+
+
+def submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, follow: bool = False, **kwargs: Any) -> dict[str, Any]:
+    """Take the answer of ``stage`` from its slot and record it (see ``_submit``).  *follow*: the answer is checked without a write first and recorded by the same call; one
+    with ``quality`` is not recorded (``UNWRITTEN``) and a refusal of the check is marked ``checked_only`` — nothing is written for either, the retry of the stage stands."""
     with _cached(stage):
-        return _submit(run_root, stage, load, **kwargs)
+        if not follow or kwargs.get("dry_run") or kwargs.get("abort") is not None:
+            return _submit(run_root, stage, load, **kwargs)
+        if stage.startswith("tc-reviewer:") and _answered_and_closed(run_root, stage):  # the chain cut after ``finish``: the closing is said again
+            return {"stage": stage, "answered": True}
+        try:
+            checked = _submit(run_root, stage, load, **{**kwargs, "dry_run": True}, checking=True)
+        except Exception as error:
+            error.checked_only = True  # type: ignore[attr-defined]
+            raise
+        return {**checked, UNWRITTEN: True} if "quality" in checked else _submit(run_root, stage, load, **kwargs)
 
 
 def _recorded_reuse(root: Path, state: Mapping[str, Any], attempt_id: str, stage: str) -> str | None:
@@ -842,7 +866,8 @@ def _numbers_of(marker: Mapping[str, Any]) -> set[str]:
     return {str(row.get("source_requirement_id")) for row in rows if isinstance(row, Mapping)} if isinstance(rows, list) else set()
 
 
-def _submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, dry_run: bool = False, transport_attempts: int = 1, abort: str | None = None) -> dict[str, Any]:
+def _submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, dry_run: bool = False, transport_attempts: int = 1, abort: str | None = None,
+            checking: bool = False) -> dict[str, Any]:
     """Take the answer of ``stage`` from its slot and record it; ``load(path, project)`` reads the file strictly (``api._load_answer``)."""
     project, root, state, attempt_id, step = _locate(run_root, stage)
     if abort is not None:  # a step that can end without an answer says how
@@ -873,7 +898,7 @@ def _submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, dry
     if recorded := _recorded_reuse(root, state, attempt_id, stage):  # the answer of this stage is the source's, not the slot's
         raise _stuck(stage, recorded)
     _refuse_over_window(root, state, attempt_id, stage)  # nor a review the window does not hold: the same refusal as prepare, the answer is not read
-    if not dry_run:  # nor a stage whose retry is spent; a check without a write stays open
+    if not dry_run or checking:  # nor a stage whose retry is spent; a check without a write stays open, but not the check of a submit that writes next
         pilot_state.refuse_third_answer(root, attempt_id, stage)
     if stage == "tc-reviewer:canonical":  # a session that was closed takes none either
         from tools.orchestrate_test_case_revision import refuse_closed_review

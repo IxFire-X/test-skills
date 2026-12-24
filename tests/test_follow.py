@@ -2,6 +2,7 @@
 and the report of a run of cases only.  Without the flag ``submit`` is what it was."""
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -24,8 +25,10 @@ def _prepared(tmp_path: Path, capsys: pytest.CaptureFixture[str], value: object 
     return run["root"], run["stages"][0]
 
 
-def _receipts(root: Path) -> list[str]:
-    return sorted(path.name.partition(".")[2] for path in (root / "receipts").iterdir())
+def _shape(root: Path) -> tuple[list[str], list[str]]:
+    """The events and the receipts of a run with the ids of its batches left out: two runs differ in them."""
+    names = sorted(path.name.partition(".")[2] for path in (root / "receipts").iterdir())
+    return [re.sub(r"BATCH-[0-9a-f]+", "BATCH", row) for row in step_events(root)], [re.sub(r"BATCH-[0-9a-f]+", "BATCH", name) for name in names]
 
 
 def test_follow_records_what_a_dry_run_and_a_submit_record(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -34,9 +37,9 @@ def test_follow_records_what_a_dry_run_and_a_submit_record(tmp_path: Path, capsy
     _code, two = call(capsys, "submit", plain, stage)
     followed, stage = _prepared(tmp_path / "b", capsys)
     code, one = call(capsys, "submit", followed, stage, "--follow")
-    assert code == 0 and "dry_run" not in one and one["result"]["content_digest"] == two["result"]["content_digest"]
-    assert step_events(followed) == step_events(plain) and _receipts(followed) == _receipts(plain)
-    assert "followed" not in one["result"] and one["result"]["next"] == two["result"]["next"]  # the step of a model is not run
+    assert code == 0 and "dry_run" not in one
+    assert _shape(followed) == _shape(plain)
+    assert "followed" not in one["result"] and one["result"]["next"]["verb"] == two["result"]["next"]["verb"]  # the step of a model is not run
 
 
 def test_quality_writes_nothing_and_the_plain_submit_takes_the_answer(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
@@ -79,7 +82,7 @@ def test_the_marking_is_followed_by_the_form_of_the_plan(tmp_path: Path, capsys:
     root = _marked(tmp_path, capsys, [])
     code, out = call(capsys, "submit", root, MARKER, "--follow")
     result = out["result"]
-    assert code == 0 and result["stage"] == MARKER and list(result["followed"]) == ["prepare"]
+    assert code == 0 and list(result["followed"]) == ["prepare"]
     assert result["answer"] and result["answer_slot"].endswith("plan.json") and result["requirements"] == 2
     assert result["next"] == {"verb": "submit", "stage": "plan"} and result["next_command"].endswith('--stage "plan" --follow')
 
@@ -122,7 +125,7 @@ def _reviewing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rejected: bool =
 
 def _closed(run: dict, out: dict) -> None:
     result, root = out["result"], run["run_root"]
-    assert result["stage"] == REVIEW and list(result["followed"]) == ["finish", "report"] and result["followed"]["finish"]["stage"] == "finish"
+    assert list(result["followed"]) == ["finish", "report"] and result["followed"]["finish"]["stage"] == "finish"
     assert result["human_summary"] and result["zephyr_file"] and result["next"] == {"verb": None, "stage": None} and "next_command" not in result
     assert durable_status(root)["state"] == "done" and (root / "report.md").is_file()
 
@@ -152,7 +155,7 @@ def test_a_closing_that_is_refused_leaves_the_answer_accepted(tmp_path: Path, mo
         code, out = call(capsys, "submit", run["run_root"], REVIEW, "--follow")
     result = out["result"]
     refused = result["follow_refusal"]
-    assert code == 0 and result["stage"] == REVIEW and refused["command"] == "finish" and refused["code"] and "закрытие не прошло" in refused["message"]
+    assert code == 0 and result["outcome"] and refused["command"] == "finish" and refused["code"] and "закрытие не прошло" in refused["message"]
     assert result["next"]["verb"] == "finish" and "report" not in result["followed"]
     assert '"command": "submit"' not in (run["run_root"] / "refusals.jsonl").read_text(encoding="utf-8")
     code, out = call(capsys, "submit", run["run_root"], REVIEW, "--follow")  # the repeat goes on from the step that was refused
@@ -174,7 +177,8 @@ def test_a_repeat_after_a_cut_finishes_the_chain(tmp_path: Path, monkeypatch: py
     _closed(run, out)
     events = step_events(run["run_root"])
     code, out = call(capsys, "submit", run["run_root"], REVIEW, "--follow")
-    assert code == 0 and step_events(run["run_root"]) == events and out["result"]["human_summary"]
+    assert code == 0, out
+    assert step_events(run["run_root"]) == events and out["result"]["human_summary"]
 
 
 def test_a_stale_next_command_of_the_old_way_still_works_after_the_chain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

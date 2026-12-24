@@ -88,7 +88,7 @@ def test_status_names_the_refusal(tmp_path: Path, capsys: pytest.CaptureFixture[
     root, stage = _refused(capsys, run)
     status = durable_status(root)
     assert status["answer_refused"]["code"] == "MODEL_STAGE_ARTIFACT_INVALID" and status["answer_refused"]["fix"], status
-    assert status["next_command"].endswith(f'--stage "{stage}" --transport-attempts 2'), status["next_command"]
+    assert status["next_command"].endswith(f'--stage "{stage}" --follow --transport-attempts 2'), status["next_command"]
     assert "answer_slot" in status["recovery"] and "--dry-run" in status["recovery"], status["recovery"]
 
 

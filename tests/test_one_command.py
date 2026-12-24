@@ -21,7 +21,7 @@ REVIEW = "tc-reviewer:canonical"
 
 
 def _command(verb: str, root: Path, stage: str) -> str:
-    return f'"{sys.executable}" -m tools.api {verb} --run-root "{root}" --stage "{stage}"'
+    return f'"{sys.executable}" -m tools.api {verb} --run-root "{root}" --stage "{stage}"' + (" --follow" if verb == "submit" else "")
 
 
 def _pipeline(capsys: pytest.CaptureFixture[str], *argv: object) -> tuple[int, dict]:

@@ -2,7 +2,7 @@
 
 One command calls exactly one function and prints what it returned; ``prepare`` and ``submit`` add what comes next (``tools.next_step``,
 the rule of ``status``). A refusal of the function is the command's refusal (code 2) with the same code and message; a validator's
-diagnostics are ``invalid`` (code 1) with the list unchanged. No command takes a step on its own, loops or launches anything.
+diagnostics are ``invalid`` (code 1) with the list unchanged. No command loops or launches a model; only ``submit --follow`` goes on to the steps of the code behind an accepted answer (``_followed_on``), one pass.
 
 python -m tools.api prepare|submit --run-root <run> --stage <id> ...
 """
@@ -10,8 +10,11 @@ python -m tools.api prepare|submit --run-root <run> --stage <id> ...
 from __future__ import annotations
 
 import argparse
+import contextlib
 import dataclasses
 import hashlib
+import io
+import json
 import sys
 from collections.abc import Mapping
 from pathlib import Path
@@ -129,7 +132,9 @@ def _cmd_prepare(a):
 
 
 def _cmd_submit(a):
-    return stage_steps.submit(a.run_root, a.stage, _load_answer, dry_run=a.dry_run, transport_attempts=a.transport_attempts, abort=a.abort)
+    result = stage_steps.submit(a.run_root, a.stage, _load_answer, dry_run=a.dry_run, transport_attempts=a.transport_attempts, abort=a.abort, follow=a.follow)
+    a.unwritten = result.pop(stage_steps.UNWRITTEN, False)  # --follow met quality: the agent reads it before the answer is written, as after --dry-run
+    return result
 
 
 def _cmd_validate_canonical(a):
@@ -140,14 +145,93 @@ def _cmd_validate_canonical(a):
 
 def _says_next(args: argparse.Namespace) -> bool:
     """Whether the answer or the refusal of the command says what comes next: ``prepare``, and a ``submit`` that records (a check or an interruption does not)."""
-    return args.command == "prepare" or (args.command == "submit" and not args.dry_run and args.abort is None)
+    return args.command == "prepare" or (args.command == "submit" and not args.dry_run and args.abort is None and not getattr(args, "unwritten", False))
 
 
 def _followed(args: argparse.Namespace, result: Any) -> Any:
     """The answer of the command with what comes next."""
+    if getattr(args, "unwritten", False):
+        return _unwritten(args, result)
     if not _says_next(args):
         return result
     return next_step.after_prepare(args.run_root, args.stage, result, args.model_id) if args.command == "prepare" else next_step.after_submit(args.run_root, result)
+
+
+UNWRITTEN_NOTE = "ответ не записан: сначала quality. Исправил ответ — тот же submit с --follow; принять как есть — next_command"
+
+
+def _unwritten(args: argparse.Namespace, result: Mapping[str, Any]) -> dict[str, Any]:
+    command = next_step.step_command(args.run_root, "submit", args.stage)
+    return {**result, "next": {"verb": "submit", "stage": args.stage}, **({"next_command": command.removesuffix(" --follow")} if command else {}), "note": UNWRITTEN_NOTE}
+
+
+# --------------------------------------------------------------------------------------
+# submit --follow: the steps of the code behind an accepted answer
+# --------------------------------------------------------------------------------------
+
+_NEXT = ("state", "waiting_for", "next", "next_command", "next_command_add")  # the way on is the last step's
+
+
+def _took(result: Mapping[str, Any], found: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The answer of ``submit`` with the keys of a step run behind it beside its own, where the person and the agent look; a key the answer already
+    has with another value stays the answer's and the step's is returned apart, for ``followed``."""
+    kept = {key: value for key, value in result.items() if key not in _NEXT}
+    apart = {key: value for key, value in found.items() if key == "stage" or (key in kept and key != "step_line" and kept[key] != value)}
+    return {**kept, **{key: value for key, value in found.items() if key not in apart and key != "status"}}, apart
+
+
+def _pipeline(command: str, project: Path, root: Path) -> dict[str, Any]:
+    """``finish`` or ``report`` as the command itself runs it (its own checks and refusal journal); its one printed answer."""
+    from tools import run_pipeline  # a command beside this one: loaded only for a chain that closes a run
+
+    held = io.StringIO()
+    with contextlib.redirect_stdout(held):
+        run_pipeline.main([command, "--project", str(project), "--run", root.name])
+    return json.loads(held.getvalue())
+
+
+def _followed_on(args: argparse.Namespace, result: dict[str, Any]) -> dict[str, Any]:
+    """The steps of the code the accepted answer leads to, each as its own command runs it: the form of the plan or the pause of the scope; for a run of
+    cases only the closing and the report after the last review.  One pass, no step of a model; anything that asks for a choice stops it."""
+    if any(key in result for key in ("ready", "recovery", "abandon", "drift")):
+        return result
+    step = result.get("next") or {}
+    verb, stage = step.get("verb"), step.get("stage")
+    if verb == "prepare" and stage in ("plan", "scope") and " --reuse-from " not in str(result.get("next_command")):
+        return _follow_prepare(args, result, str(stage))
+    closing = verb in ("finish", "report") or result.get("state") == "done"  # done: a repeat after the chain — the closing is said again
+    if args.stage.startswith("tc-reviewer:") and closing and not next_step.compares_project(args.run_root):
+        return _follow_closing(args, result)
+    return result
+
+
+def _follow_prepare(args: argparse.Namespace, result: dict[str, Any], stage: str) -> dict[str, Any]:
+    try:
+        with closure_cache():
+            found = next_step.after_prepare(args.run_root, stage, stage_steps.prepare(args.run_root, stage), None)
+    except Exception as error:  # the answer stands: the refusal is the step's own, in its words
+        ran = argparse.Namespace(**{**vars(args), "command": "prepare", "stage": stage})
+        envelope = _refusal(ran, error, False)
+        return {**result, "follow_refusal": envelope, **({"next_command": envelope["next"]} if envelope.get("next") else {})}
+    merged, apart = _took(result, found)
+    return {**merged, "followed": {"prepare": apart}}
+
+
+def _follow_closing(args: argparse.Namespace, result: dict[str, Any]) -> dict[str, Any]:
+    project, root = output_guard.existing_run(args.run_root)
+    merged, ran = dict(result), {}
+    for command in ("finish", "report"):
+        try:
+            found = _pipeline(command, project, root)
+        except Exception as error:  # noqa: BLE001 — whatever fails, the answer that was recorded stays a success
+            found = {**error_envelope(error), "status": "error"}
+        if found.get("status") != "ok":
+            refused = {**found, "command": command}
+            following = next_step.step_command(root, command, None)
+            return {**merged, "followed": ran, "follow_refusal": refused, **({"next_command": following} if following else {})} | {"next": {"verb": command, "stage": None}}
+        merged, ran[command] = _took(merged, found)
+    merged = {key: value for key, value in merged.items() if key not in _NEXT}
+    return {**merged, "state": "done", "waiting_for": "agent", "next": {"verb": None, "stage": None}, "followed": ran}
 
 
 def _diagnostics(result: Any) -> bool:
@@ -158,7 +242,7 @@ def _diagnostics(result: Any) -> bool:
 COMMANDS: dict[str, tuple[Callable, tuple, Callable | None]] = {
     "prepare": (_cmd_prepare, ("--run-root", "--stage", ("--model-id", str, None), ("--invocation-id", str, None),
                                                  ("--reuse-from", str, None), ("--fresh-context", _yes_no, None), ("--accept-self-review", "flag")), None),
-    "submit": (_cmd_submit, ("--run-root", "--stage", ("--transport-attempts", int, 1), ("--dry-run", "flag"), ("--abort", str, None)), None),
+    "submit": (_cmd_submit, ("--run-root", "--stage", ("--transport-attempts", int, 1), ("--dry-run", "flag"), ("--abort", str, None), ("--follow", "flag")), None),
     "validate-canonical": (_cmd_validate_canonical, (("--document", _json),), _diagnostics),
 }
 
@@ -176,6 +260,7 @@ _HELP = {  # what ``--help`` says of the flags of the two commands of the cycle 
     ("submit", "transport_attempts"): "1 (по умолчанию) или 2: единственный повтор стадии после отказа ответа",
     ("submit", "dry_run"): "проверить ответ, не записывая его (отказ попадёт в отчёт)",
     ("submit", "abort"): "завершить стадию без ответа: REVIEW_CONTEXT_LIMIT или REVIEW_UNUSABLE (ревью), REWORK_UNUSABLE (доработка)",
+    ("submit", "follow"): "проверить, записать и тут же выполнить шаги кода за ответом: план, пауза, после последнего ревью — finish и report; при quality ничего не пишется",
 }
 
 
@@ -228,12 +313,16 @@ def _refusal(args: argparse.Namespace, error: Exception, dry_run: bool) -> dict[
     a spent retry is in that line."""
     envelope = {**error_envelope(error), "command": args.command,
                 **({"diagnostics": [dict(row) for row in error.diagnostics]} if hasattr(error, "diagnostics") else {})}
-    _record_refusal(args, envelope, getattr(error, "row_codes", ()), dry_run, getattr(error, "answer_sha256", None))
+    checked = getattr(error, "checked_only", False) and refused_answer(envelope.get("code"), envelope.get("fix")) and not str(envelope.get("fix") or "").startswith(RETRY_SPENT)
+    _record_refusal(args, envelope, getattr(error, "row_codes", ()), dry_run or checked, getattr(error, "answer_sha256", None))
     if envelope.get("code") in ("CONTEXT_DRIFTED", "IMPORT_CSV_CHANGED"):  # the words of ``status``, with the command of the new run: the reader that refused knows no run to say them of
         drift = next_step.drift_of(args.run_root)
         if drift.get("code") == envelope["code"]:
             envelope["fix"], envelope["drift"] = drift["fix"], drift
-    if _says_next(args):
+    if checked:  # the same call once more, after the answer is mended
+        command = next_step.step_command(args.run_root, "submit", args.stage)
+        envelope.update(next=command, **({"next_command_add": next_step.RETRY_ADD} if command else {}))
+    elif _says_next(args):
         code, fix = envelope.get("code"), envelope.get("fix")
         envelope["next"] = next_step.of_refusal(args.run_root, args.command, args.stage, code, fix)
         if envelope["next"] and (add := next_step.refusal_add(args.command, args.stage, code, fix, envelope["next"])):
@@ -258,12 +347,14 @@ def main(argv: list[str] | None = None) -> int:
                 refusal = _refusal(args, error, dry_run)  # in the block: the record and the next step read the journal that is checked once
     except Exception as error:  # an input that does not read, or the final check of the block: outside it, as it always was
         refusal = _refusal(args, error, dry_run)
+    if refusal is None and getattr(args, "follow", False) and _says_next(args):
+        result = _followed_on(args, result)  # outside the block: each step runs in a cache of its own, as its own command
     if refusal is not None:
         _print(refusal)  # after the final check of the block
         return 2
     status = "invalid" if invalid is not None and invalid(result) else "ok"
     payload: dict[str, Any] = {"status": status, "command": args.command}
-    if dry_run:
+    if dry_run or getattr(args, "unwritten", False):
         payload["dry_run"] = True
     payload["result"] = plain(result)
     _print(payload)
