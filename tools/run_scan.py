@@ -324,6 +324,18 @@ def _missing_path_fix(project: Path, missing: Path, flag: str) -> str:
             + ("; новая область OpenSpec ещё не существует — назовите только папку изменения openspec/changes/<имя>" if flag == "--docs" else ""))
 
 
+def _archived(project: Path, missing: Path) -> str | None:
+    """The folder of the archive a live change that is not there any more went to: ``openspec/changes/archive/<date>-<name>``."""
+    parts = missing.relative_to(project.resolve()).parts
+    if len(parts) < 3 or parts[:2] != ("openspec", "changes") or parts[2] == "archive":
+        return None
+    try:
+        names = sorted(entry.name for entry in os.scandir(project / "openspec" / "changes" / "archive") if re.fullmatch(r"\d{4}-\d{2}-\d{2}-" + re.escape(parts[2]), entry.name))
+    except OSError:
+        return None
+    return f"openspec/changes/archive/{names[-1]}" if names else None
+
+
 def _input_files(project: Path, paths: Sequence[str] | None, flag: str, *, outside_fix: str | None = None) -> list[tuple[str, bytes]]:
     """The files a scan flag names (``--docs``, ``--reference``, ``--cases``): inside the project, no reparse point, each
     path once. A path outside the project is the refusal ``SNAPSHOT_DOCS`` with *outside_fix*."""
@@ -339,6 +351,8 @@ def _input_files(project: Path, paths: Sequence[str] | None, flag: str, *, outsi
             linked = " или путь идёт через ссылку" if through_link(project, absolute) else ""
             raise HostStop("SNAPSHOT_DOCS", f"{raw} вне проекта{linked}" if flag == "--docs" else f"{flag.removeprefix('--')} path is outside the project: {raw}",
                            fix=outside_fix or ("положите документ внутрь проекта и укажите путь от его корня" if flag == "--docs" else f"укажите {flag} путём внутри проекта")) from None
+        if flag == "--docs" and not os.path.lexists(confined) and (archived := _archived(project, confined)):
+            raise HostStop("OPENSPEC_SOURCE_CONFLICT", f"{raw}: изменение уже в архиве — {archived}", cause="archived")
         if not os.path.lexists(confined):  # no such path: a typo, or an area a change only adds — not the link the table's fix is about
             raise HostStop("SNAPSHOT_DOCS", f"{raw} не найден" if flag == "--docs" else f"{flag.removeprefix('--')} path does not exist: {raw}", fix=_missing_path_fix(project, confined, flag))
         if _is_reparse(confined) or not confined.is_file():
@@ -1801,6 +1815,8 @@ def _task_document_scope(inventory: Mapping[str, Any], project: Path, docs: list
     if gone and len(gone) == touched:  # no name of the delta is a requirement now: no row would be judged, and no answer of the model can change that
         raise HostStop("OPENSPEC_SOURCE_CONFLICT", "имена дельты не найдены среди нынешних требований: " + ", ".join(gone[:5]),
                        fix="назовите в --docs spec.md области, где эти требования есть сейчас, или дельту, которая их меняет", cause="gone-names")
+    if not cases and task_paths and any(map(openspec_context_only, task_paths)) and all(openspec_context_only(path) or is_answers_file(path) for path in task_paths):
+        raise HostStop("OPENSPEC_SOURCE_CONFLICT", "в изменении нет ни одного требования, есть только " + ", ".join(path for path in task_paths if openspec_context_only(path)), cause="no-delta")
     skipped = openspec_unselected(list(by_path), task_paths)  # the other live changes and the archive: not selected by --docs, no context
     others |= {str(by_path[path]["opaque_id"]) for path in skipped}
     warnings = [f"{path} — OpenSpec контекст (proposal/design/tasks), не требования: строк требований из него нет" for path in task_paths if openspec_context_only(path)]

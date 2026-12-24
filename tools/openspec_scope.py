@@ -15,8 +15,9 @@ from collections import Counter
 from functools import lru_cache
 from typing import Iterable, Sequence
 
-SCOPE_HEADS = ("Объём OpenSpec:", "Проверьте регресс:", "Объём неполный:", "Не применено:")
-SCOPE, NEIGHBOURS, PARTIAL, DISPUTED = SCOPE_HEADS
+SCOPE_HEADS = ("Объём OpenSpec:", "Проверьте регресс:", "Объём неполный:", "Не применено:", "Удалено изменением:")
+SCOPE, NEIGHBOURS, PARTIAL, DISPUTED, GONE = SCOPE_HEADS
+GONE_SHOWN = 10  # the names of the removed requirements in the line; the delta has them all
 # text 7 of 25.11 with the place of the MODIFIED in front: a warning of the marker is «… — …» by its schema (inline_provenance_string)
 LINKED = re.compile(r"^(?:.+?:\d+ — )?(ADDED «.+» связан с неприменённым MODIFIED «.+»: его кейсы написаны по нынешнему тексту базы\. Верно ли это\?)$")
 QUESTIONS = "## Требования изменения, которые не применились"
@@ -115,6 +116,12 @@ def lines(change: str, areas: Sequence[str], applied: Sequence[tuple[str, str, s
             if operation == "ADDED" and _operation == "MODIFIED" and weights.score(text, other_text) >= THRESHOLD:
                 found.append(f"{other_path}:{other_line} — ADDED «{name}» связан с неприменённым MODIFIED «{other}»: его кейсы написаны по нынешнему тексту базы. Верно ли это?")
     return found
+
+
+def gone_line(removed: Sequence[tuple[str, str, int]]) -> str:
+    """The line of the requirements the change takes away — ``(name, path, line)`` —: no case is written of them, and nothing else tells the tester that the old cases are of no use."""
+    names = "; ".join(f"«{name}» ({path}:{line})" for name, path, line in removed[:GONE_SHOWN]) + (f" и ещё {len(removed) - GONE_SHOWN}" if len(removed) > GONE_SHOWN else "")
+    return f"{GONE} {names} — новых кейсов на это нет; старые кейсы на {'это требование' if len(removed) == 1 else 'эти требования'} пора убрать или пометить устаревшими"
 
 
 def summary_tail(said: str, warnings: Iterable[object]) -> str:

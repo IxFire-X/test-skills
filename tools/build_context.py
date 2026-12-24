@@ -19,7 +19,7 @@ from tools.doc_sections import is_answers_file
 from tools.json_cli import JsonArgumentParser, emit_error
 from tools.openspec_headings import UNCLOSED, UNREAD, Heading, renames, unread_line
 from tools.openspec_headings import headings as read_headings
-from tools.openspec_scope import SCOPE_HEADS, SHOWN
+from tools.openspec_scope import SCOPE_HEADS, SHOWN, gone_line
 from tools.openspec_scope import lines as scope_lines
 from tools.schema_validation import diagnostic, schema_diagnostics
 
@@ -709,6 +709,7 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
     based: set[str] = set()  # the areas whose spec.md is among the entries, with requirements or without
     based_only: set[str] = set()  # change only: the areas whose spec.md is the base of the change, no requirements of the run
     pool: list[tuple[str, str, str]] = []  # change only: the requirements of the base the change does not touch (neighbours, never rows)
+    taken_away: list[tuple[str, str, int]] = []  # the requirements a REMOVED took out of the specification
     proposal = ""
     for entry in sorted(entries, key=lambda row: row["path"]):
         path = entry["path"].replace("\\", "/")
@@ -819,7 +820,8 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
         elif operation != "REMOVED" and have is not None and _same(have["text"], row["text"]):  # the specification has it as the change says
             applied[row["path"].split("/")[2]] += 1
         if operation == "REMOVED":
-            baseline.pop(key, None)
+            if baseline.pop(key, None) is not None:
+                taken_away.append((key[1], row["path"], row["line"]))
         else:
             if have is not None:
                 row["rename_provenance"] = have["rename_provenance"]
@@ -828,6 +830,8 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
     within = {entry["path"].replace("\\", "/"): entry["ranges"] for entry in entries if entry.get("ranges")}  # ``path#Section``: the lines the run is of
     rows = sorted((row for key, row in baseline.items() if (key[0] not in based_only or key in changed)
                    and (row["path"] not in within or any(first <= row["line"] <= last for first, last in within[row["path"]]))), key=lambda row: (row["path"], row["line"], row["name"]))
+    if based_only and not rows and taken_away and not disputed and not lost:  # nothing is wrong in the files: there is nothing to write, and what is to be done is said
+        raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", "the change only removes requirements: " + gone_line(taken_away), "only-removes")
     if based_only and not rows:  # change only: no case to write — nothing of the change applied, or it only removes
         raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", "no requirement of the change applies: " + ("; ".join(
             [f"{operation} {name} ({path}:{line}) — {cause}" for operation, _area, name, _text, path, line, cause in disputed] + lost) or "the change only removes requirements"))
@@ -837,6 +841,8 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
         if len({name for name, _ in row["scenarios"]}) != len(row["scenarios"]):
             raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"duplicate scenario: {row['path']} — {row['name']}", "duplicate-scenario")
     warnings += lost
+    if taken_away:
+        warnings.append(gone_line(taken_away))
     if based_only:
         pool += [(*key, row["text"]) for key, row in baseline.items() if key[0] in based_only and key not in changed]
         warnings += scope_lines(min(changes), sorted(based_only), [(operation, *key, text) for key, (operation, text) in changed.items()],

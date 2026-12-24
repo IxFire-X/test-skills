@@ -26,7 +26,7 @@ from tools.marker_notes import marker_notes, parse_note
 from tools.pause_text import shown_words
 from tools.fixes import MODE_WORDS
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
-from tools.openspec_scope import PARTIAL, QUESTIONS, SCOPE_HEADS, question as openspec_question
+from tools.openspec_scope import GONE, NEIGHBOURS, PARTIAL, QUESTIONS, SCOPE_HEADS, question as openspec_question
 from tools.report_canon import canon_lines, canon_numbers
 from tools.run_journal import CHECK_ANSWER_KIND, CHECK_SECOND_KIND, check_kind
 from tools.requirement_lines import changed_document_lines, changed_documents, doubt_said, mark_said, receipt_documents, run_documents, run_views
@@ -119,6 +119,12 @@ def openspec_scope_lines(warnings: Iterable[Any]) -> list[str]:
     incomplete, each not applied)."""
     found = [str(line) for line in warnings if str(line).startswith(SCOPE_HEADS)]
     return sorted(found, key=lambda line: next(index for index, head in enumerate(SCOPE_HEADS) if line.startswith(head)))
+
+
+def scope_only(line: Any) -> bool:
+    """A line that tells the scope of a change and asks nothing: no question of the analyst, in the file and in the count of the first lines of the report alike."""
+    text = " ".join(str(line).split())
+    return text.startswith(SCOPE_HEADS) and openspec_question(text) is None
 
 
 def analyst_questions(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]] = (),
@@ -2437,6 +2443,8 @@ def _acceptance_lines(report: Mapping[str, Any], under: Sequence[str] = (), revi
     else:
         head = "**ТРЕБУЕТ ДОРАБОТКИ:** замечание ревьюера относится ко всему набору."
     lines = ["## Итог", "", *_scope_headline(report)[:-1], head, *under, ""]  # no blank line between the scope and the first line: the page line is still among the first ten lines
+    for told in (line for line in report.get("openspec_scope") or [] if line.startswith((NEIGHBOURS, GONE))):  # what the person does by hand after the set: at the top, not among the lines of the scope alone
+        lines += [escape_inline(told), ""]
     lines += [escape_inline(line), ""] if (line := next((line for line in report.get("openspec_scope") or [] if line.startswith(PARTIAL)), None)) else []  # never a clean «ПРИНЯТ» with a scope not whole
     one = _one_cause(report)
     stats, kinds = report.get("execution_stats") or {}, report.get("failure_kinds") or {}
@@ -3275,7 +3283,7 @@ def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attemp
         asked_rows, paged = awaiting_left(report, document, handed.get("disputed_words"))
         words, _accepted = _tests_said(report)
         facts = pult.build(report, paged, receipt_documents(root, str(attempt_id), state), shown_numbers(root, str(attempt_id), document, handed.get("answer")),
-                           marker_notes(warnings, known | {str(row["source_requirement_id"]) for row in out}), asked, execution, automation, tied,
+                           marker_notes([line for line in warnings if not scope_only(line)], known | {str(row["source_requirement_id"]) for row in out}), asked, execution, automation, tied,
                            {"state": run_state(report), "tests": words}, [*out, *asked_rows], run_views(root), zephyr_lines(report), case_selection.page_choice(root.parent.parent, root, state))
         if facts["data"] is None:
             return None, None, {"error": facts["reason"]}

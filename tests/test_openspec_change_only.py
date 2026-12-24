@@ -16,7 +16,7 @@ from tests.test_task_docs_context import _write
 from tools import api, pilot_state, ready, stage_steps
 from tools.build_context import RequirementConflict, build_context, openspec_applied, openspec_change_diff
 from tools.model_records import openspec_snapshots
-from tools.openspec_scope import SAME_AREA, THRESHOLD, Weights, impact_areas, lines, neighbours, question, summary_tail
+from tools.openspec_scope import GONE, SAME_AREA, THRESHOLD, Weights, impact_areas, lines, neighbours, question, summary_tail
 from tools.run_report import _acceptance_lines, _scope_lines, analyst_questions, build_report, openspec_scope_lines
 from tools.step_size import CHANGE_DIFF_VIEW, _change_diff
 
@@ -85,8 +85,42 @@ def test_nothing_applied_stops() -> None:
 
 
 def test_a_change_that_only_removes_stops() -> None:
-    with pytest.raises(RequirementConflict, match="only removes"):
+    with pytest.raises(RequirementConflict, match="only removes") as stop:
         _composed("## REMOVED Requirements\n### Requirement: Create\n")
+    assert stop.value.cause == "only-removes" and "«Create»" in str(stop.value)
+
+
+def test_a_removed_requirement_is_named_to_the_person() -> None:
+    """Its cases are of no use from now on, and no file of the run said a word of it."""
+    names, said = _composed("## ADDED Requirements\n" + SEARCH + "## REMOVED Requirements\n### Requirement: Create\n")
+    [line] = [line for line in said if line.startswith(GONE)]
+    assert names == ["### Requirement: Search"] and line.startswith(f"{GONE} «Create» ({DELTA}:8)") and "пора убрать или пометить устаревшими" in line
+    acceptance = {"outcome": "ACCEPTED_WHOLE", "generated": 2, "accepted": 2, "removed": 0}
+    near = "Проверьте регресс: смежные требования базы"
+    assert {line.replace("«", "«"), near} <= set(_acceptance_lines({"acceptance": acceptance, "openspec_scope": [SCOPE, near, line]}))
+
+
+def test_the_lines_of_the_scope_are_no_questions_of_the_report() -> None:
+    from tools.run_report import scope_only
+
+    disputed = f"Не применено: MODIFIED «Creat» ({DELTA}:8) — в spec.md области owners нет требования с таким именем"
+    assert [line for line in (SCOPE, "Проверьте регресс: x", PARTIAL, f"{GONE} «Create» (a:1) — x", disputed, "SREQ-0001 вопрос") if not scope_only(line)] == [disputed, "SREQ-0001 вопрос"]
+
+
+def test_a_change_with_no_requirement_stops_before_the_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path)
+    shutil.rmtree(project / "openspec" / "changes" / "add-search" / "specs")
+    _write(project, "openspec/changes/add-search/proposal.md", "## Why\nПоиск и выгрузка.\n")
+    said = _scan(project, monkeypatch, CHANGE, expect=2)
+    assert said["code"] == "OPENSPEC_SOURCE_CONFLICT" and "proposal.md" in said["message"] and said["human"].startswith("В этом изменении ещё нет требований"), said
+
+
+def test_a_change_that_went_to_the_archive_is_said_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path)
+    (project / "openspec" / "changes" / "archive").mkdir(exist_ok=True)
+    (project / "openspec" / "changes" / "add-search").rename(project / "openspec" / "changes" / "archive" / "2026-12-01-add-search")
+    said = _scan(project, monkeypatch, CHANGE, expect=2)
+    assert "archive/2026-12-01-add-search" in said["message"] and said["human"].startswith("Это изменение уже в архиве") and "--docs openspec/specs/" in said["fix"], said
 
 
 def test_a_repeated_name_still_stops() -> None:
