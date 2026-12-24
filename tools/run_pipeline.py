@@ -13,7 +13,7 @@ import re
 from typing import Any, Mapping, Sequence
 
 from tools import call_trace, change_check, check_run, complement, execution_gate, open_runs
-from tools.fixes import COMPLEMENT_ASK, NEXT_RUN_ASK, REPORT_ASK, SECTIONS_ASK, envelope_human, family_of, fix_for, named_human
+from tools.fixes import COMPLEMENT_ASK, REPORT_ASK, SECTIONS_ASK, envelope_human, family_of, fix_for, named_human
 from tools.digests import digest_bytes
 from tools.json_cli import JsonArgumentParser, emit_json, one_closure
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT, profile_named
@@ -1084,7 +1084,7 @@ def _asked(project: Path, manifest: Mapping[str, Any], report: str) -> str:
     """The one ask at the end of a finished run: where the report is, and — where requirements of an accepted set have no case — the word that writes them; where
     another section of its document has a run — the word that makes one file of them."""
     count = complement.lacking(project, manifest["run_id"])
-    return REPORT_ASK.format(path=report) + (COMPLEMENT_ASK.format(count=count) if count else "") + (SECTIONS_ASK if open_runs.sections_beside(project, manifest) else "") + NEXT_RUN_ASK
+    return REPORT_ASK.format(path=report) + (COMPLEMENT_ASK.format(count=count) if count else "") + (SECTIONS_ASK if open_runs.sections_beside(project, manifest) else "")
 
 
 def _current_report(root: Path) -> str | None:

@@ -489,7 +489,7 @@ def _asked_at_the_end(run_root: Path) -> str:
 def test_the_end_of_a_set_with_a_requirement_without_a_case_offers_to_add_it(narrowed: dict) -> None:
     said = _asked_at_the_end(narrowed["source"])
 
-    assert said.endswith(" Без кейсов осталось требований: 1. Скажите «дополни набор» — допишу только их. Следующий прогон начните в новом чате."), said  # the one the pause left out is not counted
+    assert said.endswith(" Без кейсов осталось требований: 1. Скажите «дополни набор» — допишу только их."), said  # the one the pause left out is not counted
 
 
 def test_a_set_whose_document_changed_since_is_offered_nothing(narrowed: dict) -> None:

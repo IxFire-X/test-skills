@@ -1041,8 +1041,6 @@ REPORT_ASK = "Готово, отчёт: {path}."
 COMPLEMENT_ASK = " Без кейсов осталось требований: {count}. Скажите «дополни набор» — допишу только их."
 # beside it, where another closed run holds the cases of another section of the same document
 SECTIONS_ASK = " Есть кейсы и по другим разделам этого документа. Скажите «собери в один файл» — соберу общий CSV."
-# the last words of a finished run: what this chat has read stays in its window, and a second run in it leaves the model no room (measured on eight live runs)
-NEXT_RUN_ASK = " Следующий прогон начните в новом чате."
 # «продолжай» where the code cannot choose a run (``tools.open_runs``); the first two are the lead's words (23.12)
 CONTINUE_SEVERAL = "Незаконченных прогонов несколько. Назовите, какой продолжить."
 CONTINUE_OFFER = "Незаконченных прогонов нет. Начать новый по тем же документам: {docs}, режим «{mode}»?"
