@@ -96,7 +96,7 @@ def test_a_cases_only_run_refuses_the_stages_of_the_automation_by_its_profile(tm
     before = _events(run["root"])
     for stage in (GENERATOR, REVIEWER):
         code, out = command(run["root"], stage)
-        assert code == 2 and out["code"] == "MODEL_STAGE_NOT_IN_PROFILE" and "local-pilot-v1" in out["fix"] and _events(run["root"]) == before
+        assert code == 2 and out["code"] == "MODEL_STAGE_NOT_IN_PROFILE" and "«Кейсы и автотесты»" in out["fix"] and _events(run["root"]) == before
 
 
 def test_a_canon_the_journal_accepted_and_the_disk_lost_is_a_damaged_run_not_an_unknown_stage(tmp_path: Path) -> None:
