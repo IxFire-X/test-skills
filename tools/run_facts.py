@@ -726,10 +726,10 @@ def receipts_warning(project: Path, root: Path, attempt_id: str | None, state: M
     if not lost and (not unread or pilot.run_project_move(project, root) is not None):
         return None
     here = pilot.skill_pack_digest()
-    return "RUN_OF_OTHER_VERSION" if here is not None and _run_pack(root, attempt_id) not in (None, here) else "RECEIPTS_UNREADABLE"
+    return "RUN_OF_OTHER_VERSION" if here is not None and run_pack(root, attempt_id) not in (None, here) else "RECEIPTS_UNREADABLE"
 
 
-def _run_pack(root: Path, attempt_id: str) -> str | None:
+def run_pack(root: Path, attempt_id: str) -> str | None:
     """The ``skill_pack_digest`` that the marker's request of the attempt recorded, or None: a run before the fingerprint, a run with no
     request of the marker, or a request that does not read."""
     from tools import pilot_state as pilot

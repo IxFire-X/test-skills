@@ -537,7 +537,7 @@ def requirement_cases(document: Mapping[str, Any], sources: Mapping[str, bytes],
 
 def _complement(facts: Mapping[str, Any], cases: Sequence[dict[str, Any]], names: Mapping[str, str]) -> dict[str, Any]:
     """«Дополни набор» on the page: the added cases are marked (and ticked, as every case) with the gaps they close; the words of the block."""
-    from tools.complement import gap_words  # lazy: complement imports this module
+    from tools.complement import gap_words, nothing_added  # lazy: complement imports this module
 
     added = set(facts["added"])
     for case in cases:
@@ -545,7 +545,7 @@ def _complement(facts: Mapping[str, Any], cases: Sequence[dict[str, Any]], names
             case["added"] = True
             if gaps := facts["closes"].get(case["key"]):
                 case["closes"] = gap_words(gaps, names)
-    words = f"Дописаны по вашей просьбе: {len(added)}. Они отмечены; снимите лишние." if added else f"Недостающих проверок не нашлось: набор тот же, что в прогоне {facts['from'][:8]}."
+    words = f"Дописаны по вашей просьбе: {len(added)}. Они отмечены; снимите лишние." if added else nothing_added(facts)
     return {"added": len(added), "words": words, "review": facts["review"]}
 
 

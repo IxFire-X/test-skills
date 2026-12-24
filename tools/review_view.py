@@ -671,7 +671,7 @@ def render(document: Mapping[str, Any], profile: str = "review", groups: Mapping
         "## Кейсы",
     ]
     actions = {row["capability_id"]: row["action"] for row in document.get("operation_capabilities") or []}
-    groups = {group["cases"][0]["case_id"]: group for group in shown_groups(document)}
+    groups = {group["cases"][0]["case_id"]: group for group in shown_groups(document, True)}
     folded = {case["case_id"] for group in groups.values() for case in group["cases"][1:]}
     for case in document["test_cases"]:
         if case["case_id"] in groups:

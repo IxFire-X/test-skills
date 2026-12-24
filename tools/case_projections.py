@@ -405,12 +405,12 @@ def _own_numbered(group: dict[str, Any]) -> dict[str, Any] | None:
     return {**group, "cases": cases, "numbers": numbers}
 
 
-def _folds(cases: list[dict[str, Any]]) -> bool:
-    return _one_value_varies(cases) and _read_alike(cases)
+def _folds(cases: list[dict[str, Any]], mark: Any) -> bool:
+    return _one_value_varies(cases) and (not mark or _read_alike(cases))  # a set of v0.10 has no mark: its sections and their numbers are those of its files
 
 
 def shown_groups(document: dict[str, Any], mark: Any = False) -> list[dict[str, Any]]:
-    """The parameter groups shown as one section: those whose cases differ in at most one value of their inputs and read the same in what the section prints (``_read_alike``).  The others
+    """The parameter groups shown as one section: those whose cases differ in at most one value of their inputs and, in a set with a *mark*, read the same in what the section prints (``_read_alike``).  The others
     are shown case by case; the canonical keeps the group.  *mark* — ``setup_shown`` of the set: ``NUMBERS_FOLDED`` also takes a group that does so once the own number of each
     case is marked (its ``cases`` are the marked copies)."""
     groups = param_groups(document)
@@ -419,16 +419,16 @@ def shown_groups(document: dict[str, Any], mark: Any = False) -> list[dict[str, 
         return []
     shown = []
     for group in groups:
-        if _folds(group["cases"]):
+        if _folds(group["cases"], mark):
             shown.append(group)
-        elif (mark or 0) >= NUMBERS_FOLDED and _OWN not in text and (marked := _own_numbered(group)) and _folds(marked["cases"]):
+        elif (mark or 0) >= NUMBERS_FOLDED and _OWN not in text and (marked := _own_numbered(group)) and _folds(marked["cases"], mark):
             shown.append(marked)
     return shown
 
 
 def mark_matters(document: Mapping[str, Any]) -> bool:
-    """Whether the rule of a set can change what *document* or a part of it shows: it has a group the old rule does not fold."""
-    return len(param_groups(dict(document))) != len(shown_groups(dict(document)))
+    """Whether the rule of a set can change what *document* or a part of it shows: it has a group some rule does not fold (the first mark folds the fewest)."""
+    return len(param_groups(dict(document))) != len(shown_groups(dict(document), True))
 
 
 def _grouped_cases(document: dict[str, Any], labels: dict[str, Any] | None = None, mark: Any = False) -> list[tuple[dict[str, Any], dict[str, Any] | None, list[dict[str, str]]]]:
@@ -1057,8 +1057,9 @@ def _shell(value: str) -> str:
     return "'" + value.replace("'", "'\\''") + "'"
 
 
-def _variable(source: dict[str, Any], display_orders: dict[str, int], setups: dict[str, int], legend: dict[str, str]) -> str:
-    """The Postman variable of a value the file must not or cannot carry, with its line of the legend; never a secret."""
+def _variable(source: dict[str, Any], display_orders: dict[str, int], setups: dict[str, int], legend: dict[str, str], apart: bool = True) -> str:
+    """The Postman variable of a value the file must not or cannot carry, with its line of the legend; never a secret.  *apart*: two values of one name in a request are
+    two variables — not in a set built before ``MARKS_KEPT``, whose files are rebuilt as they were."""
     kind = source["kind"]
     tail = kind
     if kind == "step_output":
@@ -1076,7 +1077,7 @@ def _variable(source: dict[str, Any], display_orders: dict[str, int], setups: di
         name, line = source["safe_label"], "секрет, в файл не попадает"
     else:  # a kind no branch knows: its name, never a KeyError
         name, line = str(kind), str(kind)
-    if kind != "environment" and legend.get(name, line) != line:  # an output is named once in its step alone: a name that stands for another source gets its own variable; an environment variable is one by its name
+    if apart and kind != "environment" and legend.get(name, line) != line:  # an output is named once in its step alone: a name that stands for another source gets its own variable; an environment variable is one by its name
         name = f"{name}_{tail}"
     legend.setdefault(name, line)
     return "{{" + name + "}}"
@@ -1105,7 +1106,7 @@ class RequestWriter:
 
     def variable(self, source: dict[str, Any], place: str) -> str:
         """The variable of a value the request cannot carry, at *place*: ``path``, ``query``, ``header``, ``body`` (a member) or ``whole`` (the whole body)."""
-        return _variable(source, self.display_orders, self.setups, self.legend)
+        return _variable(source, self.display_orders, self.setups, self.legend, self.marks)
 
     def secret_name(self, name: str) -> bool:
         return _SECRET_HEADER.search(name) is not None

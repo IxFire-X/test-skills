@@ -210,11 +210,11 @@ def listed(rows: Sequence[Sequence[str | None]]) -> str:
     return ", ".join(names[:LISTED]) + (f" и ещё {len(names) - LISTED}" if len(names) > LISTED else "")
 
 
-def _restored_words(rows: Sequence[Sequence[Any]]) -> str:
+def _restored_words(rows: Sequence[Sequence[Any]], stay: str = "остались") -> str:
     if not rows:
         return ""
     named = ", ".join(f"Key {shown(key)} (строка {number})" if key else f"строка {number}" for key, number in rows)
-    return f" Кейсы из вашего CSV остались в файле прежним текстом: {named}."
+    return f" Кейсы из вашего CSV {stay} в файле прежним текстом: {named}."
 
 
 def _cases(count: int) -> str:
@@ -561,7 +561,7 @@ def _previous(published: Published) -> tuple[dict[str, Any] | None, list[str], d
     return record, found[1], derived
 
 
-def _asked(published: Published, labels: Mapping[str, str], dropped: Mapping[str, str | None], before: Sequence[str], rows: int) -> str:
+def _asked(published: Published, labels: Mapping[str, str], dropped: Mapping[str, str | None], before: Sequence[str], rows: Sequence[tuple[str, Mapping[str, Any]]]) -> str:
     """«Понял так: …» — what the choice does before it is written."""
     titles = {case["case_id"]: case["title"] for case in published.document["test_cases"]}
     removed = in_order(published.document, list(dropped))
@@ -570,7 +570,7 @@ def _asked(published: Published, labels: Mapping[str, str], dropped: Mapping[str
     said = ["Понял так: снять " + (", ".join(named[:LISTED]) + (f" и ещё {len(named) - LISTED}" if len(named) > LISTED else "")) + "."]
     if back := [case_id for case_id in before if case_id not in set(removed)]:
         said.append("Вернутся в файл: " + ", ".join(labels[case_id] for case_id in back) + ".")
-    said.append(f"В файле останется {total - len(removed) + rows} из {total} кейсов.")
+    said.append(f"В файле останется {total - len(removed) + len({case_id for case_id, _row in rows})} из {total} кейсов." + _restored_words([[row["key"], row["row"]] for _case, row in rows], "останутся"))
     said += losses(requirement_rows(published), set(removed))
     return " ".join([*said, "Записать? Ответьте «да»."])
 
@@ -714,7 +714,7 @@ def select(project: Path, run_id: str | None, *, line: str | None = None, drop: 
                 answer = {"dropped": [labels[case_id] for case_id in removed], "written": yes}
                 if not yes:
                     _record, before, _derived = _previous(published)
-                    rows = len({case_id for case_id, _row in derive(published, removed)[2]})
+                    rows = derive(published, removed)[2]
                     run_said = "" if choice.run is not None else f"Прогон {root.name[:8]}, в наборе {total} {_cases(total)}. "  # a phrase carries no mark of the page: the human sees which run it is
                     return {**answer, "run_id": run_id, "waiting_for": "human", "human_summary": run_said + _asked(published, labels, dropped, before, rows)}
                 write_choice(published, dropped, removed)

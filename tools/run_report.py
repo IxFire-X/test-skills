@@ -2711,7 +2711,7 @@ def _added_lines(added: Mapping[str, Any], names: Mapping[str, str], unmet: Sequ
 
     source, labels = added["from"][:8], added.get("labels") or []
     lines = [f"- Дописаны по вашей просьбе: {len(labels)} ({carry.said_list(labels)}). Прежние кейсы прогона {source} ({added['kept']}) взяты как есть." if labels
-             else f"- Недостающих проверок не нашлось: набор тот же, что в прогоне {source}.", f"- {added['review']}"]
+             else f"- {complement.nothing_added(added)}", f"- {added['review']}"]
     closed = [f"{label} — {', '.join(complement.gap_words(added['closes'][case_id], names))}" for case_id, label in zip(added["added"], labels) if case_id in added["closes"]]
     if closed:
         lines.append(f"- Закрывают пропуски (дописанных с названной причиной: {len(closed)} из {len(labels)}): {escape_inline('; '.join(closed[:carry.REQUIREMENTS_SHOWN]))}" + (f" и ещё {len(closed) - carry.REQUIREMENTS_SHOWN}." if len(closed) > carry.REQUIREMENTS_SHOWN else "."))

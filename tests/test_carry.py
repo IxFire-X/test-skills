@@ -530,6 +530,14 @@ def test_a_source_a_refusal_without_files_stops_is_not_compared_by_its_code(tmp_
     assert {"пакет иной": carry.REASONS["PACK_UPDATED"]}.get(why, why) in _found(source, run_root)["reason"]
 
 
+def test_a_plan_that_carries_goes_on_after_an_update_of_the_package(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # begun in v0.10.1, cut between two batches
+    source = _accepted(tmp_path, monkeypatch)
+    run_root = _follow(source, reuse_marker=False)["run_root"]
+    monkeypatch.setattr(carry, "_own_pack", lambda *_run: model_inputs.run_source(source["project"], source["run_root"].name)["pack"])
+    monkeypatch.setattr(model_inputs, "skill_pack_digest", lambda: letter_digest("f"))
+    assert "reason" not in _found(source, run_root)
+
+
 def test_a_source_of_another_rest_of_a_document_is_dropped_by_its_receipt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = _accepted(tmp_path, monkeypatch)
     run_root = _follow(source, reuse_marker=False)["run_root"]

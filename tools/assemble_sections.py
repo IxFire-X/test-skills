@@ -115,6 +115,7 @@ def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, An
         if not effective:
             return {**fact, "code": str(result.get("reason_code") or result.get("completion") or "NO_ACCEPTED_SET"), **(_numbers(root, attempt) if numbers else {})}
         receipt, document = effective["effective_bundle_receipt"], effective["document"]
+        accepted = document  # what the review left without a case; what the person took out is said by the choice
         try:  # the set is the one the journal published; its CSV is the file of the publication, and must be what the set and its tail of the human's cases build and the receipt names
             data = output_guard.input_file(root / "published" / Path(str(receipt["csv_path"])).name, root).read_bytes()
             valid = data == published_csv_of(root, attempt, document, receipt) and "sha256:" + hashlib.sha256(data).hexdigest() == receipt["csv_sha256"]
@@ -134,7 +135,7 @@ def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, An
             chosen = None if not found else case_selection.words(found)
         names = [" ".join(row.get("Name", "").split()).casefold() for row in csv.DictReader(io.StringIO(bytes(data).removeprefix(_BOM).decode("utf-8"), newline=""))]  # the column of the file that is assembled
         return {**fact, "csv": data, "titles": [" ".join(str(case["title"]).split()).casefold() for case in document["test_cases"]], "names": names,
-                **(_numbers(root, attempt) if numbers else {}), **_uncovered(document, _disputed(root, attempt) if document.get("requirements_without_case") else set()), **({"chosen": chosen} if chosen else {})}
+                **(_numbers(root, attempt) if numbers else {}), **_uncovered(accepted, _disputed(root, attempt) if accepted.get("requirements_without_case") else set()), **({"chosen": chosen} if chosen else {})}
 
 
 def _disputed(root: Path, attempt_id: str) -> set[str]:

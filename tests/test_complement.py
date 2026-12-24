@@ -161,6 +161,16 @@ def test_a_rejected_added_case_is_the_only_loss(pack: Path, source: dict) -> Non
     assert _ids(root, attempt_id) == ["TC-B1-0001", "TC-B2-0002", "TC-B3-0003", "TC-B2-0003"]
 
 
+def test_an_added_case_the_review_did_not_take_is_not_said_as_none_missing(pack: Path, source: dict) -> None:  # noqa: F811 — the fixture
+    root, attempt_id = _begin(pack, source)
+    _written(pack, root, attempt_id, {0: [_new_case(root, attempt_id, 0, 2)]})
+    _reviewed(pack, root, attempt_id, [["TC-B1-0002"]])
+    facts = complement.report_facts(root, attempt_id, _set(root, attempt_id), None)
+    assert facts["added"] == [] and facts["refused"] == 1
+    said = "\n".join(run_report._added_lines(facts, {}, []))
+    assert "Дописано кейсов: 1, ревью их не приняло" in said and "не нашлось" not in said, said
+
+
 def test_a_finding_without_a_case_takes_out_only_the_added(pack: Path, source: dict) -> None:  # noqa: F811 — the fixture
     root, attempt_id = _begin(pack, source)
     _written(pack, root, attempt_id, {0: [_new_case(root, attempt_id, 0, 2)], 1: [_new_case(root, attempt_id, 1, 3)]})
@@ -192,6 +202,22 @@ def test_complement_of_changed_documents_is_refused(pack: Path, tmp_path: Path) 
     document.write_text(document.read_text(encoding="utf-8").replace("список значений", "пустой список", 1), encoding="utf-8")
     code, refused = _scan(pack, run)
     assert code == 2 and refused["code"] == "COMPLEMENT_SOURCE_CHANGED", refused
+
+
+def test_the_template_of_zephyr_set_after_the_run_is_no_change_of_the_code(pack: Path, tmp_path: Path) -> None:  # noqa: F811 — «возьми поля Zephyr», the package's own advice
+    run = _source(pack, tmp_path)
+    flows._put(run["project"] / ".skillsrc", {**json.loads((run["project"] / ".skillsrc").read_bytes()), "projection": {"zephyr": {"template": "zephyr/fields.csv"}}})
+    (run["project"] / "zephyr").mkdir()
+    (run["project"] / "zephyr" / "fields.csv").write_text("Name,АС\nзаглушка,АС-1\n", encoding="utf-8")
+    root, attempt_id = _done(pack, run)
+    assert _ids(root, attempt_id) == ["TC-B1-0001", "TC-B2-0002", "TC-B3-0003"]
+
+
+def test_a_set_of_another_version_of_the_package_is_not_said_to_be_edited(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from tools import run_scan
+
+    monkeypatch.setattr(run_scan, "baseline_check", lambda *_args, **_kwargs: {"status": "DECLARED_INPUT_DRIFT", "changed": ["user.sql"], "rules_changed": True})
+    assert complement._moved_on(tmp_path, {"attempt": {"module": "."}, "drift": False, "root": tmp_path, "pack": None}) == complement.UPDATED
 
 
 @pytest.mark.parametrize("flag", [("--docs", "docs/requirements.md"), ("--check", "cases")], ids=["docs", "check"])

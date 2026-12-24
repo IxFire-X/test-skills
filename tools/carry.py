@@ -1017,6 +1017,21 @@ def _by_the_template_alone(settings: Mapping[str, Any], earlier: Any) -> bool:
     return "sha256:" + hashlib.sha256((json.dumps(rest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")).hexdigest() == earlier
 
 
+def changed_by_the_template(project: Path, source: Mapping[str, Any], changed: Collection[str]) -> bool:
+    """Whether the files *changed* since *source* was scanned are the template of the fields of Zephyr and the one key of ``.skillsrc`` that names it, nothing else: the cases rest
+    on neither (as ``code_differences`` sets them aside)."""
+    from tools.run_journal import frozen_baseline  # the journal of the run: loaded where the settings it froze are asked
+    from tools.zephyr_template_export import read_template  # as ``_zephyr_template``
+
+    try:
+        settings = json.loads((Path(project) / ".skillsrc").read_bytes())
+        path = read_template(project, settings["projection"]["zephyr"]["template"]).path
+        frozen = next((row["content_digest"] for row in frozen_baseline(source["root"], source["attempt"])["inputs"] if row["project_path"] == ".skillsrc"), None)
+        return path.casefold().endswith(".csv") and set(changed) <= {path, ".skillsrc"} and (".skillsrc" not in changed or _by_the_template_alone(settings, frozen))
+    except (AttributeError, KeyError, OSError, TypeError, ValueError):
+        return False
+
+
 def code_differences(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], source: Mapping[str, Any],
                      files: Callable[[], dict[str, list[Any]]] | None = None) -> list[str]:
     """What keeps the cases of *source* — an earlier run as a reuse reads it: ``run_id``, ``root``, ``state``, ``attempt`` — out of this run besides
@@ -1128,6 +1143,15 @@ def cheap_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt: 
     return refused, held
 
 
+def _own_pack(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any]) -> str | None:
+    """The package a run that already carries was begun by: a plan made by it goes on after an update of the package (its cases were taken then); None before such a plan."""
+    from tools.run_facts import run_pack  # the facts of a run stand above the carry
+    from tools.run_receipts import publication_in  # the owner of the name, not the facade (test_pilot_state_refs)
+
+    attempt_id = str(attempt["attempt_id"])
+    return run_pack(root, attempt_id) if publication_in(state, attempt_id, CARRIED_KIND) is not None else None
+
+
 def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], run_id: str, own: _Own,
                 wait: float | None = None) -> dict[str, Any]:
     """The run *run_id* as the source of a carry into this run, every condition on it checked, reads only — those of a reuse of a plan, the code of the
@@ -1145,7 +1169,7 @@ def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Ma
         return _said(run_id, never)
     with pilot_state.as_recorded(Path(project) / ".pilot-runs" / run_id):  # its documents may have changed: the files of the code are compared apart (``code_differences``)
         source = model_inputs.run_source(project, run_id, whole=False, wait=wait)
-        pack = model_inputs.skill_pack_digest()
+        pack = _own_pack(root, state, attempt) or model_inputs.skill_pack_digest()
         refused, held = cheap_refusal(project, root, state, attempt, source, own, pack)
         if refused is not None and refused.code in _DECIDED:
             return _said(run_id, refused, decided=True)

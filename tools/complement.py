@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from tools import model_inputs, run_lock
-from tools.carry import BLOCKS_KIND, earlier_of, tied_groups
+from tools.carry import BLOCKS_KIND, changed_by_the_template, earlier_of, tied_groups
 from tools.effective_canonical import read_effective_canonical_if_present
 from tools.model_records import as_recorded
 from tools.names import PROFILE_CASES_ONLY
@@ -102,10 +102,12 @@ def _moved_on(project: Path, source: Mapping[str, Any]) -> str | None:
 
     module = str(source["attempt"].get("module"))
     try:
-        moved = source["drift"] or baseline_check(project, source["root"], source["attempt"], project if module == "." else project.joinpath(*module.split("/")), of_status=True).get("status") != "UNCHANGED"
+        found = {} if source["drift"] else baseline_check(project, source["root"], source["attempt"], project if module == "." else project.joinpath(*module.split("/")), of_status=True)
     except (OSError, KeyError, TypeError, ValueError):
-        moved = True
-    if moved:
+        found = {}
+    if found.get("rules_changed"):  # a file the rules of this version read otherwise: nobody edited anything
+        return UPDATED
+    if found.get("status") != "UNCHANGED" and not (found.get("changed") and changed_by_the_template(project, source, found["changed"])):
         return MOVED_ON
     return UPDATED if model_inputs.skill_pack_digest() != source["pack"] else None
 
@@ -205,12 +207,20 @@ def report_facts(root: Path, attempt_id: str, document: Mapping[str, Any] | None
     try:
         numbers = shown_numbers(Path(root), attempt_id, document)
         added = [case["case_id"] for case in document["test_cases"] if case["case_id"] not in base]
+        if refused := {case["case_id"] for case in journal_assembly(Path(root), attempt_id)[0]["test_cases"]} - {case["case_id"] for case in document["test_cases"]} - base:
+            facts["refused"] = len(refused)
         facts.update(kept=len(base), added=added, labels=[f"ТК-{numbers[item]}" for item in added], closes=closes(document, base))
         if notes := _base_notes(root, attempt_id, answer, base, numbers):
             facts["base_notes"] = notes
     except (OSError, KeyError, TypeError, ValueError, IndexError, StopIteration):
         pass  # the words of who reviewed what stay; the report says no number it does not know
     return facts
+
+
+def nothing_added(facts: Mapping[str, Any]) -> str:
+    """The words of a complement that left the set as it was: nothing was lacking, or the review took none of what was written."""
+    same = f"набор тот же, что в прогоне {str(facts['from'])[:8]}."
+    return f"Дописано кейсов: {facts['refused']}, ревью их не приняло — {same}" if facts.get("refused") else f"Недостающих проверок не нашлось: {same}"
 
 
 def lacking(project: Path, run_id: str) -> int:
