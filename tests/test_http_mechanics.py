@@ -219,6 +219,24 @@ def test_a_contains_of_a_variable_is_not_laid_out() -> None:
     assert _text(document) == "Ответ.\n\nHTTP 200 OK"
 
 
+def test_a_fuller_string_that_holds_the_literal_stays() -> None:
+    text = _example('"Pet deleted: 7"')
+    document, summary = _laid(_step("/pets", _one("contains", "Pet deleted", "string"), text=text))
+    assert _text(document) == text and _codes(document) == [] and not any("http_body" in name for name in summary)
+
+
+@pytest.mark.parametrize("written", ['"Pet removed"', "Pet deleted", "Pet removed", '{\n  "message": "Pet deleted"\n}'])
+def test_a_block_that_does_not_pass_contains_is_replaced(written: str) -> None:
+    document, summary = _laid(_step("/pets", _one("contains", "Pet deleted", "string"), text=_example(written)))
+    assert _text(document) == _example('"Pet deleted"') and _codes(document) == [] and "http_body_replaced ×1" in summary
+
+
+@pytest.mark.parametrize("tail", ["Пример тела:", "Пример тела: Pet deleted", "Ожидаемое тело:\nPet deleted"])
+def test_a_label_with_no_json_does_not_stay_beside_the_block_of_the_code(tail: str) -> None:
+    document, _summary = _laid(_step("/pets", _one("contains", "Pet deleted", "string"), text=f"Ответ.\n\nHTTP 200 OK\n\n{tail}"))
+    assert _text(document) == _example('"Pet deleted"') and _codes(document) == []
+
+
 def test_the_one_value_the_model_wrote_stays() -> None:
     document, summary = _laid(_step("/articles", _one("equals", 1), text=_example("1")))
     assert _text(document) == _example("1") and not any("http_body" in name for name in summary)

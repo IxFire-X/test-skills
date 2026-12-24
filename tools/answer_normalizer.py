@@ -15,6 +15,7 @@ from tools.context_marker_merge import SEPARATOR
 
 BODY_PLACEHOLDER = "<значение присутствующего поля>"
 _BODY_EXAMPLE_LABEL = re.compile(r"(?:^|\n)[^\S\n]*(?:Пример тела|Ожидаемое тело):[^\S\n]*\n[^\S\n]*\Z")  # the two labels the role allowed: «Пример тела», «Ожидаемое тело»
+_BODY_LABELS = ("Пример тела:", "Ожидаемое тело:")
 _BARE_PLACEHOLDER_MAX = 200  # a «<…>» longer than this is no placeholder
 _BARE_BLOCKS_TRIED = 3  # the blocks of a text that are tried (a hostile text has thousands of bracket lines)
 _SPACE = re.compile(r"\s*")
@@ -289,11 +290,28 @@ def http_body_template(rows: Sequence[tuple[Any, Any, Any]]) -> str | None:
 
 
 def _root_holds(text: str, rows: Sequence[tuple[Any, Any, Any]]) -> bool:
-    """The body is checked as a whole and the block the model wrote passes that check: it stays."""
-    if len(rows) != 1 or rows[0][0] != "" or (block := trailing_block(text)) is None:
+    """The body is checked as a whole and the block the model wrote passes that check: it stays.  Under ``contains`` of a string literal that is a string that holds
+    it, one line under the label too (the only block of the text); an object or an array is no body of a string."""
+    if len(rows) != 1 or rows[0][0] != "":
         return False
     _pointer, operator, expected = rows[0]
-    return operator != "equals" or not isinstance(expected, dict) or block[1] == expected.get("value")
+    literal = expected.get("value") if isinstance(expected, dict) and expected.get("kind") == "literal" else None
+    block = trailing_block(text)
+    if operator == "contains" and isinstance(literal, str) and literal:
+        if block is None and next(iter(json_blocks(text)), None) is None and sum(text.count(label) for label in _BODY_LABELS) == 1:
+            block = scalar_block(text)
+        return block is not None and isinstance(block[1], str) and literal in block[1]
+    return block is not None and (operator != "equals" or not isinstance(expected, dict) or block[1] == expected.get("value"))
+
+
+def _without_unread_label(text: str) -> str:
+    """``text`` without a label of the example body left with no JSON block under it — ``Пример тела: X``, the label and one line of words: beside the block of
+    the code it would be a second body."""
+    lines = text.rstrip().split("\n")
+    for index in range(max(0, len(lines) - 2), len(lines)):
+        if lines[index].strip().startswith(_BODY_LABELS) and not any(_STATUS_LINE.match(line) for line in lines[index + 1:]):
+            return "\n".join(lines[:index])
+    return text
 
 
 def _with_body_example(text: str, rows: Sequence[tuple[Any, Any, Any]]) -> tuple[str, str]:
@@ -308,6 +326,8 @@ def _with_body_example(text: str, rows: Sequence[tuple[Any, Any, Any]]) -> tuple
         label = _BODY_EXAMPLE_LABEL.search(cut, 0, start)
         cut = cut[: label.start() if label else start] + cut[end:]
     template = http_body_template(rows)
+    if template is not None and len(rows) == 1 and rows[0][0] == "" and not template.startswith(("{", "[")):
+        cut = _without_unread_label(cut)
     if (not rows and cut == text) or line_opening_bracket.search(cut) or (rows and template is None):
         return text, ""
     return cut.rstrip() + (f"\n\nПример тела:\n{template}" if rows else ""), "http_body_template" if cut == text else "http_body_replaced" if rows else "http_body_removed"
