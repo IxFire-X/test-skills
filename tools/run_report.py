@@ -1881,7 +1881,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
     elif terminal.get("review_independence") == "SELF":
         review = "ревью в той же сессии (SELF), принято по согласию человека"
     elif evidence.get("reviewer_isolation_state") is not None:
-        review = "ревью в свежем контексте" if ((acceptance or {}).get("rework") or {}).get("independent", True) else "ревью в той же сессии (SELF): второй круг шёл в той же сессии"
+        review = "ревью в свежем контексте — так заявил агент, пакет это не проверяет" if ((acceptance or {}).get("rework") or {}).get("independent", True) else "ревью в той же сессии (SELF): второй круг шёл в той же сессии"
     else:
         review = None
     if reviewed_from:
@@ -2407,7 +2407,7 @@ def _review_line(report: Mapping[str, Any]) -> str | None:
     if not acc:
         return None
     rework, state = acc.get("rework"), report.get("reviewer_isolation_state")
-    who = None if state is None else "независимое (INDEPENDENT)" if state == "verified" and (rework or {}).get("independent", True) else "в той же сессии (SELF)"  # None: the report has no word to say
+    who = None if state is None else "в свежем контексте (заявил агент)" if state == "verified" and (rework or {}).get("independent", True) else "в той же сессии (SELF)"  # None: the report has no word to say
     reviewed = bool(rework and rework["state"] == "reviewed")
     if acc["outcome"] != "PARTIAL":
         return f"Ревью: {who + ', ' if who else ''}2 круга: весь набор, затем только доработанный кейс." if reviewed else None
