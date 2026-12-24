@@ -353,6 +353,22 @@ def test_the_file_of_the_sections_carries_the_fields_of_zephyr(tmp_path: Path, c
     assert all(row["АС"] and row["Команда"] for row in rows) and "zephyr/stubs.csv" in said["fields"], said
 
 
+def test_the_sections_are_assembled_again_after_the_template_is_set_or_edited(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """The first file says «создайте пустой кейс… возьми поля Zephyr»: the person does so and asks for the one file again."""
+    from tests.test_finish_zephyr import _template_in
+    from tools.assemble_sections import assemble
+
+    runs = [_closed_run(tmp_path, capsys).name, _closed_run(tmp_path, capsys).name]
+    bare = assemble(tmp_path, runs)
+    _template_in(tmp_path)
+    filled = assemble(tmp_path, runs)
+    assert filled["output"].endswith(".zephyr-import.csv") and Path(bare["output"]).is_file() and assemble(tmp_path, runs) == filled
+    template = tmp_path / "zephyr" / "stubs.csv"
+    template.write_bytes(template.read_bytes().replace("Команда Альфа".encode(), "Команда Бета".encode()))
+    edited = assemble(tmp_path, runs)
+    assert edited["output"] != filled["output"] and "Команда Бета".encode() in Path(edited["output"]).read_bytes() and "Команда Альфа".encode() in Path(filled["output"]).read_bytes()
+
+
 def test_the_file_of_the_sections_with_no_fields_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     from tests.test_finish_zephyr import _template_in
     from tools import zephyr_template_export

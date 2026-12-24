@@ -420,7 +420,7 @@ def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> di
         from tools.zephyr_template_export import resaved_words  # as ``_with_fields``
 
         fields = f"{fields} {resaved_words(resaved)}".strip()
-    stem = "sections-" + hashlib.sha256("\n".join(f"{fact['run_id']}:{hashlib.sha256(bytes(fact['csv'])).hexdigest()}" for fact in included).encode("utf-8")).hexdigest()[:12]
+    stem = "sections-" + hashlib.sha256("\n".join(f"{fact['run_id']}:{hashlib.sha256(bytes(fact['csv'])).hexdigest()}" for fact in included).encode("utf-8") + (hashlib.sha256(by_template).digest() if by_template else b"")).hexdigest()[:12]  # other fields are another file: the one assembled before stays
     summary = {"schema": "sections-assembly/1", "document": where_found and where_found["document"], "csv_sha256": "sha256:" + hashlib.sha256(data).hexdigest(), "cases": sum(row["cases"] for row in runs if row["csv"] == "included"),
                "title_repeats": sum(row["title_repeats"] for row in runs), "runs": runs, "template": "built" if by_template else None}
     root = _read_run_coordinate(project, run_ids[-1])[0]
