@@ -117,7 +117,7 @@ def test_a_file_with_no_lf_at_all_ends_its_lines_at_cr() -> None:
 @pytest.mark.parametrize("answer, why", [
     ("Срок — 14 дней.\n", scope_pause.WHOSE), ("30 дней.\n", scope_pause.WHOSE), ("Ответ к FR-9 (docs/a.md, строка 6): 14 дней.\n", scope_pause.WHOSE),
     ("Ответ к FR-2 (docs/a.md, строка 6):\n", scope_pause.NO_WORDS), ("Ответ к FR-2 (docs/a.md, строка 6): 14 дней, но точно не знаю\n", scope_pause.DOUBT),
-    ("Ответ к FR-2 (docs/a.md, строка 6): не знаю.\n", None), ("Ответ к FR-2 (docs/a.md, строка 6): срок — пока не знаю\n", None), ("Ответ к FR-3 (docs/a.md, строка 7): 14 дней.\n", None),
+    ("Ответ к FR-2 (docs/a.md, строка 6): Не знаю точно, наверное 30 дней\n", scope_pause.DOUBT), ("Ответ к FR-2 (docs/a.md, строка 6): не знаю.\n", None), ("Ответ к FR-2 (docs/a.md, строка 6): срок — пока не знаю\n", None), ("Ответ к FR-3 (docs/a.md, строка 7): 14 дней.\n", None),
     ("FR-2: 14 дней.\n", None)])
 def test_an_answer_the_code_did_not_understand_is_told_and_no_other(answer: str, why: str | None) -> None:
     rows = _rows()

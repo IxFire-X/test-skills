@@ -185,9 +185,9 @@ def _reading(lines: Sequence[str], at: int, places: Mapping[tuple[str, str], str
     sentence = re.split(r"[.;!?]", said.strip(" \t—–-:")[:200], maxsplit=1)[0]
     if label in known and (label not in own or (place is not None and place[0] in known[label] and place[0] not in {path for path, _line in places})):  # two documents may number alike
         return OF_ANOTHER, ""
-    if _NO_ANSWER.match(sentence):
+    if (unknown := _NO_ANSWER.match(sentence)) and not re.search(r"\d", sentence[unknown.end():]):
         return NOT_GIVEN, ""
-    if _IN_DOUBT.search(sentence):
+    if unknown or _IN_DOUBT.search(sentence):  # «не знаю точно, наверное 30 дней»: a value is named
         return DOUBT, ""
     if label in own:
         return (HEARD if place is not None or len(known[label]) == 1 else WHOSE), said
