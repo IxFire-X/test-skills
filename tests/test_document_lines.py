@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from tools import assemble_sections, doc_sections, requirement_lines, scope_pause
+from tools.pause_text import answer_head
 
 BREAKS = pytest.mark.parametrize("mark", ["\u2028", "\u2029", "\x85", "\x0b", "\x0c", "\r"], ids=["U+2028", "U+2029", "NEL", "VT", "FF", "CR"])
 
@@ -59,7 +60,8 @@ def test_the_mark_of_an_unset_result_stays_on_its_requirement(mark: str) -> None
                                             ("Ответ к FR-2 (docs/a.md, строка 6): **не знаю**\n", {"SREQ-0002"}), ("FR-2: _не знаю_\n", {"SREQ-0002"}), ("FR-2: «не знаю»\n", {"SREQ-0002"}),
                                             ("| FR-2 | не знаю |\n", {"SREQ-0002"}), ("| FR-2 | 14 дней |\n", set()), ("| FR-2 | |\n", {"SREQ-0002"}),
                                             ("## FR-2 Срок возврата\nне знаю\n", {"SREQ-0002"}), ("## FR-2 Срок возврата\n\n14 дней.\n", set()),
-                                            ("## FR-2 Срок возврата\n## FR-3 Имя\n14 дней.\n", {"SREQ-0002"})])
+                                            ("## FR-2 Срок возврата\n## FR-3 Имя\n14 дней.\n", {"SREQ-0002"}),
+                                            ("FR-2: Срок возврата\n", {"SREQ-0002"}), ("FR-2. **Срок** возврата\n14 дней.\n", set()), ("FR-2: Срок возврата — 14 дней\n", set())])
 def test_an_answer_of_the_file_of_answers_stands_for_the_line_it_answers(answer: str, unset: set[str]) -> None:
     """The document keeps its «TBD», the person answered beside it: the requirement gets its cases.  An answer that is itself unclear,
     one to another requirement and «не знаю» change nothing: the model names the lines, and only the head of the answer says what it answers."""
@@ -173,9 +175,15 @@ def test_a_requirement_with_no_number_is_known_by_its_first_words(answer: str, u
     assert set(scope_pause.unset_marks(rows, texts)) == unset
 
 
-def test_the_head_of_an_answer_names_the_requirement() -> None:
-    from tools.pause_text import answer_head
+def test_the_head_of_an_answer_carries_no_hidden_sign_and_is_still_found() -> None:
+    line = "Срок\u202e возврата\u200b — TBD"
+    head = answer_head("docs/a.md", 1, line, [line])
+    assert head.isprintable() and "Срок возврата" in head
+    rows = [{"source_requirement_id": "SREQ-0001", "text": "Срок", "provenance": ["docs/a.md:1", "docs/otvety.md:1"]}, {"source_requirement_id": "SREQ-0002", "text": "Имя", "provenance": ["docs/a.md:2"]}]
+    assert scope_pause.unset_marks(rows, {"docs/a.md": f"{line}\nИмя\n", "docs/otvety.md": f"{head}14 дней.\n"}) == {}
 
+
+def test_the_head_of_an_answer_names_the_requirement() -> None:
     assert answer_head("docs/a.md", 6, "FR-2. Срок возврата — TBD.") == "Ответ к FR-2 (docs/a.md, строка 6): "
     assert answer_head("docs/a.md", 3, "- **Срок** действия «летнего» промокода для новых клиентов — TBD.") == "Ответ (docs/a.md, строка 3, «Срок действия летнего промокода для»): "
 
@@ -203,7 +211,7 @@ def test_words_that_begin_another_requirement_are_of_the_one_they_are_whole_of()
 
 
 def test_a_repeated_number_brings_the_first_words_into_the_head_and_a_number_of_the_text_is_no_mark() -> None:
-    from tools.pause_text import answer_head, label_of
+    from tools.pause_text import label_of
 
     lines = TWICE["docs/a.md"].splitlines()
     assert answer_head("docs/a.md", 4, lines[3], lines) == "Ответ к 1 (docs/a.md, строка 4, «Срок возврата — TBD.»): "
@@ -220,6 +228,4 @@ def test_an_answer_the_marking_gave_to_another_requirement_is_said_not_lost() ->
 
 
 def test_the_head_of_an_answer_quotes_no_line_that_looks_like_a_secret() -> None:
-    from tools.pause_text import answer_head
-
     assert answer_head("docs/a.md", 3, "R05. password=Qwerty123! — TBD.") == "Ответ (docs/a.md, строка 3): "

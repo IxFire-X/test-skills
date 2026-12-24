@@ -168,6 +168,7 @@ class _Mark(NamedTuple):
     line: str
     label: str  # the number the document gives it, empty where there is none
     words: str  # its first words
+    whole: str  # all of them
 
 
 def _whose(head: re.Match[str] | None, label: str, marks: Collection[_Mark]) -> tuple[str, str] | None:
@@ -195,9 +196,9 @@ def _spoken(text: str) -> str:
 
 def _reading(lines: Sequence[str], at: int, marks: Collection[_Mark]) -> tuple[str, str, tuple[str, str] | None]:
     """``(how, the words of the answer, the place of the requirement it is to)`` of the line *at* of the file of answers: the head the code writes, or a number at the start of the line
-    («R05: 30 дней»); the words stand on the line or under it — under a heading always: its own words name the requirement.  The words are told apart from the head: that may hold
+    («R05: 30 дней»); the words stand on the line or under it — always under a heading and a line that says the requirement again: their own words name it.  The words are told apart from the head: that may hold
     a «TBD» of the requirement it names."""
-    from tools.pause_text import LABEL_SKIPS, label_of  # the number as the head of an answer writes it; that module takes this one
+    from tools.pause_text import LABEL_SKIPS, label_of, plain_words  # the number as the head of an answer writes it; that module takes this one
 
     known = {mark.label for mark in marks} - {""}
     line, head = lines[at - 1], _ANSWER.match(lines[at - 1])
@@ -208,7 +209,12 @@ def _reading(lines: Sequence[str], at: int, marks: Collection[_Mark]) -> tuple[s
         head = over if over is not None and not _spoken(over[5]) else None
     label = (head[1] or "") if head is not None else label_of(line)
     if head is None:
-        rest = lambda text: "" if text.lstrip().startswith("#") else (text.lstrip(LABEL_SKIPS).split(None, 1) + [""])[1]  # noqa: E731 — the words after the number
+        def rest(text: str) -> str:
+            """The words after the number; none where the line only names the requirement — a heading, or its own words again."""
+            copied = plain_words(text)
+            named = text.lstrip().startswith("#") or copied and any(mark.label == label_of(text) and mark.whole.startswith(copied) for mark in marks)
+            return "" if named else (text.lstrip(LABEL_SKIPS).split(None, 1) + [""])[1]
+
         said = rest(line) if label in known else line
         if label not in known:
             label = label_of(above) if label_of(above) in known and not _spoken(rest(above)) else ""
@@ -236,14 +242,14 @@ def _answers_read(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str,
     answers rests on the line of the answer, any other on the first line of a document it was taken from (no words of an answer: None); the second — those with an answer the code did not
     understand and none it did.  The model names the lines a requirement rests on, and the code asks of each whose answer it is (``_whose``): the answer to another requirement and «не знаю» lift no
     stop; one that cannot be placed is said to the person, never dropped."""
-    from tools.pause_text import answer_head, first_words, label_of  # as ``_reading``
+    from tools.pause_text import answer_head, first_words, label_of, plain_words  # as ``_reading``
 
     split = {path: text_lines(text) for path, text in texts.items()}
     held = lambda match: 0 < int(match.group(2)) <= len(split.get(match.group(1), ()))  # noqa: E731
     words = lambda match: split[match.group(1)][int(match.group(2)) - 1]  # noqa: E731
     cited = [[match for item in row.get("provenance") or [""] if (match := re.match(r"(.+?):(\d+)", str(item)))] for row in requirements]
     documents = [[match for match in found if not is_answers_file(match.group(1))] for found in cited]
-    marks = {_Mark(*match.groups(), label_of(words(match)), first_words(words(match))) for found in documents for match in found if held(match)}
+    marks = {_Mark(*match.groups(), label_of(words(match)), first_words(words(match)), plain_words(words(match))) for found in documents for match in found if held(match)}
     spoken: dict[tuple[str, str], tuple[str, int]] = {}  # the place of a requirement → the line of the answer to it, cited by the marking or not
     for path in filter(is_answers_file, split):
         for at, line in enumerate(split[path], 1):

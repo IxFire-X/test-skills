@@ -81,7 +81,7 @@ def label_of(line: str) -> str:
     number of the text («5 % скидки», a cell «1000»): a mark of digits alone has a stop after it."""
     words = line.lstrip(LABEL_SKIPS).split(None, 1)
     first = words[0].strip(LABEL_STOPS) if words else ""
-    if first.isdigit() and words[0] == first:
+    if first.isdigit() and words[0] == first or not first.isprintable():  # a sign that hides in a mark: the head of an answer would carry it
         return ""
     return first if first and len(first) <= LABEL_LIMIT and any(char.isdigit() for char in first) else ""
 
@@ -90,11 +90,15 @@ WORDS_LIMIT = 40  # characters of the words that name a requirement without a ma
 EMPHASIS = re.compile(r"(?<!\w)_+|(?<!_)_+(?!\w)")  # the underscores of the markup, not those of ``order_id``
 
 
+def plain_words(line: str) -> str:
+    """The words of a line of a document without its markup, its hidden signs and the mark of the requirement: the mark stands in the head of an answer by itself."""
+    text = " ".join(EMPHASIS.sub("", one_line(line).translate({ord(char): None for char in "«»*`"})).lstrip(LABEL_SKIPS).split())
+    return (text.split(None, 1) + [""])[1] if label_of(text) else text
+
+
 def first_words(line: str) -> str:
-    """The first words of a line of a document without its markup: what tells a requirement with no mark from another, wherever its line has moved to."""
-    text = " ".join(EMPHASIS.sub("", line.translate({ord(char): None for char in "«»*`"})).lstrip(LABEL_SKIPS).split())
-    if label_of(text):  # the mark stands in the head by itself
-        text = (text.split(None, 1) + [""])[1]
+    """The first of ``plain_words``: what tells a requirement with no mark from another, wherever its line has moved to."""
+    text = plain_words(line)
     return text if len(text) <= WORDS_LIMIT else text[:WORDS_LIMIT].rsplit(" ", 1)[0]
 
 
@@ -261,7 +265,7 @@ def _item(at: int, row: Mapping[str, Any], documents: Mapping[str, bytes], unrea
     start, end = " ".join(lines[first - 1].split()), " ".join(lines[last - 1].split())
     item.update(path=path, line=first, last_line=last)
     if shown_line(path, str(source["text"])) is not None and shown_line(path, start) is not None and shown_line(path, end) is not None:  # the whole block is judged, not the part shown
-        item.update(quote=_start(start), insert_after=_tail(end))
+        item.update(quote=_start(one_line(start)), insert_after=_tail(end))
     block = _block_end(lines, first, last)
     if block is not None:  # the end of a row of a table, of a line of a block of code is no place for a phrase: a line of its own after the block, the words of the line are not quoted
         item.update(last_line=block, insert_after=None, after_block=True)
