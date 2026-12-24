@@ -46,3 +46,13 @@ def test_scan_says_what_it_added_to_skillsrc(tmp_path: Path, monkeypatch) -> Non
     project = _two_modules(tmp_path)
     code, answer = _scan(project, monkeypatch, docs=["lib/docs/req.md"], module="lib")
     assert code == 0 and any("дописан модуль lib" in line for line in answer["warnings"]), answer
+
+
+@pytest.mark.parametrize(("value", "said"), [("1", True), (None, False)])
+def test_ready_warns_that_the_bytecode_cache_is_off(tmp_path: Path, monkeypatch, value: str | None, said: bool) -> None:
+    monkeypatch.setattr(ready, "_compiled", lambda: False)
+    monkeypatch.delenv("PYTHONDONTWRITEBYTECODE", raising=False)
+    if value:
+        monkeypatch.setenv("PYTHONDONTWRITEBYTECODE", value)
+    _module(tmp_path, "app")
+    assert bool(_rows(ready.check(tmp_path, [], "cases-only-v1"), "python:bytecode")) is said

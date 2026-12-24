@@ -13,6 +13,7 @@ of ``scan`` inside one ``try``, so a broken package is a row (``deps``, ``pack``
 from __future__ import annotations
 
 import configparser
+import importlib.util
 import json
 import os
 import re
@@ -45,6 +46,19 @@ def check_python() -> dict[str, Any]:
     if sys.version_info >= (3, 11):
         return _row("python", CASES, "OK", f"Python {version} ({sys.executable})")
     return _row("python", CASES, "STOP", f"Python {version} старше 3.11", "запустите пакет интерпретатором Python 3.11–3.13")
+
+
+def _compiled() -> bool:
+    """Whether the package has a compiled copy of itself on the disk: with one, a command starts as fast as ever, though nothing new is written."""
+    return os.path.isfile(importlib.util.cache_from_source(str(PACK / "tools" / "ready.py")))
+
+
+def bytecode_rows() -> list[dict[str, Any]]:
+    """The cache of compiled code switched off by the environment of the agent's program: every command of a run compiles the package anew.  The words are the agent's: the person types no command."""
+    if not os.environ.get("PYTHONDONTWRITEBYTECODE") or _compiled():
+        return []
+    return [_row("python:bytecode", CASES, "WARN", "кэш байткода Python выключен окружением агента: каждая команда пакета запускается примерно вдвое дольше",
+                 "это не стоп. Агенту: если настройки среды это позволяют, не задавай PYTHONDONTWRITEBYTECODE для команд пакета; человека набирать команды не проси")]
 
 
 def check_deps() -> dict[str, Any]:
@@ -366,6 +380,7 @@ def check(project: Path, docs: Sequence[str], profile: str | None = None, module
         rows.extend(xdist_rows(project, selected))
     rows.extend(plan["notes"])
     rows.extend(zephyr_rows(project))
+    rows.extend(bytecode_rows())
     rows.extend(copies_rows(project))
     rows = [_public(row) for row in rows]
     blocked = any(row["level"] == "STOP" and row["block"] == CASES for row in rows)
