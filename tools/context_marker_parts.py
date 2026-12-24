@@ -50,8 +50,8 @@ def _map_sizes(project: Path, root: Path, rules: str) -> dict[str, int]:
             return {}
         record = parse_json_bytes(data, "code map sizes")
         check_sealed_value(record, "code map sizes")
-        return dict(record["sizes"]) if record["rules"] == rules else {}
-    except (OutputConfinementError, OSError, KeyError, TypeError, ValueError):
+        return {digest: size for digest, size in record["sizes"].items() if type(size) is int and size >= 0} if record["rules"] == rules else {}
+    except (AttributeError, OutputConfinementError, OSError, KeyError, TypeError, ValueError):
         return {}
 
 

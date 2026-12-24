@@ -81,3 +81,12 @@ def test_a_record_of_other_map_rules_is_not_used(tmp_path: Path, monkeypatch: py
     made = _made(monkeypatch)
     plan(root)
     assert made
+
+
+def test_a_size_that_is_no_number_is_made_again(tmp_path: Path) -> None:
+    from tools.run_store import canonical_bytes, sealed
+
+    root, first = _planned(tmp_path)
+    record = json.loads((root / SIZES).read_bytes())
+    (root / SIZES).write_bytes(canonical_bytes(sealed({"rules": record["rules"], "sizes": dict.fromkeys(record["sizes"], "много")})))
+    assert plan(root)["parts"] == first
