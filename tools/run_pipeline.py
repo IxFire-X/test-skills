@@ -311,7 +311,7 @@ def cmd_scan(args: Any) -> int:
     if plan.get("module_taken"):  # a check of a change reads no code: the run goes on with the module the plan took
         args.module = args.module_taken = plan["module_taken"]
     if plan.get("module_by_path"):  # named by the paths of the request: the run records it as a named one, and the answer says which
-        args.module = plan["module_by_path"]
+        args.module, args.target = plan["module_by_path"], plan["target"]
     if getattr(args, "check", None) == "doc":
         try:
             args.change = change_check.of_docs(project, args.docs)  # a check of an OpenSpec change asks of one folder of it alone

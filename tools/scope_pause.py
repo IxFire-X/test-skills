@@ -150,7 +150,7 @@ def mark_of(text: Any) -> str | None:
     return " ".join(found.group(0).split()) if found else None
 
 
-_ANSWER = re.compile(r"Ответ(?: к (.{1,80}?))? \((.{1,300}?), строка (\d{1,7})\):\s{0,20}(.{0,200})")  # the head the code writes (``pause_text``: answer_head) and the words after it
+_ANSWER = re.compile(r"Ответ(?: к (.{1,80}?))? \((.{1,300}?), строка (\d{1,7})(?:, «(.{1,80}?)»)?\):\s{0,20}(.{0,200})")  # the head the code writes (``pause_text``: answer_head) and the words after it
 _NOT_KNOWN = r"(?:не\s{1,5}зна(?:ю|ем)|неизвестно)"
 _NO_ANSWER = re.compile(rf"(?:[^\W\d]{{1,30}}[\s—–:-]{{1,5}}){{0,3}}{_NOT_KNOWN}\b", re.IGNORECASE)  # of the first sentence: «не знаю», «срок — пока не знаю»; «30 дней; кто решил — не знаю» is an answer
 _IN_DOUBT = re.compile(rf"\b{_NOT_KNOWN}\s{{0,5}}$", re.IGNORECASE)  # «30 дней, но точно не знаю»: the person says which
@@ -159,17 +159,20 @@ HEARD, NOT_GIVEN, OF_ANOTHER = "heard", "not given", "of another"  # how a line 
 NO_WORDS, WHOSE, DOUBT = "после двоеточия ничего нет", "не видно, на какое требование он отвечает", "в нём есть «не знаю», и не видно, ответ это или нет"
 
 
-def _reading(lines: Sequence[str], at: int, places: Collection[tuple[str, str]], own: Collection[str], known: Collection[str]) -> str:
-    """How the line *at* of the file of answers reads for the requirement of *places* with the numbers *own*: the head the code writes, or a number at the start of the line («R05: 30 дней»); the words on
-    the line or under it.  The number says whose the answer is — the line may have moved since —, the place where there is none.  The model names the lines a requirement rests on: the
-    answer to another one (*known*: the numbers of all) lifts no stop, neither does «не знаю»; one nobody can place is said to the person, never dropped."""
-    from tools.pause_text import LABEL_SKIPS, label_of  # the number as the head of an answer writes it; that module takes this one
+def _reading(lines: Sequence[str], at: int, places: Mapping[tuple[str, str], str], own: Collection[str], known: Mapping[str, Collection[str]]) -> tuple[str, str]:
+    """How the line *at* of the file of answers reads for the requirement of *places* (with the lines of the documents there) and the numbers *own*: the head the code writes, or a number at the start of the line («R05: 30 дней»); the words on
+    the line or under it.  The number says whose the answer is — the line may have moved since —, else the first words, the place where there is neither.  The model names the lines a requirement rests on: the
+    answer to another one (*known*: the numbers of all, with the documents that hold them) lifts no stop, neither does «не знаю»; one nobody can place is said to the person, never dropped.
+    With the words of the answer alone: the head may hold a «TBD» of the requirement it names."""
+    from tools.pause_text import LABEL_SKIPS, first_words, label_of  # the number as the head of an answer writes it; that module takes this one
 
     line, head = lines[at - 1], _ANSWER.match(lines[at - 1])
-    if head is None and (above := next((text for text in reversed(lines[max(0, at - 1 - _NEXT):at - 1]) if text.strip()), "")) and (over := _ANSWER.match(above)) and not re.search(r"\w", over[4]):
+    if head is None and (above := next((text for text in reversed(lines[max(0, at - 1 - _NEXT):at - 1]) if text.strip()), "")) and (over := _ANSWER.match(above)) and not re.search(r"\w", over[5]):
+        if label_of(line) in known and label_of(line) not in own:
+            return OF_ANOTHER, ""
         head, said = over, line  # the model named the words, the head stands above them
     elif head is not None:
-        said = head[4]
+        said = line[head.start(5):]
     label, place = (head[1] or "", (head[2], head[3])) if head is not None else (label_of(line), None)
     if head is None:
         said = (line.lstrip(LABEL_SKIPS).split(None, 1) + [""])[1] if label in known else line
@@ -178,36 +181,44 @@ def _reading(lines: Sequence[str], at: int, places: Collection[tuple[str, str]],
         if said.startswith(("#", "Ответ")) or label_of(said) in known:  # the next answer, no words of this one
             said = ""
     if not re.search(r"\w", said):
-        return NO_WORDS
+        return NO_WORDS, ""
     sentence = re.split(r"[.;!?]", said.strip(" \t—–-:")[:200], maxsplit=1)[0]
-    if label in known and label not in own:
-        return OF_ANOTHER
+    if label in known and (label not in own or (place is not None and place[0] in known[label] and place[0] not in {path for path, _line in places})):  # two documents may number alike
+        return OF_ANOTHER, ""
     if _NO_ANSWER.match(sentence):
-        return NOT_GIVEN
+        return NOT_GIVEN, ""
     if _IN_DOUBT.search(sentence):
-        return DOUBT
-    return HEARD if label in own or (place in places and not (label and own)) else WHOSE
+        return DOUBT, ""
+    if label in own:
+        return (HEARD if place is not None or len(known[label]) == 1 else WHOSE), said
+    if head is not None and head[4]:
+        return (HEARD if any(first_words(text).startswith(head[4]) for text in places.values()) else WHOSE), said
+    return (HEARD if place in places and not (label and own) else WHOSE), said
 
 
-def _answers_read(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str]) -> tuple[list[re.Match[str] | None], dict[str, tuple[str, int, str, str]]]:
-    """``(the place each requirement rests on, {requirement: (file of answers, line, why, how to write it)})``: a requirement the person answered in the file of answers rests on the line of the
-    answer, any other on the first line of a document it was taken from; the second — those with an answer the code did not understand and none it did."""
-    from tools.pause_text import label_of  # as ``_reading``
+def _answers_read(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str]) -> tuple[list[tuple[re.Match[str], str | None] | None], dict[str, tuple[str, int, str, str]]]:
+    """``(the place each requirement rests on, with the words of its answer, {requirement: (file of answers, line, why, how to write it)})``: a requirement the person answered in the file of
+    answers rests on the line of the answer, any other on the first line of a document it was taken from (no words of an answer: None); the second — those with an answer the code did not understand and none it did."""
+    from tools.pause_text import answer_head, label_of  # as ``_reading``
 
     split = {path: text_lines(text) for path, text in texts.items()}
     held = lambda match: 0 < int(match.group(2)) <= len(split.get(match.group(1), ()))  # noqa: E731
     cited = [[match for item in row.get("provenance") or [""] if (match := re.match(r"(.+?):(\d+)", str(item)))] for row in requirements]
     documents = [[match for match in found if not is_answers_file(match.group(1))] for found in cited]
     numbers = [{label for match in found if held(match) and (label := label_of(split[match.group(1)][int(match.group(2)) - 1]))} for found in documents]
-    known = set().union(*numbers)
+    known: dict[str, set[str]] = {}
+    for found, own in zip(documents, numbers):
+        for label in own:
+            known.setdefault(label, set()).update(match.group(1) for match in found if held(match) and label_of(split[match.group(1)][int(match.group(2)) - 1]) == label)
     places, unheard = [], {}
     for row, found, stands, own in zip(requirements, cited, documents, numbers):
-        read = [(match, _reading(split[match.group(1)], int(match.group(2)), {place.groups() for place in stands}, own, known)) for match in found if is_answers_file(match.group(1)) and held(match)]
-        heard = next((match for match, how in read if how == HEARD), None)
-        places.append(heard or next(iter(stands), None) or next(iter(found), None))
-        if heard is None and (missed := next(((match, how) for match, how in read if how in (NO_WORDS, WHOSE, DOUBT)), None)):
+        read = [(match, _reading(split[match.group(1)], int(match.group(2)), {place.groups(): split[place.group(1)][int(place.group(2)) - 1] if held(place) else "" for place in stands}, own, known)) for match in found if is_answers_file(match.group(1)) and held(match)]
+        heard = next(((match, said) for match, (how, said) in read if how == HEARD), None)
+        stand = next(iter(stands), None) or next(iter(found), None)
+        places.append(heard or (None if stand is None else (stand, None)))
+        if heard is None and (missed := next(((match, how) for match, (how, _said) in read if how in (NO_WORDS, WHOSE, DOUBT)), None)):
             match, how = missed
-            form = f"Ответ{' к ' + min(own) if own else ''} ({stands[0].group(1)}, строка {stands[0].group(2)}): …" if stands else "Ответ (документ, строка N): …"
+            form = next((answer_head(place.group(1), int(place.group(2)), split[place.group(1)][int(place.group(2)) - 1]) for place in stands if held(place)), "Ответ (документ, строка N): ") + "…"
             unheard[str(row["source_requirement_id"])] = (match.group(1), int(match.group(2)), how, form)
     return places, unheard
 
@@ -219,17 +230,17 @@ def unheard_answers(requirements: Sequence[Mapping[str, Any]], texts: Mapping[st
 
 def doc_lines(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str]) -> dict[str, str]:
     """Requirement -> the line of the document its first provenance ``path:line`` points at (``texts``: path -> text, as the receipts of the run hold it) — only where no
-    other requirement points at the same line: a line of two requirements says nothing of either.  A requirement the person answered in the file of answers rests on the line
+    other requirement points at the same line: a line of two requirements says nothing of either.  A requirement the person answered in the file of answers rests on the words
     of the answer: the document beside it keeps its «TBD»."""
     from collections import Counter
 
     places, _unheard = _answers_read(requirements, texts)
-    count = Counter(found.groups() for found in places if found)
+    count = Counter(found[0].groups() for found in places if found)
     lines: dict[str, str] = {}
     for row, found in zip(requirements, places):
-        text = text_lines(texts.get(found.group(1), "")) if found else []
-        if found and count[found.groups()] == 1 and 0 < int(found.group(2)) <= len(text):
-            lines[str(row["source_requirement_id"])] = text[int(found.group(2)) - 1]
+        text = text_lines(texts.get(found[0].group(1), "")) if found else []
+        if found and count[found[0].groups()] == 1 and 0 < int(found[0].group(2)) <= len(text):
+            lines[str(row["source_requirement_id"])] = text[int(found[0].group(2)) - 1] if found[1] is None else found[1]
     return lines
 
 

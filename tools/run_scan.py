@@ -1818,7 +1818,7 @@ def _task_document_scope(inventory: Mapping[str, Any], project: Path, docs: list
     if gone and len(gone) == touched:  # no name of the delta is a requirement now: no row would be judged, and no answer of the model can change that
         raise HostStop("OPENSPEC_SOURCE_CONFLICT", "имена дельты не найдены среди нынешних требований: " + ", ".join(gone[:5]),
                        fix="назовите в --docs spec.md области, где эти требования есть сейчас, или дельту, которая их меняет", cause="gone-names")
-    if not cases and task_paths and any(map(openspec_context_only, task_paths)) and all(openspec_context_only(path) or is_answers_file(path) for path in task_paths):
+    if task_paths and any(map(openspec_context_only, task_paths)) and all(openspec_context_only(path) or is_answers_file(path) for path in task_paths):
         raise HostStop("OPENSPEC_SOURCE_CONFLICT", "в изменении нет ни одного требования, есть только " + ", ".join(path for path in task_paths if openspec_context_only(path)), cause="no-delta")
     skipped = openspec_unselected(list(by_path), task_paths)  # the other live changes and the archive: not selected by --docs, no context
     others |= {str(by_path[path]["opaque_id"]) for path in skipped}

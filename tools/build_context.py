@@ -709,6 +709,7 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
     based: set[str] = set()  # the areas whose spec.md is among the entries, with requirements or without
     based_only: set[str] = set()  # change only: the areas whose spec.md is the base of the change, no requirements of the run
     pool: list[tuple[str, str, str]] = []  # change only: the requirements of the base the change does not touch (neighbours, never rows)
+    unknown: list[str] = []  # the lines of a REMOVED that names no requirement of the specification
     taken_away: list[tuple[str, str, int]] = []  # the requirements a REMOVED took out of the specification
     proposal = ""
     for entry in sorted(entries, key=lambda row: row["path"]):
@@ -772,6 +773,11 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
     lost = [unread_line(path, found) for path, found in sorted(unread.items())]
     if not operations and not renames_found and (others := [unread_line(path, found) for path, found in sorted(unread.items()) if any(kind == "other" for _line, kind, _heading in found)]):
         raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", "; ".join(others), "unread-headings")  # the delta says nothing the package reads
+    if changes and not operations and not renames_found:
+        named = ", ".join(sorted(path for path in (entry["path"].replace("\\", "/") for entry in entries) if (delta := _OPENSPEC_PATH.fullmatch(path)) and delta.group(3)))
+        if based_only or not baseline:  # nothing to write a case from: said here, not by a step of the model that has no answer to give
+            raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"в дельте нет ни одного раздела «### Requirement: <имя>»: {named}", "no-delta")
+        warnings.append(f"{named} — в дельте нет ни одного раздела «### Requirement: <имя>»: взята только спецификация")
     changed: dict[tuple[str, str], tuple[str, str]] = {}  # (operation, text) of the requirements of the change that give cases
     for key, new_name, path, digest in renames_found:
         new_key = (key[0], new_name)
@@ -817,6 +823,7 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
         seen.add(key)
         if operation == "REMOVED" and have is None:  # nothing to remove: gone already, or the name does not match — the specification cannot tell, so the line says both
             warnings.append(f"{row['path']}:{row['line']} — REMOVED: требования {key[1]} в spec.md области нет, уже удалено или имя не совпало{_close(baseline, key)}")
+            unknown.append(warnings[-1])
         elif operation != "REMOVED" and have is not None and _same(have["text"], row["text"]):  # the specification has it as the change says
             applied[row["path"].split("/")[2]] += 1
         if operation == "REMOVED":
@@ -832,6 +839,8 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
                    and (row["path"] not in within or any(first <= row["line"] <= last for first, last in within[row["path"]]))), key=lambda row: (row["path"], row["line"], row["name"]))
     if based_only and not rows and taken_away and not disputed and not lost:  # nothing is wrong in the files: there is nothing to write, and what is to be done is said
         raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", "the change only removes requirements: " + gone_line(taken_away), "only-removes")
+    if based_only and not rows and unknown and not disputed and not lost:
+        raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", "; ".join(unknown), "modified-missing")
     if based_only and not rows:  # change only: no case to write — nothing of the change applied, or it only removes
         raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", "no requirement of the change applies: " + ("; ".join(
             [f"{operation} {name} ({path}:{line}) — {cause}" for operation, _area, name, _text, path, line, cause in disputed] + lost) or "the change only removes requirements"))

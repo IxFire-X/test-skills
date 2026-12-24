@@ -353,20 +353,24 @@ def _deepest(modules: Sequence[Mapping[str, Any]], relative: str) -> str | None:
 
 
 def module_by_path(project: Path, docs: Sequence[str], target: str | None, discovery: Mapping[str, Any] | None = None,
-                   root_by_document: bool = True, held: Sequence[Mapping[str, Any]] | None = None) -> tuple[str, str] | None:
-    """``(id, by what)`` of the one module the paths of a request name, for a project of several when none is named: ``--target`` first (the modules that have this folder or file,
-    as ``--target`` is read from the folder of a module), then ``--docs`` (the module that holds every document most closely).  Without *root_by_document* the root module beside nested ones is not named by documents alone.  None — the question stays."""
+                   root_by_document: bool = True, held: Sequence[Mapping[str, Any]] | None = None) -> tuple[str, str, str | None] | None:
+    """``(id, by what, the target as that module reads it)`` of the one module the paths of a request name, for a project of several when none is named: ``--target`` first (the modules that
+    have this folder or file: from the folder of a module, as ``--target`` is read, or from the root of the project, as a person copies it — then the module that holds it most closely), then ``--docs`` (the module that holds every document most closely).  Without *root_by_document* the root module beside nested ones is not named by documents alone.  None — the question stays."""
     root = Path(project).resolve()
     modules = _found_modules(root, held, discovery)
     if len(modules) < 2:
         return None
-    candidates = [str(item["id"]) for item in modules]
+    candidates: dict[str, str | None] = {str(item["id"]): target for item in modules}  # the module → the target from its folder
     if target:
         relative = target.replace("\\", "/").strip().rstrip("/")
-        candidates = [str(item["id"]) for item in modules
-                      if init_skillsrc.resolve_explicit_target(root, relative if item["root"] == "." else f"{item['root']}/{relative}") is not None]
+        candidates = {str(item["id"]): target for item in modules if item["root"] != "." and init_skillsrc.resolve_explicit_target(root, f"{item['root']}/{relative}") is not None}
+        holder = _deepest(modules, relative) if init_skillsrc.resolve_explicit_target(root, relative) is not None else None
+        for item in modules:
+            if str(item["id"]) == holder and holder not in candidates:
+                candidates[holder] = target if item["root"] == "." else relative.removeprefix(str(item["root"])).strip("/") or None
         if len(candidates) == 1:
-            return candidates[0], "по папке кода из запроса"
+            [(only, read)] = candidates.items()
+            return only, "по папке кода из запроса", read
     named = _docs_rels(root, docs)
     if not named or len(named) != len(docs):
         return None
@@ -374,7 +378,7 @@ def module_by_path(project: Path, docs: Sequence[str], target: str | None, disco
     owner = owners.pop() if len(owners) == 1 else None
     if not root_by_document and any(str(item["id"]) == owner and item["root"] == "." for item in modules):
         return None
-    return (owner, "по пути документа") if owner in candidates else None
+    return (owner, "по пути документа", candidates[owner]) if owner in candidates else None
 
 
 def module_choice(project: Path, modules: Sequence[Mapping[str, Any]] | None = None, discovery: Mapping[str, Any] | None = None) -> str | None:
@@ -1008,7 +1012,7 @@ def _stages(plan: dict[str, Any], state: dict[str, Any], project: Path, docs: Se
         except (OSError, ValueError):  # a project or a .skillsrc that does not read: the stages below say it
             pass
     if by_path is not None:
-        module = plan["module_by_path"] = by_path[0]
+        module, target = plan["module_by_path"], plan["target"] = by_path[0], by_path[2]
         held = held if any(str(item["id"]) == module for item in held or ()) else None  # a module the file lacks is added by the reading that is asked for it
     skillsrc_stopped = any(row["level"] == "STOP" and row["id"] == "skillsrc" for row in out)
     if full and not skillsrc_stopped:

@@ -117,6 +117,24 @@ def test_a_change_with_no_requirement_stops_before_the_model(tmp_path: Path, mon
     assert human_for("OPENSPEC_SOURCE_CONFLICT", "no-delta").startswith("В этом изменении ещё нет требований")
 
 
+@pytest.mark.parametrize("delta", ["## ADDED Requirements\n", "Черновик: добавить поиск по фамилии.\n"])
+@pytest.mark.parametrize("base", [True, False])
+def test_a_delta_with_no_requirement_stops_before_the_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, delta: str, base: bool) -> None:
+    """Without the area in the specification the run began, and its first step had an error of the package for an answer; with it the change was said to only remove."""
+    project = _project(tmp_path)
+    _write(project, DELTA, delta)
+    if not base:
+        (project / BASE).unlink()
+    said = _scan(project, monkeypatch, CHANGE, expect=2)
+    assert said["code"] == "OPENSPEC_SOURCE_CONFLICT" and "нет ни одного раздела" in said["message"] and "#### Scenario" in said["fix"], said
+
+
+def test_a_removed_name_the_specification_lacks_is_named() -> None:
+    with pytest.raises(RequirementConflict, match="REMOVED: требования Creat ") as stop:
+        _composed("## REMOVED Requirements\n### Requirement: Creat\n")
+    assert stop.value.cause == "modified-missing"
+
+
 def test_an_archive_behind_a_link_is_not_looked_at(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.helpers_project import junction
 

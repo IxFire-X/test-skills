@@ -76,3 +76,16 @@ def test_a_document_alone_does_not_take_the_root_module_where_the_tests_would_go
     assert _module_row(ready.check(project, [doc], "cases-only-v1"))["level"] == "OK"
     row = _module_row(ready.check(project, [doc], "local-pilot-v1"))
     assert row["level"] == "STOP" and "MODULE_REQUIRED" in row["message"], row
+
+
+@pytest.mark.parametrize(("target", "read"), [("web/src", "src"), ("web", None)])
+def test_a_folder_of_the_code_from_the_root_of_the_project_names_the_module_that_holds_it(tmp_path: Path, monkeypatch, target: str, read: str | None) -> None:
+    """The root has a module too and held the path as well: it was taken in silence, and the tests went into it."""
+    project = _project(tmp_path, ".", "web")
+    doc = _write(project, "web/docs/req.md")
+    row = _module_row(ready.check(project, [doc], "cases-only-v1", None, target))
+    assert row["level"] == "OK" and "web" in row["message"], row
+    code, answer = _scan(project, monkeypatch, docs=[doc], target=target)
+    [manifest] = project.glob(".pilot-runs/*/run-manifest.json")
+    request = json.loads(manifest.read_text(encoding="utf-8"))["scan_request"]
+    assert code == 0 and (request["module"], request.get("target")) == ("web", read), (answer, request)

@@ -82,6 +82,23 @@ def label_of(line: str) -> str:
     return first if first and len(first) <= LABEL_LIMIT and any(char.isdigit() for char in first) else ""
 
 
+WORDS_LIMIT = 40  # characters of the words that name a requirement without a mark
+
+
+def first_words(line: str) -> str:
+    """The first words of a line of a document without its markup: what tells a requirement with no mark from another, wherever its line has moved to."""
+    text = " ".join(line.translate({ord(char): None for char in "«»*_`"}).lstrip(LABEL_SKIPS).split())
+    return text if len(text) <= WORDS_LIMIT else text[:WORDS_LIMIT].rsplit(" ", 1)[0]
+
+
+def answer_head(path: str, number: int, line: str) -> str:
+    """The words an answer of the file of answers begins with: the mark of the requirement, else its first words — the number of a line goes away with the next edit of the document."""
+    shown = shown_line(path, line) is not None
+    label = label_of(line) if shown else ""
+    words = first_words(line) if shown and not label else ""
+    return f"Ответ{' к ' + label if label else ''} ({path}, строка {number}{f', «{words}»' if words else ''}): "
+
+
 def place_words(label: str, line: int, path: str, here: str) -> str:
     """A requirement the person can find: «O07 (строка 25)», without a mark «строка 25»; of another document the path goes first.  It is no case: it does not bend."""
     where = f"строка {line}" if path == here else f"{path}, строка {line}"
@@ -456,9 +473,7 @@ def compose(marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Ma
     if answers:  # the words an answer of the file begins with, made by code: the agent appends them with the phrase or the sentence
         for item in items:
             if item["line"] is not None:
-                text = " ".join(document_lines(documents[item["path"]])[item["line"] - 1].split())
-                label = label_of(text) if shown_line(item["path"], text) is not None else ""
-                item["answer_head"] = f"Ответ{' к ' + label if label else ''} ({item['path']}, строка {item['line']}): "
+                item["answer_head"] = answer_head(item["path"], item["line"], " ".join(document_lines(documents[item["path"]])[item["line"] - 1].split()))
     listed = {str(row["source_requirement_id"]) for row in unclear_of(marker)} | {str(sid) for row in gap_rows(marker) for sid in row["source_requirement_ids"]}  # what the file holds
 
     def in_file(left: Sequence[Mapping[str, Any]]) -> bool:

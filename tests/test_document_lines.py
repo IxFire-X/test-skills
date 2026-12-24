@@ -131,3 +131,35 @@ def test_the_words_of_an_answer_named_without_its_head_are_of_the_head_above() -
     rows[0] = {**rows[0], "text": "Срок возврата — 14 дней", "provenance": ["docs/a.md:6", "docs/otvety.md:2"]}
     texts = {"docs/a.md": _text(" "), "docs/otvety.md": "Ответ к FR-2 (docs/a.md, строка 6):\n14 дней.\n"}
     assert scope_pause.unset_marks(rows, texts) == {} == scope_pause.unheard_answers(rows, texts)
+
+
+def test_the_answer_to_another_requirement_under_an_empty_head_is_of_that_other() -> None:
+    rows = _rows()
+    rows[0] = {**rows[0], "provenance": ["docs/a.md:6", "docs/otvety.md:2"]}
+    texts = {"docs/a.md": _text(" "), "docs/otvety.md": "Ответ к FR-2 (docs/a.md, строка 6):\nFR-3: 14 дней.\n"}
+    assert set(scope_pause.unset_marks(rows, texts)) == {"SREQ-0002"}
+
+
+@pytest.mark.parametrize(("answer", "unset"), [("Ответ к R05 (docs/a.md, строка 1): 30 дней.\n", {"SREQ-0002"}), ("Ответ к R05 (docs/b.md, строка 1): 30 дней.\n", {"SREQ-0001"}),
+                                               ("R05: 30 дней.\n", {"SREQ-0001", "SREQ-0002"})])
+def test_two_documents_with_one_number_are_told_apart_by_the_file(answer: str, unset: set[str]) -> None:
+    rows = [{"source_requirement_id": f"SREQ-000{n}", "text": f"Срок {name}", "provenance": [f"docs/{name}.md:1", "docs/otvety.md:1"]} for n, name in enumerate("ab", 1)]
+    texts = {"docs/a.md": "R05. Срок a — TBD.\n", "docs/b.md": "R05. Срок b — TBD.\n", "docs/otvety.md": answer}
+    assert set(scope_pause.unset_marks(rows, texts)) == unset
+
+
+@pytest.mark.parametrize(("answer", "unset"), [
+    ("Ответ (docs/a.md, строка 1, «Срок действия промокода — TBD.»): 30 дней.\n", set()), ("Ответ (docs/a.md, строка 3, «Срок действия промокода»): 30 дней.\n", set()),
+    ("Ответ (docs/a.md, строка 3, «Скидка для партнёров»): 5 %.\n", {"SREQ-0001"}), ("Ответ (docs/a.md, строка 3): 30 дней.\n", set())])
+def test_a_requirement_with_no_number_is_known_by_its_first_words(answer: str, unset: set[str]) -> None:
+    """The line of the head moves with every edit of the document; without the words an answer to one requirement was taken for the next one."""
+    rows = [{"source_requirement_id": "SREQ-0001", "text": "Срок действия промокода", "provenance": ["docs/a.md:3", "docs/otvety.md:1"]}]
+    texts = {"docs/a.md": "# Скидки\n\n- **Срок** действия промокода — TBD.\n", "docs/otvety.md": answer}
+    assert set(scope_pause.unset_marks(rows, texts)) == unset
+
+
+def test_the_head_of_an_answer_names_the_requirement() -> None:
+    from tools.pause_text import answer_head
+
+    assert answer_head("docs/a.md", 6, "FR-2. Срок возврата — TBD.") == "Ответ к FR-2 (docs/a.md, строка 6): "
+    assert answer_head("docs/a.md", 3, "- **Срок** действия «летнего» промокода для новых клиентов — TBD.") == "Ответ (docs/a.md, строка 3, «Срок действия летнего промокода для»): "

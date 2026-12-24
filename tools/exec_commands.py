@@ -668,7 +668,8 @@ def _api_line(subcommand: str, root: Any, *tail: str) -> str:
 def _command_line(project: Path, working: str, tokens: Sequence[str]) -> str:
     """The command for a refusal's fix: its text as ``materialize`` prints it, or the note that it cannot be printed."""
     try:
-        return printed_forms(project, working, tokens)[0]
+        shown, powershell = printed_forms(project, working, tokens)
+        return f"{shown} (в PowerShell: {powershell})"
     except HostStop:
         return "(команда не печатается: путь в ней нельзя записать безопасно, см. ответ materialize)"
 
