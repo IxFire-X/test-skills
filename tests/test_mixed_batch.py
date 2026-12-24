@@ -291,7 +291,7 @@ def _asked(monkeypatch: pytest.MonkeyPatch, entry: Mapping[str, Any] | None) -> 
 def test_an_answer_that_lacks_what_was_asked_is_refused_the_first_time(monkeypatch: pytest.MonkeyPatch) -> None:
     _asked(monkeypatch, {"needs": [{"creq": "CREQ-B1-009"}]})
     with pytest.raises(BatchAssemblyError) as raised:
-        carry.check_needs(Path("."), "A", {}, "BATCH-1", _glued(), 1)
+        carry.check_needs(Path("."), "A", {"events": []}, "BATCH-1", _glued(), 1)
     assert raised.value.code == "BATCH_SEMANTIC_CONFLICT"
 
 
@@ -300,9 +300,15 @@ def test_the_retry_of_the_stage_is_not_refused_for_what_was_asked(monkeypatch: p
     carry.check_needs(Path("."), "A", {}, "BATCH-1", _glued(), 2)  # no raise: the run goes on, the reviewer and the report say what is missing
 
 
+def test_an_answer_after_a_refusal_of_the_stage_is_not_refused_for_what_was_asked(monkeypatch: pytest.MonkeyPatch) -> None:  # ``submit --follow`` names no flag of the retry
+    _asked(monkeypatch, {"needs": [{"creq": "CREQ-B1-009"}]})
+    monkeypatch.setattr(carry, "stage_refused", lambda _root, stage, attempt, events: stage == "tc-generator:BATCH-1" and attempt == "A")
+    carry.check_needs(Path("."), "A", {"events": []}, "BATCH-1", _glued(), 1)
+
+
 def test_a_batch_that_is_no_mixed_one_is_not_asked_for_anything(monkeypatch: pytest.MonkeyPatch) -> None:
     _asked(monkeypatch, None)
-    carry.check_needs(Path("."), "A", {}, "BATCH-1", _glued(), 1)
+    carry.check_needs(Path("."), "A", {"events": []}, "BATCH-1", _glued(), 1)
 
 
 # ---- the carried part of a recorded mixed answer is proved byte for byte -------------------------------------------------------------

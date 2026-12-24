@@ -257,7 +257,8 @@ def _validate_context_marker_sources(
 
     stage_instance_id = str(request["stage_instance_id"])
     attempt_id = str(attempt["attempt_id"])
-    if not recorded and stage_instance_id in ("context-marker:requirements", "context-marker:baseline") and (read_run(root)["manifest"].get("scan_request") or {}).get("defect"):
+    defect = (read_run(root)["manifest"].get("scan_request") or {}).get("defect")
+    if not recorded and stage_instance_id in ("context-marker:requirements", "context-marker:baseline") and defect:
         execution_gate.from_mode_b("defect_source", "check_marker")[0](root, value)
     snapshots = [] if _read_as_recorded(root) else _context_marker_snapshots(project, root, state, attempt, stage_instance_id, request["input_digests"])  # as_recorded
     requirements, batches = _context_marker_parts(state, attempt_id)
@@ -282,7 +283,8 @@ def _validate_context_marker_sources(
 
         if is_code_requirements(root, attempt, answer):
             return  # the requirements of an import without documents are its cases, not an OpenSpec reading
-    if snapshots:  # a merged marker holds the requirements answer as it was written: its rules may be those of 0.10.1
+    if snapshots and not defect:  # of a defect run the one requirement is that of its description, the documents are there to compare with.  A merged marker holds the
+        # requirements answer as it was written: its rules may be those of 0.10.1
         diagnostics = openspec_diagnostics(dict(value), snapshots, recorded=recorded or bool(batches))
         if diagnostics:
             raise ValueError("CONTEXT_MARKER_OPENSPEC: context-marker OpenSpec reconciliation failed: " + json.dumps(diagnostics, ensure_ascii=False))

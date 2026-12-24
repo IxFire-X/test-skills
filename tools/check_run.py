@@ -130,6 +130,7 @@ def doc_view(root: Path, state: Mapping[str, Any], attempt_id: str) -> dict[str,
 
 def close_doc(root: Path, state: Mapping[str, Any], attempt_id: str) -> tuple[str, str | None]:
     """The page of a check of a document, written as the check is closed; the words the person gets with it and the file of answers beside the document (None: no document can have one)."""
+    from tools.doc_check import OTHERWISE  # as ``doc_view``
     from tools.pause_text import answers_slot  # the file of answers of a pause, the same one: asked only for a check of a document
 
     view, project = doc_view(root, state, attempt_id), project_of(root)
@@ -145,7 +146,7 @@ def close_doc(root: Path, state: Mapping[str, Any], attempt_id: str) -> tuple[st
     reply = "Ответьте здесь — впишу в документ с вашего согласия" + (" или положу в файл ответов рядом, как удобнее." if answers else ".") if view["counted"] else ""
     later = "" if note else (f"Когда понадобятся кейсы, скажите «напиши кейсы по {', '.join(read_run(root)['manifest']['scan_request']['docs'])}»: "
                              "разбирать документ заново не придётся.")
-    otherwise = "Код делает не так, как в документе — эти места на странице сверху." if any("text" in group for group in view["groups"]) else ""
+    otherwise = f"{OTHERWISE} — эти места на странице сверху." if any(group["title"] == OTHERWISE for group in view["groups"]) else ""
     return " ".join(filter(None, [said, view.get("cases", ""), f"Откройте .pilot-runs/{root.name}/{PAGE_FILE}. На ней тексты документа, за пределы компании не отправляйте.",
                                   reply, later, *view["notes"], otherwise, note])), answers
 

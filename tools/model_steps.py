@@ -229,6 +229,8 @@ def _reconcile_requirements_openspec(
     stage_instance_id = str(request["stage_instance_id"])
     if is_code_requirements(root, attempt, value):  # the requirements of an import are its cases, by the CSV bytes
         return
+    if (read_run(root)["manifest"].get("scan_request") or {}).get("defect"):  # its one requirement is that of the description, the documents are there to compare with
+        return
     receipts = _published_context_receipts(state, str(attempt["attempt_id"]), stage_instance_id)
     snapshots = _context_marker_snapshots(project, root, state, attempt, stage_instance_id, request["input_digests"], receipts)
     diagnostics = openspec_diagnostics(dict(value), snapshots) if snapshots else []

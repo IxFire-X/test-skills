@@ -265,6 +265,6 @@ def _by_hand(root: Path) -> bool:
 
 def report_lines(project: Path, root: Path, payload: Mapping[str, Any], digest: str | None) -> list[str]:
     """The lines of the result of a closed defect run for the report, ``ingest``, ``triage`` and ``finish``; only reads."""
-    if _by_hand(root):
+    if not payload.get("failed_methods") and _by_hand(root):  # a test that failed says what it found, whatever else is left to a hand
         return [BY_HAND]
     return verdict_lines(payload, recorded_sides(project, root, digest) if digest else [])

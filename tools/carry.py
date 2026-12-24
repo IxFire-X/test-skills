@@ -28,6 +28,7 @@ from tools.canonical_document import canonical_bytes
 from tools.confined_output import read_confined_bytes
 from tools.digests import json_digest
 from tools.doc_sections import headings, is_answers_file
+from tools.json_cli import stage_refused
 from tools.requirement_lines import document_lines, mark_place, recorded_from_line, requirement_marks, run_documents, run_views
 from tools.schema_validation import schema_diagnostics
 
@@ -1966,15 +1967,16 @@ def paste_checked(root: Path, attempt_id: str, state: Mapping[str, Any], batch_i
 
 def check_needs(root: Path, attempt_id: str, state: Mapping[str, Any], batch_id: str, value: Mapping[str, Any], transport_attempts: Any) -> None:
     """The answer for a mixed batch (the part glued) holds a case of its own for every requirement it must write (``unmet_fresh``: refused on the retry too) and what was
-    named to its generator, or it is refused once (``refuse_unmet``); the one retry the stage has (``--transport-attempts 2``) is not refused for the second: what is still
-    missing is said to the reviewer (``unmet_after``) and in the report, the run goes on."""
+    named to its generator, or it is refused once (``refuse_unmet``); the one retry the stage has (``--transport-attempts 2``, or an answer after any refusal of the stage:
+    ``submit --follow`` names no flag) is not refused for the second: what is still missing is said to the reviewer (``unmet_after``) and in the report, the run goes on."""
     entry = _mixed_entry(root, attempt_id, state, batch_id)
     if entry is None:
         return
     if fresh := unmet_fresh(entry, value):  # no retry mends a set that lacks a requirement: the same rule as the coverage of the batch
         rows = unmet_rows([{"fresh": item} for item in fresh])
         raise refused_with(rows)
-    if transport_attempts != 2 and (unmet := unmet_needs(entry.get("needs", ()), value)):
+    if (transport_attempts != 2 and (unmet := unmet_needs(entry.get("needs", ()), value))
+            and not stage_refused(root, f"tc-generator:{batch_id}", attempt_id, events=state["events"])):
         refuse_unmet(unmet)
 
 
@@ -2543,11 +2545,13 @@ def stale_by_edit(project: Path, root: Path, state: Mapping[str, Any], attempt_i
     from tools.model_inputs import strict_read  # as ``cheap_refusal``
     from tools.model_records import as_recorded  # the documents of the source changed since: its journal is read as it was written
     from tools.orchestrate_test_case_revision import journal_assembly  # the answers of the batches of the source, as ``read_source`` takes them
-    from tools.run_receipts import publication_in, read_attempt_receipt  # the journal takes this module: the receipt of the blocks of the source
+    from tools.run_journal import frozen_baseline  # the journal takes this module: the digest of the documents of a run
+    from tools.run_receipts import publication_in, read_attempt_receipt  # the same: the receipt of the blocks of the source
 
     mine = run_blocks(root, attempt_id, state)
     if mine is None:
         return None
+    documents = frozen_baseline(root, state["attempts"][-1])["requirements"]["digest"]
     for run, source, satt, document, numbers in _accepted_runs(project, root):
         try:
             with as_recorded(run):
@@ -2556,8 +2560,8 @@ def stale_by_edit(project: Path, root: Path, state: Mapping[str, Any], attempt_i
                 held = strict_read(run.name, BLOCKS_KIND, lambda: read_attempt_receipt(source["root"], satt, BLOCKS_KIND, "ARTIFACT_PUBLISHED"))["record"]["blocks"]
                 if {row["path"] for row in held["documents"]} != {row["path"] for row in mine["documents"]}:
                     continue
-                if _standing(held) == _standing(mine):
-                    return None
+                if _standing(held) == _standing(mine) or frozen_baseline(source["root"], source["attempt"])["requirements"]["digest"] == documents:
+                    return None  # the same documents, though the marking of today may cut them otherwise
                 answers = strict_read(run.name, "tc-generator answers", lambda: journal_assembly(source["root"], satt)[2])
                 choice = carry_choice(document, held, requirements, mine, answers, views=(run_views(source["root"]), run_views(root)))
         except (OSError, KeyError, TypeError, ValueError, IndexError, StopIteration):

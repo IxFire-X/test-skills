@@ -11,7 +11,7 @@ import pytest
 
 from tests.helpers import prepare_stage, submit_stage
 from tests.helpers_canon import batch_fragment, self_digest
-from tests.helpers_project import junction
+from tests.helpers_project import junction, write_source
 from tests.helpers_run import api_with_capsys, csv_project, csv_scan, published_plan_of, submit_plan
 from tests.p4_flow import human_run, ingest
 from tests.test_automation_revision_budget import review
@@ -245,6 +245,25 @@ def test_the_documents_of_openspec_give_no_requirements_by_code(tmp_path: Path, 
     code, scan = _scan(project, monkeypatch, docs=["openspec/specs/pay/spec.md"])
 
     assert code == 0 and not model_steps.openspec_marker_by_code(Path(scan["run_root"])), scan
+
+
+@pytest.mark.parametrize("stage", ["context-marker:baseline", "context-marker:requirements"])
+def test_a_defect_beside_openspec_takes_the_one_requirement_of_its_description(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stage: str) -> None:
+    project = _project(tmp_path)
+    write_source(project, "openspec/specs/pay/spec.md", "# pay\n\n## Requirements\n\n### Requirement: Склейка\nThe system SHALL join two strings.\n\n"
+                 "#### Scenario: два значения\n- **WHEN** два значения\n- **THEN** одна строка\n")
+    code, scan = _scan(project, monkeypatch, docs=["openspec/specs/pay/spec.md"])
+    assert code == 0, scan
+    root, attempt_id = Path(scan["run_root"]), scan["attempt_id"]
+    if stage == "context-marker:baseline":
+        _ask_marker(root, attempt_id)
+        _answer_marker(root, attempt_id, _requirements(root, f"{_copy_name(root)}:4"))  # the document is there to compare with, it gives no requirement
+    else:  # the first step of a marking in parts
+        state = derive_state(root)
+        baseline = pilot_state.frozen_baseline(root, state["attempts"][-1])
+        inputs = [baseline["requirements"]["digest"], baseline["inventory_digest"], *(event["artifact_digest"] for event in state["events"] if event["event_type"] == "CONTEXT_SELECTED")]
+        value = {"artifacts": {"analytics_documentation": {"requirements": _requirements(root, f"{_copy_name(root)}:4")}}}
+        model_steps._reconcile_requirements_openspec(project, root, state, state["attempts"][-1], {"stage_instance_id": stage, "input_digests": inputs}, value)
 
 
 def test_a_module_that_runs_no_tests_takes_no_defect(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -620,6 +639,15 @@ def test_the_result_of_a_closed_defect_run_through_ingest_triage_report_and_fini
     said = (root / "report.md").read_text(encoding="utf-8")
     assert "разбор падений винит стенд" in said and "Воспроизведён" not in said
     assert _command("finish", shared)["human_summary"] == judged["human_summary"]
+
+
+def test_a_failed_check_is_said_though_another_check_is_left_to_a_hand(tmp_path: Path) -> None:
+    project, root, shared, printed = _to_materialize(tmp_path, _TEST.format('"a:b"'), manual=True)
+    assert human_run(project, printed).returncode == 1
+
+    ran = _command("ingest", shared, "--module", "python-pytest")
+
+    assert ran["human_summary"].startswith("Воспроизведён:"), ran
 
 
 def test_a_passed_test_with_a_manual_check_is_no_result(tmp_path: Path) -> None:

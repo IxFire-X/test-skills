@@ -655,14 +655,14 @@ def test_a_change_check_leaves_the_choice_of_a_written_file(tmp_path: Path, monk
 
 # --- an edited plain document ------------------------------------------------------------------------------------------------------------
 
-def _document_checked(source: dict, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], lines: list[str]) -> tuple[str, dict]:  # noqa: F811 — the fixture
-    """«проверь документ» on the project of ``source`` after its document says ``lines``; one requirement a line."""
+def _document_checked(source: dict, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], lines: list[str], marked: int | None = None) -> tuple[str, dict]:  # noqa: F811 — the fixture
+    """«проверь документ» on the project of ``source`` after its document says ``lines``; one requirement a line, of the first ``marked`` lines."""
     project = source["project"]
     (project / DOCUMENT).write_text("# Требования\n\n" + "\n".join(lines) + "\n", encoding="utf-8")
     root = _scan(project, monkeypatch, "--check", "doc", "--docs", DOCUMENT)
     assert stage_call(capsys, "prepare", root, "context-marker:baseline")[0] == 0
     rows = [{"source_requirement_id": f"SREQ-{at:04}", "display_order": at, "text": line, "provenance": [f"{DOCUMENT}:{at + 2}"],
-             "digest": "sha256:" + hashlib.sha256(line.encode("utf-8")).hexdigest()} for at, line in enumerate(lines, 1)]
+             "digest": "sha256:" + hashlib.sha256(line.encode("utf-8")).hexdigest()} for at, line in enumerate(lines[:marked], 1)]
     write_slot(root, "context-marker:baseline", marker_answer(["src — наблюдение"], [], requirements=rows))
     code, told = stage_call(capsys, "submit", root, "context-marker:baseline")
     assert code == 0, told
@@ -675,8 +675,14 @@ def test_an_edited_document_names_the_cases_it_leaves_stale(source: dict, monkey
     said, page = _document_checked(source, monkeypatch, capsys, _lines(2))
     assert "Устареют кейсы после правки: ТК-2 (1 из 3)." in said, said
     assert source["run_root"].name[:8] in _groups(page)["Устареют кейсы"]["text"], page["groups"]
+    assert "Код делает не так" not in said  # the text of the group is of the cases: the code was found to differ in nothing
 
 
 def test_a_document_not_edited_names_no_stale_cases(source: dict, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:  # noqa: F811 — the fixture
     said, page = _document_checked(source, monkeypatch, capsys, _lines())
     assert "Устареют" not in said and "Устареют кейсы" not in _groups(page), said
+
+
+def test_the_same_document_marked_otherwise_is_no_edit(source: dict, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:  # noqa: F811 — the fixture
+    said, _page = _document_checked(source, monkeypatch, capsys, _lines(), marked=2)
+    assert "Устареют" not in said, said
