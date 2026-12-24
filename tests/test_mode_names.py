@@ -115,7 +115,7 @@ def test_the_guides_never_say_an_old_name() -> None:
     internal = {"CONTRACTS.md", "PIPELINE.md", "pipeline-file-guide-ru.md"}  # of the files of a run and of the contract, which keep the names
     guides = [*ROOT.glob("*.md"), *(ROOT / "docs").glob("*.md"), *(ROOT / "skills" / "orchestrate").rglob("*.md")]
     said = [(path.name, line) for path in guides if path.name not in internal for line in path.read_text(encoding="utf-8").splitlines()
-            if OLD.search(line.replace("mode-b.md", "").replace("MODE-B.md", "MODE-B"))]
+            if OLD.search(line.replace("mode-b.md", "")) and "policy_profile: " not in line]  # the values of the JSON the agent reads keep the names
     assert said == []
 
 

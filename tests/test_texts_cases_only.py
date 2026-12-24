@@ -25,7 +25,7 @@ OLD_SKILL_BYTES = 61838  # skills/orchestrate/SKILL.md before PT: the agent at w
 # V4b: the same bytes of SKILL.md and README.md are in the delivery of mode B, so the one sentence about mode B is true in both: it names
 # the profile that `doctor` reports and, once, the file of mode B (the one exception to "the delivery names no file it does not carry").
 ALLOWED = (
-    "autotests (profile `cases-and-autotests`) are in the delivery `cases-and-autotests` (`doctor` names it): run them by `references/mode-b.md`; `cases-only` has none.",
+    "autotests (`cases-and-autotests`) are in the delivery of that name (`doctor` names it): run them by `references/mode-b.md`; `cases-only` has none.",
     "Режим «Кейсы и автотесты» входит в поставку `cases-and-autotests`; в поставку `cases-only` он не входит. Поставку называет `doctor`.",
     # V8-W3: HOW-TO-USE.md is the same in both deliveries; this is the one place that names the file of mode B, true with and without it
     "Если в папке пакета есть файл `HOW-TO-USE-AUTOTESTS.md`, в вашей поставке есть и режим «Кейсы и автотесты»: начните с этого файла; если файла нет, поставка — только для кейсов.",
@@ -76,7 +76,7 @@ def test_the_one_sentence_about_mode_b_is_in_the_skill_and_the_readme() -> None:
     assert " ".join(ALLOWED[0].split()) in " ".join(texts["skills/orchestrate/SKILL.md"].split())
     assert " ".join(ALLOWED[1].split()) in " ".join(texts["README.md"].split())
     flat = " ".join(texts["skills/orchestrate/SKILL.md"].split())
-    assert flat.count("mode-b") == 2 and flat.replace(" ".join(ALLOWED[0].split()), "").count("mode-b") == 0, "the delivery names no other file it does not carry"
+    assert flat.count("mode-b") == 1 and flat.replace(" ".join(ALLOWED[0].split()), "").count("mode-b") == 0, "the delivery names no other file it does not carry"
 
 
 def test_the_sentences_approved_on_27_11_stand_in_their_files() -> None:  # an exception of ALLOWED does not outlive its text

@@ -465,7 +465,7 @@ def test_the_mode_b_profile_has_the_files_of_mode_b_and_no_tool_of_development()
 def test_a_mode_b_copy_is_recognised_whole_and_passes_the_three_checks(tmp_path: Path) -> None:
     pack = copy_profile(tmp_path / "pack", "mode-b")
     report = _doctor(pack)
-    assert report["status"] == "PASS" and report["profile"] == "mode-b" and report["integrity"] == {"valid": True, "missing": []}, report
+    assert report["status"] == "PASS" and report["profile"] == "cases-and-autotests" and report["integrity"] == {"valid": True, "missing": []}, report
     assert "languages" in report  # a pack that can run projects says what it can run
     for module, arguments in (("tools.contract_check", ("--full",)), ("tools.render_contract_docs", ("--check",)), ("tools.release_manifest", ("--check",))):
         done = _cli(module, "--root", str(pack), *arguments)

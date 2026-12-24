@@ -12,7 +12,7 @@ from pathlib import Path, PureWindowsPath
 from typing import Any, Iterable, Mapping
 
 from tools.digests import digest_bytes as _digest
-from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT, profile_named, profile_word
+from tools.names import PROFILE_CASES_ONLY, profile_named, profile_word
 
 if __package__:
     from .confined_output import ConfinedOutputTarget, OutputConfinementError, acquire_confined_output, atomic_write_confined_bytes_in_project, create_confined_bytes_exclusive, is_reparse as _is_reparse, read_confined_bytes
