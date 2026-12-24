@@ -831,7 +831,9 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
     reuse = request.get("reuse")
     if isinstance(reuse, Mapping):  # the answer is the source run's, read from it — the slot is not looked at
         try:
-            source = pilot_state.read_model_stage_artifact(project / ".pilot-runs" / output_guard.run_name(reuse["run_id"]), reuse["attempt_id"], stage, reuse["response_digest"])
+            origin = project / ".pilot-runs" / output_guard.run_name(reuse["run_id"])
+            with pilot_state.as_recorded(origin) if stage.startswith("context-marker:") else contextlib.nullcontext():  # the projects of the two runs were compared by ``check_reuse``
+                source = pilot_state.read_model_stage_artifact(origin, reuse["attempt_id"], stage, reuse["response_digest"])
         except (ValueError, OSError) as error:
             raise _stuck(stage, reuse["run_id"], str(error)) from error
         pilot_state.publish_model_stage_artifact(root, attempt_id, stage, source["artifact"],

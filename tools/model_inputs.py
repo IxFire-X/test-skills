@@ -46,6 +46,7 @@ from tools.pilot_state import (  # the names of the journal these bodies read (�
 )
 from tools.model_records import (  # the names of the records of a step these bodies read (П1 of the cut of v0.8)
     ContextDrifted,
+    as_recorded,
     context_selection_target as _context_selection_target,
     model_stage_artifact_bytes as _model_stage_artifact_bytes,
     model_stage_artifact_digest as _model_stage_artifact_digest,
@@ -994,7 +995,8 @@ def _checked_source(project: Path, root: Path, state: Mapping[str, Any], attempt
     refused = refused or _other_pack(source, stage, pack)  # any change of the package cancels the reuse: coarse, but one fingerprint and no second mechanism
     refused = refused or _outcome_refusal(source, family)  # the last of the cheap ones: it builds the candidate of the source
     if refused is None and family == "marker" and stage in source["stages"]:  # its own answer, strictly: the marker of a source whose later answers are damaged is still taken
-        _strict(run_id, f"model-stage-artifacts ({stage})", lambda: _read_model_stage_artifact_with_state(project, source["root"], source["state"], str(source["attempt"]["attempt_id"]), stage, source["stages"][stage][1]))
+        with as_recorded(source["root"]):  # the projects of the two runs were compared above, but for the template of Zephyr
+            _strict(run_id, f"model-stage-artifacts ({stage})", lambda: _read_model_stage_artifact_with_state(project, source["root"], source["state"], str(source["attempt"]["attempt_id"]), stage, source["stages"][stage][1]))
     elif refused is None and family != "marker":
         source = _run_source(project, run_id)  # the whole journal and every answer, strictly — after the refusals that need none
         refused = _other_pack(source, stage, pack)
