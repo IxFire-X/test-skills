@@ -101,7 +101,7 @@ def test_prepare_publishes_the_request_and_the_view_of_the_rejected_case(tmp_pat
     value = json.loads(view.read_text(encoding="utf-8"))
     one = _ids(run)[0]
     assert [case["case_id"] for case in value["cases"]] == [one["case_id"]] and value["findings"][one["case_id"]][0]["message"] == "Нет проверки состояния."
-    assert _status(root)["next"] == {"verb": "submit", "stage": STAGE}
+    assert _status(root)["next"] == {"verb": "prepare", "stage": STAGE}
     listed = json.loads(Path(out["result"]["read"]["list_path"]).read_text(encoding="utf-8"))["files"]
     assert [row["basis"] for row in listed if row["path"].endswith("rework.md")] == ["роль доработки"] and any(row["path"].endswith(".rework-view.json") for row in listed)
 

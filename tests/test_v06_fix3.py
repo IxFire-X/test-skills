@@ -81,7 +81,7 @@ def test_status_names_the_batch_when_a_view_of_its_inputs_is_gone(tmp_path: Path
     found = step_size.stage_inputs(run["run_root"], _batch_stage(run), write_views=False)
     next(Path(row["path"]) for row in found["files"] if row.get("basis") == step_size.PLAN_VIEW).unlink()  # a view the prepare wrote
     status = _status(cases_only_pack, run)
-    assert (status["waiting_for"], status["next"]) == ("model", {"verb": "submit", "stage": _batch_stage(run)}), status
+    assert (status["waiting_for"], status["next"]) == ("model", {"verb": "prepare", "stage": _batch_stage(run)}), status
 
 
 # ---- 4: finish decides the way of the refusal by the journal, not by a file ----------------------------------------------------------------

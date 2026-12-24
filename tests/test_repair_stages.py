@@ -659,7 +659,7 @@ def test_after_the_prepare_of_the_repairer_the_person_has_said_yes_and_status_wa
 
     status = durable_status(run_root)
 
-    assert status["next"]["verb"] == "submit" and status["waiting_for"] == "model"
+    assert status["next"]["verb"] == "prepare" and status["waiting_for"] == "model"
 
 
 def test_a_refused_answer_of_the_repairer_does_not_send_the_agent_back_to_the_person(offered) -> None:

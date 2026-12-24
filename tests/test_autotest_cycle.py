@@ -45,7 +45,7 @@ def test_prepare_publishes_the_request_and_names_the_slot_the_view_and_the_budge
     result = out["result"]
     assert code == 0 and result["answer_slot"] == str(stage_steps.slot(run["root"], GENERATOR)) and result["budget"]["fits"]
     assert result["read"]["by_basis"].get("вид") == 1 and _events(run["root"])[-1] == f"MODEL_REQUESTED:{GENERATOR}"
-    assert next_of(run) == ("automation", "submit", GENERATOR) and _status(run["root"])["waiting_for"] == "model"
+    assert next_of(run) == ("automation", "prepare", GENERATOR) and _status(run["root"])["waiting_for"] == "model"
 
 
 def test_a_repeated_prepare_of_the_generator_writes_nothing(tmp_path: Path) -> None:

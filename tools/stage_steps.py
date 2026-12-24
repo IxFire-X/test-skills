@@ -984,7 +984,7 @@ def stage_status(root: Path, family: str) -> dict[str, Any]:
     if ready:  # each part of the list whose answer was refused says so: its command carries the retry
         ready = [{**row, **({"answer_refused": True} if row["verb"] == "submit" and _answer_refused(root, state, attempt_id, row["stage"]) else {})} for row in ready]
     read: dict[str, Any] = {}
-    if model and not refused and not slot(root, step["stage"]).is_file():  # a new session holds no list of files: only ``prepare`` gives it
+    if model and not refused and not slot(root, step["stage"]).is_file() and not _events(state, attempt_id, step["stage"], "MODEL_RESPONSE_RECEIVED"):  # a recorded answer stands without the slot: ``submit`` finishes it  # a new session holds no list of files: only ``prepare`` gives it
         if reviewer_stage(step["stage"]):  # its ``prepare`` takes the labels of the reviewer's session, which no command of the code writes: the files of the role stand here
             read = {"read": {"role_files": [str(path) for path in step_size.role_files(step["stage"].split(":", 1)[0], step_size.step_modes(root, step["stage"], attempt_id, state))]}}
         elif not ready:  # parts at once: a part with a request is in flight, and the subagent it is given to anew calls ``prepare`` itself
