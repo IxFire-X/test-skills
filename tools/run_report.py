@@ -2821,7 +2821,7 @@ def _page_lines(report: Mapping[str, Any]) -> list[str]:
 
 
 ORDER_NUMBERS = "Номера «№» здесь — счёт пакета по порядку, а не номера пунктов документа."
-ANSWERS_ANEW = "Ответ вписывайте в документ, в строку требования: из-за файла ответов otvety.md все кейсы пишутся заново."
+ANSWERS_ANEW = "Отвечайте прямо в документе, в строке требования. Файл ответов otvety.md тоже подойдёт, но тогда все кейсы напишутся заново."
 
 
 def rewrite_words(verbatim: int, total: int) -> str | None:
@@ -3154,8 +3154,8 @@ def _outputs(project: Path, run_id: str) -> tuple[dict[str, bytes], str | None, 
     title = "# Вопросы аналитику\n\n"
     if (report.get("acceptance") or {}).get("outcome") in ("ACCEPTED_WHOLE", "PARTIAL") and questions.startswith(title):  # a set of cases stands: an answer has a price
         retold = report.get("paraphrase")
-        price = [ANSWERS_ANEW, *([line] if retold and (line := rewrite_words(retold["verbatim"], retold["total"])) else [])]
-        questions = title + " ".join(price) + "\n\n" + questions[len(title):]
+        price = retold and rewrite_words(retold["verbatim"], retold["total"]) or ANSWERS_ANEW  # one of the two: together they argue
+        questions = title + price + "\n\n" + questions[len(title):]
     if said and not facts.get("said"):
         questions = pult.say_ids(questions, said, kinds=("TC-",), place=False)
     if page.get("asked") and questions == NO_QUESTIONS:  # the questions of a check stand on its page: the file does not say there are none
