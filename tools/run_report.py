@@ -1363,8 +1363,9 @@ def _zephyr_import(root: Path) -> Any:
             return None
         from tools.zephyr_template_export import read_template
 
-        header, added = read_template(project_of(root), shown["template_path"]).header, shown["columns_added"]
-        return {**shown, "columns_added": [column for column in added if column in header] if isinstance(added, list) else [],  # only names the checked template has
+        read, added = read_template(project_of(root), shown["template_path"]), shown["columns_added"]
+        header = read.header
+        return {**shown, "template_path": read.path, "columns_added": [column for column in added if column in header] if isinstance(added, list) else [],  # only names the checked template has
                 "rows": _count(shown["rows"]), "basis": ZEPHYR_BASIS,
                 **({"columns_added_other": other} if type(other := record.get("columns_added_other")) is int and other >= 0 else {})}  # the columns the export did not name: a number only
     except (OSError, ValueError, KeyError, TypeError):

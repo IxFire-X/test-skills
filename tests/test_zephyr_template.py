@@ -412,3 +412,20 @@ def test_the_template_has_the_path_of_the_inventory_however_the_key_writes_it(tm
 
     _template_in(tmp_path)
     assert read_template(tmp_path, key).path == "zephyr/stubs.csv"
+
+
+@pytest.mark.parametrize("key", ["./zephyr/stubs.csv", pytest.param("Zephyr/STUBS.csv", marks=pytest.mark.skipif(os.name != "nt", reason="the letters of a path are told apart here"))])
+def test_a_file_built_by_the_template_is_the_one_to_load_however_the_key_writes_the_path(tmp_path: Path, capsys: pytest.CaptureFixture[str], key: str) -> None:
+    """The record held the path of the inventory and was compared with the key as it is written: a right file was «не грузите его» for ever."""
+    from tools.zephyr_template_export import export_import_csv, zephyr_file
+
+    project, run_root, bundle_csv = _cases_only_run(tmp_path, capsys)
+    settings = json.loads((project / ".skillsrc").read_text(encoding="utf-8"))
+    settings["projection"]["zephyr"]["template"] = key
+    (project / ".skillsrc").write_text(json.dumps(settings), encoding="utf-8")
+    export_import_csv(project, run_root.name, bundle_csv)
+    state = zephyr_file(project, run_root, bundle_csv)
+    assert (state["state"], state["template"]) == ("built", "zephyr/stubs.csv")
+    record = json.loads((run_root / "zephyr-import.json").read_text(encoding="utf-8"))
+    (run_root / "zephyr-import.json").write_text(json.dumps({**record, "template_path": key}), encoding="utf-8")  # as 0.10.1 wrote it
+    assert zephyr_file(project, run_root, bundle_csv)["state"] == "built"

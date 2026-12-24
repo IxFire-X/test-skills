@@ -78,20 +78,27 @@ class Template:
     values: dict[str, str] = field(default_factory=dict)
 
 
+def _listed_path(project: Path, relative: str) -> str:
+    """The path of the template as the inventory has it, however it is written («./», another case of the letters on Windows); ValueError where it leads out of the project or through a link."""
+    candidate = project / relative
+    parts = candidate.relative_to(project).parts if not Path(relative).is_absolute() else ()
+    if not parts or ".." in parts:
+        raise ValueError
+    current = project
+    for part in parts:
+        current = current / part
+        if is_reparse(current):  # a junction too: ``os.path.isjunction`` is of Python 3.12
+            raise ValueError
+    return candidate.resolve().relative_to(project).as_posix()
+
+
 def read_template(project: Path, relative: str) -> Template:
     """Read the template inside the project, through no link or junction, and take the first filled stub row.  Its ``path`` is the one the inventory has, however the key writes it («./»,
     another case of the letters on Windows): the carry tells by it that nothing but the template was set."""
     project = Path(project).resolve()
     candidate = project / relative
     try:
-        parts = candidate.relative_to(project).parts if not Path(relative).is_absolute() else ()
-        if not parts or ".." in parts:
-            raise ValueError
-        current = project
-        for part in parts:
-            current = current / part
-            if is_reparse(current):  # a junction too: ``os.path.isjunction`` is of Python 3.12
-                raise ValueError
+        listed = _listed_path(project, relative)
     except ValueError:
         raise ZephyrTemplateError("ZEPHYR_TEMPLATE_OUTSIDE", relative) from None
     if not candidate.is_file():
@@ -124,7 +131,7 @@ def read_template(project: Path, relative: str) -> Template:
 
     values = {hide_text(column): hide_text(stub[index] if index < len(stub) else "") for index, column in enumerate(header)
               if column not in _HEADERS or column in _CUSTOM_KEYS}
-    return Template(candidate.resolve().relative_to(project).as_posix(), "sha256:" + hashlib.sha256(raw).hexdigest(), delimiter, [hide_text(column) for column in header], values)
+    return Template(listed, "sha256:" + hashlib.sha256(raw).hexdigest(), delimiter, [hide_text(column) for column in header], values)
 
 
 def _in_form(sample: str, word: str) -> str:
@@ -222,7 +229,12 @@ def _template_setting(project: Path) -> str | None:
     from tools.skillsrc_manifest import load_skillsrc
 
     value = ((load_skillsrc(path).get("projection") or {}).get("zephyr") or {}).get("template")
-    return value if isinstance(value, str) and value else None
+    if not isinstance(value, str) or not value:
+        return None
+    try:  # the one form the record of an export and the words to the person hold
+        return _listed_path(Path(project).resolve(), value)
+    except (OSError, ValueError):  # a path the reader of the template refuses: as it is written, for the reader to name
+        return value
 
 
 template_setting = _template_setting  # the setting as the assembly of the sections reads it

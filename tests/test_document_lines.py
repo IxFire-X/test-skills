@@ -203,3 +203,9 @@ def test_an_answer_the_marking_gave_to_another_requirement_is_said_not_lost() ->
     texts = {"docs/a.md": _text(" "), "docs/otvety.md": "Ответ к FR-2 (docs/a.md, строка 6): 14 дней.\n"}
     assert scope_pause.unheard_answers(rows, texts) == {"SREQ-0002": ("docs/otvety.md", 1, scope_pause.NOT_TAKEN, "")}
     assert set(scope_pause.unset_marks(rows, texts)) == {"SREQ-0002"}
+
+
+def test_the_head_of_an_answer_quotes_no_line_that_looks_like_a_secret() -> None:
+    from tools.pause_text import answer_head
+
+    assert answer_head("docs/a.md", 3, "R05. password=Qwerty123! — TBD.") == "Ответ (docs/a.md, строка 3): "
