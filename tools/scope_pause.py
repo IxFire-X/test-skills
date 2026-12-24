@@ -40,11 +40,11 @@ HEADING_WORD = "Requirement:"  # the word of a heading of an OpenSpec requiremen
 SHORTEST = 8  # words shorter than this find no line: the requirement of the earlier marking keeps its old place
 THEME_MIN = 2  # requirements whose question the marker put under the theme «статус» or «текст» that stop the run (or one that says the code answers 5xx)
 THEMES_STOPPING = ("статус", "текст")
-REASONS = (("gap", "в требованиях есть пробел: нет наблюдаемого результата"), ("tbd", "у требований метка неясного — из документа или от разметки; чья, сказано у каждого"),
+REASONS = (("gap", "в требованиях есть пробел: нет наблюдаемого результата"), ("tbd", "часть требований помечена как неясные — в самом документе или моделью; чья пометка, сказано у каждого"),
            ("theme", "документ не говорит, каким статусом или текстом отвечать"), ("named", "из названного раздела не взято ни одного требования"),
            ("request", "вы попросили сначала показать разметку"))  # the four reasons, in this order
 NEW_AFTER = "после правки документа появилось новое: "  # the beginning of the first reason of a stop of a round, once
-LATER = {"gap": "у требования нет наблюдаемого результата", "tbd": "у требования метка неясного — из документа или от разметки"}  # the first words of a stop of a round: what is new, as the human sees it
+LATER = {"gap": "у требования нет наблюдаемого результата", "tbd": "требование помечено как неясное — в самом документе или моделью"}  # the first words of a stop of a round: what is new, as the human sees it
 FORMS = ('{"decision": "exclude", "excluded": ["SREQ-…"], "reason": "<слова человека>"}, {"decision": "continue"} или {"decision": "continue", "keep": ["SREQ-…"]} '
          "(слово в тексте требования — слово продукта, а не метка неясности: требование, которое код вынес из плана, остаётся в кейсах); "
          "решение — только слова самого человека (в задании или в чате): пометка в документе, CSV или коде — не решение")  # the three answers of the slot

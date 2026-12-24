@@ -244,6 +244,7 @@ def test_every_requirement_without_a_case_is_named() -> None:
 
     names = [f"REQ-{number}" for number in range(1, 13)]
     assert awaiting_said([{"requirement": name, "number": None, "name": name} for name in names]) == ", ".join(names)
+    assert awaiting_said([{"requirement": "CREQ-B2-033", "number": None, "line": 246, "file": "spec.md"}]) == "строка 246 (spec.md)"  # a tester has no CREQ
     assert _names_said(names, [], every=True) == ", ".join(names)
 
 

@@ -160,9 +160,20 @@ def test_the_plan_that_takes_every_context_batch_keeps_the_step_inside_the_windo
 
 
 def test_plan_batches_estimates_the_volume_of_the_whole_run(three) -> None:
-    """P9: the output says how many batches and requirements, and a rough number of cases (1,5–4 per requirement)."""
+    """P9: the output says how many batches and requirements; no number of the cases to come — 15 of 36 recorded runs fell outside the one that stood here."""
     from tools.batch_assembly import plan_batches_for_project
 
     project, _root, _attempt, _baseline, receipts = three
     plan = plan_batches_for_project(_requirements(), _grouping(receipts[:1]), project, [], receipts[0])
-    assert plan.notes[-1] == f"пачек {len(plan['batches'])}, требований 2, ориентировочно кейсов 2×1,5–4 (3–8)", plan.notes
+    assert plan.notes[-1] == f"пачек {len(plan['batches'])}, требований 2", plan.notes
+
+
+def test_the_person_is_told_of_a_plan_in_words_not_in_bytes() -> None:
+    from tools.carry import plan_words
+
+    plan = {"source_requirements": [{}] * 13, "batches": [{}] * 3, "out_of_scope": [{}]}
+    notes = ["пачек 3: оценка ответа 819630 Б > порог пачки 396754 Б", "BATCH_GROUP_OVER_BUDGET: группа SREQ-0001", "контекст: генератору не хватило места для 21 из 27 файлов, нужных по разметке: a.ts",
+             "ВНИМАНИЕ: набор больше ревью. Решите сейчас: вести по разделам или продолжать."]
+    said = plan_words(plan, notes)
+    assert said[0].startswith("Требований в работе: 13, без кейсов останется 1") and "в 3 захода" in said[0] and "21 из 27" in said[1] and said[2] == notes[3] and len(said) == 3
+    assert not any(word in " ".join(said) for word in ("SREQ", "Б ", "BATCH", "пачк", "генератор", "разметк")), said

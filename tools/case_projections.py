@@ -759,10 +759,11 @@ def _cut(said: str) -> str:
 
 
 def _how(capability: Mapping[str, Any]) -> str:
-    """The words of one project action for a tester; nothing where its provenance only points at the code."""
+    """The words of one project action for a tester: the first entry of its provenance that says something — the recipe; the entries after it tell a machine how the results are
+    read.  Nothing where the provenance only points at the code."""
     from tools.cases_import import hide_text  # the module reads the CSV this one writes: an import at the top would be a cycle
 
-    said = "; ".join(filter(None, (_without_code_refs(" ".join(visible(item).split())) for item in capability["provenance"])))
+    said = next(filter(None, (_without_code_refs(" ".join(visible(item).split())) for item in capability["provenance"])), "")
     if not said:
         return ""
     said = hide_text(said)  # a password alone is hidden, the words around it stay; before the cut: no half of it is left

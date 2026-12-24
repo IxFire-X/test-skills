@@ -24,7 +24,7 @@ def test_the_words_of_each_reason_are_its_own() -> None:
     assert all(code == "gap" or "нет видимого результата" not in said for code, said in words.items())
 
 
-@pytest.mark.parametrize(("cause", "named"), [("tbd", "метка неясного"), ("theme", "статусом или текстом"), ("named", "названного раздела"), ("request", "показать разметку")])
+@pytest.mark.parametrize(("cause", "named"), [("tbd", "помечена как неясные"), ("theme", "статусом или текстом"), ("named", "названного раздела"), ("request", "показать разметку")])
 def test_the_words_name_the_reason(cause: str, named: str) -> None:
     assert named in _human(cause) and "Скажите агенту" in _human(cause)
 

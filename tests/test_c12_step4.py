@@ -16,7 +16,7 @@ from tools import pause_text, scope_pause
 
 NEW_AFTER = "после правки документа появилось новое: "  # the reason of a stop of a round: said as the human sees it, not as the marking; the beginning stands once
 GAP_LATER = NEW_AFTER + "у требования нет наблюдаемого результата"
-TBD_TAIL = "у требования метка неясного — из документа или от разметки"
+TBD_TAIL = "требование помечено как неясное — в самом документе или моделью"
 TBD_LATER = NEW_AFTER + TBD_TAIL
 
 

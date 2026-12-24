@@ -1407,6 +1407,9 @@ def publish_plan(run_root: Path, attempt_id: str, answer: Any, dry_run: bool = F
         size = large_document(project, texts, named, automation, sum(len(labels) for labels in found_labels.values()), openspec, language, lines)
     shown = {"plan": plan_view(item_plan), "header": {"digest": header_digest},
              "notes": [*plan.notes, *([f"ВНИМАНИЕ: {bloat}"] if bloat else []), *([f"ВНИМАНИЕ: {say(size[1], size[2])}"] if size else [])]}  # a warning, never a stop: the plan goes on
+    from tools.carry import plan_words  # up the layers, as the carry of a plan is
+
+    shown["for_human"] = plan_words(plan, shown["notes"])
     if dry_run:
         return shown
     if carried: carried.record(item_plan)  # noqa: E701 — what the plan carries (``tools.carry.Carrying``), written before the header and the plan

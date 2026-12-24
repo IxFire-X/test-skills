@@ -2660,8 +2660,23 @@ def batch_row(ordinal: int, namespace: str, owned: Sequence[str], header_digest:
 def volume_note(plan: Mapping[str, Any]) -> str:
     """The volume of the run, so that the person sees at once how long it will take (the last note of every plan)."""
     counted = len(plan["source_requirements"])  # the excluded requirements get no cases
-    return (f"пачек {len(plan['batches'])}, требований {counted}" + (f" (вне охвата {len(plan['out_of_scope'])})" if plan.get("out_of_scope") else "")
-            + f", ориентировочно кейсов {counted}×1,5–4 ({-(-counted * 3 // 2)}–{counted * 4})")
+    return f"пачек {len(plan['batches'])}, требований {counted}" + (f" (вне охвата {len(plan['out_of_scope'])})" if plan.get("out_of_scope") else "")
+
+
+_FOR_THE_PERSON = ("ВНИМАНИЕ: ", "Кейсов переносится: ", "Дополняется набор ")  # the notes of a plan written in the words of a person; the rest is measured in bytes, for the log
+_MISSED = re.compile(r"контекст: генератору не хватило места для (\d+) из (\d+) файлов")
+
+
+def plan_words(plan: Mapping[str, Any], notes: Sequence[str]) -> list[str]:
+    """What the person is told of a plan: how much is written and in how many goes, what of the code is not read whole, and the notes that ask or warn.  No number of the cases to
+    come: of 36 recorded runs 15 fell outside the estimate that stood here, up to 19 cases for a requirement."""
+    counted, left, goes = len(plan["source_requirements"]), len(plan.get("out_of_scope") or ()), len(plan["batches"])
+    said = f"Требований в работе: {counted}" + (f", без кейсов останется {left}: по ним нужен ответ, или вы их исключили" if left else "") + "."
+    if goes > 1:
+        said += f" Набор большой, кейсы напишу в {goes} {'захода' if goes < 5 else 'заходов'}."
+    missed = next((found for note in notes if (found := _MISSED.match(note))), None)
+    return [said, *([f"Код поместился не весь: {missed.group(1)} из {missed.group(2)} нужных файлов. По ним кейсы опираются на заметки первого чтения."] if missed else []),
+            *(note for note in notes if note.startswith(_FOR_THE_PERSON))]
 
 
 def carry_left(choice: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -2815,7 +2830,7 @@ def plan_complement(run_root: Path, attempt_id: str) -> dict[str, Any]:
         publish_bound(root, attempt_id, CARRIED_KIND, {"carried": carried_value(found, plan, rows)})
 
     shown = model_inputs.publish_plan(root, attempt_id, {"subject": header["metadata"]["subject"]["name"]}, carried=Carrying(_plan_builder(found, rows), record))
-    return {"answered": True, "model_call": False, "reused_from": run_id, **{key: shown[key] for key in ("plan", "notes", "context") if key in shown}}
+    return {"answered": True, "model_call": False, "reused_from": run_id, **{key: shown[key] for key in ("plan", "notes", "for_human", "context") if key in shown}}
 
 
 def plan_from(run_root: Path, attempt_id: str, run_id: str) -> dict[str, Any]:
@@ -2846,5 +2861,5 @@ def plan_from(run_root: Path, attempt_id: str, run_id: str) -> dict[str, Any]:
 
     shown = model_inputs.publish_plan(root, attempt_id, {"subject": header["metadata"]["subject"]["name"]}, carried=Carrying(_plan_builder(found, rows), record),
                                       header_date=None if found["choice"]["affected"] else header["metadata"]["date"])  # nothing written anew: the document of the source, its date too
-    return {"answered": True, "model_call": False, "reused_from": run_id, **{key: shown[key] for key in ("plan", "notes", "context") if key in shown},
+    return {"answered": True, "model_call": False, "reused_from": run_id, **{key: shown[key] for key in ("plan", "notes", "for_human", "context") if key in shown},
             "carry": {"carried": True, **({"left": left} if (left := carry_left(found["choice"])) else {})}}

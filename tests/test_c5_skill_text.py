@@ -30,7 +30,7 @@ def test_the_advice_of_a_new_session_is_passed_not_summed() -> None:
 
 
 def test_the_question_of_the_plan_is_waited_for() -> None:
-    assert ("Show the human `notes` and `context` of the output as is; a note with «Решите сейчас» is a question — wait for the answer "
+    assert ("Show the human `for_human` of the output as is (`notes` and `context` are for the log: do not retell them); a line with «Решите сейчас» is a question — wait for the answer "
             "(by sections or go on) before the next step.") in _text()
 
 

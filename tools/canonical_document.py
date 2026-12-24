@@ -520,16 +520,26 @@ def section_number(text: Any) -> str | None:
     return found.group(1) if found else None
 
 
+_PLACE = re.compile(r"(.+?):(\d+)")  # «path:line», the first words of a provenance
+
+
 def awaiting_rows(document: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """The requirements of a document without a case that wait for the analyst's answer: each by its id, by the source requirement it comes from and by its number there."""
+    """The requirements of a document without a case that wait for the analyst's answer: each by its id, by the source requirement it comes from and by its number there —
+    where the document numbers nothing, by its line."""
     texts = {row["source_requirement_id"]: row["text"] for row in document.get("source_requirements") or []}
     owner = {requirement_id: mapping["source_requirement_id"] for mapping in document.get("source_to_canonical_mappings") or [] for requirement_id in mapping["canonical_requirement_ids"]}
-    return [{"requirement": item, "source": owner.get(item), "number": section_number(texts.get(owner.get(item), ""))} for item in document.get(WITHOUT_CASE) or []]
+    lines = {row["requirement_id"]: next((found for item in row.get("provenance") or () if (found := _PLACE.match(str(item)))), None) for row in document.get("requirements") or [] if "requirement_id" in row}
+
+    def row(item: str) -> dict[str, Any]:
+        number, line = section_number(texts.get(owner.get(item), "")), lines.get(item)
+        return {"requirement": item, "source": owner.get(item), "number": number, **({"line": int(line.group(2)), "file": line.group(1).rsplit("/", 1)[-1]} if number is None and line else {})}
+
+    return [row(item) for item in document.get(WITHOUT_CASE) or []]
 
 
 def awaiting_said(rows: Sequence[Mapping[str, Any]]) -> str:
-    """The requirements of ``awaiting_rows`` as a person reads them: «п. 4.3» where the document numbers them, else the id; every one of them by its name."""
-    return ", ".join(dict.fromkeys(f"п. {row['number']}" if row.get("number") else str(row["requirement"]) for row in rows))
+    """The requirements of ``awaiting_rows`` as a person reads them: «п. 4.3» where the document numbers them, else the line it stands on, else the id; every one of them by its name."""
+    return ", ".join(dict.fromkeys(f"п. {row['number']}" if row.get("number") else f"строка {row['line']} ({row['file']})" if row.get("line") else str(row["requirement"]) for row in rows))
 
 
 DISPUTE_WORDS = 300  # the length of the words of a reviewer beside one requirement

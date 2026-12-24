@@ -199,6 +199,14 @@ def _counting(action_text: str) -> dict[str, Any]:
     return document
 
 
+def test_only_the_recipe_is_shown_not_how_a_machine_reads_the_results() -> None:
+    """A live run of 24.12: the second entry spoke of exit_code, stdout and `project_files`, and the tester asked what to do with it."""
+    from tools.case_projections import _how
+
+    said = _how({"provenance": ["src/archive.ts:10-20", "Создать пустую папку и выполнить в ней команду archive.", "Результаты: exit_code и output (stdout и stderr); archive_created — есть ли каталог."]})
+    assert said == "Создать пустую папку и выполнить в ней команду archive"
+
+
 def test_a_step_whose_words_name_no_request_says_how() -> None:
     document = _counting("Подсчитать записи")
     how = "Как выполнить: count: подсчёт в хранилище."
