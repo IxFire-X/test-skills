@@ -619,8 +619,10 @@ def _leaves_at(value: Any, depth: int, way: tuple[Any, ...] = ()) -> dict[tuple[
 def _held(key: str, value: Any, words: str, keys: tuple[str, ...], depth: int, at: tuple[Any, ...] = (), told: frozenset[tuple[Any, ...]] = frozenset()) -> list[list[_Piece]]:
     """The values of a literal under *key* that *words* do not say, a part each; a list of values is one part, a list of objects a group per item, led by what names it.
     Two items of a list that would read alike show the values they differ in, said or not (*told*: the ways, from the literal, *at* this one); two that are alike are one, counted."""
-    if key in _SERVICE_NAMES or value is None or value == "":
+    if key in _SERVICE_NAMES or value is None:
         return []
+    if value in ("", [], {}):  # an empty value is sent too: a field left out is another request; the words of the case may name it («пустой tagList»)
+        return [] if key.lower() in words else [[(f"{_one_line(key)}: {json.dumps(value)}", 1, 0)]]
     way = keys if keys[-1:] == (key,) else (*keys, key)
     if not isinstance(value, (dict, list)):
         said = " ".join(_scalar(value).split()).lower()
@@ -766,9 +768,12 @@ def _how(capability: Mapping[str, Any]) -> str:
 
 
 def _how_line(head: str, items: list[str]) -> str:
-    """One line of the actions that fit, a password nowhere in it."""
+    """One line of the actions that fit, a password nowhere in it: only the words a rule reads as one are hidden (a name «…_token:» makes one of the word after it), the
+    whole line where a rule still reads one."""
+    from tools.cases_import import hide_text  # the module reads the CSV this one writes: an import at the top would be a cycle
+
     body = _within(_joined([[(item, 1, 0)] for item in items], "; "), ("действие", "действия", "действий"))
-    line = f"{head}: {body}" + ("" if body.endswith("…") else ".")
+    line = hide_text(f"{head}: {body}" + ("" if body.endswith("…") else "."))
     return f"{head} скрыто: похоже на пароль." if quoted_line_rule("", line) is not None else line
 
 

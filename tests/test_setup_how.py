@@ -173,6 +173,11 @@ def test_a_line_of_many_actions_counts_what_did_not_fit() -> None:
     assert cell.endswith(" … ещё 2 действия.") and len(cell) < 1100
 
 
+def test_an_action_named_of_a_token_keeps_its_recipe() -> None:  # № 169, r15: the name with «:» read as a password hid all of it, and the case could not be done
+    cell = _cell(_document([_prepare(1, "issue_reset_token")], _capability("issue_reset_token", "malformed: любая строка; expired: срок в прошлом")))
+    assert "expired: срок в прошлом" in cell and "скрыто: похоже" not in cell
+
+
 @pytest.mark.parametrize("secret", ["пароль: Qw" + "erty123!", "postgres://u:Qw" + "erty123!@host/db"])
 def test_a_password_in_the_words_of_an_action_is_in_no_file(secret: str) -> None:
     document = _document([_prepare(1, "seed")], _capability("seed", "вход администратора, " + secret))

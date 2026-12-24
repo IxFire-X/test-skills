@@ -66,6 +66,15 @@ def test_a_value_only_an_expected_result_says_is_shown() -> None:
     assert 'title: "Добро пожаловать"' in _cell(document)
 
 
+def test_an_empty_value_is_sent_and_so_it_is_said() -> None:  # № 169, r06: without «tagList: []» the tester sends no field and gets a refusal of the server
+    cell = _cell(_document(("title", "Own image"), ("tagList", []), ("meta", {}), ("note", "")))
+    assert cell == LINE + '. Данные подготовки: title: "Own image"; tagList: []; meta: {}; note: "".'
+
+
+def test_an_empty_value_the_case_names_is_not_repeated() -> None:
+    assert _cell(_document(("title", "Own image"), ("tagList", []), line="Заказ создан с пустым tagList")) == 'Заказ создан с пустым tagList. Данные подготовки: title: "Own image".'
+
+
 def test_the_name_of_a_module_and_of_a_variable_are_not_data() -> None:
     cell = _cell(_document(("import_name", "shop.main"), ("var", "client"), ("user", "bob7")))
     assert cell == LINE + '. Данные подготовки: user: "bob7".'
