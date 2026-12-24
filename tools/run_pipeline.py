@@ -816,7 +816,7 @@ def cmd_finish(args: Any) -> int:
         **_review_notes_summary(root, attempt_id),
         **said,  # the journal as ``finish`` read it before the closing: its steps are the ones to judge; human_summary (cases only) and zephyr_file (either mode: the fields of Zephyr, the file by the template built here where it is set)
         **_defect_summary(project, root, attempt_id, manifest),
-        **_answers_price(root, attempt_id, said),
+        **_answers_price(root, attempt_id, state, said),
         **_style_notes(project, root, attempt_id),
         **_report_mismatch(root, attempt_id),
         **_automation_split(root, attempt_id),
@@ -910,15 +910,14 @@ def cmd_defect_slot(args: Any) -> int:
     return 0
 
 
-def _answers_price(root: Path, attempt_id: str, said: Mapping[str, Any]) -> dict[str, str]:
+def _answers_price(root: Path, attempt_id: str, state: Mapping[str, Any], said: Mapping[str, Any]) -> dict[str, str]:
     """``human_summary`` of ``finish`` of a set built from a document the marking mostly retold: the person is offered the questions of the analyst, and an answer has a price."""
     if "zephyr_file" not in said or "human_summary" not in said:  # no set of cases: nothing to write anew
         return {}
-    from tools.carry import paraphrase_counts  # the carry and the report are loaded where the line is made
-    from tools.pilot_state import derive_state
-    from tools.run_report import rewrite_words
+    from tools.carry import paraphrase_counts  # lazy: the carry is loaded where the line is made
+    from tools.run_report import rewrite_words  # lazy: the report is loaded where the line is made
 
-    found = paraphrase_counts(root, attempt_id, derive_state(root))
+    found = paraphrase_counts(root, attempt_id, state)  # the journal as ``finish`` holds it: the receipt is the plan's
     line = found and rewrite_words(found["verbatim"], found["total"])
     return {"human_summary": f"{said['human_summary']} {line}"} if line else {}
 
