@@ -13,7 +13,7 @@ import hashlib
 import json
 import re
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Collection, Mapping, Sequence
 
 from tools import execution_gate, openspec_scope, reuse_evidence, run_lock
 from tools.confined_output import OutputConfinementError, read_confined_bytes
@@ -873,19 +873,27 @@ def _marker_differences(project: Path, root: Path, state: Mapping[str, Any], att
     there = _strict(source["run_id"], "context-selections", lambda: _tokens(project, source["root"], source["state"], source["attempt"], live=False))
     names = ["requirements", "inventory", *(f"квитанция контекста {index}" for index in range(1, max(len(mine), len(theirs))))]
     rows = [{"input": name, "given": given, "source": other} for name, given, other in zip(names, mine, theirs) if here.get(given, given) != there.get(other, other)]
-    if any(row["input"] == "inventory" for row in rows) and _of_the_template(project, root, attempt, source):
-        rows = [row for row in rows if row["input"] == "requirements"]  # the receipts are made of the inventory: they differ by the same two files
+    if any(row["input"] == "inventory" for row in rows) and (aside := _of_the_template(project, root, attempt, source)):
+        same = _read_of(root, attempt, mine[2:], aside, True) == _read_of(source["root"], source["attempt"], theirs[2:], aside, False)  # another ``--target`` or mode reads other files of the same project
+        rows = [row for row in rows if row["input"] == "requirements" or row["input"] != "inventory" and not same]
     return rows + ([{"input": "число квитанций контекста", "given": len(mine) - 2, "source": len(theirs) - 2}] if len(mine) != len(theirs) else [])
 
 
-def _of_the_template(project: Path, root: Path, attempt: Mapping[str, Any], source: Mapping[str, Any]) -> bool:
-    """Whether the inventory of this run differs from the source's by the template of Zephyr and its key alone."""
+def _read_of(root: Path, attempt: Mapping[str, Any], digests: Sequence[str], aside: Collection[str], live: bool) -> list[tuple[str, str]]:
+    """The files the context receipts *digests* give the model, in their order, and those they leave out with the reason; the files *aside* are not counted, nor how the receipts divide the rest."""
+    receipts = [read_context_selection(root, str(attempt["attempt_id"]), str(digest), live=live) for digest in digests]
+    return [(str(row["project_path"]), str(row["content_digest"] if key == "files" else row["reason"])) for key in ("files", "skipped") for receipt in receipts for row in receipt.get(key) or []
+            if row["project_path"] not in aside and row.get("reason") != "CONTEXT_OWN_TEST"]
+
+
+def _of_the_template(project: Path, root: Path, attempt: Mapping[str, Any], source: Mapping[str, Any]) -> set[str]:
+    """The files by which the inventory of this run differs from the source's, where they are the template of Zephyr and its key alone; none where they are not."""
     from tools.carry import changed_by_the_template  # the carry stands above the inputs
 
     here, there = (_comparable(project, _frozen_inventory(project, base, str(frozen_baseline(base, owner)["inventory_digest"]))) for base, owner in ((root, attempt), (source["root"], source["attempt"])))
     mine, theirs = ({row["project_path"]: row["content_digest"] for row in item["files"]} for item in (here, there))
     changed = {path for path in mine.keys() | theirs.keys() if mine.get(path) != theirs.get(path)}
-    return here["exclusions"] == there["exclusions"] and changed_by_the_template(project, source, changed)
+    return changed if here["exclusions"] == there["exclusions"] and changed_by_the_template(project, source, changed) else set()
 
 
 def _cases_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, source: dict[str, Any], family: str) -> Refusal | None:

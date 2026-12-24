@@ -240,6 +240,20 @@ def test_the_template_that_lay_in_the_project_before_the_run_is_no_change_either
     assert _scan(pack, run)[1]["code"] == "COMPLEMENT_SOURCE_CHANGED"  # an edit of the file is an edit
 
 
+@pytest.mark.parametrize("mine, taken", [(["src/a.py", "zephyr/f.csv"], True), (["src/b.py", "zephyr/f.csv"], False)])
+def test_a_marking_that_read_other_files_is_not_taken_though_the_projects_differ_by_the_template(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mine: list[str], taken: bool) -> None:
+    """Another ``--target`` or mode gives the model other files of the same project."""
+    from tools import model_inputs
+
+    receipts = {"mine": mine, "theirs": ["src/a.py"]}
+    monkeypatch.setattr(model_inputs, "_tokens", lambda *_args, **_kwargs: {})
+    monkeypatch.setattr(model_inputs, "_of_the_template", lambda *_args: {".skillsrc", "zephyr/f.csv"})
+    monkeypatch.setattr(model_inputs, "read_context_selection", lambda _root, _attempt, digest, live: {"files": [{"project_path": path, "content_digest": path} for path in receipts[digest]]})
+    attempt = {"attempt_id": "A"}
+    rows = model_inputs._marker_differences(tmp_path, tmp_path, {}, attempt, {"run_id": "r", "root": tmp_path, "state": {}, "attempt": attempt}, ["doc", "inv-1", "mine"], ["doc", "inv-2", "theirs"])
+    assert ([row["input"] for row in rows] == []) is taken, rows
+
+
 def test_a_set_of_another_version_of_the_package_is_not_said_to_be_edited(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     from tools import run_scan
 
