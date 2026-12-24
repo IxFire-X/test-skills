@@ -157,6 +157,19 @@ def test_a_name_of_a_document_is_shown_without_hidden_signs_and_passwords() -> N
     assert token not in open_runs.shown_name(f"docs/{token}.md")
 
 
+def test_a_delivery_of_cases_offers_no_run_with_autotests(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    full, cases = ({"profile": profile, "docs": [DOC], **more} for profile, more in (("local-pilot-v1", {"defect": "docs/bug.md"}), ("cases-only-v1", {})))
+    runs = [SimpleNamespace(request=request, full=request is full, unfinished=False, closed=False, root=tmp_path) for request in (full, cases)]
+    monkeypatch.setattr(open_runs, "found", lambda _project: (runs, []))
+    asked = {}
+    for whole in (True, False):
+        monkeypatch.setattr(run_pipeline.execution_gate, "mode_b_available", lambda whole=whole: whole)
+        asked[whole] = run_pipeline._continue_result(tmp_path)
+    assert "--defect" in asked[True]["after_yes"] and "--defect" not in asked[False]["after_yes"] and "«Только кейсы»" in asked[False]["ask"], asked
+
+
 def test_a_request_without_a_document_asks_for_one() -> None:
     from tools import fixes, open_runs
 

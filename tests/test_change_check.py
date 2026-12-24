@@ -491,11 +491,18 @@ def test_the_accepted_run_is_found_behind_a_newer_check(tmp_path: Path, monkeypa
     assert "Устареют кейсы: ТК-1, ТК-2 (2 из 4)." in said, said
 
 
+def test_the_cases_of_a_small_set_are_named(tmp_path: Path) -> None:
+    from tools.change_check import _linked
+
+    links = {"total": 3, "rows": [("ТК-1", [("pay", "Create")]), ("ТК-2", [("pay", "Create")]), ("ТК-3", [("pay", "Delete")])]}
+    assert _linked(links, {("pay", "Create")}) == (["ТК-1", "ТК-2"], [], 2)
+
+
 def test_wide_requirement_is_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     project = _change_project(tmp_path)
-    _accepted(project, capsys, monkeypatch, cases=("Create", "Create", "Create", "Fax", "List"))
+    _accepted(project, capsys, monkeypatch, cases=(*("Create",) * 11, "Fax", "List"))
     said, _page = _finished(_started(project, monkeypatch), capsys, _answer())
-    assert "Устареют кейсы: ТК-4" in said and "требование «Create» сквозное — его проверяют 3 из 5 кейсов" in said and "ТК-1" not in said, said
+    assert "Устареют кейсы: ТК-12 (1 из 13); требование «Create» сквозное — его проверяют 11 из 13 кейсов" in said, said
 
 
 def test_many_cases_are_said_as_ranges(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -643,6 +650,16 @@ def test_the_module_a_person_names_after_a_change_check_is_theirs(tmp_path: Path
     code, told = _scanned(project, monkeypatch, "--docs", CHANGE, "--module", "root", *CASES_ONLY)
     assert code == 0, told
     assert _ready_module(project, capsys, *CASES_ONLY)["level"] == "OK"
+
+
+def test_the_command_of_a_change_check_names_no_module_the_package_took(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.run_scan import scan_command
+
+    project = _checked_unwritten(tmp_path, monkeypatch)
+    [root] = [path for path in (project / ".pilot-runs").iterdir() if len(path.name) == 32]
+    request = read_run(root)["manifest"]["scan_request"]
+    assert request["module"] == "root" and "--module" not in scan_command(project, request)
+    assert "--module" in scan_command(project, {**request, "check": None})
 
 
 def test_a_change_check_leaves_the_choice_of_a_written_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

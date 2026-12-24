@@ -646,6 +646,13 @@ def _file_to_load(published: Published) -> tuple[str, str]:
     return files_to_load(found)[0], f" {not_built_words(found, str, found.get('command'))}" if found["state"] == "set" else ""
 
 
+def _refuse_moved(project: Path, run_id: str) -> None:
+    from tools.run_store import run_project_move  # the store of the runs: loaded by the command
+
+    if len(run_id) == 32 and set(run_id) <= _HEX and run_project_move(project, Path(project).resolve() / ".pilot-runs" / run_id) is not None:
+        raise SelectionRefused("SELECTION_PROJECT_MOVED", "прогон сделан в другой папке: выбор меняется только там или в новом прогоне")
+
+
 def _unnamed_run(project: Path, choice: Choice | None) -> str:
     """The run of a choice given without one: the run the line of the page names, else the newest closed run of cases with an accepted set."""
     from tools.model_records import as_recorded  # the journal is read where a run has a choice
@@ -660,6 +667,7 @@ def _unnamed_run(project: Path, choice: Choice | None) -> str:
     from tools.open_runs import closed_cases  # above this module
 
     for run_id in closed_cases(project):
+        _refuse_moved(project, run_id)
         root, _run, state = read_run_coordinate(project, run_id)
         try:
             with as_recorded(root):
@@ -675,12 +683,10 @@ def select(project: Path, run_id: str | None, *, line: str | None = None, drop: 
     from tools.model_records import as_recorded  # the journal is read where a run has a choice
     from tools.names import PROFILE_CASES_ONLY  # the profile of a run: read by the command only
     from tools.run_pipeline import read_run_coordinate  # the one reader of a run of a command: above this module
-    from tools.run_store import run_project_move  # the store of the runs: loaded by the command
 
     choice = None if keep_all else parse_line(line) if line is not None else parse_drop(drop or "")
     run_id = run_id or _unnamed_run(project, choice)
-    if len(run_id) == 32 and set(run_id) <= _HEX and run_project_move(project, Path(project).resolve() / ".pilot-runs" / run_id) is not None:
-        raise SelectionRefused("SELECTION_PROJECT_MOVED", "прогон сделан в другой папке: выбор меняется только там или в новом прогоне")
+    _refuse_moved(project, run_id)
     root, run, state = read_run_coordinate(project, run_id)
     if check_kind(run["manifest"]):
         raise _not_accepted()  # a check run accepts nothing: it has no set to choose from

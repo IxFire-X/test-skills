@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import json
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -29,6 +31,11 @@ def _document() -> dict[str, Any]:
 def _print(shown: Any, mode_b: bool) -> str:
     bundle = build_bundle(_document(), PROFILE, mode_b=mode_b, setup_shown=shown)
     return " ".join(hashlib.sha256(payload).hexdigest()[:12] for payload in (bundle.csv_bytes, bundle.preview_bytes))
+
+
+def test_the_contract_of_the_receipt_knows_the_rule_of_today() -> None:
+    schema = json.loads((Path(__file__).resolve().parents[1] / "schemas" / "orchestrator-output.schema.json").read_text(encoding="utf-8"))
+    assert MARKS_KEPT in schema["$defs"]["receipt"]["properties"]["setup_shown"]["enum"]
 
 
 def test_the_document_holds_what_the_rules_print_apart() -> None:

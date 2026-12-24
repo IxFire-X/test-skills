@@ -286,13 +286,16 @@ def _sorted(composed: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -> d
     return {"against": against, "folded": folded, "not_said": not_said, "clean": clean, "cut": cut, "contradicted": sorted(contradicted)}
 
 
+NAMED_CASES = 10  # the numbers of so many cases are always listed
+
+
 def _linked(links: Mapping[str, Any], names: Collection[tuple[str, str]], skip: Collection[str] = ()) -> tuple[list[str], list[str], int]:
-    """``(numbers, wide, found)`` of the cases of *links* that stand for a requirement of *names*: a requirement more than half of the set stands for is said by its count
-    (``wide``), the numbers of the other cases are listed; ``found`` counts them all.  *skip*: the numbers said already."""
+    """``(numbers, wide, found)`` of the cases of *links* that stand for a requirement of *names*: a requirement more than half of the set, and more than ``NAMED_CASES``, stand
+    for is said by its count (``wide``), the numbers of the other cases are listed; ``found`` counts them all.  *skip*: the numbers said already."""
     total = links["total"]
     rows = [(number, hit) for number, stands in links["rows"] if number not in skip and (hit := [name for name in map(tuple, stands) if name in names])]
     counts = {name: sum(name in hit for _number, hit in rows) for name in names}
-    wide = sorted(name for name, count in counts.items() if count * 2 > total)
+    wide = sorted(name for name, count in counts.items() if count > max(NAMED_CASES, total / 2))
     numbers = [number for number, hit in rows if not set(hit) & set(wide)]
     said = [f"требование «{_said(name[1])}» сквозное — его проверяют {counts[name]} из {total} кейсов, номера не перечисляю" for name in wide]
     return numbers, said, len(rows)

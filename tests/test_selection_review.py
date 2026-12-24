@@ -359,6 +359,12 @@ def moved(run: dict, tmp_path: Path) -> dict:
 
 
 @pytest.mark.parametrize("argv", [("--keep-all", "--yes"), ("--drop", "2", "--yes"), ("--drop", "2")], ids=["keep all", "a new choice", "a question"])
+def test_a_moved_project_with_no_run_named_refuses_in_the_same_words(moved: dict, argv: tuple) -> None:
+    code, said = _command("select", "--project", str(moved["project"]), *argv)
+    assert (code, said["code"]) == (2, "SELECTION_PROJECT_MOVED"), said
+
+
+@pytest.mark.parametrize("argv", [("--keep-all", "--yes"), ("--drop", "2", "--yes"), ("--drop", "2")], ids=["keep all", "a new choice", "a question"])
 def test_a_moved_project_refuses_a_choice_in_words_of_its_own(moved: dict, argv: tuple) -> None:
     before = _files(moved["run_root"])
     code, said = _select(moved, *argv)

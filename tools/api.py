@@ -157,7 +157,7 @@ def _followed(args: argparse.Namespace, result: Any) -> Any:
     return next_step.after_prepare(args.run_root, args.stage, result, args.model_id) if args.command == "prepare" else next_step.after_submit(args.run_root, result)
 
 
-UNWRITTEN_NOTE = "ответ не записан: сначала quality. Исправил ответ — тот же submit с --follow; принять как есть — next_command"
+UNWRITTEN_NOTE = "ответ не записан: сначала quality и unread_questions (строки вопросов, которых код не прочёл). Исправил ответ — тот же submit с --follow; принять как есть — next_command"
 
 
 def _unwritten(args: argparse.Namespace, result: Mapping[str, Any]) -> dict[str, Any]:

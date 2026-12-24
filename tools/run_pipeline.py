@@ -1072,7 +1072,7 @@ def _continue_result(project: Path) -> dict[str, Any]:
         named = [run for run, _result in answers]
         commands = [f"{printed(sys.executable)} -m tools.run_pipeline status --project {printed(project)} --run {run.root.name}" for run in named]
         return open_runs.with_unreadable(open_runs.several(named, commands), unreadable)
-    request = open_runs.offered(runs)
+    request = open_runs.offered([run for run in runs if not run.full or execution_gate.mode_b_available()])  # a delivery of cases has no step for a request with the automation
     try:
         command = _scan_command(project, request, extra=("--new-run",)) if request is not None else None
     except (HostStop, KeyError, TypeError, ValueError, AttributeError):  # a value no shell takes as it is, or a request of another shape: the document is asked for

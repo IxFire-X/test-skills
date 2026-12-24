@@ -1078,10 +1078,12 @@ def _scan_command(project: Path, request: Mapping[str, Any], *, extra: Sequence[
     """The scan of the same request, its flags as given — printed for the human; the code never runs it.  Every value through
     ``printed`` (``COMMAND_NOT_PRINTABLE`` for one that cmd.exe, PowerShell or sh would read otherwise).  *pause*: the request of the human to stop after the marking is kept — for
     the request that was refused just now, not for the scan of the next run after one that was left (it is of one run)."""
+    from tools.skillsrc_manifest import module_unasked  # the reader of .skillsrc: loaded where a scan looks at the file, as in every function here
+
     parts = [f"{printed(sys.executable)} -m tools.run_pipeline scan --project {printed(project)}"]
     if added := request.get("complement"):  # everything else is the source's
         return " ".join([*parts, f"--complement {printed(added['run_id'])}", *extra])
-    if request.get("module"):
+    if request.get("module") and not (request.get("check") and module_unasked(project)):  # a module the package took for a check is no word of a person
         parts.append(f"--module {printed(request['module'])}")
     parts += [f"--docs {printed(doc)}" for doc in request.get("docs") or []]
     if request.get("defect"):

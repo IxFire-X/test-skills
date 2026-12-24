@@ -98,6 +98,13 @@ def test_a_pause_is_shown_and_no_plan_is_built(tmp_path: Path, capsys: pytest.Ca
     assert code == 0 and out["result"]["next"] == {"verb": "submit", "stage": "plan"} and out["result"]["answer"]
 
 
+def test_a_question_the_code_cannot_read_leaves_the_marking_unwritten(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _marked(tmp_path, capsys, ["вопрос (docs/a.md:1) — что отвечать на пустое имя?"])
+    before = step_events(root)
+    code, out = call(capsys, "submit", root, MARKER, "--follow")
+    assert code == 0 and out["result"]["unread_questions"] and "unread_questions" in out["result"]["note"] and step_events(root) == before, out
+
+
 def test_without_follow_the_answer_is_what_it_was(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     root = _marked(tmp_path, capsys, [])
     code, out = call(capsys, "submit", root, MARKER)

@@ -682,7 +682,7 @@ UNWRITTEN = "unwritten"  # the mark of an answer that ``follow`` checked and did
 
 def submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, follow: bool = False, **kwargs: Any) -> dict[str, Any]:
     """Take the answer of ``stage`` from its slot and record it (see ``_submit``).  *follow*: the answer is checked without a write first and recorded by the same call; one
-    with ``quality`` is not recorded (``UNWRITTEN``) and a refusal of the check is marked ``checked_only`` — nothing is written for either, the retry of the stage stands."""
+    with ``quality`` or ``unread_questions`` is not recorded (``UNWRITTEN``) and a refusal of the check is marked ``checked_only`` — nothing is written for either, the retry of the stage stands."""
     with _cached(stage):
         if not follow or kwargs.get("dry_run") or kwargs.get("abort") is not None:
             return _submit(run_root, stage, load, **kwargs)
@@ -693,7 +693,7 @@ def submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, foll
         except Exception as error:
             error.checked_only = True  # type: ignore[attr-defined]
             raise
-        return {**checked, UNWRITTEN: True} if "quality" in checked else _submit(run_root, stage, load, **kwargs)
+        return {**checked, UNWRITTEN: True} if "quality" in checked or "unread_questions" in checked else _submit(run_root, stage, load, **kwargs)
 
 
 def _recorded_reuse(root: Path, state: Mapping[str, Any], attempt_id: str, stage: str) -> str | None:
