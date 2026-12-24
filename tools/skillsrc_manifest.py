@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from functools import lru_cache
 import json
 import os
 import re
@@ -440,8 +441,13 @@ def _value_fault(document: Mapping[str, Any], errors: Sequence[Any]) -> Skillsrc
 
 
 def parse_skillsrc_bytes(data: bytes, schema_path: Path | None = None, *, project: Path | None = None) -> dict[str, Any]:
-    """Parse and validate one exact UTF-8 manifest byte sequence; *project* is where the file lies, for the fix of an older YAML one."""
-    schema_path = schema_path or Path(__file__).resolve().parents[1] / "schemas" / "skillsrc.schema.json"
+    """Parse and validate one exact UTF-8 manifest byte sequence; *project* is where the file lies, for the fix of an older YAML one.  The same bytes are
+    checked once for a process (a command asks many times); each caller gets its own copy.  A refusal is not remembered."""
+    return deepcopy(_parsed(data, schema_path or Path(__file__).resolve().parents[1] / "schemas" / "skillsrc.schema.json", project))
+
+
+@lru_cache(maxsize=4)
+def _parsed(data: bytes, schema_path: Path, project: Path | None) -> dict[str, Any]:
     try:
         source = data.decode("utf-8")
     except UnicodeDecodeError as error:
