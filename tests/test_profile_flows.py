@@ -137,7 +137,7 @@ def _front(pack: Path, tmp_path: Path, profile: str, *, requirements: int = 1, g
     tmp = Path(scanned["run_root"]) / "tmp"
     code, prepared = _api(pack, "prepare", "--run-root", str(run_root), "--stage", "context-marker:baseline", "--model-id", "model-context")
     assert code == 0 and prepared["result"]["answer_slot"] == str(run_root / "incoming" / "context-marker-baseline.json"), prepared
-    _status(pack, project, run_root.name, "marker", "submit", "model")
+    _status(pack, project, run_root.name, "marker", "prepare", "model")
     source = [{"source_requirement_id": f"SREQ-{number:04d}", "display_order": number, "text": line, "provenance": [f"docs/requirements.md:{number + 2}"],
                "digest": "sha256:" + hashlib.sha256(line.encode("utf-8")).hexdigest()} for number, line in enumerate(lines, start=1)]
     warnings = ["REQ-1 сценарий (docs/requirements.md:3) — нет наблюдаемого канала — блокирует проверку списка — как увидеть список?"] if gap else []
@@ -199,7 +199,7 @@ def _cases_to_effective(pack: Path, run: dict, *, same_session: bool = False) ->
         code, prepared = _api(pack, "prepare", "--run-root", str(run["run_root"]), "--stage", stage, "--model-id", "model-generator")
         assert code == 0 and prepared["result"]["nonce"] and prepared["result"]["answer_slot"] == str(run["run_root"] / "incoming" / (stage.replace(":", "-") + ".json")), prepared
         run.setdefault("nonces", []).append(prepared["result"]["nonce"])  # the control word of each batch, in the order of the plan
-        status = _status(pack, run["project"], run["run_root"].name, "generator", "submit", "model")
+        status = _status(pack, run["project"], run["run_root"].name, "generator", "prepare", "model")
         assert status["next"]["stage"] == stage and status["answer_slot"] == prepared["result"]["answer_slot"], status
         Path(prepared["result"]["answer_slot"]).write_bytes(Path(path).read_bytes())
         code, answered = _api(pack, "submit", "--run-root", str(run["run_root"]), "--stage", stage)
@@ -314,7 +314,7 @@ def test_mode_b_delivery_walks_from_ready_to_the_report(tmp_path: Path, mode_b_p
     document = json.loads((tmp / "candidate.json").read_bytes())
     artifact = _automation_answer(document, effective)
     slot = step("prepare", "tc-to-autotest:r1", "--model-id", "model-automation")["answer_slot"]
-    _status(pack, project, run_root.name, "automation", "submit", "model")
+    _status(pack, project, run_root.name, "automation", "prepare", "model")
     _put(Path(slot), artifact)
     step("submit", "tc-to-autotest:r1")
     next_step("automation_review", "prepare", "autotest-reviewer:r1")
