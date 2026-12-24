@@ -194,22 +194,24 @@ def _spoken(text: str) -> str:
     return said if re.search(r"[^\W_]", said) else ""
 
 
-_PART_ENDS = re.compile(r"[.;:!?|—–]|\s-\s")  # where a sentence, a cell or a half of a sentence ends
+_PART_ENDS = re.compile(r"[.;:!|—–]|(?<=\?)|\s-\s")  # where a sentence, a cell or a half of a sentence ends; a question keeps its sign
 
 
 def _parts(text: str) -> str:
-    """The parts of a line by their words alone, each between two bars."""
-    return "|" + "".join(f"{part}|" for piece in _PART_ENDS.split(text) if (part := " ".join(re.findall(r"[^\W_]+", piece.casefold()))))
+    """The parts of a line by their words alone, each between two bars, a question with its sign."""
+    return "|" + "".join(f"{part}{'?' if piece.endswith('?') else ''}|" for piece in _PART_ENDS.split(text) if (part := " ".join(re.findall(r"[^\W_]+", piece.casefold()))))
 
 
 def _again(text: str, marks: Collection[_Mark], headed: bool) -> bool:
     """Whether *text* only says a requirement of *marks* again.  An answer is what the requirement does not say yet, or one value of it: one word («409») is an answer, and so is «30 дней» to
-    «Срок — 30 дней или 60 — TBD».  A copy is whole parts of the requirement from its beginning; of words with no number, with no head of an answer above them (*headed*), any whole parts and a beginning broken off."""
+    «Срок — 30 дней или 60 — TBD».  A copy is whole parts of the requirement from its beginning; of words with no number, with no head of an answer above them (*headed*), any whole parts and a beginning broken off, a question without its sign too — after a head «удаление разрешено» answers
+    «удаление разрешено?»."""
     said = _parts(text)
     if " " not in said:
         return False
     loose = not headed and not re.search(r"\d", said)
-    return any(mark.whole.startswith(said) or loose and (said in mark.whole or mark.whole.startswith(said.rstrip("|") + " ")) for mark in marks)
+    bare = said.replace("?", "")
+    return any(mark.whole.startswith(said) or loose and (bare in (whole := mark.whole.replace("?", "")) or whole.startswith(bare.rstrip("|") + " ")) for mark in marks)
 
 
 def _reading(lines: Sequence[str], at: int, marks: Collection[_Mark]) -> tuple[str, str, tuple[str, str] | None]:
@@ -222,7 +224,7 @@ def _reading(lines: Sequence[str], at: int, marks: Collection[_Mark]) -> tuple[s
 
     def silent(text: str) -> bool:
         """The one question asked of every line: is no answer said here."""
-        return not _spoken(text) or _again(plain_words(text[:20_000]), [mark for mark in marks if not label or mark.label == label], head is not None)  # a longer line costs no more
+        return not _spoken(text) or _again(plain_words(text[:20_000], known), [mark for mark in marks if not label or mark.label == label], head is not None)  # a longer line costs no more
 
     line, head = lines[at - 1], _ANSWER.match(lines[at - 1])
     said = line[head.start(5):] if head is not None else line

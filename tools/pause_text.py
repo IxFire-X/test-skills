@@ -90,10 +90,12 @@ WORDS_LIMIT = 40  # characters of the words that name a requirement without a ma
 EMPHASIS = re.compile(r"(?<!\w)_+|(?<!_)_+(?!\w)")  # the underscores of the markup, not those of ``order_id``
 
 
-def plain_words(line: str) -> str:
-    """The words of a line of a document without its markup, its hidden signs and the mark of the requirement: the mark stands in the head of an answer by itself."""
+def plain_words(line: str, marks: Collection[str] | None = None) -> str:
+    """The words of a line of a document without its markup, its hidden signs and the mark of the requirement: the mark stands in the head of an answer by itself.  *marks*: the marks there are — in the
+    words of an answer «30-дневный» is no mark."""
     text = " ".join(EMPHASIS.sub("", one_line(line).translate({ord(char): None for char in "«»*`"})).lstrip(LABEL_SKIPS).split())
-    return (text.split(None, 1) + [""])[1] if label_of(text) else text
+    label = label_of(text)
+    return (text.split(None, 1) + [""])[1] if label and (marks is None or label in marks) else text
 
 
 def first_words(line: str) -> str:

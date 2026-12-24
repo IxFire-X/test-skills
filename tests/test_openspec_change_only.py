@@ -151,6 +151,15 @@ def test_the_removed_names_of_a_refusal_are_visible_short_and_few() -> None:
     assert str(stop.value).isprintable() and len(str(stop.value)) < 3000 and "и ещё 42" in str(stop.value)
 
 
+def test_a_change_that_only_removes_beside_a_plain_document_is_a_line_and_no_stop() -> None:
+    plain, gone = _entry("docs/req.md", "- FR-1. Телефон хранится.\n"), _entry(DELTA, "## REMOVED Requirements\n### Requirement: Search\n")
+    made = build_context(Path("."), docs_snapshot=[plain, gone])
+    assert made["artifacts"]["analytics_documentation"]["requirements"] and any("REMOVED: требования Search" in line for line in made["warnings"])
+    assert any("REMOVED: требования Search" in line for line in openspec_applied([plain, gone])[1])
+    with pytest.raises(RequirementConflict):
+        build_context(Path("."), docs_snapshot=[gone, _entry("docs/otvety.md", "FR-1: 30 дней\n")])
+
+
 @pytest.mark.parametrize("operation", ["MODIFIED", "RENAMED", "OTHER"])
 def test_the_names_of_any_refusal_are_visible_and_short(operation: str) -> None:
     names = [f"Нет {number}\u202e{'я' * 500}" for number in range(50)]
