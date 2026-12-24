@@ -417,6 +417,35 @@ def test_the_command_says_which_sections_have_a_run_and_refuses_the_assembly_whi
     assert refused.value.code == "ASSEMBLE_SECTIONS_MISSING"
 
 
+PLAIN = "# Правила\n\n## Создание\n\n1. Сумма от 1.\n2. Имя не пустое.\n\n## Удаление\n\n1. Удаляет автор.\n\n## Приложение\n\nСловарь.\n"  # № 171: no number the code counts
+
+
+def test_the_sections_led_of_a_document_without_numbers_are_the_ones_the_runs_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.assemble_sections import where
+
+    project = _project(tmp_path, PLAIN)
+    for name in ("Создание", "Удаление"):
+        _scan(project, monkeypatch, [f"{DOC}#{name}"])
+    found = where(project, DOC)
+    assert [(row["section"], row["state"]) for row in found["sections"]] == [("Создание", "no_csv"), ("Удаление", "no_csv")] and found["complete"]
+    assert found["not_led"] == ("в документе нет номеров требований, все ли разделы пройдены, код не знает; без прогона: «Приложение»")
+
+
+def test_a_number_outside_the_sections_led_still_waits_for_a_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.assemble_sections import where
+
+    project = _project(tmp_path, PLAIN.replace("Словарь.", "FR-01. Словарь ведёт администратор."))
+    _scan(project, monkeypatch, [f"{DOC}#Создание"])
+    assert where(project, DOC)["complete"] is False
+
+
+def test_the_empty_name_of_the_rows_of_steps_is_no_repeated_title(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import assemble_sections
+
+    run = _closed_run(tmp_path, capsys)
+    assert "" not in assemble_sections._facts(tmp_path, run.name)["names"]
+
+
 def test_a_run_that_cannot_be_read_is_listed_with_its_code_and_stops_the_assembly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tools.assemble_sections import AssembleRefused, assemble, where
 

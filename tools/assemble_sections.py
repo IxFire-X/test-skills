@@ -133,7 +133,8 @@ def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, An
             if found and "csv" in found:
                 data, document = found["data"], found["document"]
             chosen = None if not found else case_selection.words(found)
-        names = [" ".join(row.get("Name", "").split()).casefold() for row in csv.DictReader(io.StringIO(bytes(data).removeprefix(_BOM).decode("utf-8"), newline=""))]  # the column of the file that is assembled
+        names = [name for row in csv.DictReader(io.StringIO(bytes(data).removeprefix(_BOM).decode("utf-8"), newline=""))
+                 if (name := " ".join(row.get("Name", "").split()).casefold())]  # the column of the file that is assembled; the rows of the steps hold none
         return {**fact, "csv": data, "titles": [" ".join(str(case["title"]).split()).casefold() for case in document["test_cases"]], "names": names,
                 **(_numbers(root, attempt) if numbers else {}), **_uncovered(accepted, _disputed(root, attempt) if accepted.get("requirements_without_case") else set()), **({"chosen": chosen} if chosen else {})}
 
@@ -181,6 +182,29 @@ def _named_by(project: Path, rel: str, text: str, runs: Sequence[Mapping[str, An
     return [found[key] for key in sorted(found)]
 
 
+def _outermost(sections: Sequence[Any]) -> list[Any]:
+    """The sections that stand in no other of *sections*, in the order of the document."""
+    return [item for item in sorted(sections, key=lambda item: item.first)
+            if not any(other.first <= item.first and item.last <= other.last and (other.first, other.last) != (item.first, item.last) for other in sections)]
+
+
+def _not_led(text: str, leaves: Sequence[tuple[str | None, int, int, int]]) -> str | None:
+    """Of a document told apart by its runs alone (no number in a section): the headings beside them that no run was led for — whether they hold requirements the code cannot tell."""
+    from tools.doc_sections import find_section, headings  # as ``_leaves``
+    from tools.secret_rules import quoted_line_rule  # a heading is shown as every line quoted from a document is
+
+    if any(title is None or number for title, _first, _last, number in leaves):
+        return None
+    level = min(find_section(text, str(title)).level for title, *_rest in leaves)
+    rows = [(line, title) for line, depth, title in headings(text) if depth == level and not any(first <= line <= last for _title, first, last, _number in leaves)]
+    shown = ", ".join(f"«{title}»" for _line, title in rows[:_NOT_LED_SHOWN] if quoted_line_rule(".md", title) is None)
+    more = f" и ещё {len(rows) - _NOT_LED_SHOWN}" if len(rows) > _NOT_LED_SHOWN else ""
+    return f"в документе нет номеров требований, все ли разделы пройдены, код не знает; без прогона: {shown}{more}" if rows else None
+
+
+_NOT_LED_SHOWN = 8
+
+
 def _refine(text: str, lines: Sequence[int], leaf: tuple[str | None, int, int, int], named: Sequence[Any], held: Sequence[Any]) -> list[tuple[str | None, int, int, int]]:
     """The leaf, or the sections below it: a section no run with a CSV holds whole is told apart by its headings while a run names a part of it — each part by the same rule, so that
     one chapter may be shown whole and its neighbour by its subsections (the cap of ``ready`` is no limit to it: the plan of a run with autotests cuts finer).  *named*: the sections
@@ -192,7 +216,10 @@ def _refine(text: str, lines: Sequence[int], leaf: tuple[str | None, int, int, i
         return [leaf]
     parts = split_sections(text, lines, number - 1, [find_section(text, title)] if title else ())  # one level down: the parts of this leaf alone
     if not parts or len(parts) < 2:
-        return [leaf]
+        led = _outermost([item for item in named if first <= item.first and item.last <= last])
+        if any(first <= line <= last and not any(item.first <= line <= item.last for item in led) for line in lines):
+            return [leaf]  # a number no run was led for
+        return [(item.heading, item.first, item.last, sum(item.first <= line <= item.last for line in lines)) for item in led]  # nothing to count tells the parts apart: the runs do
     below = [(name, find_section(text, str(name)), count) for name, count in parts]
     return [done for name, part, count in below for done in _refine(text, lines, (name, part.first, part.last, count), named, held)]
 
@@ -320,7 +347,8 @@ def where(project: Path, doc: str) -> dict[str, Any]:
             changed.append(title)
         sections.append({"section": title, "numbers": number, "state": state, "run_id": best["run_id"] if best else None, "code": best["code"] if best else None})
     complete = all(row["state"] not in ("not_started", "changed") for row in sections) and not unreadable
-    return {"document": rel, "sections": sections, "unreadable": unreadable, "complete": complete, **({"changed": _changed_line(changed)} if changed else {})}
+    return {"document": rel, "sections": sections, "unreadable": unreadable, "complete": complete, **({"changed": _changed_line(changed)} if changed else {}),
+            **({"not_led": beside} if (beside := _not_led(text, leaves)) else {})}
 
 
 def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> dict[str, Any]:
@@ -378,7 +406,7 @@ def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> di
         atomic_write_confined_bytes_at_root(project, root, target, payload)
     return {"status": "ok", "output": str(root / "assembled" / f"{stem}.zephyr-scale.csv"), "summary": str(root / "assembled" / f"{stem}.summary.json"), **{key: summary[key] for key in ("cases", "title_repeats")},
             "runs": [{key: row[key] for key in ("run_id", "csv", "code")} for row in runs], **_without_case(runs),
-            **({"changed": where_found["changed"]} if where_found and "changed" in where_found else {}),
+            **({key: where_found[key] for key in ("changed", "not_led") if key in where_found} if where_found else {}),
             **({"chosen": "; ".join(f"прогон {row['run_id'][:8]}: {row['chosen']}" for row in runs if "chosen" in row)} if any("chosen" in row for row in runs) else {})}
 
 
