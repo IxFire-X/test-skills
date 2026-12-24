@@ -200,6 +200,25 @@ def test_a_body_of_one_value_is_laid_out_and_accepted(value: Any, kind: str) -> 
     assert _codes(document) == [] and _text(document) == _example(json.dumps(value))
 
 
+def test_a_body_that_contains_a_string_is_laid_out_as_that_string() -> None:
+    document, _summary = _laid(_step("/pets", _one("contains", "Pet deleted", "string")))
+    assert _codes(document) == [] and _text(document) == _example('"Pet deleted"')
+
+
+@pytest.mark.parametrize("operator", ["matches", "exists", "length_equals"])
+def test_no_example_is_made_up_from_another_check_of_the_body(operator: str) -> None:
+    text = "Ответ.\n\nHTTP 200 OK"
+    document, _summary = _laid(_step("/pets", _one(operator, 1, "string"), text=text))
+    assert _text(document) == text
+
+
+def test_a_contains_of_a_variable_is_not_laid_out() -> None:
+    row = _one("contains", "", "string")
+    row["expected"] = {"kind": "environment", "name": "MESSAGE"}
+    document, _summary = _laid(_step("/pets", row))
+    assert _text(document) == "Ответ.\n\nHTTP 200 OK"
+
+
 def test_the_one_value_the_model_wrote_stays() -> None:
     document, summary = _laid(_step("/articles", _one("equals", 1), text=_example("1")))
     assert _text(document) == _example("1") and not any("http_body" in name for name in summary)

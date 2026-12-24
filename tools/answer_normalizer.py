@@ -243,7 +243,8 @@ def body_rows(step: Mapping[str, Any], assertions: Any) -> list[tuple[Any, Any, 
 
 def http_body_template(rows: Sequence[tuple[Any, Any, Any]]) -> str | None:
     """The human JSON template of a response body, laid out from ``body_rows``: ``equals`` a literal → the literal, any other operator → the
-    placeholder; a field checked for presence and for a value shows the value.  A body checked as a whole has two shapes: ``equals`` a literal (not an empty string) → that literal, ``length_equals 0`` → ``[]``.  None where
+    placeholder; a field checked for presence and for a value shows the value.  A body checked as a whole has three shapes: ``equals`` a literal (not an empty string) → that literal,
+    ``contains`` a string literal (not empty) → that string, ``length_equals 0`` → ``[]``.  None where
     the shape is not the only one — another check of the root, a gap in an array, a pointer that is an ancestor of another, two values for one pointer —
     and where no row needs a field: the text is then left as the model wrote it, and the check refuses it as it does."""
     if len(rows) == 1 and rows[0][0] == "":
@@ -251,7 +252,8 @@ def http_body_template(rows: Sequence[tuple[Any, Any, Any]]) -> str | None:
         literal = expected.get("value") if isinstance(expected, dict) and expected.get("kind") == "literal" else None
         if operator == "length_equals" and type(literal) is int and literal == 0:
             return "[]"
-        said = operator == "equals" and isinstance(expected, dict) and expected.get("kind") == "literal" and "value" in expected and literal != ""
+        said = (isinstance(expected, dict) and expected.get("kind") == "literal" and "value" in expected and literal != ""
+                and (operator == "equals" or (operator == "contains" and isinstance(literal, str))))
         return json.dumps(literal, ensure_ascii=False, indent=2) if said else None
     tree: dict[str, Any] = {}  # a branch is a dict, a leaf is a one-tuple (a literal may be null)
     for pointer, operator, expected in rows:
