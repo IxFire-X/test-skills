@@ -854,7 +854,7 @@ def cmd_report(args: Any) -> int:
     root, run, state = _read_run_coordinate(project, args.run, allow_moved=True)
     written = {Path(path).name: path for path in write_report(project, run["manifest"]["run_id"])}
     closed = bool(state["attempts"]) and state["attempts"][-1].get("state") == "TERMINAL"
-    ask = {"ask": _asked(project, run["manifest"]["run_id"], written["report.md"])} if closed else {}
+    ask = {"ask": _asked(project, run["manifest"], written["report.md"])} if closed else {}
     _print(_with_moved_note({"status": "ok", "stage": "report", "run_id": run["manifest"]["run_id"], "report_md": written["report.md"], **ask,
                              "report_json": written["report.json"], "questions": written["questions-for-analyst.md"],
                              "guarantee": GUARANTEE, "warnings": []}, project, root))
@@ -1035,7 +1035,7 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
         except (KeyError, OSError, TypeError, ValueError):
             pass
     if result["state"] == "done" and (report := _current_report(root)):  # nothing is left to run: the person opens the report
-        result["next"], result["waiting_for"], result["ask"] = {"verb": None, "stage": None}, "human", _asked(project, run["manifest"]["run_id"], report)
+        result["next"], result["waiting_for"], result["ask"] = {"verb": None, "stage": None}, "human", _asked(project, run["manifest"], report)
         result.pop("next_command", None)
     if attempt is not None and (line := step_line_of(root, result.get("policy_profile"), result["state"], (result.get("next") or {}).get("stage"), state)):
         result["step_line"] = line
@@ -1080,11 +1080,11 @@ def _continue_result(project: Path) -> dict[str, Any]:
     return open_runs.with_unreadable(open_runs.no_open(request, command), unreadable)
 
 
-def _asked(project: Path, run_id: str, report: str) -> str:
+def _asked(project: Path, manifest: Mapping[str, Any], report: str) -> str:
     """The one ask at the end of a finished run: where the report is, and — where requirements of an accepted set have no case — the word that writes them; where
     another section of its document has a run — the word that makes one file of them."""
-    count = complement.lacking(project, run_id)
-    return REPORT_ASK.format(path=report) + (COMPLEMENT_ASK.format(count=count) if count else "") + (SECTIONS_ASK if open_runs.sections_beside(project, run_id) else "")
+    count = complement.lacking(project, manifest["run_id"])
+    return REPORT_ASK.format(path=report) + (COMPLEMENT_ASK.format(count=count) if count else "") + (SECTIONS_ASK if open_runs.sections_beside(project, manifest) else "")
 
 
 def _current_report(root: Path) -> str | None:

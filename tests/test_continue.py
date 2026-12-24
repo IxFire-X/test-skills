@@ -186,6 +186,12 @@ def test_the_offer_names_the_description_of_a_defect() -> None:
 def test_the_end_of_a_run_of_a_section_knows_the_runs_of_the_others(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, other: str, said: bool) -> None:
     from types import SimpleNamespace
 
+    mine = {"run_id": "mine", "scan_request": {"docs": ["docs/a.md#Один"]}}
     runs = [SimpleNamespace(root=tmp_path / name, request={"docs": [doc]}, closed=True, full=False) for name, doc in (("mine", "docs/a.md#Один"), ("theirs", other))]
     monkeypatch.setattr(open_runs, "found", lambda _project: (runs, []))
-    assert open_runs.sections_beside(tmp_path, "mine") is said
+    assert open_runs.sections_beside(tmp_path, mine) is said
+
+
+def test_a_run_of_a_whole_document_looks_at_no_other_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(open_runs, "found", lambda _project: pytest.fail("the other runs are read"))
+    assert open_runs.sections_beside(tmp_path, {"run_id": "mine", "scan_request": {"docs": ["docs/a.md"]}}) is False
