@@ -44,6 +44,14 @@ def test_the_mark_of_an_unset_result_stays_on_its_requirement(mark: str) -> None
     assert set(scope_pause.unset_marks(_rows(), {"docs/a.md": _text(mark)})) == {"SREQ-0002"}
 
 
+@pytest.mark.parametrize("answer, unset", [("Ответ к FR-2 (docs/a.md, строка 6): 14 дней.\n", set()), ("Ответ к FR-2 (docs/a.md, строка 6): уточнить у аналитика.\n", {"SREQ-0002"})])
+def test_an_answer_of_the_file_of_answers_stands_for_the_line_it_answers(answer: str, unset: set[str]) -> None:
+    """The document keeps its «TBD», the person answered beside it: the requirement gets its cases.  An answer that is itself unclear changes nothing."""
+    rows = _rows()
+    rows[0] = {**rows[0], "text": "Срок возврата — 14 дней", "provenance": ["docs/a.md:6", "docs/otvety.md:1"]}
+    assert set(scope_pause.unset_marks(rows, {"docs/a.md": _text(" "), "docs/otvety.md": answer})) == unset
+
+
 @BREAKS
 def test_a_requirement_of_an_edited_document_is_found_on_its_line(mark: str) -> None:
     assert scope_pause._places(_rows(), {"docs/a.md": _text(mark)}, moved=True)["SREQ-0003"] == ("docs/a.md", 7)

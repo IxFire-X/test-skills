@@ -13,6 +13,7 @@ from tools.case_projections import visible
 from tools.case_selection import shown
 from tools.cases_import import hide_text
 from tools.clock import parse_z
+from tools.doc_sections import is_answers_file
 from tools import run_lock
 from tools.execution_gate import LOCAL_PILOT
 from tools.fixes import CONTINUE_NOTHING, CONTINUE_OFFER, CONTINUE_SEVERAL, CONTINUE_UNREADABLE, MODE_WORDS
@@ -118,6 +119,13 @@ def closed_cases(project: Path) -> list[str]:
     with moved_project_allowed():  # a copied project reads: what a command refuses of such a run, it says itself
         runs, _unreadable = found(project)
     return [run.root.name for run in runs if run.closed and not run.full and not run.request.get("check")]
+
+
+def answered(run: Run, runs: list[Run]) -> bool:
+    """Whether a later run of the same module took the documents of *run* and the file of answers beside them: the questions *run* stopped at were answered there."""
+    mine = set(map(str, run.request.get("docs") or []))
+    return any(later.started > run.started and later.request.get("module") == run.request.get("module") and mine < (docs := set(map(str, later.request.get("docs") or [])))
+               and all(is_answers_file(doc) for doc in docs - mine) for later in runs)
 
 
 def sections_beside(project: Path, manifest: Mapping[str, Any]) -> bool:

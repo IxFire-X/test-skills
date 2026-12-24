@@ -1062,6 +1062,7 @@ def _continue_result(project: Path) -> dict[str, Any]:
         except (HostStop, OSError, KeyError, TypeError, ValueError) as error:  # one run that does not answer does not block the others
             open_runs.refuse_busy(error)
             unreadable.append(run.root.name)
+    answers = [pair for pair in answers if pair[1]["state"] != "scope_pause" or not open_runs.answered(pair[0], runs)]
     live = [pair for pair in answers if pair[1]["state"] != "drift" and "project_moved" not in pair[1]]
     answers = live or answers  # a run stopped by a changed file, or made in another folder, is no choice beside one that goes on
     if not answers and runs and runs[0].closed and _current_report(runs[0].root) is None:  # the report of the last run is still to be built

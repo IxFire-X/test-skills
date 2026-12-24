@@ -53,6 +53,20 @@ def test_an_added_answers_file_goes_on_after_the_stop(tmp_path: Path, monkeypatc
     assert scope["pending"] is False and scope["round"] == first.name
 
 
+def test_go_on_answers_for_the_run_with_the_answers_not_for_the_stop_before_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    first = _run(tmp_path, monkeypatch, capsys)
+    assert run_pipeline._continue_result(tmp_path)["run_id"] == first.name
+    second = _run(tmp_path, monkeypatch, capsys, (DOC, ANSWERS), {ANSWERS: ANSWER})
+    said = run_pipeline._continue_result(tmp_path)
+    assert said.get("run_id") == second.name, said
+
+
+def test_a_stop_is_still_asked_beside_a_run_of_another_document(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    first = _run(tmp_path, monkeypatch, capsys)
+    _run(tmp_path, monkeypatch, capsys, (DOC, "docs/second.md"), {"docs/second.md": "# Второй документ\n"})
+    assert first.name in {row["run_id"] for row in run_pipeline._continue_result(tmp_path)["runs"]}
+
+
 def test_another_added_document_stops_as_before(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     _run(tmp_path, monkeypatch, capsys)
     assert _scope(_run(tmp_path, monkeypatch, capsys, (DOC, "docs/second.md"), {"docs/second.md": "# Второй документ\n"}))["pending"] is True

@@ -308,6 +308,7 @@ def test_no_text_of_the_lead_forbids_what_another_asks_of_the_subagents() -> Non
     skill = (ROOT / "skills" / "orchestrate" / "SKILL.md").read_text(encoding="utf-8")
     assert "a subagent gets only the review in a fresh context and the parts `status` names in `ready`" in requests
     assert "Do not open the files of a part yourself: go on by `status`." in skill and "a subagent that stopped — finish its part yourself" in skill
+    assert "a part whose `answer_slot` has no file goes to a subagent anew: `prepare` of it without `--invocation-id`" in skill
 
 
 def test_the_skill_says_how_to_run_the_ready_parts_and_what_to_do_without_subagents() -> None:

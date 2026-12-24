@@ -152,10 +152,15 @@ def mark_of(text: Any) -> str | None:
 
 def doc_lines(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str]) -> dict[str, str]:
     """Requirement -> the line of the document its first provenance ``path:line`` points at (``texts``: path -> text, as the receipts of the run hold it) — only where no
-    other requirement points at the same line: a line of two requirements says nothing of either."""
+    other requirement points at the same line: a line of two requirements says nothing of either.  A requirement the person answered in the file of answers rests on the line
+    of the answer: the document beside it keeps its «TBD»."""
     from collections import Counter
 
-    places = [re.match(r"(.+?):(\d+)", str((row.get("provenance") or [""])[0])) for row in requirements]
+    def place(row: Mapping[str, Any]) -> re.Match[str] | None:
+        found = [re.match(r"(.+?):(\d+)", str(item)) for item in row.get("provenance") or [""]]
+        return next((match for match in found if match and is_answers_file(match.group(1))), found[0])
+
+    places = [place(row) for row in requirements]
     count = Counter(found.groups() for found in places if found)
     lines: dict[str, str] = {}
     for row, found in zip(requirements, places):
