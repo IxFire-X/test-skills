@@ -37,6 +37,7 @@ NOT_REPRODUCED = "Не воспроизведён: тест прошёл. Это
 NOT_CHECKED = "Не проверено: проверка в тесте не выполнялась, о дефекте это ничего не говорит."
 NOT_RUN = "Не проверено: результата теста нет, о дефекте это ничего не говорит."
 BY_TRIAGE = "Воспроизведён: тест упал, разбор падений винит приложение{message}. После исправления запустите ту же команду: прошёл — исправлено."
+BEFORE_CHECK = "Не проверено: тест упал ещё на подготовке данных, до проверки по описанию{message}. Разбор падений винит приложение — это другая ошибка, разберите её отдельно."
 EXCEPTION = "Не проверено: проверка не выполнялась, приложение бросило исключение. Если в описании эта же ошибка — дефект повторён."
 FLAKY = "Не проверено: тест упал и прошёл на повторе, о дефекте это ничего не говорит."
 BY_HAND = "Не проверено: проверка по описанию осталась ручной."
@@ -249,6 +250,8 @@ def verdict_lines(payload: Mapping[str, Any], sides: Sequence[str]) -> list[str]
         return [EXCEPTION if any(row.get("failure_class") == "project" for row in rows) else NOT_CHECKED]
     message = words(" ".join(fact((checked or rows[0]).get("message")).split()), SAID_CHARS).rstrip(". ")  # as in the draft of the defect
     message = f" — {message}" if message else ""
+    if checked is None and all(row.get("failure_class") == "setup" for row in rows):  # the application failed another request than the one the defect is about
+        return [BEFORE_CHECK.format(message=message)]
     if checked is None:
         return [BY_TRIAGE.format(message=message)]
     return [REPRODUCED.format(message=message, who="" if of_application else " Кто виноват, скажет разбор.")]

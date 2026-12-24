@@ -642,11 +642,16 @@ def command_text_powershell(tokens: Sequence[str]) -> str:
 def printed_forms(project: Path, working: str, command: Sequence[str]) -> tuple[str, str]:
     """The command as printed for cmd.exe/sh and for PowerShell.  A wrapper of the module (``mvnw.cmd``, ``gradlew``) is named by its absolute path:
     PowerShell never starts a program of the current directory by its bare name, nor do cmd.exe with NoDefaultCurrentDirectoryInExePath and sh.
-    The array ``command`` that the receipt binds stays as it is."""
+    The array ``command`` that the receipt binds stays as it is.  A module in a folder of the project: the line goes into that folder itself — its paths are of the module, and
+    a person starts it where the terminal is open, at the root."""
     first = str(command[0])
     wrapper = os.path.normpath(os.path.join(project, working, first))
     printed = [wrapper, *command[1:]] if not os.path.isabs(first) and os.path.isfile(wrapper) else list(command)
-    return command_text(printed), command_text_powershell(printed)
+    shown, powershell = command_text(printed), command_text_powershell(printed)
+    if working in ("", "."):
+        return shown, powershell
+    folder = os.path.normpath(os.path.join(project, working))
+    return f"{'pushd' if os.name == 'nt' else 'cd'} {command_token(folder)} && {shown}", f'Push-Location {command_text_powershell([folder])[2:]}; {powershell}'
 
 
 def _pipeline_line(subcommand: str, project: Any, run_id: str, *tail: str) -> str:
@@ -660,10 +665,10 @@ def _api_line(subcommand: str, root: Any, *tail: str) -> str:
     return command_text([sys.executable, "-m", "tools.api", subcommand, "--run-root", str(root), *tail])
 
 
-def _command_line(tokens: Sequence[str]) -> str:
-    """The command for a refusal's fix: its text, or the note that it cannot be printed."""
+def _command_line(project: Path, working: str, tokens: Sequence[str]) -> str:
+    """The command for a refusal's fix: its text as ``materialize`` prints it, or the note that it cannot be printed."""
     try:
-        return command_text(tokens)
+        return printed_forms(project, working, tokens)[0]
     except HostStop:
         return "(команда не печатается: путь в ней нельзя записать безопасно, см. ответ materialize)"
 
@@ -1478,7 +1483,7 @@ def cmd_ingest(args: Any) -> int:
         except (HostStop, KeyError, TypeError, ValueError, OSError) as error:
             return _ingest_refusal(attempt_id, getattr(error, "code", "FINALIZATION"), str(error), fix_for(error.code) if isinstance(error, ReceiptFileUnbound) else INGEST_AGAIN_FIX)
         return _finish_ingest(coordinates, existing["payload"])
-    command_text = _command_line(printed["command"])
+    command_text = _command_line(project, str(printed["working_directory"]), printed["command"])
     again = f"запустите команду из materialize (она напечатается снова: materialize --run {root.name}), затем повторите ingest"
     if not entries:
         return _ingest_refusal(attempt_id, "INGEST_REPORT_MISSING", f"в {location} нет XML-отчётов",

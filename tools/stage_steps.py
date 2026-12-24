@@ -345,7 +345,10 @@ def _automation_review_check(root: Path, stage: str, value: Mapping[str, Any]) -
     if stage == REPAIR_REVIEWER:
         _refuse_rows(stage, execution_gate.from_mode_b("repair_circle", "review_answer_rows")[0](project_of(root), root, str(run_journal.derive_state(root)["attempts"][-1]["attempt_id"]), value))
         return
-    _refuse_rows(stage, execution_gate.acceptance_rows("submit:reviewer", root, stage, value))
+    rows = execution_gate.acceptance_rows("submit:reviewer", root, stage, value)
+    if stage == "autotest-reviewer:r2" and ((value.get("artifacts") or {}).get("autotest_review") or {}).get("verdict") == "AUTO_FIX_APPLIED":  # no revision follows the second: the fix would be
+        rows = [*rows, {"path": "/artifacts/autotest_review/verdict", "code": "AUTOTEST_REVIEW_LAST"}]  # made by no one, and every autotest rejected without a word of it
+    _refuse_rows(stage, rows)
 
 
 def _refuse_rows(stage: str, rows: list[dict[str, Any]]) -> None:

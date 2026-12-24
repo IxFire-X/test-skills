@@ -66,7 +66,7 @@ with `ПРИНЯТО` is a schema error. A weak assertion, a wrong expected valu
 instead of the specific refusal, a false PASS (a test that passes on wrong behavior), or a test that fails on correct code
 because of its own data (a value longer than the limit of the canon, a literal placeholder such as `<метка прогона>`) is
 never a note: it is `ТРЕБУЕТ ДОРАБОТКИ` with a `BLOCKING` finding (a compile error too; `corrections` empty), or `AUTO_FIX_APPLIED`
-when the fix is mechanical (`corrections` ≥ 1, no `BLOCKING`). The code applies nothing in either case: the generator regenerates once (r2) from your `BLOCKING` findings or corrections. Code shows the notes to the person and never acts on them.
+when the fix is mechanical (`corrections` ≥ 1, no `BLOCKING`; on r1 only: no version follows r2). The code applies nothing in either case: the generator regenerates once (r2) from your `BLOCKING` findings or corrections. Code shows the notes to the person and never acts on them.
 Retain concise answers to the three
 questions in the existing top-level warnings as `REVIEW_EVIDENCE` notes (format below).
 These notes document source review, not execution or proof of complete semantic coverage.

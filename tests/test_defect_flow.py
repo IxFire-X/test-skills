@@ -401,6 +401,7 @@ def _failed(failure_class: str | None = "check", message: str = "expected: <a:b>
     (_payload(_failed(failure_class=None)), [], "Воспроизведён:"),
     (_payload(passed=1), [], "Не воспроизведён: тест прошёл."),
     (_payload(_failed("setup", "HTTP 403")), [], "Не проверено: проверка в тесте не выполнялась"),
+    (_payload(_failed("setup", "HTTP 500")), ["application"], "Не проверено: тест упал ещё на подготовке данных, до проверки по описанию — HTTP 500."),
     (_payload(_failed("test_code", "boom", "TypeError", "error")), [], "Не проверено: проверка в тесте не выполнялась"),
     (_payload(_failed()), ["test"], "Не проверено: разбор падений относит падение к самому тесту"),
     (_payload(_failed("setup", "java.net.ConnectException: Connection refused", "SetupFailed", "error")), [], "Не проверено: стенд не ответил"),

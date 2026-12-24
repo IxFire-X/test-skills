@@ -405,6 +405,16 @@ def test_a_rejection_of_the_last_revision_leads_to_finish(tmp_path: Path) -> Non
     assert (status["state"], status["next"]["verb"]) == ("closure", "finish")
 
 
+def test_the_review_of_the_last_revision_cannot_leave_a_fix_to_the_next(tmp_path: Path) -> None:
+    """It was taken, ``finish`` followed, and every autotest was rejected for a trifle no text named."""
+    run = shared_autotest_run(tmp_path)
+    run_generator(run)
+    run_reviewer(run, "AUTO_FIX_APPLIED")
+    run_generator(run, 2)
+    code, out = run_reviewer(run, "AUTO_FIX_APPLIED", 2, "--invocation-id", "autotest-reviewer-subagent-2", "--fresh-context", "yes")
+    assert code == 2 and "AUTOTEST_REVIEW_LAST" in json.dumps(out) and "ПРИНЯТО с замечанием" in out["fix"], out
+
+
 def test_the_second_revision_reads_the_first_and_its_review(tmp_path: Path) -> None:
     run = shared_autotest_run(tmp_path)
     run_generator(run)

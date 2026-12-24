@@ -133,8 +133,32 @@ def test_the_printed_forms_name_the_wrapper_by_its_absolute_path_and_the_array_k
     name, command = _wrapper_in(module)
     shown, powershell = printed_forms(tmp_path, "svc", command)
     absolute = str(module / name)
-    assert shown.startswith(f'"{absolute}"' if "\\" in absolute or " " in absolute else absolute) and powershell.startswith(f'& "{absolute}"')
+    go, called = shown.split(" && ", 1)
+    assert called.startswith(f'"{absolute}"' if "\\" in absolute or " " in absolute else absolute) and f'; & "{absolute}"' in powershell
+    assert str(module) in go and powershell.startswith(f'Push-Location "{module}"')
+    assert " && " not in printed_forms(module, ".", command)[0]  # the module is the project: the line is the one it was
     assert command[0] == name
+
+
+def _where_it_ran(tmp_path: Path) -> list[str]:
+    folder = tmp_path / "services" / "core"
+    folder.mkdir(parents=True)
+    (folder / "where.py").write_text("import os\nprint(os.path.basename(os.getcwd()))\n", encoding="utf-8")
+    return [sys.executable, "where.py"]  # a path of the module, as the paths of its tests are
+
+
+def test_the_plain_form_run_from_the_root_of_the_project_works_in_the_folder_of_the_module(tmp_path: Path) -> None:
+    """A module in a subfolder: from the root the tests were not found, the report lay in another place, and the advice was to run the same line again."""
+    shown = printed_forms(tmp_path, "services/core", _where_it_ran(tmp_path))[0]
+    done = subprocess.run(shown, shell=True, cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert done.returncode == 0 and done.stdout.strip().endswith("core"), (shown, done.stdout, done.stderr)
+
+
+@pytest.mark.skipif(shutil.which("powershell") is None, reason="no PowerShell here")
+def test_the_powershell_form_run_from_the_root_of_the_project_works_in_the_folder_of_the_module(tmp_path: Path) -> None:
+    shown = printed_forms(tmp_path, "services/core", _where_it_ran(tmp_path))[1]
+    done = subprocess.run([shutil.which("powershell"), "-NoProfile", "-NonInteractive", "-Command", shown], cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert done.returncode == 0 and done.stdout.strip().endswith("core"), (shown, done.stdout, done.stderr)
 
 
 @pytest.mark.skipif(shutil.which("powershell") is None, reason="no PowerShell here")
