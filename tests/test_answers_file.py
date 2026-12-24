@@ -93,6 +93,7 @@ def test_the_pause_offers_the_answers_file(tmp_path: Path, monkeypatch: pytest.M
     result = out["result"]
     assert code == 0 and result["answers_file"] == ANSWERS and OFFER in result["pause_text"]
     assert result["pause_items"][0]["answer_head"] == "Ответ к FR-01 (docs/requirements.md, строка 3): "
+    assert result["assumption_head"] == "Допущение (не ответ аналитика): "
 
 
 def test_the_file_is_offered_beside_the_first_plain_document(tmp_path: Path) -> None:
@@ -169,5 +170,6 @@ def test_the_instructions_name_the_file_and_the_write() -> None:
     assert "the answers file `otvety.md` / `<name>.otvety.md` next to a document of the run, at the path the package names, lines appended" in skill
     step = skill.split("2. **Pause.**", 1)[1].split("3. **Plan**", 1)[0]
     assert "`answers_file`" in step and "`answer_head`" in step and "never a password or a token" in step
+    assert "goes only into `answers_file`, as `answer_head`, then `assumption_head`" in step
     role = Path("skills/context-marker/SKILL.md").read_text(encoding="utf-8")
     assert "Файл ответов — не список требований: каждый ответ впиши в текст названного требования, строку файла — вторым местом." in role
