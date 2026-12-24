@@ -866,12 +866,25 @@ def _tokens(project: Path, root: Path, state: Mapping[str, Any], attempt: Mappin
 def _marker_differences(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], source: Mapping[str, Any],
                         mine: Sequence[str], theirs: Sequence[str]) -> list[dict[str, Any]]:
     """The inputs of a marker (this run's ``mine``, the source's ``theirs``: requirements, inventory, the context receipts…) that differ, the projects compared by composition
-    (``_tokens``) — the one place the scan's hint and ``prepare --reuse-from`` decide it.  Rows as ``_input_differences``; the receipts of the source are read as recorded."""
+    (``_tokens``) — the one place the scan's hint and ``prepare --reuse-from`` decide it.  Rows as ``_input_differences``; the receipts of the source are read as recorded.
+    A template of Zephyr set after the source is no other project (``carry.changed_by_the_template``): no marking rests on it."""
     here = _tokens(project, root, state, attempt)
     there = _strict(source["run_id"], "context-selections", lambda: _tokens(project, source["root"], source["state"], source["attempt"], live=False))
     names = ["requirements", "inventory", *(f"квитанция контекста {index}" for index in range(1, max(len(mine), len(theirs))))]
     rows = [{"input": name, "given": given, "source": other} for name, given, other in zip(names, mine, theirs) if here.get(given, given) != there.get(other, other)]
+    if [row["input"] for row in rows] == ["inventory"] and _of_the_template(project, root, attempt, source):
+        rows = []
     return rows + ([{"input": "число квитанций контекста", "given": len(mine) - 2, "source": len(theirs) - 2}] if len(mine) != len(theirs) else [])
+
+
+def _of_the_template(project: Path, root: Path, attempt: Mapping[str, Any], source: Mapping[str, Any]) -> bool:
+    """Whether the inventory of this run differs from the source's by the template of Zephyr and its key alone."""
+    from tools.carry import changed_by_the_template  # the carry stands above the inputs
+
+    here, there = (_comparable(project, _frozen_inventory(project, base, str(frozen_baseline(base, owner)["inventory_digest"]))) for base, owner in ((root, attempt), (source["root"], source["attempt"])))
+    mine, theirs = ({row["project_path"]: row["content_digest"] for row in item["files"]} for item in (here, there))
+    changed = {path for path in mine.keys() | theirs.keys() if mine.get(path) != theirs.get(path)}
+    return here["exclusions"] == there["exclusions"] and changed_by_the_template(project, source, changed)
 
 
 def _cases_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, source: dict[str, Any], family: str) -> Refusal | None:

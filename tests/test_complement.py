@@ -204,9 +204,15 @@ def test_complement_of_changed_documents_is_refused(pack: Path, tmp_path: Path) 
     assert code == 2 and refused["code"] == "COMPLEMENT_SOURCE_CHANGED", refused
 
 
-def test_the_template_of_zephyr_set_after_the_run_is_no_change_of_the_code(pack: Path, tmp_path: Path) -> None:  # noqa: F811 — «возьми поля Zephyr», the package's own advice
+def test_the_template_of_zephyr_set_after_the_run_is_no_change_of_the_code(pack: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811 — the fixture
+    def settings(project: Path, **more: object) -> None:  # as the package writes the file
+        given = json.loads((project / ".skillsrc").read_bytes())
+        (project / ".skillsrc").write_bytes((json.dumps({**given, **more}, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+
+    write = flows._skillsrc
+    monkeypatch.setattr(flows, "_skillsrc", lambda project, window: (write(project, window), settings(project)))
     run = _source(pack, tmp_path)
-    flows._put(run["project"] / ".skillsrc", {**json.loads((run["project"] / ".skillsrc").read_bytes()), "projection": {"zephyr": {"template": "zephyr/fields.csv"}}})
+    settings(run["project"], projection={"zephyr": {"template": "zephyr/fields.csv"}})  # «возьми поля Zephyr», the package's own advice
     (run["project"] / "zephyr").mkdir()
     (run["project"] / "zephyr" / "fields.csv").write_text("Name,АС\nзаглушка,АС-1\n", encoding="utf-8")
     root, attempt_id = _done(pack, run)
