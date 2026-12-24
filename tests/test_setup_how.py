@@ -239,6 +239,17 @@ def test_the_file_a_receipt_names_is_rebuilt_by_its_mode(tmp_path: Path, monkeyp
     assert orchestrate.published_csv_of(tmp_path, "attempt-1", document, receipt) == built
 
 
+@pytest.mark.parametrize("shown", [False, True, 2, 3])
+def test_the_file_with_a_run_label_in_an_address_is_rebuilt_by_the_rule_of_its_receipt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shown: Any) -> None:  # № 170, r15
+    monkeypatch.setattr(orchestrate, "restored_tail", lambda run_root, attempt_id: b"")
+    document = with_setup()
+    sent = next(given for case in document["test_cases"] for step in case["steps"] if "params" in (given := {item["target"]["name"]: item["source"] for item in step["inputs"]}))
+    sent["method"]["value"], sent["params"]["value"] = "GET", {"lastName": "Pilot<метка прогона>"}  # the values of a GET are in its address
+    built = build_bundle(document, PROFILE, setup_shown=shown).csv_bytes
+    assert ("%3C%D0" in built.decode("utf-8-sig")) is (shown != 3)  # the label is in an address, and the rules read it apart
+    assert orchestrate.published_csv_of(tmp_path, "attempt-1", document, {"csv_profile": PROFILE, **({"setup_shown": shown} if shown else {})}) == built
+
+
 def test_a_line_that_says_how_already_gets_no_second() -> None:  # a case that came back through a CSV (В11-У12, Ж31)
     line = f"{LINE} Как подготовить: book: {BOOK}."
     document = _document([_prepare(1, "book")], _capability("book", BOOK), lines=(line,))

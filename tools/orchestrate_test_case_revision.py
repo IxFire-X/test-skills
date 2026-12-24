@@ -586,7 +586,7 @@ def published_csv(run_root: Path, attempt_id: str, document: Mapping[str, Any], 
 def published_csv_of(run_root: Path, attempt_id: str, document: Mapping[str, Any], receipt: Mapping[str, Any]) -> bytes:
     """``published_csv`` of the publication the receipt belongs to: by its profile, by the setting of the name it carries and by its mark of the shown data and by its mode — never by the ``.skillsrc`` of today."""
     naming = receipt.get("naming")
-    return published_csv(run_root, attempt_id, document, receipt["csv_profile"], None if not naming else (naming["template"], naming["system"]), bool(receipt.get("setup_shown")),
+    return published_csv(run_root, attempt_id, document, receipt["csv_profile"], None if not naming else (naming["template"], naming["system"]), receipt.get("setup_shown", False),
                          mode_b=receipt.get("mode_b") is True)
 
 
