@@ -364,7 +364,7 @@ def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mappi
         said += f" Без кейса, ждут ответа аналитика: {awaiting_said(waiting)} — вопросы в questions-for-analyst.md."
         if disputed := [row for row in waiting if row.get("disputed")]:  # the reviewer's words are in report.md: here only that there is a dispute
             said += (f" Ревьюер спорит: по {awaiting_said(disputed)} исход, по его мнению, в документе задан (его слова — в report.md). "
-                     "Ответьте на вопрос в документе или в файле ответов otvety.md и повторите прогон — требование снова получит генератор.")
+                     "Ответьте на вопрос в документе или в файле ответов otvety.md и повторите прогон: требование снова получит генератор. Из-за файла ответов все кейсы напишутся заново.")
     if (choice := (zephyr or {}).get("choice")) and choice["state"] == "ignored":  # a record of a choice that is not applied: said after the line of the whole set
         said = f"{said} {choice['words']}"
     elif choice and choice["state"] == "lost":  # the choice of an earlier run did not carry: said first
