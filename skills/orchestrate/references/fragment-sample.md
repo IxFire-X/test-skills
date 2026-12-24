@@ -61,7 +61,7 @@ in this scheme (`"step_id": "STEP-B1-003-02"`).
 ## An HTTP step (`operation.kind: "http"`)
 
 Two steps of a case: the first creates an owner and returns `ownerId`, the second reads it. The identifier from the answer stays `integer`: a `path` input of that type is allowed, the code builds the URL — do not change the output type to suit the path.
-Do not write the response body into the `text` of an expectation: the code builds `Пример тела:` from the `http_body` assertions and the step outputs (and removes the extra); a root pointer and a skipped array index are the exception, there you write one JSON block yourself, last.
+Do not write the response body into the `text` of an expectation: the code builds `Пример тела:` from the `http_body` assertions and the step outputs (and removes the extra); a root `matches` and a skipped array index are the exception, there you write one JSON block yourself, last.
 
 ```json
 [

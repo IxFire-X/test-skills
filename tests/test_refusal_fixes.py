@@ -128,4 +128,4 @@ def test_a_closed_attempt_names_the_scan_of_a_new_run(tmp_path: Path, monkeypatc
 
 def test_the_body_missing_fix_names_what_the_code_could_not_lay_out_and_asks_for_one_block() -> None:
     fix = fix_for("SEMANTIC_HUMAN_EXPECTATION_BODY_MISSING")
-    assert "строит код" in fix and "корневой указатель" in fix and "ОДИН блок" in fix
+    assert "строит код" in fix and "корневой указатель" in fix and "ОДИН блок" in fix and 'Пример тела:\n"Pet deleted"' in fix
