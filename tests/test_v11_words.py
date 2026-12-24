@@ -7,14 +7,17 @@ from pathlib import Path
 
 import pytest
 
-from tests.helpers_run import stage_call, write_slot
-from tests.test_change_check import BATCH, DOCS, _change_project
-from tests.test_check_run import _checked, _command, _scan
+from tests.helpers_run import marker_answer, stage_call, write_slot
+from tests.test_check_run import _checked, _command
 from tests.test_partial_acceptance import r1_document
+from tests.test_parts_at_once import _answered_requirements
 from tests.test_review_stage import _prepare, _run
+from tools import step_size
 from tools.revision_selection import rework_review_request
 
 PAGE = "## Главные вопросы аналитику\n- Что отвечает склейка на пустое значение?\n- Нужен ли пробел после двоеточия?\n"
+
+BATCH = "context-marker:batch-001"
 
 
 def _reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], page: str) -> tuple[Path, dict, str]:
@@ -51,9 +54,10 @@ def _part(sources: list[str], warnings: list[str]) -> dict:
 
 
 def _part_asked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Path:
-    root = _scan(_change_project(tmp_path), monkeypatch, *DOCS)
-    for stage in ("context-marker:requirements", BATCH):
-        assert stage_call(capsys, "prepare", root, stage)[0] == 0
+    """A run whose code is marked in parts: its requirements are answered, the first part is asked."""
+    monkeypatch.setattr(step_size, "DEFAULT_WINDOW", 0)  # a part holds one receipt
+    root = _answered_requirements(tmp_path)
+    assert stage_call(capsys, "prepare", root, BATCH)[0] == 0
     return root
 
 
@@ -66,8 +70,9 @@ def test_a_part_with_no_observation_is_taken(tmp_path: Path, monkeypatch: pytest
 
 def test_a_dry_run_names_the_question_lines_the_code_cannot_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     root = _part_asked(tmp_path, monkeypatch, capsys)
-    lost = "SREQ-0001 вопрос (docs/a.md:1) — что отвечать на пустое имя?"
-    write_slot(root, BATCH, _part(["src — наблюдение"], [lost, "SREQ-0001 вопрос (docs/a.md:1) — что неясно — какой ответ?", "src/a.py — кэш не чистится"]))
+    known = marker_answer([], [])["artifacts"]["analytics_documentation"]["requirements"][0]["source_requirement_id"]
+    lost = f"{known} вопрос (docs/a.md:1) — что отвечать на пустое имя?"
+    write_slot(root, BATCH, _part(["src — наблюдение"], [lost, f"{known} вопрос (docs/a.md:1) — что неясно — какой ответ?", "src/a.py — кэш не чистится"]))
     code, told = stage_call(capsys, "submit", root, BATCH, "--dry-run")
     assert code == 0 and told["result"]["unread_questions"] == [lost], told
 
