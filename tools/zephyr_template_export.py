@@ -547,7 +547,7 @@ def export_import_csv(project: Path, run_id: str, bundle_csv: Path) -> dict[str,
         atomic_write_confined_bytes_at_root(project, root, root / "zephyr-import.json",
                                             json.dumps(record, ensure_ascii=False, sort_keys=True).encode("utf-8") + b"\n")
         after = _after_build(project, root, bundle_csv, _run["manifest"], state)
-        return {**result, **after, **({"human_summary": f"{after.get('human_summary', '')} {resaved_words([bundle_csv.name])}".strip()} if resaved else {})}
+        return {**result, **after, **({"human_summary": f"{after.get('human_summary', '')} {resaved_words([f"{base}.zephyr-scale.csv"])}".strip()} if resaved else {})}
 
 
 def _second_import(root: Path, attempt_id: str, bundle_csv: Path, document: Mapping[str, Any], receipt: Mapping[str, Any] | None, template: Template, automated: set[str], withheld: Collection[str]) -> dict[str, Any] | None:

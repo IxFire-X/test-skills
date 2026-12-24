@@ -52,6 +52,7 @@ class Published(NamedTuple):
     document: Mapping[str, Any]
     receipt: Mapping[str, Any]
     full: Path  # the CSV of the whole set
+    resaved: bool = False  # a person saved that file again: what it holds beside the set of the journal gets nowhere
 
     @property
     def naming(self) -> tuple[str, str] | None:
@@ -81,8 +82,8 @@ def _not_accepted() -> SelectionRefused:
 
 
 def published_set(project: Path, root: Path, state: Mapping[str, Any], *, csv: bool = True) -> Published:
-    """The accepted set of the run and its CSV, held to the journal as the export holds them: the file is the bytes the code derives from the journal.  *csv* off: the set
-    alone, from the journal — the source of a carried choice, whose file a person may have saved again."""
+    """The accepted set of the run and its CSV, as the export takes them: the cases are the journal's, a file a person saved again (``resaved``) puts nothing into them; a file that is not there is
+    no set to load.  *csv* off: the set alone — the source of a carried choice."""
     from tools.orchestrate_test_case_revision import published_csv_of, published_dir  # the review is above this module: loaded where a choice is read
     from tools.effective_canonical import read_effective_canonical_if_present  # the set a run published: read where a choice is read
 
@@ -93,13 +94,15 @@ def published_set(project: Path, root: Path, state: Mapping[str, Any], *, csv: b
             raise _not_accepted()
         document, receipt = record["document"], record["effective_bundle_receipt"]
         full = published_dir(root) / f"{document['document_id']}.r{document['revision']}.zephyr-scale.csv"
-        if csv and _read(project, root, full) != published_csv_of(root, attempt_id, document, receipt):
+        lies = _read(project, root, full) if csv else b""
+        if lies is None:
             raise _not_accepted()
+        resaved = csv and lies != published_csv_of(root, attempt_id, document, receipt)
     except (KeyError, OSError, TypeError, ValueError) as error:
         if isinstance(error, SelectionRefused):
             raise
         raise _not_accepted() from None
-    return Published(project, root, attempt_id, state, document, receipt, full)
+    return Published(project, root, attempt_id, state, document, receipt, full, resaved)
 
 
 def csv_path(published: Published, tag: str = CHOSEN) -> Path:
@@ -723,6 +726,10 @@ def select(project: Path, run_id: str | None, *, line: str | None = None, drop: 
             answer = {**answer, "waiting_for": "human", "human_summary": f"Прогон {root.name[:8]}. {answer['human_summary']}"}
         return {**answer, "run_id": run_id}
     path, not_built = _file_to_load(published)
+    if published.resaved and path != published.full.relative_to(project).as_posix():
+        from tools.zephyr_template_export import resaved_words  # as ``_file_to_load``
+
+        not_built += f" {resaved_words([published.full.name])}"
     if choice is None:
         kept = f" Изменённые руками файлы не трогаю: {', '.join(answer.pop('left'))}." if answer.get("left") else ""
         answer.pop("left", None)

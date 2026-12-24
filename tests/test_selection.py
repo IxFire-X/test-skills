@@ -243,9 +243,18 @@ def test_a_record_over_the_limit_is_not_applied(run: dict) -> None:
     assert "ignored" in case_selection.applied(run["project"], run["run_root"])
 
 
-def test_a_published_csv_changed_by_hand_is_no_set_to_choose_from(run: dict) -> None:
+def test_a_published_csv_saved_anew_gives_the_accepted_cases_and_says_so(run: dict) -> None:  # Excel saves it anew when the person looks into it
     full = _csv(run)
+    clean = _select(run, "--drop", "1", "--yes")[1]
+    chosen = _csv(run, ".выбор.csv").read_bytes()
     full.write_bytes(full.read_bytes() + b"mine\r\n")
+    code, said = _select(run, "--drop", "1", "--yes")
+    assert code == 0 and said["file"] == clean["file"] and _csv(run, ".выбор.csv").read_bytes() == chosen and b"mine" not in chosen
+    assert "изменён после записи" in said["human_summary"] and "изменён после записи" not in clean["human_summary"], said
+
+
+def test_without_the_published_csv_there_is_no_set_to_choose_from(run: dict) -> None:
+    _csv(run).unlink()
     code, said = _select(run, "--drop", "1", "--yes")
     assert (code, said["code"]) == (2, "SELECTION_NOT_ACCEPTED"), said
     assert not (run["run_root"] / "selection.json").exists()
