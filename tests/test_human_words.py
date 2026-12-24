@@ -1,49 +1,99 @@
-"""В14: a refusal that waits for a person or ends the run says what happened in words of its own, and report.md puts no bare code and no name the model made before what it says."""
-
+"""Words a person reads after the first live runs (24.12): one test a behaviour."""
 from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
+from tools import collection_file, doctor, pult, run_report, scan_plan
 
-from tools import fixes, run_report
-
-_TOOLS = Path(__file__).resolve().parents[1] / "tools"
-_RAISED = "\n".join(path.read_text(encoding="utf-8") for path in _TOOLS.glob("*.py") if path.name != "fixes.py")  # a code no tool raises needs no words
-OF_A_PERSON = sorted(code for code, family in fixes.FAMILY.items() if family in ("ASK_HUMAN", "STOP_NEW_RUN") and code in _RAISED
-                     and code != "ZEPHYR_CSV_ROWS")  # its words are of its cause; without one the message names the rows, which a phrase would hide
+ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize("code", OF_A_PERSON)
-def test_a_refusal_for_a_person_says_more_than_its_family(code: str) -> None:
-    assert fixes.envelope_human(code) not in fixes.FAMILY_HUMAN.values()
+def _text(name: str) -> str:
+    return (ROOT / name).read_text(encoding="utf-8")
 
 
-def test_new_words_end_with_the_code() -> None:
-    assert fixes.human_for("JOURNAL_CORRUPT").endswith(". (JOURNAL_CORRUPT)")
+def test_skill_keeps_the_verdict_word_and_incoming_paths_from_the_person() -> None:
+    skill = _text("skills/orchestrate/SKILL.md")
+    assert "say to the human nothing of the reviewer's verdict word" in skill and "no path of `incoming/`" in skill
+    assert "implemented_unverified" not in skill
 
 
-def test_a_note_of_the_report_has_its_weight_and_not_the_name_the_model_made() -> None:
-    row = {"severity": "WARNING", "code": "ORACLE_WEAK", "related_ids": ["TC-001"], "dropped_ids": 0}
-
-    assert run_report._note_line(row) == "- замечание: TC-001"
-
-
-def test_the_report_says_the_control_errors_in_words() -> None:
-    text = "\n".join(run_report._canary_lines({"review_canaries": {"status": "ALL_CAUGHT", "seeded": 3, "caught": 3, "note": "поймано 3 из 3 контрольных ошибок"}}))
-
-    assert "ревьюер нашёл все подложенные ошибки" in text and "ALL_CAUGHT" not in text, text
+def test_doctor_of_cases_only_says_nothing_of_qualification(monkeypatch) -> None:
+    manifest = {"qualification": {"state": "implemented_unverified", "ready_tuple": None}, "digest": "sha256:" + "0" * 64}
+    monkeypatch.setattr(doctor.registry, "verify_pack", lambda root: ("cases-only", manifest))
+    assert "qualification" not in doctor.inspect_environment(ROOT)
 
 
-def test_the_report_says_a_design_hint_in_words() -> None:
-    gap = {"code": "TD_NEGATIVE_NO_STATE_CHECK", "case_id": "TC-001", "step_id": "S2", "detail": ""}
-
-    text = run_report.render_expectations({"hints": {"TD_NEGATIVE_NO_STATE_CHECK": 1}, "gaps": [gap]})
-
-    assert "после отказа не проверено, что данные не изменились" in text and "TD_" not in text, text
+def test_files_line_says_the_numbers_when_variants_share_them() -> None:
+    said = {"TC-": {"TC-1": "ТК-1 (вариант 1)", "TC-2": "ТК-1 (вариант 2)", "TC-3": "ТК-2"}}
+    line = run_report._zephyr_bullets({"said": said}, {"accepted": 3, "files": {"csv": "published/a.csv"}})[0]
+    assert "(3 кейса под номерами ТК-1…ТК-2: у части кейсов — варианты)" in line
 
 
-def test_the_report_says_a_very_large_answer_in_words() -> None:
-    line = run_report._warning_line("STEP_OUTPUT_LARGE", {})
+def test_review_note_names_up_to_three_cases_by_title() -> None:
+    titles = {"TC-1": "Вход", "TC-2": "Выход"}
+    assert run_report._cases_named(["TC-1", "TC-2", "REQ-1"], titles) == "TC-1 «Вход», TC-2 «Выход», REQ-1"
+    assert run_report._cases_named(["TC-1", "TC-2", "TC-3", "TC-4"], titles) == "TC-1, TC-2, TC-3, TC-4"
 
-    assert line.startswith("- Один ответ модели") and "STEP_OUTPUT_LARGE" not in line, line
+
+def test_questions_say_operations_and_expectations_in_words() -> None:
+    said = {"CAP-": {"CAP-B1-search_owners": "«search_owners»"}, "EXP-": {"EXP-B1-061-02-1": "ТК-61"}}
+    text = run_report._with_main_questions("# Вопросы аналитику\n\nУ CAP-B1-search_owners и EXP-B1-061-02-1.\n", {"said": said})
+    assert "У «search_owners» и ТК-61." in text
+
+
+def test_questions_say_that_their_numbers_are_not_the_document_points() -> None:
+    facts = {"said": {"TC-": {}}, "data": {"requirements": [{"plain": True, "code": "3"}]}, "summary": {}}
+    assert "а не номера пунктов документа" in run_report._with_main_questions("# Вопросы аналитику\n\nтекст\n", facts)
+
+
+def test_rewrite_words_of_a_retold_document() -> None:
+    assert run_report.rewrite_words(1, 4) == ("Если впишете ответы в документ, большую часть кейсов придётся писать заново, "
+                                              "а через файл ответов otvety.md — все.")
+    assert run_report.rewrite_words(4, 4) is None
+
+
+def test_ready_promises_cleanup_only_where_the_system_deletes() -> None:
+    assert "если в системе есть удаление" in scan_plan.SHARED_ROWS[True][0]
+
+
+def test_ready_says_the_files_left_out_in_words() -> None:
+    said = scan_plan.left_out_words({"CONTEXT_NOT_CODE": {"files": 2, "bytes": 5}, "CONTEXT_TOO_LARGE": {"files": 1, "bytes": 9}})
+    assert said == "не код — 2 (5 Б), слишком крупные — 1 (9 Б)"
+
+
+def test_quickstart_check_step_promises_no_cases() -> None:
+    assert "## 3. Проверить готовность — секунды, кейсы ещё не пишутся" in _text("QUICKSTART.md")
+
+
+def test_no_divergence_claim_for_a_defect_run_is_dropped() -> None:
+    assert pult.code_line_shown("Расхождений не найдено.", {"defect": ["x"]}, []) == ""
+    assert pult.code_line_shown("Расходится.", {"defect": ["x"]}, ["1"]) == "Расходится."
+
+
+def test_counts_of_the_report_carry_no_codes() -> None:
+    assert "(SREQ)" not in _text("tools/run_report.py")
+
+
+def test_triage_role_names_no_slot_its_input_has_not() -> None:
+    assert "answer_slot" not in _text("skills/autotest-reviewer/modes/triage.md")
+
+
+def test_defect_mode_asks_only_where_the_run_waits() -> None:
+    assert "Where the run waits at the pause, it is a question" in _text("skills/orchestrate/references/mode-b.md")
+
+
+def test_autotest_role_says_how_an_in_process_test_calls() -> None:
+    role = _text("skills/tc-to-autotest/SKILL.md")
+    assert "In-process: no `BASE_URL`" in role and "`Token `" in role
+
+
+def test_postman_lines_say_vy() -> None:
+    found = {"file": "a.postman.json", "requests": 1, "steps": 2, "scheme": True, "deletes": 0, "ready_deletes": 0, "delete_cases": [], "chosen": None}
+    said = " ".join(collection_file.lines(found))
+    assert "Импортируйте" in said and "Запускайте" in said and not any(word in said for word in ("впиши ", "сделай их", "Удали "))
+
+
+def test_added_line_counts_the_cases_without_declension() -> None:
+    added = {"from": "0" * 32, "labels": ["ТК-9"], "added": ["TC-9"], "kept": 181, "review": "р", "closes": {}}
+    assert "Прежние кейсы прогона 00000000 (181) взяты как есть." in "\n".join(run_report._added_lines(added, {}, []))
