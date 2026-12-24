@@ -1353,7 +1353,7 @@ def render_markdown(document: dict[str, Any], profile: str = _PROFILE) -> Projec
 
 
 RUN_MARK = "<метка прогона>"  # what the generator writes where the tester puts a word of their own (shared-data.md)
-RUN_MARK_NOTE = f"{RUN_MARK} — подставьте любое своё слово из букв, каждый раз новое: так данные разных прогонов не пересекутся."
+RUN_MARK_NOTE = f"{RUN_MARK} — подставьте своё слово из 6 латинских букв, каждый раз новое: так данные разных прогонов не пересекутся."
 
 
 def _render_markdown_validated(document: dict[str, Any], profile: str, extras: dict[str, Any] | None = None) -> Projection:
