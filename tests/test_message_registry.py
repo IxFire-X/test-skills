@@ -37,7 +37,7 @@ ROWS = (
                                                         "test_repair_shown::test_a_token_in_the_name_of_the_module_hides_the_change"),
      "the names of the files of the repair (the module of the run before the path) and the lines of their change, printed only where the rules of secrets read nothing in the whole diff; the rest: closed words of the reason", 3),
     ("closed", "doc_sections:find_section", "quoted_line_rule", (B + "test_missing_section_listing_does_not_print_a_heading_with_a_secret",), "headings of a missing section; a file with no heading: its own path, as the person named it", 7),
-    ("closed", "doc_sections:not_led", "quoted_line_rule", ("test_sections::test_the_sections_led_of_a_document_without_numbers_are_the_ones_the_runs_name",), "headings no run was led for", 2),
+    ("closed", "doc_sections:not_led", "quoted_line_rule", ("test_sections::test_the_sections_led_of_a_document_without_numbers_are_the_ones_the_runs_name",), "headings no run was led for", 3),
     ("closed", "requirements_file:named_line", "quoted_line_rule", ("test_c12_named::test_the_name_of_a_section_that_looks_like_a_secret_is_not_shown",), "the name of a section --docs named", 4),
     ("closed", "requirements_file:_cell", "quoted_line_rule", ("test_requirements_file::test_a_line_the_inventory_would_call_a_secret_is_not_shown",), "lines quoted in requirements.md", 0),
     ("closed", "cases_import:refuse_secrets,password_cells", "hide_passwords", (B + "test_a_key_that_is_a_value_hidden_in_another_cell_is_refused",), "row and column, never the value", 8),
