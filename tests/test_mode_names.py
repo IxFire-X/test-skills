@@ -13,8 +13,6 @@ import pytest
 from tools import pack_registry, ready, run_pipeline
 from tools.run_scan import scan_command
 
-pytestmark = pytest.mark.contract
-
 ROOT = Path(__file__).resolve().parents[1]
 DOC = "docs/r.md"
 WORDS = {"cases-only": "cases-only-v1", "cases-only-v1": "cases-only-v1", "cases-and-autotests": "local-pilot-v1", "local-pilot-v1": "local-pilot-v1"}
