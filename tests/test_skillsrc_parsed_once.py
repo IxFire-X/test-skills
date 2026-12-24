@@ -9,7 +9,7 @@ import pytest
 from tools import skillsrc_manifest
 
 DOCUMENT = {"schema_version": "5.0.0", "version": "3.0", "project": {"name": "p"}, "discovery": {"on_missing": "automatic", "conflict_policy": "ask_user"},
-            "modules": [{"id": "root", "root": ".", "stack": {"language": "python", "build_tool": "pytest", "framework": "unknown"}, "detected_from": ["a"],
+            "modules": [{"id": "root", "root": ".", "stack": {"language": "python", "build_tool": "pip", "framework": "unknown"}, "detected_from": ["a"],
                          "paths": {"source": ["src"], "tests": ["test"]}}]}
 
 
