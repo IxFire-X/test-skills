@@ -15,6 +15,7 @@ from tools.cases_import import cases_path, hidden_bytes, read_cases, run_csv
 from tools.doc_sections import headings, resolve_spec, text_lines, view_name
 from tools.names import DEFECT_COPY
 from tools.model_records import named_docs, read_context_selection
+from tools.openspec_headings import headings as openspec_headings, renames
 from tools.output_guard import bound_bytes
 from tools.run_store import project_of, read_run
 from tools.scan_rules import is_source
@@ -307,6 +308,28 @@ def recorded_from_line(text: str, lines: Sequence[str], number: int) -> bool:
         elif size >= reach + len(wanted):
             break
     return bool(wanted) and 0 <= " ".join(pieces).find(wanted) < reach
+
+
+_HEADED = re.compile(r"### Requirement: ([^\n]+)")
+
+
+def text_before_rename(requirement: Mapping[str, Any], texts: Mapping[str, Sequence[str]]) -> str | None:
+    """The wording of a requirement of OpenSpec under the name its specification still has, where the change renames it: the code puts the new name into the heading, so the record
+    itself stands on no line of the specification.  Only a rename written in a delta of *texts* counts, as the composition reads it; None for any other requirement."""
+    headed = _HEADED.match(str(requirement["text"]))
+    if headed is None:
+        return None
+    new = headed.group(1)
+    for mark in map(str, requirement.get("provenance") or []):
+        path, found, names = mark.partition(" — RENAMED Requirement: ")
+        if not found or path not in texts or not names.endswith(f" -> {new}"):
+            continue
+        old, delta = names.removesuffix(f" -> {new}"), "\n".join(texts[path])
+        found_here = openspec_headings(delta)
+        listed = [pair for index, item in enumerate(found_here) if item.kind == "section" and item.name == "RENAMED Requirements" for pair in renames(delta, found_here, index)]
+        if (("FROM", old), ("TO", new)) in zip(listed, listed[1:]):
+            return f"### Requirement: {old}" + str(requirement["text"])[headed.end():]
+    return None
 
 
 def quoted_place(requirement: Mapping[str, Any], known: Collection[str], csv: str | None = None) -> tuple[str, int | None, int | None] | None:

@@ -29,7 +29,7 @@ from tools.confined_output import read_confined_bytes
 from tools.digests import json_digest
 from tools.doc_sections import headings, is_answers_file
 from tools.json_cli import stage_refused
-from tools.requirement_lines import document_lines, mark_place, recorded_from_line, requirement_marks, run_documents, run_views
+from tools.requirement_lines import document_lines, mark_place, recorded_from_line, requirement_marks, run_documents, run_views, text_before_rename
 from tools.schema_validation import schema_diagnostics
 
 MOST_AFFECTED = 0.5  # with over this share of the requirements of the new run affected and over this share of the cases of the source left nothing is carried: the whole run is simpler and no dearer
@@ -222,7 +222,7 @@ def requirement_blocks(requirements: Sequence[Mapping[str, Any]], documents: Map
     return {
         "documents": [{"path": path, "rest": divided[path][1], "order": [item for _line, _index, item in sorted(first[path])]} for path in texts],
         "requirements": [{"source_requirement_id": row["source_requirement_id"], "print": requirement_print(row, views),
-                          "verbatim": any(recorded_from_line(row["text"], texts[path], line) for path, line in found),
+                          "verbatim": any(recorded_from_line(text, texts[path], line) for text in (row["text"], text_before_rename(row, texts)) if text is not None for path, line in found),
                           "blocks": sorted(({"path": path, "digest": divided[path][0][line]} for path, line in found), key=lambda block: (block["path"], block["digest"]))}
                          for row, found in places],
     }

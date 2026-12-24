@@ -12,6 +12,7 @@ from tests.test_openspec_selection import _entries, _scan
 from tests.test_task_docs_context import _write
 from tools import api, ready, run_pipeline, stage_steps
 from tools.build_context import RequirementConflict, build_context, openspec_applied
+from tools.carry import requirement_blocks
 from tools.fixes import OPENSPEC_REASONS, REASONS, fix_for, human_for
 
 BASE, DELTA, DOCS = "openspec/specs/owners/spec.md", "openspec/changes/add-search/specs/owners/spec.md", ["openspec/specs/owners/spec.md", "openspec/changes/add-search"]
@@ -179,3 +180,19 @@ def test_a_raise_of_a_code_with_several_causes_names_its_cause_or_brings_its_own
 def test_a_nearest_name_carries_its_place_in_the_specification(tmp_path: Path) -> None:  # S3 of 27.11, the text of п. 16
     said = _said(_project(tmp_path, _named("Create", "Search owners"), MODIFY + _named("Search owner")))
     assert said.endswith(NEAR + f"Search owners ({BASE}:7)"), said
+
+
+def _verbatim(project: Path, rows: list[dict]) -> dict[str, bool]:
+    found = requirement_blocks(rows, {path: (project / path).read_bytes() for path in (BASE, DELTA)})["requirements"]
+    return {row["text"].splitlines()[0].removeprefix("### Requirement: "): one["verbatim"] for row, one in zip(rows, found)}
+
+
+def test_a_renamed_requirement_stands_in_the_specification_under_its_old_name(tmp_path: Path) -> None:
+    """The code writes the new name into the heading and then found it on no line: an edit of another requirement had every case written anew."""
+    project = _project(tmp_path, CREATE + SEARCH.replace("Search", "Lookup"), RENAME)
+    rows = build_context(project, docs_snapshot=_entries(project, [BASE, DELTA]))["artifacts"]["analytics_documentation"]["requirements"]
+    assert _verbatim(project, rows) == {"Create": True, "Search": True}
+    retold = [{**row, "text": row["text"].replace("Find an owner.", "Look an owner up.")} for row in rows]
+    assert _verbatim(project, retold)["Search"] is False  # the words of the body are still held by the specification
+    (project / DELTA).write_text(ADD + SEARCH.replace("Search", "Other"), encoding="utf-8")
+    assert _verbatim(project, rows)["Search"] is False  # and a rename no delta holds is none
