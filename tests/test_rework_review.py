@@ -199,7 +199,7 @@ def test_a_new_session_is_independent_and_the_same_session_is_self_and_refused_w
 
 def test_the_report_does_not_call_a_review_independent_when_the_second_round_was_self(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     acc = _acc("reviewed")
-    assert "Ревью: независимое (INDEPENDENT), 2 круга" in _lines({**acc, "rework": {**acc["rework"], "independent": True}})
+    assert "Ревью: в свежем контексте (заявил агент), 2 круга" in _lines({**acc, "rework": {**acc["rework"], "independent": True}})
     assert "Ревью: в той же сессии (SELF), 2 круга" in _lines({**acc, "rework": {**acc["rework"], "independent": False}})
 
 

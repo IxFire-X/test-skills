@@ -98,4 +98,4 @@ def test_the_page_says_under_the_table_why_the_sum_of_its_column_may_differ_from
 
 
 def test_the_stop_names_a_mark_of_the_marker_beside_a_mark_of_the_document() -> None:
-    assert "от разметки" in fixes.scope_pending_human("tbd")
+    assert "поставила модель" in fixes.scope_pending_human("tbd")

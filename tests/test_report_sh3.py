@@ -65,7 +65,7 @@ def test_a_report_with_no_new_lines_has_the_first_lines_as_before() -> None:
 
 
 def test_the_line_of_the_review_is_given_to_the_caller_who_asks_for_it() -> None:
-    assert (_review_line(_lines_of(acceptance=REWORKED)), _review_line(_lines_of())) == ("Ревью: независимое (INDEPENDENT), 2 круга: весь набор, затем только доработанный кейс.", None)
+    assert (_review_line(_lines_of(acceptance=REWORKED)), _review_line(_lines_of())) == ("Ревью: в свежем контексте (заявил агент), 2 круга: весь набор, затем только доработанный кейс.", None)
 
 
 @pytest.mark.parametrize("acceptance", [REWORKED, PARTIAL_REWORKED], ids=["whole", "partial"])

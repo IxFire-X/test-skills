@@ -64,7 +64,7 @@ def test_the_pause_keeps_its_words_for_a_mark_the_line_of_the_document_has(monke
 
 
 def test_the_reasons_of_the_stop_name_a_mark_of_the_document_and_of_the_marker() -> None:
-    assert "от разметки" in dict(scope_pause.REASONS)["tbd"] and "от разметки" in scope_pause.LATER["tbd"]
+    assert "или моделью" in dict(scope_pause.REASONS)["tbd"] and "или моделью" in scope_pause.LATER["tbd"]
 
 
 def test_the_requirements_the_marker_asks_about_carry_where_their_mark_stands() -> None:

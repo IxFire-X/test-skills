@@ -26,7 +26,7 @@ def test_a_partial_acceptance_says_so_with_the_numbers_the_files_and_the_gaps() 
     text = _lines(_acceptance(), {"status": "ALL_CAUGHT", "seeded": 3, "caught": 3})
     assert text.startswith("## Итог\n\n**ПРИНЯТ ЧАСТИЧНО: 65 из 66 кейсов.** 1 кейс не дорабатывался.\n\n| | Кейсов |\n|---|---|\n| Сгенерировано | 66 |\n"
                            "| Принято в первом круге ревью | 65 |\n| Не принято (вынесено отдельно) | 1 |\n")
-    assert "Ревью: независимое (INDEPENDENT), 1 круг: весь набор." in text and "Внимание" not in text
+    assert "Ревью: в свежем контексте (заявил агент), 1 круг: весь набор." in text and "Внимание" not in text
     assert "Пробелы покрытия: 2 требования остались без принятого кейса" in text
     assert "- Набор для импорта в Zephyr: published/TCDOC-x.r2.zephyr-scale.csv (65 кейсов)" in text and "- Не принятые кейсы — не импортировать: published/TCDOC-x.r2.REJECTED-CASES.html, .md" in text
     assert "| CREQ-B1-001 | Его покрывали только отклонённые кейсы: ТК-1 | MISSING\\_STATE\\_CHECK (текст — в файле набора) |" in text

@@ -357,8 +357,8 @@ def test_a_set_is_assembled_and_exported_from_its_receipt_whatever_the_setting_i
     _template_in(tmp_path)
     _skillsrc_projection(tmp_path, template="zephyr/stubs.csv", **zephyr)
     assert ("Заказы — " in bundle.read_text(encoding="utf-8-sig")) is prefixed
-    assert Path(assemble(tmp_path, [run_root.name])["output"]).read_bytes() == bundle.read_bytes()
     result = export_import_csv(tmp_path, run_root.name, bundle)
+    assert Path(assemble(tmp_path, [run_root.name])["output"]).read_bytes() == Path(result["output"]).read_bytes()  # one file of one run, with the fields of the template
     assert result["status"] == "ok" and ("Заказы — " in Path(result["output"]).read_text(encoding="utf-8-sig")) is prefixed
 
 

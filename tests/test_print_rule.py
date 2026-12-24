@@ -63,10 +63,10 @@ def test_the_documents_hold_what_the_rules_print_apart() -> None:
 
 @pytest.mark.parametrize("document, shown, mode_b, expected", [
     (_document, False, False, "a8b5d918cfd2 fe61e05aee2c"),  # v0.10.1 prints the same
-    (_document, 3, False, "bf5894691380 64574d275a29"),
+    (_document, 3, False, "307c5993fda2 64574d275a29"),
     (_document, 3, True, "dab09963aad2 64574d275a29"),
     (_with_an_imported_variant, False, False, "c24a29951bc6 673ce6bc4919"),  # v0.10.1 too
-    (_with_an_imported_variant, 3, False, "d8afdeb13535 3cc683cbc849"),
+    (_with_an_imported_variant, 3, False, "58e1fc4962f3 3cc683cbc849"),
 ])
 def test_a_set_of_a_rule_keeps_its_bytes(document: Callable[[], dict[str, Any]], shown: Any, mode_b: bool, expected: str) -> None:
     bundle = build_bundle(document(), PROFILE, mode_b=mode_b, setup_shown=shown)

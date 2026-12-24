@@ -131,4 +131,4 @@ def test_a_named_word_in_a_run_that_admits_self_is_self_in_the_record_and_the_re
     _select(run, _answer(run, codeword=next(iter(words.values()))))
     report = build_report(run["project"], run["run_root"].name)[0]
     assert report["reviewer_isolation_state"] != "verified"
-    assert "независимое (INDEPENDENT)" not in render_markdown(report)
+    assert "в свежем контексте (заявил агент)" not in render_markdown(report)
