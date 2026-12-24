@@ -169,3 +169,16 @@ def test_a_preview_without_the_body_tag_is_refused_not_published_without_the_hea
     with pytest.raises(ValueError, match="STATUS_HEADER_NOT_PLACED"):
         bundle.status_payloads(document, bundle._PROFILE, "REJECTED")
 
+
+def test_the_notes_of_a_rejected_set_hold_no_control_error_and_name_the_case_by_its_number(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Four of ten notes were of the errors the package had put in for the reviewer: the person looked for them in cases that have none."""
+    from tools import review_canaries
+
+    run = _rejected_run(tmp_path)
+    root, attempt_id = Path(run["run_root"]), run["attempt_id"]
+    document = orchestrate.journal_assembly(root, attempt_id)[0]
+    case = str(document["test_cases"][0]["case_id"])
+    report = {"findings": [{"severity": "BLOCKING", "code": "REAL", "related_ids": [case], "message": "a"}, {"severity": "BLOCKING", "code": "PLANTED", "related_ids": [case], "message": "b"}]}
+    monkeypatch.setattr(review_canaries, "canary_finding", lambda _canaries, row, _cases: row["code"] == "PLANTED")
+    [note] = orchestrate._blocking_notes(report, root, attempt_id, document)
+    assert note.startswith("REAL (ТК-1)")

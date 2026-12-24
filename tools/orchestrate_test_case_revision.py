@@ -1365,16 +1365,23 @@ def close_without_verdict(run_root: Path, attempt_id: str) -> list[str]:
 
         answer = recorded_answer(Path(run_root), attempt_id)
         if answer is not None:
-            write_status_files(run_root, candidate, published, _PROFILE, VERDICT_REJECTED, _blocking_notes(answer["artifacts"]["validation_report"]), keep_existing=True,
+            write_status_files(run_root, candidate, published, _PROFILE, VERDICT_REJECTED, _blocking_notes(answer["artifacts"]["validation_report"], run_root, attempt_id, candidate, run_shown(run_root, attempt_id, candidate)), keep_existing=True,
                                mode_b=_mode_b(run_root, attempt_id), setup_shown=run_shown(run_root, attempt_id, candidate))
         return []
     return write_status_files(run_root, candidate, published, _PROFILE, "UNREVIEWED", mode_b=_mode_b(run_root, attempt_id), setup_shown=run_shown(run_root, attempt_id, candidate))
 
 
-def _blocking_notes(report: Mapping[str, Any]) -> list[str]:
-    """The blocking findings of a rejection, as the line beside the rejected set."""
-    return [f"{row.get('code', '—')} ({', '.join(map(str, row.get('related_ids') or [])) or '—'}): {row.get('message', '')}"
-            for row in report.get("findings") or [] if row.get("severity") == "BLOCKING"]
+def _blocking_notes(report: Mapping[str, Any], run_root: Path, attempt_id: str, document: Mapping[str, Any], mark: Any = False) -> list[str]:
+    """The blocking findings of a rejection, as the line beside the rejected set: a case by the number the file gives it, and none of those on the control errors — the person has no such
+    error in the cases."""
+    from tools.publish_test_case_bundle import section_labels  # the numbers of the file
+    from tools.review_canaries import canary_finding, verify  # the control errors of this review
+
+    canaries, cases = verify(run_root, attempt_id) or (), {str(case["case_id"]) for case in document["test_cases"]}
+    labels = section_labels(_plain(document), mark)
+    named = lambda item: f"ТК-{labels[item]}" if item in labels else str(item)  # noqa: E731
+    return [f"{row.get('code', '—')} ({', '.join(named(str(item)) for item in row.get('related_ids') or []) or '—'}): {row.get('message', '')}"
+            for row in report.get("findings") or [] if row.get("severity") == "BLOCKING" and not canary_finding(canaries, row, cases)]
 
 
 def review_decision(candidate: Mapping[str, Any], review_value: Mapping[str, Any], *, imported: Mapping[str, Any] | bool | None = False,
@@ -1551,7 +1558,7 @@ def orchestrate_revision(candidate: Mapping[str, Any], candidate_receipt: Receip
             write_status_files(run_root, shown, output_dir, csv_profile, "REJECTED-CASES", extras=extras, intro=intro, mode_b=candidate_receipt.mode_b, setup_shown=candidate_receipt.setup_shown)
     if effective is None:
         if not dry_run:  # the rejected set with the blocking findings beside it — what the person has after a rejection
-            write_status_files(run_root, candidate_value, output_dir, csv_profile, VERDICT_REJECTED, _blocking_notes(report), mode_b=candidate_receipt.mode_b, setup_shown=candidate_receipt.setup_shown)
+            write_status_files(run_root, candidate_value, output_dir, csv_profile, VERDICT_REJECTED, _blocking_notes(report, run_root, attempt_id, candidate_value, candidate_receipt.setup_shown), mode_b=candidate_receipt.mode_b, setup_shown=candidate_receipt.setup_shown)
         rework_facts = {"attempt_state": "TERMINAL", "completion": "PARTIAL", "verification": "NOT_APPLICABLE", "coverage": None, "reason_code": "REWORK", "accepted": False, "reviewer_session_digest": facts["reviewer_session_digest"]}
         return OrchestrationResult(_freeze(candidate_value), candidate_receipt, "UNREVIEWED", None, None, None, None, "REWORK", _freeze(rework_facts), ())
     if dry_run and second:  # the successor is not published: its bundle is checked when it is
