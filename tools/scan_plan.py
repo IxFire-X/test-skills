@@ -335,7 +335,7 @@ def module_choice(project: Path, modules: Sequence[Mapping[str, Any]] | None = N
 SHARED_ROWS = {  # by stand.SHARED_DATA_DEFAULT: what a module without the key gets, and the key that says otherwise
     False: ("общая среда не отмечена (shared_data нет): кейсы пишутся как для среды, где других записей нет",
             "если кейсы проходят там, где есть чужие записи, — впишите в .skillsrc у модуля {id} \"shared_data\": true"),
-    True: ("среда модуля считается общей (shared_data нет): кейсы создают записи с меткой прогона и удаляют их шагом «Уборка»",
+    True: ("среда модуля считается общей (shared_data нет): кейсы создают записи с меткой прогона и удаляют их шагом «Уборка», если в системе есть удаление",
            "если среда только ваша — впишите в .skillsrc у модуля {id} \"shared_data\": false"),
 }
 
@@ -735,12 +735,23 @@ def check_scan(project: Path, module: Mapping[str, Any], docs: Sequence[str] = (
     summary = scan_rules.exclusion_summary(inventory["exclusions"], module_root.relative_to(root).as_posix() or ".")
     details = {"files": len(inventory["files"]), "bytes": sum(int(item["size"]) for item in inventory["files"]), "seconds": seconds, "exclusion_summary": summary}
     message = f"скан: {details['files']} файлов, {details['bytes']} Б, {seconds} с; исключено {summary['total']}"
-    rows = [_row("scan", CASES, "WARN", message + "; есть подозрительные исключения", summary["hint"], details) if summary["suspicious"] else _row("scan", CASES, "OK", message, None, details)]
+    rows = [_row("scan", CASES, "WARN", message + "; среди пропущенных есть файлы, которые стоит проверить", SUSPICIOUS_FIX, details) if summary["suspicious"] else _row("scan", CASES, "OK", message, None, details)]
     if (left := run_scan.skillsrc_left_out(root, inventory)) is not None:  # the baseline of the run is bound to .skillsrc: one the inventory leaves out (a value like a password) stops the run before it begins
         rows.append(_outside_row(".skillsrc", left))
     if (left := run_scan.cases_left_out(root, inventory, cases_rel)) is not None:  # the CSV of --cases is bound by the digest of the inventory: one it leaves out is no input of the run
         rows.append(_outside_row(str(cases_rel), left))
     return rows, inventory
+
+
+SUSPICIOUS_FIX = ("если какой-то из этих файлов модели нужен, добавьте его в настройки модуля в .skillsrc; "
+                  "файлы с паролями и двоичные не вернутся (ключ paths.include)")
+_LEFT_OUT = {"CONTEXT_NOT_CODE": "не код", "CONTEXT_TOO_LARGE": "слишком крупные", "CONTEXT_ASSET": "стили, картинки и прочие ресурсы", "CONTEXT_OWN_TEST": "тесты прошлых прогонов",
+             "CONTEXT_EXCLUDED_BY_USER": "исключены вами", "CONTEXT_RESOURCE_OVER_LIMIT": "крупные ресурсы"}
+
+
+def left_out_words(by_reason: Mapping[str, Mapping[str, Any]]) -> str:
+    """The files that do not go to the model, by why, in words."""
+    return ", ".join(f"{_LEFT_OUT.get(code, code)} — {value['files']} ({value['bytes']} Б)" for code, value in by_reason.items())
 
 
 def check_context(project: Path, module: Mapping[str, Any], docs: Sequence[str], inventory: Mapping[str, Any], target: str | None = None, cases: str | None = None,
@@ -750,7 +761,7 @@ def check_context(project: Path, module: Mapping[str, Any], docs: Sequence[str],
     root = Path(project).resolve()
     module_root = (root / str(module.get("root") or ".")).resolve()
     try:
-        _kept, skipped, budget, templates = run_scan.context_preview(inventory, root, module_root, list(docs) or None, target, cases, cases_only)
+        _kept, skipped, _budget, templates = run_scan.context_preview(inventory, root, module_root, list(docs) or None, target, cases, cases_only)
     except project_inventory.ContextStop as stop:
         return [stop_of(stop, {"CONTEXT_FILE_TOO_LARGE": "context:too-large"}.get(stop.code, "context:" + stop.code.removeprefix("CONTEXT_").casefold().replace("_", "-")))]
     except cases_scope.ScopeSourceError as error:  # scan stops on the same delta file
@@ -761,7 +772,7 @@ def check_context(project: Path, module: Mapping[str, Any], docs: Sequence[str],
         return [stop_of(stop, {"TASK_DOC_OUTSIDE_CONTEXT": "docs:outside", "SOURCE_TARGET_INVALID": "context:target", "OPENSPEC_SOURCE_CONFLICT": "context:openspec"}.get(stop.code, "context:selection"))]
     summary = project_inventory.skipped_summary(skipped)
     large = [_row("context:large", CASES, "WARN", project_inventory.large_sources_words(rows), project_inventory.LARGE_ADVICE)] if (rows := project_inventory.large_sources(skipped)) else []
-    reasons = ", ".join(f"{code} {value['files']} ({value['bytes']} Б)" for code, value in summary["by_reason"].items())
+    reasons = left_out_words(summary["by_reason"])
     message = (f"модели не пойдут {summary['files']} файлов, {summary['bytes']} Б: {reasons}" if summary["files"] else "в контекст модели идёт всё отобранное")
     if templates["paths"]:
         shown = ", ".join(templates["paths"][:5]) + (f" и ещё {len(templates['paths']) - 5}" if len(templates["paths"]) > 5 else "")
@@ -769,7 +780,7 @@ def check_context(project: Path, module: Mapping[str, Any], docs: Sequence[str],
     if (lost := templates["unfound"]) is not None:
         return [_row("context:selection", CASES, "WARN", f"{message}; код называет шаблоны ({', '.join(lost['suffixes'])}), но файл не найден по имени: таких файлов вне --target: {lost['files']} ({lost['bytes']} Б)",
                     "расширьте --target до общего родителя (например --target src/main): так шаблоны войдут целиком", summary), *large]
-    return [_row("context:selection", CASES, "OK", message + f"; пачка {budget} Б", None, summary), *large]
+    return [_row("context:selection", CASES, "OK", message, None, summary), *large]
 
 
 def lowering(project: Path, module: Mapping[str, Any], inventory: Mapping[str, Any] | None = None) -> list[dict[str, str]]:

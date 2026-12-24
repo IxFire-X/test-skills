@@ -88,7 +88,7 @@ def test_the_key_wins_over_the_default_and_a_stand_is_shared(monkeypatch) -> Non
 
 def test_the_approved_texts_of_a_shared_environment() -> None:
     row = check_shared_data({"id": "api", "test": {"framework": "junit5"}})
-    assert row["message"] == "среда модуля считается общей (shared_data нет): кейсы создают записи с меткой прогона и удаляют их шагом «Уборка»"
+    assert row["message"] == "среда модуля считается общей (shared_data нет): кейсы создают записи с меткой прогона и удаляют их шагом «Уборка», если в системе есть удаление"
     assert row["fix"] == 'если среда только ваша — впишите в .skillsrc у модуля api "shared_data": false'
     how_to = " ".join((Path(__file__).resolve().parents[1] / "HOW-TO-USE.md").read_text(encoding="utf-8").split())
     assert ("**Общая среда.** Пакет считает, что кейсы проходят в общей среде (там есть записи других людей и демо-данные): кейсы создают "

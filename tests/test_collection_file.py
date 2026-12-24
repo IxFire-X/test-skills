@@ -72,7 +72,7 @@ def test_other_bytes_under_the_name_are_left_and_named_and_not_offered(run) -> N
     (run[2] / file_name(document)).write_bytes(b'{"info": {}}\n')
     assert collection(*run, document) == {"foreign": file_name(document)}
     assert (run[2] / file_name(document)).read_bytes() == b'{"info": {}}\n'
-    assert "не тот, что строит пакет" in lines({"foreign": "a.postman.json"})[0] and "не импортируй" in lines({"foreign": "a.postman.json"})[0]
+    assert "не тот, что строит пакет" in lines({"foreign": "a.postman.json"})[0] and "не импортируйте" in lines({"foreign": "a.postman.json"})[0]
 
 
 def test_a_file_that_appears_just_before_the_write_is_left_as_it_is(run, monkeypatch: pytest.MonkeyPatch) -> None:

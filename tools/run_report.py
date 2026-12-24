@@ -121,7 +121,8 @@ def openspec_scope_lines(warnings: Iterable[Any]) -> list[str]:
 
 def analyst_questions(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]] = (),
                       autotest_notes: Sequence[Mapping[str, Any]] = (), imported: Mapping[str, Any] | None = None,
-                      unclear: Sequence[Mapping[str, Any]] = (), generated: Sequence[Mapping[str, Any]] = (), code: Sequence[str] = ()) -> str:
+                      unclear: Sequence[Mapping[str, Any]] = (), generated: Sequence[Mapping[str, Any]] = (), code: Sequence[str] = (),
+                      titles: Mapping[str, str] | None = None) -> str:
     """Group the four-field gap warnings (context-artifact-contract.md) by requirement; the rest goes to «Прочее».
 
     ``notes``/``autotest_notes`` — the WARNING/INFO findings of the accepted case/autotest review, with text.
@@ -208,8 +209,14 @@ def analyst_questions(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]
         if rows:
             lines += [f"## {_REVIEWS[kind][2]}", ""]
             for words, group in _note_groups(rows, *_GROUP_WORDS[kind][:2], _REVIEWS[kind][3]):  # the first review's notes, the rework's, the whole set's: each its words
-                lines += [words, "", *(f"- {', '.join(row['related_ids']) or '—'}{' (к сведению)' if row['severity'] == 'INFO' else ''}: {' '.join(str(row['message']).split())}" for row in group), ""]
+                lines += [words, "", *(f"- {_cases_named(row['related_ids'], titles or {}) or '—'}{' (к сведению)' if row['severity'] == 'INFO' else ''}: {' '.join(str(row['message']).split())}" for row in group), ""]
     return "\n".join(lines)
+
+
+def _cases_named(ids: Sequence[str], titles: Mapping[str, str]) -> str:
+    """The ids of a note with the titles of its cases, up to three (the CSV has no numbers); the questions of the analyst alone — the report carries no text of a case."""
+    short = sum(1 for item in ids if item in titles) <= 3
+    return ", ".join(f"{item} «{_one_line(titles[item])}»" if short and item in titles else item for item in ids)
 
 
 def _note_groups(rows: Sequence[Mapping[str, Any]], kept: str, rework: str, whole: str) -> list[tuple[str, list[Mapping[str, Any]]]]:
@@ -1401,6 +1408,15 @@ def _collection_bullets(report: Mapping[str, Any]) -> list[str]:
     return collection_file.lines(report.get("collection"), chosen=bool(choice) and choice["state"] == "applied")
 
 
+def _numbers_said(said: Mapping[str, Any] | None, accepted: int) -> str:
+    """Where the variants of a group share a number, the count of the cases and the last number differ: both are said."""
+    labels = [str(label).partition(" ")[0] for label in ((said or {}).get("TC-") or {}).values()]
+    numbers = sorted({int(label[3:]) for label in labels if label.startswith("ТК-") and label[3:].isdigit()})
+    if len(labels) != accepted or not numbers or len(numbers) == accepted:
+        return ""
+    return f" под номерами ТК-{numbers[0]}…ТК-{numbers[-1]}: у части кейсов — варианты"
+
+
 def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], kept: Sequence[Any] = (), page: bool = False) -> list[str]:
     """The bullets of «Файлы для работы» about the file for Zephyr: the set to import — the file by the template where the template is set, the file of the export where it is not
     (``zephyr_template_export.files_to_load``, the one decision) — and, where the fields of the file of the export are empty, or the file by the template is not built, what to do.  A repeat names the
@@ -1423,7 +1439,7 @@ def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], ke
     whole, new = files_to_load(found) if found else (None, None)
     csv = shown(whole) if whole else (acceptance.get("files") or {}).get("csv")  # a whole set has no ``files``: its file is named by the key
     of = f"из шаблона {template if page else escape_inline(template)}" if template else "из вашего шаблона"  # the page writes its text as text, the report is markdown
-    count = f"{accepted} {plural(accepted, 'кейс', 'кейса', 'кейсов')}" + (f" + {len(kept)} из CSV как были" if kept else "")
+    count = f"{accepted} {plural(accepted, 'кейс', 'кейса', 'кейсов')}" + (f" + {len(kept)} из CSV как были" if kept else _numbers_said(report.get("said"), accepted) if not choice else "")
     fields = f"; поля — {of}" if state in ("set", "built") else ""
     carried, taken = case_selection.as_chosen(report.get("carried_cases"), choice), report.get("reused_set")
     if page and (carried or taken):
@@ -2116,7 +2132,7 @@ def _canary_lines(report: Mapping[str, Any]) -> list[str]:
     canaries, codeword = report.get("review_canaries"), report.get("review_codeword")
     if not canaries and not codeword:
         return []
-    lines = ["## Контрольные ошибки ревью (канарейки)", ""]
+    lines = ["## Контрольные ошибки ревью", ""]
     if canaries:
         lines.append(f"- {_CANARY_WORDS.get(canaries['status'], canaries['status'])}: посеяно {_dash(canaries.get('seeded'))}, поймано {_dash(canaries.get('caught'))}"
                      + (f"; пропущены классы: {', '.join(canaries['missed_classes'])}" if canaries.get("missed_classes") else ""))
@@ -2694,11 +2710,11 @@ def _added_lines(added: Mapping[str, Any], names: Mapping[str, str], unmet: Sequ
     from tools.case_projections import escape_inline  # lazy: of the section of a complement
 
     source, labels = added["from"][:8], added.get("labels") or []
-    lines = [f"- Дописаны по вашей просьбе: {len(labels)} ({carry.said_list(labels)}). Прежние {added['kept']} кейсов прогона {source} взяты как есть." if labels
+    lines = [f"- Дописаны по вашей просьбе: {len(labels)} ({carry.said_list(labels)}). Прежние кейсы прогона {source} ({added['kept']}) взяты как есть." if labels
              else f"- Недостающих проверок не нашлось: набор тот же, что в прогоне {source}.", f"- {added['review']}"]
     closed = [f"{label} — {', '.join(complement.gap_words(added['closes'][case_id], names))}" for case_id, label in zip(added["added"], labels) if case_id in added["closes"]]
     if closed:
-        lines.append(f"- Закрывают пропуски: {escape_inline('; '.join(closed[:carry.REQUIREMENTS_SHOWN]))}" + (f" и ещё {len(closed) - carry.REQUIREMENTS_SHOWN}." if len(closed) > carry.REQUIREMENTS_SHOWN else "."))
+        lines.append(f"- Закрывают пропуски (дописанных с названной причиной: {len(closed)} из {len(labels)}): {escape_inline('; '.join(closed[:carry.REQUIREMENTS_SHOWN]))}" + (f" и ещё {len(closed) - carry.REQUIREMENTS_SHOWN}." if len(closed) > carry.REQUIREMENTS_SHOWN else "."))
     if notes := added.get("base_notes"):
         lines += ["- Замечания ревью к основе (набор из-за них не менялся):", *(f"  - {escape_inline(note)}" for note in notes)]
     return ["## Дополнение", "", *lines, *unmet, ""]
@@ -2804,6 +2820,18 @@ def _page_lines(report: Mapping[str, Any]) -> list[str]:
     return ["Страницы приёмки нет: набор ещё не проверен." if any(row.get("code") == "NOT_REVIEWED" for row in reasons) else "Страницы приёмки нет: набор не принят."]  # the words of ``pult.build``: the review gave no verdict
 
 
+ORDER_NUMBERS = "Номера «№» здесь — счёт пакета по порядку, а не номера пунктов документа."
+ANSWERS_ANEW = "Ответ вписывайте в документ, в строку требования: из-за файла ответов otvety.md все кейсы пишутся заново."
+
+
+def rewrite_words(verbatim: int, total: int) -> str | None:
+    """Said where the person is offered to answer, of a document the marking mostly retold (``_paraphrase_line``): what an answer costs."""
+    if not total or verbatim * 100 >= total * 80:
+        return None
+    part = "большую часть кейсов" if verbatim * 2 < total else "часть кейсов"
+    return f"Если впишете ответы в документ, {part} придётся писать заново, а через файл ответов otvety.md — все."
+
+
 MAIN_QUESTIONS = " Тексты — в начале questions-for-analyst.md."
 PAIRS_LISTED = " Список — в начале questions-for-analyst.md."  # beside the line of the code: the disagreements are the first section of the file
 OTHER_QUESTIONS = " Остальное — в questions-for-analyst.md."
@@ -2894,8 +2922,14 @@ def _with_main_questions(text: str, facts: Mapping[str, Any]) -> str:
     title = "# Вопросы аналитику\n\n"
     if text == NO_QUESTIONS or not facts.get("said"):
         return text
-    said = pult.say_ids(text, facts["said"])
+    words = facts["said"]
+    for name, word in sorted((words.get("CAP-") or {}).items(), key=lambda row: -len(row[0])):  # the id of an operation ends on no digit: replaced whole
+        text = text.replace(name, word)
+    said = pult.say_ids(text, words, kinds=("SREQ-", "CREQ-", "EXP-", "TC-"))
     top = pult.questions_top(facts)
+    if said.startswith(title) and any(row.get("plain") for row in (facts.get("data") or {}).get("requirements") or ()):
+        said = title + ORDER_NUMBERS + "\n\n" + said[len(title):]
+        title += ORDER_NUMBERS + "\n\n"
     if not (top and said.startswith(title)):
         return said
     body = said[len(title):]
@@ -2958,7 +2992,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         *_coverage_lines(report),
         "## Числа", "",
         f"Шагов модели {counts['model_calls']}, шагов кодом {counts['code_steps']}; "
-        f"записей разметки в кейсах {_dash(counts['source_requirements'])} (SREQ), канонических записей {_dash(counts['canonical_requirements'])} (CREQ).", "",
+        f"записей разметки в кейсах {_dash(counts['source_requirements'])}, канонических записей {_dash(counts['canonical_requirements'])}.", "",
         *_largest_step_lines(totals),
         *(_count_line(key, value) for key, value in counts.items() if not (key == "accepted" and report["policy_profile"] == execution_gate.CASES_ONLY)),  # no run by the profile: `False` there reads as a contradiction of the first line
         *([f"- Автоматизация частичная: {report['automation_split']['summary']}"] if report.get("automation_split") else []), "",
@@ -3115,7 +3149,13 @@ def _outputs(project: Path, run_id: str) -> tuple[dict[str, bytes], str | None, 
     page_name, page_data, page = _page(root, report, warnings, last, state, unclear, generated, handed)
     facts = page.get("facts") or {}
     said = facts.get("said") or _said_without_a_set(root, last)  # a case has one number for a person, with an accepted set or without
-    questions = _with_main_questions(analyst_questions(warnings, *_attempt_notes(root), imported=imported, unclear=unclear, generated=generated, code=pilot_state.openspec_code_lines(root, last, state)), facts)
+    titles = {case["key"]: case["title"] for case in (facts.get("data") or {}).get("cases") or ()}
+    questions = _with_main_questions(analyst_questions(warnings, *_attempt_notes(root), imported=imported, unclear=unclear, generated=generated, code=pilot_state.openspec_code_lines(root, last, state), titles=titles), facts)
+    title = "# Вопросы аналитику\n\n"
+    if report.get("acceptance") and questions.startswith(title):  # a set of cases stands: an answer has a price
+        retold = report.get("paraphrase")
+        price = [ANSWERS_ANEW, *([line] if retold and (line := rewrite_words(retold["verbatim"], retold["total"])) else [])]
+        questions = title + " ".join(price) + "\n\n" + questions[len(title):]
     if said and not facts.get("said"):
         questions = pult.say_ids(questions, said, kinds=("TC-",), place=False)
     if page.get("asked") and questions == NO_QUESTIONS:  # the questions of a check stand on its page: the file does not say there are none

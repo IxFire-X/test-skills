@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tools import collection_file, doctor, pult, run_report, scan_plan
+from tools import collection_file, doctor, pack_registry, pult, run_report, scan_plan
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -20,7 +20,7 @@ def test_skill_keeps_the_verdict_word_and_incoming_paths_from_the_person() -> No
 
 def test_doctor_of_cases_only_says_nothing_of_qualification(monkeypatch) -> None:
     manifest = {"qualification": {"state": "implemented_unverified", "ready_tuple": None}, "digest": "sha256:" + "0" * 64}
-    monkeypatch.setattr(doctor.registry, "verify_pack", lambda root: ("cases-only", manifest))
+    monkeypatch.setattr(pack_registry, "verify_pack", lambda root: ("cases-only", manifest))
     assert "qualification" not in doctor.inspect_environment(ROOT)
 
 
@@ -31,7 +31,7 @@ def test_files_line_says_the_numbers_when_variants_share_them() -> None:
 
 
 def test_review_note_names_up_to_three_cases_by_title() -> None:
-    titles = {"TC-1": "Вход", "TC-2": "Выход"}
+    titles = {"TC-1": "Вход", "TC-2": "Выход", "TC-3": "А", "TC-4": "Б"}
     assert run_report._cases_named(["TC-1", "TC-2", "REQ-1"], titles) == "TC-1 «Вход», TC-2 «Выход», REQ-1"
     assert run_report._cases_named(["TC-1", "TC-2", "TC-3", "TC-4"], titles) == "TC-1, TC-2, TC-3, TC-4"
 

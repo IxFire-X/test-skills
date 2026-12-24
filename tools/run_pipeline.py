@@ -802,6 +802,7 @@ def cmd_finish(args: Any) -> int:
     from tools.orchestrate_test_case_revision import close_without_verdict
 
     unreviewed = close_without_verdict(root, attempt_id)  # a run closed before the verdict leaves the UNREVIEWED file, never a CSV
+    said = built_at_finish(project, root, _outcome_facts(project, root, attempt_id, manifest, state, True))  # the journal as ``finish`` read it before the closing
     _print({
         "status": "ok", "stage": "finish", "run_id": manifest["run_id"], "attempt_id": attempt_id,
         "branch": "execution" if executed else "no-execution", "idempotent": bool(closed.get("idempotent")),
@@ -813,8 +814,9 @@ def cmd_finish(args: Any) -> int:
         **({"unreviewed_files": unreviewed} if unreviewed else {}),
         **_quarantine_summary(root, attempt_id),
         **_review_notes_summary(root, attempt_id),
-        **built_at_finish(project, root, _outcome_facts(project, root, attempt_id, manifest, state, True)),  # the journal as ``finish`` read it before the closing: its steps are the ones to judge; human_summary (cases only) and zephyr_file (either mode: the fields of Zephyr, the file by the template built here where it is set)
+        **said,  # the journal as ``finish`` read it before the closing: its steps are the ones to judge; human_summary (cases only) and zephyr_file (either mode: the fields of Zephyr, the file by the template built here where it is set)
         **_defect_summary(project, root, attempt_id, manifest),
+        **_answers_price(root, attempt_id, said),
         **_style_notes(project, root, attempt_id),
         **_report_mismatch(root, attempt_id),
         **_automation_split(root, attempt_id),
@@ -906,6 +908,19 @@ def cmd_defect_slot(args: Any) -> int:
     _print({"status": "ok", "stage": "defect-slot", "defect_slot": named, "defect_path": str(target),
             "next_command": f"{printed(sys.executable)} -m tools.run_pipeline scan --project {printed(project)} --defect {printed(named)} --profile local-pilot-v1"})
     return 0
+
+
+def _answers_price(root: Path, attempt_id: str, said: Mapping[str, Any]) -> dict[str, str]:
+    """``human_summary`` of ``finish`` of a set built from a document the marking mostly retold: the person is offered the questions of the analyst, and an answer has a price."""
+    if "zephyr_file" not in said or "human_summary" not in said:  # no set of cases: nothing to write anew
+        return {}
+    from tools.carry import paraphrase_counts  # the carry and the report are loaded where the line is made
+    from tools.pilot_state import derive_state
+    from tools.run_report import rewrite_words
+
+    found = paraphrase_counts(root, attempt_id, derive_state(root))
+    line = found and rewrite_words(found["verbatim"], found["total"])
+    return {"human_summary": f"{said['human_summary']} {line}"} if line else {}
 
 
 def _defect_summary(project: Path, root: Path, attempt_id: str, manifest: Mapping[str, Any]) -> dict[str, Any]:

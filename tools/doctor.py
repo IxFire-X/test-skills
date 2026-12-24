@@ -101,7 +101,7 @@ def inspect_environment(root: Path) -> dict[str, object]:
         "status": "PASS" if ready else "NOT_RUNNABLE",
         "status_scope": "pack_integrity",
         "profile": profile,
-        "qualification": qualification,
+        **({"qualification": qualification} if profile != "cases-only" else {}),  # it says nothing to a person of the delivery of cases
         "python": {
             "supported": python_supported,
             "version": platform.python_version(),

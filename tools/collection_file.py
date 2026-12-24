@@ -57,14 +57,14 @@ def lines(found: Mapping[str, Any] | None, *, chosen: bool = False) -> list[str]
         requests, steps = found["share"]
         return [f"- Файл для Postman и Insomnia не создан: запрос есть у {requests} {plural(requests, 'шага', 'шагов', 'шагов')} из {steps}."]
     if "foreign" in found:
-        return [f"- Файл published/{found['foreign']} не тот, что строит пакет: не импортируй его. Удали или переименуй."]
+        return [f"- Файл published/{found['foreign']} не тот, что строит пакет: не импортируйте его. Удалите или переименуйте."]
     if "failed" in found:
         return [f"- Файл для Postman и Insomnia не записан (код {found['code']}): остальные файлы набора на месте."]
     requests, steps = found["requests"], found["steps"]
-    rest = "; остальные — в описании своей папки, сделай их вручную" if requests < steps else ""
-    scheme = ", схему токена (например, Bearer) впиши в auth_scheme" if found["scheme"] else ""
-    said = [f"- Коллекция для Postman и Insomnia: published/{found['file']} — запросы у {requests} из {steps} шагов{rest}. Импортируй файл и запусти по папке кейса (Runner); "
-            f"пакет его не запускает. Адрес стенда впиши в переменную base_url{scheme}.",
+    rest = "; остальные — в описании своей папки, сделайте их вручную" if requests < steps else ""
+    scheme = ", схему токена (например, Bearer) впишите в auth_scheme" if found["scheme"] else ""
+    said = [f"- Коллекция для Postman и Insomnia: published/{found['file']} — запросы у {requests} из {steps} шагов{rest}. Импортируйте файл и запускайте по папке кейса (Runner); "
+            f"пакет его не запускает. Адрес стенда впишите в переменную base_url{scheme}.",
             f"- {' '.join([ONLY_STAND, *delete_lines(found['deletes'], found['ready_deletes'], found['delete_cases'])])}",
             f"- {WARNING}."]
     if chosen:

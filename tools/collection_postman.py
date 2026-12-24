@@ -22,7 +22,7 @@ RUN_MARK = "<метка прогона>"  # what a case writes into the records 
 RUN_LABEL = "\ue002"  # its place in a literal while the request is built
 SECRET = "\ue003"  # the place of a literal that reads as a secret
 WARNING = ("В файле тестовые пароли и адреса API, после запуска в переменных остаются токены стенда. Postman под учётной записью может отправить их в своё облако")
-ONLY_STAND = "Запускай только на тестовом стенде: запросы уходят сами, подряд."
+ONLY_STAND = "Запускайте только на тестовом стенде: запросы уходят сами, подряд."
 _RESERVED = re.compile("[\ue000-\ue003]")  # the marks of the builders: a literal that holds one gives no request
 # a «{» that opens «{{», «{%», «{#» — what Postman and Insomnia read as a template — or stands before a mark that becomes a variable
 _OPENING = re.compile(r"\{(?=[{%#\ue002\ue003]|\\ue00[23])")

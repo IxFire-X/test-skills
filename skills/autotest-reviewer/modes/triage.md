@@ -8,7 +8,7 @@ Read only when the `read` of `triage` names this file (a closed run of autotests
 4. **The words are for a person, in Russian.** `title` — the name of the defect as a bug tracker takes it (at most 150 signs); `wrong` — one or two sentences: what the code does and what should be (at most 500); for `stand` and `unclear` — what is missing. No address of a host, no value of a password or a token, no markup.
 5. `confidence`: `high` — you saw the line that does wrong; `medium` — the code agrees but you did not see the cause; `low` — a guess.
 
-The answer is one JSON, nothing around it, written into `answer_slot`:
+The answer is one JSON, nothing around it, written into the file the answer of `triage` names:
 
 ```json
 {"verdicts": [{"group": "G1", "side": "application", "confidence": "high", "file": "src/main/java/app/OwnerController.java", "line": 42, "symbol": "OwnerController.create",

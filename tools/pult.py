@@ -429,6 +429,11 @@ def _code_line(rows: int, red: Sequence[str], divergent: Sequence[str], fell: Se
     return f"Упали автотесты ({check or tests['failed']}), но к требованиям их отнести не удалось: какой кейс, не определить."
 
 
+def code_line_shown(line: str, report: Mapping[str, Any], red: Sequence[str]) -> str:
+    """A run of a test from a description of a defect may have no document: «no divergence» says nothing there, the lines of the defect speak."""
+    return "" if report.get("defect") and not red else line
+
+
 def say_ids(text: str, said: Mapping[str, Any], kinds: Sequence[str] = ("SREQ-", "CREQ-", "TC-"), place: bool = True) -> str:
     """*text* of the report or of the questions with the ids of the package said as the person reads them: a requirement by its number (and, where *place* and no source stands
     right after it, by its line), a canonical requirement by the numbers it stands for, a case as «ТК-n».  An id the run does not know stays.  *said*: ``build``'s ``said``."""
@@ -593,7 +598,9 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
         return signed.get(code, code)
 
     said = {"SREQ-": {sid: name(code) for sid, code in code_of.items()}, "CREQ-": {creq: ", ".join(dict.fromkeys(name(code_of[sid]) for sid in sids)) for creq, sids in by_canon.items()}, "TC-": {**{case_id: f"ТК-{number}" for case_id, number in numbers.items()}, **labels},
-            "line": {sid: row["line"] for row in rows if row["line"] for sid in row["sids"]}}  # the words of the ids for a text of the report (``say_ids``)
+            "line": {sid: row["line"] for row in rows if row["line"] for sid in row["sids"]},
+            "CAP-": {str(item["capability_id"]): f"«{str(item['capability_id']).split('-', 2)[-1]}»" for item in document.get("operation_capabilities") or []},
+            "EXP-": {expectation["expectation_id"]: labels[case["case_id"]] for case in document["test_cases"] if labels[case["case_id"]] for step in case["steps"] for expectation in step["expectations"]}}  # the words of the ids for a text of the report (``say_ids``)
 
     def plain(text: Any) -> str:  # the ids of the package are the numbers of the document; the line of the note goes by the rule of the file of requirements
         return _shown(_swap(_swap(_swap(str(text), "SREQ-", said["SREQ-"]), "CREQ-", said["CREQ-"]), "TC-", said["TC-"]))
@@ -712,8 +719,8 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
                "scope": {"requirements": len(rows), "without": [name(code) for code in without], "part": [name(code) for code in parted]},  # the count of the requirements of the document, the unit of the person
                "code": {"divergent": [row["code"] for row in rows if row["div"]], "fell": fell, "red": red, "divergences": told, "setup": sum(1 for row in fallen if row["setup"]), "check": sum(1 for row in fallen if not row["kind"]), "silent": silent,
                         "tests": tests, "proven": {"x": sum(1 for mark in marks.values() if mark == "passed"), "y": len(rows)} if checks is not None else None,
-                        "line": _code_line(len(rows), red, [row["code"] for row in rows if row["div"]], fell, state, tests, silent, sum(1 for row in fallen if not row["kind"]),
-                                           given["state"] == "accepted", [name(code) for code in red], tests["failed"] if tests and given["state"] == "open" and not fallen else 0)},
+                        "line": code_line_shown(_code_line(len(rows), red, [row["code"] for row in rows if row["div"]], fell, state, tests, silent, sum(1 for row in fallen if not row["kind"]),
+                                           given["state"] == "accepted", [name(code) for code in red], tests["failed"] if tests and given["state"] == "open" and not fallen else 0), report, red)},
                "questions": {"top": top, "requirements": len(asked_codes), "total": asks, "names": names, "tail": tail,
                              "line": f"Главные вопросы аналитику — по требованиям {names} {tail}." if asked_codes else
                              f"Ещё {loose} {_plural(loose, 'вопрос', 'вопроса', 'вопросов')} {'не привязан' if loose % 10 == 1 and loose % 100 != 11 else 'не привязаны'} к требованиям: "

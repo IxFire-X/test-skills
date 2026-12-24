@@ -40,6 +40,7 @@ API. A module whose `.skillsrc` has `paths.context` holds only tests: no MockMvc
 `java.net.http.HttpClient`; no new dependency. Reuse the project's client, configuration and setup/cleanup; credentials only as runtime secret handles. An
 isolated class or method test cannot substitute for an application case. One request is
 enough when it exercises that case and observes its required outcome.
+In-process: no `BASE_URL`; the start of the `Authorization` header (`Bearer `, `Token `) is the application's own.
 
 Each generated test must reach the real behavior named by its operation relation and
 assert the corresponding observed value or state. Do not replace the subject under test
