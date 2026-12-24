@@ -17,7 +17,7 @@ from tests.test_zephyr_template import _cases_only_run, _template_bytes
 from tools import cases_import, run_pipeline, run_report
 from tools.zephyr_csv import detect_delimiter
 
-NONE_WORDS = ("Файл не загрузится, если в вашем Zephyr есть обязательные поля (АС, Команда…): в нём они пустые. Создайте в Zephyr пустой кейс с заполненными "
+NONE_WORDS = ("Если ваш Zephyr требует при создании кейса заполнить свои поля (АС, Команда…), файл он не примет: пакет не знает, что в них писать, и оставляет их пустыми. Создайте в Zephyr пустой кейс с заполненными "
               "обязательными полями, выгрузите его в CSV, положите в проект и скажите агенту: «возьми поля Zephyr из файла <путь>».")
 WHOLE = {"outcome": "ACCEPTED_WHOLE", "generated": 12, "accepted": 12, "removed": 0}
 PARTIAL = {"outcome": "PARTIAL", "generated": 12, "accepted": 9, "removed": 3}
