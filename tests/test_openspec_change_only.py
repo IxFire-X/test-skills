@@ -135,6 +135,13 @@ def test_a_removed_name_the_specification_lacks_is_named() -> None:
     assert stop.value.cause == "modified-missing"
 
 
+def test_the_removed_names_of_a_refusal_are_visible_short_and_few() -> None:
+    names = "".join(f"### Requirement: Нет {number}\u202e{'я' * 500}\n" for number in range(50))
+    with pytest.raises(RequirementConflict) as stop:
+        _composed("## REMOVED Requirements\n" + names)
+    assert str(stop.value).isprintable() and len(str(stop.value)) < 3000 and "и ещё 42" in str(stop.value)
+
+
 def test_an_archive_behind_a_link_is_not_looked_at(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.helpers_project import junction
 

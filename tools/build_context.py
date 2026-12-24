@@ -17,7 +17,7 @@ from typing import Any, Mapping, Sequence
 from tools import doc_pictures
 from tools.doc_sections import is_answers_file
 from tools.json_cli import JsonArgumentParser, emit_error
-from tools.openspec_headings import UNCLOSED, UNREAD, Heading, renames, unread_line
+from tools.openspec_headings import UNCLOSED, UNREAD, Heading, renames, shown_heading, unread_line
 from tools.openspec_headings import headings as read_headings
 from tools.openspec_scope import SCOPE_HEADS, SHOWN, gone_line
 from tools.openspec_scope import lines as scope_lines
@@ -822,7 +822,7 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
             raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"ADDED has another text in the baseline: {where}; в spec.md: {have['path']}:{have['line']}", "added-differs")
         seen.add(key)
         if operation == "REMOVED" and have is None:  # nothing to remove: gone already, or the name does not match — the specification cannot tell, so the line says both
-            warnings.append(f"{row['path']}:{row['line']} — REMOVED: требования {key[1]} в spec.md области нет, уже удалено или имя не совпало{_close(baseline, key)}")
+            warnings.append(f"{row['path']}:{row['line']} — REMOVED: требования {shown_heading(key[1])} в spec.md области нет, уже удалено или имя не совпало{_close(baseline, key)}")
             unknown.append(warnings[-1])
         elif operation != "REMOVED" and have is not None and _same(have["text"], row["text"]):  # the specification has it as the change says
             applied[row["path"].split("/")[2]] += 1
@@ -840,7 +840,7 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
     if based_only and not rows and taken_away and not disputed and not lost:  # nothing is wrong in the files: there is nothing to write, and what is to be done is said
         raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", "the change only removes requirements: " + gone_line(taken_away), "only-removes")
     if based_only and not rows and unknown and not disputed and not lost:
-        raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", "; ".join(unknown), "modified-missing")
+        raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", "; ".join(unknown[:SHOWN]) + (f" и ещё {len(unknown) - SHOWN}" if len(unknown) > SHOWN else ""), "modified-missing")
     if based_only and not rows:  # change only: no case to write — nothing of the change applied, or it only removes
         raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", "no requirement of the change applies: " + ("; ".join(
             [f"{operation} {name} ({path}:{line}) — {cause}" for operation, _area, name, _text, path, line, cause in disputed] + lost) or "the change only removes requirements"))
