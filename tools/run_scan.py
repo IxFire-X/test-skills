@@ -648,7 +648,7 @@ def _init_skillsrc_run(project: Path, args: Any, scan_request: Mapping[str, Any]
     else:
         run = create_run(project, profile, authorization) if skipped is None else create_lowered_run(project, authorization, skipped)
     from tools.init_skillsrc import module_absent  # the init flow is read when a module is named, not at import
-    from tools.skillsrc_manifest import mark_module_unasked, module_unasked
+    from tools.skillsrc_manifest import mark_module_unasked, module_unasked  # the reader of .skillsrc: loaded where a scan looks at the file, as in every function here
 
     taken = getattr(args, "module_taken", None)  # by the package, for a run that reads no code
     if taken and not (project / ".skillsrc").is_file():  # before the file is written: the answer to a question of init may write it later
