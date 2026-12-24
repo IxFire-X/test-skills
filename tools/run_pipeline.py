@@ -309,7 +309,7 @@ def cmd_scan(args: Any) -> int:
         return 2
     args.profile, args.docs = plan["profile"], plan["docs"]
     if plan.get("module_taken"):  # a check of a change reads no code: the run goes on with the module the plan took
-        args.module = plan["module_taken"]
+        args.module = args.module_taken = plan["module_taken"]
     if getattr(args, "check", None) == "doc":
         try:
             args.change = change_check.of_docs(project, args.docs)  # a check of an OpenSpec change asks of one folder of it alone

@@ -10,11 +10,13 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Mapping, Sequence
 
 try:
+    from tools.confined_output import atomic_write_confined_bytes_at_root, read_confined_bytes, remove_confined_bytes_if_equal
     from tools.confined_output import is_reparse as _is_reparse
     from tools.schema_engine import Draft202012Validator
     from tools.schema_validation import StrictJsonError, loads_json_strict
     from tools.secret_rules import shown_word
 except ImportError:  # direct execution from tools/
+    from confined_output import atomic_write_confined_bytes_at_root, read_confined_bytes, remove_confined_bytes_if_equal
     from confined_output import is_reparse as _is_reparse
     from schema_engine import Draft202012Validator
     from schema_validation import StrictJsonError, loads_json_strict
@@ -38,6 +40,30 @@ class SkillsrcError(ValueError):
 def _unreadable(problem: str) -> SkillsrcError:
     return SkillsrcError("skillsrc_unreadable", f"SKILLSRC_UNREADABLE: {problem}",
                          fix="положите .skillsrc обычным файлом в корень проекта (не каталогом, junction или ссылкой) и начните новый прогон: scan --new-run")
+
+
+_UNASKED = b"the module was taken by a check that reads no code\n"
+
+
+def _unasked_mark(project: Path) -> tuple[Path, Path, Path]:
+    root = Path(project).resolve()
+    return root, root / ".pilot-runs", root / ".pilot-runs" / "init" / "module-not-asked"  # not a key of the file: an older package reads it as before
+
+
+def module_unasked(project: Path) -> bool:
+    """True after a run that reads no code took a module of a project that had no ``.skillsrc``: what it wrote is no person's choice, the next run asks for the module."""
+    try:
+        return read_confined_bytes(*_unasked_mark(project)) == _UNASKED
+    except (OSError, ValueError):
+        return False
+
+
+def mark_module_unasked(project: Path, unasked: bool) -> None:
+    """Keep or drop what :func:`module_unasked` reads."""
+    if unasked:
+        atomic_write_confined_bytes_at_root(*_unasked_mark(project), _UNASKED)
+    else:
+        remove_confined_bytes_if_equal(*_unasked_mark(project), _UNASKED)
 
 
 def load_skillsrc(path: Path, schema_path: Path | None = None) -> dict[str, Any]:

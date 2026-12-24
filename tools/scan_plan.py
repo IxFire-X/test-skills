@@ -311,10 +311,11 @@ def proposed_modules(project: Path, selected: str | None = None, known_only: boo
 
 
 def _found_modules(project: Path, modules: Sequence[Mapping[str, Any]] | None = None, discovery: Mapping[str, Any] | None = None) -> Sequence[Mapping[str, Any]]:
-    """The modules the question about the module is about: what ``.skillsrc`` holds, else the look at the project."""
+    """The modules the question about the module is about: what ``.skillsrc`` holds; the look at the project where there is no file, or no person chose what it holds."""
     try:
-        return (modules if modules is not None else _modules(project)) if (Path(project) / ".skillsrc").is_file() else (
-            discovery if discovery is not None else discover_project.discover_project(Path(project).resolve()))["modules"]
+        if (Path(project) / ".skillsrc").is_file() and not skillsrc_manifest.module_unasked(project):
+            return modules if modules is not None else _modules(project)
+        return (discovery if discovery is not None else discover_project.discover_project(Path(project).resolve()))["modules"]
     except (OSError, ValueError):  # the other rows say what is wrong with the project
         return []
 
