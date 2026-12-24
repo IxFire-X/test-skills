@@ -932,6 +932,16 @@ def run():
 """, 1.0)
 
 
+def test_a_word_of_letters_and_digits_beside_a_hidden_one() -> None:  # covers: case_projections._CODED; a word with no digit, one of digits alone, one that a sign after it refuses
+    _time(r"""
+from tools.case_projections import _CODED
+texts = ["a" * 200_000, "1" * 200_000, "a" * 200_000 + "1/", "a1" * 100_000 + "(", "a1b2c3/" * 30_000, "a1b2c3-" * 30_000, "a1 " * 70_000, "é1" * 100_000 + ".x"]
+def run():
+    for text in texts:
+        list(_CODED.finditer(text))
+""", 1.0)
+
+
 def test_the_page_of_a_check_is_sorted_in_one_pass() -> None:  # covers: case_audit.sort_out; _HEADING, _BULLET, _NOTHING, _QUOTE, _PLAIN, _GAP, _DIGITS; long runs of each mark of a remark and of a Key
     _time(r"""
 from tools.case_audit import sort_out

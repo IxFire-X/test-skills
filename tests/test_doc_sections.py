@@ -74,7 +74,7 @@ def test_a_document_with_no_heading_the_package_reads_is_named_whole() -> None: 
         doc_sections.find_section("Usage\n=====\n\nText.\n", "Usage", "docs/usage.rst")
     message, _, fix = str(stopped.value).partition("; fix: ")
     assert "разделы видны только в Markdown" in message and "заголовков нет" not in message
-    assert fix == "назовите документ целиком: --docs docs/usage.rst"
+    assert fix == "назовите документ целиком — тот же путь в --docs, без #раздела"
 
 
 def test_a_spec_splits_at_the_hash_unless_the_file_really_has_one(tmp_path: Path) -> None:

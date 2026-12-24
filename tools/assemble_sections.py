@@ -188,23 +188,6 @@ def _outermost(sections: Sequence[Any]) -> list[Any]:
             if not any(other.first <= item.first and item.last <= other.last and (other.first, other.last) != (item.first, item.last) for other in sections)]
 
 
-def _not_led(text: str, leaves: Sequence[tuple[str | None, int, int, int]]) -> str | None:
-    """Of a document told apart by its runs alone (no number in a section): the headings beside them that no run was led for — whether they hold requirements the code cannot tell."""
-    from tools.doc_sections import find_section, headings  # as ``_leaves``
-    from tools.secret_rules import quoted_line_rule  # a heading is shown as every line quoted from a document is
-
-    if any(title is None or number for title, _first, _last, number in leaves):
-        return None
-    level = min(find_section(text, str(title)).level for title, *_rest in leaves)
-    rows = [(line, title) for line, depth, title in headings(text) if depth == level and not any(first <= line <= last for _title, first, last, _number in leaves)]
-    shown = ", ".join(f"«{title}»" for _line, title in rows[:_NOT_LED_SHOWN] if quoted_line_rule(".md", title) is None)
-    more = f" и ещё {len(rows) - _NOT_LED_SHOWN}" if len(rows) > _NOT_LED_SHOWN else ""
-    return f"в документе нет номеров требований, все ли разделы пройдены, код не знает; без прогона: {shown}{more}" if rows else None
-
-
-_NOT_LED_SHOWN = 8
-
-
 def _refine(text: str, lines: Sequence[int], leaf: tuple[str | None, int, int, int], named: Sequence[Any], held: Sequence[Any]) -> list[tuple[str | None, int, int, int]]:
     """The leaf, or the sections below it: a section no run with a CSV holds whole is told apart by its headings while a run names a part of it — each part by the same rule, so that
     one chapter may be shown whole and its neighbour by its subsections (the cap of ``ready`` is no limit to it: the plan of a run with autotests cuts finer).  *named*: the sections
@@ -319,6 +302,8 @@ def _state_of(fact: Mapping[str, Any]) -> str:
 
 def where(project: Path, doc: str) -> dict[str, Any]:
     """Each section of the document: the latest run that covers it (a run with a CSV first) and its state."""
+    from tools.doc_sections import not_led  # as ``_leaves``
+
     project = project.resolve()
     rel, leaves = _leaves(project, doc)
     raw = output_guard.input_file(doc, project, base=project).read_bytes()
@@ -348,7 +333,7 @@ def where(project: Path, doc: str) -> dict[str, Any]:
         sections.append({"section": title, "numbers": number, "state": state, "run_id": best["run_id"] if best else None, "code": best["code"] if best else None})
     complete = all(row["state"] not in ("not_started", "changed") for row in sections) and not unreadable
     return {"document": rel, "sections": sections, "unreadable": unreadable, "complete": complete, **({"changed": _changed_line(changed)} if changed else {}),
-            **({"not_led": beside} if (beside := _not_led(text, leaves)) else {})}
+            **({"not_led": beside} if (beside := not_led(text, leaves)) else {})}
 
 
 def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> dict[str, Any]:

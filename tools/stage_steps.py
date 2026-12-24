@@ -19,6 +19,7 @@ from tools.fixes import CLOSE_RUN_FIX, fix_for, WINDOW_ABANDON, WINDOW_ABORT, re
 from tools.json_cli import error_fields, last_answer_refusal, spent_stages
 from tools.marker_notes import unread_questions
 from tools.model_inputs import ModelReuseMismatch, context_receipts, quote_sources
+from tools.model_records import as_recorded
 from tools.model_steps import BAD_INVOCATION, ModelRequestInvalid, read_model_request, refuse_unchanged
 from tools.names import PROFILE_CASES_ONLY
 from tools.project_inventory import read_inventory_receipt
@@ -832,7 +833,7 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
     if isinstance(reuse, Mapping):  # the answer is the source run's, read from it — the slot is not looked at
         try:
             origin = project / ".pilot-runs" / output_guard.run_name(reuse["run_id"])
-            with pilot_state.as_recorded(origin) if stage.startswith("context-marker:") else contextlib.nullcontext():  # the projects of the two runs were compared by ``check_reuse``
+            with as_recorded(origin) if stage.startswith("context-marker:") else contextlib.nullcontext():  # the projects of the two runs were compared by ``check_reuse``
                 source = pilot_state.read_model_stage_artifact(origin, reuse["attempt_id"], stage, reuse["response_digest"])
         except (ValueError, OSError) as error:
             raise _stuck(stage, reuse["run_id"], str(error)) from error
