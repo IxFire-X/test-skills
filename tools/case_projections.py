@@ -697,9 +697,9 @@ def _within(pieces: list[_Piece], words: tuple[str, str, str] = ("значени
 
 
 def _setup_data(case: dict[str, Any]) -> dict[str, str]:
-    """Precondition line → what its setup holds and the words of the case do not say: the preconditions, the actions and the test data of its steps — a title, a goal and an
-    expected result are not where a tester takes a value from.  A line that holds such data already takes none."""
-    words = " ".join(" ".join([*case["preconditions"], *(f"{step['action']} {step['test_data']}" for step in case["steps"])]).split()).lower()
+    """Precondition line → what its setup holds and the preconditions do not say: a value a step alone says is used there, and nothing tells the tester to prepare it (№ 170).
+    A line that holds such data already takes none."""
+    words = " ".join(" ".join(case["preconditions"]).split()).lower()
     lines = case["preconditions"]
     found: dict[str, list[list[_Piece]]] = {}
     for operation in case.get("setup", []):

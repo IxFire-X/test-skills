@@ -54,10 +54,14 @@ def test_a_literal_the_case_does_not_say_follows_its_precondition() -> None:
     assert "- " + line in _md(document) and _cell(document) == line
 
 
-def test_a_value_the_steps_say_is_not_repeated() -> None:
+def test_a_value_the_preconditions_say_is_not_repeated() -> None:
+    assert _cell(_document(("username", "alice-7"), line="Есть пользователь alice-7")) == "Есть пользователь alice-7"
+
+
+def test_a_value_only_a_step_says_is_shown() -> None:  # № 170: a step logs in as alice-7, and nothing told the tester to make alice-7 before it
     document = _document(("username", "alice-7"))
     document["test_cases"][1]["steps"][0]["test_data"] = "Пользователь alice-7."
-    assert _cell(document) == LINE and "Данные подготовки" not in _md(document)
+    assert _cell(document) == LINE + '. Данные подготовки: username: "alice-7".' and "Данные подготовки" in _md(document)
 
 
 def test_a_value_only_an_expected_result_says_is_shown() -> None:
