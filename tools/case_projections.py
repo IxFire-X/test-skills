@@ -249,24 +249,26 @@ def template_texts(texts: list[str]) -> tuple[str, list[str]]:
     return "".join(tokens[0][:head]) + SLOT + "".join(tokens[0][len(tokens[0]) - tail:]), middles
 
 
-def add_middles(into: list[list[str]], middles: list[str]) -> None:
-    """The middle of each variant of a slot, once, into the list of the variant; an empty one and one with a blank at an edge is told apart by its quotes."""
+def add_middles(into: list[list[str]], middles: list[str], empty: str = '""') -> None:
+    """The middle of each variant of a slot, once, into the list of the variant; one with a blank at an edge is told apart by its quotes, one that puts nothing there by *empty*."""
     for own, middle in zip(into, middles):
-        shown = middle if middle and middle == middle.strip() else json.dumps(middle, ensure_ascii=False)
+        shown = empty if not middle else middle if middle == middle.strip() else json.dumps(middle, ensure_ascii=False)
         if shown not in own:
             own.append(shown)
 
 
-def _group_view(group: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, str]]]:
-    """The first case of a group with slotted texts, and a row per case: its values, its expected result, its title, its ID."""
+def _group_view(group: dict[str, Any], mark: Any = False) -> tuple[dict[str, Any], list[dict[str, str]]]:
+    """The first case of a group with slotted texts, and a row per case: its values, its expected result, its title, its ID.  A set built by ``MARKS_KEPT`` says «(пусто)» where a
+    variant puts nothing in the slot: «""» was typed there as it stands."""
     cases = group["cases"]
     view = json.loads(json.dumps(cases[0]))
     values: list[list[str]] = [[] for _ in cases]
     expected: list[list[str]] = [[] for _ in cases]
+    empty = "(пусто)" if (mark or 0) >= MARKS_KEPT else '""'
 
     def slot(texts: list[str], into: list[list[str]]) -> str:
         text, middles = template_texts(texts)
-        add_middles(into, middles)
+        add_middles(into, middles, empty)
         return text
 
     view["title"], _ = template_texts([case["title"] for case in cases])
@@ -365,7 +367,7 @@ def _leaf_shown(value: str | None) -> str:
 
 
 NUMBERS_FOLDED = 2  # ``setup_shown`` of a set built by the rule of v0.11: the own number of a case in its data is no difference of its group
-MARKS_KEPT = 3  # and by the next rule, today's: a «<метка прогона>» in a curl line stays as written, not percent-encoded
+MARKS_KEPT = 3  # and by the next rule, today's: a «<метка прогона>» in a curl line stays as written, a variant that puts nothing says «(пусто)»
 _OWN = "\ue002"  # that number while the group is built; a file says ``_ROW_NUMBER``
 _ROW_NUMBER = "<номер строки>"
 _OWN_NOTE = f"{_OWN} — подставьте номер из столбца „Номер строки“ своей строки: так данные кейсов не совпадут."
@@ -438,7 +440,7 @@ def _grouped_cases(document: dict[str, Any], labels: dict[str, Any] | None = Non
     shown = []
     for case in document["test_cases"]:
         if case["case_id"] in groups:
-            view, rows = _group_view(groups[case["case_id"]])
+            view, rows = _group_view(groups[case["case_id"]], mark)
             rows = [{**row, "number": number} for row, number in zip(rows, groups[case["case_id"]].get("numbers", ()))] or rows
             shown.append((view, groups[case["case_id"]], rows))
         elif case["case_id"] not in folded:

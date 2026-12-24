@@ -10,7 +10,8 @@ from tests.helpers_canon import EXAMPLE, NAMES, grouped, document_codes as _code
 from tools.canonical_document import _design_variants, param_groups, validate_canonical_document
 from tools.fixes import FIXES, fix_for
 from tools.review_view import render
-from tools.case_projections import render_html_preview, render_markdown, render_zephyr_csv
+from tools.case_projections import (DEFAULT_PROFILE as PROFILE, render_html_preview, render_html_preview_validated, render_markdown, render_markdown_validated,
+                                    render_zephyr_csv)
 
 
 # --- the canonical ------------------------------------------------------------------------------
@@ -180,6 +181,15 @@ def test_an_empty_or_blank_value_of_a_group_is_shown_in_quotes_in_the_published_
     assert "<td>&quot;&quot;</td>" in page and "<td>&quot;   &quot;</td>" in page
     view = render(document).decode("utf-8")
     assert '| 2 | "" |' in view and '| 3 | "   " |' in view
+
+
+def test_a_variant_that_puts_nothing_in_the_slot_says_so() -> None:  # № 169, № 170: «Inner{<…>}» with "" was read as «Inner{""}»
+    document = grouped(("Anna", "", "   "))
+    for extras, empty in ((None, '""'), ({"setup_shown": 2}, '""'), ({"setup_shown": 3}, "(пусто)")):  # a set built earlier keeps its bytes
+        rows = _variant_rows(render_markdown_validated(document, PROFILE, extras).payload.decode("utf-8"))
+        assert f"| 2 | {empty} |" in rows[1] and '| 3 | "   " |' in rows[2]
+        page = render_html_preview_validated(document, PROFILE, extras).payload.decode("utf-8")
+        assert f"<td>{empty.replace(chr(34), '&quot;')}</td>" in page
 
 
 def test_the_zephyr_csv_keeps_one_case_per_variant() -> None:
