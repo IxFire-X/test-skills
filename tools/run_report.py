@@ -3152,7 +3152,7 @@ def _outputs(project: Path, run_id: str) -> tuple[dict[str, bytes], str | None, 
     titles = {case["key"]: case["title"] for case in (facts.get("data") or {}).get("cases") or ()}
     questions = _with_main_questions(analyst_questions(warnings, *_attempt_notes(root), imported=imported, unclear=unclear, generated=generated, code=pilot_state.openspec_code_lines(root, last, state), titles=titles), facts)
     title = "# Вопросы аналитику\n\n"
-    if report.get("acceptance") and questions.startswith(title):  # a set of cases stands: an answer has a price
+    if (report.get("acceptance") or {}).get("outcome") in ("ACCEPTED_WHOLE", "PARTIAL") and questions.startswith(title):  # a set of cases stands: an answer has a price
         retold = report.get("paraphrase")
         price = [ANSWERS_ANEW, *([line] if retold and (line := rewrite_words(retold["verbatim"], retold["total"])) else [])]
         questions = title + " ".join(price) + "\n\n" + questions[len(title):]
