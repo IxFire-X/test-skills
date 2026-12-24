@@ -578,6 +578,9 @@ HUMAN: dict[str, str] = {
 RETRY_SPENT = "повтор стадии исчерпан: это уже второй отклонённый ответ, третьего вызова модели нет; "  # the start of a fix once the one retry is spent
 SPENT_HUMAN = ("Повтор уже был, а ответ модели всё равно не прошёл проверку: этот прогон дальше не пойдёт. "
                "Скажите агенту закрыть его и начать заново тем же запросом.")
+CHECKS_MOST = 5  # refused checks of one step under ``submit --follow`` before the person is asked: they spend no retry, so nothing else ends them
+CHECKS_HUMAN = ("Модель уже несколько раз подряд ответила с ошибкой, и пакет ответ не принял. Записанное цело. "
+                "Скажите агенту, попробовать ещё раз или остановиться: другая модель может справиться лучше.")
 ABORT_LEAD = "закрой стадию без ответа одной командой: "  # the start of the fix after the retry of a stage of ``spent_abort`` is spent, after ``RETRY_SPENT``
 SPENT_ABORT_HUMAN = ("Повтор уже был, а ответ модели всё равно не прошёл проверку: эту стадию придётся закрыть без ответа. "
                      "Скажите агенту выполнить названную команду: прогон на этом не обрывается, дальше его шаги назовёт status.")

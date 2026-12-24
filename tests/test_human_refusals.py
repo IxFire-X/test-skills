@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from tools import run_pipeline
-from tools.fixes import FAMILY_HUMAN, HUMAN, REASONS, human_for
+from tools.fixes import CHECKS_HUMAN, FAMILY_HUMAN, HUMAN, REASONS, human_for
 from tools.scan_plan import _question_text
 
 # words of the package's inside: the tester does not know them
@@ -17,7 +17,7 @@ INTERNAL = ("батч", "пачк", "квитанц", "digest", "канон", "�
 
 
 OF_CODES = {text.removesuffix(f" ({code})") for code, text in HUMAN.items()}  # the one code a phrase may name: its own, in brackets at its very end (В14)
-TEXTS = sorted({*OF_CODES, *FAMILY_HUMAN.values(), *(human for rows in REASONS.values() for _, _, human in rows if human)})  # of a code, of a family, of a cause
+TEXTS = sorted({CHECKS_HUMAN, *OF_CODES, *FAMILY_HUMAN.values(), *(human for rows in REASONS.values() for _, _, human in rows if human)})  # of a code, of a family, of a cause
 
 
 @pytest.mark.parametrize("text", TEXTS)

@@ -307,6 +307,12 @@ def stage_refused(run_root: object, stage: str, attempt: str | None = None, chec
                               for row in jsonl_rows(Path(str(run_root)) / DRY_RUN_REFUSALS)))
 
 
+def checks_refused(run_root: object, stage: str) -> int:
+    """How many times the check of an answer of *stage* refused it with nothing written: what ``submit --follow`` spends no retry on."""
+    attempt = _attempt_of(Path(str(run_root)))
+    return sum(_of_attempt(row, attempt) and row.get("command") == "submit" and row.get("stage") == stage for row in jsonl_rows(Path(str(run_root)) / DRY_RUN_REFUSALS))
+
+
 def spent_stages(run_root: object, attempt: str | None = None) -> set[str]:
     """The stages whose one retry was refused, by the journal, in ``attempt`` when it is given: a refusal that said so, or a second refused answer
     whatever flag it came with."""

@@ -65,6 +65,16 @@ def test_a_refused_answer_under_follow_spends_no_retry(tmp_path: Path, capsys: p
     assert step_events(root) == before and not (root / "refusals.jsonl").exists() and (root / "dry-run-refusals.jsonl").is_file()
 
 
+def test_the_fifth_refused_check_of_a_step_asks_the_person(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root, stage = _prepared(tmp_path, capsys, {"status": "COMPLETE"})
+    asked = []
+    for again in range(6):
+        put(root, stage, {"status": "COMPLETE", "again": again})
+        out = call(capsys, "submit", root, stage, "--follow")[1]
+        asked.append(out.get("waiting_for") == "human" and "другая модель" in out["human"])
+    assert asked == [False] * 4 + [True] * 2 and out["next"].endswith("--follow") and not (root / "refusals.jsonl").exists()
+
+
 def test_a_refusal_that_is_no_answer_is_recorded_as_before(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     run = shared_generator_run(tmp_path)
     code, out = call(capsys, "submit", run["root"], run["stages"][0], "--follow")
