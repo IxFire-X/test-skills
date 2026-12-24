@@ -163,3 +163,34 @@ def test_the_head_of_an_answer_names_the_requirement() -> None:
 
     assert answer_head("docs/a.md", 6, "FR-2. Срок возврата — TBD.") == "Ответ к FR-2 (docs/a.md, строка 6): "
     assert answer_head("docs/a.md", 3, "- **Срок** действия «летнего» промокода для новых клиентов — TBD.") == "Ответ (docs/a.md, строка 3, «Срок действия летнего промокода для»): "
+
+
+TWICE = {"docs/a.md": "## А\n1. Срок купона — TBD.\n## Б\n1. Срок возврата — TBD.\n"}
+ALIKE = {"docs/a.md": "Заказ интернет-магазина для юридических лиц оплачивается в срок TBD.\n\nЗаказ интернет-магазина для юридических лиц хранится TBD.\n\n"}
+
+
+@pytest.mark.parametrize(("document", "answer", "unset"), [
+    (TWICE, "Ответ к 1 (docs/a.md, строка 2): 30 дней.\n", {"SREQ-0004"}), (TWICE, "Ответ к 1 (docs/a.md, строка 9, «Срок возврата — TBD.»): 30 дней.\n", {"SREQ-0002"}),
+    (TWICE, "Ответ к 1 (docs/a.md, строка 9): 30 дней.\n", {"SREQ-0002", "SREQ-0004"}), (TWICE, "1: 30 дней.\n", {"SREQ-0002", "SREQ-0004"}),
+    (ALIKE, "Ответ (docs/a.md, строка 1, «Заказ интернет-магазина для юридических»): 30 дней.\n", {"SREQ-0003"}),
+    (ALIKE, "Ответ (docs/a.md, строка 8, «Заказ интернет-магазина для юридических»): 30 дней.\n", {"SREQ-0001", "SREQ-0003"})])
+def test_an_answer_is_to_one_requirement_whoever_cites_it(document: dict[str, str], answer: str, unset: set[str]) -> None:
+    """The model gave one answer to both: a number that begins anew in every section, the first words alike.  Where the head does not tell which, nothing is guessed."""
+    at = [2, 4] if document is TWICE else [1, 3]
+    rows = [{"source_requirement_id": f"SREQ-000{line}", "text": f"Срок {line}", "provenance": [f"docs/a.md:{line}", "docs/otvety.md:1"]} for line in at]
+    assert set(scope_pause.unset_marks(rows, {**document, "docs/otvety.md": answer})) == unset
+
+
+def test_words_that_begin_another_requirement_are_of_the_one_they_are_whole_of() -> None:
+    rows = [{"source_requirement_id": f"SREQ-000{line}", "text": "Срок", "provenance": [f"docs/a.md:{line}", "docs/otvety.md:1"]} for line in (1, 3)]
+    texts = {"docs/a.md": "Срок купона TBD\n\nСрок купона TBD для партнёров\n", "docs/otvety.md": "Ответ (docs/a.md, строка 9, «Срок купона TBD»): 30 дней.\n"}
+    assert set(scope_pause.unset_marks(rows, texts)) == {"SREQ-0003"}
+
+
+def test_a_repeated_number_brings_the_first_words_into_the_head_and_a_number_of_the_text_is_no_mark() -> None:
+    from tools.pause_text import answer_head, label_of
+
+    lines = TWICE["docs/a.md"].splitlines()
+    assert answer_head("docs/a.md", 4, lines[3], lines) == "Ответ к 1 (docs/a.md, строка 4, «Срок возврата — TBD.»): "
+    assert (label_of("5 % скидки"), label_of("| 1000 | рублей |"), label_of("5. Скидка"), label_of("5) Скидка")) == ("", "", "5", "5")
+    assert "order_id" in answer_head("docs/a.md", 1, "Поле _order_id_ обязательно — TBD.")

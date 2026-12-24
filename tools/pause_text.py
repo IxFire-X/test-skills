@@ -8,6 +8,7 @@ status, a text, the rest), a status the code answers with 5xx first, then the or
 from __future__ import annotations
 
 import os
+import re
 import stat
 from pathlib import Path
 from typing import Any, Callable, Collection, Mapping, Sequence
@@ -76,26 +77,33 @@ def shown_line(path: str, text: str) -> str | None:
 
 
 def label_of(line: str) -> str:
-    """The mark a document puts at the start of a requirement («O07.», «FR-02:», «2.2.4.») — its first word, where it is short and has a digit; empty where there is none."""
+    """The mark a document puts at the start of a requirement («O07.», «FR-02:», «2.2.4.») — its first word, where it is short and has a digit; empty where there is none, and for a bare
+    number of the text («5 % скидки», a cell «1000»): a mark of digits alone has a stop after it."""
     words = line.lstrip(LABEL_SKIPS).split(None, 1)
     first = words[0].strip(LABEL_STOPS) if words else ""
+    if first.isdigit() and words[0] == first:
+        return ""
     return first if first and len(first) <= LABEL_LIMIT and any(char.isdigit() for char in first) else ""
 
 
 WORDS_LIMIT = 40  # characters of the words that name a requirement without a mark
+EMPHASIS = re.compile(r"(?<!\w)_+|_+(?!\w)")  # the underscores of the markup, not those of ``order_id``
 
 
 def first_words(line: str) -> str:
     """The first words of a line of a document without its markup: what tells a requirement with no mark from another, wherever its line has moved to."""
-    text = " ".join(line.translate({ord(char): None for char in "«»*_`"}).lstrip(LABEL_SKIPS).split())
+    text = " ".join(EMPHASIS.sub("", line.translate({ord(char): None for char in "«»*`"})).lstrip(LABEL_SKIPS).split())
+    if label_of(text):  # the mark stands in the head by itself
+        text = (text.split(None, 1) + [""])[1]
     return text if len(text) <= WORDS_LIMIT else text[:WORDS_LIMIT].rsplit(" ", 1)[0]
 
 
-def answer_head(path: str, number: int, line: str) -> str:
-    """The words an answer of the file of answers begins with: the mark of the requirement, else its first words — the number of a line goes away with the next edit of the document."""
+def answer_head(path: str, number: int, line: str, document: Sequence[str] = ()) -> str:
+    """The words an answer of the file of answers begins with: the mark of the requirement, else its first words — the number of a line goes away with the next edit of the document; both where
+    the *document* (its lines) gives the mark more than once, as a numbering that begins anew in every section does."""
     shown = shown_line(path, line) is not None
     label = label_of(line) if shown else ""
-    words = first_words(line) if shown and not label else ""
+    words = first_words(line) if shown and (not label or sum(label_of(other) == label for other in document) > 1) else ""
     return f"Ответ{' к ' + label if label else ''} ({path}, строка {number}{f', «{words}»' if words else ''}): "
 
 
@@ -473,7 +481,8 @@ def compose(marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Ma
     if answers:  # the words an answer of the file begins with, made by code: the agent appends them with the phrase or the sentence
         for item in items:
             if item["line"] is not None:
-                item["answer_head"] = answer_head(item["path"], item["line"], " ".join(document_lines(documents[item["path"]])[item["line"] - 1].split()))
+                lines = document_lines(documents[item["path"]])
+                item["answer_head"] = answer_head(item["path"], item["line"], " ".join(lines[item["line"] - 1].split()), lines)
     listed = {str(row["source_requirement_id"]) for row in unclear_of(marker)} | {str(sid) for row in gap_rows(marker) for sid in row["source_requirement_ids"]}  # what the file holds
 
     def in_file(left: Sequence[Mapping[str, Any]]) -> bool:
