@@ -44,6 +44,7 @@ class SectionMissing(ValueError):
 
 
 ANSWERS_NAME = "otvety.md"  # the file of the answers of the human beside a document: «otvety.md» or «<name>.otvety.md»
+ASSUMED = "Допущение (не ответ аналитика)"  # an answer of that file which begins so is a guess made for the human, not the word of the analyst
 
 
 def is_answers_file(path: str) -> bool:

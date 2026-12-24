@@ -17,9 +17,11 @@ from typing import Any, Callable, Mapping, Sequence
 
 from tools import confined_output, quarantine, repair_circle
 from tools.case_projections import escape_inline
+from tools.doc_sections import ASSUMED, is_answers_file, text_lines
 from tools.effective_canonical import read_effective_canonical  # the accepted cases
 from tools.names import PROFILE_LOCAL_PILOT
 from tools.project_inventory import frozen_digests, read_execution_baseline
+from tools.requirement_lines import mark_place, run_documents
 from tools.run_journal import derive_state
 from tools.run_receipts import read_attempt_receipt
 from tools.run_store import read_run
@@ -46,6 +48,8 @@ MAX_RECORD = 2_000_000
 MAX_WARNINGS = 10
 MAX_REFUSALS = 2  # one answer and one repeat
 HIDDEN = "значение скрыто — смотрите файлы прогона"
+ASSUMED_WHOLE = "Ожидание — допущение, а не ответ аналитика: «{}». Сначала спросите аналитика."
+ASSUMED_PART = "Часть этого требования — допущение, а не ответ аналитика: «{}». Если тест упал на этой части, сначала спросите аналитика."
 DRAFTS = "published/defects"  # below the run; the name of a draft is the package's: D<n>.md
 _CODE_SUFFIXES = (".java", ".kt", ".py", ".ts", ".js", ".go")
 # a host with a port or an IPv4 address: ``mask_addresses`` hides only what stands after ``://``; a name of a source file before ``:12`` is a place, not a host
@@ -72,7 +76,8 @@ _WORDS = {"type": "array", "items": {"type": "string"}}
 _CAUSE = {"type": "object", "required": ["side", "confidence", "file", "line", "symbol", "title", "wrong", "requirements", "tests", "cases", "messages"],
           "properties": {"side": {"enum": list(SIDES)}, "confidence": {"enum": list(CONFIDENCE)}, "id": {"enum": [f"{letter}{n}" for letter in "DT" for n in range(1, MAX_GROUPS + 1)]},
                          "file": {"type": ["string", "null"]}, "line": {"type": ["integer", "null"]}, "tests": _WORDS, "cases": _WORDS, "requirements": _WORDS,
-                         "messages": {"type": "array", "items": {"type": "object", "required": ["test", "message"]}}}}
+                         "messages": {"type": "array", "items": {"type": "object", "required": ["test", "message"]}},
+                         "assumed": {"type": "object", "required": ["whole", "text"], "properties": {"whole": {"type": "boolean"}, "text": {"type": "string"}}}}}
 # the parts of the record the package reads back; a record of another form is no record (its file is in the run, a person can change it)
 _KEPT = {"type": "object", "required": ["refused", "result"], "properties": {"refused": _WORDS, "result": {"type": ["object", "null"], "required": ["causes"], "properties": {
     "causes": {"type": "array", "items": _CAUSE}, "warnings": _WORDS, "silent": {"type": "integer"}, "omitted": {"type": "integer"}, "files_omitted": {"type": "integer"}}}}}
@@ -181,6 +186,74 @@ def build_input(rows: Sequence[Mapping[str, Any]], *, names: Mapping[str, str], 
     return document, kept, silent
 
 
+# --- the assumptions -------------------------------------------------------------------------------------------------------------------------
+
+def _guesses(documents: Mapping[str, bytes | None]) -> dict[tuple[str, int], str]:
+    """``(file of answers, line) → the guess`` of each line that begins with ``ASSUMED``, after its head «Ответ к … (…):» or with none."""
+    found: dict[tuple[str, int], str] = {}
+    for path, data in documents.items():
+        if data is None or not is_answers_file(path):
+            continue
+        for number, line in enumerate(text_lines(data.decode("utf-8-sig", errors="replace")), 1):
+            head, mark, said = line.partition(ASSUMED)
+            if mark and (not head.strip(" -*>") or head.rstrip().endswith("):")):
+                found[path, number] = said.lstrip(": ").rstrip(". ")
+    return found
+
+
+def assumed(document: Mapping[str, Any], documents: Mapping[str, bytes | None]) -> dict[str, dict[str, Any]]:
+    """``case → {"whole", "texts"}`` of the cases whose requirement cites a guess of the file of answers; the line of the file says it is one, no word of a model does.  *whole*: the
+    expectation is the guess — the requirement is of guesses alone, or its canonical rows are told apart and every one of the case cites a guess.  A case whose rows cite none while another row
+    of the same requirement does stands on the document and is not listed.  Where the rows are not told apart, the case is marked as a part."""
+    guesses = _guesses(documents)
+
+    def cited(row: Mapping[str, Any]) -> list[tuple[str, int]]:
+        found = []
+        for mark in row.get("provenance") or []:
+            path, line = mark_place(mark)
+            last = str(mark).split(" — ", 1)[0].strip().rpartition(":")[2].partition("-")[2]
+            end = int(last) if last.isdecimal() else line
+            found += [place for place in guesses if place[0] == path and line is not None and line <= place[1] <= end]
+        return found
+
+    sources = {row["source_requirement_id"]: row for row in document.get("source_requirements") or []}
+    rows = {row["requirement_id"]: row for row in document.get("requirements") or []}
+    result: dict[str, dict[str, Any]] = {}
+    for case in document.get("test_cases") or []:
+        mine = set(case.get("requirement_ids") or [])
+        wholes: list[bool] = []
+        texts: list[str] = []
+        for mapping in document.get("source_to_canonical_mappings") or []:
+            of_source = set(mapping.get("canonical_requirement_ids") or [])
+            source = sources.get(mapping.get("source_requirement_id"))
+            if source is None or not mine & of_source:
+                continue
+            by_row = {key: cited(rows.get(key, {})) for key in of_source}
+            own = [by_row[key] for key in mine & of_source]
+            marks = source.get("provenance") or []
+            alone = bool(marks) and all(cited({"provenance": [mark]}) for mark in marks)
+            told = all(own) and not all(by_row.values())
+            places = [place for found in own for place in found]
+            if not places and (alone or not any(by_row.values())):  # rows that are told apart and cite none stand on the document
+                places = cited(source)
+            wholes.append(bool(places) and (alone or told))
+            texts += [guesses[place] for place in sorted(places)]
+        if texts:
+            result[case["case_id"]] = {"whole": all(wholes), "texts": list(dict.fromkeys(texts))}
+    return result
+
+
+def _noted(cause: Mapping[str, Any]) -> str:
+    """The sentence of a cause that stands on a guess, ``""`` for every other."""
+    found = cause.get("assumed")
+    return (ASSUMED_WHOLE if found["whole"] else ASSUMED_PART).format(_md(found["text"], 300)) if found else ""
+
+
+def _sure(cause: Mapping[str, Any]) -> str:
+    """The confidence in brackets; «высокая» does not stand beside a guess."""
+    return "" if cause.get("assumed") and cause["confidence"] == "high" else f" (уверенность {_SIDE_CONFIDENCE[cause['confidence']]})"
+
+
 # --- the check of the answer -----------------------------------------------------------------------------------------------------------------
 
 def _row(path: str, code: str, message: str) -> dict[str, str]:
@@ -273,7 +346,7 @@ def _context(project: Path, root: Path) -> dict[str, Any]:
     application.sort(key=lambda path: (not path.endswith(_CODE_SUFFIXES), path))
     failed = [row for row in executed["payload"].get("failed_methods") or [] if isinstance(row, Mapping)]
     return {"project": project, "root": root, "run_id": root.name, "digest": executed["digest"], "attempt_id": attempt_id, "failed": failed, "tables": tables, "document": document,
-            "test_files": generated, "source_files": application, "kinds": {**dict.fromkeys(application, "app"), **dict.fromkeys(generated, "test")}}
+            "test_files": generated, "source_files": application, "documents": run_documents(root, attempt_id, state), "kinds": {**dict.fromkeys(application, "app"), **dict.fromkeys(generated, "test")}}
 
 
 def _requirements(document: Mapping[str, Any]) -> tuple[dict[str, list[tuple[str, str]]], dict[str, str], dict[str, str]]:
@@ -361,7 +434,7 @@ def _store(context: Mapping[str, Any], *, asked: Mapping[str, Any] | None, refus
 
 # --- the result ------------------------------------------------------------------------------------------------------------------------------
 
-def causes(value: Mapping[str, Any], groups: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+def causes(value: Mapping[str, Any], groups: Sequence[Mapping[str, Any]], guessed: Mapping[str, Mapping[str, Any]] | None = None) -> list[dict[str, Any]]:
     """The verdicts joined by place (one defect — all its tests), the most tests first; the application's are numbered D1…, the test's T1…."""
     by_group = {group["group"]: group for group in groups}
     found: dict[tuple[Any, ...], dict[str, Any]] = {}
@@ -381,6 +454,10 @@ def causes(value: Mapping[str, Any], groups: Sequence[Mapping[str, Any]]) -> lis
         cause["tests"] += [words(name, 200) for name in group["tests"]]
         cause["cases"] += [case for case in group["cases"] if case not in cause["cases"]]
         cause["messages"].append({"test": words(group["tests"][0], 200), "message": _fact(group["row"].get("message"))})
+    for cause in found.values():
+        marks = [(guessed or {}).get(case) for case in cause["cases"]]
+        if any(marks):
+            cause["assumed"] = {"whole": all(mark and mark["whole"] for mark in marks), "text": words("; ".join(dict.fromkeys(text for mark in marks if mark for text in mark["texts"])), 300)}
     ordered = sorted(found.values(), key=lambda cause: (SIDES.index(cause["side"]), -len(cause["tests"]), cause["tests"][0]))
     numbers = {"application": 0, "test": 0}
     for cause in ordered:
@@ -424,13 +501,14 @@ def report_section(result: Mapping[str, Any]) -> list[str]:
         side, wrong = cause["side"], _sentence(_md(cause["wrong"]))
         named = cause.get("requirements") or []
         requirement = f" {'Требование' if len(named) == 1 else 'Требования'} {', '.join(_md(sid, 80) for sid in named)}." if named else ""
+        noted = f" {note}" if (note := _noted(cause)) else ""
         if side == "application":
-            lines.append(f"> - {cause['id']} — виновато приложение (уверенность {_SIDE_CONFIDENCE[cause['confidence']]}): {_place(cause)} — {wrong}{requirement} "
-                         f"Упали тесты: {len(cause['tests'])}. Черновик: {DRAFTS}/{cause['id']}.md")
+            said = "не дефект, а вопрос аналитику" if note and cause["assumed"]["whole"] else f"виновато приложение{_sure(cause)}"
+            lines.append(f"> - {cause['id']} — {said}: {_place(cause)} — {wrong}{noted}{requirement} Упали тесты: {len(cause['tests'])}. Черновик: {DRAFTS}/{cause['id']}.md")
         elif side == "test":
-            lines.append(f"> - {cause['id']} — виноват тест: {_place(cause)} — {wrong} Пакет проверки не правит.")
+            lines.append(f"> - {cause['id']} — виноват тест: {_place(cause)} — {wrong} Пакет проверки не правит.{noted}")
         else:
-            lines.append(f"> - {'Виноват стенд' if side == 'stand' else 'Не определить'}: {wrong} Тестов: {len(cause['tests'])}.")
+            lines.append(f"> - {'Виноват стенд' if side == 'stand' else 'Не определить'}: {wrong} Тестов: {len(cause['tests'])}.{noted}")
     if silent := int(result.get("silent") or 0):
         lines.append(f"> - Стенд не ответил: {_tests(silent)}.")
     if omitted := int(result.get("omitted") or 0):
@@ -453,8 +531,8 @@ def draft_text(cause: Mapping[str, Any], document: Mapping[str, Any]) -> str:
     sources = {item["source_requirement_id"]: str(item.get("text") or "") for item in document.get("source_requirements") or []}
     known = [case_id for case_id in cause["cases"] if case_id in cases]
     lines = ["Черновик. Пакет в баг-трекер ничего не отправил: проверьте, нет ли в тексте паролей, и перенесите сами.", "",
-             f"# {_md(cause['title'], 150)}", "",
-             f"Заголовок, место и «что не так» — вывод модели (уверенность {_SIDE_CONFIDENCE[cause['confidence']]}): проверьте перед тем, как заводить.", ""]
+             f"# {_md(cause['title'], 150)}", "", *([_noted(cause), ""] if cause.get("assumed") else []),
+             f"Заголовок, место и «что не так» — вывод модели{_sure(cause)}: проверьте перед тем, как заводить.", ""]
     lines += [f"- Требование {_md(sid, 80)}: {_md(sources[sid])}" for sid in cause["requirements"] if sid in sources]
     lines.append(f"- Упали тесты: {', '.join(_md(name, 200) for name in cause['tests'])}")
     if known:
@@ -590,7 +668,7 @@ def submit(project: Path, root: Path) -> dict[str, Any]:
             raise _spent(rows)
         raise TriageRefused("TRIAGE_ANSWER_INVALID", "ответ разбора отклонён: исправь по строкам diagnostics и повтори один раз", "исправь файл в answer_slot и повтори `triage --submit`",
                             rows)
-    result = {"causes": causes(value, groups), "silent": silent, "omitted": asked["groups_omitted"], "files_omitted": asked["source_files_omitted"],
+    result = {"causes": causes(value, groups, assumed(context["document"], context["documents"])), "silent": silent, "omitted": asked["groups_omitted"], "files_omitted": asked["source_files_omitted"],
               "warnings": [words(text, 500) for text in value.get("warnings") or []]}
     _store(context, asked=asked, refused=refused, result=result)  # the record first: a draft cut short is written by the next call
     return {"triage": "recorded", "for_human": _said(context, result, _write_drafts(context, result))}

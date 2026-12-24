@@ -170,6 +170,6 @@ def test_the_instructions_name_the_file_and_the_write() -> None:
     assert "the answers file `otvety.md` / `<name>.otvety.md` next to a document of the run, at the path the package names, lines appended" in skill
     step = skill.split("2. **Pause.**", 1)[1].split("3. **Plan**", 1)[0]
     assert "`answers_file`" in step and "`answer_head`" in step and "never a password or a token" in step
-    assert "goes only into `answers_file`, as `answer_head`, then `assumption_head`" in step
+    assert "your own guess after `assumption_head`" in step
     role = Path("skills/context-marker/SKILL.md").read_text(encoding="utf-8")
     assert "Файл ответов — не список требований: каждый ответ впиши в текст названного требования, строку файла — вторым местом." in role

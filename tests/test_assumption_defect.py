@@ -30,7 +30,7 @@ def _assumed(document: dict, line: str) -> dict:
 
 def _lines(assumed: dict, confidence: str = "high") -> tuple[str, str]:
     """The line of the report and the draft of a failure of TC-1."""
-    _asked, groups = _groups(_row("F::a"))
+    groups = _groups(_row("F::a"))
     result = {"causes": ft.causes({"verdicts": [_verdict("G1", confidence=confidence)]}, groups, assumed)}
     return "\n".join(ft.report_section(result)), ft.draft_text(result["causes"][0], {})
 
@@ -97,3 +97,9 @@ def test_the_command_reads_the_file_of_answers(tmp_path: Path, capsys, monkeypat
 
     assert code == 0 and PART in done["for_human"], done
     assert PART in (run_root / "published" / "defects" / "D1.md").read_text(encoding="utf-8").replace("\\", "")
+
+
+def test_a_value_in_a_guess_is_hidden() -> None:
+    report, draft = _lines(_assumed(_document({"C1": [f"{ANSWERS}:1"]}, [f"{ANSWERS}:1"]), f"{ASSUMED}: password = Zq7#kP2mX9\n"))
+
+    assert "Zq7#kP2mX9" not in report + draft and "Ожидание — допущение" in report

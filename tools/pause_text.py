@@ -14,7 +14,7 @@ from typing import Any, Callable, Collection, Mapping, Sequence
 
 from tools import cases_import
 from tools.confined_output import is_reparse
-from tools.doc_sections import ANSWERS_NAME, is_answers_file
+from tools.doc_sections import ANSWERS_NAME, ASSUMED, is_answers_file
 from tools.marker_notes import marker_notes, question_theme, says_5xx
 from tools.requirement_lines import document_lines, quoted_place, requirement_source, run_documents
 from tools.requirements_file import named_line
@@ -466,7 +466,7 @@ def compose(marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Ma
 
     lines = [named_line(row) for row in empty if row["section"]]  # the sections named and nothing taken from
     view = {"pause_text": render(items[:AT_ONCE], reasons, shown, max(len(pool) - AT_ONCE, 0), in_file=in_file(pool[AT_ONCE:]), named=lines, answers=answers), "pause_items": items,
-            **({"answers_file": answers} if answers else {})}
+            **({"answers_file": answers, "assumption_head": f"{ASSUMED}: "} if answers else {})}
     if len(pool) > AT_ONCE:
         view["pause_text_all"] = render(items, reasons, shown, len(pool) - len(items), show_all=True, in_file=in_file(pool[ALL:]), named=lines, answers=answers)
     return view
