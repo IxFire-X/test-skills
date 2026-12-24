@@ -10,14 +10,35 @@ a merge of the parts by code, recorded with the model id ``controller:context-ma
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from tools import pilot_state
 from tools.cases_import import cases_path, docs_run
-from tools.run_store import project_of
+from tools.confined_output import OutputConfinementError, atomic_write_confined_bytes_at_root, read_confined_bytes
+from tools.run_store import canonical_bytes, check_sealed_value, parse_json_bytes, project_of, sealed
 
 MERGE_MODEL_ID = "controller:context-marker-merge"
+_MAP_SIZES = "code-map-sizes.json"  # under marker-views: the sizes of the code maps the plan counted, so the next command does not parse the code again
+_MAP_SOURCES = ("code_skeleton.py", "java_text.py", "step_size.py")  # what decides the bytes of a map
+
+
+def _map_rules() -> str:
+    return "sha256:" + hashlib.sha256(b"".join((Path(__file__).with_name(name)).read_bytes() for name in _MAP_SOURCES)).hexdigest()
+
+
+def _map_sizes(project: Path, root: Path, rules: str) -> dict[str, int]:
+    """``{receipt digest: bytes of its map}`` of the run; nothing where the record does not read, its seal does not hold or other code made it: the maps are made again.
+    A receipt names its files by their bytes, and the plan reads every receipt against the project first, so a digest is all the size depends on."""
+    try:
+        if (data := read_confined_bytes(project, root, root / "marker-views" / _MAP_SIZES)) is None:
+            return {}
+        record = parse_json_bytes(data, "code map sizes")
+        check_sealed_value(record, "code map sizes")
+        return dict(record["sizes"]) if record["rules"] == rules else {}
+    except (OutputConfinementError, OSError, KeyError, TypeError, ValueError):
+        return {}
 
 
 def _attempt(root: Path) -> tuple[Mapping[str, Any], Mapping[str, Any]]:
@@ -108,15 +129,20 @@ def plan(root: Path, budget: int | None = None) -> dict[str, Any]:
     asked = {str(event.get("stage_instance_id")): str(event["artifact_digest"]) for event in state["events"]
              if event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_REQUESTED"}
     maps: dict[str, int] = {}
+    rules = _map_rules()
+    kept, made = _map_sizes(project, root, rules), False
 
     def batch(stage: str, receipt: Mapping[str, Any]) -> int:
         """The code a marker step reads of its receipt: the map (hybrid C); a step asked with no map on the disk read the files whole, and so
         does a step whose map is empty (no file of the receipt reads back: ``stage_inputs`` gives the files)."""
         if stage in asked and not code_map_path(root, receipt["digest"]).is_file():
             return int(receipt["byte_count"])
+        nonlocal made
         digest = str(receipt["digest"])
         if digest not in maps:
-            maps[digest] = len(code_map_bytes(project, root, attempt_id, digest))
+            if digest not in kept:
+                kept[digest], made = len(code_map_bytes(project, root, attempt_id, digest)), True
+            maps[digest] = int(kept[digest])
         return maps[digest] or int(receipt["byte_count"])
 
     def step(stage: str, inputs: list[Any], sizes: dict[str, int], over_hint: str) -> dict[str, Any]:
@@ -160,6 +186,11 @@ def plan(root: Path, budget: int | None = None) -> dict[str, Any]:
                 del part["input_digests"]
                 parts.append({**part, "waits": "ждёт ответа context-marker:requirements"})
         mode = "parts"
+    if made:  # a record of the run for the next command; one that cannot be written is only a slower command
+        try:
+            atomic_write_confined_bytes_at_root(project, root, root / "marker-views" / _MAP_SIZES, canonical_bytes(sealed({"rules": rules, "sizes": kept})))
+        except (OutputConfinementError, OSError):
+            pass
     pending = [part["stage"] for part in parts if not part["done"]]
     if "context-marker:baseline" in responses:
         following = "done"
