@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _terminal_run(tmp_path: Path) -> Path:
-    from tests.test_run_report import build_finished_run  # built in this folder: the module fixture keeps it (no snapshot)
+    from tests.helpers_mode_b import build_finished_run  # built in this folder: the module fixture keeps it (no snapshot)
 
     return build_finished_run(tmp_path)
 
