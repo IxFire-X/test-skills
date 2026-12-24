@@ -63,7 +63,7 @@ def test_ready_says_the_files_left_out_in_words() -> None:
 
 
 def test_quickstart_check_step_promises_no_cases() -> None:
-    assert "## 3. Проверить готовность — секунды, кейсы ещё не пишутся" in _text("QUICKSTART.md")
+    assert "## Только проверить готовность — секунды, кейсы не пишутся" in _text("QUICKSTART.md")
 
 
 def test_no_divergence_claim_for_a_defect_run_is_dropped() -> None:

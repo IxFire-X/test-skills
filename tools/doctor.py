@@ -43,7 +43,7 @@ def _engine_importable() -> bool:
 
 def next_phrase(root: Path) -> str:
     """The words a person says to the agent after ``doctor`` passed, with the real path of the pack: where the folder lies is the person's choice, the phrase names it."""
-    return (f"Пакет цел. Скажите агенту: «Выполни {Path(root).resolve().as_posix()}/skills/orchestrate/SKILL.md. Проверь готовность по изменению OpenSpec <имя>: только ready, кейсы не пиши.» "
+    return (f"Пакет цел. Скажите агенту: «Выполни {Path(root).resolve().as_posix()}/skills/orchestrate/SKILL.md. Напиши тест-кейсы по изменению OpenSpec <имя>.» "
             "(для обычного документа вместо «изменению OpenSpec <имя>» — «документу <путь>»).")
 
 

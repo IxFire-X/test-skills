@@ -4,17 +4,28 @@ from __future__ import annotations
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PLACE = "Ниже путь `.tools/test-skills`. Положили в другое место — подставьте свой: готовую фразу с вашим путём печатает `doctor`."
+PLACE = "Ниже путь `.tools/test-skills`. Положили в другое место — подставьте свой"
 
 
 def _text(*parts: str) -> str:
     return (ROOT.joinpath(*parts)).read_text(encoding="utf-8")
 
 
-def test_the_quickstart_says_any_place_and_names_the_phrase_of_doctor_before_the_first_command() -> None:
+def test_the_quickstart_says_any_place_before_the_first_request() -> None:
     text = _text("QUICKSTART.md")
-    assert "в любое место, например в `.tools/`" in text and "запомните путь" in text
-    assert text.index(PLACE) < text.index("python -m tools.doctor") and "готовую фразу для агента" in text
+    assert "в любое место, например в `.tools/`" in text and "запомните путь" in text and text.index(PLACE) < text.index("Выполни ")
+
+
+def test_the_first_request_of_the_quickstart_writes_the_cases() -> None:
+    first = _text("QUICKSTART.md").split("```text", 1)[1].split("```", 1)[0]
+    assert "Напиши тест-кейсы" in first
+    assert "show the human the table, fix every `СТОП`" in _text("skills", "orchestrate", "SKILL.md")  # the lead checks the readiness before the run by itself
+
+
+def test_the_quickstart_asks_the_person_for_no_command_of_the_terminal() -> None:
+    """The lead runs ``doctor`` before work and ``ready`` checks the pack again: a step of the person's own only stopped people."""
+    assert "tools.doctor" not in _text("QUICKSTART.md") and "проверит агент" in _text("QUICKSTART.md")
+    assert "Before work — `python -m tools.doctor --root <pack-root>`" in _text("skills", "orchestrate", "SKILL.md")
 
 
 def test_the_guides_say_the_example_path_may_be_another_before_their_requests() -> None:
@@ -43,8 +54,8 @@ def test_the_agent_understands_the_phrase_that_gives_the_template_and_waits_for_
     assert "«возьми поля Zephyr из файла <X>»" in requests and "an edit of it stops the run" in requests and "the words about the fields of Zephyr from `human_summary`" in requests
 
 
-def test_the_quickstart_gives_the_fingerprint_a_place_to_be_compared_with() -> None:
-    text = _text("QUICKSTART.md")
+def test_the_guide_gives_the_fingerprint_a_place_to_be_compared_with() -> None:
+    text = _text("HOW-TO-USE.md")
     assert "сверьте его с отпечатком в `README.md` там, откуда взяли папку" in text and "совпасть с отпечатком на странице" not in text
 
 
@@ -54,7 +65,7 @@ def test_the_quickstart_has_a_request_for_a_plain_document_beside_the_one_for_a_
 
 
 def test_the_request_for_the_cases_has_a_code_line_that_can_be_pasted_as_it_is() -> None:
-    text = _text("QUICKSTART.md").split("## 4. Написать тест-кейсы", 1)[1].split("## 5.", 1)[0]
+    text = _text("QUICKSTART.md").split("## 1. Написать тест-кейсы", 1)[1].split("## 2.", 1)[0]
     assert "Напиши тест-кейсы по изменению OpenSpec <имя>. Код: src/main" in text and "Код (по желанию)" not in text.split("```", 2)[1]
     assert "уберите слова «Код: …» из строки" in text
 

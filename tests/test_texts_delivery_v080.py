@@ -39,7 +39,7 @@ NUMBERS = (
     "Не сходится — результат не принимайте и начните новый прогон. Пакет не видит, как вы запускали тесты: он читает "
     "только отчёты. `accepted` — вывод пакета по отчётам, а не одобрение слияния."
 )
-FINGERPRINT = "`doctor` печатает отпечаток поставки — сверьте его с отпечатком в `README.md` там, откуда взяли папку. При `PASS` он же печатает готовую фразу для агента с настоящим путём пакета — её остаётся скопировать."
+FINGERPRINT = "`doctor` печатает отпечаток поставки — сверьте его с отпечатком в `README.md` там, откуда взяли папку. При `PASS` он же печатает готовую фразу для агента с настоящим путём пакета."
 ACCEPTED = "в режиме автотестов `true` — только если запуск, сделанный вами, прошёл по всем автотестам — по отчётам, которые принёс человек, — и ручных кейсов нет"
 
 
@@ -73,7 +73,7 @@ def test_the_readme_names_what_the_pack_does_not_catch_after_the_recovery() -> N
 def test_the_guides_ask_to_hold_the_numbers_and_the_fingerprint_against_what_the_human_sees() -> None:
     launch = _section("HOW-TO-USE-MODE-B.md", "3. Запуск").strip().split("\n\n")
     assert launch[1] == NUMBERS and "Выполняете только вы" in launch[0]
-    assert f"\n\n{FINGERPRINT}\n" in _section("QUICKSTART.md", "2. Проверить пакет")
+    assert f"\n\n{FINGERPRINT}\n" in _section("HOW-TO-USE.md", "2. Подключить пакет (один раз)")
 
 
 def test_the_glossary_says_a_run_is_accepted_by_the_reports_the_human_brought() -> None:
