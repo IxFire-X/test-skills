@@ -61,6 +61,24 @@ def test_go_on_answers_for_the_run_with_the_answers_not_for_the_stop_before_it(t
     assert said.get("run_id") == second.name, said
 
 
+def test_an_unset_requirement_answered_in_the_file_does_not_stop_the_next_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """The document keeps «TBD», the answer lies beside it; another line of the document is edited: the run stops at the answered requirement no more and gives it its cases."""
+    from tests import test_c12_pause as pause
+
+    lines = TEXT.splitlines()
+    text = "\n".join([*lines[:2], lines[2] + " Срок — TBD.", *lines[3:]]) + "\n"
+    rows = pause._rows
+    monkeypatch.setattr(pause, "_rows", lambda source: [{**row, **({"text": "Срок — 30 дней.", "provenance": [*row["provenance"], f"{ANSWERS}:1"]} if number == 0 else {})} for number, row in enumerate(rows(source))])
+    keep = monkeypatch.undo
+    monkeypatch.undo = lambda: None  # type: ignore[method-assign]  # the helper drops its own patch of the printer: this one stays
+    code, said = _scan(tmp_path, monkeypatch, capsys, (DOC, ANSWERS), {DOC: text + "Новая строка.\n", ANSWERS: "Ответ к FR-01 (docs/requirements.md, строка 3): 30 дней.\n"})
+    root = Path(said["run_root"])
+    _mark(capsys, root, text, [])
+    scope = _scope(root)
+    keep()
+    assert code == 0 and scope["pending"] is False and scope["reasons"] == [], scope
+
+
 def test_a_stop_is_still_asked_beside_a_run_of_another_document(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     first = _run(tmp_path, monkeypatch, capsys)
     _run(tmp_path, monkeypatch, capsys, (DOC, "docs/second.md"), {"docs/second.md": "# Второй документ\n"})

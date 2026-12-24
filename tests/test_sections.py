@@ -330,6 +330,47 @@ def test_the_csv_of_two_runs_is_the_two_joined_under_one_header(tmp_path: Path, 
     assert Path(result["output"]).parent == second / "assembled" and result["cases"] > 0 and len(result["runs"]) == 2
 
 
+def _rows(data: bytes) -> list[dict]:
+    import csv
+    import io
+
+    text = data.decode("utf-8-sig")
+    return list(csv.DictReader(io.StringIO(text, newline=""), delimiter=";" if text.split("\r\n", 1)[0].count(";") > 5 else ","))
+
+
+def test_the_file_of_the_sections_carries_the_fields_of_zephyr(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Zephyr of a company takes no case without its fields: the file of all the runs is made of their files by the template, not of the bare ones."""
+    from tests.test_finish_zephyr import _template_in
+    from tools.assemble_sections import assemble
+
+    runs = [_closed_run(tmp_path, capsys), _closed_run(tmp_path, capsys)]
+    _template_in(tmp_path)
+    said = assemble(tmp_path, [run.name for run in runs])
+    out = Path(said["output"])
+    rows = [row for row in _rows(out.read_bytes()) if row["Name"]]
+    single = [row for run in runs for path in (run / "published").glob("*.zephyr-import.csv") for row in _rows(path.read_bytes()) if row["Name"]]
+    assert out.name.endswith(".zephyr-import.csv") and rows == single and len(rows) == said["cases"] > 1
+    assert all(row["АС"] and row["Команда"] for row in rows) and "zephyr/stubs.csv" in said["fields"], said
+
+
+def test_the_file_of_the_sections_with_no_fields_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from tests.test_finish_zephyr import _template_in
+    from tools import zephyr_template_export
+    from tools.assemble_sections import assemble
+
+    runs = [_closed_run(tmp_path, capsys).name, _closed_run(tmp_path, capsys).name]
+    bare = assemble(tmp_path, runs)
+    assert bare["output"].endswith(".zephyr-scale.csv") and bare["fields"].startswith(zephyr_template_export.NO_FIELDS), bare
+    _template_in(tmp_path)
+
+    def refuse(*_args: object) -> dict:
+        raise zephyr_template_export.ZephyrTemplateError("ZEPHYR_EXPORT_CONFLICT")
+
+    monkeypatch.setattr(zephyr_template_export, "export_import_csv", refuse)
+    said = assemble(tmp_path, runs)
+    assert said["output"].endswith(".zephyr-scale.csv") and "не грузите" in said["fields"] and runs[0][:8] in said["fields"] and "ZEPHYR_EXPORT_CONFLICT" in said["fields"], said
+
+
 def test_a_run_whose_set_carries_a_rejected_case_of_the_human_is_assembled_with_its_tail(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     from tests.test_restored_cases import _export, _published, _rejected
     from tools.assemble_sections import assemble
@@ -337,7 +378,9 @@ def test_a_run_whose_set_carries_a_rejected_case_of_the_human_is_assembled_with_
     run = _rejected(tmp_path, monkeypatch, capsys, 1, profile="cases-only-v1")
     _export(run, capsys)  # closes the run
     result = assemble(run["project"], [run["root"].name])
-    assert Path(result["output"]).read_bytes() == _published(run).read_bytes() and "PC-T1" in Path(result["output"]).read_text(encoding="utf-8-sig")
+    bare, by_template = (Path(result["output"]).with_name(Path(result["output"]).name.replace("-import.", f"-{kind}.")) for kind in ("scale", "import"))
+    assert bare.read_bytes() == _published(run).read_bytes() and "PC-T1" in Path(result["output"]).read_text(encoding="utf-8-sig")
+    assert by_template.read_bytes() == _published(run).with_name(_published(run).name.replace("-scale.", "-import.")).read_bytes()  # the project of this run has a template
 
 
 def test_a_csv_changed_after_the_publication_is_refused_and_nothing_is_written(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

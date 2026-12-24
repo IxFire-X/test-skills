@@ -12,7 +12,7 @@ TOOLS = Path(__file__).resolve().parents[1] / "tools"
 KNOWN = {
     "api.py": 1,
     "api_contract.py": 1,
-    "assemble_sections.py": 14,
+    "assemble_sections.py": 13,
     "automation_text.py": 1,
     "automation_validation.py": 3,
     "autotest_hints.py": 2,

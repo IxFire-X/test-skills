@@ -211,7 +211,7 @@ ready и scan напишут объём строкой «Объём OpenSpec: т
 | `published/<документ>.r<ревизия>.REJECTED.html`, `.md` | набор отклонён ревьюером: кейсы и блокирующие замечания в шапке; CSV нет, не импортировать |
 | `published/<документ>.r<ревизия>.UNREVIEWED.html`, `.md` | прогон закрыт без вердикта ревьюера: кейсы без проверки, CSV нет, не импортировать |
 | `questions-for-analyst.md` | вопросы к требованиям |
-| `assembled/sections-<…>.zephyr-scale.csv`, `….summary.json` | один CSV из прогонов по разделам документа (`python -m tools.assemble_sections --project <проект> --doc <документ> --write`; без `--write` — какие разделы пройдены) и сводка: числа, коды, повторы названий, без текстов |
+| `assembled/sections-<…>.zephyr-scale.csv` (с полями Zephyr — `….zephyr-import.csv`, его и загружайте), `….summary.json` | один CSV из прогонов по разделам документа (`python -m tools.assemble_sections --project <проект> --doc <документ> --write`; без `--write` — какие разделы пройдены) и сводка: числа, коды, повторы названий, без текстов |
 | отчёт ревью | приняты ли кейсы и что исправить |
 | `closure/<attempt_id>/terminal.json` | итоговый статус закрытой попытки — раздел `result` |
 

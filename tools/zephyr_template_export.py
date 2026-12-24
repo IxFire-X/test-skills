@@ -224,6 +224,9 @@ def _template_setting(project: Path) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+template_setting = _template_setting  # the setting as the assembly of the sections reads it
+
+
 def _digest(data: bytes) -> str:
     return "sha256:" + hashlib.sha256(data).hexdigest()
 

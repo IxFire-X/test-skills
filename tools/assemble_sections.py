@@ -6,7 +6,8 @@ has no CSV (``UNREVIEWED``, rejected, not closed — with the code) or was not s
 says so.  Nothing is written.
 With ``--write`` — or with ``--run <id>`` (once for each run, in the order of the CSV) — the CSVs of the runs are put into one: one header, the records of every
 run in order, byte for byte as published.  It lies, with the summary (numbers, codes, run ids and the sections as the scans recorded them — no text of a case or
-of a requirement), in ``<last run>/assembled/``.  The files of the runs never change.
+of a requirement), in ``<last run>/assembled/``.  The files of the runs never change.  Where the settings name the template of Zephyr, the file to load is made the same way of
+the files by the template of the runs (one that has none yet gets it by its own export, as ``finish`` makes it): ``output`` is that file, ``fields`` says what stands in it.
 """
 
 from __future__ import annotations
@@ -135,7 +136,7 @@ def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, An
             chosen = None if not found else case_selection.words(found)
         names = [name for row in csv.DictReader(io.StringIO(bytes(data).removeprefix(_BOM).decode("utf-8"), newline=""))
                  if (name := " ".join(row.get("Name", "").split()).casefold())]  # the column of the file that is assembled; the rows of the steps hold none
-        return {**fact, "csv": data, "titles": [" ".join(str(case["title"]).split()).casefold() for case in document["test_cases"]], "names": names,
+        return {**fact, "csv": data, "bundle": str(root / "published" / Path(str(receipt["csv_path"])).name), "titles": [" ".join(str(case["title"]).split()).casefold() for case in document["test_cases"]], "names": names,
                 **(_numbers(root, attempt) if numbers else {}), **_uncovered(accepted, _disputed(root, attempt) if accepted.get("requirements_without_case") else set()), **({"chosen": chosen} if chosen else {})}
 
 
@@ -336,6 +337,40 @@ def where(project: Path, doc: str) -> dict[str, Any]:
             **({"not_led": beside} if (beside := not_led(text, leaves)) else {})}
 
 
+def _with_fields(project: Path, included: Sequence[Mapping[str, Any]]) -> tuple[bytes | None, str]:
+    """``(the file of the runs by the template of Zephyr or None, what the person is told of its fields)``.  The file by the template of each run is the one ``zephyr_file`` names as built — its record
+    and its bytes hold —, else its export makes it now; a run that gets none leaves the joined file bare, and the words name it."""
+    from tools.model_records import as_recorded  # as ``_facts``
+    from tools import zephyr_template_export as export  # the files by the template: asked at the end alone
+
+    states = []
+    for fact in included:
+        root, code = Path(fact["root"]), None
+        with as_recorded(root):
+            found = export.zephyr_file(project, root, Path(fact["bundle"]))
+            if found is not None and found["state"] == "set":
+                try:
+                    export.export_import_csv(project, fact["run_id"], project / found["file"])
+                    found = export.zephyr_file(project, root, Path(fact["bundle"]))
+                except (OSError, ValueError, KeyError) as error:  # what the export refuses, it says itself when it is run for that run
+                    code = str(getattr(error, "code", "ZEPHYR_EXPORT_FAILED"))
+        states.append((fact, found, code))
+    if all(found is not None and found["state"] == "none" for _fact, found, _code in states):
+        return None, "" if all(found.get("filled") for _fact, found, _code in states) else f"{export.NO_FIELDS} {export.THREE_STEPS}"
+    for fact, found, code in states:
+        if found is None or found["state"] != "built":
+            return None, (f"Поля Zephyr в общий файл не попали: у прогона {fact['run_id'][:8]} не собрался файл с полями{f' ({code})' if code else ''}. "
+                          "Общий файл не грузите — поля в нём пустые; загрузите файлы прогонов по одному.")
+    delimiter = export.read_template(project, str(export.template_setting(project))).delimiter
+    tables = [list(csv.reader(io.StringIO((project / found["file"]).read_bytes().decode("utf-8-sig"), newline=""), delimiter=delimiter)) for _fact, found, _code in states]
+    if any(table[0] != tables[0][0] for table in tables):
+        return None, "Поля Zephyr в общий файл не попали: колонки файлов у прогонов разные. Общий файл не грузите — поля в нём пустые; загрузите файлы прогонов по одному."
+    buffer = io.StringIO(newline="")
+    csv.writer(buffer, delimiter=delimiter, quotechar='"', lineterminator="\r\n").writerows([tables[0][0], *(row for table in tables for row in table[1:])])
+    named = states[0][1].get("template")
+    return buffer.getvalue().encode("utf-8-sig"), f"Поля — из шаблона {named}." if named else "Поля — из вашего шаблона."
+
+
 def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> dict[str, Any]:
     """The one CSV of the runs (the runs of a document's sections when *run_ids* is empty), written below the last run, and its summary."""
     from tools.confined_output import atomic_write_confined_bytes_at_root
@@ -376,20 +411,17 @@ def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> di
         seen.update(fact["names"])
         runs.append({"run_id": fact["run_id"], "docs": fact["docs"], "csv": "none" if fact["csv"] is None else "included", "code": fact["code"], "cases": len(fact["titles"]),
                      "title_repeats": repeats, **{key: fact[key] for key in ("outcome", "generated", "accepted", "canaries", "uncovered", "awaiting", "chosen") if key in fact}})
-    from tools.skillsrc_manifest import load_skillsrc
-
-    manifest = project / ".skillsrc"
-    template = ((load_skillsrc(manifest).get("projection") or {}).get("zephyr") or {}).get("template") if manifest.is_file() else None
+    by_template, fields = _with_fields(project, included)
     stem = "sections-" + hashlib.sha256("\n".join(f"{fact['run_id']}:{hashlib.sha256(bytes(fact['csv'])).hexdigest()}" for fact in included).encode("utf-8")).hexdigest()[:12]
     summary = {"schema": "sections-assembly/1", "document": where_found and where_found["document"], "csv_sha256": "sha256:" + hashlib.sha256(data).hexdigest(), "cases": sum(row["cases"] for row in runs if row["csv"] == "included"),
-               "title_repeats": sum(row["title_repeats"] for row in runs), "runs": runs, "template": "skipped" if template else None}
+               "title_repeats": sum(row["title_repeats"] for row in runs), "runs": runs, "template": "built" if by_template else None}
     root = _read_run_coordinate(project, run_ids[-1])[0]
-    for name, payload in ((f"{stem}.zephyr-scale.csv", data), (f"{stem}.summary.json", json.dumps(summary, ensure_ascii=False, sort_keys=True, indent=1).encode("utf-8") + b"\n")):
+    for name, payload in ((f"{stem}.zephyr-scale.csv", data), *([(f"{stem}.zephyr-import.csv", by_template)] if by_template else []), (f"{stem}.summary.json", json.dumps(summary, ensure_ascii=False, sort_keys=True, indent=1).encode("utf-8") + b"\n")):
         target = root / "assembled" / name
         if _already_there(root, target, payload):
             continue
         atomic_write_confined_bytes_at_root(project, root, target, payload)
-    return {"status": "ok", "output": str(root / "assembled" / f"{stem}.zephyr-scale.csv"), "summary": str(root / "assembled" / f"{stem}.summary.json"), **{key: summary[key] for key in ("cases", "title_repeats")},
+    return {"status": "ok", "output": str(root / "assembled" / f"{stem}.zephyr-{'import' if by_template else 'scale'}.csv"), **({"fields": fields} if fields else {}), "summary": str(root / "assembled" / f"{stem}.summary.json"), **{key: summary[key] for key in ("cases", "title_repeats")},
             "runs": [{key: row[key] for key in ("run_id", "csv", "code")} for row in runs], **_without_case(runs),
             **({key: where_found[key] for key in ("changed", "not_led") if key in where_found} if where_found else {}),
             **({"chosen": "; ".join(f"прогон {row['run_id'][:8]}: {row['chosen']}" for row in runs if "chosen" in row)} if any("chosen" in row for row in runs) else {})}
