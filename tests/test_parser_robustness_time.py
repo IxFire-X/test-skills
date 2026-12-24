@@ -1011,3 +1011,24 @@ text = ("a" * 60 + " 021 ") * 3_000 + "u" * 200_000 + "021"
 def run():
     assert _own_marked(text, "021").endswith("u" * 200_000 + "\ue002")
 """, 1.0)
+
+
+def test_the_small_expressions_of_the_plan_the_openspec_and_the_marks_over_long_runs() -> None:  # covers: _MISSED, _HEADED, _NOTE_CODE, _archived, _uncovered, doc_lines
+    _time(r"""
+import re
+from pathlib import Path
+from tools.carry import _MISSED
+from tools.requirement_lines import _HEADED
+from tools.run_scan import _archived
+from tools.scan_plan import _NOTE_CODE
+from tools.scope_pause import doc_lines
+long = 100_000
+lines = ["контекст: генератору не хватило места для " + "1" * long, "### Requirement: " + "a" * long, "A" * long, "A_" * long + ":", "a:" * long, ":1" * long]
+def run():
+    for line in lines:
+        _MISSED.match(line), _HEADED.match(line), _NOTE_CODE.sub("", line)
+        re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}", line)
+        doc_lines([{"source_requirement_id": "S", "provenance": [line]}], {})
+    root = Path(".").resolve()
+    _archived(root, root / "openspec" / "changes" / ("a" * 200))
+""", 1.0)

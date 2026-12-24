@@ -717,7 +717,8 @@ def check_rework_answer(run_root: Path, attempt_id: str, value: Mapping[str, Any
         raise human
     from tools.answer_normalizer import is_imported  # read where a new answer of the rework is judged
     from tools.canonical_document import unheld_root_literals  # the same
-    from tools.pilot_state import derive_state, read_model_request  # the journal, taken where it is read
+    from tools.model_steps import read_model_request  # the request as its owner reads it
+    from tools.run_journal import derive_state  # the journal, taken where it is read
 
     events = [row for row in derive_state(Path(run_root))["events"] if row.get("attempt_id") == attempt_id and row.get("stage_instance_id") == REWORK_STAGE]
     asked = [str(row["artifact_digest"]) for row in events if row["event_type"] == "MODEL_REQUESTED"]
