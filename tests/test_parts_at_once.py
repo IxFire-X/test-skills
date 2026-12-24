@@ -1,5 +1,5 @@
 """v0.10, C26, step 2: the parts of the marker go at once — ``status`` names every part that may go now (``ready``), as many as ``limits.parts_at_once`` allows
-(1 by default: no ``ready``, the words of ``status`` are the old ones); the parts are accepted in any order and the merge is the same bytes."""
+(v0.11: five by default for the parts of the marker, one for the batches of the generator; at 1 no ``ready``, the words of ``status`` are the old ones); the parts are accepted in any order and the merge is the same bytes."""
 from __future__ import annotations
 
 import json
@@ -142,14 +142,33 @@ def test_the_answer_of_a_part_says_which_parts_are_ready(tmp_path: Path, monkeyp
 
 def test_one_part_at_once_says_no_ready(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = _answered_requirements(tmp_path)
-    plain = stage_status(root, "context-marker")
     _at_once(monkeypatch, 1)
-    assert stage_status(root, "context-marker") == plain and set(plain) == {"next", "waiting_for", "budget", "answer_slot"}
+    plain = stage_status(root, "context-marker")
+    assert set(plain) == {"next", "waiting_for", "budget", "answer_slot"}
     assert "ready" not in durable_status(root) and plain["next"] == {"verb": "prepare", "stage": _part(1)}
 
 
-def test_the_answer_of_a_part_has_no_ready_with_one_part_at_once(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_the_parts_of_the_marker_go_at_once_with_no_key_in_the_settings(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """The person's word of 15.12: up to ten subagents work.  The parts have nothing to agree on, the batches of the generator do (one operation in two wordings) and stay in turn."""
     root = _answered_requirements(tmp_path)
+    found = durable_status(root)
+    assert _words(found["ready"]) == [("prepare", _part(1)), ("prepare", _part(2)), ("prepare", _part(3))]
+    code, out = _go(capsys, root, 1)
+    assert code == 0 and _words(out["result"]["ready"]) == [("prepare", _part(2)), ("prepare", _part(3))]
+    assert step_size.parts_at_once(tmp_path) == 1
+
+
+def test_one_part_alone_is_the_work_of_the_lead(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root, attempt_id, baseline, _receipts = parts_run(tmp_path, files=1)
+    monkeypatch.setattr(pilot_state, "openspec_marker_by_code", lambda _root: True)  # a run in parts whatever their number
+    publish_requirements(root, attempt_id, baseline)
+    found = durable_status(root)
+    assert found["next"]["stage"] == _part(1) and "ready" not in found
+
+
+def test_the_answer_of_a_part_has_no_ready_with_one_part_at_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _answered_requirements(tmp_path)
+    _at_once(monkeypatch, 1)
     code, out = _go(capsys, root, 1)
     assert code == 0 and "ready" not in out["result"] and out["result"]["next"]["stage"] == _part(2)
 
@@ -215,7 +234,7 @@ def test_one_to_ten_parts_at_once_are_taken(tmp_path: Path, count: int) -> None:
     assert step_size.parts_at_once(tmp_path) == count
 
 
-def test_no_key_is_one_part_at_once(tmp_path: Path) -> None:
+def test_no_key_is_one_batch_at_once(tmp_path: Path) -> None:
     assert step_size.parts_at_once(tmp_path) == 1
     (tmp_path / ".skillsrc").write_bytes(_skillsrc('{"context_batch_bytes":1048576}'))
     assert step_size.parts_at_once(tmp_path) == 1
@@ -234,7 +253,7 @@ def test_the_refusal_of_a_number_out_of_range_names_the_batches_of_the_generator
     """The limit holds the batches of the generator beside the parts of the marker (C26 step 3): the words of the refusal say so."""
     with pytest.raises(SkillsrcError) as caught:
         parse_skillsrc_bytes(_skillsrc('{"parts_at_once":%s}' % value))
-    assert "частей разметки и пачек генератора" in str(caught.value) and "части и пачки идут по одной" in caught.value.fix
+    assert "частей разметки и пачек генератора" in str(caught.value) and "без ключа — по пять частей и по одной пачке" in caught.value.fix
 
 
 def test_a_part_count_that_is_not_a_whole_number_is_refused() -> None:
@@ -246,7 +265,7 @@ def test_a_part_count_that_is_not_a_whole_number_is_refused() -> None:
 def test_the_schema_describes_the_key_and_its_default() -> None:
     schema = json.loads((ROOT / "schemas" / "skillsrc.schema.json").read_text(encoding="utf-8"))
     key = schema["$defs"]["limits"]["properties"]["parts_at_once"]
-    assert key["type"] == "integer" and "default 1" in key["description"] and "10" in key["description"]
+    assert key["type"] == "integer" and "default 5 for the parts of the marker, 1 for the batches" in key["description"] and "10" in key["description"]
 
 
 def test_the_skill_says_how_to_run_the_ready_parts_and_what_to_do_without_subagents() -> None:

@@ -668,7 +668,7 @@ def _guide(name: str) -> str:
 
 def test_usage_tells_the_key_its_range_its_default_and_how_to_turn_it_on() -> None:
     text = _guide("USAGE.md")
-    assert "`limits.parts_at_once`, число от 1 до 10, по умолчанию 1" in text and '"limits": {"parts_at_once": 3}' in text
+    assert "`limits.parts_at_once`, число от 1 до 10). Без ключа части разметки идут по пять разом, пачки генератора кейсов — по одной" in text and '"limits": {"parts_at_once": 3}' in text
     assert "возьмёт новый прогон — `scan --new-run`" in text and "Правка `.skillsrc` посреди прогона (любого ключа) его останавливает" in text
 
 

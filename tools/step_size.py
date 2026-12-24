@@ -127,10 +127,13 @@ def step_window(project: Path, limits: Mapping[str, Any] | None = None) -> int:
     return _limit(project, "step_window_bytes", DEFAULT_WINDOW, zero=True, limits=limits)
 
 
-def parts_at_once(project: Path, limits: Mapping[str, Any] | None = None) -> int:
-    """How many ready parts of the marker may go at the same time (``.skillsrc`` ``limits.parts_at_once``, or of *limits*): 1 by default — one part at a time, as before.
+MARKER_PARTS_AT_ONCE = 5  # with no key: the parts of the marker have nothing to agree on; the batches of the generator may name one operation in two wordings and go in turn
+
+
+def parts_at_once(project: Path, limits: Mapping[str, Any] | None = None, default: int = 1) -> int:
+    """How many ready batches of the generator — with *default* ``MARKER_PARTS_AT_ONCE``, parts of the marker — may go at the same time (``.skillsrc`` ``limits.parts_at_once``, or of *limits*).
     The file is read by ``skillsrc_manifest``, which refuses a number outside 1..10: it has no other way in."""
-    return _limit(project, "parts_at_once", 1, limits=limits)
+    return _limit(project, "parts_at_once", default, limits=limits)
 
 
 def run_parts_at_once(project: Path, root: Path, state: Any, attempt_id: str) -> int:

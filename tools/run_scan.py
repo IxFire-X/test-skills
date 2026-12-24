@@ -218,14 +218,18 @@ _PARTS = ("context-marker:requirements", "context-marker:batch-", "tc-generator:
 
 
 def _beside_others(project: Path, run_root: Path, stage: str) -> bool:
-    """Whether the answer of *stage* is a part that a subagent takes beside others (``limits.parts_at_once`` above 1): the steps behind it are the lead's, so its
-    command names no ``--follow``.  A run that does not read says no."""
+    """Whether the answer of *stage* is a part that a subagent takes beside others (``limits.parts_at_once`` above 1; a part of the marker — where its plan names what is ready):
+    the steps behind it are the lead's, so its command names no ``--follow``.  A run that does not read says no."""
     if not stage.startswith(_PARTS):
         return False
     from tools.step_size import run_parts_at_once  # read only for a part of a step, and the budgets load the journal
 
     state = _state_of(run_root)
     try:
+        if stage.startswith("context-marker:"):
+            from tools.context_marker_parts import plan  # the same: the marker alone
+
+            return "ready" in plan(run_root)
         return state is not None and run_parts_at_once(project, run_root, state, str(state["attempts"][-1]["attempt_id"])) > 1
     except (OSError, KeyError, TypeError, ValueError, IndexError):
         return False
