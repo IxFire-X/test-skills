@@ -241,6 +241,20 @@ def test_the_parts_are_planned_by_the_limits_the_run_froze(tmp_path: Path, monke
     assert step_size.step_budget(tmp_path) == 2048 and plan(root)["budget_bytes"] == step_size.DEFAULT_BUDGET
 
 
+@pytest.mark.parametrize("silent", [(1,), (1, 3), (1, 2, 3)])
+def test_a_part_that_found_nothing_gives_the_answer_of_the_requirements_and_the_merge_goes_on(tmp_path: Path, silent: tuple[int, ...]) -> None:
+    """№ 171, run 27: twelve parts of eighteen found nothing, their answers were the requirements answer byte for byte — the merge bound one digest twice and refused itself."""
+    root, attempt_id, baseline, receipts = _run(tmp_path)
+    requirements = _publish_requirements(root, attempt_id, baseline)
+    nothing = json.loads(json.dumps(pilot_state.read_model_stage_artifact(root, attempt_id, "context-marker:requirements", requirements["content_digest"])["artifact"], default=dict))
+    for index, receipt in enumerate(receipts, start=1):
+        _publish_part(root, attempt_id, baseline, index, receipt, requirements, nothing if index in silent else _marker([f"src/part{index - 1}.py — x"]))
+    merged = merge_parts(root)
+    artifact = pilot_state.read_model_stage_artifact(root, attempt_id, "context-marker:baseline", merged["content_digest"])["artifact"]
+    assert artifact["artifacts"]["analytics_documentation"]["requirements"] == _requirements()
+    assert [line for line in artifact["artifacts"]["source_code_and_diff"]["sources"] if line.endswith("— x")] == [f"src/part{index - 1}.py — x" for index in (1, 2, 3) if index not in silent]
+
+
 def test_a_part_without_the_documents_digest_is_planned_and_accepted(tmp_path: Path) -> None:
     """FaT-P3: part input = inventory, receipt of the batch, requirements answer; the documents are in no part."""
     root, attempt_id, baseline, receipts = _run(tmp_path)

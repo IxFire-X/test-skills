@@ -159,7 +159,7 @@ def _context_marker_receipt_digests(
     if receipts != published:
         missing = [f"receipt {index}" for index, digest in enumerate(published, start=1) if digest not in receipts]
         raise ValueError(f"CONTEXT_MARKER_PARTS_INCOMPLETE: the parts must cover every context receipt of the attempt once, in order; missing {missing}")
-    if list(inputs[2:]) != [*receipts, requirements[1], *dict.fromkeys(str(response) for _stage, _request, response in batches)]:
+    if list(inputs[2:]) != [*receipts, *dict.fromkeys([str(requirements[1]), *(str(response) for _stage, _request, response in batches)])]:
         raise ValueError("merged context-marker request must bind every part receipt, the requirements answer and every part answer in order")
     return receipts
 

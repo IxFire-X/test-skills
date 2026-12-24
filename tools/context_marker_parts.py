@@ -189,7 +189,7 @@ def merge_parts(root: Path) -> Mapping[str, Any]:
     parts = [pilot_state.read_model_stage_artifact(root, attempt_id, stage, responses[stage])["artifact"] for stage in stages[1:]]
     baseline = pilot_state.frozen_baseline(root, attempt)
     inputs = [baseline["requirements"]["digest"], baseline["inventory_digest"], *(receipt["digest"] for receipt in receipts),
-              responses[stages[0]], *dict.fromkeys(responses[stage] for stage in stages[1:])]
+              *dict.fromkeys(responses[stage] for stage in stages)]  # an answer once: a part that found nothing answers what the requirements step did
     try:  # the merged marker is built and checked before its request is written — a refusal leaves no orphan request
         from tools.cases_import import run_marker_requirements
 
