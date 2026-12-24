@@ -36,7 +36,7 @@ def _outcomes(monkeypatch: pytest.MonkeyPatch, *, csv: tuple[str, ...] = (), no_
     def facts(project: Path, run_id: str, **kwargs: Any) -> dict[str, Any]:
         fact = real(project, run_id, **kwargs)
         if run_id in csv:
-            return {**fact, "csv": b"csv", "code": None}
+            return {**fact, "csv": b"csv", "bundle": str(Path(fact["root"]) / "published" / "set.zephyr-scale.csv"), "code": None}
         return {**fact, "code": "LEFT_BEFORE_REVIEW"} if run_id in no_set else fact
 
     monkeypatch.setattr(assemble_sections, "_facts", facts)
