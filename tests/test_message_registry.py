@@ -32,7 +32,7 @@ Q = "test_c10_quoted::"
 # (kind, "module:function,function", the owner a closed row calls, the tests that hold it, why, the number of its quoting interpolations).  Kinds: closed — through the owner; upstream — the text
 # of a file the inventory or ``refuse_secrets`` judged first; id — numbers, digests, codes, closed words, paths; carrier — the error class; pattern — no message; debt — v0.10.
 ROWS = (
-    ("closed", "zephyr_csv:parse_zephyr_csv", "hide_text", (B + "test_no_steps_refusal_does_not_print_a_token_of_the_name", S + "test_a_header_that_is_a_token_of_a_service_is_not_printed"), "Name, header cells; the rest: numbers of rows, columns of a closed list", 6),
+    ("closed", "zephyr_csv:parse_zephyr_csv", "hide_text", (B + "test_no_steps_refusal_does_not_print_a_token_of_the_name", S + "test_a_header_that_is_a_token_of_a_service_is_not_printed"), "Name, header cells; the rest: numbers of rows, columns of a closed list", 7),
     ("closed", "repair_shown:shown_files", "hide_text", ("test_repair_shown::test_a_token_in_the_change_hides_it", "test_repair_shown::test_a_change_of_a_check_is_not_shown",
                                                         "test_repair_shown::test_a_token_in_the_name_of_the_module_hides_the_change"),
      "the names of the files of the repair (the module of the run before the path) and the lines of their change, printed only where the rules of secrets read nothing in the whole diff; the rest: closed words of the reason", 3),
@@ -57,6 +57,7 @@ ROWS = (
      "the texts of a question and of what is unclear are the rows of the page, judged by plain and _shown (quoted_line_rule) in build; the place is a path and a number of a line", 7),
     ("id", "pult:case_labels,requirement_cases", "", (), "«ТК-n» and the place of a variant in its group; the number or the code of a requirement, judged in _requirements", 4),
     ("id", "complement:nothing_added", "", (), "the report and the page of a complement: the number of the added cases and eight signs of the run the base is from", 4),
+    ("upstream", "requirement_lines:text_before_rename", "", (T + "test_a_document_with_a_token_is_refused_by_its_name_alone",), "names of a scanned document, put together to be compared, never said", 3),
     ("id", "requirement_lines:missing_said", "", (), "the number of a requirement the marker left out, as the package reads a number (letters, digits, «.», «-»), its line and the name of its file (debt: file names); a count", 5),
     ("id", "pult:say_ids", "", (), "the words of the ids of the package: the number or the code of a requirement (judged in _requirements), «ТК-n», a number of a line", 2),
     ("upstream", "pult:_scene,build", "", ("test_pult_data::test_a_requirement_with_a_password_is_not_shown", "test_pult_rules::test_the_words_why_a_requirement_was_left_out_are_under_the_rule_of_the_secrets",
@@ -120,6 +121,7 @@ ROWS = (
     ("carrier", "run_scan:_style_samples,_reference_cases", "", (Q + "test_a_header_that_is_a_secret_is_not_said_by_the_samples_of_style", Q + "test_a_header_that_is_a_secret_is_not_said_by_the_reference"),
      "the text of ZephyrCsvError and CasesImportError, judged where raised (parse_zephyr_csv, refuse_secrets); the path of the CSV", 3),
     ("carrier", "run_scan:_inventory_invalid_detail,_marker_reuse", "", (), "ModulePathError is a reason that carries nothing of the project's text, the schema cause is fixed; the error of the journals of a run is the package's own", 2),
+    ("id", "scan_plan:foreign_stack_rows", "", (), "the names of the stacks and their signs: closed words of the catalogue, no name of a file of the project", 3),
     ("carrier", "scan_plan:verdict", "", (), "the detail and the fix of a stop are judged where the stop is raised", 3),
     ("id", "run_scan:project_not_found,printed,_next_command,_local_input,_missing_path_fix,_archived,_input_files,expand_docs,_read_docs,_context_scope_ids,_scan_execution_baseline,_run_in_progress,_scan_command,_scan_payload,outside_task_problems,cases_csv_stop,left_out_documents,_exclusion_note", "", (),
      "a path or an option the person typed (--project, --docs, --target, --cases, --reference), a path of the project, a run id: said back in the command a person runs (debt: file names); counts, rule ids, the names of the large files a run of cases left out; the run id of a complement, the documents and the number of the cases of a check, the folder of the OpenSpec change it is asked of, the path of --defect", 76),

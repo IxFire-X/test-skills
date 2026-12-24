@@ -685,7 +685,7 @@ def _publish_model_stage_artifact(
         from tools.batch_assembly import fill_fragment_mechanics, normalize_fragment
         from tools.carry import paste_checked  # above the core: the receipt of a carry is its business
 
-        from tools.answer_normalizer import is_imported
+        from tools.answer_normalizer import is_imported  # read where a new answer of the generator is judged
 
         answered_cases = value.get("test_cases") if isinstance(value, dict) else None  # before the paste: what the code carried is read as it was accepted
         written = [case.get("case_id") for case in (answered_cases if isinstance(answered_cases, list) else []) if isinstance(case, dict) and not is_imported(case)]

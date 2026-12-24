@@ -715,9 +715,9 @@ def check_rework_answer(run_root: Path, attempt_id: str, value: Mapping[str, Any
         raise refusal from None
     if imported and (human := _imported_refusal(basis, value, imported)):  # a rejected imported case keeps its human fields byte for byte in the rework too; a new case is free
         raise human
-    from tools.answer_normalizer import is_imported
-    from tools.canonical_document import unheld_root_literals
-    from tools.pilot_state import derive_state, read_model_request
+    from tools.answer_normalizer import is_imported  # read where a new answer of the rework is judged
+    from tools.canonical_document import unheld_root_literals  # the same
+    from tools.pilot_state import derive_state, read_model_request  # the journal, taken where it is read
 
     events = [row for row in derive_state(Path(run_root))["events"] if row.get("attempt_id") == attempt_id and row.get("stage_instance_id") == REWORK_STAGE]
     asked = [str(row["artifact_digest"]) for row in events if row["event_type"] == "MODEL_REQUESTED"]
