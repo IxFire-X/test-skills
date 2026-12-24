@@ -430,6 +430,18 @@ def execution_facts(project: Path, module: Mapping[str, Any]) -> dict[str, Any]:
     return {"ready": False, "reason": "; ".join(reason for reason, _fix in problems), "fix": "; ".join(fix for _reason, fix in problems)}
 
 
+def foreign_stack_rows(module: Mapping[str, Any], paths: Sequence[str]) -> list[dict[str, Any]]:
+    """A project of a stack the package does not read, taken for one of documents only because it has a document: the person is told the code is not looked at.  *paths* — the files
+    of the inventory, no second walk of the project."""
+    if (module.get("stack") or {}).get("language") != "documents":
+        return []
+    found = stack_catalog.foreign_stacks(PurePosixPath(path).name for path in paths)
+    if not found:
+        return []
+    said = "; ".join(f"{stack} ({', '.join(signs)})" for stack, signs in found.items())
+    return [_row("module:foreign", CASES, "WARN", f"найден {said}: код не разбирается, кейсы пойдут по документам")]
+
+
 def check_test_level(module: Mapping[str, Any]) -> dict[str, Any]:
     """The level of the module's autotests — declared (OK) or derived (WARN with the key to write); a module without tests has none."""
     found = skillsrc_manifest.module_test_level(module)
@@ -982,6 +994,7 @@ def _stages(plan: dict[str, Any], state: dict[str, Any], project: Path, docs: Se
         plan["inventory"], plan["inventory_key"] = inventory, state.get("inventory_key")
         if inventory is not None:
             plan["paths"] = [str(item["project_path"]) for item in inventory.get("files", [])]
+            out.extend(foreign_stack_rows(selected, plan["paths"]))
             if full:  # the scope of a change (the openspec baseline row) is a row of ready
                 plan["excludes"] = project_inventory.skillsrc_exclude(project, (project / str(selected.get("root") or ".")).resolve())
             mode_rows, plan["mode"] = mode_verdicts(project, selected, effective, requested, inventory)  # before the context: a run of cases only leaves a large source out

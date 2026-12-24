@@ -188,14 +188,21 @@ def manifest_language(name: str) -> str | None:
     return MANIFEST_LANGUAGES.get(name)
 
 
+def foreign_stacks(names: Iterable[str]) -> dict[str, list[str]]:
+    """``{stack: signs}`` of ``FOREIGN_STACK_SIGNS`` found among the file names *names*."""
+    held = set(names)
+    found: dict[str, list[str]] = {}
+    for sign, stack in FOREIGN_STACK_SIGNS:
+        if any(name.endswith(sign[1:]) for name in held) if sign.startswith("*") else sign in held:
+            found.setdefault(stack, []).append(sign)
+    return found
+
+
 def no_module_text(root: Path) -> tuple[str, str]:
     """``(message, fix)`` for a project in which discovery finds no module: the signs of other stacks found there and the stacks
     the package supports (the manifests of MANIFEST_LANGUAGES).  The fix never names a command that gives the same refusal."""
     names = {path.name for path in confined_files(root)}
-    found: dict[str, list[str]] = {}
-    for sign, stack in FOREIGN_STACK_SIGNS:
-        if any(name.endswith(sign[1:]) for name in names) if sign.startswith("*") else sign in names:
-            found.setdefault(stack, []).append(sign)
+    found = foreign_stacks(names)
     supported = {}
     for manifest, language in MANIFEST_LANGUAGES.items():
         supported.setdefault(STACK_LABELS.get(language, language), []).append(manifest)
