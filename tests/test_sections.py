@@ -431,6 +431,24 @@ def test_the_sections_led_of_a_document_without_numbers_are_the_ones_the_runs_na
     assert found["not_led"] == ("в документе нет номеров требований, все ли разделы пройдены, код не знает; без прогона: «Приложение»")
 
 
+def test_the_sections_without_a_run_are_named_where_the_numbers_stand_in_one_section_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.assemble_sections import where
+
+    project = _project(tmp_path, PLAIN.replace("1. Сумма от 1.\n2. Имя не пустое.", "1.1.1. Сумма от 1.\n\n1.1.2. Имя не пустое."))
+    _scan(project, monkeypatch, [f"{DOC}#Создание"])
+    assert where(project, DOC)["not_led"] == "номера требований есть только в одном разделе, нужны ли остальные, код не знает; без прогона: «Удаление», «Приложение»"
+
+
+def test_a_heading_no_run_was_led_for_is_shown_without_hidden_signs_and_cut(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.assemble_sections import where
+
+    project = _project(tmp_path, PLAIN.replace("## Приложение", "## При\u202eложение " + "ж" * 500))
+    for name in ("Создание", "Удаление"):
+        _scan(project, monkeypatch, [f"{DOC}#{name}"])
+    said = where(project, DOC)["not_led"]
+    assert "\u202e" not in said and len(said) < 300 and "«При" in said
+
+
 def test_a_number_outside_the_sections_led_still_waits_for_a_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tools.assemble_sections import where
 

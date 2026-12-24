@@ -1,6 +1,7 @@
 """0.10.1 I6: the two questions people ask — where to put the package and why Zephyr does not take the file — are answered in the words the people and the agent read."""
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,6 +53,14 @@ def test_the_agent_runs_the_command_of_the_key_before_the_report_and_may_write_o
 def test_the_agent_understands_the_phrase_that_gives_the_template_and_waits_for_the_end_of_an_open_run() -> None:
     requests = _text("skills", "orchestrate", "references", "requests.md")
     assert "«возьми поля Zephyr из файла <X>»" in requests and "an edit of it stops the run" in requests and "the words about the fields of Zephyr from `human_summary`" in requests
+
+
+def test_the_quickstart_asks_to_hold_the_fingerprint_of_the_table_against_the_source_of_the_pack() -> None:
+    from tools import ready
+
+    row = ready.check_pack()
+    assert re.search(r"отпечаток поставки: [0-9a-f]{16}\b", row["message"]), row
+    assert "отпечаток поставки — сверьте его с отпечатком в `README.md` там, откуда взяли папку" in _text("QUICKSTART.md")
 
 
 def test_the_guide_gives_the_fingerprint_a_place_to_be_compared_with() -> None:

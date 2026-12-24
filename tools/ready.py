@@ -69,7 +69,7 @@ def check_pack() -> dict[str, Any]:
     except Exception as error:  # the doctor itself is broken: say so, keep checking
         return _row("pack", CASES, "STOP", f"doctor не запустился: {type(error).__name__}: {error}", "сверьте папку пакета с поставкой")
     if report.get("status") == "PASS":
-        return _row("pack", CASES, "OK", "пакет цел (doctor PASS)")
+        return _row("pack", CASES, "OK", "; ".join(filter(None, ("пакет цел (doctor PASS)", report.get("for_human")))))  # the fingerprint: the person holds it against the page the pack was taken from
     missing = report.get("integrity", {}).get("missing") or []
     crlf = report.get("crlf")  # only the line endings differ — the fix is the .gitattributes line, not a new copy of the package
     return _row("pack", CASES, "STOP", "doctor: " + "; ".join([*map(str, missing), *map(str, report.get("messages") or [])]),

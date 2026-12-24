@@ -116,21 +116,24 @@ def find_section(text: str, heading: str, path: str = "") -> Section:
                          "fix: --docs путь#Заголовок — точный текст заголовка без # (регистр важен)")
 
 
-_NOT_LED_SHOWN = 8
+_NOT_LED_SHOWN, _HEADING_CHARS = 8, 120
 
 
 def not_led(text: str, leaves: Sequence[tuple[str | None, int, int, int]]) -> str | None:
-    """Of a document told apart by its runs alone (*leaves*: ``(heading, first line, last line, numbers)``, no number in any): the headings beside them that no run was led
-    for — whether they hold requirements the code cannot tell.  None where nothing stands beside, or the numbers tell."""
+    """Of a document told apart by its runs alone (*leaves*: ``(heading, first line, last line, numbers)``, a number in one of them at the most): the headings beside them that no run was led
+    for — whether they hold requirements the code cannot tell.  None where nothing stands beside, or the numbers of several sections tell."""
+    from tools.case_projections import visible  # the signs a name hides; read when a document is looked at
     from tools.secret_rules import quoted_line_rule  # as ``find_section``
 
-    if any(title is None or number for title, _first, _last, number in leaves):
+    numbered = sum(bool(number) for *_where, number in leaves)
+    if numbered > 1 or any(title is None for title, *_rest in leaves):
         return None
     level = min(find_section(text, str(title)).level for title, *_rest in leaves)
     rows = [title for line, depth, title in headings(text) if depth == level and not any(first <= line <= last for _title, first, last, _number in leaves)]
-    shown = ", ".join(f"«{title}»" for title in rows[:_NOT_LED_SHOWN] if quoted_line_rule(".md", title) is None)
+    shown = ", ".join(f"«{title[:_HEADING_CHARS]}»" for title in map(visible, rows[:_NOT_LED_SHOWN]) if quoted_line_rule(".md", title) is None)
     more = f" и ещё {len(rows) - _NOT_LED_SHOWN}" if len(rows) > _NOT_LED_SHOWN else ""
-    return f"в документе нет номеров требований, все ли разделы пройдены, код не знает; без прогона: {shown}{more}" if rows else None
+    why = "номера требований есть только в одном разделе, нужны ли остальные" if numbered else "в документе нет номеров требований, все ли разделы пройдены"
+    return f"{why}, код не знает; без прогона: {shown}{more}" if rows else None
 
 
 def left_out_parts(text: str, named: Sequence[Section]) -> tuple[tuple[int, int] | None, list[tuple[int, str, str | None]]]:

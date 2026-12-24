@@ -192,6 +192,14 @@ def test_the_end_of_a_run_of_a_section_knows_the_runs_of_the_others(tmp_path: Pa
     assert open_runs.sections_beside(tmp_path, mine) is said
 
 
+def test_a_neighbour_that_cannot_be_read_now_does_not_refuse_the_end_of_a_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def busy(_project: Path) -> None:
+        raise open_runs.JournalRefusal("CONCURRENT_WRITER", "занят")
+
+    monkeypatch.setattr(open_runs, "found", busy)
+    assert open_runs.sections_beside(tmp_path, {"run_id": "mine", "scan_request": {"docs": ["docs/a.md#Один"]}}) is False
+
+
 def test_a_run_of_a_whole_document_looks_at_no_other_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(open_runs, "found", lambda _project: pytest.fail("the other runs are read"))
     assert open_runs.sections_beside(tmp_path, {"run_id": "mine", "scan_request": {"docs": ["docs/a.md"]}}) is False

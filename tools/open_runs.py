@@ -122,12 +122,15 @@ def closed_cases(project: Path) -> list[str]:
 
 def sections_beside(project: Path, manifest: Mapping[str, Any]) -> bool:
     """Whether another closed run of cases was led for another section (``path#heading``) of a document the run of *manifest* was led for by a section.  The other runs are
-    looked at only where it was."""
+    looked at only where it was; one that another command works with now is no reason to refuse the end of this run: nothing is said of it."""
     mine = [str(doc) for doc in (manifest.get("scan_request") or {}).get("docs") or [] if "#" in str(doc)]
     if not mine:
         return False
-    with moved_project_allowed():  # as ``closed_cases``
-        others = [run for run in found(project)[0] if run.closed and not run.request.get("check") and run.root.name != manifest.get("run_id")]
+    try:
+        with moved_project_allowed():  # as ``closed_cases``
+            others = [run for run in found(project)[0] if run.closed and not run.request.get("check") and run.root.name != manifest.get("run_id")]
+    except JournalRefusal:
+        return False
     documents = {doc.partition("#")[0] for doc in mine}
     return any("#" in doc and doc not in mine and doc.partition("#")[0] in documents for run in others for doc in map(str, run.request.get("docs") or []))
 
