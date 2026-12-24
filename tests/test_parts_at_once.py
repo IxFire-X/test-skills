@@ -268,6 +268,14 @@ def test_the_schema_describes_the_key_and_its_default() -> None:
     assert key["type"] == "integer" and "default 5 for the parts of the marker, 1 for the batches" in key["description"] and "10" in key["description"]
 
 
+def test_no_text_of_the_lead_forbids_what_another_asks_of_the_subagents() -> None:
+    """Until 24.12 requests.md gave a subagent the review only, beside the words of SKILL.md that give it a part."""
+    requests = (ROOT / "skills" / "orchestrate" / "references" / "requests.md").read_text(encoding="utf-8")
+    skill = (ROOT / "skills" / "orchestrate" / "SKILL.md").read_text(encoding="utf-8")
+    assert "a subagent gets only the review in a fresh context and the parts `status` names in `ready`" in requests
+    assert "Do not open the files of a part yourself: go on by `status`." in skill and "a subagent that stopped — finish its part yourself" in skill
+
+
 def test_the_skill_says_how_to_run_the_ready_parts_and_what_to_do_without_subagents() -> None:
     text = (ROOT / "skills" / "orchestrate" / "SKILL.md").read_text(encoding="utf-8")
     marking = text.split("1. **Marking.**", 1)[1].split("2. **Pause.**", 1)[0]
