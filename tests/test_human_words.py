@@ -85,7 +85,7 @@ def test_defect_mode_asks_only_where_the_run_waits() -> None:
 
 def test_autotest_role_says_how_an_in_process_test_calls() -> None:
     role = _text("skills/tc-to-autotest/SKILL.md")
-    assert "In-process: no `BASE_URL`" in role and "`Token `" in role
+    assert "In-process: no `BASE_URL`; `Authorization` as the code reads it" in role
 
 
 def test_postman_lines_say_vy() -> None:
