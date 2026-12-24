@@ -2,12 +2,11 @@
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 
 import pytest
 
-from tests.helpers_mode_b import build_finished_run, finished_run as _finished_run
+from tests.helpers_mode_b import finished_run as _finished_run
 from tests.helpers_run import shared_parts_run
 
 GAP_A = (

@@ -16,6 +16,7 @@ from tests.test_task_docs_context import _write
 from tools import api, pilot_state, ready, stage_steps
 from tools.build_context import RequirementConflict, build_context, openspec_applied, openspec_change_diff
 from tools.model_records import openspec_snapshots
+from tools.fixes import human_for
 from tools.openspec_scope import GONE, SAME_AREA, THRESHOLD, Weights, impact_areas, lines, neighbours, question, summary_tail
 from tools.run_report import _acceptance_lines, _scope_lines, analyst_questions, build_report, openspec_scope_lines
 from tools.step_size import CHANGE_DIFF_VIEW, _change_diff
@@ -112,7 +113,8 @@ def test_a_change_with_no_requirement_stops_before_the_model(tmp_path: Path, mon
     shutil.rmtree(project / "openspec" / "changes" / "add-search" / "specs")
     _write(project, "openspec/changes/add-search/proposal.md", "## Why\nПоиск и выгрузка.\n")
     said = _scan(project, monkeypatch, CHANGE, expect=2)
-    assert said["code"] == "OPENSPEC_SOURCE_CONFLICT" and "proposal.md" in said["message"] and said["human"].startswith("В этом изменении ещё нет требований"), said
+    assert said["code"] == "OPENSPEC_SOURCE_CONFLICT" and "proposal.md" in said["message"], said
+    assert human_for("OPENSPEC_SOURCE_CONFLICT", "no-delta").startswith("В этом изменении ещё нет требований")
 
 
 def test_a_change_that_went_to_the_archive_is_said_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -120,7 +122,8 @@ def test_a_change_that_went_to_the_archive_is_said_so(tmp_path: Path, monkeypatc
     (project / "openspec" / "changes" / "archive").mkdir(exist_ok=True)
     (project / "openspec" / "changes" / "add-search").rename(project / "openspec" / "changes" / "archive" / "2026-12-01-add-search")
     said = _scan(project, monkeypatch, CHANGE, expect=2)
-    assert "archive/2026-12-01-add-search" in said["message"] and said["human"].startswith("Это изменение уже в архиве") and "--docs openspec/specs/" in said["fix"], said
+    assert "archive/2026-12-01-add-search" in said["message"] and "--docs openspec/specs/" in said["fix"], said
+    assert human_for("OPENSPEC_SOURCE_CONFLICT", "archived").startswith("Это изменение уже в архиве")
 
 
 def test_a_repeated_name_still_stops() -> None:
