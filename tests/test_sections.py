@@ -434,7 +434,7 @@ def test_the_sections_led_of_a_document_without_numbers_are_the_ones_the_runs_na
 def test_a_number_outside_the_sections_led_still_waits_for_a_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tools.assemble_sections import where
 
-    project = _project(tmp_path, PLAIN.replace("Словарь.", "FR-01. Словарь ведёт администратор."))
+    project = _project(tmp_path, PLAIN.replace("Словарь.", "3.1.1. Словарь ведёт администратор.\n\n3.1.2. Слово не короче двух букв."))
     _scan(project, monkeypatch, [f"{DOC}#Создание"])
     assert where(project, DOC)["complete"] is False
 

@@ -120,6 +120,15 @@ def closed_cases(project: Path) -> list[str]:
     return [run.root.name for run in runs if run.closed and not run.full and not run.request.get("check")]
 
 
+def sections_beside(project: Path, run_id: str) -> bool:
+    """Whether another closed run of cases was led for another section (``path#heading``) of a document this run was led for by a section."""
+    with moved_project_allowed():  # as ``closed_cases``
+        runs = {run.root.name: [str(doc) for doc in run.request.get("docs") or [] if "#" in str(doc)] for run in found(project)[0] if run.closed and not run.request.get("check")}
+    mine = runs.pop(run_id, [])
+    documents = {doc.partition("#")[0] for doc in mine}
+    return any(doc not in mine and doc.partition("#")[0] in documents for docs in runs.values() for doc in docs)
+
+
 def refuse_busy(error: BaseException) -> None:
     """A run another command works with is not a broken one: its refusal goes out, the person repeats in a few seconds."""
     if isinstance(error, JournalRefusal) and error.code == "CONCURRENT_WRITER":

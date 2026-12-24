@@ -180,3 +180,12 @@ def test_a_request_without_a_document_asks_for_one() -> None:
 def test_the_offer_names_the_description_of_a_defect() -> None:
     said = open_runs.no_open({"profile": "local-pilot-v1", "docs": [], "defect": "docs/bug.md"}, "scan")
     assert "docs/bug.md, режим «Кейсы и автотесты»" in said["ask"] and said["after_yes"] == "scan"
+
+
+@pytest.mark.parametrize(("other", "said"), [("docs/a.md#Два", True), ("docs/a.md#Один", False), ("docs/b.md#Два", False), ("docs/a.md", False)])
+def test_the_end_of_a_run_of_a_section_knows_the_runs_of_the_others(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, other: str, said: bool) -> None:
+    from types import SimpleNamespace
+
+    runs = [SimpleNamespace(root=tmp_path / name, request={"docs": [doc]}, closed=True, full=False) for name, doc in (("mine", "docs/a.md#Один"), ("theirs", other))]
+    monkeypatch.setattr(open_runs, "found", lambda _project: (runs, []))
+    assert open_runs.sections_beside(tmp_path, "mine") is said

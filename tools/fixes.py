@@ -1039,6 +1039,8 @@ FOLLOW_UNNAMED_HUMAN = "Агент вызвал не тот шаг. Делать
 REPORT_ASK = "Готово, отчёт: {path}."
 # beside it, where requirements of an accepted «Только кейсы» set have no case: what the word «дополни набор» then writes
 COMPLEMENT_ASK = " Без кейсов осталось требований: {count}. Скажите «дополни набор» — допишу только их."
+# beside it, where another closed run holds the cases of another section of the same document
+SECTIONS_ASK = " Есть кейсы и по другим разделам этого документа. Скажите «собери в один файл» — соберу общий CSV."
 # «продолжай» where the code cannot choose a run (``tools.open_runs``); the first two are the lead's words (23.12)
 CONTINUE_SEVERAL = "Незаконченных прогонов несколько. Назовите, какой продолжить."
 CONTINUE_OFFER = "Незаконченных прогонов нет. Начать новый по тем же документам: {docs}, режим «{mode}»?"
