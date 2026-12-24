@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -401,3 +402,13 @@ def test_the_command_parses_the_journal_once_checks_its_chain_twice_and_prints_w
     assert main(["--project", str(project), "--run", run_root.name, "--cases", str(bundle_csv)]) == 0
     assert json.loads(capsys.readouterr().out.strip().splitlines()[-1]) == result and target.read_bytes() == written
     assert len(reads) <= 1 and len(chains) <= 2, (len(reads), len(chains))
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the letters of a path are told apart here")
+@pytest.mark.parametrize("key", ["./zephyr/stubs.csv", "Zephyr/STUBS.csv"])
+def test_the_template_has_the_path_of_the_inventory_however_the_key_writes_it(tmp_path: Path, key: str) -> None:
+    """The file was built by the key, and «дополни набор» said that the document or the code had changed: the two paths were compared as strings."""
+    from tools.zephyr_template_export import read_template
+
+    _template_in(tmp_path)
+    assert read_template(tmp_path, key).path == "zephyr/stubs.csv"

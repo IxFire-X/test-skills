@@ -17,7 +17,7 @@ import os
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Collection, Mapping
+from typing import Any, Callable, Collection, Mapping, Sequence
 
 from tools import output_guard
 from tools.confined_output import is_reparse, read_confined_bytes
@@ -79,7 +79,8 @@ class Template:
 
 
 def read_template(project: Path, relative: str) -> Template:
-    """Read the template inside the project, through no link or junction, and take the first filled stub row."""
+    """Read the template inside the project, through no link or junction, and take the first filled stub row.  Its ``path`` is the one the inventory has, however the key writes it («./»,
+    another case of the letters on Windows): the carry tells by it that nothing but the template was set."""
     project = Path(project).resolve()
     candidate = project / relative
     try:
@@ -123,7 +124,7 @@ def read_template(project: Path, relative: str) -> Template:
 
     values = {hide_text(column): hide_text(stub[index] if index < len(stub) else "") for index, column in enumerate(header)
               if column not in _HEADERS or column in _CUSTOM_KEYS}
-    return Template(relative.replace("\\", "/"), "sha256:" + hashlib.sha256(raw).hexdigest(), delimiter, [hide_text(column) for column in header], values)
+    return Template(candidate.resolve().relative_to(project).as_posix(), "sha256:" + hashlib.sha256(raw).hexdigest(), delimiter, [hide_text(column) for column in header], values)
 
 
 def _in_form(sample: str, word: str) -> str:
@@ -441,6 +442,11 @@ def not_built_words(found: Mapping[str, Any], show: Callable[[str], str], comman
     return f"{'Файлов по шаблону' if many else 'Его'} ещё нет: {made}. {no_fields}"
 
 
+def resaved_words(names: Sequence[str]) -> str:
+    """What the person is told of the files of a set that are not as the package wrote them."""
+    return (f"Файл набора {', '.join(names)} изменён после записи (так бывает, если пересохранить его в Excel): взяты кейсы, которые приняло ревью, правки из этого файла в них не попали.")
+
+
 def export_import_csv(project: Path, run_id: str, bundle_csv: Path) -> dict[str, Any]:
     from tools.confined_output import atomic_write_confined_bytes_at_root
 
@@ -488,10 +494,7 @@ def export_import_csv(project: Path, run_id: str, bundle_csv: Path) -> dict[str,
             expected = published_csv_of(root, attempt_id, document, receipt) if receipt and receipt.get("document_sha256") == document_sha256(document) else published_csv(root, attempt_id, document)
         except Exception:  # noqa: BLE001 - a document that cannot build its bundle is not a document to export
             raise ZephyrTemplateError("ZEPHYR_EXPORT_CASES", str(bundle_csv)) from None
-        if expected != cases_bytes:
-            raise ZephyrTemplateError("ZEPHYR_EXPORT_CASES", f"{bundle_csv}: файл не соответствует документу рядом (.json); пересоберите bundle: submit --stage tc-reviewer:canonical",
-                                      hint=f"файл набора {bundle_csv.name} изменён после записи пакетом (так бывает, если пересохранить его в Excel): поля вписываются только в файл пакета. "
-                                           "Верните прежний файл или повторите `submit --stage tc-reviewer:canonical` — пакет запишет его заново")
+        resaved, cases_bytes = expected != cases_bytes, expected  # what the file holds beside the accepted set gets nowhere: the fields go into the cases of the journal, and the person is told
         from tools.cases_import import run_hidden_cases
 
         hidden = run_hidden_cases(root, state["attempts"][-1]["attempt_id"])
@@ -531,7 +534,8 @@ def export_import_csv(project: Path, run_id: str, bundle_csv: Path) -> dict[str,
             record["new_output_sha256"] = _digest(second["data"])
         atomic_write_confined_bytes_at_root(project, root, root / "zephyr-import.json",
                                             json.dumps(record, ensure_ascii=False, sort_keys=True).encode("utf-8") + b"\n")
-        return {**result, **_after_build(project, root, bundle_csv, _run["manifest"], state)}
+        after = _after_build(project, root, bundle_csv, _run["manifest"], state)
+        return {**result, **after, **({"human_summary": f"{after.get('human_summary', '')} {resaved_words([bundle_csv.name])}".strip()} if resaved else {})}
 
 
 def _second_import(root: Path, attempt_id: str, bundle_csv: Path, document: Mapping[str, Any], receipt: Mapping[str, Any] | None, template: Template, automated: set[str], withheld: Collection[str]) -> dict[str, Any] | None:

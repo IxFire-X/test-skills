@@ -117,9 +117,13 @@ def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, An
             return {**fact, "code": str(result.get("reason_code") or result.get("completion") or "NO_ACCEPTED_SET"), **(_numbers(root, attempt) if numbers else {})}
         receipt, document = effective["effective_bundle_receipt"], effective["document"]
         accepted = document  # what the review left without a case; what the person took out is said by the choice
-        try:  # the set is the one the journal published; its CSV is the file of the publication, and must be what the set and its tail of the human's cases build and the receipt names
+        try:  # the set is the one the journal published; its CSV is the file of the publication, and what is taken is what the set and its tail of the human's cases build and the receipt names
             data = output_guard.input_file(root / "published" / Path(str(receipt["csv_path"])).name, root).read_bytes()
-            valid = data == published_csv_of(root, attempt, document, receipt) and "sha256:" + hashlib.sha256(data).hexdigest() == receipt["csv_sha256"]
+            expected = published_csv_of(root, attempt, document, receipt)
+            valid = "sha256:" + hashlib.sha256(expected).hexdigest() == receipt["csv_sha256"]
+            if data != expected:  # saved anew by a person: the accepted set is the journal's, and what the file holds beside it gets nowhere
+                fact["resaved"] = Path(str(receipt["csv_path"])).name
+            data = expected
         except Exception:  # noqa: BLE001 - a missing, linked or historical-profile bundle is a CSV that does not stand
             valid = False
         if not valid:
@@ -412,6 +416,10 @@ def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> di
         runs.append({"run_id": fact["run_id"], "docs": fact["docs"], "csv": "none" if fact["csv"] is None else "included", "code": fact["code"], "cases": len(fact["titles"]),
                      "title_repeats": repeats, **{key: fact[key] for key in ("outcome", "generated", "accepted", "canaries", "uncovered", "awaiting", "chosen") if key in fact}})
     by_template, fields = _with_fields(project, included)
+    if resaved := [fact["resaved"] for fact in included if "resaved" in fact]:
+        from tools.zephyr_template_export import resaved_words  # as ``_with_fields``
+
+        fields = f"{fields} {resaved_words(resaved)}".strip()
     stem = "sections-" + hashlib.sha256("\n".join(f"{fact['run_id']}:{hashlib.sha256(bytes(fact['csv'])).hexdigest()}" for fact in included).encode("utf-8")).hexdigest()[:12]
     summary = {"schema": "sections-assembly/1", "document": where_found and where_found["document"], "csv_sha256": "sha256:" + hashlib.sha256(data).hexdigest(), "cases": sum(row["cases"] for row in runs if row["csv"] == "included"),
                "title_repeats": sum(row["title_repeats"] for row in runs), "runs": runs, "template": "built" if by_template else None}

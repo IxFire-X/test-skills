@@ -383,15 +383,15 @@ def test_a_run_whose_set_carries_a_rejected_case_of_the_human_is_assembled_with_
     assert by_template.read_bytes() == _published(run).with_name(_published(run).name.replace("-scale.", "-import.")).read_bytes()  # the project of this run has a template
 
 
-def test_a_csv_changed_after_the_publication_is_refused_and_nothing_is_written(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    from tools.assemble_sections import AssembleRefused, assemble
+def test_a_csv_changed_after_the_publication_gives_the_accepted_cases_and_says_so(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from tools.assemble_sections import assemble
 
     first, second = _closed_run(tmp_path, capsys), _closed_run(tmp_path, capsys)
+    clean = Path(assemble(tmp_path, [first.name, second.name])["output"]).read_bytes()
     target = next((first / "published").glob("*.zephyr-scale.csv"))
     target.write_bytes(target.read_bytes() + b"x")
-    with pytest.raises(AssembleRefused) as refused:
-        assemble(tmp_path, [first.name, second.name])
-    assert refused.value.code == "ASSEMBLE_CSV_MISMATCH" and first.name in str(refused.value) and not (second / "assembled").exists()
+    result = assemble(tmp_path, [first.name, second.name])
+    assert Path(result["output"]).read_bytes() == clean and f"Файл набора {target.name} изменён" in result["fields"]
 
 
 def test_a_run_without_a_set_is_named_in_the_summary_and_left_out_of_the_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

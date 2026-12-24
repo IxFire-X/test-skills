@@ -18,7 +18,6 @@ from tools.pilot_state import read_effective_canonical
 from tools.publish_test_case_bundle import build_bundle
 from tools.run_report import write_report
 from tools.case_projections import _HEADERS, restored_csv
-from tools.zephyr_template_export import ZephyrTemplateError
 
 HEADER = ("Key,Name,Objective,Precondition,Priority,Folder,Labels,Test Script (Step-by-Step) - Step,Test Script (Step-by-Step) - Test Data,"
           "Test Script (Step-by-Step) - Expected Result")
@@ -143,13 +142,13 @@ def test_the_template_export_carries_the_tail_and_does_not_mark_it_automated(tmp
 
 
 @pytest.mark.parametrize("spoil", [lambda data: data + "X-1,Допись агента,,,,,,Шаг,—,Результат\r\n", lambda data: data.replace("Склейка двух значений", "Подмена")], ids=["a row added", "the tail changed"])
-def test_the_template_export_refuses_a_file_that_is_not_the_set_and_its_tail(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], spoil) -> None:
+def test_the_template_export_takes_nothing_of_a_file_that_is_not_the_set_and_its_tail(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], spoil) -> None:
     run = _rejected(tmp_path, monkeypatch, capsys, 1, profile="cases-only-v1")
     bundle, export = _export(run, capsys)
+    clean = Path(export(run["project"], run["root"].name, bundle)["output"]).read_bytes()
     bundle.write_bytes(spoil(bundle.read_text(encoding="utf-8-sig")).encode("utf-8-sig"))
-    with pytest.raises(ZephyrTemplateError) as refused:
-        export(run["project"], run["root"].name, bundle)
-    assert refused.value.code == "ZEPHYR_EXPORT_CASES"
+    result = export(run["project"], run["root"].name, bundle)
+    assert Path(result["output"]).read_bytes() == clean and "правки из этого файла в них не попали" in result["human_summary"]
 
 
 @pytest.mark.parametrize(("number", "row", "name", "title"), [(1, 2, "PC-T1", "Склейка двух значений"), (2, 4, "Key нет", "Склейка с пустым значением")])

@@ -19,7 +19,7 @@ from tools.existing_tests import own_files
 from tools.project_inventory import _canonical_bytes, _digest
 from tools.run_report import _zephyr_import, budget_warnings
 from tools.step_size import DEFAULT_BUDGET, LIMITS_DRIFT_NOTE, journal_files, request_files, run_limits, step_budget
-from tools.zephyr_template_export import ZephyrTemplateError, export_import_csv
+from tools.zephyr_template_export import export_import_csv
 
 STAGE = "tc-generator:BATCH-fixture"
 
@@ -137,12 +137,11 @@ def test_an_inventory_of_a_neighbour_run_under_the_expected_name_is_not_the_one_
 
 # --- A1-10 ---------------------------------------------------------------------------------------------------------------
 
-def test_a_bundle_csv_that_is_not_the_csv_of_the_document_is_refused_by_the_zephyr_export(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_row_put_into_the_csv_of_the_set_does_not_reach_the_file_of_the_export(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     project, run_root, bundle_csv = _cases_only_run(tmp_path, capsys)
     bundle_csv.write_bytes(bundle_csv.read_bytes() + b"\xd0\x9f\xd0\xbe\xd0\xb4\xd0\xbb\xd0\xbe\xd0\xb6\xd0\xb5\xd0\xbd\xd0\xbd\xd0\xb0\xd1\x8f,\xd1\x81\xd1\x82\xd1\x80\xd0\xbe\xd0\xba\xd0\xb0\n")
-    with pytest.raises(ZephyrTemplateError) as refused:
-        export_import_csv(project, run_root.name, bundle_csv)
-    assert refused.value.code == "ZEPHYR_EXPORT_CASES"
+    result = export_import_csv(project, run_root.name, bundle_csv)
+    assert "Подложенная" not in Path(result["output"]).read_text(encoding="utf-8-sig") and "изменён после записи" in result["human_summary"]
 
 
 def test_the_report_prints_the_zephyr_import_only_for_the_template_it_was_made_from(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
