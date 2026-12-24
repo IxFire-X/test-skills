@@ -14,7 +14,7 @@ permissions:
 
 You are the controller in a model-enabled CLI. Do not launch the model from Python and do not pass model credentials. Python tools check and publish
 artifacts; they do not run the build or tests. Cases go with the profile `cases-only`; autotests (`cases-and-autotests`) are in the delivery of that name (`doctor` names it): run them by `references/mode-b.md`; `cases-only` has none.
-Talk to the human in Russian. Say the texts in «…» word for word; codes, keys and commands stay as they are.
+Talk to the human in Russian. Say the texts in «…» word for word; codes, keys and commands stay as they are. In words of your own no «разметка», «пачка», stage name or `SREQ`: «разбор требований», «часть кейсов», «доработка».
 
 Human request → mode: [requests.md](references/requests.md). A command's arguments — `python -m tools.api <command> --help`; what to do next — `next_command` of the answer (of a refusal — `next`); no `next` — `status`. `step_line` of an answer — to the human as it is, once per step.
 Before work — `python -m tools.doctor --root <pack-root>`. Call tools with the package as cwd and an absolute `--project`; do not import the package's functions.
