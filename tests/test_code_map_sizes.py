@@ -8,18 +8,41 @@ import pytest
 
 from tests.helpers_run import shared_parts_run
 from tests.test_marker_parts import _publish_requirements
-from tools import code_skeleton
-from tools.context_marker_parts import plan
+from tools import api, code_skeleton, run_pipeline
+from tools.context_marker_parts import plan, records_map_sizes
 from tools.model_records import ContextDrifted
 
 SIZES = "marker-views/code-map-sizes.json"
 
 
-def _planned(tmp_path: Path) -> tuple[Path, list]:
+def _unrecorded(tmp_path: Path) -> Path:
     root, attempt_id, baseline, _receipts = shared_parts_run(tmp_path)
     _publish_requirements(root, attempt_id, baseline)
     (root / SIZES).unlink(missing_ok=True)
-    return root, plan(root)["parts"]
+    return root
+
+
+def _planned(tmp_path: Path) -> tuple[Path, list]:
+    root = _unrecorded(tmp_path)
+    with records_map_sizes(True):
+        return root, plan(root)["parts"]
+
+
+def _tree(root: Path) -> dict:
+    return {path.relative_to(root).as_posix(): path.read_bytes() for path in sorted(root.rglob("*")) if path.is_file()}
+
+
+def test_status_leaves_the_run_as_it_was(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _unrecorded(tmp_path)
+    before = _tree(root)
+    assert run_pipeline.main(["status", "--project", str(root.parent.parent), "--run", root.name]) == 0
+    assert '"context-marker:batch-001"' in capsys.readouterr().out and _tree(root) == before  # the plan of the parts was made, nothing was written
+
+
+def test_prepare_records_the_sizes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _unrecorded(tmp_path)
+    assert api.main(["prepare", "--run-root", str(root), "--stage", "context-marker:batch-001", "--model-id", "m", "--invocation-id", "i"]) == 0
+    assert (root / SIZES).is_file()
 
 
 def _made(monkeypatch: pytest.MonkeyPatch) -> list:

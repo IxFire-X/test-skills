@@ -20,7 +20,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
-from tools import canonical_document, next_step, output_guard, stage_steps, step_size
+from tools import canonical_document, context_marker_parts, next_step, output_guard, stage_steps, step_size
 from tools.fixes import RETRY_SPENT, named_human, refused_answer
 from tools.json_cli import JsonArgumentParser, emit_json, error_envelope, record_refusal
 from tools.run_journal import closure_cache
@@ -338,17 +338,19 @@ def main(argv: list[str] | None = None) -> int:
     handler, _options, invalid = COMMANDS[args.command]
     dry_run = bool(getattr(args, "dry_run", False))
     refusal = None
-    try:
-        _read_inputs(args)
-        with closure_cache():  # the next step reads what the command read: the journal is checked once
-            try:
-                result = _followed(args, handler(args))
-            except Exception as error:
-                refusal = _refusal(args, error, dry_run)  # in the block: the record and the next step read the journal that is checked once
-    except Exception as error:  # an input that does not read, or the final check of the block: outside it, as it always was
-        refusal = _refusal(args, error, dry_run)
-    if refusal is None and getattr(args, "follow", False) and _says_next(args):
-        result = _followed_on(args, result)  # outside the block: each step runs in a cache of its own, as its own command
+    writes = args.command in ("prepare", "submit") and not dry_run
+    with context_marker_parts.records_map_sizes(writes):
+        try:
+            _read_inputs(args)
+            with closure_cache():  # the next step reads what the command read: the journal is checked once
+                try:
+                    result = _followed(args, handler(args))
+                except Exception as error:
+                    refusal = _refusal(args, error, dry_run)  # in the block: the record and the next step read the journal that is checked once
+        except Exception as error:  # an input that does not read, or the final check of the block: outside it, as it always was
+            refusal = _refusal(args, error, dry_run)
+        if refusal is None and getattr(args, "follow", False) and _says_next(args):
+            result = _followed_on(args, result)  # outside the block: each step runs in a cache of its own, as its own command
     if refusal is not None:
         _print(refusal)  # after the final check of the block
         return 2

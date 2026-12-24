@@ -10,9 +10,11 @@ a merge of the parts by code, recorded with the model id ``controller:context-ma
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import hashlib
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Iterator, Mapping
 
 from tools import pilot_state
 from tools.cases_import import cases_path, docs_run
@@ -22,6 +24,18 @@ from tools.run_store import canonical_bytes, check_sealed_value, parse_json_byte
 MERGE_MODEL_ID = "controller:context-marker-merge"
 _MAP_SIZES = "code-map-sizes.json"  # under marker-views: the sizes of the code maps the plan counted, so the next command does not parse the code again
 _MAP_SOURCES = ("code_skeleton.py", "java_text.py", "step_size.py")  # what decides the bytes of a map
+_RECORDS: contextvars.ContextVar[bool] = contextvars.ContextVar("pilot_records_map_sizes", default=False)
+
+
+@contextlib.contextmanager
+def records_map_sizes(on: bool) -> Iterator[None]:
+    """The commands that write a step (``prepare``, ``submit``) keep the record of the sizes; every other reader uses what is there and writes nothing:
+    ``status`` or ``report`` of an earlier or a foreign run leave its folder as it was."""
+    token = _RECORDS.set(on)
+    try:
+        yield
+    finally:
+        _RECORDS.reset(token)
 
 
 def _map_rules() -> str:
@@ -186,7 +200,7 @@ def plan(root: Path, budget: int | None = None) -> dict[str, Any]:
                 del part["input_digests"]
                 parts.append({**part, "waits": "ждёт ответа context-marker:requirements"})
         mode = "parts"
-    if made:  # a record of the run for the next command; one that cannot be written is only a slower command
+    if made and _RECORDS.get():  # a record of the run for the next command; one that cannot be written is only a slower command
         try:
             atomic_write_confined_bytes_at_root(project, root, root / "marker-views" / _MAP_SIZES, canonical_bytes(sealed({"rules": rules, "sizes": kept})))
         except (OutputConfinementError, OSError):
