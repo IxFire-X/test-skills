@@ -443,10 +443,12 @@ def _record_step_size(project: Path, root: Path, run_id: str, stage_instance_id:
         found = step_size.request_files(root, stage_instance_id) if stage in step_size._REQUEST_STAGES else step_size.stage_inputs(root, stage_instance_id)
         state = derive_state(root)
         limits, _note = step_size.run_limits(project, root, state, str(state["attempts"][-1]["attempt_id"]))  # the limits the run froze
-        report = step_size.measure(project, [Path(row["path"]) for row in found["files"]], stage, budget=step_size.step_budget(project, limits),
-                                   extra_bytes=sum(row["bytes"] for row in found["bindings"]), modes=step_size.step_modes(root, stage_instance_id, None, state),
+        files, modes = [Path(row["path"]) for row in found["files"]], step_size.step_modes(root, stage_instance_id, None, state)
+        report = step_size.measure(project, files, stage, budget=step_size.step_budget(project, limits),
+                                   extra_bytes=sum(row["bytes"] for row in found["bindings"]), modes=modes,
                                  language_of=lambda: step_size.run_language(root, state), limits=limits)
-        step_size.record(project, run_id, stage_instance_id, {**report, **step_size.own_bytes(root, stage_instance_id, found, report["bytes"], state), "window_bytes": step_size.step_window(project, limits)})
+        step_size.record(project, run_id, stage_instance_id, {**report, **step_size.own_bytes(root, stage_instance_id, found, report["bytes"], state), "window_bytes": step_size.step_window(project, limits),
+                                                                 "read": step_size.read_sizes(files, stage, modes)})
     except (OSError, ValueError, KeyError, TypeError, StopIteration) as error:
         return None, {"code": "STEP_MEASURE_FAILED", "error": type(error).__name__}
     if report["fits"]:

@@ -83,6 +83,26 @@ def test_the_sum_counts_one_label_and_one_crossing() -> None:
     assert session_crossed([("a", None, 900)], 200) is None  # no label of its own
 
 
+def test_a_file_the_session_has_read_is_not_counted_again() -> None:
+    """№ 171, run 27: 148 of the 150 KB of every part of the marker were the same three files, and the person was sent to a new window after almost every part."""
+    from tools.next_step import first_reads
+
+    same = {"inventory": 100, "role": 40}
+    rows = [("part-1", "g", 160), ("part-2", "g", 170), ("part-3", "h", 160), ("part-4", "g", 180), ("part-5", None, 160)]
+    reads = {"part-1": {**same, "map-1": 10}, "part-2": {**same, "map-2": 20}, "part-3": same, "part-4": {**same, "inventory": 110, "map-4": 25}, "part-5": same}
+    assert first_reads(rows, reads) == [("part-1", "g", 160), ("part-2", "g", 30), ("part-3", "h", 160),  # another session reads them for itself
+                                        ("part-4", "g", 140), ("part-5", None, 160)]  # a file that changed is a new one
+    assert first_reads(rows[:2], {}) == rows[:2]  # a run of an earlier version: its record names no files
+
+
+def test_the_record_of_a_step_names_what_it_read_without_a_path(tmp_path: Path) -> None:
+    run = shared_autotest_run(tmp_path)
+    assert _generator(run, "--invocation-id", "generator-session")[0] == 0
+    row = step_size.recorded_step(Path(run["root"]), GENERATOR)
+    assert sum(row["read"].values()) <= row["bytes"] and row["role_bytes"] < sum(row["read"].values())
+    assert all(len(name) == 12 and set(name) <= set("0123456789abcdef") for name in row["read"])
+
+
 def test_before_a_review_the_advice_is_not_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run = shared_autotest_run(tmp_path)
     monkeypatch.setattr(step_size, "SESSION_ADVICE_BYTES", 1_000)

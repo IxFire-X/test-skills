@@ -102,6 +102,22 @@ def _measured(root: Path) -> dict[str, int]:
     return sizes
 
 
+def _read_files(root: Path) -> dict[str, dict[str, int]]:
+    """What each measured step read, file by file (``step_size.read_sizes``); a run of an earlier version has none."""
+    return {row["step"]: row["read"] for row in json_rows(root / step_size.RECORD) if isinstance(row, dict) and isinstance(row.get("step"), str) and isinstance(row.get("read"), dict)}
+
+
+def first_reads(rows: Sequence[tuple[str, str | None, int]], read: Mapping[str, Mapping[str, int]]) -> list[tuple[str, str | None, int]]:
+    """*rows* of ``_session_rows`` with the bytes a session read for the first time: the inventory, the requirements and the role are the same files at every part, and an agent reads them once."""
+    seen: dict[str, set[tuple[str, int]]] = {}
+    fresh = []
+    for stage, label, size in rows:
+        files, before = set(read.get(stage, {}).items()), seen.setdefault(str(label), set())
+        fresh.append((stage, label, size if label is None else size - sum(count for _name, count in files & before)))
+        before |= files
+    return fresh
+
+
 def _is_review(stage: str) -> bool:
     return stage.partition(":")[0] in step_size.REVIEW_ANSWER_BYTES
 
@@ -153,7 +169,7 @@ def session_advice(run_root: Path, found: Mapping[str, Any]) -> str | None:
         with closure_cache():  # the journal is read once for the answer, as ``_as_status`` does
             state = derive_state(root)
             rows, answered = _session_rows(root, state, str(state["attempts"][-1]["attempt_id"]), sizes)
-        total = held_total(rows, answered, step_size.SESSION_ADVICE_BYTES)
+        total = held_total(first_reads(rows, _read_files(root)), answered, step_size.SESSION_ADVICE_BYTES)
     except (OSError, ValueError, KeyError, IndexError, TypeError):  # an advice is never a reason to refuse an answer that was recorded
         return None
     return None if total is None else SESSION_ADVICE.format(size=total // 1000, phrase=session_phrase(root.name))

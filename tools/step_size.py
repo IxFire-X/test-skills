@@ -1411,6 +1411,11 @@ def own_bytes_line(rows: Sequence[Mapping[str, Any]]) -> list[str]:
             "других пачек. Это замер: вход пачек не менялся.", ""]
 
 
+def read_sizes(files: Iterable[Path], role: str, modes: tuple[str, ...] = ()) -> dict[str, int]:
+    """What a step reads, a file a row: a short name made of the path (no path in the record) and its bytes — a session reads the same file once (``next_step.first_reads``)."""
+    return {hashlib.sha256(Path(path).as_posix().encode("utf-8")).hexdigest()[:12]: Path(path).stat().st_size for path in (*files, *role_files(role, modes))}
+
+
 def record(project: Path, run_id: str, step: str, report: dict[str, Any]) -> str:
     """Append one measurement to ``<run>/step-sizes.jsonl`` (only the step, sizes and the code), under the lock of the run."""
     from tools import run_lock
@@ -1425,7 +1430,7 @@ def record(project: Path, run_id: str, step: str, report: dict[str, Any]) -> str
         raise ValueError(f"unknown run: {run_id}")
     row = {key: report[key] for key in ("bytes", "input_bytes", "role_bytes", "role", "files", "tokens_est", "budget_bytes",
                                         "fits", "warning")}
-    row.update(step=step, at=utc_now_z(), **{key: report[key] for key in ("own_bytes", "window_bytes") if key in report})  # the window the run froze: the stop of a review reads it back
+    row.update(step=step, at=utc_now_z(), **{key: report[key] for key in ("own_bytes", "window_bytes", "read") if key in report})  # the window the run froze: the stop of a review reads it back
     path = root / RECORD
     line = json.dumps(row, ensure_ascii=False, sort_keys=True).encode("utf-8") + b"\n"
     with run_lock.for_one_read(project, root.resolve()):  # the command step_size holds no run: it waits for the one that writes it, as any command
