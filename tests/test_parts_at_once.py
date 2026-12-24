@@ -101,10 +101,12 @@ def test_the_parts_in_flight_take_the_places_before_a_part_to_begin(tmp_path: Pa
     assert _words(durable_status(root)["ready"]) == [("submit", _part(2)), ("submit", _part(3))]
 
 
-def test_before_the_requirements_answer_only_that_step_is_ready(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_requirements_step_is_the_work_of_the_lead(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its questions go to the person, and nothing goes beside it: no ``ready``, the command follows on."""
     root, *_ = shared_parts_run(tmp_path)
     _at_once(monkeypatch, 3)
-    assert _words(durable_status(root)["ready"]) == [("prepare", REQUIREMENTS)]
+    found = durable_status(root)
+    assert "ready" not in found and found["next"] == {"verb": "prepare", "stage": REQUIREMENTS}
 
 
 def test_every_part_answered_and_no_merge_the_step_is_that_one_submit_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -118,19 +120,18 @@ def test_every_part_answered_and_no_merge_the_step_is_that_one_submit_alone(tmp_
     assert _words(found["ready"]) == [("submit", _part(3))] and found["next"] == {"verb": "submit", "stage": _part(3)}
 
 
-def test_with_the_requirements_in_flight_only_that_step_is_ready(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_with_the_requirements_in_flight_no_part_is_ready(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     root, *_ = shared_parts_run(tmp_path)
     _at_once(monkeypatch, 3)
     assert stage_call(capsys, "prepare", root, REQUIREMENTS, "--model-id", "model-1", "--invocation-id", "req-1")[0] == 0
-    assert _words(durable_status(root)["ready"]) == [("submit", REQUIREMENTS)]
+    assert "ready" not in durable_status(root)
 
 
-def test_a_plan_where_the_requirements_step_and_a_part_wait_together_names_one_line() -> None:
-    """The requirements step with no answer and a part asked: a journal no command makes, but one the plan may be asked of — one line, the step ``next`` names."""
+def test_a_plan_where_the_requirements_step_and_a_part_wait_together_names_no_part() -> None:
+    """The requirements step with no answer and a part asked: a journal no command makes, but one the plan may be asked of."""
     parts = [{"stage": REQUIREMENTS, "done": False}, {"stage": _part(1), "done": False, "waits": "ждёт ответа context-marker:requirements"},
              {"stage": _part(2), "done": False, "waits": "ждёт ответа context-marker:requirements"}]
-    assert _ready(parts, {_part(1): "sha256:one", _part(2): "sha256:two"}, 3) == [{"verb": "submit", "stage": _part(1)}]
-    assert _ready(parts, {}, 3) == [{"verb": "prepare", "stage": REQUIREMENTS}]
+    assert _ready(parts, {_part(1): "sha256:one", _part(2): "sha256:two"}, 3) == _ready(parts, {}, 3) == []
 
 
 def test_the_answer_of_a_part_says_which_parts_are_ready(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

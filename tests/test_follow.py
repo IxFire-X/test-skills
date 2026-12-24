@@ -111,11 +111,14 @@ def test_without_follow_the_answer_is_what_it_was(tmp_path: Path, capsys: pytest
     assert code == 0 and "followed" not in out["result"] and "answer" not in out["result"] and out["result"]["next"] == {"verb": "prepare", "stage": "plan"}
 
 
-@pytest.mark.parametrize("stage, flagged", [("tc-generator:BATCH-0000000000000000", False), ("context-marker:batch-001", False), ("context-marker:requirements", False),
+@pytest.mark.parametrize("stage, flagged", [("tc-generator:BATCH-0000000000000000", False), ("context-marker:batch-001", False), ("context-marker:requirements", True),
                                             (REVIEW, True), ("plan", True)])
 def test_a_part_that_goes_beside_others_is_not_told_to_follow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stage: str, flagged: bool) -> None:
     run = shared_generator_run(tmp_path)
     monkeypatch.setattr(step_size, "run_parts_at_once", lambda *_args: 3)
+    from tools import context_marker_parts
+
+    monkeypatch.setattr(context_marker_parts, "plan", lambda _root: {"ready": [{"verb": "submit", "stage": stage}]} if ":batch-" in stage else {})
     assert run_scan.next_command(run["project"], run["root"], {"verb": "submit", "stage": stage}).endswith(" --follow") is flagged
 
 

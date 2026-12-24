@@ -121,7 +121,7 @@ def test_an_answer_of_a_wrong_shape_is_refused_as_before(tmp_path: Path, monkeyp
 
 def test_the_orchestrator_passes_the_note_of_the_file_left_out_to_the_human() -> None:
     skill = (Path(__file__).resolve().parents[1] / "skills" / "orchestrate" / "SKILL.md").read_text(encoding="utf-8")
-    step = skill[skill.index("1. **Marking.**"):skill.index("Parts at once")]
+    step = skill[skill.index("1. **Marking.**"):skill.index("Parts by subagents")]
     assert "A `read.note` in the answer of `prepare` — pass it to the human word for word." in step
 
 

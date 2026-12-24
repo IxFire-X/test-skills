@@ -73,15 +73,15 @@ def _groups(root: Path, attempt_id: str, receipts: list[Mapping[str, Any]], aske
 
 def _ready(parts: list[Mapping[str, Any]], asked: Mapping[str, str], limit: int) -> list[dict[str, str]]:
     """The parts that may go at the same time, as ``status`` says them (``limits.parts_at_once``, five with no key; at 1 the plan has no ``ready`` and ``status`` says nothing more than ``next``): the parts with no answer,
-    those asked first, as they are in flight, then by the order of the plan, at most *limit*; the first is the step ``next`` names.  The requirements step before the parts stands alone, and so does the
-    merge after them.  No part is made up; the merge, by the order of the plan, takes the answers in whatever order they came."""
+    those asked first, as they are in flight, then by the order of the plan, at most *limit*; the first is the step ``next`` names.  The requirements step before the parts is the lead's own work — its
+    questions go to the person: nothing is ready beside it.  No part is made up; the merge, by the order of the plan, takes the answers in whatever order they came."""
     pending = [str(part["stage"]) for part in parts if not part["done"]]
     if not pending:
         return [{"verb": "submit", "stage": str(parts[-1]["stage"])}]  # every part answered, the merge not: submit repeats it
     ordered = sorted(pending, key=lambda stage: stage not in asked)  # stable
     rows = [{"verb": "submit" if stage in asked else "prepare", "stage": stage} for stage in ordered]
-    waiting = any("waits" in part for part in parts)  # the requirements step has no answer: whatever else is asked, one line, the first — the step ``next`` names
-    return rows[:limit] if ordered[0].startswith("context-marker:batch-") and not waiting else rows[:1]
+    waiting = any("waits" in part for part in parts)  # the requirements step has no answer: whatever else is asked, no part may go
+    return rows[:limit] if ordered[0].startswith("context-marker:batch-") and not waiting else []
 
 
 def plan(root: Path, budget: int | None = None) -> dict[str, Any]:
@@ -169,7 +169,7 @@ def plan(root: Path, budget: int | None = None) -> dict[str, Any]:
     else:
         following = "merge"
     at_once = parts_at_once(project, limits, MARKER_PARTS_AT_ONCE) if len(parts) > 2 else 1  # the limit the run froze, read with the others; one part beside the requirements is the lead's own work
-    return {"mode": mode, "attempt_id": attempt_id, "budget_bytes": budget, "parts": parts, "next": following, **({"ready": _ready(parts, asked, at_once)} if at_once > 1 else {})}
+    return {"mode": mode, "attempt_id": attempt_id, "budget_bytes": budget, "parts": parts, "next": following, **({"ready": ready} if at_once > 1 and (ready := _ready(parts, asked, at_once)) else {})}
 
 
 def merge_parts(root: Path) -> Mapping[str, Any]:
