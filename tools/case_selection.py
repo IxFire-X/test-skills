@@ -609,13 +609,19 @@ def write_choice(published: Published, dropped: Mapping[str, str | None], remove
         raise  # a full disk, a forbidden write: the words of the package name the system's reason
 
 
+def _edited_words(published: Published, path: str) -> str:
+    """What is said where the file to load is the one a person saved anew: the package does not touch it, and the review has not seen what was changed."""
+    same = published.resaved and path == published.full.relative_to(published.project).as_posix()
+    return " Этот файл изменён после записи: ваши правки в нём ревью не видело." if same else ""
+
+
 def _keep_all(published: Published, yes: bool) -> dict[str, Any]:
     record, before, derived = _previous(published)
     paths = choice_files(published)
     shown_path = published.full.relative_to(published.project).as_posix()
     nothing = record is not None and not record["dropped"] and not record["source"] or record is None and not os.path.lexists(published.root / RECORD)
     if nothing and not any(os.path.lexists(path) for path in paths.values()):
-        return {"written": False, "human_summary": f"Все кейсы и так в файле — грузите {shown_path}."}
+        return {"written": False, "human_summary": f"Все кейсы и так в файле — грузите {shown_path}.{_edited_words(published, shown_path)}"}
     if not yes:
         labels, _mark = page_numbers(published)
         back = f" Вернутся в файл: {', '.join(labels[case_id] for case_id in before)}." if before else ""
@@ -730,6 +736,7 @@ def select(project: Path, run_id: str | None, *, line: str | None = None, drop: 
         from tools.zephyr_template_export import resaved_words  # as ``_file_to_load``
 
         not_built += f" {resaved_words([published.full.name])}"
+    not_built += _edited_words(published, path)
     if choice is None:
         kept = f" Изменённые руками файлы не трогаю: {', '.join(answer.pop('left'))}." if answer.get("left") else ""
         answer.pop("left", None)

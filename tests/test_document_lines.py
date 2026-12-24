@@ -122,6 +122,23 @@ def test_a_file_with_no_lf_at_all_ends_its_lines_at_cr() -> None:
     assert doc_sections.find_section(text, "Деньги")[2:] == (5, 7)
 
 
+PHONE, TERM = "FR-1. Телефон владельца хранится. Срок хранения — TBD.", "FR-1. Срок хранения — 30 дней или 60 — TBD."
+
+
+@pytest.mark.parametrize(("document", "answer", "at", "heard"), [
+    (PHONE, "## FR-1\nТелефон владельца хранится.", 1, False), (PHONE, "## FR-1\nТелефон владельца хранится.", 2, False), (PHONE, "Ответ к FR-1 (docs/a.md, строка 1): телефон владельца хранится.", 1, False),
+    (PHONE, "Ответ (docs/a.md, строка 1): Телефон владельца хранится. Срок хранения", 1, False), (PHONE, "| FR-1 | Телефон владельца хранится | |", 1, False), (PHONE, "FR-1: Срок хранения", 1, False),
+    (PHONE, "FR-1: телефон владельца", 1, False), (PHONE, "FR-1. Телефон владельца хранится. Срок хранения — 30 дней.", 1, True), (PHONE, "## FR-1\nТелефон владельца хранится.\n30 дней.", 1, True),
+    (TERM, "FR-1: 30 дней", 1, True), (TERM, "FR-1: 60", 1, True), (TERM, "Ответ к FR-1 (docs/a.md, строка 1): 30 дней или 60", 1, True), (TERM, "FR-1: Срок хранения — 30 дней или 60", 1, False),
+    ("FR-1. Статус 409 или 400 — TBD.", "FR-1: Статус 409", 1, True), ("FR-1. 50 попыток или меньше — TBD.", "FR-1: 5", 1, True),
+    ("FR-1. Оплата: банковская карта; наличный расчёт — TBD.", "Ответ к FR-1 (docs/a.md, строка 1): банковская карта", 1, True)])
+def test_an_answer_says_what_the_requirement_does_not_or_one_value_of_it(document: str, answer: str, at: int, heard: bool) -> None:
+    """The requirement copied under its heading, after the head of an answer or into a table lifted its «TBD»; «30 дней» out of «30 дней или 60» did not."""
+    rows = [{"source_requirement_id": "SREQ-0001", "text": "Телефон владельца хранится.", "provenance": ["docs/a.md:1", f"docs/otvety.md:{at}"]}]
+    texts = {"docs/a.md": document + "\n", "docs/otvety.md": answer + "\n"}
+    assert (scope_pause.unset_marks(rows, texts) == {}) is heard
+
+
 @pytest.mark.parametrize("answer, why", [
     ("Срок — 14 дней.\n", scope_pause.WHOSE), ("30 дней.\n", scope_pause.WHOSE), ("Ответ к FR-9 (docs/a.md, строка 6): 14 дней.\n", scope_pause.WHOSE),
     ("Ответ к FR-2 (docs/a.md, строка 6):\n", scope_pause.NO_WORDS), ("Ответ к FR-2 (docs/a.md, строка 6): 14 дней, но точно не знаю\n", scope_pause.DOUBT),

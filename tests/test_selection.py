@@ -253,6 +253,17 @@ def test_a_published_csv_saved_anew_gives_the_accepted_cases_and_says_so(run: di
     assert "изменён после записи" in said["human_summary"] and "изменён после записи" not in clean["human_summary"], said
 
 
+def test_the_whole_set_saved_anew_is_offered_with_a_word_that_the_review_did_not_see_the_change(run: dict) -> None:
+    _select(run, "--drop", "1", "--yes")
+    full = _csv(run)
+    kept = full.read_bytes()
+    full.write_bytes(kept + b"mine\r\n")
+    said = [_select(run, "--keep-all", "--yes")[1]["human_summary"] for _again in range(2)]
+    assert all(full.name in words and "ревью не видело" in words for words in said), said
+    full.write_bytes(kept)
+    assert "ревью не видело" not in _select(run, "--keep-all", "--yes")[1]["human_summary"]
+
+
 def test_without_the_published_csv_there_is_no_set_to_choose_from(run: dict) -> None:
     _csv(run).unlink()
     code, said = _select(run, "--drop", "1", "--yes")

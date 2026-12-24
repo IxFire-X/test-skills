@@ -1046,12 +1046,12 @@ def run():
 """, 1.0)
 
 
-def test_the_head_of_an_answer_over_long_runs_of_brackets() -> None:  # covers: _ANSWER, _NO_ANSWER, _IN_DOUBT, _NOT_KNOWN, _ASKED, _spoken, _reading, _answers_read, pause_text.EMPHASIS
+def test_the_head_of_an_answer_over_long_runs_of_brackets() -> None:  # covers: _ANSWER, _NO_ANSWER, _IN_DOUBT, _NOT_KNOWN, _ASKED, _spoken, _PART_ENDS, _parts, _again, _reading, _answers_read, pause_text.EMPHASIS
     _time(r"""
 from tools.pause_text import EMPHASIS
 from tools.scope_pause import _ANSWER, _ASKED, _IN_DOUBT, _NO_ANSWER, doc_lines
 runs = ["_" * 100_000, "x" + "_" * 100_000 + "a", "a_" * 50_000]
-lines = ["Ответ к " + "a" * 100_000, "Ответ к " + "(" * 100_000, "Ответ (" + ", строка " * 20_000, "Ответ (a, строка 1):" + " " * 100_000, "пока " + "не " * 50_000, "FR-1: " + "а? " * 50_000, "FR-1: " + "а. " * 50_000 + "?"]
+lines = ["Ответ к " + "a" * 100_000, "Ответ к " + "(" * 100_000, "Ответ (" + ", строка " * 20_000, "Ответ (a, строка 1):" + " " * 100_000, "пока " + "не " * 50_000, "FR-1: " + "а? " * 50_000, "FR-1: " + "а. " * 50_000 + "?", "FR-1: " + "а" + " " * 99_000 + "- б"]
 def run():
     for line in runs:
         EMPHASIS.sub("", line)

@@ -151,6 +151,15 @@ def test_the_removed_names_of_a_refusal_are_visible_short_and_few() -> None:
     assert str(stop.value).isprintable() and len(str(stop.value)) < 3000 and "и ещё 42" in str(stop.value)
 
 
+@pytest.mark.parametrize("operation", ["MODIFIED", "RENAMED", "OTHER"])
+def test_the_names_of_any_refusal_are_visible_and_short(operation: str) -> None:
+    names = [f"Нет {number}\u202e{'я' * 500}" for number in range(50)]
+    delta = f"## {operation} Requirements\n" + "".join(f"- FROM: `### Requirement: {name}`\n- TO: `### Requirement: {name}!`\n" if operation == "RENAMED" else f"### Requirement: {name}\nThe system SHALL.\n" for name in names)
+    with pytest.raises(RequirementConflict) as stop:
+        _composed(delta)
+    assert str(stop.value).isprintable() and len(str(stop.value)) < 3000, str(stop.value)[:300]
+
+
 def test_an_archive_behind_a_link_is_not_looked_at(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.helpers_project import junction
 

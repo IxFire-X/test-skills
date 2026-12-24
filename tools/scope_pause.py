@@ -168,7 +168,7 @@ class _Mark(NamedTuple):
     line: str
     label: str  # the number the document gives it, empty where there is none
     words: str  # its first words
-    whole: str  # all of them
+    whole: str  # all of them, by parts (``_parts``)
 
 
 def _whose(head: re.Match[str] | None, label: str, marks: Collection[_Mark]) -> tuple[str, str] | None:
@@ -194,13 +194,36 @@ def _spoken(text: str) -> str:
     return said if re.search(r"[^\W_]", said) else ""
 
 
+_PART_ENDS = re.compile(r"[.;:!?|—–]|\s-\s")  # where a sentence, a cell or a half of a sentence ends
+
+
+def _parts(text: str) -> str:
+    """The parts of a line by their words alone, each between two bars."""
+    return "|" + "".join(f"{part}|" for piece in _PART_ENDS.split(text) if (part := " ".join(re.findall(r"[^\W_]+", piece.casefold()))))
+
+
+def _again(text: str, marks: Collection[_Mark], headed: bool) -> bool:
+    """Whether *text* only says a requirement of *marks* again.  An answer is what the requirement does not say yet, or one value of it: one word («409») is an answer, and so is «30 дней» to
+    «Срок — 30 дней или 60 — TBD».  A copy is whole parts of the requirement from its beginning; of words with no number, with no head of an answer above them (*headed*), any whole parts and a beginning broken off."""
+    said = _parts(text)
+    if " " not in said:
+        return False
+    loose = not headed and not re.search(r"\d", said)
+    return any(mark.whole.startswith(said) or loose and (said in mark.whole or mark.whole.startswith(said.rstrip("|") + " ")) for mark in marks)
+
+
 def _reading(lines: Sequence[str], at: int, marks: Collection[_Mark]) -> tuple[str, str, tuple[str, str] | None]:
     """``(how, the words of the answer, the place of the requirement it is to)`` of the line *at* of the file of answers: the head the code writes, or a number at the start of the line
-    («R05: 30 дней»); the words stand on the line or under it — always under a heading and a line that says the requirement again: their own words name it.  The words are told apart from the head: that may hold
+    («R05: 30 дней»); the words stand on the line or under it — always under a heading and a line that says the requirement again (``_again``), wherever it stands.  The words are told apart from the head: that may hold
     a «TBD» of the requirement it names."""
     from tools.pause_text import LABEL_SKIPS, label_of, plain_words  # the number as the head of an answer writes it; that module takes this one
 
     known = {mark.label for mark in marks} - {""}
+
+    def silent(text: str) -> bool:
+        """The one question asked of every line: is no answer said here."""
+        return not _spoken(text) or _again(plain_words(text[:20_000]), [mark for mark in marks if not label or mark.label == label], head is not None)  # a longer line costs no more
+
     line, head = lines[at - 1], _ANSWER.match(lines[at - 1])
     said = line[head.start(5):] if head is not None else line
     if head is None and label_of(line) not in known:  # words with no number: the head may stand above them
@@ -210,20 +233,19 @@ def _reading(lines: Sequence[str], at: int, marks: Collection[_Mark]) -> tuple[s
     label = (head[1] or "") if head is not None else label_of(line)
     if head is None:
         def rest(text: str) -> str:
-            """The words after the number; none where the line only names the requirement — a heading, or its own words again."""
-            copied = plain_words(text[:2000])  # enough to know a requirement by; a longer line costs no more
-            named = text.lstrip().startswith("#") or copied and any(mark.label == label_of(text) and mark.whole.startswith(copied) for mark in marks)
-            return "" if named else (text.lstrip(LABEL_SKIPS).split(None, 1) + [""])[1]
+            """The words after the number; none of a heading: it names the requirement."""
+            return "" if text.lstrip().startswith("#") else (text.lstrip(LABEL_SKIPS).split(None, 1) + [""])[1]
 
         said = rest(line) if label in known else line
         if label not in known:
-            label = label_of(above) if label_of(above) in known and not _spoken(rest(above)) else ""
-    if not _spoken(said):
+            label = label_of(above)  # asked of the line above by its own number
+            label = label if label in known and silent(rest(above)) else ""
+    if silent(said):
         said = ""
         for text in lines[at:at + _NEXT]:
             if text.startswith(("#", "Ответ")) or label_of(text) in known:  # the next answer, no words of this one
                 break
-            if _spoken(text):
+            if not silent(text):
                 said = text
                 break
     whose = _whose(head, label, marks)
@@ -249,7 +271,7 @@ def _answers_read(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str,
     words = lambda match: split[match.group(1)][int(match.group(2)) - 1]  # noqa: E731 — a name for one expression
     cited = [[match for item in row.get("provenance") or [""] if (match := re.match(r"(.+?):(\d+)", str(item)))] for row in requirements]
     documents = [[match for match in found if not is_answers_file(match.group(1))] for found in cited]
-    marks = {_Mark(*match.groups(), label_of(words(match)), first_words(words(match)), plain_words(words(match))) for found in documents for match in found if held(match)}
+    marks = {_Mark(*match.groups(), label_of(words(match)), first_words(words(match)), _parts(plain_words(words(match)))) for found in documents for match in found if held(match)}
     spoken: dict[tuple[str, str], tuple[str, int]] = {}  # the place of a requirement → the line of the answer to it, cited by the marking or not
     for path in filter(is_answers_file, split):
         for at, line in enumerate(split[path], 1):
