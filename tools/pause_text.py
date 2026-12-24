@@ -87,7 +87,7 @@ def label_of(line: str) -> str:
 
 
 WORDS_LIMIT = 40  # characters of the words that name a requirement without a mark
-EMPHASIS = re.compile(r"(?<!\w)_+|_+(?!\w)")  # the underscores of the markup, not those of ``order_id``
+EMPHASIS = re.compile(r"(?<!\w)_+|(?<!_)_+(?!\w)")  # the underscores of the markup, not those of ``order_id``
 
 
 def first_words(line: str) -> str:
