@@ -74,10 +74,11 @@ def test_each_place_offers_the_chosen_files_with_the_count_and_the_cases(walked:
 
 def test_a_case_taken_out_by_the_person_is_no_gap_of_the_assembly(walked: tuple) -> None:
     from tools.assemble_sections import _facts, _uncovered
-    from tools.pilot_state import read_effective_canonical
+    from tools.pilot_state import as_recorded, derive_state, read_effective_canonical
 
     _kind, project, root, _said = walked
-    accepted = read_effective_canonical(root, json.loads((root / "report.json").read_bytes())["attempt_id"])["document"]
+    with as_recorded(root):  # the settings of the template came after the run
+        accepted = read_effective_canonical(root, derive_state(root)["attempts"][-1]["attempt_id"])["document"]
     fact = _facts(project, root.name)
     assert "ТК-1" in fact["chosen"] and fact.get("uncovered") == _uncovered(accepted).get("uncovered"), fact.get("uncovered")
 
