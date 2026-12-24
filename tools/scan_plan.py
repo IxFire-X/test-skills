@@ -51,9 +51,9 @@ from tools.secret_rules import quoted_line_rule, shown_word
 
 PACK = Path(__file__).resolve().parents[1]
 CASES, EXECUTION = "cases", "execution"
-BUILD_FAILS_TO_CASES = "прогон пойдёт как cases-only-v1"
-NO_BUILD_MODULE_TEXT = "в проекте только документы, сборки и тестов нет: local-pilot-v1 недоступен"
-NO_BUILD_MODULE_FIX = "повтори команду с --profile cases-only-v1 — кейсы по документам без автотестов"
+BUILD_FAILS_TO_CASES = "прогон пойдёт в режиме «Только кейсы»"
+NO_BUILD_MODULE_TEXT = "в проекте только документы, сборки и тестов нет: режим «Кейсы и автотесты» недоступен"
+NO_BUILD_MODULE_FIX = "повтори команду с --profile cases-only — кейсы по документам без автотестов"
 
 
 def _row(check_id: str, block: str, level: str, message: str, fix: str | None = None, details: Mapping[str, Any] | None = None) -> dict[str, Any]:

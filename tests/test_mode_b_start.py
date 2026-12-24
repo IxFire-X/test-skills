@@ -1,4 +1,4 @@
-"""V8-W3: HOW-TO-USE-MODE-B.md starts with "С чего начать": the request for autotests starts as the cases-only requests do and carries the permission of the human."""
+"""V8-W3: HOW-TO-USE-AUTOTESTS.md starts with "С чего начать": the request for autotests starts as the cases-only requests do and carries the permission of the human."""
 from __future__ import annotations
 
 import re
@@ -14,12 +14,12 @@ def _request(name: str) -> list[str]:
 
 
 def test_the_mode_b_text_starts_with_the_way_to_begin() -> None:
-    text = (ROOT / "HOW-TO-USE-MODE-B.md").read_text(encoding="utf-8")
+    text = (ROOT / "HOW-TO-USE-AUTOTESTS.md").read_text(encoding="utf-8")
     assert text.index("## 0. С чего начать") < text.index("## 1. Что делает режим Б")
     assert "--profile local-pilot-v1" in text and "<python пакета> -m tools.ready --project <проект>" in text
 
 
 def test_the_full_run_request_keeps_the_lines_of_the_cases_request_and_asks_the_human_to_run() -> None:
-    request = _request("HOW-TO-USE-MODE-B.md")
+    request = _request("HOW-TO-USE-AUTOTESTS.md")
     assert all(line in request for line in SHARED) and all(line in _request("HOW-TO-USE.md") for line in SHARED)
     assert "Сборку и тесты сам не запускай" in " ".join(request) and "— её выполню я." in " ".join(" ".join(request).split())

@@ -25,19 +25,19 @@ OLD_SKILL_BYTES = 61838  # skills/orchestrate/SKILL.md before PT: the agent at w
 # V4b: the same bytes of SKILL.md and README.md are in the delivery of mode B, so the one sentence about mode B is true in both: it names
 # the profile that `doctor` reports and, once, the file of mode B (the one exception to "the delivery names no file it does not carry").
 ALLOWED = (
-    "autotests (`local-pilot-v1`, mode B) are in the delivery of the profile `mode-b` (`doctor` names it): run them by `references/mode-b.md`; `cases-only` has none.",
-    "Режим автотестов (режим Б) входит в поставку профиля `mode-b`; в поставку `cases-only` он не входит. Профиль называет `doctor`.",
+    "autotests (profile `cases-and-autotests`) are in the delivery `cases-and-autotests` (`doctor` names it): run them by `references/mode-b.md`; `cases-only` has none.",
+    "Режим «Кейсы и автотесты» входит в поставку `cases-and-autotests`; в поставку `cases-only` он не входит. Поставку называет `doctor`.",
     # V8-W3: HOW-TO-USE.md is the same in both deliveries; this is the one place that names the file of mode B, true with and without it
-    "Если в папке пакета есть файл `HOW-TO-USE-MODE-B.md`, в вашей поставке есть и режим автотестов (режим Б): начните с этого файла; если файла нет, поставка — только для кейсов.",
+    "Если в папке пакета есть файл `HOW-TO-USE-AUTOTESTS.md`, в вашей поставке есть и режим «Кейсы и автотесты»: начните с этого файла; если файла нет, поставка — только для кейсов.",
     # утверждено пользователем 27.11, texts-approval п. 17: README R1, R3 и QUICKSTART Q3 — верны в обеих поставках («в поставке с …»)
-    "Автотесты (режим Б) есть только в поставке с файлом `HOW-TO-USE-MODE-B.md`; к ним переходите, когда кейсы уже есть.",
+    "Режим «Кейсы и автотесты» есть только в поставке с файлом `HOW-TO-USE-AUTOTESTS.md`; к нему переходите, когда кейсы уже есть.",
     "В поставке с автотестами он сначала спросит имя переменной окружения с адресом стенда.",
     "При первом запуске агент может спросить ещё: какой модуль, если их несколько; где код приложения, если модуль только с тестами (или «кода приложения нет»); в поставке с автотестами — имя переменной с адресом стенда.",
 )
 APPROVED_27_11 = {ALLOWED[3]: "README.md", ALLOWED[4]: "README.md", ALLOWED[5]: "QUICKSTART.md"}  # each sentence of the exception stands in its file
 MODE_B_WORDS = [
     r"local-pilot", r"rerun-retained", r"run_pipeline exec", r"service_url_env", r"SERVICE_URL", r"SERVICE_UNREACHABLE", r"стенд", r"maven",
-    r"gradle", r"\bmvn\b", r"pytest", r"карантин", r"@Disabled", r"accepted=true", r"tc-to-autotest", r"autotest-reviewer", r"mode-b",
+    r"gradle", r"\bmvn\b", r"pytest", r"карантин", r"@Disabled", r"accepted=true", r"tc-to-autotest", r"autotest-reviewer", r"mode-b", r"cases-and-autotests",
     r"generated-source", r"project-native generated", r"reviewed test source",
 ]
 SECURITY_WORDS = [r"безопасн", r"AppSec", r"Amber", r"Green", r"Red flag", r"🟢", r"🟡", r"🔴", r"вердикт безопасности"]
@@ -130,7 +130,7 @@ def test_how_to_use_covers_the_pause_the_section_the_fresh_session_and_the_weak_
 def test_how_to_use_names_the_file_of_mode_b_once_and_in_the_allowed_words_only() -> None:
     text = (ROOT / "HOW-TO-USE.md").read_text(encoding="utf-8")
     assert " ".join(ALLOWED[2].split()) in " ".join(text.split())
-    assert _flat(text).lower().count("mode-b") == 0 and text.count("HOW-TO-USE-MODE-B.md") == 1
+    assert _flat(text).lower().count("mode-b") == 0 and text.count("HOW-TO-USE-AUTOTESTS.md") == 1
 
 
 def test_how_to_use_has_the_doctor_call_and_the_abandoned_runs_and_no_flag_the_agent_has_lost() -> None:

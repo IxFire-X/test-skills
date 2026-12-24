@@ -52,6 +52,6 @@ def test_the_guide_names_the_line_of_the_report_as_the_report_prints_it() -> Non
     root = Path(__file__).resolve().parents[1]
     guide = (root / "HOW-TO-USE.md").read_text(encoding="utf-8")
     assert "«Что делать в Zephyr»" in guide and "## Что делать в Zephyr" in Path(run_report.__file__).read_text(encoding="utf-8")
-    assert not [name for name in ("HOW-TO-USE.md", "HOW-TO-USE-MODE-B.md", "QUICKSTART.md") if "«Что изменилось»" in (root / name).read_text(encoding="utf-8")]
+    assert not [name for name in ("HOW-TO-USE.md", "HOW-TO-USE-AUTOTESTS.md", "QUICKSTART.md") if "«Что изменилось»" in (root / name).read_text(encoding="utf-8")]
     csv = next(paragraph for paragraph in guide.split("\n\n") if paragraph.startswith("Повтор по правленому документу даёт два CSV"))
     assert ".новые-<число>.csv" in csv and "уберите в архив" in csv.lower() and "прошлого набора" in csv and "удалите" not in csv  # two files, the cases of the earlier set by their numbers there, none to delete

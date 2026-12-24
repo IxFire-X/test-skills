@@ -33,7 +33,7 @@ def test_the_generator_changes_the_code_of_r1_by_corrections_and_blocking_findin
 
 
 def test_the_guide_says_a_failed_row_of_a_parameterized_test_takes_the_whole_method_into_quarantine() -> None:
-    assert "весь метод" in _text("HOW-TO-USE-MODE-B.md").split("@ParameterizedTest")[-1]
+    assert "весь метод" in _text("HOW-TO-USE-AUTOTESTS.md").split("@ParameterizedTest")[-1]
 
 
 def test_the_sample_of_an_automation_answer_passes_the_schema_with_only_the_digests_the_code_puts_in_r1() -> None:

@@ -158,7 +158,7 @@ def _left_out_by_profile(root: Path, relative: str) -> bool:
     except ValueError:
         return False
     return ((profile == "cases-only" and pack_registry.is_cases_only_excluded(relative))
-            or (profile == "mode-b" and pack_registry.is_mode_b_excluded(relative)))
+            or (profile == "cases-and-autotests" and pack_registry.is_mode_b_excluded(relative)))
 
 
 def _validate_schema_registry(contract: Mapping[str, Any], root: Path, errors: list[str]) -> None:

@@ -78,7 +78,7 @@ def test_the_human_text_of_mode_b_is_in_the_delivery_of_mode_b_only_and_the_noti
     from tools import pack_registry
     from tools.exec_commands import _REVIEW_NOTICE
 
-    name = "HOW-TO-USE-MODE-B.md"
+    name = "HOW-TO-USE-AUTOTESTS.md"
     paths = [row["path"] for row in pack_registry.registry_rows(ROOT)]
     assert name in pack_registry.profile_paths(paths, "mode-b") and name not in pack_registry.profile_paths(paths, "cases-only")
     assert name in _REVIEW_NOTICE

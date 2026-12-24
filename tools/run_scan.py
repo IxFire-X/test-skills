@@ -27,7 +27,7 @@ from tools.existing_tests import own_tests
 from tools.fixes import fix_for
 from tools.carry import own_tests_from
 from tools.change_check import START
-from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
+from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT, profile_word
 from tools.scan_rules import CONTENT_RULES, SECRET_DIRS
 from tools.secret_rules import header_lines, secret_lines, secret_rule, shown_word
 from tools.run_facts import durable_status_facts as _durable_status_facts
@@ -1092,7 +1092,7 @@ def _scan_command(project: Path, request: Mapping[str, Any], *, extra: Sequence[
         parts.append("--docs <документ>")
     if request.get("target"):
         parts.append(f"--target {printed(request['target'])}")
-    parts.append(f"--profile {command_token(request.get('profile') or PROFILE_LOCAL_PILOT)}")
+    parts.append(f"--profile {command_token(profile_word(request.get('profile') or PROFILE_LOCAL_PILOT))}")
     if request.get("accept_self_review"):
         parts.append("--accept-self-review")
     if request.get("no_pause"):

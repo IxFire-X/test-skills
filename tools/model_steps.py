@@ -286,8 +286,8 @@ def publish_model_request(
     )
     stage = stage_instance_id.split(":", 1)[0]
     if attempt is not None and attempt["policy_profile"] == PROFILE_CASES_ONLY and stage in {"tc-to-autotest", "autotest-reviewer"}:
-        raise ValueError(f"MODEL_STAGE_NOT_IN_PROFILE: {stage_instance_id} is a stage of the automation, and this run is cases-only-v1; fix: прогон только кейсов — "
-                         "автотесты строит новый прогон local-pilot-v1 (scan без --profile cases-only-v1) в поставке с режимом Б")
+        raise ValueError(f"MODEL_STAGE_NOT_IN_PROFILE: {stage_instance_id} is a stage of the automation, and this run is «Только кейсы»; fix: прогон только кейсов — "
+                         "автотесты строит новый прогон «Кейсы и автотесты» (scan без --profile cases-only) в поставке с автотестами")
     declaration = _MODEL_STAGE_REGISTRY.get(stage)
     inputs = list(input_digests) if not isinstance(input_digests, (str, bytes)) else []
     journal_inputs = (not inputs and attempt is not None and attempt["state"] != "TERMINAL" and declaration is not None

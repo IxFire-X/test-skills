@@ -465,8 +465,8 @@ def _locate(run_root: Path, stage: str) -> tuple[Path, Path, Mapping[str, Any], 
     if stage.split(":", 1)[0] in ("tc-generator", "tc-reviewer") and (refusal := _no_plan(root, state, str(state["attempts"][-1]["attempt_id"]))):
         raise ValueError(refusal)
     if stage.split(":", 1)[0] in ("tc-to-autotest", "autotest-reviewer") and state["attempts"][-1]["policy_profile"] == PROFILE_CASES_ONLY:
-        raise ValueError(f"MODEL_STAGE_NOT_IN_PROFILE: {stage} is a stage of the automation, and this run is cases-only-v1; fix: прогон только кейсов — "
-                         "автотесты строит новый прогон local-pilot-v1 (scan без --profile cases-only-v1) в поставке с режимом Б")
+        raise ValueError(f"MODEL_STAGE_NOT_IN_PROFILE: {stage} is a stage of the automation, and this run is «Только кейсы»; fix: прогон только кейсов — "
+                         "автотесты строит новый прогон «Кейсы и автотесты» (scan без --profile cases-only) в поставке с автотестами")
     steps = row[0](root) if row else []
     step = next((item for item in steps if item["stage"] == stage), None)
     if step is None and stage.startswith("context-marker:batch-") and any(item["stage"] == "context-marker:requirements" and not item["done"] for item in steps):

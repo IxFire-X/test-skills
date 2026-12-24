@@ -25,7 +25,7 @@ MODE_B_MODULES = ("run_tests", "generated_delta", "automation_validation", "exec
                   "build_trace_document", "quarantine", "code_slices", "automation_text", "execution_journal", "automation_acceptance", "autotest_guard", "repair_circle", "repair_shown", "failure_triage", "defect_source")
 LOCAL_PILOT = PROFILE_LOCAL_PILOT
 CASES_ONLY = PROFILE_CASES_ONLY
-NOT_OFFERED = "в этой поставке нет файлов исполнения (tools/exec_*.py): local-pilot-v1 она не предлагает"
+NOT_OFFERED = "в этой поставке нет файлов исполнения (tools/exec_*.py): режим «Кейсы и автотесты» она не предлагает"
 
 
 class ModeBMissing(RuntimeError):
@@ -83,7 +83,7 @@ def load_mode_b(name: str) -> ModuleType:
     """The module ``name`` of mode B (one of ``MODE_B_MODULES``); ``ModeBMissing`` when this delivery does not have the file."""
     module = _load_closed(name, MODE_B_MODULES, "a module of mode B")
     if module is None:
-        raise ModeBMissing(f"в этой поставке нет модуля режима Б tools/{name}.py")
+        raise ModeBMissing(f"в этой поставке нет модуля автотестов tools/{name}.py")
     return module
 
 

@@ -313,9 +313,9 @@ FIXES: dict[str, str] = {
     "SCHEMA_REQUIRED": "не хватает обязательного поля (его имя — в path): утверждение assertion требует assertion_id, display_order, "
                        "actual, operator и expected (кроме exists и not_exists)",
     # --- a delivery without the execution files ---
-    "PROFILE_NOT_IN_PACKAGE": "в этой поставке нет исполнения тестов — повтори команду без --profile или с --profile cases-only-v1: "
+    "PROFILE_NOT_IN_PACKAGE": "в этой поставке нет исполнения тестов — повтори команду без --profile или с --profile cases-only: "
                               "кейсы и отчёт доступны, автотесты запускает тот, у кого есть полная поставка",
-    "MODE_B_NOT_IN_PACKAGE": "эта поставка — для кейсов, режима автотестов в ней нет: не вызывай его команды; прогон local-pilot-v1, сделанный полной "
+    "MODE_B_NOT_IN_PACKAGE": "эта поставка — для кейсов, режима автотестов в ней нет: не вызывай его команды; прогон «Кейсы и автотесты», сделанный полной "
                              "поставкой, продолжай её командами, а здесь начни новый — `scan --project <project> --docs <документ> --new-run` без --profile",
     # --- the build is run by a human (materialize prints the command, ingest takes the reports) ---
     "EXEC_REPLACED": "exec заменён: `materialize --project <project> --run <run_id>` кладёт тесты в проект и печатает команду, человек её запускает, "

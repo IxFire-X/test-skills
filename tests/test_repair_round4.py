@@ -193,7 +193,7 @@ def test_the_refusal_after_an_edit_says_the_edit_is_kept_by_the_command_it_advis
 
 
 def test_the_fix_of_the_refusal_and_the_guide_say_the_same_words() -> None:
-    guide = (Path(__file__).resolve().parent.parent / "HOW-TO-USE-MODE-B.md").read_text(encoding="utf-8")
+    guide = (Path(__file__).resolve().parent.parent / "HOW-TO-USE-AUTOTESTS.md").read_text(encoding="utf-8")
 
     assert "ваши правки сохранятся в" in fixes.FIXES["INGEST_TESTS_CHANGED"]
     assert any("--restore" in line and "сохранятся в" in line and "replaced" in line for line in guide.splitlines())

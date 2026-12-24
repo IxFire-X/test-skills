@@ -38,7 +38,7 @@ MANIFEST_LANGUAGES = {
 }
 STACK_LABELS = {"python": "Python", "java": "Java", "typescript": "TypeScript", "go": "Go"}  # how the message names a language of MANIFEST_LANGUAGES
 AUTOTEST_LANGUAGES = frozenset({"python", "java"})  # the languages the package writes autotests in (the adapters of ``execution_adapters``)
-NO_AUTOTEST_FIX = "повторите ready и scan с --profile cases-only-v1 — кейсы без автотестов"
+NO_AUTOTEST_FIX = "повторите ready и scan с --profile cases-only — кейсы без автотестов"
 
 
 def no_autotest_message(language: object, kotlin: bool = False) -> str | None:
@@ -46,7 +46,7 @@ def no_autotest_message(language: object, kotlin: bool = False) -> str | None:
     JVM module whose test folder is a Kotlin one (*kotlin*, see ``discover_project.kotlin_tests``: Gradle builds no Java there); None otherwise."""
     if isinstance(language, str) and language in STACK_LABELS and (language not in AUTOTEST_LANGUAGES or (kotlin and language == "java")):
         label = "Kotlin" if kotlin else {"typescript": "JavaScript/TypeScript"}.get(language, STACK_LABELS[language])  # a package.json project may be JavaScript
-        return f"автотесты на {label} пакет не пишет: local-pilot-v1 недоступен, на {label} — только кейсы"
+        return f"автотесты на {label} пакет не пишет: режим «Кейсы и автотесты» недоступен, на {label} — только кейсы"
     return None
 
 

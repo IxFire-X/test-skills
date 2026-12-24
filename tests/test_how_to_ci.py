@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-GUIDE = (Path(__file__).resolve().parent.parent / "HOW-TO-USE-MODE-B.md").read_text(encoding="utf-8")
+GUIDE = (Path(__file__).resolve().parent.parent / "HOW-TO-USE-AUTOTESTS.md").read_text(encoding="utf-8")
 
 
 def test_the_guide_says_the_build_may_run_in_the_ci() -> None:

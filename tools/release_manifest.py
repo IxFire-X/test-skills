@@ -17,7 +17,7 @@ from typing import Any, Mapping
 
 from tools import pack_registry
 from tools.json_cli import JsonArgumentParser
-from tools.pack_registry import ARCHIVE_SUFFIXES, DELIVERY_FILES, PROFILES, ROOT_FILES, RUNTIME_ROOTS, RUNTIME_SUFFIXES
+from tools.pack_registry import ARCHIVE_SUFFIXES, DELIVERY_FILES, PROFILES, ROOT_FILES, RUNTIME_ROOTS, RUNTIME_SUFFIXES, delivery_name
 from tools.pack_registry import canonical as _canonical
 from tools.schema_validation import StrictJsonError, load_json_strict, schema_diagnostics
 
@@ -85,6 +85,7 @@ def delivery_files(root: Path, profile: str, commit: str | None = None) -> list[
     profile and the files of ``DELIVERY_FILES``.  Never an untracked file: a draft lying in the tree must not reach a delivery,
     and the list is exactly what ``git archive`` of the kit's commit carries."""
     root = Path(root).resolve()
+    profile = delivery_name(profile)
     if profile not in PROFILES:
         raise ValueError(f"unknown delivery profile: {profile}")
     if commit is not None and not _COMMIT.fullmatch(commit):
@@ -113,7 +114,7 @@ def main() -> int:
     parser = JsonArgumentParser(description=__doc__)
     parser.add_argument("--root", default=".")
     parser.add_argument("--check", action="store_true")
-    parser.add_argument("--list", choices=PROFILES, help="Print the files of this delivery profile, one per line (Git's index).")
+    parser.add_argument("--list", type=delivery_name, choices=PROFILES, help="Print the files of this delivery profile, one per line (Git's index).")
     parser.add_argument("--commit", help="With --list: the files of this commit instead of the index.")
     arguments = parser.parse_args()
     root = Path(arguments.root).resolve()

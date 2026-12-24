@@ -24,6 +24,7 @@ from tools.clock import parse_z
 from tools.confined_output import is_reparse
 from tools.marker_notes import marker_notes, parse_note
 from tools.pause_text import shown_words
+from tools.fixes import MODE_WORDS
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.openspec_scope import PARTIAL, QUESTIONS, SCOPE_HEADS, question as openspec_question
 from tools.report_canon import canon_lines, canon_numbers
@@ -2979,7 +2980,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         f"# Отчёт прогона {report['run_id']}", "", *_carried_choice(report), *_acceptance_lines(report, _first_lines(report), review=False),
         *(_carried_part(report) if report.get("carried_cases") else _whole_zephyr_lines(report)),
         "## О прогоне", "", f"Гарантия: {report['guarantee']}.", f"Время: {report['clock']}.", *([review] if review else []),
-        f"- Профиль: {report['policy_profile']}", *([f"- {_test_level_line(report['test_level'])}"] if report.get("test_level") else []),
+        f"- Профиль: {MODE_WORDS['cases' if report['policy_profile'] == execution_gate.CASES_ONLY else 'autotests']}", *([f"- {_test_level_line(report['test_level'])}"] if report.get("test_level") else []),
         f"- Начало: {_dash(report['started_at'])}", f"- Конец: {_dash(report['finished_at'])}",
         f"- Длительность, с: {_dash(report['duration_sec'])}", f"- Ревью: {_dash(report['review'])}", *([f"- {report['reviewer_left_out']}"] if report.get("reviewer_left_out") else []), *([REQUIREMENTS_LINE] if report.get("requirements_file") else []),
         *([f"- {report['pictures']}"] if report.get("pictures") else []),

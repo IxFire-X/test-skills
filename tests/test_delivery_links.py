@@ -4,7 +4,7 @@ is a broken link (the one test of ``USAGE.md`` held only one such name).
 What is a link and what is not.  A name is a link to a file of the package when it is the path of a file of the package registry (``release/manifest.json``): as written, below the folder of the text that names it
 (``../orchestrate/references/x.md``, ``references/mode-b.md``), or below the place the package is put into a project (``.tools/test-skills/skills/...``); a name with no folder is a link when a file of the package is
 called so.  Any other name is a file of the person's project, of a run or of an example (``report.md``, ``spec.md``, ``docs/req.md``, ``.code-map.md``): it is not looked for.  A name in capitals with no folder
-(``HOW-TO-USE-MODE-B.md``) is always a link: a typo of one must not pass as an example."""
+(``HOW-TO-USE-AUTOTESTS.md``) is always a link: a typo of one must not pass as an example."""
 from __future__ import annotations
 
 import posixpath
@@ -21,8 +21,8 @@ NAME = re.compile(r"(?<![\w./-])((?:[\w.-]+/)*[\w.-]+\.md)\b")
 INSTALLED = ".tools/test-skills/"  # where QUICKSTART.md puts the package in a project
 # the mentions that name a file the profile does not carry on purpose: (the text, the name) -> the words of the same text that say so
 SAID = {
-    ("HOW-TO-USE.md", "HOW-TO-USE-MODE-B.md"): "если файла нет, поставка — только для кейсов",
-    ("README.md", "HOW-TO-USE-MODE-B.md"): "есть только в поставке с файлом",
+    ("HOW-TO-USE.md", "HOW-TO-USE-AUTOTESTS.md"): "если файла нет, поставка — только для кейсов",
+    ("README.md", "HOW-TO-USE-AUTOTESTS.md"): "есть только в поставке с файлом",
     ("skills/orchestrate/SKILL.md", "references/mode-b.md"): "`cases-only` has none",
     ("CONTRACTS.md", "skills/tc-to-autotest/SKILL.md"): "in the delivery of the profile `mode-b` only",
     ("CONTRACTS.md", "skills/autotest-reviewer/SKILL.md"): "in the delivery of the profile `mode-b` only",

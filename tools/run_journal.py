@@ -785,8 +785,8 @@ def request_review(run_root: Path, attempt_id: str, stage_instance_id: str, cand
     if attempt is None or attempt["state"] == "TERMINAL":
         raise ValueError("REVIEW_ATTEMPT_INVALID: no open attempt " + str(attempt_id))
     if attempt["policy_profile"] == PROFILE_CASES_ONLY and stage_instance_id.startswith("autotest-reviewer:"):
-        raise ValueError(f"MODEL_STAGE_NOT_IN_PROFILE: {stage_instance_id} is a stage of the automation, and this run is cases-only-v1; fix: прогон только кейсов — "
-                         "автотесты строит новый прогон local-pilot-v1 (scan без --profile cases-only-v1) в поставке с режимом Б")
+        raise ValueError(f"MODEL_STAGE_NOT_IN_PROFILE: {stage_instance_id} is a stage of the automation, and this run is «Только кейсы»; fix: прогон только кейсов — "
+                         "автотесты строит новый прогон «Кейсы и автотесты» (scan без --profile cases-only) в поставке с автотестами")
     events = [event for event in state["events"] if event.get("attempt_id") == attempt_id]
     recorded = [event for event in events if event["event_type"] == "REVIEW_REQUESTED" and event.get("stage_instance_id") == stage_instance_id]
     if recorded:

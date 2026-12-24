@@ -183,7 +183,7 @@ def test_the_line_of_numbers_for_the_human_counts_the_flaky_tests(tmp_path, monk
 def test_how_to_use_says_what_a_flaky_run_is() -> None:
     from pathlib import Path
 
-    guide = (Path(__file__).resolve().parent.parent / "HOW-TO-USE-MODE-B.md").read_text(encoding="utf-8")
+    guide = (Path(__file__).resolve().parent.parent / "HOW-TO-USE-AUTOTESTS.md").read_text(encoding="utf-8")
     assert any("UNKNOWN" in line and "нестабильн" in line for line in guide.splitlines())
 
 

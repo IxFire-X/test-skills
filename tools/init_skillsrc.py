@@ -12,7 +12,7 @@ from pathlib import Path, PureWindowsPath
 from typing import Any, Iterable, Mapping
 
 from tools.digests import digest_bytes as _digest
-from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
+from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT, profile_named, profile_word
 
 if __package__:
     from .confined_output import ConfinedOutputTarget, OutputConfinementError, acquire_confined_output, atomic_write_confined_bytes_in_project, create_confined_bytes_exclusive, is_reparse as _is_reparse, read_confined_bytes
@@ -718,7 +718,7 @@ def request_words(autotests: bool, code: str | None) -> str:
     """The flags of the request the answers are for: init asks and writes by them, so the printed command carries them."""
     from tools.run_scan import command_token, printed_or  # the command layer, read only where a command is printed
 
-    words = "" if autotests else f" --profile {command_token(PROFILE_CASES_ONLY)}"
+    words = "" if autotests else f" --profile {command_token(profile_word(PROFILE_CASES_ONLY))}"
     if code and printed_or(code, ""):  # a folder no shell takes as it is stays out of the advice
         words += f" --target {printed_or(code, '<папка>')}"
     return words
@@ -1039,7 +1039,7 @@ def main() -> int:
         sys.stdout.reconfigure(encoding="utf-8")
     from tools.json_cli import JsonArgumentParser  # the parser of the package: a path on a share is refused while it is read
 
-    parser = JsonArgumentParser(); parser.add_argument("--project", required=True); parser.add_argument("--write", action="store_true"); parser.add_argument("--answers"); parser.add_argument("--module"); parser.add_argument("--profile", choices=(PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT)); parser.add_argument("--target"); parser.add_argument("--replacement-approval"); parser.add_argument("--immutable-evidence-dir"); parser.add_argument("--output")
+    parser = JsonArgumentParser(); parser.add_argument("--project", required=True); parser.add_argument("--write", action="store_true"); parser.add_argument("--answers"); parser.add_argument("--module"); parser.add_argument("--profile", type=profile_named, metavar="{cases-only,cases-and-autotests}"); parser.add_argument("--target"); parser.add_argument("--replacement-approval"); parser.add_argument("--immutable-evidence-dir"); parser.add_argument("--output")
     args = parser.parse_args(); root = Path(args.project)
     output_target: ConfinedOutputTarget | None = None
     try:

@@ -136,6 +136,6 @@ def test_the_approved_words_of_e2() -> None:
     assert FIXES["INGEST_REPORT_OUTSIDE_MODULE"] == ("отчёты читаются только там, куда их пишет команда из materialize (report_location, без ссылок): "
                                                     "перенесите XML туда и повторите ingest без --reports")
     assert ("ingest читает их только оттуда, и агенту путь называть не нужно. Сборка положила их в другое место — перенесите их туда: "
-            "отчёт из другой папки модуля или из `<run>/incoming/` прогон не закроет.") in (root / "HOW-TO-USE-MODE-B.md").read_text(encoding="utf-8")
+            "отчёт из другой папки модуля или из `<run>/incoming/` прогон не закроет.") in (root / "HOW-TO-USE-AUTOTESTS.md").read_text(encoding="utf-8")
     assert ("`python -m tools.run_pipeline ingest --project <abs> --module <ID> --run <id>` (отчёты — там, куда их пишет напечатанная команда)"
             in (root / "USAGE.md").read_text(encoding="utf-8"))

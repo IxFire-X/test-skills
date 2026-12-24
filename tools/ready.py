@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from tools.json_cli import JsonArgumentParser
-from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
+from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT, profile_named
 
 PACK = Path(__file__).resolve().parents[1]
 CASES, EXECUTION = "cases", "execution"
@@ -392,8 +392,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = JsonArgumentParser(description="Readiness of a project for a run: every problem at once, with fixes.")
     parser.add_argument("--project", required=True)
     parser.add_argument("--docs", action="append", default=[])
-    parser.add_argument("--profile", choices=(PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT), default=None,
-                        help="P8a-1: default is what this package can do — local-pilot-v1 with its execution files, else cases-only-v1")
+    parser.add_argument("--profile", type=profile_named, metavar="{cases-only,cases-and-autotests}", default=None,
+                        help="P8a-1: default is what this package can do — cases-and-autotests with its execution files, else cases-only")
     parser.add_argument("--module")
     parser.add_argument("--check", choices=("cases", "doc"), help="the check of scan --check: it goes in cases-only, and one of an OpenSpec change asks no module")
     parser.add_argument("--target", help="the narrowed context of scan --target, to preview before the scan")

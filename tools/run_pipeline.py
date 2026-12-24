@@ -16,7 +16,7 @@ from tools import call_trace, change_check, check_run, complement, execution_gat
 from tools.fixes import COMPLEMENT_ASK, REPORT_ASK, SECTIONS_ASK, envelope_human, family_of, fix_for, named_human
 from tools.digests import digest_bytes
 from tools.json_cli import JsonArgumentParser, emit_json, one_closure
-from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
+from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT, profile_named
 from tools.run_journal import check_kind, derive_state, is_checked
 from tools.run_receipts import read_attempt_receipt
 from tools.run_facts import (
@@ -340,9 +340,9 @@ def _refuse_defect_flags(args: Any) -> None:
     """``--defect`` is a test from a description: it goes with ``--docs`` (to compare) and nothing else that makes another request."""
     other = [f"--{name}" for name in ("cases", "check", "complement", "reference") if getattr(args, name, None)]
     problem = (f"--defect не идёт вместе с {', '.join(other)}" if other else
-               "--defect пишет автотест, у прогона только кейсов его нет: --profile local-pilot-v1" if getattr(args, "profile", None) == PROFILE_CASES_ONLY else None)
+               "--defect пишет автотест, у прогона только кейсов его нет: --profile cases-and-autotests" if getattr(args, "profile", None) == PROFILE_CASES_ONLY else None)
     if problem:
-        raise HostStop("INVALID_ARGUMENT", problem, "тест по дефекту: scan --defect <файл в проекте> --profile local-pilot-v1 (документ для сверки — --docs)")
+        raise HostStop("INVALID_ARGUMENT", problem, "тест по дефекту: scan --defect <файл в проекте> --profile cases-and-autotests (документ для сверки — --docs)")
 
 
 def _refuse_check_flags(args: Any, kind: str) -> None:
@@ -350,7 +350,7 @@ def _refuse_check_flags(args: Any, kind: str) -> None:
     cases, docs = getattr(args, "cases", None), getattr(args, "docs", None)
     problem = ("--check cases идёт вместе с --cases и --docs" if kind == "cases" and not (cases and docs) else
                "--check doc идёт с --docs и без --cases" if kind == "doc" and (cases or not docs) else
-               "у проверки один профиль, cases-only-v1: --profile local-pilot-v1 с --check не называют" if getattr(args, "profile", None) == PROFILE_LOCAL_PILOT else None)
+               "у проверки один режим, «Только кейсы»: --profile cases-and-autotests с --check не называют" if getattr(args, "profile", None) == PROFILE_LOCAL_PILOT else None)
     if problem and kind == "cases" and cases and not docs:
         problem += ". Человеку: «Кейсы я сравниваю с документом требований. Назовите файл с требованиями.»"
     if problem:
@@ -686,7 +686,7 @@ def _refuse_run_of_full_delivery(args: Any) -> None:
     except (OSError, ValueError, KeyError, TypeError):
         return  # an unreadable run is the answer of the command itself
     if profile == execution_gate.LOCAL_PILOT:
-        raise HostStop("MODE_B_NOT_IN_PACKAGE", f"прогон {run} сделан профилем {profile}, а в этой поставке нет режима автотестов")
+        raise HostStop("MODE_B_NOT_IN_PACKAGE", f"прогон {run} сделан в режиме «Кейсы и автотесты», а в этой поставке нет режима автотестов")
 
 
 def _finish_check(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, kind: str, abandon: str | None) -> int:
@@ -906,7 +906,7 @@ def cmd_defect_slot(args: Any) -> int:
     target = execution_gate.load_mode_b("defect_source").slot(project)
     named = target.relative_to(project).as_posix()
     _print({"status": "ok", "stage": "defect-slot", "defect_slot": named, "defect_path": str(target),
-            "next_command": f"{printed(sys.executable)} -m tools.run_pipeline scan --project {printed(project)} --defect {printed(named)} --profile local-pilot-v1"})
+            "next_command": f"{printed(sys.executable)} -m tools.run_pipeline scan --project {printed(project)} --defect {printed(named)} --profile cases-and-autotests"})
     return 0
 
 
@@ -1108,8 +1108,8 @@ def build_parser() -> JsonArgumentParser:
     shared = argparse_parent()
     sub = parser.add_subparsers(dest="command", required=True)
     scan_parser = sub.add_parser("scan", parents=[shared])
-    scan_parser.add_argument("--profile", choices=(PROFILE_LOCAL_PILOT, PROFILE_CASES_ONLY), default=None,
-                             help="P8a-1: default is what this package can do — local-pilot-v1 with its execution files, else cases-only-v1.")
+    scan_parser.add_argument("--profile", type=profile_named, metavar="{cases-only,cases-and-autotests}", default=None,
+                             help="P8a-1: default is what this package can do — cases-and-autotests with its execution files, else cases-only.")
     scan_parser.add_argument("--check", choices=("cases", "doc"),
                              help="v0.11: check a ready set of cases (with --cases and --docs) or a document (--docs); no case for Zephyr is written, nothing is accepted.")
     scan_parser.add_argument("--cases", help="FaT-IMP: a Zephyr CSV of ready test cases inside the project; autotests from them, without --docs")

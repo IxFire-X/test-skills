@@ -76,7 +76,7 @@ def test_deleting_the_tests_of_earlier_runs_before_the_run_is_closed_is_drift_an
     assert code == 0 and again["run_id"] != scan["run_id"] and "own_tests" not in again, again
 
 
-@pytest.mark.parametrize("name", ["HOW-TO-USE-MODE-B.md", "skills/orchestrate/references/mode-b.md"])
+@pytest.mark.parametrize("name", ["HOW-TO-USE-AUTOTESTS.md", "skills/orchestrate/references/mode-b.md"])
 def test_the_guides_say_when_the_tests_of_earlier_runs_are_deleted(name: str) -> None:
     text = (Path(__file__).resolve().parents[1] / name).read_text(encoding="utf-8")
     assert "когда этот прогон закрыт" in text or "when this run is closed" in text

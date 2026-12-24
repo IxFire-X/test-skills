@@ -71,7 +71,7 @@ def test_the_readme_names_what_the_pack_does_not_catch_after_the_recovery() -> N
 
 
 def test_the_guides_ask_to_hold_the_numbers_and_the_fingerprint_against_what_the_human_sees() -> None:
-    launch = _section("HOW-TO-USE-MODE-B.md", "3. Запуск").strip().split("\n\n")
+    launch = _section("HOW-TO-USE-AUTOTESTS.md", "3. Запуск").strip().split("\n\n")
     assert launch[1] == NUMBERS and "Выполняете только вы" in launch[0]
     assert f"\n\n{FINGERPRINT}\n" in _section("HOW-TO-USE.md", "2. Подключить пакет (один раз)")
 
@@ -82,7 +82,7 @@ def test_the_glossary_says_a_run_is_accepted_by_the_reports_the_human_brought() 
 
 def test_the_guides_name_the_file_of_a_closed_attempt() -> None:
     assert f"\n{CLOSED_ROW}\n" in (ROOT / "HOW-TO-USE.md").read_text(encoding="utf-8")
-    assert CLOSED_MODE_B in (ROOT / "HOW-TO-USE-MODE-B.md").read_text(encoding="utf-8")
+    assert CLOSED_MODE_B in (ROOT / "HOW-TO-USE-AUTOTESTS.md").read_text(encoding="utf-8")
 
 
 def test_the_usage_says_what_a_terminal_transition_asks_for() -> None:
@@ -90,4 +90,4 @@ def test_the_usage_says_what_a_terminal_transition_asks_for() -> None:
 
 
 def test_the_mode_b_text_says_a_failed_test_is_a_finding_where_the_result_is_read() -> None:
-    assert f"\n\n{FAILED_TEST}\n\n" in _section("HOW-TO-USE-MODE-B.md", "0. С чего начать").split("**Как читать итог.**", 1)[1]
+    assert f"\n\n{FAILED_TEST}\n\n" in _section("HOW-TO-USE-AUTOTESTS.md", "0. С чего начать").split("**Как читать итог.**", 1)[1]

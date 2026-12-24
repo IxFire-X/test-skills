@@ -9,7 +9,7 @@ import pytest
 from tools import pack_registry
 
 ROOT = Path(__file__).resolve().parents[1]
-TITLES = {"README.md": "# Камертон\n", "HOW-TO-USE.md": "# Камертон: ", "HOW-TO-USE-MODE-B.md": "# Камертон, ", "QUICKSTART.md": "# Камертон: ",
+TITLES = {"README.md": "# Камертон\n", "HOW-TO-USE.md": "# Камертон: ", "HOW-TO-USE-AUTOTESTS.md": "# Камертон, ", "QUICKSTART.md": "# Камертон: ",
           "FOR-PROJECT-TEAM.md": "# Камертон: что нужно от команды проекта\n"}  # the page: approved 27.11, texts-approval p. 18
 
 

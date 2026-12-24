@@ -3,9 +3,9 @@
 Для первого запуска откройте **[HOW-TO-USE.md](HOW-TO-USE.md)**: подготовка окружения, готовые запросы и список результатов. Ниже — справочник разработчика: подробные правила настройки и выполнения.
 
 **Две поставки.** Поставка «только кейсы» (`cases-only`: `README.md`, `HOW-TO-USE.md`, `skills/orchestrate/SKILL.md`) режим автотестов
-(`local-pilot-v1`) не описывает и его файлов не несёт. Поставка режима Б (`mode-b`) добавляет `HOW-TO-USE-MODE-B.md`,
-`skills/orchestrate/references/mode-b.md` и роли `tc-to-autotest` и `autotest-reviewer`: агент, который идёт по `local-pilot-v1`, читает `mode-b.md`
-вместе с `SKILL.md`. Состав каждой — `python -m tools.release_manifest --list cases-only|mode-b`. Остальной этот файл описывает оба режима.
+(«Кейсы и автотесты») не описывает и его файлов не несёт. Поставка `cases-and-autotests` добавляет `HOW-TO-USE-AUTOTESTS.md`,
+`skills/orchestrate/references/mode-b.md` и роли `tc-to-autotest` и `autotest-reviewer`: агент, который идёт в режиме «Кейсы и автотесты», читает `mode-b.md`
+вместе с `SKILL.md`. Состав каждой — `python -m tools.release_manifest --list cases-only|cases-and-autotests`. Остальной этот файл описывает оба режима.
 
 ## 1. Подключите пакет
 
@@ -26,11 +26,11 @@ credentials и не предоставляет standalone `pipeline run`.
 
 ```text
 Выполни skills/orchestrate/SKILL.md для требований docs/feature.md в этом проекте.
-Профиль: local-pilot-v1. Разрешаю project-native выполнение exact reviewed targets
+Режим: «Кейсы и автотесты». Разрешаю project-native выполнение exact reviewed targets
 только в рамках этого run.
 ```
 
-Для тест-кейсов без запуска кода выберите `cases-only-v1` и не давайте execution
+Для тест-кейсов без запуска кода выберите режим «Только кейсы» (`--profile cases-only`) и не давайте execution
 authorization.
 
 ## 2. Что указать
@@ -39,7 +39,7 @@ authorization.
 
 - один документ требований новой или изменяемой фичи;
 - exact project root;
-- профиль `cases-only-v1` или `local-pilot-v1`.
+- режим: «Только кейсы» (`--profile cases-only`) или «Кейсы и автотесты» (`--profile cases-and-autotests`).
 
 Если проект многомодульный, укажите module ID или дайте pipeline выбрать его по
 доказанному exact path. При неоднозначности агент задаёт один вопрос о модуле и
@@ -232,8 +232,8 @@ AUTO_FIX_APPLIED, или ТРЕБУЕТ ДОРАБОТКИ, если исход 
 предупреждает. `context_summary` вывода scan: файлы кода, документы задачи, пропущенные файлы
 других задач. CSV-выгрузка тест-кейсов Zephyr в `--docs` — отказ `DOCS_ZEPHYR_CSV`: эталонные кейсы для сравнения
 подаются `scan --reference <csv>` (подсказка ревьюеру `CV_REFERENCE`, во вход генератора не идут), готовые кейсы для
-автотестов — `scan --cases <csv>` без `--docs`. Проект только с документами — модуль `root`, профиль `cases-only-v1`
-(`local-pilot-v1` отвечает `NO_BUILD_MODULE`), все шаги ручные. Продолжение после `/clear` — «Выполни <путь пакета>/skills/orchestrate/SKILL.md. Продолжай <run_id>», дальше
+автотестов — `scan --cases <csv>` без `--docs`. Проект только с документами — модуль `root`, режим «Только кейсы»
+(«Кейсы и автотесты» отвечает `NO_BUILD_MODULE`), все шаги ручные. Продолжение после `/clear` — «Выполни <путь пакета>/skills/orchestrate/SKILL.md. Продолжай <run_id>», дальше
 `run_pipeline status` и его поля `state` и `next`.
 
 **Закрытие.** `python -m tools.run_pipeline materialize --project <abs> --module <ID> --run <id>` кладёт тесты в проект и печатает
@@ -253,7 +253,7 @@ AUTO_FIX_APPLIED, или ТРЕБУЕТ ДОРАБОТКИ, если исход 
   брошен: он не мешает, scan называет его в `abandoned_runs` и не трогает.
 - `status` незакрытой попытки показывает `drift`: изменённые пути (и пропавший runtime модуля),
   `fix` и `command` нового scan с `--new-run`. В «только кейсы» это справка: прогон идёт по снимку на момент scan, `state` не меняется
-  (файл контекста останавливает шаг). В режиме Б `state: drift` останавливает прогон: `materialize` при изменённом проекте закрывает его.
+  (файл контекста останавливает шаг). В режиме «Кейсы и автотесты» `state: drift` останавливает прогон: `materialize` при изменённом проекте закрывает его.
 - После ТРЕБУЕТ ДОРАБОТКИ или отказа автоматизации `finish` и `status` печатают `next_run` —
   команду следующего захода; код её не запускает.
 - `--new-run` — явный второй прогон рядом с живым, по просьбе человека.
@@ -279,7 +279,7 @@ child attempts. Одновременно разрешён максимум од�
 
 Interruption между model stages можно
 продолжить из новой CLI session после snapshot/config validation. Изменение файлов
-проекта после scan — дрейф (раздел 3): «только кейсы» идёт по снимку, режим Б останавливается; новый прогон учтёт изменения. Terminal attempt не меняется.
+проекта после scan — дрейф (раздел 3): «только кейсы» идёт по снимку, «кейсы и автотесты» останавливаются; новый прогон учтёт изменения. Terminal attempt не меняется.
 
 Если сборку запустил человек, но authoritative framework result отсутствует, результат —
 `UNKNOWN` (`ingest --no-reports --reason RESULT_UNAVAILABLE`); автоматический повтор запрещён,
@@ -302,7 +302,7 @@ branch. Внутри неё допустимы bounded C-lite evidence requests,
 
 - ревью без свежего контекста принимается только по явному согласию человека (`prepare --fresh-context no --accept-self-review`
   на шаге ревью или `scan --accept-self-review`); итог помечается
-  `review_independence: "SELF"`, и local-pilot `PASS` с ним может быть `accepted=true`.
+  `review_independence: "SELF"`, и `PASS` режима «Кейсы и автотесты» с ним может быть `accepted=true`.
   Отсутствие поля значит «не принято через SELF», а не доказательство изоляции: факт изоляции —
   `evidence.reviewer_isolation_state`. Без флага такое ревью закрывается `INDEPENDENCE_UNVERIFIED`;
 - per-batch/hierarchical/multiple-authoritative reviewers запрещены;
@@ -317,9 +317,9 @@ HTML, Markdown и CSV — derived exports. Профиль CSV по умолча�
 `zephyr-scale-step-row-24-v7` (v6 и слово техники в `Labels`; приставка названия — по настройке `projection.zephyr.name_template`); `zephyr-scale-step-row-24-v6` — человеческие поля
 шага и запрос curl HTTP-шага (наборы 0.9 проверяются по нему); `zephyr-scale-step-row-24-v5` — только человеческие поля.
 
-## 6. `cases-only-v1`
+## 6. «Только кейсы»
 
-Профиль даёт draft/artifact-only canonical cases: verification=NOT_APPLICABLE, accepted=false, полный pipeline exit не 0. Live PASS и accepted=true только у local-pilot-v1. Для него:
+Режим даёт draft/artifact-only canonical cases: verification=NOT_APPLICABLE, accepted=false, полный pipeline exit не 0. Live PASS и accepted=true только у режима «Кейсы и автотесты». Для него:
 
 ```text
 materialization = NOT_APPLICABLE
@@ -330,7 +330,7 @@ verification    = NOT_APPLICABLE
 
 Запрос этого профиля не запускает project code, plugins или lifecycle hooks.
 
-## 7. `local-pilot-v1`
+## 7. «Кейсы и автотесты»
 
 После accepted canonical pipeline:
 

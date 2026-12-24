@@ -29,7 +29,7 @@ def test_the_quickstart_asks_the_person_for_no_command_of_the_terminal() -> None
 
 
 def test_the_guides_say_the_example_path_may_be_another_before_their_requests() -> None:
-    assert PLACE in _text("HOW-TO-USE.md") and PLACE in _text("HOW-TO-USE-MODE-B.md")
+    assert PLACE in _text("HOW-TO-USE.md") and PLACE in _text("HOW-TO-USE-AUTOTESTS.md")
     assert "в любое место" in _text("HOW-TO-USE.md") and "любое внутри проекта" in _text("USAGE.md") and "не модуль проекта" in _text("USAGE.md")
 
 

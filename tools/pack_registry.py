@@ -3,7 +3,7 @@
 A pack is one of three builds, told apart by the exact set of its registry files (never by a flag):
 
 * ``universal`` — the repository: every runtime file and the tools of development;
-* ``mode-b`` — the delivery with automated tests: the files of mode B (``materialize``/``ingest``, the adapters, the roles) but
+* ``cases-and-autotests`` — the delivery with automated tests: the files of mode B (``materialize``/``ingest``, the adapters, the roles) but
   no tool of development (``ci_gate`` and ``release_manifest`` run ``git``); no file of it starts a process;
 * ``cases-only`` — the delivery for cases without a project run: no ``tools/exec_*.py`` (the commands of mode B), no file of mode B,
   and no tool of development.
@@ -28,20 +28,21 @@ from tools.schema_validation import StrictJsonError, load_json_strict, schema_di
 RUNTIME_ROOTS = ("contracts", "schemas", "skills", "tools")
 # The files of the root a pack carries, so that the check covers them: the two documents generated from the contract, the texts a
 # human follows (README, HOW-TO-USE), what ``pip`` would read (``requirements*.txt``), the example of ``.skillsrc`` and the license.
-ROOT_FILES = ("CONTRACTS.md", "PIPELINE.md", "README.md", "SKILL.md", "QUICKSTART.md", "HOW-TO-USE.md", "HOW-TO-USE-MODE-B.md", "FOR-PROJECT-TEAM.md",
+ROOT_FILES = ("CONTRACTS.md", "PIPELINE.md", "README.md", "SKILL.md", "QUICKSTART.md", "HOW-TO-USE.md", "HOW-TO-USE-AUTOTESTS.md", "FOR-PROJECT-TEAM.md",
               "REQUIREMENTS-GUIDE.md", "requirements.txt", "requirements-dev.txt", ".skillsrc.example", "LICENSE")
 RUNTIME_SUFFIXES = {".html", ".json", ".md", ".py"}  # .html: the template of the page of the acceptance (tools/pult_page.html) — a text file of the pack as the .md ones
 # a module in the root of a pack (``json.py``, ``sitecustomize.py``, a ``.pyc``, a package with ``__init__.py``) is imported before the stdlib
 # and the pack's own: stray.  Other files of the root (a note, the .git of a checkout) are not the pack's and import nothing
 ROOT_MODULE_SUFFIXES = {".py", ".pyc", ".pyd", ".so", ".pth"}
-PROFILES = ("universal", "mode-b", "cases-only")
+PROFILES = ("universal", "cases-and-autotests", "cases-only")
+FORMER_PROFILES = {"mode-b": "cases-and-autotests"}  # the former name of a delivery is still taken; the ``delivery_profiles`` of the manifest keep it (its schema)
 
 # What a cases-only delivery does not carry, and why: development tools (checks of the contract, its rendering, the gate, the
 # builder of this manifest), and everything that starts or measures a run.
 CASES_ONLY_EXCLUDED_FILES = (
     "tools/ci_gate.py", "tools/contract_check.py", "tools/release_manifest.py",
     "tools/render_contract_docs.py", "skills/orchestrate/references/mode-b.md",
-    "requirements-dev.txt", "HOW-TO-USE-MODE-B.md",  # the text of mode B for the human: only the delivery of mode B
+    "requirements-dev.txt", "HOW-TO-USE-AUTOTESTS.md",  # the text of mode B for the human: only the delivery of mode B
     # mode B (generation and run of automated tests): the core reaches these only through ``execution_gate.load_mode_b``
     "tools/run_tests.py", "tools/generated_delta.py", "tools/automation_validation.py", "tools/execution_adapters.py",
     "tools/autotest_hints.py", "tools/trace_check.py", "tools/build_trace_document.py", "tools/quarantine.py", "tools/code_slices.py", "tools/automation_text.py",
@@ -89,10 +90,15 @@ def is_mode_b_excluded(path: str) -> bool:
             or any(fnmatch.fnmatchcase(path, pattern) for pattern in MODE_B_EXCLUDED_PATTERNS))
 
 
+def delivery_name(profile: str) -> str:
+    return FORMER_PROFILES.get(profile, profile)
+
+
 def profile_paths(paths: Any, profile: str) -> list[str]:
+    profile = delivery_name(profile)
     if profile not in PROFILES:
         raise ValueError(f"unknown delivery profile: {profile}")
-    left_out = {"universal": lambda path: False, "mode-b": is_mode_b_excluded, "cases-only": is_cases_only_excluded}[profile]
+    left_out = {"universal": lambda path: False, "cases-and-autotests": is_mode_b_excluded, "cases-only": is_cases_only_excluded}[profile]
     return sorted(path for path in paths if not left_out(path))
 
 
@@ -223,14 +229,14 @@ def profile_diff(root: Path, manifest: Mapping[str, Any]) -> tuple[str, list[str
     if not isinstance(rows, list) or not all(isinstance(row, Mapping) and isinstance(row.get("path"), str) for row in rows):
         raise ValueError("release manifest schema is invalid")
     universal = {row["path"] for row in rows}
-    sets = {"universal": universal, "mode-b": set(profile_paths(universal, "mode-b")), "cases-only": set(profile_paths(universal, "cases-only"))}
+    sets = {"universal": universal, "cases-and-autotests": set(profile_paths(universal, "cases-and-autotests")), "cases-only": set(profile_paths(universal, "cases-only"))}
     name = min(PROFILES, key=lambda profile: len(present ^ sets[profile]))  # a tie goes to the first of PROFILES
     nearest = sets[name]
     return name, sorted((present - nearest) | set(stray)), sorted(nearest - present)
 
 
 def profile_of(root: Path, manifest: Mapping[str, Any]) -> str:
-    """``universal``, ``mode-b`` or ``cases-only``: the registry files on disk must be exactly one profile's registry — never the nearest."""
+    """``universal``, ``cases-and-autotests`` or ``cases-only``: the registry files on disk must be exactly one profile's registry — never the nearest."""
     name, extra, missing = profile_diff(root, manifest)
     if not extra and not missing:
         return name
