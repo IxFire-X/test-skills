@@ -489,7 +489,7 @@ def _answered_and_closed(run_root: Path, stage: str) -> bool:
     """Whether the answer of *stage* is in the journal and its attempt is closed: what a repeated ``submit --follow`` of the last review meets when the chain
     was cut after ``finish``.  Only reads; a run that does not read says no."""
     try:
-        state = pilot_state.derive_state(output_guard.existing_run(run_root)[1])
+        state = run_journal.derive_state(output_guard.existing_run(run_root)[1])
         attempt = state["attempts"][-1]
         return attempt.get("state") == "TERMINAL" and _answered(state, str(attempt["attempt_id"]), stage)
     except (OSError, KeyError, TypeError, ValueError, IndexError):

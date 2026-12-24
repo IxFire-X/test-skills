@@ -364,9 +364,9 @@ READS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("prepare scope", "skillsrc"): 1,
         ("prepare tc-generator", "docs"): 1,
         ("prepare tc-generator", "inventory"): 3,  # each reader of a frozen inventory reads it again
-        ("prepare tc-generator", "journal"): 43,  # a confined read per derive_state (x29: the key of the cache) and the two full reads (needed)
+        ("prepare tc-generator", "journal"): 45,  # a confined read per derive_state (x31: the key of the cache) and the two full reads (needed); +2: whether the answer of a batch is a part taken beside others (its command says --follow, В14)
         ("prepare tc-generator", "project file"): 3,  # each inventory build and each context check by bytes (scan: the window, needed)
-        ("prepare tc-generator", "skillsrc"): 10,  # load_skillsrc x5 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
+        ("prepare tc-generator", "skillsrc"): 12,  # load_skillsrc x6 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; +2: the frozen parts_at_once for the command of the batch (В14)
         ("prepare tc-reviewer", "docs"): 2,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
         ("prepare tc-reviewer", "inventory"): 4,  # each reader of a frozen inventory reads it again; the inventory view prepare writes and names for the reviewer (№ 26; needed)
         ("prepare tc-reviewer", "journal"): 108,  # a confined read per derive_state (x75: the key of the cache) and the two full reads (needed); the state is handed to the budget, the window stop reads the frozen limits of the run once; the name of the case at the publication reads the freeze of .skillsrc as the other readers do (N3, 0.10.1; needed): the attempt, the binding of its baseline, the check of a link, the digest of the file; the baseline for that view (№ 26; needed)
@@ -479,8 +479,8 @@ CALLS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("prepare scope", "derive_state"): 6,  # callers derive the state instead of taking it; a hit reads the journal again (C12: the draft of the questions takes the state of the step)
         ("prepare tc-generator", "_derive_state"): 3,  # a miss after each event the command appends
         ("prepare tc-generator", "_events_full"): 2,  # the first and the final full read (needed)
-        ("prepare tc-generator", "derive_state"): 29,  # callers derive the state instead of taking it; a hit reads the journal again
-        ("prepare tc-generator", "load_skillsrc"): 5,  # each owner parses and checks .skillsrc again
+        ("prepare tc-generator", "derive_state"): 31,  # callers derive the state instead of taking it; a hit reads the journal again; +2: the command of a batch asks for the parts of the run (В14)
+        ("prepare tc-generator", "load_skillsrc"): 6,  # each owner parses and checks .skillsrc again; +1: the frozen parts_at_once for the command of a batch (В14)
         ("prepare tc-reviewer", "_derive_state"): 7,  # a miss after each event the command appends
         ("prepare tc-reviewer", "_events_full"): 2,  # the first and the final full read (needed)
         ("prepare tc-reviewer", "derive_state"): 78,  # callers derive the state instead of taking it; a hit reads the journal again; the state is handed to the budget, run_limits of the window stop (C5) derives the frozen baseline once; the name of the case at the publication reads the freeze of .skillsrc as the other readers do (N3, 0.10.1; needed): the attempt, the binding of its baseline, the check of a link, the digest of the file; the frozen baseline for the inventory view of the reviewer (№ 26; needed)

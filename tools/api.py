@@ -209,7 +209,7 @@ def _follow_prepare(args: argparse.Namespace, result: dict[str, Any], stage: str
     try:
         with closure_cache():
             found = next_step.after_prepare(args.run_root, stage, stage_steps.prepare(args.run_root, stage), None)
-    except Exception as error:  # the answer stands: the refusal is the step's own, in its words
+    except Exception as error:  # noqa: BLE001 — the answer stands: the refusal is the step's own, in its words
         ran = argparse.Namespace(**{**vars(args), "command": "prepare", "stage": stage})
         envelope = _refusal(ran, error, False)
         return {**result, "follow_refusal": envelope, **({"next_command": envelope["next"]} if envelope.get("next") else {})}

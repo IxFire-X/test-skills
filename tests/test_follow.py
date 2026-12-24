@@ -8,9 +8,9 @@ from pathlib import Path
 import pytest
 
 from tests.helpers_review import boundary_and_removed, canary_answer, finding, first_two_cases, open_with_canaries
-from tests.helpers_run import (GAP, answer_batch, durable_status, generated_run, marker_answer, payment_marker_rows, shared_generator_run, shared_parts_run,
+from tests.helpers_run import (GAP, durable_status, generated_run, marker_answer, payment_marker_rows, shared_generator_run, shared_parts_run,
                                stage_call as call, step_events, write_slot as put)
-from tools import api, finalize_attempt, orchestrate_test_case_revision as orchestrate, run_scan, stage_steps, step_size
+from tools import finalize_attempt, orchestrate_test_case_revision as orchestrate, run_scan, stage_steps, step_size
 
 REVIEW = "tc-reviewer:canonical"
 MARKER = "context-marker:baseline"
