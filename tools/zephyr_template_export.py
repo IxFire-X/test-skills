@@ -385,7 +385,8 @@ def zephyr_file(project: Path, root: Path, bundle_csv: Path, second: Path | None
     target = bundle_csv.with_name(import_name(bundle_csv.name))
     new_target = None if second is None else second.with_name(import_name(second.name))
     template = _template_words(project, setting)
-    if _built(Path(root), target, setting, new_target) and (found is None or "csv" not in found or _rederived(project, Path(root), found, setting, target, new_target)):
+    of_choice = found is not None and "csv" in found  # its files are held to what the choice and the template give now: the record of the last export may be that of the whole set
+    if _rederived(project, Path(root), found, setting, target, new_target) if of_choice else _built(Path(root), target, setting, new_target):
         return {"state": "built", "template": template, "file": _shown(project, target), **({"new_file": _shown(project, new_target)} if new_target else {}), **extra}
     command = _command(project, Path(root), bundle_csv)
     lying = [path for path in (target, new_target) if path is not None and (path.is_symlink() or path.exists())]  # a file by that name is there, and the template is not the one it was built by

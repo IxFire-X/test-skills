@@ -114,6 +114,16 @@ def test_a_changed_file_by_the_template_of_a_choice_is_not_offered(walked: tuple
         record.write_bytes(kept)
 
 
+def test_an_export_of_the_whole_set_does_not_make_the_file_of_the_choice_stale(walked: tuple) -> None:
+    from tools.zephyr_template_export import export_import_csv
+
+    _kind, project, root, _said = walked
+    full = min((root / "published").glob("*.zephyr-scale.csv"), key=lambda path: len(path.name))
+    export_import_csv(project, root.name, full)
+    said = json.dumps(_status(project, root), ensure_ascii=False)
+    assert "прежнему шаблону" not in said and "zephyr-import.выбор.csv" in said, said
+
+
 def test_keeping_all_returns_the_file_of_the_set_built_by_the_template(walked: tuple) -> None:
     _kind, project, root, _said = walked
     said = _json(run_pipeline.main, "select", "--project", str(project), "--run", root.name, "--keep-all", "--yes")

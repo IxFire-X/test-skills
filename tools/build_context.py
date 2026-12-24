@@ -837,11 +837,11 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
     within = {entry["path"].replace("\\", "/"): entry["ranges"] for entry in entries if entry.get("ranges")}  # ``path#Section``: the lines the run is of
     rows = sorted((row for key, row in baseline.items() if (key[0] not in based_only or key in changed)
                    and (row["path"] not in within or any(first <= row["line"] <= last for first, last in within[row["path"]]))), key=lambda row: (row["path"], row["line"], row["name"]))
-    if based_only and not rows and taken_away and not disputed and not lost:  # nothing is wrong in the files: there is nothing to write, and what is to be done is said
+    if changes and not rows and taken_away and not disputed and not lost:  # a change no case comes of never reaches the model, whatever the reason.  Here nothing is wrong in the files: what is to be done is said
         raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", "the change only removes requirements: " + gone_line(taken_away), "only-removes")
-    if based_only and not rows and unknown and not disputed and not lost:
+    if changes and not rows and unknown and not disputed and not lost:
         raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", "; ".join(unknown[:SHOWN]) + (f" и ещё {len(unknown) - SHOWN}" if len(unknown) > SHOWN else ""), "modified-missing")
-    if based_only and not rows:  # change only: no case to write — nothing of the change applied, or it only removes
+    if changes and not rows:  # no case to write — nothing of the change applied, or it only removes
         raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", "no requirement of the change applies: " + ("; ".join(
             [f"{operation} {name} ({path}:{line}) — {cause}" for operation, _area, name, _text, path, line, cause in disputed] + lost) or "the change only removes requirements"))
     for row in rows:

@@ -1375,13 +1375,14 @@ def _blocking_notes(report: Mapping[str, Any], run_root: Path, attempt_id: str, 
     """The blocking findings of a rejection, as the line beside the rejected set: a case by the number the file gives it, and none of those on the control errors — the person has no such
     error in the cases."""
     from tools.publish_test_case_bundle import section_labels  # the numbers of the file
-    from tools.review_canaries import canary_finding, verify  # the control errors of this review
+    from tools.review_canaries import FOR_REFUSAL, canary_finding, named_cases, verify  # the control errors of this review
+    from tools.revision_selection import case_owners  # whose step or expectation a finding names, as the decision reads it
 
-    canaries, cases = verify(run_root, attempt_id) or (), {str(case["case_id"]) for case in document["test_cases"]}
+    canaries, owners = verify(run_root, attempt_id) or (), case_owners(_plain(document))
     labels = section_labels(_plain(document), mark)
     named = lambda item: f"ТК-{labels[item]}" if item in labels else str(item)  # noqa: E731 — a name for one expression
     return [f"{row.get('code', '—')} ({', '.join(named(str(item)) for item in row.get('related_ids') or []) or '—'}): {row.get('message', '')}"
-            for row in report.get("findings") or [] if row.get("severity") == "BLOCKING" and not canary_finding(canaries, row, cases)]
+            for row in report.get("findings") or [] if row.get("severity") == "BLOCKING" and not canary_finding(canaries, row, named_cases(row, owners, FOR_REFUSAL))]
 
 
 def review_decision(candidate: Mapping[str, Any], review_value: Mapping[str, Any], *, imported: Mapping[str, Any] | bool | None = False,

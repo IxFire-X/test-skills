@@ -135,6 +135,15 @@ def test_a_removed_name_the_specification_lacks_is_named() -> None:
     assert stop.value.cause == "modified-missing"
 
 
+def test_a_change_that_only_removes_from_an_area_without_a_specification_stops_before_the_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The run began, its first step had no requirement to answer with, and ``status`` sent to that step again and again."""
+    project = _project(tmp_path)
+    _write(project, DELTA, "## REMOVED Requirements\n### Requirement: Search\n")
+    (project / BASE).unlink()
+    said = _scan(project, monkeypatch, CHANGE, expect=2)
+    assert said["code"] == "OPENSPEC_SOURCE_CONFLICT" and "REMOVED: требования Search" in said["message"], said
+
+
 def test_the_removed_names_of_a_refusal_are_visible_short_and_few() -> None:
     names = "".join(f"### Requirement: Нет {number}\u202e{'я' * 500}\n" for number in range(50))
     with pytest.raises(RequirementConflict) as stop:
