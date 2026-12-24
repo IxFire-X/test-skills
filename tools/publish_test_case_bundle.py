@@ -26,7 +26,8 @@ from tools.case_projections import (
     render_zephyr_csv_validated as _render_zephyr_csv_validated,
     requirement_label,
     restored_csv,
-    NUMBERS_FOLDED,  # noqa: F401  # handed on to the review, which is above this module
+    MARKS_KEPT,  # noqa: F401  # handed on to the review, which is above this module
+    NUMBERS_FOLDED,  # noqa: F401  # as above
     section_labels,
     shown_groups,
 )

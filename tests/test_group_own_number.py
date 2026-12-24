@@ -146,7 +146,7 @@ def test_a_run_of_the_former_rule_keeps_the_numbers_of_its_files(tmp_path: Path,
     from tools import orchestrate_test_case_revision as revision
 
     with monkeypatch.context() as former:
-        former.setattr(revision, "NUMBERS_FOLDED", True)  # the mark of the builds before this rule
+        former.setattr(revision, "MARKS_KEPT", True)  # the mark of the builds before this rule
         run, document, headings = _run(tmp_path, former)
     assert revision.run_shown(run["run_root"], run["attempt_id"], document) is True
     assert [str(number) for number in revision.shown_numbers(run["run_root"], run["attempt_id"], document).values()] == headings == ["1", "2", "3", "4"]
@@ -157,5 +157,5 @@ def test_a_new_run_folds_and_numbers_its_files_by_the_new_rule(tmp_path: Path, m
     from tools.orchestrate_test_case_revision import run_shown, shown_numbers
 
     run, document, headings = _run(tmp_path, monkeypatch)
-    assert run_shown(run["run_root"], run["attempt_id"], document) == 2
+    assert run_shown(run["run_root"], run["attempt_id"], document) == 3
     assert list(shown_numbers(run["run_root"], run["attempt_id"], document).values()) == [1, 1, 1, 2] and headings == ["1", "2"]

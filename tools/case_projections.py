@@ -13,7 +13,7 @@ from collections import Counter
 from dataclasses import dataclass
 from itertools import takewhile
 from typing import Any, Iterable, Mapping, Sequence
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, quote_plus, urlencode
 
 from tools.canonical_document import param_groups, require_valid_canonical_document
 from tools.skillsrc_manifest import NAME_FIELDS
@@ -365,6 +365,7 @@ def _leaf_shown(value: str | None) -> str:
 
 
 NUMBERS_FOLDED = 2  # ``setup_shown`` of a set built by the rule of v0.11: the own number of a case in its data is no difference of its group
+MARKS_KEPT = 3  # and by the next rule, today's: a «<метка прогона>» in a curl line stays as written, not percent-encoded
 _OWN = "\ue002"  # that number while the group is built; a file says ``_ROW_NUMBER``
 _ROW_NUMBER = "<номер строки>"
 _OWN_NOTE = f"{_OWN} — подставьте номер из столбца „Номер строки“ своей строки: так данные кейсов не совпадут."
@@ -418,7 +419,7 @@ def shown_groups(document: dict[str, Any], mark: Any = False) -> list[dict[str, 
     for group in groups:
         if _folds(group["cases"]):
             shown.append(group)
-        elif mark == NUMBERS_FOLDED and _OWN not in text and (marked := _own_numbered(group)) and _folds(marked["cases"]):
+        elif mark >= NUMBERS_FOLDED and _OWN not in text and (marked := _own_numbered(group)) and _folds(marked["cases"]):
             shown.append(marked)
     return shown
 
@@ -1079,8 +1080,12 @@ class RequestWriter:
     """What the builders of a request write for each value of the machine layer — the curl line of the CSV and the collection of Postman (``collection_postman``) differ
     here alone.  This one is the curl line: every literal as it is, a variable by the name the record gives it."""
 
-    def __init__(self, display_orders: dict[str, int], setups: dict[str, int], legend: dict[str, str]) -> None:
-        self.display_orders, self.setups, self.legend = display_orders, setups, legend
+    def __init__(self, display_orders: dict[str, int], setups: dict[str, int], legend: dict[str, str], marks: bool = False) -> None:
+        self.display_orders, self.setups, self.legend, self.marks = display_orders, setups, legend, marks
+
+    def _around_marks(self, value: str, encode: Any) -> str:
+        """*value* encoded for a URL; the run label stays as written where the set is built by ``MARKS_KEPT`` (the tester puts a word there)."""
+        return RUN_MARK.join(map(encode, value.split(RUN_MARK))) if self.marks else encode(value)
 
     def base(self, name: str, line: str) -> str:
         """The address of a service, the first thing of a URL."""
@@ -1099,11 +1104,11 @@ class RequestWriter:
 
     def segment(self, value: Any) -> str:
         """A literal that fills a ``{name}`` of the path."""
-        return quote(_literal_url_value(value), safe="")
+        return self._around_marks(_literal_url_value(value), lambda part: quote(part, safe=""))
 
     def pair(self, name: str, value: Any) -> str:
         """``name=value`` of the query."""
-        return urlencode([(name, _literal_url_value(value))])
+        return urlencode([(name, "")]) + self._around_marks(_literal_url_value(value), quote_plus)
 
     def text(self, value: Any) -> str:
         """A literal where nothing can be escaped: a header, a field of a form, the path of a project action."""
@@ -1224,12 +1229,12 @@ def request_parts(step: dict[str, Any], writer: RequestWriter) -> tuple[str, str
     return method, url, headers, body, form
 
 
-def request_block(step: dict[str, Any], display_orders: dict[str, int], case: dict[str, Any]) -> str | None:
+def request_block(step: dict[str, Any], display_orders: dict[str, int], case: dict[str, Any], marks: bool = False) -> str | None:
     """The approved block «Запрос curl …» of an HTTP step: the head, one curl line and the legend of its variables; None when
     ``request_parts`` gives none."""
     setups = {item["setup_id"]: item["precondition_index"] for item in case.get("setup") or []}
     legend: dict[str, str] = {}
-    parts = request_parts(step, RequestWriter(display_orders, setups, legend))
+    parts = request_parts(step, RequestWriter(display_orders, setups, legend, marks))
     if parts is None:
         return None
     method, url, headers, body, form = parts
@@ -1326,7 +1331,7 @@ def _render_html_preview_validated(document: dict[str, Any], profile: str = _PRO
         ))
         display_orders = _orders(case)
         for step_number, step in enumerate(case["steps"], 1):
-            block = request_block(step, display_orders, case) if profile in _REQUEST_PROFILES and group is None else None
+            block = request_block(step, display_orders, case, (extras or {}).get("setup_shown", 0) >= MARKS_KEPT) if profile in _REQUEST_PROFILES and group is None else None
             request = "" if block is None else f"<pre>{html.escape(block, quote=True)}</pre>"
             rows.append(f"<tr><td><strong>Шаг {step_number}</strong><br>{_html_action(step, display_orders)}</td><td>{_html_test_data(step)}{request}</td><td>{_html_expected(step)}</td></tr>")
         rows.append("</tbody></table>" + (_html_variants(group, variants) if group else "") + "</section>")
@@ -1792,7 +1797,7 @@ def _render_zephyr_csv_validated(document: dict[str, Any], profile: str = _PROFI
                 # Human scenario only: the action with its resolved URL, the authored test data
                 # and the expectation prose.  No operation, binding or assertion model.
                 expected = "\n\n".join(_expected_texts(step))
-                block = request_block(step, display_orders, case) if profile in _REQUEST_PROFILES else None
+                block = request_block(step, display_orders, case, setup_shown >= MARKS_KEPT) if profile in _REQUEST_PROFILES else None
                 data = step["test_data"] if block is None else step["test_data"] + "\n\n" + block
                 if step["step_id"] in doing:
                     data = data + "\n\n" + doing[step["step_id"]]

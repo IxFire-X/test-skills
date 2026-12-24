@@ -59,8 +59,9 @@ class Published(NamedTuple):
         return None if not found else (found["template"], found["system"])
 
     @property
-    def setup_shown(self) -> bool:
-        return bool(self.receipt.get("setup_shown"))
+    def setup_shown(self) -> Any:
+        """The rule the files of the set were built by (``True``, 2, 3), so a choice is built by the same."""
+        return self.receipt.get("setup_shown", False)
 
     @property
     def mode_b(self) -> bool:

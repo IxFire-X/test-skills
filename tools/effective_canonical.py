@@ -185,7 +185,7 @@ def _check_effective_canonical(project: Path, root: Path, attempt: Mapping[str, 
         or bundle.get("document_sha256") != receipt.get("document_digest")
         or bundle.get("csv_profile") not in {"zephyr-scale-step-row-24-v7", "zephyr-scale-step-row-24-v6", "zephyr-scale-step-row-24-v5", "zephyr-scale-step-row-24-v4"}
         or ("naming" in bundle and not (isinstance(bundle["naming"], Mapping) and set(bundle["naming"]) == {"template", "system"} and all(isinstance(value, str) for value in bundle["naming"].values())))
-        or ("setup_shown" in bundle and bundle["setup_shown"] is not True and bundle["setup_shown"] != 2)
+        or ("setup_shown" in bundle and bundle["setup_shown"] is not True and bundle["setup_shown"] not in (2, 3))
         or any(not isinstance(bundle.get(key), str) or not bundle.get(key) for key in ("json_path", "preview_path", "csv_path"))
         or any(not _DIGEST.fullmatch(str(bundle.get(key, ""))) for key in ("document_sha256", "preview_sha256", "csv_sha256", *(("new_only_sha256",) if "new_only_sha256" in bundle else ())))
         or receipt.get("effective_bundle_receipt_digest") != bundle_digest
