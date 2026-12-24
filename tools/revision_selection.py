@@ -536,7 +536,8 @@ def _left_group(candidate: dict[str, Any], answer: dict[str, Any]) -> set[str]:
 def _regroup(candidate: dict[str, Any], outcome: dict[str, Any], passed: Sequence[str], left: set[str]) -> tuple[set[str], set[str], set[str]]:
     """``(back, dropped, alone)``: the one rule of the groups after the rework.  A group that left r2 whole (every variant rejected or taken out with them) is a group
     again only with two live variants — those of ``passed`` and the ones taken out with it, without the ones that *left* it; its variants come back (r1's bytes), else the
-    passed ones with it stay out.  ``alone``: the last variant beside a live one that left comes back too, as a case of its own (without ``param_group``)."""
+    passed ones with it stay out.  ``alone``: the last variant of a group another one *left* comes back too, as a case of its own (without ``param_group``) — the review read it so,
+    whatever it said of the one that left."""
     groups: dict[str, list[str]] = {}
     for case in candidate["test_cases"]:
         if "param_group" in case:
@@ -547,7 +548,7 @@ def _regroup(candidate: dict[str, Any], outcome: dict[str, Any], passed: Sequenc
         if not kept & set(members):
             alive = {item for item in members if item in passed or item in outcome["with_group"]}
             stay = alive - left
-            if len(stay) == 1 and stay != alive:
+            if len(stay) == 1 and left & set(members):
                 alone |= stay
             (back if len(stay) >= 2 or stay <= alone else dropped).update(stay)
     return back, dropped, alone

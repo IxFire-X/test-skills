@@ -284,12 +284,20 @@ def test_the_last_variant_beside_one_that_left_is_kept_though_the_second_review_
     assert [case["case_id"] for case in final["effective"]["test_cases"] if case["case_id"] in ids] == [ids[0], ids[2]] and _groups(final["effective"], ids) == [False, False]
 
 
-def test_a_variant_that_left_and_was_rejected_again_leaves_the_group_as_a_rejection_does() -> None:
+def test_a_variant_that_left_and_was_rejected_again_takes_nobody_with_it() -> None:  # the second review read the last one as a case of its own
     document, ids = _pair()
     outcome, answer = _outcome(document, [_finding("BLOCKING", [ids[0]]), *_real(document, 5)]), _left(document, ids, 0)
     answer["test_cases"] += [copy.deepcopy(case) for case in document["test_cases"] if case["case_id"] in outcome["rejected"] and case["case_id"] not in ids]
     final = rework_final(document, outcome, answer, _review(document, "ТРЕБУЕТ ДОРАБОТКИ", _finding("BLOCKING", [ids[0]])))
-    assert (final["rejected"], final["with_group"]) == ([ids[0]], [ids[1]]) and len(final["accepted_after"]) == 1
+    assert (final["rejected"], final["with_group"]) == ([ids[0]], []) and _groups(final["effective"], ids) == [False]
+
+
+def test_a_reworked_variant_the_review_took_stays_though_the_one_that_left_was_rejected() -> None:
+    document, ids = _pair()
+    outcome, answer = _outcome(document, [_finding("BLOCKING", ids), *_real(document, 5)]), _left(document, ids, 0, 1)
+    answer["test_cases"] += [copy.deepcopy(case) for case in document["test_cases"] if case["case_id"] in outcome["rejected"] and case["case_id"] not in ids]
+    final = rework_final(document, outcome, answer, _review(document, "ТРЕБУЕТ ДОРАБОТКИ", _finding("BLOCKING", [ids[0]])))
+    assert ids[1] in final["accepted_after"] and final["rejected"] == [ids[0]] and _groups(final["effective"], ids) == [False]
 
 
 def test_a_reworked_case_takes_no_other_group_and_no_new_one() -> None:
