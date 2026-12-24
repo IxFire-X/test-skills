@@ -17,6 +17,14 @@ def test_the_quickstart_says_any_place_before_the_first_request() -> None:
     assert "в любое место, например в `.tools/`" in text and "запомните путь" in text and text.index(PLACE) < text.index("Выполни ")
 
 
+def test_the_person_is_told_to_begin_every_run_in_a_new_chat() -> None:
+    """№ 172: the windows over the limit of the working model held two or three runs each."""
+    from tools.fixes import NEXT_RUN_ASK
+
+    assert NEXT_RUN_ASK == " Следующий прогон начните в новом чате."
+    assert all("Каждый новый прогон начинайте в новом чате" in _text(name) for name in ("QUICKSTART.md", "HOW-TO-USE.md"))
+
+
 def test_the_first_request_of_the_quickstart_writes_the_cases() -> None:
     first = _text("QUICKSTART.md").split("```text", 1)[1].split("```", 1)[0]
     assert "Напиши тест-кейсы" in first
