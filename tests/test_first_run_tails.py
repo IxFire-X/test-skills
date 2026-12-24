@@ -49,7 +49,7 @@ def test_status_of_an_unwritten_review_gives_the_files_of_the_role(tmp_path: Pat
 def test_a_record_with_no_delete_has_no_cleanup_step_at_all() -> None:
     raw = (PACK / "skills" / "tc-generator" / "modes" / "shared-data.md").read_bytes().replace(b"\r\n", b"\n")
     text = " ".join(raw.decode("utf-8").split())
-    assert "A `GET` is no cleanup." in text and "A record the system can delete but without (a) or (b)" in text and len(raw) <= 1600
+    assert "A `GET` is no cleanup." in text and "A deletable record without (a) or (b)" in text and len(raw) <= 1600
 
 
 @pytest.mark.parametrize("text", ["Добавить todo в список", "src/todo/app.jsx", "Todo-список"])

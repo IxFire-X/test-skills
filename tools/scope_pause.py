@@ -120,7 +120,7 @@ def _owners(token: str, requirements: Sequence[Mapping[str, Any]]) -> list[str]:
 # FOUND_MARKS — met in our own documents (live/**/docs, openspec specs, counted 17.11); COMMON_MARKS — usual words never met there,
 # proven by a test document and by a run at work.  A bare «не задан» is no mark: it is an ordinary checkable statement.
 FOUND_MARKS = (r"неподтвержд[её]нн(?:ое|ые)\s+услови(?:е|я)",r"(?:документаци|контракт|руководств|спецификаци)\w{0,40}\s+не\s+(?:задаёт|задает|описывает|говорит|определяет|называет)",
-               r"\b(?:TBD|TBC|TODO)\b(?!-\d)")
+               r"\b(?:TBD|TBC|(?-i:TODO))\b(?!-\d)")
 COMMON_MARKS = (r"уточнить", r"требует\s+уточнени\w*", r"открыт\w{1,40}\s+вопрос\w*", r"под\s+вопросом")
 _MARK = re.compile("|".join(FOUND_MARKS + COMMON_MARKS), re.IGNORECASE)
 _CUT = re.compile("|".join((r"требует\s+уточнени\w*", r"открыт\w{1,40}\s+вопрос\w*", r"под\s+вопросом", r"\b(?:TBD|TBC)\b(?!-\d)",

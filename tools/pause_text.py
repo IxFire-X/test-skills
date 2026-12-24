@@ -420,7 +420,7 @@ def differences(marker: Mapping[str, Any], documents: Mapping[str, bytes], unrea
 
     for at, (_count, _first, _at, numbers, (pair, *others)) in enumerate(sorted(causes, key=lambda cause: cause[:3])[:CAUSES], 1):
         found = [named(code, here) or ("" if code.startswith(CODES) else one_line(code)) for code in numbers]
-        heading = _cut(shown_words(", ".join(filter(None, found))))
+        heading = _cut(shown_words(", ".join(dict.fromkeys(filter(None, found)))))
         topic, doc, code = (field(pair, key) for key in ("topic", "doc", "code"))
         places = [one_line(place).replace("\\", "/").rsplit("/", 1)[-1] for place in pair["places"][:1]]
         lines += [f"{at}. {heading}: {topic}" if heading else f"{at}. {topic}", f"   по документу: {doc}", f"   по коду: {code}" + (f" ({_cut(shown_words(places[0]))})" if places else "")]
