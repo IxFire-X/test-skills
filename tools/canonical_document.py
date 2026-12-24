@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from itertools import islice
 from types import MappingProxyType
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Collection, Iterable, Mapping, Sequence
 
 from tools.digests import digest_bytes
 from tools.schema_validation import diagnostic as _diagnostic, schema_diagnostics
@@ -357,6 +357,31 @@ def _human_http_alignment(step: dict[str, Any], step_path: tuple[object, ...], d
                     "SEMANTIC_HUMAN_EXPECTATION_LITERAL_MISMATCH",
                     f"response template does not match literal assertion at {_rfc6901_from_tokens(tokens)}",
                 ))
+
+
+def unheld_root_literals(cases: list[dict[str, Any]], written: Collection[str]) -> list[tuple[str, str]]:
+    """``(path, message)`` of each HTTP expectation of the cases *written* whose example body does not hold the literal of a ``contains`` check of the root.
+    For a new answer of the model alone, no rule of ``validate_canonical_document``: a set accepted before is read as it was."""
+    rows: list[tuple[str, str]] = []
+    for case_index, case in enumerate(cases):
+        if case.get("case_id") not in written:
+            continue
+        for step_index, step in enumerate(case["steps"]):
+            if step["manual_only"] or (step["operation"] or {}).get("kind") != "http":
+                continue
+            for index, expectation in enumerate(step["expectations"]):
+                literals = [item["expected"].get("value") for item in expectation["assertions"] if item["actual"]["kind"] == "http_body" and item["actual"]["pointer"] == ""
+                            and item["operator"] == "contains" and item.get("expected", {}).get("kind") == "literal"]
+                response = _trailing_json(expectation["text"])
+                if response is _NO_JSON:
+                    scalar = _scalar_block(expectation["text"])
+                    if scalar is None:  # no body at all is SEMANTIC_HUMAN_EXPECTATION_BODY_MISSING
+                        continue
+                    response = scalar[1]
+                if any(isinstance(literal, str) and literal and not (isinstance(response, str) and literal in response) for literal in literals):
+                    rows.append((_pointer("test_cases", case_index, "steps", step_index, "expectations", index, "text"),
+                                 "the response example must be a string that holds the literal of every contains check of the body root"))
+    return rows
 
 
 _BLOCKER_PATHS = MappingProxyType({

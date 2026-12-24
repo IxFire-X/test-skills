@@ -8,10 +8,10 @@ import re
 from collections import Counter, defaultdict
 from copy import deepcopy
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Collection, Mapping, Sequence
 
 from tools.answer_normalizer import is_imported, lay_out_http_step, quote_case_templates, with_management, with_stand_name
-from tools.canonical_document import canonical_bytes, document_sha256 as _digest, json_type, validate_canonical_document_all
+from tools.canonical_document import canonical_bytes, document_sha256 as _digest, json_type, unheld_root_literals, validate_canonical_document_all
 from tools.carry import batch_row, in_requirement_order, volume_note
 from tools.fixes import delete_field_fix, fix_for
 from tools.requirement_lines import placed
@@ -1033,7 +1033,8 @@ def _namespace_rows(fragment: dict[str, Any]) -> list[tuple[str, str]]:
 
 def validate_fragment(fragment: dict[str, Any], plan: dict[str, Any], header: dict[str, Any], context_receipt: dict[str, Any],
                       prior_fragments: list[dict[str, Any]] | None = None, imported: Mapping[str, Any] | None = None, *, assembled: bool = False,
-                      carried_operations: Sequence[Mapping[str, Any]] | None = None, carried_cases: Sequence[Mapping[str, Any]] | None = None) -> dict[str, Any] | None:
+                      carried_operations: Sequence[Mapping[str, Any]] | None = None, carried_cases: Sequence[Mapping[str, Any]] | None = None,
+                      written: Collection[str] = ()) -> dict[str, Any] | None:
     """Validate a complete or failed fragment against controller-owned bindings (and, from batch 2, the earlier batches).
 
     The bindings (batch_id, namespace, ownership, the header and the context receipt) are refused alone and first; every
@@ -1042,7 +1043,8 @@ def validate_fragment(fragment: dict[str, Any], plan: dict[str, Any], header: di
     CSV at hand — the check of the Key and the links of a tracker (a run with no CSV) is the answer's, not the assembly's.  *carried_operations* — the operations the code
     pastes into the other batches of the plan: an operation of the fragment that is another description of one of them, or the same action under another id, is refused
     here, at its own submit, not at the batch the code answers.  *carried_cases* — the same for the names that are the set's: ``{namespace, test_cases}`` of the other batches the code
-    pastes into — a group of parameters and a ``setup_id`` they hold are refused here too."""
+    pastes into — a group of parameters and a ``setup_id`` they hold are refused here too.  *written* — the case ids of a new answer of the model: their example bodies are judged
+    by ``unheld_root_literals`` too; none for an answer recorded before."""
     batches = _plan_batches(plan)
     if not isinstance(fragment, dict):
         raise _refusal("BATCH_SEMANTIC_CONFLICT", "", "fragment must be an object",
@@ -1190,6 +1192,8 @@ def validate_fragment(fragment: dict[str, Any], plan: dict[str, Any], header: di
         if not (uncovered and row["code"] == "SEMANTIC_UNCOVERED_REQUIREMENT"):
             add("BATCH_SEMANTIC_CONFLICT", row["code"], row["path"],
                 f"canonical pre-review audit failed: {row['code']} at {row['path']} (of this fragment) — {row['message']}")
+    for path, message in unheld_root_literals(fragment["test_cases"], written):
+        add("BATCH_SEMANTIC_CONFLICT", "SEMANTIC_HUMAN_EXPECTATION_LITERAL_MISMATCH", path, message)
     for path, message in _taken_groups(fragment, earlier, carried_cases or ()):
         add("BATCH_SEMANTIC_CONFLICT", "SEMANTIC_PARAM_GROUP_MISMATCH", path, message,
             "дай группе этой пачки своё имя PG-…, которого нет в других пачках (прошлые и `param_groups_elsewhere` файла готовых кейсов): группа живёт в одной пачке")

@@ -191,7 +191,7 @@ FIXES: dict[str, str] = {
     "SEMANTIC_HUMAN_EXPECTATION_FIELD_MISSING": "добавь в JSON-шаблон text ожидания поле, на которое есть утверждение (путь — в message)",
     "SEMANTIC_HUMAN_EXPECTATION_UNEXPECTED_FIELD": "убери из JSON-шаблона text поле, на отсутствие которого есть утверждение not_exists",
     "SEMANTIC_HUMAN_EXPECTATION_PLACEHOLDER": "для утверждения exists в шаблоне text — плейсхолдер вроде <идентификатор>, не придуманное значение",
-    "SEMANTIC_HUMAN_EXPECTATION_LITERAL_MISMATCH": "значение в JSON-шаблоне text должно равняться литералу утверждения equals",
+    "SEMANTIC_HUMAN_EXPECTATION_LITERAL_MISMATCH": "значение в JSON-шаблоне text должно равняться литералу утверждения equals, а при contains на корне тела — быть строкой, в которой он есть",
     "SEMANTIC_HUMAN_BODY_MISSING": "в конец test_data шага допиши полный JSON тела запроса с отступом — по нему идут входы body; тело — валидный JSON: значение-заглушка — строка в кавычках (\"<…>\"), не голое <…>; "
                               "если в message названа позиция (line, column) — блок есть, но не JSON: поправь запятую, скобку или кавычки в этом месте; заглушка — строка в кавычках \"<…>\"",
     "SEMANTIC_HUMAN_BODY_UNBOUND": "каждое листовое поле JSON тела в test_data должно иметь вход location=body с pointer (RFC 6901) "

@@ -685,6 +685,10 @@ def _publish_model_stage_artifact(
         from tools.batch_assembly import fill_fragment_mechanics, normalize_fragment
         from tools.carry import paste_checked  # above the core: the receipt of a carry is its business
 
+        from tools.answer_normalizer import is_imported
+
+        answered_cases = value.get("test_cases") if isinstance(value, dict) else None  # before the paste: what the code carried is read as it was accepted
+        written = [case.get("case_id") for case in (answered_cases if isinstance(answered_cases, list) else []) if isinstance(case, dict) and not is_imported(case)]
         carried = paste_checked(root, attempt_id, state, stage_instance_id.partition(":")[2], value)  # a mixed batch: what the code carried stands in the answer before any check
         value, pasted = carried.value, carried.filled
         value, normalized = normalize_fragment(value)
@@ -801,6 +805,7 @@ def _publish_model_stage_artifact(
                 try:
                     validate_fragment(value, dict(published[0]), dict(published[1]), dict(read_context_selection(root, attempt_id, str(request["input_digests"][1]))),
                                       _accepted_earlier_fragments(project, root, state, attempt_id, published[0], stage_instance_id.split(":", 1)[1]),
+                                      written=() if responses or isinstance(reuse, Mapping) else written,  # a recorded or reused answer is not judged anew
                                       imported=_imported_for_answer(project, root, state, attempt_id, stage_instance_id.split(":", 1)[1], request),
                                       **carried.checks)  # what the code pastes into the other batches: the operations and the cases (their groups, their setups)
                     if isinstance(value, dict) and value.get("status") == "COMPLETE":

@@ -715,6 +715,18 @@ def check_rework_answer(run_root: Path, attempt_id: str, value: Mapping[str, Any
         raise refusal from None
     if imported and (human := _imported_refusal(basis, value, imported)):  # a rejected imported case keeps its human fields byte for byte in the rework too; a new case is free
         raise human
+    from tools.answer_normalizer import is_imported
+    from tools.canonical_document import unheld_root_literals
+    from tools.pilot_state import derive_state, read_model_request
+
+    events = [row for row in derive_state(Path(run_root))["events"] if row.get("attempt_id") == attempt_id and row.get("stage_instance_id") == REWORK_STAGE]
+    asked = [str(row["artifact_digest"]) for row in events if row["event_type"] == "MODEL_REQUESTED"]
+    new = not any(row["event_type"] == "MODEL_RESPONSE_RECEIVED" for row in events) and not (asked and read_model_request(Path(run_root), attempt_id, REWORK_STAGE, asked[0]).get("reuse"))
+    cases = _plain(value)["test_cases"]
+    if new and (unheld := unheld_root_literals(cases, [case["case_id"] for case in cases if not is_imported(case)])):
+        code = "SEMANTIC_HUMAN_EXPECTATION_LITERAL_MISMATCH"
+        rows = [{"path": path, "code": code, "message": message, "fix": REWORK_FIX} for path, message in unheld]
+        raise BatchAssemblyError(code, rows[0]["message"], rows, REWORK_FIX)
     return {"rework": {"cases": len(value["test_cases"]), "set": len(r3["test_cases"])}}
 
 
