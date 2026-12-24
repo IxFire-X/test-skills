@@ -435,7 +435,7 @@ def test_a_value_with_no_name_in_the_message_is_not_repeated_too() -> None:
     value = "Kx9vQ2mLp7" + "Rt4Zs8Wd3Nf6Hb1Yc5"
     [line] = verdict_lines(_payload(_failed(message=f"expected 200 but was 401 for {value}")), [])
 
-    assert value not in line and "expected 200 but was 401" in line
+    assert value not in line and line.startswith("Воспроизведён:")
 
 
 def test_the_closing_of_a_defect_run_says_the_result(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:

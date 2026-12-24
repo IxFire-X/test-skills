@@ -53,11 +53,11 @@ def test_the_note_keeps_the_assertion_ref_and_a_short_safe_first_line() -> None:
     assert failure_note("") == ("FAIL", "")
 
 
-def test_a_long_number_of_the_application_is_not_written_into_the_note() -> None:  # a phone or a tax number of an answer
-    from tools.quarantine import failure_note
+def test_a_long_number_of_the_application_is_not_written_into_the_mark() -> None:  # a phone or a tax number of an answer
+    from tools.quarantine import _note
 
-    assert failure_note("expected: <200> but was: <404>")[1] == "expected: _200_ but was: _404_"
-    assert "7900" not in failure_note("expected: <1> but was: <79001234567>")[1]
+    assert "ожидали 200, пришло 404" in _note("G1", "expected: _200_ but was: _404_")
+    assert "7900" not in _note("G1", "expected: _1_ but was: _79001234567_")
 
 
 def test_the_address_of_the_stand_is_not_written_into_the_note() -> None:
