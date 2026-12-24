@@ -155,9 +155,11 @@ _NOT_KNOWN = r"(?:не\s{1,5}зна(?:ю|ем)|неизвестно)"
 _NO_ANSWER = re.compile(rf"(?:[^\W\d]{{1,30}}[\s—–:-]{{1,5}}){{0,3}}{_NOT_KNOWN}\b", re.IGNORECASE)  # of the first sentence: «не знаю», «срок — пока не знаю»; «30 дней; кто решил — не знаю» is an answer
 _IN_DOUBT = re.compile(rf"\b{_NOT_KNOWN}\s{{0,5}}$", re.IGNORECASE)  # «30 дней, но точно не знаю»: the person says which
 _NEXT = 3  # the answer may stand under its head: so many lines are looked at
+_ASKED = re.compile(r"(?:[^.;!?]|\.(?=\S|\s[а-яёa-z]))*\?(?!\w)")  # the question written again before the answer: «какой срок? 30 дней»
+_MARKUP = {ord(sign): None for sign in "*`|~«»\"'"}  # the signs of a table or an emphasis round the words of an answer
 HEARD, NOT_GIVEN = "heard", "not given"  # how a line of the file of answers reads; any other word is why it was not understood
 NOT_TAKEN = "агент отнёс его к другому требованию"  # the answer is there and says whose it is, the marking did not cite it for that requirement
-NO_WORDS, WHOSE, DOUBT = "после двоеточия ничего нет", "не видно, на какое требование он отвечает", "в нём есть «не знаю», и не видно, ответ это или нет"
+NO_WORDS, WHOSE, DOUBT = "самого ответа в нём нет", "не видно, на какое требование он отвечает", "в нём есть «не знаю», и не видно, ответ это или нет"
 
 
 class _Mark(NamedTuple):
@@ -183,9 +185,18 @@ def _whose(head: re.Match[str] | None, label: str, marks: Collection[_Mark]) -> 
     return next(iter(places)) if len(places) == 1 and (label or head is not None) else None
 
 
+def _spoken(text: str) -> str:
+    """The words of an answer alone: without the signs of a table or an emphasis and without the questions written again before them; empty where nothing else is said."""
+    said = text.translate(_MARKUP)[:300].strip(" \t—–-:_()[]#+>")
+    while asked := _ASKED.match(said):
+        said = said[asked.end():].strip(" \t—–-:_()[]")
+    return said if re.search(r"[^\W_]", said) else ""
+
+
 def _reading(lines: Sequence[str], at: int, marks: Collection[_Mark]) -> tuple[str, str, tuple[str, str] | None]:
     """``(how, the words of the answer, the place of the requirement it is to)`` of the line *at* of the file of answers: the head the code writes, or a number at the start of the line
-    («R05: 30 дней»); the words stand on the line or under it.  The words are told apart from the head: that may hold a «TBD» of the requirement it names."""
+    («R05: 30 дней»); the words stand on the line or under it — under a heading always: its own words name the requirement.  The words are told apart from the head: that may hold
+    a «TBD» of the requirement it names."""
     from tools.pause_text import LABEL_SKIPS, label_of  # the number as the head of an answer writes it; that module takes this one
 
     known = {mark.label for mark in marks} - {""}
@@ -194,19 +205,25 @@ def _reading(lines: Sequence[str], at: int, marks: Collection[_Mark]) -> tuple[s
     if head is None and label_of(line) not in known:  # words with no number: the head may stand above them
         above = next((text for text in reversed(lines[max(0, at - 1 - _NEXT):at - 1]) if text.strip()), "")
         over = _ANSWER.match(above)
-        head = over if over is not None and not re.search(r"\w", over[5]) else None
+        head = over if over is not None and not _spoken(over[5]) else None
     label = (head[1] or "") if head is not None else label_of(line)
     if head is None:
-        label = label if label in known else ""
-        said = (line.lstrip(LABEL_SKIPS).split(None, 1) + [""])[1] if label else line
-    if not re.search(r"\w", said):
-        said = next((text for text in lines[at:at + _NEXT] if text.strip()), "")
-        if said.startswith(("#", "Ответ")) or label_of(said) in known:  # the next answer, no words of this one
-            said = ""
+        rest = lambda text: "" if text.lstrip().startswith("#") else (text.lstrip(LABEL_SKIPS).split(None, 1) + [""])[1]  # noqa: E731 — the words after the number
+        said = rest(line) if label in known else line
+        if label not in known:
+            label = label_of(above) if label_of(above) in known and not _spoken(rest(above)) else ""
+    if not _spoken(said):
+        said = ""
+        for text in lines[at:at + _NEXT]:
+            if text.startswith(("#", "Ответ")) or label_of(text) in known:  # the next answer, no words of this one
+                break
+            if _spoken(text):
+                said = text
+                break
     whose = _whose(head, label, marks)
-    if not re.search(r"\w", said):
+    if not said:
         return NO_WORDS, "", whose
-    sentence = re.split(r"[.;!?]", said.strip(" \t—–-:")[:200], maxsplit=1)[0]
+    sentence = re.split(r"[.;!?]", _spoken(said)[:200], maxsplit=1)[0]
     if (unknown := _NO_ANSWER.match(sentence)) and not re.search(r"\d", sentence[unknown.end():]):
         return NOT_GIVEN, "", whose
     if unknown or _IN_DOUBT.search(sentence):  # «не знаю точно, наверное 30 дней»: a value is named

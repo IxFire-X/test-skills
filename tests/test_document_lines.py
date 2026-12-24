@@ -53,7 +53,13 @@ def test_the_mark_of_an_unset_result_stays_on_its_requirement(mark: str) -> None
                                             ("FR-2: 14 дней.\n", set()), ("- **FR-2** — 14 дней.\n", set()), ("FR-2 (docs/a.md, строка 6): 14 дней.\n", set()),
                                             ("Ответ к FR-2 (docs/a.md, строка 6):\n14 дней.\n", set()), ("Ответ к FR-2 (docs/a.md, строка 6): 14 дней; кто решил — не знаю.\n", set()),
                                             ("FR-3: 14 дней.\n", {"SREQ-0002"}), ("Ответ к FR-2 (docs/a.md, строка 6):\nОтвет к FR-3 (docs/a.md, строка 7): 14 дней.\n", {"SREQ-0002"}),
-                                            ("Ответ к FR-2 (docs/a.md, строка 6): 14 дней, но точно не знаю\n", {"SREQ-0002"})])
+                                            ("Ответ к FR-2 (docs/a.md, строка 6): 14 дней, но точно не знаю\n", {"SREQ-0002"}),
+                                            ("FR-2: какой срок возврата? Не знаю.\n", {"SREQ-0002"}), ("FR-2: какой срок возврата? 14 дней.\n", set()),
+                                            ("FR-2: какой срок возврата?\n14 дней.\n", set()), ("FR-2: какой срок возврата?\n", {"SREQ-0002"}),
+                                            ("Ответ к FR-2 (docs/a.md, строка 6): **не знаю**\n", {"SREQ-0002"}), ("FR-2: _не знаю_\n", {"SREQ-0002"}), ("FR-2: «не знаю»\n", {"SREQ-0002"}),
+                                            ("| FR-2 | не знаю |\n", {"SREQ-0002"}), ("| FR-2 | 14 дней |\n", set()), ("| FR-2 | |\n", {"SREQ-0002"}),
+                                            ("## FR-2 Срок возврата\nне знаю\n", {"SREQ-0002"}), ("## FR-2 Срок возврата\n\n14 дней.\n", set()),
+                                            ("## FR-2 Срок возврата\n## FR-3 Имя\n14 дней.\n", {"SREQ-0002"})])
 def test_an_answer_of_the_file_of_answers_stands_for_the_line_it_answers(answer: str, unset: set[str]) -> None:
     """The document keeps its «TBD», the person answered beside it: the requirement gets its cases.  An answer that is itself unclear,
     one to another requirement and «не знаю» change nothing: the model names the lines, and only the head of the answer says what it answers."""
@@ -131,6 +137,14 @@ def test_the_words_of_an_answer_named_without_its_head_are_of_the_head_above() -
     rows = _rows()
     rows[0] = {**rows[0], "text": "Срок возврата — 14 дней", "provenance": ["docs/a.md:6", "docs/otvety.md:2"]}
     texts = {"docs/a.md": _text(" "), "docs/otvety.md": "Ответ к FR-2 (docs/a.md, строка 6):\n14 дней.\n"}
+    assert scope_pause.unset_marks(rows, texts) == {} == scope_pause.unheard_answers(rows, texts)
+
+
+@pytest.mark.parametrize("head", ["## FR-2 Срок возврата", "FR-2:", "FR-2: какой срок возврата?"])
+def test_the_words_of_an_answer_are_of_the_heading_the_number_or_the_question_above(head: str) -> None:
+    rows = _rows()
+    rows[0] = {**rows[0], "text": "Срок возврата — 14 дней", "provenance": ["docs/a.md:6", "docs/otvety.md:2"]}
+    texts = {"docs/a.md": _text(" "), "docs/otvety.md": f"{head}\n14 дней.\n"}
     assert scope_pause.unset_marks(rows, texts) == {} == scope_pause.unheard_answers(rows, texts)
 
 
