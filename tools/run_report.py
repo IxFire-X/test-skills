@@ -184,7 +184,7 @@ def analyst_questions(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]
             label = {"rewritten": "переписан", "obsolete": "устарел", "manual": "сомнение", "restored": "отклонён ревью, в выгрузку вошёл прежним (как в CSV)"}[row["group"]]
             key, was, now, reason = (_one_line(row[name]) for name in ("key", "was", "now", "reason"))  # one line each, as the notes of the review
             lines += [f"- строка {row['row']}" + (f", Key {key}" if key else "") + f" — {label}: «{was}»"
-                      + (f" → «{now}»" if now else (" (Key нет: Zephyr создаст дубль)" if row["group"] in ("rewritten", "restored") and not key else ""))
+                      + ("; название прежнее, изменились шаги или ожидание" if now == was and now else f" → «{now}»" if now else (" (Key нет: Zephyr создаст дубль)" if row["group"] in ("rewritten", "restored") and not key else ""))
                       + (f"; удалено требование {_one_line(row['removed']['capability'])}/{_one_line(row['removed']['name'])}" if row["removed"] else "")
                       + (f"; {'замечание ревьюера' if row['group'] == 'restored' else 'причина'}: {reason}" if reason else "")]
         kept = [row["row"] for row in ((imported or {}).get("verdicts") or {}).get("unchanged") or []]  # the rows left as they are: numbers only, no text of a case

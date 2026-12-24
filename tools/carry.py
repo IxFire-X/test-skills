@@ -1018,7 +1018,7 @@ def _by_the_template_alone(settings: Mapping[str, Any], earlier: Any) -> bool:
 
 
 def changed_by_the_template(project: Path, source: Mapping[str, Any], changed: Collection[str]) -> bool:
-    """Whether the files *changed* since *source* was scanned are the template of the fields of Zephyr, put there after it, and the one key of ``.skillsrc`` that names it,
+    """Whether the files *changed* since *source* was scanned are the template of the fields of Zephyr, where it was put there after it, and the one key of ``.skillsrc`` that names it,
     nothing else: the cases rest on neither (as ``code_differences`` sets them aside)."""
     from tools.run_journal import frozen_baseline, frozen_inventory  # the journal of the run: loaded where the settings it froze are asked
     from tools.zephyr_template_export import read_template  # as ``_zephyr_template``
@@ -1028,7 +1028,8 @@ def changed_by_the_template(project: Path, source: Mapping[str, Any], changed: C
         path = read_template(project, settings["projection"]["zephyr"]["template"]).path
         held = {row["project_path"]: row["content_digest"] for row in
                 frozen_inventory(Path(project), source["root"], str(frozen_baseline(source["root"], source["attempt"])["inventory_digest"]))["files"]}
-        return (path.casefold().endswith(".csv") and path not in held and set(changed) == {path, ".skillsrc"} and _by_the_template_alone(settings, held.get(".skillsrc")))
+        named = {".skillsrc"} if path in held else {path, ".skillsrc"}  # the file may have lain in the project before that run, as `ready` advises: then the key alone is new, and an edit of the file is one
+        return path.casefold().endswith(".csv") and set(changed) == named and _by_the_template_alone(settings, held.get(".skillsrc"))
     except (AttributeError, KeyError, OSError, TypeError, ValueError):
         return False
 

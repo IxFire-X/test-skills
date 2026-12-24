@@ -214,7 +214,7 @@ def _restored_words(rows: Sequence[Sequence[Any]], stay: str = "остались
     if not rows:
         return ""
     named = ", ".join(f"Key {shown(key)} (строка {number})" if key else f"строка {number}" for key, number in rows)
-    return f" Кейсы из вашего CSV {stay} в файле прежним текстом: {named}."
+    return f" Кейсы из вашего CSV {stay} в файле прежним текстом: {named}. Пакет ваши кейсы не убирает: лишний удалите в самом Zephyr."
 
 
 def _cases(count: int) -> str:

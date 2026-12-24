@@ -219,6 +219,27 @@ def test_the_template_of_zephyr_set_after_the_run_is_no_change_of_the_code(pack:
     assert _ids(root, attempt_id) == ["TC-B1-0001", "TC-B2-0002", "TC-B3-0003"]
 
 
+def test_the_template_that_lay_in_the_project_before_the_run_is_no_change_either(pack: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811 — the fixture
+    """The order `ready` and the guide advise: the file first, the key after the run.  «Дополни набор» said that the document or the code had changed."""
+    def settings(project: Path, **more: object) -> None:
+        given = json.loads((project / ".skillsrc").read_bytes())
+        (project / ".skillsrc").write_bytes((json.dumps({**given, **more}, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+
+    def before(project: Path, window: object) -> None:
+        write(project, window)
+        settings(project)
+        (project / "zephyr").mkdir()
+        (project / "zephyr" / "fields.csv").write_text("Name,АС\nзаглушка,АС-1\n", encoding="utf-8")
+
+    write = flows._skillsrc
+    monkeypatch.setattr(flows, "_skillsrc", before)
+    run = _source(pack, tmp_path)
+    settings(run["project"], projection={"zephyr": {"template": "zephyr/fields.csv"}})
+    assert _scan(pack, run)[0] == 0
+    (run["project"] / "zephyr" / "fields.csv").write_text("Name,АС\nзаглушка,АС-2\n", encoding="utf-8")
+    assert _scan(pack, run)[1]["code"] == "COMPLEMENT_SOURCE_CHANGED"  # an edit of the file is an edit
+
+
 def test_a_set_of_another_version_of_the_package_is_not_said_to_be_edited(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     from tools import run_scan
 

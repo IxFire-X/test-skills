@@ -76,7 +76,11 @@ def parse_zephyr_csv(data: bytes, notes: list[str] | None = None) -> list[dict[s
     except csv.Error as error:  # a field over the csv limit is a refusal, not a traceback
         raise ZephyrCsvError("ZEPHYR_CSV_NOT_CSV", f"CSV не читается: {error}") from None
     header = [cell.strip() for cell in records[0]]
-    unknown = [cell for cell in header if cell not in _HEADERS]
+    blank = {index for index, cell in enumerate(header) if not cell and not any(record[index].strip() for record in records[1:] if index < len(record))}
+    if blank:  # a separator left at the end of a line by a spreadsheet: a column with no name and no value holds nothing to refuse
+        records = [[cell for index, cell in enumerate(record) if index not in blank] for record in records]
+        header = [cell.strip() for cell in records[0]]
+    unknown = [cell or f"без названия (колонка {index})" for index, cell in enumerate(header, start=1) if cell not in _HEADERS]
     if unknown or "Name" not in header or _STEP not in header:
         missing = [name for name in ("Name", _STEP) if name not in header]
         if unknown:

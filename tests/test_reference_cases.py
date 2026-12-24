@@ -3,7 +3,9 @@ compared with the new cases as a review hint (CV_REFERENCE) — never context, g
 from __future__ import annotations
 
 import copy
+import csv
 import hashlib
+import io
 import json
 from pathlib import Path
 
@@ -16,7 +18,7 @@ from tools import pilot_state, run_pipeline, run_report
 from tools.reference_match import reference_label, reference_match
 from tools.review_view import render
 from tools.case_projections import _PROFILE_V4, render_zephyr_csv
-from tools.zephyr_csv import own_v4_marker, parse_zephyr_csv
+from tools.zephyr_csv import ZephyrCsvError, own_v4_marker, parse_zephyr_csv
 
 
 def _example() -> dict:
@@ -134,3 +136,20 @@ def test_scan_reference_in_the_v4_profile_is_refused(tmp_path: Path, monkeypatch
     code, payload = _scan(project, monkeypatch, reference="services/api/docs/v4.csv")
     assert code == 2 and payload["reason"] == "IMPORT_CSV_V4" and "v5" in payload.get("fix", ""), payload
     assert "строка" in payload["detail"] and "первой строке Test Data" in payload["detail"], payload
+
+
+def _with_column(document: dict, value: str) -> bytes:
+    """The export with one more column at the end that has no name: a separator a spreadsheet leaves at the end of a line."""
+    rows = list(csv.reader(io.StringIO(_csv(document).decode("utf-8-sig"), newline="")))
+    out = io.StringIO(newline="")
+    csv.writer(out).writerows([[*row, value if number else ""] for number, row in enumerate(rows)])
+    return out.getvalue().encode("utf-8")
+
+
+def test_an_empty_column_at_the_end_is_nothing_to_refuse() -> None:
+    assert parse_zephyr_csv(_with_column(_example(), "")) == _reference(_example())
+
+
+def test_a_column_with_values_and_no_name_is_named_by_its_place() -> None:
+    with pytest.raises(ZephyrCsvError, match=r"без названия \(колонка \d+\)"):
+        parse_zephyr_csv(_with_column(_example(), "x"))
