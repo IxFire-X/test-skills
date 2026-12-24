@@ -72,6 +72,16 @@ def test_each_place_offers_the_chosen_files_with_the_count_and_the_cases(walked:
         assert "ТК-1" in text and re.search(r"\d+ из \d+ кейсов", text), (kind, state, place, text)
 
 
+def test_a_case_taken_out_by_the_person_is_no_gap_of_the_assembly(walked: tuple) -> None:
+    from tools.assemble_sections import _facts, _uncovered
+    from tools.pilot_state import read_effective_canonical
+
+    _kind, project, root, _said = walked
+    accepted = read_effective_canonical(root, json.loads((root / "report.json").read_bytes())["attempt_id"])["document"]
+    fact = _facts(project, root.name)
+    assert "ТК-1" in fact["chosen"] and fact.get("uncovered") == _uncovered(accepted).get("uncovered"), fact.get("uncovered")
+
+
 @pytest.mark.parametrize("state", STATES)
 def test_the_key_of_the_choice_carries_its_words(walked: tuple, state: str) -> None:
     _kind, _project, _root, said = walked

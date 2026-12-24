@@ -48,3 +48,9 @@ def test_the_csv_of_the_choice_is_the_whole_file_without_the_rows_of_the_taken_o
         expected = expected.replace(_records_of(document, case_id), b"", 1)
     assert data == expected and len(expected) < len(full)
 
+
+def test_the_question_says_that_a_case_of_the_person_stays_as_it_was() -> None:
+    document = grouped(("Anna", "Boris"))
+    first = _variants(document)[0]
+    said = case_selection._asked(_published(Path("project/.pilot-runs/run"), document), {first: "ТК-1"}, {first: None}, [], [(first, {"key": "PC-T1", "row": 2})])
+    assert "Кейсы из вашего CSV останутся в файле прежним текстом: Key PC-T1 (строка 2)." in said, said
