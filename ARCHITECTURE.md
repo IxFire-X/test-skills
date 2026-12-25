@@ -25,19 +25,23 @@
 ## 2. Слои
 Наверху модуля импортируют только тех, кто ниже; вверх — только внутри функции, и у нового такого импорта причина рядом обязательна (у старых причины не записаны, часть из них — фасад `pilot_state`, который снимается в v0.10; их число по модулям держит `tests/test_import_reasons.py` и только уменьшает). Цикл при импорте слоёв журнала
 ловит `tests/test_journal_facade.py` (свежий интерпретатор).
-Направление импортов наверху модуля держит `tests/test_layers.py`: таблица слоёв — в самом тесте (модули, которых ниже нет, поставлены по такой же форме), вверх и вправо по цепочке журнала краснеет; три нынешних нарушения (`run_journal`, `model_records`, `model_steps` → `project_inventory`) записаны в `KNOWN`, список только убывает. Не видны тесту импорт в теле класса или цикла и через `importlib`; импорт под `if TYPE_CHECKING:` не считается.
+Направление импортов наверху модуля держит `tests/test_layers.py`: таблица слоёв — в самом тесте (модули, которых ниже нет, поставлены по такой же форме), вверх и вправо по цепочке журнала краснеет; нынешних нарушений нет. Не видны тесту импорт в теле класса или цикла и через `importlib`; импорт под `if TYPE_CHECKING:` не считается.
 ```
 команды        api (prepare/submit)  run_pipeline (scan → run_scan; status, finish → run_facts; report → run_report)  scan_plan (план scan: что остановит прогон, до первой записи)  ready  doctor
 шаги агента    stage_steps → stages (следующий шаг по фактам), next_step (что дальше — в ответе), scope_pause, step_size (бюджет входа)
                requirements_file
 предметные     canonical_document  answer_normalizer  batch_assembly  carry  orchestrate_test_case_revision  revision_selection  review_view  review_canaries
-               case_projections  publish_test_case_bundle  cases_import  requirement_lines  build_context  project_inventory
-               existing_tests  collection_postman  collection_file …
-журнал прогона run_store < run_journal < run_receipts < review_ledger < pilot_state (фасад) < model_records < effective_canonical
-  (ядро)       < run_closure < model_inputs < model_steps < execution_journal (только автотесты)
-основа         confined_output  output_guard  schema_validation → schema_engine  digests  clock  run_lock  json_cli  fixes  command_text  secret_rules
+               case_projections  publish_test_case_bundle  cases_import  requirement_lines  build_context  existing_tests  collection_postman  collection_file …
+               шаги модели: model_records  effective_canonical  run_closure  model_inputs  model_steps  execution_journal (только автотесты)
+журнал прогона project_inventory < run_store < run_journal < run_receipts < review_ledger < pilot_state (фасад)
+основа         confined_output  output_guard  schema_validation → schema_engine  digests  clock  run_lock  json_cli  fixes  command_text  secret_rules …
 автотесты      exec_*, run_tests, generated_delta, … — ядро берёт их только через execution_gate (закрытые списки)
 ```
+Два нижних слоя держатся строже: здесь считается любой импорт, и внутри функции тоже (`tests/test_layers.py`).
+1. **Основа ни от кого не зависит.** Это общие инструменты: запись файла, проверка пути, хеши, тексты отказов. Их можно читать, проверять и менять, не зная, как устроен прогон. Пока остались связи, названные в `BASE_LEFT`; список только убывает.
+2. **Журнал прогона не знает, что в нём лежит.** Он хранит события и запечатанные файлы и умеет сказать, целы ли они, а что такое кейс, ревью или команда, решают слои выше. Поэтому новый вид кейса или новая команда не трогает журнал. Пока остались связи, названные в `JOURNAL_LEFT`.
+
+У второго правила два исключения (`JOURNAL_KEPT`): фасад `pilot_state` отдаёт имена модулей, которые стоят выше, и уйдёт вместе со старыми именами; `run_receipts` в момент проверки спрашивает модуль, которому принадлежит вид квитанции, — если бы владельца забыли загрузить, исправная квитанция оказалась бы негодной.
 
 ## 3. Правила, на которые опирается код
 - **Процессов пакет не запускает.** Сборку и тесты проекта запускает человек: `materialize` печатает команду, `ingest` читает
