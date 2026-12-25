@@ -25,7 +25,7 @@ TOKEN, VALUE = "gh" + "p_" + "A1b2C3d4E5f6G7h8J9k0L1m2", "Qw" + "erty" + "-9137x
 ROOT = Path(__file__).resolve().parent.parent
 OWNERS = {"hide_text", "quoted_line_rule", "hide_passwords"}
 SCOPE = ("cases_import zephyr_csv doc_sections requirements_file zephyr_template_export cases_scope openspec_scope style_samples "
-         "reference_match requirement_lines").split()
+         "reference_match requirement_lines command_text").split()
 RENDERS = {"case_projections"}  # renders the accepted document: an f-string there is the document itself; a message about an input is what it raises
 B, S, R, T = "test_secret_bypasses::", "test_secret_replace_third::", "test_cases_import::", "test_message_registry::"
 Q = "test_c10_quoted::"
@@ -106,8 +106,11 @@ ROWS = (
      "the id of a module and the name of its one folder of code, both through shown_word", 3),
     ("closed", "scan_plan:_build_tool_row", "shown_word", ("test_first_run_questions::test_the_row_of_two_build_files_does_not_print_an_id_that_is_a_secret",),
      "the id of a module and the name of a build file of the project, both through shown_word; the names of the tools are a closed list", 5),
-    ("closed", "run_scan:_skillsrc_defaults,command_token", "shown_word", (Q + "test_the_framework_taken_by_default_does_not_print_the_id_or_the_framework", Q + "test_a_value_no_shell_takes_is_not_said_back_when_it_is_a_secret", Q + "test_a_value_no_shell_takes_is_said_as_it_was"),
-     "the id and the framework of .skillsrc; the value no shell takes (a path, a heading of --docs), judged whole and then cut", 5),
+    ("closed", "run_scan:_skillsrc_defaults", "shown_word", (Q + "test_the_framework_taken_by_default_does_not_print_the_id_or_the_framework",),
+     "the id and the framework of .skillsrc", 3),
+    ("closed", "command_text:command_token", "shown_word", (Q + "test_a_value_no_shell_takes_is_not_said_back_when_it_is_a_secret", Q + "test_a_value_no_shell_takes_is_said_as_it_was"),
+     "the value no shell takes (a path, a heading of --docs), judged whole and then cut", 2),
+    ("id", "command_text:printed,abort_command", "", (), "a path, a run id or the name of a stage, said back in the command a person or the agent runs, once ``command_token`` took it", 4),
     ("closed", "scan_plan:_docs_form,section_rows", "quoted_line_rule", ("test_c10_round2::test_a_defining_heading_with_a_value_like_a_password_is_named_by_its_line_and_never_shown", "test_c10_round2::test_a_named_heading_with_a_value_like_a_password_is_not_put_in_the_form_of_the_advice", T + "test_a_document_with_a_token_is_refused_by_its_name_alone",
                                                                   "test_c10_step2_tails::test_a_neighbour_with_a_title_that_reads_as_a_secret_is_never_said", "test_c10_step2_tails::test_a_chapter_that_reads_as_a_secret_is_not_named_beside_its_subsection"),
      "a heading left out and a heading named are said where the rules read them (by its line, or not in the form of the advice); the rest: the path (debt: file names), the line numbers; the chapter a subsection lies in, said unless it reads as a secret", 11),
@@ -127,8 +130,8 @@ ROWS = (
     ("id", "scan_plan:foreign_stack_rows", "", (), "the names of the stacks and their signs: closed words of the catalogue, no name of a file of the project", 3),
     ("pattern", "scan_plan:module_by_path", "", (), "the folder of a module and --target joined into a path to look at, no message", 2),
     ("carrier", "scan_plan:verdict", "", (), "the detail and the fix of a stop are judged where the stop is raised", 3),
-    ("id", "run_scan:project_not_found,printed,_next_command,_local_input,_missing_path_fix,_archived,_input_files,expand_docs,_read_docs,_context_scope_ids,_scan_execution_baseline,_run_in_progress,_scan_command,_scan_payload,outside_task_problems,cases_csv_stop,left_out_documents,_exclusion_note", "", (),
-     "a path or an option the person typed (--project, --docs, --target, --cases, --reference), a path of the project, a run id: said back in the command a person runs (debt: file names); counts, rule ids, the names of the large files a run of cases left out; the run id of a complement, the documents and the number of the cases of a check, the folder of the OpenSpec change it is asked of, the path of --defect", 76),
+    ("id", "run_scan:project_not_found,_next_command,_local_input,_missing_path_fix,_archived,_input_files,expand_docs,_read_docs,_context_scope_ids,_scan_execution_baseline,_run_in_progress,_scan_command,_scan_payload,outside_task_problems,cases_csv_stop,left_out_documents,_exclusion_note", "", (),
+     "a path or an option the person typed (--project, --docs, --target, --cases, --reference), a path of the project, a run id: said back in the command a person runs (debt: file names); counts, rule ids, the names of the large files a run of cases left out; the run id of a complement, the documents and the number of the cases of a check, the folder of the OpenSpec change it is asked of, the path of --defect", 75),
     ("id", "run_scan:refuse_long_root", "", (), "the length of the path of the project and the most there is room for: two numbers, never the path", 4),
     ("id", "run_scan:_durable_status,_section_entry,_init_skillsrc_run,_open_run_of,_scan_cut,_name_fix", "", (), "a count, a run id, a number of lines, a closed word of the rule of a file name, a folder of the closed list SECRET_DIRS", 11),
     ("id", "scan_plan:check_openspec_base,_docs_id,_doc_rows,_each_document,early_document_verdicts,check_scan,check_context,left_out_words", "", (), "paths of --docs, names of OpenSpec folders (debt: file names), rule ids, counts, sizes, the closed list of suffixes", 32),

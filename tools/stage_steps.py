@@ -14,8 +14,9 @@ from typing import Any, Callable, Mapping
 
 from tools import batch_assembly, carry, cases_import, check_run, complement, confined_output, context_marker_parts, output_guard, pilot_state, run_journal, scope_pause, step_size
 from tools import stand as stand_rules
+from tools.command_text import abort_command
 from tools.context_marker_merge import with_requirements
-from tools.fixes import CLOSE_RUN_FIX, fix_for, WINDOW_ABANDON, WINDOW_ABORT, refused_answer, reviewer_stage, abort_command, spent_abandon, spent_abort
+from tools.fixes import CLOSE_RUN_FIX, fix_for, WINDOW_ABANDON, WINDOW_ABORT, refused_answer, reviewer_stage, spent_abandon, spent_abort
 from tools.json_cli import error_fields, last_answer_refusal, spent_stages
 from tools.marker_notes import unread_questions
 from tools.model_inputs import ModelReuseMismatch, context_receipts, quote_sources

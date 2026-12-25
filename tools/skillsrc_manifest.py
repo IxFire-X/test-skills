@@ -318,7 +318,7 @@ def _fix_text(cause: str, project: Path | None) -> str:
     """Every refusal of a foreign ``.skillsrc`` says what is wrong (the key or the line) and how to get a valid one."""
     import sys
 
-    from tools.run_pipeline import HostStop, printed
+    from tools.command_text import HostStop, printed
 
     try:
         python, where = printed(sys.executable), (printed(project) if project is not None else "<проект>")

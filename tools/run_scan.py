@@ -1,7 +1,7 @@
 """What ``scan`` computes (v0.8, C2): the inputs and documents of the request, the choice of the run, its context and baseline, and
 from the facts of a run its ``state`` and ``next`` (``_durable_status``, for scan and status).  Nothing here prints or decides an exit
-code: the command ``scan`` is ``run_pipeline``.  ``HostStop`` and the printing of a value into a command for a human live here, the
-lowest module of the commands."""
+code: the command ``scan`` is ``run_pipeline``.  ``HostStop`` and the printing of a value into a command for a human live in
+``command_text``, below the modules that print one."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from tools.doc_sections import ANSWERS_NAME, SECTION_JOIN, headings, is_answers_
 from tools.digests import digest_bytes as _digest_bytes, json_digest
 from tools.drift_scan import scanner_digest
 from tools.existing_tests import own_tests
-from tools.fixes import fix_for
+from tools.command_text import HostStop, command_token, printed, printed_or
 from tools.carry import own_tests_from
 from tools.change_check import START
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT, profile_word
@@ -58,53 +58,6 @@ _SCAN_CONTEXT_BYTE_BUDGET = 256 * 1024  # default of .skillsrc limits.context_ba
 def project_not_found(project: Path) -> "HostStop | None":
     """``PROJECT_NOT_FOUND`` when ``--project`` is no folder — said first, before any reader of the request names a file of the project."""
     return None if Path(project).is_dir() else HostStop("PROJECT_NOT_FOUND", f"проект не найден: {project} — такой папки нет")
-
-
-class HostStop(RuntimeError):
-    rule = ""  # the rule of secrets that left a file out, when the refusal is of one: a field of the answer, not of its words
-
-    def __init__(self, code: str, message: str = "", fix: str | None = None, cause: str = ""):
-        super().__init__(message or code)
-        self.code, self.cause = code, cause  # cause: the key of its row in ``fixes.OPENSPEC_REASONS``, where the code has several causes
-        self.fix = fix or fix_for(code, cause)  # the table has a way out for the codes without a fix at their raise site (for the cause, when it is named)
-
-
-# the text a human pastes into cmd.exe, PowerShell or sh.  One form for the three: a plain token as it is; a token with a space, a bracket
-# or a backslash in double quotes (the same in all three); any other token is not printed.  What quotes cannot hold: ``"`` closes them, ``%``
-# and ``!`` are expanded by cmd.exe inside them, ``^`` escapes there, ``$`` and the back quote are expanded by sh and PowerShell inside them, and
-# ``& | < > ; ' *`` and the line breaks are not worth the doubt for a path; a backslash at the end of a token escapes the closing quote.  The
-# dashes, « », № and ``?`` of a Russian heading are plain text inside double quotes to all three (“ ” „ ‘ ’ are quotes to PowerShell).
-_BARE_TOKEN = re.compile(r"[A-Za-z0-9_./:=,#+\-]+")
-_QUOTABLE_MARKS = " _./:=,#@+-\\()[]{}~—–«»№?"
-
-
-def command_token(token: str) -> str:
-    """The token as it is printed - plain, or in double quotes - or ``HostStop COMMAND_NOT_PRINTABLE`` naming what cannot be printed."""
-    if _BARE_TOKEN.fullmatch(token):
-        return token
-    if all(char.isalnum() or char in _QUOTABLE_MARKS for char in token) and not token.endswith("\\") and "\\\\" not in token:
-        return '"' + token + '"'
-    bad = sorted({char for char in token if not (char.isalnum() or char in _QUOTABLE_MARKS)} | ({"\\"} if token.endswith("\\") or "\\\\" in token else set()))
-    shown = " ".join(repr(char)[1:-1] if not char.isprintable() else char for char in bad)
-    raise HostStop("COMMAND_NOT_PRINTABLE", f"в команде для человека есть символ(ы) {shown}: cmd.exe, PowerShell или sh прочтут их как подстановку, экранирование или кавычку "
-                   f"(в «{shown_word(token, 'значение для команды')[:80]}»)",
-                   f"переименуйте или переместите проект (или интерпретатор, модуль, документ) в каталог, в имени которого нет {shown}, и начните прогон заново "
-                   "(scan --new-run): путь входит в напечатанную команду; для --docs файл#Раздел — раздел без этих символов в заголовке "
-                   "или документ целиком")
-
-
-def printed(value: object) -> str:
-    """A value the code puts into a command the agent runs as it is: in double quotes, once ``command_token`` said it prints."""
-    command_token(str(value))
-    return '"' + str(value) + '"'
-
-
-def printed_or(value: object, template: str) -> str:
-    """``command_token`` for a value in a text that is only advice: the template when no shell takes the value as it is (the advice is not worth a refusal)."""
-    try:
-        return command_token(str(value))
-    except HostStop:
-        return template
 
 
 def _slug(target: str | None, docs: list[str] | None) -> str:

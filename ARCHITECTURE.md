@@ -35,7 +35,7 @@
                existing_tests  collection_postman  collection_file …
 журнал прогона run_store < run_journal < run_receipts < review_ledger < pilot_state (фасад) < model_records < effective_canonical
   (ядро)       < run_closure < model_inputs < model_steps < execution_journal (только автотесты)
-основа         confined_output  output_guard  schema_validation → schema_engine  digests  clock  run_lock  json_cli  fixes  secret_rules
+основа         confined_output  output_guard  schema_validation → schema_engine  digests  clock  run_lock  json_cli  fixes  command_text  secret_rules
 автотесты      exec_*, run_tests, generated_delta, … — ядро берёт их только через execution_gate (закрытые списки)
 ```
 
@@ -88,6 +88,7 @@
 | `doctor` | обе | целостность копии пакета: файлы, SHA-256, концы строк |
 | `json_cli` | обе | общий argparse для JSON-команд, один вывод ответа |
 | `fixes` | обе | одна таблица `код отказа → что сделать` |
+| `command_text` | обе | текст команды для человека и агента (`printed`, `command_token`) и отказ `HostStop` |
 | **журнал прогона (ядро), снизу вверх** | | |
 | `run_lock` | обе | блокировка ОС на прогон и типовые отказы журнала |
 | `run_store` | обе | файлы прогона: канонические байты, печать, строгий разбор, схемы, корень, публикация и чтение |
@@ -163,7 +164,7 @@
 | `pult_page` | обе | страница приёмки: один HTML без сети из шаблона `pult_page.html` |
 | `report_canon` | обе | «Канон в числах» отчёта прогона: размеры канонического документа и их строки |
 | **основа** | | |
-| `names` | обе | лист: имена профилей исполнения и вердиктов ревью, одно место написания строки |
+| `names` | обе | лист: имена профилей исполнения и вердиктов ревью, причины остановки охвата, одно место написания строки |
 | `confined_output` | обе | атомарная запись байтов только в `docs/to_do` проекта; `is_reparse` — ссылка или reparse-точка для читающих |
 | `output_guard` | обе | пути, которые называет агент: публикуемая папка и входные файлы |
 | `schema_engine` | обе | валидатор JSON Schema 2020-12 на stdlib |

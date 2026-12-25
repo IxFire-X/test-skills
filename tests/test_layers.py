@@ -26,7 +26,7 @@ SUBJECT = ("canonical_document", "answer_normalizer", "batch_assembly", "carry",
            "zephyr_csv", "case_selection", "selection_line", "collection_postman", "collection_file", "check_page", "case_audit", "complement")
 JOURNAL = ("run_store", "run_journal", "run_receipts", "review_ledger", "pilot_state", "model_records", "effective_canonical", "run_closure",
            "model_inputs", "model_steps", "execution_journal")  # a module takes only the ones to its left
-BASE = ("confined_output", "output_guard", "schema_validation", "schema_engine", "digests", "clock", "run_lock", "json_cli", "fixes", "secret_rules",
+BASE = ("confined_output", "output_guard", "schema_validation", "schema_engine", "digests", "clock", "run_lock", "json_cli", "fixes", "command_text", "secret_rules",
         # not named by § 2: the helpers the journal and the base take
         "call_trace", "doc_sections", "java_text", "module_ids", "names", "openspec_headings", "openspec_scope", "reuse_evidence", "scan_rules", "skillsrc_manifest",
         "stack_catalog", "validate_artifact", "execution_gate", "pack_registry")

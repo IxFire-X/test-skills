@@ -36,7 +36,6 @@ KNOWN = {
     "execution_journal.py": 1,
     "existing_tests.py": 16,
     "finalize_attempt.py": 3,
-    "fixes.py": 2,
     "generated_delta.py": 20,
     "init_skillsrc.py": 10,
     "json_cli.py": 7,
