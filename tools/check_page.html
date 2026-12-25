@@ -6,20 +6,24 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <title>Камертон — проверка набора</title>
 <style>/*STYLE*/
-.hero{padding-bottom:26px}
-#list{max-width:1100px;margin:0 auto;padding:10px var(--side) 40px}
-#list section{margin-top:28px}
-#list h2{font:600 clamp(20px,1.65vw,28px)/1.2 var(--num);margin:0 0 10px;border-bottom:1px solid var(--hair);padding-bottom:6px}
-#list ul,#list ol{margin:0;padding-left:1.4em}
-#list summary{cursor:pointer;margin:7px 0}
-#list .mark{display:inline-block;margin-right:.6em;color:var(--mute)}
-#list .doubt{display:block;color:var(--mute)}
-#list .quote{display:block;margin:.15em 0;padding-left:.8em;border-left:2px solid var(--hair)}
+/* тёмный фон сцены на приёмке даёт арфа, здесь её нет: его несёт сама шапка */
+.hero{background:var(--night);padding-bottom:34px;pointer-events:auto}
+.lead{display:block}
+#list{max-width:1180px;padding:10px var(--side) 40px}
+#list section{margin-top:44px}
+#list h2{font:var(--hw) clamp(26px,2.4vw,34px)/1.15 var(--h);letter-spacing:var(--hls);font-variant-numeric:lining-nums;margin:0 0 14px;border-bottom:1px solid var(--hair);padding-bottom:12px}
+#list ul,#list ol{margin:0;padding-left:1.7em}
+#list li::marker{color:var(--mute);font-variant-numeric:tabular-nums}
+#list summary{cursor:pointer;margin:7px 0;color:var(--act)}
+#list .mark{margin-right:.6em;color:var(--mute)}
+#list .doubt{display:block;color:var(--mute);font-size:15px}
+#list .quote{display:block;margin:.15em 0;padding-left:.8em;border-left:2px solid var(--strp)}
 #list .as-is{white-space:pre-wrap}
-#list li,#list p{margin:7px 0;max-width:80ch;overflow-wrap:anywhere}
-.lead{grid-template-columns:minmax(0,1fr)}
-.note{background:var(--loud);color:var(--ink);border-radius:8px;padding:10px 14px}
-@media print{.hero{background:#fff;color:#000}}
+#list li,#list p{margin:10px 0;max-width:80ch;overflow-wrap:anywhere}
+.lead p{max-width:60em;overflow-wrap:anywhere}
+.lead .note{width:fit-content;background:var(--loud);color:var(--onloud);border-radius:var(--pl);padding:12px 20px 13px}
+/* правило печати приёмки прячет всё, кроме её протокола; у этой страницы протокола нет, она печатается сама */
+@media print{body>.hero,body>main{display:block!important}.hero{background:#fff;padding:0}.hero *,h1{color:#000!important}.lead .note{border:1.5pt solid #000;background:#fff}#list{padding:0;max-width:none}#list section{margin-top:8mm}#list h2{break-after:avoid}#list li{break-inside:avoid}#list details::details-content{content-visibility:visible}}
 </style>
 </head>
 <body>

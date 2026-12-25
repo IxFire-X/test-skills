@@ -20,7 +20,9 @@ const js = html.slice(html.lastIndexOf("<script>") + 8, html.lastIndexOf("</scri
 const any = () => new Proxy(function () {}, {get: (o, k) => k === Symbol.toPrimitive ? () => 0 : k === "textContent" ? data : k === Symbol.iterator ? function* () {} : k === "length" ? 0 : any(),
   apply: () => any(), construct: () => any(), set: () => true, has: () => true});
 const no = () => {}, store = () => ({getItem: () => null, setItem: no});
-const screen = {document: any(), window: any(), location: {hash: process.argv[3] || "", reload: no}, history: {}, localStorage: store(), sessionStorage: store(), innerWidth: 1440, innerHeight: 1000,
+// the walk over the words of the header, which the strings are hung under, ends at once: any() would never end it
+const page = new Proxy(any(), {get: (o, k) => k === "createTreeWalker" ? () => ({nextNode: () => null}) : o[k]});
+const screen = {document: page, NodeFilter: {SHOW_TEXT: 4}, window: any(), location: {hash: process.argv[3] || "", reload: no}, history: {}, localStorage: store(), sessionStorage: store(), innerWidth: 1440, innerHeight: 1000,
   devicePixelRatio: 1, scrollY: 0, matchMedia: () => any(), addEventListener: no, removeEventListener: no, requestAnimationFrame: no, cancelAnimationFrame: no, setTimeout: no, clearTimeout: no,
   getComputedStyle: () => any(), ResizeObserver: any(), IntersectionObserver: any(), MutationObserver: any(), navigator: any(), performance: {now: () => 0}, scrollTo: no, Node: any(), CSS: any()};
 process.stdout.write(String(new Function(...Object.keys(screen), js + "\n" + process.argv[4])(...Object.values(screen))));

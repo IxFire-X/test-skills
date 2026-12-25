@@ -64,6 +64,13 @@ def test_the_page_has_the_styles_of_the_acceptance_page() -> None:
     assert _style(_page(_answer()).decode("utf-8")).startswith(shared)
 
 
+def test_the_page_carries_the_dark_ground_and_the_print_the_shared_style_leaves_to_the_acceptance() -> None:
+    """The acceptance page paints its ground by the harp and prints only its ``#paper``: this page has neither, so light words stood on white and the print was empty."""
+    page = _style(_page(_answer()).decode("utf-8"))
+    own = page[len(_style((TOOLS / "pult_page.html").read_text(encoding="utf-8"))):]
+    assert ".hero{background:var(--night)" in own and "@media print{body>.hero,body>main{display:block!important}" in own
+
+
 def test_the_report_of_a_check_of_cases_leads_to_its_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     root = _closed(tmp_path, monkeypatch, capsys)
     code, told = _command(capsys, "report", root)
