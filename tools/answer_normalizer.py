@@ -10,7 +10,7 @@ import re
 from http import HTTPStatus
 from typing import Any, Mapping, Sequence
 
-from tools.canonical_document import http_result_problem, human_placeholder, json_blocks, json_closer, line_opening_bracket, rfc6901_tokens, scalar_block, trailing_block
+from tools.canonical_document import http_reasons, http_result_problem, human_placeholder, json_blocks, json_closer, line_opening_bracket, rfc6901_tokens, scalar_block, trailing_block
 from tools.context_marker_merge import SEPARATOR
 
 BODY_PLACEHOLDER = "<значение присутствующего поля>"
@@ -187,8 +187,8 @@ def _with_dynamic_placeholders(text: str, inputs: Sequence[Any]) -> str:
 
 
 def _with_status_line(text: str, assertions: Sequence[Any]) -> str:
-    """The text of an expectation with the status line the check asks for: a blank line before ``HTTP <code> <reason>`` and the exact reason; a missing line
-    is appended after the prose only where the expectation checks the status exactly once.  Another code in the text, or words of the model on the status
+    """The text of an expectation with the status line the check asks for: a blank line before ``HTTP <code> <reason>`` and the exact reason, of a status with
+    two names the one the model wrote; a missing line is appended after the prose only where the expectation checks the status exactly once.  Another code in the text, or words of the model on the status
     line, leave the text for the refusal."""
     codes = [item["expected"]["value"] for item in assertions
              if isinstance(item, Mapping) and isinstance(item.get("actual"), Mapping) and item["actual"].get("kind") == "http_status" and item.get("operator") == "equals"
@@ -196,20 +196,22 @@ def _with_status_line(text: str, assertions: Sequence[Any]) -> str:
     if len(set(codes)) != 1 or http_result_problem(text, codes) is None:
         return text
     code = codes[0]
-    reason = HTTPStatus(code).phrase if code in HTTPStatus._value2member_map_ else None
+    reasons = http_reasons(code)
     lines = list(_STATUS_LINE.finditer(text))
     if len(lines) == 1:
         line = lines[0]
         tail = line[2].strip().rstrip(".")
-        if reason:  # the code writes the reason where the line has it in another case or not at all: any other words there are the model's text
-            mendable = tail.lower() in ("", reason.lower())
+        if reasons:  # the code writes the reason where the line has it in another case or not at all: any other words there are the model's text
+            reason = next((name for name in reasons if tail.lower() in ("", name.lower())), None)
+            mendable = reason is not None
         else:  # a status with no known reason keeps the words of the line, so they have to read as one
-            mendable = bool(tail) and _REASON.fullmatch(tail) is not None and tail.lower() not in {status.phrase.lower() for status in HTTPStatus}
+            reason = tail
+            mendable = bool(tail) and _REASON.fullmatch(tail) is not None and tail.lower() not in {name.lower() for status in HTTPStatus for name in http_reasons(status)}
         if int(line[1]) != code or not mendable:
             return text
         prose, rest = text[:line.start()].rstrip(), text[line.end():]
-        mended = f"{prose}\n\nHTTP {code} {reason or tail}{rest}"
-    elif not lines and len(codes) == 1 and reason:
+        mended = f"{prose}\n\nHTTP {code} {reason}{rest}"
+    elif not lines and len(codes) == 1 and reasons:
         first = next(iter(json_blocks(text)), None) or scalar_block(text)
         cut = len(text)
         if first is not None:
@@ -218,7 +220,7 @@ def _with_status_line(text: str, assertions: Sequence[Any]) -> str:
         prose, rest = text[:cut].rstrip(), text[cut:].strip("\n")
         if any(int(number) != code for number in _STATUS_NUMBER.findall(prose)):
             return text
-        mended = f"{prose}\n\nHTTP {code} {reason}" + (f"\n\n{rest}" if rest else "")
+        mended = f"{prose}\n\nHTTP {code} {reasons[0]}" + (f"\n\n{rest}" if rest else "")
     else:
         return text
     return mended if prose and http_result_problem(mended, codes) is None else text

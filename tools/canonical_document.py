@@ -215,12 +215,28 @@ def _rfc6901_from_tokens(tokens: tuple[str, ...]) -> str:
     return "".join("/" + token.replace("~", "~0").replace("/", "~1") for token in tokens)
 
 
+# RFC 9110 renamed four statuses, and ``HTTPStatus`` took the new names in Python 3.13: every name of them is right on any version.
+# The first is the one the code writes itself.
+_RENAMED_REASONS = {
+    413: ("Request Entity Too Large", "Content Too Large", "Payload Too Large"),
+    414: ("Request-URI Too Long", "URI Too Long"),
+    416: ("Requested Range Not Satisfiable", "Range Not Satisfiable"),
+    422: ("Unprocessable Entity", "Unprocessable Content"),
+}
+
+
+def http_reasons(code: int) -> tuple[str, ...]:
+    """The right names of the status *code*, the one the code writes itself first; empty for a status the code does not know."""
+    return _RENAMED_REASONS.get(code) or ((HTTPStatus(code).phrase,) if code in HTTPStatus._value2member_map_ else ())
+
+
 def _http_result_problem(text: str, statuses: list[Any]) -> str | None:
     """Why the text of an expectation whose status is checked does not read «system result, a blank line, HTTP <code> <reason>»; None when it does."""
     status = _HTTP_RESULT.match(text)
     if status is None or not status[1].strip() or any(status[2] != str(value) for value in statuses):
         return "describe the observable system result, then a blank line and the confirmed HTTP status/reason"
-    if int(status[2]) in HTTPStatus._value2member_map_ and status[3].strip() != HTTPStatus(int(status[2])).phrase:
+    reasons = http_reasons(int(status[2]))
+    if reasons and status[3].strip() not in reasons:
         return "HTTP reason must match the confirmed status"
     return None
 

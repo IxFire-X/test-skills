@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from copy import deepcopy
+from http import HTTPStatus
 from pathlib import Path
 
 import pytest
@@ -78,6 +79,51 @@ def test_a_status_line_the_code_cannot_mend_stays_as_written(written: str) -> No
     document, summary = _laid(_step("/owners", text=written))
     assert _text(document) == written and not any(name.startswith("http_status_line") for name in summary)
     assert "SEMANTIC_HUMAN_HTTP_RESULT_FORMAT" in _codes(document)
+
+
+# the codes RFC 9110 gave a new name: the name of Python 3.11 first — the one the package writes itself — then the others
+_RENAMED = {413: ("Request Entity Too Large", "Content Too Large", "Payload Too Large"), 414: ("Request-URI Too Long", "URI Too Long"),
+            416: ("Requested Range Not Satisfiable", "Range Not Satisfiable"), 422: ("Unprocessable Entity", "Unprocessable Content")}
+_NAMES = [(code, name) for code, names in _RENAMED.items() for name in names]
+
+
+def _status_step(code: int, text: str) -> dict:
+    step = _step("/owners", text=text)
+    step["expectations"][0]["assertions"][0]["expected"] = {"kind": "literal", "value": code}
+    return step
+
+
+@pytest.fixture(params=[0, 1], ids=["old names", "new names"])
+def table_of_python(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """``HTTPStatus`` with the names of Python 3.11, then with those of 3.13."""
+    for code, names in _RENAMED.items():
+        monkeypatch.setattr(HTTPStatus(code), "phrase", names[request.param])
+
+
+@pytest.mark.parametrize(("code", "name"), _NAMES)
+def test_each_name_of_a_renamed_status_is_accepted_and_kept(table_of_python: None, code: int, name: str) -> None:
+    document, summary = _laid(_status_step(code, f"Отказ.\n\nHTTP {code} {name}"))
+    assert _text(document) == f"Отказ.\n\nHTTP {code} {name}" and _codes(document) == [] and not any(row.startswith("http_status_line") for row in summary)
+
+
+@pytest.mark.parametrize(("code", "name"), _NAMES)
+def test_a_mended_line_keeps_the_name_the_model_chose(table_of_python: None, code: int, name: str) -> None:
+    document, _summary = _laid(_status_step(code, f"Отказ.\nHTTP {code} {name.lower()}."))
+    assert _text(document) == f"Отказ.\n\nHTTP {code} {name}" and _codes(document) == []
+
+
+@pytest.mark.parametrize("written", ["Отказ.", "Отказ.\n\nHTTP {}"])
+@pytest.mark.parametrize("code", _RENAMED)
+def test_the_name_the_code_writes_itself_is_one_on_every_python(table_of_python: None, code: int, written: str) -> None:
+    document, _summary = _laid(_status_step(code, written.format(code)))
+    assert _text(document) == f"Отказ.\n\nHTTP {code} {_RENAMED[code][0]}" and _codes(document) == []
+
+
+@pytest.mark.parametrize(("code", "name"), [(422, "Not Found"), (422, "Content Too Large"), (404, "Unprocessable Content"), (499, "unprocessable content.")])
+def test_the_name_of_another_status_stays_refused(table_of_python: None, code: int, name: str) -> None:
+    written = f"Отказ.\nHTTP {code} {name}"
+    document, _summary = _laid(_status_step(code, written))
+    assert _text(document) == written and "SEMANTIC_HUMAN_HTTP_RESULT_FORMAT" in _codes(document)
 
 
 def test_a_missing_status_line_is_not_appended_where_the_status_is_checked_twice() -> None:
