@@ -776,7 +776,7 @@ def _of_this_code(project: Path, coordinates: Mapping[str, Any], printed: Mappin
     """``(the reports not older than the code of the project, the code written after the newest report)``: what the build ran may not be what lies there now — a file edited for the run and
     then put back has its old bytes, and only its time tells.  Code alone (``_is_code``): a file of data the tests write themselves would refuse every report.  A time ahead of the clock
     tells nothing, and no link is followed."""
-    from tools.pilot_state import frozen_baseline  # the journal: read where the reports are judged
+    from tools.run_journal import frozen_baseline  # the journal: read where the reports are judged
 
     now = time.time_ns()
     module_root = Path(coordinates["module_root"])
