@@ -14,7 +14,7 @@ from tests.test_openspec_marker import _answer_of, _prepare
 from tests.test_openspec_selection import BASE, _project, _scan
 from tests.test_task_docs_context import _write
 from tools import api, pilot_state, ready, stage_steps
-from tools.build_context import RequirementConflict, build_context, openspec_applied, openspec_change_diff
+from tools.build_context import RequirementConflict, build_context, openspec_applied, openspec_change_diff, openspec_diagnostics
 from tools.model_records import openspec_snapshots
 from tools.fixes import human_for
 from tools.openspec_scope import GONE, SAME_AREA, THRESHOLD, Weights, impact_areas, lines, neighbours, question, summary_tail
@@ -155,7 +155,8 @@ def test_a_change_that_only_removes_beside_a_plain_document_is_a_line_and_no_sto
     plain, gone = _entry("docs/req.md", "- FR-1. Телефон хранится.\n"), _entry(DELTA, "## REMOVED Requirements\n### Requirement: Search\n")
     made = build_context(Path("."), docs_snapshot=[plain, gone])
     assert made["artifacts"]["analytics_documentation"]["requirements"] and any("REMOVED: требования Search" in line for line in made["warnings"])
-    assert any("REMOVED: требования Search" in line for line in openspec_applied([plain, gone])[1])
+    assert any("REMOVED: требования Search" in line for line in openspec_applied([{**plain, "section": "Раздел"}, gone])[1])
+    assert openspec_diagnostics(made, [gone]) == []  # the answer of the model is held to the documents of OpenSpec alone: what the scan let through is not refused there
     with pytest.raises(RequirementConflict):
         build_context(Path("."), docs_snapshot=[gone, _entry("docs/otvety.md", "FR-1: 30 дней\n")])
 

@@ -690,6 +690,11 @@ def openspec_change_diff(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return found
 
 
+def _has_plain(entries: Sequence[Mapping[str, Any]]) -> bool:
+    """Whether a document of requirements beside those of OpenSpec is among *entries*, whole or by a section; the file of answers is none."""
+    return any(not (path.startswith("openspec/") or is_answers_file(path)) for path in (str(entry["path"]).replace("\\", "/") for entry in entries))
+
+
 def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None = None, shown: int | None = None, legacy: bool = False, beside: bool = False) -> tuple[list[dict[str, Any]], list[str]]:
     """Compose only standard spec documents explicitly present in authorized inputs.  ``applied`` counts, by change, what its delta
     says and the specification already has (ADDED or MODIFIED with the same text, REMOVED gone, RENAMED under the new name).
@@ -698,7 +703,7 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
     not touch are context, no rows; a MODIFIED its spec.md lacks and an ADDED it has with another text leave the run as lines
     (``openspec_scope``), not a stop.  Entries ``context`` (the other spec.md, the proposal) give the neighbours only.
     ``shown`` cuts the list of the neighbours in the line (None: all of them).  ``legacy``: the headings as 0.10.1 read them (``openspec_headings``).
-    ``beside``: the run has a plain document too, which is not among *entries* — a change no case comes of is a line then, no stop: the requirements are that document's.
+    ``beside``: a change no case comes of is no stop here — the run has a plain document too (``_has_plain``), whose requirements it is of, or the question was settled before the step of the model.
     An entry with ``ranges`` (``path#Section``) gives the requirements that begin on those lines; the whole of it is composed."""
     applied = Counter() if applied is None else applied
     unread: dict[str, list[tuple[int, str, str]]] = {}  # path → ``(line, kind, heading)`` of what is read neither as a requirement nor as a scenario
@@ -838,7 +843,7 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
     within = {entry["path"].replace("\\", "/"): entry["ranges"] for entry in entries if entry.get("ranges")}  # ``path#Section``: the lines the run is of
     rows = sorted((row for key, row in baseline.items() if (key[0] not in based_only or key in changed)
                    and (row["path"] not in within or any(first <= row["line"] <= last for first, last in within[row["path"]]))), key=lambda row: (row["path"], row["line"], row["name"]))
-    nothing = changes and not rows and not beside and all(path.startswith("openspec/") or is_answers_file(path) for path in (entry["path"].replace("\\", "/") for entry in entries))
+    nothing = changes and not rows and not beside
     if nothing and taken_away and not disputed and not lost:  # a change no case comes of never reaches the model, whatever the reason.  Here nothing is wrong in the files: what is to be done is said
         raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", "the change only removes requirements: " + gone_line(taken_away), "only-removes")
     if nothing and unknown and not disputed and not lost:
@@ -873,7 +878,7 @@ def openspec_applied(entries: list[dict[str, str]]) -> tuple[dict[str, int], lis
     """By change, how many requirements its delta shows already written in the specification, and the lines of the REMOVED whose name the specification lacks,
     of what is not read (``UNREAD``, ``UNCLOSED``) and of the scope of a change only (whole files only); ``RequirementConflict`` when they do not compose."""
     applied: Counter[str] = Counter()
-    warnings = _openspec_rows([row for row in entries if not row.get("section")], applied, SHOWN)[1]
+    warnings = _openspec_rows([row for row in entries if not row.get("section")], applied, SHOWN, beside=_has_plain(entries))[1]
     return dict(applied), [line for line in warnings if " — REMOVED: " in line or UNREAD in line or UNCLOSED in line or line.startswith(SCOPE_HEADS)]
 
 
@@ -883,7 +888,7 @@ def openspec_gone_names(entries: list[dict[str, str]]) -> tuple[list[str], int]:
 
     touched = scope(entries, [row["path"] for row in entries]).affected
     try:
-        have = {(row["capability"], row["name"]) for row in _openspec_rows(entries)[0]}
+        have = {(row["capability"], row["name"]) for row in _openspec_rows(entries, beside=True)[0]}
     except RequirementConflict:  # the composition says what is wrong, at its own step
         return [], 0
     return [f"{capability}/{name}" for capability, name in sorted(touched - have)], len(touched)
@@ -913,7 +918,7 @@ def openspec_diagnostics(context: dict[str, Any], docs_snapshot: list[dict[str, 
 
 
 def _differences(context: dict[str, Any], docs_snapshot: list[dict[str, str]], legacy: bool) -> list[dict[str, str]]:
-    expected, warnings = _openspec_rows(docs_snapshot, legacy=legacy)
+    expected, warnings = _openspec_rows(docs_snapshot, legacy=legacy, beside=True)
     marks = {mark: row for row in expected for mark in _openspec_marks(row)}
     actual: set[str] = set()
     diagnostics: list[dict[str, str]] = []
@@ -1015,7 +1020,7 @@ def build_context(
             normalized_rows.append((_compare_key(rel.replace("\\", "/")), digest, snippet, _norm(row["title"])))
             lines[normalized_rows[-1]] = text.count("\n", 0, max(text.find(snippet), 0)) + 1  # the line of the section: the order of a plain document and its provenance ``path:line``
 
-    openspec_rows, openspec_warnings = _openspec_rows(openspec_entries, beside=any(not (path.startswith("openspec/") or is_answers_file(path)) for path in (entry["path"].replace("\\", "/") for entry in doc_entries)))
+    openspec_rows, openspec_warnings = _openspec_rows(openspec_entries, beside=_has_plain(doc_entries))
     warnings.extend(openspec_warnings)
     at: dict[tuple[str, str, str, str], int] = {}  # the line of an OpenSpec row: it orders the row and is no ``path:line`` mark of its own
     for row in openspec_rows:

@@ -159,7 +159,7 @@ _ASKED = re.compile(r"(?:[^.;!?]|\.(?=\S|\s[а-яёa-z]))*\?(?!\w)")  # the ques
 _MARKUP = {ord(sign): None for sign in "*`|~«»\"'"}  # the signs of a table or an emphasis round the words of an answer
 HEARD, NOT_GIVEN = "heard", "not given"  # how a line of the file of answers reads; any other word is why it was not understood
 NOT_TAKEN = "агент отнёс его к другому требованию"  # the answer is there and says whose it is, the marking did not cite it for that requirement
-NO_WORDS, WHOSE, DOUBT = "самого ответа в нём нет", "не видно, на какое требование он отвечает", "в нём есть «не знаю», и не видно, ответ это или нет"
+NO_WORDS, WHOSE, DOUBT = "самого ответа в нём нет (повтор слов требования не считается, подтверждение начните с «да»)", "не видно, на какое требование он отвечает", "в нём есть «не знаю», и не видно, ответ это или нет"
 
 
 class _Mark(NamedTuple):
