@@ -643,12 +643,11 @@ def _edited_words(published: Published, path: str) -> str:
 def _keep_all(published: Published, yes: bool) -> dict[str, Any]:
     record, before, derived = _previous(published)
     paths = choice_files(published)
-    shown_path = published.full.relative_to(published.project).as_posix()
     nothing = record is not None and not record["dropped"] and not record["source"] or record is None and not os.path.lexists(published.root / RECORD)
     if nothing and not any(os.path.lexists(path) for path in paths.values()):
-        return {"written": False, "human_summary": f"Все кейсы и так в файле — грузите {shown_path}.{_edited_words(published, shown_path)}"}
+        return {"written": False, "already": True}
     if published.unloaded and record is not None and not record["dropped"] and not record["source"] and (applied(published.project, published.root, published.state) or {}).get("csv"):
-        return {"written": True, "left": []}  # every case is back already, and its files stand
+        return {"written": False, "already": True}  # every case is back, and its files stand
     if not yes:
         labels, _mark = page_numbers(published)
         back = f" Вернутся в файл: {', '.join(labels[case_id] for case_id in before)}." if before else ""
@@ -767,7 +766,7 @@ def select(project: Path, run_id: str | None, *, line: str | None = None, drop: 
                     run_said = "" if choice.run is not None else f"Прогон {root.name[:8]}, в наборе {total} {_cases(total)}. "  # a phrase carries no mark of the page: the human sees which run it is
                     return {**answer, "run_id": run_id, "waiting_for": "human", "human_summary": run_said + _asked(published, labels, dropped, before, rows)}
                 write_choice(published, dropped, removed)
-    if not answer["written"]:
+    if not answer["written"] and not answer.get("already"):
         if not yes and choice is None and line is None and "Записать?" in answer["human_summary"]:  # «keep all» of a phrase: it asks, and names its run
             answer = {**answer, "waiting_for": "human", "human_summary": f"Прогон {root.name[:8]}. {answer['human_summary']}"}
         return {**answer, "run_id": run_id}
@@ -782,10 +781,10 @@ def select(project: Path, run_id: str | None, *, line: str | None = None, drop: 
         repeat = _said_of_a_repeat(published, run["manifest"])
         found = applied(project, root, state)
     if choice is None:
-        left = answer.pop("left", None)
+        left, head = answer.pop("left", None), "Все кейсы и так в файле" if answer.pop("already", False) else "Все кейсы снова в файле"
         kept = f" Изменённые руками файлы не трогаю: {', '.join(left)}." if left else ""
         return {**answer, "run_id": run_id, "file": path,
-                "human_summary": f"Все кейсы снова в файле. {repeat}{beside}{kept}" if repeat else f"Все кейсы снова в файле — грузите {path}.{not_built}{beside}{kept}"}
+                "human_summary": f"{head}. {repeat}{beside}{kept}" if repeat else f"{head} — грузите {path}.{not_built}{beside}{kept}"}
     if not found or "csv" not in found:
         raise SelectionRefused("SELECTION_FILE_FOREIGN", "файл выбора не записался тем, что собрал пакет")
     if repeat:
