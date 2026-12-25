@@ -15,10 +15,10 @@ from typing import Any, Container, Iterable, Mapping, Sequence
 VCS_DIRS = frozenset({".git", ".hg", ".svn"})
 # Work directories that the build tool of the module itself writes while the build the package prints runs, so no input of the baseline (a file the
 # build rewrites cannot be restored: BASELINE_DRIFT on every ingest).  Each name is one tool's own directory: ``.gradle`` (Gradle project cache: its
-# properties files are rewritten on every build, its stores are binary and were never inputs), ``__pycache__`` (CPython), ``.pytest_cache`` (pytest);
+# properties files are rewritten on every build, its stores are binary and were never inputs), ``__pycache__`` (CPython), ``.pytest_cache`` (pytest), ``allure-results`` (Allure: new files on every run);
 # ``build`` (Gradle) and ``target`` (Maven) are in DUAL_DIRS below, ``test-results`` (the pytest report) too.  What stays under digest: sources, build files
 # (build.gradle, pom.xml, pyproject.toml, gradle/wrapper), the wrapper/interpreter identity, the generated tests and the fingerprints of the reports.
-CACHE_DIRS = frozenset({"__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".gradle"})
+CACHE_DIRS = frozenset({"__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".gradle", "allure-results", "allure-report"})
 DEPENDENCY_DIRS = frozenset({"node_modules", ".venv", "venv", "site-packages", ".tox"})
 # Tools and CLI agents: settings, skills, worktrees — never project code.
 TOOLING_DIRS = frozenset({".idea", ".vscode", ".tools", ".worktrees", ".gigacode", ".claude", ".codex", ".qwen", ".gemini"})
@@ -75,12 +75,16 @@ _LOG_DIRS = frozenset({"log", "logs"})
 _SAMPLE_DIRS = frozenset({"resources", "fixtures", "examples", "samples"})
 
 
+def is_log_name(project_path: str) -> bool:
+    return _LOG_NAME.search(project_path) is not None
+
+
 def is_log(project_path: str, module: str = ".") -> bool:
     """Whether the file is a log a running application writes: the tests of the printed command make it grow, so it is no input of the baseline.  Told by its name and its place — the root of the
-    project or of *module*, a folder of logs; a ``.log`` anywhere else, or among samples, is what the code reads: an input."""
+    project or of *module*, a folder of logs; a ``.log`` anywhere else, or among samples, may be what the code reads: an input, and no drift while it only grows (``validate_execution_baseline``)."""
     folder, _slash, name = project_path.rpartition("/")
     folders = {part.casefold() for part in folder.split("/")}
-    return _LOG_NAME.search(name) is not None and (folder in ("", module) or bool(folders & _LOG_DIRS) and not folders & _SAMPLE_DIRS)
+    return is_log_name(name) and (folder in ("", module) or bool(folders & _LOG_DIRS) and not folders & _SAMPLE_DIRS)
 
 
 def is_source(name: str) -> bool:

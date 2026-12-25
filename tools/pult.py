@@ -434,7 +434,7 @@ def _by_hand_line(document: Mapping[str, Any], cases: Sequence[Mapping[str, Any]
     partly = {case["case_id"] for case in document["test_cases"] if any(step.get("manual_only") for step in case.get("steps", ()))}
     names = [str(row["id"]) for row in cases if not row["tested"] or row["key"] in partly]
     more = f" и ещё {len(names) - TOP}" if len(names) > TOP else ""
-    return f" Проверьте вручную {len(names)}: {', '.join(names[:TOP])}{more} — автотеста у них нет или он делает не все шаги." if names else ""
+    return f"Проверьте вручную {len(names)}: {', '.join(names[:TOP])}{more} — без автотеста или с ручными шагами." if names else ""
 
 
 def code_line_shown(line: str, report: Mapping[str, Any], red: Sequence[str]) -> str:
@@ -728,8 +728,8 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
                "code": {"divergent": [row["code"] for row in rows if row["div"]], "fell": fell, "red": red, "divergences": told, "setup": sum(1 for row in fallen if row["setup"]), "check": sum(1 for row in fallen if not row["kind"]), "silent": silent,
                         "tests": tests, "proven": {"x": sum(1 for mark in marks.values() if mark == "passed"), "y": len(rows)} if checks is not None else None,
                         "line": code_line_shown(_code_line(len(rows), red, [row["code"] for row in rows if row["div"]], fell, state, tests, silent, sum(1 for row in fallen if not row["kind"]),
-                                           given["state"] == "accepted", [name(code) for code in red], tests["failed"] if tests and given["state"] == "open" and not fallen else 0)
-                                           + (_by_hand_line(document, cases) if checks is not None and state == "ran" else ""), report, red)},
+                                           given["state"] == "accepted", [name(code) for code in red], tests["failed"] if tests and given["state"] == "open" and not fallen else 0), report, red),
+                        "by_hand": _by_hand_line(document, cases) if checks is not None and state == "ran" else ""},
                "questions": {"top": top, "requirements": len(asked_codes), "total": asks, "names": names, "tail": tail,
                              "line": f"Главные вопросы аналитику — по требованиям {names} {tail}." if asked_codes else
                              f"Ещё {loose} {_plural(loose, 'вопрос', 'вопроса', 'вопросов')} {'не привязан' if loose % 10 == 1 and loose % 100 != 11 else 'не привязаны'} к требованиям: "

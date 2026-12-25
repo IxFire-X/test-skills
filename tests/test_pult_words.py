@@ -175,14 +175,14 @@ def test_no_divergence_where_all_the_tests_passed() -> None:
     assert _line(report=_ran([]), result={"state": "accepted"}) == "Расхождений кода с документом не найдено: прочитан код, прошли все автотесты."
 
 
-BY_HAND = " Проверьте вручную 1: ТК-4 — автотеста у них нет или он делает не все шаги."
+BY_HAND = "Проверьте вручную 1: ТК-4 — без автотеста или с ручными шагами."
 
 
 @pytest.mark.parametrize("fell", [[], ["S3"]], ids=["accepted", "a test fell"])
 def test_the_cases_no_autotest_makes_whole_are_named(fell: list[str]) -> None:
     proof = _proof([name for name in ("S1", "S2", "S3") if name not in fell], fell, FOUR_TESTS[:3])
-    line = _line(report=_ran([_fail("test_tc_3")] if fell else []), tied=TIED, result={"state": "not_accepted" if fell else "accepted"}, **proof)
-    assert line.endswith(BY_HAND) and line != BY_HAND, line
+    code = _facts(report=_ran([_fail("test_tc_3")] if fell else []), tied=TIED, result={"state": "not_accepted" if fell else "accepted"}, **proof)["summary"]["code"]
+    assert code["by_hand"] == BY_HAND and "вручную" not in code["line"], code
 
 
 def test_a_case_with_a_step_of_the_person_is_named_though_it_has_an_autotest() -> None:

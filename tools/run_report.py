@@ -2868,6 +2868,7 @@ def _first_lines(report: Mapping[str, Any]) -> list[str]:
         lines.append(f"{result['line']}.")
     code = summary.get("code") or {}
     lines += [code["line"] + (PAIRS_LISTED if report.get("analyst_pairs") and code.get("divergences") else "")] if code.get("line") else []
+    lines += [code["by_hand"]] if code.get("by_hand") else []
     lines += [asked["line"] + (MAIN_QUESTIONS if asked["top"] else OTHER_QUESTIONS if report.get("analyst_file") and "questions-for-analyst.md" not in asked["line"] else "")] if asked.get("line") else []
     return [*lines, *_page_lines(report)]
 

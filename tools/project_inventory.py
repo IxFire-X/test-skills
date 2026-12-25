@@ -23,7 +23,7 @@ from tools.confined_output import OutputConfinementError, create_confined_bytes_
 from tools.digests import digest_bytes, json_bytes as _canonical_bytes, json_digest as _digest
 from tools.drift_scan import scanner_digest
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
-from tools.scan_rules import INCLUDABLE_RULES, directory_reason, include_mode, is_log, is_source, path_reason
+from tools.scan_rules import INCLUDABLE_RULES, directory_reason, include_mode, is_log, is_log_name, is_source, path_reason
 from tools.secret_rules import secret_rule as _secret_rule
 from tools.stack_catalog import MANIFEST_LANGUAGES, is_pack_copy, walk_confined
 from tools.schema_validation import StrictJsonError, loads_json_strict, schema_diagnostics
@@ -1305,6 +1305,9 @@ def validate_execution_baseline(
         return {"status": "NOT_RUNNABLE", "reason_code": "BASELINE_INCOMPLETE", "requires_child_attempt": True}
     index = _inventory_index(inventory)
     changed = _changed_input_paths(baseline, index)
+    if project_root is not None and any(is_log_name(path) for path in changed):
+        before, now = ({str(row["project_path"]): row["content_digest"] for row in rows} for rows in (baseline["inputs"], index.values()))
+        changed = [path for path in changed if not (is_log_name(path) and path in now and (path not in before or _only_grew(Path(project_root) / path, before[path])))]
     if changed:
         return {"status": "DECLARED_INPUT_DRIFT", "requires_child_attempt": True, "changed": changed}
     # the files frozen by fingerprint (secret ones, jars and libraries, pins) are compared by fingerprint only; the result names neither bytes nor digests.  A key the
@@ -1327,6 +1330,20 @@ def validate_execution_baseline(
     if changed:
         return {"status": "DECLARED_INPUT_DRIFT", "requires_child_attempt": True, "changed": sorted(changed)}
     return {"status": "UNCHANGED", "requires_child_attempt": False}
+
+
+def _only_grew(path: Path, digest: str) -> bool:
+    """Whether the file begins with the whole lines *digest* is of: a log the application went on writing while the tests ran."""
+    read = hashlib.sha256()
+    try:
+        with path.open("rb") as stream:
+            for line in (b"", *stream):
+                read.update(line)
+                if "sha256:" + read.copy().hexdigest() == digest:
+                    return True
+    except OSError:
+        pass
+    return False
 
 
 def _changed_input_paths(baseline: Mapping[str, Any], index: Mapping[str, Mapping[str, Any]]) -> list[str]:

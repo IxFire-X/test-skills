@@ -313,12 +313,13 @@ def test_a_report_made_on_other_code_is_not_taken_when_the_code_is_put_back(tmp_
 @pytest.mark.parametrize("ahead", [False, True], ids=["a file that is no code", "code with a time ahead of the clock"])
 def test_a_time_that_tells_nothing_of_the_code_refuses_no_report(tmp_path: Path, capsys, ahead: bool) -> None:
     from tools.pilot_state import derive_state, frozen_baseline
+    from tools.scan_rules import is_source
 
     project, run_root, _attempt_id = _project(tmp_path)
     printed = _materialize(project, run_root, capsys)
     assert _human_run(project, printed).returncode == 0
     inputs = [row["project_path"] for row in frozen_baseline(run_root, derive_state(run_root)["attempts"][-1])["inputs"]]
-    named = next(path for path in inputs if exec_commands._is_code(path) is ahead)
+    named = next(path for path in inputs if is_source(path) is ahead)
     at = time.time_ns() + (3_600_000_000_000 if ahead else 0)
     os.utime(project / named, ns=(at, at))
     assert _ingest(project, run_root, capsys)[1]["verdict"] == "PASS"
@@ -330,7 +331,7 @@ def test_a_file_of_data_put_back_after_the_run_needs_no_new_run(tmp_path: Path, 
     data = _write(project / "docs" / "orders.csv", "id\n")
     assert _human_run(project, printed).returncode == 0
     code, output = _ingest(project, run_root, capsys)  # a file nobody froze lies in the project: refused
-    assert code == 2 and output["reason"] == "INGEST_REQUEST_CHANGED" and "без нового запуска" in output["fix"], output
+    assert code == 2 and output["reason"] == "INGEST_REQUEST_CHANGED" and "без запуска" in output["fix"] and "Меняли их вы — запустите" in output["fix"], output
     data.unlink()
     assert _ingest(project, run_root, capsys)[1]["verdict"] == "PASS"
 

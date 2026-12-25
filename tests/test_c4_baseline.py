@@ -134,6 +134,21 @@ def test_a_log_the_application_writes_is_no_drift(tmp_path: Path, name: str) -> 
     assert _verdict(project, baseline)["status"] == "UNCHANGED"
 
 
+@pytest.mark.parametrize("name", ["app/app.log", "data/app.log", "src/main/a.log"])
+def test_a_log_beside_the_code_is_no_drift_while_it_only_grows(tmp_path: Path, name: str) -> None:
+    project, baseline = _project(tmp_path, {name: b"started\nready\n"})
+    _write(project, {name: b"started\nready\nserved\n", "app/new.log": b"started\n"})
+    assert _verdict(project, baseline)["status"] == "UNCHANGED"
+    _write(project, {name: b"started\n"})
+    assert _verdict(project, baseline)["changed"] == [name]
+
+
+def test_the_results_of_allure_are_no_drift(tmp_path: Path) -> None:
+    project, baseline = _project(tmp_path, {"allure-results/a-result.json": b"{}"})
+    _write(project, {"allure-results/b-result.json": b"{}"})
+    assert _verdict(project, baseline)["status"] == "UNCHANGED"
+
+
 @pytest.mark.parametrize("name", ["src/main/resources/a.log", "tests/data/a.log", "data/sample.log", "examples/logs/access.log", "logs/audit.log.py"])
 def test_a_log_the_tests_read_is_an_input(tmp_path: Path, name: str) -> None:
     project, baseline = _project(tmp_path, {name: b"one\n"})
