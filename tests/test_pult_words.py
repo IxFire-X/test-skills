@@ -175,6 +175,11 @@ def test_no_divergence_where_all_the_tests_passed() -> None:
     assert _line(report=_ran([]), result={"state": "accepted"}) == "Расхождений кода с документом не найдено: прочитан код, прошли все автотесты."
 
 
+def test_an_accepted_run_names_the_cases_that_have_no_autotest() -> None:
+    line = _line(report=_ran([]), tied=TIED, result={"state": "accepted"}, **_proof(["S1", "S2", "S3"], [], FOUR_TESTS[:3]))
+    assert line == "Расхождений кода с документом не найдено: прочитан код, прошли все автотесты. Автотеста нет у 1: ТК-4 — проверьте вручную."
+
+
 def test_no_test_fell_but_the_run_is_not_accepted_says_so() -> None:  # release code review 1a36e718: a flaky or skipped test, verdict UNKNOWN; the words of the page
     report = _ran([], stats={"total": 4, "passed": 3, "failed": 0, "errors": 0})
     assert _line(report=report, result={"state": "not_accepted"}) == "По чтению кода расхождений с документом не найдено; результат запуска автотестов не принят."

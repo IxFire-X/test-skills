@@ -23,7 +23,7 @@ from tools.confined_output import OutputConfinementError, create_confined_bytes_
 from tools.digests import digest_bytes, json_bytes as _canonical_bytes, json_digest as _digest
 from tools.drift_scan import scanner_digest
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
-from tools.scan_rules import INCLUDABLE_RULES, directory_reason, include_mode, is_source, path_reason
+from tools.scan_rules import INCLUDABLE_RULES, directory_reason, include_mode, is_log, is_source, path_reason
 from tools.secret_rules import secret_rule as _secret_rule
 from tools.stack_catalog import MANIFEST_LANGUAGES, is_pack_copy, walk_confined
 from tools.schema_validation import StrictJsonError, loads_json_strict, schema_diagnostics
@@ -357,6 +357,8 @@ def task_document_problem(project_root: Path, project_path: str, *, skill_pack_r
     reason = path_reason(parts[:-1])
     if reason is not None:
         return f"исключён правилом {reason[1]}: {project_path}"
+    if is_log(project_path):
+        return f"исключён правилом log-file-v1: {project_path}"
     if path.suffix.casefold() in _GENERATED_SUFFIXES or _is_binary_or_generated(path):
         return f"исключён правилом binary-generated-v1: {project_path}"
     secret = _secret_rule(path, b"", project_path)
@@ -620,6 +622,9 @@ def _build_inventory(
                     regular = True  # unreadable: the read below says so, as before
                 if not regular:
                     exclusions.append(_exclusion(project_path, "UNREADABLE", "regular-file-v1", "not-a-regular-file"))
+                    continue
+                if is_log(project_path):
+                    exclusions.append(_exclusion(project_path, "BUILD_OUTPUT", "log-file-v1", "log"))
                     continue
                 suffix = path.suffix.casefold()
                 if suffix in _GENERATED_SUFFIXES or _is_binary_or_generated(path):

@@ -290,11 +290,33 @@ def test_story_a_test_file_changed_after_materialize_is_refused_by_name_and_rest
     code, output = _ingest(project, run_root, capsys)
     assert code == 2 and output["reason"] in {"INGEST_REQUEST_CHANGED", "INGEST_TESTS_CHANGED"} and "test_after_materialize.py" in json.dumps(output, ensure_ascii=False), output
     extra.unlink()
+    # the files are back, the report is still the one of the edited test
+    assert _reason(_ingest(project, run_root, capsys)) == "INGEST_REPORT_STALE"
     # the person runs the command again; the ingest passes
     shutil.rmtree(project / "test-results", ignore_errors=True)
     assert _human_run(project, printed).returncode == 0
     code, output = _ingest(project, run_root, capsys)
     assert code == 0 and output["verdict"] == "PASS" and output["accepted"] is True, output
+
+
+def test_a_report_made_on_other_code_is_not_taken_when_the_code_is_put_back(tmp_path: Path, capsys) -> None:
+    project, run_root, _attempt_id = _project(tmp_path)
+    printed = _materialize(project, run_root, capsys)
+    assert _human_run(project, printed).returncode == 0
+    source = next(path for path in sorted(project.rglob("*.py")) if path.parent.name not in {"tests", ".venv"} and ".venv" not in path.parts and ".pilot-runs" not in path.parts)
+    source.write_bytes(source.read_bytes())  # put back: the old bytes, a new time
+    code, output = _ingest(project, run_root, capsys)
+    assert code == 2 and output["reason"] == "INGEST_REPORT_STALE" and source.name in output["message"], output
+
+
+def test_a_build_that_ran_the_tests_is_not_closed_as_one_that_did_not(tmp_path: Path, capsys) -> None:
+    project, run_root, attempt_id = _project(tmp_path)
+    printed = _materialize(project, run_root, capsys)
+    assert _human_run(project, printed).returncode == 0
+    code, output = _ingest(project, run_root, capsys, no_reports=True, reason="BUILD_FAILED")
+    assert code == 2 and output["reason"] == "INGEST_REASON_WITH_REPORTS" and "--no-reports" not in output["fix"].split(": ", 1)[1], output
+    assert (project / "tests" / "test_generated.py").exists() and _terminal(run_root, attempt_id) is None
+    assert _ingest(project, run_root, capsys)[1]["verdict"] == "PASS"
 
 
 def _with_restore(args: SimpleNamespace) -> SimpleNamespace:

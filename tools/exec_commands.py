@@ -11,11 +11,13 @@ import os
 import re
 import stat
 import sys
+import time
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
+from tools.scan_rules import is_source
 from tools.stack_catalog import walk_confined
 from tools.fixes import DEAD_ATTEMPT, INGEST_AGAIN_FIX, MATERIALIZED_ASK, fix_for
 from tools.json_cli import one_closure as _one_closure
@@ -757,6 +759,33 @@ def _changed_files(coordinates: Mapping[str, Any], printed: Mapping[str, Any]) -
     return changed
 
 
+def _fresh_reports(project: Path, printed: Mapping[str, Any], entries: Sequence[tuple[Path, os.stat_result]]) -> list[tuple[Path, os.stat_result]]:
+    """Of the reports on the disk those that are not as they lay when ``materialize`` looked, and not older than that look (a copy that kept an old time is an old report)."""
+    before = {row["path"]: (row["mtime_ns"], row["size"], row["sha256"]) for row in printed["report_inventory"]}
+    return [(path, info) for path, info in entries
+            if before.get(path.relative_to(project).as_posix()) != _file_fingerprint(path, info) and info.st_mtime_ns >= int(printed["inventory_taken_ns"])]
+
+
+def _code_written_after(project: Path, coordinates: Mapping[str, Any], printed: Mapping[str, Any], reports: Sequence[tuple[Path, os.stat_result]]) -> list[str]:
+    """The tests of the run and the source files of the project written after the newest of *reports*: what the build ran may not be what lies there now — a file edited for the run and
+    then put back has its old bytes, and only its time tells.  Code alone: a file of data the tests write themselves would refuse every report.  A time ahead of the clock tells nothing."""
+    from tools.pilot_state import frozen_baseline  # the journal: read where the reports are judged
+
+    newest, now = max(info.st_mtime_ns for _path, info in reports), time.time_ns()
+    module_root = Path(coordinates["module_root"])
+    paths = [(module_root / Path(row["path"])).relative_to(project).as_posix() for row in printed["files"]]
+    paths += [str(row["project_path"]) for row in frozen_baseline(Path(coordinates["run_root"]), coordinates["attempt"])["inputs"] if is_source(str(row["project_path"]))]
+    found = []
+    for path in dict.fromkeys(paths):
+        try:
+            written = os.stat(project / path).st_mtime_ns
+        except OSError:
+            continue
+        if newest < written <= now:
+            found.append(path)
+    return found
+
+
 REPLACED = "replaced"  # the folder of the run that keeps what ``materialize --restore`` wrote over: ``<run>/replaced/<path from the project>``
 MAX_KEPT_NUMBER = 99  # a name that is taken gets a number up to this one; beyond it the file is not touched
 
@@ -1397,6 +1426,27 @@ def _printed_time(root: Path, attempt_id: str) -> str:
     return datetime.fromtimestamp(os.stat(path).st_mtime_ns / 1_000_000_000, timezone.utc).isoformat()
 
 
+def _tests_did_run(project: Path, coordinates: Mapping[str, Any], carriers: Mapping[str, Any], args: Any, printed: Mapping[str, Any]) -> bool:
+    """Whether the reports of the printed command lie where the build writes them and ``ingest`` would take them: «the build did not reach the tests» is not true of this run then.
+    Whatever stands in the way of taking them leaves the statement of the person as it is — it may be the only way to close the attempt."""
+    from tools.exec_runner import report_set_problems  # as ``cmd_ingest``: loaded where the reports are judged
+    from tools.run_tests import validate_artifact_runner_compatibility  # the same
+
+    location = Path(coordinates["module_root"]) / printed["report_location"]
+    try:
+        _request, language, _coordinates, execution_root = _closed_request(project, coordinates, args, carriers)
+        fresh = _fresh_reports(project, printed, _report_files(location, [location]))
+        if not fresh or _code_written_after(project, coordinates, printed, fresh):
+            return False
+        snapshots = _report_snapshots(tuple(path for path, _info in fresh))
+        if _challenge_problem(printed["challenge"], snapshots) is not None:
+            return False
+        compatibility = validate_artifact_runner_compatibility(execution_root.resolve(), language, carriers["document"], carriers["automation"], project_root=project)
+        return not report_set_problems(snapshots, compatibility, carriers["automation"]["artifacts"]["source"], language)
+    except (_NotBuilt, HostStop, KeyError, ValueError, TypeError, OSError):
+        return False
+
+
 @_one_closure
 def cmd_ingest(args: Any) -> int:
     """The reports of a run a human made of the printed command, held against the attempt — or the human's statement that there are none."""
@@ -1447,7 +1497,7 @@ def cmd_ingest(args: Any) -> int:
                 + "; ".join(f"{path} (ожидался {digest})" for path, digest in changed),
                 f"верните файлы командой {restore} — ваши правки сохранятся в <папка прогона>/{REPLACED}/<путь файла>, — запустите команду из materialize снова и повторите ingest; "
                 f"если вернуть нельзя — {statement} (файлы сохранятся)", files_changed=[path for path, _digest in changed])
-        return _ingest_refusal(attempt_id, "INGEST_REQUEST_CHANGED", f"{error.code}: {error.message}", "верните файлы и окружение модуля, как были при materialize, или начните новый прогон")
+        return _ingest_refusal(attempt_id, "INGEST_REQUEST_CHANGED", f"{error.code}: {error.message}", "верните файлы и окружение модуля, как были при materialize, запустите команду из materialize снова и повторите ingest; или начните новый прогон")
     except (HostStop, KeyError, ValueError, TypeError, OSError) as error:
         return _ingest_refusal(attempt_id, getattr(error, "code", "RUNNER_INPUT"), str(error), "повторите команду; если не помогает — новый scan")
     digest = request_digest(request)
@@ -1456,6 +1506,10 @@ def cmd_ingest(args: Any) -> int:
     if existing is not None and no_reports:
         return _ingest_refusal(attempt_id, "INGEST_REASON_AFTER_RESULT", "результат попытки уже записан", "ingest без --no-reports печатает его снова")
     if no_reports:
+        if _INGEST_REASONS[str(reason)] == "NOT_RUNNABLE" and _tests_did_run(project, coordinates, carriers, args, printed):
+            return _ingest_refusal(attempt_id, "INGEST_REASON_WITH_REPORTS",
+                                   f"тесты запускались: их отчёты лежат в {printed['report_location']}; «BUILD FAILURE» и «BUILD FAILED» сборка пишет и тогда, когда упали сами тесты",
+                                   f"повторите ingest без --no-reports: {_pipeline_line('ingest', project, root.name)}")
         return _ingest_statement(project, coordinates, carriers, request, printed, str(reason), language)
     # the reports
     module_root = Path(coordinates["module_root"])
@@ -1466,11 +1520,7 @@ def cmd_ingest(args: Any) -> int:
         entries = _report_files(location, [module_root / printed["report_location"]])
     except HostStop as error:
         return _ingest_refusal(attempt_id, error.code, str(error), "перенесите отчёты туда, куда их пишет команда из materialize (report_location), и повторите ingest без --reports")
-    before = {row["path"]: (row["mtime_ns"], row["size"], row["sha256"]) for row in printed["report_inventory"]}
-    taken = int(printed["inventory_taken_ns"])
-    # fresh: not as it lay when materialize looked, and not older than that look (a copy that kept an old time is an old report)
-    fresh = [(path, info) for path, info in entries
-             if before.get(path.relative_to(project).as_posix()) != _file_fingerprint(path, info) and info.st_mtime_ns >= taken]
+    fresh = _fresh_reports(project, printed, entries)
     snapshots = _report_snapshots(tuple(path for path, _info in fresh))
     if existing is not None:
         if existing["payload"].get("execution_source", {}).get("statement") == "reports" and fresh:
@@ -1493,6 +1543,9 @@ def cmd_ingest(args: Any) -> int:
     if not fresh:
         return _ingest_refusal(attempt_id, "INGEST_REPORT_STALE", "все отчёты лежали здесь до materialize, не менялись или старше его (время изменения файла раньше materialize)",
                                f"{again}. Команда: {command_text}")
+    if edited := _code_written_after(project, coordinates, printed, fresh):
+        return _ingest_refusal(attempt_id, "INGEST_REPORT_STALE", f"после этого запуска тестов записывали файлы: {', '.join(edited[:5])}{f' и ещё {len(edited) - 5}' if len(edited) > 5 else ''}; "
+                               "отчёт мог быть о других тестах или о другом коде", f"{again}. Команда: {command_text}")
     problem = _challenge_problem(printed["challenge"], snapshots)
     if problem is not None:
         return _ingest_refusal(attempt_id, problem, "в отчёте нет слова напечатанной команды" if problem.endswith("MISSING") else "в отчёте слово другого запуска",
