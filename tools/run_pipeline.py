@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import sys
 from pathlib import Path
@@ -292,7 +293,7 @@ def cmd_scan(args: Any) -> int:
         try:
             complement.adopt(project, args)
         except HostStop as stop:
-            _print(scan_plan.refusal_payload({"code": stop.code, "detail": str(stop), "fix": stop.fix}))
+            _print(scan_plan.refusal_payload({"code": stop.code, "detail": str(stop), "fix": stop.fix, "cause": stop.cause}))
             return 2
     if getattr(args, "defect", None):
         _refuse_defect_flags(args)
@@ -1050,7 +1051,12 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
         result.pop("next_command", None)
     if attempt is not None and (line := step_line_of(root, result.get("policy_profile"), result["state"], (result.get("next") or {}).get("stage"), state)):
         result["step_line"] = line
-    if attempt is not None and (code := receipts_warning(project, root, str(attempt["attempt_id"]), state)):
+    if attempt is not None:
+        from tools.model_records import as_recorded  # the reading of a closed run
+
+        with as_recorded(root) if attempt.get("state") == "TERMINAL" else contextlib.nullcontext():  # a file edited after the run was closed is no fault of its receipts: as its report reads it
+            code = receipts_warning(project, root, str(attempt["attempt_id"]), state)
+    if attempt is not None and code:
         from tools.run_report import RECEIPT_WARNINGS
 
         result["warnings"] = [*result.get("warnings", []), f"{code}: {RECEIPT_WARNINGS[code]}"]

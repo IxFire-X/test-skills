@@ -261,6 +261,12 @@ def test_a_set_of_another_version_of_the_package_is_not_said_to_be_edited(monkey
     assert complement._moved_on(tmp_path, {"attempt": {"module": "."}, "drift": False, "root": tmp_path, "pack": None}) == complement.UPDATED
 
 
+def test_a_complement_after_an_update_of_the_package_does_not_blame_the_document(source: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(complement, "_moved_on", lambda *_args: complement.UPDATED)
+    said = _command("scan", "--project", str(source["project"]), "--complement", source["run_root"].name)
+    assert said["code"] == "COMPLEMENT_SOURCE_CHANGED" and said["human"].startswith("Пакет обновился") and "Документ или код" not in said["human"], said
+
+
 @pytest.mark.parametrize("flag", [("--docs", "docs/requirements.md"), ("--check", "cases")], ids=["docs", "check"])
 def test_a_flag_of_the_source_is_not_given_beside_a_complement(pack: Path, source: dict, flag: tuple[str, str]) -> None:  # noqa: F811 — the fixture
     code, refused = flows._scan(pack, "--project", str(source["project"]), "--complement", source["run_root"].name, *flag)
@@ -543,6 +549,21 @@ def test_the_end_of_a_set_with_every_requirement_covered_offers_nothing(source: 
 
 def test_a_kept_scope_is_replayed_in_its_own_form() -> None:
     assert complement.scope_answer({"decision": "continue", "keep": ["SREQ-0002"]}) == {"decision": "continue", "keep": ["SREQ-0002"]}
+
+
+def test_a_repeat_after_an_edit_carries_what_a_complement_added(pack: Path, tmp_path: Path) -> None:  # noqa: F811 — the fixture
+    from tests.test_carry_flow import _lines, _plan_from, _repeat
+
+    run = _source(pack, tmp_path)
+    base, attempt_id = _begin(pack, run)
+    added = _new_case(base, attempt_id, 0, 2)
+    _written(pack, base, attempt_id, {0: [added]})
+    assert _reviewed(pack, base, attempt_id) == "EFFECTIVE_SELECTED"
+    of_complement = {"project": run["project"], "run_root": base}
+    root, attempt_id = _repeat(pack, of_complement, _lines(3))
+    assert _plan_from(pack, root, of_complement)[0] == 0
+    carried = read_attempt_receipt(root, attempt_id, "carried-cases", "ARTIFACT_PUBLISHED")["record"]["carried"]
+    assert carried["source"]["run_id"] == base.name and added["case_id"] in [case["case_id"] for batch in carried["batches"] for case in batch["cases"]]
 
 
 def test_a_complement_is_the_source_of_the_next_one(pack: Path, complemented: dict) -> None:  # noqa: F811 — the fixture

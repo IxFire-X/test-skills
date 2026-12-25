@@ -2495,7 +2495,8 @@ def _acceptance_lines(report: Mapping[str, Any], under: Sequence[str] = (), revi
               f"| Не принято (вынесено отдельно) | {left} |", "",
               *([said] if said else []),
               (f"Пробелы покрытия: {len(gaps)} {plural(len(gaps), 'требование осталось', 'требования остались', 'требований остались')} без принятого кейса — см. «Пробелы покрытия»." if gaps
-               else "Пробелов покрытия из-за ревью нет." if acc.get("awaiting") or report.get("requirement_labels") else "Пробелов покрытия нет: у каждого требования остался принятый кейс."),
+               else ("Из-за ревью ни одно требование без кейса не осталось" if acc.get("awaiting") or report.get("requirement_labels") else "У каждого требования остался принятый кейс")
+               + "; какие проверки ушли с отклонёнными — смотрите в файле не принятых кейсов."),
               *([f"Из CSV отклонено ревью и вошло в выгрузку прежним: {', '.join(names)}; коды замечаний: {', '.join(sorted({code for row in kept for code in row['codes']})) or '—'}."] if kept else []), "",
               "Файлы для работы:", *_zephyr_bullets(report, acc, kept), *_collection_bullets(report), f"- Набор для чтения: {files['set']}",
               f"- Не принятые кейсы — не импортировать: {files['rejected']}", "- Вопросы аналитику: questions-for-analyst.md", ""]
@@ -2769,7 +2770,10 @@ def _whole_zephyr_lines(report: Mapping[str, Any]) -> list[str]:
     choice = (found or {}).get("choice")
     if choice and choice["state"] == "broken":
         return [ZEPHYR_HEAD, "", f"- {choice['words']}", ""]
-    lines = [ZEPHYR_HEAD, "", "- " + carry.WHOLE_TAKEN.format(earlier=carry.earlier_said(str(taken["run_id"]), taken.get("previous_day")))]
+    earlier = carry.earlier_said(str(taken["run_id"]), taken.get("previous_day"))
+    returned = files_to_load(found)[1] if choice and choice["state"] == "applied" else None  # cases the choice of the earlier run had kept out are back: they are not in Zephyr
+    lines = [ZEPHYR_HEAD, "", f"- Набор прошлого прогона ({earlier}) уже загружен — загрузите только возвращённое: {PurePosixPath(returned).name} ({_how_many(choice['new'], None)})."
+             if returned else "- " + carry.WHOLE_TAKEN.format(earlier=earlier)]
     if taken.get("csv_file"):
         name = PurePosixPath(files_to_load(found)[0]).name if found else taken["csv_file"]
         count = _how_many(choice["kept"], None) if choice and choice["state"] == "applied" else _how_many(taken["csv_cases"], taken.get("csv_numbers"))

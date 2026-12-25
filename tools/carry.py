@@ -462,6 +462,15 @@ def _leaned_on(source: Mapping[str, Any], earlier: Mapping[str, Any] | None = No
     return operations, cases, creqs
 
 
+def leaning_whole(source: Mapping[str, Any], earlier: Mapping[str, Any] | None = None, views: Mapping[str, str] | None = None) -> dict[str, Any]:
+    """``leaning`` of the receipt of a run that takes *source* whole under the same numbers of the requirements (a complement): without it the next repeat knows of no carried case
+    what it rests on, carries none of them and takes an older set in silence."""
+    operations, cases, creqs = _leaned_on(source, earlier, views)
+    resting = {name: sorted(lean) for name, lean in creqs.items() if lean}
+    return {"cases": {name: sorted(lean) for name, lean in cases.items() if lean is not None}, "operations": {name: sorted(lean) for name, lean in operations.items() if lean is not None},
+            **({"requirements": resting} if resting else {})}
+
+
 def case_verdict(source: Mapping[str, Any], matched: Mapping[str, str], changed: Collection[str], answers: Sequence[Mapping[str, Any]] = (),
                  earlier: Mapping[str, Any] | None = None, removed: Collection[str] = (), new_texts: Mapping[str, str] | None = None,
                  views: Mapping[str, str] | None = None) -> dict[str, Any]:

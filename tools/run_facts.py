@@ -255,9 +255,9 @@ def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool,
         fields_said = "" if state == "none" else " " + fields
         whole_said = f"{load}{fields_said}{rejected}"
         earlier = f"набор прошлого прогона ({previous})" if previous else "прошлый набор"
-        if whole_taken:
+        if whole_taken and not load_new:
             said = f"{WHOLE_TAKEN.format(earlier=previous or 'прошлый прогон')} Не загружали — загрузите набор этого прогона: {whole_said}.{after}"
-        elif new_only is not None and load_new:
+        elif load_new and (whole_taken or new_only is not None):
             said = (f"В Zephyr: {earlier} уже там — грузите {load_new} ({cases_said(choice['new'])}); не загружали — загрузите весь набор этого прогона: {whole_said}. "
                     f"Оба файла сразу не грузите: будут дубли.{after}")
         elif new_only is not None and new_only[0] is not None:  # every case written anew was taken out

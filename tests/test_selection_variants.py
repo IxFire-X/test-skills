@@ -34,7 +34,7 @@ def set_alone(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(orchestrate, "dropped_rows", lambda *_args: [])
     monkeypatch.setattr(orchestrate, "restored_tail", lambda *_args: b"")
-    monkeypatch.setattr(case_selection, "_written_anew", lambda _published: [])
+    monkeypatch.setattr(case_selection, "_new_there", lambda _published: [])
 
 
 @pytest.mark.parametrize("names, taken", [(("Anna", "Boris"), (0,)), (("Anna", "Boris"), (1,)), (("Anna", "Boris", "Clara"), (0, 2))],

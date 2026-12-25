@@ -84,6 +84,22 @@ def test_the_line_of_status_and_of_the_report(run: tuple[Path, Path, str]) -> No
     assert f"- {UNREADABLE}" in render_markdown(build_report(project, root.name)[0]).splitlines()
 
 
+def test_a_file_edited_after_the_run_was_closed_does_not_make_its_receipts_unreadable(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from tests.test_reuse_cases import _source
+    from tools import run_pipeline
+
+    root = _source(tmp_path)["run_root"]
+    project = root.parents[1]
+    argv = ["--project", str(project), "--run", root.name]
+    run_pipeline.main(["finish", *argv])
+    for path in (project / "docs").glob("*.md"):
+        path.write_bytes(path.read_bytes() + b"\nedited\n")
+    capsys.readouterr()
+    run_pipeline.main(["status", *argv])
+    said = json.loads(capsys.readouterr().out)
+    assert said["state"] == "done" and not any("RECEIPTS_UNREADABLE" in line for line in said.get("warnings", [])), said
+
+
 def test_the_line_of_another_version(run: tuple[Path, Path, str], monkeypatch: pytest.MonkeyPatch) -> None:
     from tools.run_pipeline import _status_result
     from tools.run_report import _warning_line

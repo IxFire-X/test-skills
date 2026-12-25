@@ -12,8 +12,9 @@ from pathlib import Path
 from typing import Any
 
 from tools import model_inputs, run_lock
-from tools.carry import BLOCKS_KIND, changed_by_the_template, earlier_of, tied_groups
+from tools.carry import BLOCKS_KIND, changed_by_the_template, earlier_of, leaning_whole, tied_groups
 from tools.effective_canonical import read_effective_canonical_if_present
+from tools.fixes import COMPLEMENT_UPDATED_HUMAN as UPDATED
 from tools.model_records import as_recorded
 from tools.names import PROFILE_CASES_ONLY
 from tools.orchestrate_test_case_revision import journal_assembly, shown_numbers
@@ -29,7 +30,6 @@ NOT_ACCEPTED, CHANGED = "COMPLEMENT_SOURCE_NOT_ACCEPTED", "COMPLEMENT_SOURCE_CHA
 LAST = "last"  # ``scan --complement`` given no run: the newest accepted run of cases
 ONLY_CASES = "Дополнить можно только принятый набор «Только кейсы»."
 MOVED_ON = "Документ или код изменились после того прогона. Сначала обычный повтор, потом «дополни набор»."
-UPDATED = "Пакет обновился после того прогона. Сначала обычный повтор, потом «дополни набор»."
 KIND_WORDS = {"neg": "проверки отказа", "edge": "проверки границы", "pos": "проверки обычного случая", "none": "ни одной проверки"}  # «закрывает пропуск: у LIST-2 не было …»
 NOTES_SHOWN, NOTE_CHARS = 10, 300  # the notes of the review to the base the report carries
 TAKEN = ("--docs", "--module", "--profile", "--target", "--cases", "--check", "--reference", "--pause")  # what a complement takes from its source: not given beside --complement
@@ -124,7 +124,7 @@ def adopt(project: Path, args: Any) -> None:
     except ComplementRefused as refused:
         raise HostStop(refused.code, refused.said) from refused
     if why := _moved_on(project, source):
-        raise HostStop(CHANGED, why)
+        raise HostStop(CHANGED, why, cause="updated" if why == UPDATED else "")
     args.docs, args.module, args.target, args.reference = list(request.get("docs") or []), request.get("module"), request.get("target"), request.get("reference")
     args.profile, args.no_pause = PROFILE_CASES_ONLY, True  # the scope is the source's: nothing to stop for; a consent to a review in the same session is of this run alone
     args.complement = {"run_id": run_id, "base_digest": effective["document_digest"], "base_review": _review_of(project, source)}
@@ -260,8 +260,9 @@ def found(project: Path, root: Path, run_id: str, wait: float | None = None) -> 
         held = model_inputs.strict_read(run_id, BLOCKS_KIND, lambda: read_attempt_receipt(source["root"], satt, BLOCKS_KIND, "ARTIFACT_PUBLISHED"))
         answers = model_inputs.strict_read(run_id, "tc-generator answers", lambda: journal_assembly(source["root"], satt)[2])
         earlier = earlier_of(project, source)
+    views = (run_views(source["root"]), run_views(root))
     return {"source": source, "effective": effective, "blocks": held["record"]["blocks"], "blocks_digest": held["digest"], "answers": answers,
-            "choice": choice(effective["document"]), "earlier": earlier, "views": (run_views(source["root"]), run_views(root))}
+            "choice": {**choice(effective["document"]), "leaning": leaning_whole(effective["document"], earlier, views[0])}, "earlier": earlier, "views": views}
 
 
 def scope_answer(decision: Mapping[str, Any]) -> dict[str, Any]:

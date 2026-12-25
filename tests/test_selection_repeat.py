@@ -106,6 +106,38 @@ def test_a_repeat_chosen_again_replaces_what_was_carried(pack: Path, tmp_path_fa
     assert said["written"] and json.loads((root / "selection.json").read_bytes())["dropped"] == [], said
 
 
+def _new_file(root: Path) -> str:
+    [path] = (root / "published").glob("*.zephyr-scale.выбор-нов.csv")
+    return path.read_text(encoding="utf-8-sig")
+
+
+@pytest.mark.parametrize("asked", [("--keep-all",), ("--drop", "3")], ids=["every case back", "another case out"])
+def test_a_case_brought_back_in_a_repeat_is_in_the_file_of_what_is_new(pack: Path, tmp_path_factory: pytest.TempPathFactory, asked: tuple[str, ...]) -> None:  # noqa: F811  (the fixture of the flow)
+    source = _source(pack, tmp_path_factory.mktemp("sel-back"), "1")
+    root, attempt_id = _answered(pack, source)  # the case of requirement 2 is written anew
+    _accepted_by_review(pack, root, attempt_id)
+    _finished(source["project"], root)
+    said = _command("select", "--project", str(source["project"]), "--run", root.name, *asked, "--yes")
+    assert [name in _new_file(root) for name in ("REQ-1", "REQ-2", "REQ-3")] == [True, True, False], said
+    status = _command("status", "--project", str(source["project"]), "--run", root.name)["human_summary"]
+    assert status in said["human_summary"] and "выбор-нов.csv (2 кейса)" in status and "Оба файла сразу не грузите" in status, said
+    assert "выбор-нов.csv" in _finished(source["project"], root)[1]
+
+
+def test_a_case_brought_back_in_a_repeat_of_the_whole_set_has_its_own_file(tmp_path: Path) -> None:
+    from tests.test_reuse_cases import _all, _follow, _source as taken
+
+    source = taken(tmp_path)
+    project = source["run_root"].parents[1]
+    _chosen(project, source["run_root"], "1")
+    followed = _follow(source)
+    _all(followed)
+    _finished(project, followed["run_root"])
+    said = _command("select", "--project", str(project), "--run", followed["run_root"].name, "--keep-all", "--yes")
+    _said, report = _finished(project, followed["run_root"])
+    assert "выбор-нов.csv (1 кейс)" in said["human_summary"] and "загрузите только возвращённое" in report and _new_file(followed["run_root"]), said
+
+
 def test_finish_of_a_repeat_builds_the_file_of_the_choice_by_the_template(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
     from tests.test_finish_zephyr import _template_in
     from tools.zephyr_template_export import files_to_load

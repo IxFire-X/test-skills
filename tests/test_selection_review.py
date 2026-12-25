@@ -419,6 +419,28 @@ def test_a_run_that_carries_nothing_says_the_choice_left_behind(pack: Path, tmp_
     assert said.startswith(words) and first.startswith(words), (said, first)
 
 
+def test_a_choice_left_behind_is_told_where_a_file_of_answers_was_added(pack: Path, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811  (the fixture of the flow)
+    source = _source(pack, tmp_path_factory.mktemp("answers"), "1")
+    (source["project"] / "docs" / "otvety.md").write_text("R1: 30 дней\n", encoding="utf-8")
+    scan = flows._scan
+    monkeypatch.setattr(flows, "_scan", lambda pack, *argv: scan(pack, *argv, "--docs", "docs/otvety.md"))
+    said, _report = _anew(pack, source)
+    assert said.startswith(f"Выбор прошлого прогона ({source['run_root'].name[:8]})"), said
+
+
+def test_a_choice_newer_than_the_set_a_repeat_took_is_told(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
+    first = flows._front(pack, tmp_path_factory.mktemp("rollback"), "cases-only-v1", requirements=3)
+    flows._cases_to_effective(pack, first)
+    second, attempt_id = carry_flow._all_carried(pack, first)
+    carry_flow._accepted_by_review(pack, second, attempt_id)
+    _finished(first["project"], second)
+    _select({"project": first["project"], "run_root": second}, "--drop", "1", "--yes")
+    third, attempt_id = carry_flow._all_carried(pack, first)  # the set is taken from the first run again
+    carry_flow._accepted_by_review(pack, third, attempt_id)
+    said, _report = _finished(first["project"], third)
+    assert said.startswith(f"Выбор прошлого прогона ({second.name[:8]})"), said
+
+
 def test_a_choice_left_behind_is_told_by_the_run_after_next(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
     source = _source(pack, tmp_path_factory.mktemp("twice"), "1")
     _anew(pack, source)  # its record only says that the choice did not carry

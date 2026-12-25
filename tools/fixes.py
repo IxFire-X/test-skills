@@ -328,7 +328,7 @@ FIXES: dict[str, str] = {
     "INGEST_WITHOUT_MATERIALIZE": "сначала `run_pipeline materialize --project <project> --run <run_id>`: он кладёт тесты в проект и печатает команду для человека",
     "INGEST_REPORT_MISSING": "запустите команду из materialize (`materialize --run <run_id>` напечатает её снова) и повторите ingest; отчёты ищутся там, где напечатал "
                              "materialize, — `--reports` не нужен, а с ним путь абсолютный; сборка не дошла до тестов — `ingest --no-reports --reason BUILD_FAILED|TESTS_NOT_STARTED`",
-    "INGEST_REPORT_STALE": "в каталоге только отчёты, лежавшие до materialize: запустите команду из materialize заново и повторите ingest",
+    "INGEST_REPORT_STALE": "в каталоге отчёты, лежавшие до materialize, или после запуска тестов меняли код: запустите команду из materialize заново и повторите ingest",
     "INGEST_REPORT_OUTSIDE_MODULE": "отчёты читаются только там, куда их пишет команда из materialize (report_location, без ссылок): перенесите XML туда "
                                     "и повторите ingest без --reports",
     "INGEST_REPORT_MISMATCH": "в отчётах не те тесты, что рецензированы (чужой модуль, лишние, недостающие, дубликаты): запустите команду из materialize целиком "
@@ -337,9 +337,9 @@ FIXES: dict[str, str] = {
     "INGEST_CHALLENGE_MISMATCH": "в отчёте слово другого запуска: запустите команду этой попытки (materialize напечатает её) и повторите ingest",
     "INGEST_TESTS_CHANGED": "верните файлы тестов командой `materialize --run <run_id> --restore` — ваши правки сохранятся в <папка прогона>/replaced/<путь файла>, — запустите команду из materialize и повторите ingest; "
                             "вернуть нельзя — `ingest --no-reports --reason RESULT_UNAVAILABLE`",
-    "INGEST_REQUEST_CHANGED": "проект или среда модуля изменились после materialize (имена файлов в message): верните их или начните новый прогон",
+    "INGEST_REQUEST_CHANGED": "проект или среда модуля изменились после materialize (имена файлов в message): верните их, запустите команду из materialize снова и повторите ingest — или начните новый прогон",
     "INGEST_REPORT_CHANGED": "отчёты другие, чем те, по которым записан результат; результат не меняется — для нового прогона `scan --new-run`",
-    "INGEST_REASON_WITH_REPORTS": "оставьте одно: отчёты — `--reports <каталог>`, их отсутствие — `--no-reports --reason …`",
+    "INGEST_REASON_WITH_REPORTS": "оставьте одно: отчёты — `--reports <каталог>`, их отсутствие — `--no-reports --reason …`; отчёты этого запуска уже лежат на месте — ingest без `--no-reports`",
     "INGEST_REASON_UNKNOWN": "`--no-reports` требует `--reason BUILD_FAILED|TESTS_NOT_STARTED|RESULT_UNAVAILABLE`, а `--reason` без `--no-reports` не принимается",
     "INGEST_REASON_AFTER_RESULT": "результат попытки уже записан: ingest без --no-reports печатает его снова",
     "MATERIALIZE_RESTORE_NOTHING": "тесты ещё не положены в проект: `materialize` без --restore",
@@ -716,12 +716,13 @@ WINDOW_REASONS: tuple[tuple[str, str | None, str | None], ...] = (
 # the closing gate of ``materialize`` has closed the run: nothing put back reopens it (approved by the lead on 23.12)
 DRIFT_CLOSED_HUMAN = "Файлы проекта изменились после начала прогона, прогон закрыт. Начните новый."
 DRIFT_UPDATED_HUMAN = "Пакет обновился после начала прогона, и правила стали строже: прогон закрыт. Начните новый, ваши файлы ни при чём."  # nobody changed a file
+COMPLEMENT_UPDATED_HUMAN = "Пакет обновился после того прогона. Сначала обычный повтор, потом «дополни набор»."  # nobody changed a file either
 BASELINE_DRIFT_REASONS = (("closed", None, DRIFT_CLOSED_HUMAN), ("updated", None, DRIFT_UPDATED_HUMAN), ("open", None, HUMAN["CONTEXT_DRIFTED"]))
 
 # the codes with several causes, each with the table of its causes: a refusal of an OpenSpec change, a refused CSV, a document the inventory leaves out, a step over the budget
 # (by its role), a review over the window (by its role)
 REASONS = {"OPENSPEC_SOURCE_CONFLICT": OPENSPEC_REASONS, "ZEPHYR_CSV_ROWS": CSV_REASONS, "TASK_DOC_OUTSIDE_CONTEXT": TASK_DOC_REASONS, "STEP_OVER_BUDGET": OVER_BUDGET_REASONS,
-           "STEP_OVER_WINDOW": WINDOW_REASONS, "BASELINE_DRIFT": BASELINE_DRIFT_REASONS}
+           "STEP_OVER_WINDOW": WINDOW_REASONS, "BASELINE_DRIFT": BASELINE_DRIFT_REASONS, "COMPLEMENT_SOURCE_CHANGED": (("updated", None, COMPLEMENT_UPDATED_HUMAN),)}
 
 
 def _reason(code: object, cause: str) -> tuple[str, str | None, str | None] | None:
@@ -865,12 +866,14 @@ _WORDED = (
     ("В отчёте сборки есть похожее на пароль или ключ, такой отчёт пакет не берёт. Уберите это из вывода тестов и запустите их заново.",
      "RUNNER_NATIVE_REPORT_SECRET"),
     ("Отчёты в папке не от того запуска, который напечатал пакет. Запустите эту команду целиком и скажите агенту, когда она закончится.",
-     "INGEST_CHALLENGE_MISMATCH INGEST_CHALLENGE_MISSING INGEST_REPORT_MISMATCH INGEST_REPORT_STALE"),
+     "INGEST_CHALLENGE_MISMATCH INGEST_CHALLENGE_MISSING INGEST_REPORT_MISMATCH"),
+    ("Отчёты в папке старые: после того запуска меняли файлы, или он был до записи тестов. Запустите команду ещё раз и скажите агенту, когда она закончится.",
+     "INGEST_REPORT_STALE"),
     ("Отчёты лежат не там, куда их пишет команда тестов. Запустите команду целиком, как напечатана, и скажите агенту.",
      "INGEST_REPORT_OUTSIDE_MODULE"),
     ("Результат запуска уже записан по другим отчётам и не меняется. Для нового запуска скажите агенту начать новый прогон.",
      "INGEST_REPORT_CHANGED"),
-    ("После записи тестов в проект изменились его файлы или окружение сборки. Верните как было или скажите агенту начать новый прогон.",
+    ("После записи тестов в проект изменились его файлы или окружение сборки. Верните как было и запустите тесты ещё раз — или скажите агенту начать новый прогон.",
      "INGEST_REQUEST_CHANGED"),
     ("Файлы тестов изменили после записи в проект. Скажите агенту вернуть их — ваши правки он сохранит рядом.",
      "INGEST_TESTS_CHANGED"),
