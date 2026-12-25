@@ -767,16 +767,17 @@ def _fresh_reports(project: Path, printed: Mapping[str, Any], entries: Sequence[
 
 
 def _code_written_after(project: Path, coordinates: Mapping[str, Any], printed: Mapping[str, Any], reports: Sequence[tuple[Path, os.stat_result]]) -> list[str]:
-    """The tests of the run and the sources of the project written after the newest of *reports*: what the build ran may not be what lies there now — a file edited for the run and then put
-    back has its old bytes, and only its time tells.  Sources alone, by the newest report: any other file, and a source written while the tests ran, may be written by the tests themselves —
+    """The tests of the run, the sources of the project and the files of its build written after the newest of *reports*: what the build ran may not be what lies there now — a file edited for the run and then put
+    back has its old bytes, and only its time tells.  These alone, by the newest report: any other file, and a source written while the tests ran, may be written by the tests themselves —
     who changed those the words of ``INGEST_REQUEST_CHANGED`` ask the person.  A time ahead of the clock tells nothing, and no link is followed."""
+    from tools.project_inventory import is_build_file  # as the journal below
     from tools.run_journal import frozen_baseline  # the journal: read where the reports are judged
 
     newest, now = max(info.st_mtime_ns for _path, info in reports), time.time_ns()
     module_root = Path(coordinates["module_root"])
     paths = [(module_root / Path(row["path"])).relative_to(project).as_posix() for row in printed["files"]]
     frozen = frozen_baseline(Path(coordinates["run_root"]), coordinates["attempt"])
-    paths += [str(row["project_path"]) for key in ("inputs", "secret_inputs") for row in frozen.get(key) or [] if is_source(str(row["project_path"]))]  # a source with a password in it is code too
+    paths += [str(row["project_path"]) for key in ("inputs", "secret_inputs") for row in frozen.get(key) or [] if is_source(str(row["project_path"])) or is_build_file(str(row["project_path"]))]  # a source with a password in it is code too
     found = []
     for path in dict.fromkeys(paths):
         try:
@@ -1070,11 +1071,14 @@ def _challenge_problem(challenge: Mapping[str, Any], snapshots: Mapping[Path, by
     return None
 
 
-def _of_the_command(challenge: Mapping[str, Any], snapshots: Mapping[Path, bytes]) -> Mapping[Path, bytes]:
-    """The reports that carry the word of the printed command, where one does: those beside them are of another run of the person — of all the tests of the project — and are not judged."""
-    if challenge["kind"] == "not_available":
-        return snapshots
-    return {path: content for path, content in snapshots.items() if _challenge_problem(challenge, {path: content}) is None} or snapshots
+def _reports_to_judge(project: Path, printed: Mapping[str, Any], entries: Sequence[tuple[Path, os.stat_result]]) -> tuple[list[tuple[Path, os.stat_result]], Mapping[Path, bytes]]:
+    """The fresh reports that carry the word of the printed command, where one does, and their bytes: those beside them are of another run of the person — of all the tests of the
+    project — and are not judged.  Chosen once, before any time is compared: a report that is not judged says nothing of when the tests ran."""
+    challenge, fresh = printed["challenge"], _fresh_reports(project, printed, entries)
+    snapshots = _report_snapshots(tuple(path for path, _info in fresh))
+    if challenge["kind"] != "not_available":
+        snapshots = {path: content for path, content in snapshots.items() if _challenge_problem(challenge, {path: content}) is None} or snapshots
+    return [row for row in fresh if row[0] in snapshots], snapshots
 
 
 def _ran_at_and_duration(snapshots: Mapping[Path, bytes], entries: Sequence[tuple[Path, os.stat_result]]) -> tuple[str, float]:
@@ -1445,10 +1449,9 @@ def _tests_did_run(project: Path, coordinates: Mapping[str, Any], carriers: Mapp
     location = Path(coordinates["module_root"]) / printed["report_location"]
     try:
         execution_root, language, _module = _attempt_module(project, coordinates, args)
-        fresh = _fresh_reports(project, printed, _report_files(location, [location]))
-        if not fresh or _code_written_after(project, coordinates, printed, fresh):
+        fresh, snapshots = _reports_to_judge(project, printed, _report_files(location, [location]))
+        if not fresh or _code_written_after(project, coordinates, printed, fresh):  # the last build may be the one after that edit: it may have stopped before the tests
             return False
-        snapshots = _of_the_command(printed["challenge"], _report_snapshots(tuple(path for path, _info in fresh)))
         if all(is_zero_test_report(content) for content in snapshots.values()) or _challenge_problem(printed["challenge"], snapshots) is not None:  # none with a test in it
             return False
         compatibility = validate_artifact_runner_compatibility(execution_root.resolve(), language, carriers["document"], carriers["automation"], project_root=project)
@@ -1531,9 +1534,7 @@ def cmd_ingest(args: Any) -> int:
         entries = _report_files(location, [module_root / printed["report_location"]])
     except HostStop as error:
         return _ingest_refusal(attempt_id, error.code, str(error), "перенесите отчёты туда, куда их пишет команда из materialize (report_location), и повторите ingest без --reports")
-    fresh = _fresh_reports(project, printed, entries)
-    snapshots = _of_the_command(printed["challenge"], _report_snapshots(tuple(path for path, _info in fresh)))
-    fresh = [row for row in fresh if row[0] in snapshots]
+    fresh, snapshots = _reports_to_judge(project, printed, entries)
     if existing is not None:
         if existing["payload"].get("execution_source", {}).get("statement") == "reports" and fresh:
             recorded = {row["digest"] for row in existing["payload"]["execution"]["report_evidence"]}

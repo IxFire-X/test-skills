@@ -63,6 +63,13 @@ _CLOSED_MANIFESTS = frozenset({
     "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts", "gradle.properties",
     "libs.versions.toml", "maven.config", "jvm.config", "extensions.xml", "package.json", "go.mod", "go.work",
 })
+
+
+def is_build_file(path: str) -> bool:
+    """A file a person writes for the build itself (``pom.xml``, ``build.gradle``, ``pyproject.toml``…); no test writes it."""
+    return Path(path).name.casefold() in _CLOSED_MANIFESTS
+
+
 _PARENT_BUILD_PATHS = frozenset({
     "pyproject.toml", "requirements.txt", "requirements-dev.txt", "setup.py", "Pipfile", "pom.xml",
     "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts", "gradle.properties",

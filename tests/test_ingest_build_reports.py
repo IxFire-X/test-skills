@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import base64
 import json
+import os
+import time
 from pathlib import Path
 
 import pytest
@@ -166,6 +168,32 @@ def test_a_report_of_all_the_tests_the_person_ran_before_is_not_judged_beside_ou
     _surefire(run, word, _case("products", "", "sample.ProductsTest"))
     _code, out = _ingest(run)
     assert out.get("verdict") == "PASS", out
+
+
+@pytest.mark.parametrize("edited", ["pom.xml", "src/main/java/x/App.java"])
+def test_a_build_that_broke_on_an_edit_after_the_tests_is_closed_as_one_that_did_not_reach_them(tmp_path: Path, edited: str) -> None:
+    run, word = _maven(tmp_path)
+    _surefire(run, word, _case("products", "", "sample.ProductsTest"))
+    assert _ingest(run, "--no-reports", "--reason", "BUILD_FAILED")[1]["reason"] == "INGEST_REASON_WITH_REPORTS"
+    reports, now = run["project"] / "target" / "surefire-reports", time.time_ns()
+    (reports / "TEST-sample.OwnTest.xml").write_bytes(_suite(_case("own", classname="sample.OwnTest")))  # the person's own run, after the edit
+    source = run["project"] / edited
+    source.write_bytes(source.read_bytes() + b"\n")
+    for path, later in ((reports / "TEST-sample.ProductsTest.xml", 0), (source, 1), (reports / "TEST-sample.OwnTest.xml", 2)):
+        os.utime(path, ns=(now + later * 1_000_000,) * 2)
+    _code, out = _ingest(run, "--no-reports", "--reason", "BUILD_FAILED")
+    assert out.get("verdict") == "NOT_RUNNABLE", out
+
+
+def test_a_build_file_edited_for_the_run_and_put_back_is_seen_by_its_time(tmp_path: Path) -> None:
+    run, word = _maven(tmp_path)
+    _surefire(run, word, _case("products", "", "sample.ProductsTest"))
+    pom, now = run["project"] / "pom.xml", time.time_ns()
+    os.utime(run["project"] / "target" / "surefire-reports" / "TEST-sample.ProductsTest.xml", ns=(now, now))
+    pom.write_bytes(pom.read_bytes())  # the bytes of the scan again
+    os.utime(pom, ns=(now + 1_000_000,) * 2)
+    _code, out = _ingest(run)
+    assert out["reason"] == "INGEST_REPORT_STALE" and "pom.xml" in out["message"], out
 
 
 def test_a_report_named_by_text_gets_the_class_and_the_name_in_the_words(tmp_path: Path) -> None:
