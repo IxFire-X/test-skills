@@ -175,9 +175,19 @@ def test_no_divergence_where_all_the_tests_passed() -> None:
     assert _line(report=_ran([]), result={"state": "accepted"}) == "Расхождений кода с документом не найдено: прочитан код, прошли все автотесты."
 
 
-def test_an_accepted_run_names_the_cases_that_have_no_autotest() -> None:
-    line = _line(report=_ran([]), tied=TIED, result={"state": "accepted"}, **_proof(["S1", "S2", "S3"], [], FOUR_TESTS[:3]))
-    assert line == "Расхождений кода с документом не найдено: прочитан код, прошли все автотесты. Автотеста нет у 1: ТК-4 — проверьте вручную."
+BY_HAND = " Проверьте вручную 1: ТК-4 — автотеста у них нет или он делает не все шаги."
+
+
+@pytest.mark.parametrize("fell", [[], ["S3"]], ids=["accepted", "a test fell"])
+def test_the_cases_no_autotest_makes_whole_are_named(fell: list[str]) -> None:
+    proof = _proof([name for name in ("S1", "S2", "S3") if name not in fell], fell, FOUR_TESTS[:3])
+    line = _line(report=_ran([_fail("test_tc_3")] if fell else []), tied=TIED, result={"state": "not_accepted" if fell else "accepted"}, **proof)
+    assert line.endswith(BY_HAND) and line != BY_HAND, line
+
+
+def test_a_case_with_a_step_of_the_person_is_named_though_it_has_an_autotest() -> None:
+    document = {"test_cases": [{"case_id": "TC-3", "steps": [{"manual_only": False}]}, {"case_id": "TC-4", "steps": [{"manual_only": False}, {"manual_only": True}]}]}
+    assert pult._by_hand_line(document, [{"key": f"TC-{n}", "id": f"ТК-{n}", "tested": "passed"} for n in (3, 4)]) == BY_HAND
 
 
 def test_no_test_fell_but_the_run_is_not_accepted_says_so() -> None:  # release code review 1a36e718: a flaky or skipped test, verdict UNKNOWN; the words of the page

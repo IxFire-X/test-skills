@@ -357,8 +357,6 @@ def task_document_problem(project_root: Path, project_path: str, *, skill_pack_r
     reason = path_reason(parts[:-1])
     if reason is not None:
         return f"исключён правилом {reason[1]}: {project_path}"
-    if is_log(project_path):
-        return f"исключён правилом log-file-v1: {project_path}"
     if path.suffix.casefold() in _GENERATED_SUFFIXES or _is_binary_or_generated(path):
         return f"исключён правилом binary-generated-v1: {project_path}"
     secret = _secret_rule(path, b"", project_path)
@@ -623,7 +621,7 @@ def _build_inventory(
                 if not regular:
                     exclusions.append(_exclusion(project_path, "UNREADABLE", "regular-file-v1", "not-a-regular-file"))
                     continue
-                if is_log(project_path):
+                if is_log(project_path, module):
                     exclusions.append(_exclusion(project_path, "BUILD_OUTPUT", "log-file-v1", "log"))
                     continue
                 suffix = path.suffix.casefold()

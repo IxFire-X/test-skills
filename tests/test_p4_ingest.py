@@ -11,6 +11,7 @@ import json
 import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -307,6 +308,39 @@ def test_a_report_made_on_other_code_is_not_taken_when_the_code_is_put_back(tmp_
     source.write_bytes(source.read_bytes())  # put back: the old bytes, a new time
     code, output = _ingest(project, run_root, capsys)
     assert code == 2 and output["reason"] == "INGEST_REPORT_STALE" and source.name in output["message"], output
+
+
+@pytest.mark.parametrize("ahead", [False, True], ids=["a file that is no code", "code with a time ahead of the clock"])
+def test_a_time_that_tells_nothing_of_the_code_refuses_no_report(tmp_path: Path, capsys, ahead: bool) -> None:
+    from tools.pilot_state import derive_state, frozen_baseline
+
+    project, run_root, _attempt_id = _project(tmp_path)
+    printed = _materialize(project, run_root, capsys)
+    assert _human_run(project, printed).returncode == 0
+    inputs = [row["project_path"] for row in frozen_baseline(run_root, derive_state(run_root)["attempts"][-1])["inputs"]]
+    named = next(path for path in inputs if exec_commands._is_code(path) is ahead)
+    at = time.time_ns() + (3_600_000_000_000 if ahead else 0)
+    os.utime(project / named, ns=(at, at))
+    assert _ingest(project, run_root, capsys)[1]["verdict"] == "PASS"
+
+
+def test_a_file_of_data_put_back_after_the_run_needs_no_new_run(tmp_path: Path, capsys) -> None:
+    project, run_root, _attempt_id = _project(tmp_path)
+    printed = _materialize(project, run_root, capsys)
+    data = _write(project / "docs" / "orders.csv", "id\n")
+    assert _human_run(project, printed).returncode == 0
+    code, output = _ingest(project, run_root, capsys)  # a file nobody froze lies in the project: refused
+    assert code == 2 and output["reason"] == "INGEST_REQUEST_CHANGED" and "без нового запуска" in output["fix"], output
+    data.unlink()
+    assert _ingest(project, run_root, capsys)[1]["verdict"] == "PASS"
+
+
+def test_a_build_that_found_no_test_is_closed_as_one_that_ran_none(tmp_path: Path, capsys) -> None:
+    project, run_root, _attempt_id = _project(tmp_path)
+    printed = _materialize(project, run_root, capsys)
+    _write(project / REPORT, _junit([], suite=_word(printed)))
+    code, output = _ingest(project, run_root, capsys, no_reports=True, reason="TESTS_NOT_STARTED")
+    assert output["verdict"] == "NOT_RUNNABLE", output
 
 
 def test_a_build_that_ran_the_tests_is_not_closed_as_one_that_did_not(tmp_path: Path, capsys) -> None:

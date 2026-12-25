@@ -70,14 +70,17 @@ def path_reason(parts: Sequence[str]) -> tuple[str, str] | None:
     return None
 
 
-_LOG_NAME = re.compile(r"\.log(?:\.\d[\d-]*)?\Z", re.IGNORECASE)  # app.log, app.log.1, app.log.2026-12-25; not audit.log.ts
-_TEST_DATA_DIRS = frozenset({"test", "tests", "fixtures", "testdata", "resources"})
+_LOG_NAME = re.compile(r"\.log(?:\.\d[\d_-]*)*\Z", re.IGNORECASE)  # app.log, app.log.1, app.log.2026-12-25.0; not audit.log.ts
+_LOG_DIRS = frozenset({"log", "logs"})
+_SAMPLE_DIRS = frozenset({"resources", "fixtures", "examples", "samples"})
 
 
-def is_log(project_path: str) -> bool:
-    """Whether the file is a log a running application writes: the tests of the printed command make it grow, so it is no input of the baseline.  A log among sources or test data is an input."""
-    *parents, name = project_path.split("/")
-    return _LOG_NAME.search(name) is not None and not _in_src(parents) and not any(part.casefold() in _TEST_DATA_DIRS for part in parents)
+def is_log(project_path: str, module: str = ".") -> bool:
+    """Whether the file is a log a running application writes: the tests of the printed command make it grow, so it is no input of the baseline.  Told by its name and its place — the root of the
+    project or of *module*, a folder of logs; a ``.log`` anywhere else, or among samples, is what the code reads: an input."""
+    folder, _slash, name = project_path.rpartition("/")
+    folders = {part.casefold() for part in folder.split("/")}
+    return _LOG_NAME.search(name) is not None and (folder in ("", module) or bool(folders & _LOG_DIRS) and not folders & _SAMPLE_DIRS)
 
 
 def is_source(name: str) -> bool:

@@ -337,7 +337,7 @@ FIXES: dict[str, str] = {
     "INGEST_CHALLENGE_MISMATCH": "в отчёте слово другого запуска: запустите команду этой попытки (materialize напечатает её) и повторите ingest",
     "INGEST_TESTS_CHANGED": "верните файлы тестов командой `materialize --run <run_id> --restore` — ваши правки сохранятся в <папка прогона>/replaced/<путь файла>, — запустите команду из materialize и повторите ingest; "
                             "вернуть нельзя — `ingest --no-reports --reason RESULT_UNAVAILABLE`",
-    "INGEST_REQUEST_CHANGED": "проект или среда модуля изменились после materialize (имена файлов в message): верните их, запустите команду из materialize снова и повторите ingest — или начните новый прогон",
+    "INGEST_REQUEST_CHANGED": "проект или среда модуля изменились после materialize (имена файлов в message): верните их и повторите ingest — или начните новый прогон",
     "INGEST_REPORT_CHANGED": "отчёты другие, чем те, по которым записан результат; результат не меняется — для нового прогона `scan --new-run`",
     "INGEST_REASON_WITH_REPORTS": "оставьте одно: отчёты — `--reports <каталог>`, их отсутствие — `--no-reports --reason …`; отчёты этого запуска уже лежат на месте — ingest без `--no-reports`",
     "INGEST_REASON_UNKNOWN": "`--no-reports` требует `--reason BUILD_FAILED|TESTS_NOT_STARTED|RESULT_UNAVAILABLE`, а `--reason` без `--no-reports` не принимается",
@@ -873,7 +873,7 @@ _WORDED = (
      "INGEST_REPORT_OUTSIDE_MODULE"),
     ("Результат запуска уже записан по другим отчётам и не меняется. Для нового запуска скажите агенту начать новый прогон.",
      "INGEST_REPORT_CHANGED"),
-    ("После записи тестов в проект изменились его файлы или окружение сборки. Верните как было и запустите тесты ещё раз — или скажите агенту начать новый прогон.",
+    ("После записи тестов в проект изменились его файлы или окружение сборки. Верните как было и скажите агенту — или начните новый прогон.",
      "INGEST_REQUEST_CHANGED"),
     ("Файлы тестов изменили после записи в проект. Скажите агенту вернуть их — ваши правки он сохранит рядом.",
      "INGEST_TESTS_CHANGED"),

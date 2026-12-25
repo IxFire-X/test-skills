@@ -97,6 +97,8 @@ def test_the_file_flags_of_the_api_commands_are_the_registered_ones() -> None:
 PATH_FIELDS = {
     "batch_assembly.py": {"project_path"}, "cases_import.py": {"project_path"}, "code_skeleton.py": {"project_path"}, "existing_tests.py": {"project_path"},
     "code_files.py": {"project_path"},  # the rows of the inventory it has just built, named to the agent; no file is opened by them
+    # exec_commands: the inputs of the baseline the journal froze; only the time of the file is asked, no link is followed, no file is opened by it
+    "exec_commands.py": {"project_path"},
     "generated_delta.py": {"project_path"}, "model_inputs.py": {"project_path"}, "model_records.py": {"project_path"},
     "orchestrate_test_case_revision.py": {"project_path"},
     "project_inventory.py": {"project_path"}, "scan_plan.py": {"project_path"},

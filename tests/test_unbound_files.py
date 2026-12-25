@@ -3,6 +3,7 @@ again, a file of other bytes is RECEIPT_FILE_UNBOUND, a reader writes nothing.""
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Callable
 
@@ -77,11 +78,12 @@ def _ran(tmp_path: Path, capsys: pytest.CaptureFixture[str], *, failed: bool = F
 def _cleanup_of_a_failed_run(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
     """A failed run before ``ingest``, and the two cleanup receipts an honest ``ingest`` of it writes."""
     project, run_root, attempt_id = _ran(tmp_path, capsys, failed=True)
-    written, saved = (project / TEST_FILE).read_bytes(), _files(run_root)
+    written, saved, at = (project / TEST_FILE).read_bytes(), _files(run_root), (project / TEST_FILE).stat().st_mtime_ns
     ingest(project, run_root, capsys)
     honest = {kind: pilot_state.receipt_target(run_root, attempt_id, kind).read_bytes() for kind in ("disposition-plan", "disposition-receipt")}
     _restore(run_root, saved)
     (project / TEST_FILE).write_bytes(written)
+    os.utime(project / TEST_FILE, ns=(at, at))  # as it lay when the tests ran: a file written after the report refuses the report
     return project, run_root, attempt_id, written, honest
 
 
