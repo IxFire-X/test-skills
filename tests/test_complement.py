@@ -219,6 +219,62 @@ def test_the_template_of_zephyr_set_after_the_run_is_no_change_of_the_code(pack:
     assert _ids(root, attempt_id) == ["TC-B1-0001", "TC-B2-0002", "TC-B3-0003"]
 
 
+STUB = "Name,АС\nзаглушка,АС-1\n"
+
+
+@pytest.fixture(scope="module")
+def by_hand(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:  # noqa: F811 — the fixture
+    """A source whose ``.skillsrc`` a hand wrote (an object in one line, as the package never writes it), with ``old.csv``, a template of Zephyr, in the project."""
+    write = flows._skillsrc
+
+    def settings(project: Path, window: int | None) -> None:
+        write(project, window)
+        body = json.dumps({**json.loads((project / ".skillsrc").read_bytes()), "project": "ONE"}, ensure_ascii=False, indent=2)
+        (project / ".skillsrc").write_text(body.replace('"ONE"', '{"name": "fixture"}') + "\n", encoding="utf-8")
+        (project / "old.csv").write_text(STUB, encoding="utf-8")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(flows, "_skillsrc", settings)
+        return _source(pack, tmp_path_factory.mktemp("by-hand"))
+
+
+@pytest.mark.parametrize("name", ["old.csv", "new.csv"], ids=["the key alone", "the key and a new file"])
+def test_settings_put_back_are_taken_again(pack: Path, by_hand: dict, name: str) -> None:  # noqa: F811 — the fixture
+    settings, template = by_hand["project"] / ".skillsrc", by_hand["project"] / name
+    before = settings.read_bytes()
+    template.write_text(STUB, encoding="utf-8")
+    settings.write_bytes(before.rstrip().removesuffix(b"}").rstrip() + b',\n  "projection": {"zephyr": {"template": "%s"}}\n}\n' % name.encode())
+    code, refused = _scan(pack, by_hand)
+    assert code == 2 and refused["code"] == "COMPLEMENT_SOURCE_CHANGED" and refused["human"] == complement.SETTINGS, refused
+    assert refused["fix"].startswith("верните .skillsrc"), refused
+    settings.write_bytes(before)  # the advice, done literally: the key goes, and the file where it is new
+    if name == "new.csv":
+        template.unlink()
+    code, scanned = _scan(pack, by_hand)
+    assert code == 0, scanned
+
+
+def test_settings_changed_beside_the_code_blame_the_code(pack: Path, by_hand: dict) -> None:  # noqa: F811 — the fixture
+    settings, code_file = by_hand["project"] / ".skillsrc", by_hand["project"] / "src" / "sample.py"
+    before = settings.read_bytes(), code_file.read_bytes()
+    settings.write_bytes(before[0] + b"\n")
+    code_file.write_bytes(before[1] + b"\n")
+    try:
+        assert _scan(pack, by_hand)[1]["human"] == complement.MOVED_ON
+    finally:
+        settings.write_bytes(before[0])
+        code_file.write_bytes(before[1])
+
+
+def test_an_update_of_the_package_is_said_before_the_settings(by_hand: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Put back, the settings would not help: the set is of another version."""
+    from tools import model_inputs, run_scan
+
+    monkeypatch.setattr(run_scan, "baseline_check", lambda *_args, **_kwargs: {"status": "DECLARED_INPUT_DRIFT", "changed": [".skillsrc"]})
+    monkeypatch.setattr(model_inputs, "skill_pack_digest", lambda: "another")
+    assert complement._moved_on(by_hand["project"], {"attempt": {"module": "."}, "drift": False, "root": by_hand["run_root"], "pack": "that"}) == complement.UPDATED
+
+
 def test_the_template_that_lay_in_the_project_before_the_run_is_no_change_either(pack: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811 — the fixture
     """The order `ready` and the guide advise: the file first, the key after the run.  «Дополни набор» said that the document or the code had changed."""
     def settings(project: Path, **more: object) -> None:

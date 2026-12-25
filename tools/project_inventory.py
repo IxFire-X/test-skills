@@ -66,7 +66,7 @@ _CLOSED_MANIFESTS = frozenset({
 
 
 def is_build_file(path: str) -> bool:
-    """A file a person writes for the build itself (``pom.xml``, ``build.gradle``, ``pyproject.toml``…); no test writes it."""
+    """A file a person writes for the build itself (``pom.xml``, ``build.gradle``, ``pyproject.toml``…)."""
     return Path(path).name.casefold() in _CLOSED_MANIFESTS
 
 

@@ -196,6 +196,31 @@ def test_a_build_file_edited_for_the_run_and_put_back_is_seen_by_its_time(tmp_pa
     assert out["reason"] == "INGEST_REPORT_STALE" and "pom.xml" in out["message"], out
 
 
+def test_a_build_file_the_build_rewrites_is_left_so_and_a_new_run_is_taken(tmp_path: Path) -> None:
+    run, word = _maven(tmp_path)
+    pom = run["project"] / "pom.xml"
+    original, rewritten = pom.read_bytes(), pom.read_bytes() + b"<!-- built -->"
+    pom.write_bytes(rewritten)
+    _surefire(run, word, _case("products", "", "sample.ProductsTest"))
+    assert _ingest(run)[1]["reason"] == "INGEST_REQUEST_CHANGED"
+    pom.write_bytes(original)  # put back: the time tells
+    later = time.time_ns()
+    os.utime(run["project"] / "target" / "surefire-reports" / "TEST-sample.ProductsTest.xml", ns=(later - 1_000_000,) * 2)
+    os.utime(pom, ns=(later,) * 2)
+    _code, out = _ingest(run)
+    assert out["reason"] == "INGEST_REPORT_STALE" and "оставьте их переписанными и начните новый прогон" in out["fix"], out
+    pom.write_bytes(rewritten)  # the advice, done literally: left as the build writes it, a new run
+    again = java_run(run["project"], held={"pom.xml": rewritten.decode("utf-8")})
+    text = JAVA_TEST.replace("ProductsTest", "AgainTest")  # the tests of the first run lie in the project: the package asks for another name
+    log = flow(again, java_answer(again, [("src/test/java/sample/AgainTest.java", text, "sample.AgainTest")]))
+    assert log[-1][0] == "materialize" and log[-1][1] == 0, log[-1]
+    word = next(token for token in log[-1][2]["command"] if token.startswith("-Dpilot.run=")).partition("=")[2]
+    pom.write_bytes(rewritten)  # the same build, the same bytes, before the tests
+    _surefire(again, word, _case("products", "", "sample.AgainTest"))
+    _code, out = _ingest(again)
+    assert out.get("verdict") == "PASS", out
+
+
 def test_a_report_named_by_text_gets_the_class_and_the_name_in_the_words(tmp_path: Path) -> None:
     run, word = _maven(tmp_path)
     _surefire(run, word, _case("lists the products", "", "sample.ProductsTest"))

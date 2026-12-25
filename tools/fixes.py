@@ -716,13 +716,19 @@ WINDOW_REASONS: tuple[tuple[str, str | None, str | None], ...] = (
 # the closing gate of ``materialize`` has closed the run: nothing put back reopens it (approved by the lead on 23.12)
 DRIFT_CLOSED_HUMAN = "Файлы проекта изменились после начала прогона, прогон закрыт. Начните новый."
 DRIFT_UPDATED_HUMAN = "Пакет обновился после начала прогона, и правила стали строже: прогон закрыт. Начните новый, ваши файлы ни при чём."  # nobody changed a file
-COMPLEMENT_UPDATED_HUMAN = "Пакет обновился после того прогона. Сначала обычный повтор, потом «дополни набор»."  # nobody changed a file either
+COMPLEMENT_UPDATED_HUMAN = ("Пакет обновился после того прогона, его набор уже не дополнить. Сделайте обычный повтор: он напишет все кейсы заново, дополнять можно будет новый набор. "
+                            "Прежний набор в Zephyr перенесите в архив, иначе будут дубли.")  # nobody changed a file either
+COMPLEMENT_SETTINGS_HUMAN = ("Изменились настройки пакета (.skillsrc), документ и код прежние. Верните файл как был, новый файл шаблона Zephyr уберите и повторите «дополни набор». "
+                             "Шаблон подключите после прогона. Не вернуть — обычный повтор, кейсы заново.")
+COMPLEMENT_SETTINGS_FIX = ("верните .skillsrc как был: уберите добавленный шаблон Zephyr, а если его файл появился после прогона, то и файл; потом повторите «дополни набор» — ту же команду, "
+                           "а шаблон подключите снова после прогона. Не вернуть — обычный повтор, `scan` без `--complement`: кейсы напишутся заново")
 BASELINE_DRIFT_REASONS = (("closed", None, DRIFT_CLOSED_HUMAN), ("updated", None, DRIFT_UPDATED_HUMAN), ("open", None, HUMAN["CONTEXT_DRIFTED"]))
 
 # the codes with several causes, each with the table of its causes: a refusal of an OpenSpec change, a refused CSV, a document the inventory leaves out, a step over the budget
 # (by its role), a review over the window (by its role)
 REASONS = {"OPENSPEC_SOURCE_CONFLICT": OPENSPEC_REASONS, "ZEPHYR_CSV_ROWS": CSV_REASONS, "TASK_DOC_OUTSIDE_CONTEXT": TASK_DOC_REASONS, "STEP_OVER_BUDGET": OVER_BUDGET_REASONS,
-           "STEP_OVER_WINDOW": WINDOW_REASONS, "BASELINE_DRIFT": BASELINE_DRIFT_REASONS, "COMPLEMENT_SOURCE_CHANGED": (("updated", None, COMPLEMENT_UPDATED_HUMAN),)}
+           "STEP_OVER_WINDOW": WINDOW_REASONS, "BASELINE_DRIFT": BASELINE_DRIFT_REASONS,
+           "COMPLEMENT_SOURCE_CHANGED": (("updated", None, COMPLEMENT_UPDATED_HUMAN), ("settings", COMPLEMENT_SETTINGS_FIX, COMPLEMENT_SETTINGS_HUMAN))}
 
 
 def _reason(code: object, cause: str) -> tuple[str, str | None, str | None] | None:

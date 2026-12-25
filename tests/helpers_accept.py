@@ -63,7 +63,7 @@ def java_run(project: Path, tool: str = "maven", held: dict[str, str] | None = N
     wrapper, adapter = WRAPPERS[tool]
     project.mkdir(parents=True, exist_ok=True)
     files = {wrapper: "@echo off\n", "src/main/java/x/App.java": "package x;\npublic class App {}\n", "src/test/java/x/AppTest.java": "package x;\nclass AppTest {}\n", **(held or {})}
-    files["build.gradle" if tool == "gradle" else "pom.xml"] = "plugins { id 'java' }\n" if tool == "gradle" else "<project><modelVersion>4.0.0</modelVersion></project>"
+    files.setdefault("build.gradle" if tool == "gradle" else "pom.xml", "plugins { id 'java' }\n" if tool == "gradle" else "<project><modelVersion>4.0.0</modelVersion></project>")
     files[".skillsrc"] = json.dumps({
         "schema_version": "5.0.0", "version": "3.0", "project": {"name": "j"}, "discovery": {"on_missing": "automatic", "conflict_policy": "ask_user"},
         "modules": [{"id": "app", "root": ".", "stack": {"language": "java", "build_tool": tool}, "paths": {"source": ["src/main/java"], "tests": ["src/test/java"]},
@@ -73,7 +73,7 @@ def java_run(project: Path, tool: str = "maven", held: dict[str, str] | None = N
         (project / path).parent.mkdir(parents=True, exist_ok=True)
         (project / path).write_text(text, encoding="utf-8")
     (project / wrapper).chmod(0o755)  # the wrapper of a project runs: on Linux ``materialize`` refuses the one without the right (Windows has no such right)
-    (project / ".pilot-runs").mkdir()
+    (project / ".pilot-runs").mkdir(exist_ok=True)  # a second run of the project
     inventory = build_inventory(project, project, generated_roots=(project / ".pilot-runs",))
     by_path = {item["project_path"]: item["opaque_id"] for item in inventory["files"]}
     baseline = build_execution_baseline(

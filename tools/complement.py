@@ -6,6 +6,7 @@ what was added (``revision_selection``), and the added cases stand after the bas
 from __future__ import annotations
 
 import contextlib
+import json
 import re
 from collections.abc import Mapping
 from pathlib import Path
@@ -14,6 +15,7 @@ from typing import Any
 from tools import model_inputs, run_lock
 from tools.carry import BLOCKS_KIND, changed_by_the_template, earlier_of, leaning_whole, tied_groups
 from tools.effective_canonical import read_effective_canonical_if_present
+from tools.fixes import COMPLEMENT_SETTINGS_HUMAN as SETTINGS
 from tools.fixes import COMPLEMENT_UPDATED_HUMAN as UPDATED
 from tools.model_records import as_recorded
 from tools.names import PROFILE_CASES_ONLY
@@ -96,6 +98,21 @@ def _named_source(project: Path, run_id: str) -> tuple[str, dict[str, Any], Mapp
     raise ComplementRefused(NOT_ACCEPTED, f"{ONLY_CASES} В проекте такого прогона нет.")
 
 
+def _settings_alone(project: Path, source: Mapping[str, Any], changed: set[str]) -> bool:
+    """Whether the files *changed* since the scan of *source* are ``.skillsrc`` alone, or it and the template of Zephyr it names, new since then: both put back, the set is taken again."""
+    from tools.run_journal import frozen_baseline, frozen_inventory  # as ``changed_by_the_template``
+    from tools.zephyr_template_export import read_template  # as there
+
+    if changed == {".skillsrc"}:
+        return True
+    try:
+        named = read_template(project, json.loads((project / ".skillsrc").read_bytes())["projection"]["zephyr"]["template"]).path
+        files = frozen_inventory(project, source["root"], str(frozen_baseline(source["root"], source["attempt"])["inventory_digest"]))["files"]
+        return changed == {named, ".skillsrc"} and all(row["project_path"] != named for row in files)
+    except (AttributeError, KeyError, OSError, TypeError, ValueError):
+        return False
+
+
 def _moved_on(project: Path, source: Mapping[str, Any]) -> str | None:
     """Why the set of *source* is not taken as the project is now — the words of the refusal; None where it is taken."""
     from tools.run_scan import baseline_check  # lazy: a command module is a layer above this one
@@ -107,9 +124,14 @@ def _moved_on(project: Path, source: Mapping[str, Any]) -> str | None:
         found = {}
     if found.get("rules_changed"):  # a file the rules of this version read otherwise: nobody edited anything
         return UPDATED
+    settings = False
     if found.get("status") != "UNCHANGED" and not (found.get("changed") and changed_by_the_template(project, source, found["changed"])):
-        return MOVED_ON
-    return UPDATED if model_inputs.skill_pack_digest() != source["pack"] else None
+        settings = _settings_alone(Path(project), source, set(found.get("changed") or ()))
+        if not settings:
+            return MOVED_ON
+    if model_inputs.skill_pack_digest() != source["pack"]:  # before the settings: put back, they would not help
+        return UPDATED
+    return SETTINGS if settings else None
 
 
 def adopt(project: Path, args: Any) -> None:
@@ -124,7 +146,7 @@ def adopt(project: Path, args: Any) -> None:
     except ComplementRefused as refused:
         raise HostStop(refused.code, refused.said) from refused
     if why := _moved_on(project, source):
-        raise HostStop(CHANGED, why, cause="updated" if why == UPDATED else "")
+        raise HostStop(CHANGED, why, cause={UPDATED: "updated", SETTINGS: "settings"}.get(why, ""))
     args.docs, args.module, args.target, args.reference = list(request.get("docs") or []), request.get("module"), request.get("target"), request.get("reference")
     args.profile, args.no_pause = PROFILE_CASES_ONLY, True  # the scope is the source's: nothing to stop for; a consent to a review in the same session is of this run alone
     args.complement = {"run_id": run_id, "base_digest": effective["document_digest"], "base_review": _review_of(project, source)}

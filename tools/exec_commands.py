@@ -1511,7 +1511,7 @@ def cmd_ingest(args: Any) -> int:
                 f"верните файлы командой {restore} — ваши правки сохранятся в <папка прогона>/{REPLACED}/<путь файла>, — запустите команду из materialize снова и повторите ingest; "
                 f"если вернуть нельзя — {statement} (файлы сохранятся)", files_changed=[path for path, _digest in changed])
         return _ingest_refusal(attempt_id, "INGEST_REQUEST_CHANGED", f"{error.code}: {error.message}", "верните файлы и окружение модуля, как были при materialize (новые удалите). Меняли их вы — запустите команду из materialize снова, потом повторите ingest; "
-                               "их записали сами тесты или приложение (данные, отчёт покрытия) — повторите ingest сразу, без запуска. Не вернуть — новый прогон")
+                               "их записали сами тесты или приложение (данные, отчёт покрытия; не код и не файл сборки вроде pom.xml) — повторите ingest сразу, без запуска. Не вернуть — новый прогон")
     except (HostStop, KeyError, ValueError, TypeError, OSError) as error:
         return _ingest_refusal(attempt_id, getattr(error, "code", "RUNNER_INPUT"), str(error), "повторите команду; если не помогает — новый scan")
     digest = request_digest(request)
@@ -1559,7 +1559,8 @@ def cmd_ingest(args: Any) -> int:
     if edited := _code_written_after(project, coordinates, printed, fresh):
         return _ingest_refusal(attempt_id, "INGEST_REPORT_STALE", f"после этого запуска тестов записывали файлы: {', '.join(edited[:5])}{f' и ещё {len(edited) - 5}' if len(edited) > 5 else ''}; "
                                "отчёт мог быть о других тестах или о другом коде",
-                               f"{again}. Если эти файлы после тестов пишет сама сборка, результат не принять: {_pipeline_line('ingest', project, root.name, '--no-reports', '--reason', 'RESULT_UNAVAILABLE')}. "
+                               f"{again}. Если эти файлы при каждом запуске переписывает сама сборка, повтор даст то же: оставьте их переписанными и начните новый прогон "
+                               f"или закройте попытку без результата: {_pipeline_line('ingest', project, root.name, '--no-reports', '--reason', 'RESULT_UNAVAILABLE')}. "
                                f"Команда: {command_text}")
     problem = _challenge_problem(printed["challenge"], snapshots)
     if problem is not None:
