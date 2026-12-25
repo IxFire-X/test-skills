@@ -134,7 +134,7 @@ def test_a_log_the_application_writes_is_no_drift(tmp_path: Path, name: str) -> 
     assert _verdict(project, baseline)["status"] == "UNCHANGED"
 
 
-@pytest.mark.parametrize("name", ["src/main/resources/a.log", "tests/data/a.log"])
+@pytest.mark.parametrize("name", ["src/main/resources/a.log", "tests/data/a.log", "app/audit.log.py"])
 def test_a_log_the_tests_read_is_an_input(tmp_path: Path, name: str) -> None:
     project, baseline = _project(tmp_path, {name: b"one\n"})
     _write(project, {name: b"two\n"})

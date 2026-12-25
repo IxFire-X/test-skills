@@ -994,6 +994,16 @@ def run():
 """, 0.5)
 
 
+def test_the_name_of_a_log_over_long_runs_of_its_own_ending() -> None:  # covers: _LOG_NAME
+    _time(r"""
+from tools.scan_rules import is_log
+names = [".log" * 50_000 + "!", ".log.1" * 30_000 + "!", "a.log." + "1" * 200_000 + "!"]
+def run():
+    for name in names:
+        is_log(name)
+""", 0.5)
+
+
 def test_the_lines_of_a_defect_run_over_long_runs_of_blanks_and_brackets() -> None:  # covers: _NOW, _PLACE
     _time(r"""
 from tools.defect_source import _now_of
