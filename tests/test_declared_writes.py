@@ -15,7 +15,7 @@ from tests.helpers_mode_b import prepared_project
 from tests.helpers_review import opened_review, review_cycle, verdict_file, verdict_to_slot
 from tests.p4_flow import ingest, junit, materialize, word, write_report
 from tests.test_skillsrc_human_keys import _project, _stale
-from tools import api, call_trace, pack_registry, project_inventory, run_journal
+from tools import api, call_trace, json_cli, pack_registry, project_inventory, run_journal
 from tools.init_skillsrc import ensure_skillsrc
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -79,7 +79,7 @@ def _by_mode_b(folder: Path, capsys: pytest.CaptureFixture[str], monkeypatch: py
     for module, name in ((project_inventory, "_build_inventory"), (run_journal, "_events_full"), (pack_registry, "scan_disk")):
         monkeypatch.setattr(module, name, getattr(module, name))  # the counters of the trace wrap them: put back after the test
     monkeypatch.setattr(call_trace, "_SCANNED", [])
-    monkeypatch.setenv(call_trace.FLAG, "1")
+    monkeypatch.setenv(json_cli.FLAG, "1")
     monkeypatch.setattr(sys, "argv", ["x", "status", "--run-root", str(run_root)])
     return written | _written(project, lambda: call_trace.run("api", lambda: api.main(sys.argv[1:])))
 

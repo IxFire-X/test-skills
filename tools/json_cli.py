@@ -14,7 +14,6 @@ import sys
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
-from tools import call_trace
 from tools.clock import utc_now_z
 from tools.fixes import envelope_human, family_of, fix_for, reviewer_stage
 
@@ -92,10 +91,31 @@ DRY_RUN_REFUSALS = "dry-run-refusals.jsonl"  # the refusals of ``submit --dry-ru
 UNTOUCHED_RUN = ("CONCURRENT_WRITER", "JOURNAL_CORRUPT", "RUN_FORMAT_OLD")  # after these refusals no command writes or reads the run again
 
 
+# --- the trace of the campaign (``tools.call_trace``): what the print of an answer notes for it ---
+
+FLAG = "TRASSA_TRACE"
+_ANSWER: dict[str, Any] = {}  # the digest of the answer and whether it named the next command: never its text
+ANSWER = _ANSWER  # public name of the same object: ``call_trace`` writes it into the line and clears it
+
+
+def on() -> bool:
+    return os.environ.get(FLAG) == "1"
+
+
+def note_answer(payload: Any) -> None:
+    """The answer a command prints: its 12-sign digest and whether it names the next command (``next_command`` or ``next``)."""
+    if on():
+        from tools.digests import json_digest  # only with the flag: without it a command loads no more than before
+
+        body = payload.get("result", payload) if isinstance(payload, dict) else None
+        with contextlib.suppress(Exception):  # the measure never fails the command
+            _ANSWER.update(answer=json_digest(body)[7:19], next_given=isinstance(body, dict) and bool(body.get("next_command") or body.get("next")))
+
+
 def emit_json(payload: object, *, indent: int | None = None, sort_keys: bool = True, separators: tuple[str, str] | None = (",", ":")) -> None:
     """Print one JSON answer to stdout in UTF-8.  A reader that went away (``| head -c``: BrokenPipeError, on Windows EINVAL) is no
     fault of the command: stdout goes to the null device, so the flush at exit meets the pipe no more."""
-    call_trace.note_answer(payload)  # TRASSA_TRACE=1: the digest of the answer and whether it names the next command, never its text
+    note_answer(payload)  # TRASSA_TRACE=1: the digest of the answer and whether it names the next command, never its text
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     try:

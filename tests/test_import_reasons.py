@@ -19,7 +19,7 @@ KNOWN = {
     "batch_assembly.py": 10,
     "build_context.py": 6,
     "build_trace_document.py": 8,
-    "call_trace.py": 6,
+    "call_trace.py": 5,
     "carry.py": 39,
     "cases_import.py": 18,
     "code_skeleton.py": 4,

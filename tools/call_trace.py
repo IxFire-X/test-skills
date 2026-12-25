@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import contextlib
 import json
-import os
 import re
 import sys
 import time
@@ -20,34 +19,20 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
-FLAG = "TRASSA_TRACE"
+from tools.json_cli import ANSWER as _ANSWER, on  # the half every command loads: the flag and the digest of the answer
+
 COUNTED = (("inventory", "project_inventory", "_build_inventory"), ("journal_full", "run_journal", "_events_full"), ("scan_disk", "pack_registry", "scan_disk"))
 _RUN_ID = re.compile(r"[0-9a-f]{32}")
 _LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")  # a stage id as json_cli reads it: any other text of --stage is not kept
 _COUNTS: dict[str, int] = {}
 _SCANNED: list[str] = []  # the run a scan made: it is in no argument (run_pipeline notes it)
 _JOURNALS: set[str] = set()  # the journals one command read whole: the number is kept, never the path
-_ANSWER: dict[str, Any] = {}  # the digest of the answer and whether it named the next command: never its text
-
-
-def on() -> bool:
-    return os.environ.get(FLAG) == "1"
 
 
 def note_run(run_id: Any) -> None:
     """The run ``scan`` made or took: the command names it only in its answer."""
     if on() and run_id:
         _SCANNED[:] = [str(run_id)]
-
-
-def note_answer(payload: Any) -> None:
-    """The answer a command prints: its 12-sign digest and whether it names the next command (``next_command`` or ``next``)."""
-    if on():
-        from tools.digests import json_digest
-
-        body = payload.get("result", payload) if isinstance(payload, dict) else None
-        with contextlib.suppress(Exception):  # the measure never fails the command
-            _ANSWER.update(answer=json_digest(body)[7:19], next_given=isinstance(body, dict) and bool(body.get("next_command") or body.get("next")))
 
 
 def _seq(project: Path | None, run_id: str | None) -> int | None:

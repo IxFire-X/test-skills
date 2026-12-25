@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from tools import call_trace, pack_registry, pilot_state, project_inventory, run_journal
+from tools import call_trace, json_cli, pack_registry, pilot_state, project_inventory, run_journal
 
 RUN = "a" * 32
 COUNTERS = {"inventory": 0, "journal_full": 0, "scan_disk": 0}
@@ -24,9 +24,9 @@ def _restore(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _command(monkeypatch: pytest.MonkeyPatch, project: Path, *argv: str, main=lambda: 0, flag: str | None = "1") -> int:
     if flag is None:
-        monkeypatch.delenv(call_trace.FLAG, raising=False)
+        monkeypatch.delenv(json_cli.FLAG, raising=False)
     else:
-        monkeypatch.setenv(call_trace.FLAG, flag)
+        monkeypatch.setenv(json_cli.FLAG, flag)
         (project / ".pilot-runs").mkdir(parents=True, exist_ok=True)  # the folder of the runs is there once a run is
     monkeypatch.setattr(sys, "argv", ["x", *argv, "--project", str(project), "--run", RUN])
     return call_trace.run("api", main)
@@ -71,7 +71,7 @@ def test_a_share_in_the_arguments_gets_no_trace_and_no_look(tmp_path: Path, monk
     monkeypatch.chdir(tmp_path)
     for owner, name in ((Path, "resolve"), (os, "stat"), (os, "lstat")):
         monkeypatch.setattr(owner, name, watched(getattr(owner, name)))
-    monkeypatch.setenv(call_trace.FLAG, "1")
+    monkeypatch.setenv(json_cli.FLAG, "1")
     monkeypatch.setattr(sys, "argv", ["x", "status", *argv])
     assert call_trace.run("api", refused) == 2 and looked == []
     assert list((tmp_path / ".pilot-runs").iterdir()) == []
@@ -103,7 +103,7 @@ def test_the_counters_grow_on_real_calls(tmp_path: Path, monkeypatch: pytest.Mon
 
 def test_the_summary_counts_commands_and_the_status_right_after_a_submit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     for module, argv in (("api", ("submit", "--dry-run")), ("run_pipeline", ("status",)), ("api", ("submit",)), ("run_pipeline", ("status",))):
-        monkeypatch.setenv(call_trace.FLAG, "1")
+        monkeypatch.setenv(json_cli.FLAG, "1")
         (tmp_path / ".pilot-runs").mkdir(exist_ok=True)
         monkeypatch.setattr(sys, "argv", ["x", *argv, "--project", str(tmp_path), "--run", RUN])
         call_trace.run(module, lambda: 0)
@@ -152,7 +152,7 @@ def test_the_report_sums_the_trace_and_without_it_has_no_calls(tmp_path: Path, m
     write_report(project, run_id)
     assert "calls" not in json.loads((run_root / "report.json").read_text(encoding="utf-8"))
     monkeypatch.setattr(sys, "argv", ["x", "status", "--project", str(project), "--run", run_id])
-    monkeypatch.setenv(call_trace.FLAG, "1")
+    monkeypatch.setenv(json_cli.FLAG, "1")
     call_trace.run("run_pipeline", lambda: 0)
     write_report(project, run_id)
     assert json.loads((run_root / "report.json").read_text(encoding="utf-8"))["calls"]["commands"] == {"run_pipeline status": {"count": 1, "ms": 0}}
@@ -195,7 +195,7 @@ def _trace_of(root: Path) -> list[dict]:
 
 def test_the_line_names_the_journal_before_and_after_the_answer_and_the_journals_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = _real_run(tmp_path)
-    monkeypatch.setenv(call_trace.FLAG, "1")
+    monkeypatch.setenv(json_cli.FLAG, "1")
     monkeypatch.setattr(sys, "argv", ["x", "status", "--project", str(tmp_path), "--run", root.name])
     call_trace.run("api", _answering(root, {"status": "ok", "command": "status", "result": {"next_command": "python -m tools.api status"}}))
     [line] = _trace_of(root)
@@ -205,7 +205,7 @@ def test_the_line_names_the_journal_before_and_after_the_answer_and_the_journals
 
 def test_a_command_that_does_not_name_what_comes_next_says_so_and_the_same_answer_has_the_same_digest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root, rows = _real_run(tmp_path), []
-    monkeypatch.setenv(call_trace.FLAG, "1")
+    monkeypatch.setenv(json_cli.FLAG, "1")
     for _ in range(2):
         monkeypatch.setattr(sys, "argv", ["x", "submit", "--dry-run", "--project", str(tmp_path), "--run", root.name])
         call_trace.run("api", _answering(root, {"status": "ok", "command": "submit", "result": {"checked": True}}))
@@ -215,7 +215,7 @@ def test_a_command_that_does_not_name_what_comes_next_says_so_and_the_same_answe
 
 def test_the_trace_keeps_no_text_of_the_answer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = _real_run(tmp_path)
-    monkeypatch.setenv(call_trace.FLAG, "1")
+    monkeypatch.setenv(json_cli.FLAG, "1")
     monkeypatch.setattr(sys, "argv", ["x", "status", "--project", str(tmp_path), "--run", root.name])
     call_trace.run("api", _answering(root, {"status": "ok", "command": "status", "result": {"note": "SECRET-TEXT-OF-THE-ANSWER", "next_command": "NEXT-TEXT"}}))
     text = (root.parents[1] / ".pilot-runs" / ".trace" / f"{root.name}.jsonl").read_text(encoding="utf-8")
@@ -230,7 +230,7 @@ def test_the_flag_changes_neither_the_output_nor_the_files_of_the_run(tmp_path: 
 
     start = files()
     for flag in (None, "1"):
-        monkeypatch.delenv(call_trace.FLAG, raising=False) if flag is None else monkeypatch.setenv(call_trace.FLAG, flag)
+        monkeypatch.delenv(json_cli.FLAG, raising=False) if flag is None else monkeypatch.setenv(json_cli.FLAG, flag)
         monkeypatch.setattr(sys, "argv", ["x", "status", "--project", str(tmp_path), "--run", root.name])
         call_trace.run("api", _answering(root, payload))
         outputs.append(capfd.readouterr().out.encode("utf-8"))
@@ -243,7 +243,7 @@ def test_the_line_of_a_pipeline_command_has_the_digest_and_whether_it_named_the_
     from tools import run_pipeline
 
     root = _real_run(tmp_path)
-    monkeypatch.setenv(call_trace.FLAG, "1")
+    monkeypatch.setenv(json_cli.FLAG, "1")
     monkeypatch.setattr(sys, "argv", ["x", command, "--project", str(tmp_path), "--run", root.name])
 
     def main() -> int:
@@ -260,7 +260,7 @@ def test_the_digest_of_the_answer_is_twelve_hex_signs(tmp_path: Path, monkeypatc
     import re
 
     root = _real_run(tmp_path)
-    monkeypatch.setenv(call_trace.FLAG, "1")
+    monkeypatch.setenv(json_cli.FLAG, "1")
     monkeypatch.setattr(sys, "argv", ["x", "status", "--project", str(tmp_path), "--run", root.name])
     call_trace.run("api", _answering(root, {"status": "ok", "command": "status", "result": {"n": 1}}))
     assert re.fullmatch("[0-9a-f]{12}", _trace_of(root)[0]["answer"])
@@ -268,7 +268,7 @@ def test_the_digest_of_the_answer_is_twelve_hex_signs(tmp_path: Path, monkeypatc
 
 def test_a_refusal_that_names_the_next_command_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = _real_run(tmp_path)
-    monkeypatch.setenv(call_trace.FLAG, "1")
+    monkeypatch.setenv(json_cli.FLAG, "1")
     monkeypatch.setattr(sys, "argv", ["x", "prepare", "--project", str(tmp_path), "--run", root.name])
     call_trace.run("api", _answering(root, {"status": "error", "code": "STAGE_UNKNOWN", "next": {"verb": "status"}}))
     assert _trace_of(root)[0]["next_given"] is True
@@ -276,7 +276,7 @@ def test_a_refusal_that_names_the_next_command_says_so(tmp_path: Path, monkeypat
 
 def test_the_journals_are_the_different_ones_not_the_reads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = _real_run(tmp_path)
-    monkeypatch.setenv(call_trace.FLAG, "1")
+    monkeypatch.setenv(json_cli.FLAG, "1")
     monkeypatch.setattr(sys, "argv", ["x", "status", "--project", str(tmp_path), "--run", root.name])
 
     def main() -> int:

@@ -26,13 +26,13 @@ SUBJECT = ("canonical_document", "answer_normalizer", "batch_assembly", "carry",
            # not named by § 2 (its «…»): placed by what they are
            "api_contract", "cases_scope", "code_skeleton", "context_marker_merge", "context_marker_parts", "discover_project",
            "doc_pictures", "finalize_attempt", "init_skillsrc", "marker_notes", "pult", "pult_page", "reference_match", "report_canon", "review_edits", "stand", "style_samples", "design_hints",
-           "zephyr_csv", "case_selection", "selection_line", "collection_postman", "collection_file", "check_page", "case_audit", "complement",
+           "zephyr_csv", "case_selection", "selection_line", "collection_postman", "collection_file", "check_page", "case_audit", "complement", "call_trace",
            # the steps of the model: they stand on the journal and know what lies in it, so they are no part of it
            "model_records", "effective_canonical", "run_closure", "model_inputs", "reuse_evidence", "model_steps", "execution_journal", "validate_artifact")
 JOURNAL = ("project_inventory", "run_store", "run_journal", "run_receipts", "review_ledger", "pilot_state")  # a module takes only the ones to its left
 BASE = ("confined_output", "output_guard", "schema_validation", "schema_engine", "digests", "clock", "run_lock", "json_cli", "fixes", "command_text", "secret_rules",
         # not named by § 2: the helpers the journal and the base take
-        "call_trace", "doc_sections", "drift_scan", "java_text", "module_ids", "names", "openspec_headings", "openspec_scope", "scan_rules", "skillsrc_manifest",
+        "doc_sections", "drift_scan", "java_text", "module_ids", "names", "openspec_headings", "openspec_scope", "scan_rules", "skillsrc_manifest",
         "stack_catalog", "execution_gate", "pack_registry")
 OUTSIDE = ("automation_acceptance", "automation_text", "automation_validation", "autotest_guard", "repair_circle", "repair_shown", "failure_triage", "defect_source", "autotest_hints", "build_trace_document", "code_slices", "execution_adapters", "quarantine",
            "trace_check", "exec_commands", "exec_runner", "run_tests", "generated_delta",  # mode B: the core takes it only through the gate
@@ -50,7 +50,7 @@ KNOWN: set[tuple[str, str]] = set()
 # 1. the base takes nobody but the base; 2. the journal takes nobody but itself and the base: it does not know what lies in it.
 # Not seen: a module of mode B that ``execution_gate`` loads by its name.
 # The pairs of the base that are still to go: the list only shrinks, and at its end the first statement has no exception.
-BASE_LEFT = {("json_cli", "pilot_state"), ("json_cli", "run_journal"), ("call_trace", "project_inventory"), ("call_trace", "run_journal"), ("skillsrc_manifest", "ready")}
+BASE_LEFT = {("json_cli", "pilot_state"), ("json_cli", "run_journal"), ("skillsrc_manifest", "ready")}
 # The pairs of the journal that are still to go.
 JOURNAL_LEFT = {("run_store", "run_scan"), ("review_ledger", "model_records"), ("review_ledger", "review_canaries")}
 # The two exceptions of the second statement, each with its reason.
