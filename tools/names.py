@@ -1,4 +1,4 @@
-"""Names that more than one module of ``tools/`` spells: the two execution profiles and the two verdicts of a review.
+"""Names that more than one module of ``tools/`` spells: the two execution profiles, the two verdicts of a review and the reasons of a stop on the scope.
 
 A leaf: it imports nothing from ``tools/``.  A module writes the name, not the string; ``tests/test_names_owner.py`` keeps it so."""
 from __future__ import annotations
@@ -33,3 +33,9 @@ def profile_named(word: str) -> str:
 def new_session(words: str) -> str:
     """What the person types in a new session: a program that has read nothing does not know «test-skills», so the file of the lead is named."""
     return f"«Выполни {(Path(__file__).resolve().parents[1] / 'skills' / 'orchestrate' / 'SKILL.md').as_posix()}. {words}»"
+
+
+# why a run stops on its scope: the codes and their words, for the stop (``scope_pause``) and for the phrase of its refusal (``fixes``)
+SCOPE_REASONS = (("gap", "в требованиях есть пробел: нет наблюдаемого результата"), ("tbd", "часть требований помечена как неясные — в самом документе или моделью; чья пометка, сказано у каждого"),
+           ("theme", "документ не говорит, каким статусом или текстом отвечать"), ("named", "из названного раздела не взято ни одного требования"),
+           ("request", "вы попросили сначала показать разметку"))  # the four reasons, in this order

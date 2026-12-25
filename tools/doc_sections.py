@@ -12,6 +12,7 @@ import bisect
 import hashlib
 import json
 import re
+import unicodedata
 from pathlib import PurePosixPath
 from typing import NamedTuple, Sequence
 
@@ -116,13 +117,17 @@ def find_section(text: str, heading: str, path: str = "") -> Section:
                          "fix: --docs путь#Заголовок — точный текст заголовка без # (регистр важен)")
 
 
+def visible(text: str) -> str:
+    """*text* without the signs that are not seen or that turn a text over (the format signs of Unicode: zero width, the direction of the text), the other control signs a space."""
+    return "".join(" " if unicodedata.category(sign) == "Cc" and sign not in "\n\t" else sign for sign in text if unicodedata.category(sign) != "Cf")
+
+
 _NOT_LED_SHOWN, _HEADING_CHARS = 8, 120
 
 
 def not_led(text: str, leaves: Sequence[tuple[str | None, int, int, int]]) -> str | None:
     """Of a document told apart by its runs alone (*leaves*: ``(heading, first line, last line, numbers)``, a number in one of them at the most): the headings beside them that no run was led
     for — whether they hold requirements the code cannot tell.  None where nothing stands beside, or the numbers of several sections tell."""
-    from tools.case_projections import visible  # the signs a name hides; read when a document is looked at
     from tools.secret_rules import quoted_line_rule  # as ``find_section``
 
     numbered = sum(bool(number) for *_where, number in leaves)

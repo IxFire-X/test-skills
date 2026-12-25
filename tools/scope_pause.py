@@ -24,6 +24,7 @@ from tools import execution_gate
 from tools.doc_sections import SectionMissing, find_section, is_answers_file, resolve_spec, text_lines
 from tools.fixes import fix_for
 from tools.marker_notes import marker_notes, parse_note, question_theme, says_5xx
+from tools.names import SCOPE_REASONS as REASONS
 from tools.run_journal import DECISION_KIND, derive_state, refuse_left
 from tools.run_store import project_of
 
@@ -40,9 +41,6 @@ HEADING_WORD = "Requirement:"  # the word of a heading of an OpenSpec requiremen
 SHORTEST = 8  # words shorter than this find no line: the requirement of the earlier marking keeps its old place
 THEME_MIN = 2  # requirements whose question the marker put under the theme «статус» or «текст» that stop the run (or one that says the code answers 5xx)
 THEMES_STOPPING = ("статус", "текст")
-REASONS = (("gap", "в требованиях есть пробел: нет наблюдаемого результата"), ("tbd", "часть требований помечена как неясные — в самом документе или моделью; чья пометка, сказано у каждого"),
-           ("theme", "документ не говорит, каким статусом или текстом отвечать"), ("named", "из названного раздела не взято ни одного требования"),
-           ("request", "вы попросили сначала показать разметку"))  # the four reasons, in this order
 NEW_AFTER = "после правки документа появилось новое: "  # the beginning of the first reason of a stop of a round, once
 LATER = {"gap": "у требования нет наблюдаемого результата", "tbd": "требование помечено как неясное — в самом документе или моделью"}  # the first words of a stop of a round: what is new, as the human sees it
 FORMS = ('{"decision": "exclude", "excluded": ["SREQ-…"], "reason": "<слова человека>"}, {"decision": "continue"} или {"decision": "continue", "keep": ["SREQ-…"]} '

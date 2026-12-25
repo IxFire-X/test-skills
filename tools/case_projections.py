@@ -8,7 +8,6 @@ import io
 import json
 import os
 import re
-import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 from itertools import takewhile
@@ -18,6 +17,7 @@ from urllib.parse import quote, quote_plus, urlencode
 from tools.canonical_document import param_groups, require_valid_canonical_document
 from tools.skillsrc_manifest import NAME_FIELDS
 from tools.design_hints import technique_name, with_requirement_labels, with_technique_label
+from tools.doc_sections import visible
 from tools.secret_rules import SECRET_HEADER_LINE, quoted_line_rule
 
 
@@ -532,11 +532,6 @@ def _prepared(extras: dict[str, Any] | None, case: dict[str, Any]) -> set[str]:
         return set()
     lines = case["preconditions"]
     return {lines[item["precondition_index"]] for item in case.get("setup", []) if item["precondition_index"] < len(lines)}
-
-
-def visible(text: str) -> str:
-    """*text* without the signs that are not seen or that turn a text over (the format signs of Unicode: zero width, the direction of the text), the other control signs a space."""
-    return "".join(" " if unicodedata.category(sign) == "Cc" and sign not in "\n\t" else sign for sign in text if unicodedata.category(sign) != "Cf")
 
 
 # --- the data a setup holds and the words of its case do not say (В11, Ш6) ------------------------------------------------

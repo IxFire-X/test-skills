@@ -909,7 +909,7 @@ for _words, _codes in _WORDED:
         HUMAN.setdefault(_code, f"{_words} ({_code})")
 
 
-# SCOPE_PENDING says the reason the run stands on: what the person is told by the reason of the stop (``scope_pause.REASONS``) and what the agent asks of them.  The words of a gap are those of the table
+# SCOPE_PENDING says the reason the run stands on: what the person is told by the reason of the stop (``names.SCOPE_REASONS``) and what the agent asks of them.  The words of a gap are those of the table
 # above, the one reason this phrase once named of the five.
 SCOPE_PENDING_HUMAN = {
     "gap": HUMAN["SCOPE_PENDING"],
@@ -924,7 +924,7 @@ SCOPE_PENDING_HUMAN = {
 def scope_pending_human(cause: str) -> str | None:
     """The phrase of ``SCOPE_PENDING`` by its *cause* — the codes of the reasons of the stop joined by «,» (``scope_pause.ScopePending``): the phrase of the one reason; of several, the words of
     each (as the stop says them) and one ask; None where the cause names none."""
-    from tools.scope_pause import REASONS  # the stop takes this module: up the layers only inside a function
+    from tools.names import SCOPE_REASONS as REASONS  # ``REASONS`` of this module is the table of the causes
 
     codes = [code for code, _text in REASONS if code in cause.split(",")]
     if len(codes) < 2:
