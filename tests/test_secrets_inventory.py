@@ -53,7 +53,7 @@ def test_the_tree_stamp_does_not_walk_into_a_junction(tmp_path: Path) -> None:
     (tmp_path / "outside" / "far.txt").write_text("x", encoding="utf-8")
     (tmp_path / "project").mkdir()
     _junction(tmp_path / "project" / "link", tmp_path / "outside")
-    assert [row[0] for row in _tree_stamp(tmp_path / "project", ())] == []
+    assert {row[0] for row in _tree_stamp(tmp_path / "project", ())} <= {"link"}  # a symbolic link has a record of its own (Linux), a junction has none; nothing behind either
 
 
 def test_a_glob_from_any_depth_matches_at_the_root_too() -> None:

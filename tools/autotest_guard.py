@@ -1009,8 +1009,9 @@ def _on_new_lines(f: _File, m: M, g: _File, other: M) -> set[int]:
             rows.setdefault(file.at[method.at + j], []).append(x)
         return rows
 
-    had, own = {tuple(row) for row in lines(g, other).values()}, lines(f, m)
-    return {j for j in range(len(m.body)) if tuple(own[f.at[m.at + j]]) not in had}
+    had = {tuple(row) for row in lines(g, other).values()}
+    came = {at for at, row in lines(f, m).items() if tuple(row) not in had}  # a line once, not once for each token of it: a method may stand on one long line
+    return {j for j in range(len(m.body)) if f.at[m.at + j] in came}
 
 
 def _anonymous(toks: Sequence[str], i: int) -> bool:

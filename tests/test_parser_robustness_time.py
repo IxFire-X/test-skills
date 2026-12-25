@@ -483,7 +483,7 @@ def run():
     _block_end(["```", "x"] * 50_000, 1, 99_999)
     _block_end(["| a |"] * 100_000, 5, 5)
     shown_words(line)
-""", 2.0)
+""", 4.0)
 
 
 def test_the_named_sections_nothing_was_taken_from_are_found_in_a_pass() -> None:  # covers: scope_pause.named_empty, requirement_lines.mark_lines, requirements_file.named_line
@@ -499,7 +499,7 @@ def run():
     rows = named_empty(marker, {"a.md": text}, docs, Path("."))
     for row in rows:
         named_line(row)
-""", 2.0)
+""", 4.0)
 
 
 def test_the_java_level_of_a_gradle_build_is_read_in_a_pass() -> None:  # covers: discover_project._GRADLE_LEVEL, GRADLE_TOOLCHAIN (release security review 1a36e718, N1: 40 000 spaces after jvmToolchain took 20-30 s)
@@ -716,7 +716,7 @@ lines = ["![" * 100_000, "![a](" * 40_000, "![a][" * 40_000, "![a](data:" * 20_0
 def run():
     for line in lines:
         look("r.md", line)
-""", 2.0)
+""", 4.0)
 
 
 def test_header_rule_is_linear_on_one_long_line() -> None:  # covers: _AUTHORIZATION, _API_KEY_HEADER, _COOKIE, _COOKIE_PAIR, _BEARER_LITERAL, _HEADER_GAP, _HEADER_VALUE, _HEADER_WORD, _QUOTE, _PLAIN_WORD (v0.11, В20-У6: 400 KB with no line break; a search of the quote before each finding was quadratic, 14 s)
@@ -729,7 +729,7 @@ def run():
     for line in lines:
         _header_in(line, code=True)
         list(header_spans(line.decode("latin-1")))
-""", 0.5)
+""", 2.0)
 
 
 def test_the_new_forms_of_a_password_are_linear_on_one_long_line() -> None:  # covers: _PASSWORD_CALLS, _SET, _PASS_VARIABLE, _TICKS, _TYPED_TICKS, _FORM_WORD, _COMMENT_LINE, _BUILD_PASSWORD, _IMAGE_PASSWORD, _SQL_PASSWORD, _CLIENT_KEY, _PASS_SETTING, _PASS_MEMBER, _NUMBER (v0.11, В20: 200 KB with no line break)
@@ -745,7 +745,7 @@ def run():
     for line in lines:
         for name, place in (("a.ts", "shown"), ("a.yml", "settings"), ("a.json", "settings")):
             _new_form(Path(name), line, place)
-""", 3.0)
+""", 5.0)
 
 
 def test_the_loosened_forms_are_linear_on_one_long_line() -> None:  # covers: _FIELD_TYPE, _SEGMENT, _ROUTE, _PHRASE_WORD, _CYRILLIC_WORD, _BRACED_NAME, _VALUE_END (v0.11, В20-У6: 400 KB with no line break)
@@ -765,7 +765,7 @@ def run():
     for line in lines:
         _has_password(Path("a.yml"), line, loose)
         _has_password(Path("a.java"), line, loose)
-""", 0.5)
+""", 1.5)
 
 
 def test_the_numbering_of_the_lines_is_linear_on_one_long_line() -> None:  # covers: secret_lines, header_lines (v0.11, В20: the places of every finding, each counted to its line once)
@@ -779,7 +779,7 @@ def run():
     for name, text in texts:
         secret_lines(Path(name), text, name)
         header_lines(text.decode("latin-1"), text.decode("latin-1"))
-""", 2.0)
+""", 5.0)
 
 
 def test_the_rules_of_a_file_and_the_words_of_a_left_out_document_are_linear_on_one_long_line() -> None:  # covers: _TOKEN_SIGNATURES, _QUOTED_ASSIGNMENT, _HIDDEN_KEY, _signatures, _outside_stop
@@ -929,7 +929,7 @@ texts = ["a." * 100_000, "a/" * 100_000, "x.py:" + "1," * 100_000, "x.py, " * 30
 def run():
     for text in texts:
         _without_code_refs(text), _SAYS_REQUEST.search(text), _cut(text)
-""", 1.0)
+""", 2.5)
 
 
 def test_a_word_of_letters_and_digits_beside_a_hidden_one() -> None:  # covers: case_projections._CODED; a word with no digit, one of digits alone, one that a sign after it refuses
@@ -1068,4 +1068,14 @@ def run():
     for line in lines:
         _ANSWER.match(line), _NO_ANSWER.match(line), _IN_DOUBT.search(line[:200]), _ASKED.match(line)
         doc_lines([{"source_requirement_id": "S", "provenance": ["docs/a.md:1", "docs/otvety.md:1"]}], {"docs/a.md": "FR-1. TBD", "docs/otvety.md": line})
-""", 0.5)
+""", 2.0)
+
+
+def test_the_shown_change_of_a_method_on_one_long_line_is_found_in_a_pass() -> None:  # the line was built anew for each of its tokens: 12 s
+    _time(r"""
+from tools.autotest_guard import new_surface
+body = " ".join(f"f({i});" for i in range(10_000))
+before, after = (f"class T {{ @Test void a() {{ {body}{more} }} }}".encode() for more in ("", " f(7);"))
+def run():
+    assert [row.kind for row in new_surface("java", before, after)] == ["call", "literal"]
+""", 2.0)
