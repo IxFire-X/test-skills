@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Collection, Mapping, Sequence
 
-from tools import output_guard
+from tools import output_guard, run_store
 from tools.confined_output import is_reparse, read_confined_bytes
 from tools.fixes import fix_for
 from tools.json_cli import JsonArgumentParser
@@ -479,7 +479,7 @@ def export_import_csv(project: Path, run_id: str, bundle_csv: Path) -> dict[str,
 
     with as_recorded(root) if state["attempts"] and state["attempts"][-1]["state"] == "TERMINAL" else contextlib.nullcontext():
         try:  # the cases are a file of the bundle this run published: <run>/published, judged by its text and place before it is opened
-            bundle_csv = output_guard.input_file(bundle_csv, root)
+            bundle_csv = run_store.input_file(bundle_csv, root)
             if (root / "published") not in bundle_csv.parents:
                 raise ValueError
             asked = bundle_csv
@@ -489,7 +489,7 @@ def export_import_csv(project: Path, run_id: str, bundle_csv: Path) -> dict[str,
             base = bundle_csv.name.removesuffix(".zephyr-scale.csv")
             if base == bundle_csv.name:
                 raise ValueError
-            document = json.loads(output_guard.input_file(bundle_csv.with_name(base + ".json"), root).read_text(encoding="utf-8"))
+            document = json.loads(run_store.input_file(bundle_csv.with_name(base + ".json"), root).read_text(encoding="utf-8"))
             cases_bytes = bundle_csv.read_bytes()
         except (OSError, ValueError):  # OutputRefused is a ValueError
             raise ZephyrTemplateError("ZEPHYR_EXPORT_CASES", str(bundle_csv)) from None

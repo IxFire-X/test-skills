@@ -1,15 +1,15 @@
 """Where the package publishes and reads a path the agent names: the published directory and the input files.
 
 A path from the command line or from a file is input, not a boundary.  The published directory is ``<run>/published`` of an existing run: no
-command names it, the code takes it from the run root and asks ``run_output_directory`` — a link or junction in its place leads out of the
+command names it, the code takes it from the run root and asks ``run_store.run_output_directory`` — a link or junction in its place leads out of the
 run and is refused.  An input file is inside the project (or, for a command without a run, inside the run it lies in), with no link or
 junction on the way.  Every path is judged by its text first — no NUL, no UNC or device path, no ``..`` — so a path that would reach the
-network is refused before anything opens it.  Nothing is created here.
+network is refused before anything opens it.  Nothing is created here.  What asks about a run (``existing_run``, ``run_output_directory``,
+``input_file``, ``bound_bytes``) is in ``run_store``, above this module.
 """
 
 from __future__ import annotations
 
-import hashlib
 import os
 import re
 import stat
@@ -122,66 +122,6 @@ def project_file(project: Path, value: str) -> Path:
     return _inside(Path(project), Path(os.path.abspath(project_path(project, value))))
 
 
-def bound_bytes(project: Path, value: str, digest: str) -> bytes | None:
-    """The bytes of ``project_file(project, value)`` when their ``sha256:<hex>`` is *digest*, else None; a path that cannot be read raises as ``project_file`` and ``read_bytes`` do.
-    Inside one closure_cache() the bytes are read and compared once for a (path, digest) and handed on; a mismatch is never kept."""
-    from tools.run_store import CLOSURE_CACHE
-
-    cache = CLOSURE_CACHE.get()
-    key = ("bound", str(project), value, digest)
-    if cache is not None and key in cache:
-        return cache[key]
-    data = project_file(project, value).read_bytes()
-    if "sha256:" + hashlib.sha256(data).hexdigest() != digest:
-        return None
-    if cache is not None:
-        cache[key] = data
-    return data
-
-
-def input_file(value: str | Path, project: Path | None, *, base: Path | None = None) -> Path:
-    """The file a path of the command line names (relative to *base*, else the working directory): by its text, then inside
-    *project* — or, without one, inside the run of a project it lies in (``<project>/.pilot-runs/<run_id>/``)."""
-    raw = str(value)
-    if not _plain(raw):
-        raise OutputRefused(IN_CODE, f"{raw}: not a local path (UNC, device, NUL or ..)", IN_FIX)
-    candidate = Path(os.path.abspath(Path(base) / raw if base is not None else raw))
-    if project is not None:
-        return _inside(project, candidate)
-    parts = candidate.parts
-    runs = [index for index in range(1, len(parts) - 2) if parts[index].lower() == ".pilot-runs"]
-    if not runs:
-        raise OutputRefused(IN_CODE, f"{raw}: without --run-root the file lies in a run (<project>/.pilot-runs/<run_id>/)", IN_FIX)
-    try:
-        _project, run = existing_run(Path(*parts[: runs[-1] + 2]))
-    except OutputRefused:
-        raise OutputRefused(IN_CODE, f"{raw}: without --run-root the file lies in an existing run", IN_FIX) from None
-    return _inside(run, candidate)
-
-
-def existing_run(run_root: object) -> tuple[Path, Path]:
-    """``(project, run)`` of a run that exists: ``<project>/.pilot-runs/<id>`` with its ``run-manifest.json``."""
-    from tools import pilot_state
-    from tools.run_lock import JournalRefusal
-
-    if not local_path_text(str(run_root)):
-        raise OutputRefused(OUT_CODE, "--run-root must name an existing run: <project>/.pilot-runs/<run_id>/", OUT_FIX)
-    try:
-        project, run = pilot_state._run_root(Path(str(run_root)))
-    except JournalRefusal:  # a busy run is no wrong --run-root
-        raise
-    except (ValueError, OSError, TypeError):
-        raise OutputRefused(OUT_CODE, "--run-root must name an existing run: <project>/.pilot-runs/<run_id>/", OUT_FIX) from None
-    if not (run / "run-manifest.json").is_file():
-        raise OutputRefused(OUT_CODE, "--run-root must name an existing run: no run-manifest.json there", OUT_FIX)
-    return project, run
-
-
-def run_output_directory(path: str | Path, run_root: object) -> Path:
-    """``path`` as the published directory of the run ``run_root`` names: ``<run>/published`` or below it, links resolved; a link out of it is refused."""
-    _project, run = existing_run(run_root)
-    published = run / "published"
-    directory = Path(path).resolve() if local_path_text(str(path)) else None
-    if directory is None or (directory != published and published not in directory.parents):
-        raise OutputRefused(DIR_CODE, f"{published} must be a plain directory inside the run, not a link or junction out of it", DIR_FIX)
-    return directory
+# public names of the same objects: what ``run_store`` judges a path of a command by
+inside = _inside
+plain_text = _plain

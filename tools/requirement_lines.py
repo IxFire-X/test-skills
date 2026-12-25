@@ -16,8 +16,7 @@ from tools.doc_sections import headings, resolve_spec, text_lines, view_name
 from tools.names import DEFECT_COPY
 from tools.model_records import named_docs, read_context_selection
 from tools.openspec_headings import headings as openspec_headings, renames
-from tools.output_guard import bound_bytes
-from tools.run_store import project_of, read_run
+from tools.run_store import bound_bytes, project_of, read_run
 from tools.scan_rules import is_source
 
 _PLACE = re.compile(r"(?P<path>.+?):(?P<line>\d+)")

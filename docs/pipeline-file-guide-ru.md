@@ -977,7 +977,7 @@ pytest-xdist и execnet с контрольными суммами: с ними 
 <details>
 <summary>Технические подробности</summary>
 
-**Основные определения в коде:** `existing_run`, `output_directory`, `run_output_directory`, `OutputRefused`.
+**Основные определения в коде:** `local_path_text`, `project_path`, `project_file`, `package_file`, `run_name`, `OutputRefused`. Прогон и файл внутри него проверяют `existing_run`, `input_file` и `run_output_directory` из `tools/run_store.py`.
 
 </details>
 

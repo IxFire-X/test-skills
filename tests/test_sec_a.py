@@ -31,7 +31,7 @@ def _outside(tmp_path: Path) -> Path:
 
 @pytest.mark.parametrize("name", [".", "test-cases", ".claude", ".github/workflows", ".tools/test-skills", "{run}", "{run}/tmp", "{other}/published"])
 def test_output_dir_outside_the_published_directory_of_the_run_is_refused(tmp_path: Path, name: str) -> None:
-    from tools.output_guard import run_output_directory
+    from tools.run_store import run_output_directory
 
     project, run_root, _attempt = _run(tmp_path)
     path = name.format(run=run_root.relative_to(project).as_posix(), other=".pilot-runs/" + "f" * 32)
@@ -41,7 +41,7 @@ def test_output_dir_outside_the_published_directory_of_the_run_is_refused(tmp_pa
 
 
 def test_output_dir_in_the_published_directory_of_the_run_is_taken(tmp_path: Path) -> None:
-    from tools.output_guard import run_output_directory
+    from tools.run_store import run_output_directory
 
     _project, run_root, _attempt = _run(tmp_path)
     for name in ("published", "published/r2"):

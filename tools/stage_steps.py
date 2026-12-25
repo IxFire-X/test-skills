@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from tools import batch_assembly, carry, cases_import, check_run, complement, confined_output, context_marker_parts, output_guard, pilot_state, run_journal, scope_pause, step_size
+from tools import batch_assembly, carry, cases_import, check_run, complement, confined_output, context_marker_parts, output_guard, pilot_state, run_journal, run_store, scope_pause, step_size
 from tools import stand as stand_rules
 from tools.command_text import abort_command
 from tools.context_marker_merge import with_requirements
@@ -459,7 +459,7 @@ def _no_plan(root: Path, state: Mapping[str, Any], attempt_id: str) -> str | Non
 
 
 def _locate(run_root: Path, stage: str) -> tuple[Path, Path, Mapping[str, Any], str, Mapping[str, Any]]:
-    project, root = output_guard.existing_run(run_root)
+    project, root = run_store.existing_run(run_root)
     state = pilot_state.derive_state(root)
     if not state["attempts"]:
         raise ValueError("STAGE_NO_ATTEMPT: the run has no attempt yet; fix: scan создаёт попытку — повтори scan")
@@ -494,7 +494,7 @@ def _answered_and_closed(run_root: Path, stage: str) -> bool:
     """Whether the answer of *stage* is in the journal and its attempt is closed: what a repeated ``submit --follow`` of the last review meets when the chain
     was cut after ``finish``.  Only reads; a run that does not read says no."""
     try:
-        state = run_journal.derive_state(output_guard.existing_run(run_root)[1])
+        state = run_journal.derive_state(run_store.existing_run(run_root)[1])
         attempt = state["attempts"][-1]
         return attempt.get("state") == "TERMINAL" and _answered(state, str(attempt["attempt_id"]), stage)
     except (OSError, KeyError, TypeError, ValueError, IndexError):

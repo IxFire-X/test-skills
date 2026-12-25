@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from tools import output_guard, stages, step_size
+from tools import run_store, stages, step_size
 from tools.fixes import RETRY_SPENT, refused_answer
 from tools.json_cli import UNTOUCHED_RUN, jsonl_rows as json_rows, spent_stages
 from tools.model_steps import read_model_request
@@ -54,7 +54,7 @@ def compares_project(run_root: Path) -> bool:
     """Whether the answer of a step compares the project with the baseline: only for an attempt of mode B (``materialize`` refuses a changed project
     for good).  A cases-only attempt is not stopped by it, so the inventory is not built; what cannot be read compares, as before."""
     try:
-        return stages.stops_on_drift(derive_state(output_guard.existing_run(run_root)[1])["attempts"][-1]["policy_profile"])
+        return stages.stops_on_drift(derive_state(run_store.existing_run(run_root)[1])["attempts"][-1]["policy_profile"])
     except Exception:  # not readable: the stricter way
         return True
 
@@ -65,7 +65,7 @@ def _as_status(run_root: Path, compare: bool = True) -> dict[str, Any]:
     try:
         from tools.run_pipeline import status_result  # up the layers: the command ``status`` computes it
 
-        project, root = output_guard.existing_run(run_root)
+        project, root = run_store.existing_run(run_root)
         with closure_cache():  # the closure of the command when it has one: what it read is not read and checked again
             found = status_result(project, root.name, compare and compares_project(run_root))
     except Exception:  # whatever fails here, an answer that was recorded stays a success and a refusal stays itself
@@ -81,7 +81,7 @@ def drift_of(run_root: Path | None) -> dict[str, Any]:
     try:
         from tools.run_pipeline import status_result  # up the layers: the command ``status`` computes it
 
-        project, root = output_guard.existing_run(run_root)
+        project, root = run_store.existing_run(run_root)
         with closure_cache():
             found = status_result(project, root.name)
     except Exception:  # noqa: BLE001  # whatever fails here, the refusal stays itself
@@ -162,7 +162,7 @@ def session_advice(run_root: Path, found: Mapping[str, Any]) -> str | None:
     if step.get("verb") != "prepare" or found.get("state") not in _MODEL_STATES or step.get("stage") in ("plan", "scope") or _is_review(str(step.get("stage"))) or " --reuse-from " in str(found.get("next_command")):
         return None
     try:
-        project, root = output_guard.existing_run(run_root)
+        project, root = run_store.existing_run(run_root)
         sizes = _measured(root)
         if sum(sizes.values()) < step_size.SESSION_ADVICE_BYTES:  # no session can have read more than all the steps together: the journal is not opened below the number
             return None
@@ -188,7 +188,7 @@ def after_prepare(run_root: Path, stage: str, result: Mapping[str, Any], model_i
     if "answer_slot" not in result or result.get("answered") or result.get("stop") is False:  # a step that has no stop in force (scope) is followed by what ``status`` says
         return after_submit(run_root, result, advise=False)
     try:
-        project, root = output_guard.existing_run(run_root)
+        project, root = run_store.existing_run(run_root)
         journal = derive_state(root)
         attempt_id = str(journal["attempts"][-1]["attempt_id"])
         if stage in spent_stages(root, attempt_id):  # the one retry was refused: ``status`` names the way out
@@ -240,7 +240,7 @@ def refusal_add(command: str, stage: str, code: str | None, fix: str | None, nex
 def step_command(run_root: Path, verb: str, stage: str | None) -> str | None:
     """The line of the step *verb* of *stage*; None where it cannot be printed or the run is not found."""
     try:
-        project, root = output_guard.existing_run(run_root)
+        project, root = run_store.existing_run(run_root)
         from tools.run_scan import next_command  # up the layers
 
         return next_command(project, root, {"verb": verb, "stage": stage})

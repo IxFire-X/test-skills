@@ -20,7 +20,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
-from tools import canonical_document, context_marker_parts, next_step, output_guard, stage_steps, step_size
+from tools import canonical_document, context_marker_parts, next_step, output_guard, run_store, stage_steps, step_size
 from tools.fixes import CHECKS_HUMAN, CHECKS_MOST, RETRY_SPENT, named_human, refused_answer
 from tools.json_cli import JsonArgumentParser, checks_refused, emit_json, error_envelope, record_refusal
 from tools.run_journal import closure_cache
@@ -59,13 +59,13 @@ def _json(path: str) -> _JsonFile:
 
 def _input_project(args: argparse.Namespace) -> Path | None:
     """The project an input file must be in — strictly the anchor: the project of ``--run-root`` (a path that is no run is refused);
-    None — no anchor at all, the file lies in a run (``output_guard.input_file``)."""
+    None — no anchor at all, the file lies in a run (``run_store.input_file``)."""
     run_root = getattr(args, "run_root", None)
-    return output_guard.existing_run(run_root)[0] if run_root is not None else None
+    return run_store.existing_run(run_root)[0] if run_root is not None else None
 
 
 def _read_inputs(args: argparse.Namespace) -> None:
-    """Every JSON input file of the command (``--document``), read only after ``output_guard.input_file`` took its path."""
+    """Every JSON input file of the command (``--document``), read only after ``run_store.input_file`` took its path."""
     anchor: list[Path | None] = []
 
     def project() -> Path | None:
@@ -76,7 +76,7 @@ def _read_inputs(args: argparse.Namespace) -> None:
     def read(flag: str, value: _JsonFile) -> Any:
         root = project()  # a --run-root that is no run is refused as it is
         try:
-            return load_json_strict(output_guard.input_file(value.path, root))
+            return load_json_strict(run_store.input_file(value.path, root))
         except output_guard.OutputRefused:
             raise
         except Exception as error:
@@ -97,9 +97,9 @@ class _Answer:
 def _load_answer(path: str, project: Path | None = None) -> _Answer:
     """A model answer file — its strict JSON and its raw size. Read in ``main`` and refused with the code of the
     refusal and its fix (a JSON cut in the middle is MODEL_OUTPUT_TRUNCATED), not by argparse as «check the flags»; the
-    path inside the project first (``output_guard.input_file``)."""
+    path inside the project first (``run_store.input_file``)."""
     try:
-        raw = output_guard.input_file(path, project).read_bytes()
+        raw = run_store.input_file(path, project).read_bytes()
     except OSError as error:
         raise ValueError(f"ANSWER_FILE_UNREADABLE: {path}: {error.strerror or error}; fix: ответ модели — файл в слоте стадии (answer_slot из prepare или status) "
                          "или путь к файлу ответа на диске; запиши ответ в файл и повтори") from error
@@ -218,7 +218,7 @@ def _follow_prepare(args: argparse.Namespace, result: dict[str, Any], stage: str
 
 
 def _follow_closing(args: argparse.Namespace, result: dict[str, Any]) -> dict[str, Any]:
-    project, root = output_guard.existing_run(args.run_root)
+    project, root = run_store.existing_run(args.run_root)
     merged, ran = dict(result), {}
     for command in ("finish", "report"):
         try:

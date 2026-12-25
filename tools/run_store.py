@@ -26,6 +26,9 @@ from tools.schema_engine import Draft202012Validator, FormatChecker
 
 from tools import run_lock
 from tools.confined_output import OutputConfinementError, create_confined_bytes_exclusive, is_reparse as _is_reparse, read_confined_bytes, remove_confined_bytes_if_equal
+from tools.output_guard import (DIR_CODE, DIR_FIX, IN_CODE, IN_FIX, OUT_CODE, OUT_FIX, OutputRefused, inside as _inside, local_path_text, plain_text as _plain,
+                                project_file)
+from tools.run_lock import JournalRefusal
 from tools.secret_rules import token_signature_rule
 from tools.schema_validation import _json_validation_key
 
@@ -700,6 +703,68 @@ def exit_code(result: Mapping[str, Any] | None, controller_error: bool = False) 
     if result["verification"] in {"UNKNOWN", "NOT_RUNNABLE"} or result["completion"] == "FATAL" or result.get("reason_code") == "FINALIZATION_INVALID" or not result["trace_valid"] or not result["operational_reliable"] or not evidence["finalization_completed"] or not evidence["finalization_read_back"]:
         return 2
     return 1
+
+
+# --- the paths a command names and the run they lie in (by the rules of ``output_guard``) ---
+
+def bound_bytes(project: Path, value: str, digest: str) -> bytes | None:
+    """The bytes of ``project_file(project, value)`` when their ``sha256:<hex>`` is *digest*, else None; a path that cannot be read raises as ``project_file`` and ``read_bytes`` do.
+    Inside one closure_cache() the bytes are read and compared once for a (path, digest) and handed on; a mismatch is never kept."""
+    cache = CLOSURE_CACHE.get()
+    key = ("bound", str(project), value, digest)
+    if cache is not None and key in cache:
+        return cache[key]
+    data = project_file(project, value).read_bytes()
+    if "sha256:" + hashlib.sha256(data).hexdigest() != digest:
+        return None
+    if cache is not None:
+        cache[key] = data
+    return data
+
+
+def input_file(value: str | Path, project: Path | None, *, base: Path | None = None) -> Path:
+    """The file a path of the command line names (relative to *base*, else the working directory): by its text, then inside
+    *project* — or, without one, inside the run of a project it lies in (``<project>/.pilot-runs/<run_id>/``)."""
+    raw = str(value)
+    if not _plain(raw):
+        raise OutputRefused(IN_CODE, f"{raw}: not a local path (UNC, device, NUL or ..)", IN_FIX)
+    candidate = Path(os.path.abspath(Path(base) / raw if base is not None else raw))
+    if project is not None:
+        return _inside(project, candidate)
+    parts = candidate.parts
+    runs = [index for index in range(1, len(parts) - 2) if parts[index].lower() == ".pilot-runs"]
+    if not runs:
+        raise OutputRefused(IN_CODE, f"{raw}: without --run-root the file lies in a run (<project>/.pilot-runs/<run_id>/)", IN_FIX)
+    try:
+        _project, run = existing_run(Path(*parts[: runs[-1] + 2]))
+    except OutputRefused:
+        raise OutputRefused(IN_CODE, f"{raw}: without --run-root the file lies in an existing run", IN_FIX) from None
+    return _inside(run, candidate)
+
+
+def existing_run(run_root: object) -> tuple[Path, Path]:
+    """``(project, run)`` of a run that exists: ``<project>/.pilot-runs/<id>`` with its ``run-manifest.json``."""
+    if not local_path_text(str(run_root)):
+        raise OutputRefused(OUT_CODE, "--run-root must name an existing run: <project>/.pilot-runs/<run_id>/", OUT_FIX)
+    try:
+        project, run = _run_root(Path(str(run_root)))
+    except JournalRefusal:  # a busy run is no wrong --run-root
+        raise
+    except (ValueError, OSError, TypeError):
+        raise OutputRefused(OUT_CODE, "--run-root must name an existing run: <project>/.pilot-runs/<run_id>/", OUT_FIX) from None
+    if not (run / "run-manifest.json").is_file():
+        raise OutputRefused(OUT_CODE, "--run-root must name an existing run: no run-manifest.json there", OUT_FIX)
+    return project, run
+
+
+def run_output_directory(path: str | Path, run_root: object) -> Path:
+    """``path`` as the published directory of the run ``run_root`` names: ``<run>/published`` or below it, links resolved; a link out of it is refused."""
+    _project, run = existing_run(run_root)
+    published = run / "published"
+    directory = Path(path).resolve() if local_path_text(str(path)) else None
+    if directory is None or (directory != published and published not in directory.parents):
+        raise OutputRefused(DIR_CODE, f"{published} must be a plain directory inside the run, not a link or junction out of it", DIR_FIX)
+    return directory
 
 
 # public names of the same objects: what ``pilot_state`` reads and serves (П1 of the cut of v0.8)

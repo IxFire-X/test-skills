@@ -14,14 +14,14 @@ TOOLS = Path(__file__).resolve().parents[1] / "tools"
 
 KNOWN: tuple[frozenset[str], ...] = (
     frozenset((
-        "answer_normalizer api_contract batch_assembly build_context call_trace canonical_document carry case_audit case_projections "
+        "answer_normalizer batch_assembly build_context call_trace canonical_document carry case_audit case_projections "
         "case_selection cases_import change_check check_page check_run code_skeleton collection_file collection_postman complement "
-        "confined_output context_marker_parts discover_project doc_check doc_pictures doc_sections doctor effective_canonical "
+        "context_marker_parts discover_project doc_check doctor effective_canonical "
         "existing_tests finalize_attempt init_skillsrc json_cli model_inputs model_records model_steps next_step open_runs "
-        "orchestrate_test_case_revision output_guard pause_text pilot_state project_inventory publish_test_case_bundle pult ready "
+        "orchestrate_test_case_revision pause_text pilot_state project_inventory publish_test_case_bundle pult ready "
         "requirement_lines requirements_file reuse_evidence review_canaries review_edits review_fit review_ledger review_view "
-        "revision_selection run_closure run_facts run_journal run_lock run_pipeline run_receipts run_report run_scan run_store scan_plan "
-        "scope_pause skillsrc_manifest stack_catalog stage_steps stand step_size style_samples validate_artifact zephyr_csv "
+        "revision_selection run_closure run_facts run_journal run_pipeline run_receipts run_report run_scan run_store scan_plan "
+        "scope_pause skillsrc_manifest stage_steps stand step_size validate_artifact zephyr_csv "
         "zephyr_template_export"
     ).split()),
     frozenset("execution_journal generated_delta quarantine repair_circle run_tests".split()),

@@ -35,7 +35,7 @@ _PATHISH = re.compile(r"(?<!pro)file|path|dir|root|out|candidate|edits|answers|a
 # checkout, given by the person who runs a maintainer command, never by an agent.
 PATH_FLAGS = {
     "api.py": {"--run-root": "guard"},
-    "assemble_sections.py": {"--project": "parser", "--run": "run"},  # sections: --doc goes through output_guard.input_file inside the project; the output is below the last run, by confined_output
+    "assemble_sections.py": {"--project": "parser", "--run": "run"},  # sections: --doc goes through run_store.input_file inside the project; the output is below the last run, by confined_output
     "autotest_hints.py": {"--automation": "guard"},
     "build_context.py": {"--project": "parser", "--docs": "guard"},
     "ci_gate.py": {"--root": "maintainer"},
@@ -74,8 +74,8 @@ def test_the_path_flags_of_every_parser_are_the_registered_ones() -> None:
     assert _path_flags() == {name: set(flags) for name, flags in PATH_FLAGS.items()}
 
 
-# the file flags of the commands of ``tools.api``, read by ``_read_inputs`` (``output_guard.input_file``) or judged by their text and
-# anchor (``--project``, ``--run-root``: ``output_guard.existing_run``)
+# the file flags of the commands of ``tools.api``, read by ``_read_inputs`` (``run_store.input_file``) or judged by their text and
+# anchor (``--project``, ``--run-root``: ``run_store.existing_run``)
 _API_FILE_FLAGS = {"--document"}
 
 
@@ -309,10 +309,12 @@ def test_the_confined_output_takes_a_local_path_below_docs_to_do(tmp_path) -> No
 # --- K-a: the working copy has the helper that the registry names -----------------------------------------------------------
 
 def test_the_guard_of_the_registry_exists() -> None:
-    from tools import output_guard
+    from tools import output_guard, run_store
 
-    for name in ("local_path_text", "_plain", "_inside", "project_path", "project_file", "input_file", "existing_run"):
+    for name in ("local_path_text", "_plain", "_inside", "project_path", "project_file"):
         assert callable(getattr(output_guard, name))
+    for name in ("input_file", "existing_run"):
+        assert callable(getattr(run_store, name))
 
 
 # --- K-v: where the package writes ------------------------------------------------------------------------------------------
@@ -377,7 +379,7 @@ def test_the_detector_of_writes_sees_a_renamed_tempfile(source: str) -> None:
 # outside ``confined_output``; a new call, or a module, fails the test and has to be argued here.
 WRITES_OUTSIDE_CONFINED_OUTPUT = {
     "run_journal.py": (2, "rmdir of the empty directory of an attempt step the same code made, below the run"),
-    "publish_test_case_bundle.py": (6, "the bundle of the run: <run>/published only (orchestrate.published_dir asks output_guard.run_output_directory at every entry; a link out is refused), hard link install"),
+    "publish_test_case_bundle.py": (6, "the bundle of the run: <run>/published only (orchestrate.published_dir asks run_store.run_output_directory at every entry; a link out is refused), hard link install"),
     "render_contract_docs.py": (1, "maintainer command, the package's own documents"),
     "release_manifest.py": (2, "maintainer command, release/manifest.json of the package checkout"),
     "json_cli.py": (1, "the descriptor of the process's own stdout, pointed at os.devnull after the reader of a pipe went away (``| head``): no file of the project or of the run"),

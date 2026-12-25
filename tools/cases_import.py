@@ -28,9 +28,8 @@ from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
 from tools.fixes import FIXES, fix_for
-from tools.output_guard import bound_bytes
 from tools.zephyr_csv import STEP_COLUMNS, ZephyrCsvError, detect_delimiter, parse_zephyr_csv, require_human_csv, unformula
-from tools.run_store import project_of
+from tools.run_store import bound_bytes, project_of
 from tools.secret_rules import TITLE_WORD, assigned_spans, quoted_line_rule, secret_rule, secret_value, text_word, signature_rule
 
 IMPORT_MODEL_ID = "controller:cases-import"

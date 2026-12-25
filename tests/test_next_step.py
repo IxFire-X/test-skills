@@ -164,7 +164,7 @@ def test_a_mode_b_submit_still_stops_at_a_changed_project(tmp_path: Path, capsys
 
 def test_a_project_that_cannot_be_read_is_compared(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert next_step.compares_project(tmp_path / "no-such-run")
-    monkeypatch.setattr(next_step.output_guard, "existing_run", lambda _root: (tmp_path, tmp_path))
+    monkeypatch.setattr(next_step.run_store, "existing_run", lambda _root: (tmp_path, tmp_path))
     for state in ({"attempts": []}, {"attempts": [{}]}):
         monkeypatch.setattr(next_step, "derive_state", lambda _root, state=state: state)
         assert next_step.compares_project(tmp_path)

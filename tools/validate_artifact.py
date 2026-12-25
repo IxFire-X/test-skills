@@ -60,7 +60,8 @@ def validate(schema_path: str, artifact_path: str) -> tuple[int, dict[str, Any]]
     if _SCHEMA_VALIDATION_IMPORT_ERROR is not None:
         return _report_error(f"schema validation unavailable: {_SCHEMA_VALIDATION_IMPORT_ERROR}")
     try:
-        from tools.output_guard import input_file, package_file
+        from tools.output_guard import package_file
+        from tools.run_store import input_file  # a layer above this module: the file lies in a run
 
         # the schema is a file of the package, the artifact a file of a run (<run>/tmp/): the place of both before either is opened
         schema_file, artifact_file = package_file(schema_path), input_file(artifact_path, None)

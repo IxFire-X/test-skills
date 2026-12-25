@@ -1046,7 +1046,7 @@ def main() -> int:
     args = parser.parse_args(); root = Path(args.project)
     output_target: ConfinedOutputTarget | None = None
     try:
-        from tools.output_guard import input_file
+        from tools.run_store import input_file
 
         answers = {} if not args.answers else load_json_strict(input_file(args.answers, root))  # inside --project, judged before it is opened
         if not isinstance(answers, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in answers.items()): raise ValueError("answers must be a string mapping")

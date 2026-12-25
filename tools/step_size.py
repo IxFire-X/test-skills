@@ -31,12 +31,12 @@ from tools import stand as stand_rules
 from tools.clock import utc_now_z
 from tools.names import DEFECT_COPY
 from tools.json_cli import JsonArgumentParser, cli_error, one_closure
-from tools.output_guard import OutputRefused, input_file, project_path, run_name
+from tools.output_guard import OutputRefused, project_path, run_name
 from tools.requirement_lines import mark_place
 from tools.revision_selection import REWORK_REVIEW_STAGE, REWORK_STAGE, REWORK_VIEW
 from tools.run_journal import REPAIR_GENERATOR, REPAIR_REVIEWER  # the two stages of the repair circle
 from tools import complement, stages
-from tools.run_store import project_of, read_run
+from tools.run_store import input_file, project_of, read_run
 
 PACK = Path(__file__).resolve().parents[1]
 DEFAULT_BUDGET = 500_000

@@ -35,7 +35,8 @@ def _link(link: Path, target: Path) -> None:
 # ---- --output-dir ------------------------------------------------------------------------------------------------
 
 def test_output_dir_through_a_link_out_of_the_published_directory_is_refused(tmp_path: Path) -> None:
-    from tools.output_guard import OutputRefused, run_output_directory
+    from tools.output_guard import OutputRefused
+    from tools.run_store import run_output_directory
 
     project, run_root, _attempt = _run(tmp_path / "p")
     outside = tmp_path / "outside"

@@ -23,7 +23,7 @@ import sys
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from tools import output_guard, run_lock
+from tools import run_lock, run_store
 from tools.fixes import fix_for
 from tools.json_cli import JsonArgumentParser
 from tools.run_lock import JournalRefusal
@@ -57,7 +57,7 @@ def _already_there(root: Path, target: Path, payload: bytes) -> bool:
         return False
     if target.is_symlink() or not target.is_file():
         raise AssembleRefused("ASSEMBLE_CONFLICT", str(target), _LINK_HINT)
-    if output_guard.input_file(target, root).read_bytes() != payload:
+    if run_store.input_file(target, root).read_bytes() != payload:
         raise AssembleRefused("ASSEMBLE_CONFLICT", str(target))
     return True
 
@@ -118,7 +118,7 @@ def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, An
         receipt, document = effective["effective_bundle_receipt"], effective["document"]
         accepted = document  # what the review left without a case; what the person took out is said by the choice
         try:  # the set is the one the journal published; its CSV is the file of the publication, and what is taken is what the set and its tail of the human's cases build and the receipt names
-            data = output_guard.input_file(root / "published" / Path(str(receipt["csv_path"])).name, root).read_bytes()
+            data = run_store.input_file(root / "published" / Path(str(receipt["csv_path"])).name, root).read_bytes()
             expected = published_csv_of(root, attempt, document, receipt)
             valid = "sha256:" + hashlib.sha256(expected).hexdigest() == receipt["csv_sha256"]
             if data != expected:  # saved anew by a person: the accepted set is the journal's, and what the file holds beside it gets nowhere
@@ -220,7 +220,7 @@ def _leaves(project: Path, doc: str, runs: Sequence[Mapping[str, Any]] = ()) -> 
     from tools.doc_sections import find_section, split_sections, text_lines
 
     try:
-        path = output_guard.input_file(doc, project, base=project)
+        path = run_store.input_file(doc, project, base=project)
         text = path.read_bytes().decode("utf-8")
     except (OSError, ValueError):
         raise AssembleRefused("ASSEMBLE_DOC", doc) from None
@@ -311,7 +311,7 @@ def where(project: Path, doc: str) -> dict[str, Any]:
 
     project = project.resolve()
     rel, leaves = _leaves(project, doc)
-    raw = output_guard.input_file(doc, project, base=project).read_bytes()
+    raw = run_store.input_file(doc, project, base=project).read_bytes()
     text = raw.decode("utf-8")
     from tools.run_store import run_roots  # read only by the command that lists the runs of a project
 

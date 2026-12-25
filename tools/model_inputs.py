@@ -19,7 +19,7 @@ from tools import execution_gate, openspec_scope, reuse_evidence, run_lock
 from tools.confined_output import OutputConfinementError, read_confined_bytes
 from tools.fixes import REVIEW_CHAIN
 from tools.names import PROFILE_LOCAL_PILOT
-from tools.output_guard import OutputRefused, bound_bytes
+from tools.output_guard import OutputRefused
 from tools.schema_validation import StrictJsonError, loads_json_strict
 from tools.stack_catalog import DOCUMENT_SUFFIXES
 from tools.run_journal import check_kind, is_checked, is_left
@@ -60,7 +60,7 @@ from tools.effective_canonical import (  # the names of the effective canonical 
     read_effective_canonical_if_present,
     read_effective_canonical_with_state as _read_effective_canonical_with_state,
 )
-from tools.run_store import project_of
+from tools.run_store import bound_bytes, project_of
 
 
 def _label_texts(project: Path, root: Path, attempt: Mapping[str, Any], receipts: Sequence[str], read: Mapping[str, str] | None = None,
@@ -86,7 +86,8 @@ def _label_found(project: Path, root: Path, attempt: Mapping[str, Any], receipts
 
 def _named_texts(project: Path, root: Path, attempt: Mapping[str, Any], receipts: Sequence[str]) -> dict[str, str]:
     """The plain documents ``--docs`` names (whole files), read where the receipts hold them, by the digest."""
-    from tools.output_guard import OutputRefused, bound_bytes
+    from tools.output_guard import OutputRefused
+    from tools.run_store import bound_bytes  # with the refusal it raises
 
     named, texts = set(_named_docs(project, root)), {}
     for digest in receipts:

@@ -17,7 +17,7 @@ from tools.canonical_document import CanonicalDocumentError, awaiting_rows, cano
 from tools.digests import json_digest
 from tools.model_records import ContextDrifted
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED, new_session
-from tools.output_guard import project_file, project_relative_text, run_output_directory
+from tools.output_guard import project_file, project_relative_text
 from tools.collection_file import collection
 from tools.publish_test_case_bundle import LINES_COUNTED, MARKS_KEPT, NUMBERS_FOLDED, Receipt, partial_context, planned_receipt, publish_bundle, rejected_cases, status_payloads, verify_bundle
 from tools.revision_selection import (DEFAULT_REJECT_SHARE, DEFAULT_REWORK_ROUNDS, REWORK_REVIEW_STAGE, REWORK_STAGE, SelectionError, candidate_rows, check_rework,
@@ -26,7 +26,7 @@ from tools.review_edits import reviewer_successor
 from tools.schema_validation import classify_version, schema_diagnostics
 from tools.secret_rules import secret_rule
 from tools.pilot_state import closure_cached as _closure_cached
-from tools.run_store import CLOSURE_CACHE as _NAMING_CACHE, project_of
+from tools.run_store import CLOSURE_CACHE as _NAMING_CACHE, project_of, run_output_directory
 
 
 ROOT = Path(__file__).resolve().parents[1]

@@ -33,7 +33,7 @@ from tools.requirement_lines import changed_document_lines, changed_documents, d
 from tools.project_inventory import LARGE_ADVICE, frozen_digests, large_sources, large_sources_words
 from tools.requirements_file import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE, named_report_lines
 from tools.run_receipts import read_attempt_receipt
-from tools.run_store import moved_recorded, project_of
+from tools.run_store import bound_bytes, moved_recorded, project_of
 from tools.stages import ROLES, breaks
 
 GUARANTEE = ("без кода проекта, документа и ответов модели целиком; бывают короткие слова моделей, в них — слова документа, и правка автотеста; из кейсов — только строка предусловия, если её подготовка не удалась; "
@@ -1678,7 +1678,7 @@ def _same_file(project: Path, name: str, digest: str | None) -> bool:
         if digest is None:
             output_guard.project_file(project, name)  # a file that is there was not taken out
             return False
-        return output_guard.bound_bytes(project, name, digest) is not None
+        return bound_bytes(project, name, digest) is not None
     except FileNotFoundError:
         return digest is None
     except (OSError, ValueError):

@@ -70,7 +70,6 @@ EXCEPTIONS: dict[tuple[str, str, str], int] = {
     ("model_steps", "step_size", "_REQUEST_STAGES"): 1,
     ("orchestrate_test_case_revision", "pilot_state", "_imported_cases"): 1,
     ("orchestrate_test_case_revision", "pilot_state", "_run_root"): 4,
-    ("output_guard", "pilot_state", "_run_root"): 1,
     ("review_canaries", "pilot_state", "_receipt_target"): 1,
     ("review_canaries", "pilot_state", "_run_root"): 5,
     ("review_canaries", "review_view", "_assertion"): 2,

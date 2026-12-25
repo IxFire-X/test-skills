@@ -143,7 +143,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         from tools.canonical_document import CanonicalDocumentError, document_sha256, require_valid_canonical_document
 
-        from tools.output_guard import input_file
+        from tools.run_store import input_file
 
         candidate = json.loads(input_file(args.candidate, None).read_text(encoding="utf-8"))  # a file of a run (<run>/tmp/), judged first
         value = json.loads(input_file(args.edits, None).read_text(encoding="utf-8"))

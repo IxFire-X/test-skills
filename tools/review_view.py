@@ -976,7 +976,7 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError(f"unknown run: {args.run}")
         root = project / ".pilot-runs" / args.run
         state = derive_state(root)
-        from tools.output_guard import input_file
+        from tools.run_store import input_file
 
         document, profile = json.loads(input_file(args.candidate, project).read_text(encoding="utf-8")), "review"  # inside the project
         made = ensure_reviewer_view(project, root, document)

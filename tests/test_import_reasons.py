@@ -43,7 +43,6 @@ KNOWN = {
     "model_records.py": 12,
     "model_steps.py": 28,
     "orchestrate_test_case_revision.py": 81,
-    "output_guard.py": 3,
     "pilot_state.py": 1,
     "project_inventory.py": 5,
     "publish_test_case_bundle.py": 2,
