@@ -90,8 +90,6 @@ from tools.review_ledger import (  # the ledger of the reviewer (П1 of the cut 
     read_reviewer_session_ledger_with_state as _read_reviewer_session_ledger_with_state,
     require_fresh_context_statement,
     self_review_accepted_at as _self_review_accepted_at,
-    terminal_reviewer_evidence,
-    terminal_reviewer_evidence_with_state as _terminal_reviewer_evidence_with_state,
 )
 
 
@@ -150,7 +148,6 @@ closure_target = _closure_target
 parse_json_bytes = _parse_json_bytes
 read_reviewer_session_ledger_with_state = _read_reviewer_session_ledger_with_state
 safe_model_label = _safe_model_label
-terminal_reviewer_evidence_with_state = _terminal_reviewer_evidence_with_state
 validate_result_record = _validate_result_record
 
 

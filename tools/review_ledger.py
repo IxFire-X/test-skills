@@ -306,60 +306,6 @@ def reviewer_lifecycle_projection(session: Mapping[str, Any]) -> Mapping[str, An
     }
 
 
-def _terminal_reviewer_evidence_with_state(
-    project: Path,
-    root: Path,
-    state: Mapping[str, Any],
-    attempt_id: str,
-) -> Mapping[str, Any]:
-    ledger = _read_reviewer_session_ledger_with_state(
-        project, root, state, attempt_id,
-    )
-    boundary = _read_attempt_receipt_with_state(
-        project, root, state, attempt_id,
-        "reviewer-session-boundary", "ARTIFACT_PUBLISHED",
-    )["record"]
-    lifecycle = reviewer_lifecycle_projection(ledger)
-    if lifecycle["waiting"]:
-        raise ValueError("reviewer terminal evidence is invalid")
-    isolation = ledger.get("host_isolation")
-    verified = bool(
-        isinstance(isolation, Mapping)
-        and isolation.get("fresh_context") is True
-        and isolation.get("distinct_invocations") is True
-        and isolation.get("role_policy") == "canonical-reviewer-v1"
-    )
-    if verified:  # a reviewer who names the generator's control word saw its task: SELF, the same rule as the one of ``submit`` (``codeword_state`` is the one owner)
-        from tools.model_records import as_recorded
-        from tools.review_canaries import codeword_state, recorded_answer
-
-        with as_recorded(root):  # the evidence is a fact of the journal: a file of the project edited since is no part of it (the answer was checked against the files when it was written)
-            verified = codeword_state(root, attempt_id, recorded_answer(root, attempt_id)) != "named"
-    evidence = {
-        "canonical_digest": boundary["canonical_branch_digest"],
-        "digest": ledger["digest"],
-        **{key: lifecycle[key] for key in (
-            "session_complete", "authoritative_verdict", "authoritative_verdict_count",
-            "pre_verdict_abort", "abort_reason",
-        )},
-        "isolation": "verified" if verified else "independence_unverified",
-    }
-    if not verified and _self_review_accepted_at(project, root, state):
-        evidence["self_accepted"] = True
-    return evidence
-
-
-def terminal_reviewer_evidence(
-    run_root: Path,
-    attempt_id: str,
-) -> Mapping[str, Any]:
-    """Derive terminal reviewer cardinality and isolation from the durable ledger."""
-    project, root = _run_root(run_root)
-    return _terminal_reviewer_evidence_with_state(
-        project, root, derive_state(root), attempt_id,
-    )
-
-
 class IndependenceUnverified(ValueError):
     """The host states no fresh context in a run that admitted no SELF (``scan --accept-self-review`` or ``prepare --accept-self-review``)."""
 
@@ -382,4 +328,3 @@ def require_fresh_context_statement(run_root: Path, fresh_context: bool) -> None
 disposition_policy_at = _disposition_policy_at
 read_reviewer_session_ledger_with_state = _read_reviewer_session_ledger_with_state
 self_review_accepted_at = _self_review_accepted_at
-terminal_reviewer_evidence_with_state = _terminal_reviewer_evidence_with_state

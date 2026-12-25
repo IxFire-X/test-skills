@@ -34,7 +34,6 @@ from tools.pilot_state import (  # the names of the journal these bodies read (Ð
     read_closure_artifact,
     read_resume_validation_if_present,
     run_root_of as _run_root,
-    terminal_reviewer_evidence,
     validate_execution_event_branch as _validate_execution_event_branch,
     validate_result_record as _validate_result_record,
     validate_schema as _validate_schema,
@@ -42,6 +41,7 @@ from tools.pilot_state import (  # the names of the journal these bodies read (Ð
 from tools.effective_canonical import (  # the names of the effective canonical set these bodies read (ÐŸ1 of the cut of v0.8)
     read_effective_canonical,
     read_effective_canonical_if_present,
+    terminal_reviewer_evidence,
 )
 
 

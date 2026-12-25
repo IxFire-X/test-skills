@@ -49,8 +49,6 @@ KNOWN: set[tuple[str, str]] = set()
 # The two statements of v0.12, over every import, the ones inside a function too (``test_module_knot.graph``):
 # 1. the base takes nobody but the base; 2. the journal takes nobody but itself and the base: it does not know what lies in it.
 # Not seen: a module of mode B that ``execution_gate`` loads by its name.
-# The pairs of the journal that are still to go.
-JOURNAL_LEFT = {("review_ledger", "model_records"), ("review_ledger", "review_canaries")}
 # The two exceptions of the second statement, each with its reason.
 JOURNAL_KEPT = {
     # the facade gives the names of the modules above it and carries a patch of a test to each of them: it goes when the facade goes
@@ -132,7 +130,7 @@ def test_the_base_takes_nobody_above_it_even_inside_a_function() -> None:
 
 def test_the_journal_does_not_know_what_lies_in_it() -> None:
     found = outward(graph(TOOLS), set(JOURNAL) | set(BASE))
-    assert {pair for pair in found if pair[0] in JOURNAL} == JOURNAL_LEFT | set(JOURNAL_KEPT)
+    assert {pair for pair in found if pair[0] in JOURNAL} == set(JOURNAL_KEPT)  # an exception that is gone leaves the list
 
 
 def test_an_upward_import_inside_a_function_is_a_pair_that_goes_out(tmp_path: Path) -> None:
