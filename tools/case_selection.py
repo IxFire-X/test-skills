@@ -10,7 +10,7 @@ import os
 import unicodedata
 from collections import Counter
 from pathlib import Path
-from typing import Any, Mapping, NamedTuple, Sequence
+from typing import Any, Collection, Mapping, NamedTuple, Sequence
 
 from tools import confined_output
 from tools.canonical_document import document_sha256
@@ -54,6 +54,7 @@ class Published(NamedTuple):
     receipt: Mapping[str, Any]
     full: Path  # the CSV of the whole set
     resaved: bool = False  # a person saved that file again: what it holds beside the set of the journal gets nowhere
+    unloaded: tuple[str, ...] = ()  # the cases taken from an earlier run that no file to load ever held: the record of the choice says which
 
     @property
     def naming(self) -> tuple[str, str] | None:
@@ -103,7 +104,9 @@ def published_set(project: Path, root: Path, state: Mapping[str, Any], *, csv: b
         if isinstance(error, SelectionRefused):
             raise
         raise _not_accepted() from None
-    return Published(project, root, attempt_id, state, document, receipt, full, resaved)
+    published = Published(project, root, attempt_id, state, document, receipt, full, resaved)
+    chosen, _unreadable = read_record(project, root)
+    return published._replace(unloaded=tuple(in_order(document, chosen["unloaded"]))) if chosen is not None and _of_this_set(published, chosen) else published
 
 
 def csv_path(published: Published, tag: str = CHOSEN) -> Path:
@@ -140,22 +143,20 @@ def in_order(document: Mapping[str, Any], case_ids: Sequence[str]) -> list[str]:
 
 
 def _new_there(published: Published) -> list[str]:
-    """The cases that are not in Zephyr where the file of the earlier run is loaded, in the order of the set: those written anew and those its choice had kept out of that file."""
+    """The cases that are not in Zephyr where the files of the earlier runs are loaded, in the order of the set: those written anew and those no such file held (``unloaded``)."""
     from tools.carry import written_anew  # the carry is above this module: loaded where a choice is built
 
-    return in_order(published.document, [*(written_anew(published.root, published.attempt_id, published.document) or []), *_kept_out(published)])
+    return in_order(published.document, [*(written_anew(published.root, published.attempt_id, published.document) or []), *published.unloaded])
 
 
-def _kept_out(published: Published) -> list[str]:
-    """Of the cases this run took from an earlier one, those the choice of that run had taken out of its file."""
-    if not any(published.root.parent.glob("*/" + RECORD)):  # no run of the project holds a choice: no journal is read for one
-        return []
+def _never_loaded(theirs: Published, dropped: Collection[str]) -> list[str]:
+    """Of the cases the choice of the earlier run *theirs* took out, those that are in no file to load of it or of a run before it: every one where it took its cases from nobody, else those
+    that were new there.  A case an earlier file held stays in Zephyr though it was taken out later."""
     from tools.carry import carried_from, whole_set_source  # the carry is above this module: loaded where a choice is built
 
-    carried = carried_from(published.root, published.attempt_id, published.state)
-    source = carried[0] if carried else whole_set_source(published.root, published.attempt_id, published.state)
-    record = read_record(published.project, published.root.parent / str(source))[0] if source else None
-    return [row["case_id"] for row in (record or {}).get("dropped", ()) if carried is None or row["case_id"] in carried[1]]
+    repeat = carried_from(theirs.root, theirs.attempt_id, theirs.state) or whole_set_source(theirs.root, theirs.attempt_id, theirs.state)
+    new = set(_new_there(theirs)) if repeat else set(dropped)
+    return [case_id for case_id in dropped if case_id in new]
 
 
 def _of_choice(document: Mapping[str, Any], removed: Sequence[str]) -> dict[str, Any]:
@@ -285,8 +286,8 @@ def _once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 def _closed_record(record: Any) -> bool:
     """Whether *record* holds exactly the fields of the package, each of its kind."""
-    return (isinstance(record, dict) and set(record) == {"schema_version", "run", "document_sha256", "dropped", "source", "files"}
-            and record["schema_version"] == "1.0.0" and isinstance(record["run"], str) and isinstance(record["document_sha256"], str)
+    return (isinstance(record, dict) and set(record) == {"schema_version", "run", "document_sha256", "dropped", "unloaded", "source", "files"}
+            and record["schema_version"] == "1.0.0" and isinstance(record["unloaded"], list) and all(isinstance(item, str) for item in record["unloaded"]) and isinstance(record["run"], str) and isinstance(record["document_sha256"], str)
             and (record["source"] is None or isinstance(record["source"], str) and len(record["source"]) == 32 and set(record["source"]) <= _HEX)
             and isinstance(record["files"], dict) and all(isinstance(value, list) and all(isinstance(item, str) for item in value) for value in record["files"].values())
             and isinstance(record["dropped"], list)
@@ -309,12 +310,16 @@ def read_record(project: Path, root: Path) -> tuple[dict[str, Any] | None, bool]
     return (record, False) if _closed_record(record) else (None, True)
 
 
+def _of_this_set(published: Published, record: Mapping[str, Any]) -> bool:
+    return record["run"] == published.root.name and record["document_sha256"] == document_sha256(published.document)
+
+
 def _removed(published: Published, record: Mapping[str, Any]) -> tuple[dict[str, str | None], list[str]] | None:
     """The cases a record takes out of the published set; ``None`` where the record is not of this run or set, or names no case of it."""
     document = published.document
     known = {case["case_id"] for case in document["test_cases"]}
     dropped = {row["case_id"]: row["why"] for row in record["dropped"]}
-    if record["run"] != published.root.name or record["document_sha256"] != document_sha256(document) or not set(dropped) <= known:
+    if not _of_this_set(published, record) or not set(dropped) <= known:
         return None
     removed = in_order(document, list(dropped))
     return None if len(removed) >= len(known) else (dropped, removed)
@@ -348,7 +353,7 @@ def _applied(project: Path, root: Path, state: Mapping[str, Any] | None) -> dict
             published = published_set(project, root, state or derive_state(root))
         except (SelectionRefused, KeyError, OSError, TypeError, ValueError, IndexError):
             return {"ignored": IGNORED_FOREIGN}
-        if not record["dropped"] and not _kept_out(published):  # a write cut short: the record holds only what was about to be written
+        if not record["dropped"] and not published.unloaded:  # a write cut short: the record holds only what was about to be written
             return None
         found = _removed(published, record)
         if found is None:
@@ -365,7 +370,7 @@ def page_choice(project: Path, root: Path, state: Mapping[str, Any] | None = Non
     found = applied(project, root, state)
     if found is None:
         return None
-    if "named" not in found:
+    if not found.get("named"):  # not applied, or every case is back
         return {"note": words(found)}  # the words of the report and of status: a moved project is not told to choose again
     mark = digest_bytes(json.dumps(sorted(found["named"].items()), ensure_ascii=False).encode("utf-8"))[-8:]
     return {"mark": mark, "named": found["named"], "removed": [label for label, _why in found["dropped"]], "kept": found["kept"], "total": found["total"]}
@@ -456,7 +461,8 @@ def carry_over(run_root: Path, attempt_id: str) -> None:
         carried = carried_from(root, attempt_id, state)
         source = carried[0] if carried else whole_set_source(root, attempt_id, state)
         source_root = project / ".pilot-runs" / str(source)
-        if not source or not os.path.lexists(source_root / RECORD):  # no case of an earlier run is here, or that run had no choice: a choice left behind is only named
+        record, unreadable = read_record(project, source_root) if source else (None, False)
+        if not unreadable and (record is None or not record["dropped"]):  # no case of an earlier run is here, or no choice stands in that run: a choice left behind is only named
             if left := _choice_left_behind(project, root, source):
                 _record_lost(project, root, published_set(project, root, state), left)
             return
@@ -465,18 +471,16 @@ def carry_over(run_root: Path, attempt_id: str) -> None:
         return  # the set of this run does not read: its own places say what they can
     try:
         with as_recorded(source_root):
-            record, _unreadable = read_record(project, source_root)
-            if record is not None and not record["dropped"]:
-                return  # the source holds no choice of its own
             theirs = None if record is None else published_set(project, source_root, derive_state(source_root), csv=False)
             there = None if theirs is None else _removed(theirs, record)
+            unloaded = [] if there is None else _never_loaded(theirs, there[0])
         if there is not None:
             mine = {case["case_id"]: case_digest(case) for case in ours.document["test_cases"]}
             unchanged = carried[1] if carried else {case["case_id"]: case_digest(case) for case in theirs.document["test_cases"]}
             inherited = carried_drops(there[0], mine, unchanged)
             removed = in_order(ours.document, list(inherited))
             if inherited and len(removed) < len(mine):
-                write_choice(ours, inherited, removed, source=str(source))
+                write_choice(ours._replace(unloaded=tuple(case_id for case_id in unloaded if case_id in inherited)), inherited, removed, source=str(source))
                 return
     except (KeyError, OSError, TypeError, ValueError, IndexError):
         pass  # said below as a choice that did not carry
@@ -530,7 +534,7 @@ def owns(root: Path, path: Path) -> bool:
 
 def _record(published: Published, dropped: Mapping[str, str | None], source: str | None, files: Mapping[str, list[str]]) -> dict[str, Any]:
     return {"schema_version": "1.0.0", "run": published.root.name, "document_sha256": document_sha256(published.document),
-            "dropped": [{"case_id": case_id, "why": dropped[case_id]} for case_id in in_order(published.document, list(dropped))], "source": source,
+            "dropped": [{"case_id": case_id, "why": dropped[case_id]} for case_id in in_order(published.document, list(dropped))], "unloaded": list(published.unloaded), "source": source,
             "files": dict(files)}
 
 
@@ -643,17 +647,20 @@ def _keep_all(published: Published, yes: bool) -> dict[str, Any]:
     nothing = record is not None and not record["dropped"] and not record["source"] or record is None and not os.path.lexists(published.root / RECORD)
     if nothing and not any(os.path.lexists(path) for path in paths.values()):
         return {"written": False, "human_summary": f"Все кейсы и так в файле — грузите {shown_path}.{_edited_words(published, shown_path)}"}
+    if published.unloaded and record is not None and not record["dropped"] and not record["source"] and (applied(published.project, published.root, published.state) or {}).get("csv"):
+        return {"written": True, "left": []}  # every case is back already, and its files stand
     if not yes:
         labels, _mark = page_numbers(published)
         back = f" Вернутся в файл: {', '.join(labels[case_id] for case_id in before)}." if before else ""
         return {"written": False, "human_summary": f"Понял так: вернуть все кейсы.{back} Записать? Ответьте «да»."}
+    if published.unloaded:  # back in the set but not in Zephyr: the second file of the choice holds them beside the cases written anew
+        write_choice(published, {}, [])
+        return {"written": True, "left": []}
     order = list(paths)[::-1]  # the files by the template first, the CSV of the choice last; the record after all of them
     foreign, held = _remove(published, order, record, derived, whole=True)
     if held:
         return {"written": False, "human_summary": f"Не убрал {', '.join(held)}: файл занят другой программой (например, открыт в Excel). Закройте его и повторите «верни все кейсы»."}
-    if _kept_out(published):  # back in the set but not in Zephyr: the second file of the choice holds them beside the cases written anew
-        write_choice(published, {}, [])
-    elif record is not None:  # kept, with no case and no source: a later run that carries nothing must not tell of an older choice
+    if record is not None:  # kept, with no case and no source: a later run that carries nothing must not tell of an older choice
         _store(published.project, published.root, _record(published, {}, None, {}))
     elif (lies := _read(published.project, published.root, published.root / RECORD)) is not None:
         confined_output.remove_confined_bytes_if_equal(published.project, published.root, published.root / RECORD, lies)

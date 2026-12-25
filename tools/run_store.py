@@ -445,7 +445,7 @@ def _run_boundary(project: Path, root: Path) -> tuple[dict[str, Any], dict[str, 
     if cache is None:
         return read_run_boundary(project, root)
     key = ("boundary", str(project), str(root))
-    if key not in cache:
+    if key not in cache or cache[key][0].get("project") != str(project) and not _moved_project_ok(project, root):  # a run made in another folder is allowed by the block that asks, not by the one that read it
         cache[key] = read_run_boundary(project, root)
     return copy.deepcopy(cache[key])
 

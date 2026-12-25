@@ -98,6 +98,6 @@ def test_the_partial_block_does_not_say_every_requirement_kept_a_case_while_the_
     from tests.test_partial_report import _acceptance
 
     report = {"acceptance": {**_acceptance(), "coverage_gaps": []}, "review_canaries": None, "reviewer_isolation_state": "verified", "quarantine": [], "counts": {"automation": False}}
-    said = "у каждого требования остался принятый кейс"
+    said = "У каждого требования остался принятый кейс"
     assert said in "\n".join(_acceptance_lines(report))
     assert said not in "\n".join(_acceptance_lines({**report, "requirement_labels": {"documents": [{"path": DOC, "labels": 12}], "requirements": 9}}))

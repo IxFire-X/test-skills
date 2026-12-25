@@ -1452,7 +1452,7 @@ def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], ke
     fields = f"; поля — {of}" if state in ("set", "built") else ""
     carried, taken = case_selection.as_chosen(report.get("carried_cases"), choice), report.get("reused_set")
     if page and (carried or taken):
-        lead = _page_repeat_line(carried, taken, shown(whole) if whole else csv, shown(new) if new and carried and carried.get("new_file") else None)
+        lead = _page_repeat_line(carried, taken, shown(whole) if whole else csv, shown(new) if new and (taken or carried and carried.get("new_file")) else None)
     elif carried or taken:
         lead = f"Весь набор этого прогона: {csv} ({count}{fields}). Что из него грузить — ниже, в „Что делать в Zephyr“."
     else:
@@ -1469,6 +1469,8 @@ def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], ke
 
 def _page_repeat_line(carried: Mapping[str, Any] | None, taken: Mapping[str, Any] | None, whole: str, new: str | None) -> str:
     """The line of the page of the acceptance for a repeat — it has no part «Что делать в Zephyr», so what the part says goes in one line: the earlier set is loaded — only what is new —, or it is not — the whole set."""
+    if taken and new:  # cases the choice of the earlier run had kept out are back
+        return f"Прошлый набор уже загружен — только возвращённое: {new}; не загружали — весь набор: {whole}. Оба файла сразу не грузите: будут дубли."
     if taken:
         return f"{carry.WHOLE_TAKEN.format(earlier=carry.earlier_said(str(taken['run_id']), taken.get('previous_day')))} Не загружали — весь набор этого прогона: {whole}."
     assert carried is not None

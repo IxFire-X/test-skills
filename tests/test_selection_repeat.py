@@ -5,12 +5,13 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import shutil
 from pathlib import Path
 
 import pytest
 
 from tests import test_profile_flows as flows
-from tests.test_carry_flow import _accepted_by_review, _all_carried, _answered, pack  # noqa: F401  (the fixture of the flow, taken by its name)
+from tests.test_carry_flow import _accepted_by_review, _all_carried, _answered, _by_code, _lines, _plan_from, _repeat, _stages, _written_by_model, pack  # noqa: F401  (the fixture of the flow, taken by its name)
 from tools import case_selection, run_pipeline, run_report
 
 
@@ -124,6 +125,26 @@ def test_a_case_brought_back_in_a_repeat_is_in_the_file_of_what_is_new(pack: Pat
     assert "выбор-нов.csv" in _finished(source["project"], root)[1]
 
 
+def test_a_case_an_earlier_file_held_is_not_offered_as_new_when_it_is_brought_back(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
+    first = flows._front(pack, tmp_path_factory.mktemp("sel-loaded"), "cases-only-v1", requirements=3)
+    flows._cases_to_effective(pack, first)
+    _finished(first["project"], first["run_root"])  # the whole set is loaded
+    second, attempt_id = _answered(pack, first)  # the case of requirement 2 is written anew
+    _accepted_by_review(pack, second, attempt_id)
+    _chosen(first["project"], second, "1,2")  # 1 is in Zephyr already, 2 never was
+    third, attempt_id = _repeat(pack, {"project": first["project"], "run_root": second}, _lines(2, 3))
+    assert _plan_from(pack, third, {"run_root": second})[0] == 0
+    [stage] = _stages(third, attempt_id).values()
+    _written_by_model(pack, third, attempt_id, stage, 3)
+    _accepted_by_review(pack, third, attempt_id)
+    _finished(first["project"], third)
+    shutil.rmtree(second)  # the folder of an earlier run is the person's to delete
+    _command("select", "--project", str(first["project"]), "--run", third.name, "--keep-all", "--yes")
+    assert [name in _new_file(third) for name in ("REQ-1", "REQ-2", "REQ-3")] == [False, True, True]
+    again = _command("select", "--project", str(first["project"]), "--run", third.name, "--keep-all")
+    assert "Записать?" not in again["human_summary"] and "выбор-нов.csv (2 кейса)" in again["human_summary"], again
+
+
 def test_a_case_brought_back_in_a_repeat_of_the_whole_set_has_its_own_file(tmp_path: Path) -> None:
     from tests.test_reuse_cases import _all, _follow, _source as taken
 
@@ -136,6 +157,9 @@ def test_a_case_brought_back_in_a_repeat_of_the_whole_set_has_its_own_file(tmp_p
     said = _command("select", "--project", str(project), "--run", followed["run_root"].name, "--keep-all", "--yes")
     _said, report = _finished(project, followed["run_root"])
     assert "выбор-нов.csv (1 кейс)" in said["human_summary"] and "загрузите только возвращённое" in report and _new_file(followed["run_root"]), said
+    built = run_report.build_report(project, followed["run_root"].name)[0]
+    assert any("только возвращённое" in line and "выбор-нов.csv" in line for line in run_report.zephyr_lines(built)), run_report.zephyr_lines(built)
+    assert "Возвращены все кейсы" in case_selection.page_choice(project, followed["run_root"])["note"]
 
 
 def test_finish_of_a_repeat_builds_the_file_of_the_choice_by_the_template(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)

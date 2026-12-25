@@ -84,19 +84,21 @@ def test_the_line_of_status_and_of_the_report(run: tuple[Path, Path, str]) -> No
     assert f"- {UNREADABLE}" in render_markdown(build_report(project, root.name)[0]).splitlines()
 
 
-def test_a_file_edited_after_the_run_was_closed_does_not_make_its_receipts_unreadable(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    from tests.test_reuse_cases import _source
-    from tools import run_pipeline
+def test_a_document_edited_after_the_run_was_closed_does_not_make_its_receipts_unreadable(tmp_path: Path) -> None:
+    from tests.test_complement import _begin, _command, _new_case, _reviewed, _source, _written
+    from tests.test_pack_profile import copy_profile
 
-    root = _source(tmp_path)["run_root"]
-    project = root.parents[1]
-    argv = ["--project", str(project), "--run", root.name]
-    run_pipeline.main(["finish", *argv])
-    for path in (project / "docs").glob("*.md"):
-        path.write_bytes(path.read_bytes() + b"\nedited\n")
-    capsys.readouterr()
-    run_pipeline.main(["status", *argv])
-    said = json.loads(capsys.readouterr().out)
+    pack = copy_profile(tmp_path / "pack", "cases-only")
+    run = _source(pack, tmp_path / "run")
+    root, attempt_id = _begin(pack, run)
+    added = _new_case(root, attempt_id, 0, 2)
+    _written(pack, root, attempt_id, {0: [added]})
+    _reviewed(pack, root, attempt_id, [[added["case_id"]]])  # a case sent back: the accepted set is read with the marking and its documents
+    argv = ("--project", str(run["project"]), "--run", root.name)
+    _command("finish", *argv)
+    document = run["project"] / "docs" / "requirements.md"
+    document.write_bytes(document.read_bytes() + b"\nedited\n")
+    said = _command("status", *argv)
     assert said["state"] == "done" and not any("RECEIPTS_UNREADABLE" in line for line in said.get("warnings", [])), said
 
 

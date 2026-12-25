@@ -390,6 +390,13 @@ def test_status_and_report_of_a_moved_project_offer_no_command_of_a_choice(moved
     assert "в новом прогоне" in text and not any(words in text for words in ("верни все кейсы", "ыберите кейсы заново", "назовите кейсы")), text
 
 
+def test_the_report_of_a_moved_project_is_written_by_a_delivery_of_cases_too(moved: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import execution_gate
+
+    monkeypatch.setattr(execution_gate, "mode_b_available", lambda: False)  # it reads the run once more, before the command does
+    assert "Кейсы приняты" in _told(moved)
+
+
 def _anew(pack: Path, source: dict) -> tuple[str, str]:  # noqa: F811  (the fixture of the flow)
     """A new run on a document of the project of *source* that carries nothing: its plan is asked without --reuse-from, the model writes every batch; finished."""
     root, attempt_id = carry_flow._repeat(pack, source, carry_flow._lines(2))
