@@ -147,6 +147,8 @@ def test_the_results_of_allure_are_no_drift(tmp_path: Path) -> None:
     project, baseline = _project(tmp_path, {"allure-results/a-result.json": b"{}"})
     _write(project, {"allure-results/b-result.json": b"{}"})
     assert _verdict(project, baseline)["status"] == "UNCHANGED"
+    _write(project, {"src/main/resources/allure-report/page.ftl": b"x"})  # among the sources the name is a folder of the project
+    assert _verdict(project, baseline)["changed"] == ["src/main/resources/allure-report/page.ftl"]
 
 
 @pytest.mark.parametrize("name", ["src/main/resources/a.log", "tests/data/a.log", "data/sample.log", "examples/logs/access.log", "logs/audit.log.py"])

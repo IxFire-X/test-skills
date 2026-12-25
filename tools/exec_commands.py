@@ -775,7 +775,8 @@ def _code_written_after(project: Path, coordinates: Mapping[str, Any], printed: 
     newest, now = max(info.st_mtime_ns for _path, info in reports), time.time_ns()
     module_root = Path(coordinates["module_root"])
     paths = [(module_root / Path(row["path"])).relative_to(project).as_posix() for row in printed["files"]]
-    paths += [str(row["project_path"]) for row in frozen_baseline(Path(coordinates["run_root"]), coordinates["attempt"])["inputs"] if is_source(str(row["project_path"]))]
+    frozen = frozen_baseline(Path(coordinates["run_root"]), coordinates["attempt"])
+    paths += [str(row["project_path"]) for key in ("inputs", "secret_inputs") for row in frozen.get(key) or [] if is_source(str(row["project_path"]))]  # a source with a password in it is code too
     found = []
     for path in dict.fromkeys(paths):
         try:
@@ -1067,6 +1068,13 @@ def _challenge_problem(challenge: Mapping[str, Any], snapshots: Mapping[Path, by
             continue
         return "INGEST_CHALLENGE_MISMATCH" if other else "INGEST_CHALLENGE_MISSING"
     return None
+
+
+def _of_the_command(challenge: Mapping[str, Any], snapshots: Mapping[Path, bytes]) -> Mapping[Path, bytes]:
+    """The reports that carry the word of the printed command, where one does: those beside them are of another run of the person — of all the tests of the project — and are not judged."""
+    if challenge["kind"] == "not_available":
+        return snapshots
+    return {path: content for path, content in snapshots.items() if _challenge_problem(challenge, {path: content}) is None} or snapshots
 
 
 def _ran_at_and_duration(snapshots: Mapping[Path, bytes], entries: Sequence[tuple[Path, os.stat_result]]) -> tuple[str, float]:
@@ -1428,19 +1436,19 @@ def _printed_time(root: Path, attempt_id: str) -> str:
 
 
 def _tests_did_run(project: Path, coordinates: Mapping[str, Any], carriers: Mapping[str, Any], args: Any, printed: Mapping[str, Any]) -> bool:
-    """Whether the reports of the printed command lie where the build writes them and ``ingest`` would take them: «the build did not reach the tests» is not true of this run then.
-    Whatever stands in the way of taking them leaves the statement of the person as it is — it may be the only way to close the attempt."""
+    """Whether the reports of the printed command lie where the build writes them, with the reviewed tests in them: «the build did not reach the tests» is not true of this run then, whatever
+    else the run changed in the project — ``ingest`` names it.  Any doubt leaves the statement of the person as it is."""
     from tools.exec_runner import report_set_problems  # as ``cmd_ingest``: loaded where the reports are judged
     from tools.execution_adapters import is_zero_test_report  # the same
     from tools.run_tests import validate_artifact_runner_compatibility  # the same
 
     location = Path(coordinates["module_root"]) / printed["report_location"]
     try:
-        _request, language, _coordinates, execution_root = _closed_request(project, coordinates, args, carriers)
+        execution_root, language, _module = _attempt_module(project, coordinates, args)
         fresh = _fresh_reports(project, printed, _report_files(location, [location]))
         if not fresh or _code_written_after(project, coordinates, printed, fresh):
             return False
-        snapshots = _report_snapshots(tuple(path for path, _info in fresh))
+        snapshots = _of_the_command(printed["challenge"], _report_snapshots(tuple(path for path, _info in fresh)))
         if all(is_zero_test_report(content) for content in snapshots.values()) or _challenge_problem(printed["challenge"], snapshots) is not None:  # none with a test in it
             return False
         compatibility = validate_artifact_runner_compatibility(execution_root.resolve(), language, carriers["document"], carriers["automation"], project_root=project)
@@ -1524,7 +1532,8 @@ def cmd_ingest(args: Any) -> int:
     except HostStop as error:
         return _ingest_refusal(attempt_id, error.code, str(error), "перенесите отчёты туда, куда их пишет команда из materialize (report_location), и повторите ingest без --reports")
     fresh = _fresh_reports(project, printed, entries)
-    snapshots = _report_snapshots(tuple(path for path, _info in fresh))
+    snapshots = _of_the_command(printed["challenge"], _report_snapshots(tuple(path for path, _info in fresh)))
+    fresh = [row for row in fresh if row[0] in snapshots]
     if existing is not None:
         if existing["payload"].get("execution_source", {}).get("statement") == "reports" and fresh:
             recorded = {row["digest"] for row in existing["payload"]["execution"]["report_evidence"]}

@@ -157,6 +157,17 @@ def test_ingest_takes_a_class_skipped_whole_as_unknown(tmp_path: Path) -> None:
     assert out["verdict"] == "UNKNOWN", out
 
 
+def test_a_report_of_all_the_tests_the_person_ran_before_is_not_judged_beside_ours(tmp_path: Path) -> None:
+    run, word = _maven(tmp_path)
+    own = run["project"] / "target" / "surefire-reports" / "TEST-sample.OwnTest.xml"
+    own.parent.mkdir(parents=True, exist_ok=True)
+    own.write_bytes(_suite(_case("own", classname="sample.OwnTest")))
+    assert _ingest(run)[1]["reason"] == "INGEST_CHALLENGE_MISSING"  # alone it is no report of the printed command
+    _surefire(run, word, _case("products", "", "sample.ProductsTest"))
+    _code, out = _ingest(run)
+    assert out.get("verdict") == "PASS", out
+
+
 def test_a_report_named_by_text_gets_the_class_and_the_name_in_the_words(tmp_path: Path) -> None:
     run, word = _maven(tmp_path)
     _surefire(run, word, _case("lists the products", "", "sample.ProductsTest"))

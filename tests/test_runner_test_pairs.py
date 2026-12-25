@@ -158,7 +158,7 @@ def test_every_caller_of_the_runner_check_and_of_the_closed_request_names_the_pr
             name = node.func.id if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) else node.func.attr if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) else None
             if name in needs:
                 seen.append((path.name, node.lineno, name, "project_root" in {keyword.arg for keyword in node.keywords} or len(node.args) > (5 if name == "build_closed_execution_request" else 4)))
-    assert len(seen) == 5 and [row for row in seen if not row[3]] == [], seen
+    assert len(seen) == 6 and [row for row in seen if not row[3]] == [], seen
 
 
 def test_a_setting_too_large_to_read_whole_is_no_evidence(tmp_path: Path) -> None:

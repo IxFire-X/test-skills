@@ -336,6 +336,16 @@ def test_a_file_of_data_put_back_after_the_run_needs_no_new_run(tmp_path: Path, 
     assert _ingest(project, run_root, capsys)[1]["verdict"] == "PASS"
 
 
+def test_a_source_with_a_password_in_it_is_judged_by_its_time_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import run_journal
+
+    report, source = _write(tmp_path / "report.xml", "<r/>"), _write(tmp_path / "app" / "db.py", "x = 1\n")
+    os.utime(report, ns=(1, 1))
+    monkeypatch.setattr(run_journal, "frozen_baseline", lambda *_args: {"inputs": [], "secret_inputs": [{"project_path": "app/db.py"}]})
+    found = exec_commands._code_written_after(tmp_path, {"run_root": tmp_path, "attempt": {}, "module_root": tmp_path}, {"files": []}, [(report, report.stat())])
+    assert found == ["app/db.py"] and source.is_file()
+
+
 def test_a_build_that_found_no_test_is_closed_as_one_that_ran_none(tmp_path: Path, capsys) -> None:
     project, run_root, _attempt_id = _project(tmp_path)
     printed = _materialize(project, run_root, capsys)
@@ -348,7 +358,9 @@ def test_a_build_that_ran_the_tests_is_not_closed_as_one_that_did_not(tmp_path: 
     project, run_root, attempt_id = _project(tmp_path)
     printed = _materialize(project, run_root, capsys)
     assert _human_run(project, printed).returncode == 0
+    written = _write(project / "coverage.xml", "<coverage/>")  # what the tests write in the project is no sign that they did not run
     code, output = _ingest(project, run_root, capsys, no_reports=True, reason="BUILD_FAILED")
+    written.unlink()
     assert code == 2 and output["reason"] == "INGEST_REASON_WITH_REPORTS" and "--no-reports" not in output["fix"].split(": ", 1)[1], output
     assert (project / "tests" / "test_generated.py").exists() and _terminal(run_root, attempt_id) is None
     assert _ingest(project, run_root, capsys)[1]["verdict"] == "PASS"
