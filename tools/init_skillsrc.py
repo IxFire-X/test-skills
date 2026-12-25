@@ -719,7 +719,7 @@ def _answered_sources(root: Path, discovery: Mapping[str, Any], answers: Mapping
 
 def request_words(autotests: bool, code: str | None) -> str:
     """The flags of the request the answers are for: init asks and writes by them, so the printed command carries them."""
-    from tools.run_scan import command_token, printed_or  # the command layer, read only where a command is printed
+    from tools.command_text import command_token, printed_or  # read only where a command is printed
 
     words = "" if autotests else f" --profile {command_token(profile_word(PROFILE_CASES_ONLY))}"
     if code and printed_or(code, ""):  # a folder no shell takes as it is stays out of the advice

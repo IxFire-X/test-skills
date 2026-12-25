@@ -1292,7 +1292,7 @@ def reuse_advice(run_root: Path, verb: str, stage: str, offer: Mapping[str, Any]
     anew takes no flag on.  *searched*: what a command that asks for several stages of one run keeps between them — the search is made once.  Before any model stage was asked the search is the scan's again.  No source, no flag.  The earlier runs are searched once, for both."""
     from tools import complement  # lazy: complement imports this module
     from tools import pilot_state
-    from tools.run_scan import command_token
+    from tools.command_text import command_token
     from tools.run_store import project_of  # as ``plan_source`` takes it
 
     found = reason = note = None

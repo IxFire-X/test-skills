@@ -24,14 +24,14 @@ from tools.doc_sections import ANSWERS_NAME, SECTION_JOIN, headings, is_answers_
 from tools.digests import digest_bytes as _digest_bytes, json_digest
 from tools.drift_scan import scanner_digest
 from tools.existing_tests import own_tests
-from tools.command_text import HostStop, command_token, printed, printed_or
+from tools.command_text import HostStop, printed, printed_or
 from tools.carry import own_tests_from
 from tools.change_check import START
-from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT, profile_word
+from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.scan_rules import CONTENT_RULES, SECRET_DIRS
 from tools.secret_rules import header_lines, secret_lines, secret_rule, shown_word
 from tools.run_facts import durable_status_facts as _durable_status_facts
-from tools.run_store import CLOSURE_CACHE, earlier_run_note, read_run, run_roots
+from tools.run_store import CLOSURE_CACHE, earlier_run_note, read_run, run_roots, scan_command as _scan_command
 from tools.project_inventory import (
     ContextSelectionError,
     InventoryError,
@@ -1047,42 +1047,6 @@ def _run_in_progress(project: Path, root: Path, request: Mapping[str, Any] | Non
                 f"{finish}нужен ещё один прогон рядом или этот не закрыть — "
                 + (_scan_command(project, request, extra=("--new-run",), pause=True) if request is not None else "повторите этот scan с флагом --new-run")),
     }
-
-
-def _scan_command(project: Path, request: Mapping[str, Any], *, extra: Sequence[str] = (), pause: bool = False) -> str:
-    """The scan of the same request, its flags as given — printed for the human; the code never runs it.  Every value through
-    ``printed`` (``COMMAND_NOT_PRINTABLE`` for one that cmd.exe, PowerShell or sh would read otherwise).  *pause*: the request of the human to stop after the marking is kept — for
-    the request that was refused just now, not for the scan of the next run after one that was left (it is of one run)."""
-    from tools.skillsrc_manifest import module_unasked  # the reader of .skillsrc: loaded where a scan looks at the file, as in every function here
-
-    parts = [f"{printed(sys.executable)} -m tools.run_pipeline scan --project {printed(project)}"]
-    if added := request.get("complement"):  # everything else is the source's
-        return " ".join([*parts, f"--complement {printed(added['run_id'])}", *extra])
-    if request.get("module") and not (request.get("check") and module_unasked(project)):  # a module the package took for a check is no word of a person
-        parts.append(f"--module {printed(request['module'])}")
-    parts += [f"--docs {printed(doc)}" for doc in request.get("docs") or []]
-    if request.get("defect"):
-        parts.append(f"--defect {printed(request['defect'])}")
-    if not request.get("docs") and not request.get("cases") and not request.get("defect"):  # a scan with none is DOCS_REQUIRED: the command says where the document goes
-        parts.append("--docs <документ>")
-    if request.get("target"):
-        parts.append(f"--target {printed(request['target'])}")
-    parts.append(f"--profile {command_token(profile_word(request.get('profile') or PROFILE_LOCAL_PILOT))}")
-    if request.get("accept_self_review"):
-        parts.append("--accept-self-review")
-    if request.get("no_pause"):
-        parts.append("--no-pause")
-    if pause and request.get("pause"):
-        parts.append("--pause")
-    if request.get("disposition_policy"):
-        parts.append(f"--disposition-policy {command_token(request['disposition_policy'])}")
-    if request.get("reference"):
-        parts.append(f"--reference {printed(request['reference'])}")
-    if request.get("cases"):  # the import of the same CSV, never a run of cases from code
-        parts.append(f"--cases {printed(request['cases'])}")
-    if request.get("check"):
-        parts.append(f"--check {command_token(request['check'])}")
-    return " ".join([*parts, *extra])
 
 
 def left_temporaries(project: Path, root: Path, attempt: Mapping[str, Any], rows: Sequence[Mapping[str, Any]] | None = None) -> list[str]:

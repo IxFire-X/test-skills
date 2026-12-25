@@ -14,7 +14,7 @@ from typing import Any, Callable
 import pytest
 
 from tests.helpers_project import csv_project, csv_row
-from tools import execution_gate, init_skillsrc, module_ids, ready, run_pipeline, run_scan, scan_plan, skillsrc_manifest
+from tools import command_text, execution_gate, init_skillsrc, module_ids, ready, run_pipeline, run_scan, scan_plan, skillsrc_manifest
 from tools.secret_rules import shown_word
 
 TOKEN, VALUE = "gh" + "p_" + "A1b2C3d4E5f6G7h8J9k0L1m2", "Qw" + "erty" + "-9137x"
@@ -264,13 +264,13 @@ def test_the_row_of_the_level_of_a_module_over_a_stand_does_not_print_the_id_tha
 @pytest.mark.parametrize("form", FORMS)
 def test_a_value_no_shell_takes_is_not_said_back_when_it_is_a_secret(form: str) -> None:
     with pytest.raises(run_scan.HostStop) as caught:
-        run_scan.command_token(f"{form} ;")
+        command_text.command_token(f"{form} ;")
     assert _clean(str(caught.value))
 
 
 def test_a_value_no_shell_takes_is_said_as_it_was() -> None:
     with pytest.raises(run_scan.HostStop) as caught:
-        run_scan.command_token("a;b")
+        command_text.command_token("a;b")
     assert "(в «a;b»)" in str(caught.value)
 
 

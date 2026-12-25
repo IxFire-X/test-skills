@@ -23,7 +23,7 @@ from tools.fixes import DEAD_ATTEMPT, INGEST_AGAIN_FIX, MATERIALIZED_ASK, fix_fo
 from tools.refusal_log import one_closure as _one_closure
 from tools.names import PROFILE_LOCAL_PILOT
 from tools.names import VERDICT_ACCEPTED
-from tools.run_scan import HostStop, command_token
+from tools.command_text import HostStop, command_token
 from tools.run_tests import (
     ProcessOutcome,
     COLLECTION,

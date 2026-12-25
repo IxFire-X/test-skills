@@ -14,13 +14,15 @@ import json
 import os
 import re
 import stat
+import sys
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
+from tools.command_text import HostStop, command_token, printed
 from tools.digests import digest_bytes
-from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
+from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT, profile_word
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.schema_engine import Draft202012Validator, FormatChecker
 
@@ -262,14 +264,48 @@ def _read_artifact(project: Path, root: Path, target: Path, label: str) -> dict[
     return value
 
 
+def _scan_command(project: Path, request: Mapping[str, Any], *, extra: Sequence[str] = (), pause: bool = False) -> str:
+    """The scan of the same request, its flags as given — printed for the human; the code never runs it.  Every value through
+    ``printed`` (``COMMAND_NOT_PRINTABLE`` for one that cmd.exe, PowerShell or sh would read otherwise).  *pause*: the request of the human to stop after the marking is kept — for
+    the request that was refused just now, not for the scan of the next run after one that was left (it is of one run)."""
+    from tools.skillsrc_manifest import module_unasked  # the reader of .skillsrc: loaded where a scan looks at the file, as in every function here
+
+    parts = [f"{printed(sys.executable)} -m tools.run_pipeline scan --project {printed(project)}"]
+    if added := request.get("complement"):  # everything else is the source's
+        return " ".join([*parts, f"--complement {printed(added['run_id'])}", *extra])
+    if request.get("module") and not (request.get("check") and module_unasked(project)):  # a module the package took for a check is no word of a person
+        parts.append(f"--module {printed(request['module'])}")
+    parts += [f"--docs {printed(doc)}" for doc in request.get("docs") or []]
+    if request.get("defect"):
+        parts.append(f"--defect {printed(request['defect'])}")
+    if not request.get("docs") and not request.get("cases") and not request.get("defect"):  # a scan with none is DOCS_REQUIRED: the command says where the document goes
+        parts.append("--docs <документ>")
+    if request.get("target"):
+        parts.append(f"--target {printed(request['target'])}")
+    parts.append(f"--profile {command_token(profile_word(request.get('profile') or PROFILE_LOCAL_PILOT))}")
+    if request.get("accept_self_review"):
+        parts.append("--accept-self-review")
+    if request.get("no_pause"):
+        parts.append("--no-pause")
+    if pause and request.get("pause"):
+        parts.append("--pause")
+    if request.get("disposition_policy"):
+        parts.append(f"--disposition-policy {command_token(request['disposition_policy'])}")
+    if request.get("reference"):
+        parts.append(f"--reference {printed(request['reference'])}")
+    if request.get("cases"):  # the import of the same CSV, never a run of cases from code
+        parts.append(f"--cases {printed(request['cases'])}")
+    if request.get("check"):
+        parts.append(f"--check {command_token(request['check'])}")
+    return " ".join([*parts, *extra])
+
+
 def _format_refusal(project: Path, manifest: Mapping[str, Any]) -> run_lock.JournalRefusal:
     """``RUN_FORMAT_OLD`` of a run another version of the package made: this one reads nothing of it but the files it wrote
     (``run_receipts.written_files``); the way out is a new run of the same request."""
     refusal = run_lock.JournalRefusal("RUN_FORMAT_OLD", "RUN_FORMAT_OLD: прогон сделан другой версией пакета, эта его не открывает")
     request = manifest.get("scan_request")
     if isinstance(request, Mapping):
-        from tools.run_scan import HostStop, scan_command  # the command is the scan's, asked for on this refusal alone
-
         try:
             refusal.fix = "новый прогон того же запроса: " + scan_command(project, request, extra=("--new-run",))
         except (HostStop, TypeError, ValueError):  # a value no shell takes, or a request this version does not read: the fix of the table
@@ -786,6 +822,7 @@ publish_artifact_value = _publish
 read_artifact = _read_artifact
 run_boundary = _run_boundary
 run_root_of = _run_root
+scan_command = _scan_command
 safe_label = _safe_label
 safe_model_label = _safe_model_label
 sealed = _sealed
