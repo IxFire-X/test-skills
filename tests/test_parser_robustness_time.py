@@ -897,14 +897,14 @@ def run():
 """, 0.5)
 
 
-def test_the_header_of_a_secret_and_an_opaque_value_over_long_texts() -> None:  # covers: _SECRET_HEADER, _OPAQUE, _BASE64
+def test_the_header_of_a_secret_and_an_opaque_value_over_long_texts() -> None:  # covers: SECRET_HEADER_LINE, _OPAQUE, _BASE64
     _time(r"""
-from tools.execution_journal import _SECRET_HEADER
+from tools.secret_rules import SECRET_HEADER_LINE
 from tools.failure_triage import _BASE64, _OPAQUE, _mixed, _opaque
 texts = ["x-" * 150_000, "x-a-b-c-" * 40_000, "cookie " * 40_000, "authorization" + " " * 200_000, "a1_-" * 70_000]
 def run():
     for text in texts:
-        _SECRET_HEADER.search(text), _OPAQUE.sub(_opaque, text), _BASE64.sub(_mixed, text)
+        SECRET_HEADER_LINE.search(text), _OPAQUE.sub(_opaque, text), _BASE64.sub(_mixed, text)
 """, 1.0)
 
 

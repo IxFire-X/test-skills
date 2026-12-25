@@ -18,7 +18,7 @@ from urllib.parse import quote, quote_plus, urlencode
 from tools.canonical_document import param_groups, require_valid_canonical_document
 from tools.skillsrc_manifest import NAME_FIELDS
 from tools.design_hints import technique_name, with_requirement_labels, with_technique_label
-from tools.secret_rules import quoted_line_rule
+from tools.secret_rules import SECRET_HEADER_LINE, quoted_line_rule
 
 
 _PROFILE_V1 = "zephyr-scale-step-row-24-v1"
@@ -546,6 +546,7 @@ _SERVICE_NAMES = frozenset(("import_name", "var"))  # the name of a module and o
 _ANCHORS = ("name", "rule", "blueprint", "path")  # what tells whose values an item of a list holds
 _NAMING_KEYS = frozenset(("name", "key", "field", "header", "param", "parameter"))  # their word may say what the value beside them is…
 _VALUE_KEYS = frozenset(("value", "values", "val", "default", "content"))  # …of these
+_HEADER_KEYS = frozenset(("header", "headers"))  # what stands under these is a header: its name is judged as in a step
 _VALUE_LIMIT = 200  # as a literal in the view of the reviewer
 _ADDED_LIMIT = 1000  # the whole addition of a precondition line
 _DEPTH_LIMIT = 5
@@ -587,14 +588,25 @@ def _under(key: str, way: tuple[str, ...], named: tuple[str, ...]) -> tuple[str,
     return (*way, *named) if key.lower() in _VALUE_KEYS else way
 
 
+def _header_line(said: str) -> bool:
+    """*said* holds a line «Authorization: …»: the name of a header and its value; the name before a comma or a bracket is a word («Печенье cookie, 200 г»)."""
+    return any(":" in found[0] or "=" in found[0] for found in SECRET_HEADER_LINE.finditer(visible(said)))
+
+
+def _in_secret_header(said: str, keys: Sequence[str]) -> bool:
+    """*said* is the value of a header a step hides by its name: under «headers» the rule of a step, anywhere the name of such a header, over the value or in it."""
+    start = next((number for number, key in enumerate(keys, 1) if key.lower() in _HEADER_KEYS), len(keys))
+    return any(_SECRET_HEADER.search(visible(key)) for key in keys[start:]) or any(SECRET_HEADER_LINE.search(visible(key) + ":") for key in keys) or _header_line(said)
+
+
 def _leaf_line(key: str, value: Any, keys: Sequence[str]) -> str:
     """«key: value» of one leaf, the value hidden where a rule reads it as a password under any key of its way down (security, В11-У8)."""
     from tools.cases_import import hide_text  # the module reads the CSV this one writes: an import at the top would be a cycle
 
     said, name = _scalar(value), _one_line(key)
-    if hide_text(name) != name:
+    if hide_text(name) != name or _header_line(name):
         return "значение скрыто"
-    if any(hide_text(line) != line for line in (f"{under}: {text}" for text in (said, visible(said)) for under in keys)):
+    if _in_secret_header(said, keys) or any(hide_text(line) != line for line in (f"{under}: {text}" for text in (said, visible(said)) for under in keys)):
         return f"{name}: значение скрыто"
     return f'{name}: "{_one_line(said)}"' if isinstance(value, str) else f"{name}: {_one_line(said)}"
 
@@ -699,6 +711,12 @@ def _within(pieces: list[_Piece], words: tuple[str, str, str] = ("значени
     return f"{body} … ещё {left} {word}".lstrip()
 
 
+def _header_way(target: Mapping[str, Any]) -> tuple[str, ...]:
+    """The key over an input that is a header, of the request or by the pointer into it; none over any other."""
+    over = str(target.get("pointer") or "").lower().split("/")[:-1]
+    return ("headers",) if target.get("location") == "header" or not _HEADER_KEYS.isdisjoint(over) else ()
+
+
 def _setup_data(case: dict[str, Any]) -> dict[str, str]:
     """Precondition line → what its setup holds and the preconditions do not say: a value a step alone says is used there, and nothing tells the tester to prepare it (№ 170).
     A line that holds such data already takes none."""
@@ -709,11 +727,11 @@ def _setup_data(case: dict[str, Any]) -> dict[str, str]:
         index = operation["precondition_index"]
         if index >= len(lines) or _DATA_HEAD in lines[index]:
             continue
-        given = [(str(target.get("name") or str(target.get("pointer") or target.get("location")).rstrip("/").split("/")[-1]), source["value"])
+        given = [(str(target.get("name") or str(target.get("pointer") or target.get("location")).rstrip("/").split("/")[-1]), source["value"], _header_way(target))
                  for source, target in ((item["source"], item["target"]) for item in operation["inputs"]) if source["kind"] == "literal" and not target.get("sensitive")]
-        named = _named(given)
-        for name, value in given:
-            found.setdefault(lines[index], []).extend(_held(name, value, words, _under(name, (), named), 0))
+        named = _named((name, value) for name, value, _way in given)
+        for name, value, way in given:
+            found.setdefault(lines[index], []).extend(_held(name, value, words, _under(name, way, named), 0))
     return {line: _within(_joined(parts, "; ")) for line, parts in found.items() if parts}
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import csv
 import io
+import json
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,7 @@ from tests.test_request_block import _arg
 from tests.test_setup_canon import with_setup
 from tools import orchestrate_test_case_revision as orchestrate
 from tools.case_projections import DEFAULT_PROFILE as PROFILE, render_html_preview_validated, render_markdown_validated, render_zephyr_csv_validated
+from tools.collection_postman import build, render
 from tools.publish_test_case_bundle import planned_receipt
 
 LINE = "Заказ создан"
@@ -147,6 +149,76 @@ def test_a_secret_named_by_its_neighbour_is_hidden(values: list[tuple[str, Any]]
     for text in (_md(document), _cell(document)):
         assert _WORD not in text and _KEY not in text
     assert "значение скрыто" in _cell(document)
+
+
+# the name of a header hides its value, as in a step: a scheme the rules of the values do not know, a bare token, a cookie
+_HEX, _SHORT = "4f9a8b7c" * 5, "Zz9-k"
+_HEADERS = [("Authorization", "Token " + _HEX), ("Authorization", "ApiKey " + _HEX), ("Authorization", 'Digest username="u", response="' + _HEX + '"'), ("Authorization", _HEX),
+            ("Proxy-Authorization", "Token " + _HEX), ("Cookie", _HEX), ("Set-Cookie", _HEX), ("X-Auth", _HEX), ("X-Auth-Token", _SHORT)]
+_FORMS = ["token", "apikey", "digest", "bare", "proxy", "cookie", "set-cookie", "x-auth", "x-token"]
+
+
+def _of_header(name: str, value: str) -> dict[str, Any]:
+    """The preparation is an HTTP request with the header *name*."""
+    document = _document((name, value))
+    document["test_cases"][1]["setup"][0]["inputs"][0]["target"]["location"] = "header"
+    return document
+
+
+def _of_action(name: str, value: str) -> dict[str, Any]:
+    """The preparation is a project action that is given the whole request."""
+    document = _document(("method", "POST"), ("path", "/orders"), ("headers", {name: value, "Accept": "application/json"}))
+    document["test_cases"][1]["setup"][0]["operation"] = {"kind": "project_action", "capability_id": "CAP-B1-prepare"}
+    return document
+
+
+@pytest.mark.parametrize("place", [_of_header, _of_action], ids=["header", "headers"])
+@pytest.mark.parametrize(("name", "value"), _HEADERS, ids=_FORMS)
+def test_a_header_of_a_secret_name_is_in_no_file_for_a_person(place: Any, name: str, value: str) -> None:
+    document = place(name, value)
+    page, collection = render_html_preview_validated(document, PROFILE, SHOWN).payload.decode("utf-8"), render(build(document)[0]).decode("utf-8")
+    for text in (_md(document), _cell(document), page, collection):
+        assert _HEX not in text and _SHORT not in text
+    assert f"{name}: значение скрыто" in _cell(document)
+
+
+@pytest.mark.parametrize("values", [
+    [("headers", [{"name": "Cookie", "value": _HEX}])],
+    [("headers", [["Authorization", "Token " + _HEX]])],
+    [("headers", [{"name": "Authorization", "value": "Token " + _HEX}])],
+    [("headers", ["Authorization: Token " + _HEX])],
+    [("headers", "Authorization: Token " + _HEX)],
+    [("command", "curl -H 'Authorization: Token " + _HEX + "' /orders")],
+    [("headers", {"cookie": {"session": _HEX}})],
+    [("request", {"headers": {"authorization": ["Token " + _HEX]}})],
+    [("headers", {"Session-Token": _SHORT})],
+], ids=["name-value", "pair", "name-value-token", "line-of-a-list", "line", "inside-a-line", "under-the-name", "deeper", "the-rule-of-a-step"])
+def test_a_header_inside_a_value_is_hidden_by_its_name(values: list[tuple[str, Any]]) -> None:
+    document = _document(*values)
+    for text in (_md(document), _cell(document)):
+        assert _HEX not in text and _SHORT not in text
+    assert "значение скрыто" in _cell(document)
+
+
+@pytest.mark.parametrize(("pointer", "value"), [("/headers/Cookie", _HEX), ("/headers/Session-Token", _SHORT)], ids=["cookie", "session-token"])
+def test_a_header_a_pointer_leads_to_is_hidden_by_its_name(pointer: str, value: str) -> None:
+    document = _document(("x", value))
+    document["test_cases"][1]["setup"][0]["inputs"][0]["target"] = {"location": "body", "pointer": pointer, "sensitive": False}
+    assert _cell(document) == LINE + f". Данные подготовки: {pointer.split('/')[-1]}: значение скрыто."
+
+
+@pytest.mark.parametrize(("name", "value"), [("title", "Печенье cookie, 200 г"), ("allowed", "Authorization, Content-Type"), ("authorId", 17), ("tokenCount", 5),
+                                             ("headers", {"X-Request-Id": "req-42"}), ("headers", {"Accept": "application/json"})],
+                         ids=["title", "names-of-headers", "author", "count", "request-id", "accept"])
+def test_a_value_that_only_looks_like_a_header_stays(name: str, value: Any) -> None:
+    key, said = next(iter(value.items())) if isinstance(value, dict) else (name, value)
+    assert _cell(_document((name, value))) == LINE + f". Данные подготовки: {key}: {json.dumps(said, ensure_ascii=False)}."
+
+
+def test_a_plain_header_and_a_login_stay() -> None:
+    cell = _cell(_document(("headers", {"Accept": "application/json", "Cookie": _HEX}), ("login", "bob7")))
+    assert cell == LINE + '. Данные подготовки: Accept: "application/json"; Cookie: значение скрыто; login: "bob7".'
+    assert _cell(_of_header("Accept", "application/json")) == LINE + '. Данные подготовки: Accept: "application/json".'
 
 
 def test_the_whole_addition_is_read_once_more() -> None:  # a token of a header under a key that names none: no leaf alone reads it

@@ -25,6 +25,8 @@ _SECRET_NAME = re.compile(r"(?:^|[._-])(credentials?|passwords?|passwd|private|s
 # ``URL_USERINFO_TEXT`` any user info (group 1 is everything before the user info, so a sub keeps it); the matches are the old ones.
 URL_CREDENTIALS_TEXT = re.compile(r"(?<![A-Za-z0-9+.-])(?>[0-9+.-]*)[A-Za-z][A-Za-z0-9+.-]*+://[^/\s:@]+:[^/\s@]+@")
 URL_USERINFO_TEXT = re.compile(r"(?<![A-Za-z0-9+.-])((?>[0-9+.-]*)[A-Za-z][A-Za-z0-9+.-]*+://)[^/@\s]+@")
+# the name of a header that carries a secret, before whatever holds its value: «Authorization=[Basic …]» of a Java map has no form the rules of the values read, so the name alone hides the line
+SECRET_HEADER_LINE = re.compile(r"(?<![A-Za-z])(?:(?:proxy-|www-)?authorization|(?:set-)?cookie|x-(?:[a-z]{1,20}-){0,3}(?:key|token|auth))(?![A-Za-z])\W{0,4}[=:,(\[]", re.I)
 # a credential URL of a SOURCE that is an example, not a secret (validate.py of marshmallow: «# e.g. 'ftp://foo:bar@ftp.example.org/'»): BOTH its host is a
 # name RFC 2606 keeps for examples and its user and password are words of examples (or a <…>, ${…}, {{…}} placeholder) — a real password under
 # example.com is still a secret.  Any other credential URL, anywhere in the file, keeps the file out.  ``_URL_PARTS`` looks ahead, so it judges every start the
