@@ -48,6 +48,7 @@ from tools import (
 )
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.secret_rules import quoted_line_rule, shown_word
+from tools.skillsrc_manifest import legacy_yaml_keys, older_yaml_stop
 
 PACK = Path(__file__).resolve().parents[1]
 CASES, EXECUTION = "cases", "execution"
@@ -116,42 +117,6 @@ def _init_command(project: Path, module: str | None = None, autotests: bool = Tr
 def _id(module: Mapping[str, Any]) -> str:
     """The id of a module as a message says it: the word of the ``.skillsrc``, or its place where the rules read it as a password or a token."""
     return shown_word(module.get("id"), ".skillsrc: id модуля")
-
-
-_LEGACY_KEYS = {"limits": "limits", "review": "review", "service_url_env": "service_url_env", "include": "paths.include",
-                "projection": "projection"}
-
-
-_LEGACY_KEY_LINE = re.compile(r"^(?P<indent>[ \t-]*)(?P<key>[A-Za-z_][A-Za-z0-9_]*)[ \t]*:(?P<rest>.*)$")
-
-
-def legacy_yaml_keys(project: Path) -> list[str] | None:
-    """The lines of an older YAML ``.skillsrc`` that carry settings worth moving into the JSON one (``limits``, ``review``,
-    ``service_url_env``, ``paths.include``, ``projection``); None when the file is missing or is a JSON object.  YAML is not
-    parsed: the lines are read as text, so nothing here can execute or fail on the content."""
-    path = Path(project) / ".skillsrc"
-    try:
-        text = path.read_bytes().decode("utf-8-sig")
-    except (OSError, UnicodeDecodeError):
-        return None
-    if not text.strip() or text.lstrip().startswith(("{", "[")):  # a JSON array is no YAML either (invalid_shape, with its fix)
-        return None
-
-    if skillsrc_manifest.json_with_comments(text):  # a file that begins with // is JSON with comments, not YAML
-        return None
-    lines, found, depth = text.splitlines(), [], None
-    for number, line in enumerate(lines, 1):
-        stripped = line.strip()
-        if depth is not None:  # the body of the key that was found: deeper lines, comments and blanks stay out of it
-            if stripped and not stripped.startswith("#") and len(line) - len(line.lstrip()) > depth:
-                found.append(f"  {shown_word(line.rstrip(), f'.skillsrc, строка {number}')[:200]}")
-                continue
-            depth = None
-        match = _LEGACY_KEY_LINE.match(line)
-        if match and match["key"] in _LEGACY_KEYS:
-            found.append(f"{_LEGACY_KEYS[match['key']]} (строка {number}): {shown_word(line.strip(), '.skillsrc')[:200]}")
-            depth = len(match["indent"].replace("-", " "))
-    return found[:60]
 
 
 def _question_text(questions: Any) -> str:
@@ -227,10 +192,7 @@ def _skillsrc_rows(project: Path, module: str | None, autotests: bool, code: str
         return [_row("skillsrc", CASES, "STOP", skillsrc_manifest.COMMENTS_MESSAGE, skillsrc_manifest.COMMENTS_FIX)]
     legacy = legacy_yaml_keys(project)
     if legacy is not None:
-        keys = legacy or ["в файле нет limits, review, service_url_env, paths.include, projection — переносить нечего"]
-        return [_row("skillsrc", CASES, "STOP", ".skillsrc в старом формате YAML: пакет читает JSON",
-                     "переименуйте .skillsrc в .skillsrc.yaml.bak, создайте новый: " + _init_command(project, module, autotests, code) + " --write; затем перенесите в него "
-                     "значения этих ключей (в JSON): " + " | ".join(keys), {"legacy_yaml_keys": keys})]
+        return [_row("skillsrc", CASES, "STOP", *older_yaml_stop(legacy, _init_command(project, module, autotests, code)))]
     receipt = init_skillsrc.ensure_skillsrc(Path(project), {}, write=False, selected_module=module, autotests=autotests, code=code)
     builds.extend(receipt.get("_builds") or [])
     taken.extend(receipt.get("_taken") or [])

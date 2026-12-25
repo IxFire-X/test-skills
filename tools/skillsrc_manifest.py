@@ -292,16 +292,62 @@ def json_with_comments(text: str) -> bool:
     return stripped != source and stripped.lstrip()[:1] in ("{", "[")
 
 
-def _legacy_yaml_row(project: Path | None) -> dict[str, Any] | None:
-    """The row ``tools.ready`` gives an older YAML ``.skillsrc`` (message and fix, in Russian), or None when the file is not one."""
-    if project is None:
-        return None
-    try:
-        from tools.ready import check_skillsrc, legacy_yaml_keys
+_LEGACY_KEYS = {"limits": "limits", "review": "review", "service_url_env": "service_url_env", "include": "paths.include",
+                "projection": "projection"}
+_LEGACY_KEY_LINE = re.compile(r"^(?P<indent>[ \t-]*)(?P<key>[A-Za-z_][A-Za-z0-9_]*)[ \t]*:(?P<rest>.*)$")
 
-        return check_skillsrc(project)[0] if legacy_yaml_keys(project) is not None else None
-    except (ImportError, OSError, IndexError):
+
+def legacy_yaml_keys(project: Path) -> list[str] | None:
+    """The lines of an older YAML ``.skillsrc`` that carry settings worth moving into the JSON one (``limits``, ``review``,
+    ``service_url_env``, ``paths.include``, ``projection``); None when the file is missing or is a JSON object.  YAML is not
+    parsed: the lines are read as text, so nothing here can execute or fail on the content."""
+    path = Path(project) / ".skillsrc"
+    try:
+        text = path.read_bytes().decode("utf-8-sig")
+    except (OSError, UnicodeDecodeError):
         return None
+    if not text.strip() or text.lstrip().startswith(("{", "[")):  # a JSON array is no YAML either (invalid_shape, with its fix)
+        return None
+
+    if json_with_comments(text):  # a file that begins with // is JSON with comments, not YAML
+        return None
+    lines, found, depth = text.splitlines(), [], None
+    for number, line in enumerate(lines, 1):
+        stripped = line.strip()
+        if depth is not None:  # the body of the key that was found: deeper lines, comments and blanks stay out of it
+            if stripped and not stripped.startswith("#") and len(line) - len(line.lstrip()) > depth:
+                found.append(f"  {shown_word(line.rstrip(), f'.skillsrc, строка {number}')[:200]}")
+                continue
+            depth = None
+        match = _LEGACY_KEY_LINE.match(line)
+        if match and match["key"] in _LEGACY_KEYS:
+            found.append(f"{_LEGACY_KEYS[match['key']]} (строка {number}): {shown_word(line.strip(), '.skillsrc')[:200]}")
+            depth = len(match["indent"].replace("-", " "))
+    return found[:60]
+
+
+def older_yaml_stop(lines: list[str], command: str) -> tuple[str, str, dict[str, Any]]:
+    """``(message, fix, details)`` of the refusal of an older YAML ``.skillsrc``: *lines* are the settings to carry over (``legacy_yaml_keys``), *command* the
+    printed command that writes the new file.  The one owner of these words: the plan of ``scan`` and the reader of the file say them alike."""
+    keys = lines or ["в файле нет limits, review, service_url_env, paths.include, projection — переносить нечего"]
+    return (".skillsrc в старом формате YAML: пакет читает JSON",
+            "переименуйте .skillsrc в .skillsrc.yaml.bak, создайте новый: " + command + " --write; затем перенесите в него "
+            "значения этих ключей (в JSON): " + " | ".join(keys), {"legacy_yaml_keys": keys})
+
+
+def _legacy_yaml_row(project: Path | None) -> dict[str, Any] | None:
+    """The message and the fix of an older YAML ``.skillsrc``, in Russian, as the plan of ``scan`` says them; None when the file is not one."""
+    if project is None or (lines := legacy_yaml_keys(project)) is None:
+        return None
+    import sys  # only where the file is refused, as in ``_fix_text``
+
+    from tools.command_text import printed  # the same
+    from tools.fixes import fix_for  # the same
+
+    if (problem := skillsrc_file_problem(Path(project) / ".skillsrc")) is not None:  # a link or a file that does not open is said first, as the plan does
+        return {"message": f"SKILLSRC_UNREADABLE: {problem}", "fix": fix_for("SKILLSRC_UNREADABLE")}
+    message, fix, _details = older_yaml_stop(lines, f"{printed(sys.executable)} -m tools.init_skillsrc --project {printed(project)}")
+    return {"message": message, "fix": fix}
 
 
 def skillsrc_review_self(project: Path) -> bool:

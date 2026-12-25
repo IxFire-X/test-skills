@@ -49,8 +49,6 @@ KNOWN: set[tuple[str, str]] = set()
 # The two statements of v0.12, over every import, the ones inside a function too (``test_module_knot.graph``):
 # 1. the base takes nobody but the base; 2. the journal takes nobody but itself and the base: it does not know what lies in it.
 # Not seen: a module of mode B that ``execution_gate`` loads by its name.
-# The pairs of the base that are still to go: the list only shrinks, and at its end the first statement has no exception.
-BASE_LEFT = {("skillsrc_manifest", "ready")}
 # The pairs of the journal that are still to go.
 JOURNAL_LEFT = {("run_store", "run_scan"), ("review_ledger", "model_records"), ("review_ledger", "review_canaries")}
 # The two exceptions of the second statement, each with its reason.
@@ -129,7 +127,7 @@ def outward(takes: dict[str, set[str]], inside: set[str]) -> set[tuple[str, str]
 
 
 def test_the_base_takes_nobody_above_it_even_inside_a_function() -> None:
-    assert outward(graph(TOOLS), set(BASE)) == BASE_LEFT  # a pair that is gone leaves the list
+    assert outward(graph(TOOLS), set(BASE)) == set()
 
 
 def test_the_journal_does_not_know_what_lies_in_it() -> None:

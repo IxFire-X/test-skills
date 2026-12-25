@@ -16,12 +16,12 @@ KNOWN: tuple[frozenset[str], ...] = (
     frozenset((
         "answer_normalizer batch_assembly build_context call_trace canonical_document carry case_audit case_projections "
         "case_selection cases_import change_check check_page check_run code_skeleton collection_file collection_postman complement "
-        "context_marker_parts discover_project doc_check effective_canonical "
+        "context_marker_parts doc_check effective_canonical "
         "existing_tests finalize_attempt init_skillsrc model_inputs model_records model_steps next_step open_runs "
-        "orchestrate_test_case_revision pause_text pilot_state project_inventory publish_test_case_bundle pult ready refusal_log "
+        "orchestrate_test_case_revision pause_text pilot_state publish_test_case_bundle pult refusal_log "
         "requirement_lines requirements_file reuse_evidence review_canaries review_edits review_fit review_ledger review_view "
         "revision_selection run_closure run_facts run_journal run_pipeline run_receipts run_report run_scan run_store scan_plan "
-        "scope_pause skillsrc_manifest stage_steps stand step_size validate_artifact zephyr_csv "
+        "scope_pause stage_steps stand step_size validate_artifact zephyr_csv "
         "zephyr_template_export"
     ).split()),
     frozenset("execution_journal generated_delta quarantine repair_circle run_tests".split()),

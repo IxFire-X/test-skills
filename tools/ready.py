@@ -428,7 +428,7 @@ if __name__ == "__main__":
     raise SystemExit(main())
 
 
-_MOVED = ("check_skillsrc", "legacy_yaml_keys", "execution_facts")  # moved to the plan; ``tools.skillsrc_manifest`` and ``tests/test_sec_c1.py`` still take them from here by name
+_MOVED = ("check_skillsrc", "execution_facts")  # moved to the plan; the tests still take them from here by name
 
 
 def __getattr__(name: str) -> Any:
