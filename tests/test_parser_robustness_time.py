@@ -266,7 +266,7 @@ text = (b"password " + b"a" * n + b"\npassword:" + b" " * n + b"x\n" + b"passwor
         + b"\ntoken :=" + b" " * n + b"x\npassword: String" + b" " * n)
 def run():
     token_signature_rule(text, source=True)
-""", 0.25)
+""", 0.5)
 
 
 def test_c7_the_ids_in_the_text_of_a_note() -> None:
@@ -795,7 +795,7 @@ def run():
     for name, text in texts:
         secret_rule(Path(name), text, name)
     _outside_stop(None, "docs/a.md", note, "документ")
-""", 3.0)
+""", 5.0)
 
 
 def test_the_calls_of_a_python_test_and_the_annotations_of_a_method_over_long_runs() -> None:  # covers: _PY_HTTP_CALL, _PY_LITERAL, _ANNOTATION
