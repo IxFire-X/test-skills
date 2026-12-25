@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "schemas/tc-to-autotest-repair-output.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "stage",
+    "artifacts",
+    "warnings"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "5.0.0"
+    },
+    "stage": {
+      "const": "tc-to-autotest-repair"
+    },
+    "artifacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repair_input_digest",
+        "verdicts",
+        "files"
+      ],
+      "properties": {
+        "repair_input_digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "verdicts": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "group",
+              "side",
+              "case_id",
+              "reason"
+            ],
+            "properties": {
+              "group": {
+                "type": "string",
+                "pattern": "^G[0-9]{1,4}$"
+              },
+              "side": {
+                "enum": [
+                  "test",
+                  "application",
+                  "stand",
+                  "unclear"
+                ]
+              },
+              "case_id": {
+                "type": "string",
+                "pattern": "^TC-[A-Za-z0-9_.:-]+$"
+              },
+              "quote": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              }
+            }
+          }
+        },
+        "files": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "file_id",
+              "path",
+              "content",
+              "content_digest"
+            ],
+            "properties": {
+              "file_id": {
+                "type": "string",
+                "pattern": "^FILE-[A-Za-z0-9_.:-]+$"
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              },
+              "content": {
+                "type": "string"
+              },
+              "content_digest": {
+                "$ref": "#/$defs/digest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 600
+      }
+    }
+  },
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    }
+  }
+}

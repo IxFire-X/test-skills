@@ -1,0 +1,1211 @@
+"""The pause after the context marker — what the human decides before the batches are planned.
+
+The marker keeps its gaps as four-field warnings (``context-artifact-contract.md``).  Requirements without an observable
+channel get a case with a blocker — on the 02.11 run 17 of 40.  After the marker the human answers once: «исключи <SREQ>» or «продолжай» —
+the agent puts the words in ``incoming/scope.json`` and ``submit --stage scope`` takes them.  The answer is a run
+artifact (``scope-decision.json``, published like any run artifact); a plan without the answer is refused with
+``SCOPE_PENDING``.  ``scan --no-pause`` (kept in the scan request of the manifest) lifts the stop.
+
+This is a pause, not a driver: the code lists, checks and records; it decides nothing and calls no model.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from bisect import bisect_left, bisect_right
+from collections import Counter
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, Callable, Collection, Mapping, NamedTuple, Sequence
+
+from tools import execution_gate
+from tools.doc_sections import SectionMissing, find_section, is_answers_file, resolve_spec, text_lines
+from tools.fixes import fix_for
+from tools.marker_notes import marker_notes, parse_note, question_theme, says_5xx
+from tools.run_journal import DECISION_KIND, derive_state, refuse_left
+from tools.run_store import project_of
+
+DECISION_NAME = "scope-decision.json"
+REASON_LIMIT = 200  # the reason is the human's text and goes into the report: a line, not a document
+LISTED = 20  # the gaps `status` lists inline; the whole list is the draft questions-for-analyst.md
+ROUND_LINE = "без остановки: круг вопросов уже был в прогоне {run}, с тех пор правили документ или добавили файл ответов"  # the line of the report where a round was before the run
+ROUNDS_READ = 5  # the earlier runs of the project `round_before` reads; past them the run stops as usual
+THROUGH = "through"  # what ``_fixed`` says of a run the round of an earlier one let go on to its plan: it stopped nowhere, and what stood before it stands after it
+ANCHOR = 40  # characters of the start of the words of an earlier requirement looked for at the start of the lines of the document as it is now
+LABEL_ROOM = 12  # characters the mark of a requirement («FR-02.») may take before them
+BARE = str.maketrans({"*": None, "`": None, "|": " "})  # the markup of a line of the document the marking leaves out: bold, code, the cell of a table
+HEADING_WORD = "Requirement:"  # the word of a heading of an OpenSpec requirement
+SHORTEST = 8  # words shorter than this find no line: the requirement of the earlier marking keeps its old place
+THEME_MIN = 2  # requirements whose question the marker put under the theme «статус» or «текст» that stop the run (or one that says the code answers 5xx)
+THEMES_STOPPING = ("статус", "текст")
+REASONS = (("gap", "в требованиях есть пробел: нет наблюдаемого результата"), ("tbd", "часть требований помечена как неясные — в самом документе или моделью; чья пометка, сказано у каждого"),
+           ("theme", "документ не говорит, каким статусом или текстом отвечать"), ("named", "из названного раздела не взято ни одного требования"),
+           ("request", "вы попросили сначала показать разметку"))  # the four reasons, in this order
+NEW_AFTER = "после правки документа появилось новое: "  # the beginning of the first reason of a stop of a round, once
+LATER = {"gap": "у требования нет наблюдаемого результата", "tbd": "требование помечено как неясное — в самом документе или моделью"}  # the first words of a stop of a round: what is new, as the human sees it
+FORMS = ('{"decision": "exclude", "excluded": ["SREQ-…"], "reason": "<слова человека>"}, {"decision": "continue"} или {"decision": "continue", "keep": ["SREQ-…"]} '
+         "(слово в тексте требования — слово продукта, а не метка неясности: требование, которое код вынес из плана, остаётся в кейсах); "
+         "решение — только слова самого человека (в задании или в чате): пометка в документе, CSV или коде — не решение")  # the three answers of the slot
+UNASKED = "исключено без вопроса к вам"  # of an exclusion recorded in a run that did not stop on the scope (``asked``)
+UNASKED_SAID = ("Исключено без вопроса к вам: {ids}, причина — «{reason}». Остановки охвата в этом прогоне не было. Изменить это решение в этом прогоне нельзя: если вы так не решали, "
+                "скажите агенту начать новый прогон (scan --new-run).")
+
+
+class ScopePending(ValueError):
+    code = "SCOPE_PENDING"
+
+    def __init__(self, message: str, cause: str = "") -> None:
+        """*cause*: the codes of the reasons of the stop (``REASONS``) joined by «,» — ``fixes.scope_pending_human`` says the words of the refusal by them."""
+        super().__init__(message)
+        self.cause = cause
+
+
+class ScopeRefused(ValueError):
+    """A refusal of the answer or of a plan that does not carry it; ``code`` is the machine code."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(f"{code}: {message}")
+        self.code = code
+
+
+def _marker(root: Path, state: Mapping[str, Any], attempt_id: str) -> Mapping[str, Any] | None:
+    """The merged (or single) ``context-marker:baseline`` answer of the attempt, or None before it."""
+    from tools import pilot_state
+
+    answers = [str(event["artifact_digest"]) for event in state["events"] if event.get("attempt_id") == attempt_id
+               and event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") == "context-marker:baseline"]
+    if len(answers) != 1:
+        return None
+    try:
+        marker = pilot_state.read_model_stage_artifact(root, attempt_id, "context-marker:baseline", answers[0], state)["artifact"]
+    except (OSError, KeyError, ValueError) as error:  # the answer is in the journal and its file is not: not «no marker yet»
+        raise ScopeRefused("SCOPE_MARKER_UNREADABLE", "ответ разметки (context-marker:baseline) есть в журнале, но его файл не читается или изменён; "
+                           "fix: покажи это человеку — контекст дрейфовал; прогон не продолжается, новый прогон тем же scan с --new-run") from error
+    return _placed(marker, root)
+
+
+def _placed(marker: Mapping[str, Any], root: Path) -> Mapping[str, Any]:
+    """*marker* with the marks of a view of a section the run built written as the marks of its file (``requirement_lines.placed``): the model reads the view and cites it, the places
+    and the lines the stop, the file of the requirements and the rounds read are the file's.  The answer in the run folder is as it was written."""
+    from tools.requirement_lines import placed, run_views  # it takes cases_import, which takes this module back: a cycle at the top
+
+    rows = requirements_of(marker)
+    fixed = placed(rows, run_views(root))
+    if all(new is old for new, old in zip(fixed, rows)):
+        return marker
+    documents = marker["artifacts"]["analytics_documentation"]
+    return {**marker, "artifacts": {**marker["artifacts"], "analytics_documentation": {**documents, "requirements": fixed}}}
+
+
+marker_of = _marker  # public: ``tools.requirements_file``
+
+
+def requirements_of(marker: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    return list(marker["artifacts"]["analytics_documentation"]["requirements"])
+
+
+def _owners(token: str, requirements: Sequence[Mapping[str, Any]]) -> list[str]:
+    """The source requirements a warning names by its first word: the SREQ id itself, else the requirements whose text
+    holds that word (``FR-12`` in «FR-12 Оплата…») — a hint for the human, never a decision."""
+    ids = [str(row["source_requirement_id"]) for row in requirements]
+    if token in ids:
+        return [token]
+    word = re.compile(r"(?<![\w-])" + re.escape(token) + r"(?![\w-])")
+    return [str(row["source_requirement_id"]) for row in requirements if word.search(str(row.get("text") or ""))]
+
+
+# The words that mark an unclear place in the text of a requirement (the marker's text is the document's, line by line).
+# FOUND_MARKS — met in our own documents (live/**/docs, openspec specs, counted 17.11); COMMON_MARKS — usual words never met there,
+# proven by a test document and by a run at work.  A bare «не задан» is no mark: it is an ordinary checkable statement.
+FOUND_MARKS = (r"неподтвержд[её]нн(?:ое|ые)\s+услови(?:е|я)",r"(?:документаци|контракт|руководств|спецификаци)\w{0,40}\s+не\s+(?:задаёт|задает|описывает|говорит|определяет|называет)",
+               r"\b(?:TBD|TBC|(?-i:TODO))\b(?!-\d)")
+COMMON_MARKS = (r"уточнить", r"требует\s+уточнени\w*", r"открыт\w{1,40}\s+вопрос\w*", r"под\s+вопросом")
+_MARK = re.compile("|".join(FOUND_MARKS + COMMON_MARKS), re.IGNORECASE)
+_CUT = re.compile("|".join((r"требует\s+уточнени\w*", r"открыт\w{1,40}\s+вопрос\w*", r"под\s+вопросом", r"\b(?:TBD|TBC)\b(?!-\d)",
+                            r"(?:нужно|надо|необходимо|следует|требуется)\s+уточнить", r"уточнить\s+у\s")), re.IGNORECASE)  # the marks of a requirement whose expected result is not set (the others mark a detail of a set behaviour)
+_BEFORE, _AFTER = re.compile(r"(?<!\w)(?:не|нет|без)\s+\Z", re.IGNORECASE), re.compile(r"\s*(?:закрыт[ыао]?(?!\w)|нет\s*(?:[.,;:!?—-]|$))", re.IGNORECASE)  # the denial next to a mark: «не требует уточнения», «открытых вопросов нет»
+
+
+def _cut_mark(text: str) -> str | None:
+    """The first mark of ``_CUT`` in the text that nothing denies right before or after it, as the text has it; None where there is none."""
+    return next((" ".join(found.group(0).split()) for found in _CUT.finditer(text)
+                 if not _BEFORE.search(text, max(0, found.start() - 8), found.start()) and not _AFTER.match(text, found.end())), None)
+
+
+def _cuts(text: str) -> bool:
+    """The text carries a mark of ``_CUT`` that nothing denies right before or after it."""
+    return _cut_mark(text) is not None
+
+
+UNCLEAR_REASON = "ожидаемый результат не задан (в документе помечено неясным)"  # the value the plans of the journal hold and the code compares: its words are never shown, the report and the page say ``mark_said``
+CUT_ASK = "Так и оставить, уточнить в документе или это слово продукта и кейс нужен?"
+CUT_ASK_MARKER = "Так и оставить, уточнить в документе или кейс всё же нужен?"  # the words are the marker's, not the document's: there is no word of the product to keep
+
+
+def mark_of(text: Any) -> str | None:
+    """The first mark of an unclear place in the text of a requirement, or None."""
+    found = _MARK.search(str(text or ""))
+    return " ".join(found.group(0).split()) if found else None
+
+
+_ANSWER = re.compile(r"Ответ(?: к (.{1,80}?))? \((.{1,300}?), строка (\d{1,7})(?:, «(.{1,80}?)»)?\):\s{0,20}(.{0,200})")  # the head the code writes (``pause_text``: answer_head) and the words after it
+_NOT_KNOWN = r"(?:не\s{1,5}зна(?:ю|ем)|неизвестно)"
+_NO_ANSWER = re.compile(rf"(?:[^\W\d]{{1,30}}[\s—–:-]{{1,5}}){{0,3}}{_NOT_KNOWN}\b", re.IGNORECASE)  # of the first sentence: «не знаю», «срок — пока не знаю»; «30 дней; кто решил — не знаю» is an answer
+_IN_DOUBT = re.compile(rf"\b{_NOT_KNOWN}\s{{0,5}}$", re.IGNORECASE)  # «30 дней, но точно не знаю»: the person says which
+_NEXT = 3  # the answer may stand under its head: so many lines are looked at
+_ASKED = re.compile(r"(?:[^.;!?]|\.(?=\S|\s[а-яёa-z]))*\?(?!\w)")  # the question written again before the answer: «какой срок? 30 дней»
+_MARKUP = {ord(sign): None for sign in "*`|~«»\"'"}  # the signs of a table or an emphasis round the words of an answer
+HEARD, NOT_GIVEN = "heard", "not given"  # how a line of the file of answers reads; any other word is why it was not understood
+NOT_TAKEN = "агент отнёс его к другому требованию"  # the answer is there and says whose it is, the marking did not cite it for that requirement
+NO_WORDS, WHOSE, DOUBT = "самого ответа в нём нет (повтор слов требования не считается, подтверждение начните с «да»)", "не видно, на какое требование он отвечает", "в нём есть «не знаю», и не видно, ответ это или нет"
+
+
+class _Mark(NamedTuple):
+    """A line of a document a requirement of the run was taken from."""
+    path: str
+    line: str
+    label: str  # the number the document gives it, empty where there is none
+    words: str  # its first words
+    whole: str  # all of them, by parts (``_parts``)
+
+
+def _whose(head: re.Match[str] | None, label: str, marks: Collection[_Mark]) -> tuple[str, str] | None:
+    """The one place of the documents an answer is to, whoever cites it: by the number, else by the first words, else by the line, in the file the head names; where several fit — a numbering that
+    begins anew in every section, two requirements that begin alike — the line of the head tells which.  None where that is not one place: a guess would give the answer to another requirement."""
+    path, line, words = (head[2], head[3], head[4] or "") if head is not None else ("", "", "")
+    found = [mark for mark in marks if mark.path == path] or list(marks)
+    if label:
+        found = [mark for mark in found if mark.label == label]
+    if words and (not label or len({(mark.path, mark.line) for mark in found}) > 1):
+        found = [mark for mark in found if mark.words == words] or [mark for mark in found if mark.words.startswith(words)]
+    places = {(mark.path, mark.line) for mark in found}
+    if head is not None and (len(places) > 1 or not (label or words)):
+        places = {place for place in places if place[1] == line}
+    return next(iter(places)) if len(places) == 1 and (label or head is not None) else None
+
+
+def _spoken(text: str) -> str:
+    """The words of an answer alone: without the signs of a table or an emphasis and without the questions written again before them; empty where nothing else is said."""
+    said = text.translate(_MARKUP)[:300].strip(" \t—–-:_()[]#+>")
+    while asked := _ASKED.match(said):
+        said = said[asked.end():].strip(" \t—–-:_()[]")
+    return said if re.search(r"[^\W_]", said) else ""
+
+
+_PART_ENDS = re.compile(r"[.;:!|—–]|(?<=\?)|\s-\s")  # where a sentence, a cell or a half of a sentence ends; a question keeps its sign
+
+
+def _parts(text: str) -> str:
+    """The parts of a line by their words alone, each between two bars, a question with its sign."""
+    return "|" + "".join(f"{part}{'?' if piece.endswith('?') else ''}|" for piece in _PART_ENDS.split(text) if (part := " ".join(re.findall(r"[^\W_]+", piece.casefold()))))
+
+
+def _again(text: str, marks: Collection[_Mark], headed: bool) -> bool:
+    """Whether *text* only says a requirement of *marks* again.  An answer is what the requirement does not say yet, or one value of it: one word («409») is an answer, and so is «30 дней» to
+    «Срок — 30 дней или 60 — TBD».  A copy is whole parts of the requirement from its beginning; of words with no number, with no head of an answer above them (*headed*), any whole parts and a beginning broken off, a question without its sign too — after a head «удаление разрешено» answers
+    «удаление разрешено?»."""
+    said = _parts(text)
+    if " " not in said:
+        return False
+    loose = not headed and not re.search(r"\d", said)
+    bare = said.replace("?", "")
+    return any(mark.whole.startswith(said) or loose and (bare in (whole := mark.whole.replace("?", "")) or whole.startswith(bare.rstrip("|") + " ")) for mark in marks)
+
+
+def _reading(lines: Sequence[str], at: int, marks: Collection[_Mark]) -> tuple[str, str, tuple[str, str] | None]:
+    """``(how, the words of the answer, the place of the requirement it is to)`` of the line *at* of the file of answers: the head the code writes, or a number at the start of the line
+    («R05: 30 дней»); the words stand on the line or under it — always under a heading and a line that says the requirement again (``_again``), wherever it stands.  The words are told apart from the head: that may hold
+    a «TBD» of the requirement it names."""
+    from tools.pause_text import LABEL_SKIPS, label_of, plain_words  # the number as the head of an answer writes it; that module takes this one
+
+    known = {mark.label for mark in marks} - {""}
+
+    def silent(text: str) -> bool:
+        """The one question asked of every line: is no answer said here."""
+        return not _spoken(text) or _again(plain_words(text[:20_000], known), [mark for mark in marks if not label or mark.label == label], head is not None)  # a longer line costs no more
+
+    line, head = lines[at - 1], _ANSWER.match(lines[at - 1])
+    said = line[head.start(5):] if head is not None else line
+    if head is None and label_of(line) not in known:  # words with no number: the head may stand above them
+        above = next((text for text in reversed(lines[max(0, at - 1 - _NEXT):at - 1]) if text.strip()), "")
+        over = _ANSWER.match(above)
+        head = over if over is not None and not _spoken(over[5]) else None
+    label = (head[1] or "") if head is not None else label_of(line)
+    if head is None:
+        def rest(text: str) -> str:
+            """The words after the number; none of a heading: it names the requirement."""
+            return "" if text.lstrip().startswith("#") else (text.lstrip(LABEL_SKIPS).split(None, 1) + [""])[1]
+
+        said = rest(line) if label in known else line
+        if label not in known:
+            label = label_of(above)  # asked of the line above by its own number
+            label = label if label in known and silent(rest(above)) else ""
+    if silent(said):
+        said = ""
+        for text in lines[at:at + _NEXT]:
+            if text.startswith(("#", "Ответ")) or label_of(text) in known:  # the next answer, no words of this one
+                break
+            if not silent(text):
+                said = text
+                break
+    whose = _whose(head, label, marks)
+    if not said:
+        return NO_WORDS, "", whose
+    sentence = re.split(r"[.;!?]", _spoken(said)[:200], maxsplit=1)[0]
+    if (unknown := _NO_ANSWER.match(sentence)) and not re.search(r"\d", sentence[unknown.end():]):
+        return NOT_GIVEN, "", whose
+    if unknown or _IN_DOUBT.search(sentence):  # «не знаю точно, наверное 30 дней»: a value is named
+        return DOUBT, "", whose
+    return HEARD if whose is not None else WHOSE, said, whose
+
+
+def _answers_read(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str]) -> tuple[list[tuple[re.Match[str], str | None] | None], dict[str, tuple[str, int, str, str]]]:
+    """``(the place each requirement rests on, with the words of its answer, {requirement: (file of answers, line, why, how to write it)})``: a requirement the person answered in the file of
+    answers rests on the line of the answer, any other on the first line of a document it was taken from (no words of an answer: None); the second — those with an answer the code did not
+    understand and none it did.  The model names the lines a requirement rests on, and the code asks of each whose answer it is (``_whose``): the answer to another requirement and «не знаю» lift no
+    stop; one that cannot be placed is said to the person, never dropped."""
+    from tools.pause_text import answer_head, first_words, label_of, plain_words  # as ``_reading``
+
+    split = {path: text_lines(text) for path, text in texts.items()}
+    held = lambda match: 0 < int(match.group(2)) <= len(split.get(match.group(1), ()))  # noqa: E731 — a name for one expression
+    words = lambda match: split[match.group(1)][int(match.group(2)) - 1]  # noqa: E731 — a name for one expression
+    cited = [[match for item in row.get("provenance") or [""] if (match := re.match(r"(.+?):(\d+)", str(item)))] for row in requirements]
+    documents = [[match for match in found if not is_answers_file(match.group(1))] for found in cited]
+    marks = {_Mark(*match.groups(), label_of(words(match)), first_words(words(match)), _parts(plain_words(words(match)))) for found in documents for match in found if held(match)}
+    spoken: dict[tuple[str, str], tuple[str, int]] = {}  # the place of a requirement → the line of the answer to it, cited by the marking or not
+    for path in filter(is_answers_file, split):
+        for at, line in enumerate(split[path], 1):
+            if (_ANSWER.match(line) or label_of(line)) and (read_so := _reading(split[path], at, marks))[0] == HEARD and read_so[2] is not None:
+                spoken.setdefault(read_so[2], (path, at))
+    places, unheard = [], {}
+    for row, found, stands in zip(requirements, cited, documents):
+        own = {match.groups() for match in stands}
+        read = [(match, *_reading(split[match.group(1)], int(match.group(2)), marks)) for match in found if is_answers_file(match.group(1)) and held(match)]
+        heard = next(((match, said) for match, how, said, whose in read if how == HEARD and whose in own), None)
+        stand = next(iter(stands), None) or next(iter(found), None)
+        places.append(heard or (None if stand is None else (stand, None)))
+        missed = next(((match, how) for match, how, _said, whose in read if how in (NO_WORDS, WHOSE, DOUBT) and (whose is None or whose in own)), None)
+        if heard is None and missed is not None:
+            match, how = missed
+            form = next((answer_head(place.group(1), int(place.group(2)), words(place), split[place.group(1)]) for place in stands if held(place)), "Ответ (документ, строка N): ") + "…"
+            unheard[str(row["source_requirement_id"])] = (match.group(1), int(match.group(2)), how, form)
+        elif heard is None and (lost := next((spoken[place] for place in sorted(own) if place in spoken), None)):
+            unheard[str(row["source_requirement_id"])] = (*lost, NOT_TAKEN, "")
+    return places, unheard
+
+
+def unheard_answers(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str]) -> dict[str, tuple[str, int, str, str]]:
+    """The requirements whose answer in the file of answers the code did not understand (``_answers_read``)."""
+    return _answers_read(requirements, texts)[1]
+
+
+def doc_lines(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str]) -> dict[str, str]:
+    """Requirement -> the line of the document its first provenance ``path:line`` points at (``texts``: path -> text, as the receipts of the run hold it) — only where no
+    other requirement points at the same line: a line of two requirements says nothing of either.  A requirement the person answered in the file of answers rests on the words
+    of the answer: the document beside it keeps its «TBD»."""
+    from collections import Counter
+
+    places, _unheard = _answers_read(requirements, texts)
+    count = Counter(found[0].groups() for found in places if found)
+    lines: dict[str, str] = {}
+    for row, found in zip(requirements, places):
+        text = text_lines(texts.get(found[0].group(1), "")) if found else []
+        if found and count[found[0].groups()] == 1 and 0 < int(found[0].group(2)) <= len(text):
+            lines[str(row["source_requirement_id"])] = text[int(found[0].group(2)) - 1] if found[1] is None else found[1]
+    return lines
+
+
+def unset_marks(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str] | None = None) -> dict[str, str]:
+    """``{requirement: the mark}`` of the requirements marked as unset (``_CUT``) in their text or in the line of the document they were taken from (the marker may have worded the mark away)."""
+    lines = doc_lines(requirements, texts or {})
+    found = {str(row["source_requirement_id"]): _cut_mark(lines.get(str(row["source_requirement_id"]), "")) or _cut_mark(str(row.get("text") or "")) for row in requirements}  # the document's own words first
+    return {sid: mark for sid, mark in found.items() if mark}
+
+
+def unset_ids(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str] | None = None) -> set[str]:
+    """The requirements marked as unset (``_CUT``) in their text or in the line of the document they were taken from (the marker may have worded the mark away)."""
+    return set(unset_marks(requirements, texts))
+
+
+def kept_of(decision: Mapping[str, Any] | None) -> set[str]:
+    """The requirements the human kept: the mark in their text is a word of the product, they get their cases."""
+    return set((decision or {}).get("keep") or [])
+
+
+def cut_rows(requirements: Sequence[Mapping[str, Any]], left: set[str], imported: Mapping[str, Any] | None = None, texts: Mapping[str, str] | None = None,
+             kept: set[str] | frozenset[str] = frozenset()) -> list[dict[str, str]]:
+    """The requirements that get no case: marked as unset (``unset_ids``), not left out by the human, not kept by the human, not traced by a case of the human's CSV — and only
+    while one requirement is left to plan.  ``out_of_scope`` rows of the plan with the reason ``UNCLEAR_REASON``."""
+    from tools.cases_import import case_sources
+
+    traced = {source for case in (imported or {}).get("cases") or [] for source in case_sources(case)}
+    rows = [{"source_requirement_id": sid, "reason": UNCLEAR_REASON} for sid in sorted(unset_ids(requirements, texts) - left - traced - kept)]
+    return rows if len(rows) + len(left) < len(requirements) else []
+
+
+def question_row(warning: Any, known: Sequence[str] | set[str]) -> dict[str, str] | None:
+    """The three-field question of the marker, ``SREQ-0007 вопрос (path:line) — что неясно — вопрос аналитику?`` (``marker_notes``): the requirement is one of
+    ``known``, the word «вопрос» follows it, the question ends with «?».  Anything else is no question (it stays in «Прочее»)."""
+    note = parse_note(warning, known)
+    if note["kind"] != "question":
+        return None
+    return {"source_requirement_id": note["number"], "source": note["source"], "unclear": note["topic"], "question": note["ask"], "warning": note["text"]}
+
+
+def unclear_of(marker: Mapping[str, Any], texts: Mapping[str, str] | None = None) -> list[dict[str, str]]:
+    """The requirements the marker asks about, in the order of the document, one block each: the questions the model wrote, else the mark in the
+    text of the requirement (code, even when the model wrote nothing).  No answer of the human hides the question of the analyst: a requirement the human left out keeps it."""
+    requirements = requirements_of(marker)
+    known = {str(row["source_requirement_id"]) for row in requirements}
+    asked: dict[str, list[dict[str, str]]] = {}
+    for warning in marker.get("warnings") or []:
+        row = question_row(warning, known)
+        if row:
+            asked.setdefault(row["source_requirement_id"], []).append(row)
+    rows: list[dict[str, str]] = []
+    lines = doc_lines(requirements, texts or {})
+    marks = {str(row["source_requirement_id"]): mark for row in requirements if str(row["source_requirement_id"]) not in asked
+             if (mark := mark_of(row.get("text")) or mark_of(lines.get(str(row["source_requirement_id"]))))}
+    origins = _origins(requirements, marks, texts or {})  # where each mark stands: the questions say whose words they are
+    for requirement in requirements:
+        sid = str(requirement["source_requirement_id"])
+        if sid in asked:
+            rows.extend(asked[sid])
+        elif sid in marks:
+            rows.append({"source_requirement_id": sid, "source": sid, "mark": marks[sid], "text": " ".join(str(requirement["text"]).split()), "origin": origins[sid]})
+    return rows
+
+
+def _shown(text: Any) -> str:
+    """The words of a note as they leave the marking: the one rule of the secrets (``pause_text.shown_words``) — the key of a row (``warning``) is the note as it was written."""
+    from tools.pause_text import shown_words  # the words of the stop take this module: up the layers only inside a function
+
+    return shown_words(text)
+
+
+def gap_rows(marker: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The four-field gap warnings of the marker that stop the run, each with the source requirements it names.  A gap that names only the
+    requirements the document marks unclear (or the marker asked about) is a question, no pause (``unclear_of``)."""
+    requirements = requirements_of(marker)
+    marked = {row["source_requirement_id"] for row in unclear_of(marker)}
+    rows = []
+    for warning in marker.get("warnings") or []:
+        note = parse_note(warning)
+        if note["kind"] == "gap":
+            owners = _owners(note["number"], requirements)
+            if owners and set(owners) <= marked:
+                continue
+            rows.append({"requirement": note["number"], "source_requirement_ids": owners, "missing": _shown(note["topic"]),
+                         "blocks": _shown(note["blocks"]), "question": _shown(note["ask"]), "warning": note["text"]})
+    return rows
+
+
+def theme_rows(marker: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The questions of the marker that say the document does not name the status or the text of an answer, as rows of the pause (``theme: True``, one per question, in the
+    order of the marker): none unless those of the theme «статус» or «текст» (``question_theme``) are about two requirements, or one question says the code answers with
+    5xx (``says_5xx``).  A pair never stops: the document answered there."""
+    known = {str(row["source_requirement_id"]) for row in requirements_of(marker)}
+    asked = [note for note in marker_notes(marker.get("warnings") or [], known) if note["kind"] == "question"]
+    themed = [note for note in asked if question_theme(note) in THEMES_STOPPING]
+    five = [note for note in asked if says_5xx(f"{note['topic']} {note['ask']}")]
+    if len({note["number"] for note in themed}) < THEME_MIN and not five:
+        return []
+    return [{"requirement": note["number"], "source_requirement_ids": [note["number"]], "missing": f"не назван статус или текст ответа — {_shown(note['topic'])}",
+             "blocks": "кейс проверит только то, что документ называет", "question": _shown(note["ask"]), "theme": True, "warning": note["text"]}
+            for note in asked if note in themed or note in five]
+
+
+def cut_marks(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str, str]:
+    """``{requirement: the mark}`` the code found in the requirements of the marker of the attempt (``unset_marks``): the words the report gives for a requirement it left out; none before the marker."""
+    marker = _marker(Path(root).resolve(), state, attempt_id)
+    return unset_marks(requirements_of(marker), document_texts(Path(root).resolve(), attempt_id, state)) if marker is not None else {}
+
+
+def _origins(requirements: Sequence[Mapping[str, Any]], marks: Mapping[str, str], texts: Mapping[str, str]) -> dict[str, str]:
+    """``requirement_lines.mark_origins``: where each mark stands; the module is loaded where the origins are asked, as the places of the requirements are."""
+    from tools.requirement_lines import mark_origins  # it takes cases_import, which takes this module back: a cycle at the top
+
+    return mark_origins(requirements, marks, texts)
+
+
+def _said(mark: str, origin: str | None) -> str:
+    from tools.requirement_lines import mark_said  # a cycle at the top, as _origins
+
+    return mark_said(mark, origin)
+
+
+def cut_origins(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str, str]:
+    """``{requirement: where its mark stands}`` of the requirements ``cut_marks`` names (the words of the line of the document, the marker's alone, or a line that cannot be read); none before the marker."""
+    marker = _marker(Path(root).resolve(), state, attempt_id)
+    if marker is None:
+        return {}
+    requirements, texts = requirements_of(marker), document_texts(Path(root).resolve(), attempt_id, state)
+    return _origins(requirements, unset_marks(requirements, texts), texts)
+
+
+def cut_gaps(marker: Mapping[str, Any], root: Path, attempt_id: str, state: Mapping[str, Any], left: set[str], kept: set[str] | frozenset[str] = frozenset()) -> list[dict[str, Any]]:
+    """The requirements the code leaves out of the plan (``cut_rows``) as gaps, in the form of the four-field warnings of the marker: they take the pause one the model left out takes
+    (``scope_state``), and the question to the human says what the mark is and that it may be a word of the product.  *left*, *kept*: those the human left out or kept already."""
+    from tools.cases_import import run_skeleton  # a cycle at the top: cases_import takes the scope back
+
+    requirements, texts = requirements_of(marker), document_texts(root, attempt_id, state)
+    attempt = next((item for item in state.get("attempts") or [] if item.get("attempt_id") == attempt_id), {"attempt_id": attempt_id})
+    marks, rows = unset_marks(requirements, texts), []
+    origins, unheard = _origins(requirements, marks, texts), unheard_answers(requirements, texts)
+    for cut in cut_rows(requirements, left, run_skeleton(root, attempt), texts, kept):
+        sid = cut["source_requirement_id"]
+        from_marker = origins.get(sid) == "marker"  # a word of the product is a word of the document: the question about it is for a mark the line has
+        missing, blocks, question = f"{_said(marks[sid], origins.get(sid))} — похоже, результат не задан", "кейса не будет", CUT_ASK_MARKER if from_marker else CUT_ASK
+        if sid in unheard:  # the person did answer: why it is not taken and how to write it, instead of the question asked before
+            path, line, why, form = unheard[sid]
+            missing = f"ответ в {path} (строка {line}) не засчитан: {why}"
+            question = f"Записать его одной строкой «{form}» или оставить требование без кейса?" if form else "Разобрать требования заново (новый прогон) или оставить это требование без кейса?"
+        rows.append({"requirement": sid, "source_requirement_ids": [sid], "missing": missing, "blocks": blocks, "question": question, "cut": True, **({"unheard": True} if sid in unheard else {}),
+                     "warning": f"{sid}: {missing}, {blocks}. {question}"})
+    return rows
+
+
+def unclear_rows(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> list[dict[str, str]]:
+    """``unclear_of`` the marker of the attempt, without the requirements the human left out of the scope; none before the marker."""
+    from tools import pilot_state
+
+    root = Path(run_root).resolve()
+    state = state if state is not None else pilot_state.derive_state(root)
+    try:
+        marker = _marker(root, state, attempt_id)
+        published = published_scope(root, attempt_id, state)
+        decision = read_decision(root, attempt_id, state)
+    except (ScopeRefused, KeyError, OSError, TypeError, ValueError):
+        return []
+    if marker is None:
+        return []
+    left = {row["source_requirement_id"] for row in (published["out_of_scope"] if published is not None else out_of_scope(decision))}
+    texts = document_texts(root, attempt_id, state)
+    cut = (set(published["unclear_cut"]) if published is not None else set()) | (unset_ids(requirements_of(marker), texts) & left)  # no case is written for these: the code's cut, and the human's own
+    return [dict(row, no_case=True) if row["source_requirement_id"] in cut else row for row in unclear_of(marker, texts)]
+
+
+def document_texts(root: Path, attempt_id: str, state: Mapping[str, Any] | None) -> dict[str, str]:
+    """The documents ``--docs`` names as the receipts of the run hold them (``pilot_state.document_texts``); none where they cannot be read: the text of the requirement stands alone."""
+    from tools import pilot_state
+
+    try:
+        return pilot_state.document_texts(root, attempt_id, state if state is not None else pilot_state.derive_state(root))
+    except (KeyError, OSError, TypeError, ValueError, IndexError, StopIteration):
+        return {}
+
+
+def draft_questions(marker: Mapping[str, Any], code: Sequence[str] = ()) -> str:
+    """``questions-for-analyst.md`` of the marker's warnings alone — the same text the report builds from all of the run's."""
+    from tools.run_report import analyst_questions
+
+    return analyst_questions(marker.get("warnings") or [], unclear=unclear_of(marker), code=code)
+
+
+def _bound(root: Path, attempt_id: str, raw: bytes, state: Mapping[str, Any] | None) -> bool:
+    """The decision is a fact of the run only with its publication in the journal (``bind_bytes``, kind ``scope-decision``)."""
+    from tools import pilot_state
+
+    digest = "sha256:" + hashlib.sha256(raw).hexdigest()
+    events = (state if state is not None else pilot_state.derive_state(root))["events"]
+    return any(event["event_type"] == "ARTIFACT_PUBLISHED" and event.get("attempt_id") == attempt_id and event.get("kind") == DECISION_KIND
+               and event.get("artifact_digest") == digest for event in events)
+
+
+def decision_file_unbound(root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> bool:
+    """A file of a decision lies in the run without its publication in the journal — an agent's file or the leftover of a cut command; it decides nothing."""
+    from tools.confined_output import OutputConfinementError, read_confined_bytes
+
+    root = Path(root).resolve()
+    try:
+        raw = read_confined_bytes(project_of(root), root, root / "artifacts" / attempt_id / DECISION_NAME)
+    except (OutputConfinementError, OSError):
+        return False
+    return raw is not None and not _bound(root, attempt_id, raw, state)
+
+
+@lru_cache(maxsize=1)
+def _number_pattern() -> str:
+    """The whole number of a requirement as the plan's schema writes it (a file of the package: read once a process)."""
+    from tools.schema_validation import loads_json_strict
+
+    schema = loads_json_strict((Path(__file__).resolve().parents[1] / "schemas" / "batch-plan.schema.json").read_text(encoding="utf-8"))
+    return str(schema["$defs"]["out_of_scope_item"]["properties"]["source_requirement_id"]["pattern"])  # whole: a phrase there would reach the report
+
+
+def read_decision(root: Path, attempt_id: str, state: Mapping[str, Any] | None = None, *, bound_only: bool = True) -> dict[str, Any] | None:
+    """The recorded answer of the human, read the way it was written (confined, strict JSON) and checked for its shape: a file
+    that is not what ``record_decision`` writes is ``SCOPE_DECISION_INVALID`` — never a decision, never silently «none». And
+    a decision only from the journal — a file of the right shape without its publication (planted, or left by a cut command) is none
+    (``bound_only=False`` reads what such a file says, for the report to name it)."""
+    from tools.confined_output import OutputConfinementError, read_confined_bytes
+    from tools.schema_validation import StrictJsonError, loads_json_strict
+
+    root = Path(root).resolve()
+    target = root / "artifacts" / attempt_id / DECISION_NAME
+    try:
+        raw = read_confined_bytes(project_of(root), root, target)
+    except (OutputConfinementError, OSError) as error:
+        raise ScopeRefused("SCOPE_DECISION_INVALID", f"{DECISION_NAME} не читается как файл прогона ({type(error).__name__}); "
+                           "fix: не подменяй артефакты прогона; другое решение — новый прогон (scan --new-run)") from None
+    if raw is None:
+        return None
+    try:
+        value = loads_json_strict(raw.decode("utf-8"))
+    except (UnicodeDecodeError, StrictJsonError, ValueError):
+        value = None
+    excluded = value.get("excluded") if isinstance(value, dict) else None
+    rows_ok = isinstance(excluded, list) and all(
+        isinstance(row, dict) and set(row) == {"source_requirement_id", "reason"} and all(isinstance(item, str) and item.strip() for item in row.values())
+        and re.fullmatch(_number_pattern(), row["source_requirement_id"]) for row in excluded)
+    ids = [row["source_requirement_id"] for row in excluded] if rows_ok else []
+    keep = value.get("keep", []) if isinstance(value, dict) else None
+    valid = (isinstance(value, dict) and set(value) - {"keep"} == {"schema_version", "kind", "decision", "excluded"} and value["schema_version"] == "1.0.0"
+             and value["kind"] == "scope-decision" and rows_ok and len(set(ids)) == len(ids)
+             and isinstance(keep, list) and ("keep" not in value or value["decision"] == "continue" and bool(keep) and len(set(keep)) == len(keep) and all(isinstance(item, str) and re.fullmatch(_number_pattern(), item) for item in keep))
+             and ((value["decision"] == "exclude" and bool(excluded)) or (value["decision"] == "continue" and not excluded)))
+    if not valid:
+        raise ScopeRefused("SCOPE_DECISION_INVALID", f"{DECISION_NAME} не имеет вида решения человека (schema_version, kind scope-decision, "
+                           "decision exclude|continue, excluded: пусто при continue и не пусто при exclude); "
+                           "fix: не правь артефакты прогона руками; другое решение — новый прогон (scan --new-run)")
+    if bound_only and not _bound(root, attempt_id, raw, state):
+        return None
+    return value
+
+
+def _request(root: Path) -> dict[str, Any]:
+    from tools import pilot_state
+
+    try:
+        request = pilot_state.read_run(root)["manifest"].get("scan_request") or {}
+    except (OSError, KeyError, ValueError):
+        return {}
+    return request if isinstance(request, Mapping) else {}
+
+
+def named_empty(marker: Mapping[str, Any], texts: Mapping[str, str], docs: Sequence[str], project: Path) -> list[dict[str, Any]]:
+    """What ``--docs`` named — a file, or ``file#section`` — and the marking took no requirement from: no mark of a requirement stands in its lines (``mark_lines``; a requirement the
+    human left out later was taken all the same; one on the border of two named sections is taken from both).  OpenSpec files are no such case (their requirements stand in ``openspec/specs``);
+    a file the receipts do not hold, or a section the file has not, is not told — nor is anything where a mark cites a view of a section that no named one explains.
+    Rows ``{path, heading, section}`` in the order of *docs*, each once."""
+    from tools.requirement_lines import mark_lines, section_views  # it takes cases_import, which takes this module back: a cycle at the top
+    from tools.run_scan import relative_to_project  # the commands take this module: up the layers only inside a function
+
+    marks, loose = mark_lines(requirements_of(marker), texts, section_views(project, docs))
+    found: list[dict[str, Any]] = []
+    for raw in docs:
+        path, heading = resolve_spec(project, raw)
+        path = relative_to_project(Path(project).resolve(), path)
+        if loose or path.startswith("openspec/") or path not in texts:
+            continue
+        try:
+            first, last = (1, len(text_lines(texts[path]))) if heading is None else find_section(texts[path], heading, path)[2:]
+        except SectionMissing:
+            continue
+        row = {"path": path, "heading": heading, "section": heading is not None}
+        at = bisect_left(marks.get(path, ()), first)  # the first mark at or after the first line of the section
+        if row not in found and not (at < len(marks.get(path, ())) and marks[path][at] <= last):
+            found.append(row)
+    return found
+
+
+def named_of(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapping[str, Any] | None, request: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
+    """``named_empty`` of a run: its request's ``--docs``, its documents as the receipts hold them; none where it has no marking or no ``--docs``."""
+    docs = (request if request is not None else _request(root)).get("docs") or []
+    return named_empty(marker, document_texts(root, attempt_id, state), docs, project_of(root)) if docs and marker is not None else []
+
+
+def reasons_of(rows: Sequence[Mapping[str, Any]], requested: bool, named: bool = False, later: bool = False) -> list[dict[str, str]]:
+    """The reasons of the stop that hold, in the order of ``REASONS``, each ``{"code", "text"}``: a gap of the marker, a mark of «unset» in a text the code cuts (``cut``), the questions
+    of the theme (``theme``), the request of the human.  *later*: the stop is a round's, of what the edit of the document brought: a gap and a mark are told in the words of ``LATER`` after one ``NEW_AFTER``."""
+    holds = {"gap": any(not row.get("cut") and not row.get("theme") for row in rows), "tbd": any(row.get("cut") for row in rows),
+             "theme": any(row.get("theme") for row in rows), "named": named, "request": requested}
+    told: list[dict[str, str]] = []
+    for code, text in REASONS:
+        if holds[code]:
+            if later and code in LATER:  # the beginning stands once, before the first of what the edit brought
+                text = LATER[code] if any(row["text"].startswith(NEW_AFTER) for row in told) else NEW_AFTER + LATER[code]
+            told.append({"code": code, "text": text})
+    return told
+
+
+def reason_texts(reasons: Sequence[Mapping[str, Any]]) -> list[str]:
+    """The words of the reasons of the stop for the human (``reasons`` of ``scope_state``)."""
+    return [str(row["text"]) for row in reasons]
+
+
+def scope_state(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None, marker: Mapping[str, Any] | None = None, *, round_after_plan: bool = False,
+                undecided: bool = False) -> dict[str, Any]:
+    """``pending`` — a reason to stop holds (``reasons``), the human has not answered and the run was not started with ``--no-pause``.  ``marker``: the caller's own
+    read of :data:`marker_of` over ``state``, not read a second time.  ``round`` — the earlier run whose stop this run goes on after (``round_before``): the reasons of the
+    marker the human saw in that stop stay named in ``reasons`` and ``gaps``, they do not stop; the request of the human always does.  A gap or a mark of «unset» that stands on a line of the document
+    the stop did not hold it on (``fresh_rows``; a question of the theme never is new), and a section named empty that the stop was not shown empty (``unseen_sections``), stop again: ``fresh`` — the requirements of the first,
+    ``fresh_gaps`` — their rows, ``named_new`` — the second (the sections named, all of them where no round lifted anything).  The round is asked while the plan is not published (after it
+    nothing is left to stop, and every later command would pay for the read of the earlier runs); *round_after_plan*: the report asks it for its line anyway.  ``stops`` — the
+    reasons stop this run, a plan published or not; *undecided*: as they stood before any decision, the recorded one left aside (``asked``)."""
+    from tools import pilot_state
+
+    root = Path(run_root).resolve()
+    state = state if state is not None else pilot_state.derive_state(root)
+    marker = marker if marker is not None else _marker(root, state, attempt_id)
+    decision = None if undecided else read_decision(root, attempt_id, state)
+    gaps = [*gap_rows(marker), *cut_gaps(marker, root, attempt_id, state, {row["source_requirement_id"] for row in out_of_scope(decision)}, kept_of(decision)), *theme_rows(marker)] if marker is not None else []
+    request = _request(root)  # one read of the manifest: the human's two flags
+    if marker is not None and request.get("defect"):  # a test from a description stops only where its outcome is not set: what else the description leaves out is not the test's (mode B)
+        gaps = execution_gate.from_mode_b("defect_source", "pause_rows")[0](marker)
+    no_pause, requested = bool(request.get("no_pause")), bool(request.get("pause")) and marker is not None
+    named = [] if request.get("defect") else named_of(root, attempt_id, state, marker, request)  # the documents of a defect run are read to compare only
+    sections = [row for row in named if row["section"]]  # a section the human named and the marking took nothing from stops; a file with nothing is a line only
+    marked = bool(gaps)  # a reason of the marking (1–3) holds: the round may lift it
+    open_ = (marked or bool(sections) or requested) and decision is None and not no_pause  # nothing answered, nothing lifted by the human
+    published = plan_of(root, attempt_id, state) if open_ else None  # the plan that is published closes the question: a run begun before the update has it and no answer, and none can be given to it
+    lifted, fresh, unseen, earlier = None, None, sections, None
+    if open_ and (marked or sections) and not requested and (published is None or round_after_plan):
+        held: list[tuple[Path, tuple[Mapping[str, Any], str, Mapping[str, Any]]]] = []
+        read: dict[str, Mapping[str, str]] = {}  # the documents of this run, read once for the round and for what it holds
+
+        def texts_of() -> Mapping[str, str]:
+            if "texts" not in read:
+                read["texts"] = document_texts(root, attempt_id, state)
+            return read["texts"]
+
+        lifted = round_before(root, attempt_id, state, held=held, texts=texts_of) if marked else None  # asked only where it can change the stop: a run with no reason reads no earlier run, one that stops anyway needs none
+        try:
+            earlier = held[0] if held else (None if marked else _nearest(root, attempt_id, state))
+            if earlier is not None:
+                texts = texts_of()
+                if lifted is not None:
+                    fresh = fresh_rows(gaps, marker, texts, earlier)
+                    fresh = [*fresh, *(row for row in gaps if row.get("unheard") and row not in fresh)]  # an answer that is not taken in silence is a lost one: the round does not lift it
+                if sections:
+                    unseen = unseen_sections(sections, earlier, texts, root)
+        except (ScopeRefused, OSError, KeyError, IndexError, TypeError, ValueError):  # a run that does not read: the stop stays
+            lifted, fresh, unseen, earlier = None, None, sections, None
+    stops = open_ and ((marked and (lifted is None or bool(fresh))) or bool(unseen) or requested)
+    reasons = reasons_of(fresh if stops and fresh is not None else gaps, requested, bool(unseen) if stops else bool(sections), later=stops and fresh is not None)  # what stops; where nothing does, all that was lifted stays named: the report says what was left
+    ids = sorted({str(sid) for row in fresh for sid in (row.get("source_requirement_ids") or [row["requirement"]])}) if fresh is not None else None
+    went_on = earlier is not None and (lifted is not None or (bool(sections) and not unseen))
+    return {"pending": stops and published is None, "stops": stops, "gaps": gaps, "decision": decision, "no_pause": no_pause, "known": marker is not None, "reasons": reasons,
+            "round": earlier[0].name if went_on and not stops else None, "requested": requested, "named": named, "fresh": ids, "fresh_gaps": fresh, "named_new": unseen}
+
+
+def asked(root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> bool:
+    """Whether this run stopped on the scope, so the human was asked: reckoned from its records as before any decision.  An exclusion recorded in a run that did not is not his."""
+    return bool(scope_state(root, attempt_id, state, round_after_plan=True, undecided=True)["stops"])
+
+
+def _stood(path: Path, read: tuple[Mapping[str, Any], str, Mapping[str, Any]]) -> bool:
+    """Whether the earlier run *path* showed the human its stop on the sections it named: the human answered it, or it was left at the stop; not where a plan went out without his answer, or
+    the run was begun with ``--no-pause``."""
+    from tools.model_records import as_recorded  # the owner of the name
+
+    state, attempt_id, _marker_read = read
+    with as_recorded(path):
+        if read_decision(path, attempt_id, state) is not None:
+            return True
+        return plan_of(path, attempt_id, state) is None and not _request(path).get("no_pause")
+
+
+def _first_place(requirement: Mapping[str, Any]) -> tuple[str, int] | None:
+    """``(path, line)`` of the first place a requirement cites, or None where it cites no line."""
+    from tools.requirement_lines import mark_place  # it takes cases_import, which takes this module back: a cycle at the top
+
+    marks = requirement.get("provenance") or []
+    path, line = mark_place(marks[0]) if marks else ("", None)
+    return (path, line) if path and line is not None else None
+
+
+def _bare(text: str) -> str:
+    """A line without the markup (``BARE``) in single blanks."""
+    return " ".join(text.translate(BARE).split())
+
+
+def _lead(text: Any) -> str:
+    """The first line of the words of a requirement, without the markup, the mark of a heading and its word «Requirement:», and not longer than ``ANCHOR``."""
+    lead = next((line for line in str(text or "").splitlines() if line.strip()), "")
+    bare = _bare(lead).lstrip("#").lstrip()
+    return (bare[len(HEADING_WORD):].lstrip() if bare.startswith(HEADING_WORD) else bare)[:ANCHOR]
+
+
+def _once(path: str, lead: str, texts: Mapping[str, str], bare: dict[str, tuple[str, list[int]]]) -> tuple[str, int] | None:
+    """``(path, line)`` of the one line of the document without markup that holds *lead*; None where no line holds it, two do, or it is shorter than ``SHORTEST``.  The document is one string
+    of its lines without markup (a line of *lead* has no line break), read once: a search is a pass of the string, not of the lines."""
+    if len(lead) < SHORTEST:
+        return None
+    if path not in bare:
+        lines, starts, at = [_bare(line) for line in text_lines(texts[path])], [], 0
+        for line in lines:
+            starts.append(at)
+            at += len(line) + 1
+        bare[path] = ("\n".join(lines), starts)
+    joined, starts = bare[path]
+    at = joined.find(lead)
+    return (path, bisect_right(starts, at)) if at >= 0 and joined.find(lead, at + 1) < 0 else None
+
+
+def _places(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str], *, moved: bool) -> dict[str, tuple[str, int] | None]:
+    """Requirement -> ``(path, line)`` of the line of the document it stands on.  *moved*: the requirement is of an earlier marking and the document was edited since (the human put an answer
+    into it): the numbers of the marking do not carry from one run to the next, so the start of its words is looked for at the start of the lines of the document as it is now, nearest its old line —
+    an answer goes to the end of a line, the start stays; where that is not found, the first line of the words — without the markup of the document, its heading mark — is looked for in the
+    lines without markup: it must stand in one line, no more; where nothing is found the place is not known (None): a line number of the earlier marking may be another requirement's now."""
+    starts: dict[tuple[str, int], dict[str, list[int]]] = {}
+    bare: dict[str, tuple[str, list[int]]] = {}
+    places: dict[str, tuple[str, int] | None] = {}
+    for row in requirements:
+        first = _first_place(row)
+        place = None if moved else first
+        words = " ".join(str(row.get("text") or "").split())[:ANCHOR] if moved else ""
+        if first is not None and moved and first[0] in texts:
+            path, line = first
+            if len(words) >= SHORTEST:
+                index = starts.get((path, len(words)))
+                if index is None:
+                    index = starts[(path, len(words))] = {}
+                    for number, text in enumerate(text_lines(texts[path]), start=1):
+                        folded = " ".join(text.split())
+                        for at in range(min(LABEL_ROOM, max(len(folded) - len(words), 0)) + 1):  # a mark («FR-02.») may stand before the words
+                            index.setdefault(folded[at:at + len(words)], []).append(number)
+                hits = index.get(words)
+                if hits:
+                    place = (path, min(hits, key=lambda number: (abs(number - line), number)))
+            if place is None:
+                place = _once(path, _lead(row.get("text")), texts, bare)
+        places[str(row["source_requirement_id"])] = place
+    return places
+
+
+def _alone(places: Mapping[str, tuple[str, int] | None]) -> dict[str, tuple[str, int] | None]:
+    """*places* without the line two requirements stand on: where the words of a requirement are not told from another's on its line, a reason of one is the reason of the other too — the
+    place of neither is known."""
+    count = Counter(place for place in places.values() if place is not None)
+    return {code: None if place is not None and count[place] > 1 else place for code, place in places.items()}
+
+
+def _row_code(row: Mapping[str, Any]) -> str:
+    return "tbd" if row.get("cut") else "theme" if row.get("theme") else "gap"
+
+
+def _row_keys(row: Mapping[str, Any], places: Mapping[str, tuple[str, int] | None]) -> list[tuple[str, Any]]:
+    """What a row of the stop stands on: its reason and the place of each requirement it names (None where the place is not known); a row that names none stands on the word the marking gave."""
+    ids = row.get("source_requirement_ids") or []
+    return [(_row_code(row), places.get(str(sid))) for sid in ids] if ids else [(_row_code(row), ("#", str(row.get("requirement") or "")))]
+
+
+def fresh_rows(gaps: Sequence[Mapping[str, Any]], marker: Mapping[str, Any], texts: Mapping[str, str], earlier: tuple[Path, tuple[Mapping[str, Any], str, Mapping[str, Any]]], *,
+               moved_here: bool = False) -> list[Mapping[str, Any]]:
+    """The rows of *gaps* the human did not see: a row is seen where the stop of the earlier run *earlier* showed the same reason on the same line of the document — found by the place and the
+    start of the line, not by the number the marking gave (``_places``).  Shown is what stood among the twenty of its pause (``shown_requirements``): the rest is only in the file of the
+    questions.  A row whose place is not known, or is the place of two requirements, is new.  Only a gap and a mark of «unset» can be new — what leaves a requirement without a case that would
+    be there before; a question of the theme «статус» or «текст» never is: the marking asks differently from run to run, and the human would have a stop after a stop.  *texts*: the documents
+    as this run holds them; *moved_here*: the rows are of a run that was before this one too (its numbers are looked up in *texts* like the earlier run's)."""
+    from tools.model_records import as_recorded  # the owner of the name
+    from tools.pause_text import shown_requirements  # it takes this module
+
+    path, (state, attempt_id, before) = earlier
+    with as_recorded(path):
+        old = [*gap_rows(before), *cut_gaps(before, path, attempt_id, state, set(), frozenset()), *theme_rows(before)]  # the rows the stop of that run had
+    shown = shown_requirements(before, old, set(texts))
+    moved = _alone(_places(requirements_of(before), texts, moved=True))
+    seen = {key for row in old if str((row.get("source_requirement_ids") or [""])[0]) in shown for key in _row_keys(row, moved) if key[1] is not None}
+    here = _alone(_places(requirements_of(marker), texts, moved=moved_here))
+    return [row for row in gaps if not row.get("theme") and any(key[1] is None or key not in seen for key in _row_keys(row, here))]
+
+
+def unseen_sections(sections: Sequence[Mapping[str, Any]], earlier: tuple[Path, tuple[Mapping[str, Any], str, Mapping[str, Any]]], texts: Mapping[str, str], root: Path) -> list[Mapping[str, Any]]:
+    """The named sections of *sections* the human was not shown empty: the earlier run *earlier* stood on its stop (``_stood``) and had named the section and taken nothing from it —
+    its requirements are looked for in the lines of the document as it is now (``_places``)."""
+    path, read = earlier
+    if not _stood(path, read):
+        return list(sections)
+    patched = []
+    moved = _places(requirements_of(read[2]), texts, moved=True)
+    steps: dict[str, list[tuple[int, int]]] = {}  # per document: (the line of the earlier marking, how far it went) of each requirement found, to see whether one was taken out of its order
+    for row in requirements_of(read[2]):
+        place, first = moved.get(str(row["source_requirement_id"])), _first_place(row)
+        if first is not None and place is None:  # the requirement is not found: the section it stood in is not known
+            return list(sections)
+        if first is not None and place is not None:
+            steps.setdefault(first[0], []).append((first[1], place[1] - first[1]))
+        marks = list(row.get("provenance") or [])
+        patched.append(dict(row, provenance=[f"{place[0]}:{place[1]}", *marks[1:]]) if place is not None else row)
+    if any(later < earlier_ for rows in steps.values() for (_, earlier_), (_, later) in zip(sorted(rows), sorted(rows)[1:])):  # an answer only pushes the lines after it down: one that goes back was moved
+        return list(sections)
+    then = named_empty({"artifacts": {"analytics_documentation": {"requirements": patched}}}, texts, _request(path).get("docs") or [], project_of(root))
+    seen = {(row["path"], row["heading"]) for row in then}
+    return [row for row in sections if (row["path"], row["heading"]) not in seen]
+
+
+def _earlier(path: Path) -> tuple[Mapping[str, Any], str, Mapping[str, Any]] | None:
+    """``(state, attempt, marker)`` of the last attempt of an earlier run; None where the run has no finished marker.  A run that cannot be read raises."""
+    state = derive_state(path)
+    attempts = state.get("attempts") or []
+    if not attempts:
+        return None
+    attempt_id = str(attempts[-1]["attempt_id"])
+    marker = _marker(path, state, attempt_id)
+    return None if marker is None else (state, attempt_id, marker)
+
+
+def _fixed(path: Path, read: tuple[Mapping[str, Any], str, Mapping[str, Any]]) -> bool | str | None:
+    """What the record of the earlier run *path* says of its stop by itself — True: the human's decision is in it, or his request stands, or nothing else is there and a reason of the
+    marker holds with no round before it; False: a plan is published and no decision and no reason of the marker holds (a package that had no such reason) or ``--no-pause`` was asked, or no reason holds;
+    ``THROUGH``: a plan is published, no decision, a reason of the marker holds and nobody asked ``--no-pause`` — the round of an earlier run let it go on and the human went on past it;
+    None: a reason of the marker holds and the run stopped only if its own round did not lift it."""
+    state, attempt_id, marker = read
+    if read_decision(path, attempt_id, state) is not None:
+        return True
+    request = _request(path)
+    if plan_of(path, attempt_id, state) is not None:
+        held = gap_rows(marker) or theme_rows(marker) or cut_gaps(marker, path, attempt_id, state, set(), frozenset())
+        return THROUGH if held and not request.get("no_pause") else False
+    if request.get("no_pause"):
+        return False
+    if request.get("pause"):
+        return True  # the request of the human is never lifted by a round
+    return None if gap_rows(marker) or theme_rows(marker) or cut_gaps(marker, path, attempt_id, state, set(), frozenset()) else False  # a section named and left empty is no reason of the round: see ``scope_state``
+
+
+def _brought(path: Path, read: tuple[Mapping[str, Any], str, Mapping[str, Any]], found: tuple[Path, tuple[Mapping[str, Any], str, Mapping[str, Any]]], texts: Callable[[], Mapping[str, str]]) -> bool:
+    """Whether the run *path*, that went on after the run *found*, had something *found* did not show (``fresh_rows``): then it stopped, and showed that.  The numbers of both are looked up in the
+    documents as they are now (*texts*): the documents of an earlier run cannot be read after the human wrote in them."""
+    from tools.model_records import as_recorded  # the owner of the name
+
+    state, attempt_id, marker = read
+    with as_recorded(path):
+        rows = [*gap_rows(marker), *cut_gaps(marker, path, attempt_id, state, set(), frozenset()), *theme_rows(marker)]
+    return bool(fresh_rows(rows, marker, texts(), found, moved_here=True))
+
+
+def _stopped(path: Path, read: tuple[Mapping[str, Any], str, Mapping[str, Any]], texts: Callable[[], Mapping[str, str]]) -> bool:
+    """Whether the earlier run *path* stopped — by its own record, not by a count of today's rules over its marking (``_fixed``).  A run the round of an earlier one let go on to its plan is a link of the chain (``THROUGH``):
+    the run after it is asked what the run before it was.  A run that stands on a reason of the marker and was left
+    before its plan stopped if it had a reason its own round (the earlier run it went on after, one level down) did not show (``_brought``: it stopped on the new), or else only if that round did
+    not lift it: it did not stop where that one did.  The chain is walked, not recursed, and not more than ``ROUNDS_READ`` runs deep; a longer one is no stop (the run asked about stops as usual).
+    *texts*: the documents of the run asked about, as it holds them."""
+    from tools.model_records import as_recorded  # the owner of the name
+
+    flips = 0
+    for _ in range(ROUNDS_READ):
+        with as_recorded(path):
+            fixed = _fixed(path, read)
+            found = _nearest(path, read[1], read[0]) if fixed is None or fixed == THROUGH else None
+        if fixed == THROUGH:  # it went on to its plan on the round of an earlier run, nothing was asked there: the run before it says what it says, the parity of the rounds stays
+            if found is None:
+                return False  # nothing before it carries a stop
+            path, read = found
+            continue
+        if fixed is not None:
+            return bool(fixed) if flips % 2 == 0 else not fixed
+        if found is None:
+            return flips % 2 == 0  # nothing is before it: it stands on its pause
+        if _brought(path, read, found, texts):
+            return flips % 2 == 0
+        flips += 1
+        path, read = found
+    return False
+
+
+def _began(path: Path) -> tuple[int, str] | None:
+    """When the run began, to order the runs by: the write of its manifest, which nothing rewrites after the run is made — not the last write of its journal, which a close changes."""
+    try:
+        return (path / "run-manifest.json").stat().st_mtime_ns, path.name
+    except OSError:
+        return None
+
+
+def _module_of(state: Mapping[str, Any], attempt_id: str) -> object:
+    """The module of the attempt, as the journal names it; None where there is none."""
+    return next((row.get("module") for row in state.get("attempts") or [] if row.get("attempt_id") == attempt_id), None)
+
+
+def _nearest(root: Path, attempt_id: str, state: Mapping[str, Any]) -> tuple[Path, tuple[Mapping[str, Any], str, Mapping[str, Any]]] | None:
+    """The earlier run of the project *root* goes on after, or None: of the runs that began before it, ``ROUNDS_READ`` of them from the newest, one without a finished marker is skipped, one of
+    the same bytes of the documents is the same round and passes, a run of another module is none, the first with other bytes is it.  A run that does not read raises."""
+    from tools import carry, requirement_lines  # the carry and the receipts take the journal and this module: up the layers only inside a function
+    from tools.model_records import as_recorded  # the owner of the name
+
+    mine_began = _began(root)
+    if mine_began is None:
+        raise ValueError("the start of the run is not known")
+    runs = carry.earlier_runs(project_of(root), root.parent / "-")  # every run of the project: the start orders them, not the last write of a journal
+    before = sorted(((began, path) for path in runs if (began := _began(path)) is not None and began < mine_began), reverse=True)[:ROUNDS_READ]
+    mine: dict[str, str] | None = None  # read at the first earlier run that has a marking: a project without one costs nothing
+    module = _module_of(state, attempt_id)
+    for _began_at, path in before:
+        if _request(path).get("defect"):  # a test from a description asks of its description: no round of the documents
+            continue
+        with as_recorded(path):  # its documents were edited since: the run is read as it was recorded, its receipts are not compared with the files again
+            read = _earlier(path)
+            if read is None or _module_of(read[0], read[1]) != module:  # the questions of a marking depend on the code of its module: a run of another one is no round
+                continue
+            mine = requirement_lines.document_digests(root, attempt_id, state) if mine is None else mine
+            theirs = requirement_lines.document_digests(path, read[1], read[0])
+            common = mine.keys() & theirs.keys()
+            if common and any(mine[name] != theirs[name] for name in common):
+                return path, read
+            added = mine.keys() - theirs.keys()
+            if theirs and added and theirs.keys() <= mine.keys() and all(is_answers_file(name) for name in added):  # only the file of answers came: the same round, answered
+                return path, read
+    return None
+
+
+def round_before(root: Path, attempt_id: str, state: Mapping[str, Any] | None = None, held: list[Any] | None = None, texts: Callable[[], Mapping[str, str]] | None = None) -> str | None:
+    """The run id of the earlier run of the project this one goes on after, or None: not more than one round in a row.  The earlier runs are the ones that began before this one
+    (``_nearest``); the first with other bytes of the documents decides — it stopped (``_stopped``), this run does not stop for a reason of the marker; it did not, this one stops as
+    usual.  A run that does not read ends the search (the stop stays).  *held*: where a list is given, the run found is put in it — stopped or not — for the caller that reads it further;
+    *texts*: the documents of this run as it holds them (read on demand, once, where the caller has the reading)."""
+    root = Path(root).resolve()
+    state = state if state is not None else derive_state(root)
+    try:
+        found = _nearest(root, attempt_id, state)
+        if found is not None and held is not None:
+            held.append(found)
+        return found[0].name if found is not None and _stopped(*found, texts if texts is not None else (lambda: document_texts(root, attempt_id, state))) else None
+    except (ScopeRefused, OSError, KeyError, IndexError, TypeError, ValueError):
+        return None  # a run that does not read: the stop stays
+
+
+def pending_fix() -> str:
+    return ("покажи человеку требования ниже (полный текст вопросов — questions-for-analyst.md в каталоге прогона) и спроси: "
+            "«исключить какие-то из них или продолжать как есть?» (слово в тексте требования, которое код вынес из плана, может быть словом продукта — тогда ответ "
+            '{"decision": "continue", "keep": ["SREQ-…"]} оставит его в кейсах); ответ человека принимает стадия scope: `prepare --stage scope`, затем `submit --stage scope`; '
+            "прогон без остановки — начни его с `scan --no-pause`")
+
+
+def recorded(decision: Mapping[str, Any], **flags: Any) -> dict[str, Any]:
+    """What stands as the human's decision, for him to see (``decision`` and ``excluded``)."""
+    return {**flags, "decision": decision["decision"], "excluded": decision["excluded"], **({"keep": decision["keep"]} if decision.get("keep") else {})}
+
+
+# another decision is refused, the run goes on with the one it has: nothing to close
+_DECIDED_FIX = "решение уже есть и остаётся, прогон идёт дальше: выполни next этого отказа; другое решение — только по просьбе человека: новый прогон (scan --new-run)"
+
+
+def _refuse_after_plan(root: Path, attempt_id: str) -> None:
+    """The decision is taken before the plan of the batches: the published plan carries the scope, another one is a new run."""
+    if read_decision(root, attempt_id) is None and plan_of(root, attempt_id) is not None:  # a recorded decision stands, its repeat is safe
+        raise ScopeRefused("SCOPE_DECISION_CONFLICT", f"план пачек уже опубликован без этого решения; fix: {_DECIDED_FIX}")
+
+
+def ask(root: Path, attempt_id: str, step: Mapping[str, Any], state: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """``prepare --stage scope``: the decision that stands, or the words of the stop for the human (``pause_text``, ``pause_text_all``, ``pause_items``), the draft of the questions,
+    the gaps and the two forms of the answer.  *state*: the journal as the step read it."""
+    from tools import pause_text  # the words of the stop read the documents of the run through the journal, which takes this module: up the layers only inside a function
+
+    if step["done"]:
+        return recorded(step["decision"], answered=True)
+    _refuse_after_plan(root, attempt_id)
+    state = state if state is not None else derive_state(root)
+    marker = _marker(root, state, attempt_id)
+    if not step["pending"]:  # no stop is in force: the human is asked nothing, the answer is «no stop», the plan is next; the questions go to the file where a reason holds
+        draft = write_draft(root, attempt_id, state, step["gaps"], marker, questions=True) if step["reasons"] else None
+        return {"stop": False, "pause_reasons": reason_texts(step["reasons"]), "pause_text": pause_text.no_stop(draft is not None), **({"questions_draft": str(draft)} if draft else {}),
+                **gap_summary(step["gaps"]), "answers": FORMS}
+    draft = write_draft(root, attempt_id, state, step["gaps"], marker, questions=True)  # the gaps the step has worked out: the documents are not read a second time for the draft
+    reasons = reason_texts(step["reasons"])
+    fresh = step.get("fresh")  # a round shows what is new to the human: the rows and the questions of the requirements that stand on a new reason
+    view = (pause_text.build(Path(root).resolve(), attempt_id, state, marker, reasons, step["gaps"] if fresh is None else step["fresh_gaps"], draft is not None, step.get("named_new", step["named"]),
+                             only=None if fresh is None else set(fresh)) if marker is not None else {})
+    return {"pause_reasons": reasons, **view, **({"questions_draft": str(draft)} if draft else {}), **gap_summary(step["gaps"]), "answers": FORMS}
+
+
+def take(root: Path, attempt_id: str, answer: Any, dry_run: bool) -> dict[str, Any]:
+    """``submit --stage scope``: check the words of the human and record them (``dry_run``: check only).  An exclusion in a run that did not stop is told to the human at once
+    (``for_human``), while no plan is written."""
+    _refuse_after_plan(root, attempt_id)
+    value = prepare_decision(root, attempt_id, answer)
+    if dry_run:
+        return recorded(value, dry_run=True)
+    commit_decision(root, attempt_id, value)
+    said = {} if not value["excluded"] or asked(root, attempt_id) else {
+        "for_human": UNASKED_SAID.format(ids=", ".join(row["source_requirement_id"] for row in value["excluded"]), reason=value["excluded"][0]["reason"])}
+    return recorded(value, answered=True, **said)
+
+
+def gap_summary(gaps: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """The gaps as ``status`` and ``prepare --stage scope`` list them — not more than ``LISTED``; the whole list is the draft."""
+    rows = [{key: row[key] for key in ("source_requirement_ids", "requirement", "missing", "blocks", "question")} for row in gaps[:LISTED]]
+    return {"scope_gaps": rows, **({"scope_gaps_not_listed": len(gaps) - len(rows)} if len(gaps) > len(rows) else {})}
+
+
+def pending_message(root: Path, attempt_id: str, gaps: Sequence[Mapping[str, Any]], reasons: Sequence[Mapping[str, Any]] = ()) -> str:
+    named = [f"{', '.join(row['source_requirement_ids']) or row['requirement']}: {row['missing']}" for row in gaps[:LISTED]]
+    unbound = (f" (файл {DECISION_NAME} лежит в прогоне без событий журнала — решением не считается)" if decision_file_unbound(root, attempt_id) else "")
+    more = f" (и ещё {len(gaps) - LISTED})" if len(gaps) > LISTED else ""
+    cut, theme = sum(1 for row in gaps if row.get("cut")), sum(1 for row in gaps if row.get("theme"))
+    plain = len(gaps) - cut - theme
+    said = [*([f"разметка оставила {plain} требований без наблюдаемого канала или другого пробела"] if plain else []),
+            *([f"код вынес из плана требований: {cut} (ожидаемый результат не задан)"] if cut else []),
+            *([f"разметка спросила о статусе или тексте ответа у {theme} требований"] if theme else [])]
+    why = f"остановка: {'; '.join(str(row['text']) for row in reasons)}. " if reasons else ""
+    ask = f"человек ещё не решил, исключать ли их — {'; '.join(named)}{more}" if named else "человек ещё не ответил, продолжать ли как есть или исключить требования"
+    return f"SCOPE_PENDING: {why}{' и '.join(said)}{'; ' if said else ''}{ask}{unbound}; fix: {pending_fix()}"
+
+
+def write_draft(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None, gaps: Sequence[Mapping[str, Any]] | None = None, marker: Mapping[str, Any] | None = None,
+                *, questions: bool = False) -> Path | None:
+    """The draft ``questions-for-analyst.md`` of the marker's gaps and disagreements of the code and the document (the report rewrites the file with the whole run's);
+    None while the marker has neither.  *questions*: the stop shows the questions of the marker too, the draft holds them where there is no gap (the human asked to see the marking)."""
+    from tools import pilot_state
+
+    root = Path(run_root).resolve()
+    state = state if state is not None else pilot_state.derive_state(root)
+    marker = marker if marker is not None else _marker(root, state, attempt_id)
+    if marker is None or not ((scope_state(root, attempt_id, state, marker)["gaps"] if gaps is None else gaps) or questions and unclear_of(marker)
+                              or any(parse_note(warning)["kind"] == "pair" for warning in marker.get("warnings") or [])):
+        return None
+    from tools.confined_output import atomic_write_confined_bytes_at_root
+
+    target = root / "questions-for-analyst.md"  # the way the report writes it: confined, never through a link
+    atomic_write_confined_bytes_at_root(project_of(root), root, target, draft_questions(marker, pilot_state.openspec_code_lines(root, attempt_id, state)).encode("utf-8"))
+    return target
+
+
+def prepare_decision(run_root: Path, attempt_id: str, answer: Any) -> dict[str, Any]:
+    """Every check of the human's answer (``incoming/scope.json``), nothing written — the value ``commit_decision`` publishes.  Exactly two
+    forms (``FORMS``); the form is checked before anything else."""
+    from tools import pilot_state
+
+    exclude = isinstance(answer, Mapping) and answer.get("decision") == "exclude"
+    excluded = answer.get("excluded") if exclude else None
+    keep = answer.get("keep") if isinstance(answer, Mapping) and answer.get("decision") == "continue" else None
+    if not (isinstance(answer, Mapping) and (answer == {"decision": "continue"} or exclude and set(answer) == {"decision", "excluded", "reason"}
+            and isinstance(answer["reason"], str) and isinstance(excluded, list) and bool(excluded) and all(isinstance(item, str) for item in excluded)
+            or set(answer) == {"decision", "keep"} and isinstance(keep, list) and bool(keep) and all(isinstance(item, str) for item in keep))):
+        raise ScopeRefused("SCOPE_ANSWER_INVALID", f"ответ человека не в одной из трёх форм; fix: файл ответа — {FORMS}; исправь файл и повтори submit --stage scope")
+    root = Path(run_root).resolve()
+    state = pilot_state.derive_state(root)
+    marker = _marker(root, state, attempt_id)
+    if marker is None:
+        raise ScopeRefused("SCOPE_NO_MARKER", "ответа разметки (context-marker:baseline) ещё нет: нечего исключать; "
+                           "fix: сначала разметка и слияние частей")
+    if exclude:
+        known = {str(row["source_requirement_id"]) for row in requirements_of(marker)}
+        unknown = sorted(set(excluded) - known)
+        if unknown:
+            raise ScopeRefused("SCOPE_UNKNOWN_REQUIREMENT", f"в разметке нет требований {', '.join(unknown)}; fix: SREQ-id из списка status "
+                               "или из ответа context-marker:baseline")
+        text = " ".join(answer["reason"].split())
+        if not text:
+            raise ScopeRefused("SCOPE_REASON_REQUIRED", "исключение без причины: reason — слова человека; fix: допиши reason в файле ответа и повтори")
+        if len(set(excluded)) == len(known):
+            raise ScopeRefused("SCOPE_EMPTY", "исключены все требования — кейсам нечего покрывать; fix: оставь хотя бы одно или закрой прогон")
+        text = _shown(text)  # the words leave the package (the decision, the plan, the view of the review, the report) by the one rule of the secrets, read whole before the cut
+        value: dict[str, Any] = {"schema_version": "1.0.0", "kind": "scope-decision", "decision": "exclude",
+                                 "excluded": [{"source_requirement_id": item, "reason": text[:REASON_LIMIT]} for item in sorted(set(excluded))]}
+    else:
+        if keep and (unknown := sorted(set(keep) - {row["requirement"] for row in cut_gaps(marker, root, attempt_id, state, set())})):
+            raise ScopeRefused("SCOPE_UNKNOWN_REQUIREMENT", f"код не выносил из плана требования {', '.join(unknown)} (или их нет в разметке): оставить можно только вынесенное; "
+                               "fix: SREQ-id из списка status")
+        value = {"schema_version": "1.0.0", "kind": "scope-decision", "decision": "continue", "excluded": [], **({"keep": sorted(set(keep))} if keep else {})}
+    existing = read_decision(root, attempt_id, state)
+    if existing is not None and existing != value:
+        raise ScopeRefused("SCOPE_DECISION_CONFLICT", f"решение уже записано ({existing['decision']}: "
+                           f"{', '.join(row['source_requirement_id'] for row in existing['excluded']) or 'без исключений'}); "
+                           f"fix: {_DECIDED_FIX}")
+    return value
+
+
+def commit_decision(run_root: Path, attempt_id: str, value: Mapping[str, Any]) -> dict[str, Any]:
+    """Publish a prepared decision as the run artifact ``scope-decision.json`` (file and its publication); the same value again changes nothing."""
+    from tools import pilot_state
+
+    root = Path(run_root).resolve()
+    data = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    published = pilot_state.bind_bytes(root, attempt_id, root / "artifacts" / attempt_id / DECISION_NAME, data,
+                                       digest="sha256:" + hashlib.sha256(data).hexdigest(), kind=DECISION_KIND, label="scope decision")
+    return {**value, "path": published["path"], "digest": published["digest"]}
+
+
+def out_of_scope(decision: Mapping[str, Any] | None) -> list[dict[str, str]]:
+    return [dict(row) for row in (decision or {}).get("excluded") or []]
+
+
+def scope_state_source(root: Path, state: Mapping[str, Any] | None) -> Mapping[str, Any]:
+    from tools import pilot_state
+
+    return state if state is not None else pilot_state.derive_state(root)
+
+
+def check_plan(run_root: Path, attempt_id: str, plan: Mapping[str, Any], state: Mapping[str, Any] | None = None) -> None:
+    """Publish time of the plan: the run is not left, the plan carries the answer of the human — no plan before it, no other ``out_of_scope`` than it."""
+    root = Path(run_root).resolve()
+    refuse_left(scope_state_source(root, state)["events"], attempt_id)  # before the header, the plan or the skeletons are written
+    scope = scope_state(root, attempt_id, state)
+    if scope["pending"]:
+        raise ScopePending(pending_message(root, attempt_id, scope["gaps"] if scope.get("fresh") is None else scope["fresh_gaps"], scope["reasons"]),
+                           ",".join(str(row["code"]) for row in scope["reasons"]))
+    marker = _marker(root, scope_state_source(root, state), attempt_id)
+    listed_sources = plan.get("source_requirements") if isinstance(plan, Mapping) else None
+    if marker is not None and isinstance(listed_sources, list):
+        # every requirement of the marker is in the plan or in out_of_scope with a reason — none is dropped silently
+        wanted = {str(row["source_requirement_id"]) for row in requirements_of(marker)}
+        covered = {str(row.get("source_requirement_id")) for row in listed_sources if isinstance(row, Mapping)} | {
+            str(row.get("source_requirement_id")) for row in plan.get("out_of_scope") or [] if isinstance(row, Mapping)}
+        if wanted != covered:
+            raise ScopeRefused("SCOPE_PLAN_MISMATCH", f"план теряет требования разметки без записи в out_of_scope: {sorted(wanted - covered) or 'нет'}, "
+                               f"лишние: {sorted(covered - wanted) or 'нет'}; fix: повтори `submit --stage plan` — план строит код из всех требований разметки")
+    expected = sorted(row["source_requirement_id"] for row in out_of_scope(scope["decision"]))
+    listed = [row for row in (plan.get("out_of_scope") if isinstance(plan, Mapping) else None) or [] if isinstance(row, Mapping)]
+    given = sorted(str(row.get("source_requirement_id")) for row in listed if row.get("reason") != UNCLEAR_REASON)
+    cut = {str(row.get("source_requirement_id")) for row in listed if row.get("reason") == UNCLEAR_REASON}  # the code's own: only requirements the text marks as unset
+    marked = unset_ids(requirements_of(marker), document_texts(root, attempt_id, state)) if marker is not None else cut
+    if given != expected or not cut <= marked:
+        raise ScopeRefused("SCOPE_PLAN_MISMATCH", f"план называет вне охвата {given or 'ничего'}, решение человека — {expected or 'без исключений'}; "
+                           "fix: повтори `submit --stage plan` — план строит код из записанного решения человека")
+
+
+def plan_of(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> Mapping[str, Any] | None:
+    """The published batch plan of the attempt, or None (a run before the plan was published as an input, or none yet)."""
+    from tools import pilot_state
+
+    root = Path(run_root).resolve()
+    try:
+        return pilot_state.generator_input(project_of(root), root, state if state is not None else pilot_state.derive_state(root), attempt_id, "plan")
+    except (pilot_state.ModelInputsMismatch, OSError, KeyError, ValueError, IndexError):
+        return None
+
+
+def _rows(rows: Any) -> list[tuple[str, str]]:
+    return sorted((str(row.get("source_requirement_id")), str(row.get("reason"))) for row in rows or [] if isinstance(row, Mapping))
+
+
+def published_scope(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> dict[str, Any] | None:
+    """Once the plan is published its ``out_of_scope`` is the scope of the run: the plan is bound by the journal, the file
+    ``scope-decision.json`` is not (it has no event).  None before the plan.  ``mismatch`` — the file says another thing than the
+    plan (or is no answer at all): a rewritten file never changes what the report and ``status`` say, it is named."""
+    root = Path(run_root).resolve()
+    plan = plan_of(root, attempt_id)
+    if plan is None:
+        return None
+    in_plan = [{"source_requirement_id": str(row["source_requirement_id"]), "reason": str(row["reason"])}
+               for row in plan.get("out_of_scope") or [] if isinstance(row, Mapping) and row.get("reason") != UNCLEAR_REASON]  # the human's; the code's are ``unclear_cut``
+    try:
+        decision, invalid = read_decision(root, attempt_id, state, bound_only=False), False
+    except ScopeRefused:
+        decision, invalid = None, True
+    unbound = decision_file_unbound(root, attempt_id, state)  # the file is no decision of the run without its publication — named, never believed
+    mismatch = invalid or unbound or _rows(out_of_scope(decision)) != _rows(in_plan)
+    note = None
+    if mismatch:
+        said = "не читается как решение человека" if invalid else (
+            ("лежит без событий журнала и " if unbound else "")
+            + f"называет вне охвата {', '.join(row['source_requirement_id'] for row in out_of_scope(decision)) or 'ничего'}")
+        note = (f"SCOPE_DECISION_MISMATCH: {DECISION_NAME} {said}, а опубликованный план — "
+                f"{', '.join(row['source_requirement_id'] for row in in_plan) or 'ничего'}; охват взят из плана; "
+                f"fix: {fix_for('SCOPE_DECISION_MISMATCH')}")
+    unclear_cut = [str(row["source_requirement_id"]) for row in plan.get("out_of_scope") or [] if isinstance(row, Mapping) and row.get("reason") == UNCLEAR_REASON]
+    return {"out_of_scope": in_plan, "unclear_cut": unclear_cut, "decision": decision, "invalid": invalid, "mismatch": mismatch, "note": note, "unbound": unbound}
+
+
+def marker_requirements_in_scope(marker_requirements: Any, run_root: Path, attempt_id: str) -> Any:
+    """The marker's requirements as the candidate document holds them: those the human excluded left out (see
+    ``batch_assembly.in_scope_requirements``).  Anything that is no list is returned as it is — the check that compares it fails by itself."""
+    from tools.batch_assembly import in_scope_requirements
+
+    if not isinstance(marker_requirements, list):
+        return marker_requirements
+    plan = plan_of(run_root, attempt_id)
+    return in_scope_requirements(marker_requirements, plan) if plan and plan.get("out_of_scope") else marker_requirements

@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "schemas/autotest-reviewer-repair-output.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "stage",
+    "artifacts",
+    "warnings"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "5.0.0"
+    },
+    "stage": {
+      "const": "autotest-reviewer-repair"
+    },
+    "artifacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repair_review"
+      ],
+      "properties": {
+        "repair_review": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "repair_digest",
+            "verdict",
+            "reason",
+            "group_reviews"
+          ],
+          "properties": {
+            "repair_digest": {
+              "$ref": "#/$defs/digest"
+            },
+            "verdict": {
+              "enum": [
+                "ПРИНЯТЬ",
+                "ОТКЛОНИТЬ"
+              ]
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 600
+            },
+            "group_reviews": {
+              "type": "array",
+              "maxItems": 200,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "group",
+                  "agree",
+                  "reason"
+                ],
+                "properties": {
+                  "group": {
+                    "type": "string",
+                    "pattern": "^G[0-9]{1,4}$"
+                  },
+                  "agree": {
+                    "type": "boolean"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 600
+      }
+    }
+  },
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    }
+  }
+}

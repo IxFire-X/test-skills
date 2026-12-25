@@ -1,0 +1,24 @@
+# Human request → mode
+
+- «…только ready…» — only `ready --profile cases-only`, the table to the human; do not call `scan`.
+- «тест-кейсы по изменению OpenSpec <имя>» — `cases-only`; «Код: <папка>» — `--target <папка>` (и в `ready`); названную папку не переспрашивай.
+- «…в архиве: обнови кейсы из <csv>» — `cases-only`, `--cases <csv> --docs openspec/specs --docs openspec/changes/archive/<date>-<name>` (find the folder by the name).
+- «Кейсы: <csv>, требования: <документ>», «обнови кейсы из <csv> по <документ>» — `cases-only`, `--cases <csv> --docs <документ>`.
+- «сначала покажи разметку» — `scan --pause`.
+- «эталонные кейсы — <csv>» — the cases are written by the documents, `--reference <csv>` in `scan` (and in `ready`): only the reviewer sees them.
+- «проверь мои кейсы» (выгрузка и документ) — `scan --check cases --cases <csv> --docs <путь>`, дальше по `next_command`; кейсов не пиши, `human_summary` — как есть. Просят кейсы по ходу — «Это проверка набора, кейсы в ней не пишутся. Чтобы дописать, скажите «обнови кейсы из <файл> по <документ>».» «Проверь и допиши» — после итога: «Дописать? Обычный прогон добавит кейсы требованиям, у которых нет ни одного, и перепишет те, что расходятся с документом. Пропущенные варианты внутри требований останутся на странице.»
+- «проверь документ <путь>» — `scan --check doc --docs <путь>`, дальше по `next_command`; ответы — как на паузе, в `answers_file` от `finish`. Неясно что — «Проверить сам документ или ваш набор кейсов?».
+- «проверь изменение <имя>» — `scan --check doc --docs openspec/changes/<имя>`, дальше по `next_command`; имя неясно — спроси. Модуль не спрашивай (кода проверка не читает); `ready` перед ней — с `--check doc`.
+- «проверь код, документа нет» — `references/code-check.md`: read only, no run of the package (no `doctor`, no `scan`).
+- «по документу <путь>» — `--docs <путь>`; autotests — by the line about the delivery in `SKILL.md`.
+- «запиши ответы в файл», «не хочу править документ» — the answers file of the pause (step 2 of `SKILL.md`, `answers_file`); in a later request of this document add it to `--docs`, last.
+- «Выбор кейсов xxxxxxxx-xxxx: …» (the line of the acceptance page), «снять 25 (дубль), 26» (the page's short phrase), «сними ТК-3», «верни все кейсы» — the cases of a closed run of «Только кейсы»: `references/select.md`; `--yes` only after the human's «да».
+- «веди по разделам», «собери в один файл» (кейсы разделов одного документа) — `references/sections.md`; файлы сам не склеивай.
+- «дополни набор», «допиши недостающие проверки» — an accepted, closed run of «Только кейсы»: `python -m tools.run_pipeline scan --project <abs> --complement` (add `<RUN>` only when the human names a run) — no `--docs`, `--module`, `--profile`; then `next_command` as usual. A refusal — its `human` as it is, then `fix`.
+- «Проведи ревью прогона <RUN>» — in this session you are the reviewer, not the lead: do `skills/tc-reviewer/SKILL.md` («ревью доработки» — its `rework.md`), write the answer, run nothing else.
+- «продолжай» без номера прогона — `python -m tools.run_pipeline status --project <abs>`: пакет сам находит незаконченный прогон. `ask` — вопрос человеку слово в слово; команду `after_yes` выполняй только после «да».
+- «возьми поля Zephyr из файла <X>» (also «шаблон Zephyr — <X>») — the file of an export of an empty case from Zephyr inside the project. The run is open (no `finish` yet) — do not touch `.skillsrc`: an edit of it stops the run; tell the human «подключу после закрытия прогона», go on to `finish`. The run is closed or there is none — put the path of `<X>` from the project root into the key `projection.zephyr.template` of `.skillsrc` (no other key of the file changes; there is no `.skillsrc` yet — it appears with the first run: do this after it), then run `zephyr_template_export` of the run the human names (the last one by default) as `import.md` says and name the path of `….zephyr-import.csv`; then run `report` again — the report and the page name the new file, not the one whose fields are empty. Its errors — the `hint` as it is.
+
+`--docs` of a change: `openspec/changes/<name>` only — the run takes the change only; add `openspec/specs/<area>` of each of its deltas `specs/<area>` that has a base `spec.md` when the human asks for the full regression of the area, and always with `--cases` or a plain document; no name, or several fit — ask the human.
+Run the pipeline yourself, in the main session; a subagent gets only the review in a fresh context and the parts `status` names in `ready`.
+The final answer: the outcome of the review as §4 of `SKILL.md` says it, the gaps, the full paths to the HTML, Markdown and JSON of the accepted revision, to the review report and to the run folder, and the words about the fields of Zephyr from `human_summary` as they are; the review rejected the revision or a file is missing — say it plainly; a draft — «черновик».

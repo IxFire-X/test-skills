@@ -1,0 +1,246 @@
+"""``--docs путь#Раздел`` — one section of a Markdown analytics file instead of the whole file.
+
+A section is an ATX heading (``# …`` to ``###### …``, outside code fences) and everything up to the next heading of the same or
+a higher level.  The model reads a *view* of it: the file with every line outside the section left empty, so the lines of the
+section keep the numbers they have in the source file — the provenance ``путь:строка`` and the order check
+``SOURCE_REQUIREMENT_ORDER`` depend on them.  Where the section starts below line 1, line 1 names the file and the lines.
+"""
+
+from __future__ import annotations
+
+import bisect
+import hashlib
+import json
+import re
+from pathlib import PurePosixPath
+from typing import NamedTuple, Sequence
+
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+_HEADING = re.compile(r"^ {0,3}(#{1,6})[ \t]+")  # the opening of a heading line; the title is cut by hand below: a lazy `(.*?)[ \t]*$` and a `[ \t]+#+$` are n squared on a long run of blanks
+
+
+def _title_of(rest: str) -> str:
+    """The title of a heading: *rest* (what follows the hashes and the blank after them) without trailing blanks and without a closing run of hashes
+    that a blank sets off (``Title ##``), its words separated by one space."""
+    rest = rest.rstrip(" \t")
+    bare = rest.rstrip("#")
+    if bare != rest and bare.endswith((" ", "\t")):
+        rest = bare
+    return " ".join(rest.split())
+
+
+SECTION_JOIN = " || "  # the headings of several sections of one file in the one ``section`` of an entry
+
+
+class Section(NamedTuple):
+    heading: str
+    level: int
+    first: int  # 1-based line of the heading
+    last: int   # 1-based line of the last line of the section
+
+
+class SectionMissing(ValueError):
+    code = "TASK_DOC_SECTION_MISSING"
+
+
+ANSWERS_NAME = "otvety.md"  # the file of the answers of the human beside a document: «otvety.md» or «<name>.otvety.md»
+ASSUMED = "Допущение (не ответ аналитика)"  # an answer of that file which begins so is a guess made for the human, not the word of the analyst
+
+
+def is_answers_file(path: str) -> bool:
+    """A document of --docs that is the file of answers: no list of requirements, its lines are no numbers of them, its adding is a round of questions."""
+    name = str(path).replace("\\", "/").rsplit("/", 1)[-1]
+    return name == ANSWERS_NAME or name.endswith("." + ANSWERS_NAME)
+
+
+def split_spec(raw: str) -> tuple[str, str | None]:
+    """``docs/a.md#Раздел`` → ``("docs/a.md", "Раздел")``; without ``#`` the whole file (``None``)."""
+    path, found, heading = str(raw).partition("#")
+    return (path, " ".join(heading.split()) or None) if found else (str(raw), None)
+
+
+def text_lines(text: str) -> list[str]:
+    """The lines of a document as an editor numbers them and ``<path>:<line>`` cites them: only LF ends one, the CR of CRLF goes with it.  ``str.splitlines`` ends a line at U+2028,
+    U+2029, NEL, VT, FF and a lone CR too — a break no editor shows, and every number below it would move.  A text with no LF at all (the old Mac form) ends its lines at CR.
+    The one reading of the lines of a document."""
+    lines = text.split("\n" if "\n" in text else "\r")
+    if lines[-1] == "":
+        lines.pop()
+    return [line.removesuffix("\r") for line in lines]
+
+
+def headings(text: str) -> list[tuple[int, int, str]]:
+    """``(line, level, title)`` of every ATX heading outside code fences, in file order."""
+    found: list[tuple[int, int, str]] = []
+    fence: str | None = None
+    # Notepad saves with a BOM; a heading on the first line is still a heading (the digests stay those of the bytes)
+    for number, line in enumerate(text_lines(text.removeprefix("﻿")), start=1):
+        opening = _FENCE.match(line)
+        if opening:
+            mark = opening.group(1)
+            if fence is None:
+                fence = mark
+            elif mark[0] == fence[0] and len(mark) >= len(fence):
+                fence = None
+            continue
+        if fence is not None:
+            continue
+        match = _HEADING.match(line)
+        if match:
+            title = _title_of(line[match.end():])
+            found.append((number, len(match.group(1)), title))
+    return found
+
+
+def find_section(text: str, heading: str, path: str = "") -> Section:
+    """The first heading whose title is *heading* (whitespace-normalised, case-sensitive) with the section it opens."""
+    rows = headings(text)
+    wanted = " ".join(heading.split())
+    for index, (line, level, title) in enumerate(rows):
+        if title == wanted:
+            last = len(text_lines(text))
+            for later_line, later_level, _later in rows[index + 1:]:
+                if later_level <= level:
+                    last = later_line - 1
+                    break
+            return Section(title, level, line, last)
+    if not rows:
+        raise SectionMissing(f"TASK_DOC_SECTION_MISSING: в {path or 'файле'} нет ни одного заголовка с # — разделы видны только в Markdown; "
+                             "fix: назовите документ целиком — тот же путь в --docs, без #раздела")
+    from tools.secret_rules import quoted_line_rule  # a title is shown as every line quoted from a document is: the one check of the text a person is shown
+
+    suffix = PurePosixPath(path).suffix or ".md"
+    listing = "; ".join(f"{'#' * level} {'(заголовок не показан)' if quoted_line_rule(suffix, title) else title} (строка {line})"
+                        for line, level, title in rows)
+    raise SectionMissing(f"TASK_DOC_SECTION_MISSING: в {path or 'файле'} нет заголовка «{wanted}»; заголовки файла: {listing}; "
+                         "fix: --docs путь#Заголовок — точный текст заголовка без # (регистр важен)")
+
+
+_NOT_LED_SHOWN, _HEADING_CHARS = 8, 120
+
+
+def not_led(text: str, leaves: Sequence[tuple[str | None, int, int, int]]) -> str | None:
+    """Of a document told apart by its runs alone (*leaves*: ``(heading, first line, last line, numbers)``, a number in one of them at the most): the headings beside them that no run was led
+    for — whether they hold requirements the code cannot tell.  None where nothing stands beside, or the numbers of several sections tell."""
+    from tools.case_projections import visible  # the signs a name hides; read when a document is looked at
+    from tools.secret_rules import quoted_line_rule  # as ``find_section``
+
+    numbered = sum(bool(number) for *_where, number in leaves)
+    if numbered > 1 or any(title is None for title, *_rest in leaves):
+        return None
+    level = min(find_section(text, str(title)).level for title, *_rest in leaves)
+    rows = [title for line, depth, title in headings(text) if depth == level and not any(first <= line <= last for _title, first, last, _number in leaves)]
+    shown = ", ".join(f"«{title[:_HEADING_CHARS]}»" for title in map(visible, rows[:_NOT_LED_SHOWN]) if quoted_line_rule(".md", title) is None)
+    more = f" и ещё {len(rows) - _NOT_LED_SHOWN}" if len(rows) > _NOT_LED_SHOWN else ""
+    why = "номера требований есть только в одном разделе, нужны ли остальные" if numbered else "в документе нет номеров требований, все ли разделы пройдены"
+    return f"{why}, код не знает; без прогона: {shown}{more}" if rows else None
+
+
+def left_out_parts(text: str, named: Sequence[Section]) -> tuple[tuple[int, int] | None, list[tuple[int, str, str | None]]]:
+    """What a view of the *named* sections hides: ``(the lines of the intro, (line, heading, None) of the top-level sections no named section overlaps)``, and, for a chapter a named section lies in
+    but does not take whole, ``(line, heading, the heading of the chapter)`` of each of its own subsections that none of them overlaps — the neighbour of the subsection named is the likeliest miss.  The intro is the text before the first
+    subsection (a heading of the second level or below) that no named section holds — and, where the chapters are headings of the first level (more than one), the text before the first
+    heading, since a chapter's own text is no intro.  The top level is the one of the chapters: the shallowest level of the headings, leaving out the title of the document — a lone first heading of the
+    first level — so it is the second level under a title, or the third where there is no second.  ``None`` and ``[]`` where nothing of the kind is left out."""
+    found = headings(text)
+    lines = text_lines(text.removeprefix("\ufeff"))
+
+    def held(first: int, last: int) -> bool:
+        return any(section.first <= last and first <= section.last for section in named)
+
+    firsts = sum(1 for _line, level, _title in found if level == 1)
+    chapters = firsts > 1
+    first_sub = next((line for line, level, _title in found if chapters or level >= 2), len(lines) + 1)
+    marks = {line for line, _level, _title in found}
+    intro = [number for number in range(1, min(first_sub, len(lines) + 1)) if lines[number - 1].strip() and number not in marks and not held(number, number)]
+    titled = firsts == 1 and found[0][1] == 1  # a lone first heading of the first level is the title of the document, not a chapter
+    top = min((level for _line, level, _title in (found[1:] if titled else found)), default=1)
+
+    def last_of(index: int) -> int:
+        return next((later - 1 for later, later_level, _later in found[index + 1:] if later_level <= found[index][1]), len(lines))
+
+    others: list[tuple[int, str, str | None]] = []
+    for index, (line, level, title) in enumerate(found):
+        if level != top:
+            continue
+        last = last_of(index)
+        if not held(line, last):
+            others.append((line, title, None))
+            continue
+        inside = [position for position in range(index + 1, len(found)) if found[position][0] <= last]
+        child = min((found[position][1] for position in inside), default=0)
+        others += [(found[position][0], found[position][2], title) for position in inside if found[position][1] == child and not held(found[position][0], last_of(position))]
+    return ((intro[0], intro[-1]) if intro else None), others
+
+
+def split_sections(text: str, lines: Sequence[int], cap: int, within: Sequence[Section] = ()) -> list[tuple[str | None, int]] | None:
+    """The sections a file (or the sections *within* it) is told apart by, in file order, as ``(heading, numbers)``; *lines* — the sorted 1-based lines that carry a number.
+    A section of more than *cap* numbers whose own lines above its first sub-heading carry none gives its sub-sections instead; a section without numbers below another is left out.
+    None where headings do not tell the numbers apart: one section only, or a title another heading repeats (``find_section`` would take the first)."""
+    rows = headings(text)
+
+    def count(first: int, last: int) -> int:
+        return bisect.bisect_right(lines, last) - bisect.bisect_left(lines, first)
+
+    def expand(title: str | None, line: int, level: int, last: int) -> list[tuple[str | None, int, int]]:
+        found = count(line, last)
+        below = [row for row in rows if line < row[0] <= last and row[1] > level]
+        if found <= cap or not below:
+            return [(title, found, line)]
+        top = min(row[1] for row in below)
+        tops = [row for row in below if row[1] == top]
+        if count(line, tops[0][0] - 1):
+            return [(title, found, line)]
+        ends = [row[0] - 1 for row in tops[1:]] + [last]
+        return [leaf for (child, _level, name), end in zip(tops, ends) for leaf in expand(name, child, top, end) if leaf[1]]
+
+    roots = [(item.heading, item.first, item.level, item.last) for item in within] or [(None, 0, 0, len(text_lines(text)))]
+    leaves = [leaf for root in roots for leaf in expand(*root)]
+    if (not within and len(leaves) < 2) or any(title is not None and find_section(text, title).first != line for title, _n, line in leaves):
+        return None
+    return [(title, found) for title, found, _line in leaves]
+
+
+def outside_digest(text: str, names: Sequence[str]) -> str | None:
+    """The digest of what a view of the sections *names* of a file hides — the lines outside them as they are — with the titles named beside them.  None where a
+    title named stands twice: the section read could be another."""
+    titles = sorted({" ".join(name.split()) for name in names})
+    rows = headings(text)
+    if any(sum(title == name for _line, _level, title in rows) != 1 for name in titles):
+        return None
+    inside = {number for name in titles for section in [find_section(text, name)] for number in range(section.first, section.last + 1)}
+    outside = [line for number, line in enumerate(text_lines(text), start=1) if number not in inside]
+    return "sha256:" + hashlib.sha256(json.dumps([titles, outside], ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def view(text: str, section: Section | Sequence[Section], path: str, *, note: bool = True) -> str:
+    """The file with the lines outside *section* (one, or several of one file) empty: the lines of the section keep their source numbers.  ``note`` puts
+    on the empty line 1 what the file is (for the model); without it the text is the section alone (for the code's inventory)."""
+    sections = [section] if isinstance(section, Section) else sorted(section, key=lambda item: item.first)
+    lines = text_lines(text)
+    out = [""] * len(lines)
+    for item in sections:
+        out[item.first - 1:item.last] = lines[item.first - 1:item.last]
+    if note and sections[0].first > 1:
+        names = ", ".join(f"«{item.heading}»" for item in sections)
+        out[0] = (f"<!-- {'раздел' if len(sections) == 1 else 'разделы'} {names} файла {path}, строки {', '.join(f'{item.first}–{item.last}' for item in sections)}; "
+                  "остальные строки пусты, номера строк исходные -->")
+    return "\n".join(out) + "\n"
+
+
+def resolve_spec(project, raw: str) -> tuple[str, str | None]:
+    """The path and the heading of a ``--docs`` value: a file that really has ``#`` in its name stays a whole file."""
+    from pathlib import Path
+
+    from tools.output_guard import local_path_text
+
+    candidate = Path(raw)
+    if "#" not in raw or (local_path_text(raw) and (candidate if candidate.is_absolute() else Path(project) / candidate).is_file()):
+        return str(raw), None
+    return split_spec(raw)
+
+
+def view_name(path: str, heading: str | Sequence[str]) -> str:
+    """The file name of the view of the sections of a file inside ``<run>/doc-sections/`` (one view per path and headings; one heading — as it always was)."""
+    names = [heading] if isinstance(heading, str) else list(heading)
+    return hashlib.sha256((f"{path}#" + "#".join(" ".join(name.split()) for name in names)).encode("utf-8")).hexdigest()[:16] + ".md"
