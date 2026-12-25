@@ -20,7 +20,7 @@ from typing import Any, Callable, Mapping, Sequence
 from tools.scan_rules import is_source
 from tools.stack_catalog import walk_confined
 from tools.fixes import DEAD_ATTEMPT, INGEST_AGAIN_FIX, MATERIALIZED_ASK, fix_for
-from tools.json_cli import one_closure as _one_closure
+from tools.refusal_log import one_closure as _one_closure
 from tools.names import PROFILE_LOCAL_PILOT
 from tools.names import VERDICT_ACCEPTED
 from tools.run_scan import HostStop, command_token

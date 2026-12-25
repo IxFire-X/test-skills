@@ -11,7 +11,7 @@ import pytest
 from tests.test_automation_revision_budget import automated_document, automation
 from tests.test_run_lock import _run
 from tools import api
-from tools.json_cli import record_refusal
+from tools.refusal_log import record_refusal
 from tools.model_records import ModelStageArtifactInvalid
 from tools.model_steps import check_model_stage_artifact
 from tools.run_report import refusals

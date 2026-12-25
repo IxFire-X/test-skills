@@ -966,6 +966,22 @@ pytest-xdist и execnet с контрольными суммами: с ними 
 </details>
 
 
+### `tools/refusal_log.py`
+
+**Что прогон помнит об отказах.**
+
+На каждый отказ команды, которая назвала прогон, пишется строка в `refusals.jsonl` и событие журнала: код, команда и шаг, без текста ответа и без путей. По этим событиям считается единственный повтор стадии. Отказ, который не удалось записать, остаётся прежним отказом.
+
+[Открыть файл](../tools/refusal_log.py)
+
+<details>
+<summary>Технические подробности</summary>
+
+**Основные определения в коде:** `record_refusal`, `stage_refused`, `spent_stages`, `last_answer_refusal`, `checks_refused`, `dry_run_refusals`, `one_closure`.
+
+</details>
+
+
 ### `tools/output_guard.py`
 
 **Куда пакет пишет путь, названный агентом.**

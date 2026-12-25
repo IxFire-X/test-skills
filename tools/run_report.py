@@ -816,7 +816,8 @@ def refusals(root: Path, events: Sequence[Mapping[str, Any]] | None = None) -> d
 
         events = pilot_state.derive_state(Path(root))["events"]
     confirmed = [event.get("artifact_digest") for event in events if event.get("event_type") == "COMMAND_REFUSED"]
-    from tools.json_cli import dry_run_refusals, jsonl_lines
+    from tools.json_cli import jsonl_lines
+    from tools.refusal_log import dry_run_refusals  # read when a report is made
     raw_lines, dry = jsonl_lines(Path(root) / "refusals.jsonl"), dry_run_refusals(Path(root))  # the checks of --dry-run: counted apart, by their own file
     if raw_lines is None:
         # The file is created by the first refusal, so a clean run of v0.2 has none.  What only v0.2 writes is ``step-sizes.jsonl`` (it measures

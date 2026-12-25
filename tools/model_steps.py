@@ -536,7 +536,7 @@ def _validate_review_decision(root: Path, state: Mapping[str, Any], attempt_id: 
                          for row in error.diagnostics[:8])
         raise ValueError(f"REVIEW_DECISION_INVALID: {rows}; fix: это ошибка ответа ревьюера — исправь решение и отдай его "
                          "единственным повтором стадии (--transport-attempts 2), ничего не записано") from None
-    from tools.json_cli import stage_refused  # the journal of the refusals: read here only, as the check that spends the retry
+    from tools.refusal_log import stage_refused  # the journal of the refusals: read here only, as the check that spends the retry
     from tools.revision_selection import blocking_without_case  # the selection is above this module: up the layers only inside a function
 
     report = value["artifacts"]["validation_report"]
@@ -589,7 +589,7 @@ def publish_model_stage_artifact(
         return _publish_model_stage_artifact(run_root, attempt_id, stage_instance_id, artifact, transport_attempts=transport_attempts,
                                              raw_bytes=raw_bytes, dry_run=dry_run, before_write=before_write)
     except Exception as error:
-        from tools.json_cli import spent_stages
+        from tools.refusal_log import spent_stages
 
         # the journal spends the retry: a check says it is spent when a record did, with the flag and without; an answer given with the flag is the retry
         if stage_instance_id in spent_stages(run_root, attempt_id) if dry_run else transport_attempts == 2:
@@ -601,7 +601,8 @@ def say_retry_spent(run_root: Path, attempt_id: str, stage_instance_id: str, err
     """The refusal of an answer that follows a refusal of the stage spends its one retry: its fix becomes the way out.  What refuses an answer,
     ``fixes.refused_answer`` says, as for the event of the refusal.  The first answer given with the flag (R4 of the campaign) is a first one; a
     refused check counts before an answer given with it only."""
-    from tools.json_cli import error_fields, stage_refused
+    from tools.json_cli import error_fields
+    from tools.refusal_log import stage_refused  # as in the check that spends the retry
 
     fields = error_fields(error)
     if not refused_answer(fields["code"], fields.get("fix")) or not stage_refused(run_root, stage_instance_id, attempt_id, checks=transport_attempts == 2):
@@ -616,7 +617,8 @@ def refuse_unchanged(run_root: Path, attempt_id: str, stage_instance_id: str, er
     so it spends nothing of the stage — ``ANSWER_UNCHANGED``, no event of the stage.  *error* carries the sha256 of the bytes it judged (``answer_sha256``); without one, or
     of other bytes, the refusal stands as it is."""
     # the lines of the refusals are read here only, as the check that spends the retry
-    from tools.json_cli import error_fields, last_answer_refusal
+    from tools.json_cli import error_fields
+    from tools.refusal_log import last_answer_refusal  # as in the check that spends the retry
 
     digest = getattr(error, "answer_sha256", None)
     fields = error_fields(error)
@@ -632,7 +634,7 @@ def refuse_unchanged(run_root: Path, attempt_id: str, stage_instance_id: str, er
 
 def refuse_third_answer(run_root: Path, attempt_id: str, stage_instance_id: str) -> None:
     """A stage whose retry is spent takes no further answer: refused before it is read."""
-    from tools.json_cli import spent_stages
+    from tools.refusal_log import spent_stages
 
     if stage_instance_id in spent_stages(run_root, attempt_id):
         raise ValueError(f"MODEL_STAGE_RETRY_EXHAUSTED: {stage_instance_id}: повтор стадии уже отклонён, третий ответ не принимается; "

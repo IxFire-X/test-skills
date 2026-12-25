@@ -11,9 +11,9 @@ from tests.helpers_review import open_with_canaries
 from tests.helpers_run import durable_status, shared_generator_run, stage_call, write_slot
 from tests.test_parts_at_once import _answered_requirements, _at_once, _go, _part
 from tests.test_review_requested import _generated_run
-from tools import json_cli, model_steps, pilot_state, stage_steps, step_size
+from tools import model_steps, pilot_state, refusal_log, stage_steps, step_size
 from tools.fixes import RETRY_SPENT
-from tools.json_cli import spent_stages
+from tools.refusal_log import spent_stages
 
 BAD = {"schema_version": "0"}
 OTHER = {"schema_version": "0", "batch_id": "x"}
@@ -105,7 +105,7 @@ def test_old_line_without_print_as_before(tmp_path: Path, capsys: pytest.Capture
     root, stage = run["root"], run["stages"][0]
     assert stage_call(capsys, "prepare", root, stage)[0] == 0
     write_slot(root, stage, BAD)
-    json_cli.record_refusal(root, "submit", "MODEL_STAGE_ARTIFACT_INVALID", stage, answer=True)
+    refusal_log.record_refusal(root, "submit", "MODEL_STAGE_ARTIFACT_INVALID", stage, answer=True)
     assert durable_status(root)["answer_refused"]["code"] == "MODEL_STAGE_ARTIFACT_INVALID"
     code, out = stage_call(capsys, "submit", root, stage)
     assert code == 2 and out["code"] != "ANSWER_UNCHANGED" and out["fix"].startswith(RETRY_SPENT), out
@@ -136,7 +136,7 @@ def test_a_ready_part_with_a_refused_answer_carries_the_flag(tmp_path: Path, cap
 def test_the_advice_that_is_kept_hides_what_reads_as_a_secret(tmp_path: Path) -> None:
     run = shared_generator_run(tmp_path)
     root, value = run["root"], "Qw" + "erty" + "-9137x"
-    json_cli.record_refusal(root, "submit", "MODEL_STAGE_ARTIFACT_INVALID", run["stages"][0], answer=True, fix=f"первая строка\npassword={value}")
+    refusal_log.record_refusal(root, "submit", "MODEL_STAGE_ARTIFACT_INVALID", run["stages"][0], answer=True, fix=f"первая строка\npassword={value}")
     text = (root / "refusals.jsonl").read_text(encoding="utf-8")
     assert value not in text and "первая строка" in text and "значение скрыто" in text, text
 

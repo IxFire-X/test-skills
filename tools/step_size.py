@@ -30,7 +30,8 @@ from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 from tools import stand as stand_rules
 from tools.clock import utc_now_z
 from tools.names import DEFECT_COPY
-from tools.json_cli import JsonArgumentParser, cli_error, one_closure
+from tools.json_cli import JsonArgumentParser, cli_error
+from tools.refusal_log import one_closure
 from tools.output_guard import OutputRefused, project_path, run_name
 from tools.requirement_lines import mark_place
 from tools.revision_selection import REWORK_REVIEW_STAGE, REWORK_STAGE, REWORK_VIEW

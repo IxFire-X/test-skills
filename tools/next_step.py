@@ -12,7 +12,8 @@ from typing import Any, Mapping, Sequence
 
 from tools import run_store, stages, step_size
 from tools.fixes import RETRY_SPENT, refused_answer
-from tools.json_cli import UNTOUCHED_RUN, jsonl_rows as json_rows, spent_stages
+from tools.json_cli import jsonl_rows as json_rows
+from tools.refusal_log import UNTOUCHED_RUN, spent_stages
 from tools.model_steps import read_model_request
 from tools.names import new_session
 from tools.run_journal import closure_cache, derive_state

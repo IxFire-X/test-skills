@@ -19,7 +19,7 @@ from tools import carry, model_inputs, stage_steps
 from tools.batch_assembly import with_digest
 from tools.carry import carry_choice, carry_plan, code_differences, cut_fragment, requirement_blocks, requirement_print, tied_groups
 from tools.fixes import CLOSE_RUN_FIX
-from tools.json_cli import spent_stages
+from tools.refusal_log import spent_stages
 from tools.model_inputs import ModelReuseMismatch
 from tools.orchestrate_test_case_revision import journal_assembly
 from tools.pilot_state import derive_state, publish_bound, publish_context_selection, read_attempt_receipt, read_effective_canonical

@@ -13,7 +13,8 @@ from tests.test_step_inputs import _generator_run
 from tests.helpers_run import shared_parts_run
 from tools import pilot_state
 from tools.batch_assembly import BatchAssemblyError, validate_fragment
-from tools.json_cli import error_fields, record_refusal
+from tools.json_cli import error_fields
+from tools.refusal_log import record_refusal
 
 BINDINGS = ("plan_digest", "header_digest", "context_receipt_digest", "digest")
 

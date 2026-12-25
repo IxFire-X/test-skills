@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from tests.test_review_canaries import _answer, _generated_run, _open, _select
-from tools import json_cli, pilot_state, run_pipeline
+from tools import pilot_state, refusal_log, run_pipeline
 
 AUTHORIZATION = {"request_id": "request-1", "execution_requested": False}
 
@@ -20,8 +20,8 @@ def _status(root: Path) -> dict:
 
 def test_status_names_the_last_refusal_before_an_attempt(tmp_path: Path) -> None:
     root = _run(tmp_path)
-    json_cli.record_refusal(root, "scan", "SNAPSHOT_DOCS")
-    json_cli.record_refusal(root, "scan", "SCAN_RUN_IN_PROGRESS")
+    refusal_log.record_refusal(root, "scan", "SNAPSHOT_DOCS")
+    refusal_log.record_refusal(root, "scan", "SCAN_RUN_IN_PROGRESS")
     status = _status(root)
     assert "SCAN_RUN_IN_PROGRESS (scan," in status["stop_detail"] and status["stop_human"]
 

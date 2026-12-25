@@ -9,7 +9,7 @@ import pytest
 
 from tests.test_run_lock import _run
 from tools import api, pilot_state
-from tools.json_cli import record_refusal
+from tools.refusal_log import record_refusal
 from tools.run_report import refusals
 
 

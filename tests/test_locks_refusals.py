@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from tests.test_run_lock import _HOLDER, _STATUS, _answer, _run, _spawn, _wait_for
-from tools.json_cli import record_refusal
+from tools.refusal_log import record_refusal
 
 # the look of a command at an earlier run, then it lives on (the flag ``release`` ends it)
 _LOOK = """

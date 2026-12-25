@@ -39,7 +39,7 @@ def test_a_folder_of_receipts_without_a_row_is_red(contract: dict) -> None:
 
 def test_a_row_whose_writer_is_gone_is_red(contract: dict) -> None:
     def change(rows: list) -> None:
-        next(row for row in rows if row.get("path") == "refusals.jsonl")["writer"] = "tools.json_cli:_NO_SUCH_NAME"
+        next(row for row in rows if row.get("path") == "refusals.jsonl")["writer"] = "tools.refusal_log:_NO_SUCH_NAME"
 
     assert any("does not exist" in error for error in _errors(_mutated(contract, change)))
 

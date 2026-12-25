@@ -16,7 +16,8 @@ from typing import Any, Mapping, Sequence
 from tools import call_trace, change_check, check_run, complement, execution_gate, open_runs
 from tools.fixes import COMPLEMENT_ASK, REPORT_ASK, SECTIONS_ASK, envelope_human, family_of, fix_for, named_human
 from tools.digests import digest_bytes
-from tools.json_cli import JsonArgumentParser, emit_json, one_closure
+from tools.json_cli import JsonArgumentParser, emit_json
+from tools.refusal_log import one_closure
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT, profile_named
 from tools.run_journal import check_kind, derive_state, is_checked
 from tools.run_receipts import read_attempt_receipt
@@ -82,7 +83,7 @@ _BESIDE_THE_JOURNAL = ("select", "triage")  # writes only its own files beside a
 
 def _journal_refusal(payload: Mapping[str, Any]) -> None:
     """A refusal of a command that names its run goes to ``<run>/refusals.jsonl`` (code, command, stage — nothing else)."""
-    from tools.json_cli import record_refusal
+    from tools.refusal_log import record_refusal
     from tools.output_guard import local_path_text
 
     args = _ARGS[0] if _ARGS else None

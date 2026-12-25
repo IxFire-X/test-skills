@@ -17,7 +17,8 @@ from tests.helpers_run import shared_generator_run
 from tools import pilot_state
 from tools.answer_normalizer import quote_bare_placeholders
 from tools.canonical_document import validate_canonical_document
-from tools.json_cli import error_fields, record_refusal
+from tools.json_cli import error_fields
+from tools.refusal_log import record_refusal
 
 BARE = 'Ответ.\n\nHTTP 200 OK\n\n[\n  {\n    "id": <id владельца>,\n    "lastName": "<фамилия>"\n  }\n]'
 
@@ -169,7 +170,7 @@ def test_a_value_of_the_answer_does_not_reach_the_file_of_the_dry_run(tmp_path: 
 # --- the review of the stack (f9855aae): paths of every kind, the attempt of a refusal, the place of a broken block -----------------
 
 def _scrub(text: str) -> str:
-    from tools.json_cli import _scrubbed_fix
+    from tools.refusal_log import _scrubbed_fix
 
     return _scrubbed_fix(text) or ""
 
@@ -200,7 +201,7 @@ def _line(root: Path, name: str, **row: Any) -> None:
 
 
 def test_a_refusal_of_an_earlier_attempt_does_not_make_the_first_answer_of_the_new_one_a_retry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from tools.json_cli import spent_stages, stage_refused
+    from tools.refusal_log import spent_stages, stage_refused
 
     run = _generator(tmp_path, monkeypatch)
     stage = _stage(run)
@@ -211,7 +212,7 @@ def test_a_refusal_of_an_earlier_attempt_does_not_make_the_first_answer_of_the_n
 
 
 def test_a_check_line_without_an_attempt_counts_as_an_earlier_refusal_and_spends_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from tools.json_cli import spent_stages, stage_refused
+    from tools.refusal_log import spent_stages, stage_refused
 
     run = _generator(tmp_path, monkeypatch)
     stage = _stage(run)
@@ -237,7 +238,7 @@ def test_a_broken_block_is_named_by_its_place_not_by_a_line_of_prose_before_it()
 
 def test_the_pointer_roots_hold_every_key_of_the_answers() -> None:
     """A key of an answer that is not a pointer root would have its pointer cut as a path: the roots follow the schemas the answers are checked by."""
-    from tools.json_cli import _POINTER_ROOTS
+    from tools.refusal_log import _POINTER_ROOTS
 
     keys: set[str] = set()
     for name in ("canonical-test-document", "candidate-fragment", "batch-plan", "tc-generator-output", "tc-reviewer-output", "tc-to-autotest-output"):
@@ -280,9 +281,9 @@ def test_a_row_of_pointers_and_paths_is_cut_in_a_moment_without_a_recursion() ->
 
 def test_a_line_that_cannot_be_built_never_changes_the_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.test_run_lock import _run
-    from tools import json_cli
+    from tools import refusal_log
 
-    monkeypatch.setattr(json_cli, "_scrubbed_fix", lambda *_args, **_kw: (_ for _ in ()).throw(RecursionError("deep")))
+    monkeypatch.setattr(refusal_log, "_scrubbed_fix", lambda *_args, **_kw: (_ for _ in ()).throw(RecursionError("deep")))
     root = _run(tmp_path)
     record_refusal(root, "submit", "BATCH_SEMANTIC_CONFLICT", "plan", dry_run=True, fix="x")  # no exception
     assert not (root / "dry-run-refusals.jsonl").exists()

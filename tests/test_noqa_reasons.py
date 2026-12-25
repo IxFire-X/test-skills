@@ -48,9 +48,9 @@ WITHOUT_REASON: dict[str, int] = {
     "tools/batch_assembly.py": 1,
     "tools/exec_commands.py": 2,
     "tools/existing_tests.py": 1,
-    "tools/json_cli.py": 1,
     "tools/model_inputs.py": 3,
     "tools/publish_test_case_bundle.py": 1,
+    "tools/refusal_log.py": 1,
     "tools/run_report.py": 2,
 }
 

@@ -22,7 +22,8 @@ from typing import Any, Callable, Sequence
 
 from tools import canonical_document, context_marker_parts, next_step, output_guard, run_store, stage_steps, step_size
 from tools.fixes import CHECKS_HUMAN, CHECKS_MOST, RETRY_SPENT, named_human, refused_answer
-from tools.json_cli import JsonArgumentParser, checks_refused, emit_json, error_envelope, record_refusal
+from tools.json_cli import JsonArgumentParser, emit_json, error_envelope
+from tools.refusal_log import checks_refused, record_refusal
 from tools.run_journal import closure_cache
 from tools.schema_validation import StrictJsonError, load_json_strict, loads_json_strict
 

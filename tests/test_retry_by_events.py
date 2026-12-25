@@ -9,9 +9,9 @@ from pathlib import Path
 import pytest
 
 from tests.helpers_run import shared_generator_run, stage_call, step_events, write_slot
-from tools import api, fixes, json_cli, model_steps, pilot_state, stage_steps
+from tools import api, fixes, json_cli, model_steps, pilot_state, refusal_log, stage_steps
 from tools.fixes import RETRY_SPENT
-from tools.json_cli import spent_stages, stage_refused
+from tools.refusal_log import spent_stages, stage_refused
 
 BAD = {"schema_version": "0"}
 OTHER = {"schema_version": "0", "batch_id": "x"}  # another bad answer: the very same file spends nothing (V24)
@@ -123,7 +123,7 @@ def test_every_code_of_a_refused_answer_counts_for_the_retry(code: str, tmp_path
     root.mkdir(parents=True)
     (root / "run-manifest.json").write_bytes(b"{}")
     monkeypatch.setattr(pilot_state, "append_event", lambda *_args, **kwargs: written.append(kwargs))
-    monkeypatch.setattr(json_cli, "stage_refused", lambda *_args, **_kwargs: True)  # an answer of the stage was refused before
+    monkeypatch.setattr(refusal_log, "stage_refused", lambda *_args, **_kwargs: True)  # an answer of the stage was refused before
     monkeypatch.setattr(model_steps, "_spent_fix", lambda *_args: RETRY_SPENT)
     api._record_refusal(Namespace(run_root=root, command="submit", stage=stage), {"code": code, "message": f"{code}: x", "fix": "mend it"})
     error = ValueError(f"{code}: x; fix: mend it")  # no word of a retry in it: the code alone says that an answer was refused

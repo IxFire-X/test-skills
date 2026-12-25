@@ -28,7 +28,7 @@ from tools.canonical_document import canonical_bytes
 from tools.confined_output import read_confined_bytes
 from tools.digests import json_digest
 from tools.doc_sections import headings, is_answers_file
-from tools.json_cli import stage_refused
+from tools.refusal_log import stage_refused
 from tools.requirement_lines import document_lines, mark_place, recorded_from_line, requirement_marks, run_documents, run_views, text_before_rename
 from tools.schema_validation import schema_diagnostics
 

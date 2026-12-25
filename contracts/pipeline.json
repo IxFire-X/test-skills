@@ -79,7 +79,7 @@
     {"path": "receipts/<attempt>.carried-cases.json", "event": "bound", "profiles": ["cases-only-v1"], "writer": "tools.run_receipts:_receipt_target", "kind": "carried-cases"},
     {"path": "receipts/<attempt>.imported-cases-<batch>.json", "event": "bound", "profiles": ["cases-only-v1", "local-pilot-v1"], "writer": "tools.run_receipts:_receipt_target", "kind": "imported-cases-<batch>"},
     {"path": "receipts/<attempt>.prior-capabilities-<batch>.json", "event": "bound", "profiles": ["cases-only-v1", "local-pilot-v1"], "writer": "tools.run_receipts:_receipt_target", "kind": "prior-capabilities-<batch>"},
-    {"path": "refusals.jsonl", "event": "none", "profiles": ["cases-only-v1", "local-pilot-v1"], "writer": "tools.json_cli:_REFUSALS"},
+    {"path": "refusals.jsonl", "event": "none", "profiles": ["cases-only-v1", "local-pilot-v1"], "writer": "tools.refusal_log:_REFUSALS"},
     {"path": "artifacts/<attempt>/scope-decision.json", "event": "bound", "profiles": ["cases-only-v1", "local-pilot-v1"], "writer": "tools.scope_pause:DECISION_NAME"},
     {"path": "step-sizes.jsonl", "event": "none", "profiles": ["cases-only-v1", "local-pilot-v1"], "writer": "tools.step_size:RECORD"},
     {"path": "output-sizes.jsonl", "event": "none", "profiles": ["cases-only-v1", "local-pilot-v1"], "writer": "tools.step_size:OUTPUT_SIZES"},

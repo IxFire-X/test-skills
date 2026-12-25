@@ -1,6 +1,6 @@
 """J1: the journal of a run as the tests that compare it «before / after a refusal» see it.
 
-Every refusal of a command that names its run appends one run-level ``COMMAND_REFUSED`` event (``tools.json_cli.record_refusal``), so a
+Every refusal of a command that names its run appends one run-level ``COMMAND_REFUSED`` event (``tools.refusal_log.record_refusal``), so a
 refusal that «writes nothing» no longer leaves the bytes of ``events.jsonl`` as they were.  A test of that kind compares the journal
 WITHOUT those events (``journal_minus_refusals``) and then states the one event the refusal itself added (``assert_refused_once``) —
 the check stays as strong as it was, and tests the new event besides.

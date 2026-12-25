@@ -17,7 +17,8 @@ from tools import stand as stand_rules
 from tools.command_text import abort_command
 from tools.context_marker_merge import with_requirements
 from tools.fixes import CLOSE_RUN_FIX, fix_for, WINDOW_ABANDON, WINDOW_ABORT, refused_answer, reviewer_stage, spent_abandon, spent_abort
-from tools.json_cli import error_fields, last_answer_refusal, spent_stages
+from tools.json_cli import error_fields
+from tools.refusal_log import last_answer_refusal, spent_stages
 from tools.marker_notes import unread_questions
 from tools.model_inputs import ModelReuseMismatch, context_receipts, quote_sources
 from tools.model_records import as_recorded

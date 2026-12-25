@@ -23,7 +23,7 @@ from tools.json_cli import ANSWER as _ANSWER, on  # the half every command loads
 
 COUNTED = (("inventory", "project_inventory", "_build_inventory"), ("journal_full", "run_journal", "_events_full"), ("scan_disk", "pack_registry", "scan_disk"))
 _RUN_ID = re.compile(r"[0-9a-f]{32}")
-_LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")  # a stage id as json_cli reads it: any other text of --stage is not kept
+_LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")  # a stage id as refusal_log reads it: any other text of --stage is not kept
 _COUNTS: dict[str, int] = {}
 _SCANNED: list[str] = []  # the run a scan made: it is in no argument (run_pipeline notes it)
 _JOURNALS: set[str] = set()  # the journals one command read whole: the number is kept, never the path
