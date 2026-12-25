@@ -77,6 +77,27 @@ def test_a_secret_is_only_a_variable() -> None:
     assert "{{токен API}} — секрет, в файл не попадает" in blocks and "-H 'Authorization: {{Authorization}}'" in blocks
 
 
+def _signed(source: dict, action: str = "GET /owners") -> dict:
+    return {**_get("/owners", _in(1, {"location": "header", "name": "Authorization"}, source)), "action": action, "test_data": "Тело запроса отсутствует."}
+
+
+def _legend(step: dict, shown: int = 4) -> str:
+    return request_block(step, {"STEP-1": 1}, CASE, shown).splitlines()[2].partition("{{Authorization}} — ")[2]
+
+
+def test_the_legend_says_what_goes_into_the_header_of_the_token() -> None:
+    step = _signed({"kind": "step_output", "step_id": "STEP-1", "output_id": "token"})
+    assert _legend(step) == "{{token}} вместе со словом перед ним, если проект его ждёт (например «Bearer »); значение в файл не попадает."
+    assert _legend(step, 3) == "секрет, в файл не попадает."  # a set built earlier keeps its words
+
+
+def test_a_header_the_step_itself_names_is_no_secret_of_the_legend() -> None:
+    assert _legend(_signed({"kind": "literal", "value": "Token broken"}, "GET /owners с заголовком Authorization: Token broken")) == "значение названо в шаге."
+    kept = request_block(_signed({"kind": "literal", "value": "Token Zx81qP"}), {}, CASE, 4)
+    assert "Zx81qP" not in kept and kept.endswith("{{Authorization}} — секрет, в файл не попадает.")
+    assert _legend(_signed({"kind": "literal", "value": "test"}, "GET /tests/latest")) == "секрет, в файл не попадает."  # a part of another word names nothing
+
+
 def test_a_quote_in_a_value_stays_one_argument() -> None:
     body = {"name": "x'; rm -rf ~; echo '"}
     line = request_block(_action(_arg(1, "method", "POST"), _arg(2, "path", "/owners"), _arg(3, "body", body)), {}, CASE).splitlines()[1]
@@ -149,7 +170,7 @@ def test_two_outputs_of_one_name_are_two_variables() -> None:
     step = _get("/owners/{ownerId}/pets/{petId}",
                 _in(1, {"location": "path", "name": "ownerId"}, {"kind": "step_output", "step_id": "STEP-1", "output_id": "id"}),
                 _in(2, {"location": "path", "name": "petId"}, {"kind": "step_output", "step_id": "STEP-2", "output_id": "id"}))
-    assert request_block(step, {"STEP-1": 1, "STEP-2": 2}, CASE, True) == "\n".join((
+    assert request_block(step, {"STEP-1": 1, "STEP-2": 2}, CASE, 3) == "\n".join((
         REQUEST_HEAD,
         "curl -X GET '{{BASE}}/owners/{{id}}/pets/{{id_шаг2}}'",
         "{{BASE}} — адрес стенда (переменная окружения BASE); {{id}} — id из ответа шага 1; {{id_шаг2}} — id из ответа шага 2."))
@@ -160,7 +181,7 @@ def test_two_preparations_with_one_output_name_are_two_variables() -> None:
                 _in(1, {"location": "path", "name": "ownerId"}, {"kind": "setup_output", "setup_id": "SETUP-1", "output_id": "id"}),
                 _in(2, {"location": "path", "name": "petId"}, {"kind": "setup_output", "setup_id": "SETUP-2", "output_id": "id"}))
     case = {"setup": [{"setup_id": "SETUP-1", "precondition_index": 0}, {"setup_id": "SETUP-2", "precondition_index": 1}]}
-    assert request_block(step, {}, case, True).splitlines()[1] == "curl -X GET '{{BASE}}/owners/{{id}}/pets/{{id_подготовка2}}'"
+    assert request_block(step, {}, case, 3).splitlines()[1] == "curl -X GET '{{BASE}}/owners/{{id}}/pets/{{id_подготовка2}}'"
 
 
 def test_one_output_used_twice_is_one_variable() -> None:

@@ -70,7 +70,7 @@ def _http(value: str) -> dict:
 
 
 def test_a_curl_line_keeps_the_run_label_and_encodes_the_rest() -> None:
-    line = request_block(_http("a b <метка прогона>"), {}, {"setup": []}, marks=True).splitlines()[1]
+    line = request_block(_http("a b <метка прогона>"), {}, {"setup": []}, 3).splitlines()[1]
     assert line == "curl -X GET '{{URL}}/pets/a%20b%20<метка прогона>?q=a+b+<метка прогона>'"
 
 

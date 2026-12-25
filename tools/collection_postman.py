@@ -171,7 +171,7 @@ class _Collection(RequestWriter):
     def secret_name(self, name: str) -> bool:
         return _SECRET_NAMES.search(name) is not None
 
-    def secret_header(self, name: str, source: dict[str, Any]) -> str:
+    def secret_header(self, name: str, source: dict[str, Any], value: Any) -> str:
         if source.get("kind") in ("step_output", "setup_output"):
             value = "{{" + self.response(source, "") + "}}"
             if name.casefold() != "authorization":

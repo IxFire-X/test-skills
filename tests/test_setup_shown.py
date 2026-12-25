@@ -329,11 +329,11 @@ def test_the_set_a_review_accepts_shows_the_data_and_is_compared_as_it_was_built
     session, package, review, receipt = reviewer_protocol_inputs(document, run_root, attempt_id, bundle_root=bundle)
     for written in bundle.iterdir():  # the helper leaves the set as a version before the mark wrote it
         written.unlink()
-    assert receipt.setup_shown == 3
+    assert receipt.setup_shown == 4
     orchestrate.orchestrate_revision(document, receipt, package, session, review, bundle, run_root=run_root, attempt_id=attempt_id)
     effective = pilot_state.read_effective_canonical(run_root, attempt_id)["effective_bundle_receipt"]
     data = next(bundle.glob("*.zephyr-scale.csv")).read_bytes()
-    assert effective["setup_shown"] == 3 and 'records: ""alice-7""' in data.decode("utf-8-sig")
+    assert effective["setup_shown"] == 4 and 'records: ""alice-7""' in data.decode("utf-8-sig")
     assert 'records: "alice-7"' in next(bundle.glob("*.md")).read_text(encoding="utf-8")
     assert orchestrate.published_csv_of(run_root, attempt_id, document, effective) == data
     assert orchestrate.published_csv(run_root, attempt_id, document, PROFILE) != data  # without a receipt: as a set before the mark

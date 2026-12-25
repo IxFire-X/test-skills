@@ -367,7 +367,8 @@ def _leaf_shown(value: str | None) -> str:
 
 
 NUMBERS_FOLDED = 2  # ``setup_shown`` of a set built by the rule of v0.11: the own number of a case in its data is no difference of its group
-MARKS_KEPT = 3  # and by the next rule, today's: a «<метка прогона>» in a curl line stays as written, a variant that puts nothing says «(пусто)»
+MARKS_KEPT = 3  # and by the next rule: a «<метка прогона>» in a curl line stays as written, a variant that puts nothing says «(пусто)»
+LINES_COUNTED = 4  # and by the next, today's: a list of preconditions a step may name by number is whole and numbered; the legend of a curl line says what goes into a secret header
 _OWN = "\ue002"  # that number while the group is built; a file says ``_ROW_NUMBER``
 _ROW_NUMBER = "<номер строки>"
 _OWN_NOTE = f"{_OWN} — подставьте номер из столбца „Номер строки“ своей строки: так данные кейсов не совпадут."
@@ -864,6 +865,12 @@ def _common_preconditions(shown: list[tuple[dict[str, Any], dict[str, Any] | Non
     return [item for item in cases[0]["preconditions"] if all(item in own["preconditions"] for own in cases)] if len(cases) >= 3 else []
 
 
+def _counted(shown: list[tuple[dict[str, Any], dict[str, Any] | None, list[dict[str, str]]]], extras: dict[str, Any] | None) -> bool:
+    """A step may name a precondition by its number — a setup of the set gives a value: every list is then whole, as the cell of Zephyr and the collection of Postman count it, and
+    says its numbers.  Not in a set built before ``LINES_COUNTED``."""
+    return ((extras or {}).get("setup_shown") or 0) >= LINES_COUNTED and any(case.get("setup") for case, _group, _rows in shown)
+
+
 def _variant_columns(rows: list[dict[str, str]]) -> tuple[bool, bool]:
     """A title column only when titles differ, an expected column only when some row expects more than its value."""
     return len({row["title"] for row in rows}) > 1, any(row["expected"] != "—" for row in rows)
@@ -1084,17 +1091,13 @@ def _variable(source: dict[str, Any], display_orders: dict[str, int], setups: di
     return "{{" + name + "}}"
 
 
-def _secret_header(name: str, legend: dict[str, str]) -> str:
-    legend.setdefault(name, "секрет, в файл не попадает")
-    return "{{" + name + "}}"
-
-
 class RequestWriter:
     """What the builders of a request write for each value of the machine layer — the curl line of the CSV and the collection of Postman (``collection_postman``) differ
     here alone.  This one is the curl line: every literal as it is, a variable by the name the record gives it."""
 
-    def __init__(self, display_orders: dict[str, int], setups: dict[str, int], legend: dict[str, str], marks: bool = False) -> None:
-        self.display_orders, self.setups, self.legend, self.marks = display_orders, setups, legend, marks
+    def __init__(self, display_orders: dict[str, int], setups: dict[str, int], legend: dict[str, str], marks: bool = False, said: str | None = None) -> None:
+        """*said*: the action of the step, which every file prints; None in a set built before ``LINES_COUNTED``."""
+        self.display_orders, self.setups, self.legend, self.marks, self.said = display_orders, setups, legend, marks, said
 
     def _around_marks(self, value: str, encode: Any) -> str:
         """*value* encoded for a URL; the run label stays as written where the set is built by ``MARKS_KEPT`` (the tester puts a word there)."""
@@ -1112,8 +1115,16 @@ class RequestWriter:
     def secret_name(self, name: str) -> bool:
         return _SECRET_HEADER.search(name) is not None
 
-    def secret_header(self, name: str, source: dict[str, Any]) -> str:
-        return _secret_header(name, self.legend)
+    def secret_header(self, name: str, source: dict[str, Any], value: Any) -> str:
+        """The variable of a header that may hold a secret: its line says where the value comes from, never the value."""
+        line = "секрет, в файл не попадает"
+        if self.said is not None and source["kind"] in ("step_output", "setup_output"):
+            before = " вместе со словом перед ним, если проект его ждёт (например «Bearer »)" if name.casefold() == "authorization" else ""
+            line = f"{value}{before}; значение в файл не попадает"
+        elif self.said is not None and source["kind"] == "literal" and isinstance(value, str) and value.strip() and _said(value, self.said):
+            line = "значение названо в шаге"
+        self.legend.setdefault(name, line)
+        return "{{" + name + "}}"
 
     def segment(self, value: Any) -> str:
         """A literal that fills a ``{name}`` of the path."""
@@ -1151,7 +1162,7 @@ def _http_parts(step: dict[str, Any], writer: RequestWriter) -> tuple[str, str, 
         elif target["location"] == "query":
             query.append(writer.pair(target["name"], value) if literal else urlencode([(target["name"], "")]) + value)
         elif target["location"] == "header":
-            headers.append((target["name"], writer.secret_header(target["name"], source) if writer.secret_name(target["name"]) else writer.text(value) if literal else value))
+            headers.append((target["name"], writer.secret_header(target["name"], source, value) if writer.secret_name(target["name"]) else writer.text(value) if literal else value))
         else:
             tokens = [token.replace("~1", "/").replace("~0", "~") for token in target["pointer"].split("/")[1:]]
             if not literal:  # the variable goes into the body after the dump: bare for a number, quoted for a string
@@ -1206,7 +1217,7 @@ def _action_parts(step: dict[str, Any], writer: RequestWriter) -> tuple[str, str
     if "headers" in args:
         if args["headers"]["kind"] != "literal" or not isinstance(args["headers"]["value"], dict):
             return None
-        headers = [(key, writer.secret_header(key, args["headers"]) if writer.secret_name(key) else writer.text(value)) for key, value in args["headers"]["value"].items()]
+        headers = [(key, writer.secret_header(key, args["headers"], value) if writer.secret_name(key) else writer.text(value)) for key, value in args["headers"]["value"].items()]
     if "body" in args:
         source = args["body"]
         if form or source["kind"] == "literal" and not isinstance(source["value"], (dict, list)):
@@ -1242,12 +1253,12 @@ def request_parts(step: dict[str, Any], writer: RequestWriter) -> tuple[str, str
     return method, url, headers, body, form
 
 
-def request_block(step: dict[str, Any], display_orders: dict[str, int], case: dict[str, Any], marks: bool = False) -> str | None:
+def request_block(step: dict[str, Any], display_orders: dict[str, int], case: dict[str, Any], shown: int = 0) -> str | None:
     """The approved block «Запрос curl …» of an HTTP step: the head, one curl line and the legend of its variables; None when
-    ``request_parts`` gives none."""
+    ``request_parts`` gives none.  *shown* — ``setup_shown`` of the set."""
     setups = {item["setup_id"]: item["precondition_index"] for item in case.get("setup") or []}
     legend: dict[str, str] = {}
-    parts = request_parts(step, RequestWriter(display_orders, setups, legend, marks))
+    parts = request_parts(step, RequestWriter(display_orders, setups, legend, shown >= MARKS_KEPT, step["action"] if shown >= LINES_COUNTED else None))
     if parts is None:
         return None
     method, url, headers, body, form = parts
@@ -1323,7 +1334,8 @@ def _render_html_preview_validated(document: dict[str, Any], profile: str = _PRO
     subject = metadata["subject"]
     title = f"Тест-кейсы метода {subject['method']} {subject['path']}" if subject["kind"] == "http_endpoint" else f"Тест-кейсы: {subject['name']}"
     shown = _grouped_cases(document, (extras or {}).get("labels"), (extras or {}).get("setup_shown"))
-    facts, common = _facts(shown, extras), _common_preconditions(shown)
+    counted, facts = _counted(shown, extras), _facts(shown, extras)
+    common, listed = [] if counted else _common_preconditions(shown), "ol" if counted else "ul"
     table = _overview(facts)
     rows = [
         "<!doctype html><html lang=\"ru\"><head><meta charset=\"utf-8\"><title>" + html.escape(title, quote=True) + "</title>",
@@ -1339,12 +1351,12 @@ def _render_html_preview_validated(document: dict[str, Any], profile: str = _PRO
         notes = "".join(f"<p><strong>{_html_text(label)}</strong> {_html_text(text)}</p>" for label, text in _notes(extras, case))
         rows.extend((
             f"<section><h2>ТК-{_number(extras, case_number, case, group)}. {_html_text(case['title'])}</h2><p><strong>Приоритет:</strong> {facts[case_number - 1][4]}.</p>{notes}<p><strong>Цель:</strong> {_html_text(case['objective'])}</p>"
-            + (("<h3>Предусловия</h3>" + ("<ul>" + "".join(f"<li>{_html_text(item)}</li>" for item in own) + "</ul>" if own else "<p>Не требуются.</p>")) if own or not common else ""),
+            + (("<h3>Предусловия</h3>" + (f"<{listed}>" + "".join(f"<li>{_html_text(item)}</li>" for item in own) + f"</{listed}>" if own else "<p>Не требуются.</p>")) if own or not common else ""),
             f"<table><colgroup><col style=\"width:27%\"><col style=\"width:41%\"><col style=\"width:32%\"></colgroup><thead><tr><th>Шаг</th><th>{_data_label(case['steps'])}</th><th>Ожидаемый результат</th></tr></thead><tbody>",
         ))
         display_orders = _orders(case)
         for step_number, step in enumerate(case["steps"], 1):
-            block = request_block(step, display_orders, case, ((extras or {}).get("setup_shown") or 0) >= MARKS_KEPT) if profile in _REQUEST_PROFILES and group is None else None
+            block = request_block(step, display_orders, case, (extras or {}).get("setup_shown") or 0) if profile in _REQUEST_PROFILES and group is None else None
             request = "" if block is None else f"<pre>{html.escape(block, quote=True)}</pre>"
             rows.append(f"<tr><td><strong>Шаг {step_number}</strong><br>{_html_action(step, display_orders)}</td><td>{_html_test_data(step)}{request}</td><td>{_html_expected(step)}</td></tr>")
         rows.append("</tbody></table>" + (_html_variants(group, variants) if group else "") + "</section>")
@@ -1400,7 +1412,8 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
     capabilities = {item["capability_id"]: item for item in document["operation_capabilities"]}
     how = [_how_to(case, capabilities) if by_hand else ({}, {}) for case, _group, _rows in shown]
     added = [{line: " ".join(filter(None, (own.get(line), words.get(line)))) for line in {*own, *words}} for own, (words, _steps) in zip(added, how)]
-    facts, common = _facts(shown, extras), _common_preconditions(shown) if current else []
+    counted, facts = current and _counted(shown, extras), _facts(shown, extras)
+    common = _common_preconditions(shown) if current and not counted else []
     common = [line for line in common if len({own.get(line, "") for own in added}) == 1]  # the block speaks for every case: its data too
     lines = [
         _markdown_subject(metadata["subject"], esc), "",
@@ -1431,7 +1444,7 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
         if not current and case.get("technique", "OTHER") != "OTHER":
             lines.extend([f"Техника: {technique_name(case['technique'])}", ""])
         if own or not common:
-            lines.extend(["**Предусловия:**", *("- " + esc(item) for item in own or ["Не требуются."])])
+            lines.extend(["**Предусловия:**", *((f"{number}. " if counted and own else "- ") + esc(item) for number, item in enumerate(own or ["Не требуются."], 1))])
         if profile == _PROFILE_V1:
             lines.extend(["", "**Шаги:**", "", "| № | Действие | Ожидаемый результат |", "|---|---|---|"])
         elif profile == _PROFILE_V2:
@@ -1810,7 +1823,7 @@ def _render_zephyr_csv_validated(document: dict[str, Any], profile: str = _PROFI
                 # Human scenario only: the action with its resolved URL, the authored test data
                 # and the expectation prose.  No operation, binding or assertion model.
                 expected = "\n\n".join(_expected_texts(step))
-                block = request_block(step, display_orders, case, setup_shown >= MARKS_KEPT) if profile in _REQUEST_PROFILES else None
+                block = request_block(step, display_orders, case, setup_shown) if profile in _REQUEST_PROFILES else None
                 data = step["test_data"] if block is None else step["test_data"] + "\n\n" + block
                 if step["step_id"] in doing:
                     data = data + "\n\n" + doing[step["step_id"]]
