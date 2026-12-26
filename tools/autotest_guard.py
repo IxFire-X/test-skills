@@ -77,6 +77,7 @@ REQUESTS = frozenset(("get", "post", "put", "patch", "delete", "head", "options"
 PLAIN = {"String", "int", "long", "short", "byte", "char", "boolean", "double", "float", "Integer", "Long", "Short", "Byte", "Character", "Boolean", "Double", "Float", "UUID",
          "BigDecimal", "BigInteger", "LocalDate", "LocalDateTime", "Instant", "Duration"}  # a value of these types cannot be changed by what it is passed to: reading it is harmless
 COLLECTIONS = {"Map", "HashMap", "LinkedHashMap", "TreeMap", "List", "ArrayList", "LinkedList", "Set", "HashSet", "LinkedHashSet", "TreeSet", "Deque", "ArrayDeque", "StringBuilder", "Properties"}  # the classes of java.util that hold the data of a test
+LANGUAGE = {"String", "List", "Set", "Map", "Collections", "Arrays", "Objects", "Optional", "Stream"}  # the classes of the language whose static calls make a value of what they are given
 KEYWORDS = {"return", "new", "throw", "if", "else", "for", "while", "do", "switch", "case", "try", "catch", "finally", "this", "super", "class", "static", "private", "public", "protected",
             "void", "instanceof", "yield", "true", "false", "null"}
 LIBS = ("org.junit.", "org.assertj.", "org.hamcrest.", "org.mockito.", "org.springframework.", "io.restassured.", "org.awaitility.", "org.testng.", "org.opentest4j.", "com.jayway.")
@@ -1264,6 +1265,7 @@ def _test_rules(key: str, fb: _File, fa: _File, cone: _Cone, add: Add, ret: bool
         add("П10", key, m.line, "правок в тесте слишком много")
         return
     own = fa.named
+    read = _read_by_checks(sb)
     for tag, i1, i2, j1, j2 in ops:
         if tag == "equal":
             for d, a in zip(range(i1, i2), range(j1, j2)):
@@ -1292,6 +1294,8 @@ def _test_rules(key: str, fb: _File, fa: _File, cone: _Cone, add: Add, ret: bool
                 paired.add(mate)
             elif s.chain or s.head or d > first_before:
                 add("П13", key, s.line, s.text)
+            elif _feeds(s, fb, key, read):
+                add("П12", key, s.line, s.text)
             elif not _checks_nothing(s, fb, key):
                 if (mate := next((a for a in inserted if a not in standing and not sa[a].chain and _same_calls(s, sa[a])), None)) is None:
                     add("П15", key, s.line, s.text)
@@ -1333,11 +1337,43 @@ def _type_of(f: _File, key: str, name: str) -> str | None:
     return None
 
 
+def _read_by_checks(stmts: Sequence[St]) -> set[str]:
+    """The variables the checks of a body read, and what their values are read out of: ``errors`` of ``int found = errors.size();`` or ``String.join(",", errors)`` where a check reads
+    ``found``.  What goes into a request (``send(body)``) is not among them: the test asks by it, the check does not look at it."""
+    read = set().union(*(_first(s.text) | _first(" ".join(s.chain)) for s in stmts if s.check))
+    grew = True
+    while grew:
+        grew = False
+        for s in stmts:
+            toks = s.text.split(" ")
+            if (found := _target(toks)) is None or found[0] not in read:
+                continue
+            rhs = toks[found[1] + 1:]
+            out = {x.split(".")[0] for x in rhs if "." in x and _name(x)}
+            if len(rhs) == 2 or rhs[0].split(".")[0] in LANGUAGE or rhs[0] == "new" and _last(rhs[1]) in COLLECTIONS:  # another name, or a value the language makes of it
+                out |= _first(" ".join(rhs))
+            if new := {x for x in out if x not in KEYWORDS and (not x[:1].isupper() or x.isupper())} - read:
+                read |= new
+                grew = True
+    return read
+
+
+def _feeds(s: St, f: _File, key: str, read: set[str]) -> bool:
+    """The statement changes what a check reads (*read*): it sets it, calls a method on it, or hands a collection on to be filled."""
+    toks = s.text.split(" ")
+    if set(_assigned(toks)) & read:
+        return True
+    at = _match(toks, 1, "(", ")") + 1 if toks[0] == "if" and toks[1:2] == ["("] else 0  # ``if (r.status() != 200) errors.add("bad");``
+    if at < len(toks) and "." in toks[at] and toks[at].removeprefix("this.").split(".")[0] in read:
+        return True
+    return any(_type_of(f, key, name) in COLLECTIONS for name in _first(s.text) & read)
+
+
 def _checks_nothing(s: St, f: _File, key: str) -> bool:
     """It is seen in the file that the statement checks nothing: it sets a variable, calls nothing, is a chain of methods of the file with no check in them and of calls that send a
     request, or calls a method of an object whose class is seen: one of this file, the method with no check in it, or a collection of the language."""
     toks = s.text.split(" ")
-    if "=" in toks or "(" not in toks:
+    if _assigned(toks) or "(" not in toks:
         return True
     chain = _chain(toks)
     if chain is None:

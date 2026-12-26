@@ -61,6 +61,29 @@ def test_a_step_on_an_object_whose_class_is_seen_to_check_nothing_may_go(declare
     assert _rules(_file(before, HOLDER), _file(before.replace(f"        {step}\n", ""), HOLDER)) == set()
 
 
+FILLED = {
+    "a list": ("List<String> errors = new ArrayList<>();", "errors.addAll(validate(r));", "assertTrue(errors.isEmpty());"),
+    "a word of the answer": ("List<String> errors = new ArrayList<>();", "errors.add(r.body());", "assertTrue(errors.isEmpty());"),
+    "under a condition": ("List<String> errors = new ArrayList<>();", 'if (r.status() != 200) errors.add("bad");', "assertTrue(errors.isEmpty());"),
+    "through a method of the file": ("List<String> errors = new ArrayList<>();", "collect(errors, r);", "assertTrue(errors.isEmpty());"),
+    "read by its size": ("List<String> errors = new ArrayList<>();", 'errors.add("bad");', "int found = errors.size();\n        assertEquals(0, found);"),
+    "read as one text": ("var errors = new ArrayList<String>();", 'errors.add("bad");', 'String said = String.join(",", errors);\n        assertEquals("", said);'),
+    "a flag": ("boolean failed = false;", "if (r.status() != 200) failed = true;", "assertFalse(failed);"),
+}
+
+
+@pytest.mark.parametrize(("declared", "step", "check"), FILLED.values(), ids=FILLED)
+def test_a_step_that_fills_what_a_check_reads_may_not_go(declared: str, step: str, check: str) -> None:
+    members = "    private void collect(List<String> into, Resp r) {\n        into.add(r.body());\n    }\n"
+    before = f"        {declared}\n{SEND}        {step}\n        {check}\n"
+    assert _rules(_file(before, members), _file(before.replace(f"        {step}\n", ""), members))
+
+
+def test_the_data_of_a_request_no_check_reads_is_still_mended() -> None:
+    before = '        Map<String, Object> body = new LinkedHashMap<>();\n        body.put("city", "x");\n        Resp r = send(body);\n' + CHECK
+    assert _rules(_file(before), _file(before.replace('        body.put("city", "x");\n', ""))) == set()
+
+
 @pytest.mark.parametrize(("declared", "step"), [("Cleanup cleanup = new Cleanup();", "cleanup.status(other, 200);"), ("Remote cleanup = remote();", 'cleanup.track("x");')])
 def test_a_step_on_an_object_that_checks_or_is_not_seen_may_not_go(declared: str, step: str) -> None:
     before = f"        {declared}\n        {step}\n{SEND}{CHECK}"
