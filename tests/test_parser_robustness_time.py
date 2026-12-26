@@ -770,6 +770,22 @@ def run():
 """, 1.5)
 
 
+def test_the_words_that_are_never_a_value_are_linear_on_one_long_line() -> None:  # covers: _WORD, _RUSSIAN_WORD, _JAVA_ERROR (400 KB with no line break: many keys on it, or a long tail behind one)
+    _time(r"""
+from pathlib import Path
+from tools.execution_journal import _token_like
+from tools.secret_rules import _plain_tail, secret_rule
+n = 400_000
+lines = [b"password: required " * (n // 19), b"password: required, " + "слово ".encode() * (n // 11), b"password: required" + b")" * n, b"token: access_token | " * (n // 22), b"password: required" + b" " * n]
+def run():
+    for line in lines:
+        secret_rule(Path("docs/a.md"), line, "docs/a.md")
+    _plain_tail("а-" * (n // 2), 0)
+    for word in ("a." * (n // 2) + "Exception", "a" * n + "Exception", "a.A" + "a" * n + "1Error"):
+        _token_like(word)
+""", 1.5)
+
+
 def test_the_numbering_of_the_lines_is_linear_on_one_long_line() -> None:  # covers: secret_lines, header_lines (v0.11, В20: the places of every finding, each counted to its line once)
     _time(r"""
 from pathlib import Path

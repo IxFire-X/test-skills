@@ -107,6 +107,18 @@ _VALUE_END = r"""(?=$|[\s|,;\]*`'"\x01}]|[.)](?!\w))"""  # what may stand right 
 _FIELD_TYPE = re.compile(
     r"(?i)(?:n?varchar2?|n?char(?:acter)?|n?text|string|number|numeric|decimal|int(?:eger)?|bigint|smallint|tinyint|float|double|real|binary|varbinary"
     r"|raw|bit|timestamp|datetime2?|time|blob|n?clob|uuid|guid|строка|число|целое|дробное|текст|символы)\(\d{1,5}(?:,[ \t]?\d{1,5})?\)" + _VALUE_END)
+# a word that is never a value, in a document of prose alone: the closed list — whether a field must be given, and the types of a field in letters alone (the short ones
+# are no finding: a value has 8 signs), and the names of the fields of an answer of OAuth.  The words in small letters, capitals or with a first capital, the names as they are; not in quotes, to a
+# blank, the end or the signs of a sentence or of Markdown before one.  What stands behind it on the line must be such words, words of Russian letters or a Russian phrase (``_plain_tail``):
+# «password: required, <a password>» keeps the document out.
+_WORD_SUFFIXES = frozenset({".md", ".txt", ".adoc", ".rst"})
+_WORDS = ("required", "optional", "mandatory", "undefined", "nullable", "character", "timestamp", "datetime", "smallint", "varbinary")
+_FIELD_NAMES = ("access_token", "refresh_token", "id_token", "token_type", "expires_in")
+_CLOSED_WORDS = frozenset(form for word in _WORDS for form in (word, word.capitalize(), word.upper())) | frozenset(_FIELD_NAMES)
+_WORD = re.compile(r"""(?<!['"\x01])(?:""" + "|".join(sorted(_CLOSED_WORDS)) + r""")(?=[.,;)\]}|`*'"\x01]*+(?:\s|$))""")
+_TAIL_SIGNS = " .,;:!?()[]{}|*_`'\"\x01«»…%/\\–—-"  # what stands around a word of a sentence, of a table or of Markdown
+_RUSSIAN_WORD = re.compile(r"[А-Яа-яЁё]+(?:-[А-Яа-яЁё]+)*")
+_TAIL_LIMIT = 400  # signs of a line read behind the word: a longer one keeps the document out (and the time of a line of many keys is bounded)
 _SEGMENT = r"(?:v\d{1,3}|[a-z]++(?:[A-Z][a-z]++)*+(?:[-_.][a-z]++)*+|\{[A-Za-z_]++\}|:[A-Za-z_]++)"  # «v1» first: the group of the route gives nothing back
 _ROUTE = re.compile(r"/" + _SEGMENT + r"(?:/" + _SEGMENT + r")++/?" + _VALUE_END)
 _PHRASE_WORD = re.compile(r"""[«"'(]*+(?:[А-Яа-яЁё]++(?:-[А-Яа-яЁё]++)*+|[A-Za-z]{1,5}+|\d{1,4}+)?+[.,!?:;)»"'…%—–-]*+""")  # Latin words and numbers stay short
@@ -129,9 +141,22 @@ def _russian_phrase(value: str) -> bool:
     return len(words) > 1 and sum(1 for word in words if _CYRILLIC_WORD.search(word)) >= 2 and all(_PHRASE_WORD.fullmatch(word) for word in words)
 
 
+def _plain_tail(text: str, at: int) -> bool:
+    """Whether the rest of the line from ``at`` holds nothing that may be a value: the closed words, words of Russian letters alone, or a phrase the rule of Russian phrases passes."""
+    tail = text[at:at + _TAIL_LIMIT + 1].split("\n", 1)[0]
+    if len(tail) > _TAIL_LIMIT:
+        return False
+    try:
+        tail = tail.encode("latin-1").decode("utf-8")  # the signature reads the bytes as latin-1; a text that is no such reading stays as it is
+    except UnicodeError:
+        pass
+    words = [word for part in tail.replace("|", " ").split() if (word := part.strip(_TAIL_SIGNS)) and word not in _CLOSED_WORDS]
+    return all(_RUSSIAN_WORD.fullmatch(word) for word in words) or _russian_phrase(" ".join(words))
+
+
 def _loosened_at(text: str, start: int, loose: frozenset[str]) -> bool:
-    """Is the value of a document that begins at ``start`` a field type or a route, to its end."""
-    return bool("type" in loose and _FIELD_TYPE.match(text, start) or "route" in loose and _ROUTE.match(text, start))
+    """Is the value of a document that begins at ``start`` a field type, a route or a word that is never a value, to its end."""
+    return bool("type" in loose and _FIELD_TYPE.match(text, start) or "route" in loose and _ROUTE.match(text, start) or "word" in loose and (word := _WORD.match(text, start)) and _plain_tail(text, word.end()))
 
 
 def _loosened_value(raw: bytes, loose: frozenset[str]) -> bool:
@@ -479,7 +504,8 @@ def shown_word(text: object, place: str) -> str:
     return word if quoted_line_rule("", word) is None else f"<{place}: значение скрыто>"
 
 
-def secret_rule(path: Path, contents: bytes, project_path: str | None = None) -> tuple[str, str] | None:
+def secret_rule(path: Path, contents: bytes, project_path: str | None = None, *, words: bool = True) -> tuple[str, str] | None:
+    """``(rule, label)`` of the secret of a file, or None.  ``words`` False: as the package before 1.0 read a document, where «password: required» was a secret."""
     name = path.name.casefold()
     if project_path is not None and not is_source(path.name) and any(
             part.casefold() in SECRET_DIRS for part in project_path.split("/")[:-1]):
@@ -492,7 +518,8 @@ def secret_rule(path: Path, contents: bytes, project_path: str | None = None) ->
     # Secret directories are left out by place (scan_rules.directory_reason); inside src/ only their non-source files (above).
     if not is_source(path.name) and _SECRET_NAME.search(path.stem):
         return "secret-filename-v1", "credential-material"
-    rule_id = _content_rule(path, contents, **_reading(path, contents))
+    reading = _reading(path, contents)
+    rule_id = _content_rule(path, contents, **(reading if words else {**reading, "loose": reading["loose"] - {"word"}}))
     return None if rule_id is None else (rule_id, "token-signature")
 
 
@@ -503,6 +530,7 @@ def _reading(path: Path, contents: bytes) -> dict[str, Any]:
     place = "code" if source or suffix == ".gradle" else "settings" if suffix in _HEADER_SETTINGS and not spec else None
     loose = (_LOOSE_CODE if place == "code" else _LOOSE_SETTINGS if place == "settings"
              else _LOOSE_DOCUMENT if suffix in _DOCUMENT_SUFFIXES or spec else frozenset())
+    loose |= {"word"} if suffix in _WORD_SUFFIXES else frozenset()
     return {"source": source, "settings": suffix in _SETTINGS_SUFFIXES and not spec, "spec": spec, "place": place, "loose": loose}
 
 

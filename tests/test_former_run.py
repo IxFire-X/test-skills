@@ -85,6 +85,41 @@ def test_a_former_run_with_autotests_says_the_package_was_updated(tmp_path: Path
     assert "изменились после scan" not in said and "верните" not in said and "ваши файлы ни при чём" in closed["human"]
 
 
+def _no_word(former: pytest.MonkeyPatch) -> None:
+    former.setattr(secret_rules, "_WORD_SUFFIXES", frozenset())
+
+
+def _former_run_beside_a_word(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
+    """A run with autotests whose scan left ``docs/login.md`` out for the words «password: required»."""
+    written = helpers_mode_b.module_python
+
+    def with_file(project: Path) -> None:
+        written(project)
+        _write(project, "docs/login.md", "password: required\n")
+
+    with monkeypatch.context() as former:
+        former.setattr(helpers_mode_b, "module_python", with_file)
+        _former(former, _no_word)
+        project, run_root, _attempt = helpers_mode_b.prepared_project(tmp_path)
+    return project, run_root
+
+
+def test_a_former_run_with_autotests_goes_on_beside_a_document_it_left_out_for_a_word(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                                     capsys: pytest.CaptureFixture[str]) -> None:
+    project, run_root = _former_run_beside_a_word(tmp_path, monkeypatch)
+    status = _answer(capsys, lambda: run_pipeline.cmd_status(SimpleNamespace(project=str(project), run=run_root.name)))
+    made = _answer(capsys, lambda: cmd_materialize(flow_args(project, run_root)))
+    assert status["state"] != "drift" and "drift" not in status, status
+    assert made["status"] == "ok", made
+
+
+def test_a_document_a_former_run_left_out_and_a_hand_made_plain_is_a_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    project, run_root = _former_run_beside_a_word(tmp_path, monkeypatch)
+    _write(project, "docs/login.md", "No word of it.\n")
+    status = _answer(capsys, lambda: run_pipeline.cmd_status(SimpleNamespace(project=str(project), run=run_root.name)))
+    assert status["state"] == "drift" and "docs/login.md" in status["drift"]["changed"]
+
+
 def test_a_former_run_with_a_file_changed_by_hand_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     project, run_root = _former_run(tmp_path, monkeypatch)
     (project / "src" / "sample.py").write_text("changed = 1\n", encoding="utf-8")

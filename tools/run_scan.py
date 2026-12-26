@@ -29,7 +29,7 @@ from tools.names import PROFILE_LOCAL_PILOT, shown
 from tools.open_runs import left_mark as _left_mark
 from tools.named_docs import ROOT, confined as _confined, local_input as _local_input, scan_skill_pack_root as _scan_skill_pack_root, task_doc_cause, task_doc_fix
 from tools.scan_rules import CONTENT_RULES, is_source
-from tools.secret_rules import header_lines, secret_lines, shown_word
+from tools.secret_rules import header_lines, secret_lines, secret_rule, shown_word
 from tools.stages import RULES_UPDATED, stops_on_drift
 from tools.step_limits import scan_context_budget as _scan_context_budget
 from tools.run_store import CLOSURE_CACHE, earlier_run_note, read_run, relative_to_project, run_roots, scan_command as _scan_command
@@ -732,6 +732,8 @@ def _baseline_check(project: Path, root: Path, attempt: Mapping[str, Any], modul
         generated_paths |= left - {row.get("project_path") for row in frozen_inventory(project, root, str(baseline["inventory_digest"]))["files"]}
     current["files"] = [row for row in current["files"] if row.get("project_path") not in generated_paths]
     current["exclusions"] = [row for row in current["exclusions"] if row.get("project_path") not in generated_paths]  # the same set: a test of the package with a password is not a new secret input
+    if baseline.get("scanner_digest") != scanner_digest():
+        _leave_out_the_words(project, root, baseline, current)
     body = {key: value for key, value in current.items() if key != "digest"}
     current["digest"] = json_digest(body)
     if request is not None:
@@ -768,14 +770,30 @@ def _baseline_check(project: Path, root: Path, attempt: Mapping[str, Any], modul
     return {**result, "status": "DECLARED_INPUT_DRIFT", "changed": [vanished, *(result.get("changed") or [])]}
 
 
+def _frozen_exclusions(project: Path, run_root: Path, baseline: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """What ``scan`` of this baseline left out of the inventory, from its receipt."""
+    return read_inventory_receipt(project, run_root, run_root / "inventories" / (str(baseline["inventory_digest"]).removeprefix("sha256:") + ".json"))["exclusions"]
+
+
+def _leave_out_the_words(project: Path, run_root: Path, baseline: Mapping[str, Any], current: dict[str, Any]) -> None:
+    """A run another version of the package froze keeps its list of files left out: a document its ``scan`` left out for «password: required», and the rule of that version still would, stays out of *current*."""
+    new = {str(row["project_path"]) for row in current["files"]} - {str(row["project_path"]) for row in baseline["inputs"]}
+    if not new:
+        return
+    left = {str(row["project_path"]): row for row in _frozen_exclusions(project, run_root, baseline) if row.get("scanner_rule_id") == "token-assignment-v1"}
+    kept = {path for path in left.keys() & new
+            if (file := plain_file(project.resolve(), path)) is not None and secret_rule(file, file.read_bytes(), path, words=False)}
+    current["files"] = [row for row in current["files"] if row["project_path"] not in kept]
+    current["exclusions"] = sorted([*current["exclusions"], *(left[path] for path in kept)], key=lambda row: (row["project_path"], row["reason_code"], row["scanner_rule_id"]))
+
+
 def _of_the_rules(project: Path, run_root: Path, baseline: Mapping[str, Any], current: Mapping[str, Any], result: Mapping[str, Any]) -> Mapping[str, Any]:
     """``result`` with ``rules_changed`` where the drift is of another version of the package: another scanner froze the baseline, and no file that differs
     was changed by a hand — each is as ``scan`` froze it, or one the rules of this version take and ``scan`` left out for a secret in its content."""
     if result.get("status") == "UNCHANGED" or not result.get("changed") or baseline.get("scanner_digest") == scanner_digest():
         return result
     frozen = {str(row["project_path"]): row["content_digest"] for key in ("inputs", "secret_inputs", "binary_inputs") for row in baseline.get(key) or []}
-    receipt = read_inventory_receipt(project, run_root, run_root / "inventories" / (str(baseline["inventory_digest"]).removeprefix("sha256:") + ".json"))
-    left = {str(row["project_path"]) for row in receipt["exclusions"] if str(row.get("scanner_rule_id")) in CONTENT_RULES}
+    left = {str(row["project_path"]) for row in _frozen_exclusions(project, run_root, baseline) if str(row.get("scanner_rule_id")) in CONTENT_RULES}
     taken = {str(row["project_path"]) for row in current["files"]} & left
     root = project.resolve()
     for path in map(str, result["changed"]):

@@ -76,3 +76,57 @@ def test_the_loosened_forms_reach_neither_a_csv_nor_a_text_for_outside(text: str
 
 def test_a_route_of_a_line_of_settings_is_still_hidden_when_shown() -> None:
     assert quoted_line_rule(".yml", 'password: "{{ vault_db_password }}"') and quoted_line_rule(".java", 'String token = "/api/v1/token";')
+
+
+WORDS = ("required", "optional", "mandatory", "undefined", "nullable", "character", "timestamp", "datetime", "smallint", "varbinary")  # the whole list: a word more is a decision
+
+
+@pytest.mark.parametrize("name", ["docs/t.md", "docs/t.txt", "docs/t.adoc", "docs/t.rst"])
+@pytest.mark.parametrize("word", WORDS)
+def test_a_word_that_is_never_a_value_is_no_secret_in_a_document(word: str, name: str) -> None:
+    for said in (word, word.capitalize(), word.upper()):
+        assert _rule(name, f"password: {said}\nThe end.\n") is None
+
+
+@pytest.mark.parametrize("text", [
+    "token: required", "| password: required |", "`password: required`", "**password: required**", "password: required.\n", "(password: required)", "- `password`: required", "pwd: required",
+    "пароль: required; optional", 'say "password: required"', "password: required, optional", "password: required (обязательное поле)", "password: required | пароль пользователя |",
+    "password: required, пароль для входа, до 64 знаков", "password: required\r\nlogin: optional\r\n",
+    "/auth/token → access_token и refresh_token в ответе.", "Поле token: refresh_token.", "token: access_token", "token: id_token, token_type, expires_in"])
+def test_the_word_with_words_of_a_text_behind_it_is_no_secret(text: str) -> None:
+    assert _rule("docs/t.md", text) is None
+
+
+VALUE = "Qw3rty" + "Zx9!"  # invented
+
+
+@pytest.mark.parametrize("name, text", [
+    *(("docs/t.md", f"password: {value}") for value in (
+        "required1", "Requ1red!", "required!", "requiredpass", "required_1", "required-Qw3rty", "required.Qw3rty", "required/Qw3rty", "required=Qw3rty", "required,Qw3rty", "required;Qw3rty",
+        "required)Qw3rty", "required.)Qw3rty", "required`Qw3rty", "required*Qw3rty", "required|Qw3rty", "required:Qw3rty", "rEquired", "1required", "'required'", '"required"', "sunshine", "requisite",
+        f"required, {VALUE}", f"required ({VALUE})", f"required / {VALUE}", f"required {VALUE}", f"required | {VALUE} |", f"required — {VALUE}", f"required, например {VALUE}", f"required, пароль для входа {VALUE}",
+        f"required.\t{VALUE}", "required, sunshine", "required, up to 64", "required, admin", "required, 1234", "required (secretpass)", f"required, optional, {VALUE}", f"required `{VALUE}`",
+        "required" + " " * 500 + VALUE, "required, обязательно sunshine",
+        "super_secret_pass", "correct_horse_battery", "min_length=8", "access_token1", "Access_token", "my_access_token", f"access_token {VALUE}", "string_value")),
+    ("docs/t.md", "token: my_admin_token"),
+    ("docs/t.md", "/auth/token → my_admin_token"),
+    ("docs/t.md", f"/auth/token → access_token {VALUE}"),
+    ("docs/t.md", f"password: required\npassword: {VALUE}"),
+    ("docs/t.md", f"пароль: required, {VALUE}"),
+    ("docs/t.markdown", "password: required"),
+    ("docs/t.bru", "password: required"),
+    ("docs/t.html", "password: required"),
+    ("docs/t.csv", "password: required"),
+    ("docs/t.md.csv", "token: access_token"),
+    ("app.properties", "password=required"),
+    ("app.yml", "password: required\n"),
+    ("app.json", '{"password": "required"}'),
+    ("src/a.py", 'password = "required"'),
+    ("README", "password: required"),
+])
+def test_a_value_like_the_word_or_behind_it_and_a_file_that_is_no_document_stay_a_secret(name: str, text: str) -> None:
+    assert _rule(name, text) is not None
+
+
+def test_the_word_reaches_neither_a_csv_nor_a_text_for_outside() -> None:
+    assert assigned_spans("password: required") and quoted_line_rule(".md", "password: required") is not None
