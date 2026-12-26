@@ -94,6 +94,38 @@ def test_a_contradiction_asked_from_both_sides_is_one_item(tmp_path: Path, monke
     assert [row["label"] for row in _items(page)["Противоречия"]] == ["R-3 (строка 5) и R-4 (строка 6)"] and "противоречий 1" in said, (said, page)
 
 
+@pytest.mark.parametrize("one, two", [("противоречит SREQ-0004 в числе заказов — 5 или 10?", "противоречит SREQ-0004 в сроке хранения — год или месяц?"),
+                                      ("противоречит пункту 4 — какое число верно?", "противоречит приложению А — какой срок верен?")], ids=["the same pair", "no number of ours"])
+def test_two_contradictions_of_one_requirement_are_two(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], one: str, two: str) -> None:
+    said, page = _finished(_marked(tmp_path, monkeypatch, capsys, warnings=tuple(f"SREQ-0003 вопрос (docs/spec.md:5) — {text}" for text in (one, two))), capsys)
+    assert len(_items(page)["Противоречия"]) == 2 and "противоречий 2" in said, (said, page)
+
+
+def test_a_contradiction_asked_from_both_sides_keeps_the_words_of_both(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    back = "SREQ-0004 вопрос (docs/spec.md:6) — противоречит SREQ-0003 — сколько заказов на странице?"
+    _said, page = _finished(_marked(tmp_path, monkeypatch, capsys, warnings=(CONTRADICTION, back)), capsys)
+    [row] = _items(page)["Противоречия"]
+    assert "какое число верно?" in row["text"] and "сколько заказов на странице?" in row["text"], row
+
+
+def test_a_gap_beside_a_question_of_the_same_requirement_is_shown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    gap = "SREQ-0002 ошибка (docs/spec.md:4) — нет текста отказа — проверка отказа — какой текст показать?"
+    said, page = _finished(_marked(tmp_path, monkeypatch, capsys, warnings=(QUESTION, gap)), capsys)
+    assert any("какой текст показать?" in row["text"] for row in _items(page)["Нечем проверить"]) and "других вопросов 1" in said, (said, page)
+
+
+def test_a_gap_of_an_unclear_requirement_stands_in_place_of_the_common_question(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    gap = "SREQ-0005 скидка (docs/spec.md:7) — нет размера скидки — проверка суммы — какая скидка?"
+    _said, page = _finished(_marked(tmp_path, monkeypatch, capsys, warnings=(gap,)), capsys)
+    assert ["какая скидка?" in row["text"] for row in _items(page)["Нечем проверить"]] == [True], page
+
+
+def test_a_note_of_no_known_form_is_shown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    said, page = _finished(_marked(tmp_path, monkeypatch, capsys, warnings=("SREQ-0001 заметка — пустой заказ описан дважды — проверьте документ", "SREQ-0002 архив — не сказано о сроке — что делать с архивом?")), capsys)
+    groups = _items(page)
+    assert "описан дважды" in groups["Прочие пометки модели"][0]["text"] and "архивом?" in groups["Остальные вопросы"][0]["text"] and "Прочих пометок модели, не вопросов: 1" in said, (said, page)
+
+
 def test_a_mark_of_the_document_is_told_from_a_mark_of_the_marking(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     _said, page = _finished(_marked(tmp_path, monkeypatch, capsys, warnings=(), added={4: " (требует уточнения)"}), capsys)
     said = {row["label"].split()[0]: row["said"] for row in _items(page)["Нечем проверить"]}

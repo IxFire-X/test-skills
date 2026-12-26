@@ -621,11 +621,11 @@ def _shown(text: Any) -> str:
     return shown_words(text)
 
 
-def gap_rows(marker: Mapping[str, Any]) -> list[dict[str, Any]]:
+def gap_rows(marker: Mapping[str, Any], every: bool = False) -> list[dict[str, Any]]:
     """The four-field gap warnings of the marker that stop the run, each with the source requirements it names.  A gap that names only the
-    requirements the document marks unclear (or the marker asked about) is a question, no pause (``unclear_of``)."""
+    requirements the document marks unclear (or the marker asked about) is a question, no pause (``unclear_of``); *every*: that one too (a check of a document stops nothing)."""
     requirements = requirements_of(marker)
-    marked = {row["source_requirement_id"] for row in unclear_of(marker)}
+    marked = set() if every else {row["source_requirement_id"] for row in unclear_of(marker)}
     rows = []
     for warning in marker.get("warnings") or []:
         note = parse_note(warning)

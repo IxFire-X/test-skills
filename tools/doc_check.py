@@ -19,6 +19,7 @@ CONTRADICTIONS, STALE_CASES = "Противоречия", "Устареют ке
 NOTHING = "Вопросов не нашлось. Это не значит, что документ без дыр: проверка видит только то, что можно заметить по тексту."
 NOT_TAKEN = "В разметке {}: проверьте, что эти пункты документа не пропущены."
 OTHERWISE = "Код делает не так, как в документе"
+REMARKS, REMARKS_SAID = "Прочие пометки модели", "Прочих пометок модели, не вопросов: {} — внизу страницы."
 CONTRADICTS = "противоречит"  # the words the marker begins the question of a contradiction with (its SKILL.md)
 ASKED = "Какое поведение требуется?"
 _IDS = re.compile(r"SREQ-[A-Za-z0-9-]+")
@@ -56,13 +57,25 @@ def view(marker: Mapping[str, Any], documents: Mapping[str, bytes | None], views
     notes = marker_notes(marker.get("warnings") or [], set(by_id))
     questions = [note for note in notes if note["kind"] == "question"]
     against = [note for note in questions if note["topic"].casefold().startswith(CONTRADICTS)]
-    pairs = {frozenset(by_id[sid] for sid in (note["number"], *_IDS.findall(note["topic"])) if sid in by_id): note for note in against}  # asked from both sides: one
-    contradictions = [item((note["number"], *_IDS.findall(note["topic"])), f"{said(note['topic'])} — {said(note['ask'])}") for note in pairs.values()]
-    contradicted = {sid for sid, at in by_id.items() for pair in pairs if at in pair}
-    cannot = [item(row["source_requirement_ids"], f"{said(row['missing'])} — {said(row['question'])}", named=said(row["requirement"])) for row in gap_rows(marker)]
+    pairs: list[tuple[frozenset[int], list[Mapping[str, Any]]]] = []
+    for note in against:
+        about = frozenset(by_id[sid] for sid in (note["number"], *_IDS.findall(note["topic"])) if sid in by_id)
+        other_side = next((asked for ids, asked in pairs if ids == about and len(ids) > 1 and len(asked) == 1 and by_id[asked[0]["number"]] != by_id[note["number"]]), None)
+        if other_side is None:
+            pairs.append((about, [note]))
+        else:  # asked from both sides: one, with the words of both
+            other_side.append(note)
+    contradictions = [item((asked[0]["number"], *_IDS.findall(asked[0]["topic"])), "; ".join(dict.fromkeys(f"{said(note['topic'])} — {said(note['ask'])}" for note in asked))) for _ids, asked in pairs]
+    contradicted = {sid for sid, at in by_id.items() for ids, _asked in pairs if at in ids}
+    gaps = gap_rows(marker, every=True)
+    answered = contradicted | {sid for row in gaps for sid in row["source_requirement_ids"]}  # their own question says more than the common one
+    cannot = [item(row["source_requirement_ids"], f"{said(row['missing'])} — {said(row['question'])}", named=said(row["requirement"])) for row in gaps]
     texts = {path: data.decode("utf-8", "replace") for path, data in held.items()}
-    cannot += [item((row["source_requirement_id"],), ASKED, said(doubt_said(row))) for row in unclear_of(marker, texts) if "mark" in row and row["source_requirement_id"] not in contradicted]
+    cannot += [item((row["source_requirement_id"],), ASKED, said(doubt_said(row))) for row in unclear_of(marker, texts) if "mark" in row and row["source_requirement_id"] not in answered]
     other = [item((note["number"],), f"{said(note['topic'])} — {said(note['ask'])}") for note in questions if note not in against]
+    free = [note for note in notes if note["kind"] == "sentence"]  # of no known form: a question among them is asked, the rest is shown as it is written
+    other += [item(note["numbers"], said(note["text"])) for note in free if note["text"].endswith("?")]
+    remarks = [item(note["numbers"], said(note["text"])) for note in free if not note["text"].endswith("?")]
 
     counts = len(contradictions), len(cannot), len(other)
     pairs_said = differences(marker, held, [path for path in documents if path not in held], None)
@@ -73,7 +86,9 @@ def view(marker: Mapping[str, Any], documents: Mapping[str, bytes | None], views
         groups.append({"title": OTHERWISE, "text": pairs_said.split("\n", 1)[1]})  # the first line speaks of the stop of a generation: there is none here
     groups += [{"title": title, "items": [row for _at, row in sorted(found, key=lambda pair: pair[0])]}
                for title, found in ((CONTRADICTIONS, contradictions), ("Нечем проверить", cannot), ("Остальные вопросы", other)) if found]
-    return {"summary": summary, "counted": counted, "notes": [NOT_TAKEN.format(missing)] if missing else [], "groups": groups}
+    if remarks:
+        groups.append({"title": REMARKS, "items": [row for _at, row in sorted(remarks, key=lambda pair: pair[0])], "fold": True})
+    return {"summary": summary, "counted": counted, "notes": [*([NOT_TAKEN.format(missing)] if missing else []), *([REMARKS_SAID.format(len(remarks))] if remarks else [])], "groups": groups}
 
 
 def stale_said(found: Mapping[str, Any]) -> tuple[str, dict[str, str]]:
