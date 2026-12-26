@@ -1595,6 +1595,7 @@ def _durable_execution_artifacts(
     reports = _report_digest_evidence(snapshots, module)
     if not isinstance(run_root, Path) or not isinstance(attempt_id, str):
         return reports, []
+    from tools.confined_output import OutputConfinementError  # the owners, taken where they are read
     from tools.execution_journal import canonical_runner_output as _canonical_runner_output, publish_run_artifact_bytes
 
     artifacts: list[dict[str, str]] = []
@@ -1613,7 +1614,13 @@ def _durable_execution_artifacts(
             stem = Path(name).stem
             suffix = Path(name).suffix
             name = f"{stem}-{count}{suffix}"
-        published = publish_run_artifact_bytes(run_root, attempt_id, f"reports/{name}", content)
+        try:
+            published = publish_run_artifact_bytes(run_root, attempt_id, f"reports/{name}", content)
+        except OutputConfinementError as error:  # an ingest that was cut left the copy of the report it read; this one is of another command
+            if "differs" not in str(error):
+                raise
+            name = f"{Path(name).stem}-{hashlib.sha256(content).hexdigest()[:12]}{Path(name).suffix}"
+            published = publish_run_artifact_bytes(run_root, attempt_id, f"reports/{name}", content)
         artifacts.append({
             "kind": "native_report", "source_path": report["path"],
             "source_digest": report["digest"],

@@ -139,3 +139,23 @@ def test_a_run_of_0_11_with_its_one_command_closes_as_before(tmp_path: Path, cap
 def test_a_number_that_is_none_names_no_file(tmp_path: Path, number: str) -> None:
     with pytest.raises(ValueError, match="invalid factual receipt"):
         run_receipts.receipt_target(tmp_path, "a" * 32, f"materialization-command-{number}")
+
+
+def test_a_report_of_a_new_command_is_taken_after_an_ingest_that_was_cut(tmp_path: Path, capsys, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import exec_commands
+
+    project, root, attempt_id = _project(tmp_path)
+    failed = '<testcase classname="tests.test_generated" name="test_selected" time="0"><failure message="AssertionError: assert 1 == 2">E   assert 1 == 2</failure></testcase>'
+    printed = _materialize(project, root, capsys)
+    for _command in range(2):  # each is cut before its result is recorded
+        _write(project / REPORT, f'<testsuites><testsuite name="{_word(printed)}" tests="1" failures="1">{failed}</testsuite></testsuites>')
+        with monkeypatch.context() as cut, pytest.raises(RuntimeError):
+            cut.setattr(exec_commands, "_publish_result_receipt", lambda *_a: (_ for _ in ()).throw(RuntimeError("cut")))
+            _ingest(project, root, capsys)
+        capsys.readouterr()
+        printed = _again(project, root)
+    _write(project / REPORT, f'<testsuites><testsuite name="{_word(printed)}" tests="1" failures="1">{failed}</testsuite></testsuites>')
+    code, out = _ingest(project, root, capsys)
+    assert out.get("verdict") == "FAIL", out
+    copies = read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]["execution"]["artifact_evidence"]
+    assert _word(printed) in (root / next(row["path"] for row in copies if row["kind"] == "native_report")).read_text(encoding="utf-8")

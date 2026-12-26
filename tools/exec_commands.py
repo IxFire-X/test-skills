@@ -1511,6 +1511,7 @@ def _tests_did_run(project: Path, coordinates: Mapping[str, Any], printed: Mappi
 @_one_closure
 def cmd_ingest(args: Any) -> int:
     """The reports of a run a human made of the printed command, held against the attempt — or the human's statement that there are none."""
+    from tools.confined_output import OutputConfinementError  # as the restore's own
     from tools.execution_adapters import is_zero_test_report, request_digest
     from tools.exec_runner import generated_sources, ingest_reports, report_set_problems
     from tools.execution_journal import claim_execution_start
@@ -1648,13 +1649,17 @@ def cmd_ingest(args: Any) -> int:
             return error.code
         return None
 
-    report = ingest_reports(
-        request, carriers["authorization"], carriers["document"], carriers["automation"], carriers["review"],
-        host_isolation_receipt=carriers["isolation"], generated_delta_receipt=carriers["delta"], run_root=root, attempt_id=attempt_id,
-        snapshots=snapshots, execution_source=execution_source, run_id=run_id, ran_at=ran_at, duration_sec=duration,
-        on_execution_start=on_execution_start, post_execution_check=post_execution_check,
-        **_failure_context(language, coordinates),
-    )
+    try:
+        report = ingest_reports(
+            request, carriers["authorization"], carriers["document"], carriers["automation"], carriers["review"],
+            host_isolation_receipt=carriers["isolation"], generated_delta_receipt=carriers["delta"], run_root=root, attempt_id=attempt_id,
+            snapshots=snapshots, execution_source=execution_source, run_id=run_id, ran_at=ran_at, duration_sec=duration,
+            on_execution_start=on_execution_start, post_execution_check=post_execution_check,
+            **_failure_context(language, coordinates),
+        )
+    except (OSError, OutputConfinementError) as error:  # the copies of the reports in the folder of the run
+        return _ingest_refusal(attempt_id, "RUN_WRITE_FAILED", f"копия отчёта не записалась в папку прогона: {error}",
+                               f"освободите место или закройте файл и повторите ingest; не помогает — закройте попытку без результата (тесты останутся в проекте): {no_result}")
     try:
         _publish_result_receipt(coordinates, report)
     except HostStop as error:
