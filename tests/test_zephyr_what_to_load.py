@@ -140,7 +140,7 @@ def test_a_repeat_that_took_the_whole_set_says_the_same_in_every_place(walked: t
     if kind != "whole":
         pytest.skip("only the repeat of the whole set")
     for place in ("summary", "todo", "page"):  # «Файлы для работы» only sends to the part that says it
-        assert "загружать нечего: будут дубли" in said[state][place], (state, place, said[state][place])
+        assert "загружать нечего" in said[state][place] and "повторная загрузка создаёт дубли" in said[state][place], (state, place, said[state][place])
 
 
 def test_the_key_names_both_files_in_each_state_and_is_built_only_with_both(walked: tuple) -> None:
