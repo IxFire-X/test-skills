@@ -1,8 +1,9 @@
-"""One password in every word the model writes in a real run of cases, and no file or line a person reads shows it.  The files of the cases themselves (``published/*.json``, ``.html``, ``.csv``) are the
-artefact: a value in a test is the test's."""
+"""One password in every word the model writes in a real run of cases, and neither the report, the questions, the list of requirements nor an answer of a command
+shows it.  The cases are the artefact, a value in a test is the test's: the files of the set hold it, and the page of the acceptance shows the cases as those files do."""
 from __future__ import annotations
 
 import contextlib
+import csv
 import io
 import json
 from pathlib import Path
@@ -66,11 +67,25 @@ def seen(cases_only_pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dic
         with contextlib.redirect_stdout(out):
             run_pipeline.main([command, "--project", str(project), "--run", root.name])
         found[f"{command} {len(found)}"] = out.getvalue()
-    for path in [*root.glob("*.md"), root / "report.json", *(root / "published").glob("*.priemka.html"), *root.glob("*.html")]:
+    for path in [*root.glob("*.md"), root / "report.json", *root.glob("*.html")]:
         found[path.name] = path.read_text(encoding="utf-8")
+    [page], [table] = (root / "published").glob("*.priemka.html"), (root / "published").glob("*.zephyr-scale.csv")
+    found["page"], found["csv"] = page.read_text(encoding="utf-8"), table.read_bytes().decode("utf-8-sig")
     return found
 
 
 def test_no_password_in_what_a_person_reads(seen: dict[str, str]) -> None:
-    assert {"report.md", "questions-for-analyst.md", "requirements.md"} <= seen.keys() and any(name.endswith(".priemka.html") for name in seen)
-    assert {name: [line.strip()[max(0, line.strip().find(WORD[:6]) - 90):][:140] for line in text.splitlines() if WORD[:6] in line][:4] for name, text in seen.items() if WORD[:6] in text} == {}
+    said = {name: text for name, text in seen.items() if name not in ("page", "csv")}
+    assert {"report.md", "questions-for-analyst.md", "requirements.md", "status 0"} <= said.keys()
+    assert {name: [line.strip()[max(0, line.strip().find(WORD[:6]) - 90):][:140] for line in text.splitlines() if WORD[:6] in line][:4] for name, text in said.items() if WORD[:6] in text} == {}
+
+
+def test_the_page_shows_the_cases_as_the_file_for_zephyr_holds_them(seen: dict[str, str]) -> None:
+    data = json.loads(seen["page"].split('<script type="application/json" id="data">', 1)[1].split("</script>", 1)[0])
+    rows = [row for row in csv.DictReader(io.StringIO(seen["csv"])) if row["Name"]]
+    assert len(rows) == len(data["cases"]) == 5
+    for case, row in zip(data["cases"], rows):
+        shown = (case["title"], case["aim"], *case["pre"], case["steps"][0][0])
+        held = (row["Name"], row["Objective"], row["Precondition"], row["Test Script (Step-by-Step) - Step"])
+        assert all(SAID in text for text in shown) and all(text in whole for text, whole in zip(shown, held)), (shown, held)
+    assert WORD not in json.dumps({key: value for key, value in data.items() if key != "cases"}, ensure_ascii=False)  # the questions and the notes of the review stay hidden

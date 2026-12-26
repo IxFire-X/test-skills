@@ -271,7 +271,7 @@ def hide_document(text: str) -> tuple[str, int]:
 
 
 def hide_values(value: Any) -> Any:
-    """The data of a page or of an answer with ``hide_document`` asked of every text in it, whatever its field: a field added later is under the rule too.  The names of the fields stay."""
+    """The words of an answer (its ``warnings``) with ``hide_document`` asked of every text in it, whatever its field: a field added later is under the rule too.  The names of the fields stay."""
     if isinstance(value, str):
         return hide_document(value)[0]
     if isinstance(value, Mapping):
