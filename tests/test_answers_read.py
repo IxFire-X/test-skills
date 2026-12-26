@@ -183,3 +183,11 @@ def test_a_secret_in_the_next_line_of_an_answer_is_not_shown() -> None:
 def test_a_later_word_that_it_is_not_known_is_said_beside_the_answer_taken() -> None:
     assert "На FR-1 два ответа (строки 1 и 2): " in _said(f"{HEAD}30 дней\n{HEAD}уже не знаю\n", (1, 1))
     assert "На FR-1" not in _said(f"{HEAD}не знаю\n{HEAD}30 дней\n", (1, 2))
+
+
+def test_a_mark_that_stands_twice_on_a_line_is_not_lost_with_the_second_requirement() -> None:
+    texts = {"docs/a.md": "Срок хранения — TBD, лимит попыток — TBD.\n"}
+    rows = [{"source_requirement_id": f"SREQ-{n}", "text": text, "provenance": ["docs/a.md:1"]} for n, text in enumerate(("Срок хранения — TBD", "Лимит попыток"), 1)]
+    assert set(scope_pause.unset_marks(rows, texts)) == {"SREQ-1", "SREQ-2"}
+    once = {"docs/a.md": "Срок хранения — TBD (уточнить у юристов), лимит попыток 5.\n"}
+    assert set(scope_pause.unset_marks(rows, once)) == {"SREQ-1"}

@@ -133,6 +133,11 @@ def _cut_mark(text: str) -> str | None:
                  if not _BEFORE.search(text, max(0, found.start() - 8), found.start()) and not _AFTER.match(text, found.end())), None)
 
 
+def _same_marks(text: str) -> int:
+    """How many times the commonest mark of ``_CUT`` stands in the text: «TBD» twice is two places, «TBD (уточнить у юристов)» is one."""
+    return max(Counter(" ".join(found.group(0).casefold().split()) for found in _CUT.finditer(text)).values(), default=0)
+
+
 def _cuts(text: str) -> bool:
     """The text carries a mark of ``_CUT`` that nothing denies right before or after it."""
     return _cut_mark(text) is not None
@@ -518,8 +523,10 @@ def doc_lines(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str
             continue
         said, owners = text[int(number) - 1], {str(row["source_requirement_id"]) for row in rows}
         if len(rows) > 1:  # whose the mark is, is asked before who was answered: an answer about something else on the line leaves it standing
-            if _cut_mark(said) is None or any(_cut_mark(str(row.get("text") or "")) for row in rows):
+            kept = {str(row["source_requirement_id"]) for row in rows if _cut_mark(str(row.get("text") or ""))}
+            if _cut_mark(said) is None or kept and _same_marks(said) <= len(kept):
                 continue
+            rows, owners = [row for row in rows if str(row["source_requirement_id"]) not in kept], owners - kept
             asked = _askers((path, number), rows, warnings, texts)
             if not asked and owners & set(lines):
                 continue
