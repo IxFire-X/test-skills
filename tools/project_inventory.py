@@ -276,12 +276,34 @@ def _language(path: Path) -> str:
     }.get(suffix, MANIFEST_LANGUAGES.get(path.name, "text"))
 
 
+_NAME_WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")  # the words of a name: ``OrderTests``, ``order_test``, ``order.test``
+_TEST_WORDS = frozenset({"test", "tests", "conftest", "unittest", "unittests", "pytest"})
+_TEST_FOLDERS = frozenset({"tests", "test", "spec", "specs"})
+
+
+def _of_the_tests(project_path: str) -> bool:
+    """A test by a folder of tests or by a word of its name (``OrderTest``, ``test_order``, ``OrderIT``) — not by letters inside another word (``ContestService``, ``latest``).
+    Under ``src/main`` lies the application, whatever its packages and classes are called; a folder of tests above ``src/main`` still says it."""
+    path = Path(project_path)
+    folders = [part.casefold() for part in path.parts[:-1]]
+    main = next((index for index in range(len(folders) - 1) if folders[index:index + 2] == ["src", "main"]), None)
+    if not _TEST_FOLDERS.isdisjoint(folders[:main]):
+        return True
+    words = _NAME_WORD.findall(path.stem)
+    return main is None and (any(word.casefold() in _TEST_WORDS for word in words) or path.suffix in {".java", ".kt"} and words[-1:] == ["IT"])
+
+
+def file_kind(project_path: str) -> str:
+    """The kind this version gives a file of that path; an inventory another version froze holds the kind of its own rule."""
+    return _kind(project_path, Path(project_path))
+
+
 def _kind(project_path: str, path: Path) -> str:
     name = path.name.casefold()
     parts = {part.casefold() for part in Path(project_path).parts}
     if name == ".skillsrc" or name in _CLOSED_MANIFESTS or path.suffix.casefold() in {".json", ".toml", ".yaml", ".yml", ".xml", ".ini", ".cfg"}:
         return "config"
-    if "test" in name or {"tests", "test", "spec", "specs"} & parts:
+    if _of_the_tests(project_path):
         return "test"
     if {"fixture", "fixtures", "resource", "resources"} & parts:
         return "fixture"

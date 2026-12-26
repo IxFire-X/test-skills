@@ -827,7 +827,11 @@ def _autotest_language(root: Path, attempt: Mapping[str, Any]) -> str:
 def _comparable(project: Path, inventory: Mapping[str, Any]) -> dict[str, Any]:
     """The inventory as «the same project» reads it — the whole body but its digest, without the files the package wrote in earlier runs (``own_files``)
     and the build directories (BUILD_OUTPUT: not walked, the model never sees them).  What else the inventory says (path, bytes, kind, language, origin, the other exclusions) stays.
-    An own file is left out only when it is a test (kind) under a test root of the module by the ``.skillsrc`` — the root of the receipt is not trusted here."""
+    An own file is left out only when it is a test (kind) under a test root of the module by the ``.skillsrc`` — the root of the receipt is not trusted here.
+    The kind is the one of today's rule on both sides (``file_kind``): a run froze the kind of the version that made it, and the same files stay the same project."""
+    from tools.project_inventory import file_kind  # as below: the inventory is loaded where it is compared
+
+    inventory = {**inventory, "files": [{**row, "kind": file_kind(row["project_path"])} for row in inventory["files"]]}
     own = own_tests(project, inventory)[0]
     return {**{key: value for key, value in inventory.items() if key != "digest"},
             "files": [row for row in inventory["files"] if row["project_path"] not in own],

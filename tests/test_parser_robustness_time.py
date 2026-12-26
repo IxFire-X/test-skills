@@ -1153,3 +1153,12 @@ def run():
     for text in ("a." * 200_000 + ":443", "to " * 100_000 + ":443", "timeout" * 50_000 + " 300", "(" * 200_000 + "', 443"):
         _answer_code(text)
 """, 2.0)
+
+
+def test_the_words_of_the_name_of_a_file() -> None:  # covers: project_inventory._NAME_WORD, _of_the_tests
+    _time(r"""
+from tools.project_inventory import file_kind
+def run():
+    for name in ("A" * 100_000, "Aa" * 100_000, "a_" * 100_000, "A" * 100_000 + "a", "src/main/" * 20_000 + "A"):
+        file_kind(name + ".java")
+""", 2.0)
