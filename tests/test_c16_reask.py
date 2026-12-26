@@ -138,3 +138,13 @@ def test_an_unknown_check_beside_a_known_case_is_not_asked_about() -> None:
     document = r1_document()
     finding = _finding("BLOCKING", [document["test_cases"][0]["case_id"], "ASSERT-B1-001-01-1-9"])
     assert revision_selection.blocking_unknown_case(document, _report(document, finding)) is None
+
+
+# --- a check before the answer is there ---
+
+def test_a_check_before_the_file_of_the_answer_is_there_does_not_spend_the_question(tmp_path: Path) -> None:
+    run = _requested(tmp_path)
+    code, absent = _cycle("submit", run, "--dry-run")
+    assert code == 2 and absent["code"] == "ANSWER_FILE_UNREADABLE", absent
+    code, refused = _select_verdict(run, _mixed(run))
+    assert code == 2 and refused["code"] == "REVIEW_BLOCKING_NO_CASE", refused

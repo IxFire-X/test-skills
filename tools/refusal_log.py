@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
 from tools.clock import utc_now_z
-from tools.fixes import family_of, reviewer_stage
+from tools.fixes import family_of, refused_answer, reviewer_stage
 from tools.json_cli import jsonl_lines, jsonl_rows
 
 
@@ -151,6 +151,11 @@ def _of_attempt(row: object, attempt: str | None) -> bool:
     return isinstance(row, dict) and (attempt is None or row.get("attempt") in (None, attempt))
 
 
+def _of_answer(row: object, stage: str, attempt: str | None) -> bool:
+    """A line of a check that refused an answer of *stage*: a file that was not there, or a refusal of another kind, judged no answer (``fixes.refused_answer``, as for the events)."""
+    return _of_attempt(row, attempt) and row.get("command") == "submit" and row.get("stage") == stage and refused_answer(row.get("code"), row.get("fix"))
+
+
 def _refused_answers(run_root: object, attempt: str | None, events: Sequence[Mapping[str, Any]] | None = None) -> list[tuple[str, int]]:
     """``(stage, call)`` of the refused answers the journal holds; with ``attempt``, of the events from its ``ATTEMPT_CREATED`` to the next one.  *events*: the journal as a
     command that has derived it already reads it (no second derivation)."""
@@ -189,14 +194,13 @@ def stage_refused(run_root: object, stage: str, attempt: str | None = None, chec
     refusal of this one.  The one retry of a stage is spent by the refusal of the answer that follows such a refusal; a first answer given with the
     flag is a first answer."""
     return (any(found == stage for found, _call in _refused_answers(run_root, attempt, events))
-            or checks and any(_of_attempt(row, attempt) and row.get("command") == "submit" and row.get("stage") == stage
-                              for row in jsonl_rows(Path(str(run_root)) / DRY_RUN_REFUSALS)))
+            or checks and any(_of_answer(row, stage, attempt) for row in jsonl_rows(Path(str(run_root)) / DRY_RUN_REFUSALS)))
 
 
 def checks_refused(run_root: object, stage: str) -> int:
     """How many times the check of an answer of *stage* refused it with nothing written: what ``submit --follow`` spends no retry on."""
     attempt = _attempt_of(Path(str(run_root)))
-    return sum(_of_attempt(row, attempt) and row.get("command") == "submit" and row.get("stage") == stage for row in jsonl_rows(Path(str(run_root)) / DRY_RUN_REFUSALS))
+    return sum(_of_answer(row, stage, attempt) for row in jsonl_rows(Path(str(run_root)) / DRY_RUN_REFUSALS))
 
 
 def spent_stages(run_root: object, attempt: str | None = None) -> set[str]:
