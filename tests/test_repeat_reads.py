@@ -558,7 +558,7 @@ READS_AT_MOST["repeat"] = {
     ("finish", "skillsrc"): 5,  # load_skillsrc and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it
     ("report", "docs"): 2,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
     ("report", "inventory"): 3,  # the frozen receipt is checked once for a command (_frozen_inventory); what is over one reads it for a view or a check of its own
-    ("report", "journal"): 105,  # a confined read per derive_state (the key of the cache) and the two full reads (needed); +2: the end of a set says whether «дополни набор» has something to write (В14) — the source read as scan --complement reads it
+    ("report", "journal"): 107,  # a confined read per derive_state (the key of the cache) and the two full reads (needed); +2: the end of a set says whether «дополни набор» has something to write (В14) — the source read as scan --complement reads it; +2: the rows on what to load — the receipt of the carry and the day the earlier run ended
     ("report", "project file"): 1,  # each inventory build and each context check by bytes (scan: the window, needed)
     ("report", "skillsrc"): 14,  # load_skillsrc and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it
     ("status", "docs"): 2,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
@@ -574,7 +574,7 @@ CALLS_AT_MOST["repeat"] = {
     ("finish", "derive_state"): 85,  # callers derive the state instead of taking it; a hit reads the journal again; finish takes the state once for the line of the earlier set (C16b)
     ("report", "_derive_state"): 2,  # a miss after each event the command appends
     ("report", "_events_full"): 4,  # the first and the final full read (needed)
-    ("report", "derive_state"): 96,  # callers derive the state instead of taking it; a hit reads the journal again; +2: the end of a set says whether «дополни набор» has something to write (В14) — the source read as scan --complement reads it
+    ("report", "derive_state"): 97,  # callers derive the state instead of taking it; a hit reads the journal again; +2: the end of a set says whether «дополни набор» has something to write (В14) — the source read as scan --complement reads it; +1: the receipt of the carry, for the rows on what to load
     ("report", "load_skillsrc"): 9,  # each owner asks; the same bytes are parsed once for a command (parse_skillsrc_bytes); +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it
     ("finish", "load_skillsrc"): 1,  # the setting of the template of Zephyr, read where the fields are said (0.10.1): a person puts it in after the run, no record holds it
     ("status", "load_skillsrc"): 1,  # the setting of the template of Zephyr, read where the fields are said (0.10.1): a person puts it in after the run, no record holds it

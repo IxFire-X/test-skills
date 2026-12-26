@@ -32,7 +32,7 @@ Q = "test_c10_quoted::"
 # (kind, "module:function,function", the owner a closed row calls, the tests that hold it, why, the number of its quoting interpolations).  Kinds: closed — through the owner; upstream — the text
 # of a file the inventory or ``refuse_secrets`` judged first; id — numbers, digests, codes, closed words, paths; carrier — the error class; pattern — no message; debt — v0.10.
 ROWS = (
-    ("closed", "cases_import:parse_zephyr_csv", "hide_text", (B + "test_no_steps_refusal_does_not_print_a_token_of_the_name", S + "test_a_header_that_is_a_token_of_a_service_is_not_printed"), "Name, header cells; the rest: numbers of rows, columns of a closed list", 7),
+    ("closed", "cases_import:parse_zephyr_csv", "hide_text", (B + "test_no_steps_refusal_does_not_print_a_token_of_the_name", S + "test_a_header_that_is_a_token_of_a_service_is_not_printed"), "Name, header cells; the rest: numbers of rows, columns of a closed list", 6),
     ("closed", "repair_shown:shown_files", "hide_text", ("test_repair_shown::test_a_token_in_the_change_hides_it", "test_repair_shown::test_a_change_of_a_check_is_not_shown",
                                                         "test_repair_shown::test_a_token_in_the_name_of_the_module_hides_the_change"),
      "the names of the files of the repair (the module of the run before the path) and the lines of their change, printed only where the rules of secrets read nothing in the whole diff; the rest: closed words of the reason", 3),
@@ -88,6 +88,8 @@ ROWS = (
     ("id", "zephyr_template:not_built_words", "", (), "the command that builds the file, which _command judged whole by command_token (printed) before it went into the key; the paths of the files are made of the run and the document; the rest of the placeholders are words chosen by the state of the key (a file lies or not, one file or two)", 14),
     ("id", "zephyr_template:gone_why", "", (), "the paths of the files of the set (made of the run and the document), as in export_import_csv", 2),
     ("id", "zephyr_template_export:_command", "", (), "an interpreter, a project, a run id and a path of the set in the command a person runs: each judged whole by command_token (printed) before it is put in", 4),
+    ("closed", "zephyr_template:read_template", "hide_text", ("test_set_file::test_a_column_named_twice_in_the_template_is_refused_by_its_name",), "the name of a column of the template, hidden where it reads as a secret", 1),
+    ("id", "zephyr_template_export:_as_written", "", (), "the name of the file of the set (made from the document and the run), «кейсов» or «шагов», counts", 5),
     ("id", "zephyr_template_export:resaved_words", "", (), "the names of the files of the set, as in export_import_csv", 1),
     ("upstream", "zephyr_template_export:_after_build", "", ("test_zephyr_fields::test_a_template_path_that_looks_like_a_secret_is_not_named",),
      "the path of the template is judged by quoted_line_rule in _template_words before it is in the key (None: the words go without it); the file is a path of the package", 3),

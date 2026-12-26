@@ -12,22 +12,22 @@ from tools import run_report
 from tools.zephyr_template import ZephyrTemplateError, changed_files, read_template
 
 
-def _status(run: dict) -> str:  # noqa: F811
+def _status(run: dict) -> str:  # noqa: F811  # the fixture of the closed run, taken by its name
     return _command("status", "--project", str(run["project"]), "--run", run["run_root"].name)[1]["human_summary"]
 
 
-def _report(run: dict) -> str:  # noqa: F811
+def _report(run: dict) -> str:  # noqa: F811  # the fixture of the closed run, taken by its name
     run_report.write_report(run["project"], run["run_root"].name)
     return (run["run_root"] / "report.md").read_text(encoding="utf-8")
 
 
-def _full(run: dict) -> Path:  # noqa: F811
+def _full(run: dict) -> Path:  # noqa: F811  # the fixture of the closed run, taken by its name
     [path] = (run["run_root"] / "published").glob("*[0-9].zephyr-scale.csv")
     return path
 
 
 @pytest.mark.parametrize("part", [0, 2], ids=["empty", "half"])
-def test_a_file_with_cases_missing_is_not_said_to_be_ready(run: dict, part: int) -> None:  # noqa: F811
+def test_a_file_with_cases_missing_is_not_said_to_be_ready(run: dict, part: int) -> None:  # noqa: F811  # the fixture of the closed run, taken by its name
     data = _full(run).read_bytes()
     _full(run).write_bytes(data[:len(data) // part] if part else b"")
     said, text = _status(run), _report(run)
@@ -38,13 +38,13 @@ def test_a_file_with_cases_missing_is_not_said_to_be_ready(run: dict, part: int)
     assert changed_files(key) == [_full(run).relative_to(run["project"]).as_posix()]
 
 
-def test_a_file_cut_in_its_last_case_is_not_offered(run: dict) -> None:  # noqa: F811
+def test_a_file_cut_in_its_last_case_is_not_offered(run: dict) -> None:  # noqa: F811  # the fixture of the closed run, taken by its name
     lines = _full(run).read_bytes().splitlines(keepends=True)
     _full(run).write_bytes(_full(run).read_bytes().rpartition("Проверка 3".encode())[0] + "Проверка 3".encode())
     assert len(lines) > 1 and "шагов в нём " in _status(run)
 
 
-def test_a_file_saved_again_is_offered_with_a_word(run: dict) -> None:  # noqa: F811
+def test_a_file_saved_again_is_offered_with_a_word(run: dict) -> None:  # noqa: F811  # the fixture of the closed run, taken by its name
     assert "изменён после записи" not in _status(run)
     _full(run).write_bytes(_full(run).read_bytes().replace(b"\r\n", b"\n"))
     for words in (_status(run), _report(run)):
@@ -52,14 +52,14 @@ def test_a_file_saved_again_is_offered_with_a_word(run: dict) -> None:  # noqa: 
     assert changed_files(run_report.build_report(run["project"], run["run_root"].name)[0]["zephyr_file"]) == []
 
 
-def test_a_lost_record_of_a_choice_is_said(run: dict) -> None:  # noqa: F811
+def test_a_lost_record_of_a_choice_is_said(run: dict) -> None:  # noqa: F811  # the fixture of the closed run, taken by its name
     _select(run, "--drop", "1", "--yes")
     (run["run_root"] / "selection.json").unlink()
     for words in (_status(run), _report(run)):
         assert "Запись выбора не найдена и не применена: в файле все кейсы." in words, words
 
 
-def test_the_package_replaces_its_own_file_after_a_choice_and_a_new_template(run: dict) -> None:  # noqa: F811
+def test_the_package_replaces_its_own_file_after_a_choice_and_a_new_template(run: dict) -> None:  # noqa: F811  # the fixture of the closed run, taken by its name
     project = run["project"]
     (project / "zephyr").mkdir()
     (project / "zephyr" / "stubs.csv").write_bytes(_template_bytes())
@@ -73,7 +73,7 @@ def test_the_package_replaces_its_own_file_after_a_choice_and_a_new_template(run
     assert "не грузите" not in said["human_summary"] and "4243" in made.read_text(encoding="utf-8-sig"), said
 
 
-def test_a_file_of_a_stranger_is_still_not_replaced(run: dict) -> None:  # noqa: F811
+def test_a_file_of_a_stranger_is_still_not_replaced(run: dict) -> None:  # noqa: F811  # the fixture of the closed run, taken by its name
     from tools.zephyr_template_export import _held, _package_wrote
 
     path = run["run_root"] / "published" / "TCDOC-a.r1.zephyr-import.csv"
