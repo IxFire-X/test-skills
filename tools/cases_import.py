@@ -491,16 +491,23 @@ def _table(cases: list[dict[str, Any]]) -> dict[tuple[int, str], list[str]]:
 
 
 def _rebuilt(whole: str, old: list[str], items: list[str], listed: bool) -> str:
-    """The text of a cell (``whole``) with its texts ``old`` (the elements of a list, or the text up to the block of a request) put as ``items``: the rest as it stands."""
+    """The text of a cell (``whole``) with its texts ``old`` (the elements of a list, or the text around the block of a request) put as ``items``: the rest as it stands."""
     if listed:
         parts = whole.split(",")
         pieces = iter(items)
         if len(items) != sum(1 for part in parts if part.strip()):
             raise _unreadable()
         return ",".join(part.replace(part.strip(), next(pieces), 1) if part.strip() else part for part in parts)
-    if not whole.startswith(old[0]):
+    if whole.startswith(old[0]):
+        return items[0] + whole[len(old[0]):]
+    if _REQUEST_BLOCK.sub("", whole) != old[0]:
         raise _unreadable()
-    return items[0] + whole[len(old[0]):]
+    lines = items[0].split("\n")  # text below the block too: each block goes back to the end of the line it stood after, a hidden value changes no count of lines
+    for block in _REQUEST_BLOCK.finditer(whole):
+        number = min(_REQUEST_BLOCK.sub("", whole[:block.start()]).count("\n"), len(lines) - 1)
+        line = lines[number].removesuffix("\r")
+        lines[number] = line + block.group() + lines[number][len(line):]
+    return "\n".join(lines)
 
 
 def _unreadable() -> CasesImportError:

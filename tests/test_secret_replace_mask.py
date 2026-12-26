@@ -23,7 +23,7 @@ S = "Qwerty12345678"  # invented; eight signs and more: refused under a key outs
 STEP, DATA, EXPECTED = (f"Test Script (Step-by-Step) - {name}" for name in ("Step", "Test Data", "Expected Result"))
 PLAIN, BDD = "Test Script (Plain Text)", "Test Script (BDD)"
 HEADER = ["Name", "Objective", "Precondition", STEP, DATA, EXPECTED, PLAIN, BDD]
-INSIDE = ["Name", "Objective", "Precondition", "Step", "Test Data", "Expected"]
+INSIDE = ["Name", "Objective", "Precondition", "Step", "Test Data", "below the request block", "Expected"]
 OUTSIDE = ["Plain Text", "BDD", "request block", "row without Name", "cell beyond the header"]
 FORMS = ["password={v}", "api_key: {v}", "token - {v}", '"secret": "{v}"', "пароль => {v}", "pwd={v}"]
 HIDDEN_VALUES = {  # H, each of a kind: a whole key, a part of a key, a separator, the head of S, a parameter, a quote
@@ -39,6 +39,8 @@ def _file(place: str, secret: str, hidden: str | None = None) -> bytes:
         case["Precondition" if place == "Objective" else "Objective"] = f"пароль: {hidden}"
     extra: list[str] = []
     if place == "request block":
+        case[DATA] = f"—\n\n{REQUEST_HEAD}\ncurl -X POST https://stand.local/login -d {secret}"
+    elif place == "below the request block":
         case[DATA] = f"—\n\n{REQUEST_HEAD}\ncurl -X POST https://stand.local/login\n{secret}"
     elif place == "row without Name":
         second["Objective"] = secret
