@@ -313,9 +313,15 @@ def _how(said: str, whose: tuple[str, str] | None) -> str:
 
 def _apart(said: str, others: Collection[str]) -> tuple[str, tuple[str, ...]]:
     """The words of an answer up to the number of another requirement answered in the same line («30 дней. FR-2: 5 попыток»), and those numbers; «FR-1 и FR-2: 30 дней» is said of the first, the
-    words are those after the last number.  A number is one that a colon or a dash follows, and not one of digits alone."""
+    words are those after the last number.  A number is one that a colon or a dash follows, not one of digits alone and not one the answer refers to («см. FR-2: там же», «считать по FR-2 — 5»)."""
     words = list(re.finditer(r"\S+", said[:20_000]))
-    found = [(word, core) for at, word in enumerate(words) if (core := word[0].strip(LABEL_STOPS + ",;")) in others and not core.isdigit()
+
+    def referred(at: int) -> bool:
+        """«по» and «в» after a stop or a comma begin another answer: «30 дней, по FR-2: 5»."""
+        before = words[at - 1][0].casefold().strip("(«") if at else ""
+        return before in ("см.", "см", "как") or before in ("в", "по") and at > 1 and words[at - 2][0][-1] not in ".,;"
+
+    found = [(word, core) for at, word in enumerate(words) if (core := word[0].strip(LABEL_STOPS + ",;")) in others and not core.isdigit() and not referred(at)
              and (word[0].endswith(":") or at + 1 < len(words) and words[at + 1][0][0] in ":—–-")]
     if not found:
         return said, ()

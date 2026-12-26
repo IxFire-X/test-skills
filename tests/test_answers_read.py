@@ -218,3 +218,13 @@ def test_a_question_about_something_else_on_the_line_does_not_take_its_mark() ->
 def test_an_answer_to_one_of_two_questions_of_a_line_leaves_the_other_standing() -> None:
     assert _of_one_line([ABOUT_DAYS, ABOUT_CANCEL], 1) == {"SREQ-0002"}
     assert _of_one_line([ABOUT_DAYS], 1) == set()
+
+
+@pytest.mark.parametrize("answer", ["см. FR-2: там же", "так же, как FR-2 — 5 попыток", "считать по FR-2: одинаково"])
+def test_a_requirement_the_answer_refers_to_does_not_cut_it(answer: str) -> None:
+    said = _said(f"{HEAD}{answer}\n", (1, 1))
+    assert f"Засчитано: FR-1 — «{answer}»." in said and "Не засчитано" not in said
+
+
+def test_another_answer_that_begins_with_a_preposition_is_still_apart() -> None:
+    assert scope_pause.BESIDE.format("FR-2") in _said(f"{HEAD}30 дней, по FR-2: 5 попыток\n", (1, 1))
