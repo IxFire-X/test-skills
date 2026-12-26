@@ -10,16 +10,16 @@ from pathlib import Path
 
 import pytest
 
+from tests import test_profile_flows as flows
 from tests.helpers_canon import canonical_fixture
 from tests.helpers_project import write_source
 from tests.helpers_run import durable_status, marker_answer, openspec_scan, stage_call, step_events, write_slot
 from tests.test_carry_flow import DOCUMENT, _lines, pack  # noqa: F401 — the fixtures of a real accepted and closed run of a plain document
 from tests.test_check_page import _data
 from tests.test_check_run import _command, _project, _scan
-from tests.test_complement import source  # noqa: F401 — the fixture of an accepted and closed run of a change
+from tests.test_complement import _reviewed, source  # noqa: F401 — the fixture of an accepted and closed run of a change
 from tests.test_sections import _closed_run
-from tools import orchestrate_test_case_revision as revision
-from tools import pilot_state, ready, review_canaries, run_pipeline, stage_steps
+from tools import pilot_state, ready, run_pipeline, stage_steps
 from tools.step_size import plan
 from tools.run_store import read_run
 
@@ -458,18 +458,6 @@ def test_stale_cases_only_by_links(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert "ТК-1" in groups["Устареют кейсы"]["text"] and accepted.name[:8] in groups["Устареют кейсы"]["text"], groups
 
 
-def test_a_run_whose_review_did_not_accept_the_cases_gives_none(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    project = _change_project(tmp_path)
-    _accepted(project, capsys, monkeypatch)
-    root = _started(project, monkeypatch)
-    monkeypatch.setattr(pilot_state, "_review_verdict", lambda *args: "ТРЕБУЕТ ДОРАБОТКИ")  # the review sent the cases back and nothing reworked them
-    monkeypatch.setattr(review_canaries, "recorded_answer", lambda *args: None)
-    monkeypatch.setattr(revision, "rework_state", lambda *args: None)
-    monkeypatch.setattr(revision, "acceptance_summary", lambda *args: {"outcome": "REWORK"})
-    said, _page = _finished(root, capsys, _answer())
-    assert NO_CASES in said and "Устареют" not in said, said
-
-
 def test_cases_under_question_are_said_where_no_case_is_stale(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     project = _change_project(tmp_path)
     _accepted(project, capsys, monkeypatch, cases=("List", "Other"))  # nothing of it stands on a requirement the change edits
@@ -694,6 +682,18 @@ def test_an_edited_document_names_the_cases_it_leaves_stale(source: dict, monkey
     assert "Устареют кейсы после правки: ТК-2 (1 из 3)." in said, said
     assert source["run_root"].name[:8] in _groups(page)["Устареют кейсы"]["text"], page["groups"]
     assert "Код делает не так" not in said  # the text of the group is of the cases: the code was found to differ in nothing
+
+
+def test_a_run_whose_review_did_not_accept_the_cases_gives_none(pack: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:  # noqa: F811 — the fixture
+    """The run of the test above up to its review: the reviewer sent every case back, the run closed with no accepted set."""
+    run = flows._front(pack, tmp_path, "cases-only-v1", requirements=3)
+    flows._cases_written(pack, run)
+    ids = [case["case_id"] for path in run["fragments"] for case in json.loads(Path(path).read_bytes())["test_cases"]]
+    status = _reviewed(pack, run["run_root"], run["attempt_id"], [ids])
+    code, closed = _command(capsys, "finish", run["run_root"])
+    assert (status, code, closed["accepted"]) == ("REWORK", 1, False), closed
+    said, page = _document_checked(run, monkeypatch, capsys, _lines(2))
+    assert "Устареют" not in said and "Устареют кейсы" not in _groups(page), said
 
 
 def test_a_document_not_edited_names_no_stale_cases(source: dict, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:  # noqa: F811 — the fixture

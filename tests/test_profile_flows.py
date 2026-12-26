@@ -184,13 +184,8 @@ def _front(pack: Path, tmp_path: Path, profile: str, *, requirements: int = 1, g
 
 # ---- the cases part of a path, in both profiles: the answers of the generator → assemble → the review → the effective canonical ----
 
-def _cases_to_effective(pack: Path, run: dict, *, same_session: bool = False) -> dict:
-    """The generator batch by batch (``prepare``, the fragment in the slot, ``submit``; the last one assembles), the review the same way (``prepare``, the answer
-    in the slot, ``submit``): the effective canonical of the run, read by the library.  No file of the candidate is on the disk when the review opens.
-    ``same_session``: the review is of the same session (``--fresh-context no``; the run admitted SELF)."""
-    from tests.helpers_review import verdict_file as _verdict
-    from tools.pilot_state import read_effective_canonical
-
+def _cases_written(pack: Path, run: dict) -> None:
+    """The generator batch by batch (``prepare``, the fragment in the slot, ``submit``; the last one assembles): the set waits for its review, no file of it is on the disk."""
     plan = json.loads(Path(run["plan"]).read_bytes())
     last = len(run["fragments"]) - 1
     for index, path in enumerate(run["fragments"]):
@@ -206,6 +201,15 @@ def _cases_to_effective(pack: Path, run: dict, *, same_session: bool = False) ->
         assert code == 0, ("CO1: the answer of the model is not taken in a delivery of cases", answered)
         assert ("candidate" in answered["result"]) == (index == last), answered
     assert answered["result"]["candidate"]["document_digest"].startswith("sha256:") and not list(run["run_root"].rglob("candidate*.json"))
+
+
+def _cases_to_effective(pack: Path, run: dict, *, same_session: bool = False) -> dict:
+    """The generator (``_cases_written``), then the review the same way (``prepare``, the answer in the slot, ``submit``): the effective canonical of the run, read by the library.
+    ``same_session``: the review is of the same session (``--fresh-context no``; the run admitted SELF)."""
+    from tests.helpers_review import verdict_file as _verdict
+    from tools.pilot_state import read_effective_canonical
+
+    _cases_written(pack, run)
     stage = "tc-reviewer:canonical"
     _status(pack, run["project"], run["run_root"].name, "review", "prepare")  # the last answer assembled it: the review takes it from the journal
     code, opened = _api(pack, "prepare", "--run-root", str(run["run_root"]), "--stage", stage,
