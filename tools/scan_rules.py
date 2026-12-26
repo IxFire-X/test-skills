@@ -142,8 +142,8 @@ def include_mode(project_path: str, include: Iterable[str]) -> str | None:
 
 @functools.lru_cache(maxsize=256)
 def _one_spelling(glob: str) -> str:
-    """A glob in the one form it is compared in: «/» for «\\», no «./», «//» or «..» inside, small letters."""
-    return posixpath.normpath(glob.replace("\\", "/")).casefold()
+    """A glob in the one form it is compared in: no blanks around it, «/» for «\\», no «./», «//» or «..» inside, small letters."""
+    return posixpath.normpath(glob.strip().replace("\\", "/")).casefold()
 
 
 def closing_glob(project_path: str, excludes: Iterable[str]) -> str | None:
@@ -151,6 +151,23 @@ def closing_glob(project_path: str, excludes: Iterable[str]) -> str | None:
     however its path is spelled (``./x``, ``X``, ``x\\y``)."""
     path = project_path.casefold()
     return next((glob for glob in excludes if include_mode(path, (_one_spelling(glob),)) == "full"), None)
+
+
+def idle_globs(excludes: Iterable[str], inventory: Mapping[str, Any]) -> list[tuple[str, str | None]]:
+    """``(glob, the same glob from the root of the project or None)`` of each glob of ``paths.exclude`` that closes nothing of the inventory of the module: neither a file the model may get nor one that is
+    left out anyway.  The second is given where the glob would close something, were it written from the folder of the module."""
+    files = [str(row["project_path"]) for row in inventory["files"]]
+    out = [str(row["project_path"]).casefold() for row in inventory["exclusions"]]
+
+    def closes(glob: str) -> bool:
+        return any(closing_glob(path, (glob,)) is not None for path in files) or any(include_mode(path, (_one_spelling(glob),)) is not None for path in out)
+
+    found: list[tuple[str, str | None]] = []
+    for glob in dict.fromkeys(excludes):
+        if not closes(glob):
+            right = f"{inventory['module']}/{posixpath.normpath(glob.strip().replace(chr(92), '/')).lstrip('/')}"
+            found.append((glob, right if inventory["module"] != "." and closes(right) else None))
+    return found
 
 
 def exclusion_summary(exclusions: Iterable[Mapping[str, Any]], module: str = ".") -> dict[str, Any]:

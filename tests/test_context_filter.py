@@ -12,6 +12,7 @@ from tests.test_phase2_scan import _args
 from tools import run_pipeline
 from tools.project_inventory import ContextSelectionError, build_inventory, context_filter
 from tools.ready import check
+from tools.scan_plan import check_closed
 from tools.scan_rules import closing_glob
 
 MODULE = "services/api"
@@ -132,6 +133,58 @@ def test_a_folder_is_closed_however_the_root_of_the_module_is_written(tmp_path: 
     code, scan = _scan(project, monkeypatch)
     assert code == 0, scan
     assert f"{MODULE}/private/keys.py" not in _selected_paths(_receipts(scan))
+
+
+def _said(project: Path, monkeypatch: pytest.MonkeyPatch, row: str) -> tuple[list[str], list[str]]:
+    """The words of the row in ``ready`` and the warnings of ``scan`` that hold them."""
+    ready = [f"{item['message']}; {item['fix']}" for item in check(project, [DOCS], module=_args(project).module)["checks"] if item["id"] == row]
+    code, scan = _scan(project, monkeypatch)
+    assert code == 0, scan
+    return ready, [text for text in scan.get("warnings") or [] if text in ready]
+
+
+@pytest.mark.parametrize("glob, right", [("private/**", f"{MODULE}/private/**"), ("./Private", f"{MODULE}/Private"), (f"{MODULE}/privat/**", None), ("nowhere/**", None)])
+def test_a_glob_that_closes_nothing_is_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, glob: str, right: str | None) -> None:
+    project = _project(tmp_path, exclude=[glob, f"{MODULE}/closed/**"])
+    for folder in ("private", "closed"):
+        _write(project, f"{MODULE}/{folder}/keys.py", "PLAN = 1\n")
+    ready, scan = _said(project, monkeypatch, "context:excludes")
+    assert len(ready) == 1 and scan == ready
+    assert f"«{glob}»" in ready[0] and "от корня проекта" in ready[0] and "closed" not in ready[0]
+    assert (f"«{right}»" in ready[0]) if right else "→" not in ready[0]
+
+
+@pytest.mark.parametrize("glob", [f"{MODULE}/private/**", f" {MODULE}/private/** ", "./Services/api/private", "**/node_modules/**", f"{MODULE}/node_modules/lib/**", f"{MODULE}/.env"])
+def test_a_glob_of_what_is_closed_is_not_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, glob: str) -> None:
+    project = _project(tmp_path, exclude=[glob])
+    for name in ("private/keys.py", "node_modules/lib/a.js", ".env"):
+        _write(project, f"{MODULE}/{name}", "PLAN = 1\n")
+    assert _said(project, monkeypatch, "context:excludes") == ([], [])
+
+
+def test_a_glob_that_looks_like_a_secret_is_not_printed(tmp_path: Path) -> None:
+    module = {"root": "app", "paths": {"exclude": ["password=Qwerty" + "123!x/**"]}}
+    [row] = check_closed(module, {"module": "app", "files": [], "exclusions": []})
+    assert "Qwerty" not in row["message"] + row["fix"] and "значение скрыто" in row["message"]
+
+
+def test_blanks_around_a_glob_change_nothing() -> None:
+    assert closing_glob("private/keys.py", ["  private/** "]) == "  private/** "
+
+
+@pytest.mark.skipif(os.name != "nt", reason="another spelling of the same folder")
+@pytest.mark.parametrize("root", ["services\\api", "Services/API"])
+def test_a_root_written_otherwise_is_said_where_a_key_is_lost_by_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, root: str) -> None:
+    project = _project(tmp_path, exclude=[f"{MODULE}/src/none/**"], include=[f"{MODULE}/build/**"])
+    document = json.loads((project / ".skillsrc").read_text(encoding="utf-8"))
+    document["modules"][0]["root"] = root
+    (project / ".skillsrc").write_text(json.dumps(document), encoding="utf-8")
+    ready, scan = _said(project, monkeypatch, "context:root")
+    assert len(ready) == 1 and scan == ready
+    assert f"«{root}»" in ready[0] and f"«{MODULE}»" in ready[0] and "paths.include" in ready[0] and "paths.context" not in ready[0]
+    del document["modules"][0]["paths"]["include"]
+    (project / ".skillsrc").write_text(json.dumps(document), encoding="utf-8")
+    assert [item for item in check(project, [DOCS], module=_args(project).module)["checks"] if item["id"] == "context:root"] == []
 
 
 def test_a_glob_closes_no_neighbour() -> None:

@@ -114,6 +114,8 @@ ROWS = (
      "the lines of an older YAML .skillsrc the person is told to carry over, each judged as a line", 3),
     ("closed", "scan_plan:_module_folders_row", "shown_word", ("test_first_run_review::test_the_folders_of_the_module_are_offered_and_their_answer_is_taken",),
      "the id of a module and the names of its folders, each through shown_word, and the answer built of them", 4),
+    ("closed", "scan_plan:check_closed", "shown_word", ("test_context_filter::test_a_glob_that_looks_like_a_secret_is_not_printed",),
+     "the globs of paths.exclude, as they stand and from the root, and the root of the module as .skillsrc writes it; the folder on the disk; counts and names of keys", 12),
     ("closed", "scan_plan:_code_folder_row", "shown_word", ("test_code_folder::test_one_folder_of_code_is_taken_and_said",),
      "the id of a module and the name of its one folder of code, both through shown_word", 3),
     ("closed", "scan_plan:_build_tool_row", "shown_word", ("test_first_run_questions::test_the_row_of_two_build_files_does_not_print_an_id_that_is_a_secret",),

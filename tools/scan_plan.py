@@ -861,6 +861,24 @@ def left_out_words(by_reason: Mapping[str, Mapping[str, Any]]) -> str:
     return ", ".join(f"{_LEFT_OUT.get(code, code)} — {value['files']} ({value['bytes']} Б)" for code, value in by_reason.items())
 
 
+def check_closed(module: Mapping[str, Any], inventory: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """What ``paths`` of the module says and the package does not do: a glob of ``paths.exclude`` that closes nothing, and ``paths.include`` and ``paths.context`` lost by a root written otherwise than
+    the folder is named on the disk."""
+    paths, rows = module.get("paths") if isinstance(module.get("paths"), Mapping) else {}, []
+    if idle := scan_rules.idle_globs([str(item) for item in paths.get("exclude") or []], inventory):
+        shown = [(shown_word(glob, ".skillsrc: paths.exclude"), right and shown_word(right, ".skillsrc: paths.exclude")) for glob, right in idle[:5]]
+        rest = f" и ещё {len(idle) - 5}" if len(idle) > 5 else ""
+        right = ", ".join(f"«{glob}» → «{better}»" for glob, better in shown if better)
+        rows.append(_row("context:excludes", CASES, "WARN", f"в .skillsrc (paths.exclude) {', '.join(f'«{glob}»' for glob, _right in shown)}{rest}: ни один файл модуля не подошёл, от модели это ничего не закрывает",
+                         "путь пишется от корня проекта" + (f", замените: {right}" if right else "; проверьте его")))
+    root, folder = str(module.get("root") or "."), str(inventory["module"])
+    lost = [f"paths.{key}" for key in ("include", "context") if paths.get(key)]
+    if lost and root.strip("/") != folder:
+        rows.append(_row("context:root", CASES, "WARN", f"папка модуля в .skillsrc записана «{shown_word(root, '.skillsrc: root модуля')}», а на диске она «{folder}»: {' и '.join(lost)} не действу{'ют' if len(lost) > 1 else 'ет'}",
+                         f"запишите в .skillsrc root модуля так: «{folder}»"))
+    return rows
+
+
 def check_context(project: Path, module: Mapping[str, Any], docs: Sequence[str], inventory: Mapping[str, Any], target: str | None = None, cases: str | None = None,
                   entries: Sequence[Mapping[str, str]] = (), cases_only: bool = False) -> list[dict[str, Any]]:
     """The rows of what will not go to the model and why — the stops of the task documents (one for each document the inventory does not hold) and of the context filter of ``scan``,
@@ -1100,6 +1118,7 @@ def _stages(plan: dict[str, Any], state: dict[str, Any], project: Path, docs: Se
             if not state.get("docs_stop") or state["inventory_docs"]:
                 out.extend(check_context(project, selected, state["inventory_docs"], inventory, target, cases_rel, entries=state["inventory_entries"],
                                          cases_only=plan["mode"]["profile"] == PROFILE_CASES_ONLY))
+            out.extend(check_closed(selected, inventory))
     except (project_inventory.InventoryError, ValueError, OSError) as error:  # the stop scan makes on the same error
         if any(row["level"] == "STOP" and row["id"].startswith("docs") for row in out):
             pass  # the document has its stop: not said twice
