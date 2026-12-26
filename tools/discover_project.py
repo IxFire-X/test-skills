@@ -274,25 +274,43 @@ def _question(mid:str, field:str, values:dict[str,list[str]])->dict[str,Any]:
     return {"id":f"module:{mid}:{field}","field":f"modules.{mid}.{field}","impact":"Определяет шаблон генерации и средство запуска тестов","options":[{"id":v,"value":v,"evidence":sorted(values[v])} for v in sorted(values)]}
 def _test_values(lang: str, texts: Mapping[str, str]) -> dict[str, list[str]]:
     """Test framework values found in lowered build files, with their evidence (path:marker.value)."""
+    if lang == "java": texts = {rel: _without_exclusions(body) for rel, body in texts.items()}
     text = "\n".join(texts.values())
     values = {v: [f"{rel}:marker.{v}" for rel, body in texts.items() if needle in body] for needle, v in MARKERS[lang][1] if needle in text}
     if lang == "java" and "junit5" in values and "junit-jupiter" not in text and _JUNIT4_MARKERS.search(text):
         values.pop("junit5")
     return values
 _TESTNG_MARKERS = re.compile(r"<artifactid>\s*testng\s*</artifactid>|org\.testng:testng|\busetestng\b")
+_JUNIT5_SIGNS = re.compile(r"junit[-.]jupiter|junit5|usejunitplatform|spring-boot-starter-test")  # any of them: the tests may be JUnit 5
+_TEST_IMPORT = re.compile(r"^[ \t]*import[ \t]+(?:static[ \t]+)?org\.(junit\.jupiter|junit\.(?:Test\b|\*)|testng\b)", re.MULTILINE)
+def _without_exclusions(text: str) -> str:
+    """The text of a pom without its ``<exclusions>``: what a dependency is told not to bring is no dependency."""
+    first, *rest = text.split("<exclusions>")
+    return first + "".join(piece.partition("</exclusions>")[2] for piece in rest)
+def _imported_tests(root: Path, project: Path) -> tuple[str, Path] | None:
+    """``(JUnit 4 or TestNG, a test file that imports it)`` where a test of the module does and none imports JUnit 5."""
+    found: tuple[str, Path] | None = None
+    for folder in ("src", "test", "tests"):
+        if not _usable_dir(project, root / folder): continue
+        for parent, directories, files, _links in walk_confined(root / folder):
+            directories[:] = sorted(name for name in directories if not is_ignored_dir(_parts(project, parent), name) and _usable_dir(project, parent / name))
+            for path in (parent / name for name in sorted(files) if name.endswith((".java", ".kt"))):
+                if _is_reparse(path) or not _ok(project, path): continue
+                for match in _TEST_IMPORT.finditer(_read(path)):
+                    if match.group(1) == "junit.jupiter": return None
+                    found = found or ("TestNG" if match.group(1) == "testng" else "JUnit 4", path)
+    return found
 def other_java_tests(module_root: Path, project_root: Path) -> tuple[str, str] | None:
-    """``(JUnit 4 or TestNG, the build file that names it)`` where the build of a Java module has that and no sign of JUnit 5, in its own files or its parents': the autotests of the
-    package are JUnit 5 and would not compile.  None where JUnit 5 is there, may come with ``spring-boot-starter-test``, or nothing is named."""
+    """``(JUnit 4 or TestNG, the file that shows it)`` where that is certain: the tests of the module import it, none imports JUnit 5, and no build file of the module or its parents has a sign
+    of JUnit 5.  None where it is not: a parent outside the project or a version catalog may bring JUnit 5, so a build that names only JUnit 4 tells nothing by itself."""
     root, project = Path(module_root).resolve(), Path(project_root).resolve()
     own = [root / name for name in ("pom.xml", "build.gradle", "build.gradle.kts") if (root / name).is_file()]
     around = [*build_files(root, project), *(project / name for name in ("build.gradle", "build.gradle.kts") if (project / name).is_file())]
-    if any("junit-jupiter" in _build_text(path, project).lower() for path in around): return None
-    texts = {path: _build_text(path, project).lower() for path in own}
-    if any("spring-boot-starter-test" in text for text in texts.values()): return None
-    for name, marker in (("JUnit 4", _JUNIT4_MARKERS), ("TestNG", _TESTNG_MARKERS)):
-        for path, text in texts.items():
-            if marker.search(text): return name, _rel(project, path)
-    return None
+    if any(_JUNIT5_SIGNS.search(_without_exclusions(_build_text(path, project).lower())) for path in dict.fromkeys(around)): return None
+    if (imported := _imported_tests(root, project)) is None: return None
+    name, test = imported
+    marker = _JUNIT4_MARKERS if name == "JUnit 4" else _TESTNG_MARKERS
+    return name, _rel(project, next((path for path in own if marker.search(_without_exclusions(_build_text(path, project).lower()))), test))
 def module_test_evidenced(project_dir: Path, module: Mapping[str, Any]) -> bool:
     """Is the module's test.framework seen in its own build files (not taken by default)?"""
     lang = (module.get("stack") or {}).get("language")
@@ -306,6 +324,14 @@ def module_test_evidenced(project_dir: Path, module: Mapping[str, Any]) -> bool:
         if _ok(root, path) and path.is_file():
             texts[str(rel)] = _build_text(path, root).lower()
     return framework in _test_values(lang, texts)
+def unproven_framework(project_dir: Path, module: Mapping[str, Any]) -> str | None:
+    """The words about a test framework of ``.skillsrc`` the build files of the module do not show; None where they do."""
+    from tools.secret_rules import shown_word  # the one check of a text a person is shown
+    framework = (module.get("test") or {}).get("framework") if isinstance(module.get("test"), Mapping) else None
+    if framework is None or module_test_evidenced(project_dir, module): return None
+    said = shown_word(framework, ".skillsrc: test.framework")
+    return (f"{shown_word(module.get('id'), '.skillsrc: id модуля')}: test.framework={said} указан в .skillsrc, а в сборке модуля нет признака тестового "
+            f"фреймворка; проверьте, что тесты модуля на {said}, иначе исправьте .skillsrc")
 _COMPILER_LEVEL_FIELDS = ("release", "testRelease", "source", "testSource", "target", "testTarget")
 _GRADLE_LEVEL = (
     (re.compile(r"\b(?:source|target)Compatibility\s*=\s*(?:JavaVersion\.VERSION_)?['\"]?(1[._]\d+|\d+)"), "{}"),
@@ -528,7 +554,7 @@ def _source_question(module: dict[str, Any]) -> dict[str, Any]:
             {"id": "provide-source-root", "value": "provide-source-root", "evidence": sorted(set(evidence))},
         ],
     }
-def analyze_module_roots(root:Path, manifests:Sequence[Path], named:Iterable[str]=(), docs:Sequence[str]=(), languages:Mapping[str,str]={})->tuple[list[dict[str,Any]],list[dict[str,Any]],list[str],list[str],set[str]]:
+def analyze_module_roots(root:Path, manifests:Sequence[Path], named:Iterable[str]=(), docs:Sequence[str]=(), languages:Mapping[str,str]={}, frameworks:Mapping[str,str]={})->tuple[list[dict[str,Any]],list[dict[str,Any]],list[str],list[str],set[str]]:
     parsed,errors,samples=_safe_parse(root,manifests,named,docs)
     by={}
     for p in parsed:
@@ -581,7 +607,9 @@ def analyze_module_roots(root:Path, manifests:Sequence[Path], named:Iterable[str
             if len(tv)==1:test["framework"]=next(iter(tv))
             elif tv:
                 field=f"modules.{mid}.test.framework"; qs.append(_question(mid,"test.framework",tv)); unresolved.add(field)
-            elif supported_test and not (lang=="java" and other_java_tests(base,root)):  # tests of another framework: no question whose one answer is false
+            elif lang=="java" and other_java_tests(base,root):  # tests of another framework: no question whose one answer is false, but the word of the person is stronger than the look
+                if frameworks.get(mid)==supported_test: test["framework"]=supported_test
+            elif supported_test:
                 field=f"modules.{mid}.test.framework"
                 qs.append(_question(mid, "test.framework", {supported_test: ["host:supported-runner"]}))
                 unresolved.add(field)
@@ -690,10 +718,11 @@ def _documents_module(root: Path, skill_pack_root: Path | None = None, beside_co
     if not documents:
         return None
     return {"id": "root", "root": ".", "stack": {"language": "documents"}, "detected_from": documents[:20], "readiness": "source_ready"}
-def discover_project(project_dir:Path, skill_pack_root:Path|None=None, *, named:Iterable[str]=(), docs:Sequence[str]=(), cases_only:bool=False, languages:Mapping[str,str]={})->dict[str,Any]:
+def discover_project(project_dir:Path, skill_pack_root:Path|None=None, *, named:Iterable[str]=(), docs:Sequence[str]=(), cases_only:bool=False, languages:Mapping[str,str]={}, frameworks:Mapping[str,str]={})->dict[str,Any]:
     """The modules of the project.  *named* — the modules the person named, *docs* — the documents of the task by their paths from the root: what was asked for is not left out in silence.
     *cases_only* — cases are written by a document: where the package finds no module of a stack it reads, the project is one of documents and the person is told the code is not read.
-    *languages* — the language of a module by its id, answered or written before: what follows from it (the build tool, the test runner) is looked for in the build of that language."""
+    *languages* — the language of a module by its id, answered or written before: what follows from it (the build tool, the test runner) is looked for in the build of that language.
+    *frameworks* — the test framework of a module by its id, answered or written before: taken where the tests of the module look like those of another."""
     root=project_dir.resolve(); pack=Path(skill_pack_root).resolve() if skill_pack_root is not None else _own_pack_root(root)
     manifests=find_confined_manifests(root,pack)
     if not manifests:
@@ -701,7 +730,7 @@ def discover_project(project_dir:Path, skill_pack_root:Path|None=None, *, named:
         if documents is not None:
             return build_report("ready", root.name, [documents], [], [], [], project_fingerprint(root, documents["detected_from"]))
         return build_report("error",root.name,[],[],[],[NO_MANIFESTS])
-    modules,qs,warnings,errors,unresolved=analyze_module_roots(root,manifests,named,docs,languages); evidence=[_rel(root,p) for p in manifests]
+    modules,qs,warnings,errors,unresolved=analyze_module_roots(root,manifests,named,docs,languages,frameworks); evidence=[_rel(root,p) for p in manifests]
     if errors:return build_report("error",root.name,[],[],warnings,sorted(errors),project_fingerprint(root,evidence))
     if not modules and cases_only and (documents := _documents_module(root, pack, True)) is not None:
         return build_report("ready", root.name, [documents], [], warnings, [], project_fingerprint(root, [*evidence, *documents["detected_from"]]))

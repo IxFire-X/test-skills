@@ -114,7 +114,7 @@ ROWS = (
      "the id of a module and the name of its one folder of code, both through shown_word", 3),
     ("closed", "scan_plan:_build_tool_row", "shown_word", ("test_first_run_questions::test_the_row_of_two_build_files_does_not_print_an_id_that_is_a_secret",),
      "the id of a module and the name of a build file of the project, both through shown_word; the names of the tools are a closed list", 5),
-    ("closed", "run_status:_skillsrc_defaults", "shown_word", (Q + "test_the_framework_taken_by_default_does_not_print_the_id_or_the_framework",),
+    ("closed", "discover_project:unproven_framework", "shown_word", (Q + "test_the_framework_taken_by_default_does_not_print_the_id_or_the_framework",),
      "the id and the framework of .skillsrc", 3),
     ("closed", "command_text:command_token", "shown_word", (Q + "test_a_value_no_shell_takes_is_not_said_back_when_it_is_a_secret", Q + "test_a_value_no_shell_takes_is_said_as_it_was"),
      "the value no shell takes (a path, a heading of --docs), judged whole and then cut", 2),

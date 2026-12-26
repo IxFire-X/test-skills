@@ -1098,11 +1098,11 @@ def run():
 """, 2.0)
 
 
-def test_a_build_file_of_a_first_run_is_read_in_a_pass() -> None:  # covers: discover_project._CONFIG_NAME, _CONFLICT, _GRADLE_WORD, _TESTNG_MARKERS, _why_unread; init_skillsrc._ensure_skillsrc (the key of an answer)
+def test_a_build_file_of_a_first_run_is_read_in_a_pass() -> None:  # covers: discover_project._CONFIG_NAME, _CONFLICT, _GRADLE_WORD, _TESTNG_MARKERS, _JUNIT5_SIGNS, _TEST_IMPORT, _why_unread; init_skillsrc._ensure_skillsrc (the key of an answer)
     _time(r"""
 import re, tempfile
 from pathlib import Path
-from tools.discover_project import _CONFIG_NAME, _CONFLICT, _TESTNG_MARKERS, _gradle_projects, _why_unread
+from tools.discover_project import _CONFIG_NAME, _CONFLICT, _JUNIT5_SIGNS, _TESTNG_MARKERS, _TEST_IMPORT, _gradle_projects, _why_unread, _without_exclusions
 n = 100_000
 path = Path(tempfile.mkdtemp()) / "package.json"
 path.write_text("<" * n + "\n" + "<<<<<<<\n" * (n // 8), encoding="utf-8")
@@ -1115,6 +1115,12 @@ def run():
         _gradle_projects(text)
     for text in ("<artifactid>" * (n // 12), "<artifactid>" + " " * n, ("<artifactid>" + " " * 50) * (n // 62)):
         _TESTNG_MARKERS.search(text)
+    for text in ("import " * (n // 7), "import" + " " * n, (" " * 50 + "import" + " " * 50 + "\n") * (n // 107), "import static" + "\t" * n, "import org.junit.\n" * (n // 18)):
+        _TEST_IMPORT.search(text)
+    for text in ("junit" * (n // 5), "spring-boot-starter-" * (n // 20)):
+        _JUNIT5_SIGNS.search(text)
+    for text in ("<exclusions>" * (n // 12), "<exclusions></exclusions>" * (n // 25)):
+        _without_exclusions(text)
     _why_unread(path, ValueError("at line " * (n // 8)))
     for key in ("module:" * (n // 7), "module:" + "a" * n + ":stack.languag"):
         re.fullmatch(r"module:[^:]+:stack\.language", key)

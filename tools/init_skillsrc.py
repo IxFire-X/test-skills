@@ -779,7 +779,8 @@ def answers_hint(project: Path, questions: list[Any], module: str | None = None,
         example = NO_CODE[0]  # an answer the module takes: never a folder of another module
     return (f'файл ответов — JSON-объект {{"<id вопроса>": "<id варианта или путь>"}}, например {{"{first["id"]}": "{example}"}}; сохраните его внутри проекта '
             f'(например .pilot-runs/init/answers.json) и повторите: {printed(sys.executable)} -m tools.init_skillsrc --project {printed(project)}'
-            + (f" --module {printed(module)}" if module else "") + request_words(autotests, code) + " --answers <файл> --write")
+            + (f" --module {printed(module)}" if module else "") + request_words(autotests, code) + " --answers <файл> --write"
+            + (f"; JUnit 5 в модуле нет — файл ответов не нужен, повторите ready и scan в режиме «Только кейсы» (--profile {command_token(profile_word(PROFILE_CASES_ONLY))})" if example == "junit5" else ""))
 
 
 def not_selected_defaults(discovery: Mapping[str, Any], selected_module: str | None) -> tuple[dict[str, str], list[str]]:
@@ -941,16 +942,19 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
     root = project_dir.resolve(); destination = root / ".skillsrc"
     original, existing, existing_modules, unreadable = _on_disk(destination)
     asked_languages = {str(key).split(":")[1]: value for key, value in answers.items() if re.fullmatch(r"module:[^:]+:stack\.language", str(key))}
+    asked_frameworks = {str(key).split(":")[1]: value for key, value in answers.items() if re.fullmatch(r"module:[^:]+:test\.framework", str(key))}
     look = {"named": (selected_module,) if selected_module is not None else tuple(str(module["root"]) for module in existing_modules if module.get("root")), "cases_only": not autotests,
-            "languages": {**{str(module.get("id")): str(module["stack"]["language"]) for module in existing_modules if (module.get("stack") or {}).get("language")}, **asked_languages}}  # one look at the project: for the document and for the check before it is written
+            "languages": {**{str(module.get("id")): str(module["stack"]["language"]) for module in existing_modules if (module.get("stack") or {}).get("language")}, **asked_languages},
+            "frameworks": {**{str(module.get("id")): str(module["test"]["framework"]) for module in existing_modules if (module.get("test") or {}).get("framework")}, **asked_frameworks}}  # one look at the project: for the document and for the check before it is written
     try:
         discovery = discover_project(root, **look)
     except (OSError, TypeError, ValueError, KeyError):
         return _receipt("error", root, False, [], [], ["read_error"], hashlib.sha256(b"").hexdigest(), 2)
     if not isinstance(discovery, Mapping):
         return _receipt("error", root, False, [], [], ["discovery_invalid"], hashlib.sha256(b"").hexdigest(), 2)
-    taken_languages = {str(module.get("id")): (module.get("stack") or {}).get("language") for module in discovery.get("modules") or [] if isinstance(module, Mapping)}
-    answers = {key: value for key, value in answers.items() if not (str(key).endswith(":stack.language") and taken_languages.get(str(key).split(":")[1]) == value)}  # the look has taken it
+    taken_answers = {f"module:{module.get('id')}:{block}.{key}": (module.get(block) or {}).get(key) for module in discovery.get("modules") or [] if isinstance(module, Mapping)
+                     for block, key in (("stack", "language"), ("test", "framework"))}
+    answers = {key: value for key, value in answers.items() if key not in taken_answers or taken_answers[key] != value}  # the look has taken it
     fingerprint = _safe_fingerprint(discovery.get("fingerprint"))
     notes.extend(str(item) for item in discovery.get("warnings") or [])
     raw_modules = discovery.get("modules", [])

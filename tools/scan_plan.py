@@ -127,7 +127,8 @@ def _question_text(questions: Any) -> str:
     if not field.endswith(".test.framework"):
         return f"пакет не смог сам определить настройку проекта ({shown_word(field, '.skillsrc: поле вопроса')}). Скажите агенту, что указать."
     options = ", ".join(str(item.get("id")) for item in first.get("options") or [] if isinstance(item, Mapping))
-    return f"пакет не смог сам выбрать, чем запускать тесты модуля {shown_word(field.removeprefix('modules.').removesuffix('.test.framework'), '.skillsrc: id модуля')}. Скажите агенту вариант из списка: {options}."
+    return f"пакет не смог сам выбрать, чем запускать тесты модуля {shown_word(field.removeprefix('modules.').removesuffix('.test.framework'), '.skillsrc: id модуля')}. Скажите агенту вариант из списка: {options}."\
+        + (" Если JUnit 5 в модуле нет, скажите «Только кейсы»: автотесты пакет пишет только на JUnit 5." if options == "junit5" else "")
 
 
 def check_skillsrc(project: Path, module: str | None = None, autotests: bool = True, code: str | None = None) -> list[dict[str, Any]]:
@@ -415,7 +416,7 @@ def execution_facts(project: Path, module: Mapping[str, Any]) -> dict[str, Any]:
     test = module.get("test") if isinstance(module.get("test"), Mapping) else None
     language = (module.get("stack") or {}).get("language") if isinstance(module.get("stack"), Mapping) else None
     problems: list[tuple[str, str]] = []
-    if language == "java" and (test or {}).get("level") != "stand" and (other := discover_project.other_java_tests(module_root, root)) is not None:
+    if language == "java" and (test or {}).get("framework") != "junit5" and (other := discover_project.other_java_tests(module_root, root)) is not None:
         name, build = other
         problems.append((f"тесты модуля на {name} ({shown_word(build, 'файл сборки')}), а автотесты пакет пишет только на JUnit 5",
                          "для автотестов добавьте в сборку модуля JUnit 5 (junit-jupiter); без него пакет сделает только кейсы"))
@@ -473,6 +474,14 @@ def foreign_stack_rows(module: Mapping[str, Any], paths: Sequence[str]) -> list[
 
 
 CODE_FOLDER_FIX = "если код для кейсов нужен, назовите агенту его папку (--target)"
+
+
+def _framework_rows(project: Path, module: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """JUnit 5 by the word of the person in a Java module whose tests import another framework: taken, with the words ``scan`` says of a framework the build does not show."""
+    if (module.get("stack") or {}).get("language") != "java" or (said := discover_project.unproven_framework(project, module)) is None:
+        return []
+    root = Path(project).resolve()
+    return [_row("test:framework", EXECUTION, "WARN", said)] if discover_project.other_java_tests(root / str(module.get("root") or "."), root) is not None else []
 
 
 def check_test_level(module: Mapping[str, Any]) -> dict[str, Any]:
@@ -1044,6 +1053,8 @@ def _stages(plan: dict[str, Any], state: dict[str, Any], project: Path, docs: Se
         return
     if execution_gate.execution_available():  # the level is a fact of mode B; the cases-only delivery has no autotests to run
         out.append(check_test_level(selected))
+        if requested == PROFILE_LOCAL_PILOT:
+            out.extend(_framework_rows(project, selected))
     inventory, mode_rows = None, None
     try:
         rows, inventory = check_scan(project, selected, state["inventory_docs"], cases_rel, state)

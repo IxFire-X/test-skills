@@ -25,7 +25,6 @@ from tools.run_scan import (
     twin_heading_warnings,
 )
 from tools.run_store import scan_command as _scan_command
-from tools.secret_rules import shown_word
 from tools.stages import next_action, model_id_advice, slot
 
 def _durable_status(project: Path, run_root: Path, *, stage: str, status: str = "ok", **extra: Any) -> dict[str, Any]:
@@ -391,14 +390,10 @@ def _marker_reuse(run_root: Path, attempt_id: str) -> dict[str, Any]:
 
 def _skillsrc_defaults(project: Path, module: Mapping[str, Any]) -> dict[str, Any]:
     """A test framework the build files of the module do not show was taken by default — say so."""
-    from tools.discover_project import module_test_evidenced
+    from tools.discover_project import unproven_framework
 
-    framework = (module.get("test") or {}).get("framework") if isinstance(module.get("test"), Mapping) else None
-    if framework is None or module_test_evidenced(project, module):
-        return {}
-    return {"skillsrc_defaults": [
-        f"{shown_word(module.get('id'), '.skillsrc: id модуля')}: test.framework={shown_word(framework, '.skillsrc: test.framework')} указан в .skillsrc, а в сборке модуля нет признака тестового "
-        f"фреймворка; проверьте, что тесты модуля на {shown_word(framework, '.skillsrc: test.framework')}, иначе исправьте .skillsrc"]}
+    said = unproven_framework(project, module)
+    return {} if said is None else {"skillsrc_defaults": [said]}
 
 
 # Public names for run_pipeline (the commands scan and status): the same objects under names without an underscore (P1).
