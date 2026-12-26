@@ -431,14 +431,6 @@ def _without_foreign_code(ids: list[str], inventory: Mapping[str, Any], document
     return [opaque for opaque in ids if opaque not in code]
 
 
-def _of_documents(project: Path, module_root: Path) -> bool:
-    """Whether the module of the run is one of documents, by the ``.skillsrc`` the scan has read or written."""
-    from tools.skillsrc_manifest import normalize_skillsrc  # as everywhere here: the reader of .skillsrc is loaded where it is read
-
-    modules = normalize_skillsrc(_read_skillsrc_binding(project / ".skillsrc")[0])["modules"]
-    return any((project / str(module["root"])).resolve() == module_root.resolve() and (module.get("stack") or {}).get("language") == "documents" for module in modules)
-
-
 def context_preview(inventory: Mapping[str, Any], project: Path, module_root: Path, docs: list[str] | None,
                     target: str | None = None, cases: str | None = None, cases_only: bool = False, documents: bool = False) -> tuple[list[str], list[dict[str, Any]], int, dict[str, Any]]:
     """What the scan would hand the model, without a run: ``(ids, skipped, batch budget, the templates the code names)``; only reads."""
@@ -865,9 +857,9 @@ def _inventory_invalid_detail(error: BaseException) -> str:
 
 
 def _scan_context_plan(project: Path, args: Any, run_root: Path, frozen_inventory: Mapping[str, Any], module_root: Path,
-                       task_info: tuple[list[str], set[str], dict[str, Any]], cases_only: bool = False) -> dict[str, Any]:
+                       task_info: tuple[list[str], set[str], dict[str, Any]], cases_only: bool = False, documents: bool = False) -> dict[str, Any]:
     """The context batches of the scan from the frozen inventory and the request (one function for a scan and for the repeat
-    that finishes it); ``task_info`` is the result of ``_task_document_scope`` — its summary is filled in place.  Writes only the
+    that finishes it); ``task_info`` is the result of ``_task_document_scope`` — its summary is filled in place; *documents* — the module is one of documents.  Writes only the
     views of the document sections of the run."""
     task_ids, other_task_ids, context_summary = task_info
     selected_ids = _context_scope_ids(frozen_inventory, project, module_root, getattr(args, "target", None))
@@ -880,7 +872,7 @@ def _scan_context_plan(project: Path, args: Any, run_root: Path, frozen_inventor
     reference = _reference_cases(project, getattr(args, "reference", None))
     samples = _style_samples(project)  # the form of the team's cases: a receipt, an input of the generator, never context
     selected_ids = _without_cases_csv(selected_ids, frozen_inventory, getattr(args, "cases", None), reference and reference[0], samples and samples[0], getattr(args, "defect", None))
-    selected_ids = _without_foreign_code(selected_ids, frozen_inventory, _of_documents(project, module_root), getattr(args, "target", None), task_ids)
+    selected_ids = _without_foreign_code(selected_ids, frozen_inventory, documents, getattr(args, "target", None), task_ids)
     context_summary["code_files"] = sum(1 for opaque in selected_ids if opaque not in task_ids and "to_do" not in by_id[opaque].split("/"))
     budget = _scan_context_budget(frozen_inventory, project)
     own, unread = own_tests(project, frozen_inventory)
