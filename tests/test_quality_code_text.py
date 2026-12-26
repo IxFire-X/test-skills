@@ -43,12 +43,6 @@ def test_a_quote_in_the_title_is_no_ground() -> None:
     assert _found(_fragment("Показано «has not been found».", title="Текст «has not been found»")) == ["has not been found"]
 
 
-def test_a_case_of_the_human_is_left_alone() -> None:
-    fragment = _fragment("Показано «has not been found».")
-    fragment["test_cases"][0]["management"] = {"external_keys": {"zephyr_scale": "PRJ-T1"}}
-    assert not _found(fragment)
-
-
 def test_a_quote_of_the_document_is_silent() -> None:
     assert not _found(_fragment('Показано "Item saved".'))
 

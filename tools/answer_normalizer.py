@@ -25,13 +25,6 @@ _REASON = re.compile(r"[A-Za-z' -]*")  # what a reason phrase is written with, f
 _DASH = re.compile(r" (?:--|-|–) ")
 
 
-def is_imported(case: Mapping[str, Any]) -> bool:
-    """A case taken from a file of Zephyr: its texts are the tester's, no rule here touches them."""
-    management = case.get("management")
-    keys = management.get("external_keys") if isinstance(management, Mapping) else None
-    return bool(isinstance(keys, Mapping) and keys.get("zephyr_scale"))
-
-
 def with_management(case: dict[str, Any], counts: dict[str, int]) -> None:
     """C18: a case the model wrote with ``"folder": "<папка>"`` and no ``management`` gets the block of the canon with its other fields empty (419 KB of nulls and empty arrays on
     3 050 cases, written by hand and accepted 153 of 153).  A block the model wrote stays — beside a ``folder`` too, the schema refuses the pair (a case of a CSV has its block); so
@@ -115,8 +108,6 @@ def quote_bare_placeholders(text: str) -> str | None:
 def quote_case_templates(case: dict[str, Any], counts: dict[str, int]) -> None:
     """``quote_bare_placeholders`` on the ``test_data`` and on the text of every expectation of each HTTP step of *case*; the fields changed are counted in
     ``counts["http_body_quoted"]``."""
-    if is_imported(case):
-        return
     for step in case.get("steps") or []:
         if not (isinstance(step, dict) and isinstance(step.get("operation"), dict) and step["operation"].get("kind") == "http"):
             continue
@@ -349,7 +340,8 @@ def lay_out_http_step(step: dict[str, Any], counts: dict[str, int]) -> None:
         if shown != step["test_data"]:
             step["test_data"] = shown
             _count(counts, "http_body_placeholder")
-    for expectation in step.get("expectations") or []:
+    by_hand = {item.get("field_path") for item in step.get("automation_blockers") or [] if isinstance(item, Mapping)}
+    for index, expectation in enumerate(step.get("expectations") or []):
         if not (isinstance(expectation, dict) and isinstance(expectation.get("text"), str) and expectation["text"].strip()):
             continue
         assertions = expectation.get("assertions")
@@ -357,6 +349,8 @@ def lay_out_http_step(step: dict[str, Any], counts: dict[str, int]) -> None:
         if lined != expectation["text"]:
             _count(counts, "http_status_line")
         new, done = _with_body_example(lined, body_rows(step, assertions))
+        if done != "http_body_template" and f"/expectations/{index}/assertions" in by_hand:  # no check says all of this body: the tester compares it by the text
+            new = lined
         if new != lined:
             _count(counts, done)
         expectation["text"] = new

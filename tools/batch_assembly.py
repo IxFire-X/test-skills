@@ -10,7 +10,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any, Collection, Mapping, Sequence
 
-from tools.answer_normalizer import is_imported, lay_out_http_step, quote_case_templates, with_management, with_stand_name
+from tools.answer_normalizer import lay_out_http_step, quote_case_templates, with_management, with_stand_name
 from tools.canonical_document import canonical_bytes, document_sha256 as _digest, json_type, shown_setup_handles, unheld_root_literals, validate_canonical_document_all, with_digest
 from tools.carry_records import batch_row, in_requirement_order, volume_note
 from tools.fixes import delete_field_fix, fix_for
@@ -773,7 +773,7 @@ def _missing(item: Mapping[str, Any], key: str) -> bool:
     return item.get(key) in (None, "") if key in ("setup_id", "step_id", "input_id", "output_id", "expectation_id", "assertion_id", "display_order", "output_id") else key not in item
 
 
-def fill_fragment_mechanics(fragment: dict[str, Any], *, stand_name: str | None = None) -> tuple[dict[str, Any], list[str]]:
+def fill_fragment_mechanics(fragment: dict[str, Any], *, stand_name: str | None = None, own: Collection[str] = ()) -> tuple[dict[str, Any], list[str]]:
     """What the model need not write — the mechanics of a fragment that the code lays out by rule.
 
     ``display_order`` (the position, from 1) of requirements, cases, steps, inputs, outputs, expectations and assertions; the ids
@@ -786,7 +786,7 @@ def fill_fragment_mechanics(fragment: dict[str, Any], *, stand_name: str | None 
 
     A value the model wrote is not changed — a different id or type is the refusal the checks make (SEMANTIC_DUPLICATE_ID, SEMANTIC_TYPE_MISMATCH) — but for the
     mechanics of its form: a wrong ``display_order`` of what a case holds becomes the position in the array (the one of a case stays: the assembly numbers the
-    cases, the rework keeps theirs), and the human texts of an HTTP step are mended as ``tools.answer_normalizer`` says.  Returns the copy and a summary
+    cases, the rework keeps theirs), and the human texts of an HTTP step are mended as ``tools.answer_normalizer`` says — not those of a case of the person's CSV (*own*: the case ids, ``cases_import.own_case_ids``).  Returns the copy and a summary
     ``["display_order ×N", …]`` (names and counts, not paths)."""
     if not isinstance(fragment, dict) or fragment.get("status") != "COMPLETE":
         return fragment, []
@@ -816,7 +816,8 @@ def fill_fragment_mechanics(fragment: dict[str, Any], *, stand_name: str | None 
     for case_number, case in enumerate(value.get("test_cases") or [], start=1):
         if not isinstance(case, dict): continue  # noqa: E701
         put(case, "display_order", case_number)
-        quote_case_templates(case, counts)  # a bare «<…>» of a JSON template is put into quotes before the example body is laid out
+        if case.get("case_id") not in own:
+            quote_case_templates(case, counts)  # a bare «<…>» of a JSON template is put into quotes before the example body is laid out
         with_management(case, counts)
         case_id = case.get("case_id")
         tail = case_id.removeprefix("TC-") if isinstance(case_id, str) else None
@@ -902,7 +903,7 @@ def fill_fragment_mechanics(fragment: dict[str, Any], *, stand_name: str | None 
                         if tail is not None:
                             put(assertion, "assertion_id", f"ASSERT-{tail}-{number:02d}-{e_position}-{a_position}")
                         place(assertion, a_position)
-            if not is_imported(case):
+            if case_id not in own:
                 lay_out_http_step(step, counts)  # the human texts of an HTTP step, once its inputs have their types
     if stand_name:
         with_stand_name(value.get("test_cases"), stand_name, counts)
@@ -912,7 +913,7 @@ def fill_fragment_mechanics(fragment: dict[str, Any], *, stand_name: str | None 
     return value, [f"{name} ×{counts[name]}" for name in [*order, *sorted(counts.keys() - set(order))] if name in counts]  # a counter with no place in order is said last
 
 
-def fill_rework_mechanics(answer: dict[str, Any], *, stand_name: str | None = None) -> tuple[dict[str, Any], list[str]]:
+def fill_rework_mechanics(answer: dict[str, Any], *, stand_name: str | None = None, own: Collection[str] = ()) -> tuple[dict[str, Any], list[str]]:
     """The mechanics of the cases of the rework — those of a batch, by the same function, and the order of their ``categories``.  What is the identity of a case (its own ``display_order``) and the form of the
     answer (no ``diagnostics``) stays as the model wrote it, for ``check_rework``."""
     if not isinstance(answer, dict) or not isinstance(answer.get("test_cases"), list):
@@ -922,7 +923,7 @@ def fill_rework_mechanics(answer: dict[str, Any], *, stand_name: str | None = No
     for case in held["test_cases"]:
         if isinstance(case, dict):
             case.setdefault("display_order", 0)  # present: the place of the case is not filled in
-    filled, summary = fill_fragment_mechanics(held, stand_name=stand_name)
+    filled, summary = fill_fragment_mechanics(held, stand_name=stand_name, own=own)
     if "diagnostics" not in answer:
         filled.pop("diagnostics", None)
     for given, case in zip(answer["test_cases"], filled["test_cases"]):
@@ -1026,7 +1027,7 @@ def _namespace_rows(fragment: dict[str, Any]) -> list[tuple[str, str]]:
 def validate_fragment(fragment: dict[str, Any], plan: dict[str, Any], header: dict[str, Any], context_receipt: dict[str, Any],
                       prior_fragments: list[dict[str, Any]] | None = None, imported: Mapping[str, Any] | None = None, *, assembled: bool = False,
                       carried_operations: Sequence[Mapping[str, Any]] | None = None, carried_cases: Sequence[Mapping[str, Any]] | None = None,
-                      written: Collection[str] = ()) -> dict[str, Any] | None:
+                      written: Collection[str] = (), own: Collection[str] = ()) -> dict[str, Any] | None:
     """Validate a complete or failed fragment against controller-owned bindings (and, from batch 2, the earlier batches).
 
     The bindings (batch_id, namespace, ownership, the header and the context receipt) are refused alone and first; every
@@ -1036,13 +1037,17 @@ def validate_fragment(fragment: dict[str, Any], plan: dict[str, Any], header: di
     pastes into the other batches of the plan: an operation of the fragment that is another description of one of them, or the same action under another id, is refused
     here, at its own submit, not at the batch the code answers.  *carried_cases* — the same for the names that are the set's: ``{namespace, test_cases}`` of the other batches the code
     pastes into — a group of parameters and a ``setup_id`` they hold are refused here too.  *written* — the case ids of a new answer of the model: their example bodies are judged
-    by ``unheld_root_literals`` too; none for an answer recorded before."""
+    by ``unheld_root_literals`` too; none for an answer recorded before.  *own* — the cases of the person's CSV, where *imported* is not given (the assembly)."""
     batches = _plan_batches(plan)
     if not isinstance(fragment, dict):
         raise _refusal("BATCH_SEMANTIC_CONFLICT", "", "fragment must be an object",
                        "ответ генератора — один JSON-объект фрагмента, без конверта artifacts и без обёртки")
     fragment, normalized = normalize_fragment(fragment)
-    fragment, filled = fill_fragment_mechanics(fragment)  # ids, display_order, defaults, the types the code can take
+    if imported is not None:
+        from tools.cases_import import own_case_ids  # cases_import imports this module (a cycle): lazy, as the other imports of it here
+
+        own = own_case_ids(fragment, imported)
+    fragment, filled = fill_fragment_mechanics(fragment, own=own)  # ids, display_order, defaults, the types the code can take
     if fragment.get("context_receipt") in (None, "") and isinstance(context_receipt, dict) and fragment.get("status") == "COMPLETE":
         fragment = {**fragment, "context_receipt": deepcopy(context_receipt)}  # the receipt of the batch given to the check (it is verified below), put by the code
         filled = [*filled, "/context_receipt"]
@@ -1351,8 +1356,8 @@ def _case_fingerprint(case: dict[str, Any]) -> str:
 
 
 @_closure_cached
-def assemble_candidate(header: dict[str, Any], plan: dict[str, Any], fragments: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Assemble complete ordered fragments without semantic mutation."""
+def assemble_candidate(header: dict[str, Any], plan: dict[str, Any], fragments: list[dict[str, Any]], own: Collection[str] = ()) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Assemble complete ordered fragments without semantic mutation.  *own*: the cases of the person's CSV, whose texts stay (``cases_import.own_case_ids``)."""
     batches = _plan_batches(plan)
     if len(fragments) != len(batches):
         raise BatchAssemblyError("BATCH_PARTITION_CONFLICT", "there must be exactly one fragment per batch")
@@ -1360,9 +1365,9 @@ def assemble_candidate(header: dict[str, Any], plan: dict[str, Any], fragments: 
     ordinals = {key: item["ordinal"] for key, item in batches.items()}
     # the document is built from the canon the check of a fragment and the answer lay out — the order of the ids and
     # categories and the bindings the code puts itself — so the agent's file and the recorded answer give the same bytes
-    fragments = [fill_fragment_bindings(fill_fragment_mechanics(normalize_fragment(item)[0])[0], plan) if isinstance(item, dict) else item for item in fragments]
+    fragments = [fill_fragment_bindings(fill_fragment_mechanics(normalize_fragment(item)[0], own=own)[0], plan) if isinstance(item, dict) else item for item in fragments]
     for fragment in sorted(fragments, key=lambda item: ordinals.get(item.get("batch_id"), 0) if isinstance(item, dict) else 0):
-        validate_fragment(fragment, plan, header, fragment.get("context_receipt"), list(by_batch.values()), assembled=True)
+        validate_fragment(fragment, plan, header, fragment.get("context_receipt"), list(by_batch.values()), assembled=True, own=own)
         batch_id = fragment["batch_id"]
         if batch_id in by_batch:
             raise BatchAssemblyError("BATCH_ID_CONFLICT", "multiple fragments for one batch")

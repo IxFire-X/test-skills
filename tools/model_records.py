@@ -847,8 +847,19 @@ def _imported_cases(project: Path, root: Path, state: Mapping[str, Any], attempt
     try:
         return _read_attempt_receipt_with_state(project, root, state, attempt_id, "imported-cases", "ARTIFACT_PUBLISHED")["record"]["imported"]
     except (ValueError, OSError, KeyError) as error:
-        raise ModelInputsMismatch(f"MODEL_INPUTS_MISMATCH: the cases of the import are not published; fix: prepare --stage "
+        raise ModelInputsMismatch("MODEL_INPUTS_MISMATCH: the cases of the import are not published; fix: prepare --stage "
                                   "context-marker:requirements") from error
+
+
+def own_cases(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, *answers: Any) -> frozenset[str]:
+    """The ids of the cases of *answers* that are the person's (``cases_import.own_case_ids``): by the receipt of the import, whatever Key a case has; none in a run without ``--cases``."""
+    from tools.cases_import import own_case_ids  # the import is above this module: read where an answer is judged
+
+    try:
+        imported = _imported_cases(project, root, state, attempt_id)
+    except ModelInputsMismatch:  # not published yet: the check of the inputs refuses the answer in its own words
+        return frozenset()
+    return frozenset().union(*(own_case_ids(answer, imported) for answer in answers))
 
 
 class ModelInputsMismatch(ValueError):

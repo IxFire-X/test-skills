@@ -678,18 +678,43 @@ def is_new_case(case: Mapping[str, Any], mappings: list[Mapping[str, Any]], writ
     return bool(found) and found <= write
 
 
+def own_case_ids(answer: Any, imported: Mapping[str, Any] | None) -> frozenset[str]:
+    """The ids of the cases of *answer* (a fragment, a candidate) that are the person's: by the receipt of the import, with a Key or without one.  Nobody changes their texts."""
+    if imported is None or not isinstance(answer, Mapping):
+        return frozenset()
+    write = set(imported.get("write") or [row["source_requirement_id"] for row in imported.get("gaps") or []])  # the skeleton of a batch names them, the whole one has the gaps
+    mappings = [row for row in _list(answer.get("source_to_canonical_mappings")) if isinstance(row, Mapping)]
+    return frozenset(case["case_id"] for case in _list(answer.get("test_cases"))
+                     if isinstance(case, Mapping) and isinstance(case.get("case_id"), str) and not is_new_case(case, mappings, write))
+
+
+def _list(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
+
+
 def planned_gaps(root: Path, attempt_id: str, imported: Mapping[str, Any]) -> list[str]:
     """The gaps the generator writes new cases for: those the published plan owns — the human may exclude one on the pause
     (``SCOPE_PENDING``); before the plan every gap."""
+
+    owned = _planned(root, attempt_id)
+    return [row["source_requirement_id"] for row in imported.get("gaps") or [] if owned is None or row["source_requirement_id"] in owned]
+
+
+def _planned(root: Path, attempt_id: str) -> set[str] | None:
+    """The source requirements the published plan owns; None before it."""
     from tools.run_receipts import read_attempt_receipt
 
-    found = [row["source_requirement_id"] for row in imported.get("gaps") or []]
     try:
         plan = read_attempt_receipt(Path(root), attempt_id, "batch-plan", "ARTIFACT_PUBLISHED")["record"]["plan"]
     except (KeyError, OSError, ValueError):
-        return found
-    owned = {item for batch in plan["batches"] for item in batch["owned_source_requirement_ids"]}
-    return [item for item in found if item in owned]
+        return None
+    return {item for batch in plan["batches"] for item in batch["owned_source_requirement_ids"]}
+
+
+def left_out_rows(root: Path, attempt_id: str, imported: Mapping[str, Any]) -> list[int]:
+    """The CSV rows of the cases in no batch of the plan: the person left every requirement they check out of the run, so nobody answers for them and the set has none of them."""
+    owned = _planned(root, attempt_id)
+    return [] if owned is None else [int(case["row"]) for case in imported["cases"] if not owned.intersection(case_sources(case))]
 
 
 def canonical_management(case: Mapping[str, Any]) -> dict[str, Any]:
@@ -806,12 +831,14 @@ def _verdict_keys(link: Mapping[str, Any]) -> dict[str, Any]:
     return {"verdict": link["verdict"], **{key: _cut(link[source]) for key, source in (("verdict_reason", "reason"), ("removed", "removed")) if link.get(source)}}
 
 
-def verdict_groups(imported: Mapping[str, Any]) -> dict[str, list[int]]:
+def verdict_groups(imported: Mapping[str, Any], left_out: Collection[int] = ()) -> dict[str, list[int]]:
     """The rows of the CSV by what the update makes of their case: ``rewritten``, ``obsolete``, ``manual`` (a linked case that fits, with a
-    doubt in its reason), ``outside`` (linked to no document requirement), ``unchanged``."""
+    doubt in its reason), ``outside`` (linked to no document requirement), ``unchanged``; those *left_out* of the set (``left_out_rows``) are in no group."""
     groups: dict[str, list[int]] = {name: [] for name in ("rewritten", "obsolete", "manual", "outside", "unchanged")}
     outside = set(outside_rows(imported))
     for case in imported["cases"]:
+        if case["row"] in left_out:
+            continue
         verdict = case.get("verdict")
         name = ("rewritten" if verdict == "rewrite" else "obsolete" if verdict == "obsolete" else "outside" if case["row"] in outside
                 else "manual" if case.get("verdict_reason") else "unchanged")
@@ -1105,6 +1132,9 @@ def _split(value: str) -> list[str]:
     return [item.strip() for item in value.split(",") if item.strip()]
 
 
+_REQUEST_BLOCK = re.compile(r"\r?\n\r?\n" + re.escape(REQUEST_HEAD) + r"(?:\r?\ncurl [^\r\n]*)?(?:\r?\n(?:\{\{|\.)[^\r\n]*)?")  # as ``case_projections.request_block`` writes it: the head, one line of curl, the names of its variables
+
+
 def parse_zephyr_csv(data: bytes, notes: list[str] | None = None) -> list[dict[str, Any]]:
     """The cases of the CSV; *notes* gets the sentence about the values of rows without ``Name`` that no case takes."""
     try:
@@ -1167,7 +1197,7 @@ def parse_zephyr_csv(data: bytes, notes: list[str] | None = None) -> list[dict[s
             if not cases:
                 errors.append(f"строка {number}: шаг до первого кейса (строки с Name)")
                 continue
-            data = re.split(r"\r?\n\r?\n" + re.escape(REQUEST_HEAD) + r"\r?\n", row.get(_DATA, ""), maxsplit=1)[0]  # v6, also with the CRLF of Excel: the block «Запрос curl …» goes, the human text stays
+            data = _REQUEST_BLOCK.sub("", row.get(_DATA, ""))  # v6: the block «Запрос curl …» goes, the human text above and below it stays
             cases[-1]["steps"].append({"row": number, "action": row[_STEP], "test_data": data, "expected": row.get(_EXPECTED, "")})
     if any(not case["steps"] for case in cases):
         from tools.cases_import import hide_passwords, hide_text  # a title is printed as every other thing the package passes on: a password of the CSV hidden, a token by its signature too

@@ -1487,14 +1487,16 @@ def _import_summary(root: Path, events: Sequence[Mapping[str, Any]]) -> dict[str
         imported = run_receipts.read_attempt_receipt(root, str(attempts[-1]), "imported-cases", "ARTIFACT_PUBLISHED")["record"]["imported"]
     except (KeyError, OSError, ValueError):
         return {"csv": path, "cases": None, "normalized": None}
-    from tools.cases_import import planned_gaps, report_lines, verdict_groups
+    from tools.cases_import import left_out_rows, planned_gaps, report_lines, verdict_groups
 
     keys = {case["row"]: _identifier(case["key"]) for case in imported["cases"]}  # rows and Keys only (a Key of a form no identifier has is null): the text of a case or of a verdict never goes into the report
     judged = [case for case in imported["cases"] if case.get("verdict")]
+    left_out = left_out_rows(root, str(attempts[-1]), imported)
     return {"csv": path, "cases": len(imported["cases"]), "normalized": len(imported.get("normalized") or []), **({"hidden": report_lines(imported)} if imported.get("hidden") else {}),
-            **({"gaps": [{"source_requirement_id": _identifier(row["source_requirement_id"])} for row in imported["gaps"]], "outside": verdict_groups(imported)["outside"],
+            **({"gaps": [{"source_requirement_id": _identifier(row["source_requirement_id"])} for row in imported["gaps"]], "outside": verdict_groups(imported, left_out)["outside"],
                 "new": [_identifier(item) for item in planned_gaps(root, str(attempts[-1]), imported)]} if "gaps" in imported else {}),  # new cases are written for the gaps the plan owns; an id that is no identifier is counted, not printed
-            **({"judged": len(judged), "verdicts": {name: [{"row": row, "key": keys[row]} for row in rows] for name, rows in verdict_groups(imported).items()}} if judged else {})}
+            **({"judged": len(judged), "verdicts": {name: [{"row": row, "key": keys[row]} for row in rows] for name, rows in verdict_groups(imported, left_out).items()}} if judged else {}),
+            **({"left_out": left_out} if left_out else {})}
 
 
 def _with_restored(summary: dict[str, Any] | None, acceptance: Mapping[str, Any] | None) -> dict[str, Any] | None:
@@ -2934,7 +2936,9 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         lines += ["## Импорт кейсов", "", f"- CSV: {summary['csv']}; кейсов: {_dash(summary['cases'])}; нормализовано: "
                   f"{_dash(summary['normalized'])} ячеек кодом (пустая Test Data → «—», пустой Objective → Name)",
                   *([_verdict_line(summary)] if summary.get("verdicts") else []), *[f"- {line}" for line in summary.get("hidden") or []],
-                  *([f"- кейсов из CSV без изменений: {summary['cases']}, из них вне документов: {len(summary['outside'])}"
+                  *([f"- не вошли в набор: {_cases(len(summary['left_out']))} из вашего CSV (строки {row_ranges(summary['left_out'])}) — все требования, которые они проверяют, вы исключили из прогона; в Zephyr они остаются как были"]
+                    if summary.get("left_out") else []),
+                  *([f"- кейсов из CSV без изменений: {summary['cases'] - len(summary.get('left_out') or [])}, из них вне документов: {len(summary['outside'])}"
                      + (" (строки " + ", ".join(map(str, summary["outside"])) + ")" if summary["outside"] else "")
                      + f"; требований без кейса в CSV (новые кейсы под них пишет генератор): {len(summary['new'])}"
                      + (" (" + ", ".join(filter(None, summary["new"])) + ")" if summary["new"] else "")]
@@ -3212,7 +3216,7 @@ def _verdict_texts(root: Path, kept: Mapping[int, Any]) -> list[dict[str, Any]]:
     """The rewritten, obsolete and doubtful cases of the newest attempt, and the ones of the CSV the review rejected and the export keeps, with their text — for
     ``questions-for-analyst.md`` only, never for the report; «now» is the title the accepted set has for the Key (nothing without a Key or an accepted set)."""
     from tools import run_journal, run_receipts
-    from tools.cases_import import verdict_groups
+    from tools.cases_import import left_out_rows, verdict_groups
 
     try:
         attempt_id = str(run_journal.derive_state(root)["attempts"][-1]["attempt_id"])
@@ -3221,7 +3225,7 @@ def _verdict_texts(root: Path, kept: Mapping[int, Any]) -> list[dict[str, Any]]:
         return []
     now = {((case.get("management") or {}).get("external_keys") or {}).get("zephyr_scale"): case["title"]
            for case in (_effective_document(root, attempt_id)[0] or {}).get("test_cases") or []}
-    group = {row: name for name, rows in verdict_groups(imported).items() if name in ("rewritten", "obsolete", "manual") for row in rows}
+    group = {row: name for name, rows in verdict_groups(imported, left_out_rows(root, attempt_id, imported)).items() if name in ("rewritten", "obsolete", "manual") for row in rows}
     group.update({row: "restored" for row in kept})  # what the review rejected is shown by that, whatever the update made of the case
     return [{"group": group[case["row"]], "row": case["row"], "key": case["key"], "was": case["title"], "now": now.get(case["key"]) if case["key"] and group[case["row"]] == "rewritten" else None,
              "reason": " ".join(kept[case["row"]]["said"]) if case["row"] in kept else case.get("verdict_reason"), "removed": None if case["row"] in kept else case.get("removed")}

@@ -179,8 +179,18 @@ def test_a_case_of_the_rework_keeps_its_own_display_order() -> None:
 
 def test_an_imported_case_keeps_its_texts_and_orders_are_still_the_positions() -> None:
     step = {**_step("/owners", text="Ответ.", inputs=[_sent("/ownerId", _OWNER)]), "test_data": '{\n  "ownerId": 42\n}'}
-    document, summary = _laid(step, key="OWN-T1")
+    document, summary = _laid(step, key="OWN-T1", own=True)
     assert _text(document) == "Ответ." and _data(document) == '{\n  "ownerId": 42\n}' and not any(name.startswith("http_") for name in summary)
+
+
+def test_a_body_no_check_says_stays_for_the_tester_to_compare() -> None:
+    blocked = {"code": "UNRESOLVED_ASSERTION", "field_path": "/expectations/0/assertions"}
+    written = 'Заказ создан.\n\nПример тела:\n{\n  "total": 1500,\n  "status": "NEW"\n}\n\nHTTP 200 OK'
+    step = _step("/orders", text=written)
+    step["expectations"][0]["assertions"] = []
+    assert "1500" not in _text(_laid(deepcopy(step))[0])  # nothing says the check was given up: the example is the model's
+    document, summary = _laid({**step, "automation_blockers": [blocked]})
+    assert _text(document) == written and not any(name.startswith("http_body") for name in summary)
 
 
 def test_what_the_code_laid_out_comes_again_the_same() -> None:

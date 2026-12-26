@@ -54,11 +54,6 @@ def test_a_case_that_deletes_what_it_creates_is_silent() -> None:
     assert not _named(*(_case(number, CREATE, gone) for number in range(5)), DELETING)
 
 
-def test_a_case_of_the_human_is_left_alone() -> None:
-    human = {"management": {"external_keys": {"zephyr_scale": "PRJ-T1"}}}
-    assert not _named(*({**_case(number, CREATE), **human} for number in range(5)), DELETING)
-
-
 def test_a_record_the_batch_cannot_delete_is_silent() -> None:
     assert not _named(*(_case(number, _step("POST", "/api/users")) for number in range(5)), DELETING)
 

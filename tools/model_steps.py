@@ -43,6 +43,7 @@ from tools.run_store import (  # the names of the journal these bodies read
     validate_schema as _validate_schema,
 )
 from tools.model_records import (  # the names of the records of a step these bodies read
+    own_cases,
     MODEL_STAGE_REGISTRY as _MODEL_STAGE_REGISTRY,
     ModelReuseMismatch,
     ModelStageArtifactInvalid,
@@ -400,6 +401,14 @@ def publish_code_step_request(run_root: Path, attempt_id: str, stage_instance_id
                                  input_digests=input_digests)
 
 
+def _own_of_candidate(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str) -> frozenset[str]:
+    """The cases of the person's CSV in the candidate the review read: an answer of the rework has no mappings to tell them by."""
+    from tools.cases_import import cases_path  # as in ``own_cases``
+    from tools.orchestrate_test_case_revision import journal_assembly  # the review is above this module: read for the rework of an import only
+
+    return frozenset() if cases_path(root) is None else own_cases(project, root, state, attempt_id, journal_assembly(root, attempt_id)[0])
+
+
 def _stand_option(project: Path, root: Path, state: Mapping[str, Any]) -> dict[str, str]:
     """The variable of the stand's address of the module (``tools.stand.module_stand``) for the mechanics of a generator's answer — empty where the module has no stand."""
     from tools import stand as stand_rules  # at the call, as ``stage_steps`` reads it for ``STAND_URL_NAME``: the file the run froze is read only for an answer of the generator
@@ -657,21 +666,20 @@ def _publish_model_stage_artifact(
         from tools.batch_assembly import fill_fragment_mechanics, normalize_fragment
         from tools.carry import paste_checked  # above the core: the receipt of a carry is its business
 
-        from tools.answer_normalizer import is_imported  # read where a new answer of the generator is judged
-
         answered_cases = value.get("test_cases") if isinstance(value, dict) else None  # before the paste: what the code carried is read as it was accepted
-        written = [case.get("case_id") for case in (answered_cases if isinstance(answered_cases, list) else []) if isinstance(case, dict) and not is_imported(case)]
+        own = own_cases(project, root, state, attempt_id, value)
+        written = [case.get("case_id") for case in (answered_cases if isinstance(answered_cases, list) else []) if isinstance(case, dict) and case.get("case_id") not in own]
         carried = paste_checked(root, attempt_id, state, stage_instance_id.partition(":")[2], value)  # a mixed batch: what the code carried stands in the answer before any check
         value, pasted = carried.value, carried.filled
         value, normalized = normalize_fragment(value)
-        value, mechanics = fill_fragment_mechanics(value, **_stand_option(project, root, state))  # ids, display_order, defaults, the types the code can take
+        value, mechanics = fill_fragment_mechanics(value, own=own, **_stand_option(project, root, state))  # ids, display_order, defaults, the types the code can take
         mechanics = [*pasted, *mechanics]
     if stage_instance_id.startswith("tc-to-autotest:"):  # C18: the full table of relations and the whole second revision are the code's, before the digests and the schema
         value, mechanics = _expand_short_answer(project, root, state, attempt_id, stage_instance_id, value)
     if stage_instance_id == _REWORK_STAGE:  # a case of the rework is written like a case of a batch: the ids and orders of its steps are the code's
         from tools.batch_assembly import fill_rework_mechanics
 
-        value, mechanics = fill_rework_mechanics(value, **_stand_option(project, root, state))
+        value, mechanics = fill_rework_mechanics(value, own=_own_of_candidate(project, root, state, attempt_id), **_stand_option(project, root, state))
     if stage_instance_id.startswith("context-marker:"):
         from tools.answer_normalizer import with_marker_separators
 

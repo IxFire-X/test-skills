@@ -535,19 +535,15 @@ def test_every_rule_over_its_threshold_has_an_entry_and_one_fix_for_one_request(
     assert _rules(found) == ["S", "R1"] and all("по всем записям `quality` сразу" in entry["fix"] for entry in found)
 
 
-def _imported(case: dict) -> dict:
-    return {**case, "management": {"external_keys": {"zephyr_scale": "PC-T1"}}}
-
-
 def test_the_human_cases_of_an_import_are_counted_neither_among_the_named_nor_among_the_cases() -> None:
-    from tools.design_hints import quality_pass
+    from tools.design_hints import of_the_model, quality_pass
 
     document = _document(*([_refused(UNSEEN)] * 5))
-    document["test_cases"] = [_imported(case) for case in document["test_cases"]]
-    assert quality_pass(document) is None
+    ids = [case["case_id"] for case in document["test_cases"]]
+    assert _rules(quality_pass(document)) == ["S"] and quality_pass(of_the_model(document, set(ids))) is None
     document = _document(*([_refused(UNSEEN)] * 5), *([[_step("STEP-x-1", [_assert("status", "equals", 200)])]] * 3))
-    document["test_cases"] = [_imported(case) for case in document["test_cases"][5:]] + document["test_cases"][:5]  # five new cases and three of the human's: 5 of 5
-    assert _rules(quality_pass(document)) == ["S"]
+    human = {case["case_id"] for case in document["test_cases"][5:]}
+    assert len(human) == 3 and _rules(quality_pass(of_the_model(document, human))) == ["S"]  # 5 of 5
 
 
 def test_the_agent_is_told_what_to_do_with_quality() -> None:

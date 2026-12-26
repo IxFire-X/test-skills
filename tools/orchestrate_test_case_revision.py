@@ -713,8 +713,8 @@ def check_rework_answer(run_root: Path, attempt_id: str, value: Mapping[str, Any
         raise refusal from None
     if imported and (human := _imported_refusal(basis, value, imported)):  # a rejected imported case keeps its human fields byte for byte in the rework too; a new case is free
         raise human
-    from tools.answer_normalizer import is_imported  # read where a new answer of the rework is judged
     from tools.canonical_document import shown_setup_handles, unheld_root_literals  # the same
+    from tools.cases_import import own_case_ids  # read where a new answer of the rework is judged
     from tools.model_records import read_model_request  # the request as its owner reads it
     from tools.run_journal import derive_state  # the journal, taken where it is read
 
@@ -722,7 +722,8 @@ def check_rework_answer(run_root: Path, attempt_id: str, value: Mapping[str, Any
     asked = [str(row["artifact_digest"]) for row in events if row["event_type"] == "MODEL_REQUESTED"]
     new = not any(row["event_type"] == "MODEL_RESPONSE_RECEIVED" for row in events) and not (asked and read_model_request(Path(run_root), attempt_id, REWORK_STAGE, asked[0]).get("reuse"))
     cases = _plain(value)["test_cases"]
-    written = [case["case_id"] for case in cases if not is_imported(case)] if new else []
+    own = own_case_ids(basis["candidate"], imported)
+    written = [case["case_id"] for case in cases if case["case_id"] not in own] if new else []
     for code, found in (("SEMANTIC_HUMAN_EXPECTATION_LITERAL_MISMATCH", unheld_root_literals), ("SEMANTIC_SECRET_HANDLE_IN_HUMAN_FIELD", shown_setup_handles)):
         if rows := [{"path": path, "code": code, "message": message, "fix": REWORK_FIX} for path, message in found(cases, written)]:
             raise BatchAssemblyError(code, rows[0]["message"], rows, REWORK_FIX)
@@ -1517,7 +1518,7 @@ def journal_assembly(run_root: Path, attempt_id: str) -> tuple[dict[str, Any], d
     and the tc-generator answers of the journal in plan order: the bytes the last ``submit`` of the generator checked (only reads)."""
     from tools import carry_records
     from tools.batch_assembly import assemble_candidate
-    from tools.model_records import generator_input as _generator_input, read_model_stage_artifact
+    from tools.model_records import generator_input as _generator_input, own_cases, read_model_stage_artifact
     from tools.run_journal import derive_state  # the owner, taken where it is read
     from tools.run_store import run_root_of as _run_root  # the owner, taken where it is read
 
@@ -1540,7 +1541,7 @@ def journal_assembly(run_root: Path, attempt_id: str) -> tuple[dict[str, Any], d
         return copy.deepcopy(kept[key])
     fragments = [read_model_stage_artifact(root, attempt_id, stage, answers[stage])["artifact"] for stage in stages]
     carry_records.check_carried(root, attempt_id, state, plan, fragments)  # a carried batch is the one the code cut
-    candidate, assembly = assemble_candidate(_plain(header), _plain(plan), [_plain(item) for item in fragments])
+    candidate, assembly = assemble_candidate(_plain(header), _plain(plan), [_plain(item) for item in fragments], own_cases(project, root, state, attempt_id, *fragments))
     if kept is not None:
         kept[key] = copy.deepcopy((candidate, assembly, fragments))
     return candidate, assembly, fragments

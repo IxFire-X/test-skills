@@ -109,6 +109,15 @@ def test_a_requirement_the_human_left_out_on_the_pause_gets_no_new_cases_in_the_
     assert "генератор пишет под него" not in (run["root"] / "questions-for-analyst.md").read_text(encoding="utf-8")
 
 
+def test_a_case_whose_requirements_are_all_left_out_is_named_and_not_called_unchanged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run = shared_docs_to_plan(tmp_path, monkeypatch, exclude=("SREQ-0001",))
+    write_report(run["project"], run["root"].name)
+    imported = json.loads((run["root"] / "report.json").read_text(encoding="utf-8"))["import"]
+    text = (run["root"] / "report.md").read_text(encoding="utf-8")
+    left = imported["left_out"]
+    assert left and "- не вошли в набор: " in text and f"кейсов из CSV без изменений: {imported['cases'] - len(left)}" in text, (imported, text)
+
+
 def test_the_review_view_names_no_new_cases_for_a_requirement_left_out_on_the_pause(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run = shared_docs_to_plan(tmp_path, monkeypatch, exclude=("SREQ-0002",))
     assert _import_gaps(run["root"], derive_state(run["root"]))[0] == []

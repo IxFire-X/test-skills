@@ -30,13 +30,13 @@ def _path_input(source: dict) -> list:
     return [{"target": {"location": "path", "name": "ownerId"}, "source": source}]
 
 
-def _laid(*steps: dict, key: str = "") -> tuple[dict, list[str]]:
+def _laid(*steps: dict, key: str = "", own: bool = False) -> tuple[dict, list[str]]:
     """A document whose one case has the lean steps, laid out by the code as submit does."""
     document = automated_document()
     case = document["test_cases"][0]
     case["steps"] = list(steps)
     case["management"]["external_keys"] = {"zephyr_scale": key} if key else {}
-    laid, summary = fill_fragment_mechanics({"status": "COMPLETE", "requirements": [], "test_cases": [case]})
+    laid, summary = fill_fragment_mechanics({"status": "COMPLETE", "requirements": [], "test_cases": [case]}, own={case["case_id"]} if own else ())
     document["test_cases"][0] = laid["test_cases"][0]
     return document, summary
 
@@ -158,7 +158,7 @@ def test_a_field_that_is_there_and_equals_a_value_is_shown_by_the_value(value: A
 def test_a_field_another_check_gives_a_value_needs_no_placeholder(pointer: str, literal: Any) -> None:
     shown = literal if isinstance(literal, dict) else {"bio": literal}
     text = "Ответ.\n\nHTTP 200 OK\n\n" + json.dumps(shown, ensure_ascii=False, indent=2)
-    document, _summary = _laid(_step("/owners", _body("/bio"), _body(pointer, "equals", literal), text=text), key="OWN-T1")
+    document, _summary = _laid(_step("/owners", _body("/bio"), _body(pointer, "equals", literal), text=text), own=True)
     assert _text(document) == text and "SEMANTIC_HUMAN_EXPECTATION_PLACEHOLDER" not in _codes(document)
 
 
@@ -166,9 +166,10 @@ def test_two_values_of_one_field_are_left_to_the_check() -> None:
     assert http_body_template(body_rows({}, [_body("/bio", "equals", "a"), _body("/bio", "equals", "b")])) is None
 
 
-def test_the_text_of_an_imported_case_stays_as_the_human_wrote_it() -> None:
+@pytest.mark.parametrize("key", ["PC-T7", ""], ids=["a Key", "no Key yet"])
+def test_the_text_of_an_imported_case_stays_as_the_human_wrote_it(key: str) -> None:
     written = 'Ответ.\n\nHTTP 200 OK\n{\n  "id": 1,\n  "city": "Madison"\n}'
-    document, summary = _laid(_step("/owners", _body("/id"), text=written), key="PC-T7")
+    document, summary = _laid(_step("/owners", _body("/id"), text=written), key=key, own=True)
     assert _text(document) == written and not any("http_body" in name for name in summary)
 
 

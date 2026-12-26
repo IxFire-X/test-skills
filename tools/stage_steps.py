@@ -33,7 +33,7 @@ from tools.requirements_file import write_draft, write_requirements_file
 from tools.revision_selection import REWORK_REVIEW_STAGE, REWORK_STAGE
 from tools.run_journal import CHECK_RUN_STEP, REPAIR_GENERATOR, REPAIR_REVIEWER  # the two stages of the repair circle
 from tools.run_store import project_of, safe_session_label
-from tools.design_hints import left_behind, quality_pass, quoted_from_code
+from tools.design_hints import left_behind, of_the_model, quality_pass, quoted_from_code
 from tools.step_size import LOST_WORD_MARK, answered as _answered, events_of as _events, plan, window_stop
 from tools.stages import SLOT_DIR, slot
 
@@ -171,15 +171,17 @@ def _assemble(root: Path, stage: str, value: Mapping[str, Any], dry_run: bool, _
     plan, header = (model_records.generator_input(project_of(root), root, state, attempt_id, kind) for kind in ("plan", "header"))
     found = []
     if dry_run:
-        quoted = quoted_from_code(value, lambda: quote_sources(project_of(root), root, attempt_id, plan))  # reads the context only when the answer quotes something
-        left = left_behind(value) if stand_rules.shared_data(project_of(root), root, state["attempts"][-1]) else None
-        found = [*(quality_pass(value) or []), *([left] if left else []), *([quoted] if quoted else [])]
+        own = model_records.own_cases(project_of(root), root, state, attempt_id, value)
+        value_of_model = of_the_model(value, own)
+        quoted = quoted_from_code(value_of_model, lambda: quote_sources(project_of(root), root, attempt_id, plan))  # reads the context only when the answer quotes something
+        left = left_behind(value_of_model) if stand_rules.shared_data(project_of(root), root, state["attempts"][-1]) else None
+        found = [*(quality_pass(value_of_model) or []), *([left] if left else []), *([quoted] if quoted else [])]
     quality = {"quality": found} if found else {}
     answered = {event.get("stage_instance_id") for event in run_journal.whole_answers(state["events"], attempt_id)}  # of the journal read here, under the lock of the run
     if stage not in {_batch_stage(batch) for batch in plan["batches"]} or any(_batch_stage(batch) not in answered for batch in plan["batches"] if _batch_stage(batch) != stage):
         return quality or None  # not a batch (the rework is answered after the set), or the set is not whole by this answer
     earlier = model_inputs.accepted_earlier_fragments(project_of(root), root, state, attempt_id, plan, stage.split(":", 1)[1])
-    document, receipt = batch_assembly.assemble_candidate(dict(header), dict(plan), [*earlier, dict(value)])
+    document, receipt = batch_assembly.assemble_candidate(dict(header), dict(plan), [*earlier, dict(value)], model_records.own_cases(project_of(root), root, state, attempt_id, *earlier, value))
     if dry_run:
         from tools import review_fit  # the view of the review is built only for a dry run of the completing answer
 

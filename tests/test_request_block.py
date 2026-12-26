@@ -157,6 +157,15 @@ def test_the_reader_drops_the_block_of_a_crlf_cell() -> None:
     assert REQUEST_HEAD.encode() in crlf and REQUEST_HEAD not in json.dumps(parse_zephyr_csv(crlf), ensure_ascii=False)
 
 
+@pytest.mark.parametrize("end", ["\n", "\r\n"], ids=["LF", "the CRLF of Excel"])
+def test_the_line_a_tester_wrote_below_the_block_is_read(end: str) -> None:
+    from tools.cases_import import _REQUEST_BLOCK
+
+    block = request_block(_action(_arg(1, "method", "GET"), _arg(2, "path", "/owners")), {}, CASE)
+    cell = end.join(["Логин anna", "", *block.split("\n"), "", "Важно: перед шагом выключить VPN"])
+    assert _REQUEST_BLOCK.sub("", cell) == end.join(["Логин anna", "", "Важно: перед шагом выключить VPN"])
+
+
 def test_a_literal_zero_in_the_body_stays_beside_a_variable() -> None:
     step = {"operation": {"kind": "http", "binding_profile": "http-binding-v1", "method": "POST", "path": "/codes",
                           "base_url_source": {"kind": "environment", "name": "PETCLINIC_URL", "provenance": ["README"]}},

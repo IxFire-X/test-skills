@@ -411,10 +411,6 @@ def size_entry(total: int, limit: int) -> dict[str, Any]:
             "fix": QUALITY_FIX_SIZE.format(bytes=total, limit=limit), "human": QUALITY_HUMAN_SIZE.format(bytes=-(-total // 1000), limit=limit // 1000)}
 
 
-def _imported(case: Mapping[str, Any]) -> bool:
-    return bool(((case.get("management") or {}).get("external_keys") or {}).get("zephyr_scale"))
-
-
 def _expectation_texts(step: Mapping[str, Any]) -> list[str]:
     return [str(expectation.get("text") or "") for expectation in step.get("expectations") or []]
 
@@ -458,7 +454,7 @@ def _quotes(text: str) -> Iterable[tuple[str, str]]:
 def quoted_from_code(fragment: Mapping[str, Any], sources: Callable[[], tuple[str, str] | None]) -> dict[str, Any] | None:
     """The entry Q of ``quality``: quotes of expectations that no document has, the case does not give and the code of the context has word for word.  *sources*
     (``model_inputs.quote_sources``) is read only when a quote is there to look up; a case that says itself its text is the current one of the code is left as it is."""
-    cases = [case for case in fragment.get("test_cases") or [] if not _imported(case)]
+    cases = [case for case in fragment.get("test_cases") or []]
     asked: dict[tuple[Any, Any, str], str] = {}
     for case in cases:
         if any(_CODE_TAKEN.search(text) for text in _strings(case, ("inputs", "test_data"))):
@@ -487,10 +483,15 @@ def _accepted(step: Mapping[str, Any]) -> bool:
     return not codes or all(200 <= code < 300 for code in codes)
 
 
+def of_the_model(fragment: Mapping[str, Any], own: Collection[str]) -> Mapping[str, Any]:
+    """The fragment without the cases of the person's CSV (*own*, ``model_records.own_cases``): the advice on quality is for what the model wrote."""
+    return fragment if not own else {**fragment, "test_cases": [case for case in fragment.get("test_cases") or [] if not (isinstance(case, Mapping) and case.get("case_id") in own)]}
+
+
 def left_behind(fragment: Mapping[str, Any]) -> dict[str, Any] | None:
     """The entry C of ``quality``, for data that are shared (``stand.shared_data``): cases that POST more records of a resource than they DELETE, where the batch
     knows a DELETE of that resource (a record the system has no delete for stays without words) and the case says nothing of «Уборка»."""
-    cases = [case for case in fragment.get("test_cases") or [] if not _imported(case)]
+    cases = [case for case in fragment.get("test_cases") or []]
     deletable = {path.removesuffix("/{}") for case in cases for step in case.get("steps") or [] for method, path in [_resource(step.get("operation"))] if method == "DELETE"}
     rows = []
     for case in cases:
@@ -514,8 +515,8 @@ def left_behind(fragment: Mapping[str, Any]) -> dict[str, Any] | None:
 
 def quality_pass(fragment: Mapping[str, Any]) -> list[dict[str, Any]] | None:
     """``quality`` of a batch: one entry for each rule (S, R2, R1) that names at least ``QUALITY_MIN`` cases and ``QUALITY_SHARE`` of the cases of the batch
-    (the human's cases of an import left out of both), with its cases, its ``fix`` and its ``human`` line; None when no rule is over."""
-    cases = [case for case in fragment.get("test_cases") or [] if not _imported(case)]
+    (the caller leaves the cases of the person's CSV out: ``model_records.own_cases``), with its cases, its ``fix`` and its ``human`` line; None when no rule is over."""
+    cases = [case for case in fragment.get("test_cases") or []]
     steps = {(case.get("case_id"), step.get("step_id")): step for case in cases for step in case.get("steps") or []}
     unchecked = [hint for hint in expectation_hints({**fragment, "test_cases": cases}) if hint["code"] == "TD_NEGATIVE_NO_STATE_CHECK" and any(
         _STATE_CLAIM.search(text) for text in _expectation_texts(steps[(hint["case_id"], hint["step_id"])]))]
