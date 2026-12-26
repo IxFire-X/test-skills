@@ -2300,13 +2300,15 @@ def paraphrase_counts(root: Path, attempt_id: str, state: Mapping[str, Any]) -> 
         return None
 
 
-def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted: Mapping[str, Any] | None) -> dict[str, Any] | None:
+def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted: Mapping[str, Any] | None,
+                 taken_out: Callable[[Path, Path], tuple[Mapping[str, str], Collection[str]]]) -> dict[str, Any] | None:
     """What the report says of a carry: of the cases of the accepted set *accepted*, how many stand as carried (by the id and digest the receipt
     carried-cases names), from which run and written by which models, the requirements the carry found changed (``affected``), the ids of the cases written anew
     (``anew``), ``operation_cases`` — how many of the carried cases call an operation whose line the edit changed —, ``fewer`` and ``fewer_count`` — the requirements that
     have fewer cases than they had (``fewer_cases``) — and, where the generator of a mixed batch was asked for what the carry lost and the set still lacks it, ``unmet`` — the rows
     (``unmet_needs``, at most ``UNMET_SHOWN``) and ``unmet_count`` — the records of this run; the earlier run is read only for what the human needs of its set (``_earlier_facts``: the file of its
-    document of cases and the numbers of its cases) and nothing of it where it does not read; None for a run that carries nothing, or without an accepted set."""
+    document of cases and the numbers of its cases) and nothing of it where it does not read; None for a run that carries nothing, or without an accepted set.
+    *taken_out*: ``case_selection.taken_out``, given by the caller — the choice of a person stands above this module."""
     from tools.orchestrate_test_case_revision import shown_numbers  # the review is above this module: up the layers only inside a function
     from tools.run_receipts import publication_in  # the owner of the receipts: the facade is not reached for more often (test_pilot_state_refs)
     from tools.run_store import project_of
@@ -2343,7 +2345,7 @@ def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted
             **({"operation_cases": called} if called else {}), **({"fewer": fewer[:UNMET_SHOWN], "fewer_count": len(fewer)} if fewer else {}),
             **({"unmet": unmet[:UNMET_SHOWN], "unmet_count": len(unmet)} if unmet else {}), "changed": asked, "changed_ids": changed,
             **({"passed_over": passed_over_said(Path(project_of(root)), recorded["passed_over"], str(recorded["source"]["run_id"]))} if recorded.get("passed_over") else {}),
-            **_set_facts(root, accepted, numbers, len(anew), attempt_id, state), **_earlier_facts(root, recorded, standing)}
+            **_set_facts(root, accepted, numbers, len(anew), attempt_id, state), **_earlier_facts(root, recorded, standing, taken_out)}
 
 
 def _set_facts(root: Path, accepted: Mapping[str, Any], numbers: Mapping[str, int], anew: int, attempt_id: str | None = None, state: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -2363,11 +2365,11 @@ def _set_facts(root: Path, accepted: Mapping[str, Any], numbers: Mapping[str, in
             **({"csv_numbers": len(set(numbers.values()))} if numbers else {}), **({"new_file": name} if lies and not changed else {}), **({"new_changed": name} if changed else {})}
 
 
-def _earlier_facts(root: Path, recorded: Mapping[str, Any], standing: Collection[str]) -> dict[str, Any]:
+def _earlier_facts(root: Path, recorded: Mapping[str, Any], standing: Collection[str],
+                   taken_out: Callable[[Path, Path], tuple[Mapping[str, str], Collection[str]]]) -> dict[str, Any]:
     """What the human needs of the set of the earlier run, read from the run itself (its set, its numbers): the file of its document of cases, the numbers of its cases that do
     not stand — ``gone`` (the requirements are gone), ``replaced`` (written again) — and the removed requirements by their labels.  Nothing of it where that run does not read.
     A case the person took out there is not in force: ``taken_out`` — in no file to load, so nothing is asked about it —, ``taken_out_loaded`` — out of the scope, an earlier file held it."""
-    from tools.case_selection import taken_out  # the choice reads the carry: up only at the call
     from tools.accepted_set import read_effective_canonical  # the set a run published: taken at the call, a test patches it through the facade
     from tools.orchestrate_test_case_revision import published_dir, shown_numbers  # the review is above this module: the same
     from tools.run_store import project_of  # the store of the runs: the same
