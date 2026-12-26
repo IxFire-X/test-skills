@@ -92,6 +92,19 @@ def test_a_run_closed_without_a_verdict_leaves_an_unreviewed_file_and_no_csv(tmp
     assert "<body><div" in _files(run, "*.UNREVIEWED.html")[0].read_text(encoding="utf-8")
 
 
+def test_a_repeated_finish_keeps_the_unreviewed_file_another_version_wrote(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = _generated_run(tmp_path)
+    assert _open(run)[0] == 0 and _cycle("submit", run, "--abort", "REVIEW_UNUSABLE")[0] == 0
+    capsys.readouterr()
+    _code, first = _run(capsys, "finish", run["project"], run["run_root"])
+    [markdown] = _files(run, "*.UNREVIEWED.md")
+    markdown.write_bytes(markdown.read_bytes() + b"\n")
+    former = markdown.read_bytes()
+    _code, again = _run(capsys, "finish", run["project"], run["run_root"])
+    assert again["status"] == "ok" and again["unreviewed_files"] == first["unreviewed_files"], again
+    assert markdown.read_bytes() == former
+
+
 def test_submit_again_after_the_set_was_written_but_not_journaled_finishes_the_job(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run = _generated_run(tmp_path)
     assert _open(run)[0] == 0

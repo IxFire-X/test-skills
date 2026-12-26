@@ -1188,7 +1188,8 @@ def write_status_files(run_root: Path, document: Mapping[str, Any], output_dir: 
 
 def close_without_verdict(run_root: Path, attempt_id: str) -> list[str]:
     """A run closed before the reviewer's verdict (``submit --abort``, an answer that could not be used): the status file UNREVIEWED
-    in ``<run>/published``, unless the review ended in an effective document or a REJECTED set.  Called by ``finish``."""
+    in ``<run>/published``, unless the review ended in an effective document or a REJECTED set.  Called by ``finish``; a file an earlier ``finish`` left
+    (maybe of another version of the package, whose words differ) stays as it is."""
     from tools.accepted_set import read_effective_canonical_if_present, terminal_reviewer_evidence
 
     published = published_dir(run_root)
@@ -1211,7 +1212,7 @@ def close_without_verdict(run_root: Path, attempt_id: str) -> list[str]:
             write_status_files(run_root, candidate, published, _PROFILE, VERDICT_REJECTED, _blocking_notes(answer["artifacts"]["validation_report"], run_root, attempt_id, candidate, run_shown(run_root, attempt_id, candidate)), keep_existing=True,
                                mode_b=_mode_b(run_root, attempt_id), setup_shown=run_shown(run_root, attempt_id, candidate))
         return []
-    return write_status_files(run_root, candidate, published, _PROFILE, "UNREVIEWED", mode_b=_mode_b(run_root, attempt_id), setup_shown=run_shown(run_root, attempt_id, candidate))
+    return write_status_files(run_root, candidate, published, _PROFILE, "UNREVIEWED", keep_existing=True, mode_b=_mode_b(run_root, attempt_id), setup_shown=run_shown(run_root, attempt_id, candidate))
 
 
 def _blocking_notes(report: Mapping[str, Any], run_root: Path, attempt_id: str, document: Mapping[str, Any], mark: Any = False) -> list[str]:
