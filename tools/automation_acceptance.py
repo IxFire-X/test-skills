@@ -75,7 +75,8 @@ def _runner(c: dict[str, Any]) -> list[dict[str, Any]]:
     found = execution_gate.load_mode_b("run_tests").validate_artifact_runner_compatibility(
         c["project"] / str(c["attempt"]["module"]), c["language"], c["document"], c["value"], materialized=False, project_root=c["project"])
     gradle = c["frozen"]["adapter_id"] == execution_gate.load_mode_b("execution_adapters").GRADLE
-    return list(found.diagnostics) + (execution_gate.load_mode_b("run_tests").gradle_name_rows(c["value"]["artifacts"]["generated_files"]) if gradle else [])
+    groups = None if found.diagnostics else {file_id: sum(1 for (of_file, _symbol), row in found.bindings.items() if of_file == file_id and row.get("param_rows")) for file_id, _symbol in found.bindings}
+    return list(found.diagnostics) + (execution_gate.load_mode_b("run_tests").gradle_name_rows(c["value"]["artifacts"]["generated_files"], groups) if gradle else [])
 
 
 def _command(c: dict[str, Any]) -> list[dict[str, Any]]:

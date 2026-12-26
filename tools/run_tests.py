@@ -242,11 +242,19 @@ def _java_display_name(text: str) -> bool:
 _GRADLE_RENAMING = re.compile(r"@\s*(?:[\w$]+\s*\.\s*)*(?:RepeatedTest|TestFactory)\b")
 
 
-def gradle_name_rows(files: Iterable[Mapping[str, Any]]) -> list[dict[str, str]]:
-    """The rows of ``submit`` for a Java module of Gradle: the generated files whose tests its report does not name by their method (comments and strings are not read)."""
-    words = "Gradle пишет в отчёт повторы и динамические тесты не по имени метода — отчёт не сопоставится: замени @RepeatedTest / @TestFactory на @Test"
-    return [_diag(f"/artifacts/generated_files/{index}/content", "RUNNER_GRADLE_TEST_NAME", words) for index, row in enumerate(files)
-            if _GRADLE_RENAMING.search(_mask_java_noncode(str(row.get("content") or "")))]
+_GRADLE_PARAMETERIZED = re.compile(r"@\s*(?:[\w$]+\s*\.\s*)*ParameterizedTest\b")  # «[1] x»: only the rows of a param_group carry a case ID there
+
+
+def gradle_name_rows(files: Iterable[Mapping[str, Any]], groups: Mapping[str, int] | None = None) -> list[dict[str, str]]:
+    """The rows of ``submit`` for a Java module of Gradle: the generated files whose tests its report does not name by their method (comments and strings are not read).
+    *groups*: file id → how many of its methods are a param_group, the only parameterized tests a report of Gradle can be matched to; None: they are not judged."""
+    words = "Gradle пишет в отчёт повторы, динамические тесты и строки параметризованного теста не по имени метода — отчёт не сопоставится: замени @RepeatedTest / @TestFactory на @Test; @ParameterizedTest вне группы param_group — тоже на @Test, значения перебери в его теле"
+    rows = []
+    for index, row in enumerate(files):
+        code = _mask_java_noncode(str(row.get("content") or ""))
+        if _GRADLE_RENAMING.search(code) or groups is not None and len(_GRADLE_PARAMETERIZED.findall(code)) > groups.get(str(row.get("file_id")), 0):
+            rows.append(_diag(f"/artifacts/generated_files/{index}/content", "RUNNER_GRADLE_TEST_NAME", words))
+    return rows
 
 
 def python_test_ids(body: Sequence[ast.stmt], prefix: str = "") -> set[str]:

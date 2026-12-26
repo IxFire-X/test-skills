@@ -1,10 +1,11 @@
-"""Where the printed Maven command runs: from the root of a build that takes the module, else from the module itself."""
+"""Where the printed Maven command runs: from the root of a build that takes the module, else from the module itself; and what a report of Gradle can be matched to."""
 from __future__ import annotations
 
 from pathlib import Path
 
 import pytest
 
+from tests.helpers_accept import flow, java_answer, java_run
 from tests.test_p4_ingest import _write
 from tools import exec_commands
 from tools.execution_adapters import MAVEN, ExecutionRequest, command_for
@@ -42,3 +43,22 @@ def test_poms_that_list_each_other_end(tmp_path: Path) -> None:
     _pom(tmp_path, "a")
     _pom(tmp_path / "a", "..", "../a")
     assert _command(tmp_path, "b")[0] == "b"
+
+
+PARAMETERIZED = '''package sample;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+class ProductsTest {
+  @ParameterizedTest @ValueSource(strings = {"x", "y"}) void products(String value) { }
+}
+'''
+
+
+@pytest.mark.parametrize("tool", ["gradle", "maven"])
+def test_a_parameterized_test_outside_a_group_is_refused_for_gradle_while_it_can_be_mended(tmp_path: Path, tool: str) -> None:
+    run = java_run(tmp_path / "project", tool)
+    log = flow(run, java_answer(run, [("src/test/java/sample/ProductsTest.java", PARAMETERIZED, "sample.ProductsTest")]))
+    if tool == "maven":  # Surefire writes the name of the method
+        assert log[-1][:2] == ("materialize", 0), log[-1]
+    else:
+        assert log[-1][0] == "submit generator" and log[-1][1] == 2 and "@ParameterizedTest вне группы param_group — тоже на @Test" in str(log[-1][2]), log[-1]

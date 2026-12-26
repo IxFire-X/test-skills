@@ -405,7 +405,7 @@ FIXES: dict[str, str] = {
     "AUTOMATION_INVALID_JAVA_IDENTIFIER": "в locator Java class_fqn (имена через точки) и method_name — латинские буквы, цифры и _, не начинаются с цифры и не ключевые слова",
     "AUTOMATION_INVALID_PYTHON_IDENTIFIER": "в locator Python function_name, qualified_class_name (имена через точки) и method_name — идентификаторы, не ключевые слова",
     "AUTOMATION_LOCATOR_LANGUAGE": "locator.kind — по language файла: java_class_method для Java; python_module_function или python_class_method для Python",
-    "RUNNER_GRADLE_TEST_NAME": "Gradle пишет в отчёт повторы и динамические тесты не по имени метода — отчёт не сопоставится: замени @RepeatedTest / @TestFactory на @Test",
+    "RUNNER_GRADLE_TEST_NAME": "Gradle пишет в отчёт повторы, динамические тесты и строки параметризованного теста не по имени метода — отчёт не сопоставится: замени @RepeatedTest / @TestFactory на @Test; @ParameterizedTest вне группы param_group — тоже на @Test, значения перебери в его теле",
     "RUNNER_LOCATOR": "locator указывает на метод, который есть в тексте этого файла ровно один раз: Java — class_fqn = package файла + имя файла (класс назван как файл и объявлен один раз), method_name без перегрузок; Python — функция верхнего уровня или qualified_class_name и method_name, каждое имя объявлено один раз; или файл не разбирается: исправь синтаксис",
     "AUTOMATION_ORPHAN_SYMBOL": "каждый символ из generated_symbols назван в строке case_symbols или setup: нужный свяжи с кейсом, лишний убери из generated_symbols",
     "AUTOMATION_UNKNOWN_CASE": "case_id строки setup в implementation_relations — только из вида документа (TC-…)",
