@@ -358,7 +358,7 @@ def _leaf_shown(value: str | None) -> str:
 NUMBERS_FOLDED = 2  # ``setup_shown`` of a set built by the rule of v0.11: the own number of a case in its data is no difference of its group
 MARKS_KEPT = 3  # and by the next rule: a «<метка прогона>» in a curl line stays as written, a variant that puts nothing says «(пусто)»
 LINES_COUNTED = 4  # and by the next: a list of preconditions a step may name by number is whole and numbered; the legend of a curl line says what goes into a secret header
-PARTS_SHOWN = 5  # and by the next, of v1.0
+PARTS_SHOWN = 5  # and by the next, of v1.0: a request with an array in its body is put together
 PRINTED_NOW = PARTS_SHOWN  # the rule a set built today says in its receipt; the ones above are the rules of the sets already published
 _OWN = "\ue002"  # that number while the group is built; a file says ``_ROW_NUMBER``
 _ROW_NUMBER = "<номер строки>"
@@ -1096,9 +1096,9 @@ class RequestWriter:
     """What the builders of a request write for each value of the machine layer — the curl line of the CSV and the collection of Postman (``collection_postman``) differ
     here alone.  This one is the curl line: every literal as it is, a variable by the name the record gives it."""
 
-    def __init__(self, display_orders: dict[str, int], setups: dict[str, int], legend: dict[str, str], marks: bool = False, said: str | None = None) -> None:
-        """*said*: the action of the step, which every file prints; None in a set built before ``LINES_COUNTED``."""
-        self.display_orders, self.setups, self.legend, self.marks, self.said = display_orders, setups, legend, marks, said
+    def __init__(self, display_orders: dict[str, int], setups: dict[str, int], legend: dict[str, str], marks: bool = False, said: str | None = None, parts: bool = False) -> None:
+        """*said*: the action of the step, which every file prints; None in a set built before ``LINES_COUNTED``.  *parts*: the set is built by ``PARTS_SHOWN``."""
+        self.display_orders, self.setups, self.legend, self.marks, self.said, self.parts = display_orders, setups, legend, marks, said, parts
 
     def _around_marks(self, value: str, encode: Any) -> str:
         """*value* encoded for a URL; the run label stays as written where the set is built by ``MARKS_KEPT`` (the tester puts a word there)."""
@@ -1148,12 +1148,44 @@ class RequestWriter:
         return _compact_json(value)
 
 
+class _Members(dict):  # type: ignore[type-arg]
+    """An object the pointers of a body make, member by member: a value the model wrote whole is a plain one, whatever its keys."""
+
+
+class _NoShape(Exception):
+    """The pointers of a body do not say its shape."""
+
+
+_UNSAID = object()  # no body beside the step to compare with: a setup has none
+
+
+def _with_arrays(made: Any, said: Any) -> Any:
+    """*made* with every object whose members are numbered from 0 with none left out as an array; ``_NoShape`` where the numbers do not make one, or where *said* — the
+    same place of the body the person reads — is not of that shape: a pointer names an item of an array and a member «0» of an object alike."""
+    if not isinstance(made, _Members):
+        return made
+    if not any(name.isdigit() for name in made):
+        if said is not _UNSAID and not (isinstance(said, dict) and set(said) == set(made)):
+            raise _NoShape
+        return {name: _with_arrays(value, _UNSAID if said is _UNSAID else said[name]) for name, value in made.items()}
+    numbers = [str(number) for number in range(len(made))]
+    if set(made) != set(numbers) or said is not _UNSAID and not (isinstance(said, list) and len(said) == len(made)):
+        raise _NoShape
+    return [_with_arrays(made[name], _UNSAID if said is _UNSAID else said[place]) for place, name in enumerate(numbers)]
+
+
+def _said_body(step: Mapping[str, Any]) -> Any:
+    body = _trailing_json(step.get("test_data") or "")[1]
+    return _UNSAID if body is None else json.loads(body)
+
+
 def _http_parts(step: dict[str, Any], writer: RequestWriter) -> tuple[str, str, list[tuple[str, str]], str | None] | None:
     """Method, URL, headers and JSON body of an ``http`` operation; None when its body cannot be put together from the pointers."""
     operation = step["operation"]
     name = operation["base_url_source"]["name"]
     base = writer.base(name, f"адрес стенда (переменная окружения {name})")
     path, query, headers, body, sentinels = operation["path"], [], [], None, {}
+    numbered = False
     for item in sorted(step["inputs"], key=lambda row: row["display_order"]):
         target, source = item["target"], item["source"]
         literal = source["kind"] == "literal"
@@ -1172,12 +1204,13 @@ def _http_parts(step: dict[str, Any], writer: RequestWriter) -> tuple[str, str, 
             if not tokens:
                 body = value
                 continue
-            if any(token.isdigit() for token in tokens) or body is not None and not isinstance(body, dict):
-                return None  # an array member or a body that is not an object: the code does not guess its shape
-            body = {} if body is None else body
+            numbered = numbered or any(token.isdigit() for token in tokens)
+            if numbered and not writer.parts or body is not None and not isinstance(body, dict):
+                return None  # a body that is not an object, or an array in a set built before ``PARTS_SHOWN``
+            body = _Members() if body is None else body
             holder = body
             for token in tokens[:-1]:
-                holder = holder.setdefault(token, {})
+                holder = holder.setdefault(token, _Members())
                 if not isinstance(holder, dict):
                     return None
             holder[tokens[-1]] = value
@@ -1185,7 +1218,10 @@ def _http_parts(step: dict[str, Any], writer: RequestWriter) -> tuple[str, str, 
         return None
     text = None
     if body is not None:
-        text = writer.dumps(body)
+        try:
+            text = writer.dumps(_with_arrays(body, _said_body(step)) if numbered else body)
+        except _NoShape:
+            return None
         for sentinel, variable in sentinels.items():
             text = text.replace(writer.dumps(sentinel), variable)
         headers.append(("Content-Type", "application/json"))
@@ -1259,7 +1295,7 @@ def request_block(step: dict[str, Any], display_orders: dict[str, int], case: di
     ``request_parts`` gives none.  *shown* — ``setup_shown`` of the set."""
     setups = {item["setup_id"]: item["precondition_index"] for item in case.get("setup") or []}
     legend: dict[str, str] = {}
-    parts = request_parts(step, RequestWriter(display_orders, setups, legend, shown >= MARKS_KEPT, step["action"] if shown >= LINES_COUNTED else None))
+    parts = request_parts(step, RequestWriter(display_orders, setups, legend, shown >= MARKS_KEPT, step["action"] if shown >= LINES_COUNTED else None, shown >= PARTS_SHOWN))
     if parts is None:
         return None
     method, url, headers, body, form = parts

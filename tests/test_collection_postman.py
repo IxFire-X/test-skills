@@ -14,7 +14,7 @@ import pytest
 
 from tests.helpers_canon import canonical_fixture
 from tools.canonical_document import require_valid_canonical_document
-from tools.case_projections import request_block
+from tools.case_projections import LINES_COUNTED, PARTS_SHOWN, request_block
 from tools.collection_postman import build, literal, render, safe_pattern
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -92,7 +92,13 @@ def _shaped(pairs: list) -> object:
         for token in head:
             holder = holder.setdefault(token, {})
         holder[last] = value
-    return root
+
+    def listed(node: object) -> object:
+        if not isinstance(node, dict):
+            return node
+        return [listed(node[name]) for name in sorted(node, key=int)] if node and all(name.isdigit() for name in node) else {name: listed(value) for name, value in node.items()}
+
+    return listed(root)
 
 
 def _written(step: dict) -> None:
@@ -148,8 +154,8 @@ def _doc(*cases: dict, valid: bool = True) -> dict:
     return document
 
 
-def _file(*cases: dict, valid: bool = True) -> tuple[dict, str, dict]:
-    collection, totals = build(_doc(*cases, valid=valid))
+def _file(*cases: dict, valid: bool = True, mark: int = 0) -> tuple[dict, str, dict]:
+    collection, totals = build(_doc(*cases, valid=valid), mark)
     return collection, render(collection).decode("utf-8"), totals
 
 
@@ -497,3 +503,29 @@ def test_a_check_against_a_value_no_step_saved_is_red(tmp_path: Path) -> None:
     assert nothing == [False, False, False, False]
     assert held == [True, True, True, True]
     assert missing[2:] == [False, False]
+
+
+def _with_arrays() -> dict:
+    """A case whose preparation and second step send an array; a member of the second is an output of the first."""
+    setup = [{"setup_id": "SETUP-1", "display_order": 1, "precondition_index": 0, "operation": _http("POST", "/tags"), "inputs": [_at(1, "body", "/names/0", _lit("a")), _at(2, "body", "/names/1", _lit("b"))],
+              "outputs": []}]
+    first = _step(1, "POST", "/users", _at(1, "body", "/name", _lit("Анна")), outputs=[_out("userName", "/name")])
+    second = _step(2, "POST", "/articles", _at(1, "body", "/title", _lit("Т")), _at(2, "body", "/tagList/0", _lit("{{x}}")), _at(3, "body", "/tagList/1", _from("STEP-1", "userName")),
+                   expect=[_check({"kind": "http_status"}, "equals", 201)])
+    return _case(1, first, second, setup=setup, preconditions=["Есть метки"])
+
+
+def test_a_step_and_a_preparation_with_an_array_are_requests() -> None:
+    collection, _text, totals = _file(_with_arrays(), mark=PARTS_SHOWN)
+    prepared, _first, second = _requests(collection)
+    assert json.loads(prepared["request"]["body"]["raw"]) == {"names": ["a", "b"]} and totals["requests"] == 2
+    raw = second["request"]["body"]["raw"]
+    assert "{{x}}" not in raw and re.search(r'"\{\{tk1_s1_1_j\}\}"\]', raw)
+    assert json.loads(raw)["tagList"] == ["{{x}}", "{{tk1_s1_1_j}}"]
+    assert "description" not in collection["item"][0]
+
+
+def test_a_collection_of_an_earlier_rule_leaves_them_to_the_person() -> None:
+    collection, _text, totals = _file(_with_arrays(), mark=LINES_COUNTED)
+    said = collection["item"][0]["description"]["content"]
+    assert totals["requests"] == 1 == len(_requests(collection)) and "Подготовить вручную: предусловие 1" in said and "Шаг 2 — сделайте вручную" in said

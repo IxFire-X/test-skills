@@ -8,8 +8,11 @@ import io
 import json
 import shlex
 from pathlib import Path
+from typing import Any
 
-from tools.case_projections import render_html_preview, render_zephyr_csv, request_block
+import pytest
+
+from tools.case_projections import LINES_COUNTED, PARTS_SHOWN, render_html_preview, render_zephyr_csv, request_block
 from tools.zephyr_csv import REQUEST_HEAD
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -159,7 +162,7 @@ def test_a_literal_zero_in_the_body_stays_beside_a_variable() -> None:
                           "base_url_source": {"kind": "environment", "name": "PETCLINIC_URL", "provenance": ["README"]}},
             "inputs": [_in(1, {"location": "body", "pointer": "/code"}, {"kind": "literal", "value": "0"}),
                        _in(2, {"location": "body", "pointer": "/id"}, {"kind": "step_output", "step_id": "STEP-1", "output_id": "id"}, "integer")]}
-    assert "--data-raw '{\"code\":\"0\",\"id\":{{id}}}'" in request_block(step, {"STEP-1": 1}, CASE)  # a key «0» is an array member: no block
+    assert "--data-raw '{\"code\":\"0\",\"id\":{{id}}}'" in request_block(step, {"STEP-1": 1}, CASE)  # the «0» is a value, not the mark of the variable
 
 
 def _get(path: str, *inputs: dict) -> dict:
@@ -194,3 +197,52 @@ def test_one_output_used_twice_is_one_variable() -> None:
 def test_the_address_of_the_stand_used_as_a_value_is_the_same_variable() -> None:
     step = _get("/owners", _in(1, {"location": "header", "name": "Origin"}, {"kind": "environment", "name": "BASE"}))
     assert request_block(step, {}, CASE).splitlines()[1] == "curl -X GET '{{BASE}}/owners' -H 'Origin: {{BASE}}'"
+
+
+def _post(*members: tuple[str, Any], said: Any = None) -> dict:
+    """A POST with a literal at every pointer; *said* — the body the step shows to the person."""
+    step = _get("/articles", *(_in(order, {"location": "body", "pointer": pointer}, value if isinstance(value, dict) and "kind" in value else {"kind": "literal", "value": value})
+                               for order, (pointer, value) in enumerate(members, 1)))
+    step["operation"]["method"] = "POST"
+    return {**step, "action": "Создать статью.", "test_data": "—" if said is None else json.dumps(said, ensure_ascii=False, indent=2)}
+
+
+def _sent(step: dict, shown: int = PARTS_SHOWN) -> Any:
+    block = request_block(step, {"STEP-1": 1}, CASE, shown)
+    return None if block is None else shlex.split(block.splitlines()[1])[-1]
+
+
+@pytest.mark.parametrize("members, body", [
+    ([("/a/0", "x"), ("/a/1", "y")], {"a": ["x", "y"]}),
+    ([("/a/1", "y"), ("/a/0", "x")], {"a": ["x", "y"]}),
+    ([("/n", 1), ("/tags/0/id", 5), ("/tags/0/name", "t")], {"n": 1, "tags": [{"id": 5, "name": "t"}]}),
+    ([("/0/id", 1), ("/1/id", 2)], [{"id": 1}, {"id": 2}]),
+    ([(f"/a/{number}", number) for number in range(11)], {"a": list(range(11))}),
+    ([("/a", []), ("/b/0", {"0": "a key of the model"})], {"a": [], "b": [{"0": "a key of the model"}]}),
+], ids=["array", "any-order", "objects", "root", "more-than-ten", "whole-values"])
+def test_members_numbered_from_zero_are_an_array(members: list, body: Any) -> None:
+    assert json.loads(_sent(_post(*members))) == json.loads(_sent(_post(*members, said=body))) == body
+
+
+@pytest.mark.parametrize("members, said", [
+    ([("/a/0", "x"), ("/a/2", "y")], None),
+    ([("/a/0", "x"), ("/a/b", "y")], None),
+    ([("/a/01", "x")], None),
+    ([("/a/0", "x")], {"a": {"0": "x"}}),
+    ([("/a/0", "x")], {"a": ["x", "y"]}),
+    ([("/a/0", "x")], {"a": ["x"], "b": 1}),
+], ids=["gap", "a-name-beside", "no-number", "an-object-in-the-step", "longer-in-the-step", "more-in-the-step"])
+def test_numbers_that_make_no_array_give_no_request(members: list, said: Any) -> None:
+    assert _sent(_post(*members, said=said)) is None
+
+
+def test_a_variable_in_an_array_is_bare_for_a_number_and_quoted_for_a_string() -> None:
+    step = _post(("/a/0", {"kind": "step_output", "step_id": "STEP-1", "output_id": "id"}), ("/a/1", {"kind": "step_output", "step_id": "STEP-1", "output_id": "name"}),
+                 said={"a": ["<id>", "<name>"]})
+    step["inputs"][0]["semantic_type"]["type"] = "integer"
+    assert _sent(step) == '{"a":[{{id}},"{{name}}"]}'
+
+
+def test_a_set_built_earlier_has_no_request_with_an_array() -> None:
+    assert _sent(_post(("/a/0", "x")), LINES_COUNTED) is None
+    assert _sent(_post(("/a", ["x"])), LINES_COUNTED) == _sent(_post(("/a", ["x"]))) == '{"a":["x"]}'

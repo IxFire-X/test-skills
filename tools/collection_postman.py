@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 from urllib.parse import quote
 
-from tools.case_projections import RequestWriter, escape_human, request_parts, section_labels
+from tools.case_projections import PARTS_SHOWN, RequestWriter, escape_human, request_parts, section_labels
 from tools.pult import case_labels
 from tools.secret_rules import signature_rule
 
@@ -136,8 +136,9 @@ class _Names:
 class _Collection(RequestWriter):
     """What the builders of a request write into a collection, for one case: a literal that cannot become a template, a variable by a name of the code."""
 
-    def __init__(self, names: _Names, case: int, display_orders: dict[str, int], setups: dict[str, int], outputs: dict[tuple[str, str], tuple[str, set[str]]]) -> None:
-        super().__init__(display_orders, setups, {})
+    def __init__(self, names: _Names, case: int, display_orders: dict[str, int], setups: dict[str, int], outputs: dict[tuple[str, str], tuple[str, set[str]]],
+                 mark: Any = False) -> None:
+        super().__init__(display_orders, setups, {}, parts=(mark or 0) >= PARTS_SHOWN)
         self.names, self.case, self.outputs = names, case, outputs
 
     def base(self, name: str, line: str) -> str:
@@ -242,11 +243,11 @@ _NUMBERED = {"greater_than": "above", "greater_or_equal": "at.least", "less_than
 
 
 def build(document: Mapping[str, Any], mark: Any = False) -> tuple[dict[str, Any], dict[str, Any]]:
-    """``(the collection, what it holds)`` of the accepted cases of *document*, in their order: a folder a case, the preparations first; the second — the numbers of the steps and
+    """``(the collection, what it holds)`` of the accepted cases of *document*, in their order, by the print rule *mark* of the set: a folder a case, the preparations first; the second — the numbers of the steps and
     of their requests, of the requests that delete and of those that delete at an address no step of the case made, with the labels of their cases."""
     names, labels = _Names(), case_labels(document, section_labels(document, mark))
     totals: dict[str, Any] = {"steps": 0, "requests": 0, "deletes": 0, "ready_deletes": 0, "delete_cases": []}
-    built = [_case(names, index, case, labels[case["case_id"]], totals) for index, case in enumerate(document["test_cases"], 1)]
+    built = [_case(names, index, case, labels[case["case_id"]], totals, mark) for index, case in enumerate(document["test_cases"], 1)]
     text = json.dumps(built, ensure_ascii=False)
     label = "run_label" in text  # an address, a body or a check reads it
     for item in (found for folder in built for found in _requests(folder["item"])):
@@ -285,7 +286,7 @@ def _event(listen: str, lines: Sequence[str]) -> dict[str, Any]:
     return {"listen": listen, "script": {"type": "text/javascript", "exec": list(lines)}}
 
 
-def _case(names: _Names, index: int, case: Mapping[str, Any], label: str, totals: dict[str, Any]) -> dict[str, Any]:
+def _case(names: _Names, index: int, case: Mapping[str, Any], label: str, totals: dict[str, Any], mark: Any = False) -> dict[str, Any]:
     setups = {item["setup_id"]: item["precondition_index"] for item in case.get("setup") or []}
     orders = {**{step["step_id"]: step["display_order"] for step in case["steps"]}, **{key: value + 1 for key, value in setups.items()}}
     outputs: dict[tuple[str, str], tuple[str, set[str]]] = {}
@@ -294,7 +295,7 @@ def _case(names: _Names, index: int, case: Mapping[str, Any], label: str, totals
     for setup in sorted(case.get("setup") or [], key=lambda item: item["display_order"]):
         text = _said((case.get("preconditions") or [])[setup["precondition_index"]] if setup["precondition_index"] < len(case.get("preconditions") or []) else "")
         try:
-            request = _request(_Collection(names, index, orders, setups, outputs), setup)
+            request = _request(_Collection(names, index, orders, setups, outputs, mark), setup)
             if request["method"] == "DELETE" or request["override"]:
                 raise _Unbuildable("подготовка с удалением сама не запускается")
             prepared.append((setup, f"Подготовка к предусловию {setup['precondition_index'] + 1}", request))
@@ -305,7 +306,7 @@ def _case(names: _Names, index: int, case: Mapping[str, Any], label: str, totals
     for step in sorted(case["steps"], key=lambda item: item["display_order"]):
         totals["steps"] += 1
         try:
-            request = _request(_Collection(names, index, orders, setups, outputs), step)
+            request = _request(_Collection(names, index, orders, setups, outputs, mark), step)
             totals["requests"] += 1
             steps.append((step, f"Шаг {step['display_order']} · {_one_line(step['action'], _NAME_LIMIT)}", request))
         except _Unbuildable as error:
@@ -350,7 +351,7 @@ def _request(writer: _Collection, op: Mapping[str, Any]) -> dict[str, Any]:
         template = next((item["source"]["value"] for item in inputs if item["target"].get("name") == "path" and item["source"]["kind"] == "literal"), None)
     if isinstance(template, str) and not _plain_path(template, parameters=operation["kind"] == "http"):
         raise _Unbuildable("путь с недопустимым знаком или выходом за свой каталог")
-    parts = request_parts({"operation": {**operation, **({"path": template} if operation["kind"] == "http" else {})}, "inputs": inputs}, writer)
+    parts = request_parts({"operation": {**operation, **({"path": template} if operation["kind"] == "http" else {})}, "inputs": inputs, "test_data": op.get("test_data")}, writer)
     if parts is None:
         raise _Unbuildable("запрос нельзя собрать из записи целиком")
     method, url, headers, body, form = parts
