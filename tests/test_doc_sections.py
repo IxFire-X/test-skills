@@ -178,6 +178,14 @@ def test_a_run_begun_by_the_former_reading_keeps_its_section(tmp_path: Path, mon
     assert ranges == [[(3, 11)], [(3, 8)]]
 
 
+@pytest.mark.parametrize(("text", "named", "others"), [
+    ("# Док\n## Глава\n### Раздел А\n#### А1\nR01\n#### А2\nR02\n", ["А1"], [(6, "А2", "Раздел А")]),
+    ("# Док\n## Г1\n### А\n#### А1\n##### а\nR\n##### б\nR\n#### А2\nR\n### Б\nR\n## Г2\nR\n", ["а"], [(7, "б", "А1"), (9, "А2", "А"), (11, "Б", "Г1"), (13, "Г2", None)]),
+    ("# Док\n## Г1\n### А\n#### А1\nR\n#### А2\nR\n", ["А"], [])], ids=["the fourth level", "at every level", "taken whole"])
+def test_the_neighbours_of_a_section_are_named_at_every_level(text: str, named: list[str], others: list[tuple]) -> None:
+    assert doc_sections.left_out_parts(text, [doc_sections.find_section(text, name) for name in named])[1] == others
+
+
 def test_a_missing_section_stops_the_scan_before_a_run_exists(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _project_with_sections(tmp_path)
     code, payload = _scan(project, monkeypatch, docs=[f"{DOCS}#Интеграции"])
