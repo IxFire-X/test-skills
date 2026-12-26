@@ -7,6 +7,7 @@ import json
 import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from copy import deepcopy
+from itertools import combinations
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -16,6 +17,7 @@ from tools.confined_output import read_confined_bytes
 from tools.digests import json_digest
 from tools.doc_sections import is_answers_file
 from tools.fixes import CLOSE_RUN_FIX
+from tools.names import ADDED_FOR_TESTS
 from tools.run_store import relative_to_project, run_roots
 from tools.zephyr_template import read_template
 
@@ -121,14 +123,30 @@ def _by_the_template_alone(settings: Mapping[str, Any], earlier: Any) -> bool:
 
 
 def _by_the_tests_alone(settings: Mapping[str, Any], earlier: Any) -> bool:
-    """The same of the settings of the autotests: whether *earlier* is the digest of *settings* without the key ``test`` of one module — what a run of cases only leaves out and the first
-    scan with autotests adds (``init_skillsrc.with_tests``).  The cases of a run of cases only rest on nothing in it."""
+    """The same of the settings of the autotests: whether *earlier* is the digest of *settings* without the key ``test`` of one module and some of ``ADDED_FOR_TESTS`` — what a run of cases
+    only leaves out and the first scan with autotests adds (``init_skillsrc.with_tests``).  The cases rest on nothing in them but the code a folder brings, and its files are compared by themselves."""
     for index, module in enumerate(settings.get("modules") or []):
-        if isinstance(module, Mapping) and "test" in module:
-            rest = {**settings, "modules": [{name: value for name, value in row.items() if name != "test"} if at == index else row for at, row in enumerate(settings["modules"])]}
-            if "sha256:" + hashlib.sha256((json.dumps(rest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")).hexdigest() == earlier:
-                return True
+        if not isinstance(module, Mapping) or "test" not in module:
+            continue
+        there = [place for place in ADDED_FOR_TESTS if place[-1] in (module if len(place) == 1 else module.get(place[0]) or {})]
+        for count in range(len(there) + 1):
+            for taken in combinations(there, count):
+                bare = _without(module, (("test",), *taken))
+                rest = {**settings, "modules": [bare if at == index else row for at, row in enumerate(settings["modules"])]}
+                if "sha256:" + hashlib.sha256((json.dumps(rest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")).hexdigest() == earlier:
+                    return True
     return False
+
+
+def _without(module: Mapping[str, Any], places: Collection[tuple[str, ...]]) -> dict[str, Any]:
+    """*module* without the keys *places*; an object that held them alone goes with them."""
+    bare = deepcopy(dict(module))
+    for *holder, key in places:
+        inner = bare[holder[0]] if holder else bare
+        del inner[key]
+        if not inner:
+            del bare[holder[0]]
+    return bare
 
 
 def changed_by_the_template(project: Path, source: Mapping[str, Any], changed: Collection[str]) -> bool:

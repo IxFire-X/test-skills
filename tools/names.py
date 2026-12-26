@@ -38,6 +38,10 @@ def new_session(words: str) -> str:
     return f"«Выполни {(Path(__file__).resolve().parents[1] / 'skills' / 'orchestrate' / 'SKILL.md').as_posix()}. {words}»"
 
 
+# what the first request for autotests may write into a module of ``.skillsrc`` beside its ``test`` (``init_skillsrc.with_tests``), and a repeat of a run of cases only sets aside (``carry_records``)
+ADDED_FOR_TESTS = (("stack", "build_tool"), ("paths", "context"), ("paths", "source"), ("service_url_env",))
+
+
 # why a run stops on its scope: the codes and their words, for the stop (``scope_pause``) and for the phrase of its refusal (``fixes``)
 SCOPE_REASONS = (("gap", "в требованиях есть пробел: нет наблюдаемого результата"), ("tbd", "часть требований помечена как неясные — в самом документе или моделью; чья пометка, сказано у каждого"),
            ("theme", "документ не говорит, каким статусом или текстом отвечать"), ("named", "из названного раздела не взято ни одного требования"),

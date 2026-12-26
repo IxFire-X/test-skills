@@ -97,3 +97,37 @@ def test_the_added_tests_do_not_stop_the_carry_of_cases(tmp_path: Path, monkeypa
     (project / ".skillsrc").write_bytes((json.dumps(document, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
     code, second = _scan(project, monkeypatch, docs=[DOC])
     assert code == 0 and _code_differences(project, first, second) == kept, second
+
+
+GRADLE = {"build.gradle": "plugins { id 'java' }\ndependencies { testImplementation 'org.junit.jupiter:junit-jupiter:5.10.0' }\n", "gradlew": "x", "gradlew.bat": "x"}
+TESTS_MODULE = {"api-tests/pom.xml": JAVA["pom.xml"], "api-tests/mvnw": "x", "api-tests/mvnw.cmd": "x", "api-tests/src/test/java/ApiTest.java": "import org.junit.jupiter.api.Test;\nclass ApiTest { @Test void a() {} }\n",
+                "shop/src/main/java/Shop.java": "class Shop {}\n"}
+
+
+def _between(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, files: dict[str, str], answers: dict[str, str]) -> tuple[set[str], list[str]]:
+    """``(what the first request for autotests added to the module, what keeps the cases of the first run out of the next run of cases only)``."""
+    project = _project(tmp_path, files)
+    code, first = _scan(project, monkeypatch, docs=[DOC])
+    assert code == 0, first
+    before = _module(project)
+    assert ensure_skillsrc(project, answers, True)["status"] == "updated"
+    after = _module(project)
+    added = {name for name in after if name not in before} | {f"{name}.{key}" for name in ("stack", "paths") for key in after.get(name) or {} if key not in (before.get(name) or {})}
+    code, second = _scan(project, monkeypatch, docs=[DOC])
+    assert code == 0, second
+    return added, _code_differences(project, first, second)
+
+
+def test_the_build_tool_added_for_the_tests_does_not_stop_the_carry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    added, kept = _between(tmp_path, monkeypatch, {**JAVA, **GRADLE}, {"module:root:stack.build_tool": "maven"})
+    assert added >= {"test", "stack.build_tool"} and kept == [], (added, kept)
+
+
+def test_the_address_of_the_stand_added_for_the_tests_does_not_stop_the_carry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    added, kept = _between(tmp_path, monkeypatch, TESTS_MODULE, {"module:api-tests:service_url_env": "SHOP_URL", "module:api-tests:paths.context": "no-application-code"})
+    assert added >= {"test", "service_url_env"} and kept == [], (added, kept)
+
+
+def test_a_folder_of_code_added_for_the_tests_stops_the_carry_by_its_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    added, kept = _between(tmp_path, monkeypatch, TESTS_MODULE, {"module:api-tests:service_url_env": "SHOP_URL", "module:api-tests:paths.context": "shop/src/main/java"})
+    assert "paths.context" in added and kept == ["shop/src/main/java/Shop.java"], (added, kept)

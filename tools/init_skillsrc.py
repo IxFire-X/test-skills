@@ -13,7 +13,7 @@ from typing import Any, Iterable, Mapping
 
 from tools.command_text import command_token, printed_or, printed
 from tools.digests import digest_bytes as _digest
-from tools.names import PROFILE_CASES_ONLY, profile_named, profile_word
+from tools.names import ADDED_FOR_TESTS, PROFILE_CASES_ONLY, profile_named, profile_word
 
 if __package__:
     from .confined_output import ConfinedOutputTarget, OutputConfinementError, acquire_confined_output, atomic_write_confined_bytes_in_project, create_confined_bytes_exclusive, is_reparse as _is_reparse, read_confined_bytes
@@ -896,14 +896,10 @@ def with_tests(root: Path, document: Mapping[str, Any] | None, discovery: Mappin
     if "test" not in done:
         return None
     added = copy.deepcopy(dict(written))
-    if context.get(module_id):
-        added["paths"] = {**(added.get("paths") or {}), "context": context[module_id]}
-    if source.get(module_id):
-        added["paths"] = {**(added.get("paths") or {}), "source": source[module_id]}
-    if stand.get(module_id):
-        added["service_url_env"] = stand[module_id]
-    if "build_tool" in done["stack"]:
-        added["stack"] = {**added["stack"], "build_tool": done["stack"]["build_tool"]}
+    values = {("stack", "build_tool"): done["stack"].get("build_tool"), ("paths", "context"): context.get(module_id), ("paths", "source"): source.get(module_id), ("service_url_env",): stand.get(module_id)}
+    for *holder, key in ADDED_FOR_TESTS:
+        if value := values[(*holder, key)]:
+            added.update({holder[0]: {**(added.get(holder[0]) or {}), key: value}} if holder else {key: value})
     has_context = bool((added.get("paths") or {}).get("context"))
     level = "stand" if stand.get(module_id) or added.get("service_url_env") else None if has_context else "in-process"
     added["test"] = {**done["test"], **({"level": level} if level else {})}
