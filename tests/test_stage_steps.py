@@ -1056,6 +1056,16 @@ def test_the_second_refusal_of_a_review_names_the_abort_and_tells_the_human_the_
     assert out["human"] != SPENT_HUMAN and "без ответа" in out["human"] and "не пойдёт" not in out["human"]
 
 
+@pytest.mark.parametrize("stage", ["tc-to-autotest:repair", "autotest-reviewer:repair"])
+def test_a_spent_repair_keeps_the_first_result_and_asks_no_new_run(tmp_path: Path, stage: str) -> None:
+    from tools.fixes import envelope_human, family_of
+    from tools.model_steps import _spent_fix
+
+    fix = _spent_fix(tmp_path, stage)
+    said = envelope_human("MODEL_STAGE_ARTIFACT_INVALID", fix)
+    assert "командой finish" in fix and "результат первого запуска" in said and "Новый прогон не нужен" in said and family_of("MODEL_STAGE_ARTIFACT_INVALID", fix) == "FOLLOW_NEXT", said
+
+
 def test_the_spent_fix_of_a_rework_names_its_abort_not_a_finish(tmp_path: Path) -> None:
     from tools.model_steps import _spent_fix
 

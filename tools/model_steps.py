@@ -16,7 +16,7 @@ from typing import Any, Callable, Mapping, Sequence
 from tools.confined_output import OutputConfinementError, create_confined_bytes_exclusive, read_confined_bytes
 from tools import execution_gate
 from tools.command_text import abort_command, printed
-from tools.fixes import ABORT_LEAD, CODE_ANSWER_FIX, RETRY_SPENT, REVIEW_CHAIN, delete_field_fix, human_for, refused_answer, reviewer_stage, spent_abandon
+from tools.fixes import ABORT_LEAD, CODE_ANSWER_FIX, REPAIR_SPENT, RETRY_SPENT, REVIEW_CHAIN, delete_field_fix, human_for, refused_answer, reviewer_stage, spent_abandon
 from tools.names import PROFILE_CASES_ONLY, new_session, shown
 from tools.schema_validation import StrictJsonError, loads_json_strict
 from tools.review_ledger import self_review_accepted_at as _self_review_accepted_at  # the names of the journal these bodies read
@@ -524,7 +524,7 @@ def _spent_fix(run_root: Path, stage_instance_id: str) -> str:
         return RETRY_SPENT + ABORT_LEAD + command + " — выполни её; дальше следующий шаг назовёт status"
     cause = spent_abandon(stage_instance_id)
     if stage_instance_id.endswith(":repair"):  # the result of the first run stands: finish closes by it, there is no abandon of an attempt that ran
-        return RETRY_SPENT + "починка не принята: закрой прогон командой finish — он закроет попытку по результату первого запуска"
+        return REPAIR_SPENT
     if cause is None:
         return RETRY_SPENT + _RETRY_EXHAUSTED_FIX.removeprefix("fix: ")
     root = Path(run_root).resolve()

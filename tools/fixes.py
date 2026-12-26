@@ -580,6 +580,9 @@ HUMAN: dict[str, str] = {
 RETRY_SPENT = "повтор стадии исчерпан: это уже второй отклонённый ответ, третьего вызова модели нет; "  # the start of a fix once the one retry is spent
 SPENT_HUMAN = ("Повтор уже был, а ответ модели всё равно не прошёл проверку: этот прогон дальше не пойдёт. "
                "Скажите агенту закрыть его и начать заново тем же запросом.")
+# the second refused answer of the repair of the autotests: the run is not lost, ``finish`` closes it by the result it has
+REPAIR_SPENT = RETRY_SPENT + "починка не принята: закрой прогон командой finish — он закроет попытку по результату первого запуска"
+REPAIR_SPENT_HUMAN = "Починить автотесты не вышло: ответ модели дважды не прошёл проверку. Остаётся результат первого запуска тестов, агент закроет по нему прогон. Новый прогон не нужен."
 CHECKS_MOST = 5  # refused checks of one step under ``submit --follow`` before the person is asked: they spend no retry, so nothing else ends them
 CHECKS_HUMAN = ("Модель уже несколько раз подряд ответила с ошибкой, и пакет ответ не принял. Записанное цело. "
                 "Скажите агенту, попробовать ещё раз или остановиться: другая модель может справиться лучше.")
@@ -1035,10 +1038,12 @@ def reviewer_stage(stage: object) -> bool:
 
 
 def family_of(code: object, fix: str = "") -> str:
-    """The family of a refusal.  A spent retry, an answer the code built and an attempt that cannot be closed end the run whatever the code, and so does a carry
+    """The family of a refusal.  A spent retry (but of the repair of the autotests: ``finish`` is next), an answer the code built and an attempt that cannot be closed end the run whatever the code, and so does a carry
     refused with the way to close the run; the fix of a close an ingest did not finish makes ``FINALIZATION`` a repeat; a code the table does not name is for
     the person."""
     name = str(code)
+    if fix.startswith(REPAIR_SPENT):
+        return "FOLLOW_NEXT"
     if fix.startswith((RETRY_SPENT, DEAD_ATTEMPT)) or fix == CODE_ANSWER_FIX or (fix, name) == (CLOSE_RUN_FIX, "MODEL_REUSE_MISMATCH"):
         return "STOP_NEW_RUN"
     if fix == INGEST_AGAIN_FIX and name == "FINALIZATION":  # of no other code: one that ends the run keeps its family
@@ -1085,6 +1090,8 @@ def envelope_human(code: object, fix: str = "", cause: str = "") -> str:
     """The tester's phrase of a refusal envelope: of a spent retry, of an answer the code built, of the code (of its ``cause``), else of its family."""
     if fix.startswith(RETRY_SPENT + ABORT_LEAD):  # the stage ends without an answer, the run goes on
         return SPENT_ABORT_HUMAN
+    if fix.startswith(REPAIR_SPENT):  # the result of the first run stands
+        return REPAIR_SPENT_HUMAN
     if fix.startswith(RETRY_SPENT):  # a spent retry says the same whatever the code
         return SPENT_HUMAN
     if fix == CODE_ANSWER_FIX:  # no repeat of a model mends it
