@@ -27,6 +27,11 @@ URL_CREDENTIALS_TEXT = re.compile(r"(?<![A-Za-z0-9+.-])(?>[0-9+.-]*)[A-Za-z][A-Z
 URL_USERINFO_TEXT = re.compile(r"(?<![A-Za-z0-9+.-])((?>[0-9+.-]*)[A-Za-z][A-Za-z0-9+.-]*+://)[^/@\s]+@")
 # the name of a header that carries a secret, before whatever holds its value: «Authorization=[Basic …]» of a Java map has no form the rules of the values read, so the name alone hides the line
 SECRET_HEADER_LINE = re.compile(r"(?<![A-Za-z])(?:(?:proxy-|www-)?authorization|(?:set-)?cookie|x-(?:[a-z]{1,20}-){0,3}(?:key|token|auth))(?![A-Za-z])\W{0,4}[=:,(\[]", re.I)
+# the name of a header whose value no file may hold, wherever the header stands: «auth» as the start of a word but «author» of none, and the key of idempotency is no secret
+_SECRET_HEADER_NAME = re.compile(r"authorization|cookie|token|secret|password|api[-_]?key|session|csrf|subscription-key|access-key|signature|(?<![a-z])auth(?!ors?(?![a-z]))"
+                                 r"|(?<![a-z])x-(?:(?!idempotency-)[a-z]{1,20}-){0,3}key(?![a-z])", re.I)
+# the names that are told as a header with no word «headers» over them: the whole text, never a word of it («add-auth» of a command line)
+_HEADER_ALONE = re.compile(r"(?:proxy-)?authorization|x-(?:[a-z]{1,20}-){0,3}(?:key|token|auth)", re.I)
 # a credential URL of a SOURCE that is an example, not a secret (validate.py of marshmallow: «# e.g. 'ftp://foo:bar@ftp.example.org/'»): BOTH its host is a
 # name RFC 2606 keeps for examples and its user and password are words of examples (or a <…>, ${…}, {{…}} placeholder) — a real password under
 # example.com is still a secret.  Any other credential URL, anywhere in the file, keeps the file out.  ``_URL_PARTS`` looks ahead, so it judges every start the
@@ -107,6 +112,16 @@ _ROUTE = re.compile(r"/" + _SEGMENT + r"(?:/" + _SEGMENT + r")++/?" + _VALUE_END
 _PHRASE_WORD = re.compile(r"""[«"'(]*+(?:[А-Яа-яЁё]++(?:-[А-Яа-яЁё]++)*+|[A-Za-z]{1,5}+|\d{1,4}+)?+[.,!?:;)»"'…%—–-]*+""")  # Latin words and numbers stay short
 _CYRILLIC_WORD = re.compile(r"[А-Яа-яЁё]{2}")
 _BRACED_NAME = re.compile(r"\{\{[ \t]*+[A-Za-z_][\w.]*+[ \t]*+\}\}")  # a name alone: a filter and a tail are a value
+
+
+def secret_header_name(name: str) -> bool:
+    """Whether the value of the header *name* is a secret: one answer for a step, a preparation and the collection of Postman."""
+    return _SECRET_HEADER_NAME.search(name) is not None
+
+
+def header_alone(text: str) -> bool:
+    """*text* is the name of a secret header and nothing else."""
+    return _HEADER_ALONE.fullmatch(text) is not None
 
 
 def _russian_phrase(value: str) -> bool:

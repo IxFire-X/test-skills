@@ -15,7 +15,7 @@ from tests.helpers_canon import automated_document, grouped
 from tests.test_request_block import _arg
 from tests.test_setup_canon import with_setup
 from tools import orchestrate_test_case_revision as orchestrate, review_steps
-from tools.case_projections import DEFAULT_PROFILE as PROFILE, PRINTED_NOW, render_html_preview_validated, render_markdown_validated, render_zephyr_csv_validated
+from tools.case_projections import DEFAULT_PROFILE as PROFILE, LINES_COUNTED, PARTS_SHOWN, PRINTED_NOW, request_block, render_html_preview_validated, render_markdown_validated, render_zephyr_csv_validated
 from tools.collection_postman import build, render
 from tools.publish_test_case_bundle import planned_receipt
 
@@ -43,9 +43,9 @@ def _md(document: dict[str, Any], extras: dict[str, Any] | None = SHOWN) -> str:
     return render_markdown_validated(document, PROFILE, extras).payload.decode("utf-8")
 
 
-def _cell(document: dict[str, Any], number: int = 1) -> str:
+def _cell(document: dict[str, Any], number: int = 1, shown: Any = True) -> str:
     """The cell «Precondition» of case *number* of the CSV."""
-    data = render_zephyr_csv_validated(document, PROFILE, None, setup_shown=True).payload.decode("utf-8-sig")
+    data = render_zephyr_csv_validated(document, PROFILE, None, setup_shown=shown).payload.decode("utf-8-sig")
     rows = [row for row in csv.DictReader(io.StringIO(data, newline="")) if row["Name"]]
     return rows[number]["Precondition"]
 
@@ -198,6 +198,52 @@ def test_a_header_inside_a_value_is_hidden_by_its_name(values: list[tuple[str, A
     for text in (_md(document), _cell(document)):
         assert _HEX not in text and _SHORT not in text
     assert "значение скрыто" in _cell(document)
+
+
+def _asked(name: str, shown: int) -> dict[str, bool]:
+    """Whether the value of the header *name* is hidden in the curl line, in the words of a preparation and in the collection of a set of the rule *shown*."""
+    from tests.test_collection_postman import _at, _case, _doc, _lit, _step
+
+    step = _step(1, "GET", "/a", _at(1, "header", name, _lit(_SHORT)))
+    texts = {"curl": request_block(step, {}, {"setup": []}, shown), "setup": _cell(_of_header(name, _SHORT), shown=shown), "postman": render(build(_doc(_case(1, step)), shown)[0]).decode("utf-8")}
+    return {place: _SHORT not in str(text) for place, text in texts.items()}
+
+
+@pytest.mark.parametrize("name", ["Authorization", "X-User-Auth", "X-Auth", "X-AuthKey", "X-Session-Id", "X-CSRF", "X-Signature", "Ocp-Apim-Subscription-Key", "X-Partner-Key", "api_key"])
+def test_a_secret_header_is_hidden_in_every_place(name: str) -> None:
+    assert _asked(name, PARTS_SHOWN) == {"curl": True, "setup": True, "postman": True}
+
+
+@pytest.mark.parametrize("name", ["X-Author", "X-Authors-Count", "X-Request-Id", "Accept"])
+def test_a_plain_header_is_seen_in_every_place(name: str) -> None:
+    assert _asked(name, PARTS_SHOWN) == {"curl": False, "setup": False, "postman": False}
+
+
+def test_the_key_of_idempotency_stays_in_a_request() -> None:  # two steps with two keys are the check itself
+    assert _asked("X-Idempotency-Key", PARTS_SHOWN) == _asked("X-Idempotency-Key", LINES_COUNTED) == {"curl": False, "setup": True, "postman": False}
+
+
+def test_a_set_built_earlier_keeps_its_three_lists_of_headers() -> None:
+    assert _asked("X-User-Auth", LINES_COUNTED) == {"curl": False, "setup": True, "postman": False}
+    assert _asked("X-Session-Id", LINES_COUNTED) == {"curl": False, "setup": False, "postman": True}
+
+
+@pytest.mark.parametrize("value", [
+    ["Authorization", "Token " + _HEX, "Accept", "text/html"],
+    ["Accept", "text/html", "Authorization", "Token " + _HEX],
+    ["Accept", "text/html", "Authorization", "Bearer " + _SHORT],
+    ["Accept", "text/html", "X-Session-Id", _SHORT],
+], ids=["first", "last", "bearer", "a-name-of-the-one-list"])
+def test_a_flat_list_of_headers_hides_what_follows_a_secret_name(value: list[str]) -> None:
+    cell = _cell(_document(("headers", value)), shown=PARTS_SHOWN)
+    assert _HEX not in cell and _SHORT not in cell and "text/html" in cell and "значение скрыто" in cell
+
+
+def test_a_flat_list_with_no_word_of_headers_is_judged_by_a_whole_name() -> None:
+    assert _HEX not in _cell(_document(("args", ["--header", "X-Partner-Token", _HEX])), shown=PARTS_SHOWN)
+    for plain in (["archive", "add-auth", "--no-validate", "--yes"], ["cookie", "сахар", "мука", "соль"]):
+        cell = _cell(_document(("args", plain)), shown=PARTS_SHOWN)
+        assert "скрыт" not in cell and all(word in cell for word in plain)
 
 
 @pytest.mark.parametrize(("pointer", "value"), [("/headers/Cookie", _HEX), ("/headers/Session-Token", _SHORT)], ids=["cookie", "session-token"])

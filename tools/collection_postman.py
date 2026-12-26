@@ -170,7 +170,7 @@ class _Collection(RequestWriter):
         return "{{" + name + "}}"
 
     def secret_name(self, name: str) -> bool:
-        return _SECRET_NAMES.search(name) is not None
+        return super().secret_name(name) if self.parts else _SECRET_NAMES.search(name) is not None
 
     def secret_header(self, name: str, source: dict[str, Any], value: Any) -> str:
         if source.get("kind") in ("step_output", "setup_output"):

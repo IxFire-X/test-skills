@@ -18,7 +18,7 @@ from tools.canonical_document import param_groups, require_valid_canonical_docum
 from tools.skillsrc_manifest import NAME_FIELDS
 from tools.design_hints import technique_name, with_requirement_labels, with_technique_label
 from tools.doc_sections import visible
-from tools.secret_rules import SECRET_HEADER_LINE, quoted_line_rule
+from tools.secret_rules import SECRET_HEADER_LINE, header_alone, quoted_line_rule, secret_header_name
 from tools.zephyr_csv import CUSTOM_KEYS as _CUSTOM_KEYS, HEADERS as _HEADERS, PRIORITIES as _PRIORITIES, REQUEST_HEAD
 
 
@@ -358,7 +358,7 @@ def _leaf_shown(value: str | None) -> str:
 NUMBERS_FOLDED = 2  # ``setup_shown`` of a set built by the rule of v0.11: the own number of a case in its data is no difference of its group
 MARKS_KEPT = 3  # and by the next rule: a «<метка прогона>» in a curl line stays as written, a variant that puts nothing says «(пусто)»
 LINES_COUNTED = 4  # and by the next: a list of preconditions a step may name by number is whole and numbered; the legend of a curl line says what goes into a secret header
-PARTS_SHOWN = 5  # and by the next, of v1.0: a request with an array in its body is put together, two records of one name are numbered in every file
+PARTS_SHOWN = 5  # and by the next, of v1.0: a request with an array in its body is put together, two records of one name are numbered in every file, a secret header has one list of names
 PRINTED_NOW = PARTS_SHOWN  # the rule a set built today says in its receipt; the ones above are the rules of the sets already published
 _OWN = "\ue002"  # that number while the group is built; a file says ``_ROW_NUMBER``
 _ROW_NUMBER = "<номер строки>"
@@ -579,20 +579,25 @@ def _header_line(said: str) -> bool:
     return any(":" in found[0] or "=" in found[0] for found in SECRET_HEADER_LINE.finditer(visible(said)))
 
 
-def _in_secret_header(said: str, keys: Sequence[str]) -> bool:
+def _in_secret_header(said: str, keys: Sequence[str], mark: Any) -> bool:
     """*said* is the value of a header a step hides by its name: under «headers» the rule of a step, anywhere the name of such a header, over the value or in it."""
     start = next((number for number, key in enumerate(keys, 1) if key.lower() in _HEADER_KEYS), len(keys))
-    return any(_SECRET_HEADER.search(visible(key)) for key in keys[start:]) or any(SECRET_HEADER_LINE.search(visible(key) + ":") for key in keys) or _header_line(said)
+    return any(_hidden_header(visible(key), mark) for key in keys[start:]) or any(SECRET_HEADER_LINE.search(visible(key) + ":") for key in keys) or _header_line(said)
 
 
-def _leaf_line(key: str, value: Any, keys: Sequence[str]) -> str:
+def _hidden_header(name: str, mark: Any) -> bool:
+    """A step hides the value of the header *name*: by the one list of names, in a set built before ``PARTS_SHOWN`` by the list of the curl line alone."""
+    return secret_header_name(name) if (mark or 0) >= PARTS_SHOWN else _SECRET_HEADER.search(name) is not None
+
+
+def _leaf_line(key: str, value: Any, keys: Sequence[str], mark: Any) -> str:
     """«key: value» of one leaf, the value hidden where a rule reads it as a password under any key of its way down (security, В11-У8)."""
     from tools.cases_import import hide_text  # the module reads the CSV this one writes: an import at the top would be a cycle
 
     said, name = _scalar(value), _one_line(key)
     if hide_text(name) != name or _header_line(name):
         return "значение скрыто"
-    if _in_secret_header(said, keys) or any(hide_text(line) != line for line in (f"{under}: {text}" for text in (said, visible(said)) for under in keys)):
+    if _in_secret_header(said, keys, mark) or any(hide_text(line) != line for line in (f"{under}: {text}" for text in (said, visible(said)) for under in keys)):
         return f"{name}: значение скрыто"
     return f'{name}: "{_one_line(said)}"' if isinstance(value, str) else f"{name}: {_one_line(said)}"
 
@@ -617,7 +622,24 @@ def _leaves_at(value: Any, depth: int, way: tuple[Any, ...] = ()) -> dict[tuple[
     return {at: said for name, item in pairs for at, said in _leaves_at(item, depth + 1, (*way, name)).items()}
 
 
-def _held(key: str, value: Any, words: str, keys: tuple[str, ...], depth: int, at: tuple[Any, ...] = (), told: frozenset[tuple[Any, ...]] = frozenset()) -> list[list[_Piece]]:
+def _led(value: Sequence[Any], way: Sequence[str], mark: Any) -> list[tuple[str, ...]]:
+    """For every item of a list of plain values the name it is the value of: the first word of a pair names the second; in a longer list the name of a secret header right before
+    an item names it (a set of ``PARTS_SHOWN``), and what such a name hides names nothing."""
+    if len(value) == 2:
+        return [(), (value[0],) if isinstance(value[0], str) else ()]
+    led: list[tuple[str, ...]] = [()] * len(value)
+    if (mark or 0) < PARTS_SHOWN:
+        return led
+    in_headers = any(key.lower() in _HEADER_KEYS for key in way)
+    for number, before in enumerate(value[:-1]):
+        if isinstance(before, str) and not led[number]:
+            name = visible(before)
+            if header_alone(name) or in_headers and _HTTP_TOKEN.fullmatch(name) and secret_header_name(name):
+                led[number + 1] = (before,)
+    return led
+
+
+def _held(key: str, value: Any, words: str, keys: tuple[str, ...], depth: int, mark: Any, at: tuple[Any, ...] = (), told: frozenset[tuple[Any, ...]] = frozenset()) -> list[list[_Piece]]:
     """The values of a literal under *key* that *words* do not say, a part each; a list of values is one part, a list of objects a group per item, led by what names it.
     Two items of a list that would read alike show the values they differ in, said or not (*told*: the ways, from the literal, *at* this one); two that are alike are one, counted."""
     if key in _SERVICE_NAMES or value is None:
@@ -627,26 +649,26 @@ def _held(key: str, value: Any, words: str, keys: tuple[str, ...], depth: int, a
     way = keys if keys[-1:] == (key,) else (*keys, key)
     if not isinstance(value, (dict, list)):
         said = " ".join(_scalar(value).split()).lower()
-        return [] if said and at not in told and _said(said, words) else [[(_leaf_line(key, value, way), 1, 0)]]
+        return [] if said and at not in told and _said(said, words) else [[(_leaf_line(key, value, way, mark), 1, 0)]]
     if depth > _DEPTH_LIMIT:  # the levels under the value itself
         return [[("", 1, 0)]]  # not opened: counted as one value more
     if isinstance(value, dict):
         named = _named(value.items())
-        return [part for inner, item in value.items() for part in _held(str(inner), item, words, _under(str(inner), way, named), depth + 1, (*at, inner), told)]
+        return [part for inner, item in value.items() for part in _held(str(inner), item, words, _under(str(inner), way, named), depth + 1, mark, (*at, inner), told)]
     if not any(isinstance(item, (dict, list)) for item in value):
-        first = (value[0],) if len(value) == 2 and isinstance(value[0], str) else ()  # a pair: its first word names the second
-        missing = [part[0] for number, item in enumerate(value) for part in _held(key, item, words, (*way, *first) if number else way, depth + 1, (*at, number), told)]
+        led = _led(value, way, mark)
+        missing = [part[0] for number, item in enumerate(value) for part in _held(key, item, words, (*way, *led[number]), depth + 1, mark, (*at, number), told)]
         head = f"{_one_line(key)}: "  # said once, before the first value
         bare = [(text.removeprefix(head), held, opened) for text, held, opened in missing]
         return [[(head + bare[0][0], bare[0][1], 0), *((", " + text, held, opened) for text, held, opened in bare[1:])]] if bare else []
     def group_of(number: int, item: Any, ways: frozenset[tuple[Any, ...]]) -> tuple[list[list[_Piece]], list[_Piece]]:
         """``(parts not opened, the group)`` of one item: a group, or nothing opened and no group."""
-        parts = _held(key, item, words, way, depth + 1, (*at, number), ways)
+        parts = _held(key, item, words, way, depth + 1, mark, (*at, number), ways)
         if not any(part[0][0] for part in parts):
             return parts, []
         anchor = next((name for name in _ANCHORS if isinstance(item.get(name), str) and item[name]), None) if isinstance(item, dict) else None
         if anchor:  # the item's own name leads it, said once; a name deeper in the item stays
-            head = _leaf_line(anchor, item[anchor], (*way, anchor))
+            head = _leaf_line(anchor, item[anchor], (*way, anchor), mark)
             own = next((number for number, part in enumerate(parts) if part[0][0] == head), None)
             parts = [[(head, 1, 0)], *(part for number, part in enumerate(parts) if number != own)]
         return [], _joined(parts, ", ")
@@ -703,9 +725,9 @@ def _header_way(target: Mapping[str, Any]) -> tuple[str, ...]:
     return ("headers",) if target.get("location") == "header" or not _HEADER_KEYS.isdisjoint(over) else ()
 
 
-def _setup_data(case: dict[str, Any]) -> dict[str, str]:
+def _setup_data(case: dict[str, Any], mark: Any) -> dict[str, str]:
     """Precondition line → what its setup holds and the preconditions do not say: a value a step alone says is used there, and nothing tells the tester to prepare it (№ 170).
-    A line that holds such data already takes none."""
+    A line that holds such data already takes none.  *mark* — ``setup_shown`` of the set."""
     words = " ".join(" ".join(case["preconditions"]).split()).lower()
     lines = case["preconditions"]
     found: dict[str, list[list[_Piece]]] = {}
@@ -717,7 +739,7 @@ def _setup_data(case: dict[str, Any]) -> dict[str, str]:
                  for source, target in ((item["source"], item["target"]) for item in operation["inputs"]) if source["kind"] == "literal" and not target.get("sensitive")]
         named = _named((name, value) for name, value, _way in given)
         for name, value, way in given:
-            found.setdefault(lines[index], []).extend(_held(name, value, words, _under(name, way, named), 0))
+            found.setdefault(lines[index], []).extend(_held(name, value, words, _under(name, way, named), 0, mark))
     return {line: _within(_joined(parts, "; ")) for line, parts in found.items() if parts}
 
 
@@ -828,9 +850,9 @@ def _after(text: str, how: str) -> str:
     return ("" if text.rstrip().endswith((".", "!", "?", ":", ";", "…")) else ".") + " " + how
 
 
-def _data_tails(cases: list[dict[str, Any]]) -> dict[str, str]:
+def _data_tails(cases: list[dict[str, Any]], mark: Any) -> dict[str, str]:
     """What follows each precondition line of a section (one case, or the variants of a group: they read alike) — the data, numbered by variant where it differs."""
-    data = [_setup_data(case) for case in cases]
+    data = [_setup_data(case, mark) for case in cases]
     tails = {}
     for line in cases[0]["preconditions"]:
         bodies = [own.get(line, "") for own in data]
@@ -1119,7 +1141,7 @@ class RequestWriter:
         return _variable(source, self.display_orders, self.setups, self.legend, self.marks)
 
     def secret_name(self, name: str) -> bool:
-        return _SECRET_HEADER.search(name) is not None
+        return _hidden_header(name, PARTS_SHOWN if self.parts else None)
 
     def secret_header(self, name: str, source: dict[str, Any], value: Any) -> str:
         """The variable of a header that may hold a secret: its line says where the value comes from, never the value."""
@@ -1449,7 +1471,7 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
 
     shown = _grouped_cases(document, (extras or {}).get("labels"), (extras or {}).get("setup_shown")) if current else [(case, None, []) for case in document["test_cases"]]
     shown = [_md_group(view, group, rows) if group else (view, group, rows) for view, group, rows in shown]
-    added = [_data_tails(group["cases"] if group else [case]) if current and (extras or {}).get("setup_shown") else {} for case, group, _rows in shown]
+    added = [_data_tails(group["cases"] if group else [case], (extras or {}).get("setup_shown")) if current and (extras or {}).get("setup_shown") else {} for case, group, _rows in shown]
     by_hand = current and bool((extras or {}).get("setup_shown")) and not (extras or {}).get("setup_by_autotest")  # in mode B the autotest prepares
     capabilities = {item["capability_id"]: item for item in document["operation_capabilities"]}
     how = [_how_to(case, capabilities) if by_hand else ({}, {}) for case, _group, _rows in shown]
@@ -1833,11 +1855,11 @@ def _case_of_v7(case: dict[str, Any], naming: tuple[str, str] | None, codes, war
     return shown
 
 
-def _with_data(case: dict[str, Any], how: Mapping[str, str]) -> dict[str, Any]:
+def _with_data(case: dict[str, Any], how: Mapping[str, str], mark: Any) -> dict[str, Any]:
     """The case as its CSV shows its preconditions: each followed by the data of its setup; a case with a Key of Zephyr is the person's and keeps them."""
     if case["management"]["external_keys"].get("zephyr_scale"):
         return case
-    tails = _data_tails([case])
+    tails = _data_tails([case], mark)
     added = {line: " ".join(filter(None, (tails.get(line), how.get(line)))) for line in case["preconditions"]}
     return {**case, "preconditions": [line + (_after(line, added[line]) if added[line] else "") for line in case["preconditions"]]}
 
@@ -1859,7 +1881,7 @@ def _render_zephyr_csv_validated(document: dict[str, Any], profile: str = _PROFI
         preparing, doing = _how_to(case, capabilities) if by_hand else ({}, {})
         display_orders = _orders(case, numbered=by_hand or ours and _all_numbered(setup_shown))
         shown = _case_of_v7(case, naming, codes, warnings, numbers) if profile == _PROFILE_V7 else case
-        metadata = _case_metadata(_with_data(shown, preparing) if setup_shown else shown, tidy=profile in _HUMAN_PROFILES)  # the older profiles keep their bytes: a receipt of theirs still has to verify
+        metadata = _case_metadata(_with_data(shown, preparing, setup_shown) if setup_shown else shown, tidy=profile in _HUMAN_PROFILES)  # the older profiles keep their bytes: a receipt of theirs still has to verify
         for step_index, step in enumerate(case["steps"]):
             record = metadata if step_index == 0 else [""] * 19
             if profile in _HUMAN_PROFILES:
