@@ -13,7 +13,7 @@ from tools.names import PROFILE_CASES_ONLY, plural
 DONE = "Готово, отчёт: {path}."  # the one thing left after ``report`` of a run whose whole set is accepted, and of a check
 CLOSED = "{said}. Отчёт: {path}."  # of any other closed run: what it came to, first
 INVALID = ": запись о его закрытии не сходится, начните новый прогон"  # after «Прогон не принят»
-CHANGED = ": файлы проекта изменились до его закрытия, начните новый прогон"  # the same place: the tests passed, then a file of the project changed before the closing
+CHANGED = ": файлы проекта или среда сборки изменились до его закрытия, начните новый прогон"  # the same place: the tests passed, then a file of the project changed before the closing
 _DRIFTS = {"BASELINE_DRIFT", "SKILLSRC_DRIFT", "BASELINE_INCOMPLETE"}  # the reasons of such a closing (``finalize_attempt.freeze_drift``): it keeps no test in the project
 
 

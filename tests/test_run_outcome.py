@@ -80,7 +80,7 @@ def test_a_run_without_a_set_says_yet_only_where_it_goes_on(counts: dict, stops:
 @pytest.mark.parametrize("acceptance", [WHOLE, PART], ids=["whole", "in-part"])
 def test_a_run_closed_over_changed_files_is_not_accepted_and_says_why(acceptance: dict, reason: str) -> None:
     report = {"policy_profile": MODE_B, "acceptance": acceptance, "counts": RAN, "stops": {"reason_code": reason}, "execution_stats": STATS}
-    why = "Прогон не принят: файлы проекта изменились до его закрытия, начните новый прогон."
+    why = "Прогон не принят: файлы проекта или среда сборки изменились до его закрытия, начните новый прогон."
     assert (run_outcome.run_state(report), run_outcome.tests_clause(report), ask(report, "R")) == ("not_accepted", f"Автотесты: прошли 57 из 57 методов. {why}", f"{why} Отчёт: R.")
 
 
