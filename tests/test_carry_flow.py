@@ -386,8 +386,10 @@ def test_the_second_file_holds_what_was_written_anew_and_finish_names_it(pack: P
     assert new.name.endswith(".новые-1.csv") and [row[1] for row in only[1:] if row[1]] == [title] and title in [row[1] for row in rows]  # the head and the one case written anew
     _code, finished = flows._cli(pack, "tools.run_pipeline", "finish", "--project", str(source["project"]), "--run", root.name)  # the exit code of a run of cases is not zero: nothing is verified by execution
     new_path, full_path = (path.relative_to(source["project"]).as_posix() for path in (new, full))
-    assert finished["human_summary"] == (f"Кейсы приняты (3 из 3). В Zephyr: набор прошлого прогона ({_earlier(source)}) уже там — грузите {new_path} (1 кейс); не загружали — "
-                                         f"загрузите весь набор этого прогона: {full_path}. Оба файла сразу не грузите: будут дубли. {NO_FIELDS} {THREE_STEPS}"), finished  # no template: the fields of both files are empty
+    rows = finished["human_summary"].splitlines()
+    assert rows[2:4] == [f"- Последний раз грузили по прогону {_earlier(source).replace(', ', ' от ')} — грузите только новое: {new_path} (1 кейс). Какие прежние кейсы убрать в архив, сказано в report.md, раздел «Что делать в Zephyr».",
+                         f"- Кейсы по этому документу в Zephyr ещё не грузили — грузите весь набор: {full_path}."], finished
+    assert rows[0] == "Кейсы приняты (3 из 3)." and rows[-1].endswith(f"{NO_FIELDS} {THREE_STEPS}"), finished  # no template: the fields of both files are empty
 
 
 def test_a_repeat_that_drops_a_requirement_says_what_changed_and_how_to_load_the_csv(pack: Path, source: dict) -> None:
@@ -405,7 +407,7 @@ def test_a_repeat_that_drops_a_requirement_says_what_changed_and_how_to_load_the
     assert "- Уберите в архив: ТК-3 «Проверка» прошлого набора — его требования в документе больше нет." in lines
     assert not [row for row in lines if ".новые-" in row or "Оба файла" in row] and not list((root / "published").glob("*.новые-*"))  # nothing is new: no second file
     _code, finished = flows._cli(pack, "tools.run_pipeline", "finish", "--project", str(source["project"]), "--run", root.name)
-    assert "новых кейсов нет" not in finished["human_summary"] and "Файл всего набора: " in finished["human_summary"] and "раздел „Что делать в Zephyr“" in finished["human_summary"], finished  # finish does not count what is new: the report does
+    assert "загружать нечего. Какие прежние кейсы убрать в архив, сказано в report.md" in finished["human_summary"], finished
 
 
 def test_a_repeat_that_changes_a_requirement_and_drops_its_neighbour_says_how_many_are_gone_at_least(pack: Path, source: dict) -> None:

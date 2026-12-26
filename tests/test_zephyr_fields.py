@@ -15,6 +15,8 @@ import pytest
 from tests.test_review_canaries import _answer, _generated_run, _open, _select
 from tests.test_zephyr_template import _cases_only_run, _template_bytes
 from tools import cases_import, run_pipeline, run_report
+from tools.load_advice import load_advice
+from tools.zephyr_template import files_to_load
 from tools.zephyr_csv import detect_delimiter
 
 NONE_WORDS = ("Если ваш Zephyr требует при создании кейса заполнить свои поля (АС, Команда…), файл он не примет: пакет не знает, что в них писать, и оставляет их пустыми. Создайте в Zephyr пустой кейс с заполненными "
@@ -61,7 +63,8 @@ def test_a_built_file_is_the_file_to_load_and_the_scale_file_is_not_named() -> N
 
 SECOND = ("p/x.zephyr-scale.новые-3.csv", 3)
 NEW_SCALE, NEW_IMPORT = SECOND[0], "p/x.zephyr-import.новые-3.csv"
-TWO = ("В Zephyr: набор прошлого прогона (a, 17.12.2026) уже там — грузите {new} (3 кейса); не загружали — загрузите весь набор этого прогона: {whole}. Оба файла сразу не грузите: будут дубли.")
+TWO = ("Что грузить в Zephyr — выберите свой случай:\n- Последний раз грузили по прогону a от 17.12.2026 — грузите только новое: {new} (3 кейса).\n"
+       "- Кейсы по этому документу в Zephyr ещё не грузили — грузите весь набор: {whole}.\nЗагрузите один раз: повторная загрузка создаёт дубли.")
 
 
 def test_the_two_files_of_a_repeat_are_the_files_by_the_template_where_it_is_set() -> None:
@@ -69,30 +72,17 @@ def test_the_two_files_of_a_repeat_are_the_files_by_the_template_where_it_is_set
     only_set = {**SET, "new_file": NEW_SCALE, "new_import_file": NEW_IMPORT}
 
     def said(zephyr: dict) -> str:
-        return _said(WHOLE, zephyr, new_only=SECOND, previous="a, 17.12.2026")
+        return _said(WHOLE, zephyr, rows=load_advice(files_to_load(zephyr)[0], base="a, 17.12.2026", new=(files_to_load(zephyr)[1], 3)))
 
-    assert said(none) == f"Кейсы приняты (12 из 12). {TWO.format(new=NEW_SCALE, whole=CSV)} {NONE_WORDS}"
-    assert said(built) == f"Кейсы приняты (12 из 12). {TWO.format(new=NEW_IMPORT, whole=IMPORT)}"
-    assert said(only_set) == (f"Кейсы приняты (12 из 12). {TWO.format(new=NEW_IMPORT, whole=IMPORT)} "
+    assert said(none) == f"Кейсы приняты (12 из 12).\n{TWO.format(new=NEW_SCALE, whole=CSV)} {NONE_WORDS}"
+    assert said(built) == f"Кейсы приняты (12 из 12).\n{TWO.format(new=NEW_IMPORT, whole=IMPORT)}"
+    assert said(only_set) == (f"Кейсы приняты (12 из 12).\n{TWO.format(new=NEW_IMPORT, whole=IMPORT)} "
                               f"Файлов по шаблону ещё нет: агент соберёт их следующим шагом. Файлы {CSV} и {NEW_SCALE} не грузите: поля в них пустые.")
 
 
-def test_where_no_state_is_known_the_files_of_the_repeat_are_named_as_they_lie() -> None:
-    assert _said(WHOLE, None, new_only=SECOND, previous="a, 17.12.2026") == f"Кейсы приняты (12 из 12). {TWO.format(new=NEW_SCALE, whole=CSV)}"
-
-
-def test_a_repeat_without_a_second_file_names_the_file_by_the_template_and_sends_to_the_report() -> None:
-    assert _said(WHOLE, BUILT, new_only=(None, 0)) == f"Кейсы приняты (12 из 12). Файл всего набора: {IMPORT}; что из него грузить — в report.md, раздел „Что делать в Zephyr“."
-    assert _said(WHOLE, NONE, new_only=(None, 0)).endswith(f"раздел „Что делать в Zephyr“. {NONE_WORDS}")
-
-
-def test_a_repeat_of_the_whole_set_says_nothing_is_to_load_where_it_is_loaded() -> None:
-    from tools.carry import WHOLE_TAKEN
-
-    said = WHOLE_TAKEN.format(earlier="a, 17.12.2026")
-    assert said.endswith("загружать нечего: будут дубли.")
-    assert _said(WHOLE, BUILT, previous="a, 17.12.2026", whole_taken=True) == f"Кейсы приняты (12 из 12). {said} Не загружали — загрузите набор этого прогона: {IMPORT}."
-    assert _said(WHOLE, NONE, previous="a, 17.12.2026", whole_taken=True) == f"Кейсы приняты (12 из 12). {said} Не загружали — загрузите набор этого прогона: {CSV}. {NONE_WORDS}"
+def test_a_repeat_taken_in_part_names_the_rejected_before_the_rows() -> None:
+    first = _said(PARTIAL, BUILT, rows=load_advice(IMPORT, base="a, 17.12.2026")).splitlines()[0]
+    assert first.endswith(", отклонённые — p/x.REJECTED-CASES.html."), first
 
 
 def test_no_file_no_words_about_its_fields() -> None:

@@ -8,7 +8,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
 from tools import check_run, execution_gate, output_guard, stages
 from tools.change_check import of_run as change_of_run
@@ -26,6 +26,9 @@ from tools.run_store import project_of
 from tools.stages import (AUTOMATION, AUTOMATION_REVIEW, CHECK, CLOSURE, DRIFT, GENERATOR, HUMAN_RUN, MARKER, MATERIALIZE, REVIEW, REVIEW_ANSWER, SCAN,
                           answer_of)
 from tools.zephyr_template import GONE, NO_FIELDS, THREE_STEPS, files_to_load, gone_why, not_built_words, read_template
+
+if TYPE_CHECKING:
+    from tools.load_advice import Row
 
 
 def _exclusion_summary(run_root: Path, attempt: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -209,15 +212,12 @@ def _last_refusal(root: Path, events: Sequence[Mapping[str, Any]]) -> Mapping[st
     return None
 
 
-def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool, new_only: tuple[str | None, int] | None = None, previous: str | None = None,
-                  zephyr: Mapping[str, Any] | None = None, whole_taken: bool = False, sent_back: str | None = None, readable: str | None = None) -> str:
-    """The outcome of the review of a set of cases in one line for a person (``human_summary`` of finish and status).  *new_only* — of a repeat that carries cases: its second CSV
-    and the number of the cases in it (``None``, 0 where nothing was written anew): two files, and which of them to load where the earlier set is in Zephyr and where it is not;
-    *previous* — the earlier run and the day it ended (``carry.earlier_said``): its CSV has the name of this run's, so the sets are told apart by their runs, as in the report; *whole_taken* — the run
-    took the whole set of that run: the same set, nothing to load where it is in Zephyr; *zephyr* — ``zephyr_template_export.zephyr_file`` of the set: the files to load are those it decides
-    (``files_to_load``) — the file by the template where the template is set, said to be still to build where it is not built — and where the template is not set the file is said to have empty fields
-    and the steps to fill them; *sent_back* — of a set rejected whole, the file of its cases with the words of the reviewer;
-    *readable* — of a set whose CSV is gone, the file to read it in."""
+def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool, zephyr: Mapping[str, Any] | None = None, rows: Sequence[Row] = (), sent_back: str | None = None,
+                  readable: str | None = None) -> str:
+    """The outcome of the review of a set of cases for a person (``human_summary`` of finish and status).  *zephyr* — ``zephyr_template_export.zephyr_file`` of the set: the file to load is the
+    one it decides (``files_to_load``) — the file by the template where the template is set, said to be still to build where it is not built — and where the template is not set the file is said to
+    have empty fields and the steps to fill them; *rows* — ``load_advice.rows_of_run``: where there is more than one, what to load depends on what was loaded before, and each row is a line;
+    *sent_back* — of a set rejected whole, the file of its cases with the words of the reviewer; *readable* — of a set whose CSV is gone, the file to read it in."""
     total, accepted = acceptance["generated"], acceptance["accepted"]
     if acceptance["outcome"] == "REWORK":
         why = (f"ревью отклонило {acceptance['removed']} из {total} (больше допустимой доли)" if acceptance.get("reason") == "OVER_SHARE"
@@ -230,43 +230,21 @@ def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool,
         return f"{head}. {GONE}: {gone_why({'csv': csv, 'read': readable})}." if csv else f"{head}. {GONE}."
     rejected = "" if whole else f", отклонённые — {str(csv).removesuffix('.zephyr-scale.csv')}.REJECTED-CASES.html"
     state, template = (zephyr or {}).get("state"), (zephyr or {}).get("template")
-    load, load_new = files_to_load(zephyr) if zephyr else (csv, None)  # no state read: the file of the set, as it lies
+    load = files_to_load(zephyr)[0] if zephyr else csv  # no state read: the file of the set, as it lies
     fields = f"(поля — из {'шаблона ' + template if template else 'вашего шаблона'})"
     after = _no_fields(zephyr) if state == "none" else " " + _not_built(zephyr) if state == "set" else ""
     choice = (zephyr or {}).get("choice")
     if choice and choice["state"] == "broken":  # the file of the choice is not the one the package wrote: no file is offered
         return f"{head}. {choice['words']}"
-    if choice and choice["state"] == "applied":  # the person took cases out: the words of the choice stand beside those of a repeat; a choice carried from an earlier run comes first
-        from tools.carry import WHOLE_TAKEN, cases_said  # the words of a repeat are the carry's; the module is above this one: up the layers only inside a function
+    applied = choice if choice and choice["state"] == "applied" else None  # the person took cases out: the words of a choice carried from an earlier run come first
+    before, beside = (f"{applied['words']} ", "") if applied and applied["carried"] else ("", f" {applied['words']}" if applied else "")
+    if len(rows) > 1:
+        from tools.load_advice import ONCE, WHAT_TO_LOAD  # the advice is above this module: up the layers only inside a function
 
+        return "\n".join([f"{before}{head}{rejected}.{beside}", WHAT_TO_LOAD, *(f"- {row.text}" for row in rows), f"{ONCE}{after}"])
+    if applied:
         fields_said = "" if state == "none" else " " + fields
-        whole_said = f"{load}{fields_said}{rejected}"
-        earlier = f"набор прошлого прогона ({previous})" if previous else "прошлый набор"
-        if whole_taken and not load_new:
-            said = f"{WHOLE_TAKEN.format(earlier=previous or 'прошлый прогон')} Не загружали — загрузите набор этого прогона: {whole_said}.{after}"
-        elif load_new and (whole_taken or new_only is not None):
-            said = (f"В Zephyr: {earlier} уже там — грузите {load_new} ({cases_said(choice['new'])}); не загружали — загрузите весь набор этого прогона: {whole_said}. "
-                    f"Оба файла сразу не грузите: будут дубли.{after}")
-        elif new_only is not None and new_only[0] is not None:  # every case written anew was taken out
-            said = f"В Zephyr: {earlier} уже там — новых кейсов в файле нет, загружать нечего; не загружали — загрузите весь набор этого прогона: {whole_said}.{after}"
-        elif new_only is not None:
-            said = f"Файл всего набора: {whole_said}; что из него грузить — в report.md, раздел „Что делать в Zephyr“.{after}"
-        else:
-            said = f"{'Набор для импорта в Zephyr' if state == 'set' else 'Файл для Zephyr готов'}: {whole_said}.{after}"
-        return f"{choice['words']} {head}. {said}" if choice["carried"] else f"{head}. {choice['words']} {said}"
-    if whole_taken:
-        from tools.carry import WHOLE_TAKEN  # the words of the report: the carry's; the module is above this one: up the layers only inside a function
-
-        return f"{head}. {WHOLE_TAKEN.format(earlier=previous or 'прошлый прогон')} Не загружали — загрузите набор этого прогона: {load}{rejected}.{after}"
-    if new_only is not None:
-        from tools.carry import cases_said  # the words of a repeat are the carry's; the module is above this one: up the layers only inside a function
-
-        second, count = new_only
-        if second is None:  # no second file, or not one: a package before wrote none and wrote cases anew; only the report counts what is new
-            return f"{head}. Файл всего набора: {load}{rejected}; что из него грузить — в report.md, раздел „Что делать в Zephyr“.{after}"
-        earlier = f"набор прошлого прогона ({previous})" if previous else "прошлый набор"
-        said = f"{head}. В Zephyr: {earlier} уже там — грузите {load_new or second} ({cases_said(count)}); не загружали — загрузите весь набор этого прогона: {load}{rejected}. Оба файла сразу не грузите: будут дубли."
-        return said + after
+        return f"{before}{head}.{beside} {'Набор для импорта в Zephyr' if state == 'set' else 'Файл для Zephyr готов'}: {load}{fields_said}{rejected}.{after}"
     ready = f"{head}{',' if whole else ';'} файл для Zephyr готов: "
     if state == "built":
         return f"{ready}{load} {fields}{rejected}."
@@ -295,8 +273,7 @@ def gone_file(project: Path, csv: Path | None) -> dict[str, Any] | None:
 
 
 def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any] | None, found: tuple[Mapping[str, Any], Mapping[str, Any], Path | None],
-                        zephyr: Mapping[str, Any] | None, new_only: tuple[str | None, int] | None) -> dict[str, str]:
-    from tools.carry import earlier_run_said, earlier_said, ended_on, whole_set_source  # the carry is above this module: up the layers only inside a function
+                        zephyr: Mapping[str, Any] | None, rows: Sequence[Row]) -> dict[str, str]:
     from tools.canonical_document import awaiting_said  # the words of a requirement without a case: the canon's
     from tools.openspec_scope import summary_tail
     from tools.model_steps import openspec_code_lines
@@ -306,17 +283,11 @@ def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mappi
         shown = None if csv is None else csv.relative_to(Path(project).resolve()).as_posix()
     except ValueError:
         shown = str(csv)
-    previous = None if not new_only or new_only[0] is None else earlier_run_said(root, attempt_id, state)  # the earlier set is named where the second file is told of
-    taken = None
-    if new_only is None and document and acceptance["outcome"] != "REWORK":  # a run that carries nothing may have taken the whole set of an earlier one: the review answered from it
-        state = state if state is not None else _journal(root)
-        taken = whole_set_source(root, attempt_id, state)
-        previous = None if taken is None else earlier_said(taken, ended_on(Path(project_of(root)), Path(project_of(root)) / ".pilot-runs" / taken))
     present = csv is not None and csv.is_file()
     sent_back = ((acceptance.get("files") or {}).get("rejected") or "").partition(",")[0] if acceptance["outcome"] == "REWORK" else ""
     sent_back = (Path(root).resolve() / sent_back).relative_to(Path(project).resolve()).as_posix() if sent_back else None
     gone = None if present else gone_file(project, csv)
-    said = human_summary(acceptance, shown, present, new_only, previous, zephyr, taken is not None, sent_back, gone and gone["read"])
+    said = human_summary(acceptance, shown, present, zephyr, rows, sent_back, gone and gone["read"])
     if waiting := acceptance.get("awaiting"):  # no case and no word of being covered: they wait for the analyst
         said += f" Без кейса, ждут ответа аналитика: {awaiting_said(waiting)} — вопросы в questions-for-analyst.md."
         if disputed := [row for row in waiting if row.get("disputed")]:  # the reviewer's words are in report.md: here only that there is a dispute

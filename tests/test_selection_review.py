@@ -25,6 +25,7 @@ from tests.test_zephyr_what_to_load import _settings
 from tools import assemble_sections, case_selection, confined_output, run_facts, run_pipeline, run_report, zephyr_template_export
 from tools.pilot_state import read_context_selection
 from tools.selection_line import line_code
+from tools.load_advice import load_advice
 
 
 def _command(*argv: str) -> tuple[int, dict]:
@@ -257,23 +258,17 @@ def test_the_assembly_refuses_a_choice_that_does_not_read(run: dict) -> None:
         assemble_sections.assemble(run["project"], [run["run_root"].name])
 
 
-def _summary(*, new_only: tuple[str | None, int] | None, whole_taken: bool, new: bool) -> str:
-    choice = {"state": "applied", "words": "Как в прошлый раз, сняты: ТК-1.", "carried": True, "kept": 2, "total": 3, "new": int(new), "new_file": "n.csv" if new else None}
-    zephyr = {"state": "built", "template": "t.csv", "file": "p/x.zephyr-import.выбор.csv", **({"new_file": "p/x.zephyr-import.выбор-нов.csv"} if new else {}), "choice": choice}
+def _summary(new: tuple[str | None, int]) -> str:
+    choice = {"state": "applied", "words": "Как в прошлый раз, сняты: ТК-1.", "carried": True, "kept": 2, "total": 3, "new": new[1], "new_file": new[0]}
+    zephyr = {"state": "built", "template": "t.csv", "file": "p/x.zephyr-import.выбор.csv", "choice": choice}
     acceptance = {"generated": 3, "accepted": 3, "outcome": "ACCEPTED_WHOLE"}
-    return run_facts.human_summary(acceptance, "p/x.zephyr-scale.csv", True, new_only, "abcd1234, 01.01.2026", zephyr, whole_taken)
+    return run_facts.human_summary(acceptance, "p/x.zephyr-scale.csv", True, zephyr, load_advice(zephyr["file"], base="abcd1234, 01.01.2026", new=new))
 
 
 def test_a_repeat_with_a_choice_keeps_the_words_of_both_files() -> None:
-    said = _summary(new_only=("p/y.csv", 2), whole_taken=False, new=True)
-    assert "ТК-1" in said and "уже там" in said and "Оба файла сразу не грузите" in said and "x.zephyr-import.выбор-нов.csv" in said, said
-    none_left = _summary(new_only=("p/y.csv", 2), whole_taken=False, new=False)
-    assert "новых кейсов в файле нет" in none_left and "y.csv" not in none_left, none_left
-
-
-def test_a_repeat_of_the_whole_set_with_a_choice_keeps_the_word_of_duplicates() -> None:
-    said = _summary(new_only=None, whole_taken=True, new=False)
-    assert "ТК-1" in said and "будут дубли" in said and "x.zephyr-import.выбор.csv" in said, said
+    said = _summary(("p/x.zephyr-import.выбор-нов.csv", 1))
+    assert said.startswith("Как в прошлый раз, сняты: ТК-1. Кейсы приняты (3 из 3).") and "x.zephyr-import.выбор-нов.csv (1 кейс)" in said and "x.zephyr-import.выбор.csv" in said, said
+    assert "загружать нечего" in _summary((None, 0))
 
 
 def _finished(project: Path, root: Path) -> tuple[str, str]:

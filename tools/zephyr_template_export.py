@@ -27,6 +27,7 @@ from tools.json_cli import JsonArgumentParser
 from tools.case_projections import formula_safe as _formula_safe
 from tools.cases_import import parse_zephyr_csv
 from tools.names import PROFILE_CASES_ONLY
+from tools.load_advice import ONCE, rows_of_run
 from tools.run_facts import accepted as _accepted, human_summary_read as _human_summary_read, new_only as _new_only, zephyr_import_made_from
 from tools.run_journal import check_kind, is_checked
 from tools.zephyr_csv import CUSTOM_KEYS as _CUSTOM_KEYS, HEADERS as _HEADERS
@@ -484,8 +485,10 @@ def _outcome_facts(project: Path, root: Path, attempt_id: str, manifest: Mapping
         carried = carry_state(root, attempt_id, state)  # a repeat reads its journal once for what the line says of the earlier set; a run that carries nothing reads none for it
         new_only = _new_only(project, root, attempt_id, document, carried) if shown else None
         zephyr = _zephyr_state(project, root, csv, None if not new_only or new_only[0] is None else Path(project).resolve() / new_only[0]) if shown else None
-        line = _human_summary_read(project, root, attempt_id, carried, found, zephyr, new_only) if manifest.get("policy_profile") == PROFILE_CASES_ONLY else {}
-        return {**line, **({"zephyr_file": zephyr} if zephyr is not None else {})}
+        rows = rows_of_run(project, root, attempt_id, carried, document, acceptance, zephyr, new_only) if zephyr is not None else []
+        if manifest.get("policy_profile") == PROFILE_CASES_ONLY:
+            return {**_human_summary_read(project, root, attempt_id, carried, found, zephyr, rows), **({"zephyr_file": zephyr} if zephyr is not None else {})}
+        return {} if zephyr is None else {"zephyr_file": {**zephyr, **({"load": [*(row.text for row in rows), ONCE]} if len(rows) > 1 else {})}}  # with autotests no line is said: the rows stand in the key
 
     facts = read()
     if not facts and closed:  # a closed attempt whose outcome does not read as the files are today (the settings edited after the run): read as it was recorded, like its report

@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from tests.test_reuse_cases import _all, _follow, _source
 from tools.load_advice import BASE, NEVER, OTHER, SAME, about, earlier_sets, load_advice
 
 A = "aaaaaaaa, 17.12.2026"
@@ -64,6 +65,10 @@ def test_a_repeat_names_the_run_the_new_file_goes_after() -> None:
 
 def test_nothing_new_is_nothing_to_load() -> None:
     assert _said(base=A)[0] == "Последний раз грузили по прогону aaaaaaaa от 17.12.2026 — загружать нечего."
+
+
+def test_cases_the_earlier_set_alone_holds_are_named_by_the_report() -> None:
+    assert _said(base=A, left_over=True)[0].endswith("— загружать нечего. Какие прежние кейсы убрать в архив, сказано в report.md, раздел «Что делать в Zephyr».")
 
 
 def test_what_is_new_and_not_known_is_in_the_report() -> None:
@@ -143,3 +148,30 @@ def test_a_run_that_does_not_read_is_passed_by(tmp_path: Path) -> None:
 def test_the_archive_is_of_what_this_run_covers(docs: list[str], words: str) -> None:
     """A set of the whole document may lie there: only the cases of this section make way for the new ones."""
     assert about(docs) == words
+
+
+# --- finish -------------------------------------------------------------------------------------------------------------------
+
+def _finish(run: dict, capsys: pytest.CaptureFixture[str]) -> list[str]:
+    from tools import run_pipeline
+
+    capsys.readouterr()
+    run_pipeline.main(["finish", "--project", str(run["project"]), "--run", run["run_root"].name])
+    return json.loads(capsys.readouterr().out)["human_summary"].splitlines()
+
+
+def test_finish_of_a_third_run_tells_of_the_set_it_did_not_take(accepted: dict, capsys: pytest.CaptureFixture[str]) -> None:
+    second = _follow(accepted)
+    _all(second)
+    assert [line for line in _finish(second, capsys) if "загружать нечего" in line] and not [line for line in _finish(second, capsys) if "другому прогону" in line]
+    third = _follow(second)
+    _all(third)
+    assert [line for line in _finish(third, capsys) if line.startswith("- Грузили по другому прогону или не помните — грузите весь набор: ")]
+
+
+def test_finish_of_a_run_that_took_nothing_names_the_way_without_duplicates(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    alone = _source(tmp_path)
+    assert len(_finish(alone, capsys)) == 1
+    _run(alone["project"], "b", json.loads((alone["run_root"] / "run-manifest.json").read_bytes())["scan_request"]["docs"])  # the set of a run the package took nothing from
+    said = _finish(alone, capsys)
+    assert said[2].startswith("- Кейсы по этому документу в Zephyr ещё не грузили") and "уберите в архив" in said[3], said

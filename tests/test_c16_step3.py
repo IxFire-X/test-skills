@@ -276,33 +276,6 @@ def test_a_run_that_carries_nothing_has_neither_part() -> None:
 
 # ---- the line of finish --------------------------------------------------------------------------------------------------------------------------
 
-def test_finish_says_which_file_to_load_where_the_earlier_set_is_there_and_where_it_is_not() -> None:
-    text = run_facts.human_summary({"outcome": "ACCEPTED_WHOLE", "generated": 3, "accepted": 3, "removed": 0}, f"published/{FILE}", True, (f"published/{NEW_FILE}", 1))
-    assert text == (f"Кейсы приняты (3 из 3). В Zephyr: прошлый набор уже там — грузите published/{NEW_FILE} (1 кейс); не загружали — загрузите весь набор этого прогона: "
-                    f"published/{FILE}. Оба файла сразу не грузите: будут дубли.")
-
-
-def test_finish_names_the_earlier_set_by_its_run_and_day_as_the_report_does() -> None:
-    text = run_facts.human_summary({"outcome": "ACCEPTED_WHOLE", "generated": 3, "accepted": 3, "removed": 0}, f"published/{FILE}", True, (f"published/{NEW_FILE}", 1),
-                                   previous="aaaaaaaa, 17.12.2026")
-    assert text == (f"Кейсы приняты (3 из 3). В Zephyr: набор прошлого прогона (aaaaaaaa, 17.12.2026) уже там — грузите published/{NEW_FILE} (1 кейс); не загружали — "
-                    f"загрузите весь набор этого прогона: published/{FILE}. Оба файла сразу не грузите: будут дубли.")
-
-
-GENERIC = "что из него грузить — в report.md, раздел „Что делать в Zephyr“."
-
-
-def test_finish_does_not_say_nothing_is_new_where_the_second_file_is_not_one() -> None:
-    """The run of a package before had no second file and wrote cases anew; a cut and a repeated run leave two: only the report counts what is new."""
-    text = run_facts.human_summary({"outcome": "ACCEPTED_WHOLE", "generated": 3, "accepted": 3, "removed": 0}, f"published/{FILE}", True, (None, 0))
-    assert text == f"Кейсы приняты (3 из 3). Файл всего набора: published/{FILE}; {GENERIC}"
-
-
-def test_finish_of_a_set_taken_in_part_names_the_rejected_cases_before_the_pointer() -> None:
-    text = run_facts.human_summary({"outcome": "PARTIAL", "generated": 3, "accepted": 2, "removed": 1}, f"published/{FILE}", True, (None, 0))
-    assert text.endswith(f"Файл всего набора: published/{FILE}, отклонённые — published/TCDOC-d.r2.REJECTED-CASES.html; {GENERIC}"), text
-
-
 def _published(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *names: str) -> tuple[Path, Path]:
     """A run that carries, with the files *names* in its folder of the set: ``(project, run root)``."""
     monkeypatch.setattr(carry, "carries", lambda *_args: True)

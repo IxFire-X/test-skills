@@ -121,7 +121,7 @@ def test_a_case_brought_back_in_a_repeat_is_in_the_file_of_what_is_new(pack: Pat
     said = _command("select", "--project", str(source["project"]), "--run", root.name, *asked, "--yes")
     assert [name in _new_file(root) for name in ("REQ-1", "REQ-2", "REQ-3")] == [True, True, False], said
     status = _command("status", "--project", str(source["project"]), "--run", root.name)["human_summary"]
-    assert status in said["human_summary"] and "выбор-нов.csv (2 кейса)" in status and "Оба файла сразу не грузите" in status, said
+    assert status in said["human_summary"] and "выбор-нов.csv (2 кейса)" in status and "повторная загрузка создаёт дубли" in status, said
     assert "выбор-нов.csv" in _finished(source["project"], root)[1]
 
 
