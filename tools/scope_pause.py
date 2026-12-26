@@ -726,11 +726,12 @@ def unclear_rows(run_root: Path, attempt_id: str, state: Mapping[str, Any] | Non
 
 
 def document_texts(root: Path, attempt_id: str, state: Mapping[str, Any] | None) -> dict[str, str]:
-    """The documents ``--docs`` names as the receipts of the run hold them (``model_records.document_texts``); none where they cannot be read: the text of the requirement stands alone."""
+    """The documents ``--docs`` names as the receipts of the run hold them (``model_records.document_texts``), without the sign of their encoding; none where they cannot be read: the text of the requirement stands alone."""
     from tools import model_records, run_journal
 
     try:
-        return model_records.document_texts(root, attempt_id, state if state is not None else run_journal.derive_state(root))
+        found = model_records.document_texts(root, attempt_id, state if state is not None else run_journal.derive_state(root))
+        return {path: text.removeprefix("\ufeff") for path, text in found.items()}  # the sign an editor saves before the first line is no part of it
     except (KeyError, OSError, TypeError, ValueError, IndexError, StopIteration):
         return {}
 

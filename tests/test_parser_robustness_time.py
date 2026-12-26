@@ -1193,3 +1193,13 @@ deep = b'<testsuite tests="1">' * 900 + b"<testcase/>" * 100_000 + b"</testsuite
 def run():
     assert _denies_itself(flat) is None and _denies_itself(deep) is None
 """, 2.0)
+
+
+def test_a_wrong_number_of_a_line_is_put_right_over_long_documents() -> None:  # covers: requirement_lines._CITED, cited_right
+    _time(r"""
+from tools.requirement_lines import cited_right
+lines = {"docs/a.md": [f"FR-{n}. Требование номер {n} о сроке хранения" for n in range(5_000)] + ["а " * 50_000]}
+rows = [{"text": f"Требование номер {n} о сроке хранения", "provenance": [f"docs/a.md:{5_000 - n}"]} for n in range(300)] + [{"text": "а " * 50_000, "provenance": ["a:" * 50_000, "docs/a.md:1" + " " * 50_000]}]
+def run():
+    cited_right(rows, lines)
+""", 2.0)

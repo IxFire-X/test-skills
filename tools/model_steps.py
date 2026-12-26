@@ -697,7 +697,9 @@ def _publish_model_stage_artifact(
             if marker_whole and not responses:  # a new answer only: a recorded one read once more stays as it was recorded — by an earlier version with the cites of the view
                 from tools.requirement_lines import placed_answer  # up the layers (the requirements of the subject): only inside a function
 
-                value = placed_answer(root, value)  # a mark of the view of a section is recorded as the mark of its file
+                given, value = value, placed_answer(root, value, attempt_id, state)  # a mark of the view of a section is recorded as the mark of its file, a wrong number of a line as the right one
+                if _requirement_order_rows(stage_instance_id, value):  # the order is asked of the model by the numbers it wrote, not by those the code put right
+                    value = placed_answer(root, given, attempt_id, None)
             if (stage_instance_id.startswith("tc-generator:BATCH-") and isinstance(value, dict) and value.get("status") == "COMPLETE"
                     and value.get("context_receipt") in (None, "")):
                 # the context receipt of the batch — by the digest the published plan binds to this batch (never the digest the answer

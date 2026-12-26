@@ -12,7 +12,7 @@ from typing import Any, Collection, Mapping, Sequence
 
 from tools.build_context import counted_labels
 from tools.cases_import import cases_path, hidden_bytes, read_cases, run_csv
-from tools.doc_sections import headings, resolve_spec, text_lines, view_name
+from tools.doc_sections import headings, is_answers_file, resolve_spec, text_lines, view_name
 from tools.names import DEFECT_COPY
 from tools.model_records import named_docs, read_context_selection
 from tools.openspec_headings import headings as openspec_headings, renames
@@ -164,11 +164,11 @@ def mark_place(mark: object, views: Mapping[str, str] | None = None) -> tuple[st
 
 def placed(requirements: Sequence[Mapping[str, Any]], views: Mapping[str, str] | None) -> list[Mapping[str, Any]]:
     """*requirements* with each mark of a view that *views* knows written as the mark of its file (:func:`mark_place`; the words after « — » stay): a copy of a row that has one, the row itself
-    otherwise.  For a reader that takes the rows of a run as they are — the marker, the document of the plan — and asks nothing of the views."""
+    otherwise; a path with backslashes gets slashes.  For a reader that takes the rows of a run as they are — the marker, the document of the plan — and asks nothing of the views."""
     rows: list[Mapping[str, Any]] = []
     for row in requirements:
         marks = row.get("provenance")
-        fixed = [_placed_mark(mark, views) for mark in marks] if views and isinstance(marks, list) else marks
+        fixed = [_placed_mark(mark, views) for mark in marks] if isinstance(marks, list) else marks
         rows.append(row if fixed == marks else {**row, "provenance": fixed})
     return rows
 
@@ -232,18 +232,62 @@ def words_about(warnings: Sequence[Any], missing: Sequence[Mapping[str, Any]]) -
     return [dispute_words([{"message": text}]) for text in warnings if isinstance(text, str) and numbers.intersection(_WRITTEN.findall(text))][:3]
 
 
-def placed_answer(root: Path, value: Any) -> Any:
-    """The answer of the marker as it is recorded in a run that names a section: each mark of the requirements written as :func:`placed` writes it (the view of a section is its
-    file, a path with backslashes has slashes), so the run, the published set and the check of the sections read the file.  Another run, or another shape, stays as it is."""
+_CITED = re.compile(r"(?P<path>.+?):(?P<line>\d+)(?=\s|$)")  # a place of one line, no range
+_NAMED_WORDS = 4  # the first words of a statement that tell its line, where the statement goes on under it
+
+
+def cited_right(requirements: Sequence[Mapping[str, Any]], lines: Mapping[str, Sequence[str]]) -> list[Mapping[str, Any]]:
+    """*requirements* (their marks placed) with the wrong number of a line put right: the one line of a document a requirement cites says none of its words, and exactly one line of that document
+    (*lines*, by path) has the whole of its first line.  A heading, a blank line, a range and words the marking wrote in its own way stay as they are: nothing is guessed."""
+    held: dict[str, tuple[list[str], dict[str, list[int]]]] = {}  # of a document: the words of each line, and the lines each word stands on
+
+    def words(text: str) -> str:
+        return " " + " ".join(re.findall(r"[^\W_]+", text.casefold())) + " "
+
+    def having(path: str, lead: str) -> list[int]:
+        """The lines of *path* that hold *lead*, two at most: looked for among the lines of its rarest word."""
+        if path not in held:
+            read, stand = [words(line) for line in lines[path]], {}
+            for number, line in enumerate(read, start=1):
+                for word in dict.fromkeys(line.split()):
+                    stand.setdefault(word, []).append(number)
+            held[path] = read, stand
+        read, stand = held[path]
+        among = min((stand.get(word, []) for word in lead.split()), key=len)
+        return [number for number in among if lead in read[number - 1]][:2]
+
+    def right(row: Mapping[str, Any]) -> Mapping[str, Any]:
+        marks = row.get("provenance")
+        cited = [(at, found) for at, mark in enumerate(marks) if (found := _CITED.match(str(mark))) and found["path"] in lines and not is_answers_file(found["path"])] if isinstance(marks, list) else []
+        lead = words(next((line for line in str(row.get("text") or "").splitlines() if line.strip()), ""))
+        if len(cited) != 1 or lead.count(" ") < 3 or len(lead) < 10:  # two words at least
+            return row
+        (at, found), document = cited[0], lines[cited[0][1]["path"]]
+        number = int(found["line"])
+        here = document[number - 1] if 0 < number <= len(document) else ""
+        said = words(here)
+        if not said.strip() or here.lstrip().startswith("#") or said in words(str(row["text"])) or lead in said or " ".join(lead.split(" ")[:_NAMED_WORDS + 1]) + " " in said:
+            return row
+        there = having(found["path"], lead)
+        return {**row, "provenance": [*marks[:at], f"{found['path']}:{there[0]}{str(marks[at])[found.end():]}", *marks[at + 1:]]} if len(there) == 1 else row
+
+    return [right(row) for row in requirements]
+
+
+def placed_answer(root: Path, value: Any, attempt_id: str, state: Mapping[str, Any] | None) -> Any:
+    """The answer of the marker as it is recorded: each mark of the requirements written as :func:`placed` writes it (the view of a section is its file, a path with backslashes has slashes) and
+    its line put right (:func:`cited_right`; not without *state*), so the run, the published set and the check of the sections read the file.  Another shape stays as it is."""
     views = run_views(root)
     try:
         documentation = value["artifacts"]["analytics_documentation"]
         rows = documentation["requirements"]
     except (KeyError, TypeError):
         return value
-    if not views or not isinstance(rows, list):
+    if not isinstance(rows, list) or not all(isinstance(row, Mapping) for row in rows):
         return value
-    fixed = [placed([row], views)[0] if isinstance(row, Mapping) else row for row in rows]
+    fixed = placed(rows, views)
+    if state is not None:
+        fixed = cited_right(fixed, {path: document_lines(data) for path, data in receipt_documents(root, attempt_id, state).items()})
     return {**value, "artifacts": {**value["artifacts"], "analytics_documentation": {**documentation, "requirements": fixed}}}
 
 

@@ -37,7 +37,7 @@ def _project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.Cap
 
 def _old(monkeypatch: pytest.MonkeyPatch) -> None:
     """An earlier version recorded every answer as the model wrote it."""
-    monkeypatch.setattr(requirement_lines, "placed_answer", lambda _root, value: value)
+    monkeypatch.setattr(requirement_lines, "placed_answer", lambda _root, value, *_rest: value)
 
 
 def _answer(capsys: pytest.CaptureFixture[str], root: Path, stage: str, artifacts: dict[str, Any]) -> tuple[int, dict]:
