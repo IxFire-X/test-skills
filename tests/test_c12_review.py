@@ -261,9 +261,10 @@ def test_a_line_of_text_keeps_the_end_of_the_line() -> None:
 UNCLOSED = "# T\n\nFR-01. Пример:\n~~~\nкод\n\nещё код\nи ещё\n"
 
 
-def test_a_block_of_code_that_is_not_closed_goes_to_the_end_of_the_document() -> None:
+def test_a_line_under_a_block_of_code_that_is_not_closed_is_read_as_text_and_takes_the_answer() -> None:
+    """Such a fence opens no block (``doc_sections.code_blocks``): the answer put at the end of the line is read with it."""
     item = _compose(UNCLOSED, 5)
-    assert item["insert_after"] is None and item["after_block"] is True and item["last_line"] == 8
+    assert item["insert_after"] == "код" and item["after_block"] is False
 
 
 def test_a_requirement_before_the_block_and_the_line_after_it_keep_the_end_of_the_line() -> None:

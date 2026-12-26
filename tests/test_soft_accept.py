@@ -66,7 +66,7 @@ def test_the_code_quotes_the_request_body() -> None:
 
 def test_an_imported_case_keeps_its_text() -> None:
     template = 'Ответ.\n\nHTTP 200 OK\n\n[\n  {"id": <a>},\n  {"id": <b>},\n  {"id": <c>}\n]'
-    document, summary = _laid(_step("/owners", *_assertions(), text=template), key="PC-T1")
+    document, summary = _laid(_step("/owners", *_assertions(), text=template), own=True)
     assert "http_body_quoted" not in " ".join(summary) and _text(document) == template
 
 
@@ -216,7 +216,7 @@ def test_a_check_line_without_an_attempt_counts_as_an_earlier_refusal_and_spends
 
     run = _generator(tmp_path, monkeypatch)
     stage = _stage(run)
-    _line(run["root"], "dry-run-refusals.jsonl", stage=stage)  # a line without an attempt: the attempt is not known
+    _line(run["root"], "dry-run-refusals.jsonl", stage=stage, code="MODEL_RESPONSE_DIGEST_MISMATCH")  # a line without an attempt: the attempt is not known
     assert stage_refused(run["root"], stage, run["attempt_id"]) and stage not in spent_stages(run["root"], run["attempt_id"])
 
 

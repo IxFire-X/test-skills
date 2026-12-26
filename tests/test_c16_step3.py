@@ -384,7 +384,7 @@ def test_the_set_a_rework_closes_is_offered_for_the_second_file(tmp_path: Any, m
 
 
 def test_a_few_cases_are_named_with_their_titles_and_many_by_ranges() -> None:
-    lines = run_report._zephyr_lines(_facts(gone=["ТК-5", "ТК-6", "ТК-7"], previous_titles={"ТК-5": "Вход", "ТК-6": "Выход", "ТК-7": "Сброс"}))
+    lines = _section(_facts(gone=["ТК-5", "ТК-6", "ТК-7"], previous_titles={"ТК-5": "Вход", "ТК-6": "Выход", "ТК-7": "Сброс"}))
     assert any("ТК-5 «Вход», ТК-6 «Выход», ТК-7 «Сброс»" in line for line in lines), lines
     many = [f"ТК-{number}" for number in range(1, 14)]
     assert carry.case_numbers_said(many, titles=dict.fromkeys(many, "Вход")) == "ТК-1…13"

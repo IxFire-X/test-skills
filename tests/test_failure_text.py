@@ -88,8 +88,8 @@ def test_a_secret_in_the_cut_middle_of_a_line_hides_the_line() -> None:
 def test_the_name_of_an_error_of_java_is_no_token(name: str) -> None:
     from tools.quarantine import stand_is_silent
 
-    said = _recorded(f"SETUP-1 GET http://stand/visits: {name}")
-    assert said == f"SETUP-1 GET http://stand/visits: {name}" and _recorded(name) == name
+    said = _recorded(f"SETUP-1 GET https://stand/visits: {name}")
+    assert said == f"SETUP-1 GET https://stand/visits: {name}" and _recorded(name) == name
     assert stand_is_silent("com.x.OwnerTest$SetupFailed", said) is (name == "java.net.ConnectException")
 
 

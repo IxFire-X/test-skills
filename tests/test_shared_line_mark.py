@@ -33,9 +33,9 @@ def _gaps(marker: dict, monkeypatch: pytest.MonkeyPatch) -> list[dict]:
 
 @pytest.mark.parametrize(("marker", "owners"), [
     (_marker(MARK, texts=(*TEXTS[:2], "30 февраля — под вопросом.")), {"SREQ-3"}), (_marker(ZONE, texts=(TEXTS[0], "Будущая дата — TBD.", TEXTS[2])), {"SREQ-2"}),
-    (_marker(MARK), {"SREQ-3"}), (_marker(ZONE, MARK), {"SREQ-3"}), (_marker(ZONE), {"SREQ-2"}),
+    (_marker(MARK), {"SREQ-3"}), (_marker(ZONE, MARK), {"SREQ-3"}), (_marker(ZONE), {"SREQ-1", "SREQ-2", "SREQ-3"}),
     (_marker(), {"SREQ-1", "SREQ-2", "SREQ-3"}), (_marker(OTHER), {"SREQ-1", "SREQ-2", "SREQ-3"}),
-], ids=["its text", "its text before a question", "asked", "asked of the mark itself", "asked of the line", "nobody", "asked of another line"])
+], ids=["its text", "its text before a question", "asked", "asked of the mark itself", "asked of something else on the line", "nobody", "asked of another line"])
 def test_the_mark_of_a_shared_line_has_an_owner(marker: dict, owners: set[str]) -> None:
     assert _unset(marker) == owners
 

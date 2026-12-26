@@ -482,7 +482,7 @@ def test_the_csv_of_a_choice_and_of_the_cases_written_anew_keep_the_data(tmp_pat
     document = _valid()
     kept = document["test_cases"][1]["case_id"]
     receipt = {"csv_profile": PROFILE, "setup_shown": True}
-    published = Published(tmp_path, run_root, attempt_id, {}, document, receipt, run_root / "full.csv")
+    published = Published(tmp_path, run_root, attempt_id, {"attempts": []}, document, receipt, run_root / "full.csv")
     monkeypatch.setattr(carry, "written_anew", lambda *args: [kept])
     chosen, anew, _rows = derive(published, [document["test_cases"][0]["case_id"]])
     assert 'records: ""alice-7""' in chosen.decode("utf-8-sig") and 'records: ""alice-7""' in anew.decode("utf-8-sig")

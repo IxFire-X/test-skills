@@ -240,7 +240,7 @@ def test_the_set_is_assembled_once_by_the_answer_that_completes_it(tmp_path: Pat
 
     calls: list[int] = []
     real = batch_assembly.assemble_candidate.__wrapped__ if hasattr(batch_assembly.assemble_candidate, "__wrapped__") else batch_assembly.assemble_candidate
-    monkeypatch.setattr(batch_assembly, "assemble_candidate", lambda header, plan, fragments: (calls.append(len(fragments)), real(header, plan, fragments))[1])
+    monkeypatch.setattr(batch_assembly, "assemble_candidate", lambda header, plan, fragments, *own: (calls.append(len(fragments)), real(header, plan, fragments, *own))[1])
     run = build_run(tmp_path, limit=3)
     _go(capsys, run, 1)
     calls.clear()

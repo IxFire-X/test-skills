@@ -73,7 +73,7 @@ def test_the_page_carries_the_written_choice(run: dict) -> None:
     chosen = data["chosen"]
     assert (chosen["named"], chosen["removed"], chosen["kept"], chosen["total"]) == ({first: "дубль"}, ["ТК-1"], 2, 3) and len(chosen["mark"]) == 8
     assert data["pick"] is True and [case["key"] for case in data["cases"]][0] == first  # the set of the page stays the whole accepted one
-    assert any(".выбор.csv" in line and "2 кейса" in line for line in data["zephyr"]), data["zephyr"]  # «Приёмка» names the file of the choice and its count
+    assert any(".выбор.csv" in line and "В файле 2 из 3 кейсов" in line for line in data["zephyr"]), data["zephyr"]  # «Приёмка» names the file of the choice and its count
 
 
 def test_the_cases_of_the_record_come_unchecked_with_their_reasons(tmp_path: Path) -> None:
