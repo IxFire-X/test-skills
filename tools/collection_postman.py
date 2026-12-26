@@ -139,6 +139,7 @@ class _Collection(RequestWriter):
     def __init__(self, names: _Names, case: int, display_orders: dict[str, int], setups: dict[str, int], outputs: dict[tuple[str, str], tuple[str, set[str]]],
                  mark: Any = False) -> None:
         super().__init__(display_orders, setups, {}, parts=(mark or 0) >= PARTS_SHOWN)
+        self.unsaid = "" if self.parts else ", в файл не попадает"  # a literal may stand in the words of the step: a set of the rule before keeps its bytes
         self.names, self.case, self.outputs = names, case, outputs
 
     def base(self, name: str, line: str) -> str:
@@ -179,7 +180,7 @@ class _Collection(RequestWriter):
                 return value
             scheme = self.names.of(("scheme",), "auth_scheme", "начало заголовка Authorization вместе с пробелом, например «Bearer » — впишите один раз")
             return "{{" + scheme + "}}" + value
-        return "{{" + self.names.of(("sec", name.casefold()), "sec", f"значение заголовка {_said(name)} — впишите, в файл не попадает") + "}}"
+        return "{{" + self.names.of(("sec", name.casefold()), "sec", f"значение заголовка {_said(name)} — впишите{self.unsaid}") + "}}"
 
     def text(self, value: Any) -> str:
         text = super().text(value)
@@ -368,7 +369,7 @@ def _request(writer: _Collection, op: Mapping[str, Any]) -> dict[str, Any]:
             mark = RUN_LABEL if value is None else SECRET + str(number - 1) + SECRET
             for form_ in (mark, quote(mark, safe=""), json.dumps(mark, ensure_ascii=True)[1:-1]):
                 if form_ in text:
-                    name = "run_label" if value is None else writer.names.of(("sec", "literal", value), "sec", "значение, похожее на секрет, — впишите, в файл не попадает")
+                    name = "run_label" if value is None else writer.names.of(("sec", "literal", value), "sec", f"значение, похожее на секрет, — впишите{writer.unsaid}")
                     text = text.replace(form_, "{{" + name + "}}")
         return text
 

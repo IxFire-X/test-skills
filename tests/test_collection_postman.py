@@ -260,6 +260,12 @@ def test_a_header_of_a_secret_name_holds_a_variable(name: str) -> None:
     assert header["value"].startswith("{{sec") and "Zz9-marker-value" not in text
 
 
+@pytest.mark.parametrize("mark, promised", [(PARTS_SHOWN, False), (LINES_COUNTED, True)], ids=["now", "a set built earlier"])
+def test_a_variable_in_place_of_a_literal_does_not_promise_that_the_file_lacks_the_value(mark: int, promised: bool) -> None:
+    _collection, said, _totals = _file(_case(1, _step(1, "GET", "/a", _at(1, "header", "X-Session-Id", _lit("Zz9-marker-value")))), mark=mark)
+    assert "впишите" in said and ("в файл не попадает" in said) is promised
+
+
 def test_a_literal_that_reads_as_a_secret_is_a_variable_and_a_token_of_a_step_is_behind_the_scheme() -> None:
     jwt = "eyJ" + "hbGciOiJIUzI1NiJ9." + "eyJzdWIiOiIxIn0." + "c2lnbmF0dXJlMTIzNDU2Nzg5"
     collection, text, _totals = _file(_case(1, _step(1, "POST", "/login", outputs=[_out("token", "/token")]), _step(2, "POST", "/a", _at(1, "body", "/t", _lit(jwt)),
