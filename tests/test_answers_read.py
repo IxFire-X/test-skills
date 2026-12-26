@@ -191,3 +191,8 @@ def test_a_mark_that_stands_twice_on_a_line_is_not_lost_with_the_second_requirem
     assert set(scope_pause.unset_marks(rows, texts)) == {"SREQ-1", "SREQ-2"}
     once = {"docs/a.md": "Срок хранения — TBD (уточнить у юристов), лимит попыток 5.\n"}
     assert set(scope_pause.unset_marks(rows, once)) == {"SREQ-1"}
+
+
+def test_an_answer_whose_words_of_the_product_hold_a_mark_is_told_the_way_out() -> None:
+    """«Уточните у администратора» may be the text the product shows: the decision ``keep`` takes it, and the person is told to say so."""
+    assert "скажите, что это слова продукта" in _said(f"{HEAD}«Можно уточнить у администратора»\n", (1, 1))
