@@ -167,6 +167,29 @@ def test_a_case_on_a_changed_requirement_of_that_section_is_left_out_and_named(t
     assert found["complete"] is False and found["left_out"] == said["left_out"] and "changed" not in found, found
 
 
+def test_a_part_of_a_chapter_run_again_is_the_newer_runs_and_the_rest_the_chapters(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path, _doc((20, 20), (20, 20), (20, 20)))
+    older = _run(project, monkeypatch, *(f"{DOC}#{chapter}. Глава {chapter}" for chapter in (1, 2, 3)))
+    _with_cases(monkeypatch, project, {older: {"Старый 1.1": ["1.1.1"], "Старый 1.2": ["1.2.1"], "Вторая глава": ["2.1.1"]}})
+    _rewrite(project, "Утверждение 1.1.1.", "Утверждение переписано.")
+    newer = _run(project, monkeypatch, f"{DOC}#Раздел 1.1")
+    _with_cases(monkeypatch, project, {newer: {"Новый 1.1": ["1.1.1"]}})
+    found = where(project, DOC)
+    assert [(row["section"], row["numbers"], row["state"], row["run_id"]) for row in found["sections"]] == [
+        ("Раздел 1.1", 20, "passed", newer), ("1. Глава 1", 20, "passed", older), ("2. Глава 2", 40, "passed", older), ("3. Глава 3", 40, "passed", older)]
+    assert found["complete"] is True and "changed" not in found, found
+    assert _file(assemble(project, [], doc=DOC)) == ["Новый 1.1", "Старый 1.2", "Вторая глава"]
+    _rewrite(project, "Утверждение 1.2.1.", "Утверждение другое.")
+    assert "«1. Глава 1» изменён" in where(project, DOC)["changed"]  # what is left of the chapter is watched as before
+
+
+def test_a_part_of_a_section_run_again_after_the_whole_file_is_the_newest_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path, _doc((20, 20), (20, 20)))
+    whole, chapter, part = (_run(project, monkeypatch, doc) for doc in (DOC, f"{DOC}#1. Глава 1", f"{DOC}#Раздел 1.1"))
+    _with_cases(monkeypatch, project, {whole: {"А1": ["1.1.1"], "А2": ["2.1.1"]}, chapter: {"Б11": ["1.1.1"], "Б12": ["1.2.1"]}, part: {"В11": ["1.1.1"]}})
+    assert _file(assemble(project, [], doc=DOC)) == ["В11", "Б12", "А2"]
+
+
 def test_two_runs_named_one_by_one_that_took_one_section_are_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _project(tmp_path, _chapters(43, 43, 42))
     runs = [_run(project, monkeypatch, f"{DOC}#1. Глава 1") for _ in range(2)]

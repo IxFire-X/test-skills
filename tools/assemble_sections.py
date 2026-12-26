@@ -215,6 +215,17 @@ def _refine(text: str, lines: Sequence[int], leaf: tuple[str | None, int, int, i
     return [done for name, part, count in below for done in _refine(text, lines, (name, part.first, part.last, count), named, held)]
 
 
+def _run_again(project: Path, rel: str, text: str, lines: Sequence[int], leaf: tuple[str | None, int, int, int], runs: Sequence[Mapping[str, Any]]) -> list[tuple[str | None, int, int, int]]:
+    """The parts of the *leaf* run again with a CSV after the newest run that holds it whole, each by the same rule, and after them what is left of that run; the leaf alone where there are none."""
+    title, first, last, number = leaf
+    held = [fact for fact in runs if fact.get("csv") is not None]
+    over = max((fact["started"] for fact in held if _covers(project, fact, rel, text, first, last)), default=None)
+    led = [] if over is None else _outermost([item for item in _named_by(project, rel, text, [fact for fact in held if fact["started"] > over])
+                                             if first <= item.first and item.last <= last and (item.first, item.last) != (first, last)])
+    parts = [(item.heading, item.first, item.last, sum(item.first <= line <= item.last for line in lines)) for item in led]
+    return [*(done for part in parts for done in _run_again(project, rel, text, lines, part, runs)), (title, first, last, number - sum(part[3] for part in parts))]
+
+
 def _leaves(project: Path, doc: str, runs: Sequence[Mapping[str, Any]] = ()) -> tuple[str, list[tuple[str | None, int, int, int]]]:
     """The document's path in the project and the sections ``ready`` tells it apart by: ``(heading or None for the whole file, first line, last line, numbers)``.
     The cap of one run cuts it; where the runs of the project name sections (``path#heading``) the human led it by them, and they are the sections shown, whatever the cap — down to
@@ -229,17 +240,13 @@ def _leaves(project: Path, doc: str, runs: Sequence[Mapping[str, Any]] = ()) -> 
         raise AssembleRefused("ASSEMBLE_DOC", doc) from None
     lines = sorted(line for line, _label in counted_labels(text))
     rel, whole = path.relative_to(project.resolve()).as_posix(), (None, 1, len(text_lines(text)), len(lines))
-    if entire := [fact["started"] for fact in runs if fact["csv"] is not None and _covers(project, fact, rel, text, 1, whole[2])]:
-        led = _outermost(_named_by(project, rel, text, [fact for fact in runs if fact["csv"] is not None and fact["started"] > max(entire)]))
-        if not led:
-            return rel, [whole]
-        numbers = [(item, sum(item.first <= line <= item.last for line in lines)) for item in led]  # the sections run again after the run of the whole file, and what is left of that run
-        return rel, [*((item.heading, item.first, item.last, count) for item, count in numbers), (None, 1, whole[2], len(lines) - sum(count for _item, count in numbers))]
+    if any(fact["csv"] is not None and _covers(project, fact, rel, text, 1, whole[2]) for fact in runs):
+        return rel, _run_again(project, rel, text, lines, whole, runs)
     cap = review_cap(project)  # the runs of ``ready`` are cut by the same number: what the review of the step budget holds
     found = split_sections(text, lines, cap) if len(lines) > cap else None
     leaves = [whole] if found is None else [(title, (section := find_section(text, str(title))).first, section.last, number) for title, number in found]
     named, held = _named_by(project, rel, text, runs), _named_by(project, rel, text, [fact for fact in runs if fact.get("csv") is not None])
-    return rel, [part for leaf in leaves for part in _refine(text, lines, leaf, named, held)]
+    return rel, [part for leaf in leaves for one in _refine(text, lines, leaf, named, held) for part in _run_again(project, rel, text, lines, one, runs)]
 
 
 def _covers(project: Path, fact: Mapping[str, Any], rel: str, text: str, first: int, last: int) -> bool:
@@ -335,7 +342,7 @@ def where(project: Path, doc: str) -> dict[str, Any]:
         covering = [fact for fact in runs if _covers(project, fact, rel, text, first, last)]
         best = next((fact for fact in reversed(covering) if fact["csv"] is not None), covering[-1] if covering else None)
         state = _state_of(best) if best else "not_started"
-        if state == "passed" and (_edited(project, best, rel, raw, title) if title is not None or len(leaves) == 1 else _rest_edited(project, best, rel, raw, [leaf[0] for leaf in leaves if leaf[0]])):
+        if state == "passed" and (_rest_edited(project, best, rel, raw, title, first, last, again) if (again := _parts_of(leaves, title, first, last)) else _edited(project, best, rel, raw, title)):
             state = "changed"
             changed.append(title)
         sections.append({"section": title, "numbers": number, "state": state, "run_id": best["run_id"] if best else None, "code": best["code"] if best else None})
@@ -444,21 +451,24 @@ def _found_lines(rows: Sequence[tuple[Mapping[str, Any], Sequence[int]]], then: 
     return stood
 
 
-def _rest_edited(project: Path, fact: Mapping[str, Any], rel: str, raw: bytes, retaken: Sequence[str]) -> bool:
-    """Whether what a run of the whole file still answers for — all but the sections *retaken* by newer runs — has changed since: a requirement of it stands otherwise, or a numbered line there
-    is no line of its requirements."""
+def _parts_of(leaves: Sequence[tuple[str | None, int, int, int]], title: str | None, first: int, last: int) -> list[str]:
+    """The sections of *leaves* that lie in the section *title*: newer runs took them from it."""
+    return [str(name) for name, start, end, _number in leaves if name is not None and name != title and first <= start and end <= last]
+
+
+def _rest_edited(project: Path, fact: Mapping[str, Any], rel: str, raw: bytes, title: str | None, first: int, last: int, retaken: Sequence[str]) -> bool:
+    """Whether what a run still answers for of the section *title* (None: of the whole file), the lines *first*–*last* — all but the sections *retaken* by newer runs — has changed since: a requirement
+    of it stands otherwise, or a numbered line there is no line of its requirements."""
     from tools.build_context import counted_labels  # as ``_leaves``
     from tools.doc_sections import find_section  # as ``_leaves``
 
-    if not fact.get("document"):
-        return _edited(project, fact, rel, raw, None)
-    if not _edited(project, fact, rel, raw, None):
-        return False
+    if not (edited := _edited(project, fact, rel, raw, title)) or not fact.get("document"):
+        return edited
     stands, text = _stands(project, fact, rel, raw, retaken), raw.decode("utf-8")
     places = [find_section(text, heading) for heading in retaken]
     cited = {line for item in stands.values() for line in item.lines}
-    return (any(not item.same for item in stands.values() if not item.touches)
-            or any(line not in cited and not any(place.first <= line <= place.last for place in places) and not any(at < line and not _heading_between(text, at, line) for at in cited)
+    return (any(not item.same for item in stands.values() if not item.touches and (not item.lines or first <= item.lines[0] <= last))
+            or any(first <= line <= last and line not in cited and not any(place.first <= line <= place.last for place in places) and not any(at < line and not _heading_between(text, at, line) for at in cited)
                    for line, _label in counted_labels(text)))
 
 
