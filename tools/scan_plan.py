@@ -332,7 +332,7 @@ def _unlisted_module(root: Path, modules: Sequence[Mapping[str, Any]], docs: Seq
     named = _docs_rels(root, docs)
     if not named or len(named) != len(docs) or any(_deepest(modules, relative) is not None for relative in named):
         return None
-    if not all(any((root / folder / name).is_file() for folder in list(PurePosixPath(relative).parents)[:-1] for name in stack_catalog.MANIFEST_LANGUAGES) for relative in named):
+    if not all(any(discover_project.own_file(root / folder / name) for folder in list(PurePosixPath(relative).parents)[:-1] for name in stack_catalog.MANIFEST_LANGUAGES) for relative in named):
         return None
     owners = {_deepest(discover_project.discover_project(root, docs=named)["modules"], relative) for relative in named}
     return owners.pop() if len(owners) == 1 else None

@@ -11,7 +11,7 @@ import pytest
 from tests.helpers_project import junction, python_project
 from tests.test_c4_links import Watch
 from tests.test_java_api_level import PARENT_REF, RELEASE_8, _pom
-from tools import build_context, discover_project, doc_sections, output_guard, ready, run_journal, run_pipeline, run_store, scan_plan, stack_catalog
+from tools import build_context, discover_project, doc_sections, init_skillsrc, output_guard, ready, run_journal, run_pipeline, run_store, scan_plan, stack_catalog
 
 LINKED = "docs/lnk/spec.md"
 
@@ -199,3 +199,49 @@ def test_a_linked_source_file_beside_the_tests_is_not_resolved(tmp_path: Path, m
     spy = Watch(monkeypatch).on(project / "src" / "linked.java", outside)
     discover_project._paths(project, project)
     assert spy.hits == []
+
+
+@pytest.fixture
+def linked_builds(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Watch]:
+    """A Java module whose every build file and ``gradle`` folder is a link that leads out of the project."""
+    project, outside = tmp_path.resolve() / "project", tmp_path.resolve() / "outside"
+    (project / "app").mkdir(parents=True)
+    outside.mkdir()
+    (project / ".skillsrc").write_text("{}", encoding="utf-8")
+    (project / "app" / "a.md").write_text("x", encoding="utf-8")
+    spy = Watch(monkeypatch)
+    for name in ("pom.xml", "build.gradle", "build.gradle.kts", "gradle", "mvnw", "mvnw.cmd", "gradlew", "gradlew.bat"):
+        junction(project / "app" / name, outside)
+        spy.on(project / "app" / name, outside)
+    return project, spy
+
+
+BUILD_SITES: dict[str, tuple[Callable[[Path], Any], Any]] = {
+    "_reactor_chain": (lambda p: discover_project._reactor_chain(p / "app", p), ([], None)),
+    "build_files": (lambda p: discover_project.build_files(p / "app", p), []),
+    "other_java_tests": (lambda p: discover_project.other_java_tests(p / "app", p), None),
+    "java_api_level": (lambda p: discover_project.java_api_level(p / "app", p), None),
+    "junit_params_available": (lambda p: discover_project.junit_params_available(p / "app", p), False),
+    "_catalog_libraries": (lambda p: discover_project._catalog_libraries(p / "app", p), {}),
+    "module_test_evidenced": (lambda p: discover_project.module_test_evidenced(p, {"stack": {"language": "java"}, "test": {"framework": "junit5"}, "detected_from": ["app/pom.xml"]}), False),
+    "build_tool_missing": (lambda p: init_skillsrc.build_tool_missing({"root": "app", "stack": {"language": "java", "build_tool": "gradle"}}, p) is None, False),
+    "_unlisted_module": (lambda p: scan_plan._unlisted_module(p, [], ["app/a.md"]), None),
+    "project_fingerprint": (lambda p: discover_project.project_fingerprint(p, ["app/pom.xml"]) == discover_project.project_fingerprint(p, []), True),
+}
+
+
+@pytest.mark.parametrize("site", BUILD_SITES)
+def test_a_linked_build_file_is_no_file(linked_builds: tuple[Path, Watch], site: str) -> None:
+    project, spy = linked_builds
+    call, answer = BUILD_SITES[site]
+    assert (call(project), spy.hits) == (answer, [])
+
+
+def test_a_linked_wrapper_is_not_taken(linked_builds: tuple[Path, Watch]) -> None:
+    project, spy = linked_builds
+    (project / "pom.xml").write_text(_pom(RELEASE_8), encoding="utf-8")
+    for name in ("mvnw", "mvnw.cmd"):
+        junction(project / name, project.parent / "outside")
+        spy.on(project / name, project.parent / "outside")
+    module, = discover_project.discover_project(project)["modules"]
+    assert "wrapper" not in (module.get("test") or {}) and spy.hits == []

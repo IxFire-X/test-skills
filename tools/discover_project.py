@@ -89,6 +89,9 @@ def _usable_dir(root: Path, path: Path) -> bool:
 def _usable_below(root: Path, path: Path) -> bool:
     """``_usable_dir`` for a path of several parts: a link on the way is told by its own record too.  A walk never enters a link and asks ``_usable_dir`` alone."""
     return not through_link(root, path) and _usable_dir(root, path)
+def own_file(path: Path) -> bool:
+    """A build file or a wrapper of the folder itself: a link in its place is no file, and what it leads to is not asked."""
+    return not _is_reparse(path) and path.is_file()
 def _read(p: Path) -> str:
     try: return p.read_text(encoding="utf-8-sig", errors="replace")  # Notepad and PowerShell 5 put a BOM before a build file: the build reads it, so does the package
     except OSError: return ""
@@ -99,7 +102,7 @@ def _catalog_libraries(folder: Path, project: Path) -> dict[str, list[str]]:
     if folder != project and project not in folder.parents: return {}
     for start in (folder, *folder.parents):
         catalog = start / "gradle" / "libs.versions.toml"
-        if catalog.is_file() or start == project: break
+        if not through_link(project, catalog) and catalog.is_file() or start == project: break
     try:
         data = tomllib.loads((read_confined_bytes(project, catalog.parent, catalog) or b"").decode("utf-8-sig"))
     except (OSError, ValueError): return {}
@@ -307,8 +310,8 @@ def other_java_tests(module_root: Path, project_root: Path) -> tuple[str, str] |
     """``(JUnit 4 or TestNG, the file that shows it)`` where that is certain: the tests of the module import it, none imports JUnit 5, and no build file of the module or its parents has a sign
     of JUnit 5.  None where it is not: a parent outside the project or a version catalog may bring JUnit 5, so a build that names only JUnit 4 tells nothing by itself."""
     root, project = Path(module_root).resolve(), Path(project_root).resolve()
-    own = [root / name for name in ("pom.xml", "build.gradle", "build.gradle.kts") if (root / name).is_file()]
-    around = [*build_files(root, project), *(project / name for name in ("build.gradle", "build.gradle.kts") if (project / name).is_file())]
+    own = [root / name for name in ("pom.xml", "build.gradle", "build.gradle.kts") if own_file(root / name)]
+    around = [*build_files(root, project), *(project / name for name in ("build.gradle", "build.gradle.kts") if own_file(project / name))]
     if any(_JUNIT5_SIGNS.search(_without_exclusions(_build_text(path, project).lower())) for path in dict.fromkeys(around)): return None
     if (imported := _imported_tests(root, project)) is None: return None
     name, test = imported
@@ -324,7 +327,7 @@ def module_test_evidenced(project_dir: Path, module: Mapping[str, Any]) -> bool:
     texts = {}
     for rel in module.get("detected_from") or []:
         path = root / str(rel)
-        if _ok(root, path) and path.is_file():
+        if not through_link(root, path) and _ok(root, path) and path.is_file():
             texts[str(rel)] = _build_text(path, root).lower()
     return framework in _test_values(lang, texts)
 def unproven_framework(project_dir: Path, module: Mapping[str, Any]) -> str | None:
@@ -414,7 +417,7 @@ def _reactor_chain(root: Path, project_root: Path | None = None) -> tuple[list[P
     A parent pom is opened only if ``relativePath`` leaves no trace outside the project (``project_root``, else the one the markers show); with no project, no parent is followed."""
     project = Path(project_root).resolve() if project_root is not None else project_root_of(root)
     chain, pom, external = [], root / "pom.xml", None
-    while pom.is_file() and len(chain) < 6:
+    while own_file(pom) and len(chain) < 6:
         chain.append(pom)
         try: data = ET.fromstring(_read(pom))
         except ET.ParseError: break
@@ -434,7 +437,7 @@ def _reactor_chain(root: Path, project_root: Path | None = None) -> tuple[list[P
 def build_files(module_root: Path, project_root: Path) -> list[Path]:
     """The build files of a module: its pom and the reactor parents' (the chain of ``java_api_level``) and its Gradle files; as found, not read."""
     root = Path(module_root).resolve()
-    return [*_reactor_chain(root, project_root)[0], *(root / name for name in ("build.gradle", "build.gradle.kts") if (root / name).is_file())]
+    return [*_reactor_chain(root, project_root)[0], *(root / name for name in ("build.gradle", "build.gradle.kts") if own_file(root / name))]
 _JUNIT_PARAMS_ARTIFACTS = frozenset({"junit-jupiter", "junit-jupiter-params", "spring-boot-starter-test"})
 _BOOT_TEST_STARTER = re.compile(r"spring-boot-starter-[\w.-]+-test")  # Spring Boot 4 module test starters pull spring-boot-starter-test
 def junit_params_available(module_root: Path, project_root: Path | None = None) -> bool:
@@ -454,7 +457,7 @@ def junit_params_available(module_root: Path, project_root: Path | None = None) 
                     return True
     project = Path(project_root).resolve() if project_root is not None else project_root_of(root) or root
     for name in ("build.gradle", "build.gradle.kts"):
-        text = _build_text(root / name, project) if (root / name).is_file() else ""
+        text = _build_text(root / name, project) if own_file(root / name) else ""
         if re.search(r"""['"](?:org\.junit\.jupiter:junit-jupiter(?:-params)?|org\.springframework\.boot:spring-boot-starter-test)\b""", text):
             return True
     return False
@@ -479,7 +482,7 @@ def java_api_level(module_root: Path, project_root: Path | None = None) -> dict[
     levels = _levels_in_force([(depth, "" if pom == chain[0] else f"{pom.parent.name}/", *row)
                                for depth, (pom, data, own) in enumerate(poms) for row in _pom_levels(pom, data, own, properties, external)])
     for name in ("build.gradle", "build.gradle.kts"):
-        text = _read(root / name) if (root / name).is_file() else ""
+        text = _read(root / name) if own_file(root / name) else ""
         for pattern, label in _GRADLE_LEVEL:
             for match in pattern.finditer(text):
                 level = _java_version(match.group(1))
@@ -621,7 +624,7 @@ def analyze_module_roots(root:Path, manifests:Sequence[Path], named:Iterable[str
                 build=next(iter(tool_values)); choices=(("windows",("mvnw.cmd",) if build=="maven" else ("gradlew.bat",)),("linux",("mvnw",) if build=="maven" else ("gradlew",)))
                 for platform,names in choices:
                     for name in names:
-                        if (base/name).is_file() and _ok(root,base/name): wrappers[platform]=name; break
+                        if own_file(base/name) and _ok(root,base/name): wrappers[platform]=name; break
             if wrappers:
                 test["wrapper"] = wrappers
             if test:
@@ -658,7 +661,7 @@ def project_fingerprint(root:Path,evidence_paths:Sequence[str])->str:
     root=root.resolve(); h=hashlib.sha256()
     for rel in sorted(set(evidence_paths)):
         p=root/rel
-        if not _ok(root,p) or p.is_symlink() or _is_reparse(p):
+        if through_link(root,p) or not _ok(root,p):
             continue
         h.update(rel.encode()); h.update(b"\0")
         if p.is_file():

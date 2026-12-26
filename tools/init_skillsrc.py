@@ -17,13 +17,13 @@ from tools.names import PROFILE_CASES_ONLY, profile_named, profile_word
 
 if __package__:
     from .confined_output import ConfinedOutputTarget, OutputConfinementError, acquire_confined_output, atomic_write_confined_bytes_in_project, create_confined_bytes_exclusive, is_reparse as _is_reparse, read_confined_bytes
-    from .discover_project import unread_build, NOT_LOOSE_CODE, NOT_THE_CODE, SOURCE_SUFFIXES, _ok, _parts, _source_dir_has_code, _usable_dir, discover_project
+    from .discover_project import unread_build, NOT_LOOSE_CODE, NOT_THE_CODE, SOURCE_SUFFIXES, _ok, _parts, _source_dir_has_code, _usable_dir, discover_project, own_file
     from .schema_validation import StrictJsonError, load_json_strict
     from .stack_catalog import NO_MODULE_ERRORS, is_ignored_dir, is_ignored_path, no_module_text, through_link
     from .skillsrc_manifest import SkillsrcError, load_skillsrc, normalize_skillsrc, parse_skillsrc_bytes
 else:
     from confined_output import ConfinedOutputTarget, OutputConfinementError, acquire_confined_output, atomic_write_confined_bytes_in_project, create_confined_bytes_exclusive, is_reparse as _is_reparse, read_confined_bytes
-    from discover_project import unread_build, NOT_LOOSE_CODE, NOT_THE_CODE, SOURCE_SUFFIXES, _ok, _parts, _source_dir_has_code, _usable_dir, discover_project
+    from discover_project import unread_build, NOT_LOOSE_CODE, NOT_THE_CODE, SOURCE_SUFFIXES, _ok, _parts, _source_dir_has_code, _usable_dir, discover_project, own_file
     from schema_validation import StrictJsonError, load_json_strict
     from stack_catalog import NO_MODULE_ERRORS, is_ignored_dir, is_ignored_path, no_module_text, through_link
     from skillsrc_manifest import SkillsrcError, load_skillsrc, normalize_skillsrc, parse_skillsrc_bytes
@@ -118,7 +118,7 @@ def build_tool_missing(module: Mapping[str, Any], project_dir: Path) -> tuple[st
     if stack.get("language") != "java" or build_tool not in {"maven", "gradle"}:
         return None
     wrapper = {"maven": ("mvnw", "mvnw.cmd"), "gradle": ("gradlew", "gradlew.bat")}[build_tool][os.name == "nt"]
-    if (Path(project_dir).resolve() / str(module.get("root") or ".") / wrapper).is_file():
+    if own_file(Path(project_dir).resolve() / str(module.get("root") or ".") / wrapper):
         return None
     if build_tool == "gradle":
         return (f"{BUILD_TOOL_NOT_FOUND}: у модуля нет wrapper {wrapper}, системный gradle не поддерживается — блок test не записан",
@@ -161,7 +161,7 @@ def _close_discovered_test(module: dict[str, Any], project_dir: Path) -> tuple[s
         "maven": "maven-wrapper:selected-symbols-v1",
         "gradle": "gradle-wrapper:selected-symbols-v1",
     }
-    if language == "java" and framework == "junit5" and build_tool in adapter_ids and target is not None and target.is_file() and _ok(root, target) and not _is_reparse(target) and (os.name == "nt" or os.access(target, os.X_OK)):
+    if language == "java" and framework == "junit5" and build_tool in adapter_ids and target is not None and own_file(target) and _ok(root, target) and (os.name == "nt" or os.access(target, os.X_OK)):
         module["test"] = {
             "framework": "junit5",
             "adapter_id": adapter_ids[build_tool],
