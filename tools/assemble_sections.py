@@ -482,7 +482,7 @@ def _heading_between(text: str, first: int, last: int) -> bool:
 
 def _parted(project: Path, runs: Sequence[Mapping[str, Any]], rel: str, raw: bytes, leaves: Sequence[tuple[str | None, int, int]] = ()) -> dict[str, dict[str, Any]]:
     """``{run id: {out, stale, total, within, changed, again, bare}}`` of the *runs* of the document a newer one took a section from: ``out`` — the places (in the set) of the cases that do not go into the
-    one file —, ``stale`` — how many of them checked another section too and rest on a requirement of the section that changed; ``within`` — the requirements of the run that lie in the section; ``changed`` — those requirements by their number, ``again`` — the
+    one file —, ``stale`` — how many of them checked another section too and rest on a requirement of the section that changed; ``within`` — the requirements of the run that lie in the section, by both of their numbers (one that waits for the analyst is named by the canonical one); ``changed`` — those requirements by their number, ``again`` — the
     sections to run again for these checks, ``bare`` — the requirements of the other sections left with no case.  A case all of whose requirements lie in the section, and one the newer run wrote again under
     the same name, is the newer run's to check."""
     from tools.carry import ended_on, requirement_labels  # the day a run ended, the number a document gives a requirement
@@ -521,7 +521,7 @@ def _parted(project: Path, runs: Sequence[Mapping[str, Any]], rel: str, raw: byt
             again = _headings_over(text, sorted(line for item in others if item in stands for line in stands[item].lines), retaken)
         kept = set().union(*(of for index, of in enumerate(cases) if index not in whole | stale or index in same_name and fact["titles"][index] in in_newer))  # a requirement a case of the same name checked has it in the newer run
         bare = [item for item in names if item not in touching and item not in kept and any(item in of for of in cases)]
-        found[fact["run_id"]] = {"out": whole | stale, "stale": len(stale), "total": len(cases), "within": within, "day": ended_on(project, Path(fact["root"])), "sections": retaken, "again": again,
+        found[fact["run_id"]] = {"out": whole | stale, "stale": len(stale), "total": len(cases), "within": within | {name for name, of in owners.items() if of <= within}, "day": ended_on(project, Path(fact["root"])), "sections": retaken, "again": again,
                                  "changed": [names[item] for item in names if item in turned and any(item in cases[index] for index in stale)], "bare": [names[item] for item in bare]}
     return found
 

@@ -202,6 +202,16 @@ def test_a_case_the_person_took_out_of_the_newer_run_does_not_come_back_from_the
     assert "complete" not in said and where(project, DOC)["complete"] is True  # the person left it so: no run brings it back
 
 
+def test_a_requirement_that_waited_in_the_older_run_is_not_said_where_a_newer_run_took_its_section(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path, _chapters(43, 43, 42))
+    older, newer = _run(project, monkeypatch, DOC), _run(project, monkeypatch, f"{DOC}#1. Глава 1")
+    _with_cases(monkeypatch, project, {older: OLD, newer: {"Первая глава (новый)": ["1.1.1"]}})
+    held, waits = assemble_sections._facts, [{"requirement": f"CREQ-{number}", "number": number} for number in ("1.1.1", "2.1.1")]
+    monkeypatch.setattr(assemble_sections, "_facts", lambda root, run_id, **more: {**held(root, run_id, **more), **({"awaiting": waits} if run_id == older else {})})
+    said = assemble(project, [], doc=DOC)["without_case"]
+    assert "2.1.1" in said and "1.1.1" not in said, said
+
+
 def test_two_runs_named_one_by_one_that_took_one_section_are_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _project(tmp_path, _chapters(43, 43, 42))
     runs = [_run(project, monkeypatch, f"{DOC}#1. Глава 1") for _ in range(2)]
