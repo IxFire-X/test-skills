@@ -14,7 +14,7 @@ from tests.helpers import MODULE_PYTHON
 from tests.helpers_mode_b import local_attempt as _local_attempt, reviewed_inputs as _reviewed_inputs, native_request as _request
 from tests.helpers_project import module_python as _module_python
 from tools.execution_adapters import PYTEST, ExecutionRequest
-from tools.pilot_state import derive_state, read_attempt_receipt, read_effective_canonical, read_terminal_result
+from tools.pilot_state import derive_state, read_attempt_receipt, read_terminal_result
 from tools.run_tests import validate_artifact_runner_compatibility
 
 
