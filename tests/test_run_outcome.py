@@ -98,3 +98,12 @@ def test_the_words_of_a_changed_project_give_way_to_a_result_that_is_not_shown()
 def test_a_result_that_was_received_or_never_asked_is_not_said_to_be_missing(counts: dict, reason: str, stats: dict | None, said: str) -> None:
     report = {"policy_profile": MODE_B, "acceptance": WHOLE, "counts": {**RAN, **counts}, "stops": {"reason_code": reason}, "execution_stats": stats}
     assert ask(report, "R") == f"{said}. Отчёт: R."
+
+
+@pytest.mark.parametrize(("facts", "said"), [
+    ({"policy_profile": CASES_ONLY, "acceptance": PART, "counts": CLOSED}, "Набор принят частично: 60 из 62 кейсов, но файла для Zephyr в прогоне нет"),
+    ({"policy_profile": MODE_B, "acceptance": WHOLE, "counts": {**RAN, "execution": "FAIL"}, "execution_stats": FELL}, "Кейсы приняты, автотесты: упали 13 из 57, но файла для Zephyr в прогоне нет"),
+    ({"policy_profile": CASES_ONLY, "acceptance": BACK, "counts": CLOSED}, "Набор не принят ревью"),
+], ids=["in-part", "tests-fell", "sent-back"])
+def test_the_last_words_say_that_the_file_is_gone(facts: dict, said: str) -> None:
+    assert ask({"stops": {}, **facts, "zephyr_gone": {"csv": "x.csv"}}, "R") == f"{said}. Отчёт: R."

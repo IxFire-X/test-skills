@@ -148,6 +148,14 @@ def files_to_load(found: Mapping[str, Any]) -> tuple[str, str | None]:
     return found["file"], found.get("new_file")
 
 
+GONE = "Файла для Zephyr в прогоне нет"
+
+
+def gone_why(gone: Mapping[str, Any]) -> str:
+    """After ``GONE``: what became of the file of an accepted set and what to do.  *gone*: ``csv`` — where it lay, ``read`` — the set to read, where that file is there."""
+    return f"его удалили или перенесли. Верните {gone['csv']} на место" + (f"; набор для чтения — {gone['read']}" if gone.get("read") else "")
+
+
 def not_built_words(found: Mapping[str, Any], show: Callable[[str], str], command: str | None = None) -> str:
     """What a person is told where the template is set and the file by it is not built yet (``set``): that it is not there, how it is made (*command*: the line that builds it, where the place can
     carry one; else the agent builds it) and that the file of the export, whose fields are empty, is not to load.  *show*: how the place writes a path of the key."""

@@ -32,7 +32,7 @@ from tools.requirement_lines import changed_document_lines, changed_documents, d
 from tools.project_inventory import LARGE_ADVICE, frozen_digests, large_sources, large_sources_words
 from tools.scope_pause import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE, named_report_lines
 from tools.run_receipts import read_attempt_receipt
-from tools.run_facts import count as _count, zephyr_import as _zephyr_import
+from tools.run_facts import count as _count, gone_file, zephyr_import as _zephyr_import
 from tools.run_store import bound_bytes, moved_recorded
 from tools.stages import ROLES, breaks
 from tools.zephyr_template import NEW_CHANGED, NO_FIELDS, THREE_STEPS, files_to_load, not_built_words
@@ -1352,8 +1352,8 @@ def _zephyr_file_key(project: Path, root: Path, document: Mapping[str, Any] | No
         return {}
     try:
         csv = root / "published" / f"{document['document_id']}.r{document['revision']}.zephyr-scale.csv"
-        if not csv.is_file():
-            return {}
+        if gone := gone_file(project, csv):
+            return {"zephyr_gone": gone}
         from tools.zephyr_template_export import zephyr_file  # the state of the template is the export's: loaded where the report names it
 
         found = zephyr_file(project, root, csv, root / "published" / moved["new_file"] if moved and moved.get("new_file") else None)
@@ -1406,6 +1406,8 @@ def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], ke
     found, accepted = report.get("zephyr_file"), acceptance["accepted"]
     state, template = (found or {}).get("state"), (found or {}).get("template")
     choice = (found or {}).get("choice")  # the cases the person took out (``case_selection``): the file of the choice, its count and who is not in it
+    if report.get("zephyr_gone"):  # said under the first line: no file is named here
+        return []
     if choice and choice["state"] == "broken":
         return [f"- {choice['words']}"]
     if choice and choice["state"] == "applied":
@@ -2892,7 +2894,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
     review = _review_line(report)
     lines = [
         f"# Отчёт прогона {report['run_id']}", "", *_carried_choice(report), *_acceptance_lines(report, _first_lines(report), review=False),
-        *(_carried_part(report) if report.get("carried_cases") else _whole_zephyr_lines(report)),
+        *([] if report.get("zephyr_gone") else _carried_part(report) if report.get("carried_cases") else _whole_zephyr_lines(report)),
         "## О прогоне", "", f"Гарантия: {report['guarantee']}.", f"Время: {report['clock']}.", *([review] if review else []),
         f"- Профиль: {MODE_WORDS['cases' if report['policy_profile'] == execution_gate.CASES_ONLY else 'autotests']}", *([f"- {_test_level_line(report['test_level'])}"] if report.get("test_level") else []),
         f"- Начало: {_dash(report['started_at'])}", f"- Конец: {_dash(report['finished_at'])}",

@@ -20,6 +20,7 @@ from tools.doc_sections import headings
 from tools.names import PROFILE_CASES_ONLY
 from tools.requirement_lines import document_lines, placed, requirement_marks, requirement_source
 from tools.secret_rules import quoted_line_rule
+from tools.zephyr_template import GONE, gone_why
 
 WIDE = 6  # a case that touches this many requirements or more is a through one: it proves no requirement alone
 THROUGH = "E2E"
@@ -581,7 +582,7 @@ case_kinds = _kinds  # for a complement, which names the gap a new case closes
 def pickable(report: Mapping[str, Any]) -> bool:
     """Whether the page of the run offers the choice of cases: a closed run of cases whose set the review accepted, whole or in part, read in the folder it was made in —
     the runs ``select`` takes."""
-    return (report.get("policy_profile") == PROFILE_CASES_ONLY and not report.get("moved_run") and (report.get("counts") or {}).get("completion") is not None
+    return (report.get("policy_profile") == PROFILE_CASES_ONLY and not report.get("moved_run") and not report.get("zephyr_gone") and (report.get("counts") or {}).get("completion") is not None
             and (report.get("acceptance") or {}).get("outcome") in ("ACCEPTED_WHOLE", "PARTIAL"))
 
 
@@ -734,10 +735,13 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     if parted:
         reasons.append({"code": "PART_CUT", "codes": parted})
     head, why = _trust_words(reasons, canaries, name, numbered=not report.get("requirement_labels") and not bare)
+    gone = report.get("zephyr_gone")
+    if gone:  # nothing to load: whether the cases may be trusted waits for the file
+        head, why = GONE, gone_why(gone)
     line = f"{head}: {why}."
     others = "; ".join(_reason_words(reason, name) for reason in [reason for reason in reasons if reason["code"] not in LISTS][:2])  # the report names the requirements without a case once, in its scope line: its trust line has the rest
-    short = f"{head}: {others}." if others else f"{head}." if reasons else line
-    data["says"] = {"ok": not reasons, "head": head, "why": why, "line": line, "own": OWN_CHECK if canaries.get("seeded") else ""}
+    short = line if gone else f"{head}: {others}." if others else f"{head}." if reasons else line
+    data["says"] = {"ok": not reasons and not gone, "head": head, "why": why, "line": line, "own": OWN_CHECK if canaries.get("seeded") else ""}
     weight = Counter(code for code in home.values() if code != THROUGH)
     asked_codes = [row["code"] for row in rows if row["ask"]]
     ranked = sorted(asked_codes, key=lambda code: (-weight[code], asked_codes.index(code)))
@@ -746,7 +750,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     asks = sum(len(row["ask"]) for row in rows)
     names = ", ".join(name(code) for code in top) + (f" и ещё {len(asked_codes) - len(top)}" if len(asked_codes) > len(top) else "")
     tail = f"(всего вопросов {asks} по {len(asked_codes)} {_plural(len(asked_codes), 'требованию', 'требованиям', 'требованиям')})"  # the questions and the requirements are told apart: «и ещё 5» counts the requirements
-    summary = {"trust": {"ok": not reasons, "reasons": reasons, "line": line, "short": short, "taken_out": _taken_lines([name(code) for code in wrong], [name(code) for code in bare], added_to)}, "tests_state": state,
+    summary = {"trust": {"ok": not reasons and not gone, "reasons": reasons, "line": line, "short": short, "taken_out": _taken_lines([name(code) for code in wrong], [name(code) for code in bare], added_to)}, "tests_state": state,
                "scope": {"requirements": len(rows), "without": [name(code) for code in without], "part": [name(code) for code in parted]},  # the count of the requirements of the document, the unit of the person
                "code": {"divergent": [row["code"] for row in rows if row["div"]], "fell": fell, "red": red, "divergences": told, "setup": sum(1 for row in fallen if row["setup"]), "check": sum(1 for row in fallen if not row["kind"]), "silent": silent,
                         "tests": tests, "proven": {"x": sum(1 for mark in marks.values() if mark == "passed"), "y": len(rows)} if checks is not None else None,

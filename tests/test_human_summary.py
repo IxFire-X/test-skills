@@ -60,8 +60,8 @@ def test_a_rework_names_the_cases_with_the_words_of_the_reviewer() -> None:
 
 
 def test_an_accepted_set_whose_csv_is_gone_says_so() -> None:
-    text = run_pipeline.human_summary({"outcome": "ACCEPTED_WHOLE", "generated": 2, "accepted": 2, "removed": 0}, "p/x.zephyr-scale.csv", False)
-    assert text == "Кейсы приняты (2 из 2), но файла для Zephyr в прогоне нет: p/x.zephyr-scale.csv."
+    text = run_pipeline.human_summary({"outcome": "ACCEPTED_WHOLE", "generated": 2, "accepted": 2, "removed": 0}, "p/x.zephyr-scale.csv", False, readable="p/x.html")
+    assert text == "Кейсы приняты (2 из 2). Файла для Zephyr в прогоне нет: его удалили или перенесли. Верните p/x.zephyr-scale.csv на место; набор для чтения — p/x.html."
 
 
 def _command(capsys, *argv: str) -> dict:

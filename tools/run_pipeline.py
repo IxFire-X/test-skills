@@ -32,6 +32,7 @@ from tools.run_journal import check_kind, closure_cache, derive_state, is_checke
 from tools.run_receipts import read_attempt_receipt
 from tools.run_facts import (
     accepted as _accepted,
+    gone_file,
     human_summary,  # noqa: F401  # the tests of the summary take it from here
     quarantine_summary as _quarantine_summary,
     receipts_warning,
@@ -1051,7 +1052,7 @@ def _continue_result(project: Path) -> dict[str, Any]:
     return open_runs.with_unreadable(open_runs.no_open(request, command), unreadable)
 
 
-_OUTCOME = ("check", "policy_profile", "acceptance", "execution_stats", "automation_split", "stops", "counts", "moved_run", "run_record_unread")  # what ``status`` reads of the outcome; ``report`` hands the same of the facts it wrote
+_OUTCOME = ("check", "policy_profile", "acceptance", "execution_stats", "automation_split", "stops", "counts", "moved_run", "run_record_unread", "zephyr_gone")  # what ``status`` reads of the outcome; ``report`` hands the same of the facts it wrote
 
 
 def _outcome_of(project: Path, root: Path, manifest: Mapping[str, Any], state: Mapping[str, Any]) -> dict[str, Any]:
@@ -1081,7 +1082,7 @@ def _outcome_of(project: Path, root: Path, manifest: Mapping[str, Any], state: M
                 split = automation_split(root, attempt_id)
         windowed = _window_closed(root, state, attempt_id, reason)
     evidence = terminal.get("evidence") or {}
-    return {"policy_profile": manifest["policy_profile"], "acceptance": None if found is None else found[0], "execution_stats": execution.get("stats"), "automation_split": split,
+    return {"policy_profile": manifest["policy_profile"], "acceptance": None if found is None else found[0], "zephyr_gone": None if found is None else gone_file(project, found[2]), "execution_stats": execution.get("stats"), "automation_split": split,
             "stops": {"reason_code": reason, "window_closed": windowed}, "moved_run": moved, "run_record_unread": ran and not execution and not (moved and moved["changed"] != 0),
             "counts": {"completion": terminal.get("completion"), "accepted": terminal.get("accepted"), "execution": execution.get("verdict") or terminal.get("verification"),
                        "automation": evidence.get("automation_accepted"), "review_verdict": evidence.get("authoritative_verdict")}}

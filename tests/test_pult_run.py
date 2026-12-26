@@ -326,3 +326,18 @@ def test_a_closing_that_does_not_read_is_said_by_the_report_and_by_its_last_word
     code, said = flows._cli(pack, "tools.run_pipeline", "report", *coordinates)
     why = "Прогон не принят: запись о его закрытии не сходится, начните новый прогон."
     assert code == 0 and said["ask"].startswith(why) and any(why in line for line in _markdown(run)[:6]), (said, _markdown(run)[:6])
+
+
+def test_a_set_whose_file_for_zephyr_is_gone_says_so_everywhere(tmp_path: Path) -> None:
+    pack, run, coordinates = _finished(tmp_path)
+    [csv] = (run["run_root"] / "published").glob("*.zephyr-scale.csv")
+    csv.unlink()
+    _code, said = flows._cli(pack, "tools.run_pipeline", "report", *coordinates)
+    _code, status = flows._cli(pack, "tools.run_pipeline", "status", *coordinates)
+    path = f".pilot-runs/{run['run_root'].name}/published/{csv.name}"
+    gone = f"Файла для Zephyr в прогоне нет: его удалили или перенесли. Верните {path} на место; набор для чтения — {path.removesuffix('.zephyr-scale.csv')}.html."
+    [page] = _pages(run)
+    data, report = _data(page), "\n".join(_markdown(run))
+    assert gone in report and gone in status["human_summary"] and data["says"]["line"] == gone and data["pick"] is False
+    assert "можно загружать" not in report and "Набор для импорта" not in report
+    assert said["ask"] == status["ask"] and said["ask"].startswith("Кейсы приняты, но файла для Zephyr в прогоне нет. Отчёт: ")

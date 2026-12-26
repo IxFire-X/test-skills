@@ -170,6 +170,8 @@ def _closed_said(report: Mapping[str, Any]) -> str | None:
 def ask(report: Mapping[str, Any], path: str) -> str:
     """The last words of a closed run, in the answer of ``report`` and in ``status``: what it came to and where the report is.  «Готово» is said of an accepted set alone."""
     said = _closed_said(report)
+    if report.get("zephyr_gone") and (report.get("acceptance") or {}).get("outcome") in ("ACCEPTED_WHOLE", "PARTIAL") and not why_not(report):
+        said = f"{said or 'Кейсы приняты'}, но файла для Zephyr в прогоне нет"
     return DONE.format(path=path) if said is None else CLOSED.format(said=said, path=path)
 
 
