@@ -1,6 +1,8 @@
 """1.0, the intake of the reports: one choice by the word of the last command — a report without it, unreadable or not, lies aside and stops nothing."""
 from __future__ import annotations
 
+import os
+import time
 from pathlib import Path
 
 import pytest
@@ -89,3 +91,50 @@ def test_a_maven_report_without_the_word_names_the_setting_that_drops_it(tmp_pat
     _write(run["project"] / REPORTS / "TEST-sample.ProductsTest.xml", f'<testsuite name="s" tests="1">{_case("products", "", "sample.ProductsTest")}</testsuite>')
     _code, out = _ingest(run)
     assert out["reason"] == "INGEST_CHALLENGE_MISSING" and "enablePropertiesElement=false" in out["fix"] and "RESULT_UNAVAILABLE" in out["fix"], out
+
+
+# --- one report says one thing ------------------------------------------------------------------------------------------------------------------
+
+def _gradle(tmp_path: Path) -> tuple[dict, Path]:
+    from tests.helpers_accept import flow, java_answer, java_run
+
+    run = java_run(tmp_path / "project", "gradle")
+    printed = flow(run, java_answer(run))[-1][2]
+    return run, _write(run["project"] / printed["report_location"] / "TEST-sample.ProductsTest.xml", f'<testsuite name="s" tests="1">{_case("products", "", "sample.ProductsTest")}</testsuite>')
+
+
+def test_a_report_that_lay_there_is_old_whatever_its_time_says(tmp_path: Path) -> None:
+    run, report = _gradle(tmp_path)
+    _again(run["project"], run["root"])
+    later = time.time_ns() + 1_000_000_000
+    os.utime(report, ns=(later, later))  # a copy, a checkout: the same bytes, a new time
+    assert _ingest(run)[1]["reason"] == "INGEST_REPORT_STALE"
+
+
+def test_a_report_with_a_time_before_the_command_is_old(tmp_path: Path) -> None:
+    run, report = _gradle(tmp_path)
+    os.utime(report, ns=(1_700_000_000_000_000_000,) * 2)  # an archive that kept the time of another run
+    assert _ingest(run)[1]["reason"] == "INGEST_REPORT_STALE"
+
+
+def _joined(word: str, other: str) -> str:
+    """One file of two runs: the suite of *word* holds no test, the one of *other* holds the test we look for."""
+    return "".join(f'<testsuite name="s" tests="{count}"><properties><property name="pilot.run" value="{value}"/></properties>{body}</testsuite>'
+                   for value, count, body in ((word, 0, ""), (other, 1, _case("products", "", "sample.ProductsTest"))))
+
+
+def test_a_test_of_another_run_in_a_file_with_our_word_is_not_taken(tmp_path: Path) -> None:
+    run, word = _maven(tmp_path)
+    path = _write(run["project"] / REPORTS / "TEST-sample.ProductsTest.xml", f"<testsuites>{_joined(word, '0' * 16)}</testsuites>")
+    assert _ingest(run)[1]["reason"] == "INGEST_CHALLENGE_MISMATCH"
+    path.write_text(f"<testsuites>{_joined(word, word)}</testsuites>", encoding="utf-8")  # both suites of ours
+    assert _ingest(run)[1].get("verdict") == "PASS"
+
+
+@pytest.mark.parametrize("numbers", ['tests="0"', 'tests="1" failures="1"', 'tests="1" errors="1"'])
+def test_a_report_whose_numbers_deny_its_rows_is_refused(tmp_path: Path, numbers: str) -> None:
+    run, word = _maven(tmp_path)
+    _write(run["project"] / REPORTS / "TEST-sample.ProductsTest.xml",
+           f'<testsuite name="s" {numbers}><properties><property name="pilot.run" value="{word}"/></properties>{_case("products", "", "sample.ProductsTest")}</testsuite>')
+    _code, out = _ingest(run)
+    assert out["reason"] == "INGEST_REPORT_MISMATCH" and "спорит сам с собой" in out["message"], out

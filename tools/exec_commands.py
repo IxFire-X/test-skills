@@ -799,9 +799,9 @@ def _changed_files(coordinates: Mapping[str, Any], printed: Mapping[str, Any]) -
 
 def _fresh_reports(project: Path, printed: Mapping[str, Any], entries: Sequence[tuple[Path, os.stat_result]]) -> list[tuple[Path, os.stat_result]]:
     """Of the reports on the disk those that are not as they lay when ``materialize`` looked, and not older than that look (a copy that kept an old time is an old report)."""
-    before = {row["path"]: (row["mtime_ns"], row["size"], row["sha256"]) for row in printed["report_inventory"]}
+    before = {row["path"]: (row["size"], row["sha256"]) for row in printed["report_inventory"]}  # by the bytes: a copy or a checkout gives an old report a new time, a new run always writes other bytes
     return [(path, info) for path, info in entries
-            if before.get(path.relative_to(project).as_posix()) != _file_fingerprint(path, info) and info.st_mtime_ns >= int(printed["inventory_taken_ns"])]
+            if before.get(path.relative_to(project).as_posix()) != _file_fingerprint(path, info)[1:] and info.st_mtime_ns >= int(printed["inventory_taken_ns"])]
 
 
 def _code_written_after(project: Path, coordinates: Mapping[str, Any], printed: Mapping[str, Any], reports: Sequence[tuple[Path, os.stat_result]]) -> list[str]:
@@ -1112,15 +1112,21 @@ def _tree(content: bytes) -> ET.Element | None:
 
 
 def _word_in(challenge: Mapping[str, Any], content: bytes) -> str:
-    """Whose report it is by the word in it: ``ours`` — of the last printed command, ``other`` — of another one, ``none`` — no word.  A report that does not read is ours where its bytes hold the word."""
+    """Whose report it is by the word in it: ``ours`` — of the last printed command, ``other`` — of another one (a file that holds a test of another run beside our word too), ``none`` — no word.  A report that does not read is ours where its bytes hold the word."""
     tree = _tree(content)
     if tree is None:
         return "ours" if str(challenge["value"]).encode("utf-8") in content else "none"
-    if challenge["kind"] == "system-property":
-        seen = [str(item.get("value")) for item in tree.iter("property") if item.get("name") == challenge["name"]]
-    else:
-        seen = [name for item in tree.iter("testsuite") if (name := str(item.get("name"))).startswith("PILOT-")]
-    return "ours" if challenge["value"] in seen else "other" if seen else "none"
+    seen, foreign = set(), False
+    walk = [(tree, False)]
+    while walk:
+        node, ours = walk.pop()
+        said = ({str(item.get("value")) for item in node.iterfind("properties/property") if item.get("name") == challenge["name"]} if challenge["kind"] == "system-property"
+                else {name for name in (str(node.get("name")),) if name.startswith("PILOT-")})
+        seen |= said
+        ours = challenge["value"] in said or ours and not said  # the word of a suite is of the suites inside it too
+        foreign = foreign or not ours and node.find("testcase") is not None
+        walk += [(child, ours) for child in node if child.tag == "testsuite"]
+    return "ours" if challenge["value"] in seen and not foreign else "other" if seen else "none"
 
 
 def _reports_to_judge(project: Path, printed: Mapping[str, Any], entries: Sequence[tuple[Path, os.stat_result]]) -> tuple[list[tuple[Path, os.stat_result]], Mapping[Path, bytes], str | None]:

@@ -4,6 +4,8 @@ bytes alone.  The package starts no process; the evidence, the receipts and the 
 
 from __future__ import annotations
 
+import re
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import AbstractSet, Any, Callable, Mapping
 
@@ -76,6 +78,31 @@ def generated_sources(compatibility: Any, automation: Mapping[str, Any]) -> dict
     return found
 
 
+def _denies_itself(content: bytes) -> str | None:
+    """Why the numbers a report declares deny its own rows, else None: no test declared and a test in it, a failure declared and none in it.  No build writes so (1 819 suites of Maven, Gradle and pytest looked
+    at); the full count is not compared — pytest writes two rows for a test whose check and tear-down both failed."""
+    try:
+        nodes = [(ET.fromstring(content), 0)]  # a node and the place of its parent, a parent before its children
+    except ET.ParseError:
+        return None
+    for place, (node, _parent) in enumerate(nodes):  # grows as it goes
+        nodes += [(child, place) for child in node if child.tag in ("testsuite", "testsuites", "testcase")]
+    held = [[0, 0] for _node in nodes]  # the rows of a node with all that is inside it, and the failed of them
+    for place in range(len(nodes) - 1, 0, -1):
+        node, parent = nodes[place]
+        if node.tag == "testcase":
+            held[place] = [1, int(node.find("failure") is not None or node.find("error") is not None)]
+        held[parent] = [held[parent][0] + held[place][0], held[parent][1] + held[place][1]]
+    for (suite, _parent), (rows, broken) in zip(nodes, held):
+        number = lambda key: int(value) if re.fullmatch(r"[0-9]{1,9}", value := str(suite.get(key) or "")) else None  # noqa: E731
+        if number("tests") == 0 and rows:
+            return f"заявлено тестов 0, а в нём {rows}"
+        failed = (number("failures") or 0) + (number("errors") or 0)
+        if failed and not broken and suite.tag != "testcase":
+            return f"заявлено падений {failed}, а в нём ни одного"
+    return None
+
+
 def report_set_problems(snapshots: Mapping[Any, bytes], compatibility: Any, source: Mapping[str, Any], language: str) -> list[str]:
     """What is wrong with a set of reports a human brought, against the tests of the attempt — extra, missing, duplicate,
     malformed; empty when the set is exactly the reviewed tests (or a report that proves zero collected tests)."""
@@ -84,6 +111,8 @@ def report_set_problems(snapshots: Mapping[Any, bytes], compatibility: Any, sour
 
     if snapshots and all(is_zero_test_report(content) for content in snapshots.values()):
         return []
+    if denied := next((said for said in map(_denies_itself, snapshots.values()) if said), None):
+        return [f"отчёт спорит сам с собой: {denied}"]
     evidence, errors = _records_from_snapshots(dict(snapshots), compatibility, "RUN-check", source, java=language == "java")
     problems = [error for error in errors if error != MISSING_PAIR]  # said below with the names of the tests
     if len(evidence) != len(compatibility.required_pairs):

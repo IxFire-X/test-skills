@@ -1174,3 +1174,13 @@ def run():
     for name in ("A" * 100_000, "Aa" * 100_000, "a_" * 100_000, "A" * 100_000 + "a", "src/main/" * 20_000 + "A"):
         file_kind(name + ".java")
 """, 2.0)
+
+
+def test_the_numbers_of_a_report_are_held_against_its_rows_in_a_pass() -> None:  # covers: exec_runner._denies_itself; suites side by side and one inside another
+    _time(r"""
+from tools.exec_runner import _denies_itself
+flat = b"<testsuites>" + b'<testsuite tests="1"><testcase/></testsuite>' * 60_000 + b"</testsuites>"
+deep = b'<testsuite tests="1">' * 900 + b"<testcase/>" * 100_000 + b"</testsuite>" * 900
+def run():
+    assert _denies_itself(flat) is None and _denies_itself(deep) is None
+""", 2.0)
