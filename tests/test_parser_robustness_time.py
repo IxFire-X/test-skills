@@ -1080,7 +1080,7 @@ def run():
 def test_the_outcome_of_a_line_of_answers_over_long_runs() -> None:  # covers: _AS_IN_CODE, _QUOTED_UNKNOWN, _how, _apart, _answer_lines, _marks_of, _answer_alone, answers_text, _answers_read, _reading
     _time(r"""
 from tools.scope_pause import _AS_IN_CODE, _QUOTED_UNKNOWN, answers_text
-lines = ["FR-1: " + "FR-2: " * 10_000, "FR-1: " + "FR-2 — " * 10_000, "FR-1: " + "«" * 50_000, "FR-1: " + "« " * 25_000 + "неизвестно", "FR-1: " + "а? " * 25_000 + "30", "_" * 50_000 + "а"]
+lines = ["FR-1: " + "FR-2: " * 10_000, "FR-1: " + "FR-2 — " * 10_000, "FR-1: " + "«" * 50_000, "FR-1: " + "« " * 25_000 + "неизвестно", "FR-1: " + "а? " * 25_000 + "30", "_" * 50_000 + "а", "FR-1: 30\n" + "и ещё\n" * 4_000]
 rows = [{"source_requirement_id": f"S{n}", "provenance": [f"docs/a.md:{n}", "docs/otvety.md:1"]} for n in (1, 2)]
 def run():
     for line in lines:

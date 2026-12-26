@@ -185,6 +185,11 @@ class _Read(NamedTuple):
     whose: tuple[str, str] | None  # the place of the requirement it is to
     stands: int  # the line the words stand on: the line itself or one under it
     beside: tuple[str, ...] = ()  # the numbers of the other requirements answered in the same line
+    last: int = 0  # the last line of the words, where they go on under the first
+
+    def lines(self, at: int) -> list[int]:
+        """The line *at* the answer begins on and those its words stand on."""
+        return [at, *range(self.stands, max(self.stands, self.last) + 1)]
 
 
 def _head(line: str) -> re.Match[str] | None:
@@ -313,22 +318,34 @@ def _apart(said: str, others: Collection[str]) -> tuple[str, tuple[str, ...]]:
     return (first if _spoken(first) and first.casefold() != "и" else rest), tuple(dict.fromkeys(core for _word, core in found))
 
 
+def _goes_on(line: str, whose: tuple[str, str] | None, marks: Collection[_Mark]) -> bool:
+    """Whether *line*, right under the words of an answer to *whose*, is more of them: it names no other requirement by its number or its first two words."""
+    others = [mark for mark in marks if (mark.path, mark.line) != whose]
+    begins = plain_words(line).casefold().split()[:2]
+    named = {word.strip(LABEL_STOPS + ",") for word in line[:20_000].split()}
+    return not any(mark.label in named and not mark.label.isdigit() or mark.words.casefold().split()[:2] == begins for mark in others)
+
+
 def _answer_lines(split: Mapping[str, Sequence[str]], marks: Collection[_Mark]) -> dict[tuple[str, int], _Read]:
     """``{(file of answers, line): how it reads}`` of every line that says something: a head or a number with its words, wherever they stand, is one; a line that is of none is ``WHOSE``.  Only a
     line with no letter and no digit, and a heading that names no requirement, are left out."""
     known = {mark.label for mark in marks} - {""}
     found: dict[tuple[str, int], _Read] = {}
     for path in filter(is_answers_file, split):
-        under = 0  # the line the words of a head above stand on
+        under, above = 0, None  # the line the words of a head above stand on; the line of that head
         for at, line in enumerate(split[path], 1):
             if at == under or not re.search(r"[^\W_]", line):
                 continue
             if _head(line) or label_of(line) in known:
                 found[path, at] = _reading(split[path], at, marks)
-                under = found[path, at].stands
+                under, above = found[path, at].stands, (path, at)
             elif not line.lstrip().startswith("#"):
-                found[path, at] = _Read(WHOSE, line, None, at)
-    return found
+                if above is not None and at == under + 1 and (over := found[above]).how == HEARD and len(over.said) < 20_000 and _goes_on(line, over.whose, marks):
+                    said = over.said.rstrip() + (" " if over.said.rstrip()[-1:] in ".,;:!?" else "; ") + line.strip(" \t-*+>")
+                    found[above], under = over._replace(said=said, last=at), at
+                else:
+                    found[path, at] = _Read(WHOSE, line, None, at)
+    return {key: read._replace(how=_how(read.said, read.whose)) if read.last else read for key, read in found.items()}  # judged once, by all its lines
 
 
 def _marks_of(requirements: Sequence[Mapping[str, Any]], split: Mapping[str, Sequence[str]]) -> set[_Mark]:
@@ -345,7 +362,7 @@ def _marks_of(requirements: Sequence[Mapping[str, Any]], split: Mapping[str, Seq
 
 def _left_out(key: tuple[str, int], read: _Read, cited: Collection[tuple[str, str]]) -> str:
     """Why the answer on the line *key*, not cited for its own requirement, is not taken: another one cites it (its head or the words under it), or none does; *cited*: every ``(path, line)`` the requirements cite."""
-    return NOT_TAKEN if (key[0], str(key[1])) in cited or (key[0], str(read.stands)) in cited else OF_NOBODY
+    return NOT_TAKEN if any((key[0], str(line)) in cited for line in read.lines(key[1])) else OF_NOBODY
 
 
 def _answers_read(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str]) -> tuple[list[tuple[re.Match[str], str | None] | None], dict[str, tuple[str, int, str, str]]]:
@@ -361,7 +378,7 @@ def _answers_read(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str,
     everywhere = {match.groups() for found in cited for match in found}
     marks = _marks_of(requirements, split)
     table = _answer_lines(split, marks)
-    under = {(path, read.stands): read for (path, _at), read in table.items()}  # the marking may cite the head or the words under it
+    under = {(path, line): read for (path, at), read in table.items() for line in read.lines(at)[1:]}  # the marking may cite the head or the words under it
     spoken: dict[tuple[str, str], tuple[str, int]] = {}  # the place of a requirement → the line of the answer to it, cited by the marking or not
     refused: dict[tuple[str, str], tuple[str, int]] = {}  # the same of an answer that was not taken
     others: dict[str, tuple[str, int]] = {}  # the number of a requirement → the line of another where it is answered too
@@ -458,8 +475,8 @@ def answers_text(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, 
         given: dict[tuple[str, str], dict[int, str]] = {}  # the place of a requirement → the lines of its answers with their words
         for at, read in rows.items():
             line = split[path][at - 1]
-            said = _answer_alone(read.said or line).strip(" .") if shown_line(path, line) is not None else SECRET_LINE  # the whole line is judged, not the part shown
-            if read.how == HEARD and read.whose is not None and {(path, at), (path, read.stands)} & taken.get(read.whose, set()):
+            said = _answer_alone(read.said or line).strip(" .") if all(shown_line(path, split[path][number - 1]) is not None for number in read.lines(at)) else SECRET_LINE  # the whole lines are judged, not the part shown
+            if read.how == HEARD and read.whose is not None and taken.get(read.whose, set()).intersection((path, line) for line in read.lines(at)):
                 heard.append((read.whose, said))
                 given.setdefault(read.whose, {})[at] = _parts(read.said)
             elif read.how == NOT_GIVEN and read.whose is not None:

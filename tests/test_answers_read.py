@@ -158,3 +158,23 @@ def test_the_advice_for_a_bare_number_works() -> None:
 @pytest.mark.parametrize("line", ["Ответ: 30 дней", "Ответ к FR-1 и FR-2: 30 дней", "Ответ сервера: 409"])
 def test_a_head_that_names_no_requirement_is_still_asked_about(line: str) -> None:
     assert scope_pause.WHOSE in _said(line + "\n", (1, 1))
+
+
+@pytest.mark.parametrize("cites", [((1, 1),), ((1, 2),), ((1, 1), (1, 2))], ids=["the first line", "the second", "both"])
+def test_an_answer_of_several_lines_is_one(cites: tuple[tuple[int, int], ...]) -> None:
+    said = _said(f"{HEAD}30 дней для частных лиц,\n- 60 для юридических\n\nСпасибо!\n", *cites)
+    assert "Засчитано: FR-1 — «30 дней для частных лиц, 60 для юридических»." in said and "строка 2" not in said and "строка 4 «Спасибо!»" in said, said
+
+
+@pytest.mark.parametrize("line", ["Лимит попыток — 5", "По FR-2: 5"])
+def test_a_line_about_another_requirement_is_no_part_of_the_answer_above(line: str) -> None:
+    assert f"Не засчитано: строка 2 «{line}» — {scope_pause.WHOSE}." in _said(f"{HEAD}30 дней\n{line}\n", (1, 1), document=LINES.replace("Лимит", "Лимит попыток"))
+
+
+def test_an_unset_word_in_the_next_line_of_an_answer_is_seen() -> None:
+    assert scope_pause.MARKED.format("TBD") in _said(f"{HEAD}30 дней для частных лиц\nдля юридических — TBD\n", (1, 1))
+
+
+def test_a_secret_in_the_next_line_of_an_answer_is_not_shown() -> None:
+    said = _said(f"{HEAD}вход по паролю\npassword=Qwerty123!\n", (1, 1))
+    assert "Qwerty123" not in said and pause_text.SECRET_LINE in said
