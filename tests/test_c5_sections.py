@@ -54,7 +54,7 @@ def test_the_runs_a_plan_named_by_subsections_are_found_where_the_cap_cuts_by_ch
         for sub in (1, 2):
             _run(project, monkeypatch, f"{DOC}#Раздел {chapter}.{sub}")
     assert _rows(project) == [(f"Раздел {chapter}.{sub}", 20, "no_csv") for chapter in (1, 2, 3) for sub in (1, 2)]
-    assert where(project, DOC)["complete"] is True
+    assert where(project, DOC)["complete"] is False
 
 
 def test_the_chapters_are_told_apart_to_the_depth_the_runs_went(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -266,6 +266,17 @@ def test_a_case_of_the_person_both_runs_gave_back_stands_once(tmp_path: Path, mo
 
     monkeypatch.setattr(assemble_sections, "_facts", facts)
     assert _file(assemble(project, [], doc=DOC)) == ["Новый", "Мой кейс", "Вторая глава", "Мой другой"]
+
+
+def test_the_chapters_whose_runs_gave_no_set_are_named_and_the_file_is_not_whole(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path, _chapters(43, 43, 42))
+    first, _open, ended = (_run(project, monkeypatch, f"{DOC}#{chapter}. Глава {chapter}") for chapter in (1, 2, 3))
+    _with_cases(monkeypatch, project, {first: {"Первая глава": ["1.1.1"]}})
+    held = assemble_sections._facts
+    monkeypatch.setattr(assemble_sections, "_facts", lambda root, run_id, **more: {**held(root, run_id, **more), **({"code": "UNREVIEWED"} if run_id == ended else {})})
+    found, said = where(project, DOC), assemble(project, [], doc=DOC)
+    assert found["complete"] is said["complete"] is False and list(said).index("left_out") < list(said).index("output")
+    assert found["left_out"] == said["left_out"] == "Файл неполный: в нём нет раздела «2. Глава 2» — прогон не закрыт. Файл неполный: в нём нет раздела «3. Глава 3» — прогон закончился без принятых кейсов."
 
 
 def test_two_runs_named_one_by_one_that_took_one_section_are_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

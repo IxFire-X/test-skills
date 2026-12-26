@@ -494,7 +494,7 @@ def test_the_sections_led_of_a_document_without_numbers_are_the_ones_the_runs_na
     for name in ("Создание", "Удаление"):
         _scan(project, monkeypatch, [f"{DOC}#{name}"])
     found = where(project, DOC)
-    assert [(row["section"], row["state"]) for row in found["sections"]] == [("Создание", "no_csv"), ("Удаление", "no_csv")] and found["complete"]
+    assert [(row["section"], row["state"]) for row in found["sections"]] == [("Создание", "no_csv"), ("Удаление", "no_csv")] and not found["complete"]
     assert found["not_led"] == ("в документе нет номеров требований, все ли разделы пройдены, код не знает; без прогона: «Приложение»")
 
 

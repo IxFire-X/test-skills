@@ -366,9 +366,9 @@ def where(project: Path, doc: str) -> dict[str, Any]:
         sections.append({"section": title, "numbers": number, "state": state, "run_id": best["run_id"] if best else None, "code": best["code"] if best else None})
     held = [fact for fact in runs if fact["run_id"] in {row["run_id"] for row in sections}]
     parted = _parted(project, held, rel, raw, [(title, first, last) for title, first, last, _number in leaves])
-    complete = all(row["state"] not in ("not_started", "changed") for row in sections) and not unreadable and not any(part["stale"] or part["outside_changed"] for part in parted.values())
+    complete = all(row["state"] == "passed" for row in sections) and not unreadable and not any(part["stale"] or part["outside_changed"] for part in parted.values())
     return {"document": rel, "sections": sections, "unreadable": unreadable, "complete": complete, **({"changed": _changed_line(changed)} if changed else {}),
-            **({"not_led": beside} if (beside := not_led(text, leaves)) else {}), **({"left_out": said} if (said := _left_out(parted)) else {})}
+            **({"not_led": beside} if (beside := not_led(text, leaves)) else {}), **({"left_out": said} if (said := " ".join(filter(None, (_no_set(sections), _left_out(parted))))) else {})}
 
 
 class _Stands(NamedTuple):
@@ -605,6 +605,17 @@ def _left_out(parted: Mapping[str, Mapping[str, Any]]) -> str:
     return " ".join(said)
 
 
+def _no_set(sections: Sequence[Mapping[str, Any]]) -> str:
+    """The sections whose run gave no set, by why; "" where every one has it."""
+    said = []
+    for open_, one, many in ((True, "прогон не закрыт", "прогоны не закрыты"), (False, "прогон закончился без принятых кейсов", "прогоны закончились без принятых кейсов")):
+        titles = [row["section"] for row in sections if row["state"] == "no_csv" and (row["code"] == "NOT_CLOSED") is open_]
+        if titles:
+            named = "этого документа" if titles == [None] else f"{'раздела' if len(titles) == 1 else 'разделов'} {_quoted([title or 'остальной документ' for title in titles])}"
+            said.append(f"Файл неполный: в нём нет {named} — {one if len(titles) == 1 else many}.")
+    return " ".join(said)
+
+
 def _quoted(titles: Sequence[str]) -> str:
     return ", ".join(f"«{title}»" for title in titles)
 
@@ -759,9 +770,10 @@ def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> di
         if _already_there(root, target, payload):
             continue
         atomic_write_confined_bytes_at_root(project, root, target, payload)
-    said = _left_out(parted)
-    much = any(part["stale"] * 10 > part["total"] for part in parted.values())  # over a tenth of a set: said before the name of the file
-    lacking = {**({"complete": False} if any(part["stale"] or part["outside_changed"] for part in parted.values()) else {}), "left_out": said} if said else {}
+    lost = _no_set(where_found["sections"]) if where_found is not None else ""
+    said = " ".join(filter(None, (lost, _left_out(parted))))
+    much = bool(lost) or any(part["stale"] * 10 > part["total"] for part in parted.values())  # over a tenth of a set: said before the name of the file
+    lacking = {**({"complete": False} if lost or any(part["stale"] or part["outside_changed"] for part in parted.values()) else {}), "left_out": said} if said else {}
     both = _both(project, included) if where_found is None else ""
     return {"status": "ok", **(lacking if much else {}), "output": str(root / "assembled" / f"{stem}.zephyr-{'import' if by_template else 'scale'}.csv"), **({"fields": fields} if fields else {}), "summary": str(root / "assembled" / f"{stem}.summary.json"), **{key: summary[key] for key in ("cases", "title_repeats")},
             "runs": [{key: row[key] for key in ("run_id", "csv", "code")} for row in runs], **_without_case([{**row, "without_words": fact.get("without_words")} for row, fact in zip(runs, facts)]),
