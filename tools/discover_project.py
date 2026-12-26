@@ -28,6 +28,7 @@ if __package__:
         PYTHON_TEST_MARKERS,
         confined_files,
         is_ignored_dir,
+        is_ignored_path,
         manifest_language,
         pack_copies,
         through_link,
@@ -53,6 +54,7 @@ else:
         PYTHON_TEST_MARKERS,
         confined_files,
         is_ignored_dir,
+        is_ignored_path,
         manifest_language,
         pack_copies,
         through_link,
@@ -194,6 +196,27 @@ def unread_build(project_dir: Path, errors: Iterable[str]) -> tuple[str, str] | 
     except (tomllib.TOMLDecodeError, ET.ParseError, ValueError) as error: why=_why_unread(path,error)
     return f"файл сборки {said} не читается: {why}", f"исправьте {said} и повторите команду; если задача о другом модуле, назовите его: --module <папка модуля>"
 OUTSIDE_TASK = "модуль вне задачи, прогону не мешает"
+_GRADLE_WORD = re.compile(r"""\binclude\b|["'][^"'\n]*["']|//[^\n]*|/\*|\*/|\S""")
+def _gradle_projects(text: str) -> list[str]:
+    """The folders of the subprojects a ``settings.gradle`` includes, each of a list (``include 'a', 'b:c'``, ``include(":a", ":b")``): the strings right after the word, comments aside."""
+    found: list[str]=[]; reading=commented=False
+    for match in _GRADLE_WORD.finditer(text):
+        word=match.group()
+        if word in ("/*","*/"): commented=word=="/*"
+        elif commented or word.startswith("//"): continue
+        elif word=="include": reading=True
+        elif reading and word[0] in "\"'" and len(word)>1: found.append(word[1:-1].strip(":").replace(":","/"))
+        elif word not in ("(",","): reading=False
+    return [folder for folder in dict.fromkeys(found) if folder and _safe_module_ref(folder)]
+def _built_above(root: Path, parsed: Mapping[Path,Any], owned: Mapping[Path,Any]) -> dict[Path,list[Path]]:
+    """``{folder: [the build file of the parent]}`` of the Gradle subprojects with code and no build file of their own: the parent's build is theirs (``subprojects { … }``)."""
+    found: dict[Path,list[Path]]={}
+    for settings in parsed:
+        if not settings.name.startswith("settings.gradle"): continue
+        build=[path for path in owned.get(settings.parent,()) if path.name.startswith("build.gradle")]
+        for folder in (settings.parent/name for name in _gradle_projects(parsed[settings]) if build):
+            if folder not in owned and _usable_dir(root,folder) and not is_ignored_path(_parts(root,folder)) and _has_code(root,folder): found[folder]=build
+    return found
 SAMPLE_BUILD = "файл сборки не разобран"  # ``ready`` shows the warnings that carry it
 _SAMPLE_FOLDERS = frozenset({"testdata", "fixtures", "examples"})
 def _sample_build(rel: str) -> bool:
@@ -510,6 +533,7 @@ def analyze_module_roots(root:Path, manifests:Sequence[Path], named:Iterable[str
     by={}
     for p in parsed:
         if p.name not in WORKSPACE_MANIFESTS: by.setdefault(p.parent,[]).append(p)
+    by.update(_built_above(root,parsed,by))
     modules=[]; qs=[]; unresolved=set(); declared=_declared_legacy_ids(root); answered=languages
     for base,owned in sorted(by.items(),key=lambda x:_rel(root,x[0])):
         # A workspace declaration with no real confined code is evidence-only even when nested.
