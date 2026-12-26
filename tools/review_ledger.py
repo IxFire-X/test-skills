@@ -1,9 +1,8 @@
-"""The ledger of the reviewer (v0.8, the cut of the core): the consent to a self review and the disposition policy, the ledger of the
+"""The ledger of the reviewer: the consent to a self review and the disposition policy, the ledger of the
 reviewer session and its reading, the lifecycle of the reviewer and its terminal evidence, the statement of a fresh context.  Right
 above the receipts (``run_receipts``) and below every other module of the journal: it imports none of them.
 
-Either delivery carries this module.  The bodies are the ones of ``pilot_state`` before the cut as they were (``handoff/v08/moves/r6.tsv``);
-``pilot_state`` takes from here what its code reads and still serves every name to its callers (the facade of the cut).
+Either delivery carries this module.
 """
 from __future__ import annotations
 
@@ -16,7 +15,7 @@ from tools.confined_output import OutputConfinementError, read_confined_bytes
 from tools.digests import json_digest
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.schema_validation import StrictJsonError, loads_json_strict, schema_diagnostics
-from tools.run_store import (  # the run store, below (П1 of the cut of v0.8)
+from tools.run_store import (  # the run store, below
     DIGEST as _DIGEST,
     PACK_ROOT as _PACK_ROOT,
     SCHEMA_ROOT as _SCHEMA_ROOT,
@@ -324,7 +323,7 @@ def require_fresh_context_statement(run_root: Path, fresh_context: bool) -> None
         )
 
 
-# public names of the same objects: what ``pilot_state`` and the modules above read (П1 of the cut of v0.8)
+# public names of the same objects: what the modules above read
 disposition_policy_at = _disposition_policy_at
 read_reviewer_session_ledger_with_state = _read_reviewer_session_ledger_with_state
 self_review_accepted_at = _self_review_accepted_at

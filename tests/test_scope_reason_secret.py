@@ -1,5 +1,5 @@
 """The words of the human with which he leaves a requirement out (``reason`` of ``submit --stage scope``) leave the package by the one rule of the secrets that every other word of the
-marking leaves by (``pause_text.shown_words``): recorded once, so that the decision, the plan, the view of the review and the report all hold them as they may be shown."""
+marking leaves by (``secret_rules.shown_words``): recorded once, so that the decision, the plan, the view of the review and the report all hold them as they may be shown."""
 from __future__ import annotations
 
 import json

@@ -189,7 +189,7 @@ def _assemble(root: Path, stage: str, value: Mapping[str, Any], dry_run: bool, _
 
 
 def _modes(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, stage: str, summary: Mapping[str, Any]) -> tuple[str, ...]:
-    """The inserts of rare modes the step reads (W3.2): ``step_size.step_modes`` — the one source every count of the role's bytes reads too."""
+    """The inserts of rare modes the step reads (W3.2): ``model_inputs.step_modes`` — the one source every count of the role's bytes reads too."""
     return step_size.step_modes(root, stage, attempt_id)
 
 

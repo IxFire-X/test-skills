@@ -1,6 +1,6 @@
 """The stand of a module (W3.2) and its shared data: the rules of the cases and the tests at a stand, the module of the attempt by the frozen
 ``.skillsrc``, whether its data are shared and whether it tests against a stand, and the line of ``ingest`` on tests skipped for want of the
-address.  Moved out of ``step_size`` (27.11) as it was: ``step_size.step_modes`` and ``with_test_env`` call it by the attribute of this module.
+address.  ``model_inputs.step_modes`` and ``step_size.with_test_env`` call it by the attribute of this module.
 """
 
 from __future__ import annotations

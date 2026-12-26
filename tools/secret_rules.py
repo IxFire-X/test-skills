@@ -52,7 +52,7 @@ _TOKEN_SIGNATURES = (
     ("private-key-pem-v1", re.compile(rb"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----")),  # PEM, and «BEGIN PGP PRIVATE KEY BLOCK»
 )
 # token-assignment-v1 in a settings file: the key may be quoted («"api_key": "…"», YAML «"token": …»).  Not in documents and API-test collections
-# (.md .txt .bru .hurl): there it is an example of the requirement, and the task document must never fall out (live/ 27.11: 58 such, none a secret).
+# (.md .txt .bru .hurl): there it is an example of the requirement, and the task document must never fall out (our runs: 58 such, none a secret).
 _OPENAPI = re.compile(rb"(?m)^[ \t{]*[\'\"]?(?:openapi|swagger)[\'\"]?[ \t]*:[ \t]*[\'\"]?\d")  # an OpenAPI/Swagger document (its version) in .json/.yaml
 _SETTINGS_SUFFIXES = frozenset({".json", ".yml", ".yaml", ".properties", ".ini", ".cfg", ".toml", ".conf"})
 _HEADER_SETTINGS = _SETTINGS_SUFFIXES | {".sh", ".xml"}  # the settings a header of a request is written in
@@ -93,7 +93,7 @@ _FLAG_VALUES = frozenset({b"true", b"false", b"yes", b"no", b"on", b"off"})
 _MESSAGE_BUNDLE = re.compile(r"(?i)^(?:validation)?messages[\w.-]*\.properties$")
 
 
-# Four forms that are no password, each a closed form of the whole value, each where the user said it (v0.11): a field type with its size in a document,
+# Four forms that are no password, each a closed form of the whole value, each only where it is met: a field type with its size in a document,
 # a route in code and documents, a Russian phrase in code, «{{ name }}» in code and settings.  They loosen the decision of the inventory alone — never a
 # cell of a CSV of cases nor a line a person is shown.
 _DOCUMENT_SUFFIXES = frozenset({".md", ".markdown", ".mdx", ".txt", ".adoc", ".rst", ".bru", ".hurl"})

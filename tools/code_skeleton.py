@@ -1,4 +1,4 @@
-"""The skeleton of the code files the generator does not read whole (rnd/20, proposal 2): declarations with their line numbers, no bodies.  One
+"""The skeleton of the code files the generator does not read whole: declarations with their line numbers, no bodies.  One
 reading for Java, Kotlin, Swift, JS/TS — the file level and one level of braces inside a type, braces counted outside strings and comments;
 Python by indentation.  Generated code is left out, another language is its path and size; a line over ``LINE_LIMIT`` is no declaration."""
 from __future__ import annotations

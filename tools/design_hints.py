@@ -356,25 +356,25 @@ def technique_counts(document: Mapping[str, Any]) -> dict[str, int]:
     return {name: counts.get(name, 0) for name in (*TECHNIQUES, "none")}
 
 
-# The quality pass of a batch (state-check-hint, 28.11; the rules of the human text, 02.12): the code names the cases of a batch whose human text a
+# The quality pass of a batch (the state nobody checks and the human text): the code names the cases of a batch whose human text a
 # tester would mark «no», offered at ``submit --dry-run`` of the batch — never a refusal: the agent asks the generator once, for every entry together,
 # before the batch is written; the one repeat of the stage stays.  Three rules, each over its own threshold (``QUALITY_SHARE`` of the cases and
-# ``QUALITY_MIN`` cases; C1 61 %, v07 c3-B 36 % on the first, every accepted run of live/ ≤ 18 %):
-#   S  — a refused write whose expectation claims the state (nothing created, saved, changed) and no step checks it (live/: 62 % of the cases named were
-#        blocked by the review on the state, 35 of 35 in C1; the bare hint 20 %);
+# ``QUALITY_MIN`` cases; two weak runs 61 % and 36 % on the first, every accepted run of ours ≤ 18 %):
+#   S  — a refused write whose expectation claims the state (nothing created, saved, changed) and no step checks it (our runs: 62 % of the cases named were
+#        blocked by the review on the state, 35 of 35 in one run; the bare hint 20 %);
 #   R2 — «не сохранён» in the expectation of the refusal, and no visible sign of it (a number, «прежн», a search…): a machine check does not put it out,
-#        the tester reads the text (R&D-31 §3a, R&D-32: 5 of 5 cases of the readers' «no», 0 of 27 of the «yes»);
-#   R1 — a vague expectation: «успешно», «корректно», «ошибка поля» without the field, «данные изменены» without values (R&D-32: 7 of 25, 0 of 47).
+#        the tester reads the text (5 of 5 cases of the readers' «no», 0 of 27 of the «yes»);
+#   R1 — a vague expectation: «успешно», «корректно», «ошибка поля» without the field, «данные изменены» without values (7 of 25, 0 of 47).
 # The cases of an import that carry a Zephyr Key are the human's — their text and steps are not the generator's to change — and are counted neither
-# among the named nor among the cases of the batch.  The rules are fitted on one project (PQ1, Haiku): on the wave of live/v08-camp 2 of 38 batches
+# among the named nor among the cases of the batch.  The rules are fitted on one project (Haiku): of 38 batches of our runs 2
 # are over a threshold (Sonnet 0 of 18).
 _STATE_CLAIM = re.compile(r"не\s+(?:был[аио]?\s+)?(?:созда|сохран|измен|добав|появ|запис|удал)|остал\w{0,40}\s+(?:прежн|без\s+измен)|не\s+меня"
                          r"|(?:создани|сохранени|изменени|добавлени|удалени)\w{0,6}[^.;:\n]{0,40}?\s+не\s+(?:выполнен|произош|прошл|состоял)", re.IGNORECASE)
 _VISIBLE = re.compile(r"\d|прежн|по-прежнему|числ|количеств|запис\w{0,40} (?:нет|не)|не найден|пуст|в списке|в карточке|в базе нет|ровно", re.IGNORECASE)
 _VAGUE = re.compile(r"(?<!не)успешн|(?<!не)корректн|ошибк\w{0,40} пол[яе](?=\s*(?:[;.,]|$))|данные изменен\w*(?=\s*(?:[;.,]|$))", re.IGNORECASE)
 QUALITY_SHARE, QUALITY_MIN = 0.25, 5
-# C — the data are shared and a case leaves the records it created (v0.11 В11, R&D-136: a set of 136 was rejected whole for 61 of them); the thresholds are those above.
-# Q — an expectation quotes a text taken from the code (v0.11 В11, R&D-154: 94 of 11 901 cases, 59 % right).  Not under the thresholds above: one case is enough,
+# C — the data are shared and a case leaves the records it created (a set of 136 was rejected whole for 61 of them); the thresholds are those above.
+# Q — an expectation quotes a text taken from the code (94 of 11 901 cases of our runs, 59 % right).  Not under the thresholds above: one case is enough,
 #     the tester reads the document and not the code.
 _QUOTE = re.compile(r'«([^«»\n]*)»|“([^“”\n]*)”|„([^„“”\n]*)[“”]|"([^"\n]*)"')
 _CODE_TAKEN = re.compile(r"сейчас|из\s+кода|по\s+исходн\w{0,4}\s+код|в\s+(?:этом|данном)\s+компоненте|currently|characteri[sz]"

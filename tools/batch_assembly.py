@@ -492,7 +492,7 @@ def plan_batches_for_project(source_requirements: list[dict[str, Any]], grouping
 def pick_context(project: Path, receipts: Sequence[Mapping[str, Any]], taken: int, requirements: Sequence[Mapping[str, Any]],
                  sources: Sequence[str]) -> tuple[list[str], list[str], int, int | None] | None:
     """``(files read whole, the files the marker named not among them, how many it named, the bytes of the skeleton view or None)`` of the
-    generator, in the bytes of the first ``taken`` receipts (rnd/20, proposal 2).  Whole: the API contract, the documents the requirements
+    generator, in the bytes of the first ``taken`` receipts.  Whole: the API contract, the documents the requirements
     cite, the files the marker named (the most cited first) — as many as fit, never fewer than before v0.8; no other file is read whole.  The
     skeleton of every other code file of the receipts (``code_skeleton``) goes beside them when all of it fits in the rest, else None (the
     plan says ``context_skeleton: false``).  None when no file is wanted whole (the marker named nothing)."""

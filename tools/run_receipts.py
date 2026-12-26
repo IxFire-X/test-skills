@@ -1,11 +1,10 @@
-"""The receipts of an attempt (v0.8, the cut of the core): the one folder of them (``receipts/<attempt>.<kind>.json``) and the closed
+"""The receipts of an attempt: the one folder of them (``receipts/<attempt>.<kind>.json``) and the closed
 list of their kinds, the publication and the reading of a factual receipt and the dispatcher of its kind, the files bound to the
 journal, the lost receipts and the written files, the execution inputs; its readers see only what the journal publishes.  Right above the
 journal of events (``run_journal``) and below every other module of the journal: it imports none of them (the dispatcher
 asks the owners of the kinds above it through ``execution_gate`` when it runs).
 
-Either delivery carries this module.  The bodies began as the ones of ``pilot_state`` before the cut (``handoff/v08/moves/r6.tsv``);
-``pilot_state`` takes from here what its code reads and still serves every name to its callers (the facade of the cut).
+Either delivery carries this module.
 """
 from __future__ import annotations
 
@@ -20,7 +19,7 @@ from tools import execution_gate
 from tools.clock import parse_z
 from tools.confined_output import OutputConfinementError, create_confined_bytes_exclusive, is_reparse, read_confined_bytes, remove_confined_bytes_if_equal
 from tools.digests import json_digest
-from tools.run_store import (  # the run store, below (П1 of the cut of v0.8)
+from tools.run_store import (  # the run store, below
     CLOSURE_CACHE as _CLOSURE_CACHE,
     DIGEST as _DIGEST,
     read_mode,
@@ -562,7 +561,7 @@ def publish_review_canaries(run_root: Path, attempt_id: str, facts: Mapping[str,
     return publish_bound(run_root, attempt_id, "review-canaries", dict(facts))
 
 
-# public names of the same objects: what ``pilot_state`` and the modules above read (П1 of the cut of v0.8)
+# public names of the same objects: what the modules above read
 PRIOR_KIND = _PRIOR_KIND
 SKELETON_KIND = _SKELETON_KIND
 bind_events = _bind_events

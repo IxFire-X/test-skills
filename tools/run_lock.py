@@ -1,6 +1,6 @@
 """One OS lock per run for every command that touches it, and the typed refusals of the journal.
 
-``pilot_state._run_root`` — the one door to a run — calls ``hold``; the lock lives to the end of the process (the OS frees it when the
+``run_store._run_root`` — the one door to a run — calls ``hold``; the lock lives to the end of the process (the OS frees it when the
 process dies, a killed one included), a second call for the same run does nothing.  What is locked is a byte behind the end of the run's
 ``run-manifest.json`` — a file every run has from its creation and nothing rewrites — opened for reading by the rules of ``confined_output``;
 no file is made.  A run without its manifest is no run: nothing is locked and the command refuses it by itself.  The lock is on by default;

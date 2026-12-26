@@ -1,9 +1,7 @@
-"""The effective canonical set of cases (v0.8, the cut of the core): its publication, the words of why there is none yet, and the check of
-its kind (``RECEIPT_CHECKS``: ``pilot_state._validate_factual_receipt`` takes it from here).  The reading of the set is in ``accepted_set``.
+"""The effective canonical set of cases: its publication, the words of why there is none yet, and the check of
+its kind (``RECEIPT_CHECKS``: ``run_receipts`` takes it from here).  The reading of the set is in ``accepted_set``.
 
-Either delivery carries this module.  The bodies are the ones of ``pilot_state`` before the cut as they were (``handoff/v08/moves/v2a.tsv``);
-what they read of the journal and of ``model_records`` they take by public names, and ``pilot_state`` still serves their names to its
-callers (the facade of the cut).
+Either delivery carries this module.  Who takes from it: the steps of the review and the closure of an attempt.
 """
 from __future__ import annotations
 
@@ -18,29 +16,29 @@ from tools.accepted_set import (
 from tools.confined_output import OutputConfinementError, read_confined_bytes
 from tools.digests import json_digest
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
-from tools.review_ledger import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
+from tools.review_ledger import (  # the names of the journal these bodies read
     read_reviewer_session_ledger_with_state as _read_reviewer_session_ledger_with_state,
     self_review_accepted_at as _self_review_accepted_at,
 )
-from tools.run_journal import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
+from tools.run_journal import (  # the names of the journal these bodies read
     LEDGER_KIND,
     publications as _publications,
     derive_state,
 )
-from tools.run_receipts import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
+from tools.run_receipts import (  # the names of the journal these bodies read
     ReceiptFileUnbound,
     publish_bound,
     read_attempt_receipt_with_state as _read_attempt_receipt_with_state,
     receipt_target as _receipt_target,
 )
-from tools.run_store import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
+from tools.run_store import (  # the names of the journal these bodies read
     DIGEST as _DIGEST,
     PACK_ROOT as _PACK_ROOT,
     SCHEMA_ROOT as _SCHEMA_ROOT,
     canonical_bytes as _canonical_bytes,
     run_root_of as _run_root,
 )
-from tools.model_records import (  # the names of the records of a step these bodies read (П1 of the cut of v0.8)
+from tools.model_records import (  # the names of the records of a step these bodies read
     read_model_stage_artifact_with_state as _read_model_stage_artifact_with_state,
 )
 
@@ -268,5 +266,5 @@ def effective_canonical_or_reason(run_root: Path, attempt_id: str) -> Mapping[st
         return not_yet
     return _read_effective_canonical_with_state(project, root, state, attempt_id)  # a published selection whose file is gone: the refusal
 
-# a kind -> its check (``pilot_state._validate_factual_receipt`` takes it from here)
+# a kind -> its check (``run_receipts`` takes it from here)
 RECEIPT_CHECKS = {"effective-canonical": _check_effective_canonical}

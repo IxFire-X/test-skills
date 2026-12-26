@@ -13,7 +13,7 @@ from tools.existing_tests import _PY_CLASS, _PY_TEST, _PY_IMPORT, _python_owners
 from tools.step_limits import looks_truncated
 
 
-def _old_secret_value(raw: bytes) -> bool:  # project_inventory._secret_value of 7c1bf4e3, now secret_rules.secret_value
+def _old_secret_value(raw: bytes) -> bool:  # as the package read a value at 7c1bf4e3, now secret_rules.secret_value
     value = raw.strip()
     if len(value) >= 2 and value[:1] == value[-1:] and value[:1] in (b"'", b'"'):
         value = value[1:-1].strip()
@@ -50,7 +50,7 @@ def test_a_helper_with_a_nested_call_is_still_found() -> None:
     assert _helper_ge_zero_calls("void t() { helper(foo(x), 0); }", ["helper"]) == [11]
 
 
-def _old_owner(text: str, match: re.Match[str]) -> str | None:  # existing_tests._python_owner of 7c1bf4e3
+def _old_owner(text: str, match: re.Match[str]) -> str | None:  # the owner of a Python test as it was found at 7c1bf4e3
     classes = [found for found in _PY_CLASS.finditer(text, 0, match.start()) if len(found.group(1)) < len(match.group(1))]
     if not classes:
         return None

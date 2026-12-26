@@ -512,7 +512,7 @@ def _case_count(document: dict[str, Any], shown: list[tuple[dict[str, Any], dict
     return f"{total}. Параметрических разделов — {len(groups)}: {names} (в файле для Zephyr они развёрнуты на {unfolded} {word})"
 
 
-_SETUP_TAIL = " — готовит автотест"  # the tail of a precondition line an autotest prepares (mode B; approved by the user on 25.11)
+_SETUP_TAIL = " — готовит автотест"  # the tail of a precondition line an autotest prepares (mode B)
 
 
 def _prepared(extras: dict[str, Any] | None, case: dict[str, Any]) -> set[str]:

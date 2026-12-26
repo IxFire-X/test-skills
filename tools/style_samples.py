@@ -1,4 +1,4 @@
-"""Style samples of a team (v0.9, R&D-15 step 1): up to three cases of ``.skillsrc`` ``style.samples`` (a Zephyr CSV) show the
+"""Style samples of a team: up to three cases of ``.skillsrc`` ``style.samples`` (a Zephyr CSV) show the
 generator the form of the team's cases — never their facts.
 
 ``select(cases)`` keeps the human fields of the first ``SAMPLES`` cases whose text is at most ``SAMPLE_BYTES`` (no Key, owner,
@@ -29,7 +29,7 @@ def _texts(case: Mapping[str, Any]) -> list[str]:
 
 
 def human(case: Mapping[str, Any]) -> dict[str, Any]:
-    """The human fields of a parsed Zephyr case (``zephyr_csv.parse_zephyr_csv``), nothing of its management."""
+    """The human fields of a parsed Zephyr case (``cases_import.parse_zephyr_csv``), nothing of its management."""
     return {"title": case["title"], "objective": case["objective"], "preconditions": case["preconditions"],
             "steps": [{"action": step["action"], "test_data": step["test_data"], "expected": step["expected"]} for step in case["steps"]]}
 

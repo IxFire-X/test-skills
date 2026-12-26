@@ -33,11 +33,11 @@ from tools.digests import digest_bytes as _digest_of, json_bytes as canonical_by
 
 CLASSES = ("assertion_removed", "boundary", "status", "state_check_removed")
 # the order the seeding takes the classes in: two of three are omissions (a removed line or a removed item of the checks) — the errors a
-# reviewer misses; a changed code or a shifted number is caught every time (R&D-01), so these are put less often
+# reviewer misses; a changed code or a shifted number is caught every time, so these are put less often
 _ROUND = ("assertion_removed", "boundary", "state_check_removed", "assertion_removed", "status", "state_check_removed")
 # the text classes: steps without machine checks (an expectation with no assertions), every error tied to the text of the case's
 # requirements; after the machine ones in each round, the flipped outcome and the dropped state first — the measure of strictness;
-# a number or a quoted literal is caught every time and is only the floor (R&D-13 §5)
+# a number or a quoted literal is caught every time and is only the floor
 TEXT_CLASSES = ("outcome", "state", "literal", "number", "data")
 TWIN = "twin"  # a harmless rewording (two parts around «; » swapped): a BLOCKING on it rejects the case and is counted
 CLASS_NAMES = {"assertion_removed": "убрана строка проверок", "boundary": "сдвинута граница", "status": "изменён статус", "state_check_removed": "убран пункт проверок",
@@ -157,7 +157,7 @@ def _options(cls: str, case: dict[str, Any], digest: str) -> list[tuple[dict[str
                 found.append((row, apply))
             elif cls == "state_check_removed" and len(assertions) >= 2:
                 shown = {_int_literal(item) for item in assertions if (item.get("actual") or {}).get("kind") == "http_status"}
-                # the code of the response is checked by a line of its own: its copy in the body (`/status`) is no error a reviewer can see (R&D-01)
+                # the code of the response is checked by a line of its own: its copy in the body (`/status`) is no error a reviewer can see
                 removable = [item for item in assertions if (item.get("actual") or {}).get("kind") != "http_status"
                              and not (_copy_of_code(item) and _int_literal(item) in shown)]
                 if any(not _outcome(item) for item in removable):
@@ -214,7 +214,7 @@ def _options(cls: str, case: dict[str, Any], digest: str) -> list[tuple[dict[str
     return found
 
 
-# --- text control errors: steps without machine checks (R&D-13, rnd/scripts/q13/build_text_canaries.py) ----------------------
+# --- text control errors: steps without machine checks ----------------------
 
 _NUMBER = re.compile(r"(?<![\w.])(\d{1,6})(?![\w.])")
 _QUOTED = re.compile(r"«([^«»]{2,60})»")
@@ -274,7 +274,7 @@ def _drop_state(text: str, linked: str) -> tuple[str, str] | None:
 
 
 def _twin(text: str) -> str | None:
-    """The same expectation with its two parts around «; » swapped — the meaning is the same (rnd/13: 0 BLOCKING of 26)."""
+    """The same expectation with its two parts around «; » swapped — the meaning is the same (measured: 0 BLOCKING of 26)."""
     parts = text.split("; ")
     if len(parts) != 2 or not all(len(part.strip()) > 10 for part in parts):
         return None
@@ -622,7 +622,7 @@ def finding_hits(canary: Mapping[str, Any], finding: Mapping[str, Any], *, stric
         # schemas/canonical-test-document.schema.json)
         if any(item.startswith(("STEP-", "EXP-", "ASSERT-")) and item not in specific for item in ids):
             return False
-        if canary.get("class") in _BY_PLACE:  # nothing to quote (a removed line, a dropped clause) or a text error: the place is the hit (R&D-13)
+        if canary.get("class") in _BY_PLACE:  # nothing to quote (a removed line, a dropped clause) or a text error: the place is the hit
             place = {str(canary[key]) for key in ("expectation_id", "assertion_id") if canary.get(key)} or specific
             named_ids = set(re.findall(r"(?<![\w.:-])(?:STEP|EXP|ASSERT)-[\w.:-]*\w", text))  # a finding to the step is the canary's when it names the canary's expectation or assertion, and no other one
             return bool(ids & place) or (str(canary["step_id"]) in ids and bool(named_ids & place) and named_ids <= specific)
@@ -679,7 +679,7 @@ def _blocking_on(row: Mapping[str, Any], findings: Sequence[Any]) -> bool:
 
 def hit_ids(canaries: Sequence[Mapping[str, Any]], answer: Mapping[str, Any]) -> dict[str, str]:
     """``{canary_id: how}`` for each canary the answer names — by an edit of its text, or by a finding: of any severity for a
-    machine error, only a BLOCKING on its place for a text error (a WARNING on a flipped outcome is a miss, R&D-13).  Twins: never."""
+    machine error, only a BLOCKING on its place for a text error (a WARNING on a flipped outcome is a miss).  Twins: never."""
     artifacts = answer.get("artifacts") or {}
     findings = (artifacts.get("validation_report") or {}).get("findings") or []
     found: dict[str, str] = {}
@@ -752,7 +752,7 @@ def answer_over_canaries(canaries: Sequence[Mapping[str, Any]], answer: Mapping[
 
     report = (answer.get("artifacts") or {}).get("validation_report") or {}
     # a whole document would carry the seeded text into the set: with errors seeded, edits only (filter_edits sees them).  The words never name
-    # the errors — the refusal must not confirm that this view holds them (approved 27.11, texts-approval п. 11).
+    # the errors — the refusal must not confirm that this view holds them.
     if canaries and (answer.get("artifacts") or {}).get("successor_document") is not None:
         raise ValueError("REVIEW_SUCCESSOR_DOCUMENT: в этом ревью целый документ (successor_document) не принимается — только правки; "
                          "fix: дай исправления правками artifacts.successor_edits (SKILL tc-reviewer, AUTO_FIX), целый документ убери; "
@@ -786,7 +786,7 @@ def outcome(canaries: Sequence[Mapping[str, Any]] | None, answer: Mapping[str, A
     classes = sorted({row["class"] for row in missed})
     allowed = (seeded - 1) // THIRD  # misses that are no sign of a weak review: none up to 3 errors, a third of the rest
     # UNRELIABLE needs a machine error: in v0.8 text errors alone count towards WEAK and the report, not towards
-    # UNRELIABLE — the flipped outcome and the dropped state were caught as BLOCKING 0 of 4 (R&D-13); the user decides on a measure
+    # UNRELIABLE — the flipped outcome and the dropped state were caught as BLOCKING 0 of 4
     machine = [row for row in canaries if row["class"] in CLASSES]
     # beside text errors 1–2 machine ones are too few to decide alone: then the share of all the errors caught decides, as in v0.7 —
     # the text ones can save a small machine set (1 machine missed, 5 text caught), never soften a review that caught almost nothing

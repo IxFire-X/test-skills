@@ -103,7 +103,7 @@ def level_derived_note(module: Mapping[str, Any]) -> tuple[str, str] | None:
     return f"уровень автотестов модуля {name} выведен ({value}: {why})", fix
 
 
-PARTS_AT_ONCE_MAX = 10  # the parts of the marker that go at the same time: the number is the owner's observation of 18.12.2026 (up to ten subagents run together at the working benchmark), not a measure made here
+PARTS_AT_ONCE_MAX = 10  # the parts of the marker that go at the same time: up to ten subagents were seen to run together, which is an observation and not a measure
 
 
 def _validate_parts_at_once(document: Mapping[str, Any]) -> None:

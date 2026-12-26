@@ -1,10 +1,10 @@
-"""The scope of a run of an OpenSpec change only (R&D-14): the lines for the tester and the neighbours of the change.
+"""The scope of a run of an OpenSpec change only: the lines for the tester and the neighbours of the change.
 
 A requirement of the base is a neighbour of a requirement of the change when they share rare words: stems (a Russian word cut
 to five letters, a latin identifier, a number, a quoted literal) weighted by rarity over the whole base, the share of the
 smaller text at or above ``THRESHOLD`` (``SAME_AREA`` in the area of the requirement of the change), and the text of the change
 names its subject: a stem of the name of the neighbour (the class of an input — «пустая строка», «три пробела» — is shared by
-requirements of different subjects; 15 pairs of base and change of live/ on 27.11: 25 neighbours, 4 false → 23, 0).  Code only, no model; stdlib only, no input or output: the texts come from the
+requirements of different subjects; 15 pairs of base and change of our runs: 25 neighbours, 4 false → 23, 0).  Code only, no model; stdlib only, no input or output: the texts come from the
 composition (``build_context``).  The heads of the lines are one constant: the report finds the lines by them.
 """
 from __future__ import annotations
@@ -20,7 +20,7 @@ from tools.openspec_headings import shown_heading
 SCOPE_HEADS = ("Объём OpenSpec:", "Проверьте регресс:", "Объём неполный:", "Не применено:", "Удалено изменением:")
 SCOPE, NEIGHBOURS, PARTIAL, DISPUTED, GONE = SCOPE_HEADS
 GONE_SHOWN = 10  # the names of the removed requirements in the line; the delta has them all
-# text 7 of 25.11 with the place of the MODIFIED in front: a warning of the marker is «… — …» by its schema (inline_provenance_string)
+# the line about an ADDED tied to a MODIFIED that did not apply, with the place of the MODIFIED in front: a warning of the marker is «… — …» by its schema (inline_provenance_string)
 LINKED = re.compile(r"^(?:.+?:\d+ — )?(ADDED «.+» связан с неприменённым MODIFIED «.+»: его кейсы написаны по нынешнему тексту базы\. Верно ли это\?)$")
 QUESTIONS = "## Требования изменения, которые не применились"
 THRESHOLD = 0.3
@@ -87,7 +87,7 @@ def _regression_line(change: str, areas: Sequence[str]) -> str:
 
 def lines(change: str, areas: Sequence[str], applied: Sequence[tuple[str, str, str, str]], disputed: Sequence[tuple[str, str, str, str, str, int, str]],
           pool: Sequence[tuple[str, str, str]], proposal: str, shown: int | None = None) -> list[str]:
-    """The lines of the scope (texts of 25.11): ``applied`` — ``(operation, area, name, text)`` of the requirements of the change that
+    """The lines of the scope: ``applied`` — ``(operation, area, name, text)`` of the requirements of the change that
     give cases; ``disputed`` — ``(operation, area, name, text, path, line, cause)`` of those that did not apply; ``pool`` — the
     requirements of the base the change does not touch; ``shown`` cuts the list of the neighbours (None: all of them)."""
     weights = Weights([body for _area, _name, body in pool] + [row[3] for row in applied])
@@ -127,7 +127,7 @@ def gone_line(removed: Sequence[tuple[str, str, int]]) -> str:
 
 
 def summary_tail(said: str, warnings: Iterable[object]) -> str:
-    """``human_summary`` of a run with the tail of 25.11 when requirements of the change only did not apply (the marker ``warnings``)."""
+    """``human_summary`` of a run with a tail when requirements of the change only did not apply (the marker ``warnings``)."""
     left = sum(str(line).startswith(DISPUTED) for line in warnings)
     return f"{said.removesuffix('.')}; объём неполный: {left} требований изменения не взято." if left else said
 
@@ -136,7 +136,7 @@ _DISPUTED_LINE = re.compile(r"^Не применено: (ADDED|MODIFIED) «(.+)�
 
 
 def question(line: str) -> str | None:
-    """The question to the analyst (text 6 of 25.11) of a line «Не применено: …»; the line of text 7 as it is; None for any other line."""
+    """The question to the analyst of a line «Не применено: …»; the line of ``LINKED`` as it is; None for any other line."""
     if (linked := LINKED.fullmatch(line)) is not None:
         return f"- {linked.group(1)}"
     match = _DISPUTED_LINE.fullmatch(line)

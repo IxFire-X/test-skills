@@ -552,7 +552,7 @@ def openspec_unnamed_areas(docs: list[str], paths: list[str]) -> list[str]:
 def openspec_change_only(docs: list[str], paths: list[str], cases: bool = False) -> list[str]:
     """The baseline ``spec.md`` (of ``paths``) of a run of the change only: the areas of the deltas of the selected change that
     ``docs`` names, whose spec.md ``docs`` does not name — the base of the composition and context, no requirements of the run.
-    Only where code writes the requirements (``docs`` OpenSpec alone, no ``--cases``; decision of 26.11); empty — the run is as before."""
+    Only where code writes the requirements (``docs`` OpenSpec alone, no ``--cases``); empty — the run is as before."""
     if cases or not docs or not all(doc.startswith("openspec/") for doc in docs):
         return []
     selected = openspec_selected_changes(docs)
@@ -782,7 +782,7 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
         baseline[new_key] = row
         changed[new_key] = ("RENAMED", row["text"])
     seen: set[tuple[str, str]] = set()
-    disputed: list[tuple[str, str, str, str, str, int, str]] = []  # change only: what did not apply, and why (decision of 25.11)
+    disputed: list[tuple[str, str, str, str, str, int, str]] = []  # change only: what did not apply, and why
     for operation, key, row in operations:
         where = f"{row['path']}:{row['line']} — {shown_heading(key[1])}"
         have = baseline.get(key)

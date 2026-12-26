@@ -116,7 +116,7 @@ def _owners(token: str, requirements: Sequence[Mapping[str, Any]]) -> list[str]:
 
 
 # The words that mark an unclear place in the text of a requirement (the marker's text is the document's, line by line).
-# FOUND_MARKS — met in our own documents (live/**/docs, openspec specs, counted 17.11); COMMON_MARKS — usual words never met there,
+# FOUND_MARKS — met in our own documents; COMMON_MARKS — usual words never met there,
 # proven by a test document and by a run at work.  A bare «не задан» is no mark: it is an ordinary checkable statement.
 FOUND_MARKS = (r"неподтвержд[её]нн(?:ое|ые)\s+услови(?:е|я)",r"(?:документаци|контракт|руководств|спецификаци)\w{0,40}\s+не\s+(?:задаёт|задает|описывает|говорит|определяет|называет)",
                r"\b(?:TBD|TBC|(?-i:TODO))\b(?!-\d)")
@@ -473,7 +473,7 @@ def unclear_rows(run_root: Path, attempt_id: str, state: Mapping[str, Any] | Non
 
 
 def document_texts(root: Path, attempt_id: str, state: Mapping[str, Any] | None) -> dict[str, str]:
-    """The documents ``--docs`` names as the receipts of the run hold them (``pilot_state.document_texts``); none where they cannot be read: the text of the requirement stands alone."""
+    """The documents ``--docs`` names as the receipts of the run hold them (``model_records.document_texts``); none where they cannot be read: the text of the requirement stands alone."""
     from tools import model_records, run_journal
 
     try:

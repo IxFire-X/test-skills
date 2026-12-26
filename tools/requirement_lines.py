@@ -26,7 +26,7 @@ _ITEM = re.compile(r"^\s*(?:[-*+]\s|\d{1,3}[.)]\s|\|)")  # a new item of a list 
 _FENCE = ("```", "~~~")
 _SCENARIO = "#### Scenario:"  # a mark of a scenario of OpenSpec: the requirement itself is cited by another one
 _UNREAD = (KeyError, OSError, RuntimeError, StopIteration, TypeError, ValueError)
-CHANGED_LINE = "Документ {path} изменён после начала прогона или не читается: номера требований и пометки о неясном в его строках не сверены."  # approved by the user on 05.12
+CHANGED_LINE = "Документ {path} изменён после начала прогона или не читается: номера требований и пометки о неясном в его строках не сверены."
 
 
 def _selected(root: Path, project: Path, named: Collection[str], attempt_id: str, state: Mapping[str, Any], live: bool = False) -> dict[str, Mapping[str, Any]]:

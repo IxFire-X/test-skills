@@ -1,7 +1,7 @@
 """v0.10, С15: one decision about what a repeat takes from an earlier run.
 
 ``scan`` (the suggestion), ``next`` (the plan of a repeat) and ``prepare --reuse-from`` read the same conditions and say a reason in the same words: a reason is a code
-of ``carry.REASONS`` and a text of that table, the fingerprints and the names of the inputs stand apart in ``details``.  What the code decides piece by piece stays
+of ``carry_records.REASONS`` and a text of that table, the fingerprints and the names of the inputs stand apart in ``details``.  What the code decides piece by piece stays
 in ``test_carry.py``, ``test_marker_reuse.py`` and ``test_reuse_cases.py``.
 """
 from __future__ import annotations

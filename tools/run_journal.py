@@ -1,10 +1,9 @@
-"""The journal of a run (v0.8, the cut of the core): the events and their transitions, the state derived from them and its cache within
+"""The journal of a run: the events and their transitions, the state derived from them and its cache within
 a command, the append of an event, the run and its attempts, the module, the frozen inputs and the baseline; the check of the receipt
 ``phase1-artifact``, the terminal transition and the closure artifact it reads.  Right above the files of a run (``run_store``) and
 below every other module of the journal: it imports none of them.
 
-Either delivery carries this module.  The bodies are the ones of ``pilot_state`` before the cut as they were (``handoff/v08/moves/r5.tsv``);
-``pilot_state`` takes from here what its code reads and still serves every name to its callers (the facade of the cut).
+Either delivery carries this module.
 """
 from __future__ import annotations
 
@@ -22,7 +21,7 @@ from tools.clock import parse_z, utc_now_z
 from tools.confined_output import OutputConfinementError, atomic_write_confined_bytes_at_root, create_confined_directory_exclusive, ensure_project_child_directory, read_confined_bytes, remove_confined_bytes_if_equal
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.project_inventory import read_inventory_receipt
-from tools.run_store import (  # the files of a run, right below (П1 of the cut of v0.8)
+from tools.run_store import (  # the files of a run, right below
     CLOSURE_CACHE as _CLOSURE_CACHE,
     DIGEST as _DIGEST, RUN_FORMAT,
     InputRefusal as _InputRefusal,
@@ -1199,7 +1198,7 @@ def _validate_terminal_transition(
     )
 
 
-# public names of the same objects: what ``pilot_state`` reads and serves (П1 of the cut of v0.8)
+# public names of the same objects: what the modules above read
 CLOSURE_KINDS = _CLOSURE_KINDS
 MODEL_STAGE_INSTANCE = _MODEL_STAGE_INSTANCE
 REWORK_REVIEW_STAGE = _REWORK_REVIEW_STAGE

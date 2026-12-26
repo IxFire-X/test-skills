@@ -7,7 +7,7 @@ from typing import Any, Callable, Sequence
 
 from tools import execution_gate
 from tools.confined_output import OutputConfinementError, atomic_write_confined_bytes_at_root, create_confined_bytes_exclusive, create_confined_directory_exclusive, ensure_project_child_directory, read_confined_bytes, remove_confined_bytes_if_equal
-from tools.run_store import (  # the files of a run, below the journal (П1 of the cut of v0.8): what the code here reads and serves
+from tools.run_store import (  # the files of a run, below the journal: what the code here reads and serves
     CLOSURE_CACHE as _CLOSURE_CACHE,
     DIGEST as _DIGEST,
     InputRefusal as _InputRefusal,
@@ -39,7 +39,7 @@ from tools.run_store import (  # the files of a run, below the journal (П1 of t
     validate_result_record as _validate_result_record,
     validate_schema as _validate_schema,
 )
-from tools.run_journal import (  # the journal of events, right above the files of a run (П1 of the cut of v0.8): what the code here reads and serves
+from tools.run_journal import (  # the journal of events, right above the files of a run: what the code here reads and serves
     CANDIDATE_STAGES,
     CLOSURE_KINDS as _CLOSURE_KINDS,
     MODEL_STAGE_INSTANCE as _MODEL_STAGE_INSTANCE,
@@ -67,7 +67,7 @@ from tools.run_journal import (  # the journal of events, right above the files 
     refuse_left,
     validate_execution_event_branch as _validate_execution_event_branch,
 )
-from tools.run_receipts import (  # the receipts of an attempt (П1 of the cut of v0.8): what the code here reads and serves
+from tools.run_receipts import (  # the receipts of an attempt: what the code here reads and serves
     PRIOR_KIND as _PRIOR_KIND,
     ReceiptFileUnbound,
     SKELETON_KIND as _SKELETON_KIND,
@@ -83,7 +83,7 @@ from tools.run_receipts import (  # the receipts of an attempt (П1 of the cut o
     read_resume_validation_if_present,
     receipt_target as _receipt_target,
 )
-from tools.review_ledger import (  # the ledger of the reviewer (П1 of the cut of v0.8): what the code here reads and serves
+from tools.review_ledger import (  # the ledger of the reviewer: what the code here reads and serves
     LEFT_MARK,
     disposition_policy_at as _disposition_policy_at,
     read_reviewer_session_ledger,
@@ -105,7 +105,7 @@ validate_execution_event_branch = _validate_execution_event_branch
 canonical_digest = _digest
 
 
-# what ``tools.execution_journal`` (mode B) takes from here — public names of the same objects (П1 of the cut of v0.8)
+# public names of the same objects, for the tests: the modules of ``tools/`` take them from their owners
 DIGEST = _DIGEST
 PACK_ROOT = _PACK_ROOT
 SCHEMA_ROOT = _SCHEMA_ROOT
@@ -123,8 +123,7 @@ sealed = _sealed
 self_review_accepted_at = _self_review_accepted_at
 validate_schema = _validate_schema
 
-# what the modules of the journal above this one (the records and the inputs of a step of the model, the step, the effective canonical
-# set, the closure) take from here — public names of the same objects (П1 of the cut of v0.8)
+# public names of the same objects, for the tests
 CLOSURE_CACHE = _CLOSURE_CACHE
 CLOSURE_KINDS = _CLOSURE_KINDS
 MODEL_STAGE_INSTANCE = _MODEL_STAGE_INSTANCE
@@ -141,8 +140,7 @@ safe_model_label = _safe_model_label
 validate_result_record = _validate_result_record
 
 
-# The facade of the journal for the cut of v0.8 (handoff: design-core-split.md §2.2 П2; tests: orch-tools/tests/test_facade.py):
-# a name moved out is read from the module that took it, and a patch of a name reaches every module of the journal binding it.
+# The facade of the journal, for the tests and ``contract_check``: a name another module holds is read from the module that took it, and a patch of a name reaches every module of the journal binding it.
 _MISSING = object()
 
 

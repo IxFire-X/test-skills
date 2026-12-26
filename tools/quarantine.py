@@ -119,7 +119,7 @@ def failure_note(message: str) -> tuple[str, str]:
     return (match.group(0) if match else "FAIL"), _safe_words(first)[:NOTE_LIMIT].rstrip()
 
 
-# --- the causes of the failures (handoff/v08/failure-groups-design.md) --------------------------------------------------------------
+# --- the causes of the failures --------------------------------------------------------------
 
 # rule 2: the code of the answer, the expected and the actual one — JUnit and AssertJ («expected: <201> but was: <403>», ``_201_`` of a
 # note), MockMvc («Status expected:<201> but was:<403>»), RestAssured («Expected status code <201> but was <403>»); pytest writes the
@@ -316,7 +316,7 @@ def setup_lines(document: Mapping[str, Any] | None) -> dict[str, str]:
         return {}
 
 
-# the cause of a setup that did not succeed (approved by the user on 25.11): the checks of these cases never ran
+# the cause of a setup that did not succeed: the checks of these cases never ran
 SETUP_CAUSE = "Подготовка не удалась: {setup_id} «{line}» — {count} автотест(ов); проверки этих кейсов не выполнялись — сначала почините подготовку (адрес, данные, доступ)"
 
 

@@ -1,8 +1,7 @@
 """The accepted set of an attempt as the journal holds it, read only: the effective canonical document (``read_effective_canonical``) and what the closed session of
 the reviewer proves (``terminal_reviewer_evidence``: it reads the answer of the reviewer, which the journal does not know).
 
-Not here: the publication of the set, the check of its receipt and the words of why there is none — ``effective_canonical``, above this module.
-``pilot_state`` serves these names to its callers (the facade of the cut)."""
+Not here: the publication of the set, the check of its receipt and the words of why there is none — ``effective_canonical``, above this module."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -111,7 +110,6 @@ def read_effective_canonical_if_present(
     return read_effective_canonical(root, attempt_id)
 
 
-# public names of the same objects: what the modules above and ``pilot_state``'s callers take from here (П1 of the cut
-# of v0.8)
+# public names of the same objects: what the modules above take from here
 read_effective_canonical_with_state = _read_effective_canonical_with_state
 terminal_reviewer_evidence_with_state = _terminal_reviewer_evidence_with_state

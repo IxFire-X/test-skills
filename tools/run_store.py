@@ -1,9 +1,8 @@
-"""The files of a run (v0.8, the cut of the core): canonical bytes, the seal and its check, the strict parse, the schemas, the root of
+"""The files of a run: canonical bytes, the seal and its check, the strict parse, the schemas, the root of
 a run and its lock, the publication and the reading of a sealed file, the authorization and the labels, the move of a project, the
 terminal result of an attempt and its exit code.  The lowest module of the journal: it imports none of them.
 
-Either delivery carries this module.  The bodies are the ones of ``pilot_state`` before the cut as they were (``handoff/v08/moves/r4.tsv``);
-``pilot_state`` takes from here what its code reads and still serves every name to its callers (the facade of the cut).
+Either delivery carries this module.
 """
 from __future__ import annotations
 
@@ -803,7 +802,7 @@ def run_output_directory(path: str | Path, run_root: object) -> Path:
     return directory
 
 
-# public names of the same objects: what ``pilot_state`` reads and serves (П1 of the cut of v0.8)
+# public names of the same objects: what the modules above read
 CLOSURE_CACHE = _CLOSURE_CACHE
 DIGEST = _DIGEST
 InputRefusal = _InputRefusal

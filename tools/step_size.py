@@ -504,7 +504,7 @@ def stage_inputs(run_root: Path, stage: str, *, attempt_id: str | None = None, w
                 contexts.append(digest)
         elif (stage.startswith("context-marker:batch-") and digest == journal.requirements_answer and len(paths := journal.files.get(digest, [])) == 1
               and (view := _requirements_view(project, root, digest, paths[0], write_views)) is not None):
-            files.append(view)  # a part reads the view of the requirements answer, not the answer (R&D-12, variant A)
+            files.append(view)  # a part reads the view of the requirements answer, not the answer
         elif len(paths := [path for path in journal.files.get(digest, []) if path.is_file()]) == 1:
             files.append({"digest": digest, "path": str(paths[0]), "bytes": paths[0].stat().st_size})
         elif paths:
@@ -685,7 +685,7 @@ def code_map_path(root: Path, receipt_digest: str) -> Path:
 
 
 def code_map_bytes(project: Path, root: Path, attempt_id: str, receipt_digest: str) -> bytes:
-    """The map a marker step reads instead of the files of a context receipt whole (v0.8, hybrid C, rnd/20 §8–§10): every file of the receipt
+    """The map a marker step reads instead of the files of a context receipt whole: every file of the receipt
     by its path, the declarations of the code (``code_skeleton``), any other file as its path and size."""
     from tools.code_skeleton import view_bytes
     from tools.model_records import read_context_selection
@@ -1106,7 +1106,7 @@ _NAMED = re.compile(r"SREQ-[A-Za-z0-9_.:-]*[A-Za-z0-9]")  # a requirement a line
 
 
 def own_bytes(run_root: Path, stage: str, found: Mapping[str, Any], total: int, state: Any = None) -> dict[str, int]:
-    """The shadow count of a generator batch (R&D-35, variant 0): ``{own_bytes}`` — the bytes of its input had it read the requirements of the other
+    """The shadow count of a generator batch: ``{own_bytes}`` — the bytes of its input had it read the requirements of the other
     batches by a line each (number, order, 80 characters of the title), none of their documents and no line of «код» that names only them.  A count: the input is not
     changed.  ``found`` — ``stage_inputs`` of the step, ``total`` — its measured bytes, ``state`` — the journal the caller holds.  ``{}`` for any other step, and where it cannot be counted."""
     if not stage.startswith("tc-generator:BATCH-"):
@@ -1142,7 +1142,7 @@ def own_bytes(run_root: Path, stage: str, found: Mapping[str, Any], total: int, 
 
 
 def own_bytes_line(rows: Sequence[Mapping[str, Any]]) -> list[str]:
-    """The line of report.md under the table of the input sizes (the user's words, 05.12): what the generator batches read of the requirements of the
+    """The line of report.md under the table of the input sizes: what the generator batches read of the requirements of the
     other batches, each batch by its last count; none without a counted batch."""
     counted = {row["step"]: row for row in rows if row.get("own_bytes") is not None and row.get("bytes")}
     total = sum(row["bytes"] for row in counted.values())
@@ -1225,7 +1225,7 @@ def _events(state: Mapping[str, Any], attempt_id: str, stage: str, kind: str) ->
 
 
 def _answered(state: Mapping[str, Any], attempt_id: str, stage: str) -> bool:
-    """The stage has its whole answer (``pilot_state.whole_answers``)."""
+    """The stage has its whole answer (``run_journal.whole_answers``)."""
     return any(event["stage_instance_id"] == stage for event in run_journal.whole_answers(state["events"], attempt_id))
 
 

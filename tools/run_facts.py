@@ -627,7 +627,7 @@ _WARNED_KINDS = ("effective-canonical", "execution-receipt", "disposition-receip
 def receipts_warning(project: Path, root: Path, attempt_id: str | None, state: Mapping[str, Any] | None = None) -> str | None:
     """``RUN_OF_OTHER_VERSION`` or ``RECEIPTS_UNREADABLE``: a receipt of the attempt (``_WARNED_KINDS``) is on the disk and its strict
     read refuses it, or the requirements answer the code wrote does not read, so status and report leave out what it holds — the outcome of the review, the findings, the numbers of the run
-    (handoff/v08/golden-mode-b-gap.md: 13 of 17 runs of cases only of the campaign do not read their accepted set).
+    (13 of 17 of our earlier runs of cases only do not read their accepted set).
     «Another version» only when the run recorded the fingerprint of its package (``skill_pack_digest`` of the marker's request) and it is
     not this package's; the same fingerprint, or none, says that the receipts are not read and not why (a changed or a broken file).
     A receipt the journal bound that no file carries any more is told the same way.

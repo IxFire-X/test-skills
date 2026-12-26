@@ -146,7 +146,7 @@ def analyst_questions(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]
     loose: list[str] = []
     pairs: list[Mapping[str, Any]] = []  # the disagreements of the code and the document in the form of a pair (marker_notes)
     asked = {row["warning"] for row in unclear if "warning" in row}  # the questions of the marker have their own section
-    changed: list[str] = []  # a run of the change only: what did not apply, and an ADDED beside it (texts of 25.11)
+    changed: list[str] = []  # a run of the change only: what did not apply, and an ADDED beside it
     from tools.case_projections import escape_inline  # the words of the document and of the marking go into the file as plain text
 
     def said_of(value: Any) -> str:  # a word of the document or of the marking as it stands in the file: one visible line, under the rule of the secrets, no markup
@@ -514,7 +514,7 @@ def test_level(project: Path, root: Path, attempt: Mapping[str, Any] | None) -> 
     """The level of the autotests of the attempt's module (``in-process`` or ``stand``) and where it comes from — ``declared`` by
     ``test.level`` of ``.skillsrc``, ``derived`` by the old rule.  The source is the journal, not a file of the run folder: the module is
     ``attempt.module`` and the live ``.skillsrc`` counts only while its bytes are those of the attempt's journal-bound baseline
-    (``pilot_state.frozen_skillsrc_matches``, the path ``step_size.run_limits`` takes); otherwise ``unconfirmed``, the value not said.
+    (``run_journal.frozen_skillsrc_matches``, the path ``step_limits.run_limits`` takes); otherwise ``unconfirmed``, the value not said.
     None when the delivery has no execution, the run no attempt, or the module no test block."""
     from tools import run_journal
 
@@ -821,7 +821,7 @@ def refusals(root: Path, events: Sequence[Mapping[str, Any]] | None = None) -> d
     ``<run>/refusals.jsonl`` got (``{at, command, code, stage, batch[, codes]}``, written by ``tools.api``).  The line gives the detail (command,
     code, stage, batch, the codes of the rows) of the event it is bound to; an event whose line is gone or changed is counted all the same and its
     detail is ``details_lost``; a line no event confirms is not counted and is named in ``mismatch`` (the agent can edit the file, not the journal).
-    ``row_codes`` (R&D-29): per code of a diagnostic row, the refusal lines that carry it (a line names a code once), not the rows.  ``None`` when the run has no event, no file and no step measurements of v0.2 (no way to tell a clean run from one before v0.2)."""
+    ``row_codes``: per code of a diagnostic row, the refusal lines that carry it (a line names a code once), not the rows.  ``None`` when the run has no event, no file and no step measurements of v0.2 (no way to tell a clean run from one before v0.2)."""
     import hashlib
 
     if events is None:
@@ -869,7 +869,7 @@ def refusals(root: Path, events: Sequence[Mapping[str, Any]] | None = None) -> d
             if value is not None:
                 counts[value] = counts.get(value, 0) + 1
         summary[name] = dict(sorted(counts.items()))
-    if found := [value for row in rows if isinstance(row.get("codes"), list) for value in row["codes"] if _identifier(value)]:  # R&D-29: the codes of the rows a bag code hides
+    if found := [value for row in rows if isinstance(row.get("codes"), list) for value in row["codes"] if _identifier(value)]:  # the codes of the rows a bag code hides
         summary["row_codes"], summary["rows_total"] = {value: found.count(value) for value in sorted(set(found))}, sum(row["rows"] for row in rows if isinstance(row.get("rows"), int))  # lines per code, the diagnostics in all; none: no key
     pairs: dict[tuple[str, str], int] = {}
     for row in rows:
@@ -920,7 +920,7 @@ def budget_warnings(calls: Iterable[Mapping[str, Any]], sizes: Iterable[Mapping[
     return [OVER_BUDGET] if over else []
 
 
-# a receipt on the disk that does not read (run_facts.receipts_warning); the words approved by the user on 26.11
+# a receipt on the disk that does not read (run_facts.receipts_warning)
 RECEIPT_WARNINGS = {"RUN_OF_OTHER_VERSION": "прогон сделан другой версией, квитанции не прочитаны — часть итогов в отчёте может быть пустой",
                     "RECEIPTS_UNREADABLE": "квитанции прогона не прочитаны — часть итогов в отчёте может быть пустой"}
 _WARNING_TEXT = {**RECEIPT_WARNINGS, "CODEWORD_LOST": "запрос генератора повторяли (prepare): слово первого запроса показывают один раз — если вывод потерян, генератор шёл без слова, и «слово не названо» у ревьюера ничего не доказывает",
@@ -1395,7 +1395,7 @@ def _numbers_said(said: Mapping[str, Any] | None, accepted: int) -> str:
 
 def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], kept: Sequence[Any] = (), page: bool = False) -> list[str]:
     """The bullets of «Файлы для работы» about the file for Zephyr: the set to import — the file by the template where the template is set, the file of the export where it is not
-    (``zephyr_template_export.files_to_load``, the one decision) — and, where the fields of the file of the export are empty, or the file by the template is not built, what to do.  A repeat names the
+    (``zephyr_template.files_to_load``, the one decision) — and, where the fields of the file of the export are empty, or the file by the template is not built, what to do.  A repeat names the
     set of this run and sends to «Что делать в Zephyr» for what of it to load; on the *page*, which has no such part, the line says it.  Nothing where the report has no ``zephyr_file`` and the set is whole: there is no block then."""
     from tools.case_projections import escape_inline  # the path of the template goes into the report as plain text
 
@@ -2482,7 +2482,7 @@ def _code_span(text: str) -> str:
 
 
 def _contract_lines(table: Mapping[str, Any]) -> list[str]:
-    """«По контракту»: the texts approved by the user on 26.11 (v09/coverage-contract-plan.md §2); the rows without a test, then those the
+    """«По контракту»: the rows without a test, then those the
     tests disagree with, then by name, at most ``CONTRACT_ROWS``."""
     from tools.case_projections import escape_inline
 
@@ -2503,7 +2503,7 @@ def _contract_lines(table: Mapping[str, Any]) -> list[str]:
 
 
 def _coverage_lines(report: Mapping[str, Any]) -> list[str]:
-    """«Покрытие существующими тестами»: the texts approved by the user on 26.11 (v09/coverage-map-plan.md §2, v09/coverage-contract-plan.md §2)."""
+    """«Покрытие существующими тестами»: the lines of the part."""
     from tools.case_projections import escape_inline
 
     found = report.get("existing_coverage")
@@ -2519,7 +2519,7 @@ def _coverage_lines(report: Mapping[str, Any]) -> list[str]:
                     f"{_some(row['requirements'], 5) or '—'} |" for row in found["rows"]), ""]
     for table in found.get("contracts") or []:
         lines += _contract_lines(table)
-    for unread in found.get("unreadable_contracts") or []:  # the line approved by the user on 26.11 (v09/coverage-contract-plan.md §8)
+    for unread in found.get("unreadable_contracts") or []:
         lines += [f"### По контракту {_code_span(unread['path'])}", "", f"контракт не прочитан: {unread['reason']} — таблицы по нему нет", ""]
     return lines
 
@@ -2538,7 +2538,7 @@ def _warning_line(code: str, report: Mapping[str, Any]) -> str:
     return f"- {code}: {_WARNING_TEXT[code]}" if code in _WARNING_TEXT else f"- {code}"  # a code that carries its words is the line as it is
 
 
-def _carried_line(row: Mapping[str, Any]) -> str:  # the text the user approved
+def _carried_line(row: Mapping[str, Any]) -> str:
     return (f"- Перенесено без переписывания: {row['carried']} из {row['cases']} кейсов — их требования и строки документов, по которым написаны проверки, не изменились "
             f"(прогон {row['run_id'][:8]}, генератор — {row['models']}). Написано заново: {row['cases'] - row['carried']}. Ревью — всего набора.")
 
@@ -2593,7 +2593,7 @@ ZEPHYR_HEAD = "## Что делать в Zephyr"
 
 
 def _zephyr_lines(carried: Mapping[str, Any], found: Mapping[str, Any] | None = None) -> list[str]:
-    """What to do in Zephyr after a repeat, first of all (the texts of the plan of 17.12): the package does not know whether the earlier set is loaded, so it says what to load either
+    """What to do in Zephyr after a repeat, first of all: the package does not know whether the earlier set is loaded, so it says what to load either
     way; the earlier set and this one lie under one name (the same document, the same revision), so the earlier one is named by its run and the day it ended, this one as the set of this
     run.  The cases of the earlier set are named by their number in its document of cases — to archive where their requirements are gone, to check where new ones stand in their
     place, where they checked a removed requirement too, or where they are not in the new set; nothing is deleted for the person, and no id of the package is in the text.  A line says
@@ -2656,7 +2656,7 @@ def _anew_line(carried: Mapping[str, Any], names: Mapping[str, str] | None = Non
 
 def _repeat_lines(report: Mapping[str, Any]) -> list[str]:
     """What a repeat took and what it wrote anew — from the records of this run, the earlier run read only for the numbers of its cases.  A carry by groups: the part «Подробнее о повторе» —
-    the approved line, what was written anew and the requirements that changed or are gone, what the reviewer was told; a marker or a whole run taken: where from and what.  A run that takes nothing: none."""
+    the line of what was taken, what was written anew and the requirements that changed or are gone, what the reviewer was told; a marker or a whole run taken: where from and what.  A run that takes nothing: none."""
     carried = report.get("carried_cases")
     if (added := report.get("complement")) and "added" in added:
         names = _page_names(report)
@@ -3044,7 +3044,7 @@ def _verdict_line(summary: Mapping[str, Any]) -> str:
 
 def write_report(project: Path, run_id: str) -> list[str]:
     """Build and write the report inside one closure_cache: each journal and receipt is checked once, not per read.  A closed run is read as
-    it was recorded (``pilot_state.as_recorded``): a file of the project edited since is no part of its report, every file of the run still is checked.
+    it was recorded (``model_records.as_recorded``): a file of the project edited since is no part of its report, every file of the run still is checked.
     An open run that fails over a changed file of its context is refused as CONTEXT_DRIFTED, as ``prepare`` and ``submit`` refuse it."""
     return _reading(project, run_id, _write_report)
 

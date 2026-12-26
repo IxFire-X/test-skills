@@ -1,4 +1,4 @@
-"""v0.6 fix3: the limits of a run are the ones frozen at ``scan`` (``step_size.run_limits``) wherever a step is measured or a session is opened;
+"""v0.6 fix3: the limits of a run are the ones frozen at ``scan`` (``step_limits.run_limits``) wherever a step is measured or a session is opened;
 ``status`` and ``finish`` do not hide the cause and do not advise what cannot be done.  Each test drives the commands of the delivery, as the agent does."""
 from __future__ import annotations
 

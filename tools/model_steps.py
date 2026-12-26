@@ -1,9 +1,7 @@
-"""A step of the model (v0.8, the cut of the core): the request (``publish_model_request``), the answer (``publish_model_stage_artifact``),
+"""A step of the model: the request (``publish_model_request``), the answer (``publish_model_stage_artifact``),
 the selection of the context, the code step of the OpenSpec marker, a run left before the review.
 
-Either delivery carries this module.  The bodies are the ones of ``pilot_state`` before the cut as they were (``handoff/v08/moves/v1b.tsv``);
-what they read of the journal and of ``model_inputs`` they take by public names, and ``pilot_state`` still serves their names to its
-callers (the facade of the cut).
+Either delivery carries this module.
 """
 from __future__ import annotations
 
@@ -21,8 +19,8 @@ from tools.command_text import abort_command, printed
 from tools.fixes import ABORT_LEAD, CODE_ANSWER_FIX, RETRY_SPENT, REVIEW_CHAIN, delete_field_fix, human_for, refused_answer, reviewer_stage, spent_abandon
 from tools.names import PROFILE_CASES_ONLY, new_session
 from tools.schema_validation import StrictJsonError, loads_json_strict
-from tools.review_ledger import self_review_accepted_at as _self_review_accepted_at  # the names of the journal these bodies read (П1 of the cut of v0.8)
-from tools.run_journal import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
+from tools.review_ledger import self_review_accepted_at as _self_review_accepted_at  # the names of the journal these bodies read
+from tools.run_journal import (  # the names of the journal these bodies read
     CANDIDATE_STAGES,
     MODEL_STAGE_INSTANCE as _MODEL_STAGE_INSTANCE,
     REWORK_REVIEW_STAGE as _REWORK_REVIEW_STAGE,
@@ -34,7 +32,7 @@ from tools.run_journal import (  # the names of the journal these bodies read (�
     frozen_baseline,
     refuse_left,
 )
-from tools.run_store import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
+from tools.run_store import (  # the names of the journal these bodies read
     DIGEST as _DIGEST,
     canonical_bytes as _canonical_bytes,
     parse_json_bytes as _parse_json_bytes,
@@ -44,7 +42,7 @@ from tools.run_store import (  # the names of the journal these bodies read (П1
     sealed as _sealed,
     validate_schema as _validate_schema,
 )
-from tools.model_records import (  # the names of the records of a step these bodies read (П1 of the cut of v0.8)
+from tools.model_records import (  # the names of the records of a step these bodies read
     MODEL_STAGE_REGISTRY as _MODEL_STAGE_REGISTRY,
     ModelReuseMismatch,
     ModelStageArtifactInvalid,

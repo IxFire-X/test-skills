@@ -262,7 +262,7 @@ def test_control_password_rules_on_a_100kb_ordinary_config_are_linear() -> None:
 # ----------------------------------------------------------------------------------------------------------------------------------------------------
 
 def test_canonical_runner_output_of_64kb_without_a_newline_is_not_quadratic() -> None:
-    """pilot_state._canonical_runner_output runs ``re.search(r"[A-Za-z][A-Za-z0-9+.-]*://[^/\\s:@]+:[^/\\s@]+@", line)`` on every line of the runner output
+    """execution_journal._canonical_runner_output runs ``re.search(r"[A-Za-z][A-Za-z0-9+.-]*://[^/\\s:@]+:[^/\\s@]+@", line)`` on every line of the runner output
     (stdout + stderr, at most 2 x 32 KB are kept).  Without the atomic group of secret_rules ``url-credentials-v1`` a line of 64 KB of letters or hex digits
     re-reads the run from each letter: about 3.5 s for the biggest text it can get (100 KB: 8 s).  Bounded by the output cap, so a slowdown, not a hang."""
     _time("""
@@ -282,7 +282,7 @@ def test_init_skillsrc_sanitize_of_a_100kb_value_is_not_quadratic() -> None:
 
 
 def test_xml_comment_strip_of_pom_with_100kb_of_unclosed_comments_is_not_quadratic() -> None:
-    """execution_adapters._XML_COMMENTS = ``<!--.*?-->`` (DOTALL) is applied to every pom.xml: each ``<!--`` of a file with no ``-->`` scans to the end."""
+    """The pattern ``<!--.*?-->`` (DOTALL) was applied to every pom.xml: each ``<!--`` of a file with no ``-->`` scans to the end."""
     _time("""
         from tools.execution_adapters import _strip_xml_comments
         TEXT = "<!--" * 25_000
@@ -291,7 +291,7 @@ def test_xml_comment_strip_of_pom_with_100kb_of_unclosed_comments_is_not_quadrat
 
 
 def test_gradle_comment_strip_of_build_file_with_100kb_of_unclosed_block_comments_is_not_quadratic() -> None:
-    """execution_adapters._GRADLE_COMMENTS = ``/\\*.*?\\*/`` (DOTALL), applied to build.gradle / settings.gradle(.kts): each ``/*`` with no ``*/`` after it scans
+    """The pattern ``/\\*.*?\\*/`` (DOTALL), once applied to build.gradle / settings.gradle(.kts): each ``/*`` with no ``*/`` after it scans
     to the end of the file (20 KB = 0.8 s, 100 KB = 21 s)."""
     _time("""
         from tools.execution_adapters import _strip_gradle_comments

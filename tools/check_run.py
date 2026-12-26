@@ -202,7 +202,7 @@ def _inputs(project: Path, root: Path) -> tuple[list[dict[str, Any]], list[str]]
 def size(project: Path, root: Path, files: list[Path], step: str = STEP,
          advice: str = "проверять по частям — документ по разделам (--docs путь#раздел) или выгрузка с меньшим числом кейсов") -> tuple[dict[str, Any], bool]:
     """The input of the check against the budget of a step and the window of the model, measured and recorded as the other model steps are
-    (``step_size.measure``, ``step-sizes.jsonl``): over either, a warning before the model works — never a stop.  ``(the budget of the answer, over the window)``."""
+    (``build_context.measure``, ``step-sizes.jsonl``): over either, a warning before the model works — never a stop.  ``(the budget of the answer, over the window)``."""
     state = derive_state(root)
     limits, _note = step_size.run_limits(project, root, state, str(state["attempts"][-1]["attempt_id"]))  # the limits the run froze
     report = step_size.measure(project, files, budget=step_size.step_budget(project, limits), limits=limits)

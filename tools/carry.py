@@ -841,7 +841,7 @@ def _check_carried_cases(project: Path, root: Path, attempt: Mapping[str, Any], 
         raise ValueError(f"invalid {kind} receipt")
 
 
-# a kind -> its check (``pilot_state._validate_factual_receipt`` takes it from here)
+# a kind -> its check (``run_receipts`` takes it from here)
 RECEIPT_CHECKS = {BLOCKS_KIND: _check_requirement_blocks, CARRIED_KIND: _check_carried_cases}
 
 

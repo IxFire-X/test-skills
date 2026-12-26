@@ -29,7 +29,7 @@ _DELETE_FIELD = "удали поле {name} из ответа — код пос�
 REVIEW_CHAIN = ("ревью — `tools.api prepare --run-root <run> --stage tc-reviewer:canonical --fresh-context yes|no [--invocation-id <метка сессии ревьюера>]` → вызов ревьюера по пакету, его ответ — в `incoming/tc-reviewer-canonical.json` прогона → `tools.api submit --run-root <run> --stage tc-reviewer:canonical`")
 
 FIXES: dict[str, str] = {
-    # --- the review layer (moved from orchestrate_test_case_revision._FIXES) ---
+    # --- the review layer ---
     "REVIEW_CONTEXT_LIMIT": "прочитанные файлы больше запаса этой сессии — так бывает только у ревью, открытого прежней версией пакета (новое вмещает все файлы inventory): "
                             "сессия ещё ждёт вердикта — закрой её `tools.api submit --run-root <run> --stage tc-reviewer:canonical "
                             "--abort REVIEW_CONTEXT_LIMIT`; вердикт уже записан — начни новый прогон (scan --new-run) и открой ревью заново командой `tools.api prepare --stage tc-reviewer:canonical`",
@@ -257,7 +257,7 @@ FIXES: dict[str, str] = {
                                     "(STEP-B1-003-02 — шаг 2 кейса TC-B1-003), output_id — имя выхода этого шага; поправь ссылку или объяви выход",
     "SEMANTIC_UNKNOWN_SETUP_OUTPUT": "setup_output берёт выход подготовки этого же кейса: setup_id — из его `setup`, output_id — имя её выхода",
     "SEMANTIC_FORWARD_SETUP_OUTPUT": "подготовка берёт выход только той подготовки, что выше по порядку; выход шага ей недоступен — шаги идут после подготовки",
-    # --- the setup of a case (canonical 1.2.0): the words for the agent approved by the user on 25.11 ---
+    # --- the setup of a case (canonical 1.2.0): the words for the agent ---
     "SETUP_PRECONDITION_UNKNOWN": "Подготовка <SETUP-id> ссылается на предусловие <N>, а у кейса их <M>",
     "SEMANTIC_UNMAPPED_CANONICAL_REQUIREMENT": "у каждого требования канона должен быть mapping с исходным SREQ",
     "SEMANTIC_UNMAPPED_SOURCE_REQUIREMENT": "у каждого SREQ пачки должен быть mapping: добавь недостающий",
@@ -520,7 +520,7 @@ _NO_AUTOTESTS = "В этой поставке нет автотестов, то�
 _SELF_REVIEW = ("Ревью кейсов должен делать отдельный проверяющий (свежий субагент или новая сессия). Если его нет и вы согласны на проверку "
                 "в той же сессии, скажите агенту «принять ревью в той же сессии» — в отчёте это отметят.")
 HUMAN: dict[str, str] = {
-    "SETUP_PRECONDITION_UNKNOWN": "Подготовка данных не привязана к предусловию кейса",  # the setup of a case: approved by the user on 25.11
+    "SETUP_PRECONDITION_UNKNOWN": "Подготовка данных не привязана к предусловию кейса",  # the setup of a case
     "AUTOMATION_MISSING_SETUP_COVERAGE": "Автотест пропускает подготовку данных из предусловия кейса",
     "AUTOMATION_SETUP_ASSERTED": "Автотест проверяет подготовку данных, а не поведение",
     "SCOPE_PENDING": "Часть требований нечем проверить снаружи: у них нет видимого результата. Скажите агенту: исключить их из кейсов (и почему) или продолжать как есть.",
@@ -702,7 +702,7 @@ WINDOW_REASONS: tuple[tuple[str, str | None, str | None], ...] = (
                     "назовите агенту один раздел документа."),
 )
 
-# the closing gate of ``materialize`` has closed the run: nothing put back reopens it (approved by the lead on 23.12)
+# the closing gate of ``materialize`` has closed the run: nothing put back reopens it
 DRIFT_CLOSED_HUMAN = "Файлы проекта изменились после начала прогона, прогон закрыт. Начните новый."
 DRIFT_UPDATED_HUMAN = "Пакет обновился после начала прогона, и правила стали строже: прогон закрыт. Начните новый, ваши файлы ни при чём."  # nobody changed a file
 COMPLEMENT_UPDATED_HUMAN = ("Пакет обновился после того прогона, его набор уже не дополнить. Сделайте обычный повтор: он напишет все кейсы заново, дополнять можно будет новый набор. "
@@ -728,10 +728,9 @@ def _reason(code: object, cause: str) -> tuple[str, str | None, str | None] | No
 CODE_ANSWER_FIX = ("ответ собрал код пакета из файлов OpenSpec, а не модель — повтор ответа модели его не исправит: это дефект пакета; "
                    "покажи человеку это сообщение и сохрани папку прогона для разработчиков пакета")
 # the tester's words when the answer that failed the check was built by the code of the package, not by a model: a repeat does not mend it
-# (approved by the user on 27.11: «На всё согласен»)
 CODE_ANSWER_HUMAN = ("Требования собрал код пакета, и они не прошли проверку формата — это ошибка пакета, а не модели. "
                      "Покажите это сообщение разработчикам пакета.")
-HUMAN["IMPORT_REQUIREMENTS_INVALID"] = CODE_ANSWER_HUMAN  # the requirements of an import are always the code's (cases_import.requirements_answer)
+HUMAN["IMPORT_REQUIREMENTS_INVALID"] = CODE_ANSWER_HUMAN  # the requirements of an import are always the code's (model_records.requirements_answer)
 HUMAN["IMPORT_CSV_CHANGED"] = HUMAN["CONTEXT_DRIFTED"]  # the CSV is a file of the project: put back, the run goes on
 
 # The codes that wait for a person or end the run and had only the phrase of their family (В14): one phrase for one cause, the code of the refusal at its end — for who mends the package.
@@ -1035,7 +1034,7 @@ def family_of(code: object, fix: str = "") -> str:
 
 
 # The tester's phrase of a refusal whose code has none of its own — the one of its family (v0.9, B4) — and the families in the words of the report.  A code keeps
-# a phrase of its own where it says what to answer or to do, and a warning keeps its own.  The five phrases and the five names are the user's (05.12, «1 да»).
+# a phrase of its own where it says what to answer or to do, and a warning keeps its own.
 FAMILY_HUMAN = {
     "FIX_ANSWER": "Ответ модели не прошёл проверку. Делать ничего не нужно: агент исправит его по подсказке и подаст ещё раз.",
     "FOLLOW_NEXT": "Агент вызвал не тот шаг. Делать ничего не нужно: пакет назвал ему следующую команду.",
@@ -1055,7 +1054,7 @@ REPORT_ASK = "Готово, отчёт: {path}."
 COMPLEMENT_ASK = " Без кейсов осталось требований: {count}. Скажите «дополни набор» — допишу только их."
 # beside it, where another closed run holds the cases of another section of the same document
 SECTIONS_ASK = " Есть кейсы и по другим разделам этого документа. Скажите «собери в один файл» — соберу общий CSV."
-# «продолжай» where the code cannot choose a run (``tools.open_runs``); the first two are the lead's words (23.12)
+# «продолжай» where the code cannot choose a run (``tools.open_runs``)
 CONTINUE_SEVERAL = "Незаконченных прогонов несколько. Назовите, какой продолжить."
 CONTINUE_OFFER = "Незаконченных прогонов нет. Начать новый по тем же документам: {docs}, режим «{mode}»?"
 CONTINUE_NOTHING = "Назовите документ с требованиями — начнём новый прогон."

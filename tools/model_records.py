@@ -1,10 +1,8 @@
-"""The records of a step of the model (v0.8, the cut of the core): where the request, the answer and the selection of the context of a
+"""The records of a step of the model: where the request, the answer and the selection of the context of a
 stage lie and how they are read back with their checks, the parts of the context marker and the check of its sources (OpenSpec among
 them), the exception of a step.
 
-Either delivery carries this module.  The bodies are the ones of ``pilot_state`` before the cut as they were (``handoff/v08/moves/v2b.tsv``);
-what they read of the journal they take by its public names, and ``pilot_state`` still serves their names to its callers (the facade of
-the cut).
+Either delivery carries this module.
 """
 from __future__ import annotations
 
@@ -24,8 +22,8 @@ from tools.run_journal import REPAIR_GENERATOR, REPAIR_REVIEWER  # the two model
 from tools.run_store import AS_RECORDED as _AS_RECORDED, project_of, bound_bytes, read_mode, relative_to_project
 from tools.schema_validation import StrictJsonError, loads_json_strict, schema_diagnostics
 from tools.cases_import import CasesImportError, answer_links, docs_run, imported_value, run_csv
-from tools.review_ledger import read_reviewer_session_ledger_with_state as _read_reviewer_session_ledger_with_state  # the names of the journal these bodies read (П1 of the cut of v0.8)
-from tools.run_journal import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
+from tools.review_ledger import read_reviewer_session_ledger_with_state as _read_reviewer_session_ledger_with_state  # the names of the journal these bodies read
+from tools.run_journal import (  # the names of the journal these bodies read
     CANDIDATE_STAGES,
     LEDGER_KIND,
     REWORK_KIND,
@@ -38,13 +36,13 @@ from tools.run_journal import (  # the names of the journal these bodies read (�
     frozen_inventory as _frozen_inventory,
     is_left,
 )
-from tools.run_receipts import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
+from tools.run_receipts import (  # the names of the journal these bodies read
     publication_in,
     read_attempt_receipt,
     read_attempt_receipt_with_state as _read_attempt_receipt_with_state,
     receipt_target as _receipt_target,
 )
-from tools.run_store import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
+from tools.run_store import (  # the names of the journal these bodies read
     CLOSURE_CACHE as _CLOSURE_CACHE,
     DIGEST as _DIGEST,
     PACK_ROOT as _PACK_ROOT,
@@ -223,7 +221,7 @@ def _context_marker_snapshots(
             snapshots[path] = {**snapshots[path], "ranges": [(section.first, section.last) for section in sections]}
     if not base:
         return [row for row in snapshots.values() if not (named and openspec_unnamed_baseline(row["path"], named))]  # the areas --docs does not name are context, no requirements
-    # change only (decision of 25.11): the spec.md of an area of the change is the base of the composition, the other spec.md and the
+    # change only: the spec.md of an area of the change is the base of the composition, the other spec.md and the
     # proposal give the neighbours — both marked, neither gives a requirement of the run; no mark at all in any other run
     return [{**row, "base": True} if row["path"] in base else
             {**row, "context": True} if row["path"] in proposals or openspec_unnamed_baseline(row["path"], named) else row for row in snapshots.values()]
@@ -712,8 +710,7 @@ def run_pack(root: Path, attempt_id: str) -> str | None:
     return value if isinstance(value, str) else None
 
 
-# public names of the same objects: what the modules above and ``pilot_state``'s callers take from here (П1 of the cut
-# of v0.8)
+# public names of the same objects: what the modules above take from here
 context_marker_parts = _context_marker_parts
 context_marker_receipt_digests = _context_marker_receipt_digests
 part_receipts = _part_receipts

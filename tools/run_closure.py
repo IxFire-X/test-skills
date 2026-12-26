@@ -1,12 +1,10 @@
-"""The closure of an attempt (v0.8, the cut of the core): its two files — the frozen pre-finalization trace and the terminal file
+"""The closure of an attempt: its two files — the frozen pre-finalization trace and the terminal file
 (``closure/<attempt>/terminal.json``: the finalization, the result and the derived trace) — the checks of their sections, the terminal result, the
-check of the kind ``review-canaries`` (``RECEIPT_CHECKS``: ``pilot_state._validate_factual_receipt`` takes it from here).  The check
+check of the kind ``review-canaries`` (``RECEIPT_CHECKS``: ``run_receipts`` takes it from here).  The check
 of a terminal transition and the reading of a closure file stay with the journal: ``append_event`` checks a transition with them.
 The publication of the two files is in ``finalize_attempt``: it computes the finalization again.
 
-Either delivery carries this module.  The bodies began as the ones of ``pilot_state`` before the cut (``handoff/v08/moves/v2a.tsv``);
-what they read of the journal and of ``effective_canonical`` they take by public names, and ``pilot_state`` still serves their names to
-its callers (the facade of the cut).
+Either delivery carries this module.
 """
 from __future__ import annotations
 
@@ -18,26 +16,26 @@ from tools import execution_gate
 from tools.confined_output import OutputConfinementError, read_confined_bytes
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.names import VERDICT_ACCEPTED
-from tools.run_journal import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
+from tools.run_journal import (  # the names of the journal these bodies read
     CLOSURE_KINDS as _CLOSURE_KINDS,
     derive_state,
     publications as _publications,
     read_closure_artifact,
     validate_execution_event_branch as _validate_execution_event_branch,
 )
-from tools.run_receipts import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
+from tools.run_receipts import (  # the names of the journal these bodies read
     is_published,
     read_attempt_receipt,
     read_resume_validation_if_present,
 )
-from tools.run_store import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
+from tools.run_store import (  # the names of the journal these bodies read
     DIGEST as _DIGEST,
     check_sealed_value as _check_sealed,
     read_artifact as _read_artifact,
     run_root_of as _run_root,
     validate_result_record as _validate_result_record,
 )
-from tools.accepted_set import (  # the names of the accepted set these bodies read (П1 of the cut of v0.8)
+from tools.accepted_set import (  # the names of the accepted set these bodies read
     read_effective_canonical,
     read_effective_canonical_if_present,
     terminal_reviewer_evidence,
@@ -402,11 +400,11 @@ def read_terminal_result(run_root: Path, attempt_id: str) -> Mapping[str, Any]:
         raise ValueError("terminal result binding is invalid")
     return _check_sealed(closure.get("result") or {}, "terminal result")
 
-# a kind -> its check (``pilot_state._validate_factual_receipt`` takes it from here)
+# a kind -> its check (``run_receipts`` takes it from here)
 RECEIPT_CHECKS = {"review-canaries": _check_review_canaries}
 
 
-# public names of the same objects: what ``finalize_attempt`` publishes a closure file with (П1 of the cut of v0.8)
+# public names of the same objects: what ``finalize_attempt`` publishes a closure file with
 TERMINAL_SECTIONS = _SECTIONS
 check_derived_trace = _check_derived_trace
 check_own = _check_own

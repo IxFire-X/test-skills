@@ -1,10 +1,8 @@
-"""The journal of mode B: the checks and the publications of the receipts of the generation and run of automated tests (v0.8, the cut of the core).
+"""The journal of mode B: the checks and the publications of the receipts of the generation and run of automated tests.
 
-A delivery of cases does not carry this module: the core reaches it only through ``execution_gate`` — ``_validate_factual_receipt``
-of ``pilot_state`` takes the check of a kind of ``_MODE_B_KINDS`` from ``RECEIPT_CHECKS`` here; ``finalize_attempt`` and ``stage_steps``
-take the publications with ``execution_gate.from_mode_b``, the files of mode B import them.  The bodies are the ones of
-``pilot_state`` before the cut as they were (``handoff/v08/moves/r2.tsv``, ``r3.tsv``); what they read of the journal they take by
-its public names.
+A delivery of cases does not carry this module: the core reaches it only through ``execution_gate`` — ``run_receipts``
+takes the check of a kind of mode B from ``RECEIPT_CHECKS`` here; ``finalize_attempt`` and ``stage_steps``
+take the publications with ``execution_gate.from_mode_b``, the files of mode B import them.
 """
 from __future__ import annotations
 
@@ -876,7 +874,7 @@ def _check_dispositions(project: Path, root: Path, attempt: Mapping[str, Any], k
                 raise ValueError("invalid disposition-receipt receipt")
 
 
-# a kind of mode B -> its check (``pilot_state._validate_factual_receipt`` through the gate)
+# a kind of mode B -> its check (``run_receipts`` takes it through the gate)
 RECEIPT_CHECKS = {
     "automation-review-boundary-r1": _check_automation_review_boundary,
     "automation-review-boundary-r2": _check_automation_review_boundary,
@@ -1185,7 +1183,7 @@ def publish_run_artifact_bytes(run_root: Path, attempt_id: str, relative_name: s
 
 
 def execution_receipt_facts(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], facts: Mapping[str, Any]) -> dict[str, Any]:
-    """The facts of an ``execution-receipt`` as the journal keeps them (``pilot_state.publish_attempt_receipt`` through the gate): the
+    """The facts of an ``execution-receipt`` as the journal keeps them (``run_receipts.publish_attempt_receipt`` through the gate): the
     payload bound to the baseline of the attempt, its generated delta and the request of the execution."""
     if set(facts) != {"payload"} or not isinstance(facts.get("payload"), Mapping):
         raise ValueError("invalid execution receipt")

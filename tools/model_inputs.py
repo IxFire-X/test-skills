@@ -1,10 +1,8 @@
-"""The inputs of a step of the model (v0.8, the cut of the core): the inputs a stage expects and the bindings of its answer, the input of
+"""The inputs of a step of the model: the inputs a stage expects and the bindings of its answer, the input of
 the generator and the plan of the batches, the receipts of the cases and the checks of their kinds (``RECEIPT_CHECKS``, ``RECEIPT_FAMILIES``:
-``pilot_state._validate_factual_receipt`` takes them from here), the reuse of a former run (``--reuse-from``), the labels of the requirements.
+``run_receipts`` takes them from here), the reuse of a former run (``--reuse-from``), the labels of the requirements.
 
-Either delivery carries this module.  The bodies are the ones of ``pilot_state`` before the cut as they were (``handoff/v08/moves/v1b.tsv``);
-what they read of the journal they take by its public names, and ``pilot_state`` still serves their names to its callers (the facade of
-the cut).
+Either delivery carries this module.
 """
 from __future__ import annotations
 
@@ -28,8 +26,8 @@ from tools.schema_validation import StrictJsonError, loads_json_strict
 from tools.stack_catalog import DOCUMENT_SUFFIXES
 from tools.run_journal import REPAIR_GENERATOR, REPAIR_REVIEWER, check_kind, is_checked, is_left
 from tools.step_limits import MODES
-from tools.review_ledger import read_reviewer_session_ledger  # the names of the journal these bodies read (П1 of the cut of v0.8)
-from tools.run_journal import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
+from tools.review_ledger import read_reviewer_session_ledger  # the names of the journal these bodies read
+from tools.run_journal import (  # the names of the journal these bodies read
     REWORK_KIND,
     REWORK_REVIEW_STAGE as _REWORK_REVIEW_STAGE,
     REWORK_STAGE as _REWORK_STAGE,
@@ -39,7 +37,7 @@ from tools.run_journal import (  # the names of the journal these bodies read (�
     frozen_baseline,
     frozen_inventory as _frozen_inventory,
 )
-from tools.run_receipts import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
+from tools.run_receipts import (  # the names of the journal these bodies read
     PRIOR_KIND as _PRIOR_KIND,
     SKELETON_KIND as _SKELETON_KIND,
     publication_in,
@@ -48,13 +46,13 @@ from tools.run_receipts import (  # the names of the journal these bodies read (
     read_attempt_receipt_with_state as _read_attempt_receipt_with_state,
     receipt_target as _receipt_target,
 )
-from tools.run_store import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
+from tools.run_store import (  # the names of the journal these bodies read
     DIGEST as _DIGEST,
     canonical_bytes as _canonical_bytes,
     read_run,
     run_root_of as _run_root,
 )
-from tools.model_records import (  # the names of the records of a step these bodies read (П1 of the cut of v0.8)
+from tools.model_records import (  # the names of the records of a step these bodies read
     ContextDrifted,
     GENERATOR_INPUT_KINDS as _GENERATOR_INPUT_KINDS,
     ModelInputsMismatch,
@@ -76,7 +74,7 @@ from tools.model_records import (  # the names of the records of a step these bo
     read_model_stage_artifact,
     read_model_stage_artifact_with_state as _read_model_stage_artifact_with_state,
 )
-from tools.accepted_set import (  # the names of the accepted set these bodies read (П1 of the cut of v0.8)
+from tools.accepted_set import (  # the names of the accepted set these bodies read
     read_effective_canonical_if_present,
     read_effective_canonical_with_state as _read_effective_canonical_with_state,
 )
@@ -1778,7 +1776,7 @@ published_generator_inputs, batch_ordinal, accepted_earlier_fragments, codeword_
     _published_generator_inputs, _batch_ordinal, _accepted_earlier_fragments, _codeword_lost_note, _comparable, _input_differences, _run_source, _source_refusal, _other_pack, _outcome_refusal, _cases_refusal, _strict,
     _marker_offer, _marker_inputs, _inputs_refusal)
 
-# a kind of cases -> its check (``pilot_state._validate_factual_receipt`` takes it from here); a kind not here is looked up by
+# a kind of cases -> its check (``run_receipts`` takes it from here); a kind not here is looked up by
 # the prefix of its family, ``RECEIPT_FAMILIES``
 RECEIPT_CHECKS = {
     "reference-cases": _check_reference_cases, "rework-round": _check_rework_round, "style-samples": _check_style_samples,
@@ -1829,7 +1827,7 @@ def _plan_context(root: Path, attempt_id: str) -> tuple[Mapping[str, Any] | None
     return plan, read_context_selection(root, attempt_id, context_digest)
 
 
-# public names of the same objects: what ``model_steps`` and ``tools.stage_steps`` take from here (П1 of the cut of v0.8)
+# public names of the same objects: what ``model_steps`` and ``tools.stage_steps`` take from here
 RECEIPT_FAMILIES = _RECEIPT_FAMILIES
 REUSED_AUTOMATION = _REUSED_AUTOMATION
 STAGE_EXAMPLES = _STAGE_EXAMPLES
@@ -1878,7 +1876,7 @@ def numbers_view(root: Path, attempt_id: str, state: Mapping[str, Any], written:
 
 def own_tests(project: Path, inventory: Mapping[str, Any]) -> tuple[dict[str, str], list[str]]:
     """``own_files`` narrowed to what may be hidden from the model and from «the same project»: a test (by its kind) under a test root of the module by the
-    ``.skillsrc`` of the project root — not by the root of a receipt, which an agent may write.  One rule for the context filter and ``pilot_state._comparable``."""
+    ``.skillsrc`` of the project root — not by the root of a receipt, which an agent may write.  One rule for the context filter and ``model_inputs._comparable``."""
 
     own, unread = own_files(project, inventory)
     kinds, roots = {str(row.get("project_path")): row.get("kind") for row in inventory.get("files") or []}, module_test_roots(project, inventory)

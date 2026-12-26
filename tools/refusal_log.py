@@ -111,7 +111,7 @@ def record_refusal(run_root: object, command: str, code: object, stage: object =
             return
         stage = stage if isinstance(stage, str) and _LABEL.fullmatch(stage) else None
         batch = batch if isinstance(batch, str) and _LABEL.fullmatch(batch) else (stage.split(":", 1)[1] if stage and stage.startswith("tc-generator:") else None)
-        found = sorted({str(item) for item in codes if isinstance(item, str) and _ROW_CODE.fullmatch(item)})  # the codes of the rows a bag code hides (R&D-29)
+        found = sorted({str(item) for item in codes if isinstance(item, str) and _ROW_CODE.fullmatch(item)})  # the codes of the rows a bag code hides
         name = str(code or "INVALID")
         told = family_of(name, str(fix or ""))
         row = {"at": utc_now_z(), "command": str(command),

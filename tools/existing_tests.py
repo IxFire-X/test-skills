@@ -162,7 +162,7 @@ def _indent(text: str, start: int) -> int:
 
 def _python_parsed(text: str) -> dict[int, str] | None:
     """``{line of the def: name}`` of the test functions and the test methods of classes (nested ones too) as the parser sees them; None — the
-    text does not parse (a newer Python, say): the indents decide (:func:`_python_owner`)."""
+    text does not parse (a newer Python, say): the indents decide (:func:`_python_owners`)."""
     def walk(body: list[ast.stmt], prefix: str) -> Iterable[tuple[int, str]]:
         for node in body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_"):
@@ -213,7 +213,7 @@ def own_files(project: Path, inventory: Mapping[str, Any]) -> tuple[dict[str, st
     ``test_root`` is taken from its own receipt, so it can hide from the model any file of the inventory whose digest it names, except the task
     documents, ``.skillsrc`` and the closed manifests.  It gives no right to write (the baseline is the full inventory).
 
-    The same planted run also hides the change of such a file from «the same project» (``pilot_state._comparable``: a reuse of the marker, and of the plan, the
+    The same planted run also hides the change of such a file from «the same project» (``model_inputs._comparable``: a reuse of the marker, and of the plan, the
     batches and the review once the project is otherwise the same).  That comparison leaves out an own file only if it is a test by its kind under a test root
     of the module by the human's ``.skillsrc``, not by the root of the receipt: a planted receipt hides no file of the source and no test elsewhere."""
     from tools import run_receipts
@@ -607,7 +607,7 @@ def _profile(root: Path) -> str:
 def run_coverage(run_root: Path, attempt_id: str, document: Mapping[str, Any]) -> dict[str, Any] | None:
     """«Покрытие существующими тестами» of a run against the project's own tests (not those the package wrote), from the inventory the run
     froze: the tables of the API contracts of the project (both profiles), and in a run of mode B the classes and endpoints of its accepted
-    cases (the user, 26.11: a run of cases only has no operations to link).  None when the project has no tests of its own or nothing to show."""
+    cases (a run of cases only has no operations to link).  None when the project has no tests of its own or nothing to show."""
     from tools import model_records, run_journal
     from tools.api_contract import LIMIT, ContractUnreadable, is_api_contract, read_contract
     from tools.execution_gate import CASES_ONLY
