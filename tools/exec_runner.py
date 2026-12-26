@@ -94,10 +94,10 @@ def _denies_itself(content: bytes) -> str | None:
             held[place] = [1, int(node.find("failure") is not None or node.find("error") is not None)]
         held[parent] = [held[parent][0] + held[place][0], held[parent][1] + held[place][1]]
     for (suite, _parent), (rows, broken) in zip(nodes, held):
-        number = lambda key: int(value) if re.fullmatch(r"[0-9]{1,9}", value := str(suite.get(key) or "")) else None  # noqa: E731
-        if number("tests") == 0 and rows:
+        tests, failures, errors = (int(value) if re.fullmatch(r"[0-9]{1,9}", value := str(suite.get(key) or "")) else None for key in ("tests", "failures", "errors"))
+        if tests == 0 and rows:
             return f"заявлено тестов 0, а в нём {rows}"
-        failed = (number("failures") or 0) + (number("errors") or 0)
+        failed = (failures or 0) + (errors or 0)
         if failed and not broken and suite.tag != "testcase":
             return f"заявлено падений {failed}, а в нём ни одного"
     return None
