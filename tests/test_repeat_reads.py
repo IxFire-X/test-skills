@@ -345,7 +345,7 @@ READS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
     "cases-only": {
         ("finish", "docs"): 2,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
         ("finish", "inventory"): 1,
-        ("finish", "journal"): 100,  # a confined read per derive_state (x84: the key of the cache) and the two full reads (needed)
+        ("finish", "journal"): 93,  # a confined read per derive_state (x77: the key of the cache) and the two full reads (needed)
         ("finish", "project file"): 2,  # each inventory build and each context check by bytes (scan: the window, needed)
         ("finish", "skillsrc"): 5,  # load_skillsrc x0 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it
         ("prepare context-marker", "docs"): 3,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
@@ -467,7 +467,7 @@ CALLS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("finish", "_build_inventory"): 1,
         ("finish", "_derive_state"): 4,  # a miss after each event the command appends
         ("finish", "_events_full"): 2,  # the first and the final full read (needed)
-        ("finish", "derive_state"): 84,  # callers derive the state instead of taking it; a hit reads the journal again
+        ("finish", "derive_state"): 77,  # callers derive the state instead of taking it; a hit reads the journal again
         ("prepare context-marker", "_derive_state"): 2,  # a miss after each event the command appends
         ("prepare context-marker", "_events_full"): 2,  # the first and the final full read (needed)
         ("prepare context-marker", "derive_state"): 16,  # callers derive the state instead of taking it; a hit reads the journal again
@@ -553,7 +553,7 @@ CALLS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
 READS_AT_MOST["repeat"] = {
     ("finish", "docs"): 2,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
     ("finish", "inventory"): 1,
-    ("finish", "journal"): 110,  # a confined read per derive_state (the key of the cache) and the two full reads (needed); I6-b: finish gives the line of the outcome the state it read, so one read less
+    ("finish", "journal"): 102,  # a confined read per derive_state (the key of the cache) and the two full reads (needed); I6-b: finish gives the line of the outcome the state it read, so one read less
     ("finish", "project file"): 2,  # each inventory build and each context check by bytes (scan: the window, needed)
     ("finish", "skillsrc"): 5,  # load_skillsrc and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it
     ("report", "docs"): 2,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
@@ -571,7 +571,7 @@ CALLS_AT_MOST["repeat"] = {
     ("finish", "_build_inventory"): 1,
     ("finish", "_derive_state"): 4,  # a miss after each event the command appends
     ("finish", "_events_full"): 2,  # the first and the final full read (needed)
-    ("finish", "derive_state"): 93,  # callers derive the state instead of taking it; a hit reads the journal again; finish takes the state once for the line of the earlier set (C16b)
+    ("finish", "derive_state"): 85,  # callers derive the state instead of taking it; a hit reads the journal again; finish takes the state once for the line of the earlier set (C16b)
     ("report", "_derive_state"): 2,  # a miss after each event the command appends
     ("report", "_events_full"): 4,  # the first and the final full read (needed)
     ("report", "derive_state"): 96,  # callers derive the state instead of taking it; a hit reads the journal again; +2: the end of a set says whether «дополни набор» has something to write (В14) — the source read as scan --complement reads it
