@@ -2579,6 +2579,10 @@ def _zephyr_lines(carried: Mapping[str, Any], found: Mapping[str, Any] | None = 
             lines.append(said(head, numbers, many, one))
     if aside := carried.get("outside_cases"):  # their requirements stand in the document, this run was not asked for them
         lines.append(f"- Вне охвата этого прогона: {carry.said_list(carried['outside'])}. Кейсы прошлого набора по ним ({carry.said_list(aside, case_selection.LISTED)}) остаются в силе, в архив их не убирайте.")
+    for key, rest in (("taken_out", "В файл с вашим выбором это не вошло: если грузили его, искать в Zephyr нечего."),
+                      ("taken_out_loaded", "Это могло попасть в Zephyr раньше: если так, уберите в архив.")):
+        if out := carried.get(key):
+            lines.append(f"- Вы сняли в прошлом прогоне: {carry.said_list(out, case_selection.LISTED)}. {rest}")
     if gone or replaced or with_removed or absent:
         earlier = f"по документу кейсов прогона {str(carried['run_id'])[:8]}" + (f": .pilot-runs/{carried['run_id']}/published/{carried['previous_file']}" if carried.get("previous_file") else "")  # the file is named where it lies in the folder of the earlier run
         lines += ["", f"Номера прошлого набора — {earlier}. Не удаляйте кейсы: вместе с ними пропадёт история запусков.", ""]

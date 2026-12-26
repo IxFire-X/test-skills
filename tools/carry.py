@@ -2365,7 +2365,9 @@ def _set_facts(root: Path, accepted: Mapping[str, Any], numbers: Mapping[str, in
 
 def _earlier_facts(root: Path, recorded: Mapping[str, Any], standing: Collection[str]) -> dict[str, Any]:
     """What the human needs of the set of the earlier run, read from the run itself (its set, its numbers): the file of its document of cases, the numbers of its cases that do
-    not stand — ``gone`` (the requirements are gone), ``replaced`` (written again) — and the removed requirements by their labels.  Nothing of it where that run does not read."""
+    not stand — ``gone`` (the requirements are gone), ``replaced`` (written again) — and the removed requirements by their labels.  Nothing of it where that run does not read.
+    A case the person took out there is not in force: ``taken_out`` — in no file to load, so nothing is asked about it —, ``taken_out_loaded`` — out of the scope, an earlier file held it."""
+    from tools.case_selection import taken_out  # the choice reads the carry: up only at the call
     from tools.accepted_set import read_effective_canonical  # the set a run published: taken at the call, a test patches it through the facade
     from tools.orchestrate_test_case_revision import published_dir, shown_numbers  # the review is above this module: the same
     from tools.run_store import project_of  # the store of the runs: the same
@@ -2393,10 +2395,15 @@ def _earlier_facts(root: Path, recorded: Mapping[str, Any], standing: Collection
             before = shown_numbers(source, satt, document)
         base = f"{document['document_id']}.r{document['revision']}"
         cases = earlier_split(document, recorded, standing)
+        dropped, never = taken_out(project, source)
+        out = {"taken_out": [case_id for ids in cases.values() for case_id in ids if case_id in never],
+               "taken_out_loaded": [case_id for case_id in cases.get("outside", ()) if case_id in dropped and case_id not in never]}
+        cases = {kind: [case_id for case_id in ids if case_id not in (dropped if kind == "outside" else never)] for kind, ids in cases.items()}
         shown = {**shown, **said(requirement_labels(document["source_requirements"], run_views(source)))}
         titles = {case["case_id"]: case["title"] for case in document["test_cases"]}
         if aside := cases.pop("outside", None):  # named with their titles: a number of the earlier set tells the person little
             shown["outside_cases"] = [f"ТК-{before[case_id]} «{one_title(titles[case_id])}»" for case_id in aside]
+        shown = {**shown, **{key: [f"{dropped[case_id]} «{one_title(titles[case_id])}»" for case_id in titles if case_id in ids] for key, ids in out.items() if ids}}
         labels = lambda ids: list(dict.fromkeys(f"ТК-{before[case_id]}" for case_id in ids))  # noqa: E731  (a case of a group has the number of its group)
         folder = published_dir(source)
         file = next((f"{base}{suffix}" for suffix in (".html", ".md") if (folder / f"{base}{suffix}").is_file()), None)

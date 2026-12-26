@@ -187,3 +187,54 @@ def test_finish_of_a_repeat_builds_the_file_of_the_choice_by_the_template(pack: 
     name = Path(files_to_load(file)[0]).name
     assert name.endswith(".zephyr-import.выбор.csv") and name in said["human_summary"] and name in report, said
     assert [path.name for path in sorted((root / "published").glob("*.zephyr-import*.csv"))] == [name]
+
+
+def _scoped_repeat(pack: Path, source: dict, out: int) -> tuple[Path, list[str]]:  # noqa: F811  (the fixture of the flow)
+    """A finished repeat of *source* on the same document whose scope the person cut by the requirement *out*, and the lines of its report."""
+    root, attempt_id = _repeat(pack, source, _lines(), tail="\n")
+    code, asked = flows._api(pack, "prepare", "--run-root", str(root), "--stage", "scope")
+    assert code == 0, asked
+    flows._put(Path(asked["result"]["answer_slot"]), {"decision": "exclude", "excluded": [f"SREQ-{out:04}"], "reason": "другой раздел"})
+    code, taken = flows._api(pack, "submit", "--run-root", str(root), "--stage", "scope")
+    assert code == 0, taken
+    assert _plan_from(pack, root, source)[0] == 0
+    for stage in _stages(root, attempt_id).values():
+        _by_code(pack, root, source, stage)
+    _accepted_by_review(pack, root, attempt_id)
+    return root, _finished(source["project"], root)[1].splitlines()
+
+
+def test_a_case_taken_out_before_is_not_in_force_out_of_the_scope(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
+    source = _source(pack, tmp_path_factory.mktemp("sel-scope"), "3: неверный")
+    _root, lines = _scoped_repeat(pack, source, 3)
+    assert not any("остаются в силе" in line for line in lines), lines
+    [said] = [line for line in lines if line.startswith("- Вы сняли в прошлом прогоне: ")]
+    assert "ТК-3 «" in said and "искать в Zephyr нечего" in said, said
+
+
+def test_a_case_that_stays_in_force_out_of_the_scope_is_said_beside_another_taken_out(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
+    source = _source(pack, tmp_path_factory.mktemp("sel-scope-two"), "1")
+    _root, lines = _scoped_repeat(pack, source, 3)
+    [said] = [line for line in lines if "остаются в силе" in line]
+    assert "ТК-3 «" in said and "ТК-1" not in said and not any(line.startswith("- Вы сняли") for line in lines), lines  # 1 is carried: the choice of this run says it
+
+
+def test_a_case_taken_out_before_is_not_to_be_looked_for_where_its_requirement_changed(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
+    source = _source(pack, tmp_path_factory.mktemp("sel-changed"), "2")
+    root, attempt_id = _answered(pack, source)
+    _accepted_by_review(pack, root, attempt_id)
+    lines = _finished(source["project"], root)[1].splitlines()
+    assert not any(line.startswith("- Проверьте: ") for line in lines), lines
+    assert any(line.startswith("- Вы сняли в прошлом прогоне: ТК-2 «") for line in lines), lines
+
+
+def test_a_case_an_earlier_file_held_is_to_archive_and_not_in_force_out_of_the_scope(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
+    first = flows._front(pack, tmp_path_factory.mktemp("sel-scope-loaded"), "cases-only-v1", requirements=3)
+    flows._cases_to_effective(pack, first)
+    _finished(first["project"], first["run_root"])  # the whole set is loaded
+    second, attempt_id = _all_carried(pack, first)
+    _accepted_by_review(pack, second, attempt_id)
+    _chosen(first["project"], second, "3")
+    _root, lines = _scoped_repeat(pack, {"project": first["project"], "run_root": second}, 3)
+    [said] = [line for line in lines if line.startswith("- Вы сняли в прошлом прогоне: ")]
+    assert "ТК-3 «" in said and "уберите в архив" in said and not any("остаются в силе" in line for line in lines), lines

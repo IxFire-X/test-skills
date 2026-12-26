@@ -429,6 +429,22 @@ def carried_drops(dropped: Mapping[str, str | None], now: Mapping[str, str], car
     return {case_id: why for case_id, why in dropped.items() if case_id in now and now[case_id] == carried.get(case_id)}
 
 
+def taken_out(project: Path, root: Path) -> tuple[dict[str, str], list[str]]:
+    """``({case id → its number on the page}, those of them no file to load ever held)`` of the cases the choice of the closed run *root* took out of its set; nothing where no choice stands there."""
+    from tools.run_journal import derive_state  # the journal is read where a run has a choice
+
+    record, _unreadable = read_record(project, root)
+    if record is None or not record["dropped"]:
+        return {}, []
+    with as_recorded(root):
+        published = published_set(project, root, derive_state(root), csv=False)
+        found = _removed(published, record)
+        if found is None:
+            return {}, []
+        labels, _mark = page_numbers(published)
+        return {case_id: labels[case_id] for case_id in found[1]}, _never_loaded(published, found[0])
+
+
 def _stands_here(project: Path, root: Path, run: Path, record: Mapping[str, Any]) -> bool:
     """Whether a requirement of a case the choice of the earlier *run* took out stands word for word in the documents of *root*, whatever their names: a new version under another name, or a
     second document beside the first, is the ground of that choice too; the run of another section is not."""
