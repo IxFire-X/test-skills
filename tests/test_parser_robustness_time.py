@@ -1176,6 +1176,15 @@ def run():
 """, 2.0)
 
 
+def test_the_name_of_a_setting_of_the_tests() -> None:  # covers: exec_commands._SETTINGS
+    _time(r"""
+from tools.exec_commands import _SETTINGS
+def run():
+    for name in ("application" + "." * 100_000, "application" + ".ym" * 60_000, "application-" * 20_000 + ".yml"):
+        _SETTINGS.fullmatch(name)
+""", 2.0)
+
+
 def test_the_numbers_of_a_report_are_held_against_its_rows_in_a_pass() -> None:  # covers: exec_runner._denies_itself; suites side by side and one inside another
     _time(r"""
 from tools.exec_runner import _denies_itself

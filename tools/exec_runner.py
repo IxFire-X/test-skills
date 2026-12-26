@@ -82,23 +82,16 @@ def _denies_itself(content: bytes) -> str | None:
     """Why the numbers a report declares deny its own rows, else None: no test declared and a test in it, a failure declared and none in it.  No build writes so (1 819 suites of Maven, Gradle and pytest looked
     at); the full count is not compared — pytest writes two rows for a test whose check and tear-down both failed."""
     try:
-        nodes = [(ET.fromstring(content), 0)]  # a node and the place of its parent, a parent before its children
+        suites = [node for node in ET.fromstring(content).iter() if node.tag in ("testsuite", "testsuites")]
     except ET.ParseError:
         return None
-    for place, (node, _parent) in enumerate(nodes):  # grows as it goes
-        nodes += [(child, place) for child in node if child.tag in ("testsuite", "testsuites", "testcase")]
-    held = [[0, 0] for _node in nodes]  # the rows of a node with all that is inside it, and the failed of them
-    for place in range(len(nodes) - 1, 0, -1):
-        node, parent = nodes[place]
-        if node.tag == "testcase":
-            held[place] = [1, int(node.find("failure") is not None or node.find("error") is not None)]
-        held[parent] = [held[parent][0] + held[place][0], held[parent][1] + held[place][1]]
-    for (suite, _parent), (rows, broken) in zip(nodes, held):
+    for suite in suites:
         number = lambda key: int(value) if re.fullmatch(r"[0-9]{1,9}", value := str(suite.get(key) or "")) else None  # noqa: E731
+        rows = list(suite.iter("testcase"))
         if number("tests") == 0 and rows:
-            return f"заявлено тестов 0, а в нём {rows}"
+            return f"заявлено тестов 0, а в нём {len(rows)}"
         failed = (number("failures") or 0) + (number("errors") or 0)
-        if failed and not broken and suite.tag != "testcase":
+        if failed and not any(row.find("failure") is not None or row.find("error") is not None for row in rows):
             return f"заявлено падений {failed}, а в нём ни одного"
     return None
 

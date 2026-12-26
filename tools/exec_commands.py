@@ -804,9 +804,12 @@ def _fresh_reports(project: Path, printed: Mapping[str, Any], entries: Sequence[
             if before.get(path.relative_to(project).as_posix()) != _file_fingerprint(path, info)[1:] and info.st_mtime_ns >= int(printed["inventory_taken_ns"])]
 
 
+_SETTINGS = re.compile(r"pytest\.ini|application[\w.-]*\.(?:ya?ml|properties)")  # what the tests ran with and do not write themselves; their data they may
+
+
 def _code_written_after(project: Path, coordinates: Mapping[str, Any], printed: Mapping[str, Any], reports: Sequence[tuple[Path, os.stat_result]]) -> list[str]:
     """The tests of the run, the sources of the project and the files of its build written after the newest of *reports*: what the build ran may not be what lies there now — a file edited for the run and then put
-    back has its old bytes, and only its time tells.  These alone, by the newest report: any other file, and a source written while the tests ran, may be written by the tests themselves —
+    back has its old bytes, and only its time tells.  These, and the settings no test writes (``_SETTINGS``), by the newest report: any other file, and a source written while the tests ran, may be written by the tests themselves —
     who changed those the words of ``INGEST_REQUEST_CHANGED`` ask the person.  A time ahead of the clock tells nothing, and no link is followed."""
     from tools.project_inventory import is_build_file  # as the journal below
     from tools.run_journal import frozen_baseline  # the journal: read where the reports are judged
@@ -815,7 +818,7 @@ def _code_written_after(project: Path, coordinates: Mapping[str, Any], printed: 
     module_root = Path(coordinates["module_root"])
     paths = [(module_root / Path(row["path"])).relative_to(project).as_posix() for row in printed["files"]]
     frozen = frozen_baseline(Path(coordinates["run_root"]), coordinates["attempt"])
-    paths += [str(row["project_path"]) for key in ("inputs", "secret_inputs") for row in frozen.get(key) or [] if is_source(str(row["project_path"])) or is_build_file(str(row["project_path"]))]  # a source with a password in it is code too
+    paths += [str(row["project_path"]) for key in ("inputs", "secret_inputs") for row in frozen.get(key) or [] if is_source(str(row["project_path"])) or is_build_file(str(row["project_path"])) or _SETTINGS.fullmatch(Path(str(row["project_path"])).name)]  # a source with a password in it is code too
     found = []
     for path in dict.fromkeys(paths):
         try:

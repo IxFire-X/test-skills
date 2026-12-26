@@ -138,3 +138,16 @@ def test_a_report_whose_numbers_deny_its_rows_is_refused(tmp_path: Path, numbers
            f'<testsuite name="s" {numbers}><properties><property name="pilot.run" value="{word}"/></properties>{_case("products", "", "sample.ProductsTest")}</testsuite>')
     _code, out = _ingest(run)
     assert out["reason"] == "INGEST_REPORT_MISMATCH" and "спорит сам с собой" in out["message"], out
+
+
+@pytest.mark.parametrize("path, judged", [("src/test/resources/application-test.yml", True), ("src/main/resources/application.properties", True), ("pytest.ini", True),
+                                          ("src/test/resources/data.sql", False), ("src/test/resources/orders.yml", False)])
+def test_a_setting_of_the_tests_put_back_is_seen_by_its_time_and_their_data_is_not(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str, judged: bool) -> None:
+    from tools import exec_commands, run_journal
+
+    report = _write(tmp_path / "report.xml", "<r/>")
+    os.utime(report, ns=(1, 1))
+    _write(tmp_path / path, "a: 1\n")
+    monkeypatch.setattr(run_journal, "frozen_baseline", lambda *_args: {"inputs": [{"project_path": path}], "secret_inputs": []})
+    found = exec_commands._code_written_after(tmp_path, {"run_root": tmp_path, "attempt": {}, "module_root": tmp_path}, {"files": []}, [(report, report.stat())])
+    assert found == ([path] if judged else [])
