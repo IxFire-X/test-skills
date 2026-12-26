@@ -379,7 +379,9 @@ def _stands(project: Path, fact: Mapping[str, Any], rel: str, raw: bytes, retake
     rows = [(row, sorted(line for _path, line in requirement_marks(row, {rel}, views))) for row in fact["document"]["source_requirements"]]
     rows = sorted(((row, marks) for row, marks in rows if marks), key=lambda item: item[1][0])
     here = ranges(raw.decode("utf-8"))
-    inside = lambda line, places: any(first <= line <= last for first, last in places)  # noqa: E731
+    def inside(line: int, places: Sequence[tuple[int, int]]) -> bool:
+        return any(first <= line <= last for first, last in places)
+
     before = None
     with contextlib.suppress(KeyError, OSError, ValueError):
         if frozen_digests(project, root, fact["baseline"]).get(rel) == "sha256:" + hashlib.sha256(raw).hexdigest():
@@ -446,7 +448,7 @@ def _rest_edited(project: Path, fact: Mapping[str, Any], rel: str, raw: bytes, r
     """Whether what a run of the whole file still answers for — all but the sections *retaken* by newer runs — has changed since: a requirement of it stands otherwise, or a numbered line there
     is no line of its requirements."""
     from tools.build_context import counted_labels  # as ``_leaves``
-    from tools.doc_sections import find_section
+    from tools.doc_sections import find_section  # as ``_leaves``
 
     if not fact.get("document"):
         return _edited(project, fact, rel, raw, None)
@@ -472,7 +474,7 @@ def _parted(project: Path, runs: Sequence[Mapping[str, Any]], rel: str, raw: byt
     sections to run again for these checks, ``bare`` — the requirements of the other sections left with no case.  A case all of whose requirements lie in the section, and one the newer run wrote again under
     the same name, is the newer run's to check."""
     from tools.carry import ended_on, requirement_labels  # the day a run ended, the number a document gives a requirement
-    from tools.requirement_lines import run_views
+    from tools.requirement_lines import run_views  # the texts the run read
 
     held, found = sorted((fact for fact in runs if fact.get("csv") is not None and fact.get("document")), key=lambda fact: fact["started"]), {}
     text = raw.decode("utf-8")
@@ -513,7 +515,7 @@ def _parted(project: Path, runs: Sequence[Mapping[str, Any]], rel: str, raw: byt
 
 def _headings_over(text: str, lines: Sequence[int], retaken: Sequence[str]) -> list[str]:
     """The sections of the second level (the first where there is none) the *lines* stand in, in the order of the document, but those *retaken*."""
-    from tools.doc_sections import headings
+    from tools.doc_sections import headings  # as ``_leaves``
 
     rows = headings(text)
     level = 2 if any(depth == 2 for _line, depth, _title in rows) else 1
