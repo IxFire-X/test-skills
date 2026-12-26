@@ -48,7 +48,7 @@ def _java_stage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, artifacts: dict
 
     project = tmp_path / "proj"
     (project / module).mkdir(parents=True, exist_ok=True)
-    (project / "pom.xml").write_text("<project/>", encoding="utf-8")
+    (project / "pom.xml").write_text("<project><modules><module>svc</module></modules></project>", encoding="utf-8")
     root = tmp_path / "run"
     root.mkdir()
     baseline = {"adapter_id": SYSTEM_MAVEN, "executable_path": "mvn", "wrapper_path": "", "interpreter_path": "", "build_profile": "default", "adapter_parameters": {}}

@@ -434,6 +434,23 @@ def _reactor_chain(root: Path, project_root: Path | None = None) -> tuple[list[P
             break
         pom = candidate
     return chain, external
+def in_reactor(module_root: Path, project_root: Path) -> bool:
+    """Whether the pom of the project root takes the module into its build: it, or a module it lists, names the folder.  A pom that only lies above the module does not."""
+    project, wanted = Path(project_root).resolve(), Path(module_root).resolve()
+    folders, seen = [project], set()
+    while folders and len(seen) < 500:
+        folder = folders.pop()
+        if folder in seen or not own_file(folder / "pom.xml"): continue
+        seen.add(folder)
+        try: refs = _maven_refs(ET.fromstring(_read(folder / "pom.xml")))
+        except (ET.ParseError, OSError, ValueError): continue
+        for ref in refs:
+            if not _plain_relative_path(ref) or through_link(project, folder / ref): continue
+            place = (folder / ref).resolve()
+            if place.name == "pom.xml": place = place.parent
+            if place == wanted: return True
+            if _in_project(place, project): folders.append(place)
+    return False
 def build_files(module_root: Path, project_root: Path) -> list[Path]:
     """The build files of a module: its pom and the reactor parents' (the chain of ``java_api_level``) and its Gradle files; as found, not read."""
     root = Path(module_root).resolve()

@@ -90,7 +90,7 @@ def attempt(tmp_path: Path):
 
 
 def test_the_command_of_a_maven_module_of_a_reactor_names_the_module_and_carries_the_word(tmp_path: Path) -> None:
-    (tmp_path / "pom.xml").write_text("<project/>", encoding="utf-8")  # the root of the reactor
+    (tmp_path / "pom.xml").write_text("<project><modules><module>services/api</module></modules></project>", encoding="utf-8")  # the root of the reactor
     selectors = ("org.demo.AppTest#works", "org.demo.AppTest#fails")
     reports, argv = command_for(MAVEN, str(tmp_path / "mvnw"), "default", selectors)
     request = ExecutionRequest(MAVEN, str(tmp_path / "mvnw"), argv, str(tmp_path / "services/api"), selectors, 600, reports, ("PROJECT_NATIVE_ENV",), "default", ())
