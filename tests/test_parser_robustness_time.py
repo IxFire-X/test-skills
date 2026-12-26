@@ -571,6 +571,7 @@ row("escape_human: _LOOSE_UNDERSCORE", cp.escape_human, lambda n: "_" * n, lambd
 row("escape_human: _TAG_START", cp.escape_human, lambda n: "<" * n, lambda n: "< " * (n // 2), lambda n: "<a" * (n // 2))
 row("escape_human: _LINK_PARTS", cp.escape_human, lambda n: "]" * n, lambda n: "][" * (n // 2) + "(", lambda n: "]" + "a" * n, lambda n: "[a]:" * (n // 4))
 row("_BODY_LABEL", lambda text: (cp._BODY_LABEL.search(text), cp._BODY_LABEL.sub("", text)), lambda n: "\n" * n, lambda n: "\n" + " " * n + "x", lambda n: "Пример тела:" + " " * n + "x", lambda n: ("Пример тела:" + " " * 40 + "x\n") * (n // 54), lambda n: "Ожидаемое тело:\n" * (n // 16))
+row("_BODY_LABEL_NOW", lambda text: (cp._BODY_LABEL_NOW.search(text), cp._BODY_LABEL_NOW.sub("", text)), lambda n: "\n" * n, lambda n: "\n" + " " * n + "x", lambda n: "Пример тела:" + " " * n + "x", lambda n: ("Пример тела:" + " " * 40 + "x\n") * (n // 54), lambda n: "Часть ответа:\n" * (n // 14))
 row("_MAY_OPEN_JSON _trailing_json", cp._trailing_json, lambda n: "{" + " " * n + "x", lambda n: "{x\n" * (n // 3) + "}", lambda n: ("[ x" + " " * 10 + "\n") * (n // 14) + "]", lambda n: "[\n" * 3_000 + "]", lambda n: '{"a": 1}\n' * (n // 9) + "{}")
 row("_PLACEHOLDER", lambda text: cp._PLACEHOLDER.split(text), lambda n: "<" * n, lambda n: "<a" * (n // 2), lambda n: "<" + "a" * n, lambda n: "<a\n" * (n // 3), lambda n: "<>" * (n // 2))
 row("_SECRET_HEADER", lambda text: cp._SECRET_HEADER.search(text), lambda n: "a" * n, lambda n: "api-" * (n // 4), lambda n: "token"[:4] * (n // 4), lambda n: "api_" + "-" * n)

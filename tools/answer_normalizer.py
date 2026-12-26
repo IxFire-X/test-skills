@@ -14,8 +14,8 @@ from tools.canonical_document import http_reasons, http_result_problem, human_pl
 from tools.context_marker_merge import SEPARATOR
 
 BODY_PLACEHOLDER = "<значение присутствующего поля>"
-_BODY_EXAMPLE_LABEL = re.compile(r"(?:^|\n)[^\S\n]*(?:Пример тела|Ожидаемое тело):[^\S\n]*\n[^\S\n]*\Z")  # the two labels the role allowed: «Пример тела», «Ожидаемое тело»
-_BODY_LABELS = ("Пример тела:", "Ожидаемое тело:")
+_BODY_EXAMPLE_LABEL = re.compile(r"(?:^|\n)[^\S\n]*(?:Пример тела|Ожидаемое тело|Часть ответа):[^\S\n]*\n[^\S\n]*\Z")  # the two labels the role allowed, and the one the files print over a part of a body: it comes back with our CSV
+_BODY_LABELS = ("Пример тела:", "Ожидаемое тело:", "Часть ответа:")
 _BARE_PLACEHOLDER_MAX = 200  # a «<…>» longer than this is no placeholder
 _BARE_BLOCKS_TRIED = 3  # the blocks of a text that are tried (a hostile text has thousands of bracket lines)
 _SPACE = re.compile(r"\s*")
@@ -323,17 +323,18 @@ def _with_body_example(text: str, rows: Sequence[tuple[Any, Any, Any]]) -> tuple
     cannot lay out, a bracket line that is no JSON."""
     if _root_holds(text, rows):
         return text, ""
-    cut = text
+    cut, said = text, _BODY_LABELS[0]
     scalar = scalar_block(text)
     for start, end in reversed([*json_blocks(text), *([(scalar[0], len(text))] if scalar else [])]):
         label = _BODY_EXAMPLE_LABEL.search(cut, 0, start)
+        said = _BODY_LABELS[2] if label and _BODY_LABELS[2] in label[0] else said  # a text of our own file keeps its label: a case with a Key is printed as it came
         cut = cut[: label.start() if label else start] + cut[end:]
     template = http_body_template(rows)
     if template is not None and len(rows) == 1 and rows[0][0] == "" and not template.startswith(("{", "[")):
         cut = _without_unread_label(cut)
     if (not rows and cut == text) or line_opening_bracket.search(cut) or (rows and template is None):
         return text, ""
-    return cut.rstrip() + (f"\n\nПример тела:\n{template}" if rows else ""), "http_body_template" if cut == text else "http_body_replaced" if rows else "http_body_removed"
+    return cut.rstrip() + (f"\n\n{said}\n{template}" if rows else ""), "http_body_template" if cut == text else "http_body_replaced" if rows else "http_body_removed"
 
 
 def lay_out_http_step(step: dict[str, Any], counts: dict[str, int]) -> None:

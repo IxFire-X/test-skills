@@ -133,7 +133,7 @@ def _trailing_json(text: str) -> Any:
     return _NO_JSON if block is None else block[1]
 
 
-_BODY_LABELS = ("Пример тела:", "Ожидаемое тело:")
+_BODY_LABELS = ("Пример тела:", "Ожидаемое тело:", "Часть ответа:")  # the last one is of our own files (``case_projections._labelled``)
 
 
 def _scalar_block(text: str) -> tuple[int, Any] | None:

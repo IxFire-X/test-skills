@@ -173,6 +173,8 @@ def _trailing_json(value: str) -> tuple[str, str | None]:
 BODY_PLACEHOLDER = "<значение присутствующего поля>"
 _GONE = object()
 _BODY_LABEL = re.compile(r"(?:^|\n)[^\S\n]*(?:Пример тела|Ожидаемое тело):[^\S\n]*\Z")
+_BODY_LABEL_NOW = re.compile(r"(?:^|\n)[^\S\n]*(?:Пример тела|Ожидаемое тело|Часть ответа):[^\S\n]*\Z")  # of a set of ``PARTS_SHOWN``
+_WHOLE_BODY, _PART_BODY = "Пример тела:", "Часть ответа:"
 
 
 def _without_placeholders(value: Any) -> Any:
@@ -188,23 +190,45 @@ def _without_placeholders(value: Any) -> Any:
     return kept if kept or not value else _GONE
 
 
-def readable_expectation(text: str) -> str:
+def readable_expectation(text: str, mark: Any = False) -> str:
     """The text of an expectation as the files print it: the example body (its last JSON block) without the fields that hold only the mark of the code, and
     with no block and no label «Пример тела:» when no field is left.  A text with no such field is returned as it is."""
     prose, body = _trailing_json(text)
     if body is None:
         return text
+    label = _BODY_LABEL_NOW if (mark or 0) >= PARTS_SHOWN else _BODY_LABEL
     parsed = json.loads(body)
     cleaned = _without_placeholders(parsed)
     if cleaned == parsed:
         return text
     if cleaned is _GONE:
-        return _BODY_LABEL.sub("", prose).strip()
-    return (prose + ("\n" if _BODY_LABEL.search(prose) else "\n\n") if prose else "") + json.dumps(cleaned, ensure_ascii=False, indent=2)  # the body follows its label as it did
+        return label.sub("", prose).strip()
+    return (prose + ("\n" if label.search(prose) else "\n\n") if prose else "") + json.dumps(cleaned, ensure_ascii=False, indent=2)  # the body follows its label as it did
 
 
-def _expected_texts(step: dict[str, Any]) -> list[str]:
-    return [text for item in step["expectations"] if (text := readable_expectation(item["text"])).strip()]
+def _checked_whole(item: Mapping[str, Any]) -> bool:
+    """The checks of an expectation hold the whole body of the response: a value of its root, or that it is an empty list."""
+    return any(check["actual"].get("kind") == "http_body" and check["actual"].get("pointer") == "" and (check.get("expected") or {}).get("kind") == "literal"
+               and (check["operator"] == "equals" or check["operator"] == "length_equals" and check["expected"].get("value") == 0) for check in item.get("assertions") or ())
+
+
+def _labelled(text: str, whole: bool) -> str:
+    """*text* with the label over its body saying what is under it: a body checked by some of its fields is a part of the answer, and the tester does not take the other fields for a fault."""
+    lines = text.split("\n")
+    for at in range(len(lines) - 2, -1, -1):  # the last label with a line under it
+        if (label := lines[at].strip()) in (_WHOLE_BODY, "Ожидаемое тело:", _PART_BODY):
+            if whole == (label == _PART_BODY):
+                lines[at] = lines[at].replace(label, _WHOLE_BODY if whole else _PART_BODY)
+            break
+    return "\n".join(lines)
+
+
+def _expected_texts(step: dict[str, Any], case: Mapping[str, Any], mark: Any) -> list[str]:
+    """The expectations of a step as the files print them; in a set of ``PARTS_SHOWN`` the label over a body says whether it is the whole of it — not in a case with a Key of Zephyr, whose words are the person's."""
+    texts = [text for item in step["expectations"] if (text := readable_expectation(item["text"], mark)).strip()]
+    if (mark or 0) < PARTS_SHOWN or case["management"]["external_keys"].get("zephyr_scale"):
+        return texts
+    return [text for item in step["expectations"] if (text := _labelled(readable_expectation(item["text"], mark), _checked_whole(item))).strip()]
 
 
 # a parameter group is shown once — the texts of its first case with a slot where the variants differ, and a
@@ -1074,7 +1098,7 @@ def step_texts(case: dict[str, Any], mark: Any = False) -> list[tuple[str, str, 
     """``(action, data, expected)`` of each step of *case* as the document of cases shows it: the action with its address resolved (``<ownerId из шага 1>``), the data the model
     wrote, the expectations as a person reads them — the same texts, one place for the document and the page of the acceptance.  *mark* — ``setup_shown`` of the set."""
     orders = _orders(case, numbered=_all_numbered(mark))
-    return [(_human_action(step, orders), step["test_data"], "\n\n".join(_expected_texts(step))) for step in case["steps"]]
+    return [(_human_action(step, orders), step["test_data"], "\n\n".join(_expected_texts(step, case, mark))) for step in case["steps"]]
 
 
 def _html_action(step: dict[str, Any], display_orders: dict[str, int] | None = None) -> str:
@@ -1363,9 +1387,9 @@ def _html_test_data(step: dict[str, Any]) -> str:
     return _json_html(body) if body is not None else "—"
 
 
-def _html_expected(step: dict[str, Any]) -> str:
+def _html_expected(step: dict[str, Any], case: Mapping[str, Any], mark: Any) -> str:
     parts: list[str] = []
-    for text in _expected_texts(step):
+    for text in _expected_texts(step, case, mark):
         prose, body = _trailing_json(text)
         if prose:
             parts.append(f"<p>{_html_text(prose)}</p>")
@@ -1418,11 +1442,12 @@ def _render_html_preview_validated(document: dict[str, Any], profile: str = _PRO
             + (("<h3>Предусловия</h3>" + (f"<{listed}>" + "".join(f"<li>{_html_text(item)}</li>" for item in own) + f"</{listed}>" if own else "<p>Не требуются.</p>")) if own or not common else ""),
             f"<table><colgroup><col style=\"width:27%\"><col style=\"width:41%\"><col style=\"width:32%\"></colgroup><thead><tr><th>Шаг</th><th>{_data_label(case['steps'])}</th><th>Ожидаемый результат</th></tr></thead><tbody>",
         ))
-        display_orders = _orders(case, numbered=_all_numbered((extras or {}).get("setup_shown")))
+        shown_by = (extras or {}).get("setup_shown")
+        display_orders = _orders(case, numbered=_all_numbered(shown_by))
         for step_number, step in enumerate(case["steps"], 1):
             block = request_block(step, display_orders, case, (extras or {}).get("setup_shown") or 0) if profile in _REQUEST_PROFILES and group is None else None
             request = "" if block is None else f"<pre>{html.escape(block, quote=True)}</pre>"
-            rows.append(f"<tr><td><strong>Шаг {step_number}</strong><br>{_html_action(step, display_orders)}</td><td>{_html_test_data(step)}{request}</td><td>{_html_expected(step)}</td></tr>")
+            rows.append(f"<tr><td><strong>Шаг {step_number}</strong><br>{_html_action(step, display_orders)}</td><td>{_html_test_data(step)}{request}</td><td>{_html_expected(step, case, shown_by)}</td></tr>")
         rows.append("</tbody></table>" + (_html_variants(group, variants) if group else "") + "</section>")
         if group:
             rows[start:] = [row.replace(SLOT, f"<code>&lt;{_html_text(group['parameter']['name'])}&gt;</code>") for row in rows[start:]]
@@ -1523,7 +1548,7 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
             else:
                 if profile in {_PROFILE_V3, _PROFILE_V4}:
                     data = step["test_data"]
-                    expected = "\n\n".join(_expected_texts(step) if current else (item["text"] for item in step["expectations"]))
+                    expected = "\n\n".join(_expected_texts(step, case, (extras or {}).get("setup_shown")) if current else (item["text"] for item in step["expectations"]))
                 else:
                     data = _detailed_step_data(step, display_orders, capabilities)
                     expected = _detailed_expected_result(step, display_orders)
@@ -1887,7 +1912,7 @@ def _render_zephyr_csv_validated(document: dict[str, Any], profile: str = _PROFI
             if profile in _HUMAN_PROFILES:
                 # Human scenario only: the action with its resolved URL, the authored test data
                 # and the expectation prose.  No operation, binding or assertion model.
-                expected = "\n\n".join(_expected_texts(step))
+                expected = "\n\n".join(_expected_texts(step, case, setup_shown))
                 block = request_block(step, display_orders, case, setup_shown) if profile in _REQUEST_PROFILES else None
                 data = step["test_data"] if block is None else step["test_data"] + "\n\n" + block
                 if step["step_id"] in doing:
