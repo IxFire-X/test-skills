@@ -70,10 +70,10 @@ def test_a_file_the_step_cannot_hold_stays_the_section_and_is_said(tmp_path: Pat
                             "и может спросить о том, что написано в соседнем.")
 
 
-def _marked(capsys: pytest.CaptureFixture[str], root: Path, marks: list[str]) -> tuple[int, dict]:
-    """The marker of the section: requirement N cites ``marks[N]``."""
+def _marked(capsys: pytest.CaptureFixture[str], root: Path, marks: list[str], first: int | None = None) -> tuple[int, dict]:
+    """The marker of the section: requirement N cites ``marks[N]``; *first* — the line whose words the first one has, where they are not of its own."""
     lines = TEXT.splitlines()
-    rows = [{"source_requirement_id": f"SREQ-{n:04d}", "display_order": n, "text": lines[at - 1], "provenance": [mark], "digest": "sha256:" + "0" * 64}
+    rows = [{"source_requirement_id": f"SREQ-{n:04d}", "display_order": n, "text": lines[(first if first and n == 1 else at) - 1], "provenance": [mark], "digest": "sha256:" + "0" * 64}
             for (n, at), mark in zip(LINES.items(), marks)]
     _prepared(capsys, root, "context-marker:baseline")
     (root / "incoming" / "context-marker-baseline.json").write_text(json.dumps({"schema_version": "5.0.0", "stage": "context-marker", "warnings": [], "artifacts": {
@@ -106,8 +106,17 @@ def test_a_view_cite_is_recorded_as_the_cite_of_the_file(tmp_path: Path, monkeyp
 def test_a_line_outside_the_section_cited_by_the_view_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], cited: str) -> None:
     root = _scan(tmp_path, monkeypatch, text=TEXT)
     path = _view_of(root) if cited == "view" else DOC.replace("/", chr(92))
-    code, out = _marked(capsys, root, [f"{path}:5", f"{DOC}:10", f"{DOC}:11"])  # line 5 is of the section beside
+    code, out = _marked(capsys, root, [f"{path}:5", f"{DOC}:10", f"{DOC}:11"], first=5)  # line 5 is of the section beside, its words too
     assert code == 2 and out["code"] == "CONTEXT_MARKER_REQUIREMENT_OUTSIDE_SECTION", out
+
+
+def test_a_requirement_of_the_section_with_a_number_of_the_section_beside_gets_its_own_line(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _scan(tmp_path, monkeypatch, text=TEXT)
+    code, out = _marked(capsys, root, [f"{DOC}:5", f"{DOC}:10", f"{DOC}:11"])
+    assert code == 0, out
+    attempt_id = str(pilot_state.derive_state(root)["attempts"][-1]["attempt_id"])
+    recorded = pilot_state.read_model_stage_artifact(root, attempt_id, "context-marker:baseline", out["result"]["content_digest"])["artifact"]
+    assert recorded["artifacts"]["analytics_documentation"]["requirements"][0]["provenance"] == [f"{DOC}:{LINES[1]}"]
 
 
 def test_an_answer_of_a_wrong_shape_is_refused_as_before(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

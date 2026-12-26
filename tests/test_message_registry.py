@@ -62,6 +62,8 @@ ROWS = (
     ("id", "pult:case_labels,requirement_cases", "", (), "«ТК-n» and the place of a variant in its group; the number or the code of a requirement, judged in _requirements", 4),
     ("id", "pult:nothing_added,gap_words", "", (), "the report and the page of a complement: the number of the added cases, eight signs of the run the base is from, the names of the requirements as the page has them and closed words", 6),
     ("upstream", "requirement_lines:text_before_rename", "", (T + "test_a_document_with_a_token_is_refused_by_its_name_alone",), "names of a scanned document, put together to be compared, never said", 3),
+    ("upstream", "requirement_lines:words,right", "", (T + "test_a_document_with_a_token_is_refused_by_its_name_alone",),
+     "the words of a line of a scanned document, put together to be compared, never said; the place of a requirement in the recorded answer: the path and the number, what the marker wrote after them stays", 4),
     ("id", "requirement_lines:missing_said", "", (), "the number of a requirement the marker left out, as the package reads a number (letters, digits, «.», «-»), its line and the name of its file (debt: file names); a count", 5),
     ("id", "pult:say_ids", "", (), "the words of the ids of the package: the number or the code of a requirement (judged in _requirements), «ТК-n», a number of a line", 2),
     ("upstream", "pult:_scene,build", "", ("test_pult_data::test_a_requirement_with_a_password_is_not_shown", "test_pult_rules::test_the_words_why_a_requirement_was_left_out_are_under_the_rule_of_the_secrets",
