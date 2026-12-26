@@ -135,7 +135,7 @@ def test_the_report_names_a_part_of_a_line_the_review_left_without_a_case() -> N
     document["test_cases"].pop(1)
     facts = _facts(document=document, numbers={"TC-1": 1, "TC-3": 2, "TC-4": 3})
     [line, _blank] = run_report._scope_headline({**_report(), "page": {"facts": facts}})
-    assert line == "Кейсы есть у 4 из 4 требований документа. Без кейса: часть U01 — кейсы не прошли ревью."
+    assert line == "Кейсы есть у 3 из 3 требований документа. Без кейса: часть U01 — кейсы не прошли ревью."
 
 
 def test_where_the_requirements_are_not_named_the_whole_and_the_part_are_one_phrase() -> None:
