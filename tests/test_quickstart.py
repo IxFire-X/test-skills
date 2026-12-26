@@ -30,3 +30,8 @@ def test_the_first_cases_are_promised_in_the_time_the_runs_took() -> None:  # v0
     head = "\n".join((ROOT / "QUICKSTART.md").read_text(encoding="utf-8").splitlines()[:3])
     assert "От подключения пакета до первых тест-кейсов — обычно от получаса; большой документ — дольше." in head and "пятнадцать" not in head, head
 
+
+@pytest.mark.parametrize("name", ["QUICKSTART.md", "HOW-TO-USE.md"])
+def test_the_guides_give_the_request_for_cases_and_autotests_at_once(name: str) -> None:
+    [line] = [line for line in (ROOT / name).read_text(encoding="utf-8").splitlines() if "«Сделай кейсы и автотесты по документу `feature.md`»" in line]
+    assert "Так можно, если" in line and "запускаете их вы" in line

@@ -3,6 +3,7 @@
 The route: readiness → cases and review → autotests → `materialize` → the run by the human → `ingest` → closing. Read it together with `SKILL.md`; the roles — `tc-to-autotest` and `autotest-reviewer`.
 The profile `cases-and-autotests` is allowed only by an explicit request of the human for the full pipeline in this run; a folder, a scan or a request for test cases does not allow it. `accepted=true` — only after a live PASS of all cases.
 The request «Напиши автотесты по кейсам изменения <имя> из <csv>» with the permission to write into the test root is this profile: `ready` and `scan` with `--cases <csv> --profile cases-and-autotests`, without `--docs` (the source is the team's cases, the code builds the requirements from the CSV).
+The request «Сделай кейсы и автотесты по документу <путь>» is this profile too: `ready` and `scan` with `--docs <путь> --profile cases-and-autotests`.
 
 ## 1. Readiness
 
