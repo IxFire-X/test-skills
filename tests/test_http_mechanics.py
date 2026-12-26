@@ -278,3 +278,28 @@ def test_an_empty_string_is_no_body(text: str) -> None:  # an empty body is said
 def test_a_second_body_before_the_one_value_is_refused(first: str) -> None:
     document, _summary = _laid(_step("/articles", _one("greater_than", 0), text=_example("2", f"Ответ.\n\nHTTP 200 OK\n\n{first}")))
     assert "SEMANTIC_HUMAN_EXPECTATION_BODY_DUPLICATE" in _codes(document)
+
+
+def _blocked(test_data: str, *inputs: dict, blocked: bool = True) -> list[str]:
+    """The codes of a step that sends *test_data*, its status known, with the blocker of its inputs or without."""
+    step = _step("/confirm", inputs=list(inputs))
+    step["operation"]["method"], step["action"], step["test_data"] = "POST", "POST /confirm", test_data
+    document, _summary = _laid(step)
+    laid = document["test_cases"][0]["steps"][0]
+    if blocked:
+        laid["automation_blockers"] = [{"blocker_id": "BLOCK-batch-a-1", "code": "UNRESOLVED_INPUT_BINDING", "field_path": "/inputs", "reason": "Код приходит письмом.", "provenance": ["test"]}]
+    return _codes(document)
+
+
+_NAME = {"target": {"location": "body", "pointer": "/name"}, "source": {"kind": "literal", "value": "Ann"}}
+
+
+def test_a_field_of_the_body_whose_source_is_unknown_is_blocked_honestly() -> None:
+    both = '{\n  "name": "Ann",\n  "token": "<код из письма>"\n}'
+    assert _blocked(both, _NAME) == []
+    assert _blocked(both, _NAME, blocked=False) == ["SEMANTIC_HUMAN_BODY_UNBOUND"]
+
+
+def test_a_field_with_a_known_value_is_not_hidden_behind_the_blocker() -> None:
+    assert "SEMANTIC_SPURIOUS_BLOCKER" in _blocked('{\n  "name": "Ann",\n  "token": "<код из письма>"\n}')
+    assert "SEMANTIC_SPURIOUS_BLOCKER" in _blocked('{\n  "name": "Ann"\n}', _NAME)

@@ -853,9 +853,20 @@ def _has_blocker_backed_http_input_omission(step: dict[str, Any], path_names: se
     ):
         return False
     placeholders = set(re.findall(r"\{([A-Za-z_][A-Za-z0-9_.-]*)\}", operation["path"]))
-    if path_names is None:
-        path_names = {item["target"]["name"] for item in step["inputs"] if item["target"]["location"] == "path"}
-    return path_names < placeholders
+    if path_names is not None:  # the bindings of the path alone are judged there
+        return path_names < placeholders
+    return {item["target"]["name"] for item in step["inputs"] if item["target"]["location"] == "path"} < placeholders or _unknown_body_field(step)
+
+
+def _unknown_body_field(step: dict[str, Any]) -> bool:
+    """The JSON of the request a person reads has fields no input gives, and each of them shows a placeholder («<код из письма>»): where the value comes from is not known.  A field with
+    a value of its own is known and needs its input."""
+    request = _trailing_json(step.get("test_data") or "")
+    if request is _NO_JSON:
+        return False
+    bound = [_rfc6901_tokens(item["target"]["pointer"]) for item in step["inputs"] if item["target"]["location"] == "body"]
+    missing = [_json_value_at(request, leaf) for leaf in _json_leaf_tokens(request) if not any(tokens == leaf[:len(tokens)] for tokens in bound)]
+    return bool(missing) and all(isinstance(value, str) and _HUMAN_PLACEHOLDER.fullmatch(value) for value in missing)
 
 
 def _blocker_and_readiness(step: dict[str, Any], step_path: tuple[object, ...], diagnostics: list[dict[str, str]]) -> None:
