@@ -30,6 +30,7 @@ from tools.open_runs import left_mark as _left_mark
 from tools.named_docs import ROOT, confined as _confined, local_input as _local_input, scan_skill_pack_root as _scan_skill_pack_root, task_doc_cause, task_doc_fix
 from tools.scan_rules import CONTENT_RULES
 from tools.secret_rules import header_lines, secret_lines, shown_word
+from tools.stages import RULES_UPDATED, stops_on_drift
 from tools.step_limits import scan_context_budget as _scan_context_budget
 from tools.run_store import CLOSURE_CACHE, earlier_run_note, read_run, relative_to_project, run_roots, scan_command as _scan_command
 from tools.project_inventory import (
@@ -623,7 +624,7 @@ def _open_run_of(project: Path, request: Mapping[str, Any], skip: Sequence[Path]
                 if not selected and attempt.get("state") != "TERMINAL":  # a scan cut before its first context batch
                     abandoned.append(f"{root.name} (scan оборван до первой пачки контекста)")
                 if selected and attempt.get("state") != "TERMINAL" and not is_checked(state["events"], str(attempt["attempt_id"])):  # a closed check is closed
-                    why = _left_mark(root) or _abandoned(project, root, attempt)
+                    why = _left_mark(root) or _abandoned(project, root, attempt, stored)
                     if why is None:
                         return root, abandoned
                     abandoned.append(f"{root.name} ({why})")
@@ -633,8 +634,9 @@ def _open_run_of(project: Path, request: Mapping[str, Any], skip: Sequence[Path]
     return None, abandoned
 
 
-def _abandoned(project: Path, root: Path, attempt: Mapping[str, Any]) -> str | None:
-    """Why an unfinished run cannot go on — the same baseline check as materialize/ingest and status; None when it can."""
+def _abandoned(project: Path, root: Path, attempt: Mapping[str, Any], request: Mapping[str, Any]) -> str | None:
+    """Why an unfinished run cannot go on — the same baseline check as materialize/ingest and status; None when it can.  A run of another version of the package
+    goes on where ``status`` lets it (``stops_on_drift``), but a scan cut half way is not finished by other rules of secrets: its missing batches would be new input of the model."""
     module_root = project if attempt.get("module") == "." else project.joinpath(*str(attempt.get("module")).split("/"))
     try:
         result = _baseline_check(project, root, attempt, module_root)
@@ -642,6 +644,8 @@ def _abandoned(project: Path, root: Path, attempt: Mapping[str, Any]) -> str | N
         return "сверка baseline не прошла"
     if result.get("status") == "UNCHANGED":
         return None
+    if result.get("rules_changed"):
+        return RULES_UPDATED if stops_on_drift(attempt["policy_profile"]) or _scan_cut(root, request) is not None else None
     changed = result.get("changed") or []
     return f"дрейф: {len(changed)} файл(ов); этот прогон остаётся открытым по своему снимку, новый начат по текущим файлам" if changed else "сверка baseline не прошла"
 

@@ -12,13 +12,16 @@ import pytest
 from tests import helpers_mode_b
 from tests.helpers import MODULE_PYTHON
 from tests.helpers_project import CSV
-from tests.helpers_run import batch_stage, csv_scan, csv_to_generator, docs_csv_project, links_answer
+from tests.helpers_run import batch_stage, scan_nested, csv_scan, csv_to_generator, docs_csv_project, links_answer
 from tests.p4_flow import flow_args
+from tests.test_f1 import _pipeline
+from tests.test_f3_scan_finish import _crash_nth, _scan_argv, _two_batch_project
+from tests.test_first_run import _python_project
 from tests.test_phase2_scan import _project
 from tests.test_scan_exclusions import _write
 from tests.test_stage_steps import PLAN, REQUIREMENTS, SUBJECT, _answer_the_part, _call, _put
 from tests.test_task_docs_context import _scan
-from tools import api, project_inventory, repair_circle, run_journal, run_pipeline, run_scan, secret_rules, stages
+from tools import api, pilot_state, project_inventory, repair_circle, run_journal, run_pipeline, run_scan, secret_rules, stages
 from tools.cases_import import is_code_requirements
 from tools.model_records import requirements_answer
 from tools.exec_commands import cmd_materialize
@@ -146,6 +149,60 @@ def test_a_former_run_of_cases_goes_on(tmp_path: Path, monkeypatch: pytest.Monke
     status = _answer(capsys, lambda: run_pipeline.cmd_status(SimpleNamespace(project=str(project), run=scan["run_id"])))
     assert status["status"] == "ok" and status["state"] != "drift" and status["drift"]["fix"].startswith(UPDATED)
     assert api.main(["prepare", "--run-root", scan["run_root"], "--stage", status["next"]["stage"]]) == 0
+
+
+def _former_scan_of_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, dict]:
+    project, module = _project(tmp_path)
+    _write(module, "src/app.py", "X = 1\n")
+    _write(module, "src/api_client.py", FORM)
+    _write(module, "docs/to_do/T1/spec.md", "Задача.\n")
+    with monkeypatch.context() as former:
+        _former(former)
+        scan = _scan(project, former, [TASK])
+    return project, module, scan
+
+
+TASK = "services/api/docs/to_do/T1/spec.md"
+
+
+def test_the_same_scan_does_not_leave_a_former_run_of_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project, _module, first = _former_scan_of_cases(tmp_path, monkeypatch)
+    again = _scan(project, monkeypatch, [TASK], expect=2)
+    assert again["reason"] == "SCAN_RUN_IN_PROGRESS" and again["run_id"] == first["run_id"], again
+
+
+def test_the_same_scan_leaves_a_former_run_whose_file_was_changed_by_hand(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project, module, first = _former_scan_of_cases(tmp_path, monkeypatch)
+    _write(module, "src/app.py", "X = 2\n")
+    again = _scan(project, monkeypatch, [TASK])
+    [left] = again["abandoned_runs"]
+    assert first["run_id"] in left and "дрейф" in left and UPDATED not in left
+
+
+def test_the_same_scan_leaves_a_former_run_with_autotests_and_says_the_package_was_updated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _python_project(tmp_path, runtime=True)
+    _write(project, "services/api/src/api_client.py", FORM)
+    with monkeypatch.context() as former:
+        _former(former)
+        code, first = scan_nested(project, former)
+    assert code == 0 and first["policy_profile"] == "local-pilot-v1", first
+    code, again = scan_nested(project, monkeypatch)
+    [left] = again["abandoned_runs"]
+    assert code == 0 and first["run_id"] in left and UPDATED in left and "дрейф" not in left
+
+
+def test_a_former_scan_cut_half_way_is_not_finished_by_the_new_rules(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """The batches it lacks would be made of files the new rules leave out."""
+    project = _two_batch_project(tmp_path)
+    _write(project, "services/api/src/api_client.py", FORM)
+    with monkeypatch.context() as former:
+        _former(former)
+        _crash_nth(former, pilot_state, "publish_context_selection", 2)
+        assert _pipeline(capsys, _scan_argv(project))[0] == 2
+    [cut] = (project / ".pilot-runs").iterdir()
+    code, again = _pipeline(capsys, _scan_argv(project))
+    [left] = again["abandoned_runs"]
+    assert code == 0 and again["run_id"] != cut.name and cut.name in left and UPDATED in left
 
 
 def test_a_former_run_of_cases_with_unreadable_evidence_is_not_told_to_bring_files_back(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
