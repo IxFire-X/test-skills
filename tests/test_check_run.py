@@ -9,7 +9,7 @@ import pytest
 from tests.helpers_project import CSV, csv_project, csv_row
 from tests.helpers_run import durable_status, marker_answer, new_run, stage_call, step_events, write_slot
 from tests.test_release_ways_out import _argv, _main
-from tools import context_marker_parts, pilot_state, pult, run_pipeline, stage_steps, step_limits
+from tools import pilot_state, pult, run_pipeline, stage_steps, step_limits, step_size
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
 
 SPEC = "# Склейка\n\nФункция combine соединяет значения через двоеточие.\n"
@@ -55,7 +55,7 @@ def _answered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.Ca
 def _marked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Path:
     """A check of a document with its whole marking answered, not closed yet."""
     root = _checked(tmp_path, monkeypatch, DOC)
-    for part in context_marker_parts.plan(root)["parts"]:
+    for part in step_size.plan(root)["parts"]:
         stage = part["stage"]
         assert stage_call(capsys, "prepare", root, stage)[0] == 0
         write_slot(root, stage, marker_answer([REQUIREMENTS_PLACEHOLDER] if stage.endswith("requirements") else ["src — наблюдение"]))
@@ -309,7 +309,7 @@ def test_the_answer_text_hides_a_password(tmp_path: Path, monkeypatch: pytest.Mo
 def test_a_document_changed_while_a_check_waits_has_one_way_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
                                                                 flags: tuple[str, ...], stage: str) -> None:
     root = _checked(tmp_path, monkeypatch, flags)
-    asked = "check:cases" if flags == CASES else context_marker_parts.plan(root)["parts"][0]["stage"]
+    asked = "check:cases" if flags == CASES else step_size.plan(root)["parts"][0]["stage"]
     assert stage_call(capsys, "prepare", root, asked)[0] == 0
     (root.parents[1] / "docs" / "spec.md").write_text(SPEC + "Ещё одно требование.\n", encoding="utf-8")
     command = _command(capsys, "status", root)[1]["drift"]["command"]  # the one command status prints

@@ -13,7 +13,7 @@ import pytest
 from tests.helpers_project import ADD, ARCHIVE, BASE, CSV, SPEC, ADDED, NESTED_DOC, csv_project, python_project, write, write_source
 from tests.test_scan_plan_table import FIXTURE_MULTI, _scan, _stops, agree
 from tests.test_unclear_questions import FIRST, _marked_run
-from tools import clock, discover_project, fixes, project_inventory, ready, scope_pause
+from tools import clock, discover_project, fixes, project_inventory, ready, requirements_file, scope_pause
 
 CSV_BUILD = "build/cases.csv"
 CAUSE = "исключён правилом"
@@ -165,7 +165,7 @@ def test_the_pause_names_the_cut_requirement_and_the_human_answer_keeps_it_cut(t
 
 def test_the_draft_of_the_questions_is_written_for_a_pause_a_cut_requirement_holds(tmp_path: Path) -> None:
     root, attempt_id = _marked_run(tmp_path, TBD)
-    draft = scope_pause.write_draft(root, attempt_id)
+    draft = requirements_file.write_draft(root, attempt_id)
     assert draft is not None and "TBD" in draft.read_text(encoding="utf-8")
 
 

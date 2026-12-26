@@ -12,10 +12,11 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from tools import batch_assembly, carry, cases_import, check_run, confined_output, context_marker_parts, model_records, model_steps, output_guard, pilot_state, run_journal, run_store, scope_pause, step_limits, step_size
+from tools import batch_assembly, carry, cases_import, check_run, confined_output, model_records, model_steps, output_guard, pilot_state, requirements_file, run_journal, run_store, scope_pause, step_limits, step_size
 from tools import model_inputs, stand as stand_rules
 from tools.carry_records import CARRY_MODEL_ID
 from tools.command_text import abort_command, printed_or
+from tools.context_marker_parts import attempt_of as _attempt, receipts_of as _receipts, responses_of as _responses
 from tools.context_marker_merge import with_requirements
 from tools.fixes import CLOSE_RUN_FIX, fix_for, WINDOW_ABANDON, WINDOW_ABORT, refused_answer, reviewer_stage, spent_abandon, spent_abort
 from tools.json_cli import error_fields
@@ -28,23 +29,23 @@ from tools.model_steps import BAD_INVOCATION, ModelRequestInvalid, refuse_unchan
 from tools.model_records import read_model_request
 from tools.names import PROFILE_CASES_ONLY
 from tools.project_inventory import read_inventory_receipt
-from tools.requirements_file import write_requirements_file
+from tools.requirements_file import write_draft, write_requirements_file
 from tools.revision_selection import REWORK_REVIEW_STAGE, REWORK_STAGE
 from tools.run_journal import CHECK_RUN_STEP, REPAIR_GENERATOR, REPAIR_REVIEWER  # the two stages of the repair circle
 from tools.run_store import project_of, safe_session_label
 from tools.design_hints import left_behind, quality_pass, quoted_from_code
-from tools.step_size import LOST_WORD_MARK, answered as _answered, events_of as _events, window_stop
+from tools.step_size import LOST_WORD_MARK, answered as _answered, events_of as _events, plan, window_stop
 from tools.stages import SLOT_DIR, slot
 
 
 def _marker_accepted(root: Path, _stage: str) -> Mapping[str, Any]:
     """The last part answered: the merge by code is the one more step of that call.  Once the markup stands, the file of the requirements it took."""
     said: dict[str, Any] = {}
-    following = context_marker_parts.plan(root)["next"]
+    following = step_size.plan(root)["next"]
     if following not in ("merge", "done"):
         return said  # parts are still to answer: no markup stands, nothing to show
     if following == "merge":
-        merged = context_marker_parts.merge_parts(root)
+        merged = merge_parts(root)
         said["merged"] = {key: merged[key] for key in ("content_digest", "questions_draft") if key in merged}
     return {**said, **write_requirements_file(root, draft=True)}  # a marking of one part, with disagreements or gaps: the file of questions stands from now
 
@@ -67,7 +68,7 @@ def _scope_steps(root: Path) -> list[dict[str, Any]]:
     attempt_id = str(state["attempts"][-1]["attempt_id"])
     scope = scope_pause.scope_state(root, attempt_id, state)
     return [{"stage": "scope", "waiting_for": "human", "done": scope["decision"] is not None, "recheck": True, **scope,
-             "direct": (lambda root, step: scope_pause.ask(root, attempt_id, step, state),
+             "direct": (lambda root, step: requirements_file.ask(root, attempt_id, step, state),
                         lambda root, value, dry_run: _with_requirements_file(root, scope_pause.take(root, attempt_id, value, dry_run), dry_run))}
             ] if scope["known"] else []
 
@@ -428,7 +429,7 @@ def _open_automation_review(root: Path, attempt_id: str, revision: int, model_id
 
 
 STEPS: dict[str, tuple[Callable, Callable, Callable | None]] = {
-    "context-marker": (lambda root: context_marker_parts.plan(root)["parts"], _marker_accepted, None),
+    "context-marker": (lambda root: step_size.plan(root)["parts"], _marker_accepted, None),
     "tc-generator": (_generator_steps, _generator_accepted, _assemble),
     "tc-reviewer": (_reviewer_steps, _reviewer_accepted, _reviewer_check),
     "tc-to-autotest": (lambda root: _automation_steps(root, "tc-to-autotest"), lambda root, _stage: {}, lambda root, stage, value, _dry, _extra, fresh=True: _automation_check(root, stage, value, fresh=fresh)),
@@ -925,7 +926,7 @@ def stage_status(root: Path, family: str) -> dict[str, Any]:
     attempt_id = str(state["attempts"][-1]["attempt_id"])
     if family in ("tc-generator", "tc-reviewer") and (refusal := _no_plan(root, state, attempt_id)):  # no step to name: not the plan (it cannot go on), not the family
         return {"next": {"verb": None, "stage": None}, "waiting_for": "human", "recovery": refusal}
-    marker = context_marker_parts.plan(root) if family == "context-marker" else None  # the plan itself: it says the limit it was made with, and what may go at once
+    marker = step_size.plan(root) if family == "context-marker" else None  # the plan itself: it says the limit it was made with, and what may go at once
     parts = marker["parts"] if marker else STEPS[family][0](root) or (STEPS["plan"][0](root) if family == "tc-generator" else [])  # the generator before its plan: the step of the plan
     if not parts:
         return {}
@@ -958,3 +959,41 @@ def stage_status(root: Path, family: str) -> dict[str, Any]:
     return {"next": {"verb": verb, "stage": step["stage"]}, "waiting_for": "model" if model else "agent", **refused, **read,
             **({"budget": _budget(root, step, None, state)} if "bytes" in step or model else {}), **({} if "by_code" in step else {"answer_slot": str(slot(root, step["stage"]))}),
             **({"ready": ready} if ready else {})}
+
+
+MERGE_MODEL_ID = "controller:context-marker-merge"
+
+
+def merge_parts(root: Path) -> Mapping[str, Any]:
+    """Publish the merged ``context-marker:baseline`` of a marker in parts; stop while any part answer is missing."""
+    from tools.context_marker_merge import merge_marker_artifacts
+
+    root = Path(root).resolve()
+    state, attempt = _attempt(root)
+    attempt_id = str(attempt["attempt_id"])
+    receipts = _receipts(root, state, attempt_id)
+    responses = _responses(state, attempt_id)
+    stages = [part["stage"] for part in plan(root)["parts"]]  # the requirements step and the parts as the plan groups the receipts
+    missing = [stage for stage in stages if stage not in responses]
+    if missing:
+        raise ValueError(f"CONTEXT_MARKER_PARTS_INCOMPLETE: нет ответов {missing}")
+    answer = pilot_state.read_model_stage_artifact(root, attempt_id, stages[0], responses[stages[0]])["artifact"]
+    parts = [pilot_state.read_model_stage_artifact(root, attempt_id, stage, responses[stage])["artifact"] for stage in stages[1:]]
+    baseline = pilot_state.frozen_baseline(root, attempt)
+    inputs = [baseline["requirements"]["digest"], baseline["inventory_digest"], *(receipt["digest"] for receipt in receipts),
+              *dict.fromkeys(responses[stage] for stage in stages)]  # an answer once: a part that found nothing answers what the requirements step did
+    try:  # the merged marker is built and checked before its request is written — a refusal leaves no orphan request
+        from tools.cases_import import run_marker_requirements
+
+        derived = run_marker_requirements(root, attempt, answer)  # an import with documents
+        merged = merge_marker_artifacts(answer, parts, derived)
+        pilot_state.check_merged_marker(root, attempt_id, inputs, merged)
+    except ValueError as error:
+        raise ValueError(f"CONTEXT_MARKER_MERGE_INVALID: {str(error).split('; fix: ')[0]}; fix: слияние — код, его повтор даст то же: "
+                         "исправить можно только ответы частей — начните разметку заново (scan --new-run); запрос слияния не записан") from None
+    pilot_state.publish_code_step_request(root, attempt_id, "context-marker:baseline", model_id=MERGE_MODEL_ID,
+                                          invocation_id=f"merge-{attempt_id[:12]}", input_digests=inputs)  # a merge cut here goes on
+    published = dict(pilot_state.publish_model_stage_artifact(root, attempt_id, "context-marker:baseline", merged))
+    published["warning"] = None  # the merge is code, not a model answer — no STEP_OUTPUT_LARGE about it
+    draft = write_draft(root, attempt_id)  # the gaps of the marker as questions, for the human's decision on the scope
+    return {**published, **({"questions_draft": str(draft)} if draft else {})}

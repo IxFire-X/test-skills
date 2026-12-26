@@ -21,7 +21,7 @@ from tests.test_review_two_commands import _candidate_file, _open, _select_verdi
 from tests.helpers_project import HEADER, CSV, csv_project as _project, csv_row as _row
 from tests.helpers_run import csv_scan as _scan, manual_fragment as _manual_fragment, csv_to_generator as _to_generator, batch_skeleton as _skeleton
 from tests.helpers_run import batch_stage as _batch_stage
-from tools import api, context_marker_parts, exec_commands, ready
+from tools import api, exec_commands, ready, step_size
 from tools.automation_validation import automation_sha256
 from tools.batch_assembly import IMPORT_ANSWER_PER_HUMAN_BYTE, fill_fragment_mechanics, plan_batches
 from tools.batch_assembly import require_imported_human_fields
@@ -87,7 +87,7 @@ def test_cases_import_answers_the_requirements_part_by_code_one_source_requireme
     project = _project(tmp_path)
     _code, scan = _scan(project, monkeypatch)
     run_root = Path(scan["run_root"])
-    assert context_marker_parts.plan(run_root)["mode"] == "parts"  # an import always marks the code apart from the cases
+    assert step_size.plan(run_root)["mode"] == "parts"  # an import always marks the code apart from the cases
 
     assert api.main(["prepare", "--run-root", str(run_root), "--stage", "context-marker:requirements"]) == 0
     state = derive_state(run_root)
@@ -103,7 +103,7 @@ def test_cases_import_answers_the_requirements_part_by_code_one_source_requireme
         ("SREQ-0001", "Проверить, что combine соединяет значения через двоеточие", ["cases/zephyr.csv#строка 2"], digest),
         ("SREQ-0002", "Проверить склейку с пустой правой частью", ["cases/zephyr.csv#строка 3"], digest),
     ]
-    assert context_marker_parts.plan(run_root)["next"] == "context-marker:batch-001"
+    assert step_size.plan(run_root)["next"] == "context-marker:batch-001"
     report, _rows = build_report(project, run_root.name)
     [row] = [row for row in report["model_calls"] if row["stage"] == "context-marker:requirements"]
     assert row["by"] == "code"

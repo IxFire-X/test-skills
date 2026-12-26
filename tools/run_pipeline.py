@@ -13,12 +13,14 @@ import json
 import re
 from typing import Any, Mapping, Sequence
 
-from tools import call_trace, change_check, check_run, complement, execution_gate, model_records, open_runs
+from tools import call_trace, change_check, check_run, complement, execution_gate, model_inputs, model_records, open_runs
 from tools.case_selection import (
     Published, applied, asked_first, cases_word as _cases, csv_path, derive, in_order, keep_every as _keep_all, listed, not_accepted as _not_accepted, of_cases_word as _of_cases, page_numbers,
     previous_choice as _previous, published_set, refuse_moved as _refuse_moved, resolve, restored_words as _restored_words, write_choice,
 )
-from tools.fixes import COMPLEMENT_ASK, REPORT_ASK, SECTIONS_ASK, envelope_human, family_of, fix_for, named_human, SECOND_PASS as _SECOND_PASS
+from tools.fixes import COMPLEMENT_ASK, COMPLEMENT_SETTINGS_HUMAN as SETTINGS, COMPLEMENT_UPDATED_HUMAN as UPDATED, REPORT_ASK, SECTIONS_ASK, envelope_human, family_of, fix_for, named_human, SECOND_PASS as _SECOND_PASS
+from tools.carry import choice
+from tools.carry_records import changed_by_the_template
 from tools.digests import digest_bytes
 from tools.json_cli import JsonArgumentParser, emit_json
 from tools.model_records import as_recorded
@@ -26,7 +28,7 @@ from tools.refusal_log import one_closure
 from tools.named_docs import scan_skill_pack_root as _scan_skill_pack_root
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT, profile_named
 from tools.open_runs import closed_cases, moved_project_note as _moved_project_note, read_run_coordinate, read_run_coordinate as _read_run_coordinate
-from tools.run_journal import check_kind, derive_state, is_checked
+from tools.run_journal import check_kind, closure_cache, derive_state, is_checked
 from tools.run_receipts import read_attempt_receipt
 from tools.run_facts import (
     human_summary,  # noqa: F401  # the tests of the summary take it from here
@@ -38,6 +40,7 @@ from tools.run_facts import (
 )
 from tools.run_lock import JournalRefusal
 from tools.selection_line import Choice, SelectionRefused, parse_drop, parse_line
+from tools.complement import CHANGED, LAST, NOT_ACCEPTED, ONLY_CASES, ComplementRefused, read_source
 from tools.stages import RULES_UPDATED, stops_on_drift
 from tools.project_inventory import (
     ContextSelectionError,
@@ -46,7 +49,7 @@ from tools.project_inventory import (
     build_inventory,
     taken_digest,
 )
-from tools.zephyr_template import ZephyrTemplateError, files_to_load, not_built_words, template_is_set
+from tools.zephyr_template import ZephyrTemplateError, files_to_load, not_built_words, read_template, template_is_set
 from tools.run_status import durable_status as _durable_status, next_command, init_skillsrc_run as _init_skillsrc_run, run_in_progress as _run_in_progress, scan_payload as _scan_payload
 from tools.command_text import HostStop, printed
 from tools.run_store import run_roots, scan_command as _scan_command
@@ -277,7 +280,7 @@ def cmd_scan(args: Any) -> int:
     project = Path(args.project).resolve()
     if getattr(args, "complement", None):  # every condition on the source before anything is written; its request is the request of this run
         try:
-            complement.adopt(project, args)
+            adopt(project, args)
         except HostStop as stop:
             _print(scan_plan.refusal_payload({"code": stop.code, "detail": str(stop), "fix": stop.fix, "cause": stop.cause}))
             return 2
@@ -815,8 +818,6 @@ def cmd_report(args: Any) -> int:
 def cmd_select(args: Any) -> int:
     """v0.11 В1: take cases out of the accepted set of a closed run of cases (``case_selection``); no model, no journal."""
     _refuse_run_of_full_delivery(args)
-    from tools.run_journal import closure_cache  # the journal is read where a run has a choice
-
     project = Path(args.project).resolve()
     with closure_cache():
         result = select(project, args.run, line=args.line, drop=args.drop, keep_all=args.keep_all, yes=args.yes)
@@ -832,7 +833,6 @@ def cmd_select(args: Any) -> int:
 def cmd_triage(args: Any) -> int:
     """V6: the triage of the failed tests of a closed run of autotests (``failure_triage``); the agent makes the one model call, the journal is not touched."""
     _refuse_run_of_full_delivery(args)
-    from tools.run_journal import closure_cache  # the cache of one command: taken where the command runs, as the others do
 
     triage = execution_gate.load_mode_b("failure_triage")
     project = Path(args.project).resolve()
@@ -886,7 +886,7 @@ def _defect_summary(project: Path, root: Path, attempt_id: str, manifest: Mappin
 
 def cmd_status(args: Any) -> int:
     _refuse_run_of_full_delivery(args)
-    from tools.pilot_state import closure_cache, moved_project_allowed
+    from tools.pilot_state import moved_project_allowed
 
     project = Path(args.project).resolve()
     # one block, so the run manifest is validated and the journal derived once; the answer is printed after
@@ -1039,7 +1039,7 @@ def _continue_result(project: Path) -> dict[str, Any]:
 def _asked(project: Path, manifest: Mapping[str, Any], report: str) -> str:
     """The one ask at the end of a finished run: where the report is, and — where requirements of an accepted set have no case — the word that writes them; where
     another section of its document has a run — the word that makes one file of them."""
-    count = complement.lacking(project, manifest["run_id"])
+    count = lacking(project, manifest["run_id"])
     return REPORT_ASK.format(path=report) + (COMPLEMENT_ASK.format(count=count) if count else "") + (SECTIONS_ASK if open_runs.sections_beside(project, manifest) else "")
 
 
@@ -1237,6 +1237,95 @@ def select(project: Path, run_id: str | None, *, line: str | None = None, drop: 
         return {**answer, "run_id": run_id, "file": path, "human_summary": f"Готово. {repeat}{beside}"}
     return {**answer, "run_id": run_id, "file": path, "human_summary": (f"Готово: сняты {listed(found['dropped'])}, в файле {found['kept']} из {found['total']} {_of_cases(found['total'])} — грузите {path}."
                                                       f"{not_built}{beside} Набор, принятый ревью, не изменён. Вернуть — «верни все кейсы».{_restored_words(found['restored'])}")}
+
+
+MOVED_ON = "Документ или код изменились после того прогона. Сначала обычный повтор, потом «дополни набор»."
+TAKEN = ("--docs", "--module", "--profile", "--target", "--cases", "--check", "--reference", "--pause")  # what a complement takes from its source: not given beside --complement
+
+
+def _named_source(project: Path, run_id: str) -> tuple[str, dict[str, Any], Mapping[str, Any], Mapping[str, Any]]:
+    """``(the run, *read_source of it)``; ``LAST``: the newest closed run of cases that is a source."""
+    if run_id != LAST:
+        return (run_id, *read_source(project, run_id))
+    from tools.open_runs import closed_cases  # lazy: up the layers
+
+    for found in closed_cases(project):
+        with contextlib.suppress(ComplementRefused):
+            return (found, *read_source(project, found))
+    raise ComplementRefused(NOT_ACCEPTED, f"{ONLY_CASES} В проекте такого прогона нет.")
+
+
+def _settings_alone(project: Path, source: Mapping[str, Any], changed: set[str]) -> bool:
+    """Whether the files *changed* since the scan of *source* are ``.skillsrc`` alone, or it and the template of Zephyr it names, new since then: both put back, the set is taken again."""
+    from tools.run_journal import frozen_baseline, frozen_inventory  # as ``changed_by_the_template``
+
+    if changed == {".skillsrc"}:
+        return True
+    try:
+        named = read_template(project, json.loads((project / ".skillsrc").read_bytes())["projection"]["zephyr"]["template"]).path
+        files = frozen_inventory(project, source["root"], str(frozen_baseline(source["root"], source["attempt"])["inventory_digest"]))["files"]
+        return changed == {named, ".skillsrc"} and all(row["project_path"] != named for row in files)
+    except (AttributeError, KeyError, OSError, TypeError, ValueError):
+        return False
+
+
+def _moved_on(project: Path, source: Mapping[str, Any]) -> str | None:
+    """Why the set of *source* is not taken as the project is now — the words of the refusal; None where it is taken."""
+    from tools.run_scan import baseline_check  # lazy: a command module is a layer above this one
+
+    module = str(source["attempt"].get("module"))
+    try:
+        found = {} if source["drift"] else baseline_check(project, source["root"], source["attempt"], project if module == "." else project.joinpath(*module.split("/")), of_status=True)
+    except (OSError, KeyError, TypeError, ValueError):
+        found = {}
+    if found.get("rules_changed"):  # a file the rules of this version read otherwise: nobody edited anything
+        return UPDATED
+    settings = False
+    if found.get("status") != "UNCHANGED" and not (found.get("changed") and changed_by_the_template(project, source, found["changed"])):
+        settings = _settings_alone(Path(project), source, set(found.get("changed") or ()))
+        if not settings:
+            return MOVED_ON
+    if model_inputs.skill_pack_digest() != source["pack"]:  # before the settings: put back, they would not help
+        return UPDATED
+    return SETTINGS if settings else None
+
+
+def adopt(project: Path, args: Any) -> None:
+    """``scan --complement RUN``: every condition on the source before a run is made (reads only), then the request of the source as the request of the new run."""
+    given = [flag for flag in TAKEN if getattr(args, flag[2:], None)]
+    if given:
+        raise HostStop("INVALID_ARGUMENT", f"argument error: с --complement не даются {', '.join(given)}: всё берётся из того прогона", "scan --project <проект> --complement <RUN>")
+    try:
+        run_id, source, request, effective = _named_source(project, str(args.complement))
+    except ComplementRefused as refused:
+        raise HostStop(refused.code, refused.said) from refused
+    if why := _moved_on(project, source):
+        raise HostStop(CHANGED, why, cause={UPDATED: "updated", SETTINGS: "settings"}.get(why, ""))
+    args.docs, args.module, args.target, args.reference = list(request.get("docs") or []), request.get("module"), request.get("target"), request.get("reference")
+    args.profile, args.no_pause = PROFILE_CASES_ONLY, True  # the scope is the source's: nothing to stop for; a consent to a review in the same session is of this run alone
+    args.complement = {"run_id": run_id, "base_digest": effective["document_digest"], "base_review": _review_of(project, source)}
+
+
+def _review_of(project: Path, source: Mapping[str, Any]) -> str:
+    """``fresh`` or ``self``: what the report of the source says of its review, frozen into the manifest — ``self`` where it does not say or does not read."""
+    from tools.run_report import build_report  # lazy: run_report imports this module
+
+    try:
+        with closure_cache(), as_recorded(source["root"]):
+            said = build_report(project, str(source["run_id"]))[0]["review"]
+    except (OSError, KeyError, TypeError, ValueError, IndexError, StopIteration):
+        return "self"
+    return "fresh" if said and "SELF" not in said else "self"
+
+
+def lacking(project: Path, run_id: str) -> int:
+    """How many requirements of the accepted set of the run ``run_id`` have no case — what «дополни набор» would write; 0 where the run is no source of it."""
+    try:
+        source, _request, effective = read_source(project, run_id)
+        count = len(choice(effective["document"])["needs"])
+        return count if count and not _moved_on(project, source) else 0  # the word is offered only where it would not be refused
+    except (OSError, KeyError, TypeError, ValueError):  # ``ComplementRefused`` among them: a run that is no source gets no offer
+        return 0
 
 
 def main(argv: list[str] | None = None) -> int:

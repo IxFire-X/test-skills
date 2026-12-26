@@ -12,7 +12,7 @@ from tests.helpers_run import api_with_capsys, openspec_scan, published_plan_of,
 from tests.test_section_place import DOC, LINES, SECTION, TEXT
 from tests.test_task_docs_context import _write
 from tools import pilot_state, step_limits, step_size
-from tools.context_marker_parts import plan
+from tools.step_size import plan
 
 READS_DOCUMENTS = ("context-marker:baseline", "context-marker:requirements")
 NEIGHBOUR = TEXT.replace("LIST-1. Список отдаёт страницы по 20 записей.\n", "LIST-1. Список отдаёт страницы по 20 записей.\n" + "Про соседа.\n" * 2000)  # the section beside weighs the file down

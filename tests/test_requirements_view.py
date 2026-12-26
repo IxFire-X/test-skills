@@ -7,7 +7,7 @@ from pathlib import Path
 from tests.test_marker_parts import _publish_requirements, _run
 from tests.helpers_run import shared_parts_run
 from tools import pilot_state
-from tools.context_marker_parts import plan
+from tools.step_size import plan
 from tools.run_report import _composition
 from tools.step_size import REQUIREMENTS_VIEW, _requirements_view_data, journal_inputs, requirements_view_bytes
 from tools.step_size import requirements_view_path, stage_inputs

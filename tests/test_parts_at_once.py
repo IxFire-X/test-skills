@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from tests.helpers_run import ROOT, durable_status, marker_answer, parts_run, publish_part, publish_requirements, shared_parts_run, stage_call, step_events, write_slot
-from tools import context_marker_parts, pilot_state, run_journal, run_lock, step_limits
+from tools import pilot_state, run_journal, run_lock, step_limits, step_size
 from tools.context_marker_parts import _ready
 from tools.fixes import FIXES
 from tools.skillsrc_manifest import SkillsrcError, parse_skillsrc_bytes
@@ -179,7 +179,7 @@ def test_the_commands_of_the_parts_do_not_plan_them_again(tmp_path: Path, monkey
     root = _answered_requirements(tmp_path)
     for index in (1, 2, 3):
         assert stage_call(capsys, "prepare", root, _part(index), "--model-id", "model-1", "--invocation-id", f"part-{index}")[0] == 0
-    plans = _calls(monkeypatch, context_marker_parts, "plan")
+    plans = _calls(monkeypatch, step_size, "plan")
     found = durable_status(root)
     assert len(found["ready"]) == 3 and all(not row["next_command"].endswith(" --follow") for row in found["ready"])
     assert len(plans) == 1

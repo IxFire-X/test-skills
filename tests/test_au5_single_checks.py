@@ -20,7 +20,7 @@ from tests.test_marker_parts import _marker, _publish_part, _run
 from tools import pilot_state
 from tools.build_context import build_context
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
-from tools.context_marker_parts import merge_parts
+from tools.stage_steps import merge_parts
 from tools.pilot_state import publish_effective_canonical, read_effective_canonical
 
 PACK_ROOT = Path(__file__).resolve().parents[1]  # V0 (A6-3): the package, not the directory the run started in

@@ -11,7 +11,7 @@ from tests.test_marker_parts import _marker, _publish_part
 from tools import pilot_state
 from tools.build_context import build_context
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
-from tools.context_marker_parts import merge_parts
+from tools.stage_steps import merge_parts
 
 
 def _marked_run(tmp_path: Path) -> tuple[Path, str, str]:

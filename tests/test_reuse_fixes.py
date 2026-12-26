@@ -9,7 +9,7 @@ import pytest
 from tests.test_reuse_cases import REVIEW, _all, _follow, _journal, _new, _reuse, _scanned, _source
 from tests.test_review_canaries import _acceptance, _answer, _fake_seed, _finding, _ids, _select
 from tests.test_review_requested import _generated_run
-from tools import api, orchestrate_test_case_revision as orchestrate, pilot_state, review_canaries, review_steps, run_report, stage_steps
+from tools import api, carry, orchestrate_test_case_revision as orchestrate, pilot_state, review_canaries, review_steps, run_report, stage_steps
 from tools.json_cli import error_envelope
 
 MARKER = "context-marker:baseline"
@@ -136,7 +136,7 @@ def test_the_marker_of_a_source_with_a_damaged_batch_is_taken_and_the_batch_is_n
     stage = "tc-generator:" + json.loads(Path(accepted["plan"]).read_bytes())["batches"][0]["batch_id"]
     path, kept = _damaged(accepted["run_root"], "model-stage-artifacts", b"test_cases")
     try:
-        offered = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+        offered = carry.marker_reuse_suggestion(run_root, attempt_id)
         assert offered["run_id"] == accepted["run_root"].name  # the scan offers the marker
         assert stage_steps.prepare(run_root, MARKER, reuse_from=accepted["run_root"].name)["answered"] is True
         for kind in ("header", "plan"):
@@ -198,7 +198,7 @@ def seeded(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_the_scan_offers_a_source_whose_reviewer_caught_a_control_error(caught: dict) -> None:
     run_root, attempt_id = _scanned(caught)
-    offered = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+    offered = carry.marker_reuse_suggestion(run_root, attempt_id)
     assert offered["run_id"] == caught["run_root"].name and "cases" not in offered, offered  # no refusal named for the cases
     assert [row["stage"] for row in offered["stages"]][-1] == REVIEW and "plan" in [row["stage"] for row in offered["stages"]], offered
 
@@ -229,7 +229,7 @@ def test_a_source_that_rejected_a_real_case_gives_its_marker_and_the_scan_names_
     one, _two = _ids(src)
     assert _select(src, _answer(src, "ТРЕБУЕТ ДОРАБОТКИ", findings=[_finding("BLOCKING", [one["case_id"]], "Нет проверки состояния.")]))["outcome"] == "PARTIAL"
     run_root, attempt_id = _scanned(src)
-    offered = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+    offered = carry.marker_reuse_suggestion(run_root, attempt_id)
     assert offered["run_id"] == src["run_root"].name and [row["stage"] for row in offered["stages"]] == ["context-marker:baseline"], offered
     assert offered["cases"]["reused"] is False and "исход PARTIAL" in offered["cases"]["reason"], offered
 
@@ -255,7 +255,7 @@ def test_the_scan_does_not_work_out_the_outcome_of_a_run_whose_inputs_differ(cau
     added.write_text("x = 1\n", encoding="utf-8")
     try:
         run_root, attempt_id = _new(caught["project"])
-        offered = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+        offered = carry.marker_reuse_suggestion(run_root, attempt_id)
     finally:
         added.unlink()
     assert offered["run_id"] is None and asked == []  # the project holds other runs too (their reasons come first): only the outcome is the point here
@@ -265,7 +265,7 @@ def test_the_scan_names_the_files_of_the_project_that_changed_since_the_source(t
     src = _source(tmp_path)
     (src["project"] / "src" / "added_one.py").write_text("x = 1\n", encoding="utf-8")
     run_root, attempt_id = _new(src["project"])
-    offered = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+    offered = carry.marker_reuse_suggestion(run_root, attempt_id)
     assert offered["run_id"] is None and offered["files"] == {"added": {"count": 1, "paths": ["src/added_one.py"]}}, offered
     assert offered["reason"] == f"прогон {offered['source_run_id']}: входы иные: в проекте изменились файлы — появились 1: src/added_one.py"
 
@@ -275,7 +275,7 @@ def test_a_build_directory_that_appeared_since_the_source_is_no_change_of_the_pr
     (src["project"] / "build").mkdir()
     (src["project"] / "build" / "out.txt").write_text("x\n", encoding="utf-8")
     run_root, attempt_id = _new(src["project"])
-    offered = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+    offered = carry.marker_reuse_suggestion(run_root, attempt_id)
     assert "files" not in offered and "inventory" not in [row["input"] for row in offered["differences"]], offered  # the new run has no context receipt yet: that is its only difference
 
 
@@ -313,7 +313,7 @@ def test_the_marker_of_a_source_with_a_finished_rework_and_a_damaged_batch_is_ta
     run_root, attempt_id = _scanned(reworked)
     path, kept = _damaged(source, "model-stage-artifacts", json.loads(Path(reworked["plan"]).read_bytes())["batches"][0]["batch_id"].encode())  # the answer of the first batch
     try:
-        assert pilot_state.marker_reuse_suggestion(run_root, attempt_id)["run_id"] == source.name  # the scan does not skip the run
+        assert carry.marker_reuse_suggestion(run_root, attempt_id)["run_id"] == source.name  # the scan does not skip the run
         assert stage_steps.prepare(run_root, MARKER, reuse_from=source.name)["answered"] is True
     finally:
         path.write_bytes(kept)
@@ -327,7 +327,7 @@ def test_the_files_of_the_project_are_compared_once_for_the_first_refusal_only(t
     asked: list[str] = []
     real = pilot_state._changed_files
     monkeypatch.setattr(pilot_state, "_changed_files", lambda *args: asked.append("files") or real(*args))
-    offered = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+    offered = carry.marker_reuse_suggestion(run_root, attempt_id)
     assert offered["files"]["added"]["paths"] == ["src/added_two.py"] and asked == ["files"], asked
 
 
@@ -342,7 +342,7 @@ def test_a_finding_addressed_to_the_step_of_a_removed_check_is_the_canary_s_and_
         finding = {"severity": "BLOCKING", "code": "ORACLE_MISSING", "message": "Нет проверки.", "evidence": [place["expectation_id"]], "related_ids": [place["case_id"], place["step_id"]]}
         assert _select(src, _answer(src, "ТРЕБУЕТ ДОРАБОТКИ", findings=[finding]))["outcome"] == "ACCEPTED_WHOLE"
         run_root, attempt_id = _scanned(src)
-        offered = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+        offered = carry.marker_reuse_suggestion(run_root, attempt_id)
         assert offered["run_id"] == src["run_root"].name and "cases" not in offered, offered
         run = _follow(src)
         assert _all(run)["status"] == "EFFECTIVE_SELECTED"

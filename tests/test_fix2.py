@@ -16,7 +16,7 @@ from tests.test_review_canaries import _answer, _boundary_and_removed, _fake_see
 from tests.test_review_open_recovery import _crash_once
 from tests.test_review_requested import _generated_run
 from tests.test_review_two_commands import _select_verdict, _verdict
-from tools import orchestrate_test_case_revision as orchestrate, pilot_state, review_canaries, review_steps
+from tools import carry, orchestrate_test_case_revision as orchestrate, pilot_state, review_canaries, review_steps
 from tools.generated_delta import materialize_delta
 
 
@@ -49,7 +49,7 @@ def test_the_scan_names_the_consent_for_a_second_round_of_the_same_session(tmp_p
     monkeypatch.setattr(review_canaries, "seed", _fake_seed)
     src = _source(tmp_path, monkeypatch, capsys, mixed=True)
     run_root, attempt_id = _scanned(src)
-    rows = pilot_state.marker_reuse_suggestion(run_root, attempt_id)["stages"]
+    rows = carry.marker_reuse_suggestion(run_root, attempt_id)["stages"]
     second = next(row for row in rows if row["stage"] == SECOND)
     assert second["review"] == "SELF" and "согласие" in second.get("needs", ""), second
 
@@ -96,7 +96,7 @@ def test_the_scan_writes_nothing_into_an_earlier_run_whose_rework_file_lacks_its
     src, _answer = _cut_rework(tmp_path, monkeypatch)
     run_root, attempt_id = _scanned(src)
     before = (Path(src["run_root"]) / "events.jsonl").read_bytes()
-    offered = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+    offered = carry.marker_reuse_suggestion(run_root, attempt_id)
     assert offered["run_id"] == Path(src["run_root"]).name and offered["cases"]["reused"] is False, offered  # a run whose review is not selected gives its marker (tails13), not its cases
     assert (Path(src["run_root"]) / "events.jsonl").read_bytes() == before  # and it was only read
 

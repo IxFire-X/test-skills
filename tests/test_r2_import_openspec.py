@@ -10,7 +10,7 @@ import pytest
 from tests.test_au5_single_checks import _request_requirements, _spec_run
 from tests.test_cases_import import _project, _scan
 from tests.test_marker_parts import _marker
-from tools import api, context_marker_parts, pilot_state
+from tools import api, pilot_state, stage_steps, step_size
 from tools.cases_import import CasesImportError
 from tools.model_steps import import_requirements
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
@@ -41,14 +41,14 @@ def test_an_import_on_a_project_with_openspec_marks_and_merges(tmp_path: Path, m
     assert api.main(["prepare", "--run-root", str(root), "--stage", "context-marker:requirements"]) == 0
     answer = next(event["artifact_digest"] for event in pilot_state.derive_state(root)["events"] if event["event_type"] == "MODEL_RESPONSE_RECEIVED")
     value = pilot_state.read_model_stage_artifact(root, attempt_id, "context-marker:requirements", answer)["artifact"]
-    for part in [row for row in context_marker_parts.plan(root)["parts"] if row["stage"].startswith("context-marker:batch-")]:
+    for part in [row for row in step_size.plan(root)["parts"] if row["stage"].startswith("context-marker:batch-")]:
         pilot_state.publish_model_request(root, attempt_id, part["stage"], model_id="model-context", invocation_id=part["stage"][-3:],
                                           input_digests=part["input_digests"])
         pilot_state.publish_model_stage_artifact(root, attempt_id, part["stage"], {
             **value, "artifacts": {**value["artifacts"], "source_code_and_diff": {"sources": ["src/sample.py — combine"]}}})
-    merged = context_marker_parts.merge_parts(root)
+    merged = stage_steps.merge_parts(root)
     assert merged["artifact"]["artifacts"]["analytics_documentation"]["requirements"] == value["artifacts"]["analytics_documentation"]["requirements"]
-    assert context_marker_parts.plan(root)["next"] == "done"
+    assert step_size.plan(root)["next"] == "done"
 
 
 def test_a_refused_code_answer_leaves_no_request_and_names_its_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

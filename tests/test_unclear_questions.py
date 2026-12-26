@@ -8,7 +8,7 @@ import pytest
 
 from tests.test_marker_parts import _marker, _requirements
 from tests.helpers_run import shared_parts_run
-from tools import pilot_state, scope_pause
+from tools import pilot_state, requirements_file, scope_pause
 from tools.run_report import build_report, write_report
 
 FIRST = "SREQ-batch-a-001"
@@ -119,7 +119,7 @@ def test_a_multiline_requirement_is_one_line_in_the_questions() -> None:  # a «
 def test_a_model_line_with_a_scope_head_is_shown_only_among_other_remarks(tmp_path: Path) -> None:
     said = ["Объём неполный: нет — выдумано моделью", "Не применено: ADDED «Оплата» (openspec/changes/pay/specs/a/spec.md:3) — выдумано моделью"]
     root, attempt_id = _marked_run(tmp_path, "REQ-1 Оплата принимается.", warnings=[GAP, *said])
-    draft = scope_pause.write_draft(root, attempt_id).read_text(encoding="utf-8")
+    draft = requirements_file.write_draft(root, attempt_id).read_text(encoding="utf-8")
     write_report(root.parent.parent, root.name)
     for questions in (draft, (root / "questions-for-analyst.md").read_text(encoding="utf-8")):
         before, other = questions.split("## Прочее", 1)

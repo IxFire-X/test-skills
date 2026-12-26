@@ -246,7 +246,7 @@ def test_a_repeat_by_the_next_command_alone_calls_no_model_for_what_the_scan_off
 # ---- the source is the journal's, not a new search ----------------------------------------------------------------------------------------------
 
 def test_after_the_first_stage_taken_the_next_command_names_its_source_and_searches_no_run_again(pack: Path, source: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    from tools import pilot_state
+    from tools import carry
     from tools.run_status import next_command
 
     for _ in range(2):  # K >= 2 earlier runs besides the source
@@ -255,8 +255,8 @@ def test_after_the_first_stage_taken_the_next_command_names_its_source_and_searc
     offered, root = scanned["reuse"]["run_id"], Path(scanned["run_root"])
     assert _step(pack, scanned, "context-marker:baseline", "--reuse-from", offered)[0] == 0
     asked: list[object] = []
-    real = pilot_state.marker_reuse_suggestion
-    monkeypatch.setattr(pilot_state, "marker_reuse_suggestion", lambda *args, **kwargs: asked.append(kwargs.get("only")) or real(*args, **kwargs))
+    real = carry.marker_reuse_suggestion
+    monkeypatch.setattr(carry, "marker_reuse_suggestion", lambda *args, **kwargs: asked.append(kwargs.get("only")) or real(*args, **kwargs))
     command = next_command(source["project"], root, {"verb": "prepare", "stage": "plan"})
     assert command and _flag(command) == offered and set(asked) <= {offered}, (command, asked)  # the one run the journal names, never all of them
 

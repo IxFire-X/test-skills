@@ -19,17 +19,22 @@ same answer as the list of reading of ``prepare`` and the run report): an input 
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import hashlib
 import json
 import re
 import sys
 from pathlib import Path
-from typing import Any, Collection, Iterable, Mapping, Sequence
+from typing import Any, Collection, Iterable, Iterator, Mapping, Sequence
 
 # by the attribute: a test that replaces stand.module_stand reaches with_test_env
 from tools import stand as stand_rules
+from tools.cases_import import cases_path, docs_run
 from tools.canonical_document import with_digest, document_sha256
 from tools.clock import utc_now_z
+from tools.confined_output import OutputConfinementError, atomic_write_confined_bytes_at_root, read_confined_bytes
+from tools.context_marker_parts import attempt_of as _attempt, parts_of as _groups, ready_parts as _ready, receipts_of as _receipts, responses_of as _responses
 from tools.model_records import openspec_snapshots
 from tools.names import DEFECT_COPY
 from tools.json_cli import JsonArgumentParser, cli_error
@@ -39,7 +44,7 @@ from tools.requirement_lines import mark_place
 from tools.revision_selection import REWORK_REVIEW_STAGE, REWORK_STAGE, REWORK_VIEW, rework_review_view_path
 from tools.run_journal import REPAIR_GENERATOR, REPAIR_REVIEWER  # the two stages of the repair circle
 from tools import pilot_state
-from tools.run_store import input_file, project_of
+from tools.run_store import canonical_bytes, check_sealed_value, input_file, parse_json_bytes, project_of, sealed
 from tools.build_context import measure
 from tools.model_inputs import step_modes
 from tools.step_limits import (AUTOTEST_ROLES, OVER_BUDGET, PACK, REVIEW_ANSWER_BYTES, TOKENS_PER_BYTE, WINDOW_SHARE, live_limits as _live_limits, role_files, run_limits,
@@ -184,7 +189,7 @@ def journal_inputs(project: Path, run_id: str, stage: str, batch: int | None) ->
     """The input files of ``stage`` as the journal knows them before the call (context-marker only), and the bytes it reads beyond them:
     the view of the requirements answer of a part not asked yet, measured in memory; a part asked with no view on the disk read the
     answer whole.  A measurement writes no view: on the disk a view is the sign that a part was asked with it
-    (``context_marker_parts.plan``, status and report read the run so)."""
+    (:func:`plan`, status and report read the run so)."""
     if stage not in {"context-marker", "context-marker:requirements"}:
         raise ValueError("the journal knows the input of context-marker only; give --files for other steps")
     from tools.pilot_state import derive_state, read_context_selection
@@ -200,9 +205,7 @@ def journal_inputs(project: Path, run_id: str, stage: str, batch: int | None) ->
                 if event.get("attempt_id") == attempt["attempt_id"] and event["event_type"] == "CONTEXT_SELECTED"]
     part = None
     if batch is not None:  # the receipts of part N as the plan groups them; before the requirements answer a part is an estimate with no inputs: receipt N
-        from tools.context_marker_parts import plan as marker_plan
-
-        part = next((set(row["input_digests"][1:-1]) for row in marker_plan(root)["parts"] if row["stage"] == f"context-marker:batch-{batch:03d}" and "input_digests" in row), None)
+        part = next((set(row["input_digests"][1:-1]) for row in plan(root)["parts"] if row["stage"] == f"context-marker:batch-{batch:03d}" and "input_digests" in row), None)
     for digest in sorted(dict.fromkeys(selected)):  # the receipts the journal selected, read the strict way — never a glob of the folder
         receipt = read_context_selection(root, str(attempt["attempt_id"]), digest)
         if batch is None or (receipt.get("batch_index") == batch if part is None else digest in part):
@@ -226,7 +229,7 @@ def journal_inputs(project: Path, run_id: str, stage: str, batch: int | None) ->
         elif target.is_file() and target.read_bytes() == data:
             files.append(target)  # the view the request of the part wrote
         elif not target.is_file() and f"context-marker:batch-{batch:03d}" in asked:
-            files.append(source)  # asked before the view (no view on the disk, as context_marker_parts.plan reads it): the answer whole
+            files.append(source)  # asked before the view (no view on the disk, as ``plan`` reads it): the answer whole
         else:
             held = len(data)  # not asked yet (or a view an agent changed, which the request rewrites): its bytes, no file
     else:
@@ -1262,6 +1265,135 @@ LOST_WORD_MARK = "codeword-lost-"  # + the stage as its slot is named (``:`` →
 
 
 answered, events_of = _answered, _events  # public names: ``stage_steps`` asks the journal the same way
+
+
+_MAP_SIZES = "code-map-sizes.json"  # under marker-views: the sizes of the code maps the plan counted, so the next command does not parse the code again
+_MAP_SOURCES = ("code_skeleton.py", "java_text.py", "step_size.py")  # what decides the bytes of a map
+_RECORDS: contextvars.ContextVar[bool] = contextvars.ContextVar("pilot_records_map_sizes", default=False)
+
+
+@contextlib.contextmanager
+def records_map_sizes(on: bool) -> Iterator[None]:
+    """The commands that write a step (``prepare``, ``submit``) keep the record of the sizes; every other reader uses what is there and writes nothing:
+    ``status`` or ``report`` of an earlier or a foreign run leave its folder as it was."""
+    token = _RECORDS.set(on)
+    try:
+        yield
+    finally:
+        _RECORDS.reset(token)
+
+
+def _map_rules() -> str:
+    return "sha256:" + hashlib.sha256(b"".join((Path(__file__).with_name(name)).read_bytes() for name in _MAP_SOURCES)).hexdigest()
+
+
+def _map_sizes(project: Path, root: Path, rules: str) -> dict[str, int]:
+    """``{receipt digest: bytes of its map}`` of the run; nothing where the record does not read, its seal does not hold or other code made it: the maps are made again.
+    A receipt names its files by their bytes, and the plan reads every receipt against the project first, so a digest is all the size depends on."""
+    try:
+        if (data := read_confined_bytes(project, root, root / "marker-views" / _MAP_SIZES)) is None:
+            return {}
+        record = parse_json_bytes(data, "code map sizes")
+        check_sealed_value(record, "code map sizes")
+        return {digest: size for digest, size in record["sizes"].items() if type(size) is int and size >= 0} if record["rules"] == rules else {}
+    except (AttributeError, OutputConfinementError, OSError, KeyError, RecursionError, TypeError, ValueError):
+        return {}
+
+
+def plan(root: Path, budget: int | None = None) -> dict[str, Any]:
+    from tools.step_limits import MARKER_PARTS_AT_ONCE, parts_at_once, role_files, run_limits, step_budget, step_window  # at the call: a test replaces the limits there
+
+    root = Path(root).resolve()
+    project = project_of(root)
+    state, attempt = _attempt(root)
+    attempt_id = str(attempt["attempt_id"])
+    baseline = pilot_state.frozen_baseline(root, attempt)
+    head = [baseline["requirements"]["digest"], baseline["inventory_digest"]]
+    unfinished = pilot_state.context_incomplete(root, attempt_id, state)
+    if unfinished is not None:
+        raise ValueError(pilot_state.scan_incomplete_message(*unfinished))
+    receipts = _receipts(root, state, attempt_id)
+    responses = _responses(state, attempt_id)
+    limits = run_limits(project, root, state, attempt_id)[0]  # the limits the run froze, as prepare measures a part (review 332f9f60 item 3)
+    budget = step_budget(project, limits) if budget is None else budget
+    role = sum(path.stat().st_size for path in role_files("context-marker"))
+    documents = requirements_read_bytes(project, root, attempt_id, state)  # as the step reads them: section views, the CSV with --docs, the numbers
+    inventory = len(inventory_view_bytes(project, root, str(baseline["inventory_digest"])))  # the step of the documents and a marker in one part read the view of the inventory; a part of the code does not
+
+    asked = {str(event.get("stage_instance_id")): str(event["artifact_digest"]) for event in state["events"]
+             if event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_REQUESTED"}
+    maps: dict[str, int] = {}
+    rules = _map_rules()
+    kept, made = _map_sizes(project, root, rules), False
+
+    def batch(stage: str, receipt: Mapping[str, Any]) -> int:
+        """The code a marker step reads of its receipt: the map (hybrid C); a step asked with no map on the disk read the files whole, and so
+        does a step whose map is empty (no file of the receipt reads back: ``stage_inputs`` gives the files)."""
+        if stage in asked and not code_map_path(root, receipt["digest"]).is_file():
+            return int(receipt["byte_count"])
+        nonlocal made
+        digest = str(receipt["digest"])
+        if digest not in maps:
+            if digest not in kept:
+                kept[digest], made = len(code_map_bytes(project, root, attempt_id, digest)), True
+            maps[digest] = int(kept[digest])
+        return maps[digest] or int(receipt["byte_count"])
+
+    def step(stage: str, inputs: list[Any], sizes: dict[str, int], over_hint: str) -> dict[str, Any]:
+        total = sum(sizes.values())
+        return {"stage": stage, "input_digests": inputs, "bytes": {**sizes, "total": total}, "fits": total <= budget,
+                "hint": None if total <= budget else over_hint, "done": stage in responses}
+
+    imported = cases_path(root) is not None  # the requirements of an import are answered by code, always a part
+    openspec = pilot_state.openspec_marker_by_code(root)  # so are those of OpenSpec files alone: the model never copies them
+    if len(receipts) <= 1 and not imported and not openspec and not any(stage.startswith("context-marker:batch-") for stage in asked):  # parts asked: parts
+        parts = [step("context-marker:baseline", [*head, *(receipt["digest"] for receipt in receipts)],
+                      {"batch": sum(batch("context-marker:baseline", receipt) for receipt in receipts), "requirements": documents,
+                       "inventory": inventory, "role": role},
+                      "вход разметки больше бюджета шага: уменьшите limits.context_batch_bytes и повторите scan")]
+        mode = "single"
+    else:
+        answer = responses.get("context-marker:requirements")
+        parts = [step("context-marker:requirements", head, {"requirements": documents, "inventory": inventory, "role": role},
+                      "документы задачи с инструкциями роли больше бюджета шага: сузьте --docs")]
+        if openspec or imported and not docs_run(root):  # code, not a model call: no prompt, no budget (an import with --docs: the model)
+            parts[0].update(fits=True, hint=None, by_code=True)
+        if answer:  # no part before the requirements answer: a part is measured with the view of that answer (status names the requirements step)
+            from tools.step_limits import WINDOW_SHARE
+
+            read = pilot_state.read_model_stage_artifact(root, attempt_id, "context-marker:requirements", answer)
+            view = len(requirements_view_bytes(read["artifact"], answer))
+            old = not requirements_view_path(root, answer).is_file()  # a part asked before the view (none on the disk) read the answer
+            limit = int(step_window(project, limits) * WINDOW_SHARE)
+            for number, group in enumerate(_groups(root, attempt_id, receipts, asked, batch, head, view + role, limit, budget), start=1):
+                stage = f"context-marker:batch-{number:03d}"
+                requirements_bytes = read["byte_count"] if old and stage in asked else view
+                parts.append(step(stage, [baseline["inventory_digest"], *(receipt["digest"] for receipt in group), answer],  # no documents digest in a part
+                                  {"batch": sum(batch(stage, receipt) for receipt in group), "requirements": requirements_bytes, "role": role},
+                                  "часть с требованиями больше бюджета шага: уменьшите limits.context_batch_bytes и повторите scan"
+                                  + ("; сами требования с инструкциями роли больше бюджета — сузьте --docs" if requirements_bytes + role > budget else "")))
+        else:  # before the answer: an estimate a receipt a row (the documents for the view), so status warns of a part over the budget early;
+            for receipt in receipts:  # no input digests and a «waits»: prepare refuses it (STAGE_WAITS) — review 332f9f60 item 2
+                stage = f"context-marker:batch-{int(receipt['batch_index']):03d}"
+                part = step(stage, [], {"batch": batch(stage, receipt), "requirements": documents, "role": role},
+                            "часть с требованиями больше бюджета шага: уменьшите limits.context_batch_bytes и повторите scan")
+                del part["input_digests"]
+                parts.append({**part, "waits": "ждёт ответа context-marker:requirements"})
+        mode = "parts"
+    if made and _RECORDS.get():  # a record of the run for the next command; one that cannot be written is only a slower command
+        try:
+            atomic_write_confined_bytes_at_root(project, root, root / "marker-views" / _MAP_SIZES, canonical_bytes(sealed({"rules": rules, "sizes": kept})))
+        except (OutputConfinementError, OSError):
+            pass
+    pending = [part["stage"] for part in parts if not part["done"]]
+    if "context-marker:baseline" in responses:
+        following = "done"
+    elif pending:
+        following = pending[0]
+    else:
+        following = "merge"
+    at_once = parts_at_once(project, limits, MARKER_PARTS_AT_ONCE) if len(parts) > 2 else 1  # the limit the run froze, read with the others; one part beside the requirements is the lead's own work
+    return {"mode": mode, "attempt_id": attempt_id, "budget_bytes": budget, "parts": parts, "next": following, **({"ready": ready} if at_once > 1 and (ready := _ready(parts, asked, at_once)) else {})}
 
 
 def main(argv: list[str] | None = None) -> int:

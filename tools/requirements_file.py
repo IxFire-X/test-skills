@@ -8,10 +8,11 @@ from typing import Any, Mapping, Sequence
 
 from tools import cases_import, model_records, pause_text, scope_pause
 from tools.confined_output import atomic_write_confined_bytes_at_root
+from tools.marker_notes import parse_note
 from tools.requirement_lines import ORIGIN_MARKER, ORIGIN_UNSEEN, document_lines, mark_origins, mark_said, quoted_place, recorded_from_line, requirement_source, run_documents
 from tools.run_journal import derive_state, is_left
 from tools.run_store import project_of
-from tools.scope_pause import FILE_NAME
+from tools.scope_pause import FILE_NAME, FORMS, build, gap_summary, marker_of as _marker, reason_texts, recorded, refuse_after_plan as _refuse_after_plan, scope_state, unclear_of
 from tools.requirement_lines import named_line
 from tools.secret_rules import quoted_line_rule
 from tools.case_projections import escape_human
@@ -55,7 +56,7 @@ def write_requirements_file(run_root: Path, stopped: bool = False, *, draft: boo
     """Write the file anew from the journal: ``{"requirements_file": path}``; ``{}`` where there is nothing to write (the markup is not accepted, the attempt
     is closed or left); ``{"requirements_file_error": what}`` where it cannot be written.  ``stopped`` — ``finish --abandon`` has just closed or left the
     attempt: the file is written once more and says so, the column «Дальше» as at the stop.  *draft*: the markup has just been accepted — where no ``questions-for-analyst.md`` stands yet, its
-    draft is written over the same reads (``scope_pause.write_draft``; the report writes the file anew).  Never raises: the answer it shows is already recorded."""
+    draft is written over the same reads (:func:`write_draft`; the report writes the file anew).  Never raises: the answer it shows is already recorded."""
     try:
         root = Path(run_root).resolve()
         state = derive_state(root)
@@ -68,7 +69,7 @@ def write_requirements_file(run_root: Path, stopped: bool = False, *, draft: boo
         marker = scope_pause.marker_of(root, state, attempt_id)
         if marker is None:
             return {}
-        drafted = scope_pause.write_draft(root, attempt_id, state, marker=marker) if draft and not (root / "questions-for-analyst.md").is_file() else None
+        drafted = write_draft(root, attempt_id, state, marker=marker) if draft and not (root / "questions-for-analyst.md").is_file() else None
         target = root / FILE_NAME
         atomic_write_confined_bytes_at_root(project_of(root), root, target, _render(root, state, attempt, marker, stopped).encode("utf-8"))
     except Exception as error:  # noqa: BLE001 — a view of an accepted answer: nothing here may fail the call that accepted it
@@ -197,3 +198,49 @@ def _where(source: Mapping[str, Any]) -> str:
         return path
     first, last = source["lines"]
     return f"{path}:{first}" + (f"–{last}" if last != first else "")
+
+
+def draft_questions(marker: Mapping[str, Any], code: Sequence[str] = ()) -> str:
+    """``questions-for-analyst.md`` of the marker's warnings alone — the same text the report builds from all of the run's."""
+    from tools.run_report import analyst_questions
+
+    return analyst_questions(marker.get("warnings") or [], unclear=unclear_of(marker), code=code)
+
+
+def ask(root: Path, attempt_id: str, step: Mapping[str, Any], state: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """``prepare --stage scope``: the decision that stands, or the words of the stop for the human (``pause_text``, ``pause_text_all``, ``pause_items``), the draft of the questions,
+    the gaps and the two forms of the answer.  *state*: the journal as the step read it."""
+    if step["done"]:
+        return recorded(step["decision"], answered=True)
+    _refuse_after_plan(root, attempt_id)
+    state = state if state is not None else derive_state(root)
+    marker = _marker(root, state, attempt_id)
+    if not step["pending"]:  # no stop is in force: the human is asked nothing, the answer is «no stop», the plan is next; the questions go to the file where a reason holds
+        draft = write_draft(root, attempt_id, state, step["gaps"], marker, questions=True) if step["reasons"] else None
+        return {"stop": False, "pause_reasons": reason_texts(step["reasons"]), "pause_text": pause_text.no_stop(draft is not None), **({"questions_draft": str(draft)} if draft else {}),
+                **gap_summary(step["gaps"]), "answers": FORMS}
+    draft = write_draft(root, attempt_id, state, step["gaps"], marker, questions=True)  # the gaps the step has worked out: the documents are not read a second time for the draft
+    reasons = reason_texts(step["reasons"])
+    fresh = step.get("fresh")  # a round shows what is new to the human: the rows and the questions of the requirements that stand on a new reason
+    view = (build(Path(root).resolve(), attempt_id, state, marker, reasons, step["gaps"] if fresh is None else step["fresh_gaps"], draft is not None, step.get("named_new", step["named"]),
+                             only=None if fresh is None else set(fresh)) if marker is not None else {})
+    return {"pause_reasons": reasons, **view, **({"questions_draft": str(draft)} if draft else {}), **gap_summary(step["gaps"]), "answers": FORMS}
+
+
+def write_draft(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None, gaps: Sequence[Mapping[str, Any]] | None = None, marker: Mapping[str, Any] | None = None,
+                *, questions: bool = False) -> Path | None:
+    """The draft ``questions-for-analyst.md`` of the marker's gaps and disagreements of the code and the document (the report rewrites the file with the whole run's);
+    None while the marker has neither.  *questions*: the stop shows the questions of the marker too, the draft holds them where there is no gap (the human asked to see the marking)."""
+    from tools import pilot_state
+
+    root = Path(run_root).resolve()
+    state = state if state is not None else pilot_state.derive_state(root)
+    marker = marker if marker is not None else _marker(root, state, attempt_id)
+    if marker is None or not ((scope_state(root, attempt_id, state, marker)["gaps"] if gaps is None else gaps) or questions and unclear_of(marker)
+                              or any(parse_note(warning)["kind"] == "pair" for warning in marker.get("warnings") or [])):
+        return None
+    from tools.confined_output import atomic_write_confined_bytes_at_root
+
+    target = root / "questions-for-analyst.md"  # the way the report writes it: confined, never through a link
+    atomic_write_confined_bytes_at_root(project_of(root), root, target, draft_questions(marker, pilot_state.openspec_code_lines(root, attempt_id, state)).encode("utf-8"))
+    return target

@@ -136,12 +136,12 @@ def test_ingest_before_materialize_in_a_project_no_shell_takes_stops_instead_of_
 
 def test_a_reuse_source_whose_artifact_no_shell_takes_is_not_offered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.test_marker_reuse import _fresh, _marker, _source
-    from tools import pilot_state
+    from tools import carry, pilot_state
 
     source_root, source_attempt = _source(tmp_path)
     _marker(source_root, source_attempt)
     run_root, attempt_id, _inputs = _fresh(tmp_path)
-    assert pilot_state.marker_reuse_suggestion(run_root, attempt_id)["run_id"] == source_root.name  # the source is there to be offered
+    assert carry.marker_reuse_suggestion(run_root, attempt_id)["run_id"] == source_root.name  # the source is there to be offered
     original = pilot_state._model_stage_artifact_target
 
     def moved(*args, **kwargs):  # the answer file of the source lies in a directory no shell takes as it is - for the suggestion only
@@ -155,7 +155,7 @@ def test_a_reuse_source_whose_artifact_no_shell_takes_is_not_offered(tmp_path: P
 
     with monkeypatch.context() as patched:
         patched.setattr(pilot_state, "_model_stage_artifact_target", moved)
-        reuse = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+        reuse = carry.marker_reuse_suggestion(run_root, attempt_id)
     assert "a & b" not in json.dumps(reuse, ensure_ascii=False), reuse
 
 

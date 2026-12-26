@@ -13,7 +13,8 @@ from tests.helpers_run import marker_requirements as _requirements, marker_answe
 from tests.helpers_run import publish_requirements as _publish_requirements, publish_part as _publish_part
 from tools import pilot_state, step_limits, step_size
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER, merge_marker_artifacts
-from tools.context_marker_parts import merge_parts, plan
+from tools.stage_steps import merge_parts
+from tools.step_size import plan
 
 ROOT = Path(__file__).resolve().parents[1]
 

@@ -20,7 +20,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Collection, Mapping, NamedTuple, Sequence
 
-from tools import cases_import, execution_gate, pause_text
+from tools import cases_import, execution_gate
 from tools.cases_import import case_sources
 from tools.doc_sections import ASSUMED, SectionMissing, find_section, is_answers_file, resolve_spec, text_lines
 from tools.fixes import fix_for
@@ -480,13 +480,6 @@ def document_texts(root: Path, attempt_id: str, state: Mapping[str, Any] | None)
         return pilot_state.document_texts(root, attempt_id, state if state is not None else pilot_state.derive_state(root))
     except (KeyError, OSError, TypeError, ValueError, IndexError, StopIteration):
         return {}
-
-
-def draft_questions(marker: Mapping[str, Any], code: Sequence[str] = ()) -> str:
-    """``questions-for-analyst.md`` of the marker's warnings alone — the same text the report builds from all of the run's."""
-    from tools.run_report import analyst_questions
-
-    return analyst_questions(marker.get("warnings") or [], unclear=unclear_of(marker), code=code)
 
 
 def _bound(root: Path, attempt_id: str, raw: bytes, state: Mapping[str, Any] | None) -> bool:
@@ -959,24 +952,7 @@ def _refuse_after_plan(root: Path, attempt_id: str) -> None:
         raise ScopeRefused("SCOPE_DECISION_CONFLICT", f"план пачек уже опубликован без этого решения; fix: {_DECIDED_FIX}")
 
 
-def ask(root: Path, attempt_id: str, step: Mapping[str, Any], state: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """``prepare --stage scope``: the decision that stands, or the words of the stop for the human (``pause_text``, ``pause_text_all``, ``pause_items``), the draft of the questions,
-    the gaps and the two forms of the answer.  *state*: the journal as the step read it."""
-    if step["done"]:
-        return recorded(step["decision"], answered=True)
-    _refuse_after_plan(root, attempt_id)
-    state = state if state is not None else derive_state(root)
-    marker = _marker(root, state, attempt_id)
-    if not step["pending"]:  # no stop is in force: the human is asked nothing, the answer is «no stop», the plan is next; the questions go to the file where a reason holds
-        draft = write_draft(root, attempt_id, state, step["gaps"], marker, questions=True) if step["reasons"] else None
-        return {"stop": False, "pause_reasons": reason_texts(step["reasons"]), "pause_text": pause_text.no_stop(draft is not None), **({"questions_draft": str(draft)} if draft else {}),
-                **gap_summary(step["gaps"]), "answers": FORMS}
-    draft = write_draft(root, attempt_id, state, step["gaps"], marker, questions=True)  # the gaps the step has worked out: the documents are not read a second time for the draft
-    reasons = reason_texts(step["reasons"])
-    fresh = step.get("fresh")  # a round shows what is new to the human: the rows and the questions of the requirements that stand on a new reason
-    view = (build(Path(root).resolve(), attempt_id, state, marker, reasons, step["gaps"] if fresh is None else step["fresh_gaps"], draft is not None, step.get("named_new", step["named"]),
-                             only=None if fresh is None else set(fresh)) if marker is not None else {})
-    return {"pause_reasons": reasons, **view, **({"questions_draft": str(draft)} if draft else {}), **gap_summary(step["gaps"]), "answers": FORMS}
+refuse_after_plan = _refuse_after_plan  # public: ``prepare --stage scope`` is ``requirements_file.ask``
 
 
 def take(root: Path, attempt_id: str, answer: Any, dry_run: bool) -> dict[str, Any]:
@@ -1010,25 +986,6 @@ def pending_message(root: Path, attempt_id: str, gaps: Sequence[Mapping[str, Any
     why = f"остановка: {'; '.join(str(row['text']) for row in reasons)}. " if reasons else ""
     ask = f"человек ещё не решил, исключать ли их — {'; '.join(named)}{more}" if named else "человек ещё не ответил, продолжать ли как есть или исключить требования"
     return f"SCOPE_PENDING: {why}{' и '.join(said)}{'; ' if said else ''}{ask}{unbound}; fix: {pending_fix()}"
-
-
-def write_draft(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None, gaps: Sequence[Mapping[str, Any]] | None = None, marker: Mapping[str, Any] | None = None,
-                *, questions: bool = False) -> Path | None:
-    """The draft ``questions-for-analyst.md`` of the marker's gaps and disagreements of the code and the document (the report rewrites the file with the whole run's);
-    None while the marker has neither.  *questions*: the stop shows the questions of the marker too, the draft holds them where there is no gap (the human asked to see the marking)."""
-    from tools import pilot_state
-
-    root = Path(run_root).resolve()
-    state = state if state is not None else pilot_state.derive_state(root)
-    marker = marker if marker is not None else _marker(root, state, attempt_id)
-    if marker is None or not ((scope_state(root, attempt_id, state, marker)["gaps"] if gaps is None else gaps) or questions and unclear_of(marker)
-                              or any(parse_note(warning)["kind"] == "pair" for warning in marker.get("warnings") or [])):
-        return None
-    from tools.confined_output import atomic_write_confined_bytes_at_root
-
-    target = root / "questions-for-analyst.md"  # the way the report writes it: confined, never through a link
-    atomic_write_confined_bytes_at_root(project_of(root), root, target, draft_questions(marker, pilot_state.openspec_code_lines(root, attempt_id, state)).encode("utf-8"))
-    return target
 
 
 def prepare_decision(run_root: Path, attempt_id: str, answer: Any) -> dict[str, Any]:

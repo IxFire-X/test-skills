@@ -23,7 +23,8 @@ from tests.test_carry_flow import _all_carried, _lines, _prepare, _repeat, _subm
 from tests.test_pack_profile import copy_profile
 from tests.test_reuse_cases import _all, _follow, _source
 from tools import carry, carry_records, model_inputs, run_report
-from tools.pilot_state import derive_state, marker_reuse_suggestion
+from tools.pilot_state import derive_state
+from tools.carry import marker_reuse_suggestion
 
 ROOT = Path(__file__).resolve().parents[1]
 

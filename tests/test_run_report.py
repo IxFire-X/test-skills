@@ -267,7 +267,7 @@ def test_an_extra_key_is_told_as_an_extra_key_not_as_a_code_the_value_should_be(
 
 def test_questions_read_the_merged_marker_of_all_parts(tmp_path: Path) -> None:
     from tests.test_marker_parts import _marker, _publish_part, _publish_requirements
-    from tools.context_marker_parts import merge_parts
+    from tools.stage_steps import merge_parts
     from tools.run_report import write_report
 
     root, attempt_id, baseline, receipts = shared_parts_run(tmp_path, files=2)
@@ -369,7 +369,7 @@ def test_an_unresolved_input_and_a_code_step_are_marked_not_hidden() -> None:
 
 def test_a_controller_merge_is_a_code_step_outside_the_model_budget(tmp_path: Path) -> None:
     from tests.test_marker_parts import _marker, _publish_part, _publish_requirements, _run
-    from tools.context_marker_parts import merge_parts
+    from tools.stage_steps import merge_parts
     from tools.run_report import build_report
 
     root, attempt_id, baseline, receipts = _run(tmp_path, files=2)

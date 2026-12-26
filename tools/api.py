@@ -20,7 +20,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
-from tools import canonical_document, context_marker_parts, next_step, output_guard, run_store, stage_steps, step_limits
+from tools import canonical_document, next_step, output_guard, run_store, stage_steps, step_limits, step_size
 from tools.fixes import CHECKS_HUMAN, CHECKS_MOST, RETRY_SPENT, named_human, refused_answer
 from tools.json_cli import JsonArgumentParser, emit_json, error_envelope
 from tools.refusal_log import checks_refused, record_refusal
@@ -342,7 +342,7 @@ def main(argv: list[str] | None = None) -> int:
     dry_run = bool(getattr(args, "dry_run", False))
     refusal = None
     writes = args.command in ("prepare", "submit") and not dry_run
-    with context_marker_parts.records_map_sizes(writes):
+    with step_size.records_map_sizes(writes):
         try:
             _read_inputs(args)
             with closure_cache():  # the next step reads what the command read: the journal is checked once

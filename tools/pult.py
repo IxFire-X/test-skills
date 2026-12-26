@@ -545,8 +545,6 @@ def requirement_cases(document: Mapping[str, Any], sources: Mapping[str, bytes],
 
 def _complement(facts: Mapping[str, Any], cases: Sequence[dict[str, Any]], names: Mapping[str, str]) -> dict[str, Any]:
     """«Дополни набор» on the page: the added cases are marked (and ticked, as every case) with the gaps they close; the words of the block."""
-    from tools.complement import gap_words, nothing_added  # lazy: complement imports this module
-
     added = set(facts["added"])
     for case in cases:
         if case["key"] in added:
@@ -736,3 +734,16 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
                              f"{'он' if loose % 10 == 1 and loose % 100 != 11 else 'они'} в questions-for-analyst.md." if loose else "Вопросов аналитику по требованиям нет."},
                "numbers": {"requirements": len(rows), "cases": len(cases), "written": generated, "accepted": accepted, "left": left, "without_case": len(without), "cut_part": len(parted)}, "loose": loose}
     return {"data": None if missing else data, "summary": summary, "said": said, "reason": "NO_NUMBER" if missing else None, **({"missing": missing} if missing else {})}
+
+
+KIND_WORDS = {"neg": "проверки отказа", "edge": "проверки границы", "pos": "проверки обычного случая", "none": "ни одной проверки"}  # «закрывает пропуск: у LIST-2 не было …»
+
+
+def gap_words(gaps: list[list[str]], names: Mapping[str, str]) -> list[str]:
+    return [f"у {names.get(item, '—')} не было {KIND_WORDS[kind]}" for item, kind in gaps]
+
+
+def nothing_added(facts: Mapping[str, Any]) -> str:
+    """The words of a complement that left the set as it was: nothing was lacking, or the review took none of what was written."""
+    same = f"набор тот же, что в прогоне {str(facts['from'])[:8]}."
+    return f"Дописано кейсов: {facts['refused']}, ревью их не приняло — {same}" if facts.get("refused") else f"Недостающих проверок не нашлось: {same}"

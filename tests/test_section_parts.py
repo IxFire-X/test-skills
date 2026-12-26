@@ -12,7 +12,7 @@ import pytest
 
 from tests.helpers_run import api_with_capsys, crash_once, openspec_scan, published_plan_of, record_scope, submit_plan
 from tests.test_section_place import DOC, LINES, SECTION, TEXT
-from tools import context_marker_parts, pilot_state, requirement_lines
+from tools import pilot_state, requirement_lines, stage_steps, step_size
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "projects" / "python-pytest"
@@ -31,7 +31,7 @@ def _project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.Cap
         (project / "src" / f"part{index}.py").write_text(f"# part {index}\n" + "X = 1\n" * 16000, encoding="utf-8")
     root = Path(openspec_scan(project, monkeypatch, [f"{DOC}#{SECTION}"])["run_root"])
     capsys.readouterr()
-    assert context_marker_parts.plan(root)["mode"] == "parts"
+    assert step_size.plan(root)["mode"] == "parts"
     return project, root
 
 
@@ -60,7 +60,7 @@ def _requirements(capsys: pytest.CaptureFixture[str], project: Path, root: Path)
 
 def _parts(root: Path) -> list[str]:
     """The parts after the answer of the requirements: its size is what groups the context batches."""
-    return [part["stage"] for part in context_marker_parts.plan(root)["parts"] if part["stage"] != REQUIREMENTS]
+    return [part["stage"] for part in step_size.plan(root)["parts"] if part["stage"] != REQUIREMENTS]
 
 
 def _answer_parts(capsys: pytest.CaptureFixture[str], root: Path) -> tuple[int, dict]:
@@ -113,7 +113,7 @@ def test_a_merge_cut_after_the_parts_of_an_earlier_version_is_finished_by_the_re
     with monkeypatch.context() as old:
         _old(old)
         _requirements(capsys, project, root)
-        crash_once(old, context_marker_parts, "merge_parts")
+        crash_once(old, stage_steps, "merge_parts")
         assert _answer_parts(capsys, root)[0] != 0  # the last answer is recorded, the merge is not made
     code, out = api_with_capsys(capsys, ["submit", "--run-root", str(root), "--stage", _parts(root)[-1]])
     assert code == 0 and "merged" in out["result"], out

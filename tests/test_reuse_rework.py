@@ -17,7 +17,7 @@ from tests.test_reuse_cases import REVIEW, _answers, _follow, _journal, _reuse
 from tests.test_rework_review import REVIEW as SECOND, _answer as second_answer, _open as open_second, _ready, _self_run
 from tests.test_rework_stage import STAGE as REWORK, _finding, _ids, _reviewed
 from tests.test_stage_steps import _call, _put
-from tools import orchestrate_test_case_revision as orchestrate, pilot_state, review_canaries, review_steps
+from tools import carry, orchestrate_test_case_revision as orchestrate, pilot_state, review_canaries, review_steps
 
 
 @pytest.fixture(autouse=True)
@@ -171,7 +171,7 @@ def test_a_damaged_receipt_of_the_rework_gives_the_marker_and_makes_the_cases_in
     try:
         with pytest.raises(pilot_state.ReuseSourceInvalid, match="rework-round"):
             _reuse(run, run["stages"][0])
-        offered = pilot_state.marker_reuse_suggestion(*_scanned(src))  # the search does not fail for one damaged run: a marker is offered (the project holds other runs of the file too: the newest one is, never the cases)
+        offered = carry.marker_reuse_suggestion(*_scanned(src))  # the search does not fail for one damaged run: a marker is offered (the project holds other runs of the file too: the newest one is, never the cases)
         assert offered["run_id"] is not None and offered["stages"][0]["stage"] == "context-marker:baseline" and offered["cases"]["reused"] is False, offered
     finally:
         target.write_bytes(data)

@@ -1,58 +1,15 @@
-"""The context marker in parts: the plan of the parts and the merge by code (``tools.stage_steps`` calls both; no command of its own).
+"""The context marker in parts: which receipts go to which part (``parts_of``) and which parts may go at the same time (``ready_parts``), with the attempt, its receipts and
+its answers as the plan and the merge read them.
 
-``plan(root)`` lists the marker steps of the current attempt: with one context batch the single ``context-marker:baseline`` as before; with more,
-``context-marker:requirements`` (documents only), then ``context-marker:batch-NNN`` parts — each the receipts in a row whose worst case fits the
-model window (``_groups``) — and the merge.  A part binds the inventory, its receipts and the requirements answer — the documents are read once, by the requirements step.  Each step
-comes with its ``input_digests``, its bytes (batch / requirements / inventory view / role instructions) against the step budget of
-``tools.step_size`` and the next step to take.  ``merge_parts`` publishes ``context-marker:baseline`` from the recorded answers:
-a merge of the parts by code, recorded with the model id ``controller:context-marker-merge`` — not a model call.
-"""
+A part is the receipts in a row whose worst case fits the model window; what one is asked with is bound by its request.  Not here: the plan of the steps of the marker with their
+sizes (``step_size.plan``) and the merge of the answers by code (``stage_steps.merge_parts``)."""
 
 from __future__ import annotations
 
-import contextlib
-import contextvars
-import hashlib
 from pathlib import Path
-from typing import Any, Callable, Iterator, Mapping
+from typing import Any, Callable, Mapping
 
 from tools import pilot_state
-from tools.cases_import import cases_path, docs_run
-from tools.confined_output import OutputConfinementError, atomic_write_confined_bytes_at_root, read_confined_bytes
-from tools.run_store import canonical_bytes, check_sealed_value, parse_json_bytes, project_of, sealed
-
-MERGE_MODEL_ID = "controller:context-marker-merge"
-_MAP_SIZES = "code-map-sizes.json"  # under marker-views: the sizes of the code maps the plan counted, so the next command does not parse the code again
-_MAP_SOURCES = ("code_skeleton.py", "java_text.py", "step_size.py")  # what decides the bytes of a map
-_RECORDS: contextvars.ContextVar[bool] = contextvars.ContextVar("pilot_records_map_sizes", default=False)
-
-
-@contextlib.contextmanager
-def records_map_sizes(on: bool) -> Iterator[None]:
-    """The commands that write a step (``prepare``, ``submit``) keep the record of the sizes; every other reader uses what is there and writes nothing:
-    ``status`` or ``report`` of an earlier or a foreign run leave its folder as it was."""
-    token = _RECORDS.set(on)
-    try:
-        yield
-    finally:
-        _RECORDS.reset(token)
-
-
-def _map_rules() -> str:
-    return "sha256:" + hashlib.sha256(b"".join((Path(__file__).with_name(name)).read_bytes() for name in _MAP_SOURCES)).hexdigest()
-
-
-def _map_sizes(project: Path, root: Path, rules: str) -> dict[str, int]:
-    """``{receipt digest: bytes of its map}`` of the run; nothing where the record does not read, its seal does not hold or other code made it: the maps are made again.
-    A receipt names its files by their bytes, and the plan reads every receipt against the project first, so a digest is all the size depends on."""
-    try:
-        if (data := read_confined_bytes(project, root, root / "marker-views" / _MAP_SIZES)) is None:
-            return {}
-        record = parse_json_bytes(data, "code map sizes")
-        check_sealed_value(record, "code map sizes")
-        return {digest: size for digest, size in record["sizes"].items() if type(size) is int and size >= 0} if record["rules"] == rules else {}
-    except (AttributeError, OutputConfinementError, OSError, KeyError, RecursionError, TypeError, ValueError):
-        return {}
 
 
 def _attempt(root: Path) -> tuple[Mapping[str, Any], Mapping[str, Any]]:
@@ -119,135 +76,6 @@ def _ready(parts: list[Mapping[str, Any]], asked: Mapping[str, str], limit: int)
     return rows[:limit] if ordered[0].startswith("context-marker:batch-") and not waiting else []
 
 
-def plan(root: Path, budget: int | None = None) -> dict[str, Any]:
-    from tools.step_limits import MARKER_PARTS_AT_ONCE, parts_at_once, role_files, run_limits, step_budget, step_window  # at the call: a test replaces the limits there
-    from tools.step_size import code_map_bytes, code_map_path, inventory_view_bytes, requirements_read_bytes, requirements_view_bytes, requirements_view_path
-
-    root = Path(root).resolve()
-    project = project_of(root)
-    state, attempt = _attempt(root)
-    attempt_id = str(attempt["attempt_id"])
-    baseline = pilot_state.frozen_baseline(root, attempt)
-    head = [baseline["requirements"]["digest"], baseline["inventory_digest"]]
-    unfinished = pilot_state.context_incomplete(root, attempt_id, state)
-    if unfinished is not None:
-        raise ValueError(pilot_state.scan_incomplete_message(*unfinished))
-    receipts = _receipts(root, state, attempt_id)
-    responses = _responses(state, attempt_id)
-    limits = run_limits(project, root, state, attempt_id)[0]  # the limits the run froze, as prepare measures a part (review 332f9f60 item 3)
-    budget = step_budget(project, limits) if budget is None else budget
-    role = sum(path.stat().st_size for path in role_files("context-marker"))
-    documents = requirements_read_bytes(project, root, attempt_id, state)  # as the step reads them: section views, the CSV with --docs, the numbers
-    inventory = len(inventory_view_bytes(project, root, str(baseline["inventory_digest"])))  # the step of the documents and a marker in one part read the view of the inventory; a part of the code does not
-
-    asked = {str(event.get("stage_instance_id")): str(event["artifact_digest"]) for event in state["events"]
-             if event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_REQUESTED"}
-    maps: dict[str, int] = {}
-    rules = _map_rules()
-    kept, made = _map_sizes(project, root, rules), False
-
-    def batch(stage: str, receipt: Mapping[str, Any]) -> int:
-        """The code a marker step reads of its receipt: the map (hybrid C); a step asked with no map on the disk read the files whole, and so
-        does a step whose map is empty (no file of the receipt reads back: ``stage_inputs`` gives the files)."""
-        if stage in asked and not code_map_path(root, receipt["digest"]).is_file():
-            return int(receipt["byte_count"])
-        nonlocal made
-        digest = str(receipt["digest"])
-        if digest not in maps:
-            if digest not in kept:
-                kept[digest], made = len(code_map_bytes(project, root, attempt_id, digest)), True
-            maps[digest] = int(kept[digest])
-        return maps[digest] or int(receipt["byte_count"])
-
-    def step(stage: str, inputs: list[Any], sizes: dict[str, int], over_hint: str) -> dict[str, Any]:
-        total = sum(sizes.values())
-        return {"stage": stage, "input_digests": inputs, "bytes": {**sizes, "total": total}, "fits": total <= budget,
-                "hint": None if total <= budget else over_hint, "done": stage in responses}
-
-    imported = cases_path(root) is not None  # the requirements of an import are answered by code, always a part
-    openspec = pilot_state.openspec_marker_by_code(root)  # so are those of OpenSpec files alone: the model never copies them
-    if len(receipts) <= 1 and not imported and not openspec and not any(stage.startswith("context-marker:batch-") for stage in asked):  # parts asked: parts
-        parts = [step("context-marker:baseline", [*head, *(receipt["digest"] for receipt in receipts)],
-                      {"batch": sum(batch("context-marker:baseline", receipt) for receipt in receipts), "requirements": documents,
-                       "inventory": inventory, "role": role},
-                      "вход разметки больше бюджета шага: уменьшите limits.context_batch_bytes и повторите scan")]
-        mode = "single"
-    else:
-        answer = responses.get("context-marker:requirements")
-        parts = [step("context-marker:requirements", head, {"requirements": documents, "inventory": inventory, "role": role},
-                      "документы задачи с инструкциями роли больше бюджета шага: сузьте --docs")]
-        if openspec or imported and not docs_run(root):  # code, not a model call: no prompt, no budget (an import with --docs: the model)
-            parts[0].update(fits=True, hint=None, by_code=True)
-        if answer:  # no part before the requirements answer: a part is measured with the view of that answer (status names the requirements step)
-            from tools.step_limits import WINDOW_SHARE
-
-            read = pilot_state.read_model_stage_artifact(root, attempt_id, "context-marker:requirements", answer)
-            view = len(requirements_view_bytes(read["artifact"], answer))
-            old = not requirements_view_path(root, answer).is_file()  # a part asked before the view (none on the disk) read the answer
-            limit = int(step_window(project, limits) * WINDOW_SHARE)
-            for number, group in enumerate(_groups(root, attempt_id, receipts, asked, batch, head, view + role, limit, budget), start=1):
-                stage = f"context-marker:batch-{number:03d}"
-                requirements_bytes = read["byte_count"] if old and stage in asked else view
-                parts.append(step(stage, [baseline["inventory_digest"], *(receipt["digest"] for receipt in group), answer],  # no documents digest in a part
-                                  {"batch": sum(batch(stage, receipt) for receipt in group), "requirements": requirements_bytes, "role": role},
-                                  "часть с требованиями больше бюджета шага: уменьшите limits.context_batch_bytes и повторите scan"
-                                  + ("; сами требования с инструкциями роли больше бюджета — сузьте --docs" if requirements_bytes + role > budget else "")))
-        else:  # before the answer: an estimate a receipt a row (the documents for the view), so status warns of a part over the budget early;
-            for receipt in receipts:  # no input digests and a «waits»: prepare refuses it (STAGE_WAITS) — review 332f9f60 item 2
-                stage = f"context-marker:batch-{int(receipt['batch_index']):03d}"
-                part = step(stage, [], {"batch": batch(stage, receipt), "requirements": documents, "role": role},
-                            "часть с требованиями больше бюджета шага: уменьшите limits.context_batch_bytes и повторите scan")
-                del part["input_digests"]
-                parts.append({**part, "waits": "ждёт ответа context-marker:requirements"})
-        mode = "parts"
-    if made and _RECORDS.get():  # a record of the run for the next command; one that cannot be written is only a slower command
-        try:
-            atomic_write_confined_bytes_at_root(project, root, root / "marker-views" / _MAP_SIZES, canonical_bytes(sealed({"rules": rules, "sizes": kept})))
-        except (OutputConfinementError, OSError):
-            pass
-    pending = [part["stage"] for part in parts if not part["done"]]
-    if "context-marker:baseline" in responses:
-        following = "done"
-    elif pending:
-        following = pending[0]
-    else:
-        following = "merge"
-    at_once = parts_at_once(project, limits, MARKER_PARTS_AT_ONCE) if len(parts) > 2 else 1  # the limit the run froze, read with the others; one part beside the requirements is the lead's own work
-    return {"mode": mode, "attempt_id": attempt_id, "budget_bytes": budget, "parts": parts, "next": following, **({"ready": ready} if at_once > 1 and (ready := _ready(parts, asked, at_once)) else {})}
-
-
-def merge_parts(root: Path) -> Mapping[str, Any]:
-    """Publish the merged ``context-marker:baseline`` of a marker in parts; stop while any part answer is missing."""
-    from tools.context_marker_merge import merge_marker_artifacts
-
-    root = Path(root).resolve()
-    state, attempt = _attempt(root)
-    attempt_id = str(attempt["attempt_id"])
-    receipts = _receipts(root, state, attempt_id)
-    responses = _responses(state, attempt_id)
-    stages = [part["stage"] for part in plan(root)["parts"]]  # the requirements step and the parts as the plan groups the receipts
-    missing = [stage for stage in stages if stage not in responses]
-    if missing:
-        raise ValueError(f"CONTEXT_MARKER_PARTS_INCOMPLETE: нет ответов {missing}")
-    answer = pilot_state.read_model_stage_artifact(root, attempt_id, stages[0], responses[stages[0]])["artifact"]
-    parts = [pilot_state.read_model_stage_artifact(root, attempt_id, stage, responses[stage])["artifact"] for stage in stages[1:]]
-    baseline = pilot_state.frozen_baseline(root, attempt)
-    inputs = [baseline["requirements"]["digest"], baseline["inventory_digest"], *(receipt["digest"] for receipt in receipts),
-              *dict.fromkeys(responses[stage] for stage in stages)]  # an answer once: a part that found nothing answers what the requirements step did
-    try:  # the merged marker is built and checked before its request is written — a refusal leaves no orphan request
-        from tools.cases_import import run_marker_requirements
-
-        derived = run_marker_requirements(root, attempt, answer)  # an import with documents
-        merged = merge_marker_artifacts(answer, parts, derived)
-        pilot_state.check_merged_marker(root, attempt_id, inputs, merged)
-    except ValueError as error:
-        raise ValueError(f"CONTEXT_MARKER_MERGE_INVALID: {str(error).split('; fix: ')[0]}; fix: слияние — код, его повтор даст то же: "
-                         "исправить можно только ответы частей — начните разметку заново (scan --new-run); запрос слияния не записан") from None
-    pilot_state.publish_code_step_request(root, attempt_id, "context-marker:baseline", model_id=MERGE_MODEL_ID,
-                                          invocation_id=f"merge-{attempt_id[:12]}", input_digests=inputs)  # a merge cut here goes on
-    published = dict(pilot_state.publish_model_stage_artifact(root, attempt_id, "context-marker:baseline", merged))
-    published["warning"] = None  # the merge is code, not a model answer — no STEP_OUTPUT_LARGE about it
-    from tools.scope_pause import write_draft
-
-    draft = write_draft(root, attempt_id)  # the gaps of the marker as questions, for the human's decision on the scope
-    return {**published, **({"questions_draft": str(draft)} if draft else {})}
+# Public names for the plan (``step_size``) and the merge (``stage_steps``): the same objects under names without an underscore.
+attempt_of, receipts_of, responses_of = _attempt, _receipts, _responses
+parts_of, ready_parts = _groups, _ready

@@ -9,7 +9,7 @@ import pytest
 from tests.helpers_run import shared_parts_run
 from tests.test_marker_parts import _publish_requirements
 from tools import api, code_skeleton, run_pipeline
-from tools.context_marker_parts import plan, records_map_sizes
+from tools.step_size import plan, records_map_sizes
 from tools.model_records import ContextDrifted
 
 SIZES = "marker-views/code-map-sizes.json"
@@ -74,10 +74,10 @@ def test_an_edited_record_is_not_believed(tmp_path: Path) -> None:
 
 
 def test_a_record_of_other_map_rules_is_not_used(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from tools import context_marker_parts
+    from tools import step_size
 
     root, _first = _planned(tmp_path)
-    monkeypatch.setattr(context_marker_parts, "_map_rules", lambda: "sha256:" + "0" * 64)
+    monkeypatch.setattr(step_size, "_map_rules", lambda: "sha256:" + "0" * 64)
     made = _made(monkeypatch)
     plan(root)
     assert made

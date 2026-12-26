@@ -11,7 +11,7 @@ from tests.test_marker_parts import _publish_requirements, _run
 from tests.helpers_run import shared_parts_run
 from tools import pilot_state, step_size
 from tools.code_skeleton import view_bytes
-from tools.context_marker_parts import plan
+from tools.step_size import plan
 from tools.step_size import CODE_MAP_VIEW, code_map_bytes, code_map_path, stage_inputs
 
 PART = "context-marker:batch-001"

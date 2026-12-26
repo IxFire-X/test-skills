@@ -22,7 +22,7 @@ from tests.helpers_run import DOC, docs_csv_project as _docs_project, LINKS, lin
 from tests.helpers_run import scanned_docs as _scanned, request_requirements as _request_requirements, docs_to_plan as _to_plan
 from tests.helpers_run import imported_fragment as _fragment, changed_fragment as _changed
 from tests.helpers_run import shared_docs_to_plan
-from tools import context_marker_parts, pilot_state
+from tools import pilot_state, stage_steps, step_size
 from tools.batch_assembly import _imported_groups
 from tools.cases_import import CasesImportError
 from tools.fixes import FIXES
@@ -168,12 +168,12 @@ def test_an_openspec_requirement_without_a_case_stays_in_the_marker_and_the_comp
     answer = pilot_state.publish_model_stage_artifact(root, attempt_id, "context-marker:requirements", answer)
     pilot_state.publish_imported_cases(root, attempt_id)  # the skeleton: the first act of `submit --stage plan`
     value = pilot_state.read_model_stage_artifact(root, attempt_id, "context-marker:requirements", answer["content_digest"])["artifact"]
-    for part in [row for row in context_marker_parts.plan(root)["parts"] if row["stage"].startswith("context-marker:batch-")]:
+    for part in [row for row in step_size.plan(root)["parts"] if row["stage"].startswith("context-marker:batch-")]:
         pilot_state.publish_model_request(root, attempt_id, part["stage"], model_id="model-context", invocation_id=part["stage"][-3:],
                                           input_digests=part["input_digests"])
         pilot_state.publish_model_stage_artifact(root, attempt_id, part["stage"], {
             **value, "artifacts": {**value["artifacts"], "source_code_and_diff": {"sources": ["src/sample.py — combine"]}}})
-    merged = context_marker_parts.merge_parts(root)  # SREQ «Refuse» of OpenSpec: no case of the CSV links it, it stays and gets new cases
+    merged = stage_steps.merge_parts(root)  # SREQ «Refuse» of OpenSpec: no case of the CSV links it, it stays and gets new cases
     ids = [row["source_requirement_id"] for row in merged["artifact"]["artifacts"]["analytics_documentation"]["requirements"]]
     assert ids == [rows[0]["source_requirement_id"], rows[1]["source_requirement_id"], "SREQ-CSV-3"]
 

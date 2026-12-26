@@ -16,7 +16,7 @@ import pytest
 
 from tests.helpers_mode_b import shared_autotest_run
 from tests.helpers_project import junction
-from tools import assemble_sections, carry, existing_tests, init_skillsrc, model_inputs, project_inventory, run_scan, run_store, run_tests, scan_plan
+from tools import assemble_sections, carry, existing_tests, init_skillsrc, project_inventory, run_scan, run_store, run_tests, scan_plan
 
 HEX = "0" * 32
 SETTING = "[pytest]\npython_functions = check_*\n"
@@ -115,7 +115,7 @@ SITES: dict[str, Callable[[SimpleNamespace], Any]] = {
     "run_scan._open_run_of": lambda ctx: run_scan._open_run_of(ctx.project, {"module": None, "docs": [], "profile": "local-pilot-v1"}),
     "existing_tests.own_files": lambda ctx: existing_tests.own_files(ctx.project, {"files": []}),
     "existing_tests.for_context": lambda ctx: existing_tests.for_context(ctx.project, {"inventory_digest": "sha256:" + "0" * 64}),
-    "model_inputs.marker_reuse_suggestion": lambda ctx: model_inputs.marker_reuse_suggestion(ctx.root, ctx.attempt),
+    "model_inputs.marker_reuse_suggestion": lambda ctx: carry.marker_reuse_suggestion(ctx.root, ctx.attempt),
     "assemble_sections.where": lambda ctx: assemble_sections.where(ctx.project, "spec.md"),
 }
 

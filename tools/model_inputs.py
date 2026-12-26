@@ -1124,14 +1124,6 @@ def _changed_files(project: Path, root: Path, attempt: Mapping[str, Any], source
     return (": в проекте " + ("изменились файлы — " if found.keys() & {"added", "removed", "changed"} else "") + "; ".join(said)) if said else "", found or None
 
 
-def marker_reuse_suggestion(run_root: Path, attempt_id: str, only: str | None = None, runs: Sequence[Path] | None = None) -> dict[str, Any]:
-    """The suggestion of the earlier runs of the project (``carry.repeat_verdict``, in the words of the scan's answer); *only*: of that one run alone (the run this run has
-    taken its stages from); *runs*: the earlier runs a caller has searched already."""
-    from tools import carry
-
-    return carry.reuse_as_scan_answer(carry.repeat_verdict(run_root, only=only, attempt_id=attempt_id, runs=runs))
-
-
 def _marker_offer(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], run_id: str, current: Sequence[str], pack: str | None) -> dict[str, Any] | None:
     """What one earlier run says to the scan: ``{run_id, source, refusal, differences, rows, flag}`` — ``refusal`` why its marker is not offered (None: it is, with ``rows``
     — the marker, then what ``_cases_rows`` adds — and its ``flag``); None for a run that does not read or is busy: the search goes on.

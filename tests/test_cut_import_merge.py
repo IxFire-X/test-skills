@@ -13,10 +13,10 @@ from tests.test_cut_review import _crash_event, _events
 from tests.test_batch_assembly import _header
 from tests.test_marker_parts import _marker, _publish_part, _publish_requirements
 from tests.helpers_run import shared_parts_run
-from tools import context_marker_parts, pilot_state
+from tools import pilot_state, stage_steps, step_size
 from tools.batch_assembly import plan_batches
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
-from tools.context_marker_parts import merge_parts
+from tools.stage_steps import merge_parts
 
 
 def _import_argv(root: Path, attempt_id: str) -> list[str]:
@@ -95,12 +95,12 @@ def test_plan_of_an_import_cut_between_a_skeleton_file_and_its_event(tmp_path: P
     answer_digest = next(row["artifact_digest"] for row in state["events"] if row["event_type"] == "MODEL_RESPONSE_RECEIVED")
     answer = pilot_state.read_model_stage_artifact(root, attempt_id, "context-marker:requirements", answer_digest)["artifact"]
     assert answer["artifacts"]["source_code_and_diff"]["sources"] == [REQUIREMENTS_PLACEHOLDER]
-    [part] = [row for row in context_marker_parts.plan(root)["parts"] if row["stage"] == "context-marker:batch-001"]
+    [part] = [row for row in step_size.plan(root)["parts"] if row["stage"] == "context-marker:batch-001"]
     pilot_state.publish_model_request(root, attempt_id, "context-marker:batch-001", model_id="model-context", invocation_id="context-part-1",
                                       input_digests=part["input_digests"])
     pilot_state.publish_model_stage_artifact(root, attempt_id, "context-marker:batch-001", {
         **answer, "artifacts": {**answer["artifacts"], "source_code_and_diff": {"sources": ["src/sample.py — combine склеивает два значения"]}}})
-    context_marker_parts.merge_parts(root)
+    stage_steps.merge_parts(root)
     context = next(pilot_state.read_context_selection(root, attempt_id, row["artifact_digest"]) for row in pilot_state.derive_state(root)["events"]
                    if row["event_type"] == "CONTEXT_SELECTED")
     header = pilot_state.publish_generator_input(root, attempt_id, "header", _header())

@@ -13,7 +13,7 @@ from tests.test_marker_reuse import _fresh, _request, _source
 from tests.test_phase2_scan import _skillsrc
 from tests.test_quarantine import THREE_FUNCTIONS, _fail
 from tests.test_self_review import _run
-from tools import pilot_state
+from tools import carry, pilot_state
 from tools.init_skillsrc import _payload
 from tools.project_inventory import read_execution_baseline, read_inventory_receipt, select_context_batches
 from tools.skillsrc_manifest import parse_skillsrc_bytes
@@ -36,7 +36,7 @@ def _verdict(project: Path, source_root: Path) -> tuple[bool, bool]:
     from tools import pilot_state
 
     run_root, attempt_id, inputs = _fresh(project)
-    offered = pilot_state.marker_reuse_suggestion(run_root, attempt_id)["run_id"] == source_root.name
+    offered = carry.marker_reuse_suggestion(run_root, attempt_id)["run_id"] == source_root.name
     try:
         _request(run_root, attempt_id, inputs, source_root.name)
     except (pilot_state.ModelReuseRefused, pilot_state.ReuseSourceInvalid):  # a changed context file: the marker of the source no longer reads against the files
@@ -130,14 +130,14 @@ def test_a_source_whose_context_lacks_a_file_the_new_one_holds_is_not_taken(tmp_
     inventory = read_inventory_receipt(tmp_path, run_root, run_root / "inventories" / (baseline["inventory_digest"].removeprefix("sha256:") + ".json"))
     held = [row["opaque_id"] for row in inventory["files"] if row["project_path"] == TEST_PATH]
     pilot_state.publish_context_selection(run_root, attempt_id, select_context_batches(inventory, tmp_path, held, byte_budget=64 * 1024)[0]["receipt"])
-    assert pilot_state.marker_reuse_suggestion(run_root, attempt_id)["run_id"] is None
+    assert carry.marker_reuse_suggestion(run_root, attempt_id)["run_id"] is None
 
 
 def test_the_differences_name_the_input_and_only_the_changed_ones(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source_root, _attempt = _source(tmp_path)
     (tmp_path / "tests" / "added.py").write_text("x = 1\n", encoding="utf-8")
     run_root, attempt_id, inputs = _fresh(tmp_path)
-    reuse = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+    reuse = carry.marker_reuse_suggestion(run_root, attempt_id)
     assert [row["input"] for row in reuse["differences"]] == ["inventory"] and reuse["files"]["added"]["paths"] == ["tests/added.py"]
 
 
@@ -147,7 +147,7 @@ def test_the_files_a_refusal_names_leave_out_the_own_tests_and_the_build_directo
     (tmp_path / "target").mkdir()
     (tmp_path / "tests" / "added.py").write_text("x = 1\n", encoding="utf-8")
     run_root, attempt_id, _inputs = _fresh(tmp_path)
-    reuse = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+    reuse = carry.marker_reuse_suggestion(run_root, attempt_id)
     assert reuse["files"]["added"]["paths"] == ["tests/added.py"] and "excluded_added" not in reuse["files"] and "target" not in reuse["reason"]
 
 
@@ -163,7 +163,7 @@ def test_a_context_in_more_receipts_than_the_source_refuses_the_reuse(tmp_path: 
     second = select_context_batches(inventory, tmp_path, ids, byte_budget=400)
     assert len(second) >= 2
     pilot_state.publish_context_selection(run_root, attempt_id, second[1]["receipt"])
-    assert pilot_state.marker_reuse_suggestion(run_root, attempt_id)["run_id"] is None
+    assert carry.marker_reuse_suggestion(run_root, attempt_id)["run_id"] is None
 
 
 # --- the comparison itself: the inputs that are no file of the project, an unknown digest, the way the receipts of the source are read ---
@@ -193,7 +193,7 @@ def test_a_receipt_of_the_source_that_does_not_read_is_a_refusal_not_a_skip(tmp_
     run_root, attempt_id, inputs = _fresh(tmp_path)
     with pytest.raises(pilot_state.ReuseSourceInvalid):
         _request(run_root, attempt_id, inputs, source_root.name)
-    reuse = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+    reuse = carry.marker_reuse_suggestion(run_root, attempt_id)
     assert reuse["run_id"] is None and "REUSE_SOURCE_INVALID" in reuse["reason"]
 
 
@@ -234,7 +234,7 @@ def test_the_test_a_real_run_wrote_and_a_build_directory_keep_the_reuse(tmp_path
     (tmp_path / "target").mkdir()
     (tmp_path / "target" / "classes.txt").write_text("x", encoding="utf-8")
     new_root, attempt_id, inputs = _fresh(tmp_path)
-    reuse = pilot_state.marker_reuse_suggestion(new_root, attempt_id)
+    reuse = carry.marker_reuse_suggestion(new_root, attempt_id)
     assert reuse["run_id"] == run_root.name, reuse
     assert _request(new_root, attempt_id, inputs, run_root.name)["reuse"]["run_id"] == run_root.name
     assert delta["files"][0]["path"] in {row["project_path"] for row in pilot_state.frozen_inventory(
@@ -257,4 +257,4 @@ def test_a_receipt_of_the_source_that_is_no_object_is_a_refusal_and_the_scan_goe
     run_root, attempt_id, inputs = _fresh(tmp_path)
     with pytest.raises(pilot_state.ReuseSourceInvalid):
         _request(run_root, attempt_id, inputs, source_root.name)
-    assert pilot_state.marker_reuse_suggestion(run_root, attempt_id)["run_id"] is None
+    assert carry.marker_reuse_suggestion(run_root, attempt_id)["run_id"] is None

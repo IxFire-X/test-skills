@@ -11,7 +11,7 @@ from tests.test_task_docs_context import _write
 from tools import api, pilot_state
 from tools.build_context import build_context
 from tools.context_marker_merge import with_requirements
-from tools.context_marker_parts import plan
+from tools.step_size import plan
 
 BASE, ADD = "openspec/specs/owners/spec.md", "openspec/changes/add-search/specs/owners/spec.md"
 DOCS = [BASE, "openspec/changes/add-search"]

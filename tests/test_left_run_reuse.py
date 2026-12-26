@@ -13,7 +13,7 @@ from tests.helpers_canon import batch_header
 from tests.helpers_run import generated_run, put_json, shared_generator_run, stage_call, write_slot
 from tests.test_batches_at_once import _go, build_run
 from tests.test_reuse_cases import REVIEW, _answers, _follow, _new, _own_context, _reuse, _scanned, _source
-from tools import model_inputs, pilot_state, stage_steps
+from tools import carry, model_inputs, pilot_state, stage_steps
 from tools.canonical_document import with_digest
 from tools.run_pipeline import cmd_finish
 from tools.run_pipeline import main as pipeline_main
@@ -61,7 +61,7 @@ def test_the_words_of_a_left_source_never_say_accepted(tmp_path: Path, capsys: p
     status = json.loads(capsys.readouterr().out)
     assert f"--reuse-from {src['run_root'].name}" in status["next_command"] and status["reuse_note"].startswith(SAID), status
     assert "принят" not in status["reuse_note"].lower(), status
-    said = model_inputs.marker_reuse_suggestion(run_root, attempt_id)
+    said = carry.marker_reuse_suggestion(run_root, attempt_id)
     stages = [row["stage"] for row in said["stages"]]
     assert said["run_id"] == src["run_root"].name and said["left"].startswith(SAID), said
     assert [stage for stage in stages if not stage.startswith("context-marker:")] == ["plan", *_batches(_answers(src["run_root"]))], said
@@ -82,7 +82,7 @@ def test_the_report_of_a_run_that_took_from_a_left_one_says_so(tmp_path: Path, c
 def test_a_left_run_with_no_ready_batch_gives_its_marking_alone(tmp_path: Path) -> None:
     src = shared_generator_run(tmp_path)  # the plan, no batch answered
     _leave(src["project"], src["run_root"])
-    said = model_inputs.marker_reuse_suggestion(*_scanned(src))
+    said = carry.marker_reuse_suggestion(*_scanned(src))
     assert said["run_id"] == src["run_root"].name and "разметка берётся" in said["left"] and "план" not in said["left"], said
     assert said["cases"]["reason"] == f"прогон {src['run_root'].name}: готовых пачек в нём нет", said
 
@@ -142,7 +142,7 @@ def test_a_run_with_a_review_is_offered_before_a_newer_left_one(tmp_path: Path) 
         _reuse(newer, stage)
     _leave(accepted["project"], newer["run_root"])
     run_root, attempt_id = _scanned(accepted)
-    said = model_inputs.marker_reuse_suggestion(run_root, attempt_id)
+    said = carry.marker_reuse_suggestion(run_root, attempt_id)
     assert said["run_id"] == accepted["run_root"].name and "left" not in said, said
 
 

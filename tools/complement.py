@@ -5,40 +5,26 @@ mixed: the code pastes the base cases into the answer, the generator writes what
 what was added (``revision_selection``), and the added cases stand after the base."""
 from __future__ import annotations
 
-import contextlib
-import json
 import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from tools import model_inputs, run_lock
-from tools.carry_records import changed_by_the_template
-from tools.carry import BLOCKS_KIND, earlier_of, leaning_whole, tied_groups
 from tools.accepted_set import read_effective_canonical_if_present
-from tools.command_text import HostStop
-from tools.fixes import COMPLEMENT_SETTINGS_HUMAN as SETTINGS
-from tools.fixes import COMPLEMENT_UPDATED_HUMAN as UPDATED
 from tools.model_records import as_recorded, of_run
 from tools.names import PROFILE_CASES_ONLY, one_line
 from tools.orchestrate_test_case_revision import journal_assembly, shown_numbers
 from tools.pult import case_kinds
-from tools.requirement_lines import run_views
 from tools.review_canaries import verify
-from tools.revision_selection import blocking_named, coverage_gaps
-from tools.run_journal import closure_cache
-from tools.run_receipts import read_attempt_receipt
+from tools.revision_selection import blocking_named
 from tools.run_store import read_run
-from tools.zephyr_template import read_template
 from tools.secret_rules import shown_words
 
 NOT_ACCEPTED, CHANGED = "COMPLEMENT_SOURCE_NOT_ACCEPTED", "COMPLEMENT_SOURCE_CHANGED"
 LAST = "last"  # ``scan --complement`` given no run: the newest accepted run of cases
 ONLY_CASES = "Дополнить можно только принятый набор «Только кейсы»."
-MOVED_ON = "Документ или код изменились после того прогона. Сначала обычный повтор, потом «дополни набор»."
-KIND_WORDS = {"neg": "проверки отказа", "edge": "проверки границы", "pos": "проверки обычного случая", "none": "ни одной проверки"}  # «закрывает пропуск: у LIST-2 не было …»
 NOTES_SHOWN, NOTE_CHARS = 10, 300  # the notes of the review to the base the report carries
-TAKEN = ("--docs", "--module", "--profile", "--target", "--cases", "--check", "--reference", "--pause")  # what a complement takes from its source: not given beside --complement
 
 
 class ComplementRefused(ValueError):
@@ -81,81 +67,6 @@ def read_source(project: Path, run_id: str, wait: float | None = None) -> tuple[
     return source, request, effective
 
 
-def _named_source(project: Path, run_id: str) -> tuple[str, dict[str, Any], Mapping[str, Any], Mapping[str, Any]]:
-    """``(the run, *read_source of it)``; ``LAST``: the newest closed run of cases that is a source."""
-    if run_id != LAST:
-        return (run_id, *read_source(project, run_id))
-    from tools.open_runs import closed_cases  # lazy: up the layers
-
-    for found in closed_cases(project):
-        with contextlib.suppress(ComplementRefused):
-            return (found, *read_source(project, found))
-    raise ComplementRefused(NOT_ACCEPTED, f"{ONLY_CASES} В проекте такого прогона нет.")
-
-
-def _settings_alone(project: Path, source: Mapping[str, Any], changed: set[str]) -> bool:
-    """Whether the files *changed* since the scan of *source* are ``.skillsrc`` alone, or it and the template of Zephyr it names, new since then: both put back, the set is taken again."""
-    from tools.run_journal import frozen_baseline, frozen_inventory  # as ``changed_by_the_template``
-
-    if changed == {".skillsrc"}:
-        return True
-    try:
-        named = read_template(project, json.loads((project / ".skillsrc").read_bytes())["projection"]["zephyr"]["template"]).path
-        files = frozen_inventory(project, source["root"], str(frozen_baseline(source["root"], source["attempt"])["inventory_digest"]))["files"]
-        return changed == {named, ".skillsrc"} and all(row["project_path"] != named for row in files)
-    except (AttributeError, KeyError, OSError, TypeError, ValueError):
-        return False
-
-
-def _moved_on(project: Path, source: Mapping[str, Any]) -> str | None:
-    """Why the set of *source* is not taken as the project is now — the words of the refusal; None where it is taken."""
-    from tools.run_scan import baseline_check  # lazy: a command module is a layer above this one
-
-    module = str(source["attempt"].get("module"))
-    try:
-        found = {} if source["drift"] else baseline_check(project, source["root"], source["attempt"], project if module == "." else project.joinpath(*module.split("/")), of_status=True)
-    except (OSError, KeyError, TypeError, ValueError):
-        found = {}
-    if found.get("rules_changed"):  # a file the rules of this version read otherwise: nobody edited anything
-        return UPDATED
-    settings = False
-    if found.get("status") != "UNCHANGED" and not (found.get("changed") and changed_by_the_template(project, source, found["changed"])):
-        settings = _settings_alone(Path(project), source, set(found.get("changed") or ()))
-        if not settings:
-            return MOVED_ON
-    if model_inputs.skill_pack_digest() != source["pack"]:  # before the settings: put back, they would not help
-        return UPDATED
-    return SETTINGS if settings else None
-
-
-def adopt(project: Path, args: Any) -> None:
-    """``scan --complement RUN``: every condition on the source before a run is made (reads only), then the request of the source as the request of the new run."""
-    given = [flag for flag in TAKEN if getattr(args, flag[2:], None)]
-    if given:
-        raise HostStop("INVALID_ARGUMENT", f"argument error: с --complement не даются {', '.join(given)}: всё берётся из того прогона", "scan --project <проект> --complement <RUN>")
-    try:
-        run_id, source, request, effective = _named_source(project, str(args.complement))
-    except ComplementRefused as refused:
-        raise HostStop(refused.code, refused.said) from refused
-    if why := _moved_on(project, source):
-        raise HostStop(CHANGED, why, cause={UPDATED: "updated", SETTINGS: "settings"}.get(why, ""))
-    args.docs, args.module, args.target, args.reference = list(request.get("docs") or []), request.get("module"), request.get("target"), request.get("reference")
-    args.profile, args.no_pause = PROFILE_CASES_ONLY, True  # the scope is the source's: nothing to stop for; a consent to a review in the same session is of this run alone
-    args.complement = {"run_id": run_id, "base_digest": effective["document_digest"], "base_review": _review_of(project, source)}
-
-
-def _review_of(project: Path, source: Mapping[str, Any]) -> str:
-    """``fresh`` or ``self``: what the report of the source says of its review, frozen into the manifest — ``self`` where it does not say or does not read."""
-    from tools.run_report import build_report  # lazy: run_report imports this module
-
-    try:
-        with closure_cache(), as_recorded(source["root"]):
-            said = build_report(project, str(source["run_id"]))[0]["review"]
-    except (OSError, KeyError, TypeError, ValueError, IndexError, StopIteration):
-        return "self"
-    return "fresh" if said and "SELF" not in said else "self"
-
-
 def how_reviewed(of: Mapping[str, Any]) -> str:
     return "в свежем контексте" if of.get("base_review") == "fresh" else "в той же сессии (SELF)"
 
@@ -186,10 +97,6 @@ def closes(document: Mapping[str, Any], base: set[str]) -> dict[str, list[list[s
         if gaps:
             found[case["case_id"]] = gaps
     return found
-
-
-def gap_words(gaps: list[list[str]], names: Mapping[str, str]) -> list[str]:
-    return [f"у {names.get(item, '—')} не было {KIND_WORDS[kind]}" for item, kind in gaps]
 
 
 def _base_notes(root: Path, attempt_id: str, answer: Mapping[str, Any] | None, base: set[str], numbers: Mapping[str, int]) -> list[str]:
@@ -227,54 +134,6 @@ def report_facts(root: Path, attempt_id: str, document: Mapping[str, Any] | None
     except (OSError, KeyError, TypeError, ValueError, IndexError, StopIteration):
         pass  # the words of who reviewed what stay; the report says no number it does not know
     return facts
-
-
-def nothing_added(facts: Mapping[str, Any]) -> str:
-    """The words of a complement that left the set as it was: nothing was lacking, or the review took none of what was written."""
-    same = f"набор тот же, что в прогоне {str(facts['from'])[:8]}."
-    return f"Дописано кейсов: {facts['refused']}, ревью их не приняло — {same}" if facts.get("refused") else f"Недостающих проверок не нашлось: {same}"
-
-
-def lacking(project: Path, run_id: str) -> int:
-    """How many requirements of the accepted set of the run ``run_id`` have no case — what «дополни набор» would write; 0 where the run is no source of it."""
-    try:
-        source, _request, effective = read_source(project, run_id)
-        count = len(choice(effective["document"])["needs"])
-        return count if count and not _moved_on(project, source) else 0  # the word is offered only where it would not be refused
-    except (OSError, KeyError, TypeError, ValueError):  # ``ComplementRefused`` among them: a run that is no source gets no offer
-        return 0
-
-
-def choice(canon: Mapping[str, Any]) -> dict[str, Any]:
-    """What a carry takes where it takes everything: every group and case; ``needs`` — the canonical requirements the review left without a case; ``base`` — the ids in order."""
-
-    owners = {name: row["source_requirement_id"] for row in canon["source_to_canonical_mappings"] for name in row["canonical_requirement_ids"]}
-    needs: dict[str, dict[str, list[str]]] = {}
-    for creq in coverage_gaps(dict(canon)):
-        needs.setdefault(owners[creq], {"kinds": [], "creq": []})["creq"].append(creq)
-    ids = [case["case_id"] for case in canon["test_cases"]]
-    return {"carried": [{"requirements": {item: item for item in sources}, "case_ids": list(cases)} for sources, cases in tied_groups(canon)],
-            "left": [], "affected": [], "share": 0.0, "cases": {"total": len(ids), "kept": len(ids)},
-            "items": [{"case_id": case_id, "taken": True, "code": None} for case_id in ids], "needs": needs, "base": ids}
-
-
-def found(project: Path, root: Path, run_id: str, wait: float | None = None) -> dict[str, Any]:
-    """The source of a complement as a carry reads one (``carry.read_source``, ``carry_choice``): every base case carried."""
-
-    of = of_run(root)
-    if of is None or run_id != of["run_id"]:
-        raise ComplementRefused(NOT_ACCEPTED, f"{ONLY_CASES} Дополняется прогон {of and of['run_id']}, а не {run_id}.")
-    source, _request, effective = read_source(project, run_id, wait)
-    if effective["document_digest"] != of["base_digest"]:
-        raise ComplementRefused(CHANGED, f"набор прогона {run_id} не тот, что при scan")
-    satt = str(source["attempt"]["attempt_id"])
-    with as_recorded(source["root"]):
-        held = model_inputs.strict_read(run_id, BLOCKS_KIND, lambda: read_attempt_receipt(source["root"], satt, BLOCKS_KIND, "ARTIFACT_PUBLISHED"))
-        answers = model_inputs.strict_read(run_id, "tc-generator answers", lambda: journal_assembly(source["root"], satt)[2])
-        earlier = earlier_of(project, source)
-    views = (run_views(source["root"]), run_views(root))
-    return {"source": source, "effective": effective, "blocks": held["record"]["blocks"], "blocks_digest": held["digest"], "answers": answers,
-            "choice": {**choice(effective["document"]), "leaning": leaning_whole(effective["document"], earlier, views[0])}, "earlier": earlier, "views": views}
 
 
 def scope_answer(decision: Mapping[str, Any]) -> dict[str, Any]:

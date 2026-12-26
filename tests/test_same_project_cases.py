@@ -12,7 +12,7 @@ from tests.helpers_run import mark_written
 from tests.test_marker_reuse import _fresh, _request, _source as _marker_source
 from tests.test_phase2_scan import _skillsrc
 from tests.test_reuse_cases import REVIEW, _new, _source
-from tools import pilot_state
+from tools import carry, pilot_state
 from tools.init_skillsrc import _payload
 from tools.skillsrc_manifest import parse_skillsrc_bytes
 
@@ -44,7 +44,7 @@ def test_the_scan_says_the_cases_wait_for_the_receipts_when_only_a_build_directo
     _build_directory(src["project"])
     run_root, attempt_id = _new(src["project"])
     _own_context(run_root, attempt_id, src["project"])
-    offered = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+    offered = carry.marker_reuse_suggestion(run_root, attempt_id)
     assert offered["run_id"] == src["run_root"].name  # the marker is taken (pm3)
     assert offered["cases"]["reused"] is False and "квитанци" in offered["cases"]["reason"] and "tests" not in offered["cases"]["reason"]
 
@@ -92,7 +92,7 @@ def test_a_planted_receipt_does_not_hide_the_change_of_a_file_that_is_no_test(tm
     mark_written(source_root)
     _planted(monkeypatch, "src/app.py", b"x = 1\n", b"x = 2\n")
     run_root, attempt_id, inputs = _fresh(tmp_path)
-    assert pilot_state.marker_reuse_suggestion(run_root, attempt_id)["run_id"] is None
+    assert carry.marker_reuse_suggestion(run_root, attempt_id)["run_id"] is None
     with pytest.raises(pilot_state.ModelReuseRefused, match="входы иные"):
         _request(run_root, attempt_id, inputs, source_root.name)
 
@@ -105,7 +105,7 @@ def test_a_planted_receipt_does_not_hide_a_test_outside_the_test_root_of_the_ski
     mark_written(source_root)
     _planted(monkeypatch, "src/app_test.py", b"x = 1\n", b"x = 2\n")
     run_root, attempt_id, _inputs = _fresh(tmp_path)
-    assert pilot_state.marker_reuse_suggestion(run_root, attempt_id)["run_id"] is None
+    assert carry.marker_reuse_suggestion(run_root, attempt_id)["run_id"] is None
 
 
 def test_the_test_roots_are_those_of_the_skillsrc_the_inventory_holds(tmp_path: Path) -> None:
@@ -132,4 +132,4 @@ def test_a_nested_skillsrc_does_not_widen_the_test_roots(tmp_path: Path, monkeyp
     mark_written(source_root)
     _planted(monkeypatch, "src/app_test.py", b"x = 1\n", b"x = 2\n")
     run_root, attempt_id, _inputs = _fresh(tmp_path)
-    assert pilot_state.marker_reuse_suggestion(run_root, attempt_id)["run_id"] is None
+    assert carry.marker_reuse_suggestion(run_root, attempt_id)["run_id"] is None

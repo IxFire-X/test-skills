@@ -223,7 +223,7 @@ def test_the_skill_names_the_answer_commands_of_the_pause() -> None:
 
 def test_the_merge_of_the_parts_leaves_the_draft_questions(tmp_path: Path) -> None:
     from tests.test_marker_parts import _publish_part, _publish_requirements
-    from tools.context_marker_parts import merge_parts
+    from tools.stage_steps import merge_parts
 
     root, attempt_id, baseline, receipts = shared_parts_run(tmp_path)
     requirements = _publish_requirements(root, attempt_id, baseline)

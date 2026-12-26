@@ -11,7 +11,7 @@ import pytest
 from tests.test_review_canaries import _answer, _fake_seed, _select
 from tests.test_review_codeword import _with_words
 from tests.test_review_requested import _generated_run
-from tools import pilot_state, review_canaries, run_report, stage_steps, stand
+from tools import carry, pilot_state, review_canaries, run_report, stage_steps, stand
 from tools.fixes import FIXES
 
 REVIEW = "tc-reviewer:canonical"
@@ -280,7 +280,7 @@ def test_the_scan_does_not_offer_a_source_with_other_inputs_and_names_them(tmp_p
     (src["project"] / "src" / "added.py").write_text("x = 1\n", encoding="utf-8")
     run_root, attempt_id = _new(src["project"])
     _own_context(run_root, attempt_id, src["project"])
-    offered = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+    offered = carry.marker_reuse_suggestion(run_root, attempt_id)
     assert offered["run_id"] is None and any("inventory" in str(row["input"]) for row in offered["differences"])
 
 
@@ -424,7 +424,7 @@ def test_the_canaries_of_the_new_run_count_the_reused_answer_as_the_source_did(t
 def test_the_scan_offers_the_plan_the_batches_and_the_review_of_an_accepted_source(tmp_path: Path) -> None:
     src = _source(tmp_path)
     run_root, attempt_id = _scanned(src)
-    offered = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+    offered = carry.marker_reuse_suggestion(run_root, attempt_id)
     stages = [row["stage"] for row in offered["stages"]]
     plan = json.loads(Path(src["plan"]).read_bytes())
     assert offered["run_id"] == src["run_root"].name
@@ -436,13 +436,13 @@ def test_the_scan_offers_the_plan_the_batches_and_the_review_of_an_accepted_sour
 def test_the_scan_names_a_self_review_and_the_consent_it_needs(tmp_path: Path) -> None:
     src = _source(tmp_path, self_review=True, fresh=False)
     run_root, attempt_id = _scanned(src)
-    review = pilot_state.marker_reuse_suggestion(run_root, attempt_id)["stages"][-1]
+    review = carry.marker_reuse_suggestion(run_root, attempt_id)["stages"][-1]
     assert review["review"] == "SELF" and "SELF" in review["needs"] and "--accept-self-review" not in review["command"]
 
 
 def test_the_scan_names_as_self_a_review_a_generator_session_made(tmp_path: Path) -> None:
     run_root, attempt_id = _scanned(_source(tmp_path, self_review=True, label="invoke-2"))
-    assert pilot_state.marker_reuse_suggestion(run_root, attempt_id)["stages"][-1]["review"] == "SELF"
+    assert carry.marker_reuse_suggestion(run_root, attempt_id)["stages"][-1]["review"] == "SELF"
 
 
 def test_the_scan_offers_the_marker_alone_and_says_why_when_the_cases_are_not_taken(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -451,7 +451,7 @@ def test_the_scan_offers_the_marker_alone_and_says_why_when_the_cases_are_not_ta
     monkeypatch.setattr(reuse_evidence, "said", lambda *_args: "ревью источника читало файл «src/extra.py», а в новом прогоне его нет или он иной")
     src = _source(tmp_path, evidence=["src/extra.py"])
     run_root, attempt_id = _scanned(src)
-    offered = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+    offered = carry.marker_reuse_suggestion(run_root, attempt_id)
     assert offered["run_id"] == src["run_root"].name and not [row for row in offered["stages"] if row["stage"] in ("plan", REVIEW)]
     assert offered["cases"]["reused"] is False and "«src/extra.py»" in offered["cases"]["reason"]
 
@@ -459,7 +459,7 @@ def test_the_scan_offers_the_marker_alone_and_says_why_when_the_cases_are_not_ta
 def test_the_scan_offers_the_review_that_read_files_the_new_run_holds(tmp_path: Path) -> None:
     src = _source(tmp_path, evidence=["src/extra.py"])
     run_root, attempt_id = _scanned(src)
-    offered = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+    offered = carry.marker_reuse_suggestion(run_root, attempt_id)
     assert "cases" not in offered and offered["stages"][-1]["stage"] == REVIEW  # no reason is given when the cases are taken
 
 

@@ -12,7 +12,7 @@ from tests.test_review_two_commands import _events, _open, _select_verdict, _ver
 from tests.test_f1 import _main, _pipeline
 from tests.test_first_run import _python_project
 from tests.test_reviewer_protocol import _new_run
-from tools import context_marker_parts, pilot_state
+from tools import pilot_state, step_size
 from tools.project_inventory import _context_receipt, _digest, read_execution_baseline, read_inventory_receipt
 from tools.project_inventory import select_context_batches
 
@@ -91,11 +91,11 @@ def test_the_cut_run_is_named_incomplete_until_the_scan_is_repeated(tmp_path: Pa
     assert status["state"] == "scan" and status["next"]["verb"] == "scan", status
     assert f"1 из {expected}" in status["scan_incomplete"] and " scan " in status["scan_command"] and "--new-run" not in status["scan_command"]
     with pytest.raises(ValueError, match="SCAN_INCOMPLETE"):
-        context_marker_parts.plan(root)
+        step_size.plan(root)
     _pipeline(capsys, _scan_argv(project))
     code, status = _pipeline(capsys, ["status", "--project", str(project), "--run", root.name])
     assert status["state"] == "marker" and "scan_incomplete" not in status
-    assert context_marker_parts.plan(root)["parts"]
+    assert step_size.plan(root)["parts"]
 
 
 def test_a_cut_run_whose_files_drifted_is_abandoned_not_finished(tmp_path: Path, monkeypatch, capsys) -> None:

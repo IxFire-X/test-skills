@@ -599,7 +599,7 @@ def manual_fragment(plan: dict, context: dict, imported: dict, index: int) -> di
 def csv_to_generator(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, csv_text: str = CSV, **plan_options) -> dict:
     """scan --cases → the requirements answered by code (prepare) → the code part of the marker → merge → header and plan published."""
     from tests.helpers_canon import batch_header
-    from tools import api, context_marker_parts, pilot_state
+    from tools import api, pilot_state, stage_steps, step_size
     from tools.batch_assembly import plan_batches
     from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
 
@@ -611,12 +611,12 @@ def csv_to_generator(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, csv_text: 
     requirements_answer = next(event["artifact_digest"] for event in state["events"] if event["event_type"] == "MODEL_RESPONSE_RECEIVED")
     answer = pilot_state.read_model_stage_artifact(root, attempt_id, "context-marker:requirements", requirements_answer)["artifact"]
     assert answer["artifacts"]["source_code_and_diff"]["sources"] == [REQUIREMENTS_PLACEHOLDER]
-    [part] = [row for row in context_marker_parts.plan(root)["parts"] if row["stage"] == "context-marker:batch-001"]
+    [part] = [row for row in step_size.plan(root)["parts"] if row["stage"] == "context-marker:batch-001"]
     pilot_state.publish_model_request(root, attempt_id, "context-marker:batch-001", model_id="model-context", invocation_id="context-part-1",
                                       input_digests=part["input_digests"])
     pilot_state.publish_model_stage_artifact(root, attempt_id, "context-marker:batch-001", {
         **answer, "artifacts": {**answer["artifacts"], "source_code_and_diff": {"sources": ["src/sample.py — combine склеивает два значения"]}}})
-    marker = context_marker_parts.merge_parts(root)
+    marker = stage_steps.merge_parts(root)
     context = next(pilot_state.read_context_selection(root, attempt_id, event["artifact_digest"]) for event in pilot_state.derive_state(root)["events"]
                    if event["event_type"] == "CONTEXT_SELECTED")
     header = pilot_state.publish_generator_input(root, attempt_id, "header", batch_header())
@@ -677,9 +677,9 @@ def scanned_docs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path,
 
 
 def request_requirements(root: Path, attempt_id: str) -> None:
-    from tools import context_marker_parts, pilot_state
+    from tools import pilot_state, step_size
 
-    [step] = [row for row in context_marker_parts.plan(root)["parts"] if row["stage"] == "context-marker:requirements"]
+    [step] = [row for row in step_size.plan(root)["parts"] if row["stage"] == "context-marker:requirements"]
     assert "by_code" not in step, step  # with --docs the model answers the requirements step
     pilot_state.publish_model_request(root, attempt_id, "context-marker:requirements", model_id="model-context",
                                       invocation_id="context-req", input_digests=step["input_digests"])
@@ -687,7 +687,7 @@ def request_requirements(root: Path, attempt_id: str) -> None:
 
 def docs_to_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, exclude: tuple[str, ...] = (), links=LINKS) -> dict:
     from tests.helpers_canon import batch_header
-    from tools import context_marker_parts, pilot_state
+    from tools import pilot_state, step_size
     from tools.batch_assembly import plan_batches
 
     project, root, attempt_id = scanned_docs(tmp_path, monkeypatch)
@@ -698,13 +698,13 @@ def docs_to_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, exclude: tuple
     request_requirements(root, attempt_id)
     answer = pilot_state.publish_model_stage_artifact(root, attempt_id, "context-marker:requirements", links_answer(links))
     pilot_state.publish_imported_cases(root, attempt_id)  # the skeleton: the first act of `submit --stage plan`
-    [part] = [row for row in context_marker_parts.plan(root)["parts"] if row["stage"] == "context-marker:batch-001"]
+    [part] = [row for row in step_size.plan(root)["parts"] if row["stage"] == "context-marker:batch-001"]
     pilot_state.publish_model_request(root, attempt_id, "context-marker:batch-001", model_id="model-context", invocation_id="part-1",
                                       input_digests=part["input_digests"])
     value = pilot_state.read_model_stage_artifact(root, attempt_id, "context-marker:requirements", answer["content_digest"])["artifact"]
     pilot_state.publish_model_stage_artifact(root, attempt_id, "context-marker:batch-001", {
         **value, "artifacts": {**value["artifacts"], "source_code_and_diff": {"sources": ["src/sample.py — combine склеивает два значения"]}}})
-    marker = context_marker_parts.merge_parts(root)
+    marker = stage_steps.merge_parts(root)
     context = next(pilot_state.read_context_selection(root, attempt_id, event["artifact_digest"]) for event in pilot_state.derive_state(root)["events"]
                    if event["event_type"] == "CONTEXT_SELECTED")
     header = pilot_state.publish_generator_input(root, attempt_id, "header", batch_header())

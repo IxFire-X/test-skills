@@ -14,13 +14,11 @@ TOOLS = Path(__file__).resolve().parents[1] / "tools"
 
 KNOWN: tuple[frozenset[str], ...] = (
     frozenset((
-        "accepted_set answer_normalizer batch_assembly canonical_document carry carry_records case_audit case_projections "
-        "case_selection cases_import change_check check_page check_run code_skeleton collection_file collection_postman "
-        "complement context_marker_parts doc_check effective_canonical existing_tests finalize_attempt model_inputs "
-        "model_records model_steps open_runs orchestrate_test_case_revision pause_text pilot_state publish_test_case_bundle "
-        "pult refusal_log requirement_lines reuse_evidence review_canaries review_edits review_ledger review_view "
-        "revision_selection run_closure run_facts run_receipts run_report run_scan scope_pause stand step_size zephyr_csv "
-        "zephyr_template zephyr_template_export"
+        "accepted_set batch_assembly carry carry_records case_projections cases_import code_skeleton complement "
+        "context_marker_parts effective_canonical existing_tests finalize_attempt model_inputs model_records model_steps "
+        "orchestrate_test_case_revision pause_text pilot_state publish_test_case_bundle pult refusal_log requirement_lines "
+        "reuse_evidence review_canaries review_edits review_ledger revision_selection run_closure run_receipts scope_pause "
+        "stand step_size zephyr_template"
     ).split()),
     frozenset("contract_check release_manifest".split()),
 )

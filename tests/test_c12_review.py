@@ -13,7 +13,7 @@ import pytest
 from tests.helpers_project import _payload, csv_project, write
 from tests.helpers_run import api_with_capsys, csv_scan, submit_plan
 from tests.test_c12_pause import DOC, EDITED, EDITED_AGAIN, GAP, TEXT, _ask, _mark, _run, _scope
-from tools import api, context_marker_parts, marker_notes, pilot_state, run_pipeline, scope_pause, secret_rules
+from tools import api, marker_notes, pilot_state, run_pipeline, scope_pause, secret_rules, stage_steps, step_size
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
 from tools.model_records import as_recorded
 
@@ -82,10 +82,10 @@ def _csv_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **flags: bool) -> 
     state = pilot_state.derive_state(root)
     answer = pilot_state.read_model_stage_artifact(root, attempt_id, "context-marker:requirements", next(e["artifact_digest"] for e in state["events"] if e["event_type"] == "MODEL_RESPONSE_RECEIVED"))["artifact"]
     assert answer["artifacts"]["source_code_and_diff"]["sources"] == [REQUIREMENTS_PLACEHOLDER]
-    [part] = [row for row in context_marker_parts.plan(root)["parts"] if row["stage"] == "context-marker:batch-001"]
+    [part] = [row for row in step_size.plan(root)["parts"] if row["stage"] == "context-marker:batch-001"]
     pilot_state.publish_model_request(root, attempt_id, "context-marker:batch-001", model_id="model-context", invocation_id="context-part-1", input_digests=part["input_digests"])
     pilot_state.publish_model_stage_artifact(root, attempt_id, "context-marker:batch-001", {**answer, "artifacts": {**answer["artifacts"], "source_code_and_diff": {"sources": ["src/sample.py — combine"]}}})
-    context_marker_parts.merge_parts(root)
+    stage_steps.merge_parts(root)
     return root
 
 

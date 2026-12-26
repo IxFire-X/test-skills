@@ -59,7 +59,7 @@ ROWS = (
     ("upstream", "pult:questions_top", "", ("test_pult_words::test_a_question_with_a_password_is_not_shown_at_the_top_of_the_questions_of_the_analyst",),
      "the texts of a question and of what is unclear are the rows of the page, judged by plain and _shown (quoted_line_rule) in build; the place is a path and a number of a line", 7),
     ("id", "pult:case_labels,requirement_cases", "", (), "«ТК-n» and the place of a variant in its group; the number or the code of a requirement, judged in _requirements", 4),
-    ("id", "complement:nothing_added", "", (), "the report and the page of a complement: the number of the added cases and eight signs of the run the base is from", 4),
+    ("id", "pult:nothing_added,gap_words", "", (), "the report and the page of a complement: the number of the added cases, eight signs of the run the base is from, the names of the requirements as the page has them and closed words", 6),
     ("upstream", "requirement_lines:text_before_rename", "", (T + "test_a_document_with_a_token_is_refused_by_its_name_alone",), "names of a scanned document, put together to be compared, never said", 3),
     ("id", "requirement_lines:missing_said", "", (), "the number of a requirement the marker left out, as the package reads a number (letters, digits, «.», «-»), its line and the name of its file (debt: file names); a count", 5),
     ("id", "pult:say_ids", "", (), "the words of the ids of the package: the number or the code of a requirement (judged in _requirements), «ТК-n», a number of a line", 2),

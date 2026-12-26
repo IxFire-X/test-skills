@@ -9,7 +9,7 @@ import pytest
 from tests.test_marker_parts import _marker, _publish_part, _publish_requirements
 from tests.helpers_run import shared_parts_run
 from tools import pilot_state
-from tools.context_marker_parts import merge_parts
+from tools.stage_steps import merge_parts
 from tools.json_cli import error_fields
 
 

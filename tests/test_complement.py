@@ -245,7 +245,7 @@ def test_settings_put_back_are_taken_again(pack: Path, by_hand: dict, name: str)
     template.write_text(STUB, encoding="utf-8")
     settings.write_bytes(before.rstrip().removesuffix(b"}").rstrip() + b',\n  "projection": {"zephyr": {"template": "%s"}}\n}\n' % name.encode())
     code, refused = _scan(pack, by_hand)
-    assert code == 2 and refused["code"] == "COMPLEMENT_SOURCE_CHANGED" and refused["human"] == complement.SETTINGS, refused
+    assert code == 2 and refused["code"] == "COMPLEMENT_SOURCE_CHANGED" and refused["human"] == run_pipeline.SETTINGS, refused
     assert refused["fix"].startswith("верните .skillsrc"), refused
     settings.write_bytes(before)  # the advice, done literally: the key goes, and the file where it is new
     if name == "new.csv":
@@ -260,7 +260,7 @@ def test_settings_changed_beside_the_code_blame_the_code(pack: Path, by_hand: di
     settings.write_bytes(before[0] + b"\n")
     code_file.write_bytes(before[1] + b"\n")
     try:
-        assert _scan(pack, by_hand)[1]["human"] == complement.MOVED_ON
+        assert _scan(pack, by_hand)[1]["human"] == run_pipeline.MOVED_ON
     finally:
         settings.write_bytes(before[0])
         code_file.write_bytes(before[1])
@@ -272,7 +272,7 @@ def test_an_update_of_the_package_is_said_before_the_settings(by_hand: dict, mon
 
     monkeypatch.setattr(run_scan, "baseline_check", lambda *_args, **_kwargs: {"status": "DECLARED_INPUT_DRIFT", "changed": [".skillsrc"]})
     monkeypatch.setattr(model_inputs, "skill_pack_digest", lambda: "another")
-    assert complement._moved_on(by_hand["project"], {"attempt": {"module": "."}, "drift": False, "root": by_hand["run_root"], "pack": "that"}) == complement.UPDATED
+    assert run_pipeline._moved_on(by_hand["project"], {"attempt": {"module": "."}, "drift": False, "root": by_hand["run_root"], "pack": "that"}) == run_pipeline.UPDATED
 
 
 def test_the_template_that_lay_in_the_project_before_the_run_is_no_change_either(pack: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811 — the fixture
@@ -314,11 +314,11 @@ def test_a_set_of_another_version_of_the_package_is_not_said_to_be_edited(monkey
     from tools import run_scan
 
     monkeypatch.setattr(run_scan, "baseline_check", lambda *_args, **_kwargs: {"status": "DECLARED_INPUT_DRIFT", "changed": ["user.sql"], "rules_changed": True})
-    assert complement._moved_on(tmp_path, {"attempt": {"module": "."}, "drift": False, "root": tmp_path, "pack": None}) == complement.UPDATED
+    assert run_pipeline._moved_on(tmp_path, {"attempt": {"module": "."}, "drift": False, "root": tmp_path, "pack": None}) == run_pipeline.UPDATED
 
 
 def test_a_complement_after_an_update_of_the_package_does_not_blame_the_document(source: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(complement, "_moved_on", lambda *_args: complement.UPDATED)
+    monkeypatch.setattr(run_pipeline, "_moved_on", lambda *_args: run_pipeline.UPDATED)
     said = _command("scan", "--project", str(source["project"]), "--complement", source["run_root"].name)
     assert said["code"] == "COMPLEMENT_SOURCE_CHANGED" and said["human"].startswith("Пакет обновился") and "Документ или код" not in said["human"], said
 
@@ -479,7 +479,7 @@ def test_a_base_reviewed_in_the_same_session_is_said_and_not_trusted(pack: Path,
                          ids=["fresh", "self", "no-word"])
 def test_the_review_of_the_base_is_what_the_source_says(review: str | None, word: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(run_report, "build_report", lambda project, run_id: ({"review": review}, []))
-    assert complement._review_of(tmp_path, {"root": tmp_path, "run_id": "a" * 32}) == word
+    assert run_pipeline._review_of(tmp_path, {"root": tmp_path, "run_id": "a" * 32}) == word
 
 
 def test_the_gaps_an_added_case_closes_are_counted_by_code() -> None:

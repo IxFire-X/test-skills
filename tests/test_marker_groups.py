@@ -8,7 +8,8 @@ import pytest
 from tests.test_marker_parts import _marker, _publish_requirements, _run
 from tests.helpers_run import shared_parts_run
 from tools import pilot_state, step_limits, step_size
-from tools.context_marker_parts import merge_parts, plan
+from tools.stage_steps import merge_parts
+from tools.step_size import plan
 from tools.model_records import part_receipts
 
 

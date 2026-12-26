@@ -13,7 +13,8 @@ import pytest
 from tests.test_first_run import _python_project
 from tests.test_scan_guard import _scan
 from tools import carry, orchestrate_test_case_revision as revision, pilot_state, review_canaries
-from tools.pilot_state import ModelReuseMismatch, derive_state, marker_reuse_suggestion, publish_model_stage_artifact
+from tools.pilot_state import ModelReuseMismatch, derive_state, publish_model_stage_artifact
+from tools.carry import marker_reuse_suggestion
 from tools.pilot_state import reuse_family, skill_pack_digest
 from tools.run_report import write_report
 
@@ -133,7 +134,7 @@ def test_a_source_recorded_without_the_package_digest_is_not_offered(tmp_path: P
     source_root, _attempt = _source(tmp_path)
     monkeypatch.undo()
     run_root, attempt_id, _inputs = _fresh(tmp_path)
-    reuse = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+    reuse = carry.marker_reuse_suggestion(run_root, attempt_id)
     assert reuse["run_id"] is None and reuse["source_run_id"] == source_root.name and "пакет обновлён" in reuse["reason"]
 
 
@@ -156,7 +157,7 @@ def test_a_marker_is_taken_from_a_run_whose_set_was_not_accepted_and_the_cases_a
     monkeypatch.setattr(revision, "rework_state", lambda *args: state)
     monkeypatch.setattr(revision, "acceptance_summary", lambda *args: {"outcome": outcome})
     run_root, attempt_id, inputs = _fresh(tmp_path)
-    reuse = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+    reuse = carry.marker_reuse_suggestion(run_root, attempt_id)
     assert reuse["run_id"] == source_root.name and [row["stage"] for row in reuse["stages"]] == ["context-marker:baseline"], reuse
     assert reuse["cases"]["reused"] is False and f"исход {outcome}" in reuse["cases"]["reason"], reuse
     assert _request(run_root, attempt_id, inputs, source_root.name)["reuse"]["run_id"] == source_root.name  # prepare --reuse-from takes it too
@@ -241,7 +242,7 @@ def test_the_commands_of_a_marker_in_parts_come_in_the_order_the_journal_accepts
     module = next(row for row in pilot_state.derive_state(run_root)["attempts"] if row["attempt_id"] == attempt_id)["module"]
     source_id = _parts_source(tmp_path, monkeypatch, inputs, module, "m", parts)
     monkeypatch.setattr(pilot_state, "_marker_base", lambda source: inputs)
-    reuse = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+    reuse = carry.marker_reuse_suggestion(run_root, attempt_id)
     assert reuse["run_id"] == source_id
     assert [row["stage"] for row in reuse["stages"]] == ["context-marker:requirements", *(f"context-marker:batch-{n:03d}" for n in range(1, parts + 1))]
     assert all("--reuse-from " + source_id in row["command"] for row in reuse["stages"])
@@ -253,7 +254,7 @@ def test_a_source_whose_requirements_were_made_by_code_starts_with_that_step(tmp
     module = next(row for row in pilot_state.derive_state(run_root)["attempts"] if row["attempt_id"] == attempt_id)["module"]
     _parts_source(tmp_path, monkeypatch, inputs, module, by)
     monkeypatch.setattr(pilot_state, "_marker_base", lambda source: inputs)
-    reuse = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+    reuse = carry.marker_reuse_suggestion(run_root, attempt_id)
     first, *rest = reuse["stages"]
     assert first == {"stage": "context-marker:requirements", "by": "code",
                      "command": f'python -m tools.api prepare --run-root "{run_root}" --stage context-marker:requirements'}
@@ -285,7 +286,7 @@ def test_the_next_command_takes_the_offer_it_is_given_and_reads_no_other_for_a_s
     def never(*_args: object) -> dict:
         raise AssertionError("the suggestion was searched again")
 
-    monkeypatch.setattr(pilot_state, "marker_reuse_suggestion", never)
+    monkeypatch.setattr(carry, "marker_reuse_suggestion", never)
     offer = {"run_id": "a" * 32, "stages": [{"stage": "plan", "command": "x"}]}
     assert (next_command(tmp_path, run_root, {"verb": "prepare", "stage": "plan"}, None, offer) or "").endswith(" --reuse-from " + "a" * 32)  # the scan has its offer: no second search
     assert "--reuse-from" not in (next_command(tmp_path, run_root, {"verb": "prepare", "stage": "tc-generator:rework-2"}) or "")  # a stage no reuse takes: no search at all
@@ -293,8 +294,8 @@ def test_the_next_command_takes_the_offer_it_is_given_and_reads_no_other_for_a_s
 
 def test_the_scan_searches_the_earlier_runs_once_for_its_suggestion_and_its_next_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls = []
-    real = pilot_state.marker_reuse_suggestion
-    monkeypatch.setattr(pilot_state, "marker_reuse_suggestion", lambda *args: calls.append(args) or real(*args))
+    real = carry.marker_reuse_suggestion
+    monkeypatch.setattr(carry, "marker_reuse_suggestion", lambda *args: calls.append(args) or real(*args))
     code, payload = _scan(_python_project(tmp_path, runtime=False), monkeypatch)
     assert code == 0 and payload["next_command"] and len(calls) == 1
 
@@ -307,7 +308,7 @@ def test_a_plan_has_no_flag_where_the_suggestion_offers_the_marker_only(tmp_path
     source_id = _parts_source(tmp_path, monkeypatch, inputs, module, "m", 1)
     monkeypatch.setattr(pilot_state, "_marker_base", lambda source: inputs)
     monkeypatch.setattr(pilot_state, "_cases_rows", lambda *args: ([], {"cases": carry.reason_for("REVIEW_NOT_ACCEPTED", verdict="не принято", more="")}))
-    assert pilot_state.marker_reuse_suggestion(run_root, attempt_id)["run_id"] == source_id
+    assert carry.marker_reuse_suggestion(run_root, attempt_id)["run_id"] == source_id
     assert (next_command(tmp_path, run_root, {"verb": "prepare", "stage": "context-marker:batch-001"}) or "").endswith(f" --reuse-from {source_id}")
     assert "--reuse-from" not in (next_command(tmp_path, run_root, {"verb": "prepare", "stage": "plan"}) or "")
 
@@ -330,20 +331,20 @@ def test_a_repeat_with_nothing_offered_says_why_the_cases_are_not_carried_where_
 
     _source(tmp_path)
     run_root, attempt_id, _inputs = _fresh(tmp_path, changed=True)
-    plain = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+    plain = carry.marker_reuse_suggestion(run_root, attempt_id)
     assert plain["run_id"] is None and plain["cases"]["code"] != "NO_CARRY_CSV", plain  # a run of cases only: the cases may be carried; what keeps them is another reason
     monkeypatch.setattr(carry, "_csv_given", lambda root: True)  # the cases of a file: the profile of the autotests answers the same way
-    said = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+    said = carry.marker_reuse_suggestion(run_root, attempt_id)
     assert said["run_id"] is None and (said["cases"]["code"], said["cases"]["reason"]) == ("NO_CARRY_CSV", carry.REASONS["NO_CARRY_CSV"]), said
 
 
 def test_a_repeat_of_a_run_with_autotests_says_what_a_run_of_cases_says(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _source(tmp_path)
     run_root, attempt_id, _inputs = _fresh(tmp_path, changed=True)
-    plain = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+    plain = carry.marker_reuse_suggestion(run_root, attempt_id)
     real = pilot_state._attempt_of
     monkeypatch.setattr(pilot_state, "_attempt_of", lambda *args: {**real(*args), "policy_profile": "local-pilot-v1"})  # the profile of mode B
-    said = pilot_state.marker_reuse_suggestion(run_root, attempt_id)
+    said = carry.marker_reuse_suggestion(run_root, attempt_id)
     assert said["run_id"] is None and said["cases"]["code"] != "NO_CARRY_AUTOTESTS"
     assert (said["cases"]["code"], said["cases"]["reason"]) == (plain["cases"]["code"], plain["cases"]["reason"]), said  # the cases are carried by either profile
 
@@ -353,7 +354,7 @@ def test_a_first_run_has_no_earlier_run_to_say_anything_about(tmp_path: Path, mo
 
     monkeypatch.setattr(carry, "_csv_given", lambda root: True)
     run_root, attempt_id, _inputs = _fresh(tmp_path)
-    assert pilot_state.marker_reuse_suggestion(run_root, attempt_id) == {"run_id": None, "reason": "нет прошлого прогона с разметкой", "code": "NO_SOURCE"}
+    assert carry.marker_reuse_suggestion(run_root, attempt_id) == {"run_id": None, "reason": "нет прошлого прогона с разметкой", "code": "NO_SOURCE"}
 
 
 def _suggestion_after_pack_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, new_pack: bool) -> dict:

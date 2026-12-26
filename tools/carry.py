@@ -31,9 +31,10 @@ from tools.carry_records import (CARRIED_KIND, REASONS, SAMPLES_INPUT, Refusal, 
 from tools.confined_output import read_confined_bytes
 from tools.digests import json_digest
 from tools.doc_sections import headings, is_answers_file
-from tools.model_records import as_recorded, read_model_request_with_state
+from tools.model_records import as_recorded, read_model_request_with_state, of_run
 from tools.refusal_log import stage_refused
 from tools.requirement_lines import document_lines, mark_place, recorded_from_line, requirement_marks, run_documents, run_views, text_before_rename
+from tools.revision_selection import coverage_gaps
 from tools.schema_validation import schema_diagnostics
 from tools.zephyr_template import read_template
 
@@ -1080,10 +1081,8 @@ def carry_from(project: Path, root: Path, state: Mapping[str, Any], attempt: Map
                requirements: Sequence[Mapping[str, Any]], wait: float | None = None, own: _Own | None = None) -> dict[str, Any]:
     """What a plan of this run that plans *requirements* — those of its marker left in the scope — carries from run *run_id*: the source
     (:func:`read_source`) and ``choice`` (:func:`carry_choice`), or ``reason`` (and its ``code``) alone.  *own*: of a search that asks many runs."""
-    from tools import complement  # lazy: complement imports this module
-
     if model_records.of_run(root):  # «дополни набор»: its one source is taken whole — the manifest names it
-        return complement.found(project, root, run_id, wait)
+        return complement_found(project, root, run_id, wait)
     own = own or _own(project, root, state, attempt)
     found = read_source(project, root, state, attempt, run_id, own, wait)
     if "reason" in found:
@@ -1187,7 +1186,7 @@ def reuse_advice(run_root: Path, verb: str, stage: str, offer: Mapping[str, Any]
                 suggestion = offer
                 if suggestion is None and runs:
                     attempt_id, asked, source = _taken_from(run_root)
-                    suggestion = pilot_state.marker_reuse_suggestion(run_root, attempt_id, only=source, runs=runs) if source else None if asked else pilot_state.marker_reuse_suggestion(run_root, attempt_id, runs=runs)
+                    suggestion = marker_reuse_suggestion(run_root, attempt_id, only=source, runs=runs) if source else None if asked else marker_reuse_suggestion(run_root, attempt_id, runs=runs)
                 searched.update(runs=runs, suggestion=suggestion)
             runs, suggestion = searched["runs"], searched["suggestion"]
             found = (suggestion or {}).get("run_id") if any(row.get("stage") == stage and row.get("by") != "code" for row in (suggestion or {}).get("stages") or []) else None
@@ -1806,7 +1805,7 @@ def paste_checked(root: Path, attempt_id: str, state: Mapping[str, Any], batch_i
     entry = _mixed_entry(root, attempt_id, state, batch_id)
     if entry is None:
         return Pasted(value, [], [], {})
-    from tools import complement  # lazy: complement imports this module
+    from tools import complement  # the modules of the review come with it: loaded by a run that complements another
 
     cut, row, proved = _cut_of(root, attempt_id, batch_id)
     glued, filled = glue(cut, value)
@@ -2536,7 +2535,7 @@ def _plan_builder(found: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -
 def plan_complement(run_root: Path, attempt_id: str) -> dict[str, Any]:
     """``prepare --stage plan`` of a run that complements another: the batches of the source, every one mixed, under the scope the source had — the code's work, no
     model is asked."""
-    from tools import complement, model_inputs, scope_pause  # lazy: complement imports this module
+    from tools import complement, model_inputs, scope_pause  # as in ``complement_found``
     from tools.run_journal import derive_state  # lazy: of the stage of a complement alone
     from tools.run_receipts import publish_bound  # lazy: of the stage of a complement alone
     from tools.run_store import project_of  # as ``plan_source`` takes it
@@ -2592,3 +2591,45 @@ def plan_from(run_root: Path, attempt_id: str, run_id: str) -> dict[str, Any]:
                                       header_date=None if found["choice"]["affected"] else header["metadata"]["date"])  # nothing written anew: the document of the source, its date too
     return {"answered": True, "model_call": False, "reused_from": run_id, **{key: shown[key] for key in ("plan", "notes", "for_human", "context") if key in shown},
             "carry": {"carried": True, **({"left": left} if (left := carry_left(found["choice"])) else {})}}
+
+
+def choice(canon: Mapping[str, Any]) -> dict[str, Any]:
+    """What a carry takes where it takes everything: every group and case; ``needs`` — the canonical requirements the review left without a case; ``base`` — the ids in order."""
+
+    owners = {name: row["source_requirement_id"] for row in canon["source_to_canonical_mappings"] for name in row["canonical_requirement_ids"]}
+    needs: dict[str, dict[str, list[str]]] = {}
+    for creq in coverage_gaps(dict(canon)):
+        needs.setdefault(owners[creq], {"kinds": [], "creq": []})["creq"].append(creq)
+    ids = [case["case_id"] for case in canon["test_cases"]]
+    return {"carried": [{"requirements": {item: item for item in sources}, "case_ids": list(cases)} for sources, cases in tied_groups(canon)],
+            "left": [], "affected": [], "share": 0.0, "cases": {"total": len(ids), "kept": len(ids)},
+            "items": [{"case_id": case_id, "taken": True, "code": None} for case_id in ids], "needs": needs, "base": ids}
+
+
+def complement_found(project: Path, root: Path, run_id: str, wait: float | None = None) -> dict[str, Any]:
+    """The source of a complement as a carry reads one (``carry.read_source``, ``carry_choice``): every base case carried."""
+    from tools import complement, model_inputs  # the modules of the review come with them: loaded by a run that complements another
+    from tools.complement import CHANGED, ComplementRefused, NOT_ACCEPTED, ONLY_CASES  # the same
+    from tools.orchestrate_test_case_revision import journal_assembly  # the same
+    from tools.run_receipts import read_attempt_receipt  # the receipt of the blocks of the source
+
+    of = of_run(root)
+    if of is None or run_id != of["run_id"]:
+        raise ComplementRefused(NOT_ACCEPTED, f"{ONLY_CASES} Дополняется прогон {of and of['run_id']}, а не {run_id}.")
+    source, _request, effective = complement.read_source(project, run_id, wait)
+    if effective["document_digest"] != of["base_digest"]:
+        raise ComplementRefused(CHANGED, f"набор прогона {run_id} не тот, что при scan")
+    satt = str(source["attempt"]["attempt_id"])
+    with as_recorded(source["root"]):
+        held = model_inputs.strict_read(run_id, BLOCKS_KIND, lambda: read_attempt_receipt(source["root"], satt, BLOCKS_KIND, "ARTIFACT_PUBLISHED"))
+        answers = model_inputs.strict_read(run_id, "tc-generator answers", lambda: journal_assembly(source["root"], satt)[2])
+        earlier = earlier_of(project, source)
+    views = (run_views(source["root"]), run_views(root))
+    return {"source": source, "effective": effective, "blocks": held["record"]["blocks"], "blocks_digest": held["digest"], "answers": answers,
+            "choice": {**choice(effective["document"]), "leaning": leaning_whole(effective["document"], earlier, views[0])}, "earlier": earlier, "views": views}
+
+
+def marker_reuse_suggestion(run_root: Path, attempt_id: str, only: str | None = None, runs: Sequence[Path] | None = None) -> dict[str, Any]:
+    """The suggestion of the earlier runs of the project (``carry.repeat_verdict``, in the words of the scan's answer); *only*: of that one run alone (the run this run has
+    taken its stages from); *runs*: the earlier runs a caller has searched already."""
+    return reuse_as_scan_answer(repeat_verdict(run_root, only=only, attempt_id=attempt_id, runs=runs))

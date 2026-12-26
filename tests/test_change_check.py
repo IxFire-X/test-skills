@@ -20,7 +20,7 @@ from tests.test_complement import source  # noqa: F401 — the fixture of an acc
 from tests.test_sections import _closed_run
 from tools import orchestrate_test_case_revision as revision
 from tools import pilot_state, ready, review_canaries, run_pipeline, stage_steps
-from tools.context_marker_parts import plan
+from tools.step_size import plan
 from tools.run_store import read_run
 
 BASE = "openspec/specs/owners/spec.md"

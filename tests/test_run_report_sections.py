@@ -36,7 +36,7 @@ def test_the_header_tells_model_calls_from_code_steps_and_sreq_from_creq(tmp_pat
 
 def test_a_controller_merge_is_counted_as_a_step_of_code(tmp_path: Path) -> None:
     from tests.test_marker_parts import _marker, _publish_part, _publish_requirements, _run
-    from tools.context_marker_parts import merge_parts
+    from tools.stage_steps import merge_parts
 
     root, attempt_id, baseline, receipts = _run(tmp_path, files=2)
     requirements = _publish_requirements(root, attempt_id, baseline)

@@ -131,7 +131,7 @@ def _beside_others(project: Path, run_root: Path, stage: str) -> bool:
     state = _state_of(run_root)
     try:
         if stage.startswith("context-marker:"):
-            from tools.context_marker_parts import plan  # the same: the marker alone
+            from tools.step_size import plan  # the same: the marker alone
 
             return "ready" in plan(run_root)
         return state is not None and run_parts_at_once(project, run_root, state, str(state["attempts"][-1]["attempt_id"])) > 1
@@ -376,7 +376,7 @@ def _scan_payload(project: Path, run_root: Path, args: Any, module: Mapping[str,
 def _marker_reuse(run_root: Path, attempt_id: str) -> dict[str, Any]:
     """The scan suggests an earlier accepted run whose context marker has the very same inputs; the agent decides."""
     from tools.carry_records import reason_for, say  # the table of the reasons: the scan says what ``next`` says
-    from tools.pilot_state import marker_reuse_suggestion
+    from tools.carry import marker_reuse_suggestion
 
     try:
         return marker_reuse_suggestion(run_root, attempt_id)
