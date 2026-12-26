@@ -315,6 +315,30 @@ def test_the_run_label_is_one_variable_the_collection_makes_itself() -> None:
     assert [line.count('join(pm.collectionVariables.get("run_label"))') for line in _scripts(collection)[0].splitlines() if "pm.test(" in line][-2:] == [1, 1]
 
 
+def test_the_first_request_of_every_case_makes_a_new_label() -> None:
+    """The variables of a collection outlive a run: with the label of the run before the stand says «already exists»."""
+    send = _at(1, "body", "/x", _lit("имя-<метка прогона>"))
+    cases = [_case(number, _step(1, "POST", "/a", send), _step(2, "POST", "/b", send)) for number in (1, 2)]
+    kept = ["if (!pm.collectionVariables" in script for script in _scripts(_file(*cases, mark=PARTS_SHOWN)[0], "prerequest")]
+    assert kept == [False, True, False, True]
+    assert all("if (!pm.collectionVariables" in script for script in _scripts(_file(*cases, mark=LINES_COUNTED)[0], "prerequest"))
+
+
+@pytest.mark.skipif(NODE is None, reason="no node")
+def test_a_pattern_takes_the_letters_the_document_means(tmp_path: Path) -> None:
+    def verdict(pattern: str, value: str) -> list[bool]:
+        collection, _text, _totals = _file(_case(1, _step(1, "GET", "/a", expect=[_check(_body("/f"), "matches", expected=_regex(pattern))])), mark=PARTS_SHOWN)
+        return _verdicts(tmp_path, _requests(collection)[0], [({"f": value}, {}, {})])[0]
+
+    assert verdict(r"^[\w ]+$", "Иван Петров") == [True] and verdict(r"^\w{,4}$", "Аня") == [True] and verdict(r"^\w+$", "Аня!") == [False]
+
+
+@pytest.mark.parametrize("pattern", [r"\bАня\b", r"^\W+$"])
+def test_a_pattern_javascript_reads_another_way_is_left_to_the_eyes(pattern: str) -> None:
+    case = _case(1, _step(1, "GET", "/a", expect=[_check(_body("/f"), "matches", expected=_regex(pattern))]))
+    assert "RegExp" not in "".join(_scripts(_file(case, mark=PARTS_SHOWN)[0])) and "RegExp" in "".join(_scripts(_file(case, mark=LINES_COUNTED)[0]))
+
+
 def test_a_text_of_a_document_is_shown_as_text_and_a_token_in_it_is_not_shown() -> None:
     hostile = "![x](https://evil.example/p.png) <img src=x> a\u202eb"
     jwt = "eyJ" + "hbGciOiJIUzI1NiJ9." + "eyJzdWIiOiIxIn0." + "c2lnbmF0dXJlMTIzNDU2Nzg5"

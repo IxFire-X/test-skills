@@ -217,6 +217,11 @@ def _prepared(value: Any, secrets: list[str]) -> Any:
 
 # The fixed parts of the scripts.  Nothing of a document stands in them: what changes is a literal (``literal``) or a name of this module.  No «{{», «{%», «{#»: a script is
 # read as a template too.
+_NEW_LABEL_SCRIPT = [
+    'let label = "";',
+    'while (label.length < 6) { label += "abcdefghijklmnopqrstuvwxyz"[Math.floor(Math.random() * 26)]; }',
+    'pm.collectionVariables.set("run_label", label);',
+]  # the first request of a case: the variables outlive a run, and a label of the run before is taken on the stand
 _LABEL_SCRIPT = [
     'if (!pm.collectionVariables.get("run_label")) {',
     '  let label = "";',
@@ -251,10 +256,11 @@ def build(document: Mapping[str, Any], mark: Any = False) -> tuple[dict[str, Any
     built = [_case(names, index, case, labels[case["case_id"]], totals, mark) for index, case in enumerate(document["test_cases"], 1)]
     text = json.dumps(built, ensure_ascii=False)
     label = "run_label" in text  # an address, a body or a check reads it
-    for item in (found for folder in built for found in _requests(folder["item"])):
+    for first, item in ((at == 0, found) for folder in built for at, found in enumerate(_requests(folder["item"]))):
         before = item.pop("_unset", [])
         if label or before:
-            item["event"].insert(0, _event("prerequest", [*(_LABEL_SCRIPT if label else []), *before]))
+            named = _NEW_LABEL_SCRIPT if first and (mark or 0) >= PARTS_SHOWN else _LABEL_SCRIPT
+            item["event"].insert(0, _event("prerequest", [*(named if label else []), *before]))
     metadata = document.get("metadata") or {}
     title = _one_line((metadata.get("subject") or {}).get("name") or document.get("document_id") or "Кейсы", _NAME_LIMIT)
     bases = [name for key, name in names.taken.items() if key[0] == "base"]
@@ -389,7 +395,7 @@ def _plain_path(path: str, *, parameters: bool) -> bool:
 def _checks(step: Mapping[str, Any], case: Mapping[str, Any], names: _Names, index: int, orders: dict[str, int], setups: dict[str, int], outputs: dict[tuple[str, str], tuple[str, set[str]]],
             mark: Any = False) -> tuple[list[str], list[str]]:
     """``(the lines of the script, the texts a person checks by eye)`` of a step's expectations."""
-    writer = _Collection(names, index, orders, setups, outputs)
+    writer = _Collection(names, index, orders, setups, outputs, mark)
     lines, by_eye = [], []
     for expected in sorted(step["expectations"], key=lambda item: item["display_order"]):
         found = [_assertion(writer, row) for row in sorted(expected["assertions"], key=lambda item: item["display_order"])]
@@ -403,10 +409,33 @@ def _checks(step: Mapping[str, Any], case: Mapping[str, Any], names: _Names, ind
     return lines, by_eye
 
 
-def _pattern(value: str, pattern: str) -> list[tuple[str, str]] | None:
+_WORD = r"0-9A-Za-z_\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f\u0400-\u052f"  # what «\w» of the document takes: JavaScript reads it as Latin alone
+
+
+def _for_javascript(pattern: str) -> str | None:
+    """*pattern* as JavaScript reads it the way the document means it: the letters of «\\w» by name, the zero of «{,3}» written; None where that cannot be said so (the edge of a word, all but its letters)."""
+    if re.search(r"\\[WbB]", _ESCAPED.sub(lambda found: found[0] if found[0][1] in "WbB" else "xx", pattern)):
+        return None
+    out, inside, index = [], False, 0
+    while index < len(pattern):
+        sign = pattern[index]
+        if sign == "\\":
+            pair = pattern[index:index + 2]
+            out.append(pair if pair != "\\w" else _WORD if inside else f"[{_WORD}]")
+            index += 2
+            continue
+        inside = sign == "[" or inside and sign != "]"
+        out.append("{0," if not inside and pattern.startswith("{,", index) else sign)
+        index += 2 if out[-1] == "{0," else 1
+    return "".join(out)
+
+
+def _pattern(value: str, pattern: str, meant: bool) -> list[tuple[str, str]] | None:
     """The check of a text against the pattern of an accepted document; None where a script cannot run it safely or it holds a token.  Only a text is tried: a pattern reads
-    «undefined» and «null» as words."""
+    «undefined» and «null» as words.  *meant*: a pattern JavaScript reads another way is written for it (a set built by ``PARTS_SHOWN``)."""
     if not safe_pattern(pattern) or _secret(pattern) or _RESERVED.search(pattern):
+        return None
+    if meant and (pattern := _for_javascript(pattern) or "") == "":
         return None
     made = literal(pattern.replace(RUN_MARK, RUN_LABEL))
     if RUN_MARK in pattern:
@@ -436,7 +465,7 @@ def _assertion(writer: _Collection, row: Mapping[str, Any]) -> list[tuple[str, s
     if operator == "not_exists":
         return [(f"{value} === undefined", "to.eql(true)")]
     if expected["kind"] == "regex":
-        return _pattern(value, expected["pattern"]) if operator == "matches" else None
+        return _pattern(value, expected["pattern"], writer.parts) if operator == "matches" else None
     needed = [] if kind == "http_status" else [value]  # as they are read, before a conversion makes a text or a number of nothing
     if expected["kind"] == "literal":
         wanted, secrets = expected["value"], []

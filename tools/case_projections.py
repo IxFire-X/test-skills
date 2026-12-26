@@ -1277,8 +1277,13 @@ def _http_parts(step: dict[str, Any], writer: RequestWriter) -> tuple[str, str, 
             return None
         for sentinel, variable in sentinels.items():
             text = text.replace(writer.dumps(sentinel), variable)
-        headers.append(("Content-Type", "application/json"))
+        headers.extend(_json_type(headers, writer))
     return operation["method"], base + path + ("?" + "&".join(query) if query else ""), headers, text
+
+
+def _json_type(headers: Sequence[tuple[str, str]], writer: RequestWriter) -> list[tuple[str, str]]:
+    """The type of the body, where the step gives none of its own: a check of a wrong type is sent with the one type it says (a set built before ``PARTS_SHOWN`` keeps both)."""
+    return [] if writer.parts and any(name.casefold() == "content-type" for name, _value in headers) else [("Content-Type", "application/json")]
 
 
 def _action_parts(step: dict[str, Any], writer: RequestWriter) -> tuple[str, str, list[tuple[str, str]], str | None, list[str]] | None:
@@ -1313,7 +1318,7 @@ def _action_parts(step: dict[str, Any], writer: RequestWriter) -> tuple[str, str
         if form or source["kind"] == "literal" and not isinstance(source["value"], (dict, list)):
             return None
         body = writer.dumps_whole(source["value"]) if source["kind"] == "literal" else writer.variable(source, "whole")
-        headers.append(("Content-Type", "application/json"))
+        headers.extend(_json_type(headers, writer))
     address = writer.text(path["value"])
     target = address + ("&" if "?" in path["value"] else "?") + "&".join(item for item in query if item) if any(query) else address
     return method["value"], base + target, headers, body, form
@@ -1372,7 +1377,8 @@ def _data_label(steps: Sequence[dict[str, Any]]) -> str:
     return "Тестовые данные / запрос" if any(_is_request(step) for step in steps) else "Данные"
 
 
-def _html_test_data(step: dict[str, Any]) -> str:
+def _html_test_data(step: dict[str, Any], whole: bool = False) -> str:
+    """*whole*: the words before the body are shown for a request too (a set built by ``PARTS_SHOWN``), as the other files show them."""
     if SLOT in step["test_data"]:  # a slotted request is no JSON any more; shown as it is
         data = step["test_data"]
         return f"<pre>{html.escape(data, quote=True)}</pre>" if "{" in data or "[" in data else f"<p>{_html_text(data)}</p>"
@@ -1381,7 +1387,7 @@ def _html_test_data(step: dict[str, Any]) -> str:
         return "—"
     prose, body = _trailing_json(step["test_data"])
     operation = step["operation"]
-    if operation is None or operation["kind"] != "http":
+    if whole or operation is None or operation["kind"] != "http":
         parts = [f"<p>{_html_text(prose)}</p>"] if prose else []
         if body is not None:
             parts.append(_json_html(body))
@@ -1449,7 +1455,7 @@ def _render_html_preview_validated(document: dict[str, Any], profile: str = _PRO
         for step_number, step in enumerate(case["steps"], 1):
             block = request_block(step, display_orders, case, (extras or {}).get("setup_shown") or 0) if profile in _REQUEST_PROFILES and group is None else None
             request = "" if block is None else f"<pre>{html.escape(block, quote=True)}</pre>"
-            rows.append(f"<tr><td><strong>Шаг {step_number}</strong><br>{_html_action(step, display_orders)}</td><td>{_html_test_data(step)}{request}</td><td>{_html_expected(step, case, shown_by)}</td></tr>")
+            rows.append(f"<tr><td><strong>Шаг {step_number}</strong><br>{_html_action(step, display_orders)}</td><td>{_html_test_data(step, _all_numbered((extras or {}).get('setup_shown')))}{request}</td><td>{_html_expected(step, case, shown_by)}</td></tr>")
         rows.append("</tbody></table>" + (_html_variants(group, variants) if group else "") + "</section>")
         if group:
             rows[start:] = [row.replace(SLOT, f"<code>&lt;{_html_text(group['parameter']['name'])}&gt;</code>") for row in rows[start:]]

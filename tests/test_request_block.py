@@ -6,6 +6,7 @@ import csv
 import hashlib
 import io
 import json
+import re
 import shlex
 from pathlib import Path
 from typing import Any
@@ -157,7 +158,6 @@ def test_the_reader_drops_the_block_of_a_crlf_cell() -> None:
     assert REQUEST_HEAD.encode() in crlf and REQUEST_HEAD not in json.dumps(parse_zephyr_csv(crlf), ensure_ascii=False)
 
 
-@pytest.mark.parametrize("end", ["\n", "\r\n"], ids=["LF", "the CRLF of Excel"])
 @pytest.mark.parametrize(("mark", "whole"), [(4, False), (5, True)], ids=["a set built earlier", "now"])
 def test_a_step_of_a_case_with_a_key_goes_to_zephyr_as_the_person_wrote_it(mark: int, whole: bool) -> None:
     from tests.test_http_mechanics import _laid, _step
@@ -175,12 +175,29 @@ def test_a_step_of_a_case_with_a_key_goes_to_zephyr_as_the_person_wrote_it(mark:
     assert (read["action"] == step["action"]) is whole and read["test_data"] == step["test_data"]
 
 
+@pytest.mark.parametrize("end", ["\n", "\r\n"], ids=["LF", "the CRLF of Excel"])
 def test_the_line_a_tester_wrote_below_the_block_is_read(end: str) -> None:
     from tools.cases_import import _REQUEST_BLOCK
 
     block = request_block(_action(_arg(1, "method", "GET"), _arg(2, "path", "/owners")), {}, CASE)
     cell = end.join(["Логин anna", "", *block.split("\n"), "", "Важно: перед шагом выключить VPN"])
     assert _REQUEST_BLOCK.sub("", cell) == end.join(["Логин anna", "", "Важно: перед шагом выключить VPN"])
+
+
+@pytest.mark.parametrize(("shown", "types"), [(4, ["text/plain", "application/json"]), (5, ["text/plain"])], ids=["a set built earlier", "now"])
+def test_the_type_a_step_gives_is_the_only_one(shown: int, types: list[str]) -> None:
+    step = _action(_arg(1, "method", "POST"), _arg(2, "path", "/a"), _arg(3, "headers", {"content-type": "text/plain"}), _arg(4, "body", {"x": "1"}))
+    step["action"] = "Отправить запрос"
+    line = request_block(step, {}, CASE, shown).splitlines()[1]
+    assert re.findall(r"(?i)content-type: ([a-z/]+)", line) == types
+
+
+@pytest.mark.parametrize(("shown", "there"), [(4, False), (5, True)], ids=["a set built earlier", "now"])
+def test_the_words_of_the_data_of_a_request_done_by_hand_are_in_the_page(shown: int, there: bool) -> None:
+    from tools.case_projections import _html_test_data
+
+    step = {"operation": {"kind": "http"}, "manual_only": True, "test_data": "Логин anna, тело как в примере из почты"}
+    assert ("Логин anna" in _html_test_data(step, shown >= 5)) is there
 
 
 def test_a_literal_zero_in_the_body_stays_beside_a_variable() -> None:

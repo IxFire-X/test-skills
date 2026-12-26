@@ -1235,3 +1235,17 @@ rows = [{"text": f"Требование номер {n} о сроке хране�
 def run():
     cited_right(rows, lines)
 """, 2.0)
+
+
+def test_the_block_of_curl_and_the_name_of_a_set_over_long_texts() -> None:  # covers: _REQUEST_BLOCK, _REVISION, _for_javascript
+    _time(r"""
+from tools.cases_import import _REQUEST_BLOCK
+from tools.load_advice import _REVISION
+from tools.collection_postman import _for_javascript
+from tools.zephyr_csv import REQUEST_HEAD
+def run():
+    for text in ("\n\n" * 100_000, ("\n\n" + REQUEST_HEAD + "\ncurl ") * 3_000 + "x" * 100_000, "\r\n" * 100_000):
+        _REQUEST_BLOCK.sub("", text)
+    _REVISION.search(".r" + "1" * 200_000 + ".json"); _REVISION.search(".r1" * 60_000)
+    _for_javascript("\\w" * 50_000); _for_javascript("\\" * 100_001)
+""", 1.0)
