@@ -107,7 +107,8 @@ def test_the_unit_of_the_tests_in_the_first_line_is_declined_after_from(total: i
 def test_a_set_accepted_in_part_names_the_unit_of_the_tests_too() -> None:
     report = {"acceptance": _acceptance(), "review_canaries": None, "reviewer_isolation_state": "verified", "quarantine": [],
               "counts": {"automation": True, "execution": "PASS", "accepted": False}, "execution_stats": {"total": 57, "passed": 57, "failed": 0, "errors": 0}}
-    assert "Автотесты: прошли 57 из 57 методов. Прогон не принят." in "\n".join(_acceptance_lines(report))
+    text = "\n".join(_acceptance_lines(report))
+    assert "Автотесты: прошли 57 из 57 методов." in text and "Прогон не принят" not in text  # «ПРИНЯТ ЧАСТИЧНО» of the same line says it
 
 
 def test_a_run_closed_before_the_tests_says_the_tests_did_not_run() -> None:

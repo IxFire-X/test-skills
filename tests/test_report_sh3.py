@@ -11,7 +11,7 @@ from tests.test_pult_rules import FOUR_TESTS, TIED, _fail, _proof
 from tests.test_pult_run import _data, _finished, _markdown, _pages, _report
 from tests.test_pack_profile import copy_profile
 from tests import test_profile_flows as flows
-from tools import run_report
+from tools import run_outcome, run_report
 
 
 def _acceptance_lines(report: dict, **given) -> list[str]:
@@ -159,7 +159,7 @@ def test_the_words_of_the_report_are_the_words_of_the_page() -> None:
 def test_the_failures_that_look_alike_are_a_group_and_not_a_cause() -> None:
     report = {"counts": {"automation": True, "execution": "FAIL", "accepted": False}, "execution_stats": {"total": 5, "passed": 3, "failed": 2, "errors": 0},
               "failure_groups": [{"rule": "assertion", "count": 1}, {"rule": "other", "count": 1}]}
-    words = run_report._tests_said(report)[0]
+    words = run_outcome.tests_said(report)[0]
     assert ("групп похожих падений: 2" in words, "причин" in words) == (True, False)
 
 

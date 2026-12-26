@@ -483,11 +483,13 @@ def questions_top(facts: Mapping[str, Any]) -> str:
 
 def _result_line(result: Mapping[str, Any], state: str, shown: Mapping[str, Any]) -> str:
     """The line of the run under the title: the state the report gave and the words the page adds to it from its own data (the failed tests and the cases they name, the cases left out).
-    The state is the report's (``run_report.run_state``); nothing here decides it."""
+    The state is the report's (``run_outcome.run_state``); nothing here decides it."""
     left, written, tests, fallen = shown["left"], shown["written"], shown["tests"], shown["fallen"]
     if result["state"] == "open":
         return "Прогон ещё не закончен" + {"pending": ": автотесты написаны, ещё не запускались", "hidden": f": {NOT_SHOWN}"}.get(state, "")
     if result["state"] == "partial":
+        if result.get("manual"):  # every test passed: what is not whole is the tests, not the set
+            return f"Прогон принят частично: {result['manual']}"
         kept = shown["restored"]
         return "Прогон принят частично" + (f": {left} {_plural(left, 'кейс', 'кейса', 'кейсов')} из {written} {_plural(left, 'не вошёл', 'не вошли', 'не вошли')} в набор" + (("; " + ("он остался в CSV прежним" if left == 1 else "все они остались в CSV прежними") if kept == left else f"; {kept} из них в CSV {_plural(kept, 'остался прежним', 'остались прежними', 'остались прежними')}") if kept else "") if left else "")
     if result["state"] == "accepted":
@@ -505,7 +507,7 @@ def _result_line(result: Mapping[str, Any], state: str, shown: Mapping[str, Any]
         elif not loose and fell != failed:
             text += f", это {fell} {_plural(fell, 'кейс', 'кейса', 'кейсов')}"
         return text + (f"; у {loose} не определить, какой кейс" if loose else "")
-    return "Прогон не принят" + (f". Автотесты: {result['tests']}" if result.get("tests") else "")
+    return "Прогон не принят" + (result.get("why") or "") + (f". Автотесты: {result['tests']}" if result.get("tests") else "")
 
 
 def case_labels(document: Mapping[str, Any], numbers: Mapping[str, Any]) -> dict[str, str]:
@@ -575,7 +577,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     the ones it read; ``numbers``: case id → the number of «ТК-n» the document of cases shows; ``notes``: ``marker_notes`` of the marker's warnings; ``asked``: the questions of the marker
     (``source_requirement_id``, ``what``, ``ask``) and of the generator (``requirement_ids``, ``ask``); ``execution`` and ``automation``: the receipt of the run of the tests and the
     automation it ran — only for the requirements the tests proved; ``tied``: ``(file, method) → the ids of the cases`` the test checks (``quarantine.cases_of_tests``), for a fall that names no
-    check; ``result``: ``{"state", "tests"}`` — the state of the run (``run_report.run_state``) and the words of the first line of the report about its tests: the page says them and counts none;
+    check; ``result``: ``{"state", "tests"}`` — the state of the run (``run_outcome.run_state``) and the words of the first line of the report about its tests: the page says them and counts none;
     ``left_out``: the requirements of the marker that the plan does not have, each with the words ``why`` (``run_report.left_out``); ``views``: the views of the sections of the run
     (``requirement_lines.run_views``), by which a requirement cited in a view stands in its file;
     ``zephyr``: the lines of the report about the file to load into Zephyr and the fields of it (``run_report.zephyr_lines``), as they are: the page names the file in its header; ``mark``: ``setup_shown`` of the set, by which

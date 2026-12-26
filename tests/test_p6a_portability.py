@@ -20,7 +20,7 @@ from tests.helpers_mode_b import prepared_project
 from tests.helpers_project import junction
 from tests.test_p4_ingest import _args, _human_run
 from tests.test_review_notes import _selected_run, _two_notes
-from tools import exec_commands, ready, run_pipeline, run_report
+from tools import exec_commands, ready, run_outcome, run_pipeline, run_report
 from tools.doctor import inspect_environment
 from tools.run_pipeline import HostStop, _read_run_coordinate
 
@@ -375,7 +375,7 @@ def test_a_run_that_was_not_run_has_no_unread_record(tmp_path: Path, capsys: pyt
     ({"run_record_unread": True}, "запуск был, но запись о нём не читается"),
 ], ids=["other files", "other files and no run", "unread record"])
 def test_the_words_of_the_tests_where_no_result_is_shown(facts: dict, words: str) -> None:
-    assert run_report._tests_said({"counts": {"automation": True}, "policy_profile": "local-pilot-v1", **facts})[0] == words
+    assert run_outcome.tests_said({"counts": {"automation": True}, "policy_profile": "local-pilot-v1", **facts})[0] == words
 
 
 def test_the_system_maven_of_a_recorded_run_is_the_one_its_baseline_names() -> None:

@@ -18,12 +18,12 @@ from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
-from tools import call_trace, carry, case_selection, check_page, check_run, collection_file, complement, doc_pictures, execution_gate, fixes, output_guard, pult, pult_page
+from tools import call_trace, carry, case_selection, check_page, check_run, collection_file, complement, doc_pictures, execution_gate, fixes, output_guard, pult, pult_page, run_outcome
 from tools.clock import parse_z
 from tools.marker_notes import marker_notes, parse_note
 from tools.model_records import automation_artifact
 from tools.secret_rules import shown_words
-from tools.fixes import MODE_WORDS, fix_for, WINDOW_CLOSED_WHY, SECOND_PASS
+from tools.fixes import MODE_WORDS, fix_for
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED, one_line, plural
 from tools.openspec_scope import GONE, NEIGHBOURS, PARTIAL, QUESTIONS, SCOPE_HEADS, question as openspec_question
 from tools.report_canon import canon_lines, canon_numbers
@@ -2143,79 +2143,6 @@ def _window_closed(root: Path, state: Mapping[str, Any], attempt_id: Any, reason
         return False
 
 
-def _kinds_clause(kinds: Mapping[str, int]) -> str:
-    """`` (77 — не удалась подготовка; 16 нашли расхождение)``: the kinds of the failures of a Java run in the words of a person who reads them for the first time (the
-    terms are in the paragraph «Находки»); empty when the run did not class its failures.  No word says that a failure of the test is not a fault of the application."""
-    said = [f"{kinds['setup']} — не удалась подготовка"] if kinds.get("setup") else []
-    said += [f"{kinds['check']} {plural(kinds['check'], 'нашёл расхождение', 'нашли расхождение', 'нашли расхождение')}"] if kinds.get("check") else []
-    said += [f"{kinds[name]} — {words}" for name, words in (("test_code", "исключение в коде теста, вне проверки"), ("project", "исключение в коде проекта"),
-                                                           ("stand", "стенд не ответил (нет соединения или таймаут)"), ("unclear", "по трассе не определить")) if kinds.get(name)]
-    return f" ({'; '.join(said)})" if said else ""
-
-
-def _tests_clause(report: Mapping[str, Any]) -> str:
-    """The words of the first line about the tests of a run with automation (the numbers of the run of the human and the quarantine) and about the run as a whole."""
-    words, accepted = _tests_said(report)
-    if accepted is None:
-        return f"Автотесты: {words}." if words else ""
-    return (f"Автотесты: {words}. " if words else "") + f"Прогон {'принят' if accepted else 'не принят'}."
-
-
-def _held_words(stats: Mapping[str, Any], unit: str) -> str:
-    """The words of a run whose reports were read and which has no result because of a flaky or a skipped test: neither is a pass.  The way on is a new run — the result of an attempt is written
-    once (a second ``ingest`` of other reports answers ``INGEST_REPORT_CHANGED``); a test is skipped most often for want of the address of the stand."""
-    flaky, skipped = stats.get("flaky", 0), stats.get("skipped", 0)
-    if not skipped:
-        return f"нестабильных {flaky} из {unit} (упали, на повторе прошли), результат не определён"
-    return (f"нестабильных {flaky} и " if flaky else "") + (f"пропущено {skipped} из {unit}, результат не определён: пропущенный тест не считается прошедшим "
-                                                          "(чаще всего не задан адрес стенда); задайте его и начните новый прогон")
-
-
-def _tests_said(report: Mapping[str, Any]) -> tuple[str, bool | None]:
-    """``(the words of the tests, whether the closing accepted the run)`` as the first line says them: no words where it says nothing of the tests, ``None`` where the closing
-    says nothing of the run.  The first line and the page of the acceptance take the state of the run from here (``run_state``)."""
-    counts, stats = report.get("counts") or {}, report.get("execution_stats") or {}
-    if counts.get("execution") == "FAIL" and stats.get("total") and counts.get("accepted") is None and not counts.get("automation") and report.get("policy_profile") not in (None, execution_gate.CASES_ONLY):
-        return f"упали {stats.get('failed', 0) + stats.get('errors', 0)} из {stats['total']}; попытка не закрыта", None  # the first run failed and the attempt stays open (the repair is asked): the failures are said
-    invalid = counts.get("completion") == "FATAL" or (report.get("stops") or {}).get("reason_code") == "FINALIZATION_INVALID"  # a closing that does not read back accepts nothing, in either profile
-    if not counts.get("automation"):  # no accepted automation: none by the profile or a run still open or accepted says nothing; a run closed not accepted says its tests are not in the project
-        if report.get("policy_profile") in (None, execution_gate.CASES_ONLY) or counts.get("accepted") is not False: return "", False if invalid else None
-        stops = report.get("stops") or {}
-        why = (WINDOW_CLOSED_WHY if stops.get("window_closed") else SECOND_PASS.get(str(stops.get("reason_code")), "")).partition(";" if stops.get("window_closed") else ":")[0]  # the review did not fit the window: no retry was spent
-        return f"в проект не записаны{f' ({why})' if why else ''}", False
-    if report.get("run_record_unread"):
-        return "запуск был, но запись о нём не читается", bool(counts.get("accepted"))
-    moved = report.get("moved_run") or {}
-    if moved.get("changed", 0) != 0 and moved["ran"]:
-        return "результат запуска из другой папки к этим файлам не относится", bool(counts.get("accepted"))
-    failed = stats.get("failed", 0) + stats.get("errors", 0)
-    unit = f"{stats.get('total')} {plural(stats.get('total') or 0, 'метода', 'методов', 'методов')}"  # Maven and Gradle show the runs: the unit is named
-    groups = report.get("failure_groups") or []  # the causes are told when every failure has its text: a failure without it is no cause
-    causes = f", групп похожих падений: {len(groups)}" if groups and all(group["rule"] != "unknown" for group in groups) else ""
-    kinds = _kinds_clause(report.get("failure_kinds") or {})
-    tests = ("тесты не запустились (сборка или окружение)" if counts.get("execution") == "NOT_RUNNABLE" else
-             _held_words(stats, unit) if counts.get("execution") == "UNKNOWN" and (stats.get("flaky") or stats.get("skipped")) else  # the reports were read: the run has no result because of them
-             "результаты запуска не получены" if counts.get("execution") == "UNKNOWN" or (counts.get("execution") in {"PASS", "FAIL"} and not stats) else  # closed without reports (the numbers of such a close are zeros), no verdict or a receipt of the run that is lost
-             f"прошли {stats['passed']} из {unit}" if counts.get("execution") == "PASS" and stats else
-             f"упали {failed} из {unit}{kinds}{causes}" if stats else "запуск не выполнен")
-    return tests, bool(counts.get("accepted"))
-
-
-def run_state(report: Mapping[str, Any]) -> str:
-    """The state of the run in one word — ``accepted``, ``partial``, ``not_accepted`` or ``open`` — as the first line of the report says it (``_acceptance_lines``): the closing's
-    word about the tests where the line has one, else the line's own «ПРИНЯТ» / «ПРИНЯТ ЧАСТИЧНО» / «Прогон не завершён».  The page of the acceptance shows this word; it counts none."""
-    acc, counts = report.get("acceptance"), report.get("counts") or {}
-    if not acc:
-        return "open"
-    done = counts.get("completion") is not None  # a closed run has its terminal result; an open one is not called accepted
-    accepted = _tests_said(report)[1]
-    if acc["outcome"] not in ("ACCEPTED_WHOLE", "PARTIAL") or accepted is False:
-        return "not_accepted"
-    if acc["outcome"] == "PARTIAL":
-        return "partial" if done else "open"
-    return "accepted" if accepted or done else "open"
-
-
 def _label_lines(report: Mapping[str, Any]) -> list[str]:
     """The warning for fewer requirements than the numbers of the documents (the paths and the numbers), whatever the outcome of the review."""
     from tools.case_projections import escape_inline  # the words of a model go into the report as plain text
@@ -2388,7 +2315,7 @@ def _acceptance_lines(report: Mapping[str, Any], under: Sequence[str] = (), revi
         scope = _scope_headline(report)
         return [*(["## Итог", ""] if under else []), *(scope[:-1] if under else scope), *under, *([""] if under else []), *_label_lines(report), *([*report["triage"], ""] if report.get("triage") else [])]  # no review (a set the review could not hold): the scope and the warning of the numbers still stand first
     total, accepted, removed, rework = acc["generated"], acc["accepted"], acc["removed"], acc.get("rework")
-    left, tests = total - accepted, _tests_clause(report)  # the cases not in the set
+    left, tests = total - accepted, run_outcome.tests_clause(report)  # the cases not in the set
     done = (report.get("counts") or {}).get("completion") is not None  # a closed run has its terminal result; an open one is not called accepted
     if acc["outcome"] == "ACCEPTED_WHOLE":
         after = f" ({rework['accepted']} — после доработки)" if rework and rework["accepted"] else ""
@@ -2817,7 +2744,7 @@ def _first_lines(report: Mapping[str, Any]) -> list[str]:
     summary, data = facts.get("summary") or {}, facts.get("data")
     result, asked = (data or {}).get("result") or {}, summary.get("questions") or {}
     lines = [*(report.get("named_empty") or ()), *([summary["trust"].get("short") or summary["trust"]["line"]] if summary.get("trust") else [])]  # what the human named and nothing was taken from stands first (C12)
-    if result.get("state") == "partial" or (result.get("state") == "open" and summary.get("tests_state") == "pending"):
+    if result.get("state") == "partial" and not run_outcome.manual_words(report) or (result.get("state") == "open" and summary.get("tests_state") == "pending"):
         lines.append(f"{result['line']}.")
     code = summary.get("code") or {}
     lines += [code["line"] + (PAIRS_LISTED if report.get("analyst_pairs") and code.get("divergences") else "")] if code.get("line") else []
@@ -3244,13 +3171,13 @@ def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attemp
                 return None, None, {"error": "SCOPE_UNREADABLE"}
             out = left_out(report, pause_text.requirements_of(marker), known) if marker else []
         asked_rows, paged = awaiting_left(report, document, handed.get("disputed_words"))
-        words, _accepted = _tests_said(report)
+        words, _accepted = run_outcome.tests_said(report)
         from tools.model_steps import openspec_code_lines  # the lines of the scope the code wrote: a question of the model that begins with the same words is a question
 
         code_lines = set(openspec_code_lines(root, str(attempt_id), state))
         facts = pult.build(report, paged, receipt_documents(root, str(attempt_id), state), shown_numbers(root, str(attempt_id), document, handed.get("answer")),
                            marker_notes([line for line in warnings if line not in code_lines or not scope_only(line)], known | {str(row["source_requirement_id"]) for row in out}), asked, execution, automation, tied,
-                           {"state": run_state(report), "tests": words}, [*out, *asked_rows], run_views(root), zephyr_lines(report), case_selection.page_choice(root.parent.parent, root, state), _print_rule(root, attempt_id, state))
+                           {"state": run_outcome.run_state(report), "tests": words, "manual": run_outcome.manual_words(report), "why": run_outcome.why_not(report)}, [*out, *asked_rows], run_views(root), zephyr_lines(report), case_selection.page_choice(root.parent.parent, root, state), _print_rule(root, attempt_id, state))
         if facts["data"] is None:
             return None, None, {"error": facts["reason"]}
         name = f"published/{document['document_id']}.r{document['revision']}.priemka.html"

@@ -68,8 +68,8 @@ TABLE = [  # (profile, acceptance, counts, stops, stats, first line)
     pytest.param(None, WHOLE, NOT_WRITTEN, "STAGE_RETRY_EXHAUSTED", None, ACCEPTED, id="no-profile/tests-not-written-says-nothing"),
     pytest.param(MODE_B, WHOLE, PARTIAL_AUTOMATION, None, STATS, "**Кейсы: принято 66 из 66. Автотесты: прошли 5 из 5 методов. Прогон не принят.**", id="mode-b/tests-passed-run-not-accepted"),
     pytest.param(MODE_B, WHOLE, {**GREEN, "execution": "PASS"}, None, None, "**Кейсы: принято 66 из 66. Автотесты: результаты запуска не получены. Прогон принят.**", id="mode-b/passed-without-numbers"),
-    pytest.param(CASES_ONLY, WHOLE, CLOSED, "FINALIZATION_INVALID", None, "**Кейсы: принято 66 из 66. Прогон не принят.**", id="cases-only/closing-invalid"),
-    pytest.param(CASES_ONLY, WHOLE, {"completion": "FATAL"}, None, None, "**Кейсы: принято 66 из 66. Прогон не принят.**", id="cases-only/closing-fatal"),
+    pytest.param(CASES_ONLY, WHOLE, CLOSED, "FINALIZATION_INVALID", None, "**Кейсы: принято 66 из 66. Прогон не принят: запись о его закрытии не сходится, начните новый прогон.**", id="cases-only/closing-invalid"),
+    pytest.param(CASES_ONLY, WHOLE, {"completion": "FATAL"}, None, None, "**Кейсы: принято 66 из 66. Прогон не принят: запись о его закрытии не сходится, начните новый прогон.**", id="cases-only/closing-fatal"),
     pytest.param(MODE_B, WHOLE, RED, None, FAILED, "**Кейсы: принято 66 из 66. Автотесты: упали 2 из 5 методов. Прогон не принят.**", id="mode-b/tests-failed"),
     pytest.param(MODE_B, WHOLE, {**RED, "execution": "NOT_RUNNABLE"}, None, None,
                  "**Кейсы: принято 66 из 66. Автотесты: тесты не запустились (сборка или окружение). Прогон не принят.**", id="mode-b/tests-not-runnable"),
@@ -85,6 +85,23 @@ def test_the_first_line_of_the_report_by_the_profile_and_the_state_of_the_run(pr
     report = {"acceptance": acceptance, "review_canaries": None, "reviewer_isolation_state": "verified", "policy_profile": profile, "counts": counts,
               "stops": {"reason_code": stops}, "execution_stats": stats, "quarantine": []}
     assert _acceptance_lines(report)[2] == first
+
+
+PASSED = {"automation": True, "execution": "PASS", "accepted": False, "completion": "PARTIAL"}
+
+
+@pytest.mark.parametrize(("acceptance", "reason", "split", "first"), [
+    (WHOLE, "AUTOMATION_PARTIAL", {"manual": [{}] * 5}, "**Кейсы: принято 66 из 66. Автотесты: прошли 5 из 5 методов. Прогон принят частично: 5 кейсов без автотестов, проверьте их вручную.**"),
+    (WHOLE, "AUTOMATION_PARTIAL", {"manual": [{}]}, "**Кейсы: принято 66 из 66. Автотесты: прошли 5 из 5 методов. Прогон принят частично: 1 кейс без автотестов, проверьте его вручную.**"),
+    (WHOLE, "AUTOMATION_PARTIAL", None, "**Кейсы: принято 66 из 66. Автотесты: прошли 5 из 5 методов. Прогон принят частично: часть кейсов без автотестов, проверьте их вручную.**"),
+    (PARTIAL, "PARTIAL_ACCEPTED", None, "**ПРИНЯТ ЧАСТИЧНО: 65 из 66 кейсов.** 1 кейс не дорабатывался. Автотесты: прошли 5 из 5 методов."),
+], ids=["manual-five", "manual-one", "manual-unknown", "cases-in-part"])
+def test_a_run_whose_tests_all_passed_is_accepted_in_part_and_says_what_is_missing(acceptance: dict, reason: str, split: dict | None, first: str) -> None:
+    from tools.run_outcome import run_state
+
+    report = {"acceptance": acceptance, "review_canaries": None, "reviewer_isolation_state": "verified", "policy_profile": MODE_B, "counts": PASSED, "stops": {"reason_code": reason},
+              "execution_stats": STATS, "quarantine": [], "automation_split": split}
+    assert (_acceptance_lines(report)[2], run_state(report)) == (first, "partial")
 
 
 def test_the_report_without_a_review_has_no_first_line() -> None:
@@ -110,7 +127,7 @@ def _first(first: str) -> str:
 
 @pytest.mark.parametrize(("profile", "acceptance", "counts", "stops", "stats", "first"), TABLE)
 def test_the_state_of_the_run_is_the_word_of_the_first_line_of_the_report(profile: str, acceptance: dict, counts: dict, stops: str | None, stats: dict | None, first: str) -> None:
-    from tools.run_report import run_state
+    from tools.run_outcome import run_state
 
     report = {"acceptance": acceptance, "review_canaries": None, "reviewer_isolation_state": "verified", "policy_profile": profile, "counts": counts,
               "stops": {"reason_code": stops}, "execution_stats": stats, "quarantine": []}
@@ -118,23 +135,23 @@ def test_the_state_of_the_run_is_the_word_of_the_first_line_of_the_report(profil
 
 
 def test_a_report_with_no_review_has_no_state_that_is_accepted() -> None:
-    from tools.run_report import run_state
+    from tools.run_outcome import run_state
 
     assert run_state({"acceptance": None, "policy_profile": MODE_B, "counts": CLOSED}) == "open"
 
 
 def test_the_words_of_the_tests_and_whether_the_closing_accepted_the_run_are_one_answer() -> None:
-    from tools.run_report import _tests_said
+    from tools.run_outcome import tests_said
 
     report = {"acceptance": WHOLE, "policy_profile": MODE_B, "counts": RED, "stops": {"reason_code": None}, "execution_stats": FAILED, "quarantine": [{}] * 2, "failure_groups": []}
-    assert _tests_said(report) == ("упали 2 из 5 методов", False)
+    assert tests_said(report) == ("упали 2 из 5 методов", False)
 
 
 def test_a_first_run_that_failed_on_an_attempt_still_open_is_said_and_the_run_stays_open() -> None:
     """The closing says nothing of the run yet: the words of the tests, no verdict — and the page takes the same pair (the two met in one function and a line came back where a pair is read)."""
-    from tools.run_report import _tests_clause, _tests_said, run_state
+    from tools.run_outcome import run_state, tests_clause, tests_said
 
     report = {"policy_profile": "local-pilot-v1", "counts": {"execution": "FAIL"}, "execution_stats": {"total": 3, "failed": 1, "errors": 1}, "acceptance": {"outcome": "ACCEPTED_WHOLE"}}
-    assert _tests_said(report) == ("упали 2 из 3; попытка не закрыта", None)
-    assert _tests_clause(report) == "Автотесты: упали 2 из 3; попытка не закрыта."
+    assert tests_said(report) == ("упали 2 из 3; попытка не закрыта", None)
+    assert tests_clause(report) == "Автотесты: упали 2 из 3; попытка не закрыта."
     assert run_state(report) == "open"

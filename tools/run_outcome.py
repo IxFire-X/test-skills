@@ -1,0 +1,122 @@
+"""What a run came to, in words for a person: one place says it for ``status``, ``finish``'s report, the first lines of the report and the page of the acceptance.
+
+Here: the state of a run, the words of its tests, why it is not accepted and what to do next.  Not here: the facts (``run_report.build_report`` and ``run_facts`` read them; the functions below take
+the report as a dict and read no file), the words about the file to load into Zephyr (``run_facts.human_summary``, ``zephyr_template``)."""
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from tools.fixes import SECOND_PASS, WINDOW_CLOSED_WHY
+from tools.names import PROFILE_CASES_ONLY, plural
+
+INVALID = ": запись о его закрытии не сходится, начните новый прогон"  # after «Прогон не принят»
+
+
+def kinds_clause(kinds: Mapping[str, int]) -> str:
+    """`` (77 — не удалась подготовка; 16 нашли расхождение)``: the kinds of the failures of a Java run in the words of a person who reads them for the first time (the
+    terms are in the paragraph «Находки»); empty when the run did not class its failures.  No word says that a failure of the test is not a fault of the application."""
+    said = [f"{kinds['setup']} — не удалась подготовка"] if kinds.get("setup") else []
+    said += [f"{kinds['check']} {plural(kinds['check'], 'нашёл расхождение', 'нашли расхождение', 'нашли расхождение')}"] if kinds.get("check") else []
+    said += [f"{kinds[name]} — {words}" for name, words in (("test_code", "исключение в коде теста, вне проверки"), ("project", "исключение в коде проекта"),
+                                                           ("stand", "стенд не ответил (нет соединения или таймаут)"), ("unclear", "по трассе не определить")) if kinds.get(name)]
+    return f" ({'; '.join(said)})" if said else ""
+
+
+def _invalid(report: Mapping[str, Any]) -> bool:
+    """A closing that does not read back: it accepts nothing, in either mode."""
+    return (report.get("counts") or {}).get("completion") == "FATAL" or (report.get("stops") or {}).get("reason_code") == "FINALIZATION_INVALID"
+
+
+def why_not(report: Mapping[str, Any]) -> str:
+    """What stands after «Прогон не принят» where the words of the tests do not say it; "" where they do."""
+    return INVALID if _invalid(report) else ""
+
+
+def _in_part(report: Mapping[str, Any]) -> bool:
+    """Every test passed and the closing did not accept the run for one reason: a part of the cases has no test, or was not accepted.  The run is accepted in part."""
+    counts = report.get("counts") or {}
+    return (counts.get("execution") == "PASS" and counts.get("accepted") is False and bool(report.get("execution_stats")) and not _hidden(report) and not _invalid(report)
+            and ((report.get("stops") or {}).get("reason_code") == "AUTOMATION_PARTIAL" or (report.get("acceptance") or {}).get("outcome") == "PARTIAL"))
+
+
+def _hidden(report: Mapping[str, Any]) -> bool:
+    """The tests were run and their result is not shown here: the record does not read, or it is of the files of another folder."""
+    moved = report.get("moved_run") or {}
+    return bool(report.get("run_record_unread")) or moved.get("changed", 0) != 0 and bool(moved["ran"])
+
+
+def manual_words(report: Mapping[str, Any], advice: bool = True) -> str:
+    """«5 кейсов без автотестов, проверьте их вручную» of a run accepted in part because of them; "" for any other run."""
+    if not _in_part(report) or (report.get("stops") or {}).get("reason_code") != "AUTOMATION_PARTIAL":
+        return ""
+    manual = len((report.get("automation_split") or {}).get("manual") or ())
+    said = f"{manual} {plural(manual, 'кейс', 'кейса', 'кейсов')} без автотестов" if manual else "часть кейсов без автотестов"
+    return f"{said}, проверьте {'его' if manual == 1 else 'их'} вручную" if advice else said
+
+
+def tests_clause(report: Mapping[str, Any]) -> str:
+    """The words of the first line about the tests of a run with automation (the numbers of the run of the human and the quarantine) and about the run as a whole."""
+    words, accepted = tests_said(report)
+    said = f"Автотесты: {words}." if words else ""
+    if accepted is None:
+        return said
+    if _in_part(report):  # «принят частично» of the cases stands before this clause; the cases without a test are said here
+        run = f"Прогон принят частично: {manual}." if (manual := manual_words(report)) else ""
+    else:
+        run = "Прогон принят." if accepted else f"Прогон не принят{why_not(report)}."
+    return " ".join(filter(None, (said, run)))
+
+
+def _held_words(stats: Mapping[str, Any], unit: str) -> str:
+    """The words of a run whose reports were read and which has no result because of a flaky or a skipped test: neither is a pass.  The way on is a new run — the result of an attempt is written
+    once (a second ``ingest`` of other reports answers ``INGEST_REPORT_CHANGED``); a test is skipped most often for want of the address of the stand."""
+    flaky, skipped = stats.get("flaky", 0), stats.get("skipped", 0)
+    if not skipped:
+        return f"нестабильных {flaky} из {unit} (упали, на повторе прошли), результат не определён"
+    return (f"нестабильных {flaky} и " if flaky else "") + (f"пропущено {skipped} из {unit}, результат не определён: пропущенный тест не считается прошедшим "
+                                                          "(чаще всего не задан адрес стенда); задайте его и начните новый прогон")
+
+
+def tests_said(report: Mapping[str, Any]) -> tuple[str, bool | None]:
+    """``(the words of the tests, whether the closing accepted the run)`` as the first line says them: no words where it says nothing of the tests, ``None`` where the closing
+    says nothing of the run.  The first line and the page of the acceptance take the state of the run from here (``run_state``)."""
+    counts, stats = report.get("counts") or {}, report.get("execution_stats") or {}
+    if counts.get("execution") == "FAIL" and stats.get("total") and counts.get("accepted") is None and not counts.get("automation") and report.get("policy_profile") not in (None, PROFILE_CASES_ONLY):
+        return f"упали {stats.get('failed', 0) + stats.get('errors', 0)} из {stats['total']}; попытка не закрыта", None  # the first run failed and the attempt stays open (the repair is asked): the failures are said
+    if not counts.get("automation"):  # no accepted automation: none by the profile or a run still open or accepted says nothing; a run closed not accepted says its tests are not in the project
+        if report.get("policy_profile") in (None, PROFILE_CASES_ONLY) or counts.get("accepted") is not False: return "", False if _invalid(report) else None
+        stops = report.get("stops") or {}
+        why = (WINDOW_CLOSED_WHY if stops.get("window_closed") else SECOND_PASS.get(str(stops.get("reason_code")), "")).partition(";" if stops.get("window_closed") else ":")[0]  # the review did not fit the window: no retry was spent
+        return f"в проект не записаны{f' ({why})' if why else ''}", False
+    if report.get("run_record_unread"):
+        return "запуск был, но запись о нём не читается", bool(counts.get("accepted"))
+    moved = report.get("moved_run") or {}
+    if moved.get("changed", 0) != 0 and moved["ran"]:
+        return "результат запуска из другой папки к этим файлам не относится", bool(counts.get("accepted"))
+    failed = stats.get("failed", 0) + stats.get("errors", 0)
+    unit = f"{stats.get('total')} {plural(stats.get('total') or 0, 'метода', 'методов', 'методов')}"  # Maven and Gradle show the runs: the unit is named
+    groups = report.get("failure_groups") or []  # the causes are told when every failure has its text: a failure without it is no cause
+    causes = f", групп похожих падений: {len(groups)}" if groups and all(group["rule"] != "unknown" for group in groups) else ""
+    kinds = kinds_clause(report.get("failure_kinds") or {})
+    tests = ("тесты не запустились (сборка или окружение)" if counts.get("execution") == "NOT_RUNNABLE" else
+             _held_words(stats, unit) if counts.get("execution") == "UNKNOWN" and (stats.get("flaky") or stats.get("skipped")) else  # the reports were read: the run has no result because of them
+             "результаты запуска не получены" if counts.get("execution") == "UNKNOWN" or (counts.get("execution") in {"PASS", "FAIL"} and not stats) else  # closed without reports (the numbers of such a close are zeros), no verdict or a receipt of the run that is lost
+             f"прошли {stats['passed']} из {unit}" if counts.get("execution") == "PASS" and stats else
+             f"упали {failed} из {unit}{kinds}{causes}" if stats else "запуск не выполнен")
+    return tests, bool(counts.get("accepted"))
+
+
+def run_state(report: Mapping[str, Any]) -> str:
+    """The state of the run in one word — ``accepted``, ``partial``, ``not_accepted`` or ``open`` — as the first line of the report says it (``_acceptance_lines``): the closing's
+    word about the tests where the line has one, else the line's own «ПРИНЯТ» / «ПРИНЯТ ЧАСТИЧНО» / «Прогон не завершён».  The page of the acceptance shows this word; it counts none."""
+    acc, counts = report.get("acceptance"), report.get("counts") or {}
+    if not acc:
+        return "open"
+    done = counts.get("completion") is not None  # a closed run has its terminal result; an open one is not called accepted
+    accepted = None if _in_part(report) else tests_said(report)[1]
+    if acc["outcome"] not in ("ACCEPTED_WHOLE", "PARTIAL") or accepted is False:
+        return "not_accepted"
+    if acc["outcome"] == "PARTIAL" or _in_part(report):
+        return "partial" if done else "open"
+    return "accepted" if accepted or done else "open"

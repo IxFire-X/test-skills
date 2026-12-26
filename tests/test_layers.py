@@ -27,7 +27,7 @@ SUBJECT = ("canonical_document", "answer_normalizer", "batch_assembly", "carry",
            # not named by § 2 (its «…»): placed by what they are
            "api_contract", "cases_scope", "code_skeleton", "context_marker_merge", "context_marker_parts", "discover_project",
            "doc_pictures", "finalize_attempt", "init_skillsrc", "marker_notes", "pult", "pult_page", "reference_match", "report_canon", "review_edits", "stand", "style_samples", "design_hints",
-           "zephyr_csv", "case_selection", "selection_line", "collection_postman", "collection_file", "check_page", "case_audit", "complement", "zephyr_template", "call_trace", "refusal_log", "named_docs",
+           "zephyr_csv", "case_selection", "selection_line", "collection_postman", "collection_file", "check_page", "case_audit", "complement", "run_outcome", "zephyr_template", "call_trace", "refusal_log", "named_docs",
            # the steps of the model: they stand on the journal and know what lies in it, so they are no part of it
            "stages", "step_limits", "model_records", "accepted_set", "effective_canonical", "run_closure", "model_inputs", "reuse_evidence", "model_steps", "execution_journal", "validate_artifact")
 JOURNAL = ("project_inventory", "run_store", "run_journal", "run_receipts", "review_ledger", "pilot_state")  # a module takes only the ones to its left

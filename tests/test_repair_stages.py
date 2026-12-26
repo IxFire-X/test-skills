@@ -515,13 +515,13 @@ def test_the_report_of_an_open_attempt_says_how_many_tests_failed(offered, capsy
     from types import SimpleNamespace
 
     from tools.run_pipeline import cmd_report
-    from tools.run_report import _tests_clause
+    from tools.run_outcome import tests_clause
 
     project, run_root, attempt_id = offered
     assert cmd_report(SimpleNamespace(project=str(project), run=run_root.name)) == 0
     report = json.loads(Path(json.loads(capsys.readouterr().out)["report_json"]).read_text(encoding="utf-8"))
 
-    assert "упали 1 из 1" in _tests_clause(report) and "попытка не закрыта" in _tests_clause(report)
+    assert "упали 1 из 1" in tests_clause(report) and "попытка не закрыта" in tests_clause(report)
 
 
 def test_the_verdict_of_the_application_stays_in_the_report_after_the_finish(offered, capsys) -> None:

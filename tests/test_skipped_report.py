@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 
 from tests.test_report_first_line import MODE_B, WHOLE
-from tools import run_report
+from tools import run_outcome
 from tools.run_report import _acceptance_lines
 
 UNKNOWN = {"automation": True, "execution": "UNKNOWN", "accepted": False, "completion": "COMPLETE"}
@@ -20,7 +20,7 @@ def _report(**stats: int) -> dict:
 
 
 def _words(report: dict) -> str:
-    return run_report._tests_said(report)[0]
+    return run_outcome.tests_said(report)[0]
 
 
 def test_skipped_tests_are_counted_in_the_words_of_the_run() -> None:

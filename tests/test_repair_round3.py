@@ -232,10 +232,11 @@ def test_the_report_counts_a_failure_of_a_silent_stand_as_the_stand_and_not_as_w
 
 
 def test_the_words_of_the_first_line_and_of_the_findings_for_a_stand_that_did_not_answer() -> None:
-    from tools.run_report import _FINDING_KINDS, _kinds_clause
+    from tools.run_outcome import kinds_clause
+    from tools.run_report import _FINDING_KINDS
 
-    assert "3 — стенд не ответил (нет соединения или таймаут)" in _kinds_clause({"stand": 3, "check": 2})
-    assert _FINDING_KINDS["stand"] == "стенд не ответил" and "стенд" not in _kinds_clause({"check": 2})
+    assert "3 — стенд не ответил (нет соединения или таймаут)" in kinds_clause({"stand": 3, "check": 2})
+    assert _FINDING_KINDS["stand"] == "стенд не ответил" and "стенд" not in kinds_clause({"check": 2})
 
 
 def test_ingest_counts_a_failure_of_a_silent_stand_as_the_stand() -> None:
