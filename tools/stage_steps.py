@@ -22,7 +22,7 @@ from tools.fixes import CLOSE_RUN_FIX, fix_for, WINDOW_ABANDON, WINDOW_ABORT, re
 from tools.json_cli import error_fields
 from tools.refusal_log import last_answer_refusal, spent_stages
 from tools.marker_notes import unread_questions
-from tools.model_inputs import quote_sources
+from tools.model_inputs import publish_batch_skeletons, quote_sources
 from tools.model_records import ModelReuseMismatch, context_receipts
 from tools.model_records import as_recorded
 from tools.model_steps import BAD_INVOCATION, ModelRequestInvalid, refuse_unchanged
@@ -751,7 +751,7 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
             run_journal.refuse_left(state["events"], attempt_id)  # the draft of the questions of the scope is a write too
             _refuse_linked_inbox(root)
         elif stage == "plan":
-            noted = carry.publish_blocks(root, state)  # a call cut after the plan: its repeat writes the receipt it lacks
+            noted = _finish_plan(root, state, attempt_id)
         asked = step["direct"][0](root, step)
         if not step["done"] and not (root / SLOT_DIR).is_dir():
             confined_output.create_confined_directory_exclusive(project, root, root / SLOT_DIR)
@@ -837,6 +837,14 @@ def _numbers_of(marker: Mapping[str, Any]) -> set[str]:
     return {str(row.get("source_requirement_id")) for row in rows if isinstance(row, Mapping)} if isinstance(rows, list) else set()
 
 
+def _finish_plan(root: Path, state: Mapping[str, Any], attempt_id: str) -> Mapping[str, Any]:
+    """A call cut after the plan was written: its repeat writes the receipts it lacks — the skeletons of the batches of an import, the blocks of a carry."""
+    attempt = next(row for row in state["attempts"] if row["attempt_id"] == attempt_id)
+    if attempt["state"] != "TERMINAL" and not run_journal.is_left(state["events"], attempt_id) and publish_batch_skeletons(root, attempt_id):
+        return carry.publish_blocks(root)  # the journal has grown
+    return carry.publish_blocks(root, state)
+
+
 def _submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, dry_run: bool = False, transport_attempts: int = 1, abort: str | None = None,
             checking: bool = False) -> dict[str, Any]:
     """Take the answer of ``stage`` from its slot and record it; ``load(path, project)`` reads the file strictly (``api._load_answer``)."""
@@ -847,7 +855,7 @@ def _submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, dry
         return {"stage": stage, **step["abort"](abort, dry_run)}
     if "direct" in step:  # a recorded answer stands without a file; where the step rechecks, a file there is checked again
         if step["done"] and not (step.get("recheck") and slot(root, stage).is_file()):
-            noted = carry.publish_blocks(root, state) if stage == "plan" and not dry_run else {}  # as the repeat of prepare
+            noted = _finish_plan(root, state, attempt_id) if stage == "plan" and not dry_run else {}  # as the repeat of prepare
             return {"stage": stage, **step["direct"][0](root, step), **noted}
         _refuse_terminal(state, attempt_id)
         _refuse_linked_inbox(root)

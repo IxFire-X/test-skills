@@ -497,7 +497,7 @@ def _batch_skeleton_value(project: Path, root: Path, state: Mapping[str, Any], a
     return slice_value(whole, _generator_input(project, root, state, attempt_id, "plan"), batch_id)
 
 
-def _publish_batch_skeletons(run_root: Path, attempt_id: str) -> dict[str, str]:
+def publish_batch_skeletons(run_root: Path, attempt_id: str) -> dict[str, str]:
     """Publish the skeleton of every batch of the published plan — bookkeeping inside the plan publication the
     agent called; the same plan again changes nothing.  ``{batch_id: digest}``; empty for a run without --cases."""
     from tools.cases_import import cases_path
@@ -1260,7 +1260,7 @@ def publish_generator_input(run_root: Path, attempt_id: str, kind: str, value: M
         raise ValueError(f"GENERATOR_INPUT_CONFLICT: this attempt already has the {kind} {prior.get('digest')}; "
                          "another one needs a new run (scan --new-run)")
     publish_bound(run_root, attempt_id, receipt_kind, {kind: item})
-    skeletons = _publish_batch_skeletons(run_root, attempt_id) if kind == "plan" else {}  # the last input of each batch
+    skeletons = publish_batch_skeletons(run_root, attempt_id) if kind == "plan" else {}  # the last input of each batch
     context = None
     if kind == "plan":  # which context batches of the attempt the generator sees — the line of the reviewer view
         try:  # a hint, never a stop — as in the reviewer view

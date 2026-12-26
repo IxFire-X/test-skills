@@ -3,6 +3,7 @@ the same command again finishes the work."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -86,7 +87,8 @@ def test_merge_cut_between_the_request_and_the_answer(tmp_path: Path, monkeypatc
 # the publication of the plan (``submit --stage plan``: the function ``publish_generator_input``) of a --cases run: the plan receipt + event, then one skeleton receipt + event per batch
 # --------------------------------------------------------------------------------------
 
-def test_plan_of_an_import_cut_between_a_skeleton_file_and_its_event(tmp_path: Path, monkeypatch, capsys) -> None:
+def _cut_plan(tmp_path: Path, monkeypatch, capsys) -> tuple[Path, str, dict]:
+    """A run of --cases whose plan is written and whose first skeleton lies without its event."""
     project = _project(tmp_path)
     _code, scan = _scan(project, monkeypatch)
     root, attempt_id = Path(scan["run_root"]), scan["attempt_id"]
@@ -112,8 +114,26 @@ def test_plan_of_an_import_cut_between_a_skeleton_file_and_its_event(tmp_path: P
         with pytest.raises(Exception):
             pilot_state.publish_generator_input(root, attempt_id, "plan", plan)
     assert any((root / "receipts").glob(f"{attempt_id}.imported-cases-BATCH-*.json")), "the cut left the skeleton file"
+    return root, attempt_id, plan
+
+
+def test_plan_of_an_import_cut_between_a_skeleton_file_and_its_event(tmp_path: Path, monkeypatch, capsys) -> None:
+    root, attempt_id, plan = _cut_plan(tmp_path, monkeypatch, capsys)
     again = pilot_state.publish_generator_input(root, attempt_id, "plan", plan)
     assert again["kind"] == "plan" and again.get("batch_skeletons"), again
+
+
+@pytest.mark.parametrize("step", ["prepare", "submit"])
+def test_the_repeat_of_the_step_of_the_plan_writes_the_skeletons_it_lacks(tmp_path: Path, monkeypatch, capsys, step: str) -> None:
+    """The refusal of the batch sends to the step of the plan, which held the plan for the whole of its work."""
+    root, _attempt_id, plan = _cut_plan(tmp_path, monkeypatch, capsys)
+    batch = ["prepare", "--run-root", str(root), "--stage", f"tc-generator:{plan['batches'][0]['batch_id']}"]
+    code, refused = _main(capsys, batch)
+    assert code == 2 and "скелет пачки" in json.dumps(refused, ensure_ascii=False), refused
+    code, answer = _main(capsys, [step, "--run-root", str(root), "--stage", "plan"])
+    assert code == 0, answer
+    code, asked = _main(capsys, batch)
+    assert code == 0, asked
 
 
 
