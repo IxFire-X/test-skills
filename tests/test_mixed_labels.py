@@ -52,5 +52,5 @@ def test_the_control_words_of_a_mixed_batch_and_of_its_source_both_count(monkeyp
     from tools import review_canaries
 
     _journal(monkeypatch, {"tc-generator:BATCH-1": {**_request("model-generator", "gen-1", RECEIPT), "nonce_sha256": "n-gen"}})
-    monkeypatch.setattr(pilot_state, "_run_root", lambda root: (root, root))
+    monkeypatch.setattr(pilot_state, "run_root_of", lambda root: (root, root))
     assert review_canaries.generator_nonce_digests(RUN, ATTEMPT) == ["n-gen", "n-old"]

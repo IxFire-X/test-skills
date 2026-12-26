@@ -10,7 +10,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from tools import pilot_state
+from tools import model_records, run_journal, run_receipts
 from tools.canonical_document import canonical_bytes
 from tools.digests import json_digest
 from tools.fixes import CLOSE_RUN_FIX
@@ -178,7 +178,7 @@ def request_inputs(root: Path, attempt_id: str, state: Mapping[str, Any], plan_d
     if batch_id not in _listed(root, attempt_id, state, plan_digest):
         return []
     mixed = _listed(root, attempt_id, state, plan_digest)[batch_id].get("kind", "whole") == "mixed"
-    return [(str(pilot_state.publication_in(state, attempt_id, CARRIED_KIND)["artifact_digest"]),
+    return [(str(run_receipts.publication_in(state, attempt_id, CARRIED_KIND)["artifact_digest"]),
              f"квитанция {CARRIED_KIND}: " + (f"часть пачки {batch_id} перенесена, остальное пишет модель" if mixed else f"пачку {batch_id} отвечает код"))]
 
 
@@ -203,10 +203,10 @@ def check_carried(root: Path, attempt_id: str, state: Mapping[str, Any], plan: M
 def carried_origins(root: Path, attempt_id: str, state: Mapping[str, Any], asked: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     """``origin`` of every carried batch of a run in which the code answered one — one of *asked*, requests of its generator, binds the receipt
     carried-cases (it was proved against the source before the code made that request); [] else, and the receipt is not read."""
-    receipt = pilot_state.publication_in(state, attempt_id, CARRIED_KIND)
+    receipt = run_receipts.publication_in(state, attempt_id, CARRIED_KIND)
     if receipt is None or all(request["input_digests"][-1] != receipt["artifact_digest"] for request in asked):
         return []
-    carried = pilot_state.read_attempt_receipt(root, attempt_id, CARRIED_KIND, "ARTIFACT_PUBLISHED")["record"]["carried"]
+    carried = run_receipts.read_attempt_receipt(root, attempt_id, CARRIED_KIND, "ARTIFACT_PUBLISHED")["record"]["carried"]
     return [row["origin"] for row in carried["batches"]]
 
 
@@ -214,8 +214,8 @@ def generator_labels(root: Path, attempt_id: str) -> list[str]:
     """The labels of every session that wrote cases of the set, that of the first batch a model answered first: of the request of each batch of the run —
     one of the code (``CARRY_MODEL_ID``) names no session, one that mixes carried cases with a model's (it binds the receipt carried-cases too) does — and,
     where a request binds the receipt, of the generators of the source that the receipt keeps (``carried_origins``).  Empty where no batch has a request."""
-    state = pilot_state.derive_state(root)
-    asked = [pilot_state.read_model_request(root, attempt_id, str(event["stage_instance_id"]), str(event["artifact_digest"])) for event in state["events"]
+    state = run_journal.derive_state(root)
+    asked = [model_records.read_model_request(root, attempt_id, str(event["stage_instance_id"]), str(event["artifact_digest"])) for event in state["events"]
              if event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_REQUESTED" and str(event.get("stage_instance_id")).startswith("tc-generator:BATCH-")]
     own = [str(request["invocation_id"]) for request in asked if request.get("model_id") != CARRY_MODEL_ID]
     return own + [label for origin in carried_origins(root, attempt_id, state, asked) for label in origin["labels"]]

@@ -34,7 +34,8 @@ from tools.run_tests import (
     report_snapshots as _report_snapshots,
     runner_report as _core_report,
 )
-from tools.pilot_state import ReceiptFileUnbound, canonical_digest as _canonical_digest, publish_bound as _publish_bound, published_ns as _published_ns
+from tools.run_receipts import ReceiptFileUnbound, publish_bound as _publish_bound, published_ns as _published_ns
+from tools.run_store import canonical_digest as _canonical_digest
 from tools.run_facts import quarantine_summary as _quarantine_summary, report_mismatch as _report_mismatch, run_numbers as _run_numbers, style_notes as _style_notes, execution_payload as _execution_payload
 from tools.open_runs import read_run_coordinate as _read_run_coordinate
 from tools.run_pipeline import (
@@ -166,7 +167,8 @@ def _reject_prestart_execution(
 ) -> int:
     """Persist an attempt-bound pre-process rejection from durable facts only."""
     from tools.execution_adapters import GRADLE, MAVEN, SYSTEM_MAVEN, PYTEST
-    from tools.pilot_state import read_attempt_receipt, read_effective_canonical
+    from tools.accepted_set import read_effective_canonical
+    from tools.run_receipts import read_attempt_receipt  # the owner, taken where it is read
     from tools.project_inventory import read_execution_baseline
     from tools.run_tests import (
         runner_report as _report,
@@ -280,7 +282,8 @@ def _prepare_execution(coordinates: Mapping[str, Any]) -> list[str]:
     tc-to-autotest:rN and autotest-reviewer:rN answers.  Its checks stay as they are; a repeat is a no-op.
     """
     from tools.generated_delta import GeneratedDeltaError, journal_automation, materialize_delta
-    from tools.pilot_state import read_attempt_receipt, read_effective_canonical
+    from tools.accepted_set import read_effective_canonical
+    from tools.run_receipts import read_attempt_receipt  # the owner, taken where it is read
     from tools.project_inventory import read_execution_baseline
 
     root = Path(coordinates["run_root"])
@@ -322,7 +325,7 @@ _PREPARE_FINAL_FIX = ("подготовка принятой автоматиз�
 def _prepare_failure_fix(root: Path, attempt_id: str, error: BaseException) -> str:
     from tools.finalize_attempt import automation_next
     from tools.finalize_attempt import accepted_unprepared as _accepted_unprepared
-    from tools.pilot_state import read_run
+    from tools.run_store import read_run
 
     if getattr(error, "code", None) == "EXECUTION_RUNTIME_UNAVAILABLE":
         return ("остановись и попроси человека вернуть то, чего не хватает (причина в message: Maven (mvn) в PATH, wrapper или интерпретатор модуля); "
@@ -364,7 +367,8 @@ class _NotBuilt(Exception):
 
 def _terminal_answer(coordinates: Mapping[str, Any], stage: str) -> int | None:
     """The answer of a command run again on an attempt that is closed: its result, exit code of the result."""
-    from tools.pilot_state import exit_code, read_terminal_result
+    from tools.run_closure import read_terminal_result
+    from tools.run_store import exit_code  # the owner, taken where it is read
 
     root, attempt_id = Path(coordinates["run_root"]), str(coordinates["attempt"]["attempt_id"])
     try:
@@ -384,7 +388,8 @@ def _terminal_answer(coordinates: Mapping[str, Any], stage: str) -> int | None:
 
 def _durable_carriers(coordinates: Mapping[str, Any]) -> dict[str, Any]:
     """The six carriers of an execution, from the attempt's durable evidence (as ``ingest`` reads them)."""
-    from tools.pilot_state import read_attempt_receipt, read_effective_canonical, read_execution_inputs
+    from tools.accepted_set import read_effective_canonical
+    from tools.run_receipts import read_attempt_receipt, read_execution_inputs  # the owner, taken where it is read
 
     root, attempt_id = Path(coordinates["run_root"]), str(coordinates["attempt"]["attempt_id"])
     effective = read_effective_canonical(root, attempt_id)
@@ -737,7 +742,7 @@ def _inventory_rows(project: Path, entries: Sequence[tuple[Path, os.stat_result]
 
 
 def _read_printed(root: Path, attempt_id: str) -> Mapping[str, Any] | None:
-    from tools.pilot_state import read_attempt_receipt
+    from tools.run_receipts import read_attempt_receipt
 
     try:
         return read_attempt_receipt(root, attempt_id, "materialization-command", "ARTIFACT_PUBLISHED")["record"]
@@ -824,7 +829,7 @@ def _restore_files(coordinates: Mapping[str, Any], printed: Mapping[str, Any], k
     kept = {} if kept is None else kept
     from tools.confined_output import OutputConfinementError, atomic_write_confined_bytes_at_root, read_confined_bytes
     from tools.generated_delta import journal_automation
-    from tools.pilot_state import read_attempt_receipt
+    from tools.run_receipts import read_attempt_receipt
 
     root, attempt_id = Path(coordinates["run_root"]), str(coordinates["attempt"]["attempt_id"])
     module_root, project = Path(coordinates["module_root"]).resolve(), Path(coordinates["manifest"]["project"])
@@ -1118,7 +1123,8 @@ def _publish_result_receipt(coordinates: Mapping[str, Any], report: Mapping[str,
     """The result of the attempt as a receipt: a pure function of the report, installed, a missing publication written (the same bytes), or refused
     (other bytes) — never bound from what lies on the disk."""
     from tools.execution_journal import record_execution_unknown
-    from tools.pilot_state import derive_state, read_attempt_receipt
+    from tools.run_journal import derive_state
+    from tools.run_receipts import read_attempt_receipt  # the owner, taken where it is read
 
     root, attempt_id = Path(coordinates["run_root"]), str(coordinates["attempt"]["attempt_id"])
     try:
@@ -1140,7 +1146,8 @@ def _record_late_drift(coordinates: Mapping[str, Any], request: Any, report: Map
     (``resume-validation``) and the attempt closes as not accepted (BASELINE_DRIFT, SKILLSRC_DRIFT) — never as the PASS that was recorded.  Not
     asked again once the finalization is written or the drift published; a rejection before the start (NOT_RUNNABLE) has nothing to hold."""
     from tools.finalize_attempt import freeze_drift
-    from tools.pilot_state import finalization_written, read_resume_validation_if_present
+    from tools.run_closure import finalization_written
+    from tools.run_receipts import read_resume_validation_if_present  # the owner, taken where it is read
 
     root, attempt_id = Path(coordinates["run_root"]), str(coordinates["attempt"]["attempt_id"])
     if report.get("verdict") == "NOT_RUNNABLE":
@@ -1380,7 +1387,8 @@ def _ingest_statement(project: Path, coordinates: Mapping[str, Any], carriers: M
     the files kept)."""
     from tools.execution_adapters import request_digest
     from tools.execution_journal import claim_execution_start
-    from tools.pilot_state import derive_state, read_effective_canonical
+    from tools.accepted_set import read_effective_canonical
+    from tools.run_journal import derive_state  # the owner, taken where it is read
 
     root, attempt = Path(coordinates["run_root"]), coordinates["attempt"]
     attempt_id = str(attempt["attempt_id"])
@@ -1426,14 +1434,14 @@ def _ingest_statement(project: Path, coordinates: Mapping[str, Any], carriers: M
 def _attempt_time(root: Path, attempt_id: str) -> str:
     """The time of the first event of the attempt: a rejection before the start is made again by the next command, and a receipt that carried
     the clock of the moment would then differ from the one already installed."""
-    from tools.pilot_state import derive_state
+    from tools.run_journal import derive_state
 
     return next(str(row["observed_at"]) for row in derive_state(root)["events"] if row.get("attempt_id") == attempt_id and row.get("observed_at"))
 
 
 def _printed_time(root: Path, attempt_id: str) -> str:
     """A time that is a fact of the attempt, not a clock: the modification time of the receipt of the printed command."""
-    from tools.pilot_state import receipt_target
+    from tools.run_receipts import receipt_target
 
     path = receipt_target(root, attempt_id, "materialization-command")
     return datetime.fromtimestamp(os.stat(path).st_mtime_ns / 1_000_000_000, timezone.utc).isoformat()
@@ -1466,7 +1474,7 @@ def cmd_ingest(args: Any) -> int:
     from tools.execution_adapters import request_digest
     from tools.exec_runner import generated_sources, ingest_reports, report_set_problems
     from tools.execution_journal import claim_execution_start
-    from tools.pilot_state import read_attempt_receipt
+    from tools.run_receipts import read_attempt_receipt
     from tools.run_tests import validate_artifact_runner_compatibility
 
     project = Path(args.project).resolve()

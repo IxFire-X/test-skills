@@ -236,7 +236,7 @@ def run_existing_tests(root: Path, attempt_id: str) -> dict[str, Any]:
     """The map of existing project tests for the context the generator's plan was built from (the one of
     the list of reading of ``prepare``); empty when the project has none."""
     from tools.existing_tests import for_context
-    from tools.pilot_state import read_context_selection
+    from tools.model_records import read_context_selection
 
     found = _plan_context(Path(root), attempt_id)
     if found is None:
@@ -251,7 +251,9 @@ def run_existing_tests(root: Path, attempt_id: str) -> dict[str, Any]:
 def run_style_hint(root: Path, attempt_id: str, document: Mapping[str, Any]) -> dict[str, list[str]]:
     """``case_id -> facts`` of the style samples of the run (``.skillsrc`` ``style.samples``) the cases carry and neither the
     requirements nor the context files of the run give; empty without samples."""
-    from tools.pilot_state import derive_state, read_context_selection, read_style_samples
+    from tools.model_inputs import read_style_samples
+    from tools.model_records import read_context_selection  # the owner, taken where it is read
+    from tools.run_journal import derive_state  # the owner, taken where it is read
     from tools.style_samples import known_text, transferred
 
     samples = read_style_samples(Path(root), attempt_id)
@@ -690,7 +692,7 @@ def _import_gaps(root: Path, state: Mapping[str, Any]) -> tuple[list[str], list[
     """(requirements without a case of the CSV, rows of the cases outside the documents) of an import with
     documents; None for any other run or before the skeleton."""
     from tools.cases_import import outside_rows, planned_gaps
-    from tools.pilot_state import read_attempt_receipt
+    from tools.run_receipts import read_attempt_receipt
 
     try:
         attempt_id = str(state["attempts"][-1]["attempt_id"])
@@ -704,7 +706,7 @@ def _import_gaps(root: Path, state: Mapping[str, Any]) -> tuple[list[str], list[
 
 def _normalized(root: Path, state: Mapping[str, Any]) -> int:
     """How many cells code normalized in the skeleton of the import (0 when it is not published)."""
-    from tools.pilot_state import read_attempt_receipt
+    from tools.run_receipts import read_attempt_receipt
 
     try:
         imported = read_attempt_receipt(root, str(state["attempts"][-1]["attempt_id"]), "imported-cases", "ARTIFACT_PUBLISHED")["record"]["imported"]
@@ -720,7 +722,7 @@ def _run_render(root: Path, state: Mapping[str, Any], document: Mapping[str, Any
     (the view names the other cases as the generator's); not given, it is counted here."""
     from tools.carry import review_facts, unmet_after  # the receipt of a carry is read through its owner, which reads the journal and the plan
     from tools.cases_import import cases_path
-    from tools.pilot_state import read_reference_cases
+    from tools.model_inputs import read_reference_cases
 
     real = document if basis is None else basis
     review = profile == "review"
@@ -775,7 +777,7 @@ def _human_cases(root: Path, state: Mapping[str, Any], document: Mapping[str, An
     generator's); none outside an import; every case when the receipt of the import is not read (the view says «do not judge the text», so no
     control error goes there).  The one set the seeding takes and the view names the other cases by: ``render(human=…)``."""
     from tools.cases_import import cases_path, is_new_case, is_rewritten, planned_gaps
-    from tools.pilot_state import read_attempt_receipt
+    from tools.run_receipts import read_attempt_receipt
 
     if cases_path(root) is None:
         return set()
@@ -798,7 +800,8 @@ def ensure_reviewer_view(project: Path, root: Path, document: Mapping[str, Any])
     that already has the receipt and files that match it is left as it is — the same call again changes nothing."""
     from tools import review_canaries
     from tools.confined_output import atomic_write_confined_bytes_at_root
-    from tools.pilot_state import derive_state, publish_review_canaries
+    from tools.run_journal import derive_state
+    from tools.run_receipts import publish_review_canaries  # the owner, taken where it is read
 
     state = derive_state(root)
     if not state["attempts"]:
@@ -842,7 +845,7 @@ def ensure_reviewer_view(project: Path, root: Path, document: Mapping[str, Any])
 
 def _hints_of_run(root: Path, state: Mapping[str, Any], document: Mapping[str, Any]) -> tuple[Any, Any]:
     """The requirement groups and the reference cases of the run, for the output of the view command."""
-    from tools.pilot_state import read_reference_cases
+    from tools.model_inputs import read_reference_cases
 
     if not state["attempts"]:
         return None, None
@@ -858,7 +861,7 @@ def ensure_autotest_view(project: Path, root: Path, state: Mapping[str, Any]) ->
     """The autotest view of the effective document of the run: what the generator of the automation reads, made by the code — ``prepare`` of the
     generator calls it before the step is measured.  Written where the bytes differ; the same call again changes nothing."""
     from tools.confined_output import atomic_write_confined_bytes_at_root
-    from tools.pilot_state import read_effective_canonical
+    from tools.accepted_set import read_effective_canonical
     from tools.step_size import autotest_view
 
     if not state["attempts"]:
@@ -884,7 +887,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--candidate", required=True)
     args = parser.parse_args(argv)
     try:
-        from tools.pilot_state import derive_state
+        from tools.run_journal import derive_state
 
         project = Path(args.project).resolve()
         if Path(args.run).name != args.run or args.run in {"", ".", ".."}:

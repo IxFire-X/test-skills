@@ -12,13 +12,13 @@ import json
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from tools import execution_gate, pilot_state
+from tools import accepted_set, execution_gate, model_records, review_ledger, run_closure, run_journal, run_receipts, run_store
 from tools.canonical_document import automatable_cases, blocker_count as canonical_blocker_count
 from tools.confined_output import read_confined_bytes
 from tools.digests import digest_bytes
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
-from tools.pilot_state import closure_cached as _closure_cached
+from tools.run_journal import closure_cached as _closure_cached
 from tools.run_closure import (
     TERMINAL_SECTIONS as _SECTIONS, check_derived_trace as _check_derived_trace, check_own as _check_own, check_pre_finalization as _check_pre_finalization, check_result as _check_result,
     closure_file_lies,
@@ -108,7 +108,7 @@ def decide_dispositions(
     if verification != "UNKNOWN" and execution_unknown_evidence_digest is not None:
         raise FinalizationError("execution-unknown evidence is only valid for UNKNOWN")
     requested: dict[str, str] = {}
-    quarantine = verification == "FAIL" and pilot_state.disposition_policy(run_root) == "quarantine"
+    quarantine = verification == "FAIL" and review_ledger.disposition_policy(run_root) == "quarantine"
     for row in rows:
         path = str(row["path"])
         materialization = str(row.get("materialization"))
@@ -274,9 +274,9 @@ def build_pre_finalization_trace(branch: Mapping[str, Any], dispositions: Mappin
     ):
         raise FinalizationError("resume validation binding is invalid")
     if profile == PROFILE_CASES_ONLY or not rows or execution.get("verification") == "NOT_APPLICABLE":
-        execution_trace = dict(pilot_state.NO_EXECUTION_TRACE)
+        execution_trace = dict(run_closure.NO_EXECUTION_TRACE)
     else:
-        required_trace_keys = set(pilot_state.NO_EXECUTION_TRACE)
+        required_trace_keys = set(run_closure.NO_EXECUTION_TRACE)
         if (
             not isinstance(supplied_trace, Mapping)
             or set(supplied_trace) != required_trace_keys
@@ -403,14 +403,14 @@ def verify_finalization(inputs: Mapping[str, Any], pre_trace: Mapping[str, Any])
         elif profile == PROFILE_CASES_ONLY:
             if any(evidence.get(key) != "NOT_APPLICABLE" for key in ("materialization", "execution", "dispositions")) or rows or pre_trace.get("generated_delta_digest") is not None or pre_trace.get("disposition_receipt_digest") is not None or pre_trace.get("disposition_verification") is not None:
                 errors.append("CASES_ONLY_APPLICABILITY_INVALID")
-            if execution_trace != pilot_state.NO_EXECUTION_TRACE:
+            if execution_trace != run_closure.NO_EXECUTION_TRACE:
                 errors.append("CASES_ONLY_TRACE_APPLICABILITY_INVALID")
         elif profile == PROFILE_LOCAL_PILOT:
             applicability = tuple(evidence.get(key) for key in ("materialization", "execution", "dispositions"))
             if applicability == ("NOT_APPLICABLE", "NOT_APPLICABLE", "NOT_APPLICABLE"):
                 if rows or pre_trace.get("generated_delta_digest") is not None or pre_trace.get("disposition_receipt_digest") is not None or pre_trace.get("disposition_verification") is not None:
                     errors.append("LOCAL_PREEXECUTION_APPLICABILITY_INVALID")
-                if execution_trace != pilot_state.NO_EXECUTION_TRACE:
+                if execution_trace != run_closure.NO_EXECUTION_TRACE:
                     errors.append("LOCAL_PREEXECUTION_TRACE_INVALID")
             elif applicability[0] in {"REQUIRED", "PRESENT"} and applicability[2] in {"REQUIRED", "PRESENT"} and applicability[1] in {"NOT_APPLICABLE", "REQUIRED", "PRESENT"}:
                 if not rows or not isinstance(pre_trace.get("generated_delta_digest"), str) or not isinstance(pre_trace.get("disposition_receipt_digest"), str):
@@ -468,7 +468,7 @@ def publish_terminal_result(finalization_receipt: Mapping[str, Any], facts: Mapp
     result["finalization_read_back"] = True
     result["finalization_valid"] = bool(finalization_receipt.get("valid"))
     try:
-        return dict(pilot_state.terminal_result(result, profile))
+        return dict(run_store.terminal_result(result, profile))
     except ValueError as error:
         raise FinalizationError("terminal facts violate policy projection") from error
 
@@ -509,12 +509,12 @@ def _durable_branch(
 ) -> tuple[dict[str, Any], str | None]:
     """Reconstruct authoritative branch facts from immutable attempt artifacts."""
     try:
-        state = pilot_state.derive_state(run_root)
+        state = run_journal.derive_state(run_root)
         attempt = next(row for row in state["attempts"] if row["attempt_id"] == attempt_id)
-        reviewer = pilot_state.terminal_reviewer_evidence(
+        reviewer = accepted_set.terminal_reviewer_evidence(
             run_root, attempt_id,
         )
-        effective = pilot_state.read_effective_canonical_if_present(
+        effective = accepted_set.read_effective_canonical_if_present(
             run_root, attempt_id,
         )
     except (KeyError, StopIteration, TypeError, ValueError) as error:
@@ -550,12 +550,12 @@ def _durable_branch(
         raise FinalizationError("terminal cause does not bind reviewer evidence")
     profile = str(attempt["policy_profile"])
     execution: dict[str, Any] = {"verification": "NOT_APPLICABLE"}
-    execution_trace: dict[str, Any] = dict(pilot_state.NO_EXECUTION_TRACE)
+    execution_trace: dict[str, Any] = dict(run_closure.NO_EXECUTION_TRACE)
     unknown_evidence: str | None = None
     resume_validation: Mapping[str, Any] | None = None
     if facts.get("execution_applicability") == "NOT_APPLICABLE":
         try:
-            pilot_state.validate_execution_event_branch(
+            run_journal.validate_execution_event_branch(
                 state["events"], attempt_id, verification, None,
             )
         except ValueError as error:
@@ -564,11 +564,11 @@ def _durable_branch(
         if effective is None or verdict != VERDICT_ACCEPTED:
             raise FinalizationError("execution requires an accepted effective canonical")
         try:
-            execution_record = pilot_state.read_attempt_receipt(
+            execution_record = run_receipts.read_attempt_receipt(
                 run_root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED",
             )["record"]
             report = execution_record["payload"]
-            resume_validation = pilot_state.read_resume_validation_if_present(
+            resume_validation = run_receipts.read_resume_validation_if_present(
                 run_root, attempt_id,
             )
         except (KeyError, TypeError, ValueError) as error:
@@ -589,8 +589,8 @@ def _durable_branch(
         try:
             if verification == "UNKNOWN":
                 execution_gate.from_mode_b("execution_journal", "record_execution_unknown")[0](run_root, attempt_id, str(execution_record["digest"]))
-            pilot_state.validate_execution_event_branch(
-                pilot_state.derive_state(run_root)["events"], attempt_id, verification,
+            run_journal.validate_execution_event_branch(
+                run_journal.derive_state(run_root)["events"], attempt_id, verification,
                 str(execution_record["digest"]),
             )
         except ValueError as error:
@@ -768,11 +768,11 @@ def finalize_attempt(
     """
     if run_root is not None:
         try:
-            existing = pilot_state.read_terminal_result(run_root, str(branch.get("attempt_id")))
+            existing = run_closure.read_terminal_result(run_root, str(branch.get("attempt_id")))
         except KeyError:
             existing = None
         if existing is not None:
-            closure = [pilot_state.read_closure_artifact_if_present(run_root, str(branch.get("attempt_id")), kind)
+            closure = [run_closure.read_closure_artifact_if_present(run_root, str(branch.get("attempt_id")), kind)
                        for kind in ("pre_finalization_trace", "terminal")]
             if any(not isinstance(row, Mapping) for row in closure):
                 raise FinalizationError("terminal retry closure is incomplete")
@@ -805,9 +805,9 @@ def finalize_attempt(
     )
     durable_dispositions = None
     if delta is not None and run_root is not None:
-        if pilot_state.is_published(run_root, str(branch["attempt_id"]), "disposition-receipt"):
+        if run_receipts.is_published(run_root, str(branch["attempt_id"]), "disposition-receipt"):
             try:
-                durable_dispositions = pilot_state.read_attempt_receipt(
+                durable_dispositions = run_receipts.read_attempt_receipt(
                     run_root, str(branch["attempt_id"]), "disposition-receipt", "ARTIFACT_PUBLISHED"
                 )["record"]["payload"]
             except (KeyError, TypeError, ValueError) as error:
@@ -826,7 +826,7 @@ def finalize_attempt(
     if run_root is not None and provisional is not None:
         if durable_dispositions is None:
             try:
-                durable_dispositions = pilot_state.read_attempt_receipt(
+                durable_dispositions = run_receipts.read_attempt_receipt(
                     run_root, str(branch["attempt_id"]), "disposition-receipt", "ARTIFACT_PUBLISHED"
                 )["record"]["payload"]
             except (KeyError, TypeError, ValueError) as error:
@@ -836,7 +836,7 @@ def finalize_attempt(
         dispositions = disposition_receipt(provisional, verification=verification)
     proposed_pre_trace = build_pre_finalization_trace(branch, dispositions)
     if run_root is not None:
-        pre_trace = pilot_state.read_closure_artifact_if_present(
+        pre_trace = run_closure.read_closure_artifact_if_present(
             run_root, str(branch["attempt_id"]), "pre_finalization_trace",
         )
         if pre_trace is None:
@@ -871,7 +871,7 @@ def finalize_attempt(
     terminal_trace = closure["trace"]
     if run_root is not None:
         publish_closure_artifact(run_root, str(branch["attempt_id"]), "terminal", closure)  # published as these bytes or not at all
-        pilot_state.append_event(run_root, "ATTEMPT_TERMINAL", actor="controller", attempt_id=str(branch["attempt_id"]), artifact_digest=closure["digest"])
+        run_journal.append_event(run_root, "ATTEMPT_TERMINAL", actor="controller", attempt_id=str(branch["attempt_id"]), artifact_digest=closure["digest"])
     elif publish is not None:
         result = publish("terminal_result", result)
         terminal_trace = publish("terminal_trace", terminal_trace)
@@ -884,15 +884,15 @@ def finalize_durable_execution_attempt(
     attempt_id: str,
 ) -> Mapping[str, Any]:
     """Close the public local-execution branch from durable evidence only."""
-    with pilot_state.closure_cache():  # one closure reads and validates each unchanged artifact once
+    with run_journal.closure_cache():  # one closure reads and validates each unchanged artifact once
         return _finalize_durable_execution_attempt(run_root, attempt_id)
 
 
 def freeze_drift(run_root: Path, attempt_id: str, reason_code: str) -> None:
     """Record the drift an ``ingest`` found after the result was recorded.  A close cut after it wrote the disposition plan is completed
     first, up to the pre-finalization trace: the plan was computed without the drift, and a late drift follows it."""
-    if pilot_state.receipt_target(run_root, attempt_id, "disposition-plan").exists() and not pilot_state.is_published(run_root, attempt_id, "pre_finalization_trace"):
-        with pilot_state.closure_cache():
+    if run_receipts.receipt_target(run_root, attempt_id, "disposition-plan").exists() and not run_receipts.is_published(run_root, attempt_id, "pre_finalization_trace"):
+        with run_journal.closure_cache():
             _finalize_durable_execution_attempt(run_root, attempt_id, until_pre_trace=True)
     execution_gate.from_mode_b("execution_journal", "publish_resume_validation")[0](run_root, attempt_id, reason_code)
 
@@ -900,7 +900,7 @@ def freeze_drift(run_root: Path, attempt_id: str, reason_code: str) -> None:
 def partial_delta(run_root: Path, attempt_id: str) -> Mapping[str, Any] | None:
     """The generated-delta of an attempt whose tests were written only in part (``materialize`` cleaned the files it wrote), else None."""
     try:
-        delta = pilot_state.read_attempt_receipt(run_root, attempt_id, "generated-delta", "ARTIFACT_PUBLISHED")["record"]["delta"]
+        delta = run_receipts.read_attempt_receipt(run_root, attempt_id, "generated-delta", "ARTIFACT_PUBLISHED")["record"]["delta"]
     except (KeyError, OSError, TypeError, ValueError):
         return None
     return delta if (delta.get("facts") or {}).get("reason_code") == "MATERIALIZATION_INCOMPLETE" else None
@@ -908,7 +908,7 @@ def partial_delta(run_root: Path, attempt_id: str) -> Mapping[str, Any] | None:
 
 def _finalize_durable_execution_attempt(run_root: Path, attempt_id: str, until_pre_trace: bool = False) -> Mapping[str, Any]:
     try:
-        existing = pilot_state.read_terminal_result(run_root, attempt_id)
+        existing = run_closure.read_terminal_result(run_root, attempt_id)
     except KeyError:
         existing = None
     if existing is not None:
@@ -917,30 +917,30 @@ def _finalize_durable_execution_attempt(run_root: Path, attempt_id: str, until_p
             project=Path(run_root), verification=str(existing.get("verification")),
             facts={}, run_root=run_root,
         )
-        return {**closed, "exit_code": pilot_state.exit_code(existing)}
+        return {**closed, "exit_code": run_store.exit_code(existing)}
     try:
-        state = pilot_state.derive_state(run_root)
+        state = run_journal.derive_state(run_root)
         attempt = next(row for row in state["attempts"] if row["attempt_id"] == attempt_id)
         if attempt.get("policy_profile") != PROFILE_LOCAL_PILOT:
             raise ValueError("public execution closure requires local-pilot-v1")
-        reviewer = pilot_state.terminal_reviewer_evidence(
+        reviewer = accepted_set.terminal_reviewer_evidence(
             run_root, attempt_id,
         )
-        effective = pilot_state.read_effective_canonical(
+        effective = accepted_set.read_effective_canonical(
             run_root, attempt_id,
         )
-        delta = pilot_state.read_attempt_receipt(
+        delta = run_receipts.read_attempt_receipt(
             run_root, attempt_id, "generated-delta", "ARTIFACT_PUBLISHED",
         )["record"]["delta"]
-        execution_record = pilot_state.read_attempt_receipt(
+        execution_record = run_receipts.read_attempt_receipt(
             run_root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED",
         )["record"]
-        execution_inputs = pilot_state.read_execution_inputs(
+        execution_inputs = run_receipts.read_execution_inputs(
             run_root, attempt_id,
         )
         automation_artifact = execution_inputs["automation_artifact"]
         autotest_review = execution_inputs["autotest_review"]
-        resume_validation = pilot_state.read_resume_validation_if_present(
+        resume_validation = run_receipts.read_resume_validation_if_present(
             run_root, attempt_id,
         )
         operational_reason_code = (
@@ -955,13 +955,13 @@ def _finalize_durable_execution_attempt(run_root: Path, attempt_id: str, until_p
             raise ValueError("execution receipt has no terminal verification")
         if verification == "UNKNOWN":
             execution_gate.from_mode_b("execution_journal", "record_execution_unknown")[0](run_root, attempt_id, str(execution_record["digest"]))
-        pilot_state.validate_execution_event_branch(pilot_state.derive_state(run_root)["events"], attempt_id, verification, str(execution_record["digest"]))
+        run_journal.validate_execution_event_branch(run_journal.derive_state(run_root)["events"], attempt_id, verification, str(execution_record["digest"]))
         audit = execution_gate.from_mode_b("execution_journal", "execution_trace_of")[0](run_root, attempt_id, (automation_artifact, autotest_review))["audit"]
         trace_valid = audit.get("valid") is True
         unknown_digest = str(execution_record["digest"]) if verification == "UNKNOWN" else None
         existing_plan = None
-        if pilot_state.is_published(run_root, attempt_id, "disposition-plan"):
-            existing_plan = pilot_state.read_attempt_receipt(run_root, attempt_id, "disposition-plan", "ARTIFACT_PUBLISHED")["record"]["payload"]
+        if run_receipts.is_published(run_root, attempt_id, "disposition-plan"):
+            existing_plan = run_receipts.read_attempt_receipt(run_root, attempt_id, "disposition-plan", "ARTIFACT_PUBLISHED")["record"]["payload"]
         if isinstance(existing_plan, Mapping):
             plan_rows = existing_plan.get("files")
             if not isinstance(plan_rows, list) or any(
@@ -984,7 +984,7 @@ def _finalize_durable_execution_attempt(run_root: Path, attempt_id: str, until_p
                 run_root=run_root, attempt_id=attempt_id,
                 execution_unknown_evidence_digest=unknown_digest,
             )
-    except (FinalizationError, pilot_state.ReceiptFileUnbound): raise  # noqa: E701 — their own words and way out (a conflict of the dispositions, a trace that cannot be built, a file of other bytes)
+    except (FinalizationError, run_receipts.ReceiptFileUnbound): raise  # noqa: E701 — their own words and way out (a conflict of the dispositions, a trace that cannot be built, a file of other bytes)
     except (KeyError, StopIteration, TypeError, ValueError, OSError) as error:  # a GeneratedDeltaError keeps «<code>: <message>», as in decide_dispositions
         raise FinalizationError(str(error) if isinstance(error, execution_gate.load_mode_b("generated_delta").GeneratedDeltaError) else "durable execution closure evidence is unavailable") from error
 
@@ -1071,7 +1071,7 @@ def _finalize_durable_execution_attempt(run_root: Path, attempt_id: str, until_p
         branch, delta, project=Path(attempt["project"]), verification=verification,
         facts=facts, run_root=run_root, until_pre_trace=until_pre_trace,
     )
-    return closed if until_pre_trace else {**closed, "exit_code": pilot_state.exit_code(closed["result"])}
+    return closed if until_pre_trace else {**closed, "exit_code": run_store.exit_code(closed["result"])}
 
 
 def _coverage_and_blockers(document: Mapping[str, Any]) -> tuple[str, int]:
@@ -1104,7 +1104,7 @@ def automation_outcome(run_root: Path, attempt_id: str, effective: Mapping[str, 
     BLOCKED is final only with blockers in the canonical (every revision must then be BLOCKED); without them it is an
     invalid answer that the review may still send to a correction.
     """
-    stages = pilot_state.model_lifecycle_projection(run_root, attempt_id)["stages"]
+    stages = run_journal.model_lifecycle_projection(run_root, attempt_id)["stages"]
     canonical_blockers = _coverage_and_blockers(effective["document"])[1] if effective is not None else 0
     if nothing_to_automate(effective, "MODEL_RESPONSE_RECEIVED" in stages.get("tc-to-autotest:r1", {})):
         return "NOTHING_TO_AUTOMATE", None
@@ -1112,7 +1112,7 @@ def automation_outcome(run_root: Path, attempt_id: str, effective: Mapping[str, 
         generator = stages.get(f"tc-to-autotest:r{revision}", {})
         if "CANDIDATE_PUBLISHED" not in generator:  # a response alone is a cut submit: its repeat writes the candidate
             return "PENDING", f"tc-to-autotest:r{revision}"
-        generated = pilot_state.read_model_stage_artifact(
+        generated = model_records.read_model_stage_artifact(
             run_root, attempt_id, f"tc-to-autotest:r{revision}", str(generator["MODEL_RESPONSE_RECEIVED"]["artifact_digest"]))["artifact"]
         status_blocked = generated["artifacts"].get("automation_status") == "BLOCKED"
         if status_blocked and canonical_blockers:
@@ -1120,7 +1120,7 @@ def automation_outcome(run_root: Path, attempt_id: str, effective: Mapping[str, 
         reviewer = stages.get(f"autotest-reviewer:r{revision}", {})
         if "MODEL_RESPONSE_RECEIVED" not in reviewer:
             return "PENDING", f"autotest-reviewer:r{revision}"
-        reviewed = pilot_state.read_model_stage_artifact(
+        reviewed = model_records.read_model_stage_artifact(
             run_root, attempt_id, f"autotest-reviewer:r{revision}", str(reviewer["MODEL_RESPONSE_RECEIVED"]["artifact_digest"]))["artifact"]
         verdict = reviewed["artifacts"]["autotest_review"]["verdict"]
         if verdict == "ПРИНЯТО":
@@ -1140,11 +1140,11 @@ def automation_outcome(run_root: Path, attempt_id: str, effective: Mapping[str, 
 
 def correction_offered(run_root: Path, attempt_id: str) -> bool:
     """The review of r1 said ``ТРЕБУЕТ ДОРАБОТКИ`` and r2 is not requested: the agent may take the one correction or ``finish`` (the outcome stays REJECTED until it does)."""
-    stages = pilot_state.model_lifecycle_projection(run_root, attempt_id)["stages"]
+    stages = run_journal.model_lifecycle_projection(run_root, attempt_id)["stages"]
     answered = stages.get("autotest-reviewer:r1", {}).get("MODEL_RESPONSE_RECEIVED")
     if answered is None or "MODEL_REQUESTED" in stages.get("tc-to-autotest:r2", {}):
         return False
-    reviewed = pilot_state.read_model_stage_artifact(run_root, attempt_id, "autotest-reviewer:r1", str(answered["artifact_digest"]))["artifact"]
+    reviewed = model_records.read_model_stage_artifact(run_root, attempt_id, "autotest-reviewer:r1", str(answered["artifact_digest"]))["artifact"]
     return reviewed["artifacts"]["autotest_review"]["verdict"] == "ТРЕБУЕТ ДОРАБОТКИ"
 
 
@@ -1174,9 +1174,9 @@ def _abandon_command(code: str) -> str:
 def _accepted_unprepared(run_root: Path, attempt_id: str) -> bool:
     """Materialize began to prepare the accepted automation (inputs published) and wrote nothing into the project."""
     root = Path(run_root)
-    written = any(pilot_state.receipt_target(root, attempt_id, kind).exists()  # a file of what went into the project closes this way out, published or not
+    written = any(run_receipts.receipt_target(root, attempt_id, kind).exists()  # a file of what went into the project closes this way out, published or not
                   for kind in ("materialization-ownership", "generated-delta"))
-    return pilot_state.is_published(root, attempt_id, "execution-inputs") and not written
+    return run_receipts.is_published(root, attempt_id, "execution-inputs") and not written
 
 
 def _automation_refusal(run_root: Path, attempt_id: str, effective: Mapping[str, Any] | None, abandon: str | None = None) -> str:
@@ -1217,7 +1217,7 @@ def automation_split(run_root: Path, attempt_id: str) -> dict[str, Any] | None:
     inputs = execution_gate.load_mode_b("generated_delta").journal_automation(run_root, attempt_id)
     if inputs is None or not inputs["automation"]["artifacts"].get("excluded_cases"):
         return None
-    return split_cases(pilot_state.read_effective_canonical(run_root, attempt_id)["document"], inputs["automation"])
+    return split_cases(accepted_set.read_effective_canonical(run_root, attempt_id)["document"], inputs["automation"])
 
 
 def split_cases(document: Mapping[str, Any], automation: Mapping[str, Any]) -> dict[str, Any]:
@@ -1240,7 +1240,7 @@ def split_cases(document: Mapping[str, Any], automation: Mapping[str, Any]) -> d
 
 def automation_next(run_root: Path, attempt_id: str) -> tuple[str, str | None]:
     """The automation outcome of the attempt with the blockers of its effective canonical (only reads)."""
-    return automation_outcome(run_root, attempt_id, pilot_state.read_effective_canonical_if_present(run_root, attempt_id))
+    return automation_outcome(run_root, attempt_id, accepted_set.read_effective_canonical_if_present(run_root, attempt_id))
 
 
 NEW_RUN_FIX = "новый прогон: scan с теми же --module, --docs, --profile и флагом --new-run"
@@ -1250,7 +1250,7 @@ _REWORK_FIX = ("доработка кейсов ждёт своих шагов, 
 
 
 def _rework_waits(run_root: Path, attempt_id: str) -> bool:
-    return pilot_state.rework_round_if_present(run_root, attempt_id) is not None and pilot_state.read_effective_canonical_if_present(run_root, attempt_id) is None
+    return model_records.rework_round_if_present(run_root, attempt_id) is not None and accepted_set.read_effective_canonical_if_present(run_root, attempt_id) is None
 
 
 def finish_refusal(run_root: Path, attempt_id: str, abandon: str | None = None) -> None:
@@ -1259,8 +1259,8 @@ def finish_refusal(run_root: Path, attempt_id: str, abandon: str | None = None) 
     A receipt the journal bound that no file carries is not a basis for a closing result (``EVIDENCE_UNVERIFIED``).  A rework that waits for its
     steps is published and closed by finish, so what the attempt closes with is judged first: a cases-only run closes (``--abandon`` is not needed), a run
     with an automation still to come does not."""
-    state = pilot_state.derive_state(run_root)
-    if pilot_state.lost_attempt_receipts(run_root, state, attempt_id):
+    state = run_journal.derive_state(run_root)
+    if run_receipts.lost_attempt_receipts(run_root, state, attempt_id):
         raise FinalizationError("EVIDENCE_UNVERIFIED: журнал связывает квитанцию попытки, а файла нет — решение по файлам прогона не принимается", fix=NEW_RUN_FIX)
     if not _rework_waits(run_root, attempt_id):
         return
@@ -1320,7 +1320,7 @@ def finalize_durable_branch_attempt(run_root: Path, attempt_id: str, abandon: st
     Branches: an accepted cases-only canonical, and an early negative outcome of the canonical review (rework or a
     reviewer abort).  Any other state is not a closing point yet, and the error names the missing fact instead of a guess.
     """
-    with pilot_state.closure_cache():
+    with run_journal.closure_cache():
         return _finalize_durable_branch_attempt(run_root, attempt_id, abandon)
 
 
@@ -1332,23 +1332,23 @@ def _abandon_not_needed(reason_code: str | None) -> FinalizationError:
 
 def _finalize_durable_branch_attempt(run_root: Path, attempt_id: str, abandon: str | None = None) -> Mapping[str, Any]:
     try:
-        existing = pilot_state.read_terminal_result(run_root, attempt_id)
+        existing = run_closure.read_terminal_result(run_root, attempt_id)
     except KeyError:
         existing = None
-    if existing is None and (published := pilot_state.read_closure_artifact_if_present(run_root, attempt_id, "terminal")) is not None:
+    if existing is None and (published := run_closure.read_closure_artifact_if_present(run_root, attempt_id, "terminal")) is not None:
         # a finish cut after the terminal file was published: the published closure decides the outcome, not the flag of this command
         code = published["result"].get("reason_code")
         if abandon is not None and code != abandon:
             raise _abandon_not_needed(code)
-        pilot_state.append_event(run_root, "ATTEMPT_TERMINAL", actor="controller", attempt_id=attempt_id, artifact_digest=published["digest"])
-        existing = pilot_state.read_terminal_result(run_root, attempt_id)
+        run_journal.append_event(run_root, "ATTEMPT_TERMINAL", actor="controller", attempt_id=attempt_id, artifact_digest=published["digest"])
+        existing = run_closure.read_terminal_result(run_root, attempt_id)
     if existing is not None:
         closed = finalize_attempt({"attempt_id": attempt_id}, None, project=Path(run_root), verification=str(existing.get("verification")),
                                   facts={}, run_root=run_root)
-        return {**closed, "exit_code": pilot_state.exit_code(existing)}
+        return {**closed, "exit_code": run_store.exit_code(existing)}
     attempt, branch, facts = _durable_branch_facts(run_root, attempt_id, abandon)
     closed = finalize_attempt(branch, partial_delta(run_root, attempt_id), project=Path(attempt["project"]), verification="NOT_APPLICABLE", facts=facts, run_root=run_root)
-    return {**closed, "exit_code": pilot_state.exit_code(closed["result"])}
+    return {**closed, "exit_code": run_store.exit_code(closed["result"])}
 
 
 _SELECT_FIX = ("сначала закрой ревью выбором: python -m tools.api submit --run-root <run> --stage tc-reviewer:canonical "
@@ -1359,7 +1359,7 @@ _SELECT_FIX = ("сначала закрой ревью выбором: python -m
 def _reviewer_answer(run_root: Path, attempt_id: str) -> str | None:
     """The stored answer of tc-reviewer:canonical when the reviewer has answered (its file, for --review), else None."""
     try:
-        events = [event for event in pilot_state.derive_state(run_root)["events"] if event.get("attempt_id") == attempt_id
+        events = [event for event in run_journal.derive_state(run_root)["events"] if event.get("attempt_id") == attempt_id
                   and event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") == "tc-reviewer:canonical"]
     except (KeyError, OSError, TypeError, ValueError):
         return None
@@ -1376,10 +1376,10 @@ def _durable_branch_facts(run_root: Path, attempt_id: str, abandon: str | None =
     if abandon is not None and abandon not in ABANDON_CODES:
         raise FinalizationError(f"ABANDON_CODE_INVALID: one of {list(ABANDON_CODES)}")
     try:
-        state = pilot_state.derive_state(run_root)
+        state = run_journal.derive_state(run_root)
         attempt = next(row for row in state["attempts"] if row["attempt_id"] == attempt_id)
-        reviewer = pilot_state.terminal_reviewer_evidence(run_root, attempt_id)
-        effective = pilot_state.read_effective_canonical_if_present(run_root, attempt_id)
+        reviewer = accepted_set.terminal_reviewer_evidence(run_root, attempt_id)
+        effective = accepted_set.read_effective_canonical_if_present(run_root, attempt_id)
     except (KeyError, StopIteration, TypeError, ValueError) as error:
         answered = _reviewer_answer(run_root, attempt_id)
         if answered is not None:  # the reviewer answered, the selection is the missing step — say so, with its command

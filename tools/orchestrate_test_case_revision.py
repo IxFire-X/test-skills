@@ -24,7 +24,7 @@ from tools.revision_selection import (DEFAULT_REJECT_SHARE, DEFAULT_REWORK_ROUND
 from tools.review_edits import reviewer_successor
 from tools.schema_validation import classify_version, schema_diagnostics
 from tools.secret_rules import secret_rule
-from tools.pilot_state import closure_cached as _closure_cached
+from tools.run_journal import closure_cached as _closure_cached
 from tools.run_store import CLOSURE_CACHE as _NAMING_CACHE, project_of, run_output_directory
 
 
@@ -124,7 +124,7 @@ def _mode_b(run_root: Path, attempt_id: str) -> bool:
     """A run of mode B: its set says which precondition lines its autotest prepares (canonical 1.2.0) — by the profile of the attempt,
     never by the document (a set of cases only may carry setup too).  The receipt keeps it, so every later check rebuilds the same bytes."""
     from tools.execution_gate import CASES_ONLY
-    from tools.pilot_state import derive_state
+    from tools.run_journal import derive_state
 
     attempt = next((row for row in derive_state(Path(run_root))["attempts"] if row["attempt_id"] == attempt_id), None)
     return attempt is not None and attempt.get("policy_profile") != CASES_ONLY
@@ -263,7 +263,8 @@ def reviewer_package_binding(
         raise ValueError("REVIEWER_PROTOCOL: assembly receipt is invalid")
     if schema_diagnostics(inventory, INVENTORY_RECEIPT_SCHEMA, ROOT):
         raise ValueError("REVIEWER_PROTOCOL: inventory receipt is invalid")
-    from tools.pilot_state import derive_state, read_context_selection, read_model_stage_artifact
+    from tools.model_records import read_context_selection, read_model_stage_artifact
+    from tools.run_journal import derive_state  # the owner, taken where it is read
 
     contexts = [_plain(item) for item in context_receipts]
     if not contexts or len({item.get("digest") for item in contexts}) != len(contexts):
@@ -366,7 +367,7 @@ def reviewer_session_start(
     the reviewer reads before it names, so no list of its files is turned away for its size. ``fresh_context`` and the
     reviewer invocation are the host's statement; the generator invocation is ``_generator_label``'s;
     the code computes ``distinct_invocations``, the evidence digest and the budget."""
-    from tools.pilot_state import require_fresh_context_statement
+    from tools.review_ledger import require_fresh_context_statement
     from tools.step_limits import scan_context_budget as _scan_context_budget
 
     require_fresh_context_statement(Path(run_root), fresh_context)
@@ -433,7 +434,7 @@ def open_reviewer_session(run_root: Path, attempt_id: str, package_binding: Mapp
         "canonical_branch_digest": package["candidate_digest"],
         "package_digest": package["package_digest"],
     }
-    from tools.pilot_state import publish_bound
+    from tools.run_receipts import publish_bound
 
     # the one way a fixed receipt is published and bound — an opening cut short is opened again, no event is written twice
     bound = publish_bound(Path(run_root), attempt_id, "reviewer-session-boundary", facts)
@@ -458,7 +459,7 @@ def open_reviewer_session(run_root: Path, attempt_id: str, package_binding: Mapp
 
 
 def _read_reviewer_boundary(run_root: Path, attempt_id: str, package: Mapping[str, Any], session: Mapping[str, Any]) -> dict[str, Any]:
-    from tools.pilot_state import read_attempt_receipt
+    from tools.run_receipts import read_attempt_receipt
 
     record = dict(read_attempt_receipt(Path(run_root), attempt_id, "reviewer-session-boundary", "ARTIFACT_PUBLISHED")["record"])
     expected = {
@@ -479,7 +480,8 @@ def _read_reviewer_boundary(run_root: Path, attempt_id: str, package: Mapping[st
 
 def configured_share(run_root: Path, attempt_id: str) -> int:
     """``.skillsrc`` ``limits.review_reject_share`` (percent, 0..50) of the limits the run froze at scan; 20 when none."""
-    from tools.pilot_state import derive_state, run_root_of
+    from tools.run_journal import derive_state
+    from tools.run_store import run_root_of  # the owner, taken where it is read
     from tools.step_limits import run_limits, whole_limit
 
     project, root = run_root_of(Path(run_root))
@@ -588,7 +590,7 @@ def acceptance_summary(run_root: Path, attempt_id: str, answer: Mapping[str, Any
     """What the report says of the review's outcome — the verdict as the reviewer gave it, the outcome the code drew from it and the numbers; a function of
     the recorded answer, the candidate and the canaries of the journal (nothing is stored).  ``texts``: the cases of the human the export keeps carry their title and
     what the reviewer said (for the analyst's file; the report never has them)."""
-    from tools.pilot_state import read_effective_canonical_if_present, terminal_reviewer_evidence
+    from tools.accepted_set import read_effective_canonical_if_present, terminal_reviewer_evidence
     from tools.review_canaries import verify
 
     report = ((answer or {}).get("artifacts") or {}).get("validation_report")
@@ -663,7 +665,8 @@ def rework_rounds(run_root: Path, attempt_id: str) -> int:
     what it decided stands in the journal (the receipt ``rework-round``), a later edit of the file changes nothing.  A complement has none: what the review rejects of
     the added cases is taken out."""
     from tools import model_records  # lazy: complement imports this module
-    from tools.pilot_state import derive_state, run_root_of
+    from tools.run_journal import derive_state
+    from tools.run_store import run_root_of  # the owner, taken where it is read
     from tools.step_limits import run_limits, whole_limit
 
     project, root = run_root_of(Path(run_root))
@@ -676,7 +679,8 @@ def rework_rounds(run_root: Path, attempt_id: str) -> int:
 def rework_basis(run_root: Path, attempt_id: str) -> dict[str, Any]:
     """What the rework of the attempt is made of, from the journal: r1, the recorded answer of the reviewer and its digest, the first outcome (``PARTIAL`` — nothing
     here depends on the live ``limits``) and the context receipts of the batches that hold the rejected cases.  ``REWORK_NOT_PENDING`` where the first review sent nothing back."""
-    from tools.pilot_state import derive_state, rework_round_if_present
+    from tools.model_records import rework_round_if_present
+    from tools.run_journal import derive_state  # the owner, taken where it is read
     from tools.review_canaries import recorded_answer, verify
 
     receipt = rework_round_if_present(Path(run_root), attempt_id)
@@ -745,7 +749,7 @@ REWORK_FIX = ("ответ — {schema_version: \"1.0.0\", status: \"COMPLETE\", 
 
 def rework_asked(run_root: Path, attempt_id: str) -> bool:
     """Whether the request of the rework is in the journal (the generator was asked: whatever became of the answer)."""
-    from tools.pilot_state import derive_state
+    from tools.run_journal import derive_state
 
     return any(event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_REQUESTED" and event.get("stage_instance_id") == REWORK_STAGE
                for event in derive_state(Path(run_root))["events"])
@@ -754,7 +758,7 @@ def rework_asked(run_root: Path, attempt_id: str) -> bool:
 def rework_state(run_root: Path, attempt_id: str) -> str | None:
     """What became of the rework of a run whose first review sent cases back: ``None`` (it did not), ``not_started`` (nobody asked the generator),
     ``unfinished`` (asked: answered or not, nobody reviewed it) or ``reviewed`` (the second round has its answer)."""
-    from tools.pilot_state import rework_round_if_present
+    from tools.model_records import rework_round_if_present
 
     if rework_round_if_present(Path(run_root), attempt_id) is None:
         return None
@@ -763,7 +767,7 @@ def rework_state(run_root: Path, attempt_id: str) -> str | None:
 
 def _rework_responses(run_root: Path, attempt_id: str) -> dict[str, str]:
     """The digests of the recorded answers of the rework (the generator's) and of its review, by stage."""
-    from tools.pilot_state import derive_state, whole_answers
+    from tools.run_journal import derive_state, whole_answers
 
     return {str(event["stage_instance_id"]): str(event["artifact_digest"]) for event in whole_answers(derive_state(Path(run_root))["events"], attempt_id)
             if event.get("stage_instance_id") in (REWORK_STAGE, REWORK_REVIEW_STAGE)}
@@ -772,7 +776,7 @@ def _rework_responses(run_root: Path, attempt_id: str) -> dict[str, str]:
 def rework_round_data(run_root: Path, attempt_id: str, *, need_answer: bool = False) -> dict[str, Any]:
     """``rework_basis`` with what the rework has made: the answer of the generator, r3 with all its cases and its digest, the review of it (``report2``) — from the
     journal.  ``need_answer``: ``REWORK_NOT_ANSWERED`` while the generator has not answered."""
-    from tools.pilot_state import read_model_stage_artifact
+    from tools.model_records import read_model_stage_artifact
 
     data, got = rework_basis(run_root, attempt_id), _rework_responses(run_root, attempt_id)
     data.update(answer=None, answer_digest=got.get(REWORK_STAGE), r3=None, r3_digest=None, report2=None, review_digest=got.get(REWORK_REVIEW_STAGE))
@@ -827,7 +831,8 @@ def check_rework_review(run_root: Path, attempt_id: str, value: Mapping[str, Any
 
 def rework_label(run_root: Path, attempt_id: str, stage: str) -> str | None:
     """The label of the session the request of ``stage`` names (the host's, or the code's where the host gave none), or None where there is no request."""
-    from tools.pilot_state import derive_state, read_model_request
+    from tools.model_records import read_model_request
+    from tools.run_journal import derive_state  # the owner, taken where it is read
 
     event = next((row for row in derive_state(Path(run_root))["events"] if row.get("attempt_id") == attempt_id and row["event_type"] == "MODEL_REQUESTED"
                   and row.get("stage_instance_id") == stage), None)
@@ -852,7 +857,9 @@ def complete_reviewer_session(run_root: Path, attempt_id: str, *, review: Mappin
     tc-reviewer:canonical answer and REVIEW_SESSION_COMPLETED. Nothing is written: `select` validates and publishes it.
     ``review`` is the answer of a dry run, not recorded yet — the session is built from it.
     """
-    from tools.pilot_state import derive_state, read_model_stage_artifact, read_reviewer_session_ledger, reviewer_lifecycle_projection
+    from tools.model_records import read_model_stage_artifact
+    from tools.review_ledger import read_reviewer_session_ledger, reviewer_lifecycle_projection  # the owner, taken where it is read
+    from tools.run_journal import derive_state  # the owner, taken where it is read
 
     if review is None:
         responses = [event for event in derive_state(Path(run_root))["events"]
@@ -893,7 +900,7 @@ def complete_reviewer_session(run_root: Path, attempt_id: str, *, review: Mappin
 
 
 def _waiting_reviewer_session(run_root: Path, attempt_id: str) -> dict[str, Any]:
-    from tools.pilot_state import read_reviewer_session_ledger, reviewer_lifecycle_projection
+    from tools.review_ledger import read_reviewer_session_ledger, reviewer_lifecycle_projection
 
     session = dict(_plain(read_reviewer_session_ledger(Path(run_root), attempt_id)))
     if not reviewer_lifecycle_projection(session)["waiting"]:
@@ -911,7 +918,8 @@ def provide_reviewer_evidence(run_root: Path, attempt_id: str, project_paths: Se
     with the cumulative package digest, and the WAITING ledger is published again.
     ``dry_run`` checks and writes nothing; the same files given before are no duplicate (a repeated ``submit``).
     """
-    from tools.pilot_state import derive_state, publish_context_selection
+    from tools.model_records import publish_context_selection
+    from tools.run_journal import derive_state  # the owner, taken where it is read
     from tools.project_inventory import ContextSelectionError, read_inventory_receipt, select_context_batches
 
     session = _waiting_reviewer_session(run_root, attempt_id)
@@ -1000,7 +1008,7 @@ _ABORT_REASONS = ("REVIEW_CONTEXT_LIMIT", "REVIEW_UNUSABLE")
 @_closure_cached
 def abort_reviewer_session(run_root: Path, attempt_id: str, reason_code: str) -> dict[str, Any]:
     """The aborted reviewer session for `select` (no verdict). Nothing is written: `select` validates and publishes it."""
-    from tools.pilot_state import read_reviewer_session_ledger, reviewer_lifecycle_projection
+    from tools.review_ledger import read_reviewer_session_ledger, reviewer_lifecycle_projection
 
     if reason_code not in _ABORT_REASONS:
         raise ValueError(f"REVIEWER_ABORT_REASON_INVALID: one of {list(_ABORT_REASONS)}")
@@ -1017,7 +1025,7 @@ def abort_reviewer_session(run_root: Path, attempt_id: str, reason_code: str) ->
 
 
 def _publish_reviewer_ledger(run_root: Path, attempt_id: str, session: Mapping[str, Any]) -> str:
-    from tools.pilot_state import publish_reviewer_session_ledger
+    from tools.review_ledger import publish_reviewer_session_ledger
 
     receipt = publish_reviewer_session_ledger(Path(run_root), attempt_id, session)
     if receipt.get("record") != dict(session) or receipt.get("digest") != session.get("digest"):
@@ -1036,7 +1044,7 @@ def validate_reviewer_session(session: Mapping[str, Any], package_binding: Mappi
         raise ValueError("REVIEWER_PROTOCOL: package binding is invalid")
     _read_reviewer_boundary(Path(run_root), attempt_id, package, value)
     events = value["events"]
-    from tools.pilot_state import reviewer_lifecycle_projection
+    from tools.review_ledger import reviewer_lifecycle_projection
 
     try:
         lifecycle = reviewer_lifecycle_projection(value)
@@ -1047,7 +1055,7 @@ def validate_reviewer_session(session: Mapping[str, Any], package_binding: Mappi
         raise ValueError("REVIEWER_PROTOCOL: evidence receipts are duplicated")
     for item in evidence:
         try:
-            from tools.pilot_state import read_context_selection
+            from tools.model_records import read_context_selection
             readback = read_context_selection(Path(run_root), attempt_id, str(item.get("digest", "")))
         except ContextDrifted:
             raise
@@ -1120,7 +1128,7 @@ def validate_reviewer_session(session: Mapping[str, Any], package_binding: Mappi
         raise ValueError("REVIEWER_PROTOCOL: verdict is not bound to the outcome of the report")
     ledger_digest = str(value["digest"]) if dry_run else _publish_reviewer_ledger(Path(run_root), attempt_id, value)
     verdict_count = lifecycle["authoritative_verdict_count"]
-    from tools.pilot_state import self_review_accepted
+    from tools.review_ledger import self_review_accepted
 
     # an unisolated review is eligible only in a run started with `scan --accept-self-review`.
     admitted = verified or self_review_accepted(Path(run_root))
@@ -1140,7 +1148,7 @@ def publish_unreviewed_candidate(
     value = _plain(candidate); require_valid_canonical_document(value)
     if candidate_rows(value):
         raise ValueError("CANDIDATE_REVISION: a candidate is revision 1 without a parent")
-    from tools.pilot_state import append_event, derive_state
+    from tools.run_journal import append_event, derive_state
 
     # the same candidate again (after a lost stdout) gives the same receipt and writes no event; another one is refused as before
     digest = document_sha256(value)
@@ -1181,7 +1189,7 @@ def write_status_files(run_root: Path, document: Mapping[str, Any], output_dir: 
 def close_without_verdict(run_root: Path, attempt_id: str) -> list[str]:
     """A run closed before the reviewer's verdict (``submit --abort``, an answer that could not be used): the status file UNREVIEWED
     in ``<run>/published``, unless the review ended in an effective document or a REJECTED set.  Called by ``finish``."""
-    from tools.pilot_state import read_effective_canonical_if_present, terminal_reviewer_evidence
+    from tools.accepted_set import read_effective_canonical_if_present, terminal_reviewer_evidence
 
     published = published_dir(run_root)
     try:
@@ -1315,7 +1323,9 @@ def _run_imported(run_root: Path, attempt_id: str) -> Mapping[str, Any] | None:
     """The skeleton of the attempt if it is an import of cases (its published cases are the human part); None when the run is no import.
     An import whose receipt is lost or spoiled is refused (``ModelInputsMismatch``), never taken for a run without human fields."""
     from tools.cases_import import cases_path
-    from tools.pilot_state import _imported_cases, _run_root, derive_state
+    from tools.model_records import imported_cases as _imported_cases
+    from tools.run_journal import derive_state  # the owner, taken where it is read
+    from tools.run_store import run_root_of as _run_root  # the owner, taken where it is read
 
     try:
         project, root = _run_root(Path(run_root))
@@ -1351,7 +1361,7 @@ def _receipt_json(receipt: Receipt | None) -> dict[str, Any] | None:
 
 def publish_command(candidate: Mapping[str, Any], output_dir: Path, csv_profile: str, *, run_root: Path, attempt_id: str) -> dict[str, Any]:
     """The candidate r1 as UNREVIEWED; the printed fields."""
-    from tools.pilot_state import derive_state
+    from tools.run_journal import derive_state
 
     again = any(event["event_type"] == "CANDIDATE_PUBLISHED" and event.get("attempt_id") == attempt_id
                 and event.get("stage_instance_id") == "assembly" for event in derive_state(run_root)["events"])
@@ -1369,7 +1379,8 @@ def review_package(run_root: Path, attempt_id: str, inputs: Mapping[str, Any]) -
 
 def journal_review_artifact(run_root: Path, attempt_id: str, session: Mapping[str, Any]) -> Mapping[str, Any] | None:
     """The tc-reviewer answer of a completed session, from the journal; None for an aborted or waiting one."""
-    from tools.pilot_state import derive_state, read_model_stage_artifact
+    from tools.model_records import read_model_stage_artifact
+    from tools.run_journal import derive_state  # the owner, taken where it is read
 
     if _plain(session).get("status") != "COMPLETED":
         return None
@@ -1381,7 +1392,7 @@ def journal_review_artifact(run_root: Path, attempt_id: str, session: Mapping[st
 
 def journal_evidence_receipts(run_root: Path, attempt_id: str, session: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     """The C-lite evidence receipts the session's ledger records as provided, in order."""
-    from tools.pilot_state import read_context_selection
+    from tools.model_records import read_context_selection
 
     return [read_context_selection(Path(run_root), attempt_id, str(event["provided_digest"]))
             for event in _plain(session).get("events", []) if event.get("event_type") == "EVIDENCE_PROVIDED"]
@@ -1429,7 +1440,10 @@ def review_inputs(run_root: Path, attempt_id: str, *, output_dir: Path | None = 
     inventory — the attempt baseline's; context receipts — the package's when a session is open, else every receipt the
     attempt published; marker — the context-marker:baseline answer.  A value the journal cannot give is REVIEW_INPUTS_UNAVAILABLE."""
     from tools.batch_assembly import BatchAssemblyError
-    from tools.pilot_state import derive_state, frozen_baseline, read_context_selection, read_model_stage_artifact, read_reviewer_session_ledger, _run_root
+    from tools.model_records import read_context_selection, read_model_stage_artifact
+    from tools.review_ledger import read_reviewer_session_ledger  # the owner, taken where it is read
+    from tools.run_journal import derive_state, frozen_baseline  # the owner, taken where it is read
+    from tools.run_store import run_root_of as _run_root  # the owner, taken where it is read
     from tools.project_inventory import read_inventory_receipt
     root = Path(run_root)
     project, resolved = _run_root(root)
@@ -1486,7 +1500,9 @@ def journal_assembly(run_root: Path, attempt_id: str) -> tuple[dict[str, Any], d
     and the tc-generator answers of the journal in plan order: the bytes the last ``submit`` of the generator checked (only reads)."""
     from tools import carry_records
     from tools.batch_assembly import assemble_candidate
-    from tools.pilot_state import _run_root, derive_state, generator_input as _generator_input, read_model_stage_artifact
+    from tools.model_records import generator_input as _generator_input, read_model_stage_artifact
+    from tools.run_journal import derive_state  # the owner, taken where it is read
+    from tools.run_store import run_root_of as _run_root  # the owner, taken where it is read
 
     project, root = _run_root(Path(run_root))
     state = derive_state(root)

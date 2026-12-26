@@ -806,21 +806,21 @@ def publish_blocks(root: Path, state: Mapping[str, Any] | None = None) -> dict[s
     """Write the receipt ``requirement-blocks`` of a run whose plan stands, once; the repeat of a call cut after the plan writes it.  *state*: the journal
     the caller has derived, with nothing written since.  ``{}`` — written, there already or none is due (the attempt is closed or left);
     ``{BLOCKS_ERROR: why}`` — the run goes on without it: it is no source of a carry then.  Never raises: the plan it describes already stands."""
-    from tools import pilot_state
+    from tools import run_journal, run_receipts
     from tools.run_store import project_of
 
     try:
         root = Path(root).resolve()
-        state = state if state is not None else pilot_state.derive_state(root)
+        state = state if state is not None else run_journal.derive_state(root)
         attempt = state["attempts"][-1]
         attempt_id = str(attempt["attempt_id"])
-        if attempt["state"] == "TERMINAL" or pilot_state.is_left(state["events"], attempt_id) or pilot_state.publication_in(state, attempt_id, BLOCKS_KIND) is not None:
+        if attempt["state"] == "TERMINAL" or run_journal.is_left(state["events"], attempt_id) or run_receipts.publication_in(state, attempt_id, BLOCKS_KIND) is not None:
             return {}
-        pilot_state.generator_input(project_of(root), root, state, attempt_id, "plan")  # no plan, no receipt
+        model_records.generator_input(project_of(root), root, state, attempt_id, "plan")  # no plan, no receipt
         blocks = run_blocks(root, attempt_id, state)
         if blocks is None:
             return {BLOCKS_ERROR: "документ прогона изменён или пропал после начала прогона"}
-        pilot_state.publish_bound(root, attempt_id, BLOCKS_KIND, {"blocks": {"marker_digest": _marker_answers(state, attempt_id)[-1], **blocks}})
+        run_receipts.publish_bound(root, attempt_id, BLOCKS_KIND, {"blocks": {"marker_digest": _marker_answers(state, attempt_id)[-1], **blocks}})
     except Exception as error:  # noqa: BLE001 — soft: whatever keeps the receipt from being written, a defect of ours too, is said in the answer and fails no command
         return {BLOCKS_ERROR: f"{type(error).__name__}: {error}"[:300]}
     return {}
@@ -848,7 +848,7 @@ RECEIPT_CHECKS = {BLOCKS_KIND: _check_requirement_blocks, CARRIED_KIND: _check_c
 def _named_documents(project: Path, root: Path) -> tuple[set[str], set[str]]:
     """``(the whole files, the files named by a section)`` its scan took by ``--docs``, as project paths."""
     from tools.doc_sections import resolve_spec
-    from tools.pilot_state import read_run
+    from tools.run_store import read_run
 
     base, whole, named = Path(project).resolve(), set(), set()
     for raw in (read_run(root)["manifest"].get("scan_request") or {}).get("docs") or []:
@@ -885,7 +885,7 @@ def _frozen_files(project: Path, root: Path, state: Mapping[str, Any], attempt: 
     receipt says of it — read with these bytes, or skipped and why."""
     from tools.model_records import read_context_selection  # at the call: a test puts its own in the owner
     from tools.model_inputs import comparable_inventory
-    from tools.pilot_state import frozen_baseline, frozen_inventory
+    from tools.run_journal import frozen_baseline, frozen_inventory
 
     inventory = comparable_inventory(project, frozen_inventory(project, root, str(frozen_baseline(root, attempt)["inventory_digest"])))
     found: dict[str, list[Any]] = {}
@@ -977,7 +977,7 @@ def code_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt: M
 # ---- the source of a carry and what is taken from it --------------------------------------------------------------------------------------
 
 def _csv_given(root: Path) -> bool:
-    from tools.pilot_state import read_run
+    from tools.run_store import read_run
 
     return bool((read_run(root)["manifest"].get("scan_request") or {}).get("cases"))
 
@@ -1016,17 +1016,17 @@ def cheap_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt: 
     the one list ``scan`` and ``next`` both read.  ``(why not, the receipt of the blocks of the source as read)``; the second only with *documents*: what the
     scan has not got yet — the marking of this run — is the documents' part, and the choice of the groups follows it.  A source of a refusal that
     decides it for any marking (the documents of the two differ outside the blocks) is a ``DOCS_*`` reason."""
-    from tools import model_inputs, pilot_state  # the journal takes this module: up the layers only inside a function
+    from tools import model_inputs, run_receipts  # the journal takes this module: up the layers only inside a function
 
     run_id, satt = str(source["run_id"]), str(source["attempt"]["attempt_id"])
     refused = model_inputs.source_refusal(source, str(attempt.get("module")), "plan")
     refused = refused or (reason_for("SOURCE_CSV") if _csv_given(source["root"]) else None)
     refused = refused or model_inputs.other_pack(source, "plan", pack)
-    if refused is None and pilot_state.publication_in(source["state"], satt, BLOCKS_KIND) is None:
+    if refused is None and run_receipts.publication_in(source["state"], satt, BLOCKS_KIND) is None:
         refused = reason_for("NO_BLOCKS")
     held = None
     if refused is None and documents:
-        held = model_inputs.strict_read(run_id, BLOCKS_KIND, lambda: pilot_state.read_attempt_receipt(source["root"], satt, BLOCKS_KIND, "ARTIFACT_PUBLISHED"))
+        held = model_inputs.strict_read(run_id, BLOCKS_KIND, lambda: run_receipts.read_attempt_receipt(source["root"], satt, BLOCKS_KIND, "ARTIFACT_PUBLISHED"))
         if (mine := own.blocks()) is not None and (outside := _outside_differs(held["record"]["blocks"], mine)):
             if outside.code == "ANSWERS_CHANGED":
                 outside = _outside_differs(held["record"]["blocks"], mine, _case_count(source["root"], satt))
@@ -1052,14 +1052,14 @@ def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Ma
     ``{source, effective, blocks, blocks_digest, answers}`` (the fragments its batches recorded), or
     ``{reason, code}`` — why nothing is carried from it.  A file of the source that does not read as its journal binds it is REUSE_SOURCE_INVALID, and a run
     that is no run to read MODEL_REUSE_REFUSED, as for a reuse.  *wait*: for the lock of that run (``run_lock.for_one_read``)."""
-    from tools import model_inputs, pilot_state
+    from tools import accepted_set, model_inputs
     from tools.orchestrate_test_case_revision import journal_assembly
 
     if run_id == root.name:
         raise model_inputs.ModelReuseRefused("MODEL_REUSE_REFUSED: тот же прогон — переиспользуется только прошлый прогон")
     if (never := cases_never_carried(root)) is not None:
         return _said(run_id, never)
-    with pilot_state.as_recorded(Path(project) / ".pilot-runs" / run_id):  # its documents may have changed: the files of the code are compared apart (``code_differences``)
+    with model_records.as_recorded(Path(project) / ".pilot-runs" / run_id):  # its documents may have changed: the files of the code are compared apart (``code_differences``)
         source = model_inputs.run_source(project, run_id, whole=False, wait=wait)
         pack = _own_pack(root, state, attempt) or model_inputs.skill_pack_digest()
         refused, held = cheap_refusal(project, root, state, attempt, source, own, pack)
@@ -1072,7 +1072,7 @@ def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Ma
         if refused is not None:
             return _said(run_id, refused)  # the fingerprints are for the log (``details``), not for the human
         satt = str(source["attempt"]["attempt_id"])
-        effective = model_inputs.strict_read(run_id, "effective-canonical", lambda: pilot_state.read_effective_canonical(source["root"], satt))
+        effective = model_inputs.strict_read(run_id, "effective-canonical", lambda: accepted_set.read_effective_canonical(source["root"], satt))
         answers = model_inputs.strict_read(run_id, "tc-generator answers", lambda: journal_assembly(source["root"], satt)[2])
         return {"source": source, "effective": effective, "blocks": held["record"]["blocks"], "blocks_digest": held["digest"], "answers": answers}
 
@@ -1119,13 +1119,13 @@ def plan_source(run_root: Path, only: str | None = None, runs: Sequence[Path] | 
     is none — *reason* is that of the newest earlier run that reads and whose cases the choice refuses, else of the newest that says one; ``(None, None)``: no earlier run, or nothing to say.  Only reads; a run that is
     busy, does not read or carries nothing is passed over, and whatever fails here leaves the ordinary plan.  *only*: that one earlier run; *runs*: the earlier
     runs a caller has searched (:func:`earlier_runs`) already."""
-    from tools import model_inputs, pilot_state
+    from tools import model_inputs, run_journal
     from tools.batch_assembly import in_scope_requirements
     from tools.run_store import project_of
 
     root, said, decided = Path(run_root).resolve(), None, None
-    with contextlib.suppress(*_UNREADABLE), pilot_state.closure_cache():
-        project, state = project_of(root), pilot_state.derive_state(root)
+    with contextlib.suppress(*_UNREADABLE), run_journal.closure_cache():
+        project, state = project_of(root), run_journal.derive_state(root)
         attempt = state["attempts"][-1]
         found = earlier_runs(project, root, only) if runs is None else [path for path in runs if only in (None, path.name)]
         if not found or _of_defect(root):
@@ -1148,13 +1148,13 @@ def plan_source(run_root: Path, only: str | None = None, runs: Sequence[Path] | 
 def _taken_from(run_root: Path) -> tuple[str, bool, str | None]:
     """The attempt of the run and where it took its stages from, by its own journal: whether a model stage was asked, the run of the newest such request, None for
     an ordinary one.  A request of the code (an import, a carried batch) is no stage taken or done anew."""
-    from tools import pilot_state
+    from tools import run_journal
 
-    state = pilot_state.derive_state(run_root)
+    state = run_journal.derive_state(run_root)
     attempt_id = str(state["attempts"][-1]["attempt_id"])
     asked = [row for row in state["events"] if row.get("attempt_id") == attempt_id and row["event_type"] == "MODEL_REQUESTED"]
     for row in reversed(asked):
-        request = pilot_state.read_model_request(run_root, attempt_id, str(row["stage_instance_id"]), str(row["artifact_digest"]))
+        request = model_records.read_model_request(run_root, attempt_id, str(row["stage_instance_id"]), str(row["artifact_digest"]))
         if not str(request.get("model_id") or "").startswith("controller:"):
             reuse = request.get("reuse")
             return attempt_id, True, str(reuse["run_id"]) if isinstance(reuse, Mapping) else None
@@ -1169,7 +1169,7 @@ def reuse_advice(run_root: Path, verb: str, stage: str, offer: Mapping[str, Any]
     plan, where it offers none, the run the plan carries cases from (:func:`plan_source`).  Only the scan searches the earlier runs (its suggestion is
     *offer*); after it the source is the run the journal of this run took its last model stage from, asked again for that run alone, and a stage done
     anew takes no flag on.  *searched*: what a command that asks for several stages of one run keeps between them — the search is made once.  Before any model stage was asked the search is the scan's again.  No source, no flag.  The earlier runs are searched once, for both."""
-    from tools import pilot_state
+    from tools import model_inputs
     from tools.command_text import command_token
     from tools.run_store import project_of  # as ``plan_source`` takes it
 
@@ -1177,7 +1177,7 @@ def reuse_advice(run_root: Path, verb: str, stage: str, offer: Mapping[str, Any]
     runs: list[Path] | None = None
     if model_records.of_run(run_root):  # its source is the manifest's and the code takes it itself: no flag to add
         return "", None, None
-    if verb == "prepare" and pilot_state.reuse_family(stage) is not None:
+    if verb == "prepare" and model_inputs.reuse_family(stage) is not None:
         with contextlib.suppress(IndexError, KeyError, OSError, TypeError, ValueError):
             searched = {} if searched is None else searched
             if "suggestion" not in searched:  # kept only when the whole search went through: a run that failed to read is asked again
@@ -1488,11 +1488,11 @@ def proved_carry(project: Path, root: Path, state: Mapping[str, Any], attempt: M
     """The carry of this run proved against its source read anew: ``{carried, found, rows}``; None where its published plan carries nothing.  The whole
     receipt is built again from the source and compared: a changed field of it, a changed case of the source or a source that is none any more is
     MODEL_REUSE_MISMATCH."""
-    from tools import pilot_state, run_lock
+    from tools import run_lock, run_receipts
     from tools.fixes import CLOSE_RUN_FIX
 
     attempt_id = str(attempt["attempt_id"])
-    if pilot_state.publication_in(state, attempt_id, CARRIED_KIND) is None:
+    if run_receipts.publication_in(state, attempt_id, CARRIED_KIND) is None:
         return None
     try:
         plan = model_records.generator_input(project, root, state, attempt_id, "plan")
@@ -1862,15 +1862,15 @@ def pasted_groups(parts: Sequence[Mapping[str, Any]]) -> list[str]:
 
 def _cut_of(root: Path, attempt_id: str, batch_id: str) -> tuple[dict[str, Any], Mapping[str, Any], Mapping[str, Any]]:
     """``(cut, the row of the source batch, the carry proved)`` of the carried batch *batch_id* of this run, cut anew from the source proved whole (:func:`proved_carry`)."""
-    from tools import pilot_state
+    from tools import run_journal
     from tools.run_store import project_of
 
-    project, state = project_of(root), pilot_state.derive_state(root)
+    project, state = project_of(root), run_journal.derive_state(root)
     proved = proved_carry(project, root, state, next(row for row in state["attempts"] if row["attempt_id"] == attempt_id))
     plan = model_records.generator_input(project, root, state, attempt_id, "plan")
     batch = next(row for row in plan["batches"] if row["batch_id"] == batch_id)
     row = next(row for row in proved["rows"] if row["batch"]["namespace"] == batch["namespace"])
-    receipt = pilot_state.read_context_selection(root, attempt_id, str(batch["context_receipt_digest"]))
+    receipt = model_records.read_context_selection(root, attempt_id, str(batch["context_receipt_digest"]))
     return _cut(proved["found"], plan, proved["rows"], row, batch, receipt), row, proved
 
 
@@ -2022,7 +2022,7 @@ def new_only_csv(document: Mapping[str, Any], ids: Sequence[str], profile: str, 
 
 def _receipt_on_disk(root: Path, attempt_id: str) -> bool:
     """Whether the file of the receipt ``carried-cases`` of the attempt is on the disk."""
-    from tools.pilot_state import receipt_target  # the one name of the place of a receipt: the facade holds it
+    from tools.run_receipts import receipt_target  # the owner, taken where it is read
 
     try:
         return receipt_target(Path(root), attempt_id, CARRIED_KIND).is_file()
@@ -2166,7 +2166,8 @@ def new_only_file_changed(root: Path, attempt_id: str, path: Path, state: Mappin
 def paraphrase_counts(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str, int] | None:
     """Of the requirements of the marking of this run, how many stand word for word on a line of their document (``verbatim``) and how many there are (``total``), from its receipt
     ``requirement-blocks``: what the next repeat can carry is that.  The journal is the one the report holds (*state*).  None where the run has no such receipt or it does not read."""
-    from tools.pilot_state import read_attempt_receipt_with_state, run_root_of  # the reader of a receipt by a state in hand: the facade holds it
+    from tools.run_receipts import read_attempt_receipt_with_state  # the owner, taken where it is read
+    from tools.run_store import run_root_of  # the owner, taken where it is read
 
     try:
         project, run = run_root_of(root)
@@ -2565,16 +2566,16 @@ def plan_from(run_root: Path, attempt_id: str, run_id: str) -> dict[str, Any]:
     """``prepare --stage plan --reuse-from <run_id>``: the plan of the source repeated exactly (``reuse_plan``: the same inputs); else the plan that
     carries the cases of the unchanged requirements — ``answered``, ``carry: {carried: true}``; where nothing is carried, ``{carry: {carried: false,
     reason}}`` alone, nothing written: the ordinary plan is asked."""
-    from tools import model_inputs, pilot_state
+    from tools import model_inputs, run_journal, run_receipts
     from tools.batch_assembly import in_scope_requirements
     from tools.run_store import project_of
 
     try:
-        return pilot_state.reuse_plan(run_root, attempt_id, run_id)
+        return model_inputs.reuse_plan(run_root, attempt_id, run_id)
     except model_inputs.ModelReuseRefused:  # other inputs, or a source that carried: what carries is decided anew, on conditions of its own
         pass
     root = Path(run_root).resolve()
-    project, state = project_of(root), pilot_state.derive_state(root)
+    project, state = project_of(root), run_journal.derive_state(root)
     attempt = next(row for row in state["attempts"] if row["attempt_id"] == attempt_id)
     inputs = model_inputs.plan_inputs(root, attempt_id, state)
     found = carry_from(project, root, state, attempt, run_id, in_scope_requirements(inputs["requirements"], {"out_of_scope": inputs["out_of_scope"]}))
@@ -2585,7 +2586,7 @@ def plan_from(run_root: Path, attempt_id: str, run_id: str) -> dict[str, Any]:
         project, source["root"], source["state"], str(source["attempt"]["attempt_id"]), "header"))
 
     def record(plan: Mapping[str, Any]) -> None:
-        pilot_state.publish_bound(root, attempt_id, CARRIED_KIND, {"carried": carried_value(found, plan, rows)})
+        run_receipts.publish_bound(root, attempt_id, CARRIED_KIND, {"carried": carried_value(found, plan, rows)})
 
     shown = model_inputs.publish_plan(root, attempt_id, {"subject": header["metadata"]["subject"]["name"]}, carried=Carrying(_plan_builder(found, rows), record),
                                       header_date=None if found["choice"]["affected"] else header["metadata"]["date"])  # nothing written anew: the document of the source, its date too

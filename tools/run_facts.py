@@ -29,7 +29,7 @@ from tools.zephyr_template import NO_FIELDS, THREE_STEPS, files_to_load, not_bui
 
 def _exclusion_summary(run_root: Path, attempt: Mapping[str, Any]) -> dict[str, Any] | None:
     """What the scan left out, for a person; derived from the attempt's frozen inventory, never stored."""
-    from tools.pilot_state import frozen_baseline
+    from tools.run_journal import frozen_baseline
     from tools.project_inventory import read_inventory_receipt
     from tools.scan_rules import exclusion_summary
 
@@ -63,10 +63,10 @@ def step_line_of(root: Path, profile: object, state: object, stage: object, jour
 
 def _batches_all_answered(root: Path, attempt_id: str, responses: Sequence[Mapping[str, Any]]) -> bool:
     """Whether every batch of the published plan has its answer in the journal (only reads; an unreadable plan is «not yet»)."""
-    from tools import pilot_state as pilot
+    from tools import run_receipts
 
     try:
-        batches = pilot.read_attempt_receipt(root, attempt_id, "batch-plan", "ARTIFACT_PUBLISHED")["record"]["plan"]["batches"]
+        batches = run_receipts.read_attempt_receipt(root, attempt_id, "batch-plan", "ARTIFACT_PUBLISHED")["record"]["plan"]["batches"]
         return bool(batches) and {f"tc-generator:{row['batch_id']}" for row in batches} <= {row.get("stage_instance_id") for row in responses}
     except (OSError, KeyError, TypeError, ValueError):
         return False
@@ -74,10 +74,10 @@ def _batches_all_answered(root: Path, attempt_id: str, responses: Sequence[Mappi
 
 def _quarantine_summary(run_root: Path, attempt_id: str) -> dict[str, Any]:
     """What the FAIL closure did to the generated tests, read from the attempt's disposition receipt."""
-    from tools import pilot_state as pilot
+    from tools import run_receipts
 
     try:
-        rows = pilot.read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]["files"]
+        rows = run_receipts.read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]["files"]
     except (KeyError, OSError, TypeError, ValueError):
         return {}
     quarantine = [
@@ -103,11 +103,11 @@ def _style_notes(project: Path, run_root: Path, attempt_id: str) -> dict[str, st
     if not execution_gate.mode_b_available():
         return {}  # a delivery of cases has no build and no style checks to report
     adapters = execution_gate.load_mode_b("execution_adapters")
-    from tools import pilot_state as pilot
+    from tools import run_journal, run_receipts
     from tools.project_inventory import read_execution_baseline
 
     try:
-        attempt = next(row for row in pilot.derive_state(run_root)["attempts"] if row.get("attempt_id") == attempt_id)
+        attempt = next(row for row in run_journal.derive_state(run_root)["attempts"] if row.get("attempt_id") == attempt_id)
         baseline = read_execution_baseline(Path(project), Path(run_root), Path(run_root) / "baselines" / (str(attempt["baseline_digest"]).removeprefix("sha256:") + ".json"))
         project_root = Path(project).resolve()
         module_root = project_root if attempt["module"] == "." else project_root.joinpath(*str(attempt["module"]).split("/"))
@@ -115,7 +115,7 @@ def _style_notes(project: Path, run_root: Path, attempt_id: str) -> dict[str, st
         runtime = str(baseline[{adapters.PYTEST: "interpreter_path", adapters.SYSTEM_MAVEN: "executable_path"}.get(adapter_id, "wrapper_path")])
         executable = runtime if adapter_id == adapters.SYSTEM_MAVEN else str(module_root / runtime)
         try:
-            rows = pilot.read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]["files"]
+            rows = run_receipts.read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]["files"]
         except (KeyError, OSError, TypeError, ValueError):
             rows = []
         kept = tuple(str(row["path"]) for row in rows if row.get("disposition") in _KEPT_DISPOSITIONS)
@@ -126,9 +126,9 @@ def _style_notes(project: Path, run_root: Path, attempt_id: str) -> dict[str, st
 
 def execution_payload(run_root: Path, attempt_id: str) -> Any:
     """The payload of the execution receipt of an attempt (a receipt that is not there raises, as ``read_attempt_receipt`` does): the one reading of it for the hints."""
-    from tools import pilot_state as pilot
+    from tools import run_receipts
 
-    return pilot.read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
+    return run_receipts.read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
 
 
 def _report_mismatch(run_root: Path, attempt_id: str) -> dict[str, str]:
@@ -171,7 +171,7 @@ def _run_numbers(run_root: Path, attempt_id: str) -> dict[str, str]:
     human to hold against the output of their own build — a report rewritten in the project is accepted, that output is out of its reach."""
     if not execution_gate.mode_b_available():
         return {}
-    from tools import pilot_state as pilot
+    from tools import run_journal
 
     method_name = execution_gate.from_mode_b("quarantine", "method_name")[0]
     try:
@@ -179,7 +179,7 @@ def _run_numbers(run_root: Path, attempt_id: str) -> dict[str, str]:
         if payload["verdict"] not in ("PASS", "FAIL") or payload["execution_source"]["statement"] != "reports":
             return {}
         stats = payload["stats"]
-        automation = automation_artifact(Path(run_root), pilot.derive_state(run_root)["events"])
+        automation = automation_artifact(Path(run_root), run_journal.derive_state(run_root)["events"])
         names = {(row["file_id"], row["symbol_id"]): method_name(row["locator"]) for row in automation["artifacts"]["generated_symbols"]}
         failed = [names[row["file_id"], row["symbol_id"]] for row in payload["execution_evidence"] if row["status"] in ("FAILED", "ERROR")]
         more = f" и ещё {len(failed) - _FAILED_NAMED}" if len(failed) > _FAILED_NAMED else ""
@@ -288,7 +288,7 @@ def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mappi
     from tools.carry import earlier_run_said, earlier_said, ended_on, whole_set_source  # the carry is above this module: up the layers only inside a function
     from tools.canonical_document import awaiting_said  # the words of a requirement without a case: the canon's
     from tools.openspec_scope import summary_tail
-    from tools.pilot_state import openspec_code_lines
+    from tools.model_steps import openspec_code_lines
 
     acceptance, document, csv = found
     try:
@@ -326,7 +326,7 @@ def _journal(root: Path) -> Mapping[str, Any]:
 def _accepted(root: Path, attempt_id: str) -> tuple[Mapping[str, Any], Mapping[str, Any], Path | None] | None:
     """The outcome of the review of the run, its document and the CSV of the set (the path it has, whether it lies there or not); ``None`` before a verdict or where the journal does not read."""
     from tools.orchestrate_test_case_revision import acceptance_summary  # the module of the journal of the cases: read where the outcome is asked
-    from tools.pilot_state import read_effective_canonical_if_present  # the journal, taken where it is read
+    from tools.accepted_set import read_effective_canonical_if_present  # the journal, taken where it is read
     from tools.review_canaries import recorded_answer  # the answer of the review, the same
 
     try:
@@ -361,13 +361,13 @@ def _new_only(project: Path, root: Path, attempt_id: str, document: Mapping[str,
 
 
 def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: str = "ok", **extra: Any) -> dict[str, Any]:
-    from tools import pilot_state as pilot
+    from tools import accepted_set, effective_canonical, model_records, review_ledger, run_closure, run_journal, run_receipts, run_store
     from tools.project_inventory import read_execution_baseline
     from tools.revision_selection import REWORK_REVIEW_STAGE, REWORK_STAGE
 
     root = Path(run_root).resolve()
-    run = pilot.read_run(root)
-    state = pilot.derive_state(root)
+    run = run_store.read_run(root)
+    state = run_journal.derive_state(root)
     attempt = state["attempts"][-1] if state["attempts"] else None
     result = {
         "status": status,
@@ -384,7 +384,7 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
         "evidence_path": str(root / "run-manifest.json"),
         "policy_profile": run["manifest"]["policy_profile"],
         **{key: run["manifest"][key] for key in ("requested_policy_profile", "execution_skipped") if key in run["manifest"]},
-        **({"self_review_accepted": True} if pilot.self_review_accepted(root) else {}),  # at scan or at the step of the review
+        **({"self_review_accepted": True} if review_ledger.self_review_accepted(root) else {}),  # at scan or at the step of the review
         **({"disposition_policy": "cleanup"} if run["authorization"].get("disposition_policy") == "cleanup" else {}),
         **(_quarantine_summary(root, attempt["attempt_id"]) if attempt else {}),
         "warnings": [], "warning_evidence_path": None, "evidence_errors": [],
@@ -415,7 +415,7 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
 
     # Requirement gaps survive later empty warning arrays. Current-source drift must
     # not erase an independently valid historical terminal result.
-    responses = pilot.whole_answers(events, attempt_id)  # a response whose candidate a cut left unwritten confirms nothing: its request waits
+    responses = run_journal.whole_answers(events, attempt_id)  # a response whose candidate a cut left unwritten confirms nothing: its request waits
     # a change only: until the parts are merged into the baseline, the warnings of the requirements the code wrote (the lines of the scope,
     # «Не применено» among them) — the merge takes them in (context_marker_merge), so they are shown once and to the end of the run
     marker = next((row for row in responses if row.get("stage_instance_id") == "context-marker:baseline"), None) or next(
@@ -424,7 +424,7 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
     if marker:
         marker_path = f"model-stage-artifacts/{attempt_id}/{marker['artifact_digest'][7:]}.json"
         try:
-            publication = pilot.read_model_stage_artifact(root, attempt_id, marker["stage_instance_id"], marker["artifact_digest"])
+            publication = model_records.read_model_stage_artifact(root, attempt_id, marker["stage_instance_id"], marker["artifact_digest"])
             model_outputs[marker["artifact_digest"]] = publication
             result["warnings"] = list(publication["artifact"]["warnings"])
             result["warning_evidence_path"] = str(root / publication["path"])
@@ -434,7 +434,7 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
         result.update(OUTCOME, last_confirmed_stage="checked", next_step=None, evidence_path=str(root / RESULT_FILE), stop_reason=OUTCOME["reason_code"])
         return result
     if attempt["state"] == "TERMINAL":
-        terminal = pilot.read_terminal_result(root, attempt_id)
+        terminal = run_closure.read_terminal_result(root, attempt_id)
         result.update(last_confirmed_stage="terminal", next_step=None,
                       evidence_path=str(root / "closure" / attempt_id / "terminal.json"),
                       stop_reason=terminal.get("reason_code"))
@@ -454,7 +454,7 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
         context = contexts[-1]
         path = f"context-selections/{attempt_id}/{context['artifact_digest'][7:]}.json"
         try:
-            pilot.read_context_selection(root, attempt_id, context["artifact_digest"])
+            model_records.read_context_selection(root, attempt_id, context["artifact_digest"])
             record(context["artifact_digest"], "authorized-context", CHECK if shape in ("cases", "change") else MARKER, path)
         except (OSError, KeyError, TypeError, ValueError):
             unreadable(path)
@@ -464,7 +464,7 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
         path = f"model-stage-artifacts/{attempt_id}/{digest[7:]}.json"
         repair_facts: dict[str, Any] = {}  # the one word of an answer of the repair that changes no file
         try:
-            publication = model_outputs.get(digest) or pilot.read_model_stage_artifact(root, attempt_id, stage_id, digest)
+            publication = model_outputs.get(digest) or model_records.read_model_stage_artifact(root, attempt_id, stage_id, digest)
             next_artifact = {
                 "context-marker": GENERATOR, "tc-generator": GENERATOR, "tc-reviewer": REVIEW_ANSWER, "tc-to-autotest": AUTOMATION_REVIEW,
                 "autotest-reviewer": MATERIALIZE,
@@ -512,14 +512,14 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
             "next_step": REVIEW,
             "evidence_path": str(root / "events.jsonl"),
         }))
-    ledger_events = [row for row in events if row["event_type"] == "ARTIFACT_PUBLISHED" and row.get("kind") == pilot.LEDGER_KIND]
+    ledger_events = [row for row in events if row["event_type"] == "ARTIFACT_PUBLISHED" and row.get("kind") == run_journal.LEDGER_KIND]
     aborted = False  # a review closed without a verdict leaves its request without an answer for good: nothing waits for it
     if ledger_events:
         digest = ledger_events[-1]["artifact_digest"]
         path = f"reviewer-session-ledgers/{attempt_id}/{digest[7:]}.json"
         try:
-            ledger = pilot.read_reviewer_session_ledger(root, attempt_id, digest)
-            lifecycle = pilot.reviewer_lifecycle_projection(ledger)
+            ledger = review_ledger.read_reviewer_session_ledger(root, attempt_id, digest)
+            lifecycle = review_ledger.reviewer_lifecycle_projection(ledger)
             next_artifact = REVIEW_ANSWER
             if lifecycle["pre_verdict_abort"] or lifecycle["authoritative_verdict"] == VERDICT_REJECTED:
                 next_artifact, aborted = CLOSURE, lifecycle["pre_verdict_abort"]
@@ -536,19 +536,19 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
         ("materialization-command", HUMAN_RUN), ("execution-receipt", CLOSURE),
         ("disposition-receipt", CLOSURE), ("resume-validation", DRIFT), ("repair-input", AUTOMATION),
     ):
-        path = pilot._receipt_target(root, attempt_id, kind)
+        path = run_receipts.receipt_target(root, attempt_id, kind)
         if not path.exists():
             if kind == "effective-canonical":  # gone where the journal recorded an accepting verdict is a named loss, not «nothing yet»
                 try:
-                    pilot.effective_canonical_or_reason(root, attempt_id)
+                    effective_canonical.effective_canonical_or_reason(root, attempt_id)
                 except (OSError, KeyError, TypeError, ValueError):
                     unreadable(str(path.relative_to(root)))
                     named_receipts += 1
             continue
-        if pilot.publication_in(state, attempt_id, kind) is None:
+        if run_receipts.publication_in(state, attempt_id, kind) is None:
             continue  # a file the journal does not publish is no receipt and no damage (a cut command leaves one: its repeat writes it again)
         try:
-            receipt = pilot.read_attempt_receipt_with_state(project, root, state, attempt_id, kind, "ARTIFACT_PUBLISHED")
+            receipt = run_receipts.read_attempt_receipt_with_state(project, root, state, attempt_id, kind, "ARTIFACT_PUBLISHED")
             value, facts = receipt["record"], {}
             if kind == "effective-canonical" and next_artifact == AUTOMATION:  # no step to automate: the closing is next, whatever request of the generator an older version left
                 from tools.finalize_attempt import nothing_to_automate  # the closing sits above this module
@@ -572,25 +572,25 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
             record(receipt["digest"], kind, next_artifact, receipt["path"], **facts)
         except (OSError, KeyError, TypeError, ValueError):
             unreadable(str(path.relative_to(root)))
-    lost = pilot.lost_attempt_receipts(root, state, attempt_id)
+    lost = run_receipts.lost_attempt_receipts(root, state, attempt_id)
     if lost:
         # the journal bound a receipt of the attempt (its digest) and no file of the run carries that digest any more; the plan and the header
         # are named by their own path, a receipt of another kind (the list carries digests alone) by its digest
         for generator_input, receipt_kind in (("plan", "batch-plan"), ("header", "generator-header")):
             try:
-                pilot.generator_input(project, root, state, attempt_id, generator_input)
+                model_records.generator_input(project, root, state, attempt_id, generator_input)
             except (OSError, KeyError, TypeError, ValueError):
-                unreadable(str(pilot._receipt_target(root, attempt_id, receipt_kind).relative_to(root)))
+                unreadable(str(run_receipts.receipt_target(root, attempt_id, receipt_kind).relative_to(root)))
                 named_receipts += 1
         for digest in lost[named_receipts:]:
             result["evidence_errors"].append({"code": "EVIDENCE_UNVERIFIED", "path": f"{root}: квитанция {digest} из журнала без файла"})
     for kind in ("pre_finalization_trace", "terminal"):
         path = root / "closure" / attempt_id / f"{kind}.json"
-        if not path.exists() or pilot.publication_in(state, attempt_id, kind) is None:  # a file without its publication: a cut finish, as above
+        if not path.exists() or run_receipts.publication_in(state, attempt_id, kind) is None:  # a file without its publication: a cut finish, as above
             continue
         try:
-            value = pilot._read_artifact(project, root, path, kind.replace("_", " "))
-            value = pilot.read_closure_artifact(root, attempt_id, kind, value["digest"])
+            value = run_store.read_artifact(project, root, path, kind.replace("_", " "))
+            value = run_journal.read_closure_artifact(root, attempt_id, kind, value["digest"])
             facts = {"stop_reason": "FINALIZATION_INVALID"} if kind == "terminal" and not value["finalization"]["valid"] else {}
             record(value["digest"], "terminal_file" if kind == "terminal" else kind, CLOSURE, str(path.relative_to(root)), **facts)  # «terminal» says the attempt ended
         except (OSError, KeyError, TypeError, ValueError):
@@ -601,12 +601,12 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
         result["repair_circle"] = True  # the input of a repair was published: a drift of the project is then answered by the closing (``stages.next_action``)
     pending = [row for row in events if row["event_type"] == "MODEL_REQUESTED" and not any(response.get("stage_instance_id") == row.get("stage_instance_id") for response in responses)
                and not (aborted and row.get("stage_instance_id") == "tc-reviewer:canonical") and not (nothing and row.get("stage_instance_id") == "tc-to-autotest:r1")
-               and not (row.get("stage_instance_id") in (REWORK_STAGE, REWORK_REVIEW_STAGE) and pilot.read_effective_canonical_if_present(root, attempt_id) is not None)]  # a rework closed unfinished waits for nothing
+               and not (row.get("stage_instance_id") in (REWORK_STAGE, REWORK_REVIEW_STAGE) and accepted_set.read_effective_canonical_if_present(root, attempt_id) is not None)]  # a rework closed unfinished waits for nothing
     if pending:
         request = pending[-1]
         path = f"model-requests/{attempt_id}/{request['artifact_digest'][7:]}.json"
         try:
-            pilot.read_model_request(root, attempt_id, request["stage_instance_id"], request["artifact_digest"])
+            model_records.read_model_request(root, attempt_id, request["stage_instance_id"], request["artifact_digest"])
             result.pop("after_marker", None)
             result.update(next_step=answer_of(request["stage_instance_id"]), pending_request_path=str(root / path))
         except (OSError, KeyError, TypeError, ValueError):
@@ -633,35 +633,35 @@ def receipts_warning(project: Path, root: Path, attempt_id: str | None, state: M
     A receipt the journal bound that no file carries any more is told the same way.
     Nothing when no receipt was bound and no such file is there, and nothing about the receipts of a moved project: ``PROJECT_MOVED`` says why (a receipt binds its folder).
     The requirements answer binds no folder: when it does not read, a moved project is told too."""
-    from tools import pilot_state as pilot
+    from tools import model_inputs, model_records, run_journal, run_receipts, run_store
 
     if not attempt_id:
         return None
     unread = lost = False  # a receipt; the requirements answer of the code
     for kind in _WARNED_KINDS:
-        if pilot.receipt_target(root, attempt_id, kind).is_file():
+        if run_receipts.receipt_target(root, attempt_id, kind).is_file():
             try:
-                pilot.read_attempt_receipt(root, attempt_id, kind, "ARTIFACT_PUBLISHED")
+                run_receipts.read_attempt_receipt(root, attempt_id, kind, "ARTIFACT_PUBLISHED")
             except (KeyError, OSError, TypeError, ValueError):
                 unread = True
     # the lines of the scope come from the requirements answer the code wrote (model_steps.openspec_code_lines), after the merge too, where
     # status reads it no more: changed or gone, it takes «Объём неполный» and «Не применено» out of the report - which has to say so.
     # ``state``: the journal the caller has already derived; only a run whose requirements the code answers has its answer read here
     try:
-        state = state if state is not None else pilot.derive_state(root)
+        state = state if state is not None else run_journal.derive_state(root)
     except (KeyError, OSError, TypeError, ValueError):  # a moved project, a journal that does not read: no answer to look for, the receipts above have their word
         state = {"events": []}
-    unread = unread or bool(pilot.lost_attempt_receipts(root, state, attempt_id))  # a receipt the journal bound and no file carries: a closed run says nothing else of it
+    unread = unread or bool(run_receipts.lost_attempt_receipts(root, state, attempt_id))  # a receipt the journal bound and no file carries: a closed run says nothing else of it
     for row in state["events"]:
         if (row.get("attempt_id"), row["event_type"], row.get("stage_instance_id")) == (attempt_id, "MODEL_RESPONSE_RECEIVED", "context-marker:requirements"):
             try:
-                if pilot.openspec_marker_by_code(root):
-                    pilot.read_model_stage_artifact(root, attempt_id, row["stage_instance_id"], row["artifact_digest"], state)
+                if model_records.openspec_marker_by_code(root):
+                    model_records.read_model_stage_artifact(root, attempt_id, row["stage_instance_id"], row["artifact_digest"], state)
             except (KeyError, OSError, TypeError, ValueError):
                 lost = True
-    if not lost and (not unread or pilot.run_project_move(project, root) is not None):
+    if not lost and (not unread or run_store.run_project_move(project, root) is not None):
         return None
-    here = pilot.skill_pack_digest()
+    here = model_inputs.skill_pack_digest()
     return "RUN_OF_OTHER_VERSION" if here is not None and run_pack(root, attempt_id) not in (None, here) else "RECEIPTS_UNREADABLE"
 
 

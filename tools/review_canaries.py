@@ -426,9 +426,9 @@ def _mismatch(reason: str) -> CanaryMismatch:
 
 
 def _bound_events(run_root: Path, attempt_id: str) -> list[dict[str, Any]]:
-    from tools import pilot_state as pilot
+    from tools import run_journal, run_store
 
-    return [event for event in pilot.derive_state(pilot._run_root(Path(run_root))[1])["events"]
+    return [event for event in run_journal.derive_state(run_store.run_root_of(Path(run_root))[1])["events"]
             if event.get("attempt_id") == attempt_id and event.get("kind") == RECEIPT_KIND]  # «seeded or not» is the journal's, not a file's
 
 
@@ -448,13 +448,13 @@ def verify(run_root: Path, attempt_id: str) -> list[dict[str, Any]] | None:
 
 
 def _read_canaries(run_root: Path, attempt_id: str) -> list[dict[str, Any]]:
-    from tools import pilot_state as pilot
+    from tools import run_receipts, run_store
     from tools.confined_output import read_confined_bytes
     from tools.schema_validation import schema_diagnostics
 
-    project, root = pilot._run_root(Path(run_root))
+    project, root = run_store.run_root_of(Path(run_root))
     try:
-        record = dict(pilot.read_attempt_receipt(root, attempt_id, RECEIPT_KIND, "ARTIFACT_PUBLISHED")["record"])
+        record = dict(run_receipts.read_attempt_receipt(root, attempt_id, RECEIPT_KIND, "ARTIFACT_PUBLISHED")["record"])
     except (OSError, KeyError, TypeError, ValueError) as error:
         raise _mismatch("квитанция review-canaries есть в журнале, а файл удалён или не проходит проверку") from error
     candidate = str(record["candidate_digest"])
@@ -491,12 +491,12 @@ def resume_binding(run_root: Path, attempt_id: str, expected: Any) -> bool:
     so the bytes are compared with what the seeding gives now: *expected* is a function returning ``(facts, view, map)``, the seeding of
     the candidate of the journal (it is deterministic).  Equal byte for byte → a missing publication is written, ``True``.  No receipt
     file → ``False`` (nothing to finish; the seeding starts over).  Anything else is ``REVIEW_CANARY_MISMATCH``."""
-    from tools import pilot_state as pilot
+    from tools import run_receipts, run_store
     from tools.confined_output import read_confined_bytes
 
-    project, root = pilot._run_root(Path(run_root))
+    project, root = run_store.run_root_of(Path(run_root))
     try:
-        raw = read_confined_bytes(project, root, pilot._receipt_target(root, attempt_id, RECEIPT_KIND))
+        raw = read_confined_bytes(project, root, run_receipts.receipt_target(root, attempt_id, RECEIPT_KIND))
     except (OSError, ValueError) as error:
         raise _mismatch("файл квитанции review-canaries не читается") from error
     if raw is None:
@@ -511,7 +511,7 @@ def resume_binding(run_root: Path, attempt_id: str, expected: Any) -> bool:
         raise _mismatch("квитанция review-canaries не читается") from error
     if not same or data != mapped or shown != view:
         raise _mismatch("квитанция, карта и вид не равны тому, что даёт посев кандидата журнала: файлы подложены или испорчены")
-    pilot.publish_review_canaries(run_root, attempt_id, facts)  # the same facts: the receipt is the one that is there, its publication is written
+    run_receipts.publish_review_canaries(run_root, attempt_id, facts)  # the same facts: the receipt is the one that is there, its publication is written
     return True
 
 
@@ -832,25 +832,25 @@ def outcome(canaries: Sequence[Mapping[str, Any]] | None, answer: Mapping[str, A
 
 def recorded_answer(run_root: Path, attempt_id: str) -> Mapping[str, Any] | None:
     """The recorded tc-reviewer answer of the attempt, or ``None`` before it."""
-    from tools import pilot_state as pilot
+    from tools import model_records, run_journal, run_store
 
-    project, root = pilot._run_root(Path(run_root))
-    events = [event for event in pilot.derive_state(root)["events"] if event.get("attempt_id") == attempt_id
+    project, root = run_store.run_root_of(Path(run_root))
+    events = [event for event in run_journal.derive_state(root)["events"] if event.get("attempt_id") == attempt_id
               and event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") == REVIEW_STAGE]
     if len(events) != 1:
         return None
-    return pilot.read_model_stage_artifact(root, attempt_id, REVIEW_STAGE, str(events[0]["artifact_digest"]))["artifact"]
+    return model_records.read_model_stage_artifact(root, attempt_id, REVIEW_STAGE, str(events[0]["artifact_digest"]))["artifact"]
 
 
 def summary(run_root: Path, attempt_id: str, answer: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """The outcome for the report and the status: never raises — and never silent: a map that does not match, or any failure to read
     the canaries of a run whose journal has them, is ``MISMATCH`` with the warning ``REVIEW_CANARY_MISMATCH``."""
     try:
-        from tools import pilot_state as pilot
+        from tools import run_store
         from tools.cases_import import cases_path
 
         canaries = verify(run_root, attempt_id)
-        return outcome(canaries, answer if answer is not None else recorded_answer(run_root, attempt_id), lambda: cases_path(pilot.run_root_of(Path(run_root))[1]) is not None)
+        return outcome(canaries, answer if answer is not None else recorded_answer(run_root, attempt_id), lambda: cases_path(run_store.run_root_of(Path(run_root))[1]) is not None)
     except CanaryMismatch as error:
         note = str(error)
     except (OSError, KeyError, TypeError, ValueError) as error:
@@ -895,11 +895,11 @@ def hash_codeword(answer: Mapping[str, Any]) -> dict[str, Any]:
 def generator_nonce_digests(run_root: Path, attempt_id: str) -> list[str]:
     """The sha256 of the control words of the sessions asked to write cases of the set: by the requests of the generator of the run and, where the code
     answered a carried batch, by the sources that wrote its cases (``carry_records.carried_origins``)."""
-    from tools import carry_records, pilot_state as pilot
+    from tools import carry_records, model_records, run_journal, run_store
 
-    project, root = pilot._run_root(Path(run_root))
-    state = pilot.derive_state(root)
-    asked = [pilot.read_model_request(root, attempt_id, str(event["stage_instance_id"]), str(event["artifact_digest"])) for event in state["events"]
+    project, root = run_store.run_root_of(Path(run_root))
+    state = run_journal.derive_state(root)
+    asked = [model_records.read_model_request(root, attempt_id, str(event["stage_instance_id"]), str(event["artifact_digest"])) for event in state["events"]
              if event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_REQUESTED" and str(event.get("stage_instance_id")).startswith("tc-generator:")]
     own = [str(request["nonce_sha256"]) for request in asked if request.get("nonce_sha256")]
     return own + [word for origin in carry_records.carried_origins(root, attempt_id, state, asked) for word in origin["nonces"]]

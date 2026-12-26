@@ -216,15 +216,15 @@ def own_files(project: Path, inventory: Mapping[str, Any]) -> tuple[dict[str, st
     The same planted run also hides the change of such a file from «the same project» (``pilot_state._comparable``: a reuse of the marker, and of the plan, the
     batches and the review once the project is otherwise the same).  That comparison leaves out an own file only if it is a test by its kind under a test root
     of the module by the human's ``.skillsrc``, not by the root of the receipt: a planted receipt hides no file of the source and no test elsewhere."""
-    from tools import pilot_state
+    from tools import run_receipts
     from tools.run_store import run_roots  # with the other reads of the runs of a project: the run store is no import of the module itself
 
     digests = {str(row.get("project_path")): row.get("content_digest") for row in inventory.get("files") or []}
     own: dict[str, str] = {}
     unread: list[str] = []
-    for run_root in (path for path in run_roots(project) if re.fullmatch(r"[0-9a-f]{32}", path.name) and pilot_state.may_have_written(path)):  # a name of no run is not looked at, not printed
+    for run_root in (path for path in run_roots(project) if re.fullmatch(r"[0-9a-f]{32}", path.name) and run_receipts.may_have_written(path)):  # a name of no run is not looked at, not printed
         try:
-            written = pilot_state.written_files(run_root)
+            written = run_receipts.written_files(run_root)
         except (OSError, KeyError, TypeError, AttributeError, ValueError):
             unread.append(run_root.name[:8])
             continue
@@ -599,26 +599,26 @@ def contract_table(project_path: str, endpoints: Mapping[tuple[str, str], list[s
 
 
 def _profile(root: Path) -> str:
-    from tools import pilot_state
+    from tools import run_store
 
-    return str(pilot_state.read_run(root)["manifest"]["policy_profile"])
+    return str(run_store.read_run(root)["manifest"]["policy_profile"])
 
 
 def run_coverage(run_root: Path, attempt_id: str, document: Mapping[str, Any]) -> dict[str, Any] | None:
     """«Покрытие существующими тестами» of a run against the project's own tests (not those the package wrote), from the inventory the run
     froze: the tables of the API contracts of the project (both profiles), and in a run of mode B the classes and endpoints of its accepted
     cases (the user, 26.11: a run of cases only has no operations to link).  None when the project has no tests of its own or nothing to show."""
-    from tools import pilot_state
+    from tools import model_records, run_journal
     from tools.api_contract import LIMIT, ContractUnreadable, is_api_contract, read_contract
     from tools.execution_gate import CASES_ONLY
     from tools.run_store import project_of
 
     root = Path(run_root).resolve()
     project = project_of(root)
-    receipts = pilot_state.context_receipts(root, attempt_id, pilot_state.derive_state(root))
+    receipts = model_records.context_receipts(root, attempt_id, run_journal.derive_state(root))
     if not receipts:
         return None
-    inventory = pilot_state.frozen_inventory(project, root, str(receipts[0]["inventory_digest"]))
+    inventory = run_journal.frozen_inventory(project, root, str(receipts[0]["inventory_digest"]))
     rows = inventory.get("files") or []
     own, _files = _parsed_tests(project, inventory)
     if not any(row.get("kind") == "test" and Path(str(row.get("project_path"))).suffix in _TESTED and str(row.get("project_path")) not in own for row in rows):
@@ -660,13 +660,13 @@ def for_context(project: Path, context_receipt: Mapping[str, Any] | list[Mapping
         return {}
     digest = str(receipts[0].get("inventory_digest", ""))
     inventory = None
-    from tools import pilot_state
+    from tools import run_journal
     from tools.run_store import run_roots  # with the other reads of the runs of a project: the run store is no import of the module itself
 
     runs = [Path(root)] if root is not None else [path for path in run_roots(project) if (path / "inventories").is_dir()]
     for run_root in runs:
         try:  # the inventory the journal of that run froze under this digest — never the first file of that name
-            inventory = pilot_state.frozen_inventory(project, Path(run_root).resolve(), digest)
+            inventory = run_journal.frozen_inventory(project, Path(run_root).resolve(), digest)
             break
         except (OSError, KeyError, TypeError, ValueError):
             continue
@@ -679,7 +679,8 @@ def context_view(run_root: Path, context_digests: str | list[str], attempt_id: s
     """The map bytes of the context of one generator batch, built from the frozen inputs; the digests that are no context
     selection of the attempt are skipped, empty when none is or the project has no hits. The one source of these
     bytes for the list of reading of prepare and the run report; one map for all the context receipts the batch reads."""
-    from tools.pilot_state import context_selection_target as _context_selection_target, derive_state, read_context_selection
+    from tools.model_records import context_selection_target as _context_selection_target, read_context_selection
+    from tools.run_journal import derive_state  # the owner, taken where it is read
     from tools.run_store import project_of
 
     root = Path(run_root).resolve()

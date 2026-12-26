@@ -211,7 +211,7 @@ def with_unreadable(answer: Mapping[str, Any], unreadable: Sequence[str]) -> dic
 
 def _left_mark(root: Path) -> str | None:
     """Why the scan skips this run — only when the mark names the run's last attempt (read confined)."""
-    from tools.pilot_state import left_attempt
+    from tools.model_records import left_attempt
 
     try:
         return "оставлен до ревью кейсов (finish --abandon LEFT_BEFORE_REVIEW)" if left_attempt(root) else None
@@ -221,7 +221,7 @@ def _left_mark(root: Path) -> str | None:
 
 def _moved_project_note(project: Path, root: Path) -> dict[str, Any] | None:
     """``None`` when the run was made at ``project``; else what to tell about the moved project (code, paths, fix)."""
-    from tools.pilot_state import run_project_move
+    from tools.run_store import run_project_move
 
     move = run_project_move(project, root)
     if move is None:
@@ -239,7 +239,8 @@ def _moved_project_note(project: Path, root: Path) -> dict[str, Any] | None:
 
 
 def _read_run_coordinate(project: Path, run_id: str, *, allow_moved: bool = False) -> tuple[Path, Mapping[str, Any], Mapping[str, Any]]:
-    from tools.pilot_state import derive_state, read_run
+    from tools.run_journal import derive_state
+    from tools.run_store import read_run  # the owner, taken where it is read
 
     project = Path(project).resolve()
     if not isinstance(run_id, str) or re.fullmatch(r"[0-9a-f]{32}", run_id) is None:

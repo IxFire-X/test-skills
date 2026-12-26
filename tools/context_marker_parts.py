@@ -9,18 +9,18 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from tools import pilot_state
+from tools import model_records, run_journal
 
 
 def _attempt(root: Path) -> tuple[Mapping[str, Any], Mapping[str, Any]]:
-    state = pilot_state.derive_state(root)
+    state = run_journal.derive_state(root)
     if not state["attempts"]:
         raise ValueError("the run has no attempt yet")
     return state, state["attempts"][-1]
 
 
 def _receipts(root: Path, state: Mapping[str, Any], attempt_id: str) -> list[Mapping[str, Any]]:
-    return pilot_state.context_receipts(root, attempt_id, state)
+    return model_records.context_receipts(root, attempt_id, state)
 
 
 def _responses(state: Mapping[str, Any], attempt_id: str) -> dict[str, str]:
@@ -39,7 +39,7 @@ def _groups(root: Path, attempt_id: str, receipts: list[Mapping[str, Any]], aske
     from tools.model_records import part_receipts
 
     by_digest = {str(receipt["digest"]): receipt for receipt in receipts}
-    bound = {stage: part_receipts(pilot_state.read_model_request(root, attempt_id, stage, digest)["input_digests"], head)
+    bound = {stage: part_receipts(model_records.read_model_request(root, attempt_id, stage, digest)["input_digests"], head)
              for stage, digest in asked.items() if stage.startswith("context-marker:batch-")}
     held = {digest for digests in bound.values() for digest in digests}  # a receipt of a part asked is no other part's
     groups: list[list[Mapping[str, Any]]] = []

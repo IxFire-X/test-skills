@@ -17,7 +17,7 @@ STAND_TESTS_RULE = "уровень автотестов — стенд: тест
 
 def _frozen_module(project: Path, root: Path, attempt: Mapping[str, Any]) -> Mapping[str, Any] | None:
     """The attempt's module in the ``.skillsrc`` the run froze (the live file while its bytes are those of the baseline); None on a drifted or unreadable file."""
-    from tools.pilot_state import frozen_skillsrc_matches
+    from tools.run_journal import frozen_skillsrc_matches
 
     return _live_module(project, attempt) if frozen_skillsrc_matches(project, root, attempt) is True else None
 
@@ -87,7 +87,7 @@ def drift_warning(project: Path, root: Path, attempt: Mapping[str, Any]) -> str 
     """STAND_SKILLSRC_DRIFT for ``status``: the ``.skillsrc`` on the disk differs from the one the run froze and its module is at a stand — then
     ``module_stand`` is silent (no ``read.stand``, no insert, no STAND_URL_NAME, no line of ingest) and the run goes on without the rules of the stand."""
     from tools.execution_gate import execution_available
-    from tools.pilot_state import frozen_skillsrc_matches
+    from tools.run_journal import frozen_skillsrc_matches
     from tools.skillsrc_manifest import module_test_level
 
     if not execution_available() or attempt.get("policy_profile") == PROFILE_CASES_ONLY or frozen_skillsrc_matches(project, root, attempt) is not False:

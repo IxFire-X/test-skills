@@ -597,7 +597,7 @@ def _open_run_of(project: Path, request: Mapping[str, Any], skip: Sequence[Path]
 
     ``(the live run that blocks, the abandoned ones)``.  An unfinished run whose baseline check finds
     drift or fails is abandoned: it cannot go on, so it never blocks; the scan names it and leaves it as it is."""
-    from tools import pilot_state as pilot
+    from tools import run_journal
     from tools.run_journal import is_checked  # the journal takes this module: up the layers only inside a function
 
     roots = run_roots(project)
@@ -614,7 +614,7 @@ def _open_run_of(project: Path, request: Mapping[str, Any], skip: Sequence[Path]
             if not isinstance(stored, Mapping) or _request_key(project, stored) != key:
                 continue
             with run_lock.for_one_read(project, root.resolve()):  # for this look only, not to the end of the scan (the journal checks the manifest)
-                state = pilot.derive_state(root)
+                state = run_journal.derive_state(root)
                 if not state["attempts"]:
                     continue
                 attempt = state["attempts"][-1]
@@ -695,7 +695,8 @@ def _baseline_check(project: Path, root: Path, attempt: Mapping[str, Any], modul
         runtime_identity,
         validate_execution_baseline,
     )
-    from tools.pilot_state import frozen_baseline, read_attempt_receipt
+    from tools.run_journal import frozen_baseline
+    from tools.run_receipts import read_attempt_receipt  # the owner, taken where it is read
 
     baseline = frozen_baseline(root, attempt)
     try:
@@ -829,7 +830,7 @@ _SCHEMA_CAUSE = re.compile(r"schema validation failed: [a-z0-9.-]+\.schema\.json
 
 def _inventory_invalid_detail(error: BaseException) -> str:
     """The cause of INVENTORY_INVALID — the kind of error and the schema or the module it names, never a text of the project."""
-    from tools.pilot_state import ModulePathError
+    from tools.run_journal import ModulePathError
 
     if isinstance(error, InventoryError):
         return str(error)
@@ -886,34 +887,34 @@ def _scan_context_plan(project: Path, args: Any, run_root: Path, frozen_inventor
 
 def _publish_context(run_root: Path, attempt_id: str, plan: Mapping[str, Any]) -> None:
     """The receipts of the plan the attempt has no event for, in batch order, then the reference receipt (all idempotent)."""
-    from tools import pilot_state as pilot
+    from tools import model_inputs, model_records, run_journal
 
     if plan.get("style_samples"):  # an input of every batch of the generator; first, so a scan cut after it still has batches to write (the repeat finishes it)
-        pilot.publish_style_samples(run_root, attempt_id, *plan["style_samples"][:3])
-    have = {str(event["artifact_digest"]) for event in pilot.derive_state(run_root)["events"]
+        model_inputs.publish_style_samples(run_root, attempt_id, *plan["style_samples"][:3])
+    have = {str(event["artifact_digest"]) for event in run_journal.derive_state(run_root)["events"]
             if event.get("attempt_id") == attempt_id and event["event_type"] == "CONTEXT_SELECTED"}
     for batch in plan["batches"]:
         if str(batch["receipt"]["digest"]) not in have:
-            pilot.publish_context_selection(run_root, attempt_id, batch["receipt"])
+            model_records.publish_context_selection(run_root, attempt_id, batch["receipt"])
     reference = plan["reference"]
     if reference is not None:  # a receipt for the review hint; never context or generator input
-        pilot.publish_reference_cases(run_root, attempt_id, *reference[:3])
+        model_inputs.publish_reference_cases(run_root, attempt_id, *reference[:3])
 
 
 def _scan_cut(run_root: Path, request: Mapping[str, Any] | None = None) -> str | None:
     """Why the scan of the run stopped before it was done - the context batches written against the count the
     receipts carry, or the reference receipt of ``--reference`` - else None.  Only reads."""
-    from tools import pilot_state as pilot
+    from tools import model_inputs, run_journal
 
     try:
-        state = pilot.derive_state(run_root)
+        state = run_journal.derive_state(run_root)
         attempt_id = str(state["attempts"][-1]["attempt_id"])
         if state["attempts"][-1].get("state") == "TERMINAL":
             return None
-        unfinished = pilot.context_incomplete(run_root, attempt_id, state)
+        unfinished = model_inputs.context_incomplete(run_root, attempt_id, state)
         if unfinished is not None:
             return f"{unfinished[0]} из {unfinished[1]} пачек контекста"
-        if isinstance(request, Mapping) and request.get("reference") and pilot.read_reference_cases(run_root, attempt_id) is None:
+        if isinstance(request, Mapping) and request.get("reference") and model_inputs.read_reference_cases(run_root, attempt_id) is None:
             return "нет квитанции --reference"
     except (OSError, KeyError, IndexError, TypeError, ValueError):
         return None

@@ -14,13 +14,6 @@ from pathlib import Path
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 
 KNOWN: tuple[frozenset[str], ...] = (
-    frozenset((
-        "accepted_set batch_assembly carry carry_records case_projections cases_import code_skeleton complement "
-        "context_marker_parts effective_canonical existing_tests finalize_attempt model_inputs model_records model_steps "
-        "orchestrate_test_case_revision pause_text pilot_state publish_test_case_bundle pult refusal_log requirement_lines "
-        "reuse_evidence review_canaries review_edits revision_selection run_closure scope_pause "
-        "stand step_size zephyr_template"
-    ).split()),
     frozenset("contract_check release_manifest".split()),
 )
 

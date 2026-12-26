@@ -89,13 +89,13 @@ def build_import_csv(bundle_csv: bytes, document: Mapping[str, Any], template: T
 
 def _automation_facts(run_root: Path) -> tuple[bool, set[str]]:
     """Whether the last attempt is closed, and the cases with code in an accepted automation."""
-    from tools import pilot_state as pilot
+    from tools import run_closure, run_journal, run_receipts
 
-    state = pilot.derive_state(run_root)
+    state = run_journal.derive_state(run_root)
     if not state["attempts"] or state["attempts"][-1]["state"] != "TERMINAL":
         return False, set()
     attempt_id = state["attempts"][-1]["attempt_id"]
-    result = pilot.read_terminal_result(run_root, attempt_id)
+    result = run_closure.read_terminal_result(run_root, attempt_id)
     if result.get("accepted") is not True:
         # a partial automation that passed — «да» only for the cases its retained code covers
         evidence = result.get("evidence") or {}
@@ -107,7 +107,7 @@ def _automation_facts(run_root: Path) -> tuple[bool, set[str]]:
             return True, set(split["automated"]) if split else set()
         return True, set()
     try:
-        artifacts = pilot.read_execution_inputs(run_root, attempt_id)["automation_artifact"]["artifacts"]
+        artifacts = run_receipts.read_execution_inputs(run_root, attempt_id)["automation_artifact"]["artifacts"]
     except (KeyError, OSError, TypeError, ValueError):
         return True, set()
     return True, {str(row["case_id"]) for row in artifacts.get("implementation_relations") or [] if row.get("case_id")}
@@ -115,13 +115,13 @@ def _automation_facts(run_root: Path) -> tuple[bool, set[str]]:
 
 def _published_digests(run_root: Path, state: Mapping[str, Any]) -> set[str]:
     """The case documents this run published: the assembled candidate and each attempt's effective revision."""
-    from tools import pilot_state as pilot
+    from tools import accepted_set
 
     digests = {str(event["artifact_digest"]) for event in state["events"]
                if event["event_type"] == "CANDIDATE_PUBLISHED" and event.get("stage_instance_id") == "assembly"}
     for attempt in state["attempts"]:
         try:
-            effective = pilot.read_effective_canonical_if_present(run_root, attempt["attempt_id"])
+            effective = accepted_set.read_effective_canonical_if_present(run_root, attempt["attempt_id"])
         except (KeyError, OSError, TypeError, ValueError):
             effective = None
         if effective and isinstance(effective.get("document_digest"), str):
@@ -514,7 +514,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run", required=True)
     parser.add_argument("--cases", required=True, help="the published bundle .zephyr-scale.csv")
     args = parser.parse_args(argv)
-    from tools.pilot_state import closure_cache
+    from tools.run_journal import closure_cache
 
     try:
         with closure_cache():  # the journal is checked once for the command, as for its neighbours

@@ -30,7 +30,7 @@ from tools.stages import next_action, model_id_advice, slot
 
 def _durable_status(project: Path, run_root: Path, *, stage: str, status: str = "ok", **extra: Any) -> dict[str, Any]:
     """The facts of the run and, from them, its ``state``, who is ``waiting_for`` and the ``next`` verb (``tools.stages``)."""
-    from tools.pilot_state import read_run
+    from tools.run_store import read_run
 
     result = _durable_status_facts(project, run_root, stage=stage, status=status, **extra)
     cut = left = scope = apart = None
@@ -249,7 +249,7 @@ def _section_reuse_warnings(project: Path, docs: list[str] | None, reuse: Mappin
 
 def _init_skillsrc_run(project: Path, args: Any, scan_request: Mapping[str, Any] | None = None) -> tuple[Mapping[str, Any], dict[str, Any]]:
     from tools.init_skillsrc import ensure_skillsrc
-    from tools.pilot_state import create_lowered_run, create_run
+    from tools.run_journal import create_lowered_run, create_run
     from tools.skillsrc_manifest import skillsrc_review_self as _skillsrc_review_self
 
     binding = None
@@ -269,7 +269,7 @@ def _init_skillsrc_run(project: Path, args: Any, scan_request: Mapping[str, Any]
     if _scan_disposition_policy(project, args) == "cleanup":
         authorization["disposition_policy"] = "cleanup"
     if scan_request is not None:
-        from tools.pilot_state import create_scan_run
+        from tools.run_journal import create_scan_run
 
         run = create_scan_run(project, profile, authorization, scan_request, skipped, _outside_digests(project, getattr(args, "docs", None)))
     else:
@@ -296,7 +296,7 @@ def _init_skillsrc_run(project: Path, args: Any, scan_request: Mapping[str, Any]
 
 def _run_in_progress(project: Path, root: Path, request: Mapping[str, Any] | None = None) -> dict[str, Any]:
     from tools.finalize_attempt import finish_closes
-    from tools.pilot_state import derive_state
+    from tools.run_journal import derive_state
 
     python = f"{printed(sys.executable)} -m tools.run_pipeline"
     try:

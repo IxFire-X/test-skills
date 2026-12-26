@@ -75,14 +75,14 @@ class ScopeRefused(ValueError):
 
 def _marker(root: Path, state: Mapping[str, Any], attempt_id: str) -> Mapping[str, Any] | None:
     """The merged (or single) ``context-marker:baseline`` answer of the attempt, or None before it."""
-    from tools import pilot_state
+    from tools import model_records
 
     answers = [str(event["artifact_digest"]) for event in state["events"] if event.get("attempt_id") == attempt_id
                and event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") == "context-marker:baseline"]
     if len(answers) != 1:
         return None
     try:
-        marker = pilot_state.read_model_stage_artifact(root, attempt_id, "context-marker:baseline", answers[0], state)["artifact"]
+        marker = model_records.read_model_stage_artifact(root, attempt_id, "context-marker:baseline", answers[0], state)["artifact"]
     except (OSError, KeyError, ValueError) as error:  # the answer is in the journal and its file is not: not «no marker yet»
         raise ScopeRefused("SCOPE_MARKER_UNREADABLE", "ответ разметки (context-marker:baseline) есть в журнале, но его файл не читается или изменён; "
                            "fix: покажи это человеку — контекст дрейфовал; прогон не продолжается, новый прогон тем же scan с --new-run") from error
@@ -454,10 +454,10 @@ def cut_gaps(marker: Mapping[str, Any], root: Path, attempt_id: str, state: Mapp
 
 def unclear_rows(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> list[dict[str, str]]:
     """``unclear_of`` the marker of the attempt, without the requirements the human left out of the scope; none before the marker."""
-    from tools import pilot_state
+    from tools import run_journal
 
     root = Path(run_root).resolve()
-    state = state if state is not None else pilot_state.derive_state(root)
+    state = state if state is not None else run_journal.derive_state(root)
     try:
         marker = _marker(root, state, attempt_id)
         published = published_scope(root, attempt_id, state)
@@ -474,20 +474,20 @@ def unclear_rows(run_root: Path, attempt_id: str, state: Mapping[str, Any] | Non
 
 def document_texts(root: Path, attempt_id: str, state: Mapping[str, Any] | None) -> dict[str, str]:
     """The documents ``--docs`` names as the receipts of the run hold them (``pilot_state.document_texts``); none where they cannot be read: the text of the requirement stands alone."""
-    from tools import pilot_state
+    from tools import model_records, run_journal
 
     try:
-        return pilot_state.document_texts(root, attempt_id, state if state is not None else pilot_state.derive_state(root))
+        return model_records.document_texts(root, attempt_id, state if state is not None else run_journal.derive_state(root))
     except (KeyError, OSError, TypeError, ValueError, IndexError, StopIteration):
         return {}
 
 
 def _bound(root: Path, attempt_id: str, raw: bytes, state: Mapping[str, Any] | None) -> bool:
     """The decision is a fact of the run only with its publication in the journal (``bind_bytes``, kind ``scope-decision``)."""
-    from tools import pilot_state
+    from tools import run_journal
 
     digest = "sha256:" + hashlib.sha256(raw).hexdigest()
-    events = (state if state is not None else pilot_state.derive_state(root))["events"]
+    events = (state if state is not None else run_journal.derive_state(root))["events"]
     return any(event["event_type"] == "ARTIFACT_PUBLISHED" and event.get("attempt_id") == attempt_id and event.get("kind") == DECISION_KIND
                and event.get("artifact_digest") == digest for event in events)
 
@@ -554,10 +554,10 @@ def read_decision(root: Path, attempt_id: str, state: Mapping[str, Any] | None =
 
 
 def _request(root: Path) -> dict[str, Any]:
-    from tools import pilot_state
+    from tools import run_store
 
     try:
-        request = pilot_state.read_run(root)["manifest"].get("scan_request") or {}
+        request = run_store.read_run(root)["manifest"].get("scan_request") or {}
     except (OSError, KeyError, ValueError):
         return {}
     return request if isinstance(request, Mapping) else {}
@@ -620,10 +620,10 @@ def scope_state(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None
     ``fresh_gaps`` — their rows, ``named_new`` — the second (the sections named, all of them where no round lifted anything).  The round is asked while the plan is not published (after it
     nothing is left to stop, and every later command would pay for the read of the earlier runs); *round_after_plan*: the report asks it for its line anyway.  ``stops`` — the
     reasons stop this run, a plan published or not; *undecided*: as they stood before any decision, the recorded one left aside (``asked``)."""
-    from tools import pilot_state
+    from tools import run_journal
 
     root = Path(run_root).resolve()
-    state = state if state is not None else pilot_state.derive_state(root)
+    state = state if state is not None else run_journal.derive_state(root)
     marker = marker if marker is not None else _marker(root, state, attempt_id)
     decision = None if undecided else read_decision(root, attempt_id, state)
     gaps = [*gap_rows(marker), *cut_gaps(marker, root, attempt_id, state, {row["source_requirement_id"] for row in out_of_scope(decision)}, kept_of(decision)), *theme_rows(marker)] if marker is not None else []
@@ -991,7 +991,7 @@ def pending_message(root: Path, attempt_id: str, gaps: Sequence[Mapping[str, Any
 def prepare_decision(run_root: Path, attempt_id: str, answer: Any) -> dict[str, Any]:
     """Every check of the human's answer (``incoming/scope.json``), nothing written — the value ``commit_decision`` publishes.  Exactly two
     forms (``FORMS``); the form is checked before anything else."""
-    from tools import pilot_state
+    from tools import run_journal
 
     exclude = isinstance(answer, Mapping) and answer.get("decision") == "exclude"
     excluded = answer.get("excluded") if exclude else None
@@ -1001,7 +1001,7 @@ def prepare_decision(run_root: Path, attempt_id: str, answer: Any) -> dict[str, 
             or set(answer) == {"decision", "keep"} and isinstance(keep, list) and bool(keep) and all(isinstance(item, str) for item in keep))):
         raise ScopeRefused("SCOPE_ANSWER_INVALID", f"ответ человека не в одной из трёх форм; fix: файл ответа — {FORMS}; исправь файл и повтори submit --stage scope")
     root = Path(run_root).resolve()
-    state = pilot_state.derive_state(root)
+    state = run_journal.derive_state(root)
     marker = _marker(root, state, attempt_id)
     if marker is None:
         raise ScopeRefused("SCOPE_NO_MARKER", "ответа разметки (context-marker:baseline) ещё нет: нечего исключать; "
@@ -1035,11 +1035,11 @@ def prepare_decision(run_root: Path, attempt_id: str, answer: Any) -> dict[str, 
 
 def commit_decision(run_root: Path, attempt_id: str, value: Mapping[str, Any]) -> dict[str, Any]:
     """Publish a prepared decision as the run artifact ``scope-decision.json`` (file and its publication); the same value again changes nothing."""
-    from tools import pilot_state
+    from tools import run_receipts
 
     root = Path(run_root).resolve()
     data = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    published = pilot_state.bind_bytes(root, attempt_id, root / "artifacts" / attempt_id / DECISION_NAME, data,
+    published = run_receipts.bind_bytes(root, attempt_id, root / "artifacts" / attempt_id / DECISION_NAME, data,
                                        digest="sha256:" + hashlib.sha256(data).hexdigest(), kind=DECISION_KIND, label="scope decision")
     return {**value, "path": published["path"], "digest": published["digest"]}
 
@@ -1049,9 +1049,9 @@ def out_of_scope(decision: Mapping[str, Any] | None) -> list[dict[str, str]]:
 
 
 def scope_state_source(root: Path, state: Mapping[str, Any] | None) -> Mapping[str, Any]:
-    from tools import pilot_state
+    from tools import run_journal
 
-    return state if state is not None else pilot_state.derive_state(root)
+    return state if state is not None else run_journal.derive_state(root)
 
 
 def check_plan(run_root: Path, attempt_id: str, plan: Mapping[str, Any], state: Mapping[str, Any] | None = None) -> None:
@@ -1084,12 +1084,12 @@ def check_plan(run_root: Path, attempt_id: str, plan: Mapping[str, Any], state: 
 
 def plan_of(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> Mapping[str, Any] | None:
     """The published batch plan of the attempt, or None (a run before the plan was published as an input, or none yet)."""
-    from tools import pilot_state
+    from tools import model_records, run_journal
 
     root = Path(run_root).resolve()
     try:
-        return pilot_state.generator_input(project_of(root), root, state if state is not None else pilot_state.derive_state(root), attempt_id, "plan")
-    except (pilot_state.ModelInputsMismatch, OSError, KeyError, ValueError, IndexError):
+        return model_records.generator_input(project_of(root), root, state if state is not None else run_journal.derive_state(root), attempt_id, "plan")
+    except (model_records.ModelInputsMismatch, OSError, KeyError, ValueError, IndexError):
         return None
 
 

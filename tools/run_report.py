@@ -406,13 +406,13 @@ def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict
     a case or recomputes the verdict.
     """
     from tools.model_records import read_model_stage_artifact  # at the call: a test puts its own in the owner
-    from tools import pilot_state as pilot, review_canaries
+    from tools import accepted_set, review_canaries, run_journal
     from tools.revision_selection import case_owners, disputes  # who owns a case and what the reviewer disputes: asked by this block alone
 
     root = Path(run_root)
     empty: dict[str, Any] = {"count": 0, "path": None, "items": [], "texts": []}
     prefix, key = _REVIEWS[review][:2]
-    state = pilot.derive_state(root)
+    state = run_journal.derive_state(root)
     responses = [row for row in state["events"] if row.get("attempt_id") == attempt_id
                  and row["event_type"] == "MODEL_RESPONSE_RECEIVED" and str(row.get("stage_instance_id")).startswith(prefix) and not str(row.get("stage_instance_id")).endswith(":repair")]  # the repair is no review of the set
     if not responses:
@@ -441,7 +441,7 @@ def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict
             return empty
         canaries, first_publication, first_rows = [], None, []
     try:
-        effective = pilot.read_effective_canonical(root, attempt_id)["document"]
+        effective = accepted_set.read_effective_canonical(root, attempt_id)["document"]
         known, owners = _document_ids(effective), case_owners(effective)
     except (KeyError, OSError, TypeError, ValueError):
         effective, known, owners = None, set(), {}  # no effective document yet: no ID is confirmed, all are counted as dropped
@@ -516,13 +516,13 @@ def test_level(project: Path, root: Path, attempt: Mapping[str, Any] | None) -> 
     ``attempt.module`` and the live ``.skillsrc`` counts only while its bytes are those of the attempt's journal-bound baseline
     (``pilot_state.frozen_skillsrc_matches``, the path ``step_size.run_limits`` takes); otherwise ``unconfirmed``, the value not said.
     None when the delivery has no execution, the run no attempt, or the module no test block."""
-    from tools import pilot_state as pilot
+    from tools import run_journal
 
     if not execution_gate.execution_available() or attempt is None:  # the cases-only delivery runs no autotests: nothing to say of their level
         return None
     from tools.skillsrc_manifest import SkillsrcError, load_skillsrc, module_test_level, normalize_skillsrc
 
-    if pilot.frozen_skillsrc_matches(project, root, attempt) is not True:
+    if run_journal.frozen_skillsrc_matches(project, root, attempt) is not True:
         return {"value": None, "source": "unconfirmed", "module": None}
     try:
         modules = normalize_skillsrc(load_skillsrc(Path(project) / ".skillsrc"))["modules"]
@@ -593,7 +593,7 @@ def _left_source(root: Path, reuse: Mapping[str, Any]) -> bool:
 
 def _size(project: Path, root: Path, call: dict[str, Any], raw_sizes: Mapping[str, int] | None = None, *,
           state: Any = None, journals: dict[str, Any] | None = None, limits: Mapping[str, Any] | None = None) -> None:
-    from tools import pilot_state as pilot
+    from tools import model_records
     from tools.step_size import TOKENS_PER_BYTE, input_size, output_warning, role_files, stage_inputs, step_budget, step_modes, with_test_env
 
     inputs: list[str] = []
@@ -601,7 +601,7 @@ def _size(project: Path, root: Path, call: dict[str, Any], raw_sizes: Mapping[st
     reuse = None
     call["model_id"] = None
     try:
-        request = pilot.read_model_request(root, str(call["attempt_id"]), str(call["stage"]), str(call["request_digest"]))
+        request = model_records.read_model_request(root, str(call["attempt_id"]), str(call["stage"]), str(call["request_digest"]))
         call["model_id"] = _identifier(request.get("model_id"))  # the label the agent gave with --model-id: an identifier or none; free text never goes into the report
         inputs = list(request.get("input_digests") or [])
         # a controller step (the merge of the marker parts) is code, not a model call.
@@ -825,9 +825,9 @@ def refusals(root: Path, events: Sequence[Mapping[str, Any]] | None = None) -> d
     import hashlib
 
     if events is None:
-        from tools import pilot_state
+        from tools import run_journal
 
-        events = pilot_state.derive_state(Path(root))["events"]
+        events = run_journal.derive_state(Path(root))["events"]
     confirmed = [event.get("artifact_digest") for event in events if event.get("event_type") == "COMMAND_REFUSED"]
     from tools.json_cli import jsonl_lines
     from tools.refusal_log import dry_run_refusals  # read when a report is made
@@ -980,7 +980,7 @@ def existing_coverage(root: Path, attempt_id: str, document: Mapping[str, Any]) 
 @_document_hint
 def reference(root: Path, attempt_id: str, document: Mapping[str, Any]) -> dict[str, Any] | None:
     """``CV_REFERENCE`` of the run's case document against its reference cases — IDs and counts only."""
-    from tools.pilot_state import read_reference_cases
+    from tools.model_inputs import read_reference_cases
     from tools.review_view import _reference_counts
     from tools.reference_match import reference_match
 
@@ -1015,12 +1015,12 @@ EFFECTIVE_UNREADABLE = "EFFECTIVE_CANON_UNREADABLE: эффективный ка�
 def _effective_document(root: Path, attempt_id: str | None) -> tuple[Mapping[str, Any] | None, bool]:
     """``(document, unreadable)`` — the effective canonical of the attempt, read the strict way (against its events); a file that is
     there and cannot be read is ``unreadable``, not a reason to look anywhere else."""
-    from tools import pilot_state as pilot
+    from tools import effective_canonical
 
     if not attempt_id:
         return None, False
     try:  # decided by the journal, not by a file being there: an accepted verdict whose effective file is gone is a refusal here too
-        effective = pilot.effective_canonical_or_reason(root, attempt_id)
+        effective = effective_canonical.effective_canonical_or_reason(root, attempt_id)
     except (KeyError, OSError, TypeError, ValueError):
         return None, True
     if effective.get("effective", 1) is None:  # no verdict yet, or one that does not accept the candidate: the candidate of the journal
@@ -1460,7 +1460,7 @@ def zephyr_lines(report: Mapping[str, Any]) -> list[str]:
 
 def _import_summary(root: Path, events: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
     """The CSV of an import run, its cases and how many cells code normalized; None for other runs."""
-    from tools import pilot_state
+    from tools import run_receipts
     from tools.cases_import import cases_path
 
     path = cases_path(root)
@@ -1468,7 +1468,7 @@ def _import_summary(root: Path, events: Sequence[Mapping[str, Any]]) -> dict[str
     if path is None or not attempts:
         return None
     try:
-        imported = pilot_state.read_attempt_receipt(root, str(attempts[-1]), "imported-cases", "ARTIFACT_PUBLISHED")["record"]["imported"]
+        imported = run_receipts.read_attempt_receipt(root, str(attempts[-1]), "imported-cases", "ARTIFACT_PUBLISHED")["record"]["imported"]
     except (KeyError, OSError, ValueError):
         return {"csv": path, "cases": None, "normalized": None}
     from tools.cases_import import planned_gaps, report_lines, verdict_groups
@@ -1492,7 +1492,7 @@ def _with_restored(summary: dict[str, Any] | None, acceptance: Mapping[str, Any]
 
 def _left(root: Path) -> str | None:
     """«оставлен до ревью кейсов» of a run left by finish --abandon LEFT_BEFORE_REVIEW."""
-    from tools.pilot_state import left_attempt
+    from tools.model_records import left_attempt
 
     try:
         return "оставлен до ревью кейсов (finish --abandon LEFT_BEFORE_REVIEW)" if left_attempt(root) else None
@@ -1515,9 +1515,9 @@ def _split(root: Path, attempt_id: str | None) -> dict[str, Any] | None:
 def _plan_lost_with_receipts(root: Path, state: Mapping[str, Any], attempt_id: str) -> bool:
     """The plan file is not there while the journal bound a receipt of the attempt that no file carries (the plan is one of them: the
     lost digests are listed without their kinds, so this is the closest it says)."""
-    from tools import pilot_state as pilot
+    from tools import run_receipts
 
-    return not pilot._receipt_target(root, attempt_id, "batch-plan").is_file() and bool(pilot.lost_attempt_receipts(root, state, attempt_id))
+    return not run_receipts.receipt_target(root, attempt_id, "batch-plan").is_file() and bool(run_receipts.lost_attempt_receipts(root, state, attempt_id))
 
 
 def _scope(root: Path, attempt_id: str | None, state: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -1703,12 +1703,12 @@ def _record_lines(report: Mapping[str, Any]) -> list[str]:
 def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None, handed: dict[str, Any] | None = None) -> tuple[dict[str, Any], list[Any]]:
     """The report and the marker warnings of the run (the warnings feed only the analyst questions).  ``kept``: filled with the human's cases the export keeps
     (by CSV row) with their title and the reviewer's words — the one computation of the outcome serves the report and the analyst's file."""
-    from tools import pilot_state as pilot
+    from tools import accepted_set, model_records, model_steps, run_closure, run_journal, run_receipts, run_store
     from tools.run_facts import durable_status_facts as _durable_status_facts, receipts_warning
 
     project = Path(project).resolve()
     root = project / ".pilot-runs" / run_id
-    run, state = pilot.read_run(root), pilot.derive_state(root)
+    run, state = run_store.read_run(root), run_journal.derive_state(root)
     events = list(state["events"])
     attempt = state["attempts"][-1] if state["attempts"] else None
     attempt_id = attempt["attempt_id"] if attempt else None
@@ -1737,13 +1737,13 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
     terminal: Mapping[str, Any] = {}
     if attempt and attempt["state"] == "TERMINAL":
         try:
-            terminal = pilot.read_terminal_result(root, attempt_id)
+            terminal = run_closure.read_terminal_result(root, attempt_id)
         except (OSError, KeyError, TypeError, ValueError):
             terminal = {}
     evidence = terminal.get("evidence") or {}
     if attempt_id and "reviewer_isolation_state" not in evidence:  # a run with no finish (an ingest that refused) has no terminal result: its ledger says
         try:
-            evidence = {**evidence, "reviewer_isolation_state": pilot.terminal_reviewer_evidence(root, attempt_id).get("isolation")}
+            evidence = {**evidence, "reviewer_isolation_state": accepted_set.terminal_reviewer_evidence(root, attempt_id).get("isolation")}
         except (OSError, KeyError, TypeError, ValueError):
             pass
     execution: Mapping[str, Any] = {}
@@ -1752,7 +1752,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
     tested = None  # the digest of the record of the run: a triage of its failures is told by it
     if attempt_id:
         try:
-            receipt = pilot.read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]
+            receipt = run_receipts.read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]
             execution, tested = receipt["payload"], receipt.get("digest")
         except (KeyError, OSError, TypeError, ValueError):
             execution, unread = {}, ran
@@ -1768,14 +1768,14 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
     requirements = None
     if marker:
         try:
-            artifact = pilot.read_model_stage_artifact(root, marker["attempt_id"], "context-marker:baseline", marker["artifact_digest"])["artifact"]
+            artifact = model_records.read_model_stage_artifact(root, marker["attempt_id"], "context-marker:baseline", marker["artifact_digest"])["artifact"]
             requirements = len(artifact["artifacts"]["analytics_documentation"]["requirements"])
         except (KeyError, OSError, TypeError, ValueError):
             requirements = None
     labels = None  # fewer requirements than the numbers of the documents (the warning of the submit of the marker): the paths and the numbers
     if requirements is not None:
         try:
-            labels = pilot.requirement_label_counts(root, marker["attempt_id"], requirements, artifact["artifacts"]["analytics_documentation"]["requirements"])
+            labels = model_steps.requirement_label_counts(root, marker["attempt_id"], requirements, artifact["artifacts"]["analytics_documentation"]["requirements"])
             labels = labels and {**labels, **{key: [{**row, "path": _plain_path(row["path"])} for row in labels[key]] for key in ("documents", "missing") if key in labels}}  # the name of a file is no text for the report unless it is one plain line
         except (KeyError, OSError, TypeError, ValueError):
             labels = None
@@ -1854,7 +1854,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         review = "; ".join(filter(None, [review, f"ревью из прогона {reviewed_from}"]))
     if read := _read_past_the_room(project, root, state, attempt_id):
         review = "; ".join(filter(None, [review, f"ревьюер прочёл {read} КБ файлов проекта"]))
-    if any(_boundary_fresh(pilot, root, attempt_id, revision) is False for revision in (1, 2) if attempt_id):  # the automation was reviewed in the session that wrote it
+    if any(_boundary_fresh(run_receipts, root, attempt_id, revision) is False for revision in (1, 2) if attempt_id):  # the automation was reviewed in the session that wrote it
         review = "; ".join(filter(None, [review, "автотесты проверены в той же сессии (SELF); независимость не засчитана"]))
     scope = _scope(root, attempt_id, state)
     refused = refusals(root, events)
@@ -1898,7 +1898,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         "import": _with_restored(_import_summary(root, events), acceptance),
         "automation_split": _split(root, attempt_id),
         "scope": scope,  # the answer on the gaps and the excluded requirements with reasons
-        **({"openspec_scope": found} if (found := openspec_scope_lines(pilot.openspec_code_lines(root, attempt_id, state))) else {}),  # a run of the change only; none in any other run
+        **({"openspec_scope": found} if (found := openspec_scope_lines(model_steps.openspec_code_lines(root, attempt_id, state))) else {}),  # a run of the change only; none in any other run
         **({"carried_cases": moved} if moved else {}), **({"paraphrase": retold} if retold else {}),  # a run that carries only; a document that is carried badly
         **({"complement": added} if added else {}),  # «дополни набор» only
         **({"reused_set": taken} if not moved and canon_basis is None and (taken := _reused_set(project, root, attempt_id, document, calls)) else {}),  # a run that took the whole set of an earlier one
@@ -1960,10 +1960,10 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
 
 def _header_date_note(root: Path, attempt_id: str | None, events: Sequence[Mapping[str, Any]], calls: Sequence[Mapping[str, Any]]) -> str | None:
     """A header dated otherwise than the run began is a plan taken from an earlier run (``prepare --stage plan --reuse-from``): said so, with the run when a stage was reused too."""
-    from tools import pilot_state as pilot
+    from tools import run_receipts
 
     try:
-        date = str(pilot.read_attempt_receipt(root, str(attempt_id), "generator-header", "ARTIFACT_PUBLISHED")["record"]["header"]["metadata"]["date"])
+        date = str(run_receipts.read_attempt_receipt(root, str(attempt_id), "generator-header", "ARTIFACT_PUBLISHED")["record"]["header"]["metadata"]["date"])
     except (KeyError, OSError, TypeError, ValueError):
         return None
     if not events or date == str(events[0].get("observed_at"))[:10]:
@@ -3050,19 +3050,19 @@ def write_report(project: Path, run_id: str) -> list[str]:
 
 
 def _reading(project: Path, run_id: str, work: Callable[[Path, str], Any]) -> Any:
-    from tools import pilot_state
+    from tools import model_records, run_journal
 
     root = Path(project).resolve() / ".pilot-runs" / run_id
-    with pilot_state.closure_cache():
-        state = pilot_state.derive_state(root)
+    with run_journal.closure_cache():
+        state = run_journal.derive_state(root)
         attempts = state["attempts"]
         closed = bool(attempts) and attempts[-1]["state"] == "TERMINAL"
-        with pilot_state.as_recorded(root) if closed else contextlib.nullcontext():
+        with model_records.as_recorded(root) if closed else contextlib.nullcontext():
             try:
                 return work(project, run_id)
             except ValueError:
                 if attempts and not closed:
-                    pilot_state.context_receipts(root, str(attempts[-1]["attempt_id"]), state)  # raises CONTEXT_DRIFTED where a file of the context is why
+                    model_records.context_receipts(root, str(attempts[-1]["attempt_id"]), state)  # raises CONTEXT_DRIFTED where a file of the context is why
                 raise
 
 
@@ -3102,7 +3102,7 @@ def _own_page(name: str, data: bytes) -> bool:
 
 def _outputs(project: Path, run_id: str) -> tuple[dict[str, bytes], str | None, bytes | None]:
     """``(the three files by name, the name of the page, its bytes)`` of the report of the run; none of them is written here.  The one file that may be written is the collection of the accepted set, where nothing lies under its name."""
-    from tools import pilot_state
+    from tools import model_steps, run_journal
 
     root = project / ".pilot-runs" / run_id
     kept: dict[int, Any] = {}
@@ -3112,14 +3112,14 @@ def _outputs(project: Path, run_id: str) -> tuple[dict[str, bytes], str | None, 
     imported = {**summary, "gaps": _gap_texts(root)} if summary and "gaps" in summary else summary  # the text of a requirement goes to the analyst only
     if imported and (imported.get("verdicts") or (report.get("acceptance") or {}).get("restored")):
         imported = {**imported, "verdict_texts": _verdict_texts(root, kept)}  # so do the texts of the cases and of the verdicts
-    state = pilot_state.derive_state(root)  # one journal for both lists of questions below
+    state = run_journal.derive_state(root)  # one journal for both lists of questions below
     last = str(state["attempts"][-1]["attempt_id"]) if state["attempts"] else None
     unclear, generated = _unclear_texts(root), _generator_questions(root, last)
     page_name, page_data, page = _page(root, report, warnings, last, state, unclear, generated, handed)
     facts = page.get("facts") or {}
     said = facts.get("said") or _said_without_a_set(root, last)  # a case has one number for a person, with an accepted set or without
     titles = {case["key"]: case["title"] for case in (facts.get("data") or {}).get("cases") or ()}
-    questions = _with_main_questions(analyst_questions(warnings, *_attempt_notes(root), imported=imported, unclear=unclear, generated=generated, code=pilot_state.openspec_code_lines(root, last, state), titles=titles), facts)
+    questions = _with_main_questions(analyst_questions(warnings, *_attempt_notes(root), imported=imported, unclear=unclear, generated=generated, code=model_steps.openspec_code_lines(root, last, state), titles=titles), facts)
     title = "# Вопросы аналитику\n\n"
     if (report.get("acceptance") or {}).get("outcome") in ("ACCEPTED_WHOLE", "PARTIAL") and questions.startswith(title):  # a set of cases stands: an answer has a price
         retold = report.get("paraphrase")
@@ -3257,11 +3257,11 @@ def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attemp
 
 def _unclear_texts(root: Path) -> list[dict[str, str]]:
     """The questions about unclear requirements of the newest attempt with their text — for ``questions-for-analyst.md`` only, never for the report."""
-    from tools import pilot_state
+    from tools import run_journal
     from tools.scope_pause import unclear_rows
 
     try:
-        state = pilot_state.derive_state(root)
+        state = run_journal.derive_state(root)
         return unclear_rows(root, str(state["attempts"][-1]["attempt_id"]), state)
     except (IndexError, KeyError, OSError, TypeError, ValueError):
         return []
@@ -3269,11 +3269,11 @@ def _unclear_texts(root: Path) -> list[dict[str, str]]:
 
 def _gap_texts(root: Path) -> list[Any]:
     """The import gaps of the newest attempt with the requirement text — for ``questions-for-analyst.md`` only, never for the report."""
-    from tools import pilot_state
+    from tools import run_journal, run_receipts
 
     try:
-        attempt_id = pilot_state.derive_state(root)["attempts"][-1]["attempt_id"]
-        return list(pilot_state.read_attempt_receipt(root, str(attempt_id), "imported-cases", "ARTIFACT_PUBLISHED")["record"]["imported"]["gaps"])
+        attempt_id = run_journal.derive_state(root)["attempts"][-1]["attempt_id"]
+        return list(run_receipts.read_attempt_receipt(root, str(attempt_id), "imported-cases", "ARTIFACT_PUBLISHED")["record"]["imported"]["gaps"])
     except (IndexError, KeyError, OSError, TypeError, ValueError):
         return []
 
@@ -3281,12 +3281,12 @@ def _gap_texts(root: Path) -> list[Any]:
 def _verdict_texts(root: Path, kept: Mapping[int, Any]) -> list[dict[str, Any]]:
     """The rewritten, obsolete and doubtful cases of the newest attempt, and the ones of the CSV the review rejected and the export keeps, with their text — for
     ``questions-for-analyst.md`` only, never for the report; «now» is the title the accepted set has for the Key (nothing without a Key or an accepted set)."""
-    from tools import pilot_state
+    from tools import run_journal, run_receipts
     from tools.cases_import import verdict_groups
 
     try:
-        attempt_id = str(pilot_state.derive_state(root)["attempts"][-1]["attempt_id"])
-        imported = pilot_state.read_attempt_receipt(root, attempt_id, "imported-cases", "ARTIFACT_PUBLISHED")["record"]["imported"]
+        attempt_id = str(run_journal.derive_state(root)["attempts"][-1]["attempt_id"])
+        imported = run_receipts.read_attempt_receipt(root, attempt_id, "imported-cases", "ARTIFACT_PUBLISHED")["record"]["imported"]
     except (IndexError, KeyError, OSError, TypeError, ValueError):
         return []
     now = {((case.get("management") or {}).get("external_keys") or {}).get("zephyr_scale"): case["title"]
@@ -3300,9 +3300,9 @@ def _verdict_texts(root: Path, kept: Mapping[int, Any]) -> list[dict[str, Any]]:
 
 def _attempt_notes(run_root: Path) -> tuple[list[Any], list[Any]]:
     """The note texts of the case review and of the autotest review of the newest attempt."""
-    from tools import pilot_state as pilot
+    from tools import run_journal
 
-    attempts = pilot.derive_state(Path(run_root))["attempts"]
+    attempts = run_journal.derive_state(Path(run_root))["attempts"]
     if not attempts:
         return [], []
     attempt_id = attempts[-1]["attempt_id"]

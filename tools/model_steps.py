@@ -21,25 +21,27 @@ from tools.command_text import abort_command, printed
 from tools.fixes import ABORT_LEAD, CODE_ANSWER_FIX, RETRY_SPENT, REVIEW_CHAIN, delete_field_fix, human_for, refused_answer, reviewer_stage, spent_abandon
 from tools.names import PROFILE_CASES_ONLY, new_session
 from tools.schema_validation import StrictJsonError, loads_json_strict
-from tools.pilot_state import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
+from tools.review_ledger import self_review_accepted_at as _self_review_accepted_at  # the names of the journal these bodies read (П1 of the cut of v0.8)
+from tools.run_journal import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
     CANDIDATE_STAGES,
-    DIGEST as _DIGEST,
     MODEL_STAGE_INSTANCE as _MODEL_STAGE_INSTANCE,
     REWORK_REVIEW_STAGE as _REWORK_REVIEW_STAGE,
     REWORK_STAGE as _REWORK_STAGE,
     append_event,
     append_journal_event as _append_event,
-    canonical_bytes as _canonical_bytes,
     closure_cached,
     derive_state,
     frozen_baseline,
+    refuse_left,
+)
+from tools.run_store import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
+    DIGEST as _DIGEST,
+    canonical_bytes as _canonical_bytes,
     parse_json_bytes as _parse_json_bytes,
     read_run,
-    refuse_left,
     run_root_of as _run_root,
     safe_model_label as _safe_model_label,
     sealed as _sealed,
-    self_review_accepted_at as _self_review_accepted_at,
     validate_schema as _validate_schema,
 )
 from tools.model_records import (  # the names of the records of a step these bodies read (П1 of the cut of v0.8)
@@ -884,13 +886,13 @@ IMPORT_MODEL_ID = "controller:cases-import"
 
 def import_requirements(run_root: Path, attempt_id: str) -> Mapping[str, Any]:
     """Answer ``context-marker:requirements`` by code from the CSV of the run; again on an answered step changes nothing."""
-    from tools import pilot_state
+    from tools import model_inputs, model_records, run_journal
 
     root = Path(run_root).resolve()
     path = cases_path(root)
     if path is None:
         raise CasesImportError("IMPORT_NOT_CASES_RUN", "у прогона нет --cases")
-    state = pilot_state.derive_state(root)
+    state = run_journal.derive_state(root)
     attempt = next(item for item in state["attempts"] if item["attempt_id"] == attempt_id)
     stage = "context-marker:requirements"
     if docs_run(root):  # with documents the model answers the requirements and the links, never the code
@@ -898,19 +900,19 @@ def import_requirements(run_root: Path, attempt_id: str) -> Mapping[str, Any]:
     answered = [event for event in state["events"] if event.get("attempt_id") == attempt_id
                 and event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") == stage]
     if answered:
-        result = dict(pilot_state.read_model_stage_artifact(root, attempt_id, stage, str(answered[-1]["artifact_digest"])))
-        return {**result, "imported": pilot_state.publish_imported_cases(root, attempt_id)}
-    baseline = pilot_state.frozen_baseline(root, attempt)
+        result = dict(model_records.read_model_stage_artifact(root, attempt_id, stage, str(answered[-1]["artifact_digest"])))
+        return {**result, "imported": model_inputs.publish_imported_cases(root, attempt_id)}
+    baseline = run_journal.frozen_baseline(root, attempt)
     path, data = run_csv(root, attempt)
-    pilot_state.publish_imported_cases(root, attempt_id)  # the skeleton: the last tc-generator input
+    model_inputs.publish_imported_cases(root, attempt_id)  # the skeleton: the last tc-generator input
     artifact = requirements_artifact(path, data)
     try:  # the answer is checked before its request is written — a refusal leaves no orphan request behind
-        pilot_state.check_model_stage_artifact("context-marker:requirements", artifact)
+        check_model_stage_artifact("context-marker:requirements", artifact)
     except ValueError as error:
         raise CasesImportError("IMPORT_REQUIREMENTS_INVALID", str(error)) from None
-    pilot_state.publish_code_step_request(root, attempt_id, stage, model_id=IMPORT_MODEL_ID, invocation_id=f"cases-import-{attempt_id[:12]}",
+    publish_code_step_request(root, attempt_id, stage, model_id=IMPORT_MODEL_ID, invocation_id=f"cases-import-{attempt_id[:12]}",
                                           input_digests=[baseline["requirements"]["digest"], baseline["inventory_digest"]])  # an import cut here goes on
-    published = dict(pilot_state.publish_model_stage_artifact(root, attempt_id, stage, artifact))
+    published = dict(publish_model_stage_artifact(root, attempt_id, stage, artifact))
     published["warning"] = None  # the import is code, not a model answer
-    published["imported"] = pilot_state.publish_imported_cases(root, attempt_id)
+    published["imported"] = model_inputs.publish_imported_cases(root, attempt_id)
     return published

@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from tools import batch_assembly, carry, cases_import, check_run, confined_output, model_records, model_steps, output_guard, pilot_state, requirements_file, run_journal, run_store, scope_pause, step_limits, step_size
+from tools import batch_assembly, carry, cases_import, check_run, confined_output, effective_canonical, model_records, model_steps, output_guard, requirements_file, review_ledger, run_journal, run_receipts, run_store, scope_pause, step_limits, step_size
 from tools import model_inputs, stand as stand_rules
 from tools.carry_records import CARRY_MODEL_ID
 from tools.command_text import abort_command, printed_or
@@ -64,7 +64,7 @@ def _with_plan_files(root: Path, said: Mapping[str, Any], dry_run: bool = False)
 
 def _scope_steps(root: Path) -> list[dict[str, Any]]:
     """The scope the human sets after the marker: a step without a request of a model (``direct``: what ``prepare`` says, what ``submit`` does with the answer)."""
-    state = pilot_state.derive_state(root)
+    state = run_journal.derive_state(root)
     attempt_id = str(state["attempts"][-1]["attempt_id"])
     scope = scope_pause.scope_state(root, attempt_id, state)
     return [{"stage": "scope", "waiting_for": "human", "done": scope["decision"] is not None, "recheck": True, **scope,
@@ -76,14 +76,14 @@ def _scope_steps(root: Path) -> list[dict[str, Any]]:
 def _plan_steps(root: Path) -> list[dict[str, Any]]:
     """The plan of the batches once the marker is answered (``direct`` too: no request of a model): the agent names the subject, the header, the plan and the
     skeletons come from the journal.  Published — the step stands as done and its slot is not read again."""
-    state = pilot_state.derive_state(root)
+    state = run_journal.derive_state(root)
     attempt_id = str(state["attempts"][-1]["attempt_id"])
-    done = pilot_state.published_generator_inputs(project_of(root), root, state, attempt_id) is not None
+    done = model_inputs.published_generator_inputs(project_of(root), root, state, attempt_id) is not None
     marked = any(event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") == "context-marker:baseline"
                  for event in state["events"])  # the answer is there, readable or not: a changed context file is the plan's refusal, not an unknown stage
     return [{"stage": "plan", "waiting_for": "agent", "done": done,
-             "direct": (lambda root, step: pilot_state.plan_ask(root, attempt_id, step["done"]),
-                        lambda root, value, dry_run: _with_plan_files(root, pilot_state.publish_plan(root, attempt_id, value, dry_run), dry_run))}
+             "direct": (lambda root, step: model_inputs.plan_ask(root, attempt_id, step["done"]),
+                        lambda root, value, dry_run: _with_plan_files(root, model_inputs.publish_plan(root, attempt_id, value, dry_run), dry_run))}
             ] if marked else []
 
 
@@ -103,22 +103,22 @@ def _generator_steps(root: Path) -> list[dict[str, Any]]:
     """The batches of the published plan in order; one waits for the answer of the batch before it (the order is the code's), but for the batches the run lets go in waves
     (``limits.parts_at_once`` above 1): from the third on they wait for the first only.  A batch the plan carries from an earlier run is the code's (``by_code``) while no answer
     of it is recorded."""
-    state = pilot_state.derive_state(root)
+    state = run_journal.derive_state(root)
     attempt_id = str(state["attempts"][-1]["attempt_id"])
-    published = pilot_state.published_generator_inputs(project_of(root), root, state, attempt_id)
+    published = model_inputs.published_generator_inputs(project_of(root), root, state, attempt_id)
     if published is None:
         return []
-    done = {event.get("stage_instance_id") for event in pilot_state.whole_answers(state["events"], attempt_id)}
+    done = {event.get("stage_instance_id") for event in run_journal.whole_answers(state["events"], attempt_id)}
     carried = carry.carried_listed(root, attempt_id, state, published[0]["digest"])
     steps: list[dict[str, Any]] = []
     waves: int | None = None  # read once, and only where it matters: a third batch or later, the first answered, the one before it not
-    for batch in sorted(published[0]["batches"], key=pilot_state.batch_ordinal):
+    for batch in sorted(published[0]["batches"], key=model_inputs.batch_ordinal):
         step: dict[str, Any] = {"stage": _batch_stage(batch), "input_digests": [], "done": _batch_stage(batch) in done,
                                 "invocation": f"tc-generator-{batch['namespace']}"}  # a label: no ":" and no long hex (the id of the batch reads as a secret)
         if batch["batch_id"] in carried and not _events(state, attempt_id, step["stage"], "MODEL_RESPONSE_RECEIVED"):
             step["by_code"] = True
-        if pilot_state.batch_ordinal(batch) > 1:  # the capabilities of the batches before it are its fifth input, published by the code before its request
-            step["before"] = lambda like=None, batch_id=batch["batch_id"]: pilot_state.publish_prior_capabilities(root, attempt_id, batch_id, like)
+        if model_inputs.batch_ordinal(batch) > 1:  # the capabilities of the batches before it are its fifth input, published by the code before its request
+            step["before"] = lambda like=None, batch_id=batch["batch_id"]: model_inputs.publish_prior_capabilities(root, attempt_id, batch_id, like)
         if steps and not steps[-1]["done"]:
             later = len(steps) > 1 and steps[0]["done"]
             if later and waves is None:
@@ -132,7 +132,8 @@ def _generator_steps(root: Path) -> list[dict[str, Any]]:
 
 def _rework_step(root: Path, attempt_id: str, answered: bool) -> dict[str, Any] | None:
     """The rework of the rejected cases: a step while the first review waits for it (its receipt is in the journal) and the set is not published."""
-    from tools.pilot_state import read_effective_canonical_if_present, rework_round_if_present
+    from tools.accepted_set import read_effective_canonical_if_present
+    from tools.model_records import rework_round_if_present  # the owner, taken where it is read
 
     if rework_round_if_present(root, attempt_id) is None or read_effective_canonical_if_present(root, attempt_id) is not None:
         return None
@@ -143,8 +144,8 @@ def _rework_step(root: Path, attempt_id: str, answered: bool) -> dict[str, Any] 
 
 def _manual_share(root: Path, document: Mapping[str, Any]) -> dict[str, Any] | None:
     """The manual steps of a candidate of a project with code (the frozen inventory has a source or a test file) when they are over the share."""
-    state = pilot_state.derive_state(root)
-    inventory = read_inventory_receipt(project_of(root), root, root / "inventories" / (str(pilot_state.frozen_baseline(root, state["attempts"][-1])["inventory_digest"]).removeprefix("sha256:") + ".json"))
+    state = run_journal.derive_state(root)
+    inventory = read_inventory_receipt(project_of(root), root, root / "inventories" / (str(run_journal.frozen_baseline(root, state["attempts"][-1])["inventory_digest"]).removeprefix("sha256:") + ".json"))
     steps = [step for case in document["test_cases"] for step in case["steps"]]
     manual = sum(1 for step in steps if step["manual_only"])
     if not steps or manual / len(steps) <= MANUAL_SHARE_WARN or not any(row["kind"] in ("source", "test") for row in inventory["files"]):
@@ -164,20 +165,20 @@ def _assemble(root: Path, stage: str, value: Mapping[str, Any], dry_run: bool, _
     candidate of all the batches — a refusal leaves the answer unwritten, so the one retry is still there.  The same ``assemble_candidate`` the review reads from the journal
     (``journal_assembly``).  A dry run of any batch also says ``quality`` (``design_hints.quality_pass``, ``left_behind`` where the data are shared, and ``quoted_from_code``; of the completing answer also ``review_fit``): never a refusal —
     the agent may ask the generator once before the batch is written."""
-    state = pilot_state.derive_state(root)
+    state = run_journal.derive_state(root)
     attempt_id = str(state["attempts"][-1]["attempt_id"])
     _stand_address(root, state, value)
-    plan, header = (pilot_state.generator_input(project_of(root), root, state, attempt_id, kind) for kind in ("plan", "header"))
+    plan, header = (model_records.generator_input(project_of(root), root, state, attempt_id, kind) for kind in ("plan", "header"))
     found = []
     if dry_run:
         quoted = quoted_from_code(value, lambda: quote_sources(project_of(root), root, attempt_id, plan))  # reads the context only when the answer quotes something
         left = left_behind(value) if stand_rules.shared_data(project_of(root), root, state["attempts"][-1]) else None
         found = [*(quality_pass(value) or []), *([left] if left else []), *([quoted] if quoted else [])]
     quality = {"quality": found} if found else {}
-    answered = {event.get("stage_instance_id") for event in pilot_state.whole_answers(state["events"], attempt_id)}  # of the journal read here, under the lock of the run
+    answered = {event.get("stage_instance_id") for event in run_journal.whole_answers(state["events"], attempt_id)}  # of the journal read here, under the lock of the run
     if stage not in {_batch_stage(batch) for batch in plan["batches"]} or any(_batch_stage(batch) not in answered for batch in plan["batches"] if _batch_stage(batch) != stage):
         return quality or None  # not a batch (the rework is answered after the set), or the set is not whole by this answer
-    earlier = pilot_state.accepted_earlier_fragments(project_of(root), root, state, attempt_id, plan, stage.split(":", 1)[1])
+    earlier = model_inputs.accepted_earlier_fragments(project_of(root), root, state, attempt_id, plan, stage.split(":", 1)[1])
     document, receipt = batch_assembly.assemble_candidate(dict(header), dict(plan), [*earlier, dict(value)])
     if dry_run:
         from tools import review_fit  # the view of the review is built only for a dry run of the completing answer
@@ -220,12 +221,12 @@ def _generator_accepted(root: Path, _stage: str) -> Mapping[str, Any]:
 
     if not all(step["done"] for step in _generator_steps(root) if step["stage"] != REWORK_STAGE):
         return {}
-    return _candidate(root, *journal_assembly(root, str(pilot_state.derive_state(root)["attempts"][-1]["attempt_id"]))[:2])
+    return _candidate(root, *journal_assembly(root, str(run_journal.derive_state(root)["attempts"][-1]["attempt_id"]))[:2])
 
 
 def _reviewer_steps(root: Path) -> list[dict[str, Any]]:
     """The review of the candidate once every batch of the generator is answered.  The row is a family: a later round is one more step with its own ``open``."""
-    state = pilot_state.derive_state(root)
+    state = run_journal.derive_state(root)
     attempt_id = str(state["attempts"][-1]["attempt_id"])
     batches = [step for step in _generator_steps(root) if step["stage"] != REWORK_STAGE]
     if not batches or not all(step["done"] for step in batches):
@@ -236,7 +237,8 @@ def _reviewer_steps(root: Path) -> list[dict[str, Any]]:
     steps = [{"stage": REVIEW_STAGE, "input_digests": [], "done": bool(_events(state, attempt_id, REVIEW_STAGE, "MODEL_RESPONSE_RECEIVED")), "extra": "evidence",
               "open": lambda model_id, invocation_id, fresh, reuse_from=None: open_review(root, attempt_id, model_id=model_id, invocation_id=invocation_id, fresh_context=fresh, reuse_from=reuse_from),
               "abort": lambda reason, dry_run: abort_review(root, attempt_id, reason, dry_run)}]
-    from tools.pilot_state import read_effective_canonical_if_present, rework_round_if_present
+    from tools.accepted_set import read_effective_canonical_if_present
+    from tools.model_records import rework_round_if_present  # the owner, taken where it is read
 
     answered = _answered(state, attempt_id, REWORK_STAGE) and rework_round_if_present(root, attempt_id) is not None
     reviewed = _events(state, attempt_id, REWORK_REVIEW_STAGE, "MODEL_RESPONSE_RECEIVED")
@@ -254,8 +256,8 @@ def _reviewer_accepted(root: Path, stage: str) -> Mapping[str, Any]:
     from tools.review_steps import select_review, select_rework_review
 
     if stage == REWORK_REVIEW_STAGE:
-        return select_rework_review(root, str(pilot_state.derive_state(root)["attempts"][-1]["attempt_id"]))
-    return select_review(root, str(pilot_state.derive_state(root)["attempts"][-1]["attempt_id"]))
+        return select_rework_review(root, str(run_journal.derive_state(root)["attempts"][-1]["attempt_id"]))
+    return select_review(root, str(run_journal.derive_state(root)["attempts"][-1]["attempt_id"]))
 
 
 def _reviewer_check(root: Path, stage: str, value: Mapping[str, Any], dry_run: bool, evidence: Any) -> dict[str, Any] | None:
@@ -264,7 +266,7 @@ def _reviewer_check(root: Path, stage: str, value: Mapping[str, Any], dry_run: b
     from tools.orchestrate_test_case_revision import provide_reviewer_evidence, published_dir
     from tools.review_steps import select_review, select_rework_review  # the same
 
-    attempt_id = str(pilot_state.derive_state(root)["attempts"][-1]["attempt_id"])
+    attempt_id = str(run_journal.derive_state(root)["attempts"][-1]["attempt_id"])
     published_dir(root)  # the set is published below <run>/published: a link in its place is refused before the answer is written
     if stage == REWORK_REVIEW_STAGE:  # no evidence in the second round; a dry run says what the set would be
         return select_rework_review(root, attempt_id, review=value, dry_run=True) if dry_run else None
@@ -282,10 +284,10 @@ def _automation_steps(root: Path, family: str) -> list[dict[str, Any]]:
     A cases-only run and a run whose cases are not yet accepted have none; r2 is a step only where the chain waits for it and nothing was materialized."""
     from tools import finalize_attempt, review_view
 
-    state = pilot_state.derive_state(root)
+    state = run_journal.derive_state(root)
     attempt = state["attempts"][-1]
     attempt_id = str(attempt["attempt_id"])
-    if attempt["policy_profile"] == PROFILE_CASES_ONLY or "document" not in pilot_state.effective_canonical_or_reason(root, attempt_id):  # «not yet» is a list without steps; a canon the journal accepted and the disk lost is its refusal
+    if attempt["policy_profile"] == PROFILE_CASES_ONLY or "document" not in effective_canonical.effective_canonical_or_reason(root, attempt_id):  # «not yet» is a list without steps; a canon the journal accepted and the disk lost is its refusal
         return []
     outcome, waits = finalize_attempt.automation_next(root, attempt_id)
     if outcome == "NOTHING_TO_AUTOMATE":  # no step to ask: the attempt is closed by ``finish``
@@ -299,7 +301,7 @@ def _automation_steps(root: Path, family: str) -> list[dict[str, Any]]:
             break
         answered = _answered(state, attempt_id, generator)
         steps += [{"stage": generator, "input_digests": [], "done": answered, "invocation": f"tc-to-autotest-r{revision}",
-                   "before": lambda like=None: review_view.ensure_autotest_view(project_of(root), root, pilot_state.derive_state(root))},  # the view the generator reads, built before the size is measured
+                   "before": lambda like=None: review_view.ensure_autotest_view(project_of(root), root, run_journal.derive_state(root))},  # the view the generator reads, built before the size is measured
                   {"stage": reviewer, "input_digests": [], "done": bool(_events(state, attempt_id, reviewer, "MODEL_RESPONSE_RECEIVED")),
                    "open": lambda model_id, invocation_id, fresh, revision=revision: _open_automation_review(root, attempt_id, revision, model_id, invocation_id, fresh),
                    **({} if answered else {"waits": f"ждёт принятого ответа {generator}"})}]
@@ -321,7 +323,7 @@ def _automation_steps(root: Path, family: str) -> list[dict[str, Any]]:
 def _materialization_began(root: Path, attempt_id: str) -> bool:
     """Whether the journal bound the ownership of the materialization — the way ``open_automation_review_boundary`` knows r2 is forbidden."""
     try:
-        pilot_state.read_attempt_receipt(root, attempt_id, "materialization-ownership", "ARTIFACT_PUBLISHED")
+        run_receipts.read_attempt_receipt(root, attempt_id, "materialization-ownership", "ARTIFACT_PUBLISHED")
     except ValueError:
         return False
     return True
@@ -361,7 +363,7 @@ def _refuse_rows(stage: str, rows: list[dict[str, Any]]) -> None:
         firsts = [index for index, row in enumerate(rows) if row["code"] not in {earlier["code"] for earlier in rows[:index]}][:8]  # the first row of each code (eight at most: the size of the refusal) is shown, then the rest up to three
         shown = [rows[index] for index in sorted((firsts + [index for index in range(len(rows)) if index not in firsts])[:max(3, len(firsts))])]
         own = "; ".join(dict.fromkeys(text for row in shown if (text := row.get("fix") or fix_for(row["code"]) or row.get("message"))))  # what the code of each refusal asks, before the general way out
-        raise pilot_state.ModelStageArtifactInvalid(
+        raise model_records.ModelStageArtifactInvalid(
             f"invalid model stage artifact: {stage}: " + "; ".join(f"{row['path'] or '/'} {row['code']}" for row in shown) + (f" and {len(rows) - len(shown)} more" if len(rows) > len(shown) else "")
             + "; fix: " + (own + "; " if own else "") + "исправь ответ в слоте по этим строкам и повтори submit (--dry-run проверяет, ничего не записывая); ничего не записано, "
             "единственный повтор стадии — submit --transport-attempts 2", row_codes=[str(row["code"]) for row in rows])
@@ -370,7 +372,7 @@ def _refuse_rows(stage: str, rows: list[dict[str, Any]]) -> None:
 def boundary_of_revision(root: Path, attempt_id: str, revision: int) -> dict[str, Any]:
     """The boundary of the review of the automation r<revision> read back from the journal; ``{}`` where it is not there."""
     try:
-        return dict(pilot_state.read_attempt_receipt(root, attempt_id, f"automation-review-boundary-r{revision}", "ARTIFACT_PUBLISHED")["record"])
+        return dict(run_receipts.read_attempt_receipt(root, attempt_id, f"automation-review-boundary-r{revision}", "ARTIFACT_PUBLISHED")["record"])
     except (KeyError, TypeError, ValueError, OSError):
         return {}
 
@@ -382,26 +384,26 @@ def _open_automation_review(root: Path, attempt_id: str, revision: int, model_id
     ``repair_circle.open_review`` is the copy of this for the review of a repair — kept apart: there is no boundary, the label is compared with every session that wrote tests of the attempt, and a SELF review has the label of the code."""
     from tools.orchestrate_test_case_revision import ReviewRefused
 
-    if fresh_context is None and not pilot_state.self_review_accepted(root):  # a run that admitted SELF needs no statement: the session is the same
+    if fresh_context is None and not review_ledger.self_review_accepted(root):  # a run that admitted SELF needs no statement: the session is the same
         raise ReviewRefused("FRESH_CONTEXT_REQUIRED", "prepare без --fresh-context: прогон не принимал ревью в той же сессии; fix: --fresh-context yes — ревьюер отдельный субагент или "
                             "вызов без истории генерации; ревью в той же сессии — человек согласен: --fresh-context no --accept-self-review (или review.self: true в .skillsrc)")
     fresh = bool(fresh_context)
-    pilot_state.require_fresh_context_statement(root, fresh)
+    review_ledger.require_fresh_context_statement(root, fresh)
     stage, generator_stage = f"autotest-reviewer:r{revision}", f"tc-to-autotest:r{revision}"
-    asked = _events(pilot_state.derive_state(root), attempt_id, generator_stage, "MODEL_REQUESTED")
-    generator = str(pilot_state.read_model_request(root, attempt_id, generator_stage, str(asked[-1]["artifact_digest"]))["invocation_id"])
+    asked = _events(run_journal.derive_state(root), attempt_id, generator_stage, "MODEL_REQUESTED")
+    generator = str(model_records.read_model_request(root, attempt_id, generator_stage, str(asked[-1]["artifact_digest"]))["invocation_id"])
     if fresh and invocation_id is None:
         raise ReviewRefused("REVIEW_INVOCATION_REQUIRED", "--fresh-context yes без --invocation-id: независимость заявляет хост, назвав сессию ревьюера; "
                             "fix: --invocation-id <метка сессии ревьюера> (не метка генератора) или --fresh-context no, если ревью в той же сессии")
     if fresh and invocation_id == generator:
-        raise pilot_state.IndependenceUnverified("INDEPENDENCE_UNVERIFIED: метка ревьюера та же, что у генератора; fix: назови сессию ревьюера своей --invocation-id; "
+        raise review_ledger.IndependenceUnverified("INDEPENDENCE_UNVERIFIED: метка ревьюера та же, что у генератора; fix: назови сессию ревьюера своей --invocation-id; "
                                                  "ревью в той же сессии — --fresh-context no (только в прогоне, принявшем SELF)")
     label = invocation_id if invocation_id not in (None, generator) else f"autotest-review-self-r{revision}"
     if revision == 2 and label == boundary_of_revision(root, attempt_id, 1).get("reviewer_invocation_id"):  # the chain refuses it at the acceptance: one session reviews one revision
         raise ReviewRefused("REVIEW_INVOCATION_REQUIRED", "метка ревьюера та же, что у r1, а приём ревью такую цепочку отклонит; fix: ревью r2 — новой сессией: другая --invocation-id")
     from tools import review_view
 
-    effective = review_view.ensure_autotest_view(project_of(root), root, pilot_state.derive_state(root))["document"]  # the generator's view: made again if it was changed (the reviewer reads the short form of it)
+    effective = review_view.ensure_autotest_view(project_of(root), root, run_journal.derive_state(root))["document"]  # the generator's view: made again if it was changed (the reviewer reads the short form of it)
     boundary = boundary_of_revision(root, attempt_id, revision)
     if not boundary:
         from tools import execution_gate
@@ -414,11 +416,11 @@ def _open_automation_review(root: Path, attempt_id: str, revision: int, model_id
                             "fix: повтори prepare с теми же --invocation-id и --fresh-context или иди дальше: submit")
     digest = str(boundary["automation_digest"])
     step_size.automation_text_rows(project_of(root), root, [root / "model-stage-artifacts" / attempt_id / (digest.removeprefix("sha256:") + ".json")], digest, True, effective)  # the reviewer's files, before its request
-    pilot_state.request_review(root, attempt_id, stage, str(boundary["automation_digest"]))
-    asked = _events(pilot_state.derive_state(root), attempt_id, stage, "MODEL_REQUESTED")
+    run_journal.request_review(root, attempt_id, stage, str(boundary["automation_digest"]))
+    asked = _events(run_journal.derive_state(root), attempt_id, stage, "MODEL_REQUESTED")
     if not asked:
-        pilot_state.publish_model_request(root, attempt_id, stage, model_id=model_id, invocation_id=label, input_digests=[])
-    elif pilot_state.read_model_request(root, attempt_id, stage, str(asked[-1]["artifact_digest"]))["invocation_id"] != label:
+        model_steps.publish_model_request(root, attempt_id, stage, model_id=model_id, invocation_id=label, input_digests=[])
+    elif model_records.read_model_request(root, attempt_id, stage, str(asked[-1]["artifact_digest"]))["invocation_id"] != label:
         raise ReviewRefused("REVIEW_ALREADY_OPEN", "запрос ревьюера автотестов уже записан с другой меткой; fix: повтори prepare с теми же --invocation-id и --fresh-context")
     answer = slot(root, stage)
     return {"generator_checks": ["смысл ответа генератора (validate_automation_artifact)", "статическая совместимость с раннером"],
@@ -444,7 +446,7 @@ def _no_plan(root: Path, state: Mapping[str, Any], attempt_id: str) -> str | Non
     """A request of a batch is in the journal and the plan of the batches never was published: a run of an earlier version has no steps; the text says so."""
     asked = any(event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_REQUESTED" and str(event.get("stage_instance_id")).startswith("tc-generator:")
                 for event in state["events"])
-    if asked and pilot_state.published_generator_inputs(project_of(root), root, state, attempt_id) is None:
+    if asked and model_inputs.published_generator_inputs(project_of(root), root, state, attempt_id) is None:
         return ("STAGE_NO_PLAN: в журнале есть запрос пачки, а плана пачек в прогоне нет (прогон начат версией без опубликованного плана); "
                 "fix: покажи это человеку — прогон не продолжается; новый прогон тем же scan с --new-run")
     return None
@@ -452,7 +454,7 @@ def _no_plan(root: Path, state: Mapping[str, Any], attempt_id: str) -> str | Non
 
 def _locate(run_root: Path, stage: str) -> tuple[Path, Path, Mapping[str, Any], str, Mapping[str, Any]]:
     project, root = run_store.existing_run(run_root)
-    state = pilot_state.derive_state(root)
+    state = run_journal.derive_state(root)
     if not state["attempts"]:
         raise ValueError("STAGE_NO_ATTEMPT: the run has no attempt yet; fix: scan создаёт попытку — повтори scan")
     row = STEPS.get(stage.split(":", 1)[0])
@@ -501,7 +503,7 @@ def _complete(root: Path, state: Mapping[str, Any], attempt_id: str, stage: str,
         check = STEPS[stage.split(":", 1)[0]][2]  # a stage of two events has its check
         response = _events(state, attempt_id, stage, "MODEL_RESPONSE_RECEIVED")[0]
         recorded = {"fresh": False} if stage.startswith("tc-to-autotest:") else {}  # an answer the journal holds is not judged by the rows of a new one
-        pilot_state.publish_recorded_answer(root, attempt_id, response, dry_run=dry_run, before_write=lambda value: check(root, stage, value, dry_run, None, **recorded))
+        model_steps.publish_recorded_answer(root, attempt_id, response, dry_run=dry_run, before_write=lambda value: check(root, stage, value, dry_run, None, **recorded))
 
 
 def _measured_budget(root: Path, step: Mapping[str, Any], found: Mapping[str, Any] | None = None, state: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -565,7 +567,7 @@ def _refuse_terminal(state: Mapping[str, Any], attempt_id: str) -> None:
     """A closed attempt, or one the run was left at, takes no request and no answer, whatever the stage: refused before the first file."""
     if next(row for row in state["attempts"] if row["attempt_id"] == attempt_id)["state"] == "TERMINAL":
         raise ValueError(f"ATTEMPT_TERMINAL: the attempt {attempt_id} is closed; nothing more is asked or recorded in it")
-    pilot_state.refuse_left(state["events"], attempt_id)
+    run_journal.refuse_left(state["events"], attempt_id)
 
 
 def _refuse_changed_files(project: Path, root: Path, attempt_id: str) -> None:
@@ -616,7 +618,7 @@ def _cached(stage: str, reuse: bool = False) -> contextlib.AbstractContextManage
     from tools.project_inventory import inventory_cache
 
     stack = contextlib.ExitStack()
-    stack.enter_context(pilot_state.closure_cache())
+    stack.enter_context(run_journal.closure_cache())
     if reuse or stage.startswith(("tc-to-autotest:", "autotest-reviewer:")):
         stack.enter_context(inventory_cache())
     return stack
@@ -654,12 +656,12 @@ def submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, foll
 def _recorded_reuse(root: Path, state: Mapping[str, Any], attempt_id: str, stage: str) -> str | None:
     """The run a recorded request of ``stage`` reuses (its answer is that run's), None for an ordinary one."""
     asked = _events(state, attempt_id, stage, "MODEL_REQUESTED")
-    reuse = pilot_state.read_model_request(root, attempt_id, stage, str(asked[-1]["artifact_digest"])).get("reuse") if asked else None
+    reuse = model_records.read_model_request(root, attempt_id, stage, str(asked[-1]["artifact_digest"])).get("reuse") if asked else None
     return str(reuse["run_id"]) if isinstance(reuse, Mapping) else None
 
 
-def _stuck(stage: str, run_id: str, why: str = "") -> pilot_state.ReuseSourceInvalid:
-    return pilot_state.ReuseSourceInvalid(f"REUSE_SOURCE_INVALID: запрос стадии {stage} уже записан как повтор из прогона {run_id}" + (f"; причина: {why[:200]}" if why else "") + "; fix: повтори prepare с тем же --reuse-from, "
+def _stuck(stage: str, run_id: str, why: str = "") -> model_records.ReuseSourceInvalid:
+    return model_records.ReuseSourceInvalid(f"REUSE_SOURCE_INVALID: запрос стадии {stage} уже записан как повтор из прогона {run_id}" + (f"; причина: {why[:200]}" if why else "") + "; fix: повтори prepare с тем же --reuse-from, "
                                           "а если источник не проходит проверки — обычным путём её не ответить: оставь прогон (finish --abandon LEFT_BEFORE_REVIEW, если ревью ещё не открывалось) и начни новый: scan с --new-run")
 
 
@@ -668,17 +670,17 @@ def _by_code(root: Path, state: Mapping[str, Any], attempt_id: str, step: Mappin
     stage = step["stage"]
     if stage.startswith("tc-generator:"):
         return _carried_batch(root, state, attempt_id, step, dry_run)
-    made = {} if dry_run else pilot_state.openspec_marker_requirements(root, attempt_id) if cases_import.cases_path(root) is None else model_steps.import_requirements(root, attempt_id)
+    made = {} if dry_run else model_steps.openspec_marker_requirements(root, attempt_id) if cases_import.cases_path(root) is None else model_steps.import_requirements(root, attempt_id)
     return {"stage": stage, "model_call": False, "note": "ответа модели не нужно: требования собрал код", **{key: value for key, value in made.items() if key != "artifact"}}
 
 
 def request_batch(root: Path, attempt_id: str, stage: str) -> None:
     """The request of a carried batch, written by the code: the inputs the journal fixes, the receipt of the carry the last of them.  A call cut after it
     finds it again."""
-    state = pilot_state.derive_state(root)
+    state = run_journal.derive_state(root)
     attempt = next(row for row in state["attempts"] if row["attempt_id"] == attempt_id)
     inputs = model_inputs.expected_model_inputs(project_of(root), root, state, attempt, stage)
-    pilot_state.publish_code_step_request(root, attempt_id, stage, model_id=CARRY_MODEL_ID, invocation_id=f"carry-{attempt_id[:12]}",
+    model_steps.publish_code_step_request(root, attempt_id, stage, model_id=CARRY_MODEL_ID, invocation_id=f"carry-{attempt_id[:12]}",
                                           input_digests=[digest for digest, _source in inputs])
 
 
@@ -696,7 +698,7 @@ def _carried_batch(root: Path, state: Mapping[str, Any], attempt_id: str, step: 
         step["before"]()
     request_batch(root, attempt_id, stage)
     try:
-        pilot_state.publish_model_stage_artifact(root, attempt_id, stage, fragment, before_write=lambda value: _assemble(root, stage, value, False, None))
+        model_steps.publish_model_stage_artifact(root, attempt_id, stage, fragment, before_write=lambda value: _assemble(root, stage, value, False, None))
     except Exception as error:  # noqa: BLE001 — told apart below: what refuses no answer goes on as it is
         fields = error_fields(error)
         if not refused_answer(fields["code"], fields.get("fix")):
@@ -722,12 +724,12 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
 
     if reuse_from is None:
         check_consent()
-    elif pilot_state.reuse_family(stage) is None:
-        raise pilot_state.ModelReuseRefused(f"MODEL_REUSE_REFUSED: {stage} не переиспользуется — --reuse-from берёт разметку, plan, пачки генератора, ревью кейсов, доработку с её ревью и автотесты r1; fix: prepare без --reuse-from")
+    elif model_inputs.reuse_family(stage) is None:
+        raise model_inputs.ModelReuseRefused(f"MODEL_REUSE_REFUSED: {stage} не переиспользуется — --reuse-from берёт разметку, plan, пачки генератора, ревью кейсов, доработку с её ревью и автотесты r1; fix: prepare без --reuse-from")
     elif fresh_context is not None or invocation_id is not None:  # the statement of the session is the source's: the host does not make it again
         raise ValueError("INVALID_ARGUMENT: --fresh-context и --invocation-id не идут с --reuse-from — сессия и независимость ревью берутся из источника; fix: prepare --stage "
                          f"{stage} --reuse-from <run_id>" + (" --accept-self-review (только если источник проверен в той же сессии и человек согласен)" if "open" in step else ""))
-    pilot_state.context_receipts(root, attempt_id, state)  # a changed file of the context is CONTEXT_DRIFTED with its way out, before any request or consent is written (the readers below fail after them)
+    model_records.context_receipts(root, attempt_id, state)  # a changed file of the context is CONTEXT_DRIFTED with its way out, before any request or consent is written (the readers below fail after them)
     if "by_code" in step:  # the requirements of an import without documents or of OpenSpec files alone, and a carried batch: the code answers (one transition)
         _refuse_unready(stage, step)
         return _by_code(root, state, attempt_id, step)
@@ -744,7 +746,7 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
             if "carry" not in noted or noted["carry"]["carried"]:  # published: exactly the source's, or carrying
                 return {"stage": stage, **_with_plan_files(root, noted)}
         if not step["done"]:
-            pilot_state.refuse_left(state["events"], attempt_id)  # the draft of the questions of the scope is a write too
+            run_journal.refuse_left(state["events"], attempt_id)  # the draft of the questions of the scope is a write too
             _refuse_linked_inbox(root)
         elif stage == "plan":
             noted = carry.publish_blocks(root, state)  # a call cut after the plan: its repeat writes the receipt it lacks
@@ -767,41 +769,41 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
         _refuse_linked_inbox(root)
     else:  # every condition on the source, before anything is written; the label and the statement of the session are the source's
         try:
-            said = pilot_state.check_reuse(root, attempt_id, stage, reuse_from)
-        except (pilot_state.ModelReuseRefused, pilot_state.ReuseSourceInvalid) as refused:
+            said = model_inputs.check_reuse(root, attempt_id, stage, reuse_from)
+        except (model_inputs.ModelReuseRefused, model_records.ReuseSourceInvalid) as refused:
             if recorded := _recorded_reuse(root, state, attempt_id, stage):
                 raise _stuck(stage, recorded, str(refused).partition("; fix:")[0]) from refused
             raise
         invocation_id, fresh_context = said["invocation_id"], said["fresh_context"]
         check_consent()
     if accept_self_review:
-        pilot_state.grant_self_review(root, attempt_id)  # before the review it belongs to; a repeat writes nothing
+        review_ledger.grant_self_review(root, attempt_id)  # before the review it belongs to; a repeat writes nothing
     if stage == "context-marker:requirements" and reuse_from is None:  # the view of the cases of an import with documents: once, from the bytes the run binds; a CSV changed since the scan is refused before the step is asked
         cases_import.write_cases_view(project, root)
     try:
         opened = step["open"](model_id, invocation_id, fresh_context, **({"reuse_from": reuse_from} if reuse_from else {})) if "open" in step else {}  # the session is opened (its request is a part of that) or recognised again
-    except pilot_state.IndependenceUnverified as refused:
+    except review_ledger.IndependenceUnverified as refused:
         if reuse_from is None:
             raise
-        raise pilot_state.IndependenceUnverified(  # the advice of the ordinary step (--fresh-context) does not go with a reuse: the statement of the session is the source's
+        raise review_ledger.IndependenceUnverified(  # the advice of the ordinary step (--fresh-context) does not go with a reuse: the statement of the session is the source's
             f"INDEPENDENCE_UNVERIFIED: ревью источника {reuse_from} сделано в той же сессии (SELF), а этот прогон не принял SELF; fix: только если человек согласен "
             f"на ревью в той же сессии, повтори prepare --stage {stage} --reuse-from {reuse_from} --accept-self-review; иначе ревью делается заново — prepare "
             "без --reuse-from, ревьюер отдельным субагентом и --fresh-context yes") from refused
-    state = pilot_state.derive_state(root) if opened else state
+    state = run_journal.derive_state(root) if opened else state
     requested = _events(state, attempt_id, stage, "MODEL_REQUESTED")
     prior = step["before"](reuse_from) if "before" in step else None  # the capabilities of the earlier batches: published once, the same value again changes nothing — and the agent sees them in each call
-    request = (pilot_state.read_model_request(root, attempt_id, stage, str(requested[-1]["artifact_digest"])) if requested else
-               pilot_state.publish_model_request(root, attempt_id, stage, model_id=model_id, invocation_id=invocation_id or step.get("invocation") or stage.replace(":", "-"), input_digests=step["input_digests"],
+    request = (model_records.read_model_request(root, attempt_id, stage, str(requested[-1]["artifact_digest"])) if requested else
+               model_steps.publish_model_request(root, attempt_id, stage, model_id=model_id, invocation_id=invocation_id or step.get("invocation") or stage.replace(":", "-"), input_digests=step["input_digests"],
                                                  reuse_from=reuse_from))
     reuse = request.get("reuse")
     if isinstance(reuse, Mapping):  # the answer is the source run's, read from it — the slot is not looked at
         try:
             origin = project / ".pilot-runs" / output_guard.run_name(reuse["run_id"])
             with as_recorded(origin) if stage.startswith("context-marker:") else contextlib.nullcontext():  # the projects of the two runs were compared by ``check_reuse``
-                source = pilot_state.read_model_stage_artifact(origin, reuse["attempt_id"], stage, reuse["response_digest"])
+                source = model_records.read_model_stage_artifact(origin, reuse["attempt_id"], stage, reuse["response_digest"])
         except (ValueError, OSError) as error:
             raise _stuck(stage, reuse["run_id"], str(error)) from error
-        pilot_state.publish_model_stage_artifact(root, attempt_id, stage, source["artifact"],
+        model_steps.publish_model_stage_artifact(root, attempt_id, stage, source["artifact"],
                                                  before_write=(lambda value: _automation_check(root, stage, value, fresh=False)) if stage == "tc-to-autotest:r1" else  # the checks of a submit, but not the rows of a new answer: it is the source's
                                                  (lambda value: _stand_address(root, state, value)) if stage.startswith("tc-generator:") else None)
         return {"stage": stage, "answered": True, "model_call": False, "reused_from": reuse["run_id"], **_accepted(root, stage)}
@@ -810,7 +812,7 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
     found = step_size.request_files(root, stage)  # the automation also reads the Java level and junit-params
     word = {key: request[key] for key in ("nonce", "nonce_note") if key in request}  # the control word is shown once, by the call that wrote the request
     if requested and stage.startswith("tc-generator:BATCH-"):
-        word = {"nonce_note": pilot_state.codeword_lost_note(root, state, attempt_id, stage).strip()}
+        word = {"nonce_note": model_inputs.codeword_lost_note(root, state, attempt_id, stage).strip()}
         _mark_lost_word(project, root, stage)
     told = {key: opened[key] for key in ("reviewer_view", "canaries", "for_human", "generator_checks") if key in opened}
     if stage == "tc-reviewer:canonical":  # the paths the evidence of the review is named from: the view is written and named, the reviewer builds no path
@@ -856,7 +858,7 @@ def _submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, dry
     _refuse_unready(stage, step)
     if "by_code" in step:  # also after a prepare cut between its request and its answer: what lies in the slot is never taken under the code's request
         _refuse_terminal(state, attempt_id)
-        pilot_state.context_receipts(root, attempt_id, state)
+        model_records.context_receipts(root, attempt_id, state)
         return _by_code(root, state, attempt_id, step, dry_run)
     if not _events(state, attempt_id, stage, "MODEL_REQUESTED"):
         raise ValueError(f"STAGE_NOT_PREPARED: {stage} has no request yet; fix: prepare --stage {stage}, затем модель, затем submit")
@@ -866,7 +868,7 @@ def _submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, dry
         raise _stuck(stage, recorded)
     _refuse_over_window(root, state, attempt_id, stage)  # nor a review the window does not hold: the same refusal as prepare, the answer is not read
     if not dry_run or checking:  # nor a stage whose retry is spent; a check without a write stays open, but not the check of a submit that writes next
-        pilot_state.refuse_third_answer(root, attempt_id, stage)
+        model_steps.refuse_third_answer(root, attempt_id, stage)
     if stage == "tc-reviewer:canonical":  # a session that was closed takes none either
         from tools.review_steps import refuse_closed_review
 
@@ -882,14 +884,14 @@ def _submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, dry
             value = with_requirements(value, model_records.requirements_answer(root, attempt_id))
         if dry_run and stage.startswith("context-marker:") and isinstance(value, Mapping) and isinstance(value.get("warnings"), list) and (lost := unread_questions(value["warnings"], _numbers_of(value))):
             told["unread_questions"] = lost
-        published = pilot_state.publish_model_stage_artifact(root, attempt_id, stage, value, transport_attempts=transport_attempts, raw_bytes=answer.raw_bytes,
+        published = model_steps.publish_model_stage_artifact(root, attempt_id, stage, value, transport_attempts=transport_attempts, raw_bytes=answer.raw_bytes,
                                                              dry_run=dry_run, before_write=(lambda value: told.update(check(root, stage, value, dry_run, extra) or {})) if check else None)
     except Exception as error:
         if not dry_run:  # a second refused answer spends the retry whatever flag it came with — but the very file refused last spends none
             if digest := getattr(answer, "sha256", None):
                 error.answer_sha256 = digest  # type: ignore[attr-defined]  # the line of the refusal keeps it
             refuse_unchanged(root, attempt_id, stage, error)
-            pilot_state.say_retry_spent(root, attempt_id, stage, error, transport_attempts)
+            model_steps.say_retry_spent(root, attempt_id, stage, error, transport_attempts)
         raise
     return {**{key: value for key, value in published.items() if key != "artifact"}, **(told or ({} if dry_run else _accepted(root, stage)))}
 
@@ -922,7 +924,7 @@ def _answer_refused(root: Path, state: Mapping[str, Any], attempt_id: str, stage
 
 def stage_status(root: Path, family: str) -> dict[str, Any]:
     """What ``status`` says of the marker or the generator: the next verb and the id of the step, who waits, the slot and the size.  Only reads."""
-    state = pilot_state.derive_state(root)
+    state = run_journal.derive_state(root)
     attempt_id = str(state["attempts"][-1]["attempt_id"])
     if family in ("tc-generator", "tc-reviewer") and (refusal := _no_plan(root, state, attempt_id)):  # no step to name: not the plan (it cannot go on), not the family
         return {"next": {"verb": None, "stage": None}, "waiting_for": "human", "recovery": refusal}
@@ -977,9 +979,9 @@ def merge_parts(root: Path) -> Mapping[str, Any]:
     missing = [stage for stage in stages if stage not in responses]
     if missing:
         raise ValueError(f"CONTEXT_MARKER_PARTS_INCOMPLETE: нет ответов {missing}")
-    answer = pilot_state.read_model_stage_artifact(root, attempt_id, stages[0], responses[stages[0]])["artifact"]
-    parts = [pilot_state.read_model_stage_artifact(root, attempt_id, stage, responses[stage])["artifact"] for stage in stages[1:]]
-    baseline = pilot_state.frozen_baseline(root, attempt)
+    answer = model_records.read_model_stage_artifact(root, attempt_id, stages[0], responses[stages[0]])["artifact"]
+    parts = [model_records.read_model_stage_artifact(root, attempt_id, stage, responses[stage])["artifact"] for stage in stages[1:]]
+    baseline = run_journal.frozen_baseline(root, attempt)
     inputs = [baseline["requirements"]["digest"], baseline["inventory_digest"], *(receipt["digest"] for receipt in receipts),
               *dict.fromkeys(responses[stage] for stage in stages)]  # an answer once: a part that found nothing answers what the requirements step did
     try:  # the merged marker is built and checked before its request is written — a refusal leaves no orphan request
@@ -987,13 +989,13 @@ def merge_parts(root: Path) -> Mapping[str, Any]:
 
         derived = run_marker_requirements(root, attempt, answer)  # an import with documents
         merged = merge_marker_artifacts(answer, parts, derived)
-        pilot_state.check_merged_marker(root, attempt_id, inputs, merged)
+        model_steps.check_merged_marker(root, attempt_id, inputs, merged)
     except ValueError as error:
         raise ValueError(f"CONTEXT_MARKER_MERGE_INVALID: {str(error).split('; fix: ')[0]}; fix: слияние — код, его повтор даст то же: "
                          "исправить можно только ответы частей — начните разметку заново (scan --new-run); запрос слияния не записан") from None
-    pilot_state.publish_code_step_request(root, attempt_id, "context-marker:baseline", model_id=MERGE_MODEL_ID,
+    model_steps.publish_code_step_request(root, attempt_id, "context-marker:baseline", model_id=MERGE_MODEL_ID,
                                           invocation_id=f"merge-{attempt_id[:12]}", input_digests=inputs)  # a merge cut here goes on
-    published = dict(pilot_state.publish_model_stage_artifact(root, attempt_id, "context-marker:baseline", merged))
+    published = dict(model_steps.publish_model_stage_artifact(root, attempt_id, "context-marker:baseline", merged))
     published["warning"] = None  # the merge is code, not a model answer — no STEP_OUTPUT_LARGE about it
     draft = write_draft(root, attempt_id)  # the gaps of the marker as questions, for the human's decision on the scope
     return {**published, **({"questions_draft": str(draft)} if draft else {})}

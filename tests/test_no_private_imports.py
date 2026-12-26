@@ -62,21 +62,11 @@ def _is_exec_file(name: str) -> bool:
 
 # The uses outside the execution files that are left; every package that takes one away takes it off this list.
 EXCEPTIONS: dict[tuple[str, str, str], int] = {
-    ("automation_validation", "pilot_state", "_run_root"): 1,
     ("batch_assembly", "build_context", "_project_id_pattern"): 1,
     ("contract_check", "render_contract_docs", "_rendered_files"): 1,
     ("model_inputs", "project_inventory", "_digest"): 1,
     ("model_steps", "orchestrate_test_case_revision", "_run_imported"): 1,
     ("model_steps", "step_size", "_REQUEST_STAGES"): 1,
-    ("orchestrate_test_case_revision", "pilot_state", "_imported_cases"): 1,
-    ("orchestrate_test_case_revision", "pilot_state", "_run_root"): 3,
-    ("review_canaries", "pilot_state", "_receipt_target"): 1,
-    ("review_canaries", "pilot_state", "_run_root"): 5,
-    ("review_steps", "pilot_state", "_run_root"): 1,
-    ("run_facts", "pilot_state", "_read_artifact"): 1,
-    ("run_facts", "pilot_state", "_receipt_target"): 2,
-    ("run_pipeline", "pilot_state", "_frozen_inventory"): 1,
-    ("run_report", "pilot_state", "_receipt_target"): 1,
     ("run_report", "review_view", "_reference_counts"): 1,
     ("run_report", "step_size", "_requirement_files"): 1,
     ("run_store", "schema_validation", "_json_validation_key"): 1,

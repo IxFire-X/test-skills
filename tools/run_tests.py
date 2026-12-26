@@ -1804,7 +1804,9 @@ def _execution_receipt(request: Any, report_evidence: Sequence[Mapping[str, str]
     binding = {"run_id": None, "attempt_id": None, "baseline_digest": None, "generated_delta_digest": None}
     if isinstance(run_root, Path) and isinstance(attempt_id, str):
         try:
-            from tools.pilot_state import derive_state, read_attempt_receipt, read_run
+            from tools.run_journal import derive_state
+            from tools.run_receipts import read_attempt_receipt  # the owner, taken where it is read
+            from tools.run_store import read_run  # the owner, taken where it is read
 
             run = read_run(run_root)
             attempt = next(row for row in derive_state(run_root)["attempts"] if row["attempt_id"] == attempt_id)
@@ -1872,7 +1874,7 @@ def _authorization_allows_execution(receipt: Any, run_root: Path | None) -> bool
     ):
         return False
     try:
-        from tools.pilot_state import read_run
+        from tools.run_store import read_run
 
         bound = read_run(Path(run_root))["authorization"] if run_root is not None else None
     except (OSError, TypeError, ValueError, KeyError):
@@ -1892,7 +1894,7 @@ def _durable_delta_allows_execution(
     """Require the exact attempt-owned materialization readback, never caller data."""
     try:
         from tools.generated_delta import inspect_delta
-        from tools.pilot_state import read_attempt_receipt
+        from tools.run_receipts import read_attempt_receipt
 
         durable = read_attempt_receipt(Path(run_root), str(attempt_id), "generated-delta", "ARTIFACT_PUBLISHED")["record"]
     except (KeyError, TypeError, ValueError, OSError):
@@ -1928,7 +1930,8 @@ def _attempt_execution_scope(run_root: Path | None, attempt_id: str | None) -> t
     if not isinstance(run_root, Path) or not isinstance(attempt_id, str):
         return None
     try:
-        from tools.pilot_state import derive_state, read_run
+        from tools.run_journal import derive_state
+        from tools.run_store import read_run  # the owner, taken where it is read
 
         run = read_run(run_root)
         manifest = run["manifest"]

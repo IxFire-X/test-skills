@@ -355,10 +355,10 @@ def hidden_cases(imported: Mapping[str, Any]) -> dict[str, list[dict[str, Any]]]
 
 def run_hidden_cases(root: Path, attempt_id: str) -> dict[str, list[dict[str, Any]]]:
     """``hidden_cases`` of the skeleton the attempt published; both groups empty for a run that is no import or hid nothing."""
-    from tools import pilot_state
+    from tools import run_receipts
 
     try:
-        return hidden_cases(pilot_state.read_attempt_receipt(root, attempt_id, "imported-cases", "ARTIFACT_PUBLISHED")["record"]["imported"])
+        return hidden_cases(run_receipts.read_attempt_receipt(root, attempt_id, "imported-cases", "ARTIFACT_PUBLISHED")["record"]["imported"])
     except (KeyError, OSError, ValueError):
         return hidden_cases({})
 
@@ -653,7 +653,7 @@ def is_new_case(case: Mapping[str, Any], mappings: list[Mapping[str, Any]], writ
 def planned_gaps(root: Path, attempt_id: str, imported: Mapping[str, Any]) -> list[str]:
     """The gaps the generator writes new cases for: those the published plan owns — the human may exclude one on the pause
     (``SCOPE_PENDING``); before the plan every gap."""
-    from tools.pilot_state import read_attempt_receipt
+    from tools.run_receipts import read_attempt_receipt
 
     found = [row["source_requirement_id"] for row in imported.get("gaps") or []]
     try:
@@ -894,14 +894,14 @@ def write_sources(imported: Mapping[str, Any], owned: list[str]) -> list[str]:
 def run_csv(root: Path, attempt: Mapping[str, Any]) -> tuple[str, bytes] | None:
     """``(path, bytes)`` of the CSV of an import run, the bytes as the inventory of the attempt binds them — or, for a CSV the inventory leaves out by a rule
     of «key — value», as the manifest pins them (``scan_request.cases_sha256``); None for a run without ``--cases``."""
-    from tools import pilot_state
+    from tools import run_journal
     from tools.project_inventory import read_inventory_receipt
 
     root = Path(root).resolve()
     path = cases_path(root)
     if path is None:
         return None
-    baseline = pilot_state.frozen_baseline(root, attempt)
+    baseline = run_journal.frozen_baseline(root, attempt)
     inventory = read_inventory_receipt(project_of(root), root, root / "inventories" / (str(baseline["inventory_digest"]).removeprefix("sha256:") + ".json"))
     row = next((item for item in inventory["files"] if item["project_path"] == path), None)  # bytes bound by the inventory
     secret = next((item for item in inventory.get("exclusions") or [] if item.get("project_path") == path and item.get("reason_code") == "SECRET_SUSPECTED"), None)
@@ -946,20 +946,20 @@ def pinned_digest(project: Path, rel: str, data: bytes) -> str | None:
 def _pinned(root: Path, path: str, secret: Mapping[str, Any]) -> str:
     """The digest of the bytes of a CSV left out of the inventory.  Trusted when the manifest has it and the first event of the journal binds that manifest
     (event ``RUN_CREATED``: its artifact is the manifest's own digest) — not a file the agent can rewrite; refused for a rule outside the family or no pin."""
-    from tools import pilot_state
+    from tools import run_journal
 
     manifest = _manifest(root)
     pinned = (manifest.get("scan_request") or {}).get("cases_sha256")
-    if secret.get("scanner_rule_id") not in KEY_VALUE_RULES or not pinned or pilot_state.derive_state(root)["events"][0].get("artifact_digest") != manifest.get("digest"):
+    if secret.get("scanner_rule_id") not in KEY_VALUE_RULES or not pinned or run_journal.derive_state(root)["events"][0].get("artifact_digest") != manifest.get("digest"):
         raise CasesImportError("IMPORT_CSV_SECRET", f"{path}: правило секретов {secret.get('scanner_rule_id')} — файл не вошёл в опись")
     return str(pinned)
 
 
 def _manifest(root: Path) -> dict[str, Any]:
     """The manifest of the run the strict way (sealed, with its schema, the boundary of the run) — not a second raw read of the file."""
-    from tools import pilot_state
+    from tools import run_store
 
-    return dict(pilot_state.read_run(Path(root))["manifest"])
+    return dict(run_store.read_run(Path(root))["manifest"])
 
 
 def cases_path(root: Path) -> str | None:
@@ -1014,7 +1014,7 @@ def write_cases_view(project: Path, root: Path) -> None:
     the role reads the view and never opens the CSV of the user.  Written again when its bytes differ (the file of the user is no file of the step, and a view an agent
     changed, or one an earlier attempt wrote of an old CSV, is not trusted).  A CSV changed since the scan is refused here, before the step is asked."""
     from tools.confined_output import atomic_write_confined_bytes_at_root
-    from tools.pilot_state import derive_state
+    from tools.run_journal import derive_state
 
     if not docs_run(root):
         return

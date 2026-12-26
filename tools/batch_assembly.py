@@ -17,7 +17,7 @@ from tools.fixes import delete_field_fix, fix_for
 from tools.model_records import generator_receipts
 from tools.requirement_lines import placed
 from tools.schema_validation import CATEGORY_PRECEDENCE, schema_diagnostics
-from tools.pilot_state import closure_cached as _closure_cached
+from tools.run_journal import closure_cached as _closure_cached
 from tools.design_hints import capped_code_hints, code_hints
 from tools.step_limits import WINDOW_SHARE
 

@@ -35,7 +35,7 @@ def _durable_execution_start_events(run_root: Path | None, attempt_id: str | Non
     if not isinstance(run_root, Path) or not isinstance(attempt_id, str):
         return None
     try:
-        from tools.pilot_state import derive_state
+        from tools.run_journal import derive_state
 
         return tuple(
             event for event in derive_state(run_root).get("events", [])

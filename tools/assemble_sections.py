@@ -85,13 +85,13 @@ def _numbers(root: Path, attempt_id: str) -> dict[str, Any]:
 def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, Any]:
     """What one run says by its journal: its ``--docs``, the CSV of its accepted set — read where the publication was and compared with what its receipt stands for — or why it has none;
     ``numbers``: those of its review too, for the summary."""
-    from tools import pilot_state as pilot
+    from tools import accepted_set, run_closure
     from tools.orchestrate_test_case_revision import published_csv_of
     from tools.open_runs import read_run_coordinate as _read_run_coordinate
 
     try:
         root, _run, state = _read_run_coordinate(project, run_id)
-        manifest = pilot.read_run(root)["manifest"]
+        manifest = run_store.read_run(root)["manifest"]
         docs = [str(item) for item in (manifest.get("scan_request") or {}).get("docs") or []]
     except JournalRefusal:  # a busy run or a damaged journal says so, by its own code
         raise
@@ -110,8 +110,8 @@ def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, An
     attempt = str(state["attempts"][-1]["attempt_id"])
     with as_recorded(root):
         try:
-            effective = pilot.read_effective_canonical_if_present(root, attempt)
-            result = pilot.read_terminal_result(root, attempt)
+            effective = accepted_set.read_effective_canonical_if_present(root, attempt)
+            result = run_closure.read_terminal_result(root, attempt)
         except (OSError, ValueError, KeyError):
             return {**fact, "code": "RUN_DAMAGED"}
         if not effective:
@@ -375,7 +375,7 @@ def _with_fields(project: Path, included: Sequence[Mapping[str, Any]]) -> tuple[
 def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> dict[str, Any]:
     """The one CSV of the runs (the runs of a document's sections when *run_ids* is empty), written below the last run, and its summary."""
     from tools.confined_output import atomic_write_confined_bytes_at_root
-    from tools.pilot_state import closure_cache
+    from tools.run_journal import closure_cache
     from tools.open_runs import read_run_coordinate as _read_run_coordinate
 
     project = project.resolve()

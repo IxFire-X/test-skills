@@ -123,12 +123,12 @@ def record_refusal(run_root: object, command: str, code: object, stage: object =
                **({"answer_sha256": answer_sha256} if answer and not dry_run and isinstance(answer_sha256, str) else {})}
         path, project = root / (DRY_RUN_REFUSALS if dry_run else _REFUSALS), root.parent.parent  # = run_store.project_of: this leaf does not load run_store
         line = json.dumps(row, ensure_ascii=False, sort_keys=True).encode("utf-8")
-        from tools import pilot_state, run_lock
+        from tools import run_journal, run_lock
 
         with run_lock.for_one_read(project, root, wait=2.0):  # the fact is the event, bound to its line by the digest: written first (a check has none)
             if not dry_run:
-                of_answer = {"stage_instance_id": stage, "transport_attempts": 2 if spent else 1} if answer and stage and pilot_state.model_transport_attempts_allowed(stage, 1) else {}
-                pilot_state.append_event(root, "COMMAND_REFUSED", actor="controller", artifact_digest="sha256:" + hashlib.sha256(line).hexdigest(), **of_answer)
+                of_answer = {"stage_instance_id": stage, "transport_attempts": 2 if spent else 1} if answer and stage and run_journal.model_transport_attempts_allowed(stage, 1) else {}
+                run_journal.append_event(root, "COMMAND_REFUSED", actor="controller", artifact_digest="sha256:" + hashlib.sha256(line).hexdigest(), **of_answer)
             atomic_write_confined_bytes_at_root(project, root, path, (read_confined_bytes(project, root, path) or b"") + line + b"\n")
     except Exception:  # the line of a refusal never changes the refusal the agent gets: whatever builds or writes it, the command goes on
         return
@@ -154,10 +154,10 @@ def _of_attempt(row: object, attempt: str | None) -> bool:
 def _refused_answers(run_root: object, attempt: str | None, events: Sequence[Mapping[str, Any]] | None = None) -> list[tuple[str, int]]:
     """``(stage, call)`` of the refused answers the journal holds; with ``attempt``, of the events from its ``ATTEMPT_CREATED`` to the next one.  *events*: the journal as a
     command that has derived it already reads it (no second derivation)."""
-    from tools import pilot_state
+    from tools import run_journal
 
     current, found = None, []
-    for event in events if events is not None else pilot_state.derive_state(Path(str(run_root)))["events"]:
+    for event in events if events is not None else run_journal.derive_state(Path(str(run_root)))["events"]:
         if event["event_type"] == "ATTEMPT_CREATED":
             current = event["attempt_id"]
         elif event["event_type"] == "COMMAND_REFUSED" and "stage_instance_id" in event and attempt in (None, current):
@@ -211,7 +211,7 @@ def one_closure(command):
     """One ``closure_cache()`` for a command: the journal is checked once, not on every read; what the command prints is let out after the final full check."""
     @functools.wraps(command)
     def wrapper(args):
-        from tools.pilot_state import closure_cache  # imported when the command runs: pilot_state is heavy
+        from tools.run_journal import closure_cache  # imported when the command runs: pilot_state is heavy
 
         held = io.StringIO()
         with contextlib.redirect_stdout(held), closure_cache():

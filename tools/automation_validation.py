@@ -480,7 +480,9 @@ def review_binding_rows(review: Any, artifact: Any, document: dict[str, Any], ho
     state = None
     if run_root is not None and isinstance(attempt_id, str):
         try:
-            from tools.pilot_state import _run_root, derive_state, read_attempt_receipt_with_state as _read_attempt_receipt_with_state
+            from tools.run_journal import derive_state
+            from tools.run_receipts import read_attempt_receipt_with_state as _read_attempt_receipt_with_state  # the owner, taken where it is read
+            from tools.run_store import run_root_of as _run_root  # the owner, taken where it is read
 
             project, root = _run_root(run_root)
             state = derive_state(root)
@@ -512,7 +514,7 @@ def review_binding_rows(review: Any, artifact: Any, document: dict[str, Any], ho
         rows.append(_diagnostic("AUTOTEST_REVIEW_ISOLATION", "/artifacts/autotest_review/host_isolation_sha256"))
     if run_root is not None and isinstance(attempt_id, str):
         try:
-            from tools.pilot_state import read_effective_canonical_with_state as _read_effective_canonical_with_state
+            from tools.accepted_set import read_effective_canonical_with_state as _read_effective_canonical_with_state
 
             if state is None:
                 raise ValueError("durable review state is unavailable")
@@ -583,7 +585,7 @@ def validate_automation_revision_chain(versions: Sequence[Any], reviews: Sequenc
 
 
 def _self_review_accepted(run_root: Path) -> bool:
-    from tools.pilot_state import self_review_accepted
+    from tools.review_ledger import self_review_accepted
 
     try:
         return self_review_accepted(Path(run_root))
