@@ -1036,8 +1036,8 @@ def twin_headings(project: Path, docs: list[str] | None) -> list[tuple[str, str]
             lines, chapters = twins(texts[entry["path"]], name)
             if len(lines) > 1:
                 taken = find_section(texts[entry["path"]], name)
-                ways = [f"--docs {token} (строки {item.first}–{item.last})" for item in chapters
-                        if shown_word(item.heading, "") == item.heading and (token := printed_or(f"{entry['path']}#{item.heading}", ""))]
+                ways = [f"--docs {printed_or(entry['path'] + '#' + item.heading, '')} (строки {item.first}–{item.last})" for item in chapters
+                        if shown_word(item.heading, "") == item.heading and printed_or(entry["path"] + "#" + item.heading, "")]  # a chapter no shell takes, or one that reads as a secret, is not advised
                 said.append((f"В документе {_said_path(entry['path'])} несколько заголовков «{shown_word(name, 'заголовок')}», строки {_lines_said(lines)}: "
                              f"взят раздел со строки {taken.first} (строки {taken.first}–{taken.last})",
                              f"Нужен другой — назовите главу над ним: {', '.join(ways)}; или сделайте названия разными." if ways else "Нужен другой — сделайте названия разными."))
