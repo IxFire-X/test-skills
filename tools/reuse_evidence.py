@@ -15,7 +15,7 @@ REFUSED = "ревью источника запрашивало файлы (evid
 
 
 def said(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, source: dict[str, Any], events: Sequence[Mapping[str, Any]]) -> str | None:
-    from tools.model_inputs import ReuseSourceInvalid  # at the call: ``model_inputs`` imports this module, and the journal imports it
+    from tools.model_records import ReuseSourceInvalid  # at the call: ``model_inputs`` imports this module, and the journal imports it
     from tools.pilot_state import frozen_baseline, frozen_inventory, read_context_selection
 
     receipts = [str(event["provided_digest"]) for event in events if event.get("event_type") == "EVIDENCE_PROVIDED"]

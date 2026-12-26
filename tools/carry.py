@@ -24,12 +24,14 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from tools import model_records
 from tools.canonical_document import WITHOUT_CASE, asked_without_case, leaves, with_digest
 from tools.carry_records import (CARRIED_KIND, REASONS, SAMPLES_INPUT, Refusal, batch_row, by_the_template_alone as _by_the_template_alone, carried_rows as _listed, content_digest,
                                  earlier_runs, pasted_digest, reason_for, recorded_carry as _recorded_carry, say, volume_note)
 from tools.confined_output import read_confined_bytes
 from tools.digests import json_digest
 from tools.doc_sections import headings, is_answers_file
+from tools.model_records import as_recorded, read_model_request_with_state
 from tools.refusal_log import stage_refused
 from tools.requirement_lines import document_lines, mark_place, recorded_from_line, requirement_marks, run_documents, run_views, text_before_rename
 from tools.schema_validation import schema_diagnostics
@@ -784,7 +786,7 @@ def run_blocks(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[st
     """:func:`requirement_blocks` of every requirement the marker of a run names — one left out of the scope cuts a block too, or its lines would count
     to its neighbour — over the documents as the receipts of the run hold them; None where one of them is changed or gone, or the run has no marker yet:
     nothing is proved then."""
-    from tools.model_inputs import read_model_stage_artifact
+    from tools.model_records import read_model_stage_artifact  # at the call: a test puts its own in the owner
 
     marked = _marker_answers(state, attempt_id)
     if not marked:
@@ -880,8 +882,8 @@ def _outside_marks(root: Path) -> dict[str, str]:
 def _frozen_files(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], *, live: bool) -> dict[str, list[Any]]:
     """What an attempt froze of each project file: its row of the inventory, as «the same project» of a reuse reads it, and what every context
     receipt says of it — read with these bytes, or skipped and why."""
+    from tools.model_records import read_context_selection  # at the call: a test puts its own in the owner
     from tools.model_inputs import comparable_inventory
-    from tools.model_records import read_context_selection
     from tools.pilot_state import frozen_baseline, frozen_inventory
 
     inventory = comparable_inventory(project, frozen_inventory(project, root, str(frozen_baseline(root, attempt)["inventory_digest"])))
@@ -1080,7 +1082,7 @@ def carry_from(project: Path, root: Path, state: Mapping[str, Any], attempt: Map
     (:func:`read_source`) and ``choice`` (:func:`carry_choice`), or ``reason`` (and its ``code``) alone.  *own*: of a search that asks many runs."""
     from tools import complement  # lazy: complement imports this module
 
-    if complement.of_run(root):  # «дополни набор»: its one source is taken whole — the manifest names it
+    if model_records.of_run(root):  # «дополни набор»: its one source is taken whole — the manifest names it
         return complement.found(project, root, run_id, wait)
     own = own or _own(project, root, state, attempt)
     found = read_source(project, root, state, attempt, run_id, own, wait)
@@ -1103,7 +1105,7 @@ def _earlier(project: Path, source: Mapping[str, Any]) -> Mapping[str, Any] | No
     attempt_id = str(source["attempt"]["attempt_id"])
     if publication_in(source["state"], attempt_id, CARRIED_KIND) is None:
         return None
-    plan = model_inputs.strict_read(source["run_id"], "batch-plan", lambda: model_inputs.generator_input(project, source["root"], source["state"], attempt_id, "plan"))
+    plan = model_inputs.strict_read(source["run_id"], "batch-plan", lambda: model_records.generator_input(project, source["root"], source["state"], attempt_id, "plan"))
     return model_inputs.strict_read(source["run_id"], CARRIED_KIND, lambda: _recorded_carry(source["root"], attempt_id, source["state"], plan["digest"]))
 
 
@@ -1168,14 +1170,13 @@ def reuse_advice(run_root: Path, verb: str, stage: str, offer: Mapping[str, Any]
     plan, where it offers none, the run the plan carries cases from (:func:`plan_source`).  Only the scan searches the earlier runs (its suggestion is
     *offer*); after it the source is the run the journal of this run took its last model stage from, asked again for that run alone, and a stage done
     anew takes no flag on.  *searched*: what a command that asks for several stages of one run keeps between them — the search is made once.  Before any model stage was asked the search is the scan's again.  No source, no flag.  The earlier runs are searched once, for both."""
-    from tools import complement  # lazy: complement imports this module
     from tools import pilot_state
     from tools.command_text import command_token
     from tools.run_store import project_of  # as ``plan_source`` takes it
 
     found = reason = note = None
     runs: list[Path] | None = None
-    if complement.of_run(run_root):  # its source is the manifest's and the code takes it itself: no flag to add
+    if model_records.of_run(run_root):  # its source is the manifest's and the code takes it itself: no flag to add
         return "", None, None
     if verb == "prepare" and pilot_state.reuse_family(stage) is not None:
         with contextlib.suppress(IndexError, KeyError, OSError, TypeError, ValueError):
@@ -1219,7 +1220,6 @@ def repeat_verdict(run_root: Path, *, only: str | None = None, attempt_id: str |
     there.  The first run that fits wins; a reason is told only where none does.
     *only*: that one earlier run; *runs*: the earlier runs a caller has searched already."""
     from tools import model_inputs  # up the layers only inside a function
-    from tools.model_records import as_recorded  # the owners of the names (the facade only counts)
     from tools.run_journal import closure_cache, derive_state  # the same
     from tools.run_store import project_of  # as ``plan_source`` takes it
 
@@ -1255,7 +1255,7 @@ def repeat_verdict(run_root: Path, *, only: str | None = None, attempt_id: str |
             try:
                 with as_recorded(read["source"]["root"]):
                     return cheap_refusal(project, root, state, attempt, read["source"], own, pack, documents=False)[0]
-            except model_inputs.ReuseSourceInvalid as error:
+            except model_records.ReuseSourceInvalid as error:
                 return reason_for("SOURCE_INVALID", text=str(error))
 
         answered, why, other = offered, None, None
@@ -1385,7 +1385,7 @@ def carried_batches(project: Path, found: Mapping[str, Any]) -> list[dict[str, A
 
     source = found["source"]
     run_id, sroot, state, satt = source["run_id"], source["root"], source["state"], str(source["attempt"]["attempt_id"])
-    plan = model_inputs.strict_read(run_id, "batch-plan", lambda: model_inputs.generator_input(project, sroot, state, satt, "plan"))
+    plan = model_inputs.strict_read(run_id, "batch-plan", lambda: model_records.generator_input(project, sroot, state, satt, "plan"))
     own = {row["batch_id"]: row for row in (found["earlier"] or {}).get("batches", ())}
     pairs = {old: new for group in found["choice"]["carried"] for old, new in group["requirements"].items()}
     carried_ids = frozenset(case_id for group in found["choice"]["carried"] for case_id in group["case_ids"])
@@ -1489,14 +1489,14 @@ def proved_carry(project: Path, root: Path, state: Mapping[str, Any], attempt: M
     """The carry of this run proved against its source read anew: ``{carried, found, rows}``; None where its published plan carries nothing.  The whole
     receipt is built again from the source and compared: a changed field of it, a changed case of the source or a source that is none any more is
     MODEL_REUSE_MISMATCH."""
-    from tools import model_inputs, pilot_state, run_lock
+    from tools import pilot_state, run_lock
     from tools.fixes import CLOSE_RUN_FIX
 
     attempt_id = str(attempt["attempt_id"])
     if pilot_state.publication_in(state, attempt_id, CARRIED_KIND) is None:
         return None
     try:
-        plan = model_inputs.generator_input(project, root, state, attempt_id, "plan")
+        plan = model_records.generator_input(project, root, state, attempt_id, "plan")
         recorded = _recorded_carry(root, attempt_id, state, plan["digest"])
         if recorded is None:
             return None
@@ -1510,7 +1510,7 @@ def proved_carry(project: Path, root: Path, state: Mapping[str, Any], attempt: M
         raise
     except (IndexError, KeyError, OSError, TypeError, ValueError) as error:
         said = str(error).partition("; fix: ")[0][:300]  # its own way out would stand before ours, and the family is told by it
-        raise model_inputs.ModelReuseMismatch(f"MODEL_REUSE_MISMATCH: перенесённые кейсы расходятся с источником: {said}; fix: {CLOSE_RUN_FIX}") from error
+        raise model_records.ModelReuseMismatch(f"MODEL_REUSE_MISMATCH: перенесённые кейсы расходятся с источником: {said}; fix: {CLOSE_RUN_FIX}") from error
     return {"carried": recorded, "found": found, "rows": rows}
 
 
@@ -1772,13 +1772,12 @@ def carried_listed(root: Path, attempt_id: str, state: Mapping[str, Any], plan_d
 
 def _receipt_of(root: Path, attempt_id: str, state: Mapping[str, Any]) -> Mapping[str, Any]:
     """The receipt ``carried-cases`` of the published plan of this run; empty where the run carries nothing (nothing else is read then)."""
-    from tools import model_inputs  # up the layers only inside a function
     from tools.run_receipts import publication_in  # the owner of the name, not the facade (test_pilot_state_refs)
     from tools.run_store import project_of  # as ``plan_source`` takes it
 
     if publication_in(state, attempt_id, CARRIED_KIND) is None:
         return {}
-    return _recorded_carry(root, attempt_id, state, model_inputs.generator_input(project_of(root), root, state, attempt_id, "plan")["digest"]) or {}
+    return _recorded_carry(root, attempt_id, state, model_records.generator_input(project_of(root), root, state, attempt_id, "plan")["digest"]) or {}
 
 
 def _rows_of(root: Path, attempt_id: str, state: Mapping[str, Any]) -> list[Mapping[str, Any]]:
@@ -1812,7 +1811,7 @@ def paste_checked(root: Path, attempt_id: str, state: Mapping[str, Any], batch_i
     cut, row, proved = _cut_of(root, attempt_id, batch_id)
     glued, filled = glue(cut, value)
     other = row["batch"]["namespace"]
-    beyond = complement.beyond_base_rows(entry, cut, value) if complement.of_run(root) else []
+    beyond = complement.beyond_base_rows(entry, cut, value) if model_records.of_run(root) else []
     return Pasted(glued, filled, [*occupied_rows(cut, value, str(cut["namespace"]), held_ids(row["fragment"]), entry.get("fresh", ())), *beyond],
                   {"carried_operations": pasted_operations(proved, other), "carried_cases": pasted_cases(proved, other)})
 
@@ -1864,12 +1863,12 @@ def pasted_groups(parts: Sequence[Mapping[str, Any]]) -> list[str]:
 
 def _cut_of(root: Path, attempt_id: str, batch_id: str) -> tuple[dict[str, Any], Mapping[str, Any], Mapping[str, Any]]:
     """``(cut, the row of the source batch, the carry proved)`` of the carried batch *batch_id* of this run, cut anew from the source proved whole (:func:`proved_carry`)."""
-    from tools import model_inputs, pilot_state
+    from tools import pilot_state
     from tools.run_store import project_of
 
     project, state = project_of(root), pilot_state.derive_state(root)
     proved = proved_carry(project, root, state, next(row for row in state["attempts"] if row["attempt_id"] == attempt_id))
-    plan = model_inputs.generator_input(project, root, state, attempt_id, "plan")
+    plan = model_records.generator_input(project, root, state, attempt_id, "plan")
     batch = next(row for row in plan["batches"] if row["batch_id"] == batch_id)
     row = next(row for row in proved["rows"] if row["batch"]["namespace"] == batch["namespace"])
     receipt = pilot_state.read_context_selection(root, attempt_id, str(batch["context_receipt_digest"]))
@@ -2048,12 +2047,11 @@ def taken_whole(steps: Sequence[Mapping[str, Any]]) -> str | None:
 def carried_from(root: Path, attempt_id: str, state: Mapping[str, Any]) -> tuple[str, dict[str, str]] | None:
     """``(the earlier run, {case id → the digest of the case as this run carried it})`` of a run that carries cases: what a choice of cases of that run applies to; None
     where the run carries nothing."""
-    from tools import model_inputs  # the inputs of the steps are above this module: up the layers only inside a function
     from tools.run_store import project_of  # the store of the runs: the same
 
     if not carries(root, attempt_id, state):
         return None
-    recorded = _recorded_carry(root, attempt_id, state, model_inputs.generator_input(project_of(root), root, state, attempt_id, "plan")["digest"])
+    recorded = _recorded_carry(root, attempt_id, state, model_records.generator_input(project_of(root), root, state, attempt_id, "plan")["digest"])
     if recorded is None:
         return None
     return str(recorded["source"]["run_id"]), {row["case_id"]: row["digest"] for batch in recorded["batches"] for row in batch["cases"]}
@@ -2062,7 +2060,6 @@ def carried_from(root: Path, attempt_id: str, state: Mapping[str, Any]) -> tuple
 def whole_set_source(root: Path, attempt_id: str, state: Mapping[str, Any]) -> str | None:
     """:func:`taken_whole` of a run from its journal (*state*): the last request of each step of the generator and of the review says whether its answer is an earlier run's.  The review is looked at
     first: a run whose review was asked of a model — most runs — is no repeat of the whole set, and that is one request read."""
-    from tools.model_records import read_model_request_with_state  # the request of a step: the journal side, read where the step is judged
     from tools.run_store import project_of  # the store of the runs: the same
 
     last: dict[str, str] = {}
@@ -2109,14 +2106,13 @@ def carry_state(root: Path, attempt_id: str, state: Mapping[str, Any] | None = N
 def written_anew(root: Path, attempt_id: str, effective: Mapping[str, Any]) -> list[str] | None:
     """The ids of the cases of *effective* that a run which carries cases wrote anew — not those the receipt ``carried-cases`` names by id and digest — in the order of the set: the cases of the second CSV
     and of the file by the template of Zephyr built from it.  None where the run carries nothing, the receipt is for another plan or nothing was written anew."""
-    from tools import model_inputs  # the inputs of the steps are above this module: up the layers only inside a function
     from tools.run_journal import derive_state  # the journal of a run is above this module: the same
     from tools.run_store import project_of  # the store of the runs: the same
 
     if not carries(root, attempt_id):
         return None
     state = derive_state(root)
-    recorded = _recorded_carry(root, attempt_id, state, model_inputs.generator_input(project_of(root), root, state, attempt_id, "plan")["digest"])
+    recorded = _recorded_carry(root, attempt_id, state, model_records.generator_input(project_of(root), root, state, attempt_id, "plan")["digest"])
     if recorded is None:
         return None
     return new_case_ids(effective, {(case["case_id"], case["digest"]) for row in recorded["batches"] for case in row["cases"]}) or None
@@ -2188,7 +2184,6 @@ def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted
     have fewer cases than they had (``fewer_cases``) — and, where the generator of a mixed batch was asked for what the carry lost and the set still lacks it, ``unmet`` — the rows
     (``unmet_needs``, at most ``UNMET_SHOWN``) and ``unmet_count`` — the records of this run; the earlier run is read only for what the human needs of its set (``_earlier_facts``: the file of its
     document of cases and the numbers of its cases) and nothing of it where it does not read; None for a run that carries nothing, or without an accepted set."""
-    from tools import model_inputs
     from tools.orchestrate_test_case_revision import shown_numbers  # the review is above this module: up the layers only inside a function
     from tools.run_receipts import publication_in  # the owner of the receipts: the facade is not reached for more often (test_pilot_state_refs)
     from tools.run_store import project_of
@@ -2196,7 +2191,7 @@ def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted
     if accepted is None or publication_in(state, attempt_id, CARRIED_KIND) is None:
         return None
     try:
-        recorded = _recorded_carry(root, attempt_id, state, model_inputs.generator_input(project_of(root), root, state, attempt_id, "plan")["digest"])
+        recorded = _recorded_carry(root, attempt_id, state, model_records.generator_input(project_of(root), root, state, attempt_id, "plan")["digest"])
         if recorded is None:
             return None
         listed = {(case["case_id"], case["digest"]): row for row in recorded["batches"] for case in row["cases"]}
@@ -2248,7 +2243,6 @@ def _earlier_facts(root: Path, recorded: Mapping[str, Any], standing: Collection
     """What the human needs of the set of the earlier run, read from the run itself (its set, its numbers): the file of its document of cases, the numbers of its cases that do
     not stand — ``gone`` (the requirements are gone), ``replaced`` (written again) — and the removed requirements by their labels.  Nothing of it where that run does not read."""
     from tools.accepted_set import read_effective_canonical  # the set a run published: taken at the call, a test patches it through the facade
-    from tools.model_records import as_recorded  # a run read as it was recorded: the same
     from tools.orchestrate_test_case_revision import published_dir, shown_numbers  # the review is above this module: the same
     from tools.run_store import project_of  # the store of the runs: the same
 
@@ -2299,7 +2293,6 @@ def _accepted_runs(project: Path, root: Path) -> Iterator[tuple[Path, Mapping[st
     В18-У2).  A run that is a check, is not closed, was not accepted by its review, drifted, does not read or is busy is passed by."""
     from tools import model_inputs  # the journal takes this module: up the layers only inside a function
     from tools.accepted_set import read_effective_canonical_if_present  # the same
-    from tools.model_records import as_recorded  # the records of the journal, up the layers as the rest
     from tools.orchestrate_test_case_revision import shown_numbers  # the numbers «ТК-n» of the set as its document shows them
 
     for run in earlier_runs(project, root):
@@ -2357,7 +2350,6 @@ def stale_by_edit(project: Path, root: Path, state: Mapping[str, Any], attempt_i
     ``{run_id, day, total, stale: [«ТК-n»]}``, with ``reason`` in place of ``stale`` where the cases cannot be told apart; None where no accepted run has these
     documents, they have not changed since, or this run does not say where its requirements stand.  *requirements*: those of the marking of this run."""
     from tools.model_inputs import strict_read  # as ``cheap_refusal``
-    from tools.model_records import as_recorded  # the documents of the source changed since: its journal is read as it was written
     from tools.orchestrate_test_case_revision import journal_assembly  # the answers of the batches of the source, as ``read_source`` takes them
     from tools.run_journal import frozen_baseline  # the journal takes this module: the digest of the documents of a run
     from tools.run_receipts import publication_in, read_attempt_receipt  # the same: the receipt of the blocks of the source
@@ -2422,7 +2414,7 @@ def own_tests_from(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
 def skipped_rows(root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
     """What the scan of this run left out of the context, by its receipts; [] where there are none or a receipt does not read.  ``state``: of a caller that
     already holds the journal."""
-    from tools.model_records import read_context_selection  # the owners of the names (the facade only counts)
+    from tools.model_records import read_context_selection  # at the call: a test puts its own in the owner
     from tools.run_journal import derive_state  # the same
 
     state = derive_state(root) if state is None else state
@@ -2545,13 +2537,12 @@ def plan_complement(run_root: Path, attempt_id: str) -> dict[str, Any]:
     """``prepare --stage plan`` of a run that complements another: the batches of the source, every one mixed, under the scope the source had — the code's work, no
     model is asked."""
     from tools import complement, model_inputs, scope_pause  # lazy: complement imports this module
-    from tools.model_records import as_recorded  # lazy: of the stage of a complement alone
     from tools.run_journal import derive_state  # lazy: of the stage of a complement alone
     from tools.run_receipts import publish_bound  # lazy: of the stage of a complement alone
     from tools.run_store import project_of  # as ``plan_source`` takes it
 
     root = Path(run_root).resolve()
-    run_id = str(complement.of_run(root)["run_id"])
+    run_id = str(model_records.of_run(root)["run_id"])
     project, state = project_of(root), derive_state(root)
     attempt = next(row for row in state["attempts"] if row["attempt_id"] == attempt_id)
     found = carry_from(project, root, state, attempt, run_id, ())
@@ -2559,7 +2550,7 @@ def plan_complement(run_root: Path, attempt_id: str) -> dict[str, Any]:
     satt = str(source["attempt"]["attempt_id"])
     with as_recorded(source["root"]):
         decision = scope_pause.read_decision(source["root"], satt)
-        header = model_inputs.strict_read(run_id, "generator-header", lambda: model_inputs.generator_input(project, source["root"], source["state"], satt, "header"))
+        header = model_inputs.strict_read(run_id, "generator-header", lambda: model_records.generator_input(project, source["root"], source["state"], satt, "header"))
     if decision and scope_pause.read_decision(root, attempt_id) is None:  # what the person left out of the source stays out
         scope_pause.take(root, attempt_id, complement.scope_answer(decision), False)
     rows = carried_batches(project, found)
@@ -2591,7 +2582,7 @@ def plan_from(run_root: Path, attempt_id: str, run_id: str) -> dict[str, Any]:
     if "reason" in found:
         return {"carry": {"carried": False, "reason": found["reason"]}}
     source, rows = found["source"], carried_batches(project, found)
-    header = model_inputs.strict_read(run_id, "generator-header", lambda: model_inputs.generator_input(
+    header = model_inputs.strict_read(run_id, "generator-header", lambda: model_records.generator_input(
         project, source["root"], source["state"], str(source["attempt"]["attempt_id"]), "header"))
 
     def record(plan: Mapping[str, Any]) -> None:

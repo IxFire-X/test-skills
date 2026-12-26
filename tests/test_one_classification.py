@@ -227,10 +227,10 @@ def test_the_filter_of_the_notes_hides_all_it_hid_before() -> None:
 # --- the answer of the rework is read for the notes of a set after a rework, and only then; the candidate is never assembled for it ---------------------------
 
 def _rework_answer_with(monkeypatch: pytest.MonkeyPatch, effect) -> list:
-    from tools import model_inputs
+    from tools import model_records
 
     calls: list = []
-    monkeypatch.setattr(model_inputs, "read_model_stage_artifact", lambda root, attempt, stage, digest, state=None: (calls.append((stage, digest)), STATES.append(state), effect())[2])
+    monkeypatch.setattr(model_records, "read_model_stage_artifact", lambda root, attempt, stage, digest, state=None: (calls.append((stage, digest)), STATES.append(state), effect())[2])
     return calls
 
 

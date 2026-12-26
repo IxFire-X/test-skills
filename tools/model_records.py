@@ -19,30 +19,35 @@ from typing import Any, Iterator, Mapping, Sequence
 from tools import execution_gate
 from tools.confined_output import OutputConfinementError, read_confined_bytes
 from tools.digests import digest_bytes
-from tools.project_inventory import ContextFilesDrifted, ContextSelectionError, validate_context_receipt_binding
+from tools.project_inventory import ContextFilesDrifted, ContextSelectionError, freeze_context_receipt, validate_context_receipt_binding
 from tools.run_journal import REPAIR_GENERATOR, REPAIR_REVIEWER  # the two model stages after the result: their names are the journal's
-from tools.run_store import AS_RECORDED as _AS_RECORDED, project_of, read_mode, relative_to_project
+from tools.run_store import AS_RECORDED as _AS_RECORDED, project_of, bound_bytes, read_mode, relative_to_project
 from tools.schema_validation import StrictJsonError, loads_json_strict, schema_diagnostics
 from tools.cases_import import CasesImportError, answer_links, docs_run, imported_value, run_csv
 from tools.pilot_state import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
     CANDIDATE_STAGES,
     CLOSURE_CACHE as _CLOSURE_CACHE,
     DIGEST as _DIGEST,
-    MODEL_STAGE_REGISTRY as _MODEL_STAGE_REGISTRY,
     PACK_ROOT as _PACK_ROOT,
     LEDGER_KIND,
     REWORK_KIND,
     REWORK_REVIEW_STAGE as _REWORK_REVIEW_STAGE,
     REWORK_STAGE as _REWORK_STAGE,
     SCHEMA_ROOT as _SCHEMA_ROOT,
+    append_event,
     check_sealed_value as _check_sealed,
+    closure_cached,
     derive_state,
     frozen_baseline,
     frozen_inventory as _frozen_inventory,
+    is_left,
     parse_json_bytes as _parse_json_bytes,
+    publication_in,
+    read_attempt_receipt,
     read_attempt_receipt_with_state as _read_attempt_receipt_with_state,
     read_reviewer_session_ledger_with_state as _read_reviewer_session_ledger_with_state,
     read_run,
+    receipt_target as _receipt_target,
     run_root_of as _run_root,
     validate_schema as _validate_schema,
 )
@@ -764,3 +769,194 @@ def _recorded_skeleton(root: Path, attempt_id: str) -> Any:
         return None if data is None else json.loads(data).get("imported")
     except (AttributeError, OSError, ValueError):
         return None
+
+
+def _named_texts(project: Path, root: Path, attempt: Mapping[str, Any], receipts: Sequence[str]) -> dict[str, str]:
+    """The plain documents ``--docs`` names (whole files), read where the receipts hold them, by the digest."""
+    from tools.output_guard import OutputRefused
+
+    named, texts = set(_named_docs(project, root)), {}
+    for digest in receipts:
+        for item in read_context_selection(root, str(attempt["attempt_id"]), digest)["files"]:
+            path = item["project_path"].replace("\\", "/")
+            if path in named:
+                try:
+                    raw = bound_bytes(project, path, item["content_digest"])
+                except (OSError, OutputRefused):  # a document that is gone or is no plain file is no check here: its drift stops the plan stage (_context_documents)
+                    continue
+                if raw is not None:
+                    texts[path] = raw.decode("utf-8", errors="replace")
+    return texts
+
+
+def _attempt_of(state: Mapping[str, Any], attempt_id: str) -> Mapping[str, Any]:
+    """The attempt of the journal, or a refusal: an id the journal does not know is no ``StopIteration``."""
+    attempt = next((item for item in state["attempts"] if item["attempt_id"] == attempt_id), None)
+    if attempt is None:
+        raise ValueError("unknown attempt")
+    return attempt
+
+
+def read_model_stage_artifact(
+    run_root: Path, attempt_id: str, stage_instance_id: str, content_digest: str, state: Mapping[str, Any] | None = None,
+) -> Mapping[str, Any]:
+    """Read exact content-addressed model output bytes and revalidate their stage identity; ``state``: the journal the caller has derived."""
+    project, root = _run_root(run_root)
+    return _read_model_stage_artifact_with_state(
+        project, root, state if state is not None else derive_state(root), attempt_id, stage_instance_id, content_digest,
+    )
+
+
+_GENERATOR_INPUT_KINDS = {"plan": "batch-plan", "header": "generator-header"}
+
+
+def rework_round_bound(state: Mapping[str, Any], attempt_id: str) -> bool:  # a ``rework-round`` file the journal does not bind is no receipt and no damage
+    return publication_in(state, attempt_id, REWORK_KIND) is not None
+
+
+def rework_round_if_present(run_root: Path, attempt_id: str) -> Mapping[str, Any] | None:
+    """The receipt ``rework-round`` read back, or None where the review did not send cases back for a rework."""
+    project, root = _run_root(run_root)
+    if not rework_round_bound(derive_state(root), attempt_id):
+        return None  # a file the journal does not bind is no receipt (the repeat of a cut submit writes it again through publish_bound): not read, nothing written
+    target = _receipt_target(root, attempt_id, "rework-round")
+    try:
+        raw = read_confined_bytes(project, root, target)
+    except OutputConfinementError as error:
+        raise ValueError("unsafe rework-round path") from error
+    return None if raw is None else read_attempt_receipt(root, attempt_id, "rework-round", "ARTIFACT_PUBLISHED")["record"]
+
+
+def _imported_cases(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str) -> Mapping[str, Any] | None:
+    """The published skeleton of an import run; None for a run without --cases; refused when not yet published."""
+    from tools.cases_import import cases_path
+
+    if cases_path(root) is None:
+        return None
+    try:
+        return _read_attempt_receipt_with_state(project, root, state, attempt_id, "imported-cases", "ARTIFACT_PUBLISHED")["record"]["imported"]
+    except (ValueError, OSError, KeyError) as error:
+        raise ModelInputsMismatch(f"MODEL_INPUTS_MISMATCH: the cases of the import are not published; fix: prepare --stage "
+                                  "context-marker:requirements") from error
+
+
+class ModelInputsMismatch(ValueError):
+    """A model request whose input digests are not the ones the journal fixes."""
+
+    code = "MODEL_INPUTS_MISMATCH"
+
+
+class ModelReuseMismatch(ValueError):
+    """The answer to a reuse request is not the source answer byte for byte."""
+
+    code = "MODEL_REUSE_MISMATCH"
+
+
+class ReuseSourceInvalid(ValueError):
+    """A file of the reuse source does not read as the journal of that run binds it (the message names the file); nothing is written to the new run."""
+
+    code = "REUSE_SOURCE_INVALID"
+
+
+def context_receipts(root: Path, attempt_id: str, state: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The context receipts of the attempt in batch_index order."""
+    digests = dict.fromkeys(str(event["artifact_digest"]) for event in state["events"] if event.get("attempt_id") == attempt_id and event["event_type"] == "CONTEXT_SELECTED")
+    try:
+        return sorted((read_context_selection(root, attempt_id, digest) for digest in digests), key=lambda receipt: int(receipt["batch_index"]))
+    except ValueError as error:  # the receipts are the attempt's: one that does not read back is a changed file of the context
+        raise ContextDrifted() from error
+
+
+def document_texts(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str, str]:
+    """The plain documents ``--docs`` names as the context receipts of the attempt hold them (path -> text, read by the digests of the receipts)."""
+    return _named_texts(project_of(root), root, _attempt_of(state, attempt_id), [str(item["digest"]) for item in context_receipts(root, attempt_id, state)])
+
+
+def _generator_input(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, kind: str) -> Mapping[str, Any]:
+    try:
+        return _read_attempt_receipt_with_state(project, root, state, attempt_id, _GENERATOR_INPUT_KINDS[kind], "ARTIFACT_PUBLISHED")["record"][kind]
+    except (ValueError, OSError, KeyError) as error:
+        raise ModelInputsMismatch(
+            f"MODEL_INPUTS_MISMATCH: the {kind} of this attempt is not published; fix: submit --stage plan "
+            "(prepare --stage plan names the answer)"
+        ) from error
+
+
+named_texts = _named_texts
+
+
+def openspec_marker_by_code(run_root: Path) -> bool:
+    """The requirements of the marker are the composition of OpenSpec files alone: ``--docs`` names files under ``openspec/`` (one of them a spec or a delta),
+    and no ``--cases`` (an update of cases needs the links the model gives) — code answers ``context-marker:requirements``."""
+    from tools.build_context import OPENSPEC_PATH
+    from tools.cases_import import cases_path
+
+    project, root = _run_root(run_root)
+    if (read_run(root)["manifest"].get("scan_request") or {}).get("defect"):
+        return False  # the requirements of a defect run are of the description, the documents only compare
+    named = _named_docs(project, root) if cases_path(root) is None else []
+    return bool(named) and all(path.startswith("openspec/") for path in named) and any(OPENSPEC_PATH.fullmatch(path) for path in named)
+
+
+def left_attempt(run_root: Path) -> str | None:
+    """The attempt the run was left at before the canonical review, while it is still the run's last attempt (a later attempt is never hidden by an
+    old mark) — by the journal, as its writer refuses it (``is_left``)."""
+    state = derive_state(_run_root(run_root)[1])
+    attempts = state["attempts"]
+    return str(attempts[-1]["attempt_id"]) if attempts and is_left(state["events"], attempts[-1]["attempt_id"]) else None
+
+
+def read_model_request(
+    run_root: Path,
+    attempt_id: str,
+    stage_instance_id: str,
+    request_digest: str,
+) -> Mapping[str, Any]:
+    """Read one exact request envelope and verify its journal binding."""
+    project, root = _run_root(run_root)
+    return _read_model_request_with_state(
+        project, root, derive_state(root), attempt_id, stage_instance_id, request_digest,
+    )
+
+
+@closure_cached
+def publish_context_selection(run_root: Path, attempt_id: str, receipt: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Persist/read back one inventory-owned exact C-lite byte-set receipt."""
+    project, root = _run_root(run_root)
+    state = derive_state(root)
+    attempt = next((item for item in state["attempts"] if item["attempt_id"] == attempt_id), None)
+    value = dict(receipt)
+    if attempt is None or attempt["state"] == "TERMINAL":
+        raise ValueError("unknown context selection attempt")
+    inventory = _frozen_inventory(project, root, str(value.get("inventory_digest", "")))
+    try:
+        validate_context_receipt_binding(inventory, project, value)
+        target = _context_selection_target(root, attempt_id, str(value.get("digest", "")))
+        raw = read_confined_bytes(project, root, target)
+        if raw is not None:
+            readback = loads_json_strict(raw.decode("utf-8"))
+            if readback != value:
+                raise ValueError("context selection readback mismatch")
+        else:
+            readback = freeze_context_receipt(project, root, target, value)
+    except (ContextSelectionError, OutputConfinementError, OSError, UnicodeDecodeError, StrictJsonError) as error:
+        raise ValueError("invalid context selection receipt") from error
+    batch_id = f"review-{readback['batch_index']:04d}"
+    append_event(root, "CONTEXT_SELECTED", actor="controller", attempt_id=attempt_id, batch_id=batch_id, artifact_digest=readback["digest"])
+    return read_context_selection(root, attempt_id, readback["digest"])
+
+
+_MODEL_STAGE_REGISTRY = {
+    "context-marker": ("generator", "context-marker-v1"),
+    "tc-generator": ("generator", "tc-generator-v1"),
+    "tc-reviewer": ("canonical-reviewer", "canonical-reviewer-v1"),
+    "tc-to-autotest": ("automation-generator", "tc-to-autotest-v1"),
+    "autotest-reviewer": ("automation-reviewer", "autotest-static-reviewer-v1"),
+}
+MODEL_STAGE_REGISTRY = _MODEL_STAGE_REGISTRY
+
+
+generator_input = _generator_input  # the published plan or header of the attempt (step_size, for the projection of the plan)
+GENERATOR_INPUT_KINDS = _GENERATOR_INPUT_KINDS
+attempt_of = _attempt_of
+imported_cases = _imported_cases

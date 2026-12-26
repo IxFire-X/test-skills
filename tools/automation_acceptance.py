@@ -8,7 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Callable, Mapping, NamedTuple, Sequence
 
-from tools import accepted_set, canonical_document, execution_gate, model_inputs, run_journal
+from tools import accepted_set, canonical_document, execution_gate, model_records, run_journal
 from tools.fixes import COMPONENT_FIXES, PATH_FIXES, SELECTOR_FIX
 from tools.secret_rules import shown_word
 from tools.run_store import project_of
@@ -53,7 +53,7 @@ def _reviewer(root: Path, stage: str, value: Mapping[str, Any]) -> dict[str, Any
     attempt_id, generator = str(state["attempts"][-1]["attempt_id"]), f"tc-to-autotest:r{revision}"
     sent = [row for row in state["events"] if row.get("attempt_id") == attempt_id and row.get("stage_instance_id") == generator and row["event_type"] == "MODEL_RESPONSE_RECEIVED"]
     return {"root": root, "stage": stage, "value": value, "attempt_id": attempt_id, "boundary": boundary_of_revision(root, attempt_id, revision),
-            "automation": model_inputs.read_model_stage_artifact(root, attempt_id, generator, str(sent[-1]["artifact_digest"]))["artifact"],
+            "automation": model_records.read_model_stage_artifact(root, attempt_id, generator, str(sent[-1]["artifact_digest"]))["artifact"],
             "document": accepted_set.read_effective_canonical(root, attempt_id)["document"]}
 
 

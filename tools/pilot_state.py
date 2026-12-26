@@ -93,15 +93,6 @@ from tools.review_ledger import (  # the ledger of the reviewer (П1 of the cut 
 )
 
 
-_MODEL_STAGE_REGISTRY = {
-    "context-marker": ("generator", "context-marker-v1"),
-    "tc-generator": ("generator", "tc-generator-v1"),
-    "tc-reviewer": ("canonical-reviewer", "canonical-reviewer-v1"),
-    "tc-to-autotest": ("automation-generator", "tc-to-autotest-v1"),
-    "autotest-reviewer": ("automation-reviewer", "autotest-static-reviewer-v1"),
-}
-
-
 # Public names for the execution files / finalize_attempt: the same objects under names without an underscore; a rename of the private name is then
 # a rename here, in one place.
 append_journal_event = _append_event
@@ -137,7 +128,6 @@ validate_schema = _validate_schema
 CLOSURE_CACHE = _CLOSURE_CACHE
 CLOSURE_KINDS = _CLOSURE_KINDS
 MODEL_STAGE_INSTANCE = _MODEL_STAGE_INSTANCE
-MODEL_STAGE_REGISTRY = _MODEL_STAGE_REGISTRY
 PRIOR_KIND = _PRIOR_KIND
 REWORK_REVIEW_STAGE = _REWORK_REVIEW_STAGE
 REWORK_STAGE = _REWORK_STAGE

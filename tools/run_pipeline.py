@@ -13,7 +13,7 @@ import json
 import re
 from typing import Any, Mapping, Sequence
 
-from tools import call_trace, change_check, check_run, complement, execution_gate, open_runs
+from tools import call_trace, change_check, check_run, complement, execution_gate, model_records, open_runs
 from tools.case_selection import (
     Published, applied, asked_first, cases_word as _cases, csv_path, derive, in_order, keep_every as _keep_all, listed, not_accepted as _not_accepted, of_cases_word as _of_cases, page_numbers,
     previous_choice as _previous, published_set, refuse_moved as _refuse_moved, resolve, restored_words as _restored_words, write_choice,
@@ -21,6 +21,7 @@ from tools.case_selection import (
 from tools.fixes import COMPLEMENT_ASK, REPORT_ASK, SECTIONS_ASK, envelope_human, family_of, fix_for, named_human, SECOND_PASS as _SECOND_PASS
 from tools.digests import digest_bytes
 from tools.json_cli import JsonArgumentParser, emit_json
+from tools.model_records import as_recorded
 from tools.refusal_log import one_closure
 from tools.named_docs import scan_skill_pack_root as _scan_skill_pack_root
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT, profile_named
@@ -239,8 +240,8 @@ def _drift_code(root: Path, state: Mapping[str, Any], attempt_id: str, changed: 
     """The one code of a project that changed since the scan, by the files that changed: a file of the context is what ``prepare`` and ``submit`` refuse with, the CSV of an
     import is theirs too; of any other file, the code of ``materialize``.  ``None`` instead of that last one while the runtime of the module is not there: ``materialize``
     says the environment first and leaves the run open, so ``finish`` keeps its own words of it."""
+    from tools.model_records import read_context_selection  # at the call: a test puts its own in the owner
     from tools.cases_import import cases_path  # asked of an open run with a drift only
-    from tools.model_records import read_context_selection  # the same
 
     paths = {str(item).replace("\\", "/") for item in changed}
     try:
@@ -831,7 +832,6 @@ def cmd_select(args: Any) -> int:
 def cmd_triage(args: Any) -> int:
     """V6: the triage of the failed tests of a closed run of autotests (``failure_triage``); the agent makes the one model call, the journal is not touched."""
     _refuse_run_of_full_delivery(args)
-    from tools.model_records import as_recorded  # a closed run is read as it was recorded
     from tools.run_journal import closure_cache  # the cache of one command: taken where the command runs, as the others do
 
     triage = execution_gate.load_mode_b("failure_triage")
@@ -901,7 +901,7 @@ def _scan_said(project: Path, run_root: Path, payload: dict[str, Any]) -> dict[s
     """The answer of a scan with its step line: the person hears at once which step is first and how long a run takes here."""
     if line := step_line_of(run_root, payload.get("policy_profile"), payload.get("state"), (payload.get("next") or {}).get("stage")):
         payload["step_line"] = line
-    if added := complement.of_run(run_root):  # given no run, the code took the newest one: the person hears which
+    if added := model_records.of_run(run_root):  # given no run, the code took the newest one: the person hears which
         payload["human_summary"] = f"Дополняю набор прогона {str(added['run_id'])[:8]}: допишу только то, чего в нём не хватает."
     return _with_usual_time(project, payload)
 
@@ -959,7 +959,7 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
         result["drift"] = {key: value for key, value in result["drift"].items() if key != "code"}  # a note refuses nothing: no code
     if result["state"] == "closure" and result.get("recovery") and "drift" in result:  # the circle answers the drift with the closing: no second way out (a new scan ends the run) beside it
         result["drift"] = {"changed": result["drift"].get("changed", [])}
-    if added := complement.of_run(root):  # «дополни набор»: who accepted what
+    if added := model_records.of_run(root):  # «дополни набор»: who accepted what
         result["complement"] = {"from": added["run_id"], "review": complement.review_words(added)}
     if attempt is not None:
         from tools.run_report import review_notes_summary as _review_notes_summary  # the report is loaded only where a command says its words
@@ -992,8 +992,6 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
     if attempt is not None and (line := step_line_of(root, result.get("policy_profile"), result["state"], (result.get("next") or {}).get("stage"), state)):
         result["step_line"] = line
     if attempt is not None:
-        from tools.model_records import as_recorded  # the reading of a closed run
-
         with as_recorded(root) if attempt.get("state") == "TERMINAL" else contextlib.nullcontext():  # a file edited after the run was closed is no fault of its receipts: as its report reads it
             code = receipts_warning(project, root, str(attempt["attempt_id"]), state)
     if attempt is not None and code:
@@ -1161,8 +1159,6 @@ def _said_of_a_repeat(published: Published, manifest: Mapping[str, Any]) -> str 
 
 def _unnamed_run(project: Path, choice: Choice | None) -> str:
     """The run of a choice given without one: the run the line of the page names, else the newest closed run of cases with an accepted set."""
-    from tools.model_records import as_recorded  # the journal is read where a run has a choice
-
     if choice is not None and choice.run is not None:  # the person's own words name the run: nothing is guessed beside them
         named = [root.name for root in run_roots(project) if len(root.name) == 32 and root.name.startswith(choice.run)]
         if len(named) != 1:
@@ -1182,8 +1178,6 @@ def _unnamed_run(project: Path, choice: Choice | None) -> str:
 
 def select(project: Path, run_id: str | None, *, line: str | None = None, drop: str | None = None, keep_all: bool = False, yes: bool = False) -> dict[str, Any]:
     """``select`` of the pipeline: read the choice (the line of the page, the numbers of a phrase or «keep all»), say what it does and, with ``yes``, write it."""
-    from tools.model_records import as_recorded  # the journal is read where a run has a choice
-
     choice = None if keep_all else parse_line(line) if line is not None else parse_drop(drop or "")
     run_id = run_id or _unnamed_run(project, choice)
     _refuse_moved(project, run_id)

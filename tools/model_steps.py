@@ -20,13 +20,11 @@ from tools import execution_gate
 from tools.command_text import abort_command, printed
 from tools.fixes import ABORT_LEAD, CODE_ANSWER_FIX, RETRY_SPENT, REVIEW_CHAIN, delete_field_fix, human_for, refused_answer, reviewer_stage, spent_abandon
 from tools.names import PROFILE_CASES_ONLY, new_session
-from tools.project_inventory import ContextSelectionError, freeze_context_receipt, validate_context_receipt_binding
 from tools.schema_validation import StrictJsonError, loads_json_strict
 from tools.pilot_state import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
     CANDIDATE_STAGES,
     DIGEST as _DIGEST,
     MODEL_STAGE_INSTANCE as _MODEL_STAGE_INSTANCE,
-    MODEL_STAGE_REGISTRY as _MODEL_STAGE_REGISTRY,
     REWORK_REVIEW_STAGE as _REWORK_REVIEW_STAGE,
     REWORK_STAGE as _REWORK_STAGE,
     append_event,
@@ -35,8 +33,6 @@ from tools.pilot_state import (  # the names of the journal these bodies read (�
     closure_cached,
     derive_state,
     frozen_baseline,
-    frozen_inventory as _frozen_inventory,
-    is_left,
     parse_json_bytes as _parse_json_bytes,
     read_run,
     refuse_left,
@@ -47,28 +43,32 @@ from tools.pilot_state import (  # the names of the journal these bodies read (�
     validate_schema as _validate_schema,
 )
 from tools.model_records import (  # the names of the records of a step these bodies read (П1 of the cut of v0.8)
+    MODEL_STAGE_REGISTRY as _MODEL_STAGE_REGISTRY,
+    ModelReuseMismatch,
     ModelStageArtifactInvalid,
     context_marker_parts as _context_marker_parts,
     context_marker_receipt_digests as _context_marker_receipt_digests,
     context_marker_snapshots as _context_marker_snapshots,
-    context_selection_target as _context_selection_target,
     model_request_target as _model_request_target,
     model_stage_artifact_bytes as _model_stage_artifact_bytes,
     model_stage_artifact_target as _model_stage_artifact_target,
     named_docs as _named_docs,
+    named_texts as _named_texts,
+    openspec_marker_by_code,
     published_context_receipts as _published_context_receipts,
     read_context_selection,
-    read_model_request_with_state as _read_model_request_with_state,
+    read_model_request,
+    read_model_stage_artifact,
     validate_context_marker_sources as _validate_context_marker_sources,
     validate_generator_artifact_binding as _validate_generator_artifact_binding,
     validate_model_request_predecessors as _validate_model_request_predecessors,
     validate_model_stage_artifact as _validate_model_stage_artifact,
 )
+from tools.model_records import generator_input as _generator_input
 from tools.model_inputs import (  # the names of the inputs of a step these bodies read
     ModelRequestDuplicate,
     ModelRequestInvalid,
     ModelResponseDigestMismatch,
-    ModelReuseMismatch,
     ModelReuseRefused,
     OPENSPEC_MODEL_ID,
     REUSED_AUTOMATION as _REUSED_AUTOMATION,
@@ -80,17 +80,14 @@ from tools.model_inputs import (  # the names of the inputs of a step these bodi
     expected_model_inputs as _expected_model_inputs,
     fill_response_bindings as _fill_response_bindings,
     expand_short_answer as _expand_short_answer,
-    generator_input as _generator_input,
     imported_for_answer as _imported_for_answer,
     inputs_mismatch as _inputs_mismatch,
     is_source_answer as _is_source_answer,
     label_found as _label_found,
     labelled_texts as _label_texts,
     named_sections as _named_sections,
-    named_texts as _named_texts,
     new_run_fix as _new_run_fix,
     published_generator_inputs as _published_generator_inputs,
-    read_model_stage_artifact,
     rebound as _rebound,
     require_next_automation_stage as _require_next_automation_stage,
     requirement_order_rows as _requirement_order_rows,
@@ -165,19 +162,6 @@ def requirement_label_counts(run_root: Path, attempt_id: str, requirements: int,
     return {"documents": [{"path": path, "labels": len(labels)} for path, labels in sorted(found.items())], "requirements": requirements, **({"missing": missing} if missing else {})}
 
 
-def openspec_marker_by_code(run_root: Path) -> bool:
-    """The requirements of the marker are the composition of OpenSpec files alone: ``--docs`` names files under ``openspec/`` (one of them a spec or a delta),
-    and no ``--cases`` (an update of cases needs the links the model gives) — code answers ``context-marker:requirements``."""
-    from tools.build_context import OPENSPEC_PATH
-    from tools.cases_import import cases_path
-
-    project, root = _run_root(run_root)
-    if (read_run(root)["manifest"].get("scan_request") or {}).get("defect"):
-        return False  # the requirements of a defect run are of the description, the documents only compare
-    named = _named_docs(project, root) if cases_path(root) is None else []
-    return bool(named) and all(path.startswith("openspec/") for path in named) and any(OPENSPEC_PATH.fullmatch(path) for path in named)
-
-
 
 def openspec_marker_requirements(run_root: Path, attempt_id: str) -> Mapping[str, Any]:
     """Answer ``context-marker:requirements`` of such a run by code: the rows ``build_context`` composes from the receipts, no model call; again on an answered step changes nothing."""
@@ -243,14 +227,6 @@ def _reconcile_requirements_openspec(
                          "повтором стадии (--transport-attempts 2), ничего не записано")
 
 
-
-
-def left_attempt(run_root: Path) -> str | None:
-    """The attempt the run was left at before the canonical review, while it is still the run's last attempt (a later attempt is never hidden by an
-    old mark) — by the journal, as its writer refuses it (``is_left``)."""
-    state = derive_state(_run_root(run_root)[1])
-    attempts = state["attempts"]
-    return str(attempts[-1]["attempt_id"]) if attempts and is_left(state["events"], attempts[-1]["attempt_id"]) else None
 
 
 # the label of a session is held to the rule of the boundary of the review (``safe_session_label``): one the boundary does not take leaves written cases that no review can be opened for
@@ -456,19 +432,6 @@ def _record_step_size(project: Path, root: Path, run_id: str, stage_instance_id:
     if report["fits"]:
         return None, None
     return {"code": step_size.OVER_BUDGET, "bytes": report["bytes"], "budget_bytes": report["budget_bytes"], "hint": report["hint"]}, None
-
-
-def read_model_request(
-    run_root: Path,
-    attempt_id: str,
-    stage_instance_id: str,
-    request_digest: str,
-) -> Mapping[str, Any]:
-    """Read one exact request envelope and verify its journal binding."""
-    project, root = _run_root(run_root)
-    return _read_model_request_with_state(
-        project, root, derive_state(root), attempt_id, stage_instance_id, request_digest,
-    )
 
 
 def check_merged_marker(run_root: Path, attempt_id: str, input_digests: Sequence[str], value: Mapping[str, Any]) -> None:
@@ -914,33 +877,6 @@ def publish_recorded_answer(run_root: Path, attempt_id: str, response: Mapping[s
         raise ValueError("model stage artifact is unbound")
     return publish_model_stage_artifact(root, attempt_id, str(response["stage_instance_id"]), loads_json_strict(raw.decode("utf-8")),
                                         transport_attempts=response["transport_attempts"], dry_run=dry_run, before_write=before_write)
-
-
-@closure_cached
-def publish_context_selection(run_root: Path, attempt_id: str, receipt: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Persist/read back one inventory-owned exact C-lite byte-set receipt."""
-    project, root = _run_root(run_root)
-    state = derive_state(root)
-    attempt = next((item for item in state["attempts"] if item["attempt_id"] == attempt_id), None)
-    value = dict(receipt)
-    if attempt is None or attempt["state"] == "TERMINAL":
-        raise ValueError("unknown context selection attempt")
-    inventory = _frozen_inventory(project, root, str(value.get("inventory_digest", "")))
-    try:
-        validate_context_receipt_binding(inventory, project, value)
-        target = _context_selection_target(root, attempt_id, str(value.get("digest", "")))
-        raw = read_confined_bytes(project, root, target)
-        if raw is not None:
-            readback = loads_json_strict(raw.decode("utf-8"))
-            if readback != value:
-                raise ValueError("context selection readback mismatch")
-        else:
-            readback = freeze_context_receipt(project, root, target, value)
-    except (ContextSelectionError, OutputConfinementError, OSError, UnicodeDecodeError, StrictJsonError) as error:
-        raise ValueError("invalid context selection receipt") from error
-    batch_id = f"review-{readback['batch_index']:04d}"
-    append_event(root, "CONTEXT_SELECTED", actor="controller", attempt_id=attempt_id, batch_id=batch_id, artifact_digest=readback["digest"])
-    return read_context_selection(root, attempt_id, readback["digest"])
 
 
 IMPORT_MODEL_ID = "controller:cases-import"

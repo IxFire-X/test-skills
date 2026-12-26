@@ -30,6 +30,7 @@ from typing import Any, Collection, Iterable, Mapping, Sequence
 from tools import stand as stand_rules
 from tools.canonical_document import with_digest, document_sha256
 from tools.clock import utc_now_z
+from tools.model_records import openspec_snapshots
 from tools.names import DEFECT_COPY
 from tools.json_cli import JsonArgumentParser, cli_error
 from tools.refusal_log import one_closure
@@ -651,12 +652,12 @@ def _change_diff(project: Path, root: Path, state: Any, attempt_id: str, plan_di
     """The view «было → стало» of the MODIFIED of a run of the change only, beside the plan view of a generator batch; None for any
     other run.  Built from the OpenSpec sources of the receipts (read as the marker reads them) when the request is published; the
     report (``write=False``) counts it only when it is on the disk — a batch asked before the view read none."""
+    from tools.model_records import openspec_marker_by_code  # at the call: a test puts its own in the owner
+
     target = change_diff_path(root, plan_digest)
     if not write:
         return {"digest": plan_digest, "path": str(target), "bytes": target.stat().st_size, "basis": CHANGE_DIFF_VIEW} if target.is_file() else None
     from tools.build_context import openspec_change_diff
-    from tools.model_records import openspec_snapshots
-    from tools.model_steps import openspec_marker_by_code
 
     try:
         if not openspec_marker_by_code(root):  # no change only without OpenSpec alone: the sources are not read

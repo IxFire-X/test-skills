@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from tools import batch_assembly, carry, cases_import, check_run, complement, confined_output, context_marker_parts, model_records, model_steps, output_guard, pilot_state, run_journal, run_store, scope_pause, step_limits, step_size
+from tools import batch_assembly, carry, cases_import, check_run, confined_output, context_marker_parts, model_records, model_steps, output_guard, pilot_state, run_journal, run_store, scope_pause, step_limits, step_size
 from tools import model_inputs, stand as stand_rules
 from tools.carry_records import CARRY_MODEL_ID
 from tools.command_text import abort_command, printed_or
@@ -21,9 +21,11 @@ from tools.fixes import CLOSE_RUN_FIX, fix_for, WINDOW_ABANDON, WINDOW_ABORT, re
 from tools.json_cli import error_fields
 from tools.refusal_log import last_answer_refusal, spent_stages
 from tools.marker_notes import unread_questions
-from tools.model_inputs import ModelReuseMismatch, context_receipts, quote_sources
+from tools.model_inputs import quote_sources
+from tools.model_records import ModelReuseMismatch, context_receipts
 from tools.model_records import as_recorded
-from tools.model_steps import BAD_INVOCATION, ModelRequestInvalid, read_model_request, refuse_unchanged
+from tools.model_steps import BAD_INVOCATION, ModelRequestInvalid, refuse_unchanged
+from tools.model_records import read_model_request
 from tools.names import PROFILE_CASES_ONLY
 from tools.project_inventory import read_inventory_receipt
 from tools.requirements_file import write_requirements_file
@@ -709,7 +711,7 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
     without it the code's label; ``fresh_context`` is the host's statement for a step that opens a session (the review); ``accept_self_review`` is the
     human's consent to a review in the same session, which the host passes with ``fresh_context`` ``no`` (it is written once for the run, before the review opens)."""
     project, root, state, attempt_id, step = _locate(run_root, stage)
-    if stage.startswith("context-marker:") and reuse_from is None and "by_code" not in step and (added := complement.of_run(root)):
+    if stage.startswith("context-marker:") and reuse_from is None and "by_code" not in step and (added := model_records.of_run(root)):
         reuse_from, invocation_id, fresh_context = added["run_id"], None, None  # «дополни набор»: the marking is the source's, no model is asked
 
     def check_consent() -> None:
@@ -732,7 +734,7 @@ def _prepare(run_root: Path, stage: str, *, model_id: str | None = None, invocat
         if step.get("fresh_subagent") and fresh_context is not True and not step["done"]:  # the second look at a check: the host states a fresh subagent, or does without
             raise ValueError(f"CHECK_SECOND_NOT_FRESH: {stage} без --fresh-context yes; fix: {fix_for('CHECK_SECOND_NOT_FRESH')}")
         noted: Mapping[str, Any] = {}
-        if stage == "plan" and not step["done"] and complement.of_run(root):  # «дополни набор»: the code plans the batches of the source
+        if stage == "plan" and not step["done"] and model_records.of_run(root):  # «дополни набор»: the code plans the batches of the source
             _refuse_terminal(state, attempt_id)
             return {"stage": stage, **_with_plan_files(root, carry.plan_complement(root, attempt_id))}
         if reuse_from is not None and stage == "plan" and not step["done"]:  # the plan of the source repeated, or one that carries its cases
@@ -844,7 +846,7 @@ def _submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, dry
             return {"stage": stage, **step["direct"][0](root, step), **noted}
         _refuse_terminal(state, attempt_id)
         _refuse_linked_inbox(root)
-        if stage == "plan" and complement.of_run(root):  # the plan of a complement is the code's: what a slot holds is not taken
+        if stage == "plan" and model_records.of_run(root):  # the plan of a complement is the code's: what a slot holds is not taken
             return {"stage": stage, "model_call": False, "note": "план дополнения строит код: prepare --stage plan"} if dry_run else {"stage": stage, **_with_plan_files(root, carry.plan_complement(root, attempt_id))}
         return {"stage": stage, **step["direct"][1](root, load(str(slot(root, stage)), project).value, dry_run)}
     if _events(state, attempt_id, stage, "MODEL_RESPONSE_RECEIVED"):  # the recorded answer stands: the slot is not read again

@@ -230,7 +230,7 @@ def test_a_fresh_requirement_goes_to_the_batch_of_the_carried_one_before_it_in_i
 
 
 def _raw_rows(root: Path) -> list[dict[str, Any]]:
-    from tools.model_inputs import read_model_stage_artifact
+    from tools.model_records import read_model_stage_artifact
 
     state = pilot_state.derive_state(root)
     attempt_id = str(state["attempts"][-1]["attempt_id"])

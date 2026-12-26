@@ -254,7 +254,7 @@ def _document_ids(value: Any, found: set[str] | None = None) -> set[str]:
 
 def _automation_answer(root: Path, attempt_id: str, stage: str, before: int, state: Mapping[str, Any]) -> Mapping[str, Any] | None:
     """The automation answer an autotest review read: the newest one of its revision (*stage*, ``tc-to-autotest:rN``) before the review; None where there is none or it cannot be read."""
-    from tools.model_inputs import read_model_stage_artifact  # the owner of the reader
+    from tools.model_records import read_model_stage_artifact  # at the call: a test puts its own in the owner
 
     answers = [row for row in state["events"] if row.get("attempt_id") == attempt_id and row["seq"] < before
                and row["event_type"] == "MODEL_RESPONSE_RECEIVED" and row.get("stage_instance_id") == stage]
@@ -372,9 +372,10 @@ def _changed_cases(root: Path, attempt_id: str, effective: Mapping[str, Any], st
     """The cases of the released set that are no longer as the first review read them: after a rework (r3) those the answer of the rework wrote — r3 is r2 and exactly its cases.
     r1 is the candidate and r2 keeps its cases byte for byte (``check_subtraction``): nothing is read for them (the candidate is never assembled for this).  An answer that
     cannot be read leaves no case unchanged — a doubt hides the notes."""
+    from tools.model_records import read_model_stage_artifact  # at the call: a test puts its own in the owner
+
     if not isinstance(effective.get("revision"), int) or effective["revision"] < 3:
         return set()
-    from tools.model_inputs import read_model_stage_artifact  # the owner of the reader
     from tools.revision_selection import REWORK_STAGE  # the stage of the generator's rework
 
     digest = next((str(row["artifact_digest"]) for row in state["events"] if row.get("attempt_id") == attempt_id and row["event_type"] == "MODEL_RESPONSE_RECEIVED"
@@ -404,8 +405,8 @@ def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict
     set that cases went back from, of the cases kept as they were read; ``rework`` — a note of the review of the rework; none — the review accepted the set whole.  The code never changes
     a case or recomputes the verdict.
     """
+    from tools.model_records import read_model_stage_artifact  # at the call: a test puts its own in the owner
     from tools import pilot_state as pilot, review_canaries
-    from tools.model_inputs import read_model_stage_artifact  # the owner of the reader: the facade is not reached for more often (test_pilot_state_refs)
     from tools.revision_selection import case_owners, disputes  # who owns a case and what the reviewer disputes: asked by this block alone
 
     root = Path(run_root)

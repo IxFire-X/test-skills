@@ -184,7 +184,7 @@ def request_inputs(root: Path, attempt_id: str, state: Mapping[str, Any], plan_d
 
 def check_carried(root: Path, attempt_id: str, state: Mapping[str, Any], plan: Mapping[str, Any], fragments: Sequence[Mapping[str, Any]]) -> None:
     """The recorded answers *fragments*, in the order of *plan*: the one of a carried batch says what the receipt says of it, or the set is not assembled."""
-    from tools import model_inputs  # the refusal of the answer that is not the recorded one: the inputs stand above this module
+    from tools import model_records  # the refusal of the answer that is not the recorded one: the records of the steps stand above this module
 
     listed = _listed(root, attempt_id, state, plan["digest"])
     for batch, fragment in zip(plan["batches"], fragments, strict=True):
@@ -196,7 +196,7 @@ def check_carried(root: Path, attempt_id: str, state: Mapping[str, Any], plan: M
         else:
             said = content_digest(fragment)
         if said != entry["content"]:
-            raise model_inputs.ModelReuseMismatch(f"MODEL_REUSE_MISMATCH: пачка {batch['namespace']} перенесена, а записанный ответ не тот, что в квитанции "
+            raise model_records.ModelReuseMismatch(f"MODEL_REUSE_MISMATCH: пачка {batch['namespace']} перенесена, а записанный ответ не тот, что в квитанции "
                                                   f"{CARRIED_KIND}; fix: {CLOSE_RUN_FIX}")
 
 

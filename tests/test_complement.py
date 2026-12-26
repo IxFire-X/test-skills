@@ -13,7 +13,7 @@ from tests import test_profile_flows as flows
 from tests.helpers_canon import batch_fragment, self_digest
 from tests.helpers_run import published_plan_of
 from tests.test_carry_flow import pack  # noqa: F401  (the fixture of the flow, taken by its name)
-from tools import carry, case_selection, complement, run_pipeline, run_report, scope_pause, step_size
+from tools import carry, case_selection, complement, model_records, run_pipeline, run_report, scope_pause, step_size
 from tools.batch_assembly import canonical_bytes
 from tools.pilot_state import read_attempt_receipt, read_context_selection, read_effective_canonical
 
@@ -634,7 +634,7 @@ def test_without_a_number_the_last_accepted_set_is_complemented_and_named(pack: 
 
     code, said = flows._scan(pack, "--project", str(run["project"]), "--complement")
 
-    assert code == 0 and complement.of_run(Path(said["run_root"]))["run_id"] == run["run_root"].name, said
+    assert code == 0 and model_records.of_run(Path(said["run_root"]))["run_id"] == run["run_root"].name, said
     assert run["run_root"].name[:8] in said["human_summary"], said
 
 

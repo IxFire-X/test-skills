@@ -15,6 +15,7 @@ from tools import confined_output
 from tools.canonical_document import document_sha256
 from tools.digests import digest_bytes
 from tools.doc_sections import is_answers_file
+from tools.model_records import as_recorded
 from tools.names import shown, plural
 from tools.revision_selection import subtract
 from tools.run_store import run_project_move, relative_to_project, project_of
@@ -334,7 +335,6 @@ def _applied(project: Path, root: Path, state: Mapping[str, Any] | None) -> dict
         return {"lost": LOST.format(run=record["source"][:8])}
     if not record["dropped"] and not record["files"]:  # no case taken out and no file of a choice: the set as it is
         return None
-    from tools.model_records import as_recorded  # the journal is read where a run has a choice
     from tools.run_journal import derive_state  # the journal is read where a run has a choice
 
     with as_recorded(root):
@@ -437,7 +437,6 @@ def carry_over(run_root: Path, attempt_id: str) -> None:
     unchanged; a case written anew is a new decision.  A choice that does not carry is recorded as such, so that the places of this run say it — so is the choice of
     an earlier run on the same documents where this run carries nothing; the publication of the set never fails for it."""
     from tools.carry import carried_from, case_digest, whole_set_source  # the carry is above this module: loaded where a choice is built
-    from tools.model_records import as_recorded  # the journal is read where a run has a choice
     from tools.run_journal import derive_state  # the journal is read where a run has a choice
 
     try:

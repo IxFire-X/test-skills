@@ -20,8 +20,8 @@ from tests.test_exec_prepares import _module_python
 from tests.test_profile_flows import ROOT, _api, _automated, _automation_answer, _cases_to_effective, _cli, _put, _scan as _scan_cli, _skillsrc
 from tests.test_repair_offer import _failed_run
 from tests.test_triage import _closed
-from tools.model_inputs import read_model_stage_artifact
-from tools import exec_commands, execution_gate, model_steps, pilot_state, run_pipeline, run_report, run_scan, scan_plan, step_size
+from tools.model_records import read_model_stage_artifact
+from tools import exec_commands, execution_gate, model_records, model_steps, pilot_state, run_pipeline, run_report, run_scan, scan_plan, step_size
 from tools.run_journal import derive_state
 
 DEFECT = "# BUG-1\n\nСейчас combine(\"a\", \"b\") возвращает «ab».\nДолжно быть: «a:b».\n"
@@ -244,7 +244,7 @@ def test_the_documents_of_openspec_give_no_requirements_by_code(tmp_path: Path, 
 
     code, scan = _scan(project, monkeypatch, docs=["openspec/specs/pay/spec.md"])
 
-    assert code == 0 and not model_steps.openspec_marker_by_code(Path(scan["run_root"])), scan
+    assert code == 0 and not model_records.openspec_marker_by_code(Path(scan["run_root"])), scan
 
 
 @pytest.mark.parametrize("stage", ["context-marker:baseline", "context-marker:requirements"])

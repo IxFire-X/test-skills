@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from tools import model_inputs, repair_circle as rc, run_journal
+from tools import model_records, repair_circle as rc, run_journal
 from tools.run_report import _repair_lines
 
 PATH = "src/test/java/p/OwnerTest.java"
@@ -40,7 +40,7 @@ class _Circle:
         context = {"document": {"groups": [group], "groups_omitted": 0, "selected_count": 1}, "rows": [], "groups": [], "requirements": {"TC-1": [quote]}, "case_texts": {},
                    "before": {path: ("f1", before)}, "tables": {"names": {}}, "language": "java", "module": module}
         monkeypatch.setattr(run_journal, "derive_state", lambda root: {"events": events})
-        monkeypatch.setattr(model_inputs, "read_model_stage_artifact", read)
+        monkeypatch.setattr(model_records, "read_model_stage_artifact", read)
         monkeypatch.setattr(rc, "_read_context", lambda project, root, attempt: context)
         monkeypatch.setattr(rc, "without_closed", lambda context, value: value)
         monkeypatch.setattr(rc, "_group_untouched", lambda context, index, given: False)

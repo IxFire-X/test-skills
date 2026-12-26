@@ -11,6 +11,7 @@ import pytest
 
 from tests.test_automation_revision_budget import automated_document
 from tests.test_review_view import _edit
+from tools import model_records
 from tools.revision_selection import select_effective_document
 from tools.run_pipeline import cmd_finish, cmd_status
 from tools.run_report import review_notes, write_report
@@ -451,10 +452,10 @@ def test_the_rows_of_the_two_reviews_carry_their_group_and_the_two_answers(tmp_p
 
 @pytest.mark.parametrize("gone", ["the map of the control errors", "the answer of the first review"])
 def test_the_notes_of_the_rework_review_stay_when_what_the_first_review_needs_is_gone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], gone: str) -> None:
-    from tools import model_inputs, review_canaries
+    from tools import review_canaries
 
     run = _after_rework(tmp_path, monkeypatch, capsys)
-    real = model_inputs.read_model_stage_artifact
+    real = model_records.read_model_stage_artifact
 
     def missing(*_args: object, **_kwargs: object) -> list:
         raise OSError("gone")
@@ -464,22 +465,20 @@ def test_the_notes_of_the_rework_review_stay_when_what_the_first_review_needs_is
             raise OSError("gone")
         return real(root, attempt, stage, digest, state)
 
-    monkeypatch.setattr(*((review_canaries, "verify", missing) if gone.startswith("the map") else (model_inputs, "read_model_stage_artifact", first_gone)))
+    monkeypatch.setattr(*((review_canaries, "verify", missing) if gone.startswith("the map") else (model_records, "read_model_stage_artifact", first_gone)))
     notes = review_notes(run["run_root"], run["attempt_id"])
     assert [(row["message"], row.get("rework")) for row in notes["texts"]] == [(SECOND, True)] and "paths" not in notes  # they depend on neither
 
 
 def test_the_first_review_is_read_with_the_journal_the_command_has(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    from tools import model_inputs
-
     run = _after_rework(tmp_path, monkeypatch, capsys)
-    real, seen = model_inputs.read_model_stage_artifact, []
+    real, seen = model_records.read_model_stage_artifact, []
 
     def watching(root: Path, attempt: str, stage: str, digest: str, *rest: object, **named: object) -> object:
         seen.append((stage, named.get("state") is not None))
         return real(root, attempt, stage, digest, *rest, **named)
 
-    monkeypatch.setattr(model_inputs, "read_model_stage_artifact", watching)
+    monkeypatch.setattr(model_records, "read_model_stage_artifact", watching)
     review_notes(run["run_root"], run["attempt_id"])
     assert ("tc-reviewer:canonical", True) in seen and ("tc-generator:rework-1", True) in seen  # the two new reads are handed the journal the command derived
 
@@ -661,50 +660,44 @@ def test_the_blocking_finding_of_the_second_review_silences_its_own_notes_and_no
 
 
 def test_a_first_review_with_no_note_reads_no_answer_of_the_automation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from tools import model_inputs
-
     root, attempt = _autotest_rounds(tmp_path, [FIRST_FINDINGS[0]], [])
     seen: list[str] = []
-    real = model_inputs.read_model_stage_artifact
+    real = model_records.read_model_stage_artifact
 
     def watching(run: Path, attempt_id: str, stage: str, digest: str, *rest: object, **named: object) -> object:
         seen.append(stage)
         return real(run, attempt_id, stage, digest, *rest, **named)
 
-    monkeypatch.setattr(model_inputs, "read_model_stage_artifact", watching)
+    monkeypatch.setattr(model_records, "read_model_stage_artifact", watching)
     assert review_notes(root, attempt, "autotests")["count"] == 0
     assert not [stage for stage in seen if stage.startswith("tc-to-autotest:")]  # nothing to tell: the plan is not made
 
 
 def test_each_answer_is_read_once_with_the_journal_the_command_has(first_only: tuple[Path, str], monkeypatch: pytest.MonkeyPatch) -> None:
-    from tools import model_inputs
-
     root, attempt = first_only
     seen: list[tuple[str, bool]] = []
-    real = model_inputs.read_model_stage_artifact
+    real = model_records.read_model_stage_artifact
 
     def watching(run: Path, attempt_id: str, stage: str, digest: str, *rest: object, **named: object) -> object:
         seen.append((stage, named.get("state") is not None or bool(rest)))
         return real(run, attempt_id, stage, digest, *rest, **named)
 
-    monkeypatch.setattr(model_inputs, "read_model_stage_artifact", watching)
+    monkeypatch.setattr(model_records, "read_model_stage_artifact", watching)
     assert review_notes(root, attempt, "autotests")["count"] == 1
     mine = sorted(row for row in seen if row[0].startswith(("autotest-reviewer:", "tc-to-autotest:")))  # what the notes of the automation read; the effective document is read by its owner
     assert mine == [("autotest-reviewer:r1", True), ("autotest-reviewer:r2", True), ("tc-to-autotest:r1", True), ("tc-to-autotest:r2", True)]  # the two reviews and the two automations: once each
 
 
 def test_the_first_automation_is_not_read_when_only_the_second_review_has_notes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from tools import model_inputs
-
     root, attempt = _autotest_rounds(tmp_path, [FIRST_FINDINGS[0]], [_a_note(SECOND_AUTO, "TC-batch-a-001", code="SECOND")])
     seen: list[str] = []
-    real = model_inputs.read_model_stage_artifact
+    real = model_records.read_model_stage_artifact
 
     def watching(run: Path, attempt_id: str, stage: str, digest: str, *rest: object, **named: object) -> object:
         seen.append(stage)
         return real(run, attempt_id, stage, digest, *rest, **named)
 
-    monkeypatch.setattr(model_inputs, "read_model_stage_artifact", watching)
+    monkeypatch.setattr(model_records, "read_model_stage_artifact", watching)
     notes = review_notes(root, attempt, "autotests")
     assert [row["message"] for row in notes["texts"]] == [SECOND_AUTO] and "paths" not in notes
     assert "tc-to-autotest:r1" not in seen and seen.count("tc-to-autotest:r2") == 1  # no note of the first review: no plan; the automation of the second only for the IDs

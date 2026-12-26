@@ -868,7 +868,7 @@ def _stand_paths_note(project: Path, root: Path, attempt: Mapping[str, Any]) -> 
     build.  The value of the variable is not read and nothing is sent; a run whose files do not read gets no line, never a failure."""
     from tools import existing_tests, stand  # modules of the mode-B delivery, as _stand_fail_note's
     from tools.accepted_set import read_effective_canonical  # the journal by its owners, read where the line is made
-    from tools.model_inputs import context_receipts  # the same
+    from tools.model_records import context_receipts  # the same
     from tools.run_journal import derive_state, frozen_inventory  # the same
     from tools.secret_rules import shown_word  # the name of the variable and the segment are words of the project
 

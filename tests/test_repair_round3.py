@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 
 from tools import repair_circle as rc
-from tools import model_inputs, run_journal
+from tools import model_records, run_journal
 from tools.run_report import _repair_lines
 
 DIGEST = "sha256:" + "a" * 64
@@ -17,7 +17,7 @@ def _journal(monkeypatch: pytest.MonkeyPatch, answers: dict[str, dict], asked: t
     events += [{"attempt_id": "A", "stage_instance_id": stage, "event_type": "MODEL_REQUESTED", "artifact_digest": "sha256:" + "b" * 64} for stage in asked]
     events += [{"stage_instance_id": stage, "event_type": "COMMAND_REFUSED", "artifact_digest": "sha256:" + "c" * 64} for stage in refused]
     monkeypatch.setattr(run_journal, "derive_state", lambda root: {"events": events})
-    monkeypatch.setattr(model_inputs, "read_model_stage_artifact", lambda root, attempt, stage, digest: {"artifact": {"artifacts": answers[stage]}})
+    monkeypatch.setattr(model_records, "read_model_stage_artifact", lambda root, attempt, stage, digest: {"artifact": {"artifacts": answers[stage]}})
 
 
 REVIEW = {"repair_review": {"verdict": "ПРИНЯТЬ", "group_reviews": [{"group": "G1", "agree": False, "reason": "the quotation is about something else"},

@@ -21,6 +21,7 @@ from tools.canonical_document import with_digest, document_sha256
 from tools.command_text import HostStop, printed
 from tools.confined_output import OutputConfinementError, read_confined_bytes
 from tools.fixes import REVIEW_CHAIN
+from tools.model_records import run_skeleton
 from tools.names import PROFILE_LOCAL_PILOT
 from tools.output_guard import OutputRefused
 from tools.schema_validation import StrictJsonError, loads_json_strict
@@ -50,15 +51,24 @@ from tools.pilot_state import (  # the names of the journal these bodies read (�
 )
 from tools.model_records import (  # the names of the records of a step these bodies read (П1 of the cut of v0.8)
     ContextDrifted,
+    GENERATOR_INPUT_KINDS as _GENERATOR_INPUT_KINDS,
+    ModelInputsMismatch,
+    ReuseSourceInvalid,
     as_recorded,
+    attempt_of as _attempt_of,
+    context_receipts,
     context_selection_target as _context_selection_target,
+    generator_input as _generator_input,
+    imported_cases as _imported_cases,
     model_stage_artifact_bytes as _model_stage_artifact_bytes,
     model_stage_artifact_digest as _model_stage_artifact_digest,
     named_docs as _named_docs,
     named_sections as _named_sections,
     of_run,
+    named_texts as _named_texts,
     read_context_selection,
     read_model_request_with_state as _read_model_request_with_state,
+    read_model_stage_artifact,
     read_model_stage_artifact_with_state as _read_model_stage_artifact_with_state,
 )
 from tools.accepted_set import (  # the names of the accepted set these bodies read (П1 of the cut of v0.8)
@@ -90,24 +100,6 @@ def _label_found(project: Path, root: Path, attempt: Mapping[str, Any], receipts
     from tools.build_context import label_counts
 
     return label_counts(_label_texts(project, root, attempt, receipts, read, named), project)
-
-
-def _named_texts(project: Path, root: Path, attempt: Mapping[str, Any], receipts: Sequence[str]) -> dict[str, str]:
-    """The plain documents ``--docs`` names (whole files), read where the receipts hold them, by the digest."""
-    from tools.output_guard import OutputRefused
-
-    named, texts = set(_named_docs(project, root)), {}
-    for digest in receipts:
-        for item in read_context_selection(root, str(attempt["attempt_id"]), digest)["files"]:
-            path = item["project_path"].replace("\\", "/")
-            if path in named:
-                try:
-                    raw = bound_bytes(project, path, item["content_digest"])
-                except (OSError, OutputRefused):  # a document that is gone or is no plain file is no check here: its drift stops the plan stage (_context_documents)
-                    continue
-                if raw is not None:
-                    texts[path] = raw.decode("utf-8", errors="replace")
-    return texts
 
 
 def quote_sources(project: Path, root: Path, attempt_id: str, plan: Mapping[str, Any]) -> tuple[str, str] | None:
@@ -174,24 +166,6 @@ def _samples_input() -> str:
     from tools.carry_records import SAMPLES_INPUT  # the same: it names the style samples among the inputs the cases are compared by
 
     return SAMPLES_INPUT
-
-
-def _attempt_of(state: Mapping[str, Any], attempt_id: str) -> Mapping[str, Any]:
-    """The attempt of the journal, or a refusal: an id the journal does not know is no ``StopIteration``."""
-    attempt = next((item for item in state["attempts"] if item["attempt_id"] == attempt_id), None)
-    if attempt is None:
-        raise ValueError("unknown attempt")
-    return attempt
-
-
-def read_model_stage_artifact(
-    run_root: Path, attempt_id: str, stage_instance_id: str, content_digest: str, state: Mapping[str, Any] | None = None,
-) -> Mapping[str, Any]:
-    """Read exact content-addressed model output bytes and revalidate their stage identity; ``state``: the journal the caller has derived."""
-    project, root = _run_root(run_root)
-    return _read_model_stage_artifact_with_state(
-        project, root, state if state is not None else derive_state(root), attempt_id, stage_instance_id, content_digest,
-    )
 
 
 def context_progress(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -267,8 +241,6 @@ def _check_generator_input(project: Path, root: Path, attempt: Mapping[str, Any]
 
 
 def _check_imported_cases(project: Path, root: Path, attempt: Mapping[str, Any], kind: str, receipt: Mapping[str, Any], state: Mapping[str, Any], common: set[str], identity_matches: bool) -> None:  # the skeleton is the one the CSV bound by the inventory gives (and the links)
-    from tools.model_records import run_skeleton
-
     found = run_skeleton(root, attempt)
     if set(receipt) != common | {"imported"} or not identity_matches or found is None or receipt.get("imported") != found:
         raise ValueError("invalid imported-cases receipt")
@@ -295,9 +267,6 @@ def _check_prior_capabilities(project: Path, root: Path, attempt: Mapping[str, A
         or taken != _prior_capabilities_value(project, root, state, str(attempt["attempt_id"]), kind[len(_PRIOR_KIND):], composition, _named_batches(taken))
     ):
         raise ValueError(f"invalid {kind} receipt")
-
-
-_GENERATOR_INPUT_KINDS = {"plan": "batch-plan", "header": "generator-header"}
 
 
 def publish_reference_cases(run_root: Path, attempt_id: str, path: str, data: bytes, cases: Sequence[Mapping[str, Any]]) -> Mapping[str, Any]:
@@ -349,23 +318,6 @@ def publish_rework_round(run_root: Path, attempt_id: str, candidate_digest: str,
     """The first review sent cases back and ``limits.rework_rounds`` is 1: the one fact that the set waits for the rework (and so is not published yet).
     Written once, after the ledger is complete; the live ``.skillsrc`` is not read again."""
     return publish_bound(run_root, attempt_id, REWORK_KIND, {"rounds": 1, "candidate_digest": candidate_digest, "report_digest": report_digest})
-
-
-def rework_round_bound(state: Mapping[str, Any], attempt_id: str) -> bool:  # a ``rework-round`` file the journal does not bind is no receipt and no damage
-    return publication_in(state, attempt_id, REWORK_KIND) is not None
-
-
-def rework_round_if_present(run_root: Path, attempt_id: str) -> Mapping[str, Any] | None:
-    """The receipt ``rework-round`` read back, or None where the review did not send cases back for a rework."""
-    project, root = _run_root(run_root)
-    if not rework_round_bound(derive_state(root), attempt_id):
-        return None  # a file the journal does not bind is no receipt (the repeat of a cut submit writes it again through publish_bound): not read, nothing written
-    target = _receipt_target(root, attempt_id, "rework-round")
-    try:
-        raw = read_confined_bytes(project, root, target)
-    except OutputConfinementError as error:
-        raise ValueError("unsafe rework-round path") from error
-    return None if raw is None else read_attempt_receipt(root, attempt_id, "rework-round", "ARTIFACT_PUBLISHED")["record"]
 
 
 _RECEIPT_FAMILIES = ((_SKELETON_KIND, _check_batch_skeleton), (_PRIOR_KIND, _check_prior_capabilities))  # imported-cases-<batch>, prior-capabilities-<batch>
@@ -532,19 +484,6 @@ def _composition_of(project: Path, root: Path, state: Mapping[str, Any], attempt
     return PRIOR_ACCEPTED if step_limits.run_parts_at_once(project, root, state, attempt_id) > 1 else None
 
 
-def _imported_cases(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str) -> Mapping[str, Any] | None:
-    """The published skeleton of an import run; None for a run without --cases; refused when not yet published."""
-    from tools.cases_import import cases_path
-
-    if cases_path(root) is None:
-        return None
-    try:
-        return _read_attempt_receipt_with_state(project, root, state, attempt_id, "imported-cases", "ARTIFACT_PUBLISHED")["record"]["imported"]
-    except (ValueError, OSError, KeyError) as error:
-        raise ModelInputsMismatch(f"MODEL_INPUTS_MISMATCH: the cases of the import are not published; fix: prepare --stage "
-                                  "context-marker:requirements") from error
-
-
 def _batch_skeleton_value(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, batch_id: str) -> Mapping[str, Any]:
     """The skeleton of *batch_id* as the whole skeleton and the published plan give it."""
     from tools.cases_import import slice_value
@@ -596,8 +535,6 @@ def _imported_for_answer(project: Path, root: Path, state: Mapping[str, Any], at
 @closure_cached
 def publish_imported_cases(run_root: Path, attempt_id: str) -> dict[str, Any]:
     """Publish the skeleton of an import run from its CSV; the same value again changes nothing."""
-    from tools.model_records import run_skeleton
-
     project, root = _run_root(run_root)
     attempt = _attempt_of(derive_state(root), attempt_id)
     value = run_skeleton(root, attempt)
@@ -679,12 +616,6 @@ class ModelRequestDuplicate(ValueError):
     code = "MODEL_REQUEST_DUPLICATE"
 
 
-class ModelInputsMismatch(ValueError):
-    """A model request whose input digests are not the ones the journal fixes."""
-
-    code = "MODEL_INPUTS_MISMATCH"
-
-
 class ModelRequestOutOfOrder(ValueError):
     """A request of the automation chain that is not its next stage (an orphan r2 before r1)."""
 
@@ -713,18 +644,6 @@ class ModelReuseRefused(ValueError):
     """The named run is no reuse source for this request (the reason says why)."""
 
     code = "MODEL_REUSE_REFUSED"
-
-
-class ModelReuseMismatch(ValueError):
-    """The answer to a reuse request is not the source answer byte for byte."""
-
-    code = "MODEL_REUSE_MISMATCH"
-
-
-class ReuseSourceInvalid(ValueError):
-    """A file of the reuse source does not read as the journal of that run binds it (the message names the file); nothing is written to the new run."""
-
-    code = "REUSE_SOURCE_INVALID"
 
 
 # the stages ``--reuse-from`` takes — exact patterns, not a prefix (tc-generator:rework-1 and the rounds of the rework are not among them) — and the family
@@ -1289,15 +1208,6 @@ def _plan_batches_listed(plan: Mapping[str, Any]) -> bool:
     )
 
 
-def context_receipts(root: Path, attempt_id: str, state: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    """The context receipts of the attempt in batch_index order."""
-    digests = dict.fromkeys(str(event["artifact_digest"]) for event in state["events"] if event.get("attempt_id") == attempt_id and event["event_type"] == "CONTEXT_SELECTED")
-    try:
-        return sorted((read_context_selection(root, attempt_id, digest) for digest in digests), key=lambda receipt: int(receipt["batch_index"]))
-    except ValueError as error:  # the receipts are the attempt's: one that does not read back is a changed file of the context
-        raise ContextDrifted() from error
-
-
 @closure_cached
 def _check_plan_against(root: Path, attempt_id: str, item: Mapping[str, Any], state: Mapping[str, Any]) -> None:
     """The checks a plan must pass before it is published — its batches bind context receipts of the attempt, the receipts are a prefix in
@@ -1376,11 +1286,6 @@ def header_document_id(docs: Sequence[str], module: str) -> str:
     return "TCDOC-" + (slug(first) or slug(module) or "run")
 
 
-def document_texts(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str, str]:
-    """The plain documents ``--docs`` names as the context receipts of the attempt hold them (path -> text, read by the digests of the receipts)."""
-    return _named_texts(project_of(root), root, _attempt_of(state, attempt_id), [str(item["digest"]) for item in context_receipts(root, attempt_id, state)])
-
-
 def label_texts(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str, str]:
     """The texts the labels of the documents are counted in (path -> text) as the context receipts of the attempt hold them: the step of the marker reads the numbers of these."""
     return _label_texts(project_of(root), root, _attempt_of(state, attempt_id), [str(item["digest"]) for item in context_receipts(root, attempt_id, state)])
@@ -1389,7 +1294,6 @@ def label_texts(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[s
 def plan_inputs(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str, Any]:
     """What the plan is built from — the journal's: the requirements of the answered marker (and the file of that answer, measured for the batch
     window), the context receipts, the exclusions the human recorded."""
-    from tools.model_records import run_skeleton
     from tools.requirement_lines import placed, run_views  # up the layers (the requirements of the subject): only inside a function
     from tools.scope_pause import cut_rows, document_texts as scope_texts, kept_of, out_of_scope, scope_state
 
@@ -1426,7 +1330,6 @@ def publish_plan(run_root: Path, attempt_id: str, answer: Any, dry_run: bool = F
     anything is written (``dry_run`` stops there), then the skeleton of an import, the header, the plan and the skeletons of its batches."""
     from tools.batch_assembly import plan_batches_for_project
     from tools.cases_import import cases_path
-    from tools.model_records import run_skeleton
     from tools.doc_sections import resolve_spec
     from tools.scope_pause import check_plan
     from tools.step_limits import require_generator_context_all  # at the call: a test replaces the limits there
@@ -1510,16 +1413,6 @@ def _published_generator_inputs(project: Path, root: Path, state: Mapping[str, A
         return _generator_input(project, root, state, attempt_id, "plan"), _generator_input(project, root, state, attempt_id, "header")
     except ModelInputsMismatch:
         return None
-
-
-def _generator_input(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, kind: str) -> Mapping[str, Any]:
-    try:
-        return _read_attempt_receipt_with_state(project, root, state, attempt_id, _GENERATOR_INPUT_KINDS[kind], "ARTIFACT_PUBLISHED")["record"][kind]
-    except (ValueError, OSError, KeyError) as error:
-        raise ModelInputsMismatch(
-            f"MODEL_INPUTS_MISMATCH: the {kind} of this attempt is not published; fix: submit --stage plan "
-            "(prepare --stage plan names the answer)"
-        ) from error
 
 
 def _expected_model_inputs(
@@ -1883,9 +1776,6 @@ def _expand_short_answer(project: Path, root: Path, state: Mapping[str, Any], at
                          "(--transport-attempts 2)") from error
 
 
-generator_input = _generator_input  # the published plan or header of the attempt (step_size, for the projection of the plan)
-
-
 # what ``tools.stage_steps`` reads of the generator's journal, and ``tools.carry`` of an earlier run (a public alias is no private use of another module)
 published_generator_inputs, batch_ordinal, accepted_earlier_fragments, codeword_lost_note, comparable_inventory, input_differences, run_source, source_refusal, other_pack, outcome_refusal, cases_refusal, strict_read, marker_offer, marker_inputs, inputs_refusal = (
     _published_generator_inputs, _batch_ordinal, _accepted_earlier_fragments, _codeword_lost_note, _comparable, _input_differences, _run_source, _source_refusal, _other_pack, _outcome_refusal, _cases_refusal, _strict,
@@ -1963,7 +1853,6 @@ is_source_answer = _is_source_answer
 label_found = _label_found
 labelled_texts = _label_texts
 named_sections = _named_sections
-named_texts = _named_texts
 new_run_fix = _new_run_fix
 rebound = _rebound
 require_next_automation_stage = _require_next_automation_stage

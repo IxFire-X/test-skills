@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from tools import model_inputs, repair_circle as rc, run_journal
+from tools import model_records, repair_circle as rc, run_journal
 from tools.run_report import _repair_lines
 
 QUOTE = "a quotation of the requirement"
@@ -73,7 +73,7 @@ def test_a_long_warning_is_cut_and_a_marked_one_is_plain_text() -> None:
 def _journal(monkeypatch: pytest.MonkeyPatch, answer: dict, warnings: list) -> None:
     events = [{"attempt_id": "A", "stage_instance_id": rc.GENERATOR_STAGE, "event_type": "MODEL_RESPONSE_RECEIVED", "artifact_digest": "sha256:" + "a" * 64}]
     monkeypatch.setattr(run_journal, "derive_state", lambda root: {"events": events})
-    monkeypatch.setattr(model_inputs, "read_model_stage_artifact", lambda root, attempt, stage, digest: {"artifact": {"artifacts": answer, "warnings": warnings}})
+    monkeypatch.setattr(model_records, "read_model_stage_artifact", lambda root, attempt, stage, digest: {"artifact": {"artifacts": answer, "warnings": warnings}})
     monkeypatch.setattr(rc, "_self_review", lambda root, attempt: None)
 
 

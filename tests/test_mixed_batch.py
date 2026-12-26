@@ -348,7 +348,7 @@ def test_a_renumbered_carried_case_is_the_same_case(monkeypatch: pytest.MonkeyPa
                                     lambda value: value["operation_capabilities"][0].update(action="закрыть"), lambda value: value["test_cases"].pop(0)],
                          ids=["a-case", "a-canonical-requirement", "an-operation", "a-case-gone"])
 def test_a_changed_byte_of_the_carried_part_is_a_reuse_mismatch(monkeypatch: pytest.MonkeyPatch, change: Any) -> None:
-    from tools.model_inputs import ModelReuseMismatch
+    from tools.model_records import ModelReuseMismatch
 
     row, answer = _mixed_row()
     change(answer)

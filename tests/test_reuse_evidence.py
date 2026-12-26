@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from tools import model_inputs, reuse_evidence
-from tools.model_inputs import ReuseSourceInvalid
+from tools.model_records import ReuseSourceInvalid
 
 FILE = {"project_path": "doc/swagger.json", "content_digest": "sha256:" + "a" * 64}
 OLD = "ревью источника запрашивало файлы (evidence) — такой набор не берётся"

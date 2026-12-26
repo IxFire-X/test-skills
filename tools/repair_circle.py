@@ -20,6 +20,7 @@ from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
 from tools import autotest_guard, quarantine
 from tools.case_projections import visible
+from tools.model_records import read_model_request
 from tools.quarantine import mask_addresses
 from tools.repair_shown import shown_files
 from tools.secret_rules import shown_words
@@ -601,7 +602,6 @@ SELF_LABEL = "autotest-review-self-repair"  # the label of a review in the sessi
 
 def generator_labels(root: Path, attempt_id: str) -> set[str]:
     """The labels of every session that wrote tests of this attempt: the requests of ``tc-to-autotest:*`` (the first revision, the second, the repair)."""
-    from tools.model_steps import read_model_request  # the request holds the label of its session
     from tools.run_journal import derive_state  # the journal: the requests of the attempt
 
     return {str(read_model_request(root, attempt_id, str(event["stage_instance_id"]), str(event["artifact_digest"]))["invocation_id"]) for event in derive_state(root)["events"]
@@ -613,7 +613,7 @@ def open_review(root: Path, attempt_id: str, model_id: str | None, invocation_id
     than every session that wrote tests of the attempt, by the label the host names; a review that is not fresh (the run admitted SELF) gets the label of the code, whatever the host
     named, and the report says SELF.  There is no boundary of the review here: the repair writes nothing in step 3a, and the person sees the change before it is written.
     ``stage_steps._open_automation_review`` is the review of the automation that this one copies — kept apart, as the repair has no boundary and compares the label with every session of the attempt."""
-    from tools.model_steps import publish_model_request, read_model_request  # the request of the reviewer and the request of the repairer (its label)
+    from tools.model_steps import publish_model_request  # the request of the reviewer and the request of the repairer (its label)
     from tools.orchestrate_test_case_revision import ReviewRefused  # the refusals of every review
     from tools.review_ledger import IndependenceUnverified, require_fresh_context_statement, self_review_accepted  # the statement of the session, as every review has it
     from tools.run_journal import derive_state, request_review  # the journal and the one request of a review
@@ -714,7 +714,7 @@ def review_view_bytes(project: Path, root: Path, attempt_id: str) -> bytes:
 def _published(root: Path, attempt_id: str, stage: str) -> Mapping[str, Any] | None:
     """The ``artifacts`` of the answer of a stage of the repair as the journal holds it, or None — the one place the answers of both stages are read from: an answer that was taken
     is ``MODEL_RESPONSE_RECEIVED`` (the reviewer's is no candidate), and what the report, ``status`` and the next command say of the repair is read from here."""
-    from tools.model_inputs import read_model_stage_artifact  # the answer by the digest the journal holds
+    from tools.model_records import read_model_stage_artifact  # at the call: a test puts its own in the owner
     from tools.run_journal import derive_state  # the journal: the answer that was taken
 
     published = [event for event in derive_state(root)["events"] if event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") == stage]
@@ -728,7 +728,7 @@ def _published(root: Path, attempt_id: str, stage: str) -> Mapping[str, Any] | N
 
 def _published_warnings(root: Path, attempt_id: str, stage: str) -> list[str]:
     """The ``warnings`` of the answer of a stage of the repair (next to its ``artifacts`` in the same answer of the journal): what the model wrote for the person, or an empty list."""
-    from tools.model_inputs import read_model_stage_artifact  # the answer by the digest the journal holds
+    from tools.model_records import read_model_stage_artifact  # at the call: a test puts its own in the owner
     from tools.run_journal import derive_state  # the journal: the answer that was taken
 
     published = [event for event in derive_state(root)["events"] if event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") == stage]
@@ -892,7 +892,6 @@ def _shared_helpers(context: Mapping[str, Any], answer: Mapping[str, Any], given
 
 def _self_review(root: Path, attempt_id: str) -> bool | None:
     """Whether the review of the repair was made in the session that is not fresh (the label of the code); ``None`` where there is no request of the reviewer."""
-    from tools.model_steps import read_model_request  # the request holds the label of the session
     from tools.run_journal import derive_state  # the journal: the request of the reviewer
 
     asked = [event for event in derive_state(root)["events"] if event.get("attempt_id") == attempt_id and event.get("stage_instance_id") == REVIEWER_STAGE and event["event_type"] == "MODEL_REQUESTED"]

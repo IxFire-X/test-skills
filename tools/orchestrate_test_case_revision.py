@@ -662,12 +662,12 @@ def rework_rounds(run_root: Path, attempt_id: str) -> int:
     """``.skillsrc`` ``limits.rework_rounds`` (0 or 1) of the limits the run froze at scan; ``DEFAULT_REWORK_ROUNDS`` when none.  Read at the first select only:
     what it decided stands in the journal (the receipt ``rework-round``), a later edit of the file changes nothing.  A complement has none: what the review rejects of
     the added cases is taken out."""
-    from tools import complement  # lazy: complement imports this module
+    from tools import model_records  # lazy: complement imports this module
     from tools.pilot_state import derive_state, run_root_of
     from tools.step_limits import run_limits, whole_limit
 
     project, root = run_root_of(Path(run_root))
-    if complement.of_run(root):
+    if model_records.of_run(root):
         return 0
     value = whole_limit(run_limits(project, root, derive_state(root), attempt_id)[0].get("rework_rounds"))
     return DEFAULT_REWORK_ROUNDS if value is None else min(max(value, 0), 1)
@@ -711,7 +711,7 @@ def check_rework_answer(run_root: Path, attempt_id: str, value: Mapping[str, Any
         raise human
     from tools.answer_normalizer import is_imported  # read where a new answer of the rework is judged
     from tools.canonical_document import unheld_root_literals  # the same
-    from tools.model_steps import read_model_request  # the request as its owner reads it
+    from tools.model_records import read_model_request  # the request as its owner reads it
     from tools.run_journal import derive_state  # the journal, taken where it is read
 
     events = [row for row in derive_state(Path(run_root))["events"] if row.get("attempt_id") == attempt_id and row.get("stage_instance_id") == REWORK_STAGE]
