@@ -1575,7 +1575,8 @@ def context_filter(
     code = [opaque for opaque in kept if opaque not in tasks and not (
         Path(str(index[opaque]["project_path"])).name.casefold() == ".skillsrc"
         or Path(str(index[opaque]["project_path"])).name.casefold() in _CLOSED_MANIFESTS)]
-    if skipped and not code:
+    lost = any(row["reason"] in {"CONTEXT_EXCLUDED_BY_USER", "CONTEXT_OWN_TEST"} or is_source(Path(row["project_path"]).name) for row in skipped)  # code was there; a picture or a licence is none
+    if skipped and not code and (lost or not tasks.intersection(kept)):
         reasons = {row["reason"] for row in skipped}
         own_only = "CONTEXT_OWN_TEST" in reasons and "CONTEXT_EXCLUDED_BY_USER" not in reasons  # a user exclude may be the cause: its advice stays
         limit = f"; крупные файлы: {LARGE_ADVICE}" if large_sources(skipped) else ""

@@ -147,6 +147,26 @@ def test_the_task_document_cannot_be_excluded(tmp_path: Path, monkeypatch: pytes
     assert "paths.exclude" in scan["fix"]
 
 
+BESIDE = {"docs/logo.svg": "<svg/>", "LICENSE": "MIT", "docs/dump.json": '{"a": "' + "x" * (400 * 1024) + '"}'}
+
+
+def _documents_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *beside: str) -> tuple[int, dict]:
+    project = tmp_path / "project"
+    _write(project, "docs/req.md", "# T\n\n1. The system returns 200.\n")
+    for name in beside:
+        _write(project, name, BESIDE.get(name, "package main\n"))
+    payloads: list[dict] = []
+    monkeypatch.setattr(run_pipeline, "_print", payloads.append)
+    code = run_pipeline.main(["scan", "--project", str(project), "--docs", "docs/req.md", "--profile", "cases-only-v1"])
+    return code, payloads[-1]
+
+
+@pytest.mark.parametrize("beside", [("docs/logo.svg",), ("LICENSE",), ("docs/dump.json",), ("LICENSE", "docs/logo.svg"), ("main.go", "LICENSE")], ids=" ".join)
+def test_a_document_with_only_resources_beside_it_is_scanned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, beside: tuple[str, ...]) -> None:
+    code, scan = _documents_alone(tmp_path, monkeypatch, *beside)
+    assert code == 0, scan
+
+
 def test_everything_skipped_is_a_stop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _project(tmp_path, exclude=[f"{MODULE}/src/**", f"{MODULE}/pyproject.toml"])
     code, scan = _scan(project, monkeypatch)
