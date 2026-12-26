@@ -95,7 +95,7 @@ def test_the_phrase_follows_the_language_of_the_line(tmp_path: Path, monkeypatch
 
 def test_no_default_answer_is_given(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     text = _text(capsys, _run(tmp_path, monkeypatch, capsys, [STATUS_1, TEXT_3]))
-    assert "по умолчанию" not in text and "как в коде" not in text.split("Ответ «как в коде»")[0] and "400" not in text
+    assert "по умолчанию" not in text and "как в коде" not in text.split("Ответ «как в коде»")[0] and not re.search(r"\b400\b", text)  # a word: the text names the run, and its number may hold «400» inside
     assert "Ответ «как в коде» не принимаем" in text
 
 

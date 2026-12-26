@@ -174,7 +174,7 @@ def test_a_raise_of_a_code_with_several_causes_names_its_cause_or_brings_its_own
             own = "fix" in keywords or len(node.args) > fix_at.get(func, len(node.args)) or "; fix: " in ast.unparse(node)
             if not (named or own):
                 general.append((path.name, literal_start(node.args[1]) if len(node.args) > 1 else ""))
-    assert seen > 20 and general == [("build_context.py", "no requirement of the change applies: "), ("zephyr_csv.py", "")], general
+    assert seen > 20 and general == [("build_context.py", "no requirement of the change applies: "), ("cases_import.py", "")], general
 
 
 def test_a_nearest_name_carries_its_place_in_the_specification(tmp_path: Path) -> None:  # S3 of 27.11, the text of п. 16
