@@ -122,6 +122,18 @@ def test_a_folder_is_closed_however_the_glob_is_written(tmp_path: Path, monkeypa
     assert f"{MODULE}/private/keys.py" not in _selected_paths(receipts)
 
 
+@pytest.mark.parametrize("root", ["services/api", *(["services\\api", "Services/API"] if os.name == "nt" else [])])
+def test_a_folder_is_closed_however_the_root_of_the_module_is_written(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, root: str) -> None:
+    project = _project(tmp_path, exclude=[f"{MODULE}/private/**"])
+    document = json.loads((project / ".skillsrc").read_text(encoding="utf-8"))
+    document["modules"][0]["root"] = root
+    (project / ".skillsrc").write_text(json.dumps(document), encoding="utf-8")
+    _write(project, f"{MODULE}/private/keys.py", "PLAN = 1\n")
+    code, scan = _scan(project, monkeypatch)
+    assert code == 0, scan
+    assert f"{MODULE}/private/keys.py" not in _selected_paths(_receipts(scan))
+
+
 def test_a_glob_closes_no_neighbour() -> None:
     for glob in ("./private/**", "Private", "private\\**", "/private/", "private/*.py", "x/../private/**"):
         assert closing_glob("private/keys.py", [glob]) == glob

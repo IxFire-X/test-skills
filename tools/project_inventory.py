@@ -423,6 +423,11 @@ def outside_task_documents(project_root: Path, module_root: Path, project_paths:
     return files, problems
 
 
+def _folder_key(root: str) -> str:
+    """The root of a module as this system names the folder: «services\\api» and «Services/API» are «services/api» on Windows."""
+    return os.path.normcase(os.path.normpath(root))
+
+
 def _skillsrc_paths(project_root: Path, module_root: Path, key: str) -> tuple[str, ...]:
     path = Path(project_root) / ".skillsrc"
     if not path.is_file():
@@ -437,6 +442,9 @@ def _skillsrc_paths(project_root: Path, module_root: Path, key: str) -> tuple[st
         relative = Path(module_root).resolve().relative_to(Path(project_root).resolve()).as_posix() or "."
     except ValueError:
         return ()
+    if key == "exclude":  # what is closed to the model is closed by every entry of this folder, however its root is written; the other keys change the inventory, which a run begun before holds
+        return tuple(str(item) for module in document.get("modules") or [] if isinstance(module, Mapping) and _folder_key(str(module.get("root") or ".")) == _folder_key(relative)
+                     for item in (module.get("paths") or {}).get("exclude") or [])
     for module in document.get("modules") or []:
         if isinstance(module, Mapping) and str(module.get("root") or ".").strip("/") in {relative, relative + "/"}:
             paths = module.get("paths") if isinstance(module.get("paths"), Mapping) else {}
