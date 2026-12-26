@@ -877,9 +877,13 @@ def _submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, dry
     answer = None
     try:
         answer = load(str(slot(root, stage)), project)
+        if not isinstance(answer.value, Mapping):  # null, a list, a word: the steps below read the keys of an object
+            raise model_records.ModelStageArtifactInvalid(
+                f"invalid model stage artifact: {stage}: / SCHEMA_TYPE; fix: give the role its original input and ask for the answer as one JSON object, "
+                "then submit --transport-attempts 2 — nothing is written", row_codes=["SCHEMA_TYPE"])
         check, told = STEPS[stage.split(":", 1)[0]][2], {}
         key = step.get("extra")  # a key of the slot that is not part of the answer (the evidence of the review): taken out before the answer is checked
-        value, extra = ({k: v for k, v in answer.value.items() if k != key}, answer.value.get(key)) if key and isinstance(answer.value, Mapping) else (answer.value, None)
+        value, extra = ({k: v for k, v in answer.value.items() if k != key}, answer.value.get(key)) if key else (answer.value, None)
         if stage.startswith("context-marker:batch-"):  # the requirements of a part are the step's: code puts them in, the model writes its observations only
             value = with_requirements(value, model_records.requirements_answer(root, attempt_id))
         if dry_run and stage.startswith("context-marker:") and isinstance(value, Mapping) and isinstance(value.get("warnings"), list) and (lost := unread_questions(value["warnings"], _numbers_of(value))):

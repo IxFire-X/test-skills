@@ -59,6 +59,18 @@ def test_submit_records_the_answer_of_the_slot_once(tmp_path: Path, capsys: pyte
     assert code == 0 and again["result"]["answered"] is True and _events(root) == before
 
 
+@pytest.mark.parametrize("answer, row", [({"stage": BASELINE}, "/stage SCHEMA_CONST"), (None, "/ SCHEMA_TYPE"), ([], "/ SCHEMA_TYPE")],
+                         ids=["another stage", "null", "a list"])
+def test_a_marker_of_a_wrong_form_is_refused_as_an_answer(tmp_path: Path, capsys: pytest.CaptureFixture[str], answer: object, row: str) -> None:
+    root, *_ = shared_parts_run(tmp_path, files=1)
+    _call(capsys, "prepare", root, BASELINE)
+    _put(root, BASELINE, {**_marker(["src/part0.py — x"]), **answer} if isinstance(answer, dict) else answer)
+    before = _events(root)
+    code, out = _call(capsys, "submit", root, BASELINE)
+    assert code == 2 and out["code"] == "MODEL_STAGE_ARTIFACT_INVALID" and row in out["message"], out
+    assert "--transport-attempts 2" in out["fix"] and "--run-root" not in out["fix"] and _events(root) == before
+
+
 def test_submit_before_prepare_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     root, *_ = shared_parts_run(tmp_path, files=1)
     code, out = _call(capsys, "submit", root, BASELINE)

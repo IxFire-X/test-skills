@@ -439,8 +439,6 @@ def _undeclared_capabilities(fragment: Mapping[str, Any]) -> list[str]:
 def _validate_model_stage_artifact(stage_instance_id: str, value: Mapping[str, Any]) -> None:
     if stage_instance_id.startswith("context-marker:"):
         schema_name = "context-marker-output.schema.json"
-        if value.get("stage") != "context-marker":
-            raise ValueError("invalid context-marker artifact")
     elif stage_instance_id == _REWORK_STAGE:
         return  # its form and its cases are checked against the journal (``check_rework_answer``): no schema stands for the cases alone
     elif stage_instance_id.startswith("tc-generator:"):
