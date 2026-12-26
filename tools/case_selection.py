@@ -17,7 +17,7 @@ from tools.canonical_document import document_sha256
 from tools.clock import utc_now_z
 from tools.digests import digest_bytes
 from tools.model_records import as_recorded
-from tools.names import shown, plural
+from tools.names import PROFILE_CASES_ONLY, shown, plural
 from tools.revision_selection import subtract
 from tools.run_store import run_project_move, project_of
 from tools.selection_line import WHY, Choice, SelectionRefused
@@ -35,6 +35,7 @@ _MOMENT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,20}Z")
 IGNORED_UNREADABLE = "Запись выбора не читается и не применена: в файле все кейсы. Выберите кейсы заново."
 IGNORED_FOREIGN = "Запись выбора не от этого набора и не применена: в файле все кейсы. Выберите кейсы заново."
 LOST = "Выбор прошлого прогона ({run}) в этот набор не перенесён: в файле все кейсы. Чтобы убрать их снова, назовите кейсы."
+ONLY_CASES = "Снимать кейсы можно только в прогоне «Только кейсы»."  # of a run with autotests: the command of a choice refuses it
 LATER = " Выбор в прогоне {run} сделан позже и здесь не применён."  # beside a choice that did carry: a later one was made in an older run
 BROKEN = "Файл с выбором не тот, что записал пакет: не грузите его. Удалите или переименуйте его и выберите кейсы заново."
 MOVED = "Выбор меняется только в той папке, где сделан прогон, или в новом прогоне."  # of a moved project: no command of a choice works there
@@ -335,7 +336,16 @@ def applied(project: Path, root: Path, state: Mapping[str, Any] | None = None) -
     if found is not None:
         if run_project_move(project, root) is not None:
             found["moved"] = True
+        if "lost" in found and _with_autotests(project, root):
+            found["lost"] = f"{found['lost'].split('. ')[0].removesuffix('.')}. {ONLY_CASES}"  # the first sentence is the fact; the advice would be refused here
     return found
+
+
+def _with_autotests(project: Path, root: Path) -> bool:
+    try:
+        return json.loads(_read(project, root, root / "run-manifest.json") or b"{}").get("policy_profile") != PROFILE_CASES_ONLY
+    except (AttributeError, ValueError):
+        return False
 
 
 def _called(project: Path, run_id: str) -> str:

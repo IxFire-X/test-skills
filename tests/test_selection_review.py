@@ -426,6 +426,19 @@ def test_a_run_that_carries_nothing_says_the_choice_left_behind(pack: Path, tmp_
     assert said.startswith(words) and first.startswith(words), (said, first)
 
 
+def test_a_run_with_autotests_is_not_told_to_name_the_cases(tmp_path: Path) -> None:
+    root = tmp_path / ".pilot-runs" / ("b" * 32)
+    root.mkdir(parents=True)
+    record = {"schema_version": "1.0.0", "run": root.name, "document_sha256": "x", "dropped": [], "unloaded": [], "source": "a" * 32, "files": {}}
+    (root / "selection.json").write_text(json.dumps(record), encoding="utf-8")
+    said = {}
+    for profile in ("cases-only-v1", "local-pilot-v1"):
+        (root / "run-manifest.json").write_text(json.dumps({"policy_profile": profile}), encoding="utf-8")
+        said[profile] = case_selection.words(case_selection.applied(tmp_path, root))
+    head = "Выбор прошлого прогона (aaaaaaaa) в этот набор не перенесён: в файле все кейсы. "
+    assert said == {"cases-only-v1": head + "Чтобы убрать их снова, назовите кейсы.", "local-pilot-v1": head + "Снимать кейсы можно только в прогоне «Только кейсы»."}
+
+
 def test_a_choice_left_behind_is_told_where_a_file_of_answers_was_added(pack: Path, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811  (the fixture of the flow)
     source = _source(pack, tmp_path_factory.mktemp("answers"), "1")
     (source["project"] / "docs" / "otvety.md").write_text("R1: 30 дней\n", encoding="utf-8")
