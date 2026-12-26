@@ -142,3 +142,19 @@ def test_the_person_reads_it_once_before_the_plan(tmp_path: Path, monkeypatch: p
     stop = _prepare(capsys, root)["pause_text"] if _scope(root)["pending"] else ""
     assert _scope(root)["pending"] is bool(warnings)
     assert (apart + stop).count(f"Ваши ответы из {ANSWERS}:") == int(named) and (f"Ваши ответы из {ANSWERS}:" in stop) is (named and bool(warnings))
+
+
+@pytest.mark.parametrize("line", [f"- {HEAD}30 дней", f"**{HEAD.strip()}** 30 дней", f"> {HEAD}30 дней", f"1. {HEAD}30 дней", f"## {HEAD}\n30 дней", "Ответ к FR-1: 30 дней", "Ответ на FR-1 — 30 дней",
+                                  HEAD.replace("): ", ") — ") + "30 дней"])
+def test_a_head_in_the_markup_of_a_list_or_without_its_place_is_a_head(line: str) -> None:
+    assert "Засчитано: FR-1 — «30 дней»." in _said(line + "\n", (1, 1)), line
+
+
+def test_the_advice_for_a_bare_number_works() -> None:
+    document = "1. Срок — TBD.\n2. Лимит — TBD.\n3. Отмена.\n"
+    assert "Засчитано: 1 — «да, можно»." in _said("Ответ к 1: да, можно\n", (1, 1), document=document)
+
+
+@pytest.mark.parametrize("line", ["Ответ: 30 дней", "Ответ к FR-1 и FR-2: 30 дней", "Ответ сервера: 409"])
+def test_a_head_that_names_no_requirement_is_still_asked_about(line: str) -> None:
+    assert scope_pause.WHOSE in _said(line + "\n", (1, 1))

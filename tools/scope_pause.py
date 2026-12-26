@@ -149,7 +149,8 @@ def mark_of(text: Any) -> str | None:
     return " ".join(found.group(0).split()) if found else None
 
 
-_ANSWER = re.compile(r"Ответ(?: к (.{1,80}?))? \((.{1,300}?), строка (\d{1,7})(?:, «(.{1,80}?)»)?\):\s{0,20}(.{0,200})")  # the head the code writes (``pause_text``: answer_head) and the words after it
+_ANSWER = re.compile(r"Ответ(?: (?:к|на) (.{1,80}?))?(?: \((.{1,300}?), строка (\d{1,7})(?:, «(.{1,80}?)»)?\))?(?:\s?:|\s[—–-](?=\s))\s{0,20}(.{0,200})")  # the head the code writes (``pause_text``: answer_head) and the words after it; a person may leave the place out
+_BEFORE_HEAD = re.compile(r"[ \t>*+#-]{0,20}(?:\d{1,3}[.)][ \t]{1,5})?")  # the signs of a list, a quotation or a heading a head may stand after
 _NOT_KNOWN = r"(?:не\s{1,5}зна(?:ю|ем)|неизвестно)"
 _NO_ANSWER = re.compile(rf"(?:[^\W\d]{{1,30}}[\s—–:-]{{1,5}}){{0,3}}{_NOT_KNOWN}\b", re.IGNORECASE)  # of the first sentence: «не знаю», «срок — пока не знаю»; «30 дней; кто решил — не знаю» is an answer
 _SKIPPED = "пропуск"  # the word the pause itself gives to «не знаю» (``pause_text.HOW``): alone it is no answer
@@ -184,6 +185,13 @@ class _Read(NamedTuple):
     whose: tuple[str, str] | None  # the place of the requirement it is to
     stands: int  # the line the words stand on: the line itself or one under it
     beside: tuple[str, ...] = ()  # the numbers of the other requirements answered in the same line
+
+
+def _head(line: str) -> re.Match[str] | None:
+    """The head of an answer the *line* begins with, whatever the markup round it; None where it names neither a requirement nor a place («Ответ: 30 дней»)."""
+    text = line.replace("**", "")
+    found = _ANSWER.match(text, _BEFORE_HEAD.match(text).end())
+    return found if found is not None and (found[1] or found[2]) else None
 
 
 def _whose(head: re.Match[str] | None, label: str, marks: Collection[_Mark]) -> tuple[str, str] | None:
@@ -239,11 +247,11 @@ def _reading(lines: Sequence[str], at: int, marks: Collection[_Mark]) -> _Read:
         """The one question asked of every line: is no answer said here."""
         return not _spoken(text) or _again(plain_words(text[:20_000], known), [mark for mark in marks if not label or mark.label == label], head is not None)  # a longer line costs no more
 
-    line, head = lines[at - 1], _ANSWER.match(lines[at - 1])
-    said = line[head.start(5):] if head is not None else line
+    line, head = lines[at - 1], _head(lines[at - 1])
+    said = head.string[head.start(5):] if head is not None else line
     if head is None and label_of(line) not in known:  # words with no number: the head may stand above them
         above = next((text for text in reversed(lines[max(0, at - 1 - _NEXT):at - 1]) if text.strip()), "")
-        over = _ANSWER.match(above)
+        over = _head(above)
         head = over if over is not None and not _spoken(over[5]) else None
     label = (head[1] or "") if head is not None else label_of(line)
     if head is None:
@@ -263,7 +271,7 @@ def _reading(lines: Sequence[str], at: int, marks: Collection[_Mark]) -> _Read:
     if silent(said):
         said = ""
         for under, text in enumerate(lines[at:at + _NEXT], at + 1):
-            if text.startswith(("#", "Ответ")) or label_of(text) in known:  # the next answer, no words of this one
+            if text.startswith(("#", "Ответ")) or _head(text) or label_of(text) in known:  # the next answer, no words of this one
                 break
             if not silent(text):
                 said, stands = text, under
@@ -315,7 +323,7 @@ def _answer_lines(split: Mapping[str, Sequence[str]], marks: Collection[_Mark]) 
         for at, line in enumerate(split[path], 1):
             if at == under or not re.search(r"[^\W_]", line):
                 continue
-            if _ANSWER.match(line) or label_of(line) in known:
+            if _head(line) or label_of(line) in known:
                 found[path, at] = _reading(split[path], at, marks)
                 under = found[path, at].stands
             elif not line.lstrip().startswith("#"):
