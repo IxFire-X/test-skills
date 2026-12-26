@@ -305,8 +305,8 @@ def _taken_out(own: Mapping[str, Sequence[str]], named: Mapping[str, str | None]
     return wrong, gone - wrong
 
 
-def _taken_lines(wrong: Sequence[str], bare: Sequence[str]) -> list[str]:
-    said = ["Скажите «дополни набор» — напишу новые."] if wrong else []
+def _taken_lines(wrong: Sequence[str], bare: Sequence[str], added_to: bool) -> list[str]:
+    said = ["Скажите «дополни набор» — напишу новые."] if wrong and added_to else []
     if bare:
         more = f" и ещё {len(bare) - TOP}" if len(bare) > TOP else ""
         said.append(f"У {_plural(len(bare), 'требования', 'требований', 'требований')} {', '.join(bare[:TOP])}{more} кейсов в файле нет: вы их сняли.")
@@ -588,7 +588,7 @@ def pickable(report: Mapping[str, Any]) -> bool:
 def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources: Mapping[str, bytes], numbers: Mapping[str, Any], notes: Sequence[Mapping[str, Any]] = (),
           asked: Sequence[Mapping[str, Any]] = (), execution: Mapping[str, Any] | None = None, automation: Mapping[str, Any] | None = None,
           tied: Mapping[tuple[str, str], Sequence[str]] | None = None, result: Mapping[str, Any] | None = None, left_out: Sequence[Mapping[str, Any]] = (),
-          views: Mapping[str, str] | None = None, zephyr: Sequence[str] = (), chosen: Mapping[str, Any] | None = None, mark: Any = False) -> dict[str, Any]:
+          views: Mapping[str, str] | None = None, zephyr: Sequence[str] = (), chosen: Mapping[str, Any] | None = None, mark: Any = False, added_to: bool = False) -> dict[str, Any]:
     """The data of the page of the acceptance and the numbers of the first lines of the report of one run.
 
     ``report``: the dict of ``run_report.build_report``; ``document``: the accepted canon (``None`` — no set, no page); ``sources``: path → bytes of the documents of the run that still are
@@ -599,7 +599,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     ``left_out``: the requirements of the marker that the plan does not have, each with the words ``why`` (``run_report.left_out``); ``views``: the views of the sections of the run
     (``requirement_lines.run_views``), by which a requirement cited in a view stands in its file;
     ``zephyr``: the lines of the report about the file to load into Zephyr and the fields of it (``run_report.zephyr_lines``), as they are: the page names the file in its header; ``mark``: ``setup_shown`` of the set, by which
-    the texts of the steps are those of its files."""
+    the texts of the steps are those of its files; ``added_to``: «дополни набор» would take the run (``run_pipeline.lacking``) — only then the word is offered."""
     acceptance, canaries = report.get("acceptance") or {}, report.get("review_canaries") or {}
     if document is None:
         line, page = run_outcome.no_set_lines(report)
@@ -746,7 +746,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     asks = sum(len(row["ask"]) for row in rows)
     names = ", ".join(name(code) for code in top) + (f" и ещё {len(asked_codes) - len(top)}" if len(asked_codes) > len(top) else "")
     tail = f"(всего вопросов {asks} по {len(asked_codes)} {_plural(len(asked_codes), 'требованию', 'требованиям', 'требованиям')})"  # the questions and the requirements are told apart: «и ещё 5» counts the requirements
-    summary = {"trust": {"ok": not reasons, "reasons": reasons, "line": line, "short": short, "taken_out": _taken_lines([name(code) for code in wrong], [name(code) for code in bare])}, "tests_state": state,
+    summary = {"trust": {"ok": not reasons, "reasons": reasons, "line": line, "short": short, "taken_out": _taken_lines([name(code) for code in wrong], [name(code) for code in bare], added_to)}, "tests_state": state,
                "scope": {"requirements": len(rows), "without": [name(code) for code in without], "part": [name(code) for code in parted]},  # the count of the requirements of the document, the unit of the person
                "code": {"divergent": [row["code"] for row in rows if row["div"]], "fell": fell, "red": red, "divergences": told, "setup": sum(1 for row in fallen if row["setup"]), "check": sum(1 for row in fallen if not row["kind"]), "silent": silent,
                         "tests": tests, "proven": {"x": sum(1 for mark in marks.values() if mark == "passed"), "y": len(rows)} if checks is not None else None,

@@ -2988,12 +2988,12 @@ def _verdict_line(summary: Mapping[str, Any]) -> str:
             + (" (" + ", ".join(filter(None, summary["new"])) + ")" if summary["new"] else "") + "; тексты — в questions-for-analyst.md")
 
 
-def write_report(project: Path, run_id: str, made: dict[str, Any] | None = None) -> list[str]:
+def write_report(project: Path, run_id: str, made: dict[str, Any] | None = None, added_to: bool = False) -> list[str]:
     """Build and write the report inside one closure_cache: each journal and receipt is checked once, not per read.  A closed run is read as
     it was recorded (``model_records.as_recorded``): a file of the project edited since is no part of its report, every file of the run still is checked.
     An open run that fails over a changed file of its context is refused as CONTEXT_DRIFTED, as ``prepare`` and ``submit`` refuse it.
-    *made* takes the facts written, for a caller that says the outcome of the run without reading it again."""
-    return _reading(project, run_id, functools.partial(_write_report, made=made))
+    *made* takes the facts written, for a caller that says the outcome of the run without reading it again; *added_to*: «дополни набор» would take the run (``run_pipeline.lacking``)."""
+    return _reading(project, run_id, functools.partial(_write_report, made=made, added_to=added_to))
 
 
 def _reading(project: Path, run_id: str, work: Callable[[Path, str], Any]) -> Any:
@@ -3013,12 +3013,12 @@ def _reading(project: Path, run_id: str, work: Callable[[Path, str], Any]) -> An
                 raise
 
 
-def _write_report(project: Path, run_id: str, made: dict[str, Any] | None = None) -> list[str]:
+def _write_report(project: Path, run_id: str, made: dict[str, Any] | None = None, added_to: bool = False) -> list[str]:
     from tools.confined_output import atomic_write_confined_bytes_at_root, read_confined_bytes, remove_confined_bytes_if_equal
 
     project = Path(project).resolve()
     root = project / ".pilot-runs" / run_id
-    outputs, page_name, page_data = _outputs(project, run_id)
+    outputs, page_name, page_data = _outputs(project, run_id, added_to)
     if made is not None:
         made.update(json.loads(outputs["report.json"]))
     written = []
@@ -3049,7 +3049,7 @@ def _own_page(name: str, data: bytes) -> bool:
             and document[6] not in "_.-" and document[-1] != "." and data.startswith(_PAGE_HEAD.encode("ascii")) and _PAGE_TITLE in data[:2000] and _PAGE_DATA in data)
 
 
-def _outputs(project: Path, run_id: str) -> tuple[dict[str, bytes], str | None, bytes | None]:
+def _outputs(project: Path, run_id: str, added_to: bool = False) -> tuple[dict[str, bytes], str | None, bytes | None]:
     """``(the three files by name, the name of the page, its bytes)`` of the report of the run; none of them is written here.  The one file that may be written is the collection of the accepted set, where nothing lies under its name."""
     from tools import model_steps, run_journal
 
@@ -3064,7 +3064,7 @@ def _outputs(project: Path, run_id: str) -> tuple[dict[str, bytes], str | None, 
     state = run_journal.derive_state(root)  # one journal for both lists of questions below
     last = str(state["attempts"][-1]["attempt_id"]) if state["attempts"] else None
     unclear, generated = _unclear_texts(root), _generator_questions(root, last)
-    page_name, page_data, page = _page(root, report, warnings, last, state, unclear, generated, handed)
+    page_name, page_data, page = _page(root, report, warnings, last, state, unclear, generated, handed, added_to)
     facts = page.get("facts") or {}
     said = facts.get("said") or _said_without_a_set(root, last)  # a case has one number for a person, with an accepted set or without
     titles = {case["key"]: case["title"] for case in (facts.get("data") or {}).get("cases") or ()}
@@ -3156,7 +3156,7 @@ def _check_page(root: Path, kind: str, attempt_id: str | None, state: Mapping[st
 
 
 def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attempt_id: str | None, state: Mapping[str, Any], unclear: Sequence[Mapping[str, Any]],
-          generated: Sequence[Mapping[str, Any]], handed: Mapping[str, Any]) -> tuple[str | None, bytes | None, dict[str, str]]:
+          generated: Sequence[Mapping[str, Any]], handed: Mapping[str, Any], added_to: bool = False) -> tuple[str | None, bytes | None, dict[str, str]]:
     """``(name, bytes, what the report says)`` of the page of the acceptance of the accepted set, built from ``pult.build`` (the numbers of the first lines of the report are its numbers too).
     No accepted set: no page; a page that cannot be built is a code (the report is written whatever)."""
     from tools import pause_text, scope_pause  # the pause is above this module: loaded where the page is built, and only where the report names a requirement the plan left out
@@ -3195,7 +3195,7 @@ def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attemp
         code_lines = set(openspec_code_lines(root, str(attempt_id), state))
         facts = pult.build(report, paged, receipt_documents(root, str(attempt_id), state), shown_numbers(root, str(attempt_id), document, handed.get("answer")),
                            marker_notes([line for line in warnings if line not in code_lines or not scope_only(line)], known | {str(row["source_requirement_id"]) for row in out}), asked, execution, automation, tied,
-                           {"state": run_outcome.run_state(report), "tests": words, "manual": run_outcome.manual_words(report), "why": run_outcome.why_not(report)}, [*out, *asked_rows], run_views(root), zephyr_lines(report), case_selection.page_choice(root.parent.parent, root, state), _print_rule(root, attempt_id, state))
+                           {"state": run_outcome.run_state(report), "tests": words, "manual": run_outcome.manual_words(report), "why": run_outcome.why_not(report)}, [*out, *asked_rows], run_views(root), zephyr_lines(report), case_selection.page_choice(root.parent.parent, root, state), _print_rule(root, attempt_id, state), added_to)
         if facts["data"] is None:
             return None, None, {"error": facts["reason"]}
         name = f"published/{document['document_id']}.r{document['revision']}.priemka.html"

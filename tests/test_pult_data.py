@@ -728,5 +728,10 @@ def test_a_case_taken_out_of_the_set_is_named_by_its_number_too() -> None:  # v0
     (None, "Кейсы можно загружать в Zephyr: ревьюер нашёл 9 из 10 нарочно подложенных ошибок, у каждого требования есть кейс.", []),
 ], ids=["wrong", "needless", "two", "no-choice"])
 def test_what_is_said_of_the_file_counts_the_cases_the_person_left_in_it(named: dict | None, short: str, beside: list[str]) -> None:
-    trust = _facts(chosen=None if named is None else {"named": named, "mark": "m", "removed": [], "kept": 3, "total": 4})["summary"]["trust"]
+    trust = _facts(chosen=None if named is None else {"named": named, "mark": "m", "removed": [], "kept": 3, "total": 4}, added_to=True)["summary"]["trust"]
     assert (trust["short"], trust["taken_out"]) == (short, beside)
+
+
+def test_a_run_the_command_would_refuse_offers_no_new_cases() -> None:
+    trust = _facts(chosen={"named": {"TC-1": "неверный"}, "mark": "m", "removed": [], "kept": 3, "total": 4})["summary"]["trust"]
+    assert "у требования U01 не осталось кейсов, вы сняли их как неверные" in trust["short"] and trust["taken_out"] == []

@@ -818,8 +818,9 @@ def cmd_report(args: Any) -> int:
     root, run, state = _read_run_coordinate(project, args.run, allow_moved=True)
     closed = bool(state["attempts"]) and state["attempts"][-1].get("state") == "TERMINAL"
     made: dict[str, Any] = {}
-    written = {Path(path).name: path for path in write_report(project, run["manifest"]["run_id"], made)}
-    ask = {"ask": _asked(project, run["manifest"], {key: made.get(key) for key in _OUTCOME}, written["report.md"])} if closed else {}
+    count = lacking(project, run["manifest"]["run_id"]) if closed else 0  # asked once: the report and the last words offer «дополни набор» by one answer
+    written = {Path(path).name: path for path in write_report(project, run["manifest"]["run_id"], made, bool(count))}
+    ask = {"ask": _asked(project, run["manifest"], {key: made.get(key) for key in _OUTCOME}, written["report.md"], count)} if closed else {}
     _print(_with_moved_note({"status": "ok", "stage": "report", "run_id": run["manifest"]["run_id"], "report_md": written["report.md"], **ask,
                              "report_json": written["report.json"], "questions": written["questions-for-analyst.md"],
                              "guarantee": GUARANTEE, "warnings": []}, project, root))
@@ -1001,7 +1002,7 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
         except (KeyError, OSError, TypeError, ValueError):
             pass
     if result["state"] == "done" and (report := _current_report(root)):  # nothing is left to run: the person opens the report
-        result["next"], result["waiting_for"], result["ask"] = {"verb": None, "stage": None}, "human", _asked(project, run["manifest"], _outcome_of(project, root, run["manifest"], state), report)
+        result["next"], result["waiting_for"], result["ask"] = {"verb": None, "stage": None}, "human", _asked(project, run["manifest"], _outcome_of(project, root, run["manifest"], state), report, lacking(project, run["manifest"]["run_id"]))
         result.pop("next_command", None)
     if attempt is not None and (line := step_line_of(root, result.get("policy_profile"), result["state"], (result.get("next") or {}).get("stage"), state)):
         result["step_line"] = line
@@ -1086,10 +1087,9 @@ def _outcome_of(project: Path, root: Path, manifest: Mapping[str, Any], state: M
                        "automation": evidence.get("automation_accepted"), "review_verdict": evidence.get("authoritative_verdict")}}
 
 
-def _asked(project: Path, manifest: Mapping[str, Any], outcome: Mapping[str, Any], report: str) -> str:
-    """The one ask at the end of a finished run: what it came to and where the report is (``run_outcome.ask``), and — where requirements of an accepted set have no case — the word that writes them; where
-    another section of its document has a run — the word that makes one file of them."""
-    count = lacking(project, manifest["run_id"])
+def _asked(project: Path, manifest: Mapping[str, Any], outcome: Mapping[str, Any], report: str, count: int) -> str:
+    """The one ask at the end of a finished run: what it came to and where the report is (``run_outcome.ask``), and — where requirements of an accepted set have no case — the word that writes them
+    (*count*: ``lacking``); where another section of its document has a run — the word that makes one file of them."""
     return run_outcome.ask(outcome, report) + (COMPLEMENT_ASK.format(count=count) if count else "") + (SECTIONS_ASK if open_runs.sections_beside(project, manifest) else "")
 
 
