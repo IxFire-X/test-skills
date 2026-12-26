@@ -9,7 +9,7 @@ from typing import Any, Callable
 import pytest
 
 from tests.helpers_mode_b import cases_only_effective
-from tools import pilot_state
+from tools import finalize_attempt, pilot_state
 from tools.finalize_attempt import finalize_durable_branch_attempt
 from tools.run_facts import _durable_status_facts
 
@@ -22,7 +22,7 @@ class _Cut(RuntimeError):
 def cut(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, str, dict]:
     """A run of cases whose finish stopped before it wrote the terminal file: ``(run root, attempt id, the file it was about to write)``."""
     root, attempt_id = cases_only_effective(tmp_path)
-    original, built = pilot_state.publish_closure_artifact, []
+    original, built = finalize_attempt.publish_closure_artifact, []
 
     def stop(run_root: Path, attempt: str, kind: str, artifact: Any) -> Any:
         if kind == "terminal":
@@ -30,10 +30,10 @@ def cut(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, str, dic
             raise _Cut
         return original(run_root, attempt, kind, artifact)
 
-    monkeypatch.setattr(pilot_state, "publish_closure_artifact", stop)
+    monkeypatch.setattr(finalize_attempt, "publish_closure_artifact", stop)
     with pytest.raises(_Cut):
         finalize_durable_branch_attempt(root, attempt_id)
-    monkeypatch.setattr(pilot_state, "publish_closure_artifact", original)
+    monkeypatch.setattr(finalize_attempt, "publish_closure_artifact", original)
     return root, attempt_id, built[0]
 
 
@@ -62,7 +62,7 @@ def test_a_changed_section_sealed_again_is_refused_and_nothing_is_written(cut: t
     root, attempt_id, record = cut
     events = pilot_state.derive_state(root)["events"]
     with pytest.raises(ValueError, match=refusal):
-        pilot_state.publish_closure_artifact(root, attempt_id, "terminal", _forged(record, section, change))
+        finalize_attempt.publish_closure_artifact(root, attempt_id, "terminal", _forged(record, section, change))
     assert not _file(root, attempt_id).exists() and pilot_state.derive_state(root)["events"] == events
 
 
@@ -70,7 +70,7 @@ def test_a_section_changed_without_its_seal_is_refused(cut: tuple) -> None:
     root, attempt_id, record = cut
     forged = _sealed_again(record, lambda body: body["result"].__setitem__("completion", "PARTIAL"))
     with pytest.raises(ValueError, match="invalid closure artifact digest"):
-        pilot_state.publish_closure_artifact(root, attempt_id, "terminal", forged)
+        finalize_attempt.publish_closure_artifact(root, attempt_id, "terminal", forged)
 
 
 def test_the_attempt_does_not_end_on_a_terminal_file_the_journal_did_not_publish(cut: tuple) -> None:
@@ -101,7 +101,7 @@ def test_a_terminal_file_of_other_bytes_installed_before_its_event_stops_the_fin
 
 def test_status_names_a_published_terminal_file_of_an_attempt_that_has_not_ended(cut: tuple) -> None:
     root, attempt_id, record = cut
-    pilot_state.publish_closure_artifact(root, attempt_id, "terminal", record)
+    finalize_attempt.publish_closure_artifact(root, attempt_id, "terminal", record)
     status = _durable_status_facts(root.parents[1], root, stage="status")
     assert status["last_confirmed_stage"] == "terminal_file" and status["next_step"] and status["evidence_errors"] == []
 

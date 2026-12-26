@@ -1241,8 +1241,56 @@ def document_sha256(document: dict[str, Any]) -> str:
     return digest_bytes(canonical_bytes(document))
 
 
+_OPERATORS = {
+    "equals": "=", "not_equals": "≠", "exists": "есть", "not_exists": "нет", "contains": "содержит", "matches": "~",
+    "greater_than": ">", "greater_or_equal": "≥", "less_than": "<", "less_or_equal": "≤", "length_equals": "длина =",
+    "schema_matches": "по схеме",
+}
+
+
+def _json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _value(value: Mapping[str, Any]) -> str:
+    kind = value.get("kind")
+    if kind == "literal":
+        return _json(value.get("value"))
+    if kind == "step_output":
+        return f"{value.get('step_id')}.{value.get('output_id')}"
+    if kind == "setup_output":
+        return f"{value.get('setup_id')}.{value.get('output_id')}"
+    if kind == "http_status":
+        return "status"
+    if kind == "http_body":
+        return "body" + str(value.get("pointer", ""))
+    if kind in {"http_header", "project_result"}:
+        return str(value.get("name"))
+    return f"{kind}:{value['name']}" if "name" in value else str(kind)
+
+
+def _assertion(assertion: Mapping[str, Any]) -> str:
+    text = f"{_value(assertion['actual'])} {_OPERATORS.get(assertion['operator'], assertion['operator'])}"
+    return text + (f" {_value(assertion['expected'])}" if isinstance(assertion.get("expected"), Mapping) else "")
+
+
+def _leaves(value: Any) -> Iterable[str]:
+    if isinstance(value, Mapping):
+        for item in value.values():
+            yield from _leaves(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _leaves(item)
+    elif not isinstance(value, bool) and value is not None:
+        yield str(value)
+
+
 # Public name for batch_assembly and answer_normalizer: the same object under a name without an underscore; a rename of the private name is then a rename here.
 json_type = _json_type
+json_text = _json
+value_text = _value
+assertion_text = _assertion
+leaves = _leaves  # every value of a JSON value as text
 json_blocks = _json_blocks
 json_closer = _CLOSER
 line_opening_bracket = _LINE_OPENING_BRACKET

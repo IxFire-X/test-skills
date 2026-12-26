@@ -28,6 +28,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
+from tools.canonical_document import assertion_text as _assertion
 from tools.digests import digest_bytes as _digest_of, json_bytes as canonical_bytes
 
 CLASSES = ("assertion_removed", "boundary", "status", "state_check_removed")
@@ -92,8 +93,6 @@ def map_bytes(candidate_digest: str, canaries: Sequence[Mapping[str, Any]]) -> b
 # --- seeding ---------------------------------------------------------------------------------------
 
 def _line(expectation: Mapping[str, Any]) -> str:
-    from tools.review_view import _assertion
-
     return "; ".join(_assertion(item) for item in expectation["assertions"])
 
 
@@ -145,8 +144,6 @@ def _base(cls: str, case: Mapping[str, Any], step: Mapping[str, Any], expectatio
 
 def _options(cls: str, case: dict[str, Any], digest: str) -> list[tuple[dict[str, Any], Any]]:
     """The mutations of one class that fit one case: ``(map row without id, apply)`` — ``apply`` mutates the working copy."""
-    from tools.review_view import _assertion
-
     found: list[tuple[dict[str, Any], Any]] = []
     for step in case["steps"]:
         step_values = {_int_literal(item): item for exp in step["expectations"] for item in exp["assertions"] if _int_literal(item) is not None}

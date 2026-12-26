@@ -33,7 +33,9 @@ import sys
 from pathlib import Path
 from typing import Any, Collection, Iterable, Mapping, Sequence
 
+from tools.canonical_document import assertion_text as _assertion, json_text as _json, leaves as _leaves, value_text as _value
 from tools.json_cli import JsonArgumentParser, cli_error
+from tools.model_inputs import plan_context as _plan_context, run_context_note
 from tools.reference_match import reference_match
 from tools.style_samples import hint_lines as style_hint_lines
 from tools.case_projections import SLOT, add_middles, escape_inline, shown_groups, template_texts
@@ -58,37 +60,6 @@ _PLACEHOLDER = re.compile(r"\{[^{}]*\}")
 _NUMERIC = re.compile(r"^-?\d+(?:[.,]\d+)?$")
 HINT_LIMIT = 50
 _SHOWN = 3
-_OPERATORS = {
-    "equals": "=", "not_equals": "≠", "exists": "есть", "not_exists": "нет", "contains": "содержит", "matches": "~",
-    "greater_than": ">", "greater_or_equal": "≥", "less_than": "<", "less_or_equal": "≤", "length_equals": "длина =",
-    "schema_matches": "по схеме",
-}
-
-
-def _json(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-
-
-def _value(value: Mapping[str, Any]) -> str:
-    kind = value.get("kind")
-    if kind == "literal":
-        return _json(value.get("value"))
-    if kind == "step_output":
-        return f"{value.get('step_id')}.{value.get('output_id')}"
-    if kind == "setup_output":
-        return f"{value.get('setup_id')}.{value.get('output_id')}"
-    if kind == "http_status":
-        return "status"
-    if kind == "http_body":
-        return "body" + str(value.get("pointer", ""))
-    if kind in {"http_header", "project_result"}:
-        return str(value.get("name"))
-    return f"{kind}:{value['name']}" if "name" in value else str(kind)
-
-
-def _assertion(assertion: Mapping[str, Any]) -> str:
-    text = f"{_value(assertion['actual'])} {_OPERATORS.get(assertion['operator'], assertion['operator'])}"
-    return text + (f" {_value(assertion['expected'])}" if isinstance(assertion.get("expected"), Mapping) else "")
 
 
 def _cut(text: str) -> str:
@@ -183,17 +154,6 @@ def _named(leaf: str, text: str) -> bool:
             return True
         return re.fullmatch(r"-?\d+", leaf) is not None and int(leaf) in _numbers_in_words(text)
     return len(leaf) < MIN_LITERAL or leaf in text
-
-
-def _leaves(value: Any) -> Iterable[str]:
-    if isinstance(value, Mapping):
-        for item in value.values():
-            yield from _leaves(item)
-    elif isinstance(value, list):
-        for item in value:
-            yield from _leaves(item)
-    elif not isinstance(value, bool) and value is not None:
-        yield str(value)
 
 
 def data_mismatches(document: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -298,46 +258,6 @@ def run_style_hint(root: Path, attempt_id: str, document: Mapping[str, Any]) -> 
                              if event.get("attempt_id") == attempt_id and event["event_type"] == "CONTEXT_SELECTED")
     files = [row for digest in selected for row in read_context_selection(Path(root), attempt_id, digest)["files"]]
     return transferred(document, samples["cases"], known_text(project_of(root), document, files))
-
-
-def run_context_note(root: Path, attempt_id: str) -> str | None:
-    """With more than one context batch, which of them the generator saw — the line of the plan; None with one
-    context batch (the view keeps its bytes) or before a plan."""
-    from tools.batch_assembly import context_digests, context_note
-    from tools.pilot_state import derive_state, read_context_selection
-
-    found = _plan_context(Path(root), attempt_id)
-    if found is None or found[0] is None:
-        return None
-    selected = list(dict.fromkeys(str(event["artifact_digest"]) for event in derive_state(Path(root))["events"]
-                                  if event.get("attempt_id") == attempt_id and event["event_type"] == "CONTEXT_SELECTED"))
-    if len(selected) < 2:
-        return None
-    receipts = sorted((read_context_selection(Path(root), attempt_id, digest) for digest in selected), key=lambda item: int(item["batch_index"]))
-    seen = set(context_digests(found[0]))
-    taken = [receipt for receipt in receipts if receipt["digest"] in seen]
-    if not found[0].get("context_files"):  # a plan that names its files has its own line (``missed_note``), none here
-        return context_note([*taken, *(receipt for receipt in receipts if receipt["digest"] not in seen)], len(taken))
-    return None
-
-
-def _plan_context(root: Path, attempt_id: str) -> tuple[Mapping[str, Any] | None, Mapping[str, Any]] | None:
-    """The published plan (None in a run of an earlier version) and the context receipt it was built from (else the last of the attempt)."""
-    from tools.pilot_state import derive_state, read_attempt_receipt, read_context_selection
-
-    try:
-        plan = read_attempt_receipt(root, attempt_id, "batch-plan", "ARTIFACT_PUBLISHED")["record"]["plan"]
-    except (KeyError, OSError, ValueError):
-        plan = None
-    if plan is not None:
-        # a plan without the top-level field names its context in the batches (as _plan_contexts reads it)
-        context_digest = str(plan.get("context_receipt_digest") or plan["batches"][0]["context_receipt_digest"])
-    else:
-        selected = [event for event in derive_state(root)["events"] if event.get("attempt_id") == attempt_id and event["event_type"] == "CONTEXT_SELECTED"]
-        if not selected:
-            return None
-        context_digest = str(selected[-1]["artifact_digest"])
-    return plan, read_context_selection(root, attempt_id, context_digest)
 
 
 def _ids(values: list[str]) -> str:
@@ -997,8 +917,6 @@ def main(argv: list[str] | None = None) -> int:
                      ensure_ascii=False, sort_keys=True))
     return 0
 
-
-leaves = _leaves  # every value of a JSON value as text: ``tools.carry`` reads those of a case
 
 if __name__ == "__main__":
     raise SystemExit(main())

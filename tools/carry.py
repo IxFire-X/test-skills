@@ -24,6 +24,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from tools.canonical_document import leaves
 from tools.carry_records import (CARRIED_KIND, REASONS, SAMPLES_INPUT, Refusal, batch_row, by_the_template_alone as _by_the_template_alone, carried_rows as _listed, content_digest,
                                  earlier_runs, pasted_digest, reason_for, recorded_carry as _recorded_carry, say, volume_note)
 from tools.confined_output import read_confined_bytes
@@ -193,8 +194,6 @@ def _names(canon: Mapping[str, Any], answers: Sequence[Mapping[str, Any]]) -> tu
     """``({source requirement → the source requirements its texts name}, {case → those the case names})`` — what a carry takes along that a new run would read as
     another requirement: the canonical requirements of the requirement, the questions and the diagnostics of *answers* (the fragments of the source) about it,
     and the cases checking it (carried word for word)."""
-    from tools.review_view import leaves
-
     ids = _naming([row["source_requirement_id"] for row in canon["source_requirements"]])
     canonical = {row["requirement_id"]: row for row in canon.get("requirements", ())}
     mapped = {row["source_requirement_id"]: set(row["canonical_requirement_ids"]) for row in canon["source_to_canonical_mappings"]}

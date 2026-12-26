@@ -1363,8 +1363,6 @@ def publish_generator_input(run_root: Path, attempt_id: str, kind: str, value: M
     skeletons = _publish_batch_skeletons(run_root, attempt_id) if kind == "plan" else {}  # the last input of each batch
     context = None
     if kind == "plan":  # which context batches of the attempt the generator sees — the line of the reviewer view
-        from tools.review_view import run_context_note
-
         try:  # a hint, never a stop — as in the reviewer view
             context = run_context_note(root, attempt_id)
         except (KeyError, OSError, ValueError, TypeError):
@@ -1912,6 +1910,46 @@ RECEIPT_CHECKS = {
 }
 
 
+def run_context_note(root: Path, attempt_id: str) -> str | None:
+    """With more than one context batch, which of them the generator saw — the line of the plan; None with one
+    context batch (the view keeps its bytes) or before a plan."""
+    from tools.batch_assembly import context_digests, context_note
+    from tools.pilot_state import derive_state, read_context_selection
+
+    found = _plan_context(Path(root), attempt_id)
+    if found is None or found[0] is None:
+        return None
+    selected = list(dict.fromkeys(str(event["artifact_digest"]) for event in derive_state(Path(root))["events"]
+                                  if event.get("attempt_id") == attempt_id and event["event_type"] == "CONTEXT_SELECTED"))
+    if len(selected) < 2:
+        return None
+    receipts = sorted((read_context_selection(Path(root), attempt_id, digest) for digest in selected), key=lambda item: int(item["batch_index"]))
+    seen = set(context_digests(found[0]))
+    taken = [receipt for receipt in receipts if receipt["digest"] in seen]
+    if not found[0].get("context_files"):  # a plan that names its files has its own line (``missed_note``), none here
+        return context_note([*taken, *(receipt for receipt in receipts if receipt["digest"] not in seen)], len(taken))
+    return None
+
+
+def _plan_context(root: Path, attempt_id: str) -> tuple[Mapping[str, Any] | None, Mapping[str, Any]] | None:
+    """The published plan (None in a run of an earlier version) and the context receipt it was built from (else the last of the attempt)."""
+    from tools.pilot_state import derive_state, read_attempt_receipt, read_context_selection
+
+    try:
+        plan = read_attempt_receipt(root, attempt_id, "batch-plan", "ARTIFACT_PUBLISHED")["record"]["plan"]
+    except (KeyError, OSError, ValueError):
+        plan = None
+    if plan is not None:
+        # a plan without the top-level field names its context in the batches (as _plan_contexts reads it)
+        context_digest = str(plan.get("context_receipt_digest") or plan["batches"][0]["context_receipt_digest"])
+    else:
+        selected = [event for event in derive_state(root)["events"] if event.get("attempt_id") == attempt_id and event["event_type"] == "CONTEXT_SELECTED"]
+        if not selected:
+            return None
+        context_digest = str(selected[-1]["artifact_digest"])
+    return plan, read_context_selection(root, attempt_id, context_digest)
+
+
 # public names of the same objects: what ``model_steps`` and ``tools.stage_steps`` take from here (П1 of the cut of v0.8)
 RECEIPT_FAMILIES = _RECEIPT_FAMILIES
 REUSED_AUTOMATION = _REUSED_AUTOMATION
@@ -1941,5 +1979,6 @@ new_run_fix = _new_run_fix
 rebound = _rebound
 require_next_automation_stage = _require_next_automation_stage
 requirement_order_rows = _requirement_order_rows
+plan_context = _plan_context
 response_digest_rows = _response_digest_rows
 reuse_source = _reuse_source

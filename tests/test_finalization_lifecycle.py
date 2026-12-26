@@ -6,7 +6,7 @@ from tests.test_finalization_branches import _delta
 from tools import pilot_state
 from tools.execution_adapters import request_digest
 from tools.finalize_attempt import build_pre_finalization_trace, disposition_receipt, publish_terminal_result, verify_finalization
-from tools.finalize_attempt import FinalizationError, _required_trace_artifacts, finalize_attempt, terminal_file
+from tools.finalize_attempt import FinalizationError, _required_trace_artifacts, finalize_attempt, publish_closure_artifact, terminal_file
 from pathlib import Path
 import json
 
@@ -113,7 +113,7 @@ def test_unpublished_or_forged_finalization_cannot_terminalize(tmp_path):
     receipt = verify_finalization({"pre_finalization_trace_digest": pre["digest"]}, pre)
     facts = _local(run_id=run["manifest"]["run_id"], attempt_id=attempt["attempt_id"], generated_required_count=1, generated_materialized_count=1, generated_retained_count=1) | {"policy_profile": "local-pilot-v1"}
     with __import__("pytest").raises(ValueError):
-        pilot_state.publish_closure_artifact(root, attempt["attempt_id"], "terminal", terminal_file(pre, receipt, publish_terminal_result(receipt, facts)))
+        publish_closure_artifact(root, attempt["attempt_id"], "terminal", terminal_file(pre, receipt, publish_terminal_result(receipt, facts)))
     with __import__("pytest").raises(FinalizationError):
         publish_terminal_result({**receipt, "valid": True}, facts)
 
@@ -138,7 +138,7 @@ def test_low_level_terminal_publication_cannot_claim_local_pass_without_executio
         "evidence": {},
         "stage_causes": ["CANONICAL_COMPLETE"],
     }, disposition_receipt(None, verification="NOT_APPLICABLE"))
-    pre = pilot_state.publish_closure_artifact(
+    pre = publish_closure_artifact(
         run_root, attempt_id, "pre_finalization_trace", pre,
     )["record"]
     receipt = verify_finalization({
@@ -158,7 +158,7 @@ def test_low_level_terminal_publication_cannot_claim_local_pass_without_executio
     ) | {"policy_profile": "local-pilot-v1"}
 
     with __import__("pytest").raises(ValueError, match="durable trace evidence"):
-        pilot_state.publish_closure_artifact(run_root, attempt_id, "terminal", terminal_file(pre, receipt, publish_terminal_result(receipt, facts)))
+        publish_closure_artifact(run_root, attempt_id, "terminal", terminal_file(pre, receipt, publish_terminal_result(receipt, facts)))
 
 
 def test_cases_only_uses_no_generated_delta_and_invalid_receipt_still_terminalizes():

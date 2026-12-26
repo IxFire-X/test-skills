@@ -464,17 +464,17 @@ def test_a_test_file_changed_after_the_cut_closes_the_recorded_pass_as_not_accep
 
 def test_late_resume_drift_preserves_an_already_frozen_retained_disposition(tmp_path: Path, monkeypatch, capsys) -> None:
     from tests.p4_flow import ingest
-    from tools import pilot_state
+    from tools import finalize_attempt, pilot_state
 
     project, run_root, attempt_id, _printed = _the_flow_up_to_the_report(tmp_path, capsys)
-    original_publish_closure = pilot_state.publish_closure_artifact
+    original_publish_closure = finalize_attempt.publish_closure_artifact
 
     def interrupt_before_pretrace(root, selected_attempt_id, kind, artifact):
         if kind == "pre_finalization_trace":
             raise RuntimeError("interrupt after dispositions")
         return original_publish_closure(root, selected_attempt_id, kind, artifact)
 
-    monkeypatch.setattr(pilot_state, "publish_closure_artifact", interrupt_before_pretrace)
+    monkeypatch.setattr(finalize_attempt, "publish_closure_artifact", interrupt_before_pretrace)
     code, output = ingest(project, run_root, capsys)
     assert code == 2 and output["reason"] == "FINALIZATION", output
     first_disposition = pilot_state.read_attempt_receipt(run_root, attempt_id, "disposition-receipt", "ARTIFACT_PUBLISHED")["record"]
@@ -482,7 +482,7 @@ def test_late_resume_drift_preserves_an_already_frozen_retained_disposition(tmp_
     generated = project / "tests" / "test_generated.py"
     assert generated.is_file()
     _touch_skillsrc(project)
-    monkeypatch.setattr(pilot_state, "publish_closure_artifact", original_publish_closure)
+    monkeypatch.setattr(finalize_attempt, "publish_closure_artifact", original_publish_closure)
 
     code, output = ingest(project, run_root, capsys)
 

@@ -72,7 +72,6 @@ EXCEPTIONS: dict[tuple[str, str, str], int] = {
     ("orchestrate_test_case_revision", "pilot_state", "_run_root"): 4,
     ("review_canaries", "pilot_state", "_receipt_target"): 1,
     ("review_canaries", "pilot_state", "_run_root"): 5,
-    ("review_canaries", "review_view", "_assertion"): 2,
     ("run_facts", "pilot_state", "_read_artifact"): 1,
     ("run_facts", "pilot_state", "_receipt_target"): 2,
     ("run_pipeline", "pilot_state", "_frozen_inventory"): 1,

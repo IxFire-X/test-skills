@@ -51,6 +51,7 @@ def _cut_at(monkeypatch: pytest.MonkeyPatch, wanted: str, act: Callable[[], obje
         return real(root, attempt_id, digest, kind=kind)
 
     monkeypatch.setattr(pilot_state, "_bind_events", bind)  # the facade patches every module of the journal that binds it
+    monkeypatch.setattr(finalize_attempt, "_bind_events", bind)  # the publication of the closure files, above the journal
     with pytest.raises(KeyboardInterrupt):
         act()
     monkeypatch.undo()

@@ -2,7 +2,8 @@
 
 The controller owns durable storage and event publication.  This module owns the
 facts which must be established *before* that terminal transition: a complete
-generated-file disposition, a pre-finalization trace, and a finalization receipt.
+generated-file disposition, a pre-finalization trace, and a finalization receipt,
+and publishes the two closure files that hold them (``publish_closure_artifact``).
 It deliberately does not run an executor or mutate prior receipts.
 """
 from __future__ import annotations
@@ -13,11 +14,18 @@ from typing import Any, Callable, Mapping
 
 from tools import execution_gate, pilot_state
 from tools.canonical_document import automatable_cases, blocker_count as canonical_blocker_count
+from tools.confined_output import read_confined_bytes
 from tools.digests import digest_bytes
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.pilot_state import closure_cached as _closure_cached
-from tools.run_receipts import is_published
+from tools.run_closure import (
+    TERMINAL_SECTIONS as _SECTIONS, check_derived_trace as _check_derived_trace, check_own as _check_own, check_pre_finalization as _check_pre_finalization, check_result as _check_result,
+    closure_file_lies,
+)
+from tools.run_journal import CLOSURE_KINDS as _CLOSURE_KINDS, closure_target as _closure_target, derive_state, read_closure_artifact
+from tools.run_receipts import bind_events as _bind_events, is_published, raise_unbound, read_resume_validation_if_present
+from tools.run_store import canonical_bytes as _canonical_bytes, publish_artifact_value as _publish, run_root_of as _run_root, validate_schema as _validate_schema
 
 
 class FinalizationError(ValueError):
@@ -675,6 +683,76 @@ def _durable_branch(
     return branch, unknown_evidence
 
 
+def _check_finalization(root: Path, attempt_id: str, value: Mapping[str, Any]) -> None:
+    """The section ``finalization``: the verification of the published pre-finalization trace, computed again."""
+    pre_digest = value.get("pre_finalization_trace_digest")
+    if not isinstance(pre_digest, str):
+        raise ValueError("finalization receipt pre-trace binding is invalid")
+    pre_trace = read_closure_artifact(
+        root, attempt_id, "pre_finalization_trace", pre_digest,
+    )
+    try:
+        resume_validation = read_resume_validation_if_present(
+            root, attempt_id,
+        )
+        post_pretrace_digest = (
+            resume_validation.get("digest")
+            if isinstance(resume_validation, Mapping)
+            and resume_validation.get("pre_finalization_trace_digest") == pre_digest
+            else None
+        )
+        # what is checked comes from the published pre-trace, never from the value being checked
+        expected = verify_finalization(finalization_verifier_inputs(pre_trace, post_pretrace_digest), pre_trace)
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError("finalization receipt verification is invalid") from error
+    if expected != value:
+        raise ValueError("finalization receipt verification is invalid")
+
+
+def publish_closure_artifact(
+    run_root: Path,
+    attempt_id: str,
+    kind: str,
+    artifact: Mapping[str, Any],
+) -> Mapping[str, Any]:
+    """Publish, read back and bind one immutable pre-terminal closure file: the frozen pre-finalization trace, or the terminal file —
+    the finalization, the result and the derived trace, each section sealed and checked by its own function, written in one."""
+    project, root = _run_root(run_root)
+    state = derive_state(root)
+    attempt = next((item for item in state["attempts"] if item["attempt_id"] == attempt_id), None)
+    if attempt is None or attempt["state"] == "TERMINAL" or kind not in _CLOSURE_KINDS:
+        raise ValueError("invalid closure artifact attempt")
+    value = dict(artifact)
+    _check_own(attempt, value)
+    digest = value["digest"]
+    if kind == "pre_finalization_trace":
+        _validate_schema("pre-finalization-trace.schema.json", value)
+        _check_pre_finalization(root, state, attempt_id, value)
+    else:
+        _validate_schema("closure-terminal.schema.json", value)
+        for name, schema in _SECTIONS.items():
+            _check_own(attempt, value[name])
+            _validate_schema(schema, value[name])
+        _check_finalization(root, attempt_id, value["finalization"])
+        _check_result(root, state, value["finalization"], value["result"])
+        _check_derived_trace(root, attempt_id, value)
+    target = _closure_target(root, attempt_id, kind, digest)
+    try:
+        record, created, identity = _publish(project, root, target, {key: item for key, item in value.items() if key != "digest"}, kind.replace("_", " "), return_created=True)
+    except ValueError as error:
+        if closure_file_lies(root, attempt_id, kind) and not is_published(root, attempt_id, kind):
+            raise_unbound(root, target, error)
+        raise
+    if record != value:
+        raise ValueError("closure artifact read-back mismatch")
+    if read_confined_bytes(project, root, target) != _canonical_bytes(record):  # read back before its one event
+        raise ValueError("closure artifact lost before publication binding")
+    _bind_events(root, attempt_id, digest, kind=kind)
+    if read_confined_bytes(project, root, target) != _canonical_bytes(record):
+        raise ValueError("closure artifact lost after publication binding")
+    return {"path": str(target.relative_to(root)).replace("\\", "/"), "bytes": _canonical_bytes(record), "record": record, "created": created, "installed_identity": identity}
+
+
 @_closure_cached
 def finalize_attempt(
     branch: Mapping[str, Any], delta: Mapping[str, Any] | None, *, project: Path, verification: str,
@@ -762,7 +840,7 @@ def finalize_attempt(
             run_root, str(branch["attempt_id"]), "pre_finalization_trace",
         )
         if pre_trace is None:
-            pre_trace = pilot_state.publish_closure_artifact(
+            pre_trace = publish_closure_artifact(
                 run_root, str(branch["attempt_id"]), "pre_finalization_trace", proposed_pre_trace,
             )["record"]
     else:
@@ -792,7 +870,7 @@ def finalize_attempt(
     closure = terminal_file(pre_trace, receipt, result)
     terminal_trace = closure["trace"]
     if run_root is not None:
-        pilot_state.publish_closure_artifact(run_root, str(branch["attempt_id"]), "terminal", closure)  # published as these bytes or not at all
+        publish_closure_artifact(run_root, str(branch["attempt_id"]), "terminal", closure)  # published as these bytes or not at all
         pilot_state.append_event(run_root, "ATTEMPT_TERMINAL", actor="controller", attempt_id=str(branch["attempt_id"]), artifact_digest=closure["digest"])
     elif publish is not None:
         result = publish("terminal_result", result)

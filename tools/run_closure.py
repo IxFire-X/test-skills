@@ -1,7 +1,8 @@
 """The closure of an attempt (v0.8, the cut of the core): its two files — the frozen pre-finalization trace and the terminal file
-(``closure/<attempt>/terminal.json``: the finalization, the result and the derived trace) — their checks, the terminal result, the
+(``closure/<attempt>/terminal.json``: the finalization, the result and the derived trace) — the checks of their sections, the terminal result, the
 check of the kind ``review-canaries`` (``RECEIPT_CHECKS``: ``pilot_state._validate_factual_receipt`` takes it from here).  The check
 of a terminal transition and the reading of a closure file stay with the journal: ``append_event`` checks a transition with them.
+The publication of the two files is in ``finalize_attempt``: it computes the finalization again.
 
 Either delivery carries this module.  The bodies began as the ones of ``pilot_state`` before the cut (``handoff/v08/moves/v2a.tsv``);
 what they read of the journal and of ``effective_canonical`` they take by public names, and ``pilot_state`` still serves their names to
@@ -20,15 +21,10 @@ from tools.names import VERDICT_ACCEPTED
 from tools.pilot_state import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
     CLOSURE_KINDS as _CLOSURE_KINDS,
     DIGEST as _DIGEST,
-    bind_events as _bind_events,
-    canonical_bytes as _canonical_bytes,
     check_sealed_value as _check_sealed,
-    closure_target as _closure_target,
     derive_state,
     is_published,
     publications as _publications,
-    raise_unbound,
-    publish_artifact_value as _publish,
     read_artifact as _read_artifact,
     read_attempt_receipt,
     read_closure_artifact,
@@ -36,7 +32,6 @@ from tools.pilot_state import (  # the names of the journal these bodies read (�
     run_root_of as _run_root,
     validate_execution_event_branch as _validate_execution_event_branch,
     validate_result_record as _validate_result_record,
-    validate_schema as _validate_schema,
 )
 from tools.accepted_set import (  # the names of the accepted set these bodies read (П1 of the cut of v0.8)
     read_effective_canonical,
@@ -184,34 +179,6 @@ def _check_pre_finalization(root: Path, state: Mapping[str, Any], attempt_id: st
         raise ValueError("pre-finalization execution trace binding is invalid")
 
 
-def _check_finalization(root: Path, attempt_id: str, value: Mapping[str, Any]) -> None:
-    """The section ``finalization``: the verification of the published pre-finalization trace, computed again."""
-    pre_digest = value.get("pre_finalization_trace_digest")
-    if not isinstance(pre_digest, str):
-        raise ValueError("finalization receipt pre-trace binding is invalid")
-    pre_trace = read_closure_artifact(
-        root, attempt_id, "pre_finalization_trace", pre_digest,
-    )
-    try:
-        from tools.finalize_attempt import finalization_verifier_inputs, verify_finalization
-
-        resume_validation = read_resume_validation_if_present(
-            root, attempt_id,
-        )
-        post_pretrace_digest = (
-            resume_validation.get("digest")
-            if isinstance(resume_validation, Mapping)
-            and resume_validation.get("pre_finalization_trace_digest") == pre_digest
-            else None
-        )
-        # what is checked comes from the published pre-trace, never from the value being checked
-        expected = verify_finalization(finalization_verifier_inputs(pre_trace, post_pretrace_digest), pre_trace)
-    except (KeyError, TypeError, ValueError) as error:
-        raise ValueError("finalization receipt verification is invalid") from error
-    if expected != value:
-        raise ValueError("finalization receipt verification is invalid")
-
-
 def _check_result(root: Path, state: Mapping[str, Any], finalization: Mapping[str, Any], result: Mapping[str, Any]) -> None:
     """The section ``result``: a terminal result of its policy that follows the finalization and claims nothing beyond the trace."""
     if result.get("attempt_state") != "TERMINAL" or not _validate_result_record(result):
@@ -241,50 +208,6 @@ def _check_derived_trace(root: Path, attempt_id: str, value: Mapping[str, Any]) 
 
 # a section of the terminal file -> its schema
 _SECTIONS = {"finalization": "finalization-receipt.schema.json", "result": "terminal-result.schema.json", "trace": "derived-terminal-trace.schema.json"}
-
-
-def publish_closure_artifact(
-    run_root: Path,
-    attempt_id: str,
-    kind: str,
-    artifact: Mapping[str, Any],
-) -> Mapping[str, Any]:
-    """Publish, read back and bind one immutable pre-terminal closure file: the frozen pre-finalization trace, or the terminal file —
-    the finalization, the result and the derived trace, each section sealed and checked by its own function, written in one."""
-    project, root = _run_root(run_root)
-    state = derive_state(root)
-    attempt = next((item for item in state["attempts"] if item["attempt_id"] == attempt_id), None)
-    if attempt is None or attempt["state"] == "TERMINAL" or kind not in _CLOSURE_KINDS:
-        raise ValueError("invalid closure artifact attempt")
-    value = dict(artifact)
-    _check_own(attempt, value)
-    digest = value["digest"]
-    if kind == "pre_finalization_trace":
-        _validate_schema("pre-finalization-trace.schema.json", value)
-        _check_pre_finalization(root, state, attempt_id, value)
-    else:
-        _validate_schema("closure-terminal.schema.json", value)
-        for name, schema in _SECTIONS.items():
-            _check_own(attempt, value[name])
-            _validate_schema(schema, value[name])
-        _check_finalization(root, attempt_id, value["finalization"])
-        _check_result(root, state, value["finalization"], value["result"])
-        _check_derived_trace(root, attempt_id, value)
-    target = _closure_target(root, attempt_id, kind, digest)
-    try:
-        record, created, identity = _publish(project, root, target, {key: item for key, item in value.items() if key != "digest"}, kind.replace("_", " "), return_created=True)
-    except ValueError as error:
-        if closure_file_lies(root, attempt_id, kind) and not is_published(root, attempt_id, kind):
-            raise_unbound(root, target, error)
-        raise
-    if record != value:
-        raise ValueError("closure artifact read-back mismatch")
-    if read_confined_bytes(project, root, target) != _canonical_bytes(record):  # read back before its one event
-        raise ValueError("closure artifact lost before publication binding")
-    _bind_events(root, attempt_id, digest, kind=kind)
-    if read_confined_bytes(project, root, target) != _canonical_bytes(record):
-        raise ValueError("closure artifact lost after publication binding")
-    return {"path": str(target.relative_to(root)).replace("\\", "/"), "bytes": _canonical_bytes(record), "record": record, "created": created, "installed_identity": identity}
 
 
 def closure_file_lies(run_root: Path, attempt_id: str, kind: str) -> bool:
@@ -477,3 +400,11 @@ def read_terminal_result(run_root: Path, attempt_id: str) -> Mapping[str, Any]:
 
 # a kind -> its check (``pilot_state._validate_factual_receipt`` takes it from here)
 RECEIPT_CHECKS = {"review-canaries": _check_review_canaries}
+
+
+# public names of the same objects: what ``finalize_attempt`` publishes a closure file with (П1 of the cut of v0.8)
+TERMINAL_SECTIONS = _SECTIONS
+check_derived_trace = _check_derived_trace
+check_own = _check_own
+check_pre_finalization = _check_pre_finalization
+check_result = _check_result

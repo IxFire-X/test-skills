@@ -11,7 +11,7 @@ import pytest
 from tests.helpers_mode_b import execution_result_facts as _facts, publish_execution as _publish_execution, trace_branch as _branch
 from tests.spine_helpers import finalize_phase_one_spine
 from tests.test_execution_receipt import _execution_facts
-from tools import pilot_state
+from tools import finalize_attempt, pilot_state
 from tools.execution_journal import execution_trace_of
 
 
@@ -24,17 +24,17 @@ def frozen(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, str, 
     """A passed execution cut before the pre-finalization trace was written: ``(run root, attempt id, the trace about to be frozen)``."""
     root, attempt_id, report, request, durable = _execution_facts(tmp_path)
     _publish_execution(root, attempt_id, report, request=request)
-    original, built = pilot_state.publish_closure_artifact, []
+    original, built = finalize_attempt.publish_closure_artifact, []
 
     def stop(run_root: Path, attempt: str, kind: str, artifact: Any) -> Any:
         built.append(json.loads(json.dumps(artifact)))
         raise _Cut
 
-    monkeypatch.setattr(pilot_state, "publish_closure_artifact", stop)
+    monkeypatch.setattr(finalize_attempt, "publish_closure_artifact", stop)
     with pytest.raises(_Cut):
         finalize_phase_one_spine(root, _branch(root, attempt_id, durable), durable["delta"], verification="PASS",
                                  facts=_facts(root, attempt_id, verification="PASS", retained=1, exact_target_pass=True))
-    monkeypatch.setattr(pilot_state, "publish_closure_artifact", original)
+    monkeypatch.setattr(finalize_attempt, "publish_closure_artifact", original)
     return root, attempt_id, built[0]
 
 
@@ -46,7 +46,7 @@ def test_a_pre_trace_that_does_not_say_what_the_projection_is_is_refused(frozen:
     body.pop("digest")
     change(body["execution_trace"])
     with pytest.raises(ValueError, match="pre-finalization execution trace binding is invalid"):
-        pilot_state.publish_closure_artifact(root, attempt_id, "pre_finalization_trace", pilot_state.sealed(body))
+        finalize_attempt.publish_closure_artifact(root, attempt_id, "pre_finalization_trace", pilot_state.sealed(body))
 
 
 def test_the_projection_is_the_same_each_time_and_writes_nothing(frozen: tuple) -> None:

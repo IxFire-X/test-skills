@@ -48,12 +48,12 @@ def test_publish_of_the_plan_says_which_context_batches_of_the_attempt_the_gener
 
 
 def test_a_failing_context_hint_never_stops_the_publish_of_the_plan(three, monkeypatch) -> None:
-    from tools import review_view
+    from tools import model_inputs
 
     def broken(*_args):
         raise KeyError("context_receipt_digest")
 
-    monkeypatch.setattr(review_view, "run_context_note", broken)
+    monkeypatch.setattr(model_inputs, "run_context_note", broken)
     receipts = three[4]
     _root, _attempt, _marker, plan, _header = _generator_journal(three, receipts[:2])
     assert plan.startswith("sha256:")
