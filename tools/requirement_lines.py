@@ -16,8 +16,9 @@ from tools.doc_sections import headings, resolve_spec, text_lines, view_name
 from tools.names import DEFECT_COPY
 from tools.model_records import named_docs, read_context_selection
 from tools.openspec_headings import headings as openspec_headings, renames
-from tools.run_store import bound_bytes, project_of, read_run
+from tools.run_store import bound_bytes, project_of, read_run, relative_to_project
 from tools.scan_rules import is_source
+from tools.secret_rules import quoted_line_rule
 
 _PLACE = re.compile(r"(?P<path>.+?):(?P<line>\d+)")
 _RECORD = re.compile(r"(?P<path>.+)#строка (?P<row>\d+)")
@@ -135,8 +136,6 @@ def document_lines(data: bytes) -> list[str]:
 def section_views(project: Path, docs: Sequence[str]) -> dict[str, str]:
     """``{file name of a view: the path of its file}`` of the files *docs* (the ``--docs`` of a run) name by a section: the views ``scan`` writes in ``<run>/doc-sections``, one a file
     (``view_name``: the path and every heading named of it).  The one place that tells a view of a run from the file it is a part of."""
-    from tools.run_scan import relative_to_project  # the commands take this module: up the layers only inside a function
-
     specs: dict[str, list[str]] = {}
     for raw in docs:
         path, heading = resolve_spec(project, raw)
@@ -465,3 +464,11 @@ def doubt_said(row: Mapping[str, Any]) -> str:
     if origin == ORIGIN_MARKER:
         return mark_said(mark, origin)
     return f"в записи разметки отмечена неясность («{mark}»)" if origin == ORIGIN_UNSEEN else f"в тексте требования отмечена неясность («{mark}»)"
+
+
+def named_line(row: Mapping[str, Any]) -> str:
+    """«From the section (the file) … no requirement was taken»; a name of a section the rules read as a secret is not shown."""
+    if not row["section"]:
+        return f"Из файла {row['path']} не взято ни одного требования."
+    title = "названного раздела" if quoted_line_rule(Path(str(row["path"])).suffix, str(row["heading"])) else f"раздела «{row['heading']}»"
+    return f"Из {title} файла {row['path']} не взято ни одного требования."

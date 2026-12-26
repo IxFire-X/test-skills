@@ -36,7 +36,7 @@ def open_rework_review(run_root: Path, attempt_id: str, *, model_id: str | None,
     other than the generator's of the rework; ``no`` is that same session (a label of its own with ``no`` is refused, no label is the generator's label); the same
     label is SELF, refused where the run does not admit it.  The review of the answer is requested here; the request of the model follows (``prepare``)."""
     from tools.pilot_state import IndependenceUnverified, request_review, self_review_accepted
-    from tools.stage_steps import slot
+    from tools.stages import slot
 
     with _closure_ctx():
         _require_open_attempt(run_root, attempt_id)
@@ -417,7 +417,7 @@ def open_review(run_root: Path, attempt_id: str, *, model_id: str | None, invoca
 
 def review_for_human(run_root: Path, view: Path | str, fresh: bool) -> str:
     """What a person does to have the review made: INDEPENDENT (``fresh``) in a new session, SELF in this one; the answer goes to the slot.  Printed text only."""
-    from tools.stage_steps import slot
+    from tools.stages import slot
 
     answer, run_id = slot(Path(run_root), REVIEW_STAGE), Path(run_root).name
     codeword = "В ответе поле codeword_seen: контрольное слово из задачи генератора, если оно есть в контексте сессии, иначе null."

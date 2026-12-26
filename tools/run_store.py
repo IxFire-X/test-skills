@@ -829,3 +829,14 @@ sealed = _sealed
 validate_authorization = _validate_authorization
 validate_result_record = _validate_result_record
 validate_schema = _validate_schema
+
+
+def relative_to_project(project: Path, raw: Any) -> str:
+    """A path as the person typed it (relative or absolute), as the path inside the project with posix separators — the form the context and the inventory know."""
+    if not local_path_text(str(raw)):  # a share or a device is never looked at: not even by resolve()
+        return str(raw).replace("\\", "/")
+    path = Path(str(raw))
+    try:
+        return (path if path.is_absolute() else project / path).resolve().relative_to(project).as_posix()
+    except (OSError, ValueError):
+        return str(raw).replace("\\", "/")

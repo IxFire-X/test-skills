@@ -11,7 +11,7 @@ from tests.helpers_project import write
 from tests.test_scan_plan_table import _scan, _stops, agree
 from tests.test_sections import _doc, _size_row
 from tests.test_requirement_labels import DOC, _project
-from tools import build_context, fixes, ready, run_pipeline, run_report, stage_steps
+from tools import build_context, fixes, ready, run_pipeline, run_report, step_size
 
 
 # ---- 7. the split advice divides evenly --------------------------------------------------------------------------------------------------------
@@ -155,8 +155,8 @@ def _answered(*stages: str) -> dict:
 
 
 def test_a_review_the_journal_answered_is_not_the_stage_the_window_closed(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(stage_steps, "window_stop", lambda root, state, attempt, stage, measured=None: "STEP_OVER_WINDOW")
-    ask = lambda state, attempt, reason: stage_steps.window_closed(Path("."), state, attempt, reason)
+    monkeypatch.setattr(step_size, "window_stop", lambda root, state, attempt, stage, measured=None: "STEP_OVER_WINDOW")
+    ask = lambda state, attempt, reason: step_size.window_closed(Path("."), state, attempt, reason)
     assert ask(_answered(), "a1", "STAGE_RETRY_EXHAUSTED") is True
     assert ask(_answered("autotest-reviewer:r1"), "a1", "STAGE_RETRY_EXHAUSTED") is True  # the second review was not answered
     assert ask(_answered("autotest-reviewer:r1", "autotest-reviewer:r2"), "a1", "STAGE_RETRY_EXHAUSTED") is False
@@ -166,7 +166,7 @@ def test_a_review_the_journal_answered_is_not_the_stage_the_window_closed(monkey
 
 def test_the_report_and_the_pipeline_ask_the_owner_of_the_question(monkeypatch: pytest.MonkeyPatch) -> None:
     asked: list[object] = []
-    monkeypatch.setattr(stage_steps, "window_closed", lambda root, state, attempt, reason: (asked.append(reason), True)[1])
+    monkeypatch.setattr(step_size, "window_closed", lambda root, state, attempt, reason: (asked.append(reason), True)[1])
     assert run_pipeline._window_closed(Path("."), {"events": []}, "a1", "STAGE_RETRY_EXHAUSTED") is True
     assert run_report._window_closed(Path("."), {"events": []}, "a1", "STAGE_RETRY_EXHAUSTED") is True
     assert asked == ["STAGE_RETRY_EXHAUSTED"] * 2

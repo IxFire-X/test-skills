@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from tests.helpers_run import answer_batch, durable_status, shared_generator_run, shared_paused_run, stage_call as call, submit_scope, write_slot as put
-from tools import next_step, run_pipeline
+from tools import next_step, run_pipeline, stages
 
 NEXT_KEYS = {"state", "waiting_for", "next", "next_command"}
 
@@ -49,10 +49,10 @@ def test_a_prepare_without_a_model_id_says_what_the_report_misses(tmp_path: Path
 def test_a_prepare_of_a_model_step_comes_with_the_advice_on_the_model_id(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     run = shared_generator_run(tmp_path)
     _code, out = answer_batch(capsys, run, 0)
-    assert out["result"]["next"]["verb"] == "prepare" and out["result"]["next_command_add"] == next_step.MODEL_ID_ADVICE
-    assert durable_status(run["root"])["next_command_add"] == next_step.MODEL_ID_ADVICE
+    assert out["result"]["next"]["verb"] == "prepare" and out["result"]["next_command_add"] == stages.MODEL_ID_ADVICE
+    assert durable_status(run["root"])["next_command_add"] == stages.MODEL_ID_ADVICE
     _code, out = answer_batch(capsys, run, 1)
-    assert out["result"]["state"] == "review" and out["result"]["next_command_add"] == next_step.REVIEWER_ID_ADVICE
+    assert out["result"]["state"] == "review" and out["result"]["next_command_add"] == stages.REVIEWER_ID_ADVICE
 
 
 def test_a_command_that_is_not_a_prepare_of_a_model_step_has_no_advice(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -217,11 +217,11 @@ def test_the_reviewer_of_the_autotests_is_named_in_the_advice(tmp_path: Path) ->
 
     run = shared_autotest_run(tmp_path)
     run_generator(run)
-    assert durable_status(run["root"])["next_command_add"] == next_step.REVIEWER_ID_ADVICE
+    assert durable_status(run["root"])["next_command_add"] == stages.REVIEWER_ID_ADVICE
 
 
 def test_the_advice_names_the_command_and_keeps_the_id_out_of_submit() -> None:
-    for text in (next_step.MODEL_ID_ADVICE, next_step.REVIEWER_ID_ADVICE):
+    for text in (stages.MODEL_ID_ADVICE, stages.REVIEWER_ID_ADVICE):
         assert "prepare из next_command" in text and "в submit его не давай" in text
 
 

@@ -666,7 +666,7 @@ CSV_REASONS: tuple[tuple[str, str | None, str | None], ...] = (
 
 
 # TASK_DOC_OUTSIDE_CONTEXT of a document the inventory leaves out by the name or the place of its file: the fix names the word or the folder at the raise site
-# (``run_scan.task_doc_fix``), the phrase of the tester is one for the four causes; the other causes keep the old fix and no phrase of their own
+# (``named_docs.task_doc_fix``), the phrase of the tester is one for the four causes; the other causes keep the old fix and no phrase of their own
 _DOC_NAME_HUMAN = ("Документ не пойдёт модели: слово в имени его файла или папки похоже на секрет. Переименуйте документ без слов вроде token, password, secret "
                    "(или перенесите его из такой папки) и скажите агенту.")
 _DOC_EXTENSION_HUMAN = ("Документ не пойдёт модели: имя или расширение его файла такое же, как у файла с ключами или настройками. "
@@ -1093,3 +1093,17 @@ def family_line(summary: Mapping[str, object]) -> list[str]:
     """The line of the refusals by family in the report a person reads; none without a refusal."""
     counted = summary.get("by_family")
     return ["- по семействам: " + ", ".join(f"{name} {count}" for name, count in counted.items())] if isinstance(counted, Mapping) and counted else []
+
+
+_SECOND_PASS = {
+    "REWORK": "ревью вернуло кейсы на доработку: следующий заход — новый scan того же запроса",
+    "AUTOMATION_REJECTED": "автоматизация отклонена ревью: следующий заход — новый scan того же запроса",
+    "AUTOMATION_BLOCKED": "автоматизация заблокирована: следующий заход — новый scan того же запроса",
+    "NOTHING_TO_AUTOMATE": "автоматизировать нечего: все шаги ручные или у кейса блокер; следующий заход — после правки документов новый scan того же запроса",
+    "AUTOMATION_NOT_MATERIALIZABLE": "принятую автоматизацию нельзя записать в проект: следующий заход — новый scan того же запроса",
+    # finish --abandon
+    "STAGE_RETRY_EXHAUSTED": "стадия автоматизации исчерпала единственный повтор: следующий заход — новый scan того же запроса",
+    "ASSEMBLY_INVALID": "сборка или публикация ревизии автоматизации не прошла: следующий заход — новый scan того же запроса",
+    "REVIEW_UNUSABLE": "ревью кейсов не может закончиться вердиктом: следующий заход — новый scan того же запроса",
+}
+SECOND_PASS = _SECOND_PASS  # the public name: the first line of the report names the reason from it

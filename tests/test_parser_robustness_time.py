@@ -486,11 +486,11 @@ def run():
 """, 4.0)
 
 
-def test_the_named_sections_nothing_was_taken_from_are_found_in_a_pass() -> None:  # covers: scope_pause.named_empty, requirement_lines.mark_lines, requirements_file.named_line
+def test_the_named_sections_nothing_was_taken_from_are_found_in_a_pass() -> None:  # covers: scope_pause.named_empty, requirement_lines.mark_lines, requirement_lines.named_line
     _time(r"""
 from pathlib import Path
 from tools.scope_pause import named_empty
-from tools.requirements_file import named_line
+from tools.requirement_lines import named_line
 text = "".join(f"## Раздел {n}\nFR-{n}. Требование номер {n}.\n\n" for n in range(20_000))
 requirements = [{"source_requirement_id": f"SREQ-{n}", "display_order": n, "text": "x", "provenance": [f"a.md:{3 * n + 2}", f".pilot-runs/r/doc-sections/{n:016x}.md:{n}"]} for n in range(0, 20_000, 2)] * 5
 marker = {"artifacts": {"analytics_documentation": {"requirements": requirements}}}

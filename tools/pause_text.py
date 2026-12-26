@@ -18,7 +18,7 @@ from tools.confined_output import is_reparse
 from tools.doc_sections import ANSWERS_NAME, ASSUMED, is_answers_file
 from tools.marker_notes import marker_notes, question_theme, says_5xx
 from tools.requirement_lines import document_lines, quoted_place, requirement_source, run_documents
-from tools.requirements_file import named_line
+from tools.requirement_lines import named_line
 from tools.run_store import project_of
 from tools.scope_pause import gap_rows, marker_of, plan_of, requirements_of, unclear_of
 from tools.secret_rules import quoted_line_rule

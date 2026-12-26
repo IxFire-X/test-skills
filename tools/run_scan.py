@@ -25,11 +25,12 @@ from tools.existing_tests import own_tests
 from tools.command_text import HostStop, printed, printed_or
 from tools.carry import own_tests_from
 from tools.names import PROFILE_LOCAL_PILOT
+from tools.open_runs import left_mark as _left_mark
 from tools.named_docs import ROOT, confined as _confined, local_input as _local_input, scan_skill_pack_root as _scan_skill_pack_root, task_doc_cause, task_doc_fix
 from tools.scan_rules import CONTENT_RULES
 from tools.secret_rules import header_lines, secret_lines, shown_word
 from tools.step_limits import scan_context_budget as _scan_context_budget
-from tools.run_store import CLOSURE_CACHE, earlier_run_note, read_run, run_roots, scan_command as _scan_command
+from tools.run_store import CLOSURE_CACHE, earlier_run_note, read_run, relative_to_project, run_roots, scan_command as _scan_command
 from tools.project_inventory import (
     ContextSelectionError,
     InventoryError,
@@ -337,7 +338,7 @@ def _resolve_scan_module(project: Path, module_id: str | None, skillsrc_document
     except SkillsrcError as error:
         if error.code != "module_unknown":
             raise
-        from tools.scan_plan import module_unknown  # --module takes the id of .skillsrc, or the folder of that module (the id of a plain folder is its path)
+        from tools.module_ids import module_unknown  # --module takes the id of .skillsrc, or the folder of that module (the id of a plain folder is its path)
 
         detail, fix = module_unknown(normalized["modules"], module_id)
         raise HostStop("MODULE_UNKNOWN", detail, fix) from error
@@ -570,19 +571,6 @@ def _scan_request(args: Any) -> dict[str, Any]:
         **({"check": args.check} if getattr(args, "check", None) else {}),  # scan --check: a check run, nothing for Zephyr
         **({"complement": args.complement} if isinstance(getattr(args, "complement", None), Mapping) else {}),
     }
-
-
-def relative_to_project(project: Path, raw: Any) -> str:
-    """A path as the person typed it (relative or absolute), as the path inside the project with posix separators — the form the context and the inventory know."""
-    from tools.output_guard import local_path_text
-
-    if not local_path_text(str(raw)):  # a share or a device is never looked at: not even by resolve()
-        return str(raw).replace("\\", "/")
-    path = Path(str(raw))
-    try:
-        return (path if path.is_absolute() else project / path).resolve().relative_to(project).as_posix()
-    except (OSError, ValueError):
-        return str(raw).replace("\\", "/")
 
 
 def _request_key(project: Path, request: Mapping[str, Any]) -> tuple[Any, ...]:
@@ -1253,16 +1241,6 @@ def _exclusion_note(inventory: Mapping[str, Any], path: str) -> str:
     return " (он вне корня модуля)"
 
 
-def _left_mark(root: Path) -> str | None:
-    """Why the scan skips this run — only when the mark names the run's last attempt (read confined)."""
-    from tools.pilot_state import left_attempt
-
-    try:
-        return "оставлен до ревью кейсов (finish --abandon LEFT_BEFORE_REVIEW)" if left_attempt(root) else None
-    except (OSError, ValueError):
-        return None
-
-
 # Public names for run_pipeline (the command scan and status) and the modules that take them: the same objects under names
 # without an underscore (P1).
 baseline_check = _baseline_check
@@ -1274,7 +1252,6 @@ scan_execution_baseline = _scan_execution_baseline
 scan_request = _scan_request
 open_run_of = _open_run_of
 scan_command = _scan_command
-left_mark = _left_mark
 module_warnings = _module_warnings
 inventory_invalid_detail = _inventory_invalid_detail
 scan_context_plan = _scan_context_plan

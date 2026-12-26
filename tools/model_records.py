@@ -21,7 +21,7 @@ from tools.confined_output import OutputConfinementError, read_confined_bytes
 from tools.digests import digest_bytes
 from tools.project_inventory import ContextFilesDrifted, ContextSelectionError, validate_context_receipt_binding
 from tools.run_journal import REPAIR_GENERATOR, REPAIR_REVIEWER  # the two model stages after the result: their names are the journal's
-from tools.run_store import AS_RECORDED as _AS_RECORDED, read_mode
+from tools.run_store import AS_RECORDED as _AS_RECORDED, read_mode, relative_to_project
 from tools.schema_validation import StrictJsonError, loads_json_strict, schema_diagnostics
 from tools.pilot_state import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
     CANDIDATE_STAGES,
@@ -230,7 +230,6 @@ def openspec_snapshots(project: Path, root: Path, state: Mapping[str, Any], atte
 def _named_docs(project: Path, root: Path) -> list[str]:
     """The files ``--docs`` named, as the project's own paths (from the root, forward slashes) however they were typed."""
     from tools.doc_sections import resolve_spec
-    from tools.run_scan import relative_to_project
 
     return [relative_to_project(project.resolve(), resolve_spec(project, doc)[0]) for doc in (read_run(root)["manifest"].get("scan_request") or {}).get("docs") or []]
 
@@ -238,7 +237,6 @@ def _named_docs(project: Path, root: Path) -> list[str]:
 def _named_sections(project: Path, root: Path) -> dict[str, list[str]]:
     """path → the headings ``--docs`` names of the file (none: the whole file), the paths as ``_named_docs`` gives them."""
     from tools.doc_sections import resolve_spec  # a --docs value is split as the scan splits it
-    from tools.run_scan import relative_to_project  # the scan stands above the records: up the layers only inside a function
 
     named: dict[str, list[str]] = {}
     for doc in (read_run(root)["manifest"].get("scan_request") or {}).get("docs") or []:

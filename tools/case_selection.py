@@ -18,6 +18,7 @@ from tools.digests import digest_bytes
 from tools.doc_sections import is_answers_file
 from tools.run_journal import check_kind
 from tools.revision_selection import subtract
+from tools.run_store import run_project_move, relative_to_project, project_of, run_roots
 from tools.selection_line import WHY, Choice, SelectionRefused, parse_drop, parse_line
 from tools.zephyr_template import ZephyrTemplateError, files_to_load, import_name, not_built_words, template_is_set
 
@@ -331,8 +332,6 @@ def applied(project: Path, root: Path, state: Mapping[str, Any] | None = None) -
     file is not the one the record gives; else the files to load (``csv``, ``new``) with the numbers and names the words need.  The files are derived again here."""
     found = _applied(project, root, state)
     if found is not None:
-        from tools.run_store import run_project_move  # the store of the runs: loaded where a choice is read
-
         if run_project_move(project, root) is not None:
             found["moved"] = True
     return found
@@ -412,7 +411,6 @@ def _choice_left_behind(project: Path, root: Path, source: str | None = None) ->
     newer record of those documents holds neither a case nor a source: «верни все кейсы» turned the choice off.  A file of answers is no other document.  *source*: the run the
     cases of *root* came from — what is older than it was said there."""
     from tools.carry_records import earlier_runs  # the one search of the earlier runs: a test replaces it there
-    from tools.run_scan import relative_to_project  # a path as the person typed it: above this module
 
     def documents(run: Path) -> list[str]:
         request = json.loads(_read(project, run, run / "run-manifest.json") or b"{}").get("scan_request") or {}  # read as the scan compares requests: a moved run too
@@ -452,7 +450,6 @@ def carry_over(run_root: Path, attempt_id: str) -> None:
     from tools.carry import carried_from, case_digest, whole_set_source  # the carry is above this module: loaded where a choice is built
     from tools.model_records import as_recorded  # the journal is read where a run has a choice
     from tools.run_journal import derive_state  # the journal is read where a run has a choice
-    from tools.run_store import project_of  # the store of the runs: the same
 
     try:
         root = Path(run_root).resolve()
@@ -524,8 +521,6 @@ def claim(project: Path, root: Path, files: Mapping[str, bytes]) -> None:
 
 def owns(root: Path, path: Path) -> bool:
     """Whether the file at *path* is one the record of the choice says the package wrote."""
-    from tools.run_store import project_of  # the store of the runs: loaded where a choice is read
-
     project = project_of(root)
     record, _unreadable = read_record(project, root)
     lies = _read(project, root, path)
@@ -695,8 +690,6 @@ def _said_of_a_repeat(published: Published, manifest: Mapping[str, Any]) -> str 
 
 
 def _refuse_moved(project: Path, run_id: str) -> None:
-    from tools.run_store import run_project_move  # the store of the runs: loaded by the command
-
     if len(run_id) == 32 and set(run_id) <= _HEX and run_project_move(project, Path(project).resolve() / ".pilot-runs" / run_id) is not None:
         raise SelectionRefused("SELECTION_PROJECT_MOVED", "прогон сделан в другой папке: выбор меняется только там или в новом прогоне")
 
@@ -704,8 +697,7 @@ def _refuse_moved(project: Path, run_id: str) -> None:
 def _unnamed_run(project: Path, choice: Choice | None) -> str:
     """The run of a choice given without one: the run the line of the page names, else the newest closed run of cases with an accepted set."""
     from tools.model_records import as_recorded  # the journal is read where a run has a choice
-    from tools.run_pipeline import read_run_coordinate  # the one reader of a run of a command: above this module
-    from tools.run_store import run_roots  # the runs of the project: listed where none is named
+    from tools.open_runs import read_run_coordinate  # the one reader of a run of a command: it takes this module at its top
 
     if choice is not None and choice.run is not None:  # the person's own words name the run: nothing is guessed beside them
         named = [root.name for root in run_roots(project) if len(root.name) == 32 and root.name.startswith(choice.run)]
@@ -730,7 +722,7 @@ def select(project: Path, run_id: str | None, *, line: str | None = None, drop: 
     """``select`` of the pipeline: read the choice (the line of the page, the numbers of a phrase or «keep all»), say what it does and, with ``yes``, write it."""
     from tools.model_records import as_recorded  # the journal is read where a run has a choice
     from tools.names import PROFILE_CASES_ONLY  # the profile of a run: read by the command only
-    from tools.run_pipeline import read_run_coordinate  # the one reader of a run of a command: above this module
+    from tools.open_runs import read_run_coordinate  # the one reader of a run of a command: it takes this module at its top
 
     choice = None if keep_all else parse_line(line) if line is not None else parse_drop(drop or "")
     run_id = run_id or _unnamed_run(project, choice)

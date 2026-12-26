@@ -11,6 +11,7 @@ import sys
 from pathlib import Path, PureWindowsPath
 from typing import Any, Iterable, Mapping
 
+from tools.command_text import command_token, printed_or, printed
 from tools.digests import digest_bytes as _digest
 from tools.names import PROFILE_CASES_ONLY, profile_named, profile_word
 
@@ -719,8 +720,6 @@ def _answered_sources(root: Path, discovery: Mapping[str, Any], answers: Mapping
 
 def request_words(autotests: bool, code: str | None) -> str:
     """The flags of the request the answers are for: init asks and writes by them, so the printed command carries them."""
-    from tools.command_text import command_token, printed_or  # read only where a command is printed
-
     words = "" if autotests else f" --profile {command_token(profile_word(PROFILE_CASES_ONLY))}"
     if code and printed_or(code, ""):  # a folder no shell takes as it is stays out of the advice
         words += f" --target {printed_or(code, '<папка>')}"
@@ -729,8 +728,6 @@ def request_words(autotests: bool, code: str | None) -> str:
 
 def answers_hint(project: Path, questions: list[Any], module: str | None = None, autotests: bool = True, code: str | None = None) -> str:
     """What a stop that waits for answers prints: the file, its format and the command (the file lies inside the project)."""
-    from tools.run_pipeline import printed
-
     first = next((item for item in questions if isinstance(item, Mapping) and item.get("options")), {"id": "<id вопроса>", "options": [{"id": "<id варианта>"}]})
     field, example = str(first.get("field", "")), first["options"][0]["id"]
     if field.endswith(".paths.source") and example == "provide-source-root":

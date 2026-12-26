@@ -618,7 +618,7 @@ def open_review(root: Path, attempt_id: str, model_id: str | None, invocation_id
     from tools.orchestrate_test_case_revision import ReviewRefused  # the refusals of every review
     from tools.review_ledger import IndependenceUnverified, require_fresh_context_statement, self_review_accepted  # the statement of the session, as every review has it
     from tools.run_journal import derive_state, request_review  # the journal and the one request of a review
-    from tools.stage_steps import slot  # the file the answer goes to
+    from tools.stages import slot  # the file the answer goes to
 
     if fresh_context is None and not self_review_accepted(root):
         raise ReviewRefused("FRESH_CONTEXT_REQUIRED", "prepare без --fresh-context: прогон не принимал ревью в той же сессии; fix: --fresh-context yes — ревьюер отдельный субагент или "

@@ -27,6 +27,7 @@ from tools import run_lock, run_store
 from tools.fixes import fix_for
 from tools.json_cli import JsonArgumentParser
 from tools.run_lock import JournalRefusal
+from tools.run_store import relative_to_project, run_roots
 
 _BOM = b"\xef\xbb\xbf"
 _HINTS = {
@@ -86,7 +87,7 @@ def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, An
     ``numbers``: those of its review too, for the summary."""
     from tools import pilot_state as pilot
     from tools.orchestrate_test_case_revision import published_csv_of
-    from tools.run_pipeline import read_run_coordinate as _read_run_coordinate
+    from tools.open_runs import read_run_coordinate as _read_run_coordinate
 
     try:
         root, _run, state = _read_run_coordinate(project, run_id)
@@ -171,7 +172,6 @@ def _uncovered(document: Mapping[str, Any], disputed: set[str] = frozenset()) ->
 def _named_by(project: Path, rel: str, text: str, runs: Sequence[Mapping[str, Any]]) -> list[Any]:
     """The sections the runs name of this document with ``path#heading`` (a name of the whole file is none), in the order of the document."""
     from tools.doc_sections import SectionMissing, find_section, resolve_spec  # as ``_covers``
-    from tools.run_scan import relative_to_project  # as ``_covers``
 
     found = {}
     for fact in runs:
@@ -238,7 +238,6 @@ def _leaves(project: Path, doc: str, runs: Sequence[Mapping[str, Any]] = ()) -> 
 def _covers(project: Path, fact: Mapping[str, Any], rel: str, text: str, first: int, last: int) -> bool:
     """Whether a run's ``--docs`` named the file whole or a section that holds the lines *first*–*last*; a run without a CSV answers for what it named itself, those very lines, and for no part of it."""
     from tools.doc_sections import SectionMissing, find_section, resolve_spec, text_lines
-    from tools.run_scan import relative_to_project
 
     exact = fact.get("csv") is None  # a run with no CSV answers for the lines it named
     for doc in fact["docs"]:
@@ -274,7 +273,6 @@ def _edited(project: Path, fact: Mapping[str, Any], rel: str, raw: bytes, title:
     from tools.confined_output import read_confined_bytes  # as ``_covers``: read when a document is looked at
     from tools.doc_sections import resolve_spec, view_name  # as ``_covers``
     from tools.project_inventory import frozen_digests  # as ``_covers``
-    from tools.run_scan import relative_to_project  # as ``_covers``
 
     try:
         root, headings = Path(fact["root"]), []
@@ -313,8 +311,6 @@ def where(project: Path, doc: str) -> dict[str, Any]:
     rel, leaves = _leaves(project, doc)
     raw = run_store.input_file(doc, project, base=project).read_bytes()
     text = raw.decode("utf-8")
-    from tools.run_store import run_roots  # read only by the command that lists the runs of a project
-
     runs, unreadable = [], []
     for item in run_roots(project):
         if re.fullmatch(r"[0-9a-f]{32}", item.name):
@@ -380,7 +376,7 @@ def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> di
     """The one CSV of the runs (the runs of a document's sections when *run_ids* is empty), written below the last run, and its summary."""
     from tools.confined_output import atomic_write_confined_bytes_at_root
     from tools.pilot_state import closure_cache
-    from tools.run_pipeline import read_run_coordinate as _read_run_coordinate
+    from tools.open_runs import read_run_coordinate as _read_run_coordinate
 
     project = project.resolve()
     where_found = where(project, doc) if doc else None

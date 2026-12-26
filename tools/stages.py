@@ -1,9 +1,11 @@
 """The stages of a run and the one rule that names the next step from the facts of ``status`` (V1).
 
-Pure: a dict of facts in, a dict out — no read, no write, no path, no flag.  The answer is a hint: nothing here runs a step."""
+Pure: a dict of facts in, a dict out — no read, no write, no flag; the one path is the name of the slot of an answer (:func:`slot`).  The answer is a hint: nothing here runs a step."""
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Mapping, Sequence
+
 from tools.names import PROFILE_CASES_ONLY
 
 STAGES = ("scan", "marker", "scope_pause", "generator", "review", "automation", "automation_review", "materialize", "human_run",
@@ -147,3 +149,27 @@ def next_action(facts: Mapping[str, Any]) -> dict[str, Any]:
                "human" if state in ("human_run", "drift", "unknown") or (state == "closure" and recovery) or (state == "scope_pause" and not facts.get("scope_answer")) else "agent")
     return {"state": state, "waiting_for": waiting, "next": {"verb": verb, "stage": "scope" if state == "scope_pause" else _ROLE_OF_STATE.get(state)},
             **({"recovery": recovery} if recovery else {})}
+
+
+MODEL_ID_ADVICE = "добавь --model-id с ID модели твоей сессии к prepare из next_command, в submit его не давай: без него у шага не будет модели в отчёте"
+REVIEWER_ID_ADVICE = "добавь --model-id с ID модели той сессии, что делает ревью, к prepare из next_command, в submit его не давай: без него у шага не будет модели в отчёте"
+_MODEL_STATES = tuple(state_of(role) for role in ROLES)  # the steps a model answers (what the table of the stages names); the plan and the scope pause take no model
+
+
+def model_id_advice(found: Mapping[str, Any]) -> str | None:
+    """The advice to add ``--model-id`` where ``next_command`` is a ``prepare`` of a step a model answers (not the plan, not a step of the code, not a step taken from an earlier run); the code never writes the id itself."""
+    step = found.get("next") or {}
+    if step.get("verb") != "prepare" or found.get("waiting_for") == "model" or "answer_slot" not in found or not found.get("next_command") or " --reuse-from " in found["next_command"] or step.get("stage") in ("plan", "scope") or found.get("state") not in _MODEL_STATES:
+        return None
+    return REVIEWER_ID_ADVICE if found["state"] in ("review", "automation_review") else MODEL_ID_ADVICE
+
+
+SLOT_DIR = "incoming"
+
+
+def slot(root: Path, stage: str) -> Path:
+    """Where the agent puts the answer of ``stage``: built here from the id of a stage the table knows, never taken from the agent."""
+    return Path(root) / SLOT_DIR / (stage.replace(":", "-") + ".json")
+
+
+MODEL_STATES = _MODEL_STATES  # the public name: the advice of a new session (``next_step``) asks the same states

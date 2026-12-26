@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Callable, Collection, Mapping, Sequence
 
 from tools import execution_gate, openspec_scope, reuse_evidence, run_lock
 from tools import stand as stand_rules  # by the attribute: a test that replaces stand.module_stand reaches step_modes
+from tools.command_text import HostStop, printed
 from tools.confined_output import OutputConfinementError, read_confined_bytes
 from tools.fixes import REVIEW_CHAIN
 from tools.names import PROFILE_LOCAL_PILOT
@@ -63,7 +64,7 @@ from tools.accepted_set import (  # the names of the accepted set these bodies r
     read_effective_canonical_if_present,
     read_effective_canonical_with_state as _read_effective_canonical_with_state,
 )
-from tools.run_store import bound_bytes, project_of
+from tools.run_store import bound_bytes, project_of, scan_command as _scan_command, relative_to_project
 
 
 def _label_texts(project: Path, root: Path, attempt: Mapping[str, Any], receipts: Sequence[str], read: Mapping[str, str] | None = None,
@@ -90,7 +91,6 @@ def _label_found(project: Path, root: Path, attempt: Mapping[str, Any], receipts
 def _named_texts(project: Path, root: Path, attempt: Mapping[str, Any], receipts: Sequence[str]) -> dict[str, str]:
     """The plain documents ``--docs`` names (whole files), read where the receipts hold them, by the digest."""
     from tools.output_guard import OutputRefused
-    from tools.run_store import bound_bytes  # with the refusal it raises
 
     named, texts = set(_named_docs(project, root)), {}
     for digest in receipts:
@@ -657,8 +657,6 @@ _STAGE_EXAMPLES = "context-marker:baseline, tc-generator:BATCH-<id>, tc-reviewer
 def _new_run_fix(root: Path) -> str:
     """The scan of this run's request with --new-run, as other refusals of a closed attempt give it."""
     try:
-        from tools.run_scan import scan_command as _scan_command
-
         request = read_run(root)["manifest"].get("scan_request")
         if isinstance(request, Mapping):
             return "новый прогон того же запроса: " + _scan_command(project_of(root), request, extra=("--new-run",))
@@ -740,8 +738,6 @@ def reuse_family(stage: str) -> str | None:
 
 # a marker is reused only from a run that has a review of its cases, whatever its outcome (a rejected set too: the marker does not depend on it; the cases of such a run are not taken); AUTO_FIX_APPLIED fixes human fields only, not the marker
 ACCEPTED_REVIEW = frozenset({"ПРИНЯТО", "AUTO_FIX_APPLIED"})
-
-
 
 
 def skill_pack_digest() -> str | None:
@@ -1223,8 +1219,6 @@ def _marker_offer(project: Path, root: Path, state: Mapping[str, Any], attempt: 
     — the marker, then what ``_cases_rows`` adds — and its ``flag``); None for a run that does not read or is busy: the search goes on.
 
     The same decision as ``prepare --reuse-from``: the project by its composition, a receipt of the source that does not read is a refusal with its name."""
-    from tools.run_pipeline import HostStop, printed
-
     try:
         source = _run_source(project, run_id, whole=False, wait=1.0)  # a busy run is not offered this time
         refused = _source_refusal(source, str(attempt.get("module")), take_left=True)  # a run whose files do not read is skipped, the search goes on
@@ -1436,7 +1430,6 @@ def publish_plan(run_root: Path, attempt_id: str, answer: Any, dry_run: bool = F
     from tools.batch_assembly import plan_batches_for_project
     from tools.cases_import import cases_path, run_skeleton
     from tools.doc_sections import resolve_spec
-    from tools.run_scan import relative_to_project
     from tools.scope_pause import check_plan
     from tools.step_limits import require_generator_context_all  # at the call: a test replaces the limits there
 

@@ -11,10 +11,11 @@ from tools.confined_output import atomic_write_confined_bytes_at_root
 from tools.requirement_lines import ORIGIN_MARKER, ORIGIN_UNSEEN, document_lines, mark_origins, mark_said, quoted_place, recorded_from_line, requirement_source, run_documents
 from tools.run_journal import derive_state, is_left
 from tools.run_store import project_of
+from tools.scope_pause import FILE_NAME
+from tools.requirement_lines import named_line
 from tools.secret_rules import quoted_line_rule
 from tools.case_projections import escape_human
 
-FILE_NAME = "requirements.md"
 CELL_LIMIT = 800  # characters of a line of a document the table shows
 NAMED_CODES = 20  # the requirements the line of other wordings names, the rest by their number
 
@@ -48,7 +49,6 @@ WORDS_LIMIT = 300  # characters of the marker's words of one requirement
 AND_MORE = "и ещё {count}"
 RENAMED_LINE = "- {code}: переименовано: было {old}, стало {new} — в документе пока старое имя."
 _RENAMED_MARK = " — RENAMED Requirement: "  # the mark the composition of OpenSpec gives a renamed requirement: «old -> new»
-REPORT_LINE = "- Что взято в требования: requirements.md (строки из ваших документов)"
 
 
 def write_requirements_file(run_root: Path, stopped: bool = False, *, draft: bool = False) -> dict[str, str]:
@@ -170,23 +170,6 @@ def _renamed(requirement: Mapping[str, Any], source: Mapping[str, Any], document
     if old is None or body.strip() and not _as_recorded(body, source, documents):
         return None
     return old, new
-
-
-def named_line(row: Mapping[str, Any]) -> str:
-    """«From the section (the file) … no requirement was taken»; a name of a section the rules read as a secret is not shown."""
-    if not row["section"]:
-        return f"Из файла {row['path']} не взято ни одного требования."
-    title = "названного раздела" if quoted_line_rule(Path(str(row["path"])).suffix, str(row["heading"])) else f"раздела «{row['heading']}»"
-    return f"Из {title} файла {row['path']} не взято ни одного требования."
-
-
-def named_report_lines(root: Path, state: Mapping[str, Any]) -> list[str]:
-    """The lines of ``named_line`` for the report of the run; none where there is nothing to tell or the run cannot be read."""
-    try:
-        attempt_id = str(state["attempts"][-1]["attempt_id"])
-        return [named_line(row) for row in scope_pause.named_of(root, attempt_id, state, scope_pause.marker_of(root, state, attempt_id))]
-    except (KeyError, IndexError, OSError, TypeError, ValueError, scope_pause.ScopeRefused):
-        return []
 
 
 def _row(cells: Sequence[str]) -> str:

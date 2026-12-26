@@ -36,12 +36,13 @@ from tools.run_tests import (
 )
 from tools.pilot_state import ReceiptFileUnbound, canonical_digest as _canonical_digest, publish_bound as _publish_bound, published_ns as _published_ns
 from tools.run_facts import quarantine_summary as _quarantine_summary, report_mismatch as _report_mismatch, run_numbers as _run_numbers, style_notes as _style_notes, execution_payload as _execution_payload
+from tools.open_runs import read_run_coordinate as _read_run_coordinate
 from tools.run_pipeline import (
     automation_split_fields as _automation_split,
     defect_summary as _defect_summary,
     drift_report as _drift_report,
     print_payload as _print,
-    read_run_coordinate as _read_run_coordinate, report_next as _report_next,
+    report_next as _report_next,
     status_result as _status_result,
 )
 from tools.run_scan import baseline_check as _baseline_check, left_temporaries
@@ -1622,7 +1623,6 @@ def add_parsers(sub: Any, shared: Any) -> None:
     ingest_parser.add_argument("--reports", help="where the printed command writes the reports (report_location of materialize, the default) or a part of it; another folder is refused")
     ingest_parser.add_argument("--no-reports", action="store_true", help="the run left no reports (needs --reason); only a negative result can come of it")
     ingest_parser.add_argument("--reason", choices=("BUILD_FAILED", "TESTS_NOT_STARTED", "RESULT_UNAVAILABLE"))
-
 
 
 COMMANDS = {

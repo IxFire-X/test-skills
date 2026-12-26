@@ -164,13 +164,13 @@ def test_an_open_run_is_refused(pack: Path, tmp_path_factory: pytest.TempPathFac
 
 
 def test_a_run_with_autotests_is_refused(run: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    real = run_pipeline.read_run_coordinate
+    real = open_runs.read_run_coordinate
 
     def with_autotests(*args, **kwargs):
         root, found, state = real(*args, **kwargs)
         return root, {**found, "manifest": {**found["manifest"], "policy_profile": "local-pilot-v1"}}, state
 
-    monkeypatch.setattr(run_pipeline, "read_run_coordinate", with_autotests)
+    monkeypatch.setattr(open_runs, "read_run_coordinate", with_autotests)
     code, said = _select(run, "--drop", "1", "--yes")
     assert (code, said["code"]) == (2, "SELECTION_MODE"), said
 

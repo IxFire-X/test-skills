@@ -37,7 +37,7 @@ def test_o2_the_stand_abandon_is_gone_with_the_stand_check_and_an_accepted_chain
     """P4b: nobody asks the stand now (the person who runs the printed command brings it up), so ``STAND_UNAVAILABLE`` is not a way out:
     the parser refuses it, and an accepted chain is still closed only by ``materialize`` and ``ingest``."""
     from tests.test_finish import _automation_chain
-    from tools import run_pipeline
+    from tools import fixes
     from tools.pilot_state import derive_state
 
     root, _attempt = _automation_chain(tmp_path, ["ПРИНЯТО"])
@@ -51,7 +51,7 @@ def test_o2_the_stand_abandon_is_gone_with_the_stand_check_and_an_accepted_chain
     assert refused["code"] == "INVALID_ARGUMENT" and "STAND_UNAVAILABLE" in refused["message"], refused
     from tools.finalize_attempt import ABANDON_CODES
 
-    assert "STAND_UNAVAILABLE" not in ABANDON_CODES and "STAND_UNAVAILABLE" not in run_pipeline._SECOND_PASS
+    assert "STAND_UNAVAILABLE" not in ABANDON_CODES and "STAND_UNAVAILABLE" not in fixes._SECOND_PASS
     code, plain = _main(capsys, ["finish", "--project", str(tmp_path), "--run", root.name])
     assert code == 2 and "materialize" in plain["fix"], plain
     assert derive_state(root)["attempts"][-1]["state"] != "TERMINAL"
@@ -147,7 +147,7 @@ def test_o12b_the_mark_hides_only_its_own_attempt(tmp_path: Path, monkeypatch: p
     from tests.test_first_run import _python_project
     from tests.test_scan_guard import _scan
     from tools.pilot_state import LEFT_MARK, left_attempt
-    from tools.run_scan import _left_mark
+    from tools.open_runs import _left_mark
 
     project = _python_project(tmp_path, runtime=False)
     code, first = _scan(project, monkeypatch)

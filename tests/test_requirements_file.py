@@ -281,7 +281,7 @@ def test_the_breaks_of_a_document_are_found_once(monkeypatch: pytest.MonkeyPatch
 def test_the_report_names_the_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     root, _said = _marked(tmp_path, monkeypatch, capsys)
     write_report(tmp_path, root.name)
-    assert requirements_file.REPORT_LINE in (root / "report.md").read_text(encoding="utf-8").splitlines()
+    assert scope_pause.REPORT_LINE in (root / "report.md").read_text(encoding="utf-8").splitlines()
     (root / "requirements.md").unlink()
     write_report(tmp_path, root.name)
-    assert requirements_file.REPORT_LINE not in (root / "report.md").read_text(encoding="utf-8")
+    assert scope_pause.REPORT_LINE not in (root / "report.md").read_text(encoding="utf-8")

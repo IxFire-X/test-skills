@@ -24,7 +24,7 @@ from tools.openspec_scope import DISPUTED, PARTIAL
 from tools.requirement_lines import run_documents
 from tools.run_journal import CHECK_ANSWER_KIND, CHECK_KIND, CHECK_SECOND_KIND, RUN_CHECKED, check_kind, derive_state, is_checked
 from tools.run_receipts import bind_bytes
-from tools.run_store import project_of, read_run
+from tools.run_store import project_of, read_run, scan_command
 
 KINDS = ("cases", "doc")
 FAMILIES = {"cases": ("check",), "doc": ("context-marker", "check"), "change": ("check",)}  # the stages ``prepare`` and ``submit`` take, by the shape of the check run
@@ -219,7 +219,7 @@ def size(project: Path, root: Path, files: list[Path], step: str = STEP,
 
 def ask(root: Path, step: Mapping[str, Any]) -> dict[str, Any]:
     """What the model reads for the check of cases and what it answers; the copies are written while the step waits for its answer."""
-    from tools.run_scan import docs_entries, scan_command  # up the layers: run_scan reaches this module through run_facts
+    from tools.run_scan import docs_entries  # up the layers: run_scan reaches this module through run_facts
 
     project = project_of(root)
     request = read_run(root)["manifest"]["scan_request"]

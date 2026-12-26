@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Collection, Mapping, Sequence
 
 from tools import output_guard, run_store
+from tools.command_text import HostStop, printed
 from tools.confined_output import is_reparse, read_confined_bytes
 from tools.fixes import fix_for
 from tools.check_run import SAID
@@ -202,8 +203,6 @@ def _template_words(project: Path, setting: str) -> str | None:
 
 def _command(project: Path, root: Path, bundle_csv: Path) -> str | None:
     """The command that builds the file by the template, as the agent runs it; ``None`` where a path of it cannot be printed for any shell."""
-    from tools.run_scan import HostStop, printed  # the heavy module of scan, above this one: loaded where the command is printed
-
     try:
         return f"{printed(sys.executable)} -m tools.zephyr_template_export --project {printed(project)} --run {root.name} --cases {printed(bundle_csv)}"
     except HostStop:
@@ -322,7 +321,7 @@ def export_import_csv(project: Path, run_id: str, bundle_csv: Path) -> dict[str,
     template = read_template(project, relative)
     from tools.canonical_document import document_sha256
     from tools.accepted_set import read_effective_canonical_if_present  # the receipt of the set: how its file was built; read only by this command
-    from tools.run_pipeline import read_run_coordinate as _read_run_coordinate
+    from tools.open_runs import read_run_coordinate as _read_run_coordinate
 
     root, _run, state = _read_run_coordinate(project, run_id)
     if is_reparse(root / "zephyr-import.json"):  # said before anything is written: the record could not be written over a link

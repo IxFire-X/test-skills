@@ -221,7 +221,7 @@ def test_closing_after_the_window_stop_of_the_autotest_review_offers_no_second_s
 
 
 def test_the_closing_is_not_refused_for_the_field_of_what_next(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    from tools import stage_steps
+    from tools import step_size
 
     run, out = _refused_cases(tmp_path, monkeypatch, capsys)
     _with_scan_request(monkeypatch)
@@ -231,7 +231,7 @@ def test_the_closing_is_not_refused_for_the_field_of_what_next(tmp_path: Path, m
     def busy(*_args: object, **_kwargs: object) -> bool:
         raise OSError("the run is busy")
 
-    monkeypatch.setattr(stage_steps, "window_closed", busy)  # the question for the field «what next» cannot be answered now
+    monkeypatch.setattr(step_size, "window_closed", busy)  # the question for the field «what next» cannot be answered now
     code, finish = _pipeline(capsys, "finish", root)
     assert code == 1 and finish["status"] == "ok" and finish["reason_code"] == "REVIEW_CONTEXT_LIMIT", finish  # the run is closed: the answer says so, the field is the old one
     assert "next_request" not in finish

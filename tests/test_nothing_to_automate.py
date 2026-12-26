@@ -12,7 +12,8 @@ from tests.helpers_mode_b import autotest_run, automation_chain, next_of
 from tests.helpers_short import shaped_document
 from tests.test_stage_steps import _events
 from tools.finalize_attempt import automation_next
-from tools.run_pipeline import SECOND_PASS, main
+from tools.run_pipeline import main
+from tools.fixes import SECOND_PASS
 
 BLOCKER, MANUAL, READY = {"blocked": [1]}, {"manual": [1]}, {"steps": [1]}
 NOTHING = [pytest.param((MANUAL, MANUAL), id="all-manual"), pytest.param((BLOCKER, BLOCKER), id="blocker-at-each"), pytest.param((BLOCKER, MANUAL), id="blocker-and-manual")]

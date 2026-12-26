@@ -26,7 +26,7 @@ from tools.fixes import fix_for
 from tools.marker_notes import marker_notes, parse_note, question_theme, says_5xx
 from tools.names import SCOPE_REASONS as REASONS
 from tools.run_journal import DECISION_KIND, derive_state, refuse_left
-from tools.run_store import project_of
+from tools.run_store import project_of, relative_to_project
 
 DECISION_NAME = "scope-decision.json"
 REASON_LIMIT = 200  # the reason is the human's text and goes into the report: a line, not a document
@@ -589,7 +589,6 @@ def named_empty(marker: Mapping[str, Any], texts: Mapping[str, str], docs: Seque
     a file the receipts do not hold, or a section the file has not, is not told — nor is anything where a mark cites a view of a section that no named one explains.
     Rows ``{path, heading, section}`` in the order of *docs*, each once."""
     from tools.requirement_lines import mark_lines, section_views  # it takes cases_import, which takes this module back: a cycle at the top
-    from tools.run_scan import relative_to_project  # the commands take this module: up the layers only inside a function
 
     marks, loose = mark_lines(requirements_of(marker), texts, section_views(project, docs))
     found: list[dict[str, Any]] = []
@@ -1207,3 +1206,18 @@ def marker_requirements_in_scope(marker_requirements: Any, run_root: Path, attem
         return marker_requirements
     plan = plan_of(run_root, attempt_id)
     return in_scope_requirements(marker_requirements, plan) if plan and plan.get("out_of_scope") else marker_requirements
+
+
+FILE_NAME = "requirements.md"
+REPORT_LINE = "- Что взято в требования: requirements.md (строки из ваших документов)"
+
+
+def named_report_lines(root: Path, state: Mapping[str, Any]) -> list[str]:
+    """The lines of ``named_line`` for the report of the run; none where there is nothing to tell or the run cannot be read."""
+    from tools.requirement_lines import named_line  # a cycle at the top, as _origins
+
+    try:
+        attempt_id = str(state["attempts"][-1]["attempt_id"])
+        return [named_line(row) for row in named_of(root, attempt_id, state, marker_of(root, state, attempt_id))]
+    except (KeyError, IndexError, OSError, TypeError, ValueError, ScopeRefused):
+        return []

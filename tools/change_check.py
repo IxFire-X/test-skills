@@ -23,7 +23,7 @@ from tools.openspec_headings import headings as read_headings, renames
 from tools.model_records import named_docs
 from tools.openspec_scope import DISPUTED
 from tools.run_journal import CHECK_ANSWER_KIND
-from tools.run_store import project_of, read_run
+from tools.run_store import project_of, read_run, relative_to_project
 
 STEP = "check:change"
 ROLE_FILE = Path(__file__).resolve().parents[1] / "skills" / "orchestrate" / "references" / "check-change.md"
@@ -61,8 +61,6 @@ def change_of(docs: Sequence[str]) -> str | None:
 
 def of_docs(project: Path, docs: Sequence[str]) -> str | None:
     """:func:`change_of` of the values of ``--docs`` of a scan, however they were typed."""
-    from tools.run_scan import relative_to_project  # the scan stands above: up the layers only inside a function
-
     return change_of([relative_to_project(project.resolve(), resolve_spec(project, doc)[0]) for doc in docs])
 
 

@@ -22,7 +22,8 @@ from tools.names import DEFECT_COPY, DEFECT_SLOT
 from tools.pause_text import one_line, shown_words
 from tools.requirement_lines import mark_place
 from tools.run_journal import derive_state, is_left
-from tools.run_scan import HostStop, input_files, project_not_found
+from tools.run_scan import input_files, project_not_found
+from tools.command_text import HostStop
 from tools.scope_pause import question_row, unset_ids
 from tools.secret_rules import secret_rule, token_signature_rule
 

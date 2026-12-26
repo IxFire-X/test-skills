@@ -15,7 +15,7 @@ from typing import Any, Callable, Mapping
 from tools import batch_assembly, carry, cases_import, check_run, complement, confined_output, context_marker_parts, output_guard, pilot_state, run_journal, run_store, scope_pause, step_limits, step_size
 from tools import model_inputs, stand as stand_rules
 from tools.carry_records import CARRY_MODEL_ID
-from tools.command_text import abort_command
+from tools.command_text import abort_command, printed_or
 from tools.context_marker_merge import with_requirements
 from tools.fixes import CLOSE_RUN_FIX, fix_for, WINDOW_ABANDON, WINDOW_ABORT, refused_answer, reviewer_stage, spent_abandon, spent_abort
 from tools.json_cli import error_fields
@@ -31,13 +31,8 @@ from tools.revision_selection import REWORK_REVIEW_STAGE, REWORK_STAGE
 from tools.run_journal import CHECK_RUN_STEP, REPAIR_GENERATOR, REPAIR_REVIEWER  # the two stages of the repair circle
 from tools.run_store import project_of, safe_session_label
 from tools.design_hints import left_behind, quality_pass, quoted_from_code
-
-SLOT_DIR = "incoming"
-
-
-def slot(root: Path, stage: str) -> Path:
-    """Where the agent puts the answer of ``stage``: built here from the id of a stage the table knows, never taken from the agent."""
-    return Path(root) / SLOT_DIR / (stage.replace(":", "-") + ".json")
+from tools.step_size import LOST_WORD_MARK, answered as _answered, events_of as _events, window_stop
+from tools.stages import SLOT_DIR, slot
 
 
 def _marker_accepted(root: Path, _stage: str) -> Mapping[str, Any]:
@@ -223,7 +218,6 @@ def _generator_accepted(root: Path, _stage: str) -> Mapping[str, Any]:
     if not all(step["done"] for step in _generator_steps(root) if step["stage"] != REWORK_STAGE):
         return {}
     return _candidate(root, *journal_assembly(root, str(pilot_state.derive_state(root)["attempts"][-1]["attempt_id"]))[:2])
-
 
 
 def _reviewer_steps(root: Path) -> list[dict[str, Any]]:
@@ -443,15 +437,6 @@ STEPS: dict[str, tuple[Callable, Callable, Callable | None]] = {
 }
 
 
-def _events(state: Mapping[str, Any], attempt_id: str, stage: str, kind: str) -> list[Mapping[str, Any]]:
-    return [event for event in state["events"] if event.get("attempt_id") == attempt_id and event.get("stage_instance_id") == stage and event["event_type"] == kind]
-
-
-def _answered(state: Mapping[str, Any], attempt_id: str, stage: str) -> bool:
-    """The stage has its whole answer (``pilot_state.whole_answers``)."""
-    return any(event["stage_instance_id"] == stage for event in pilot_state.whole_answers(state["events"], attempt_id))
-
-
 def _no_plan(root: Path, state: Mapping[str, Any], attempt_id: str) -> str | None:
     """A request of a batch is in the journal and the plan of the batches never was published: a run of an earlier version has no steps; the text says so."""
     asked = any(event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_REQUESTED" and str(event.get("stage_instance_id")).startswith("tc-generator:")
@@ -544,49 +529,12 @@ def _budget(root: Path, step: Mapping[str, Any], found: Mapping[str, Any] | None
     return _told(root, step, _measured_budget(root, step, found, state), state)
 
 
-def window_stop(root: Path, state: Mapping[str, Any], attempt_id: str, stage: str, measured: tuple[int, int] | None = None) -> str | None:
-    """``STEP_OVER_WINDOW`` (C5): the one question «the review of this step does not fit the window of the model», asked for a run and a step by every command that has an answer to give —
-    ``prepare`` (the refusal), ``status`` and ``next`` (the next step is the way out, not ``submit``), ``submit`` (the same refusal, before the slot is read) and the closing (no second
-    scan of the request that stops at the same place).  The message, or None where the review fits, is not covered (``step_size.window_covers``), has no request yet (the bytes of a review
-    are known only after its open) or the window is 0.  The bytes are the ones the request fixed: *measured* — ``(bytes of the step with its role, bytes of the role)`` — from the caller that
-    has just taken them (``prepare``), else the row ``step-sizes.jsonl`` holds for the step with the window the run froze (one small read, no journal); where the row is gone, the step is
-    measured here by what ``prepare`` lists (``step_size.read_inputs``)."""
-    if not step_size.window_covers(stage):
-        return None
-    project, role = project_of(root), stage.split(":", 1)[0]
-    row = None if measured is not None else step_size.recorded_step(root, stage)
-    if measured is None and row is None and not _events(state, attempt_id, stage, "MODEL_REQUESTED"):
-        return None
-    if row is not None and "window_bytes" in row:
-        limits = {"step_window_bytes": row["window_bytes"]}
-    else:
-        limits, _note = step_size.run_limits(project, root, state, attempt_id)  # the window the run froze: a `.skillsrc` edited since the scan does not loosen the stop
-    if not step_size.step_window(project, limits):
-        return None
-    if row is not None:
-        measured = (row["bytes"], row["role_bytes"])
-    elif measured is None:
-        found = step_size.read_inputs(root, stage, state)
-        report = step_size.measure(project, [], role, modes=step_size.step_modes(root, stage, attempt_id, state), extra_bytes=sum(item["bytes"] for item in (*found["files"], *found["bindings"])))
-        measured = (report["bytes"], report["role_bytes"])
-    return step_size.window_refusal(project, limits, role, *measured)
-
-
 def _refuse_over_window(root: Path, state: Mapping[str, Any], attempt_id: str, stage: str, measured: tuple[int, int] | None = None) -> None:
     """The refusal ``window_stop`` gives, as ``prepare`` (after its request is written: the same call again is refused the same way) and ``submit`` (before the slot is read) raise it."""
     if message := window_stop(root, state, attempt_id, stage, measured):
         from tools.build_context import RequirementConflict  # the heavy module is read when a review is refused, not with the steps
 
         raise RequirementConflict("STEP_OVER_WINDOW", message, stage.split(":", 1)[0])
-
-
-WINDOW_CLOSES = {"STAGE_RETRY_EXHAUSTED": ("autotest-reviewer:r1", "autotest-reviewer:r2"), "REVIEW_CONTEXT_LIMIT": ("tc-reviewer:canonical",)}  # the closings the window stop leaves, by the stages it stops
-
-
-def window_closed(root: Path, state: Mapping[str, Any], attempt_id: str, reason_code: Any) -> bool:
-    """Whether the closing with *reason_code* is the one after the window stop: the same question for the review the closing leaves — and not for a review the journal answered: the answer
-    was taken, and what closed the run is another thing.  No attempt, no question.  The one place of it: ``run_pipeline`` (``next_request``) and ``run_report`` (the first line) ask it here."""
-    return bool(attempt_id) and any(window_stop(root, state, attempt_id, stage) for stage in WINDOW_CLOSES.get(str(reason_code), ()) if not _answered(state, attempt_id, stage))
 
 
 def _window_exit(root: Path, stage: str, message: str) -> dict[str, Any]:
@@ -644,15 +592,10 @@ def _refuse_claimed(root: Path, state: Mapping[str, Any], attempt_id: str, stage
     owner = str(read_model_request(root, attempt_id, stage, str(asked[-1]["artifact_digest"]))["invocation_id"])
     if invocation_id == owner or owner == (step.get("invocation") or stage.replace(":", "-")):
         return
-    from tools.run_scan import printed_or  # up the layers: run_scan reads the steps
-
     command = (f"{printed_or(sys.executable, '<python>')} -m tools.api prepare --run-root {printed_or(root, '<прогон>')} --stage {printed_or(stage, '<стадия>')} "
                f"--invocation-id {printed_or(owner, '<метка владельца>')}")
     raise ValueError(f"STAGE_CLAIMED: {stage}: стадию открыла метка {owner}, метка {invocation_id} её не берёт — у стадии один слот и один повтор, второй вызов их портит; "
                      f"fix: продолжай под меткой владельца, `{command}` даст тот же запрос и тот же слот")
-
-
-LOST_WORD_MARK = "codeword-lost-"  # + the stage as its slot is named (``:`` → ``-``): one file for each, created once and never changed
 
 
 def _mark_lost_word(project: Path, root: Path, stage: str) -> None:

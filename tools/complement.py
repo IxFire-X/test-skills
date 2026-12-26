@@ -16,6 +16,7 @@ from tools import model_inputs, run_lock
 from tools.carry_records import changed_by_the_template
 from tools.carry import BLOCKS_KIND, earlier_of, leaning_whole, tied_groups
 from tools.accepted_set import read_effective_canonical_if_present
+from tools.command_text import HostStop
 from tools.fixes import COMPLEMENT_SETTINGS_HUMAN as SETTINGS
 from tools.fixes import COMPLEMENT_UPDATED_HUMAN as UPDATED
 from tools.model_records import as_recorded, of_run
@@ -128,8 +129,6 @@ def _moved_on(project: Path, source: Mapping[str, Any]) -> str | None:
 
 def adopt(project: Path, args: Any) -> None:
     """``scan --complement RUN``: every condition on the source before a run is made (reads only), then the request of the source as the request of the new run."""
-    from tools.run_scan import HostStop  # lazy: a command module is a layer above this one
-
     given = [flag for flag in TAKEN if getattr(args, flag[2:], None)]
     if given:
         raise HostStop("INVALID_ARGUMENT", f"argument error: с --complement не даются {', '.join(given)}: всё берётся из того прогона", "scan --project <проект> --complement <RUN>")

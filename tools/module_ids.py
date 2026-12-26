@@ -10,6 +10,9 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from tools.command_text import printed_or
+from tools.secret_rules import shown_word
+
 _PLAIN = re.compile(r"[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*")
 
 
@@ -71,3 +74,19 @@ def current_id(modules: Sequence[Mapping[str, Any]], given: str | None) -> str |
         return None
     module = select(modules, given)
     return str(module["id"]) if module is not None and isinstance(module.get("id"), str) else given
+
+
+def _id(module: Mapping[str, Any]) -> str:
+    """The id of a module as a message says it: the word of the ``.skillsrc``, or its place where the rules read it as a password or a token."""
+    return shown_word(module.get("id"), ".skillsrc: id модуля")
+
+
+def module_unknown(modules: Sequence[Mapping[str, Any]], module_id: str | None) -> tuple[str, str]:
+    """``(text, fix)`` of ``MODULE_UNKNOWN`` — the one text of ``ready`` and ``scan``."""
+    known = ", ".join(f"{_id(row)} (root {row.get('root')})" for row in modules)
+    ids = [_id(row) for row in modules]
+    return (f"модуля {shown_word(module_id, '--module')} нет в .skillsrc: --module — id модуля или путь его папки; модули: {known}",
+            f"--module {printed_or(ids[0], '<id>')}" if len(ids) == 1 else "--module <id>: " + " | ".join(ids))
+
+
+module_said = _id  # the public name: the rows of the plan of a scan name a module the same way

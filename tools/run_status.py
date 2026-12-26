@@ -16,9 +16,9 @@ from tools.doc_sections import SECTION_JOIN, outside_digest
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.project_inventory import LARGE_ADVICE, large_sources_words
 from tools.run_facts import durable_status_facts as _durable_status_facts
+from tools.open_runs import left_mark as _left_mark
 from tools.run_scan import (
     docs_full as _docs_full,
-    left_mark as _left_mark,
     read_skillsrc_binding as _read_skillsrc_binding,
     scan_cut as _scan_cut,
     secret_warnings,
@@ -26,11 +26,11 @@ from tools.run_scan import (
 )
 from tools.run_store import scan_command as _scan_command
 from tools.secret_rules import shown_word
+from tools.stages import next_action, model_id_advice, slot
 
 def _durable_status(project: Path, run_root: Path, *, stage: str, status: str = "ok", **extra: Any) -> dict[str, Any]:
     """The facts of the run and, from them, its ``state``, who is ``waiting_for`` and the ``next`` verb (``tools.stages``)."""
     from tools.pilot_state import read_run
-    from tools.stages import next_action
 
     result = _durable_status_facts(project, run_root, stage=stage, status=status, **extra)
     cut = left = scope = apart = None
@@ -87,8 +87,6 @@ def _durable_status(project: Path, run_root: Path, *, stage: str, status: str = 
             result["carry_reason"] = said[1]  # the plan of a repeat is asked in full: why no case is carried
         if said[2]:
             result["reuse_note"] = said[2]  # the run the call is repeated from was left before the review of its cases
-        from tools.next_step import model_id_advice  # up the layers
-
         if advice := model_id_advice(result):
             result["next_command_add"] = advice
     if not bare and result.get("ready"):  # limits.parts_at_once above 1: each part that may go now comes with its own command, built as the command of next
@@ -193,8 +191,6 @@ def _scope_pause(run_root: Path, attempt_id: str, state: Mapping[str, Any] | Non
         return None
     if not scope["pending"]:
         return None
-    from tools.stage_steps import slot
-
     return {"pause_reasons": scope_pause.reason_texts(scope["reasons"]), **scope_pause.gap_summary(scope["gaps"] if scope.get("fresh") is None else scope["fresh_gaps"]),
             "answer_slot": str(slot(run_root, "scope"))}
 

@@ -48,6 +48,7 @@ from tools import (
     stand,
 )
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
+from tools.module_ids import module_said as _id, module_unknown
 from tools.secret_rules import quoted_line_rule, shown_word
 from tools.skillsrc_manifest import legacy_yaml_keys, older_yaml_stop
 
@@ -113,11 +114,6 @@ def _init_command(project: Path, module: str | None = None, autotests: bool = Tr
     named = module if module and quoted_line_rule("", module) is None else None
     return (f"{run_scan.printed(sys.executable)} -m tools.init_skillsrc --project {run_scan.printed(project)}" + (f" --module {run_scan.printed(named)}" if named else "")
             + init_skillsrc.request_words(autotests, code))
-
-
-def _id(module: Mapping[str, Any]) -> str:
-    """The id of a module as a message says it: the word of the ``.skillsrc``, or its place where the rules read it as a password or a token."""
-    return shown_word(module.get("id"), ".skillsrc: id модуля")
 
 
 def _question_text(questions: Any) -> str:
@@ -568,14 +564,6 @@ def select_module(modules: Sequence[Mapping[str, Any]], module_id: str | None) -
         return skillsrc_manifest.select_module({"modules": list(modules)}, module_id), None
     except skillsrc_manifest.SkillsrcError as error:
         return None, error.code
-
-
-def module_unknown(modules: Sequence[Mapping[str, Any]], module_id: str | None) -> tuple[str, str]:
-    """``(text, fix)`` of ``MODULE_UNKNOWN`` — the one text of ``ready`` and ``scan``."""
-    known = ", ".join(f"{_id(row)} (root {row.get('root')})" for row in modules)
-    ids = [_id(row) for row in modules]
-    return (f"модуля {shown_word(module_id, '--module')} нет в .skillsrc: --module — id модуля или путь его папки; модули: {known}",
-            f"--module {run_scan.printed_or(ids[0], '<id>')}" if len(ids) == 1 else "--module <id>: " + " | ".join(ids))
 
 
 def check_module(project: Path, module_id: str | None, autotests: bool = True, code: str | None = None,

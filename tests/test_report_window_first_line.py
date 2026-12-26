@@ -17,19 +17,19 @@ def _report(**stops: object) -> dict:
     return {"policy_profile": "local-pilot-v1", "counts": {"automation": False, "accepted": False}, "stops": {"reason_code": "STAGE_RETRY_EXHAUSTED", **stops}}
 
 
-@pytest.mark.parametrize("code", ["STAGE_RETRY_EXHAUSTED", "REVIEW_CONTEXT_LIMIT"])  # the two closings a window stop leaves (stage_steps.WINDOW_CLOSES)
+@pytest.mark.parametrize("code", ["STAGE_RETRY_EXHAUSTED", "REVIEW_CONTEXT_LIMIT"])  # the two closings a window stop leaves (step_size.WINDOW_CLOSES)
 def test_the_first_line_names_the_window_when_it_closed_the_run(code: str) -> None:
     assert _tests_clause(_report(reason_code=code, window_closed=True)) == WINDOW
 
 
 @pytest.mark.parametrize("code", ["STAGE_RETRY_EXHAUSTED", "REVIEW_CONTEXT_LIMIT"])
 def test_the_window_is_asked_for_each_of_its_two_closings(monkeypatch: pytest.MonkeyPatch, code: str) -> None:
-    from tools import stage_steps
+    from tools import step_size
     from tools.run_report import _window_closed
 
     asked: list = []
-    monkeypatch.setattr(stage_steps, "window_stop", lambda root, state, attempt, stage, measured=None: (asked.append(stage), "STEP_OVER_WINDOW")[1])
-    assert _window_closed(Path("."), {"events": []}, "attempt", code) is True and asked == [stage_steps.WINDOW_CLOSES[code][0]]
+    monkeypatch.setattr(step_size, "window_stop", lambda root, state, attempt, stage, measured=None: (asked.append(stage), "STEP_OVER_WINDOW")[1])
+    assert _window_closed(Path("."), {"events": []}, "attempt", code) is True and asked == [step_size.WINDOW_CLOSES[code][0]]
 
 
 def test_the_first_line_names_the_retry_when_no_window_closed_the_run() -> None:
@@ -53,7 +53,7 @@ def test_the_report_of_a_run_that_spent_its_retry_names_the_retry(tmp_path: Path
 
 
 def test_a_window_question_that_cannot_be_answered_leaves_the_retry_words(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    from tools import stage_steps
+    from tools import step_size
 
     run, out = _refused_autotests(tmp_path, monkeypatch, capsys)
     _with_scan_request(monkeypatch)
@@ -62,19 +62,19 @@ def test_a_window_question_that_cannot_be_answered_leaves_the_retry_words(tmp_pa
     def busy(*_args: object, **_kwargs: object) -> bool:
         raise OSError("the run is busy")
 
-    monkeypatch.setattr(stage_steps, "window_stop", busy)
+    monkeypatch.setattr(step_size, "window_stop", busy)
     report = build_report(Path(run["root"]).parents[1], Path(run["root"]).name)[0]
     assert "window_closed" not in report["stops"] and _tests_clause(report) == RETRY
 
 
 def test_the_window_is_asked_for_the_closings_a_window_stop_leaves_only(monkeypatch: pytest.MonkeyPatch) -> None:
-    from tools import stage_steps
+    from tools import step_size
     from tools.run_report import _window_closed
 
     def asked(*_args: object, **_kwargs: object) -> bool:
         raise AssertionError("the window question was asked")
 
-    monkeypatch.setattr(stage_steps, "window_stop", asked)
+    monkeypatch.setattr(step_size, "window_stop", asked)
     assert [_window_closed(Path("."), {"events": []}, "attempt", code) for code in ("REWORK", "AUTOMATION_REJECTED", None)] == [False, False, False]
     assert _window_closed(Path("."), {"events": []}, None, "STAGE_RETRY_EXHAUSTED") is False  # no attempt: nothing to ask
 
@@ -86,10 +86,10 @@ def _answered(*stages: str) -> dict:
 
 
 def _stops(monkeypatch: pytest.MonkeyPatch, *stages: str) -> list:
-    from tools import stage_steps
+    from tools import step_size
 
     asked: list = []
-    monkeypatch.setattr(stage_steps, "window_stop", lambda root, state, attempt, stage, measured=None: (asked.append(stage), "STEP_OVER_WINDOW" if stage in stages else None)[1])
+    monkeypatch.setattr(step_size, "window_stop", lambda root, state, attempt, stage, measured=None: (asked.append(stage), "STEP_OVER_WINDOW" if stage in stages else None)[1])
     return asked
 
 

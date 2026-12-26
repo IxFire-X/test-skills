@@ -23,14 +23,14 @@ from tools.clock import parse_z
 from tools.marker_notes import marker_notes, parse_note
 from tools.model_records import automation_artifact
 from tools.pause_text import shown_words
-from tools.fixes import MODE_WORDS
+from tools.fixes import MODE_WORDS, fix_for, WINDOW_CLOSED_WHY, SECOND_PASS
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.openspec_scope import GONE, NEIGHBOURS, PARTIAL, QUESTIONS, SCOPE_HEADS, question as openspec_question
 from tools.report_canon import canon_lines, canon_numbers
 from tools.run_journal import CHECK_ANSWER_KIND, CHECK_SECOND_KIND, check_kind
 from tools.requirement_lines import changed_document_lines, changed_documents, doubt_said, mark_said, receipt_documents, run_documents, run_views
 from tools.project_inventory import LARGE_ADVICE, frozen_digests, large_sources, large_sources_words
-from tools.requirements_file import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE, named_report_lines
+from tools.scope_pause import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE, named_report_lines
 from tools.run_receipts import read_attempt_receipt
 from tools.run_facts import count as _count, zephyr_import as _zephyr_import
 from tools.run_store import bound_bytes, moved_recorded
@@ -878,7 +878,7 @@ def refusals(root: Path, events: Sequence[Mapping[str, Any]] | None = None) -> d
     summary["by_command_code"] = [{"command": command, "code": code, "count": count} for (command, code), count in sorted(pairs.items())]
     summary.update({**({"dry_run": dry} if dry else {}), **fixes.family_counts(rows)})  # dry_run: only a run whose checks were refused has the key; by_family: with a refusal
     # a second request of a generator batch (the refusal MODEL_REQUEST_DUPLICATE of the old command, or the mark a repeated prepare leaves — no refusal) — the word of the first one is not shown again
-    from tools.stage_steps import LOST_WORD_MARK
+    from tools.step_size import LOST_WORD_MARK
 
     marked = [f"tc-generator:{path.name.removeprefix(LOST_WORD_MARK + 'tc-generator-')}" for path in Path(root).glob(LOST_WORD_MARK + "tc-generator-*") if path.is_file()]
     summary["codeword_lost"] = sorted({stage for stage in [*(_identifier(row.get("stage")) for row in rows if row.get("code") == "MODEL_REQUEST_DUPLICATE"), *map(_identifier, marked)]
@@ -1527,7 +1527,6 @@ def _scope(root: Path, attempt_id: str | None, state: Mapping[str, Any]) -> dict
     reason the human gave; None for a run whose marker has no gaps and whose human excluded nothing (nothing was asked, nothing left out)."""
     if not attempt_id:
         return None
-    from tools.fixes import fix_for
     from tools.scope_pause import ROUND_LINE, UNASKED, ScopeRefused, asked, published_scope, scope_state
 
     # once the plan is published its out_of_scope is the scope; the decision file (no journal event) is only compared with it
@@ -2133,9 +2132,9 @@ def _canary_lines(report: Mapping[str, Any]) -> list[str]:
 
 
 def _window_closed(root: Path, state: Mapping[str, Any], attempt_id: Any, reason_code: Any) -> bool:
-    """Whether the run was closed by the window stop: the question of its owner (``stage_steps.window_closed``, the one ``run_pipeline`` asks), for the two closings such a stop leaves and no
+    """Whether the run was closed by the window stop: the question of its owner (``step_size.window_closed``, the one ``run_pipeline`` asks), for the two closings such a stop leaves and no
     other.  A question that cannot be answered now leaves the words of the closing as they were, as in ``run_pipeline``."""
-    from tools.stage_steps import WINDOW_CLOSES, window_closed  # the heavy module, asked only for a closing a window stop leaves
+    from tools.step_size import WINDOW_CLOSES, window_closed  # the heavy module, asked only for a closing a window stop leaves
 
     try:
         return str(reason_code) in WINDOW_CLOSES and window_closed(root, state, attempt_id, reason_code)
@@ -2182,8 +2181,6 @@ def _tests_said(report: Mapping[str, Any]) -> tuple[str, bool | None]:
     invalid = counts.get("completion") == "FATAL" or (report.get("stops") or {}).get("reason_code") == "FINALIZATION_INVALID"  # a closing that does not read back accepts nothing, in either profile
     if not counts.get("automation"):  # no accepted automation: none by the profile or a run still open or accepted says nothing; a run closed not accepted says its tests are not in the project
         if report.get("policy_profile") in (None, execution_gate.CASES_ONLY) or counts.get("accepted") is not False: return "", False if invalid else None
-        from tools.fixes import WINDOW_CLOSED_WHY  # the words of a window stop: only for a run closed not accepted
-        from tools.run_pipeline import SECOND_PASS
         stops = report.get("stops") or {}
         why = (WINDOW_CLOSED_WHY if stops.get("window_closed") else SECOND_PASS.get(str(stops.get("reason_code")), "")).partition(";" if stops.get("window_closed") else ":")[0]  # the review did not fit the window: no retry was spent
         return f"в проект не записаны{f' ({why})' if why else ''}", False

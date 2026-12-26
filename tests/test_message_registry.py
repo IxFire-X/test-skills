@@ -25,7 +25,7 @@ TOKEN, VALUE = "gh" + "p_" + "A1b2C3d4E5f6G7h8J9k0L1m2", "Qw" + "erty" + "-9137x
 ROOT = Path(__file__).resolve().parent.parent
 OWNERS = {"hide_text", "quoted_line_rule", "hide_passwords"}
 SCOPE = ("cases_import zephyr_csv doc_sections requirements_file zephyr_template zephyr_template_export cases_scope openspec_scope style_samples "
-         "reference_match requirement_lines command_text named_docs run_status").split()
+         "reference_match requirement_lines command_text named_docs run_status module_ids").split()
 RENDERS = {"case_projections"}  # renders the accepted document: an f-string there is the document itself; a message about an input is what it raises
 B, S, R, T = "test_secret_bypasses::", "test_secret_replace_third::", "test_cases_import::", "test_message_registry::"
 Q = "test_c10_quoted::"
@@ -38,7 +38,7 @@ ROWS = (
      "the names of the files of the repair (the module of the run before the path) and the lines of their change, printed only where the rules of secrets read nothing in the whole diff; the rest: closed words of the reason", 3),
     ("closed", "doc_sections:find_section", "quoted_line_rule", (B + "test_missing_section_listing_does_not_print_a_heading_with_a_secret",), "headings of a missing section; a file with no heading: its own path, as the person named it", 7),
     ("closed", "doc_sections:not_led", "quoted_line_rule", ("test_sections::test_the_sections_led_of_a_document_without_numbers_are_the_ones_the_runs_name",), "headings no run was led for", 3),
-    ("closed", "requirements_file:named_line", "quoted_line_rule", ("test_c12_named::test_the_name_of_a_section_that_looks_like_a_secret_is_not_shown",), "the name of a section --docs named", 4),
+    ("closed", "requirement_lines:named_line", "quoted_line_rule", ("test_c12_named::test_the_name_of_a_section_that_looks_like_a_secret_is_not_shown",), "the name of a section --docs named", 4),
     ("closed", "requirements_file:_cell", "quoted_line_rule", ("test_requirements_file::test_a_line_the_inventory_would_call_a_secret_is_not_shown",), "lines quoted in requirements.md", 0),
     ("closed", "cases_import:refuse_secrets,password_cells", "hide_passwords", (B + "test_a_key_that_is_a_value_hidden_in_another_cell_is_refused",), "row and column, never the value", 8),
     ("closed", "cases_import:refuse_repeated_keys,report_lines,_named", "", (R + "test_a_repeated_key_that_is_a_secret_is_the_secret_refusal_and_never_quoted",), "Key, in its form of a Key, after refuse_secrets", 7),
@@ -47,6 +47,7 @@ ROWS = (
     ("upstream", "open_runs:_named,no_open", "", ("test_continue::test_a_name_of_a_document_is_shown_without_hidden_signs_and_passwords",),
      "names of documents, already through shown_name (hidden signs out, hide_text); the mode is a closed word; a count", 3),
     ("id", "open_runs:with_unreadable", "", (), "names of run folders: 32 signs of 0-9a-f", 1),
+    ("id", "open_runs:_moved_project_note", "", (), "the folders the project was and is in, the names of at most five files that are not there (debt: file names)", 5),
     ("upstream", "doc_sections:view", "", (T + "test_a_document_with_a_token_is_refused_by_its_name_alone",), "headings of a scanned document", 5),
     ("upstream", "requirement_lines:_block", "", (T + "test_a_document_with_a_token_is_refused_by_its_name_alone",), "lines of a scanned document", 2),
     ("id", "cases_import:read_cases", "", (), "words of the closed set _SERVICE_EXPECTED", 1),
@@ -89,11 +90,14 @@ ROWS = (
     ("carrier", "zephyr_template:__init__", "", (), "code and detail are judged where raised", 1),
     ("pattern", "cases_import:_alternation,_masked,_quoted,hide_passwords,tree", "", (), "builds a regex or a view, no message", 6),
     # c10, the plan of scan and its stops (scan_plan, run_scan): a text of the person's own files — a module id, an interpreter, a wrapper, a line of an older .skillsrc, the text of its error — passes ``shown_word``
-    ("closed", "scan_plan:_id,check_module,check_shared_data,check_test_level,lowering,module_choice,module_unknown", "shown_word",
+    ("closed", "module_ids:_id,module_unknown", "shown_word",
+     (Q + "test_ids_that_are_secrets_are_not_listed_when_the_module_is_unknown", Q + "test_a_module_named_on_the_command_line_that_is_a_secret_is_not_said_back"), "the id of a module and the value of --module, each through shown_word", 6),
+    ("id", "module_ids:legacy_module_id,legacy_warning", "", (), "the hex of a folder name; the value of --module only where it is that hex, and the id made of the folder", 4),
+    ("closed", "scan_plan:check_module,check_shared_data,check_test_level,lowering,module_choice", "shown_word",
      (Q + "test_an_id_of_a_module_that_is_a_secret_is_in_no_row_of_ready", Q + "test_ids_that_are_secrets_are_not_listed_when_the_module_is_not_named", Q + "test_ids_that_are_secrets_are_not_listed_when_the_module_is_unknown",
       Q + "test_a_module_named_on_the_command_line_that_is_a_secret_is_not_said_back", Q + "test_a_module_whose_root_is_no_folder_is_named_by_its_place_when_its_id_is_a_secret", Q + "test_an_old_form_of_the_id_does_not_print_the_id_that_is_a_secret",
       Q + "test_the_lowering_over_a_stand_does_not_print_the_id_that_is_a_secret"),
-     "the id of a module, the one of .skillsrc and the one typed; the rest of these functions: the root folder (debt: file names), codes, closed words, the text of a refusal judged where raised", 28),
+     "the id of a module, the one of .skillsrc and the one typed; the rest of these functions: the root folder (debt: file names), codes, closed words, the text of a refusal judged where raised", 22),
     ("closed", "scan_plan:_question_text,_skillsrc_rows,_stages,_init_command,execution_facts", "shown_word",
      (Q + "test_the_question_about_a_module_does_not_print_its_id", Q + "test_an_id_a_person_asked_for_that_is_a_secret_is_not_said_back_by_the_check_of_the_file", Q + "test_the_text_of_an_error_of_the_file_is_not_said_when_it_holds_a_secret",
       Q + "test_the_questions_of_a_file_that_is_not_there_are_not_said_when_they_hold_a_secret", Q + "test_an_error_of_the_file_that_scan_meets_is_not_said_when_it_holds_a_secret", 

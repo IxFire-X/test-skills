@@ -17,15 +17,13 @@ from tools.refusal_log import UNTOUCHED_RUN, spent_stages
 from tools.model_steps import read_model_request
 from tools.names import new_session
 from tools.run_journal import closure_cache, derive_state
+from tools.stages import MODEL_STATES as _MODEL_STATES
 
 # what ``status`` says of the way on, as it says it
 _KEYS = ("state", "waiting_for", "next", "next_command", "recovery", "abandon", "drift", "drift_check_error", "scan_command", "scan_incomplete", "scope_warning", "next_command_add", "carry_reason", "close_now", "repair_note", "repair_warnings", "ready", "differences_text", "step_line")
 _RUN_WARNINGS = ("STAND_SKILLSRC_DRIFT:", "RUN_OF_OTHER_VERSION:", "RECEIPTS_UNREADABLE:")  # warnings of ``status`` that no answer of a step carries
 NO_MODEL_NOTE = ("без --model-id в отчёте у этого шага не будет модели; не повторяй prepare ради --model-id: запрос от повторного prepare не меняется; "
                  "у следующих prepare называй --model-id <ID модели твоей сессии>")
-MODEL_ID_ADVICE = "добавь --model-id с ID модели твоей сессии к prepare из next_command, в submit его не давай: без него у шага не будет модели в отчёте"
-REVIEWER_ID_ADVICE = "добавь --model-id с ID модели той сессии, что делает ревью, к prepare из next_command, в submit его не давай: без него у шага не будет модели в отчёте"
-_MODEL_STATES = tuple(stages.state_of(role) for role in stages.ROLES)  # the steps a model answers (what the table of the stages names); the plan and the scope pause take no model
 SESSION_ADVICE = ("Эта сессия агента уже прочитала {size} КБ. Чтобы модель не теряла внимание, выполните /clear или откройте новую сессию "
                   "и напишите: {phrase} Свои особые просьбы к этому прогону допишите туда же: новая сессия их не видела.")
 
@@ -41,14 +39,6 @@ _CODE_LABEL = re.compile(r"tc-generator-(B[1-9][0-9]*|rework-[1-9][0-9]*)|tc-to-
 def code_label(label: str) -> bool:
     """Whether *label* is one the code gave a step itself — never a label of the host that only begins like it (``tc-generator-main``)."""
     return _CODE_LABEL.fullmatch(label) is not None
-
-
-def model_id_advice(found: Mapping[str, Any]) -> str | None:
-    """The advice to add ``--model-id`` where ``next_command`` is a ``prepare`` of a step a model answers (not the plan, not a step of the code, not a step taken from an earlier run); the code never writes the id itself."""
-    step = found.get("next") or {}
-    if step.get("verb") != "prepare" or found.get("waiting_for") == "model" or "answer_slot" not in found or not found.get("next_command") or " --reuse-from " in found["next_command"] or step.get("stage") in ("plan", "scope") or found.get("state") not in _MODEL_STATES:
-        return None
-    return REVIEWER_ID_ADVICE if found["state"] in ("review", "automation_review") else MODEL_ID_ADVICE
 
 
 def compares_project(run_root: Path) -> bool:

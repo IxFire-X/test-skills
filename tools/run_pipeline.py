@@ -14,12 +14,13 @@ import re
 from typing import Any, Mapping, Sequence
 
 from tools import call_trace, change_check, check_run, complement, execution_gate, open_runs
-from tools.fixes import COMPLEMENT_ASK, REPORT_ASK, SECTIONS_ASK, envelope_human, family_of, fix_for, named_human
+from tools.fixes import COMPLEMENT_ASK, REPORT_ASK, SECTIONS_ASK, envelope_human, family_of, fix_for, named_human, SECOND_PASS as _SECOND_PASS
 from tools.digests import digest_bytes
 from tools.json_cli import JsonArgumentParser, emit_json
 from tools.refusal_log import one_closure
 from tools.named_docs import scan_skill_pack_root as _scan_skill_pack_root
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT, profile_named
+from tools.open_runs import moved_project_note as _moved_project_note, read_run_coordinate as _read_run_coordinate
 from tools.run_journal import check_kind, derive_state, is_checked
 from tools.run_receipts import read_attempt_receipt
 from tools.run_facts import (
@@ -40,22 +41,21 @@ from tools.project_inventory import (
     taken_digest,
 )
 from tools.run_status import durable_status as _durable_status, next_command, init_skillsrc_run as _init_skillsrc_run, run_in_progress as _run_in_progress, scan_payload as _scan_payload
+from tools.command_text import HostStop, printed
+from tools.run_store import scan_command as _scan_command
 from tools.run_scan import (  # what scan computes (C2); the command scan below prints it
     RUNTIME_GONE,
     baseline_check as _baseline_check,
     check_cases,  # noqa: F401  # the tests of the CSV take it from here
     docs_entries as _docs_entries,  # noqa: F401  # the tests of the documents take it from here
-    HostStop,
     refuse_long_root as _refuse_long_root,
     inventory_invalid_detail as _inventory_invalid_detail,
     module_warnings as _module_warnings,
     open_run_of as _open_run_of,
     outside_task_files as _outside_task_files,
-    printed,
     publish_context as _publish_context,
     read_skillsrc_binding as _read_skillsrc_binding,
     resolve_scan_module as _resolve_scan_module,
-    scan_command as _scan_command,
     scan_context_plan as _scan_context_plan,
     scan_cut as _scan_cut,
     scan_execution_baseline as _scan_execution_baseline,
@@ -166,21 +166,6 @@ def _drift_report(project: Path, manifest: Mapping[str, Any], changed: Sequence[
     return {"changed": list(changed), "fix": fix, **({"command": command} if command else {}), **({"rules_changed": True} if updated else {})}
 
 
-_SECOND_PASS = {
-    "REWORK": "ревью вернуло кейсы на доработку: следующий заход — новый scan того же запроса",
-    "AUTOMATION_REJECTED": "автоматизация отклонена ревью: следующий заход — новый scan того же запроса",
-    "AUTOMATION_BLOCKED": "автоматизация заблокирована: следующий заход — новый scan того же запроса",
-    "NOTHING_TO_AUTOMATE": "автоматизировать нечего: все шаги ручные или у кейса блокер; следующий заход — после правки документов новый scan того же запроса",
-    "AUTOMATION_NOT_MATERIALIZABLE": "принятую автоматизацию нельзя записать в проект: следующий заход — новый scan того же запроса",
-    # finish --abandon
-    "STAGE_RETRY_EXHAUSTED": "стадия автоматизации исчерпала единственный повтор: следующий заход — новый scan того же запроса",
-    "ASSEMBLY_INVALID": "сборка или публикация ревизии автоматизации не прошла: следующий заход — новый scan того же запроса",
-    "REVIEW_UNUSABLE": "ревью кейсов не может закончиться вердиктом: следующий заход — новый scan того же запроса",
-}
-
-SECOND_PASS = _SECOND_PASS  # the public name: the first line of the report names the reason from it
-
-
 def _automation_split(root: Path, attempt_id: str) -> dict[str, Any]:
     """«автоматизировано N из M, вручную K» of a partial automation, for the human — not the whole set."""
     from tools.finalize_attempt import automation_split
@@ -202,7 +187,7 @@ def report_next(project: Path, root: Path) -> dict[str, str]:
 
 
 def _next_run(project: Path, manifest: Mapping[str, Any], reason_code: Any, windowed: bool = False) -> dict[str, Any]:
-    """After a closed negative outcome, the scan command of the same request — printed, never run here.  *windowed*: the run was closed by the window stop (``stage_steps.window_closed``):
+    """After a closed negative outcome, the scan command of the same request — printed, never run here.  *windowed*: the run was closed by the window stop (``step_size.window_closed``):
     the same request stops at the same place, so the words are those of the new request (fewer requirements), and no command."""
     if windowed:
         from tools.fixes import WINDOW_CLOSED_WHY  # the table of words is read only for this closing
@@ -218,7 +203,7 @@ def _next_run(project: Path, manifest: Mapping[str, Any], reason_code: Any, wind
 
 def _window_closed(root: Path, state: Mapping[str, Any], attempt_id: str, reason_code: Any) -> bool:
     """Whether the run was closed by the window stop: the question ``prepare`` asks, for the review the closing leaves (a reason that no window stop leaves is not asked)."""
-    from tools.stage_steps import WINDOW_CLOSES, window_closed  # the steps are read only for the two closings a window stop leaves
+    from tools.step_size import WINDOW_CLOSES, window_closed  # the steps are read only for the two closings a window stop leaves
 
     try:
         return str(reason_code) in WINDOW_CLOSES and window_closed(root, state, attempt_id, reason_code)
@@ -528,60 +513,11 @@ def _resume_scan(project: Path, args: Any, run_root: Path, abandoned: Sequence[s
     return 0
 
 
-def _moved_project_note(project: Path, root: Path) -> dict[str, Any] | None:
-    """``None`` when the run was made at ``project``; else what to tell about the moved project (code, paths, fix)."""
-    from tools.pilot_state import run_project_move
-
-    move = run_project_move(project, root)
-    if move is None:
-        return None
-    where = f"прогон создан в {move['recorded']}, сейчас проект в {move['current']}"
-    if move["same_structure"]:
-        fix = (f"проект перенесён: {where}. status и report работают и здесь (сверка файлов с baseline открытой попытки здесь не делается); "
-               "finish, materialize и ingest — только там, где создан прогон, а здесь — новый scan")
-    else:
-        shown = ", ".join(move["missing"][:5]) + (" и др." if len(move["missing"]) > 5 else "")
-        fix = (f"проект перенесён: {where}, но состав файлов другой (нет: {shown or 'опись прогона не читается'}). "
-               "Откройте папку, где создан прогон, или начните новый scan здесь")
-    return {"code": "PROJECT_MOVED", "recorded": move["recorded"], "current": move["current"],
-            "same_structure": move["same_structure"], "fix": fix}
-
-
 def _with_moved_note(payload: dict[str, Any], project: Path, root: Path) -> dict[str, Any]:
     note = _moved_project_note(project, root)
     if note is None:
         return payload
     return {**payload, "warnings": [*payload.get("warnings", []), f"PROJECT_MOVED: {note['fix']}"], "project_moved": note}
-
-
-def _read_run_coordinate(project: Path, run_id: str, *, allow_moved: bool = False) -> tuple[Path, Mapping[str, Any], Mapping[str, Any]]:
-    from tools.pilot_state import derive_state, read_run
-
-    project = Path(project).resolve()
-    if not isinstance(run_id, str) or re.fullmatch(r"[0-9a-f]{32}", run_id) is None:
-        raise HostStop("EXECUTION_COORDINATES", "run must be one exact durable run ID")
-    expected_parent = (project / ".pilot-runs").resolve()
-    root = expected_parent / run_id
-    try:
-        run = read_run(root)
-        state = derive_state(root)
-    except JournalRefusal:  # a busy run or a damaged journal says so; it is no wrong coordinate
-        raise
-    except (OSError, ValueError, KeyError) as error:
-        note = _moved_project_note(project, root)  # the run is there, but the project is not where it was made
-        raise HostStop("EXECUTION_COORDINATES", "pilot run root is unreadable or outside this project",
-                       note["fix"] if note else None) from error
-    manifest = run.get("manifest")
-    if (
-        root.parent != expected_parent
-        or not isinstance(manifest, Mapping)
-        or (manifest.get("project") != str(project) and not allow_moved)
-        or run_id != manifest.get("run_id")
-        or root.name != run_id
-        or not isinstance(state, Mapping)
-    ):
-        raise HostStop("EXECUTION_COORDINATES", "run ID and project must agree")
-    return root, run, state
 
 
 # ingest closes a run whose claim of the start was made and whose receipt was not published; finish does not
@@ -1247,7 +1183,6 @@ def main(argv: list[str] | None = None) -> int:
 # Public names for the execution files: the same objects under names without an underscore; a rename of the private name is then
 # a rename here, in one place.
 print_payload = _print
-read_run_coordinate = _read_run_coordinate
 drift_report = _drift_report
 automation_split_fields = _automation_split
 defect_summary = _defect_summary

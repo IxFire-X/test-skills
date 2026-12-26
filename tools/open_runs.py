@@ -5,6 +5,7 @@ command: the scan of the request of the last run is offered under ``after_yes``,
 from __future__ import annotations
 
 from datetime import datetime
+import re
 import statistics
 from pathlib import Path
 from typing import Any, Mapping, NamedTuple, Sequence
@@ -13,6 +14,7 @@ from tools.case_projections import visible
 from tools.case_selection import shown
 from tools.cases_import import hide_text
 from tools.clock import parse_z
+from tools.command_text import HostStop
 from tools.doc_sections import is_answers_file
 from tools import run_lock
 from tools.execution_gate import LOCAL_PILOT
@@ -39,8 +41,6 @@ class Run(NamedTuple):
 
 def found(project: Path) -> tuple[list[Run], list[str]]:
     """``(the runs that read, newest first; the ids of those that do not)``."""
-    from tools.run_scan import left_mark  # up the layers: the mark of a run left before the review
-
     runs: list[Run] = []
     unreadable: list[str] = []
     for root in run_roots(project):
@@ -207,3 +207,68 @@ def with_unreadable(answer: Mapping[str, Any], unreadable: Sequence[str]) -> dic
     if not unreadable:
         return dict(answer)
     return {**answer, "warnings": [*(answer.get("warnings") or []), CONTINUE_UNREADABLE.format(ids=", ".join(unreadable[:RUNS_SHOWN]))]}
+
+
+def _left_mark(root: Path) -> str | None:
+    """Why the scan skips this run — only when the mark names the run's last attempt (read confined)."""
+    from tools.pilot_state import left_attempt
+
+    try:
+        return "оставлен до ревью кейсов (finish --abandon LEFT_BEFORE_REVIEW)" if left_attempt(root) else None
+    except (OSError, ValueError):
+        return None
+
+
+def _moved_project_note(project: Path, root: Path) -> dict[str, Any] | None:
+    """``None`` when the run was made at ``project``; else what to tell about the moved project (code, paths, fix)."""
+    from tools.pilot_state import run_project_move
+
+    move = run_project_move(project, root)
+    if move is None:
+        return None
+    where = f"прогон создан в {move['recorded']}, сейчас проект в {move['current']}"
+    if move["same_structure"]:
+        fix = (f"проект перенесён: {where}. status и report работают и здесь (сверка файлов с baseline открытой попытки здесь не делается); "
+               "finish, materialize и ingest — только там, где создан прогон, а здесь — новый scan")
+    else:
+        shown = ", ".join(move["missing"][:5]) + (" и др." if len(move["missing"]) > 5 else "")
+        fix = (f"проект перенесён: {where}, но состав файлов другой (нет: {shown or 'опись прогона не читается'}). "
+               "Откройте папку, где создан прогон, или начните новый scan здесь")
+    return {"code": "PROJECT_MOVED", "recorded": move["recorded"], "current": move["current"],
+            "same_structure": move["same_structure"], "fix": fix}
+
+
+def _read_run_coordinate(project: Path, run_id: str, *, allow_moved: bool = False) -> tuple[Path, Mapping[str, Any], Mapping[str, Any]]:
+    from tools.pilot_state import derive_state, read_run
+
+    project = Path(project).resolve()
+    if not isinstance(run_id, str) or re.fullmatch(r"[0-9a-f]{32}", run_id) is None:
+        raise HostStop("EXECUTION_COORDINATES", "run must be one exact durable run ID")
+    expected_parent = (project / ".pilot-runs").resolve()
+    root = expected_parent / run_id
+    try:
+        run = read_run(root)
+        state = derive_state(root)
+    except JournalRefusal:  # a busy run or a damaged journal says so; it is no wrong coordinate
+        raise
+    except (OSError, ValueError, KeyError) as error:
+        note = _moved_project_note(project, root)  # the run is there, but the project is not where it was made
+        raise HostStop("EXECUTION_COORDINATES", "pilot run root is unreadable or outside this project",
+                       note["fix"] if note else None) from error
+    manifest = run.get("manifest")
+    if (
+        root.parent != expected_parent
+        or not isinstance(manifest, Mapping)
+        or (manifest.get("project") != str(project) and not allow_moved)
+        or run_id != manifest.get("run_id")
+        or root.name != run_id
+        or not isinstance(state, Mapping)
+    ):
+        raise HostStop("EXECUTION_COORDINATES", "run ID and project must agree")
+    return root, run, state
+
+
+# Public names: the same objects under names without an underscore.
+left_mark = _left_mark
+moved_project_note = _moved_project_note
+read_run_coordinate = _read_run_coordinate

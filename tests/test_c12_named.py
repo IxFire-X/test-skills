@@ -10,9 +10,9 @@ from types import SimpleNamespace
 import pytest
 
 from tests.helpers_run import api_with_capsys, submit_plan
-from tools import requirements_file, run_pipeline, run_report, scope_pause
+from tools import requirement_lines, run_pipeline, run_report, scope_pause
 from tools.doc_sections import view_name
-from tools.requirements_file import FILE_NAME
+from tools.scope_pause import FILE_NAME
 from tools.run_journal import derive_state
 
 DOC = "docs/requirements.md"
@@ -168,9 +168,9 @@ def test_the_report_says_it_in_its_first_lines(tmp_path: Path, monkeypatch: pyte
 
 def test_the_name_of_a_section_that_looks_like_a_secret_is_not_shown() -> None:
     row = {"path": DOC, "heading": "password: Sup3rS3cretValue9", "section": True}
-    assert requirements_file.named_line(row) == "Из названного раздела файла docs/requirements.md не взято ни одного требования."
-    assert requirements_file.named_line({**row, "heading": "Пустой"}) == EMPTY_LINE
-    assert requirements_file.named_line({"path": "docs/other.md", "heading": None, "section": False}) == "Из файла docs/other.md не взято ни одного требования."
+    assert requirement_lines.named_line(row) == "Из названного раздела файла docs/requirements.md не взято ни одного требования."
+    assert requirement_lines.named_line({**row, "heading": "Пустой"}) == EMPTY_LINE
+    assert requirement_lines.named_line({"path": "docs/other.md", "heading": None, "section": False}) == "Из файла docs/other.md не взято ни одного требования."
 
 
 # ---- the round and the answer -------------------------------------------------------------------------------------------------------------------------
