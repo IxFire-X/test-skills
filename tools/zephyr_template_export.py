@@ -411,6 +411,7 @@ def _second_import(root: Path, attempt_id: str, bundle_csv: Path, document: Mapp
     where the run has no such file; ``{"changed": name}`` where it is not the one the package wrote (no file by the template is made of it); else the file to write and the number of its cases."""
     from tools import carry  # the carry is above this module: up the layers only inside a function
     from tools.canonical_document import document_sha256  # the one digest of a set of cases: the receipt names it; loaded where the second file is judged
+    from tools.orchestrate_test_case_revision import run_mode_b  # the mode of the run, by its journal: the same
 
     if not receipt or receipt.get("document_sha256") != document_sha256(document):
         return None
@@ -425,7 +426,7 @@ def _second_import(root: Path, attempt_id: str, bundle_csv: Path, document: Mapp
     if "new_only_sha256" in receipt:
         same = not carry.new_only_changed(receipt, data)
     else:
-        same = data == carry.new_only_csv(document, ids, receipt["csv_profile"], None if not naming else (naming["template"], naming["system"]), receipt.get("setup_shown", False), mode_b=receipt.get("mode_b") is True)
+        same = data == carry.new_only_csv(document, ids, receipt["csv_profile"], None if not naming else (naming["template"], naming["system"]), receipt.get("setup_shown", False), mode_b=run_mode_b(root, attempt_id))
     if not same:
         return {"changed": name}
     new_cases = {**document, "test_cases": [case for case in document["test_cases"] if case["case_id"] in set(ids)]}

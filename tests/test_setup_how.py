@@ -276,7 +276,8 @@ def test_the_second_file_of_mode_b_says_nothing_new() -> None:
 def test_the_file_a_receipt_names_is_rebuilt_by_its_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode_b: bool) -> None:
     monkeypatch.setattr(orchestrate, "restored_tail", lambda run_root, attempt_id: b"")  # no run here: nothing of a person to restore
     document = with_setup()  # a set the check accepts; its setup is a project action of the example
-    receipt = {"csv_profile": PROFILE, "setup_shown": True, **({"mode_b": True} if mode_b else {})}
+    monkeypatch.setattr(orchestrate, "_mode_b", lambda _root, _attempt: mode_b)  # the journal says it: an accepted set keeps no word of the mode
+    receipt = {"csv_profile": PROFILE, "setup_shown": True}
     built = build_bundle(document, PROFILE, mode_b=mode_b, setup_shown=True).csv_bytes
     assert ("Как подготовить" in built.decode("utf-8-sig")) is not mode_b
     assert orchestrate.published_csv_of(tmp_path, "attempt-1", document, receipt) == built
@@ -285,6 +286,7 @@ def test_the_file_a_receipt_names_is_rebuilt_by_its_mode(tmp_path: Path, monkeyp
 @pytest.mark.parametrize("shown", [False, True, 2, 3, 4, 5])
 def test_the_file_with_a_run_label_in_an_address_is_rebuilt_by_the_rule_of_its_receipt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shown: Any) -> None:  # № 170, r15
     monkeypatch.setattr(orchestrate, "restored_tail", lambda run_root, attempt_id: b"")
+    monkeypatch.setattr(orchestrate, "_mode_b", lambda _root, _attempt: False)
     document = with_setup()
     sent = next(given for case in document["test_cases"] for step in case["steps"] if "params" in (given := {item["target"]["name"]: item["source"] for item in step["inputs"]}))
     sent["method"]["value"], sent["params"]["value"] = "GET", {"lastName": "Pilot<метка прогона>"}  # the values of a GET are in its address

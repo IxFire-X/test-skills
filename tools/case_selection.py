@@ -65,7 +65,8 @@ class Published(NamedTuple):
 
     @property
     def mode_b(self) -> bool:
-        return self.receipt.get("mode_b") is True
+        """Of a run with autotests, by the journal: the receipt of an accepted set does not say it."""
+        return any(str(row["attempt_id"]) == self.attempt_id and row.get("policy_profile", PROFILE_CASES_ONLY) != PROFILE_CASES_ONLY for row in self.state["attempts"])
 
 
 def _read(project: Path, root: Path, path: Path) -> bytes | None:
