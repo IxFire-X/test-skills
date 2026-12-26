@@ -161,6 +161,10 @@ _NO_ANSWER = re.compile(rf"(?:[^\W\d]{{1,30}}[\s—–:-]{{1,5}}){{0,3}}{_NOT_KN
 _SKIPPED = "пропуск"  # the word the pause itself gives to «не знаю» (``pause_text.HOW``): alone it is no answer
 _AS_IN_CODE = re.compile(r"как в коде\b", re.IGNORECASE)  # the answer the pause itself says it does not take (``pause_text.NOT_AS_IN_CODE``)
 _QUOTED_UNKNOWN = re.compile(r"[«\"“„]\s{0,3}неизвестно\b", re.IGNORECASE)  # a value the product shows, no word of the person about the answer
+_UNKNOWN_ALONE = re.compile(r"[\s—–:-]*(?:точно|пока|ещё|еще)?[\s)]*\Z", re.IGNORECASE)  # nothing is said after it
+_WHERE_UNKNOWN = re.compile(r"неизвестно\s{0,5}[—–:-]", re.IGNORECASE)  # «неизвестно — показываем прочерк»: what to do, not the word of a person who does not know
+_OTHER_NUMBER = re.compile(r"[^\W\d_]{1,8}-?\d[\w.-]{0,8}\s{0,3}[:—–]")  # «R02: 45 дней»: the number of a requirement the marking has not
+_QUOTED = re.compile(r"«[^«»]*»|“[^“”]*”|\"[^\"]*\"")
 _JUST_UNKNOWN = re.compile(r"(?:(?:я|мы|пока|ещё|еще|точно)[\s—–:-]{1,5}){0,3}\Z", re.IGNORECASE)  # the words before a «не знаю» that is said of the answer itself: «пока не знаю, спрошу у Ивана»
 _YET = re.compile(r"[^,]{0,80},\s{0,5}(?:но|а|то|тогда|поэтому)\b", re.IGNORECASE)  # the words after it that go on to an answer: «неизвестно почему, но пишем …»
 _IN_DOUBT = re.compile(rf"\b{_NOT_KNOWN}\s{{0,5}}$", re.IGNORECASE)  # «30 дней, но точно не знаю»: the person says which
@@ -173,6 +177,7 @@ AS_CODE = "«как в коде» не принимаем: код мог быт�
 BARE_NUMBER = "не видно, номер это требования или пункта вопросов; начните строку с «Ответ к …»"
 MARKED = "в ответе осталось «{}», напишите одно значение или скажите, что это слова продукта"
 BESIDE = "ответ на {} стоит в одной строке с другим, дайте ему свою строку"
+OTHER_DOCUMENT = "это ответ к документу {}, а требований из него в этом прогоне нет"
 NO_WORDS, WHOSE, DOUBT = "самого ответа в нём нет (повтор слов требования не считается, подтверждение начните с «да»)", "не видно, на какое требование он отвечает", "в нём есть «не знаю», и не видно, ответ это или нет"
 
 
@@ -206,11 +211,18 @@ def _head(line: str) -> re.Match[str] | None:
     return found if found is not None and (found[1] or found[2]) else None
 
 
+def _same_path(path: str, known: Collection[str]) -> str:
+    """*path* of a head as the run names its documents (*known*): with slashes, and a short one by the one document that ends with it."""
+    plain = path.replace("\\", "/").removeprefix("./")
+    ends = [name for name in known if name.endswith("/" + plain)] if plain and plain not in known else []
+    return ends[0] if len(ends) == 1 else plain
+
+
 def _whose(head: re.Match[str] | None, label: str, marks: Collection[_Mark]) -> tuple[str, str] | None:
     """The one place of the documents an answer is to, whoever cites it: by the number, else by the first words, else by the line, in the file the head names; where several fit — a numbering that
     begins anew in every section, two requirements that begin alike — the line of the head tells which.  None where that is not one place: a guess would give the answer to another requirement."""
-    path, line, words = (head[2], head[3], head[4] or "") if head is not None else ("", "", "")
-    found = [mark for mark in marks if mark.path == path] or list(marks)
+    path, line, words = (_same_path(head[2] or "", {mark.path for mark in marks}), head[3], head[4] or "") if head is not None else ("", "", "")
+    found = [mark for mark in marks if not path or mark.path == path]
     if label:
         found = [mark for mark in found if mark.label == label]
     if words and (not label or len({(mark.path, mark.line) for mark in found}) > 1):
@@ -221,9 +233,14 @@ def _whose(head: re.Match[str] | None, label: str, marks: Collection[_Mark]) -> 
     return next(iter(places)) if len(places) == 1 and (label or head is not None) else None
 
 
+def _asks_not(text: str) -> str:
+    """*text* with the question marks inside quotes put aside, sign for sign: «Удалить заказ?» is a text the product shows, not the question written again."""
+    return _QUOTED.sub(lambda quoted: quoted[0].replace("?", "‽"), text)
+
+
 def _spoken(text: str) -> str:
     """The words of an answer alone: without the signs of a table or an emphasis and without the questions written again before them; empty where nothing else is said."""
-    said = text.translate(_MARKUP)[:300].strip(" \t—–-:_()[]#+>")
+    said = _asks_not(text[:400]).translate(_MARKUP)[:300].strip(" \t—–-:_()[]#+>")
     while asked := _ASKED.match(said):
         said = said[asked.end():].strip(" \t—–-:_()[]")
     return said if re.search(r"[^\W_]", said) else ""
@@ -283,11 +300,13 @@ def _reading(lines: Sequence[str], at: int, marks: Collection[_Mark]) -> _Read:
     if silent(said):
         said = ""
         for under, text in enumerate(lines[at:at + _NEXT], at + 1):
-            if text.startswith(("#", "Ответ")) or _head(text) or label_of(text) in known:  # the next answer, no words of this one
+            if text.startswith(("#", "Ответ")) or _head(text) or label_of(text) in known or _OTHER_NUMBER.match(text.lstrip(LABEL_SKIPS)):  # the next answer, no words of this one
                 break
             if not silent(text):
                 said, stands = text, under
                 break
+    if head is not None and head[2] and _same_path(head[2], paths := {mark.path for mark in marks}) not in paths:
+        return _Read(OTHER_DOCUMENT.format(head[2]), said, None, stands)
     whose = _whose(head, label, marks)
     if not said:
         return _Read(NO_WORDS, "", whose, at)
@@ -302,8 +321,9 @@ def _how(said: str, whose: tuple[str, str] | None) -> str:
         return NOT_GIVEN
     if not _QUOTED_UNKNOWN.search(said):
         if unknown := _NO_ANSWER.match(sentence):
-            before, after = sentence[:re.search(rf"{_NOT_KNOWN}\Z", unknown[0], re.IGNORECASE).start()], sentence[unknown.end():]
-            if not re.search(r"\d", after) and ("," not in after or _JUST_UNKNOWN.match(before) and not _YET.match(after)):
+            start = re.search(rf"{_NOT_KNOWN}\Z", unknown[0], re.IGNORECASE).start()
+            before, after = sentence[:start], sentence[unknown.end():]
+            if _UNKNOWN_ALONE.match(after) or not re.search(r"\d", after) and _JUST_UNKNOWN.match(before) and not _YET.match(after) and not _WHERE_UNKNOWN.match(sentence, start):
                 return NOT_GIVEN
         if unknown or _IN_DOUBT.search(sentence):  # «не знаю точно, наверное 30 дней», «если срок не знаем, храним вечно»: something is said beside it
             return DOUBT
@@ -335,6 +355,8 @@ def _apart(said: str, others: Collection[str]) -> tuple[str, tuple[str, ...]]:
 
 def _goes_on(line: str, whose: tuple[str, str] | None, marks: Collection[_Mark]) -> bool:
     """Whether *line*, right under the words of an answer to *whose*, is more of them: it names no other requirement by its number or its first two words."""
+    if _OTHER_NUMBER.match(line.lstrip(LABEL_SKIPS)):
+        return False
     others = [mark for mark in marks if (mark.path, mark.line) != whose]
     begins = plain_words(line).casefold().split()[:2]
     named = {word.strip(LABEL_STOPS + ",") for word in line[:20_000].split()}
@@ -463,7 +485,7 @@ def _askers(place: tuple[str, str], members: Sequence[Mapping[str, Any]], warnin
 def _answer_alone(said: str) -> str:
     """The words of an answer without the questions written again before them, where something is left: the part shown is short, and the answer stands at its end."""
     left = said[:20_000]
-    while (asked := _ASKED.match(left)) and _spoken(left[asked.end():]):
+    while (asked := _ASKED.match(_asks_not(left))) and _spoken(left[asked.end():]):
         left = left[asked.end():]
     return left
 

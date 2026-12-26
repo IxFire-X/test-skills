@@ -245,3 +245,41 @@ def test_the_head_of_a_table_of_answers_is_not_told_as_a_line_not_understood() -
     said = _said(table, (1, 3))
     assert "Засчитано: FR-1" in said and "Не засчитано" not in said
     assert "строка 1 «| Прочее | да |»" in _said(table.replace("| № | Вопрос | Ответ |\n|---|:---:|---|", "| Прочее | да |"), (1, 2))
+
+
+@pytest.mark.parametrize("line", ["Ответ к FR-1 (docs/other.md, строка 7): 30 дней", "Ответ (docs/other.md, строка 1): 30 дней"])
+def test_an_answer_about_a_document_that_is_not_in_the_run_is_taken_for_none(line: str) -> None:
+    said = _said(line + "\n", (1, 1))
+    assert "Засчитано: " not in said and scope_pause.OTHER_DOCUMENT.format("docs/other.md") in said, said
+    assert "SREQ-1" in scope_pause.unset_marks(_rows((1, 1)), {"docs/a.md": LINES, ANSWERS: line})
+
+
+@pytest.mark.parametrize("path", ["a.md", "./docs/a.md", "docs\\a.md"])
+def test_a_document_of_the_run_is_known_by_its_short_name_too(path: str) -> None:
+    assert "Засчитано: FR-1 — «30 дней»." in _said(f"Ответ к FR-1 ({path}, строка 1): 30 дней\n", (1, 1))
+
+
+@pytest.mark.parametrize("answer", ["Если время создания неизвестно — вернуть пустую строку", "Если срок неизвестен: 30, неизвестно — вернуть 404", "неизвестно — показываем прочерк"])
+def test_what_to_do_where_a_value_is_unknown_is_never_taken_for_no_answer(answer: str) -> None:
+    assert "Без ответа" not in _said(f"{HEAD}{answer}\n", (1, 1))
+
+
+@pytest.mark.parametrize("answer", ["срок — пока не знаю", "не знаю — спрошу у Ивана", "срок пока не знаем точно"])
+def test_a_person_who_does_not_know_gives_no_answer(answer: str) -> None:
+    assert "Без ответа: FR-1." in _said(f"{HEAD}{answer}\n", (1, 1))
+
+
+@pytest.mark.parametrize("answers", ["FR-1:\nFR-9: 45 дней\n", "FR-1: 30 дней\nFR-9: 45 дней\n"], ids=["under an empty one", "under an answer"])
+def test_the_line_of_a_number_the_marking_has_not_is_of_nobody(answers: str) -> None:
+    said = _said(answers, (1, 1))
+    assert "45" not in said.split("Не засчитано")[0] and f"строка 2 «FR-9: 45 дней» — {scope_pause.WHOSE}." in said, said
+
+
+@pytest.mark.parametrize("answer", ["Текст ответа — «Удалить заказ?».", "«Удалить заказ?»", "\"Вы уверены?\""])
+def test_a_text_that_asks_is_an_answer(answer: str) -> None:
+    said = _said(f"{HEAD}{answer}\n", (1, 1))
+    assert "Засчитано: FR-1 — «" in said and "?" in said.split("Засчитано")[1].split("\n")[0], said
+
+
+def test_the_question_written_again_alone_is_still_no_answer() -> None:
+    assert scope_pause.NO_WORDS in _said(f"{HEAD}какой срок хранения?\n", (1, 1))

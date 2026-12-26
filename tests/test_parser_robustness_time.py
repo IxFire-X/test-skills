@@ -1074,7 +1074,7 @@ def run():
 """, 1.0)
 
 
-def test_the_head_of_an_answer_over_long_runs_of_brackets() -> None:  # covers: _ANSWER, _BEFORE_HEAD, _head, _JUST_UNKNOWN, _YET, _NO_ANSWER, _IN_DOUBT, _NOT_KNOWN, _ASKED, _spoken, _PART_ENDS, _parts, _again, _reading, _answers_read, pause_text.EMPHASIS
+def test_the_head_of_an_answer_over_long_runs_of_brackets() -> None:  # covers: _ANSWER, _BEFORE_HEAD, _head, _JUST_UNKNOWN, _YET, _UNKNOWN_ALONE, _WHERE_UNKNOWN, _OTHER_NUMBER, _QUOTED, _NO_ANSWER, _IN_DOUBT, _NOT_KNOWN, _ASKED, _spoken, _PART_ENDS, _parts, _again, _reading, _answers_read, pause_text.EMPHASIS
     _time(r"""
 from tools.pause_text import EMPHASIS
 from tools.scope_pause import _ANSWER, _ASKED, _head, _IN_DOUBT, _NO_ANSWER, doc_lines
@@ -1090,10 +1090,10 @@ def run():
 """, 2.0)
 
 
-def test_the_outcome_of_a_line_of_answers_over_long_runs() -> None:  # covers: _AS_IN_CODE, _QUOTED_UNKNOWN, _JUST_UNKNOWN, _YET, _how, _apart, _answer_lines, _marks_of, _answer_alone, answers_text, _answers_read, _reading
+def test_the_outcome_of_a_line_of_answers_over_long_runs() -> None:  # covers: _AS_IN_CODE, _QUOTED_UNKNOWN, _JUST_UNKNOWN, _YET, _UNKNOWN_ALONE, _WHERE_UNKNOWN, _OTHER_NUMBER, _QUOTED, _how, _apart, _answer_lines, _marks_of, _answer_alone, answers_text, _answers_read, _reading
     _time(r"""
 from tools.scope_pause import _AS_IN_CODE, _QUOTED_UNKNOWN, answers_text
-lines = ["FR-1: " + "FR-2: " * 10_000, "FR-1: " + "FR-2 — " * 10_000, "FR-1: " + "«" * 50_000, "FR-1: " + "« " * 25_000 + "неизвестно", "FR-1: " + "а? " * 25_000 + "30", "_" * 50_000 + "а", "FR-1: 30\n" + "и ещё\n" * 4_000]
+lines = ["FR-1: " + "FR-2: " * 10_000, "FR-1: неизвестно" + " — " * 20_000, "FR-1: " + "\"" * 50_001, "FR-1:\n" + "a1" * 50_000, "FR-1: " + "FR-2 — " * 10_000, "FR-1: " + "«" * 50_000, "FR-1: " + "« " * 25_000 + "неизвестно", "FR-1: " + "а? " * 25_000 + "30", "_" * 50_000 + "а", "FR-1: 30\n" + "и ещё\n" * 4_000]
 rows = [{"source_requirement_id": f"S{n}", "provenance": [f"docs/a.md:{n}", "docs/otvety.md:1"]} for n in (1, 2)]
 def run():
     for line in lines:
