@@ -80,11 +80,11 @@ def _heading_regex(id_re: re.Pattern[str] | None) -> re.Pattern[str]:
     return re.compile(r"^(?:#{1,6}\s+[^\n]+|(?:[-*]\s+)?(?:" + _BUILTIN_ID + r"|(?-i:" + id_re.pattern + r"))[^\n]*)", re.M | re.I)
 
 
-def refuse_id_pattern(project: Path) -> None:
-    """``requirements.id_pattern`` is tried before a run is made, as the split of the documents and the groups of the plan will use it: ``.skillsrc`` cannot be put right in the middle of a run."""
+def refuse_id_pattern(settings: Mapping[str, Any]) -> None:
+    """``requirements.id_pattern`` of the *settings* just read from ``.skillsrc`` is tried before a run is made, as the split of the documents and the groups of the plan will use it: ``.skillsrc`` cannot be put right in the middle of a run."""
     from tools.skillsrc_manifest import SkillsrcError  # the refusal of the file, as its other keys are refused
 
-    pattern = _project_id_pattern(project)
+    pattern = _id_pattern(settings)
     try:
         _heading_regex(compile_id_pattern(pattern))
         return
@@ -473,6 +473,11 @@ def say(head: str, advice: str | None) -> str:
     return f"{head}{' ' if head.endswith('.') else '; '}{advice or NOT_DIVISIBLE + AS_IS}"
 
 
+def _id_pattern(settings: Mapping[str, Any]) -> str | None:
+    value = (settings.get("requirements") or {}).get("id_pattern")
+    return value if isinstance(value, str) else None
+
+
 def _project_id_pattern(project: Path) -> str | None:
     """``requirements.id_pattern`` of the project's ``.skillsrc``; None when absent or unreadable."""
     manifest = project / ".skillsrc"
@@ -481,10 +486,9 @@ def _project_id_pattern(project: Path) -> str | None:
             return None
         from tools.skillsrc_manifest import load_skillsrc
 
-        value = (load_skillsrc(manifest).get("requirements") or {}).get("id_pattern")
+        return _id_pattern(load_skillsrc(manifest))
     except (OSError, ValueError):
         return None
-    return value if isinstance(value, str) else None
 
 
 def _nfc(value: str) -> str:
@@ -1135,8 +1139,7 @@ def _skillsrc_preflight(project: Path) -> None:
     if (problem := skillsrc_file_problem(path)) is not None:
         raise HostStop("SKILLSRC_UNREADABLE", problem)
     if path.is_file():
-        load_skillsrc(path)
-        refuse_id_pattern(project)
+        refuse_id_pattern(load_skillsrc(path))
 
 
 def _refuse_unreadable_inputs(project: Path, docs: Sequence[Path], sources: Sequence[str]) -> None:

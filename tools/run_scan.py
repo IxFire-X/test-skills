@@ -827,8 +827,7 @@ def preflight_skillsrc(project: Path) -> None:
     if problem is not None:
         raise HostStop("SKILLSRC_UNREADABLE", problem)
     if path.is_file():
-        load_skillsrc(path)
-        refuse_id_pattern(project)
+        refuse_id_pattern(load_skillsrc(path))
 
 
 def scan_preflight(project: Path, docs: list[str] | None, cases: str | None, reference: str | None) -> None:
