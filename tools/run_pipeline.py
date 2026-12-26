@@ -106,6 +106,10 @@ def _print(payload: dict[str, Any]) -> None:
     if payload.get("status") == "error":
         payload = _envelope(payload)
         _journal_refusal(payload)
+    if payload.get("warnings"):  # the words of the marking among them: a person reads them too
+        from tools.cases_import import hide_values  # where an answer has warnings alone
+
+        payload = {**payload, "warnings": hide_values(payload["warnings"])}
     _PRINTED[:] = [payload]
     emit_json(payload, indent=2, sort_keys=False, separators=None)
 

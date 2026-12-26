@@ -1,0 +1,76 @@
+"""One password in every word the model writes in a real run of cases, and no file or line a person reads shows it.  The files of the cases themselves (``published/*.json``, ``.html``, ``.csv``) are the
+artefact: a value in a test is the test's."""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+from pathlib import Path
+
+import pytest
+
+from tests import helpers_review, test_profile_flows as flows
+from tests.helpers_canon import refresh_digest
+from tests.test_asked_without_case import _batch
+from tools import run_pipeline, run_report
+
+WORD = "Qwerty" + "123!x"
+SAID = f"password={WORD}"
+
+
+def _poisoned_marker(value: object) -> object:
+    if isinstance(value, dict) and value.get("stage") == "context-marker":
+        value["warnings"] = [f"REQ-1 {SAID} (docs/requirements.md:3) — нет срока {SAID} — блокирует проверку {SAID} — какой срок {SAID}?", f"Замечание разметки — {SAID}",
+                             f"SREQ-0002: расхождение кода и документа: срок {SAID} — по документу: {SAID}; по коду: {SAID}; почему: {SAID}; места: src/sample.py {SAID}"]
+    return value
+
+
+def _poisoned_case(case: dict) -> None:
+    case["title"] += f" {SAID}"
+    case["objective"] += f" {SAID}"
+    case["preconditions"] = [f"Пользователь создан, {SAID}."]
+    for step in case["steps"]:
+        step["action"] += f" {SAID}"
+
+
+@pytest.fixture(scope="module")
+def seen(cases_only_pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
+    """``{where: text}`` of everything a person reads of the run."""
+    with pytest.MonkeyPatch.context() as patch:
+        put, verdict = flows._put, helpers_review.verdict_file
+        patch.setattr(flows, "_put", lambda path, value: put(path, _poisoned_marker(value)))
+
+        def noted(run: dict, *more: object) -> str:
+            path = verdict(run, *more)
+            answer = json.loads(Path(path).read_bytes())
+            case = answer["_case"] if "_case" in answer else None
+            answer["artifacts"]["validation_report"]["findings"] = [helpers_review.finding("INFO", run["noted"], f"Проверьте {SAID} в шаге.")]
+            Path(path).write_text(json.dumps(answer, ensure_ascii=False), encoding="utf-8")
+            return path
+
+        patch.setattr(helpers_review, "verdict_file", noted)
+        run = flows._front(cases_only_pack, tmp_path_factory.mktemp("said"), "cases-only-v1", requirements=5, gap=True)
+        plan, context = (json.loads(Path(run[key]).read_bytes()) for key in ("plan", "context"))
+        for index, path in enumerate(run["fragments"]):
+            fragment = _batch(plan, context, index, canon=2, cased=[1], asked=[(2,)], question=f"Что вернуть при {SAID}?") if index == 0 else json.loads(Path(path).read_bytes())
+            for case in fragment["test_cases"]:
+                _poisoned_case(case)
+            refresh_digest(fragment)
+            Path(path).write_bytes(json.dumps(fragment, ensure_ascii=False).encode("utf-8"))
+            run.setdefault("noted", [fragment["test_cases"][0]["case_id"]])
+        flows._cases_to_effective(cases_only_pack, run)
+    project, root = run["project"], run["run_root"]
+    found = {}
+    for command in ("status", "finish", "report", "status"):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            run_pipeline.main([command, "--project", str(project), "--run", root.name])
+        found[f"{command} {len(found)}"] = out.getvalue()
+    for path in [*root.glob("*.md"), root / "report.json", *(root / "published").glob("*.priemka.html"), *root.glob("*.html")]:
+        found[path.name] = path.read_text(encoding="utf-8")
+    return found
+
+
+def test_no_password_in_what_a_person_reads(seen: dict[str, str]) -> None:
+    assert {"report.md", "questions-for-analyst.md", "requirements.md"} <= seen.keys() and any(name.endswith(".priemka.html") for name in seen)
+    assert {name: [line.strip()[max(0, line.strip().find(WORD[:6]) - 90):][:140] for line in text.splitlines() if WORD[:6] in line][:4] for name, text in seen.items() if WORD[:6] in text} == {}

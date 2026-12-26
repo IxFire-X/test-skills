@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from tools import case_audit
-from tools.cases_import import hide_document
+from tools.cases_import import hide_document, hide_values
 from tools.names import shown
 
 _TEMPLATE, _LOOK = Path(__file__).resolve().parent / "check_page.html", Path(__file__).resolve().parent / "pult_page.html"
@@ -40,6 +40,6 @@ def document_page(view: Mapping[str, Any], note: str = "") -> bytes:
 
 
 def _render(data: Mapping[str, Any]) -> bytes:
-    block = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+    block = json.dumps(hide_values(data), ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
     look = _LOOK.read_text(encoding="utf-8").split("<style>", 1)[1].split("</style>", 1)[0]
     return _TEMPLATE.read_text(encoding="utf-8").replace("/*STYLE*/", look, 1).replace("/*DATA*/", block, 1).encode("utf-8", errors="replace")

@@ -270,6 +270,15 @@ def hide_document(text: str) -> tuple[str, int]:
     return _replaced(text, merged), len(lines)
 
 
+def hide_values(value: Any) -> Any:
+    """The data of a page or of an answer with ``hide_document`` asked of every text in it, whatever its field: a field added later is under the rule too.  The names of the fields stay."""
+    if isinstance(value, str):
+        return hide_document(value)[0]
+    if isinstance(value, Mapping):
+        return {key: hide_values(item) for key, item in value.items()}
+    return [hide_values(item) for item in value] if isinstance(value, (list, tuple)) else value
+
+
 def hide_text(text: str) -> str:
     """One text — a cell of the CSV outside a script — with the passwords the rules read in it replaced by HIDDEN, a token a signature reads replaced whole (what an error prints
     of a cell it names)."""
