@@ -182,7 +182,7 @@ def analyst_questions(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]
         lines += ["## Проверьте: кейсы после обновления", ""]
         for row in checks:
             label = {"rewritten": "переписан", "obsolete": "устарел", "manual": "сомнение", "restored": "отклонён ревью, в выгрузку вошёл прежним (как в CSV)"}[row["group"]]
-            key, was, now, reason = (_one_line(row[name]) for name in ("key", "was", "now", "reason"))  # one line each, as the notes of the review
+            key, was, now, reason = (shown_words(_one_line(row[name])) for name in ("key", "was", "now", "reason"))  # one line each, as the notes of the review
             lines += [f"- строка {row['row']}" + (f", Key {key}" if key else "") + f" — {label}: «{was}»"
                       + ("; название прежнее, изменились шаги или ожидание" if now == was and now else f" → «{now}»" if now else (" (Key нет: Zephyr создаст дубль)" if row["group"] in ("rewritten", "restored") and not key else ""))
                       + (f"; удалено требование {_one_line(row['removed']['capability'])}/{_one_line(row['removed']['name'])}" if row["removed"] else "")
@@ -191,7 +191,7 @@ def analyst_questions(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]
         lines += [f"- без изменений: {len(kept)}" + (f" — строки {row_ranges(kept)}" if kept else "") + f"; вне документов: {len(outside)}" + (" — см. раздел ниже" if outside else ""), ""]
     if gap_rows:  # a requirement of the documents no imported case checks — new cases are written for it
         lines += ["## Требования без кейса в CSV", "",
-                  *(f"- {row['source_requirement_id']}: {_one_line(row['text'])} — в CSV нет кейса; "
+                  *(f"- {row['source_requirement_id']}: {shown_words(_one_line(row['text']))} — в CSV нет кейса; "
                     + ("генератор пишет под него новый кейс — проверьте его" if _identifier(row["source_requirement_id"]) in written else "исключено из охвата — кейс не пишется")
                     for row in gap_rows), ""]
     if outside:
@@ -210,14 +210,14 @@ def analyst_questions(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]
                       if "mark" in row else [f"- Требование и источник: {row['source']}", f"  - Что неясно: {shown_words(row['unclear'])}", f"  - Вопрос: {shown_words(row['question'])}"])
         lines.append("")
     if generated:
-        lines += ["## Вопросы генератора", "", *(f"- {', '.join(row['requirement_ids'])}: {_one_line(row['question'])}" for row in generated), ""]
+        lines += ["## Вопросы генератора", "", *(f"- {', '.join(row['requirement_ids'])}: {shown_words(_one_line(row['question']))}" for row in generated), ""]
     if loose:
         lines += ["## Прочее", "", *(f"- {text}" for text in loose), ""]
     for kind, rows in (("cases", notes), ("autotests", autotest_notes)):
         if rows:
             lines += [f"## {_REVIEWS[kind][2]}", ""]
             for words, group in _note_groups(rows, *_GROUP_WORDS[kind][:2], _REVIEWS[kind][3]):  # the first review's notes, the rework's, the whole set's: each its words
-                lines += [words, "", *(f"- {_cases_named(row['related_ids'], titles or {}) or '—'}{' (к сведению)' if row['severity'] == 'INFO' else ''}: {' '.join(str(row['message']).split())}" for row in group), ""]
+                lines += [words, "", *(f"- {_cases_named(row['related_ids'], titles or {}) or '—'}{' (к сведению)' if row['severity'] == 'INFO' else ''}: {shown_words(_one_line(row['message']))}" for row in group), ""]
     return "\n".join(lines)
 
 

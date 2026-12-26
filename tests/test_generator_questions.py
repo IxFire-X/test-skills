@@ -6,6 +6,9 @@ import pytest
 from tests.test_batch_assembly import _context_receipt, _fragment, _header, _plan, _refresh
 from tools.batch_assembly import BatchAssemblyError, assemble_candidate, validate_fragment
 from tools.run_report import analyst_questions
+from tools.secret_rules import SECRET_WORDS
+
+SECRET = "Проверьте password=Qwerty" + "123!x в шаге"
 
 
 def _ready():
@@ -38,6 +41,18 @@ def test_a_question_that_names_a_requirement_of_another_batch_is_refused() -> No
     _refresh(fragment)
     with pytest.raises(BatchAssemblyError, match="BATCH_PARTITION_CONFLICT"):
         validate_fragment(fragment, plan, header, context)
+
+
+@pytest.mark.parametrize("given", [
+    {"generated": [{"requirement_ids": ["CREQ-B1-005"], "question": SECRET}]},
+    {"notes": [{"severity": "INFO", "code": "C", "related_ids": ["TC-1"], "message": SECRET}]},
+    {"autotest_notes": [{"severity": "INFO", "code": "C", "related_ids": ["TC-1"], "message": SECRET}]},
+    {"imported": {"gaps": [{"source_requirement_id": "SREQ-1", "text": SECRET}]}},
+    {"imported": {"verdict_texts": [{"row": 2, "group": "restored", "key": "", "was": "Вход", "now": "", "reason": SECRET, "removed": None}]}},
+], ids=["a question of the generator", "a note of the review", "a note of the review of autotests", "a requirement without a case", "a reason of the reviewer"])
+def test_a_password_of_the_words_of_the_model_or_of_a_document_is_not_in_the_questions(given: dict) -> None:
+    text = analyst_questions([], **given)
+    assert "Qwerty" not in text and SECRET_WORDS in text
 
 
 def test_the_questions_file_holds_the_questions_of_the_generator() -> None:
