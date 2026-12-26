@@ -17,7 +17,7 @@ from tools import run_outcome
 from tools.build_context import counted_labels
 from tools.case_projections import step_texts
 from tools.doc_sections import headings
-from tools.names import PROFILE_CASES_ONLY
+from tools.names import OWN_ERRORS, PROFILE_CASES_ONLY
 from tools.requirement_lines import document_lines, placed, requirement_marks, requirement_source
 from tools.secret_rules import quoted_line_rule
 from tools.zephyr_template import GONE, gone_why
@@ -28,7 +28,7 @@ NO_PART = "Требования документа"
 HIDDEN = "не показано"  # the word of a line of somebody's text that the rule of requirements.md reads as a password or a token
 TOP = 5  # the main questions of the summary; where all weigh the same, only the first TOP_FLAT
 TOP_FLAT = 3
-OWN_CHECK = "Это проверка самого ревьюера: ошибки были только в его копии, в ваш файл они не попали."  # beside the first words of the planted errors, in the report and on the page
+OWN_CHECK = f"{OWN_ERRORS[0].upper()}{OWN_ERRORS[1:]}."  # beside the first words of the planted errors, in the report and on the page
 _WORD = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")
 _SCENE_WORDS = {"WHEN": "Когда", "THEN": "Тогда", "AND": "И", "GIVEN": "Дано"}
 _TRUSTED_CANARIES = ("ALL_CAUGHT", "MOSTLY_CAUGHT")

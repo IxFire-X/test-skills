@@ -30,6 +30,7 @@ from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
 from tools.canonical_document import assertion_text as _assertion
 from tools.digests import digest_bytes as _digest_of, json_bytes as canonical_bytes
+from tools.names import OWN_ERRORS
 
 CLASSES = ("assertion_removed", "boundary", "status", "state_check_removed")
 # the order the seeding takes the classes in: two of three are omissions (a removed line or a removed item of the checks) — the errors a
@@ -827,6 +828,7 @@ def outcome(canaries: Sequence[Mapping[str, Any]] | None, answer: Mapping[str, A
         notes.append(f"в ручных кейсах мало мест, привязанных к требованию: контрольных ошибок {seeded} из {wanted} по размеру набора")
     return {"status": status, "seeded": seeded, "caught": len(hits), "missed_classes": classes, "by_class": by_class, "hits": hits, "blocking": blocking, "warning": warning, **({"doubtful": doubtful} if doubtful else {}),
             **({"twins": {"seeded": len(twins), "blocking": alarms}} if twins else {}), **({"wanted": wanted} if texts and wanted is not None else {}),
+            "human": f"ревьюер нашёл {len(hits)} из {seeded} нарочно подложенных ошибок; {OWN_ERRORS}",  # the line for the person, told as it is
             "note": "; ".join([*notes, NOTE])}
 
 

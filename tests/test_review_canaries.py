@@ -295,6 +295,7 @@ def test_the_soft_threshold_of_three(hits: int, status: str, note: str) -> None:
     result = outcome(canaries, answer)
     assert result["status"] == status and result["seeded"] == 3 and result["caught"] == hits and note in result["note"]
     assert (result["warning"] is not None) == (status in {"UNRELIABLE", "WEAK"})
+    assert result["human"] == f"ревьюер нашёл {hits} из 3 нарочно подложенных ошибок; это проверка самого ревьюера: ошибки были только в его копии, в ваш файл они не попали"
     if status == "WEAK":
         assert "классы" in result["note"] and "сигнал качества ревью, не защита" in result["note"]
     assert outcome([], answer)["status"] == "NONE"
