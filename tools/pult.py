@@ -697,6 +697,11 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     short = line if not reasons else f"{head}: {others}." if others else f"{head}."
     data["says"] = {"ok": not reasons, "head": head, "why": why, "line": line, "own": OWN_CHECK if canaries.get("seeded") else ""}
     weight = Counter(code for code in home.values() if code != THROUGH)
+    one = loose % 10 == 1 and loose % 100 != 11
+    loose_said = (f"Ещё {loose} {_plural(loose, 'вопрос', 'вопроса', 'вопросов')} {'не привязан' if one else 'не привязаны'} к требованиям: {'он' if one else 'они'} в questions-for-analyst.md."
+                  if loose else "")
+    if loose:
+        data["loose"] = loose_said  # the page says it in the words of the report
     asked_codes = [row["code"] for row in rows if row["ask"]]
     ranked = sorted(asked_codes, key=lambda code: (-weight[code], asked_codes.index(code)))
     flat = len({weight[code] for code in asked_codes}) == 1
@@ -713,8 +718,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
                         "by_hand": _by_hand_line(document, cases) if checks is not None and state == "ran" else ""},
                "questions": {"top": top, "requirements": len(asked_codes), "total": asks, "names": names, "tail": tail,
                              "line": f"Главные вопросы аналитику — по требованиям {names} {tail}." if asked_codes else
-                             f"Ещё {loose} {_plural(loose, 'вопрос', 'вопроса', 'вопросов')} {'не привязан' if loose % 10 == 1 and loose % 100 != 11 else 'не привязаны'} к требованиям: "
-                             f"{'он' if loose % 10 == 1 and loose % 100 != 11 else 'они'} в questions-for-analyst.md." if loose else "Вопросов аналитику по требованиям нет."},
+                             loose_said or "Вопросов аналитику по требованиям нет."},
                "numbers": {"requirements": len(rows), "cases": len(cases), "written": generated, "accepted": accepted, "left": left, "without_case": len(without), "cut_part": len(parted)}, "loose": loose}
     return {"data": None if missing else data, "summary": summary, "said": said, "reason": "NO_NUMBER" if missing else None, **({"missing": missing} if missing else {})}
 

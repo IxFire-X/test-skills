@@ -20,8 +20,11 @@ const js = html.slice(html.lastIndexOf("<script>") + 8, html.lastIndexOf("</scri
 const any = () => new Proxy(function () {}, {get: (o, k) => k === Symbol.toPrimitive ? () => 0 : k === "textContent" ? data : k === Symbol.iterator ? function* () {} : k === "length" ? 0 : any(),
   apply: () => any(), construct: () => any(), set: () => true, has: () => true});
 const no = () => {}, store = () => ({getItem: () => null, setItem: no});
+// an element is there where the markup or the script gives something its id: a name of nothing is an error of the page, as null is in a browser
+const ids = new Set([...html.matchAll(/\bid(?:=|: )"([\w-]+)"/g)].map(found => found[1]));
+const found = id => { if (!ids.has(id)) throw new Error("no element of the page: " + id); return any(); };
 // the walk over the words of the header, which the strings are hung under, ends at once: any() would never end it
-const page = new Proxy(any(), {get: (o, k) => k === "createTreeWalker" ? () => ({nextNode: () => null}) : o[k]});
+const page = new Proxy(any(), {get: (o, k) => k === "createTreeWalker" ? () => ({nextNode: () => null}) : k === "getElementById" ? found : o[k]});
 const screen = {document: page, NodeFilter: {SHOW_TEXT: 4}, window: any(), location: {hash: process.argv[3] || "", reload: no}, history: {}, localStorage: store(), sessionStorage: store(), innerWidth: 1440, innerHeight: 1000,
   devicePixelRatio: 1, scrollY: 0, matchMedia: () => any(), addEventListener: no, removeEventListener: no, requestAnimationFrame: no, cancelAnimationFrame: no, setTimeout: no, clearTimeout: no,
   getComputedStyle: () => any(), ResizeObserver: any(), IntersectionObserver: any(), MutationObserver: any(), navigator: any(), performance: {now: () => 0}, scrollTo: no, Node: any(), CSS: any()};
@@ -65,9 +68,21 @@ def test_the_script_of_the_page_runs_to_its_end(tmp_path: Path, part: str, choic
     assert _script(tmp_path, _page_with_a_gap(), part, PRESS) == choice
 
 
+def test_a_question_of_no_requirement_is_not_denied_by_the_page(tmp_path: Path) -> None:
+    document = _document([("TC-1", ["SREQ-1"], ["positive"], "HIGH")], lines={"SREQ-1": 2})
+    data = pult.build(_report(), document, {DOC: TEXT}, {"TC-1": 1}, asked=[{"source_requirement_id": "SREQ-100", "what": "", "ask": "Что вернуть?"}])["data"]
+    said = _script(tmp_path, data, "", "return HEAD.p;")
+    assert said.endswith("Ещё 1 вопрос не привязан к требованиям: он в questions-for-analyst.md.") and "нет" not in said.split("Ещё")[1]
+
+
 def test_a_variant_left_alone_stays_in_the_file(tmp_path: Path) -> None:
     then = 'set([byId.get("TC-5")], false); recount(); changed(byId.get("TC-5")); const got = choice(); finish(true); return JSON.stringify([got.n, got.off.length, totals().off]);'
     assert json.loads(_script(tmp_path, _built(), "#vybor", then)) == [7, 1, 1]  # eight cases, TC-6 of the same group stays
+
+
+def test_an_element_the_page_does_not_have_is_an_error(tmp_path: Path) -> None:
+    then = 'try { $("b-nowhere").hidden = true; return "silent"; } catch (e) { return e.message; }'
+    assert _script(tmp_path, _page_with_a_gap(), "", then) == "no element of the page: b-nowhere"
 
 
 def test_the_head_of_a_loss_says_the_requirements_left_without_a_check(tmp_path: Path) -> None:

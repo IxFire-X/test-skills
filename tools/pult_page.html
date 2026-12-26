@@ -645,7 +645,7 @@ recount();
 const SUB = N.div && N.only ? N.div + " видно при чтении кода, ещё по " + N.only + " упал автотест." : "";  // под заголовком: из чего сложено его число
 const HEAD = (() => {
   const off = D.norun ? "автотесты написаны, но не запустились" : D.tests_state === "hidden" ? "запуск тестов был, но его результат здесь не показан" : D.tests_state === "pending" ? "автотесты написаны, ещё не запускались" : "автотесты в этом прогоне не писались";
-  const ask = N.ask ? " Аналитику стоит задать вопросы по " + N.ask + " " + plural(N.ask, "требованию", "требованиям", "требованиям") + "." : "";
+  const asks = N.ask ? " Аналитику стоит задать вопросы по " + N.ask + " " + plural(N.ask, "требованию", "требованиям", "требованиям") + "." : "", loose = D.loose ? " " + D.loose : "", ask = asks + loose;
   if (N.div) return {h: "Код расходится с\u00a0документом в\u00a0" + num(N.red, ...REQ_IN) + " из\u00a0" + N.req,
     p: !T ? "Это названо по чтению кода; " + off + "." + ask
       : N.only ? SUB + (N.both ? " На " + (N.both === 1 ? "одном" : N.both) + " из первых упал и автотест." : "") + ask
@@ -654,7 +654,7 @@ const HEAD = (() => {
   if (D.tests_state === "pending") return {h: "Автотесты ещё не\u00a0запускались", p: "Прогон не закончен: тесты написаны, но запуска ещё не было. По чтению кода расхождений с документом не найдено." + ask};
   if (D.norun) return {h: "Автотесты не\u00a0запустились", p: "Дело в сборке или окружении. По чтению кода расхождений с документом не найдено, но запуском это не подтверждено." + ask};
   const read = SURE ? "все автотесты прошли" : T ? "результат запуска автотестов не принят" : "код прочитан, " + off;
-  if (N.ask) return {h: "Расхождений с\u00a0документом не\u00a0найдено", p: up(read) + "." + ask};
+  if (ask) return {h: "Расхождений с\u00a0документом не\u00a0найдено", p: up(read) + "." + ask};
   return {h: "Расхождений с\u00a0документом не\u00a0найдено", p: up(read) + ". Вопросов к аналитику нет."};
 })();
 function askText() {
@@ -1301,7 +1301,7 @@ if (PICK) {
   $("facts").append($("lead").querySelector(".two"));
   $("heads").replaceChildren(el("b", {}, "Что требует документ"), el("span", {}, ""), el("b", {}, CODE_HEAD.split(" — ")[0], el("small", {}, CODE_HEAD.split(" — ")[1] || "")), el("span", {}, "кейсов"));
 }
-$("foot").textContent = up(D.title) + ". " + DOCS + ". " + (PICK ? "" : HEAD.p.replace(/ Аналитику стоит.*$/, "") + " Сквозной сценарий отдельным требованиям не засчитан.");
+$("foot").textContent = up(D.title) + ". " + DOCS + ". " + (PICK ? "" : HEAD.p.replace(/ Аналитику стоит[^.]*\./, "") + " Сквозной сценарий отдельным требованиям не засчитан.");
 if (PICK) { $("b-loss").hidden = $("b-go").hidden = false; $("b-go").addEventListener("click", () => finish()); $("b-loss").addEventListener("click", () => { if (LOST.length) go(LOST[0].code); }); }
 $("whole").addEventListener("change", e => { if (PICK) { state.list = e.target.checked; opened = null; } else { state.whole = e.target.checked; document.body.classList.toggle("whole", state.whole); } drawList(); });
 if (PICK) $("whole").nextSibling.data = "Кейсы списком";
