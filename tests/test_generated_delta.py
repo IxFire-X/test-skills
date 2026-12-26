@@ -14,7 +14,7 @@ from tools.automation_validation import automation_sha256, autotest_review_sha25
 from tools.canonical_document import document_sha256
 from tools.generated_delta import GeneratedDeltaError, _file_row, _seal, apply_dispositions, inspect_delta
 from tools.generated_delta import materialize_delta
-from tools.orchestrate_test_case_revision import orchestrate_revision
+from tools.review_steps import orchestrate_revision
 from tools.pilot_state import sealed, append_event, derive_state, publish_attempt_receipt, publish_effective_canonical
 from tools.pilot_state import publish_execution_inputs, publish_generated_delta, publish_model_request
 from tools.pilot_state import publish_phase5_receipt, read_attempt_receipt, read_effective_canonical

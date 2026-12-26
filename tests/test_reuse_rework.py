@@ -17,14 +17,16 @@ from tests.test_reuse_cases import REVIEW, _answers, _follow, _journal, _reuse
 from tests.test_rework_review import REVIEW as SECOND, _answer as second_answer, _open as open_second, _ready, _self_run
 from tests.test_rework_stage import STAGE as REWORK, _finding, _ids, _reviewed
 from tests.test_stage_steps import _call, _put
-from tools import orchestrate_test_case_revision as orchestrate, pilot_state, review_canaries
+from tools import orchestrate_test_case_revision as orchestrate, pilot_state, review_canaries, review_steps
 
 
 @pytest.fixture(autouse=True)
 def _rework_on(monkeypatch: pytest.MonkeyPatch) -> None:
     """What the tests of the rework set for every run of their own: one round of the rework, half of the cases may be sent back, no real canaries."""
     monkeypatch.setattr(orchestrate, "reject_share", lambda *_args: 50)
+    monkeypatch.setattr(review_steps, "reject_share", lambda *_args: 50)
     monkeypatch.setattr(orchestrate, "rework_rounds", lambda *_args: 1)
+    monkeypatch.setattr(review_steps, "rework_rounds", lambda *_args: 1)
     monkeypatch.setattr(review_canaries, "seed", _fake_seed)
 
 

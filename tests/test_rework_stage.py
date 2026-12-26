@@ -14,10 +14,11 @@ import pytest
 from tests.test_marker_parts import _run
 from tests.test_review_canaries import _answer, _boundary_and_removed, _candidate, _finding, _generated_run, _ids, _open, _select
 from tests.test_stage_steps import _call, _events, _put, _status
-from tools import orchestrate_test_case_revision as orchestrate, pilot_state, stage_steps, step_limits
+from tools import orchestrate_test_case_revision as orchestrate, pilot_state, review_steps, stage_steps, step_limits
 from tools.batch_assembly import fill_rework_mechanics
 from tools.canonical_document import document_sha256
-from tools.orchestrate_test_case_revision import acceptance_summary, close_pending_rework, configured_share, reject_share
+from tools.orchestrate_test_case_revision import acceptance_summary, configured_share, reject_share
+from tools.review_steps import close_pending_rework
 from tools.orchestrate_test_case_revision import rework_basis, rework_round_data, rework_rounds
 from tools.review_canaries import recorded_answer
 from tools.skillsrc_manifest import parse_skillsrc_bytes
@@ -32,13 +33,15 @@ def _reviewed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rounds: int = 1, 
     from tests.snapshots import patched, restored
     from tests.test_review_canaries import _fake_seed
     from tests.test_review_requested import build_generated_run
-    from tools import orchestrate_test_case_revision as orchestrate, review_canaries
+    from tools import orchestrate_test_case_revision as orchestrate, review_canaries, review_steps
 
     # C4: the review is built once per test process and restored, unless the test patched anything before (the review reads too much
     # to list) or brings its own findings; the patches of the review itself are set on every call
     clean = findings is None and not patched()
     monkeypatch.setattr(orchestrate, "reject_share", lambda *_args: 50)
+    monkeypatch.setattr(review_steps, "reject_share", lambda *_args: 50)
     monkeypatch.setattr(orchestrate, "rework_rounds", lambda *_args: rounds)
+    monkeypatch.setattr(review_steps, "rework_rounds", lambda *_args: rounds)
     if clean:
         monkeypatch.setattr(review_canaries, "seed", _fake_seed)
         key = f"reviewed-{rounds}-{verdict}" + ("-answered" if answered else "")
@@ -201,6 +204,7 @@ def test_the_rework_is_not_asked_for_before_the_review_is_closed(tmp_path: Path,
 def test_a_live_edit_of_the_limit_after_the_first_select_changes_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     run, _done = _reviewed(tmp_path, monkeypatch)
     monkeypatch.setattr(orchestrate, "rework_rounds", lambda *_args: 0)  # the file says 0 now (or says nothing: a drift reads as the default)
+    monkeypatch.setattr(review_steps, "rework_rounds", lambda *_args: 0)
     assert _status(run["run_root"])["next"] == {"verb": "prepare", "stage": STAGE} and _call(capsys, "prepare", run["run_root"], STAGE)[0] == 0
 
 

@@ -14,7 +14,7 @@ from tests.test_review_open_recovery import _crash_once
 from tests.test_rework_publication import _acc, _lines
 from tests.test_rework_stage import STAGE, _events, _finding, _finish, _ids, _published, _put, _reviewed, _reworked, _status
 from tests.test_stage_steps import _call
-from tools import orchestrate_test_case_revision as orchestrate, pilot_state
+from tools import orchestrate_test_case_revision as orchestrate, pilot_state, review_steps
 from tools.run_report import build_report, render_markdown
 
 REVIEW = "tc-reviewer:rework-1"
@@ -232,7 +232,9 @@ def test_an_answer_put_in_the_slot_after_the_second_round_was_aborted_is_refused
 def _self_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> dict:
     """``_reviewed`` over a run started with ``scan --accept-self-review``, the rework answered."""
     monkeypatch.setattr(orchestrate, "reject_share", lambda *_args: 50)
+    monkeypatch.setattr(review_steps, "reject_share", lambda *_args: 50)
     monkeypatch.setattr(orchestrate, "rework_rounds", lambda *_args: 1)
+    monkeypatch.setattr(review_steps, "rework_rounds", lambda *_args: 1)
     run = _generated_run(tmp_path, self_review=True)
     open_first(run, monkeypatch)
     findings = [*_boundary_and_removed(run), blocking("BLOCKING", [ids(run)[0]["case_id"]], "Нет проверки состояния.")]

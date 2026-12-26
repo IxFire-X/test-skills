@@ -961,7 +961,7 @@ pytest-xdist и execnet с контрольными суммами: с ними 
 <details>
 <summary>Технические подробности</summary>
 
-**Основные определения в коде:** `OrchestrationResult`, `OrchestrationError`, `reviewer_package_binding`, `open_reviewer_session`, `validate_reviewer_session`, `publish_unreviewed_candidate`, `orchestrate_revision`, `main`.
+**Основные определения в коде:** `OrchestrationResult`, `OrchestrationError`, `reviewer_package_binding`, `open_reviewer_session`, `validate_reviewer_session`, `review_decision`, `publish_unreviewed_candidate`.
 
 </details>
 
@@ -1190,6 +1190,22 @@ Markdown сверяется при публикации, но не входит 
 **Основные определения в коде:** `apply_edits`, `edits_rebuild`, `reviewer_successor`.
 
 </details>
+
+### `tools/review_steps.py`
+
+**Шаги ревью, которые пишут.**
+
+Открывает ревью кейсов и ревью доработки, принимает ответ ревьюера, выбирает набор и публикует его вместе с файлами рядом: вторым CSV, коллекцией запросов, списком отклонённых кейсов. Закрывает доработку, которую не довели до конца. Как судят ответ, решает `orchestrate_test_case_revision`.
+
+[Открыть файл](../tools/review_steps.py)
+
+<details>
+<summary>Технические подробности</summary>
+
+**Основные определения в коде:** `open_review`, `select_review`, `orchestrate_revision`, `open_rework_review`, `select_rework_review`, `close_pending_rework`.
+
+</details>
+
 
 ### `tools/review_view.py`
 

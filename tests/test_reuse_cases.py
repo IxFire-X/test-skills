@@ -169,20 +169,20 @@ def test_a_call_cut_short_after_the_request_is_finished_by_the_repeat(accepted: 
 
 
 def test_a_review_cut_short_between_the_answer_and_the_selection_is_finished_by_the_repeat(accepted: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    from tools import orchestrate_test_case_revision as revision
+    from tools import review_steps
 
     run = _follow(accepted)
     for stage in run["stages"]:
         _reuse(run, stage)
-    real = revision.select_review
+    real = review_steps.select_review
 
     def cut(*args, **kwargs):
         raise OSError("cut")
 
-    monkeypatch.setattr(revision, "select_review", cut)
+    monkeypatch.setattr(review_steps, "select_review", cut)
     with pytest.raises(OSError):
         _reuse(run, REVIEW)
-    monkeypatch.setattr(revision, "select_review", real)
+    monkeypatch.setattr(review_steps, "select_review", real)
     done = _reuse(run, REVIEW)
     assert done["status"] == "EFFECTIVE_SELECTED" and done["model_call"] is False and (run["run_root"] / "published").is_dir()
     assert pilot_state.read_effective_canonical(run["run_root"], run["attempt_id"])["document_digest"]

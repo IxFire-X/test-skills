@@ -16,7 +16,7 @@ from tests.test_review_canaries import _answer, _boundary_and_removed, _fake_see
 from tests.test_review_open_recovery import _crash_once
 from tests.test_review_requested import _generated_run
 from tests.test_review_two_commands import _select_verdict, _verdict
-from tools import orchestrate_test_case_revision as orchestrate, pilot_state, review_canaries
+from tools import orchestrate_test_case_revision as orchestrate, pilot_state, review_canaries, review_steps
 from tools.generated_delta import materialize_delta
 
 
@@ -43,7 +43,9 @@ def test_a_closed_attempt_with_all_its_files_has_no_lost_receipt(tmp_path: Path,
 
 def test_the_scan_names_the_consent_for_a_second_round_of_the_same_session(tmp_path: Path, monkeypatch, capsys) -> None:
     monkeypatch.setattr(orchestrate, "reject_share", lambda *_args: 50)  # what the tests of the rework set for every run of theirs
+    monkeypatch.setattr(review_steps, "reject_share", lambda *_args: 50)
     monkeypatch.setattr(orchestrate, "rework_rounds", lambda *_args: 1)
+    monkeypatch.setattr(review_steps, "rework_rounds", lambda *_args: 1)
     monkeypatch.setattr(review_canaries, "seed", _fake_seed)
     src = _source(tmp_path, monkeypatch, capsys, mixed=True)
     run_root, attempt_id = _scanned(src)
@@ -57,7 +59,9 @@ def test_the_scan_names_the_consent_for_a_second_round_of_the_same_session(tmp_p
 def _cut_rework(tmp_path: Path, monkeypatch) -> tuple[dict, dict]:
     """The first review sent a case back for the rework; ``submit`` is cut after the file ``rework-round`` was written, before its event.  The answer is the one to be repeated."""
     monkeypatch.setattr(orchestrate, "reject_share", lambda *_args: 50)
+    monkeypatch.setattr(review_steps, "reject_share", lambda *_args: 50)
     monkeypatch.setattr(orchestrate, "rework_rounds", lambda *_args: 1)
+    monkeypatch.setattr(review_steps, "rework_rounds", lambda *_args: 1)
     run = _generated_run(tmp_path)
     _open(run, monkeypatch)
     answer = _answer(run, "ТРЕБУЕТ ДОРАБОТКИ", findings=[*_boundary_and_removed(run), _finding("BLOCKING", [_ids(run)[0]["case_id"]], "Нет проверки состояния.")])

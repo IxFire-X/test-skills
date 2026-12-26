@@ -24,7 +24,7 @@ from tools import review_canaries
 
 def _crash_points(monkeypatch, point: str) -> None:
     from tools import orchestrate_test_case_revision as otcr
-    from tools import pilot_state
+    from tools import pilot_state, review_steps
 
     if point == "ledger":
         _crash_once(monkeypatch, otcr, "_publish_reviewer_ledger")
@@ -37,7 +37,7 @@ def _crash_points(monkeypatch, point: str) -> None:
         _crash_once(monkeypatch, pilot_state, "append_event",
                     lambda run_root, event_type, *a, **k: event_type == "ARTIFACT_PUBLISHED" and k.get("kind") == "review-canaries")
     elif point == "canary-published":  # P7: the canaries are bound, nothing of the session is
-        _crash_once(monkeypatch, otcr, "open_reviewer_session")
+        _crash_once(monkeypatch, review_steps, "open_reviewer_session")
     elif point == "model-request":
         _crash_once(monkeypatch, pilot_state, "publish_model_request")
     else:

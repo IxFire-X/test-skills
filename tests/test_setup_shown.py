@@ -14,7 +14,7 @@ import pytest
 from tests.helpers_canon import automated_document, grouped
 from tests.test_request_block import _arg
 from tests.test_setup_canon import with_setup
-from tools import orchestrate_test_case_revision as orchestrate
+from tools import orchestrate_test_case_revision as orchestrate, review_steps
 from tools.case_projections import DEFAULT_PROFILE as PROFILE, render_html_preview_validated, render_markdown_validated, render_zephyr_csv_validated
 from tools.collection_postman import build, render
 from tools.publish_test_case_bundle import planned_receipt
@@ -402,7 +402,7 @@ def test_the_set_a_review_accepts_shows_the_data_and_is_compared_as_it_was_built
     for written in bundle.iterdir():  # the helper leaves the set as a version before the mark wrote it
         written.unlink()
     assert receipt.setup_shown == 4
-    orchestrate.orchestrate_revision(document, receipt, package, session, review, bundle, run_root=run_root, attempt_id=attempt_id)
+    review_steps.orchestrate_revision(document, receipt, package, session, review, bundle, run_root=run_root, attempt_id=attempt_id)
     effective = pilot_state.read_effective_canonical(run_root, attempt_id)["effective_bundle_receipt"]
     data = next(bundle.glob("*.zephyr-scale.csv")).read_bytes()
     assert effective["setup_shown"] == 4 and 'records: ""alice-7""' in data.decode("utf-8-sig")
@@ -425,7 +425,7 @@ def test_the_csv_of_a_choice_and_of_the_cases_written_anew_keep_the_data(tmp_pat
     chosen, anew, _rows = derive(published, [document["test_cases"][0]["case_id"]])
     assert 'records: ""alice-7""' in chosen.decode("utf-8-sig") and 'records: ""alice-7""' in anew.decode("utf-8-sig")
     (run_root / "published").mkdir(exist_ok=True)
-    written = orchestrate._write_new_only(run_root, attempt_id, document, PROFILE, None, True)
+    written = review_steps._write_new_only(run_root, attempt_id, document, PROFILE, None, True)
     assert written and 'records: ""alice-7""' in next((run_root / "published").glob("*.csv")).read_bytes().decode("utf-8-sig")
 
 

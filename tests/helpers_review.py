@@ -18,7 +18,7 @@ from tests.helpers_run import generated_run, journal_bytes, put_json, self_revie
 def self_reviewed(tmp_path: Path, profile: str = "local-pilot-v1", *, flag: bool, fresh_context: bool = False):
     """A canonical review in the same session (fresh_context false), then the selection."""
     from tests.helpers_canon import automated_document
-    from tools.orchestrate_test_case_revision import orchestrate_revision
+    from tools.review_steps import orchestrate_revision
 
     run_root, attempt_id = self_review_run(tmp_path, profile, flag=flag)
     document = automated_document()

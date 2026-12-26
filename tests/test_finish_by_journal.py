@@ -13,7 +13,7 @@ from tests.test_partial_acceptance_run import _fixture_run
 from tests.test_review_canaries import _answer, _finding, _generated_run, _ids, _open, _select
 from tests.test_rework_stage import STAGE, _published, _reviewed
 from tests.test_stage_steps import _events, _status
-from tools import api, exec_commands, orchestrate_test_case_revision as orchestrate, pilot_state
+from tools import api, exec_commands, orchestrate_test_case_revision as orchestrate, pilot_state, review_steps
 from tools.run_pipeline import _run_in_progress
 
 
@@ -96,21 +96,23 @@ def test_the_hint_of_scan_offers_finish_only_where_finish_closes_a_waiting_rewor
 
 def test_finish_after_a_select_cut_before_its_rejected_file_leaves_a_file_of_the_status(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.setattr(orchestrate, "reject_share", lambda *_args: 50)
+    monkeypatch.setattr(review_steps, "reject_share", lambda *_args: 50)
     monkeypatch.setattr(orchestrate, "rework_rounds", lambda *_args: 0)
+    monkeypatch.setattr(review_steps, "rework_rounds", lambda *_args: 0)
     run = _generated_run(tmp_path)
     _open(run, monkeypatch)
     one, two = _ids(run)
-    real = orchestrate.write_status_files
+    real = review_steps.write_status_files
 
     def cut(run_root, document, output_dir, csv_profile, status, *args, **kwargs):
         if status == "REJECTED":
             raise OSError("cut")
         return real(run_root, document, output_dir, csv_profile, status, *args, **kwargs)
 
-    monkeypatch.setattr(orchestrate, "write_status_files", cut)
+    monkeypatch.setattr(review_steps, "write_status_files", cut)
     with pytest.raises(OSError, match="cut"):  # the verdict is in the ledger, its file is not written
         _select(run, _answer(run, "ТРЕБУЕТ ДОРАБОТКИ", findings=[_finding("BLOCKING", [one["case_id"], two["case_id"]], "Нет проверки состояния.")]))
-    monkeypatch.setattr(orchestrate, "write_status_files", real)
+    monkeypatch.setattr(review_steps, "write_status_files", real)
     code, out = _finish(run["run_root"], capsys)
     assert code == 1 and out["reason_code"] == "REWORK", out
     assert [name for name in _published(run) if "REJECTED" in name or "UNREVIEWED" in name], _published(run)
@@ -118,7 +120,9 @@ def test_finish_after_a_select_cut_before_its_rejected_file_leaves_a_file_of_the
 
 def test_finish_of_a_rejected_run_leaves_a_lying_rejected_file_as_it_is(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.setattr(orchestrate, "reject_share", lambda *_args: 50)
+    monkeypatch.setattr(review_steps, "reject_share", lambda *_args: 50)
     monkeypatch.setattr(orchestrate, "rework_rounds", lambda *_args: 0)
+    monkeypatch.setattr(review_steps, "rework_rounds", lambda *_args: 0)
     run = _generated_run(tmp_path)
     _open(run, monkeypatch)
     one, two = _ids(run)

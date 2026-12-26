@@ -37,7 +37,7 @@ def _rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.Ca
     at once: the set is published."""
     from tests.test_review_canaries import _answer, _boundary_and_removed, _candidate, _finding, _open, _select
     from tests.test_stage_steps import _call
-    from tools import orchestrate_test_case_revision as orchestrate
+    from tools import orchestrate_test_case_revision as orchestrate, review_steps
 
     from tests import helpers_run
 
@@ -57,7 +57,9 @@ def _rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.Ca
     monkeypatch.setattr(helpers_run, "CSV", CSV)
     monkeypatch.setattr(helpers_run, "csv_scan", lambda project, patch, **flags: scan(project, patch, profile=profile, **flags))
     monkeypatch.setattr(orchestrate, "reject_share", lambda *_args: 50)
+    monkeypatch.setattr(review_steps, "reject_share", lambda *_args: 50)
     monkeypatch.setattr(orchestrate, "rework_rounds", lambda *_args: rounds)
+    monkeypatch.setattr(review_steps, "rework_rounds", lambda *_args: rounds)
     run = _to_plan(tmp_path, monkeypatch, links=LINKS)
     run["run_root"] = run["root"]
     assert _submit(run, _fragment(run))[0] == 0

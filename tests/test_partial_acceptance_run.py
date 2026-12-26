@@ -50,11 +50,13 @@ def _accepted_in_part(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, content: 
     from tests.test_autotest_cycle import run_reviewer
     from tests.test_profile_flows import _automation_answer
     from tests.test_review_requested import _generated_run
-    from tools import orchestrate_test_case_revision as orchestrate, pilot_state
+    from tools import orchestrate_test_case_revision as orchestrate, pilot_state, review_steps
 
     monkeypatch.setattr(orchestrate, "reject_share", lambda *_args: 50)
+    monkeypatch.setattr(review_steps, "reject_share", lambda *_args: 50)
     if not rework:  # the closure of a set accepted in part without the rework: the trace and the build over r2
         monkeypatch.setattr(orchestrate, "rework_rounds", lambda *_args: 0)
+        monkeypatch.setattr(review_steps, "rework_rounds", lambda *_args: 0)
     _fixture_run(monkeypatch)
     run = _generated_run(tmp_path)
     _open(run, monkeypatch)

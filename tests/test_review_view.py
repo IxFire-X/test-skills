@@ -15,7 +15,8 @@ from tests.test_generated_delta import _reviewer_protocol_inputs
 from tests.test_self_review import _run
 from tests.helpers_cli import run_cli
 from tools.canonical_document import document_sha256, require_valid_canonical_document
-from tools.orchestrate_test_case_revision import OrchestrationError, _plain, _review_rows, orchestrate_revision
+from tools.orchestrate_test_case_revision import OrchestrationError, _plain, _review_rows
+from tools.review_steps import orchestrate_revision
 from tools.pilot_state import derive_state, read_effective_canonical
 from tools.review_canaries import seed
 from tools.review_edits import apply_edits, edits_rebuild

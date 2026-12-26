@@ -243,7 +243,7 @@ def _refused_selection(tmp_path: Path, profile: str) -> tuple[Path, str]:
     run_root, attempt_id = _run(tmp_path, profile, flag=False)
     from tests.test_automation_revision_budget import automated_document
     from tests.test_generated_delta import _reviewer_protocol_inputs
-    from tools.orchestrate_test_case_revision import orchestrate_revision
+    from tools.review_steps import orchestrate_revision
 
     document = automated_document()
     bundle_root = run_root / "bundle"

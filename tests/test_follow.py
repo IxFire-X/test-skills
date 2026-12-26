@@ -10,7 +10,7 @@ import pytest
 from tests.helpers_review import boundary_and_removed, canary_answer, finding, first_two_cases, open_with_canaries
 from tests.helpers_run import (GAP, durable_status, generated_run, marker_answer, payment_marker_rows, shared_generator_run, shared_parts_run,
                                stage_call as call, step_events, write_slot as put)
-from tools import finalize_attempt, orchestrate_test_case_revision as orchestrate, run_scan, stage_steps, step_limits
+from tools import finalize_attempt, orchestrate_test_case_revision as orchestrate, review_steps, run_scan, stage_steps, step_limits
 
 REVIEW = "tc-reviewer:canonical"
 MARKER = "context-marker:baseline"
@@ -135,6 +135,7 @@ def test_a_part_that_goes_beside_others_is_not_told_to_follow(tmp_path: Path, mo
 def _reviewing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rejected: bool = False) -> dict:
     """The review asked, its answer in the slot."""
     monkeypatch.setattr(orchestrate, "reject_share", lambda *_args: 50)
+    monkeypatch.setattr(review_steps, "reject_share", lambda *_args: 50)
     run = generated_run(tmp_path)
     open_with_canaries(run, monkeypatch)
     one = first_two_cases(run)[0]

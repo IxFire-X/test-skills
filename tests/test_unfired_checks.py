@@ -21,7 +21,8 @@ from tests.snapshots import tree
 from tests.test_sections import _closed_run
 from tools import exec_commands, execution_adapters, pilot_state, run_tests
 from tools.assemble_sections import assemble
-from tools.orchestrate_test_case_revision import OrchestrationError, orchestrate_revision
+from tools.orchestrate_test_case_revision import OrchestrationError
+from tools.review_steps import orchestrate_revision
 from tools.publish_test_case_bundle import publish_bundle
 
 HANDLE = "vault://catalog/api-token"

@@ -86,7 +86,7 @@ def _selected_run(tmp_path: Path, findings_for, *, edits_for=None):
     from tests.test_automation_revision_budget import automated_document
     from tests.test_generated_delta import _reviewer_protocol_inputs
     from tests.test_self_review import _run
-    from tools.orchestrate_test_case_revision import orchestrate_revision
+    from tools.review_steps import orchestrate_revision
 
     run_root, attempt_id = _run(tmp_path, "cases-only-v1", flag=False)
     document = automated_document()

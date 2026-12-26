@@ -11,7 +11,7 @@ from tests.test_autotest_cycle import REVIEWER, boundary_of, run_generator
 from tests.helpers import prepare_stage
 from tests.test_review_stage import STAGE, _answer, _prepare, _run, _submit
 from tests.test_stage_steps import _call, _events, _status
-from tools import orchestrate_test_case_revision as orchestrate, pilot_state
+from tools import orchestrate_test_case_revision as orchestrate, pilot_state, review_steps
 from tests.test_review_canaries import _boundary_and_removed, _finding, _ids
 from tests.test_rework_review import REVIEW, _answered, _open
 from tests.helpers_mode_b import shared_autotest_run
@@ -110,7 +110,9 @@ def test_an_independent_review_opened_before_is_not_changed_by_a_later_consent(t
 
 def test_the_second_round_goes_in_the_same_session_without_the_flag_after_the_consent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
     monkeypatch.setattr(orchestrate, "reject_share", lambda *_args: 50)
+    monkeypatch.setattr(review_steps, "reject_share", lambda *_args: 50)
     monkeypatch.setattr(orchestrate, "rework_rounds", lambda *_args: 1)
+    monkeypatch.setattr(review_steps, "rework_rounds", lambda *_args: 1)
     run = _run(tmp_path, monkeypatch)
     assert _prepare(capsys, run, *SAME_SESSION, FLAG)[0] == 0
     findings = [*_boundary_and_removed(run), _finding("BLOCKING", [_ids(run)[0]["case_id"]], "Нет проверки состояния.")]

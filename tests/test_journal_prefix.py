@@ -20,7 +20,7 @@ ENTRY_POINTS = [
     ("tools.batch_assembly", "assemble_candidate"),
     ("tools.orchestrate_test_case_revision", "publish_unreviewed_candidate"),
     ("tools.orchestrate_test_case_revision", "open_reviewer_session"),
-    ("tools.orchestrate_test_case_revision", "orchestrate_revision"),
+    ("tools.review_steps", "orchestrate_revision"),
     ("tools.generated_delta", "materialize_delta"),
     ("tools.finalize_attempt", "finalize_attempt"),
     ("tools.exec_commands", "cmd_materialize"),

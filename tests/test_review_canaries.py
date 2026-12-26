@@ -23,7 +23,7 @@ from tests.helpers_review import fake_seed as _fake_seed, run_flags as _flags, o
 from tests.helpers_review import canary_answer as _answer, finding as _finding, submit_review as _select, first_two_cases as _ids
 from tests.helpers_review import boundary_and_removed as _boundary_and_removed, report_acceptance as _acceptance
 from tests.helpers_cli import run_cli
-from tools import canonical_document, finalize_attempt, orchestrate_test_case_revision as orchestrate, pilot_state
+from tools import canonical_document, finalize_attempt, orchestrate_test_case_revision as orchestrate, pilot_state, review_steps
 from tools import review_canaries, stage_steps
 from tools.canonical_document import document_sha256
 from tools.orchestrate_test_case_revision import _PROFILE, journal_assembly, publish_command
@@ -537,7 +537,9 @@ def test_the_report_says_nothing_of_acceptance_before_the_review_is_closed(tmp_p
 
 def test_a_real_blocking_finding_beside_canaries_takes_its_case_out_and_the_attempt_is_partially_accepted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(orchestrate, "reject_share", lambda *_args: 50)  # one case of the two of the fixture
+    monkeypatch.setattr(review_steps, "reject_share", lambda *_args: 50)
     monkeypatch.setattr(orchestrate, "rework_rounds", lambda *_args: 0)  # this test is the publication of the subtraction at the select; the rework is in test_rework_*
+    monkeypatch.setattr(review_steps, "rework_rounds", lambda *_args: 0)
     run = _generated_run(tmp_path)
     _open(run, monkeypatch)
     one, two = _ids(run)
@@ -573,7 +575,9 @@ def test_a_real_blocking_finding_beside_canaries_takes_its_case_out_and_the_atte
 def test_a_free_text_code_of_a_blocking_finding_does_not_reach_the_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The code of a finding is the model's text (the schema asks only for a non-empty string): the report that leaves the perimeter holds it as a code or as OTHER."""
     monkeypatch.setattr(orchestrate, "reject_share", lambda *_args: 50)
+    monkeypatch.setattr(review_steps, "reject_share", lambda *_args: 50)
     monkeypatch.setattr(orchestrate, "rework_rounds", lambda *_args: 0)
+    monkeypatch.setattr(review_steps, "rework_rounds", lambda *_args: 0)
     run = _generated_run(tmp_path)
     _open(run, monkeypatch)
     one, _two = _ids(run)

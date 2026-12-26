@@ -14,7 +14,7 @@ from tests.test_profile_flows import _api, _cli, _front
 from tests.test_review_open_recovery import _main
 from tests.test_run_scoped_authorization import _the_flow_up_to_the_report
 from tools import exec_commands, pilot_state, step_size
-from tools.orchestrate_test_case_revision import abort_rework_review
+from tools.review_steps import abort_rework_review
 from tools.run_pipeline import main
 
 PROFILE = "cases-only-v1"

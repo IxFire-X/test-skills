@@ -763,7 +763,8 @@ def cmd_finish(args: Any) -> int:
                 "message": "прогон оставлен до ревью кейсов; простой scan того же запроса начнёт новый", "next_run": closed["next_run"],
                 **write_requirements_file(root, stopped=True)})
         return 0
-    from tools.orchestrate_test_case_revision import close_pending_rework, published_dir
+    from tools.orchestrate_test_case_revision import published_dir
+    from tools.review_steps import close_pending_rework  # the review is loaded only where an attempt is closed
 
     published_dir(root)  # a published directory that leads out of the run: refused before the attempt is closed
     if not executed:

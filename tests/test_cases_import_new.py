@@ -147,12 +147,14 @@ def _rework(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.Capt
     from tests.test_review_canaries import _answer, _boundary_and_removed, _candidate, _finding, _open, _select
     from tests.test_rework_stage import STAGE
     from tests.test_stage_steps import _call, _put
-    from tools import orchestrate_test_case_revision as orchestrate
+    from tools import orchestrate_test_case_revision as orchestrate, review_steps
 
     run = shared_docs_to_plan(tmp_path, monkeypatch, links=links)
     run["run_root"] = run["root"]
     monkeypatch.setattr(orchestrate, "reject_share", lambda *_args: 50)
+    monkeypatch.setattr(review_steps, "reject_share", lambda *_args: 50)
     monkeypatch.setattr(orchestrate, "rework_rounds", lambda *_args: 1)
+    monkeypatch.setattr(review_steps, "rework_rounds", lambda *_args: 1)
     assert _submit(run, _fragment(run))[0] == 0
     _open(run, monkeypatch)
     target = _candidate(run)["test_cases"][number - 1]

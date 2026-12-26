@@ -138,7 +138,7 @@ def _rework_step(root: Path, attempt_id: str, answered: bool) -> dict[str, Any] 
 
     if rework_round_if_present(root, attempt_id) is None or read_effective_canonical_if_present(root, attempt_id) is not None:
         return None
-    from tools.orchestrate_test_case_revision import abort_rework
+    from tools.review_steps import abort_rework
 
     return {"stage": REWORK_STAGE, "input_digests": [], "done": answered, "invocation": "tc-generator-rework-1", "abort": lambda reason, dry_run: abort_rework(root, attempt_id, reason, dry_run)}
 
@@ -233,7 +233,8 @@ def _reviewer_steps(root: Path) -> list[dict[str, Any]]:
     batches = [step for step in _generator_steps(root) if step["stage"] != REWORK_STAGE]
     if not batches or not all(step["done"] for step in batches):
         return []
-    from tools.orchestrate_test_case_revision import REVIEW_STAGE, abort_review, abort_rework_review, open_review, open_rework_review, rework_label
+    from tools.orchestrate_test_case_revision import REVIEW_STAGE, rework_label
+    from tools.review_steps import abort_review, abort_rework_review, open_review, open_rework_review  # the review is loaded only where its steps are asked for
 
     steps = [{"stage": REVIEW_STAGE, "input_digests": [], "done": bool(_events(state, attempt_id, REVIEW_STAGE, "MODEL_RESPONSE_RECEIVED")), "extra": "evidence",
               "open": lambda model_id, invocation_id, fresh, reuse_from=None: open_review(root, attempt_id, model_id=model_id, invocation_id=invocation_id, fresh_context=fresh, reuse_from=reuse_from),
@@ -253,7 +254,7 @@ def _reviewer_steps(root: Path) -> list[dict[str, Any]]:
 
 def _reviewer_accepted(root: Path, stage: str) -> Mapping[str, Any]:
     """The answer is recorded: the selection by the journal — what a refusal left is finished by the repeat."""
-    from tools.orchestrate_test_case_revision import select_review, select_rework_review
+    from tools.review_steps import select_review, select_rework_review
 
     if stage == REWORK_REVIEW_STAGE:
         return select_rework_review(root, str(pilot_state.derive_state(root)["attempts"][-1]["attempt_id"]))
@@ -263,7 +264,8 @@ def _reviewer_accepted(root: Path, stage: str) -> Mapping[str, Any]:
 def _reviewer_check(root: Path, stage: str, value: Mapping[str, Any], dry_run: bool, evidence: Any) -> dict[str, Any] | None:
     """After every check of the answer, before its write: the evidence it names (a refusal leaves the answer unwritten; the same files again are no duplicate);
     a dry run says what the selection would publish."""
-    from tools.orchestrate_test_case_revision import provide_reviewer_evidence, published_dir, select_review, select_rework_review
+    from tools.orchestrate_test_case_revision import provide_reviewer_evidence, published_dir
+    from tools.review_steps import select_review, select_rework_review  # the same
 
     attempt_id = str(pilot_state.derive_state(root)["attempts"][-1]["attempt_id"])
     published_dir(root)  # the set is published below <run>/published: a link in its place is refused before the answer is written
@@ -920,7 +922,7 @@ def _submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, dry
     if not dry_run or checking:  # nor a stage whose retry is spent; a check without a write stays open, but not the check of a submit that writes next
         pilot_state.refuse_third_answer(root, attempt_id, stage)
     if stage == "tc-reviewer:canonical":  # a session that was closed takes none either
-        from tools.orchestrate_test_case_revision import refuse_closed_review
+        from tools.review_steps import refuse_closed_review
 
         refuse_closed_review(root, attempt_id)
     _refuse_linked_inbox(root)  # as prepare: a link in the place of incoming leads out of the run, and the way out the refusal names is a new run

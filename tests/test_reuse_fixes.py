@@ -9,7 +9,7 @@ import pytest
 from tests.test_reuse_cases import REVIEW, _all, _follow, _journal, _new, _reuse, _scanned, _source
 from tests.test_review_canaries import _acceptance, _answer, _fake_seed, _finding, _ids, _select
 from tests.test_review_requested import _generated_run
-from tools import api, orchestrate_test_case_revision as orchestrate, pilot_state, review_canaries, run_report, stage_steps
+from tools import api, orchestrate_test_case_revision as orchestrate, pilot_state, review_canaries, review_steps, run_report, stage_steps
 from tools.json_cli import error_envelope
 
 MARKER = "context-marker:baseline"
@@ -221,7 +221,9 @@ def test_the_new_run_ends_as_the_source_did_with_the_same_control_errors(caught:
 def test_a_source_that_rejected_a_real_case_gives_its_marker_and_the_scan_names_the_outcome_for_the_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(review_canaries, "seed", _fake_seed)
     monkeypatch.setattr(orchestrate, "reject_share", lambda *_args: 50)  # one case of the two of the fixture goes out: PARTIAL
+    monkeypatch.setattr(review_steps, "reject_share", lambda *_args: 50)
     monkeypatch.setattr(orchestrate, "rework_rounds", lambda *_args: 0)  # and goes back nowhere
+    monkeypatch.setattr(review_steps, "rework_rounds", lambda *_args: 0)
     src = _generated_run(tmp_path)
     stage_steps.prepare(src["run_root"], REVIEW, invocation_id="reviewer-subagent-1", fresh_context=True)
     one, _two = _ids(src)
@@ -298,11 +300,13 @@ def test_an_excluded_path_of_another_reason_is_named_with_its_code(monkeypatch: 
 def test_the_marker_of_a_source_with_a_finished_rework_and_a_damaged_batch_is_taken(reworked: dict, monkeypatch: pytest.MonkeyPatch) -> None:
     """The source is good by its rework, the outcome is not what decides.  The limits and the seeding are those the source was built under: without them its outcome is ``None`` before the
     candidate is read (the limit of the rejection differs from the one of the select), and the test would stand on that."""
-    from tools import orchestrate_test_case_revision as orchestrate, review_canaries
+    from tools import orchestrate_test_case_revision as orchestrate, review_canaries, review_steps
     from tools.review_canaries import recorded_answer
 
     monkeypatch.setattr(orchestrate, "reject_share", lambda *_args: 50)
+    monkeypatch.setattr(review_steps, "reject_share", lambda *_args: 50)
     monkeypatch.setattr(orchestrate, "rework_rounds", lambda *_args: 1)
+    monkeypatch.setattr(review_steps, "rework_rounds", lambda *_args: 1)
     monkeypatch.setattr(review_canaries, "seed", _fake_seed)
     source, attempt = reworked["run_root"], reworked["attempt_id"]
     assert orchestrate.acceptance_summary(source, attempt, recorded_answer(source, attempt))["outcome"] == "ACCEPTED_WHOLE"  # the outcome is there to be read

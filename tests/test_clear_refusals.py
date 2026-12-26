@@ -18,7 +18,8 @@ from tests.test_generated_delta import _reviewer_protocol_inputs
 from tests.test_scan_guard import _scan
 from tests.test_self_review import _run
 from tools import run_pipeline
-from tools.orchestrate_test_case_revision import OrchestrationError, orchestrate_revision
+from tools.orchestrate_test_case_revision import OrchestrationError
+from tools.review_steps import orchestrate_revision
 
 pytestmark = pytest.mark.contract
 

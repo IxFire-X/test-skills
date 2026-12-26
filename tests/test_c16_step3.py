@@ -406,10 +406,10 @@ def test_a_run_without_the_receipt_of_a_carry_reads_no_journal(tmp_path: Any, mo
 
 def test_the_set_a_rework_closes_is_offered_for_the_second_file(tmp_path: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     from tests.test_rework_stage import _closed, _reviewed
-    from tools import orchestrate_test_case_revision as orchestrate
+    from tools import review_steps
 
     told: list[tuple[Any, ...]] = []
     run, _done = _reviewed(tmp_path, monkeypatch)
-    monkeypatch.setattr(orchestrate, "_write_new_only", lambda *args: told.append(args))
+    monkeypatch.setattr(review_steps, "_write_new_only", lambda *args: told.append(args))
     _closed(run, capsys)
     assert [(args[0], args[1], args[2]["revision"]) for args in told] == [(run["run_root"], run["attempt_id"], 2)]
