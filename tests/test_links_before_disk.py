@@ -160,3 +160,42 @@ def test_a_project_of_a_mapped_drive_keeps_a_document_named_by_the_drive(tmp_pat
     assert stack_catalog.inside_unlinked(share, drive / "docs" / "a.md") == share / "docs" / "a.md"
     junction(drive / "lnk", drive / "docs")
     assert stack_catalog.inside_unlinked(share, drive / "lnk" / "a.md") is None
+
+
+def _behind(linked: tuple[Path, Watch], place: str, *files: tuple[str, str]) -> tuple[Path, Watch]:
+    """``linked`` with *files* behind one more link of the project, at *place*."""
+    project, spy = linked
+    outside = project.parent / "outside"
+    for name, text in files:
+        (outside / name).parent.mkdir(parents=True, exist_ok=True)
+        (outside / name).write_text(text, encoding="utf-8")
+    (project / place).parent.mkdir(parents=True, exist_ok=True)
+    junction(project / place, outside)
+    spy.on(project / place, outside)
+    spy.hits.clear()
+    return project, spy
+
+
+def test_a_gradle_subproject_behind_a_link_is_no_module_and_is_not_looked_at(linked: tuple[Path, Watch]) -> None:
+    project, spy = _behind(linked, "a", ("b/src/main/java/A.java", "class A {}\n"))
+    (project / "settings.gradle").write_text("include 'a:b'\n", encoding="utf-8")
+    (project / "build.gradle").write_text("plugins { id 'java' }\n", encoding="utf-8")
+    assert "a/b" not in [module["root"] for module in discover_project.discover_project(project)["modules"]]
+    assert spy.hits == []
+
+
+def test_the_folders_of_a_module_behind_a_linked_src_are_not_looked_at(linked: tuple[Path, Watch]) -> None:
+    project, spy = _behind(linked, "app/src", ("main/java/A.java", "class A {}\n"), ("test/java/ATest.java", "import org.junit.Test;\n"))
+    assert discover_project._paths(project, project / "app") == {}
+    assert not discover_project._has_code(project, project / "app")
+    assert spy.hits == []
+
+
+def test_a_linked_source_file_beside_the_tests_is_not_resolved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project, outside = tmp_path.resolve() / "project", tmp_path.resolve() / "outside"
+    (project / "src" / "test").mkdir(parents=True)
+    outside.mkdir()
+    junction(project / "src" / "linked.java", outside)
+    spy = Watch(monkeypatch).on(project / "src" / "linked.java", outside)
+    discover_project._paths(project, project)
+    assert spy.hits == []

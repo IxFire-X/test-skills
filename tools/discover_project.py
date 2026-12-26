@@ -86,6 +86,9 @@ def _usable_dir(root: Path, path: Path) -> bool:
         return path.is_dir() and _ok(root, path)
     except OSError:
         return False
+def _usable_below(root: Path, path: Path) -> bool:
+    """``_usable_dir`` for a path of several parts: a link on the way is told by its own record too.  A walk never enters a link and asks ``_usable_dir`` alone."""
+    return not through_link(root, path) and _usable_dir(root, path)
 def _read(p: Path) -> str:
     try: return p.read_text(encoding="utf-8-sig", errors="replace")  # Notepad and PowerShell 5 put a BOM before a build file: the build reads it, so does the package
     except OSError: return ""
@@ -215,7 +218,7 @@ def _built_above(root: Path, parsed: Mapping[Path,Any], owned: Mapping[Path,Any]
         if not settings.name.startswith("settings.gradle"): continue
         build=[path for path in owned.get(settings.parent,()) if path.name.startswith("build.gradle")]
         for folder in (settings.parent/name for name in _gradle_projects(parsed[settings]) if build):
-            if folder not in owned and _usable_dir(root,folder) and not is_ignored_path(_parts(root,folder)) and _has_code(root,folder): found[folder]=build
+            if folder not in owned and _usable_below(root,folder) and not is_ignored_path(_parts(root,folder)) and _has_code(root,folder): found[folder]=build
     return found
 SAMPLE_BUILD = "файл сборки не разобран"  # ``ready`` shows the warnings that carry it
 _SAMPLE_FOLDERS = frozenset({"testdata", "fixtures", "examples"})
@@ -511,11 +514,11 @@ def _paths(root:Path, base:Path)->dict[str,list[str]]:
     """Return source/test/resource dirs relative to the module root, not the project.  ``src`` that holds ``src/test`` and no
     ``src/main`` and no code of its own beside it is no source root: the module has tests only (its source question carries ``…:tests-only``)."""
     src,suffixes=base/"src",frozenset().union(*SOURCE_SUFFIXES.values())
-    tests_only=_usable_dir(root,src/"test") and not _usable_dir(root,src/"main") and not any(
-        _source_dir_has_code(root,item,suffixes) if _usable_dir(root,item) else item.suffix in suffixes and _ok(root,item) and item.is_file() for item in sorted(src.iterdir()) if item.name!="test")
+    tests_only=_usable_below(root,src/"test") and not _usable_below(root,src/"main") and not any(
+        _source_dir_has_code(root,item,suffixes) if _usable_dir(root,item) else item.suffix in suffixes and not _is_reparse(item) and _ok(root,item) and item.is_file() for item in sorted(src.iterdir()) if item.name!="test")
     sets={"source":("src/main/java","src/main/kotlin") if tests_only else ("src","src/main/java","src/main/kotlin"),"tests":("tests","test","src/test/java","src/test/kotlin"),"resources":("resources","src/main/resources","src/test/resources")}; out={}
     for k,names in sets.items():
-        vals=sorted(name.replace("\\", "/") for name in names if _usable_dir(root, base/name))
+        vals=sorted(name.replace("\\", "/") for name in names if _usable_below(root, base/name))
         if vals: out[k]=vals
     return out
 def _go_sources_in_root(root:Path,base:Path)->bool:
@@ -527,7 +530,7 @@ def kotlin_tests(module:dict[str,Any])->bool:
     return isinstance(tests,list) and len(tests)==1 and isinstance(tests[0],str) and "kotlin" in tests[0].replace("\\","/").split("/")
 def _has_code(root:Path,p:Path)->bool:
     suffixes=frozenset().union(*SOURCE_SUFFIXES.values())
-    return any(_source_dir_has_code(root,p/name,suffixes) for name in ("src","src/main/java","src/main/kotlin") if _usable_dir(root,p/name))
+    return any(_source_dir_has_code(root,p/name,suffixes) for name in ("src","src/main/java","src/main/kotlin") if _usable_below(root,p/name))
 def _module_readiness(module: dict[str, Any]) -> str:
     paths = module.get("paths") if isinstance(module.get("paths"), dict) else {}
     if module.get("_source_ready"):
