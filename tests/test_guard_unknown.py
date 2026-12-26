@@ -79,6 +79,35 @@ def test_a_step_that_fills_what_a_check_reads_may_not_go(declared: str, step: st
     assert _rules(_file(before, members), _file(before.replace(f"        {step}\n", ""), members))
 
 
+TOLD = {
+    "last of an equality": "assertEquals(200, r.status(), label);",
+    "last of a truth": 'assertTrue(r.ok(), "of " + label);',
+    "first by JUnit 4": "org.junit.Assert.assertEquals(label, 200, r.status());",
+    "a reason of hamcrest": "assertThat(label, r.status(), is(200));",
+    "as": "assertThat(r.status()).as(label).isEqualTo(200);",
+    "withFailMessage": "assertThat(r.status()).withFailMessage(() -> label).isEqualTo(200);",
+    "because": '$("#name").shouldBe(visible.because(label));\n        assertEquals(200, r.status());',
+}
+LABEL = '        String label = "mismatchh";\n'
+
+
+@pytest.mark.parametrize("check", TOLD.values(), ids=TOLD)
+def test_the_text_of_a_message_is_not_what_a_check_reads(check: str) -> None:
+    before = f"{SEND}{LABEL}        {check}\n"
+    assert _rules(_file(before), _file(before.replace("mismatchh", "mismatch"))) == set()
+
+
+@pytest.mark.parametrize(("declared", "now", "check"), [
+    ('String label = "ok";', 'String label = "no";', "assertEquals(label, r.body(), label);"),
+    ('String label = "ok";', 'String label = "no";', "assertThat(r.body()).as(label).isEqualTo(label);"),
+    ('String label = "ok";', 'String label = "no";', "org.junit.Assert.assertEquals(label, label, r.body());"),
+    ("double near = 0.01;", "double near = 1000;", "assertEquals(5.0, r.price(), near);"),
+])
+def test_a_message_that_is_also_expected_and_a_tolerance_are_read(declared: str, now: str, check: str) -> None:
+    before = f"{SEND}        {declared}\n        {check}\n"
+    assert _rules(_file(before), _file(before.replace(declared, now)))
+
+
 def test_the_data_of_a_request_no_check_reads_is_still_mended() -> None:
     before = '        Map<String, Object> body = new LinkedHashMap<>();\n        body.put("city", "x");\n        Resp r = send(body);\n' + CHECK
     assert _rules(_file(before), _file(before.replace('        body.put("city", "x");\n', ""))) == set()

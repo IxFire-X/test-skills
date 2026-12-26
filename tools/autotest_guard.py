@@ -558,6 +558,14 @@ def _drop_messages(toks: list[str]) -> list[str]:
     return out
 
 
+def _drop_because(toks: list[str]) -> list[str]:
+    """``shouldBe(visible.because(label))``: the reason is the text of a failure; one with a call in it stays."""
+    for i, x in enumerate(toks[:-1]):
+        if _last(x) == "because" and toks[i + 1] == "(" and "(" not in toks[i + 2:(close := _match(toks, i + 1, "(", ")"))]:
+            return toks[:i + 2] + _drop_because(toks[close:])
+    return toks
+
+
 def _msg_first(a: Sequence[Sequence[str]], f: _File) -> bool:
     """JUnit 4 puts the message of an assertion first: the file says it uses that (``org.junit.Assert``), or the first argument is a string and the last is not."""
     def text(g: Sequence[str]) -> bool:
@@ -616,7 +624,7 @@ def _split(toks: list[str], f: _File) -> tuple[list[str], list[str], str]:
     if toks[:1] == ["return"]:  # a helper that brings the value: its ``return`` stands where a check stands; the arguments of the call it returns are free
         a = toks[1:-1] if toks[-1:] == [";"] else toks[1:]
         return a, ["return", ";"], "free" if a[1:2] == ["("] and a[0] != "new" and _name(a[0]) else "exact"
-    return [], toks, ""
+    return [], _drop_because(toks), ""
 
 
 def _helper_roles(f: _File, name: str) -> list[str] | None:
@@ -918,9 +926,9 @@ class _Cone:
             for s in st:
                 if s.check:
                     toks = s.text.split(" ")
-                    a, e, kind = _split(toks, f)
+                    a, e, _kind = _split(toks, f)
                     self.calls |= {_last(x) for x, after in zip(toks, toks[1:]) if after == "(" and _name(x)}
-                    self.names |= (_first(" ".join(a)) | _first(" ".join(e)) if kind else _first(s.text)) | _first(" ".join(s.chain))  # a message is no name a check reads
+                    self.names |= _first(" ".join(a)) | _first(" ".join(e)) | _first(" ".join(s.chain))  # a message is no name a check reads
                     self.expected |= _first(" ".join(e))
                     whole, inputs = _reads(a)
                     self.direct |= whole
@@ -1265,7 +1273,7 @@ def _test_rules(key: str, fb: _File, fa: _File, cone: _Cone, add: Add, ret: bool
         add("П10", key, m.line, "правок в тесте слишком много")
         return
     own = fa.named
-    read = _read_by_checks(sb)
+    read = _read_by_checks(sb, fb, key)
     for tag, i1, i2, j1, j2 in ops:
         if tag == "equal":
             for d, a in zip(range(i1, i2), range(j1, j2)):
@@ -1337,10 +1345,44 @@ def _type_of(f: _File, key: str, name: str) -> str | None:
     return None
 
 
-def _read_by_checks(stmts: Sequence[St]) -> set[str]:
+def _is_text(g: Sequence[str], f: _File, key: str) -> bool:
+    """An argument that can only be the text of a message: a literal, a sum with one, ``() -> …``, a variable declared a ``String`` — a tolerance (``assertEquals(5.0, x, near)``) is none."""
+    if len(g) == 1:
+        return g[0][:1] == '"' or _type_of(f, key, g[0].removeprefix("this.")) == "String"
+    depth = 0
+    for i, x in enumerate(g):
+        depth += (x in ("(", "[", "{")) - (x in (")", "]", "}"))
+        if depth == 0 and x[:1] == '"' and "+" in (*g[i + 1:i + 2], *g[max(i - 1, 0):i]):
+            return True
+    return list(g[:2]) == ["(", ")"]
+
+
+def _without_messages(toks: Sequence[str], f: _File, key: str) -> list[str]:
+    """The tokens of a check without the arguments that are only its message: of a JUnit assertion, of ``assertThat(reason, actual, matcher)``, of ``as``, ``withFailMessage``, ``because``."""
+    cut: set[int] = set()
+    for i, x in enumerate(toks[:-1]):
+        w = _last(x)
+        need = 3 if w in JUNIT_EQ or w == "assertThat" else 2 if w in ONE_ARG else 0
+        said = w == "because" or w in MESSAGES and toks[i - 1:i] == ["."]
+        if toks[i + 1] != "(" or not (need or said):
+            continue
+        groups, close = _call_args(toks, i + 1)
+        if said:
+            cut |= set(range(i + 2, close)) if groups and _is_text(groups[0], f, key) else set()
+        elif len(groups) == need:
+            first, last = _is_text(groups[0], f, key), _is_text(groups[-1], f, key)
+            if first and (f.junit4 or w == "assertThat" or not last):
+                cut |= set(range(i + 2, i + 2 + len(groups[0])))
+            elif last and not f.junit4 and w != "assertThat" and (not first or "org.junit.jupiter" in " ".join(f.t)):
+                cut |= set(range(close - len(groups[-1]), close))
+    return [x for i, x in enumerate(toks) if i not in cut]
+
+
+def _read_by_checks(stmts: Sequence[St], f: _File, key: str) -> set[str]:
     """The variables the checks of a body read, and what their values are read out of: ``errors`` of ``int found = errors.size();`` or ``String.join(",", errors)`` where a check reads
-    ``found``.  What goes into a request (``send(body)``) is not among them: the test asks by it, the check does not look at it."""
-    read = set().union(*(_first(s.text) | _first(" ".join(s.chain)) for s in stmts if s.check))
+    ``found``.  What goes into a request (``send(body)``) is not among them: the test asks by it, the check does not look at it.
+    Nor is what only stands in the message of a check."""
+    read = set().union(*(_first(" ".join(_without_messages(s.text.split(" "), f, key))) | _first(" ".join(s.chain)) for s in stmts if s.check))
     grew = True
     while grew:
         grew = False
