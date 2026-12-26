@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from tests.test_reuse_cases import _all, _follow, _source
-from tools.load_advice import BASE, NEVER, OTHER, SAME, about, earlier_sets, load_advice, put_back
+from tools.load_advice import BASE, NEVER, OTHER, SAME, about, earlier_sets, load_advice, put_back, rows_of_run
 
 A = "aaaaaaaa, 17.12.2026"
 
@@ -135,6 +135,24 @@ def test_five_names_stand_in_the_row_and_the_rest_in_the_report(tmp_path: Path) 
     assert said.endswith("«Ещё 3» и ещё 2 — в report.md, раздел «Что делать в Zephyr».") and "«Ещё 4»" not in said, said
 
 
+@pytest.mark.parametrize("spoil", [
+    lambda document: document["source_requirements"][1].pop("provenance"),
+    lambda document: document["source_requirements"][1].update(provenance=7),
+    lambda document: document["source_requirements"].append("text"),
+    lambda document: document["source_to_canonical_mappings"].append({}),
+    lambda document: document["test_cases"].append(None),
+    lambda document: document["test_cases"][1].update(title=["a"]),
+    lambda document: document.update(test_cases={}),
+], ids=["no provenance", "a number for it", "a text for a requirement", "an empty link", "no case", "a list for a title", "no list of cases"])
+@pytest.mark.parametrize("run", ["a", "b"], ids=["the older set", "the base"])
+def test_a_spoilt_file_of_an_earlier_set_costs_its_words_and_no_more(tmp_path: Path, spoil: Any, run: str) -> None:
+    """A person may have edited the file: ``finish`` and ``status`` read it for words alone."""
+    sets = {"a": _set("P01", "P02"), "b": _set("P01", "P03")}
+    spoil(sets[run])
+    _published_sets(tmp_path, **sets)
+    assert isinstance(put_back(tmp_path, "b" * 32, ["a" * 32], _set("P01", "P02"), ["TC-P02"]), str)
+
+
 def test_a_requirement_the_run_before_checked_too_is_told_by_the_report(tmp_path: Path) -> None:
     _published_sets(tmp_path, a=_set("P01", "P02"), b=_set("P01", "P02"))
     assert put_back(tmp_path, "b" * 32, ["a" * 32], _set("P01", "P02"), ["TC-P02"]) == ""
@@ -227,6 +245,16 @@ def test_finish_of_a_run_that_took_nothing_names_the_way_without_duplicates(tmp_
     _run(alone["project"], "b", ["docs/a.md"])  # the set of a run the package took nothing from
     said = _finish(alone, capsys)
     assert said[2].startswith("- Кейсы по этому документу в Zephyr ещё не грузили") and "уберите в архив" in said[3], said
+
+
+def test_a_receipt_of_the_carry_that_does_not_read_leaves_the_row_that_is_always_right(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def spoilt(*_args: Any) -> None:
+        raise ValueError("unread")
+
+    root = _run(tmp_path, "a", ["docs/a.md"])
+    monkeypatch.setattr("tools.load_advice.whole_set_source", spoilt)
+    rows = rows_of_run(tmp_path, root, "attempt", {}, _set("P01"), {}, {"state": "none", "file": F}, None)
+    assert [row.when for row in rows] == [NEVER, OTHER]
 
 
 def test_the_report_of_a_run_that_took_nothing_has_the_section_too(tmp_path: Path, one_document: None) -> None:

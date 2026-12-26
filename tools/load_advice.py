@@ -138,8 +138,12 @@ def rows_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str, 
     if by_export(project, root):
         return load_advice(str(whole), by_export=_without_key(document, acceptance), scope=scope)
     state = state if state is not None else derive_state(root)
-    carried = carried_from(root, attempt_id, state) if new_only is not None else None
-    base = carried[0] if carried else whole_set_source(root, attempt_id, state)
+    unread = False
+    try:
+        carried = carried_from(root, attempt_id, state) if new_only is not None else None
+        base = carried[0] if carried else whole_set_source(root, attempt_id, state)
+    except (KeyError, OSError, TypeError, ValueError):  # from which run the cases came is not known: the row of another run is right for any
+        carried, base, unread = None, None, True
     others = [found for found in earlier_sets(project, root) if found.run_id != base]
     anew = new_case_ids(document, set(carried[1].items())) if carried else []
     new: tuple[str | None, int | None] = (None, 0)
@@ -147,7 +151,7 @@ def rows_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str, 
         new = new_file, choice["new"] if chosen else (new_only or (None, 0))[1]
     elif anew and not chosen:  # cases are new and no one file holds them
         new = None, None
-    return load_advice(str(whole), base=base and earlier_said(base, ended_on(project, Path(project) / ".pilot-runs" / base)), new=new, among=among or "", others=bool(others),
+    return load_advice(str(whole), base=base and earlier_said(base, ended_on(project, Path(project) / ".pilot-runs" / base)), new=new, among=among or "", others=bool(others) or unread,
                        after_export=any(found.by_export for found in others), left_over=not report and bool(carried) and _left_over(project, carried),
                        put_back=put_back(project, str(base), [found.run_id for found in others if not found.by_export], document, anew, whole=report) if anew and others else "", scope=scope)
 
@@ -164,13 +168,20 @@ def _published(project: Path, run_id: str) -> dict[str, Any] | None:
         last = max((int(found[1]), path) for path in (run / "published").iterdir() if (found := _REVISION.search(path.name)))[1]
         document = json.loads(read_confined_bytes(Path(project), run, last) or b"{}")
         return document if all(isinstance(document[key], list) for key in ("test_cases", "source_requirements", "source_to_canonical_mappings")) else None
-    except (KeyError, OSError, TypeError, ValueError):
+    except (KeyError, OSError, RecursionError, TypeError, ValueError):
         return None
 
 
 def put_back(project: Path, base: str, others: Sequence[str], document: Mapping[str, Any], anew: Sequence[str], whole: bool = False) -> str:
     """The words for a requirement the run *base* did not check and a run before it did: its cases are written *anew* here, and those of the earlier run may still lie in Zephyr — *base* had
     nothing to say of a requirement it was not asked for.  *whole*: every name, for the report the others send to."""
+    try:
+        return _put_back(project, base, others, document, anew, whole)
+    except (AttributeError, KeyError, RecursionError, TypeError, ValueError):  # the files of earlier sets are the person's to spoil: a word is lost, the answer is not
+        return ""
+
+
+def _put_back(project: Path, base: str, others: Sequence[str], document: Mapping[str, Any], anew: Sequence[str], whole: bool) -> str:
     earlier = _published(project, base)
     if earlier is None:
         return ""
