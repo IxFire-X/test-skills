@@ -178,7 +178,7 @@ def test_a_run_with_autotests_is_refused(run: dict, monkeypatch: pytest.MonkeyPa
 def test_a_new_choice_replaces_the_previous_and_names_what_returns(run: dict) -> None:
     _select(run, "--drop", "1", "--yes")
     code, said = _select(run, "--drop", "2")
-    assert code == 0 and "Вернутся в файл: ТК-1." in said["human_summary"], said
+    assert code == 0 and "Вернутся в файл: ТК-1 «Проверка»." in said["human_summary"], said
     _select(run, "--drop", "2", "--yes")
     record = json.loads((run["run_root"] / "selection.json").read_text(encoding="utf-8"))
     assert len(record["dropped"]) == 1

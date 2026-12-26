@@ -500,11 +500,11 @@ def test_a_blocking_note_to_the_base_is_in_the_report(complemented: dict) -> Non
 
 @pytest.mark.parametrize(("message", "hidden"), [("Вход по password=Qwerty12345 в шаге", "Qwerty12345"), ("Шаг \u202eзадом наперёд", "\u202e")], ids=["secret", "bidi"])
 def test_a_note_to_the_base_is_cleaned_like_any_words_of_a_model(monkeypatch: pytest.MonkeyPatch, message: str, hidden: str) -> None:
-    monkeypatch.setattr(complement, "journal_assembly", lambda *_: ({}, None))
+    monkeypatch.setattr(complement, "journal_assembly", lambda *_: ({"test_cases": [{"case_id": "TC-1", "title": "Вход"}]}, None))
     monkeypatch.setattr(complement, "verify", lambda *_: None)
     monkeypatch.setattr(complement, "blocking_named", lambda *_: [({"message": message}, {"TC-1"})])
     [note] = complement._base_notes(Path("."), "attempt-1", {"artifacts": {"validation_report": {}}}, {"TC-1"}, {"TC-1": 1})
-    assert note.startswith("ТК-1: ") and hidden not in note, ascii(note)
+    assert note.startswith("ТК-1 «Вход»: ") and hidden not in note, ascii(note)
 
 
 def test_the_added_mark_takes_no_style_of_another_element() -> None:

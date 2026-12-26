@@ -335,9 +335,9 @@ def test_the_report_of_a_repeat_says_what_was_carried(source: dict, repeated: di
     before = next((source["run_root"] / "published").glob("*.zephyr-scale.csv")).name  # the CSV of the earlier run is named as the new one: the sets are told apart by their runs
     assert before == full and f"- Набор прошлого прогона ({_earlier(source)}) уже загружен — загрузите только новое: {new} (1 кейс)." in lines
     assert f"- Не загружали — загрузите весь набор этого прогона: {full} (3 кейса). Оба файла сразу не грузите: будут дубли." in lines
-    assert "- Проверьте: ТК-2 прошлого набора — вместо него написаны новые. Лишний уберите в архив." in lines
+    assert "- Проверьте: ТК-2 «Проверка» прошлого набора — вместо него написаны новые. Лишний уберите в архив." in lines
     assert f"Номера прошлого набора — по документу кейсов прогона {source['run_root'].name[:8]}: .pilot-runs/{source['run_root'].name}/published/{earlier}. Не удаляйте кейсы: вместе с ними пропадёт история запусков." in lines
-    assert "- Написано заново: ТК-2 (1). Изменены требования: REQ-2." in lines  # the number of the document of cases, the number of the requirement in its document
+    assert "- Написано заново: ТК-2 «Проверка» (1). Изменены требования: REQ-2." in lines  # the number of the document of cases, the number of the requirement in its document
     assert lines[lines.index("## Что делать в Zephyr"):].index("- Нужно сохранить прежние ключи Zephyr — повторяйте по выгрузке (--cases).") < lines.index("## Подробнее о повторе")
     assert not [row for row in lines if row.startswith(("- CSV — весь набор", "- Переписаны кейсы требований"))]
     assert "TC-B" not in "\n".join(lines) and report["carried_cases"]["anew"] == ["TC-B1-0002"]  # the ids of the package stay in the record, not in the text for the person
@@ -402,7 +402,7 @@ def test_a_repeat_that_drops_a_requirement_says_what_changed_and_how_to_load_the
     assert any(row.startswith("- Перенесено без переписывания: 2 из 2 кейсов") for row in lines)
     assert "- Написано заново: ничего. Удалены требования: REQ-3." in lines, lines
     assert f"- Набор прошлого прогона ({_earlier(source)}) уже загружен — новых кейсов нет, загружать нечего." in lines
-    assert "- Уберите в архив: ТК-3 прошлого набора — его требования в документе больше нет." in lines
+    assert "- Уберите в архив: ТК-3 «Проверка» прошлого набора — его требования в документе больше нет." in lines
     assert not [row for row in lines if ".новые-" in row or "Оба файла" in row] and not list((root / "published").glob("*.новые-*"))  # nothing is new: no second file
     _code, finished = flows._cli(pack, "tools.run_pipeline", "finish", "--project", str(source["project"]), "--run", root.name)
     assert "новых кейсов нет" not in finished["human_summary"] and "Файл всего набора: " in finished["human_summary"] and "раздел „Что делать в Zephyr“" in finished["human_summary"], finished  # finish does not count what is new: the report does
@@ -418,7 +418,7 @@ def test_a_repeat_that_changes_a_requirement_and_drops_its_neighbour_says_how_ma
     _accepted_by_review(pack, root, attempt_id)
     (source["project"] / DOCUMENT).write_text("\n".join(["# Требования", "", *_lines(2)[:2], ""]), encoding="utf-8")
     lines = run_report.render_markdown(run_report.build_report(source["project"], root.name)[0]).splitlines()
-    assert any(row.startswith("- Написано заново: ТК-2 (1).") and row.endswith("Удалено не меньше 1 из: REQ-2, REQ-3.") for row in lines), lines
+    assert any(row.startswith("- Написано заново: ТК-2 «Проверка» (1).") and row.endswith("Удалено не меньше 1 из: REQ-2, REQ-3.") for row in lines), lines
 
 
 def test_an_assembly_made_as_recorded_is_made_live_again_in_the_same_closure(pack: Path, source: dict) -> None:
@@ -478,4 +478,4 @@ def test_the_numbers_of_the_report_are_those_of_the_document_where_the_code_took
     report = run_report.build_report(limited["project"], root.name)[0]
     document = next(path for path in (root / "published").glob("*.md") if "REJECTED-CASES" not in path.name).read_text(encoding="utf-8")  # beside the document lies the one of the rejected cases
     assert "## ТК-2. " in document and "## ТК-1. " not in document  # the document of the rest keeps ТК-2 and ТК-3
-    assert "- Написано заново: ТК-2 (1)." in run_report.render_markdown(report)
+    assert "- Написано заново: ТК-2 «Проверка» (1)." in run_report.render_markdown(report)

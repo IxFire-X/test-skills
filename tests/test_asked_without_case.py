@@ -168,13 +168,13 @@ def test_the_assembly_of_sections_names_the_requirements_that_wait() -> None:
     from tools.canonical_document import awaiting_rows
 
     document = _built(canon=2, cased=[1], asked=[(2,)])
-    assert _uncovered(document) == {"awaiting": awaiting_rows(document)}
+    assert _uncovered(document) == {"awaiting": awaiting_rows(document), "without_words": {document["requirements_without_case"][0]: "п. 1.1"}}
     kept = document["requirements"][0]["requirement_id"]  # the review takes its one case out: the line lacks a case and waits for an answer, both are said
     document["test_cases"] = [case for case in document["test_cases"] if kept not in case["requirement_ids"]]
     found = _uncovered(document)
     assert [row["requirement"] for row in found["uncovered"]] == ["SREQ-r1"] and found["awaiting"]
     second = found["awaiting"][0]["requirement"]
-    assert _without_case([found]) == {"without_case": f"без кейса: п. 1.1 (SREQ-r1, прогон 1 — нет принятого кейса); п. 1.1 ({second}, прогон 1 — ждёт ответа аналитика)"}
+    assert _without_case([found]) == {"without_case": "без кейса: п. 1.1 (прогон 1 — нет принятого кейса); п. 1.1 (прогон 1 — ждёт ответа аналитика)"}
     assert _without_case([{}]) == {}
     disputed = _uncovered(document, {second})
     assert [row["disputed"] for row in disputed["awaiting"]] == [True] and "ждёт ответа аналитика, ревьюер спорит" in _without_case([disputed])["without_case"]

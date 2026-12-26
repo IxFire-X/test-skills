@@ -196,4 +196,4 @@ def test_the_notes_of_a_rejected_set_hold_no_control_error_and_name_the_case_by_
     report = {"findings": [{"severity": "BLOCKING", "code": "REAL", "related_ids": [case], "message": "a"}, {"severity": "BLOCKING", "code": "PLANTED", "related_ids": [case], "message": "b"}]}
     monkeypatch.setattr(review_canaries, "canary_finding", lambda _canaries, row, named: row["code"] == "PLANTED" and named == {case})  # asked of the cases the finding names, not of the whole set
     [note] = orchestrate._blocking_notes(report, root, attempt_id, document)
-    assert note.startswith("REAL (ТК-1)")
+    assert note.startswith("REAL (ТК-1 «Проверка»)")
