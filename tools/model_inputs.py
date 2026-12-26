@@ -1033,6 +1033,8 @@ def _reuse_source(
     given, here = list(request["input_digests"]), list(inputs)
     if family in ("review", "automation"):  # the second input holds the path of the published set (package_digest; the receipt of the bundle): compared whole above, or put again
         given, here = given[:1], here[:1]
+    if family == "marker" and stage_instance_id.startswith("context-marker:batch-"):  # the same places as a whole marker: the documents (the answer about them), the inventory, the receipts
+        given, here = _part_as_base(given), _part_as_base(here)
     if _marker_differences(project, root, state, attempt, source, here, given) if family == "marker" else given != here:  # a marker: the project by its composition
         raise ModelReuseRefused(f"MODEL_REUSE_REFUSED: входы иные: у источника {given}, здесь {here}; fix: prepare без --reuse-from")
     if str(request.get("model_id") or "").startswith("controller:"):
@@ -1045,6 +1047,11 @@ def _marker_inputs(root: Path, state: Mapping[str, Any], attempt: Mapping[str, A
     baseline = frozen_baseline(root, attempt)
     published = dict.fromkeys(str(event["artifact_digest"]) for event in state["events"] if event.get("attempt_id") == attempt["attempt_id"] and event["event_type"] == "CONTEXT_SELECTED")
     return [baseline["requirements"]["digest"], baseline["inventory_digest"], *published]
+
+
+def _part_as_base(inputs: Sequence[str]) -> list[str]:
+    """The inputs of a part of the marker, ``[inventory, receipt…, the answer of the requirements]``, in the places ``_marker_differences`` compares."""
+    return [inputs[-1], *inputs[:-1]]
 
 
 def _marker_stage_order(stage: str) -> tuple[int, int]:

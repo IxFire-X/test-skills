@@ -402,3 +402,26 @@ def test_a_changed_package_is_the_first_reason_of_the_cases_too(tmp_path: Path, 
 
 def test_the_same_package_and_changed_inputs_keep_the_reason_of_the_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert _cases_reason(tmp_path, monkeypatch, new_pack=False).startswith("входы иные")
+
+
+@pytest.mark.parametrize(("receipt", "answer", "taken"), [("ctx-2", "answer", True), ("ctx-other", "answer", False), ("ctx-2", "another", False)])
+def test_a_part_of_a_marker_is_taken_after_the_template_of_zephyr_was_set(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, receipt: str, answer: str, taken: bool) -> None:
+    """The scan offers every part; the step of a part read its answer for a receipt and its receipt for the inventory."""
+    from tools import model_inputs
+
+    files = {"ctx-1": "src/a.py", "ctx-2": "src/a.py", "ctx-other": "src/b.py"}
+    stage = "context-marker:batch-001"
+    source = {"run_id": "r", "root": tmp_path, "state": {}, "attempt": {"attempt_id": "S"}, "stages": {stage: ({"input_digests": ["inv-1", "ctx-1", "answer"], "role_policy": "p", "digest": "d", "model_id": "m"}, "x")}}
+    monkeypatch.setattr(model_inputs, "_checked_source", lambda *_args: (source, "marker"))
+    monkeypatch.setattr(model_inputs, "_tokens", lambda *_args, **_kwargs: {})
+    monkeypatch.setattr(model_inputs, "_of_the_template", lambda *_args: {".skillsrc", "zephyr/f.csv"})
+    monkeypatch.setattr(model_inputs, "read_context_selection", lambda _root, _attempt, digest, live: {"files": [{"project_path": files[digest], "content_digest": files[digest]}]})
+
+    def reuse() -> dict:
+        return model_inputs._reuse_source(tmp_path, tmp_path, {}, {"attempt_id": "A"}, stage, ["inv-2", receipt, answer], "p", "r")
+
+    if taken:
+        assert reuse()["run_id"] == "r"
+    else:
+        with pytest.raises(ValueError, match="MODEL_REUSE_REFUSED"):
+            reuse()
