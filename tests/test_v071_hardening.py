@@ -50,3 +50,28 @@ def test_a_cut_list_of_errors_names_where_the_whole_list_is() -> None:
     prompt = retry_prompt({}, errors, "python -m tools.validate_artifact schemas/x.json <файл ответа>")
     shown = prompt.count("\n- ")
     assert f"и ещё {60 - shown} ошибок — полный список: python -m tools.validate_artifact schemas/x.json" in prompt and prompt.rstrip().endswith(RETRY_TAIL_MORE)
+
+
+def test_the_retry_names_every_extra_key_of_an_object() -> None:
+    from tools.validate_artifact import retry_prompt
+
+    artifact = {"stage": "x", "comment": 1, "notes": 2, "zz": 3}
+    errors = [{"path": "/comment", "code": "SCHEMA_ADDITIONAL_PROPERTIES", "message": "Additional properties are not allowed ('comment', 'notes', 'zz' were unexpected)"}]
+    assert "- /: лишние ключи comment, notes, zz — убери их" in retry_prompt(artifact, errors)
+
+
+def _operation_errors(**changed: object) -> set[tuple[str, str]]:
+    from tests.test_partial_acceptance import ROOT, r1_document
+    from tools.schema_validation import schema_diagnostics
+
+    document = r1_document()
+    step = document["test_cases"][0]["steps"][0]
+    step["operation"] = {"kind": "http", "binding_profile": "http-binding-v1", "base_url_source": {}, "method": "POST", "path": "/owners", **changed}
+    rows = schema_diagnostics(document, ROOT / "schemas" / "canonical-test-document.schema.json", ROOT)
+    return {(row["path"].partition("/operation")[2], row["code"]) for row in rows if "/steps/0/operation" in row["path"]}
+
+
+@pytest.mark.parametrize(("changed", "row"), [({"method": "post"}, ("/method", "SCHEMA_PATTERN")), ({"binding_profile": "service-api"}, ("/binding_profile", "SCHEMA_CONST")),
+                                              ({"kind": "htpp"}, ("", "SCHEMA_ONE_OF"))], ids=["method", "profile", "no form"])
+def test_a_wrong_field_of_an_operation_is_named_by_its_own_path(changed: dict, row: tuple[str, str]) -> None:
+    assert row in _operation_errors(**changed)

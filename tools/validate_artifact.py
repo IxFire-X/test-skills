@@ -111,13 +111,28 @@ def _short(text: str) -> str:
     return text if len(text) <= HINT_LIMIT else text[: HINT_LIMIT - 1] + "…"
 
 
-def _at(artifact: Any, pointer: str) -> str:
+def _value_at(artifact: Any, pointer: str) -> Any:
     value = artifact
     for token in [part.replace("~1", "/").replace("~0", "~") for part in pointer.split("/")[1:]] if pointer else []:
-        try:
-            value = value[int(token)] if isinstance(value, list) else value[token]
-        except (KeyError, IndexError, TypeError, ValueError):
-            return "поле отсутствует"
+        value = value[int(token)] if isinstance(value, list) else value[token]
+    return value
+
+
+def _extra_keys(artifact: Any, error: dict[str, str]) -> list[str]:
+    """The keys of one object the schema does not know: the path of the error names the first, its message all of them."""
+    try:
+        owner = _value_at(artifact, (error.get("path") or "").rsplit("/", 1)[0])
+    except (KeyError, IndexError, TypeError, ValueError):
+        return []
+    said = error.get("message") or ""
+    return [key for key in sorted(owner) if repr(key) in said] if isinstance(owner, dict) else []
+
+
+def _at(artifact: Any, pointer: str) -> str:
+    try:
+        value = _value_at(artifact, pointer)
+    except (KeyError, IndexError, TypeError, ValueError):
+        return "поле отсутствует"
     if isinstance(value, dict):
         return f"объект с ключами {_short(', '.join(sorted(value)) or '—')}"
     if isinstance(value, list):
@@ -137,7 +152,9 @@ def retry_prompt(artifact: Any, errors: list[dict[str, str]], full_list: str = "
         path = _short(error.get("path") or "/")
         line = f"- {path}: ожидается {error.get('code', '')} ({_short(error.get('message', ''))}); пришло {_at(artifact, error.get('path') or '')}"
         if error.get("code") == "SCHEMA_ADDITIONAL_PROPERTIES":  # the path ends at the extra key: not a code the value should have been
-            line = f"- {path}: лишний ключ {(error.get('path') or '').rsplit('/', 1)[-1]} — убери его"
+            extra = _extra_keys(artifact, error)
+            line = (f"- {path}: лишний ключ {(error.get('path') or '').rsplit('/', 1)[-1]} — убери его" if len(extra) < 2 else
+                    f"- {_short((error.get('path') or '').rsplit('/', 1)[0] or '/')}: лишние ключи {', '.join(map(_short, extra))} — убери их")
         if len(line.encode("utf-8")) + 1 > budget:
             break
         budget -= len(line.encode("utf-8")) + 1

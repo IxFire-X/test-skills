@@ -9,7 +9,7 @@ import math
 import os
 import re
 import threading
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from functools import lru_cache
 from itertools import accumulate
 from pathlib import Path
@@ -277,6 +277,21 @@ def _error_code(error: Any) -> str:
     return "SCHEMA_" + name.upper()
 
 
+_FORM_KEYS = ("kind", "location", "event_type")  # the field of a value that says which of the forms of a choice it is
+
+
+def _named_errors(errors: Iterable[Any]) -> Iterator[Any]:
+    """The errors with the one of a choice of forms (``oneOf``, ``anyOf``) opened: where the value says which form it is — every other one is ruled out by that field or by the type of
+    the value — the errors of that form stand in its place, each with its own path.  Where the form is not known the error stays as it is."""
+    for error in errors:
+        depth, forms = len(error.absolute_path), {}
+        for child in error.context if error.validator in ("oneOf", "anyOf") else ():
+            forms.setdefault(child.schema_path[0], []).append(child)
+        fitting = [found for found in forms.values() if not any(child.validator in ("const", "enum") and len(child.absolute_path) == depth + 1 and child.absolute_path[-1] in _FORM_KEYS
+                                                                or child.validator == "type" and len(child.absolute_path) == depth for child in found)]
+        yield from _named_errors(fitting[0]) if len(fitting) == 1 else (error,)
+
+
 _ERRORS: dict[tuple[str, tuple[tuple[str, bytes], ...], str], tuple[tuple[str, str, str], ...]] = {}
 _ERRORS_LIMIT = 64
 _ERRORS_LOCK = threading.Lock()
@@ -290,7 +305,7 @@ def _cached_schema_errors(schema_name: str, snapshot: tuple[tuple[str, bytes], .
     found = _ERRORS.get(cache_key)
     if found is None:
         validator = _compiled_validator(schema_name, snapshot)
-        found = tuple((_error_path(error), _error_code(error), error.message) for error in validator.iter_errors(instance))
+        found = tuple((_error_path(error), _error_code(error), error.message) for error in _named_errors(validator.iter_errors(instance)))
         with _ERRORS_LOCK:
             while len(_ERRORS) >= _ERRORS_LIMIT:
                 _ERRORS.pop(next(iter(_ERRORS)))
@@ -423,7 +438,7 @@ def schema_diagnostics(instance: Any, schema_path: Path, root: Path) -> list[dic
     snapshot = _schema_snapshot(root)
     key = _instance_cache_key(instance)
     if key is None:
-        errors = tuple((_error_path(error), _error_code(error), error.message) for error in _compiled_validator(checked.name, snapshot).iter_errors(instance))
+        errors = tuple((_error_path(error), _error_code(error), error.message) for error in _named_errors(_compiled_validator(checked.name, snapshot).iter_errors(instance)))
     else:
         errors = _cached_schema_errors(checked.name, snapshot, key, instance)
     diagnostics = [
