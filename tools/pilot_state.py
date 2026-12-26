@@ -192,10 +192,10 @@ def _facade(name: str, owners: Callable[[], Sequence[types.ModuleType]],
 def _journal_modules() -> tuple[types.ModuleType, ...]:
     """The modules that took the code of the journal, the lowest first (imported here: those above it import this module at their top;
     ``run_store``, ``run_journal``, ``run_receipts`` and ``review_ledger`` below it are imported at the top of this one)."""
-    from tools import (effective_canonical, model_inputs, model_records, model_steps, review_ledger, run_closure, run_journal, run_receipts,
+    from tools import (accepted_set, effective_canonical, model_inputs, model_records, model_steps, review_ledger, run_closure, run_journal, run_receipts,
                        run_store)
 
-    return (run_store, run_journal, run_receipts, review_ledger, model_records, effective_canonical, run_closure, model_inputs, model_steps)
+    return (run_store, run_journal, run_receipts, review_ledger, model_records, accepted_set, effective_canonical, run_closure, model_inputs, model_steps)
 
 
 def _journal_mode_b() -> tuple[types.ModuleType, ...]:

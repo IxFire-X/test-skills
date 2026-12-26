@@ -10,6 +10,7 @@ from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 KNOWN = {
+    "accepted_set.py": 2,
     "api.py": 1,
     "api_contract.py": 1,
     "assemble_sections.py": 13,
@@ -29,7 +30,7 @@ KNOWN = {
     "discover_project.py": 3,
     "doc_sections.py": 2,
     "doctor.py": 4,
-    "effective_canonical.py": 10,
+    "effective_canonical.py": 8,
     "exec_commands.py": 52,
     "exec_runner.py": 5,
     "execution_adapters.py": 1,

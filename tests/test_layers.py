@@ -28,7 +28,7 @@ SUBJECT = ("canonical_document", "answer_normalizer", "batch_assembly", "carry",
            "doc_pictures", "finalize_attempt", "init_skillsrc", "marker_notes", "pult", "pult_page", "reference_match", "report_canon", "review_edits", "stand", "style_samples", "design_hints",
            "zephyr_csv", "case_selection", "selection_line", "collection_postman", "collection_file", "check_page", "case_audit", "complement", "zephyr_template", "call_trace", "refusal_log",
            # the steps of the model: they stand on the journal and know what lies in it, so they are no part of it
-           "stages", "step_limits", "model_records", "effective_canonical", "run_closure", "model_inputs", "reuse_evidence", "model_steps", "execution_journal", "validate_artifact")
+           "stages", "step_limits", "model_records", "accepted_set", "effective_canonical", "run_closure", "model_inputs", "reuse_evidence", "model_steps", "execution_journal", "validate_artifact")
 JOURNAL = ("project_inventory", "run_store", "run_journal", "run_receipts", "review_ledger", "pilot_state")  # a module takes only the ones to its left
 BASE = ("confined_output", "output_guard", "schema_validation", "schema_engine", "digests", "clock", "run_lock", "json_cli", "fixes", "command_text", "secret_rules",
         # not named by § 2: the helpers the journal and the base take
@@ -52,7 +52,7 @@ KNOWN: set[tuple[str, str]] = set()
 # The two exceptions of the second statement, each with its reason.
 JOURNAL_KEPT = {
     # the facade gives the names of the modules above it and carries a patch of a test to each of them: it goes when the facade goes
-    **{("pilot_state", name): "facade" for name in ("model_records", "effective_canonical", "run_closure", "model_inputs", "model_steps")},
+    **{("pilot_state", name): "facade" for name in ("model_records", "accepted_set", "effective_canonical", "run_closure", "model_inputs", "model_steps")},
     # a receipt is judged by the module that owns its kind, loaded at the check itself: an owner nobody loaded would make a good receipt a bad one
     **{("run_receipts", name): "checks" for name in ("effective_canonical", "run_closure", "model_inputs", "carry")},
 }

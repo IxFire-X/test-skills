@@ -8,7 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Callable, Mapping, NamedTuple, Sequence
 
-from tools import canonical_document, effective_canonical, execution_gate, model_inputs, run_journal
+from tools import accepted_set, canonical_document, execution_gate, model_inputs, run_journal
 from tools.fixes import COMPONENT_FIXES, PATH_FIXES, SELECTOR_FIX
 from tools.secret_rules import shown_word
 from tools.run_store import project_of
@@ -43,7 +43,7 @@ def _generator(root: Path, stage: str, value: Mapping[str, Any]) -> dict[str, An
     frozen, adapters = run_journal.frozen_baseline(root, attempt), execution_gate.load_mode_b("execution_adapters")
     language = "python" if frozen["adapter_id"] == adapters.PYTEST else "java" if frozen["adapter_id"] in {adapters.MAVEN, adapters.SYSTEM_MAVEN, adapters.GRADLE} else None
     return {"root": root, "stage": stage, "value": value, "attempt": attempt, "project": project_of(root), "frozen": frozen, "language": language,
-            "document": effective_canonical.read_effective_canonical(root, str(attempt["attempt_id"]))["document"]}
+            "document": accepted_set.read_effective_canonical(root, str(attempt["attempt_id"]))["document"]}
 
 
 def _reviewer(root: Path, stage: str, value: Mapping[str, Any]) -> dict[str, Any]:
@@ -54,7 +54,7 @@ def _reviewer(root: Path, stage: str, value: Mapping[str, Any]) -> dict[str, Any
     sent = [row for row in state["events"] if row.get("attempt_id") == attempt_id and row.get("stage_instance_id") == generator and row["event_type"] == "MODEL_RESPONSE_RECEIVED"]
     return {"root": root, "stage": stage, "value": value, "attempt_id": attempt_id, "boundary": boundary_of_revision(root, attempt_id, revision),
             "automation": model_inputs.read_model_stage_artifact(root, attempt_id, generator, str(sent[-1]["artifact_digest"]))["artifact"],
-            "document": effective_canonical.read_effective_canonical(root, attempt_id)["document"]}
+            "document": accepted_set.read_effective_canonical(root, attempt_id)["document"]}
 
 
 MOMENTS: dict[str, Callable | None] = {M1: _generator, M2: _reviewer, M3: None, M4: None}  # None: the owner of the moment makes the check; the table names it

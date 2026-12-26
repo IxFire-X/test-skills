@@ -370,7 +370,7 @@ SETTING = {"name_template": "{система} — {название}", "system":
 @pytest.mark.parametrize("rounds", [0, 1])
 def test_a_run_of_a_project_with_the_setting_publishes_the_prefix_and_the_receipt_keeps_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], rounds: int) -> None:
     from tests.test_restored_cases import CSV, _cases, _published, _rejected
-    from tools.effective_canonical import read_effective_canonical
+    from tools.accepted_set import read_effective_canonical
 
     run = _rejected(tmp_path, monkeypatch, capsys, 1, rounds=rounds, zephyr=SETTING)  # PC-T1 is rejected and comes back as the person had it; the other two are accepted
     titles = [case["title"] for case in _cases(_published(run).read_bytes())]

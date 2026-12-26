@@ -321,7 +321,7 @@ def export_import_csv(project: Path, run_id: str, bundle_csv: Path) -> dict[str,
         return {"status": "skipped", "reason": "NO_TEMPLATE"}
     template = read_template(project, relative)
     from tools.canonical_document import document_sha256
-    from tools.effective_canonical import read_effective_canonical_if_present  # the receipt of the set: how its file was built; read only by this command
+    from tools.accepted_set import read_effective_canonical_if_present  # the receipt of the set: how its file was built; read only by this command
     from tools.run_pipeline import read_run_coordinate as _read_run_coordinate
 
     root, _run, state = _read_run_coordinate(project, run_id)

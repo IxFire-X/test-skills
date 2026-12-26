@@ -15,7 +15,7 @@ from typing import Any
 from tools import model_inputs, run_lock
 from tools.carry_records import changed_by_the_template
 from tools.carry import BLOCKS_KIND, earlier_of, leaning_whole, tied_groups
-from tools.effective_canonical import read_effective_canonical_if_present
+from tools.accepted_set import read_effective_canonical_if_present
 from tools.fixes import COMPLEMENT_SETTINGS_HUMAN as SETTINGS
 from tools.fixes import COMPLEMENT_UPDATED_HUMAN as UPDATED
 from tools.model_records import as_recorded, of_run

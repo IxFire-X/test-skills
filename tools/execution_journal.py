@@ -54,7 +54,7 @@ from tools.model_records import (  # noqa: F401  (a name per line of the journal
     read_model_request_with_state as _read_model_request_with_state,
     read_model_stage_artifact_with_state as _read_model_stage_artifact_with_state,
 )
-from tools.effective_canonical import (  # noqa: F401  (a name per line of the journal this module reads)
+from tools.accepted_set import (  # noqa: F401  (a name per line of the journal this module reads)
     read_effective_canonical_with_state as _read_effective_canonical_with_state,
 )
 from tools.run_closure import (  # noqa: F401  (a name per line of the journal this module reads)

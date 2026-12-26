@@ -510,7 +510,7 @@ def run_shown(run_root: Path, attempt_id: str, document: Mapping[str, Any]) -> A
     """``setup_shown`` the files of the run were built by, so its numbers «ТК-n» stay those of its files: of the accepted set; else of the review opened for it; else of today.
     Where the rule changes nothing of *document*, the journal is not read."""
     from tools.case_projections import mark_matters  # the module of the files is loaded where a number is asked for
-    from tools.effective_canonical import read_effective_canonical_if_present  # a reader of the records of the journal: loaded where the mark is asked for
+    from tools.accepted_set import read_effective_canonical_if_present  # a reader of the records of the journal: loaded where the mark is asked for
     from tools.review_ledger import read_reviewer_session_ledger  # the same
 
     if not mark_matters(document):

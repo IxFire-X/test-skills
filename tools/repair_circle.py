@@ -524,7 +524,7 @@ def cases_of_input(root: Path, attempt_id: str) -> set[str] | None:
 def _read_context(project: Path, root: Path, attempt_id: str) -> dict[str, Any]:
     """What the answer of the repair is held against, from the journal and the receipts of the attempt: the input of the repair, the failures of the first run in groups again, the
     files of the automation that ran, the effective document, the classes of the project and the variable of the stand.  A piece that does not read is an error, never an empty set."""
-    from tools.effective_canonical import read_effective_canonical  # the document the cases are
+    from tools.accepted_set import read_effective_canonical  # the document the cases are
     from tools.execution_adapters import PYTEST  # the one build of Python
     from tools.project_inventory import java_classes, read_execution_baseline, read_inventory_receipt  # the main classes of the project, as the frozen inventory has them
     from tools.run_journal import derive_state  # the journal: the attempt and the automation that ran

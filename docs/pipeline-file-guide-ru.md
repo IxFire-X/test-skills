@@ -982,6 +982,22 @@ pytest-xdist и execnet с контрольными суммами: с ними 
 </details>
 
 
+### `tools/accepted_set.py`
+
+**Принятый набор кейсов, только чтение.**
+
+Отдаёт документ, который приняло ревью, как его держит журнал прогона, и то, что доказывает закрытая сессия ревьюера: вердикт и была ли она независимой. Публикует и проверяет набор `effective_canonical`.
+
+[Открыть файл](../tools/accepted_set.py)
+
+<details>
+<summary>Технические подробности</summary>
+
+**Основные определения в коде:** `read_effective_canonical`, `read_effective_canonical_if_present`, `terminal_reviewer_evidence`.
+
+</details>
+
+
 ### `tools/refusal_log.py`
 
 **Что прогон помнит об отказах.**
@@ -2721,7 +2737,7 @@ flowchart LR
 
 | Модуль | Импортирует внутри пакета |
 |---|---|
-| [tools/automation_acceptance.py](../tools/automation_acceptance.py) | [canonical_document](../tools/canonical_document.py), [effective_canonical](../tools/effective_canonical.py), [execution_gate](../tools/execution_gate.py), [fixes](../tools/fixes.py), [model_inputs](../tools/model_inputs.py), [run_journal](../tools/run_journal.py), [run_store](../tools/run_store.py), [secret_rules](../tools/secret_rules.py), [stage_steps](../tools/stage_steps.py) |
+| [tools/automation_acceptance.py](../tools/automation_acceptance.py) | [accepted_set](../tools/accepted_set.py), [canonical_document](../tools/canonical_document.py), [execution_gate](../tools/execution_gate.py), [fixes](../tools/fixes.py), [model_inputs](../tools/model_inputs.py), [run_journal](../tools/run_journal.py), [run_store](../tools/run_store.py), [secret_rules](../tools/secret_rules.py), [stage_steps](../tools/stage_steps.py) |
 | [tools/automation_validation.py](../tools/automation_validation.py) | [canonical_document](../tools/canonical_document.py), [pilot_state](../tools/pilot_state.py), [schema_validation](../tools/schema_validation.py) |
 | [tools/batch_assembly.py](../tools/batch_assembly.py) | [canonical_document](../tools/canonical_document.py), [schema_validation](../tools/schema_validation.py) |
 | [tools/build_context.py](../tools/build_context.py) | [json_cli](../tools/json_cli.py), [schema_validation](../tools/schema_validation.py) |

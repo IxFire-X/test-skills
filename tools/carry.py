@@ -999,7 +999,7 @@ def _said(run_id: str, refused: Refusal, *, decided: bool = False) -> dict[str, 
 
 def _case_count(source_root: Path, attempt_id: str) -> int | None:
     """The cases of the accepted set of the source, for the words; None where it does not read."""
-    from tools.effective_canonical import read_effective_canonical  # the set a run published: above this module, up the layers only inside a function
+    from tools.accepted_set import read_effective_canonical  # the set a run published: taken at the call, a test patches it through the facade
 
     try:
         return len(read_effective_canonical(source_root, attempt_id)["document"]["test_cases"])
@@ -2160,7 +2160,7 @@ def new_only_changed(bundle: Mapping[str, Any], data: bytes) -> bool:
 def new_only_file_changed(root: Path, attempt_id: str, path: Path, state: Mapping[str, Any] | None = None) -> bool:
     """Whether the file *path* of a run is a second CSV that is not the one its effective set names; False where the set does not read, names none or the file is not there.  With the *state*
     of the journal the caller holds, the set is read against it and the journal is not read once more."""
-    from tools.effective_canonical import read_effective_canonical_if_present, read_effective_canonical_with_state  # the set a run published: above this module, up the layers only inside a function
+    from tools.accepted_set import read_effective_canonical_if_present, read_effective_canonical_with_state  # the set a run published: taken at the call, as in ``_case_count``
     from tools.run_store import project_of  # the store of the runs: the same
 
     try:
@@ -2250,7 +2250,7 @@ def _set_facts(root: Path, accepted: Mapping[str, Any], numbers: Mapping[str, in
 def _earlier_facts(root: Path, recorded: Mapping[str, Any], standing: Collection[str]) -> dict[str, Any]:
     """What the human needs of the set of the earlier run, read from the run itself (its set, its numbers): the file of its document of cases, the numbers of its cases that do
     not stand — ``gone`` (the requirements are gone), ``replaced`` (written again) — and the removed requirements by their labels.  Nothing of it where that run does not read."""
-    from tools.effective_canonical import read_effective_canonical  # the set a run published: above this module, up the layers only inside a function
+    from tools.accepted_set import read_effective_canonical  # the set a run published: taken at the call, a test patches it through the facade
     from tools.model_records import as_recorded  # a run read as it was recorded: the same
     from tools.orchestrate_test_case_revision import published_dir, shown_numbers  # the review is above this module: the same
     from tools.run_store import project_of  # the store of the runs: the same
@@ -2301,7 +2301,7 @@ def _accepted_runs(project: Path, root: Path) -> Iterator[tuple[Path, Mapping[st
     """``(run, source, attempt, effective canon, numbers «ТК-n» by case)`` of every accepted run of the project, the newest first, read only and strictly (v0.11
     В18-У2).  A run that is a check, is not closed, was not accepted by its review, drifted, does not read or is busy is passed by."""
     from tools import model_inputs  # the journal takes this module: up the layers only inside a function
-    from tools.effective_canonical import read_effective_canonical_if_present  # as ``_case_count``: the set a run published is above this module
+    from tools.accepted_set import read_effective_canonical_if_present  # the same
     from tools.model_records import as_recorded  # the records of the journal, up the layers as the rest
     from tools.orchestrate_test_case_revision import shown_numbers  # the numbers «ТК-n» of the set as its document shows them
 

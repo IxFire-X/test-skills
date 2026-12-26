@@ -38,7 +38,7 @@ from tools.pilot_state import (  # the names of the journal these bodies read (�
     validate_result_record as _validate_result_record,
     validate_schema as _validate_schema,
 )
-from tools.effective_canonical import (  # the names of the effective canonical set these bodies read (П1 of the cut of v0.8)
+from tools.accepted_set import (  # the names of the accepted set these bodies read (П1 of the cut of v0.8)
     read_effective_canonical,
     read_effective_canonical_if_present,
     terminal_reviewer_evidence,

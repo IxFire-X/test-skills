@@ -21,7 +21,7 @@ KNOWN: dict[str, int] = {
     "cases_import.py": 23,
     "context_marker_parts.py": 15,
     "contract_check.py": 2,
-    "effective_canonical.py": 15,
+    "effective_canonical.py": 14,
     "exec_commands.py": 25,
     "exec_runner.py": 1,
     "execution_journal.py": 28,

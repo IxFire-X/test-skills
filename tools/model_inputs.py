@@ -59,7 +59,7 @@ from tools.model_records import (  # the names of the records of a step these bo
     read_model_request_with_state as _read_model_request_with_state,
     read_model_stage_artifact_with_state as _read_model_stage_artifact_with_state,
 )
-from tools.effective_canonical import (  # the names of the effective canonical set these bodies read (П1 of the cut of v0.8)
+from tools.accepted_set import (  # the names of the accepted set these bodies read (П1 of the cut of v0.8)
     read_effective_canonical_if_present,
     read_effective_canonical_with_state as _read_effective_canonical_with_state,
 )

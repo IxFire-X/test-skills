@@ -88,7 +88,7 @@ def published_set(project: Path, root: Path, state: Mapping[str, Any], *, csv: b
     """The accepted set of the run and its CSV, as the export takes them: the cases are the journal's, a file a person saved again (``resaved``) puts nothing into them; a file that is not there is
     no set to load.  *csv* off: the set alone — the source of a carried choice."""
     from tools.orchestrate_test_case_revision import published_csv_of, published_dir  # the review is above this module: loaded where a choice is read
-    from tools.effective_canonical import read_effective_canonical_if_present  # the set a run published: read where a choice is read
+    from tools.accepted_set import read_effective_canonical_if_present  # the set a run published: read where a choice is read
 
     attempt_id = str(state["attempts"][-1]["attempt_id"])
     try:

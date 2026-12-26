@@ -32,7 +32,7 @@
                requirements_file
 предметные     canonical_document  answer_normalizer  batch_assembly  carry  orchestrate_test_case_revision  revision_selection  review_view  review_canaries
                case_projections  publish_test_case_bundle  cases_import  requirement_lines  build_context  existing_tests  collection_postman  collection_file …
-               шаги модели: stages (следующий шаг по фактам)  step_limits (пределы шага)  model_records  effective_canonical  run_closure  model_inputs  model_steps  execution_journal (только автотесты)
+               шаги модели: stages (следующий шаг по фактам)  step_limits (пределы шага)  model_records  accepted_set  effective_canonical  run_closure  model_inputs  model_steps  execution_journal (только автотесты)
 журнал прогона project_inventory < run_store < run_journal < run_receipts < review_ledger < pilot_state (фасад)
 основа         confined_output  output_guard  schema_validation → schema_engine  digests  clock  run_lock  json_cli  fixes  command_text  secret_rules …
 автотесты      exec_*, run_tests, generated_delta, … — ядро берёт их только через execution_gate (закрытые списки)
@@ -103,7 +103,8 @@
 | `review_ledger` | обе | журнал ревьюера, согласие на самопроверку, свежий контекст |
 | `pilot_state` | обе | фасад старых имён журнала (остаётся в v0.9, снятие — после) |
 | `model_records` | обе | где лежат запрос, ответ и выбор контекста шага модели; проверка источников разметки; чтение прогона-источника переноса как записан (`as_recorded`) |
-| `effective_canonical` | обе | принятый набор кейсов: публикация, чтение, проверка вида |
+| `accepted_set` | обе | принятый набор кейсов, только чтение: документ, который приняло ревью, и что доказывает закрытая сессия ревьюера |
+| `effective_canonical` | обе | принятый набор кейсов: публикация, проверка вида, почему набора ещё нет |
 | `run_closure` | обе | закрытие попытки: артефакты, проверка, итог; вид `review-canaries` |
 | `model_inputs` | обе | входы шага модели и привязки ответа, вход генератора, план пакетов, квитанции кейсов, `--reuse-from` |
 | `reuse_evidence` | обе | повтор ревью, которое читало файлы проекта: те же файлы с теми же отпечатками в описи нового прогона; при переносе кейсов документы задачи из квитанции блоков не сверяются (их сверяет перенос по блокам) |
