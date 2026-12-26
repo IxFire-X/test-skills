@@ -8,7 +8,7 @@ import pytest
 from tests import test_requirement_labels as labels
 from tests.test_openspec_selection import _scan
 from tests.test_requirement_labels import DOC, _marker, _project
-from tools import pult, review_canaries
+from tools import review_canaries, set_trust
 from tools.run_report import _acceptance_lines, _outputs, build_report, render_markdown
 
 TEXT = "# Требования\n\nВведение.\n\n" + "".join(f"O{n:02d}. Поле {n} обязательно.\n\n" for n in range(1, 15))  # O<n> stands on line 3 + 2n
@@ -81,8 +81,8 @@ def test_the_words_of_the_reviewer_about_the_number_reach_the_report_without_a_p
 
 def test_the_trust_line_does_not_say_every_requirement_has_a_case_while_the_numbers_differ() -> None:
     canaries = {"caught": 4, "seeded": 4}
-    assert EVERY in pult._trust_words([], canaries)[1]
-    assert EVERY not in pult._trust_words([], canaries, numbered=False)[1]
+    assert EVERY in set_trust.said([], canaries)[1]
+    assert EVERY not in set_trust.said([], canaries, every=False)[1]
 
 
 def test_the_page_and_the_report_take_the_line_with_no_such_words_from_build() -> None:

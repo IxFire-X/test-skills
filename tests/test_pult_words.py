@@ -232,7 +232,7 @@ def test_a_run_with_no_set_has_no_line_about_the_code() -> None:
 
 
 def test_a_run_with_no_set_says_there_is_nothing_to_load() -> None:
-    assert build(_report(), None, {}, {})["summary"]["trust"]["line"] == "Набор не принят ревью: загружать в Zephyr нечего."
+    assert build(_report(counts={**_report()["counts"], "review_verdict": "REJECTED"}), None, {}, {})["summary"]["trust"]["line"] == "Набор не принят ревью: загружать в Zephyr нечего."
 
 
 # the falls that say nothing of the code: the stand did not answer, the code of the test threw, the class is not clear (the review of wave 5)

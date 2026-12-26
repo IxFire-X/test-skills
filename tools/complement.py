@@ -144,7 +144,8 @@ def report_facts(root: Path, attempt_id: str, document: Mapping[str, Any] | None
     of = of_run(root)
     if of is None:
         return None
-    facts: dict[str, Any] = {"from": of["run_id"], "base_review": of.get("base_review") or "self", "review": review_words(of, acceptance, closed)}
+    facts: dict[str, Any] = {"from": of["run_id"], "base_review": of.get("base_review") or "self", "review": review_words(of, acceptance, closed),
+                             **({"base_canaries": of["base_canaries"]} if of.get("base_canaries") else {})}  # none in a complement begun by a package before
     base = set((document or {}).get("base_cases") or ())
     if not base:
         return facts

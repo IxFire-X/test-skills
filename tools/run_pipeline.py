@@ -13,7 +13,7 @@ import json
 import re
 from typing import Any, Mapping, Sequence
 
-from tools import call_trace, change_check, check_run, complement, execution_gate, model_inputs, model_records, open_runs, run_outcome
+from tools import call_trace, change_check, check_run, complement, execution_gate, model_inputs, model_records, open_runs, run_outcome, set_trust
 from tools.case_selection import (
     Published, applied, asked_first, cases_word as _cases, csv_path, derive, in_order, keep_every as _keep_all, listed, not_accepted as _not_accepted, of_cases_word as _of_cases, page_numbers,
     previous_choice as _previous, published_set, refuse_moved as _refuse_moved, resolve, restored_words as _restored_words, write_choice,
@@ -26,13 +26,14 @@ from tools.json_cli import JsonArgumentParser, emit_json
 from tools.model_records import as_recorded
 from tools.refusal_log import one_closure
 from tools.named_docs import scan_skill_pack_root as _scan_skill_pack_root
-from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT, profile_named
+from tools.names import VERDICT_ACCEPTED, PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT, profile_named
 from tools.open_runs import closed_cases, moved_project_note as _moved_project_note, read_run_coordinate, read_run_coordinate as _read_run_coordinate
 from tools.run_journal import check_kind, closure_cache, derive_state, is_checked, is_closed
 from tools.run_receipts import read_attempt_receipt
 from tools.run_facts import (
     accepted as _accepted,
     gone_file,
+    unread_record,
     human_summary,  # noqa: F401  # the tests of the summary take it from here
     quarantine_summary as _quarantine_summary,
     receipts_warning,
@@ -1058,7 +1059,7 @@ def _continue_result(project: Path) -> dict[str, Any]:
     return open_runs.with_unreadable(open_runs.no_open(request, command), unreadable)
 
 
-_OUTCOME = ("check", "policy_profile", "acceptance", "execution_stats", "automation_split", "stops", "counts", "moved_run", "run_record_unread", "zephyr_gone", "base_stands")  # what ``status`` reads of the outcome; ``report`` hands the same of the facts it wrote
+_OUTCOME = ("check", "policy_profile", "acceptance", "execution_stats", "automation_split", "stops", "counts", "moved_run", "run_record_unread", "zephyr_gone", "base_stands", "unread_record")  # what ``status`` reads of the outcome; ``report`` hands the same of the facts it wrote
 
 
 def _base_stands(project: Path, root: Path, acceptance: Mapping[str, Any] | None, document: Mapping[str, Any] | None) -> dict[str, Any] | None:
@@ -1095,9 +1096,10 @@ def _outcome_of(project: Path, root: Path, manifest: Mapping[str, Any], state: M
             with contextlib.suppress(KeyError, OSError, TypeError, ValueError):
                 split = automation_split(root, attempt_id)
         windowed = _window_closed(root, state, attempt_id, reason)
-    evidence = terminal.get("evidence") or {}
+        evidence = terminal.get("evidence") or {}
+        unread = unread_record(root, attempt_id, state) if found is None and evidence.get("authoritative_verdict") == VERDICT_ACCEPTED else None
     return {"policy_profile": manifest["policy_profile"], "acceptance": None if found is None else found[0], "zephyr_gone": None if found is None else gone_file(project, found[2]),
-            "base_stands": _base_stands(project, root, *(found or (None, None))[:2]), "execution_stats": execution.get("stats"), "automation_split": split,
+            "unread_record": unread, "base_stands": _base_stands(project, root, *(found or (None, None))[:2]), "execution_stats": execution.get("stats"), "automation_split": split,
             "stops": {"reason_code": reason, "window_closed": windowed}, "moved_run": moved, "run_record_unread": ran and not execution and not (moved and moved["changed"] != 0),
             "counts": {"completion": terminal.get("completion"), "accepted": terminal.get("accepted"), "execution": execution.get("verdict") or terminal.get("verification"),
                        "automation": evidence.get("automation_accepted"), "review_verdict": evidence.get("authoritative_verdict")}}
@@ -1360,7 +1362,7 @@ def adopt(project: Path, args: Any) -> None:
         raise HostStop(CHANGED, why, cause={UPDATED: "updated", SETTINGS: "settings"}.get(why, ""))
     args.docs, args.module, args.target, args.reference = list(request.get("docs") or []), request.get("module"), request.get("target"), request.get("reference")
     args.profile, args.no_pause = PROFILE_CASES_ONLY, True  # the scope is the source's: nothing to stop for; a consent to a review in the same session is of this run alone
-    args.complement = {"run_id": run_id, "base_digest": effective["document_digest"], "base_review": _review_of(project, source),
+    args.complement = {"run_id": run_id, "base_digest": effective["document_digest"], **_review_of(project, source),
                        **({"rewrite": again} if (again := _rewrites(project, source, effective)) else {})}  # frozen: a choice made while the run goes changes nothing in it
 
 
@@ -1370,16 +1372,19 @@ def _rewrites(project: Path, source: Mapping[str, Any], effective: Mapping[str, 
     return complement.rewrites(effective["document"], chosen["named"]) if chosen.get("named") else []
 
 
-def _review_of(project: Path, source: Mapping[str, Any]) -> str:
-    """``fresh`` or ``self``: what the report of the source says of its review, frozen into the manifest — ``self`` where it does not say or does not read."""
+def _review_of(project: Path, source: Mapping[str, Any]) -> dict[str, Any]:
+    """What the report of the source says of its review, frozen into the manifest: ``base_review`` — ``fresh`` or ``self``, ``self`` where it does not say or does not read; ``base_canaries`` — what
+    the planted errors said of it, of the weaker one where the source is a complement itself."""
     from tools.run_report import build_report  # lazy: run_report imports this module
 
     try:
         with closure_cache(), as_recorded(source["root"]):
-            said = build_report(project, str(source["run_id"]))[0]["review"]
+            report = build_report(project, str(source["run_id"]))[0]
+        said, measured = report["review"], [report.get("review_canaries") or {}, *([report["complement"].get("base_canaries") or {}] if report.get("complement") else [])]
     except (OSError, KeyError, TypeError, ValueError, IndexError, StopIteration):
-        return "self"
-    return "fresh" if said and "SELF" not in said else "self"
+        return {"base_review": "self"}
+    weaker = next((row for row in measured if set_trust.weak(row)), measured[0])
+    return {"base_review": "fresh" if said and "SELF" not in said else "self", "base_canaries": {"status": str(weaker.get("status") or "NONE"), "seeded": int(weaker.get("seeded") or 0), "caught": int(weaker.get("caught") or 0)}}
 
 
 def lacking(project: Path, run_id: str) -> tuple[int, bool]:

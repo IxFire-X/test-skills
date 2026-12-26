@@ -580,12 +580,12 @@ def test_a_set_accepted_in_part_says_how_many_are_left() -> None:
     assert _line(report=report) == "Кейсы можно загружать в Zephyr после просмотра: принята только часть набора, не вошло 2 кейса."
 
 
-def test_the_line_names_two_reasons_at_most() -> None:
+def test_the_line_names_every_reason() -> None:
     report = _report(reviewer_isolation_state="x", review_canaries={"seeded": 10, "caught": 3, "status": "WEAK"})
     document = _document(FOUR + [("TC-9", ["SREQ-5"], ["positive"], "HIGH")], lines={"SREQ-5": 11})
     document["test_cases"] = document["test_cases"][:4]
     assert _line(report=report, document=document, numbers={f"TC-{n}": n for n in range(1, 5)}) == (
-        "Кейсы можно загружать в Zephyr после просмотра: их проверяла та же сессия, что писала; ревьюер нашёл только 3 из 10 нарочно подложенных ошибок.")
+        "Кейсы можно загружать в Zephyr после просмотра: их проверяла та же сессия, что писала; ревьюер нашёл только 3 из 10 нарочно подложенных ошибок; без кейса осталось требование № 5.")
 
 
 def test_the_line_has_none_of_the_inside_words() -> None:
@@ -609,7 +609,7 @@ def test_the_head_and_the_why_of_a_set_to_look_at() -> None:
 
 
 def test_no_set_says_that_it_is_not_accepted() -> None:
-    assert build(_report(), None, {}, {})["summary"]["trust"]["line"] == "Набор не принят ревью: загружать в Zephyr нечего."
+    assert build(_report(counts={**_report()["counts"], "review_verdict": "REJECTED"}), None, {}, {})["summary"]["trust"]["line"] == "Набор не принят ревью: загружать в Zephyr нечего."
 
 
 @pytest.mark.parametrize(("left", "verb", "word"), [(1, "не вошёл", "кейс"), (2, "не вошло", "кейса"), (5, "не вошло", "кейсов"), (11, "не вошло", "кейсов"), (12, "не вошло", "кейсов"),

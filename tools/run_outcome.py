@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from tools.fixes import SECOND_PASS, WINDOW_CLOSED_WHY
-from tools.names import PROFILE_CASES_ONLY, plural
+from tools.names import PROFILE_CASES_ONLY, VERDICT_ACCEPTED, plural
 
 DONE = "Готово, отчёт: {path}."  # the one thing left after ``report`` of a run whose whole set is accepted, and of a check
 CLOSED = "{said}. Отчёт: {path}."  # of any other closed run: what it came to, first
@@ -30,6 +30,9 @@ def kinds_clause(kinds: Mapping[str, int]) -> str:
 def _invalid(report: Mapping[str, Any]) -> bool:
     """A closing that does not read back: it accepts nothing, in either mode."""
     return (report.get("counts") or {}).get("completion") == "FATAL" or (report.get("stops") or {}).get("reason_code") == "FINALIZATION_INVALID"
+
+
+closing_invalid = _invalid  # the reasons of the set (``set_trust``) hold the loading by it
 
 
 def why_not(report: Mapping[str, Any]) -> str:
@@ -124,7 +127,7 @@ def run_state(report: Mapping[str, Any]) -> str:
     word about the tests where the line has one, else the line's own «ПРИНЯТ» / «ПРИНЯТ ЧАСТИЧНО» / «Прогон не завершён».  The page of the acceptance shows this word; it counts none."""
     acc, counts = report.get("acceptance"), report.get("counts") or {}
     if not acc:
-        return "open"
+        return "unread" if counts.get("completion") is not None and no_set(report) == "unread" else "open"
     done = counts.get("completion") is not None  # a closed run has its terminal result; an open one is not called accepted
     accepted = None if _in_part(report) else tests_said(report)[1]
     if acc["outcome"] not in ("ACCEPTED_WHOLE", "PARTIAL") or accepted is False:
@@ -144,7 +147,7 @@ def _closed_said(report: Mapping[str, Any]) -> str | None:
     if stands := base_stands(report):
         return stands
     if not acc:
-        return _NO_SET[no_set(report)][2]
+        return _NO_SET[no_set(report)][2] + _record(report)
     if acc["outcome"] not in ("ACCEPTED_WHOLE", "PARTIAL"):
         return "Набор не принят ревью"
     part = acc["outcome"] == "PARTIAL"
@@ -178,10 +181,12 @@ def ask(report: Mapping[str, Any], path: str) -> str:
 
 
 _NOTHING, _ANEW = "Загружать в Zephyr нечего.", "Скажите агенту начать новый прогон"
+UNREAD = "Набор принят ревью, но не читается запись прогона"
 _NO_PAGE = "Страницы приёмки нет: "
 # a run without an accepted set, by why it has none (``no_set``): the first words of the report, the line about the page, the phrase of ``ask`` of a closed run
 _NO_SET = {
     "rejected": ("Набор не принят ревью: загружать в Zephyr нечего.", "набор не принят.", "Набор не принят ревью"),
+    "unread": (UNREAD + ".** Чисел ревью в этом отчёте нет.", "запись прогона не читается.", UNREAD),
     "independence": (f"**Набор не принят: ревьюер его одобрил, но не подтверждено, что он работал в свежей сессии.** {_NOTHING} {_ANEW}; если согласны на ревью в той же сессии, скажите и это.",
                      "набор не принят.", "Набор не принят: не подтверждено ревью в свежей сессии"),
     "window": (f"**Прогон закрыт: ревью не поместилось в окно модели, набор не проверен.** {_NOTHING} Начните новый прогон по разделам документа.", "набор не проверен.",
@@ -193,11 +198,21 @@ _NO_SET = {
 }
 
 
+def _record(report: Mapping[str, Any]) -> str:
+    """The name of the record that does not read, after the words of a set the review accepted."""
+    return f" {report['unread_record']}" if no_set(report) == "unread" and report.get("unread_record") else ""
+
+
+record_said = _record
+
+
 def no_set(report: Mapping[str, Any]) -> str:
     """Why a run has no accepted set, a key of ``_NO_SET``: «ещё» and «пока» are said only of a run that goes on."""
     stops, counts = report.get("stops") or {}, report.get("counts") or {}
     if stops.get("reason_code") == "INDEPENDENCE_UNVERIFIED":
         return "independence"
+    if counts.get("review_verdict") == VERDICT_ACCEPTED:  # the review took the set: what does not read is another record of the run
+        return "unread"
     if counts.get("review_verdict") is not None:
         return "rejected"
     if counts.get("completion") is not None:
@@ -220,7 +235,9 @@ def base_stands(report: Mapping[str, Any]) -> str:
 
 def no_set_lines(report: Mapping[str, Any]) -> tuple[str, str]:
     """``(the first words of the report, the line about the page)`` of a run with no accepted set."""
-    said, page, _ask = _NO_SET[no_set(report)]
+    said, page, ask_said = _NO_SET[no_set(report)]
+    if no_set(report) == "unread":
+        said = f"**{ask_said}{_record(report)}{said.removeprefix(UNREAD)}"
     if stands := base_stands(report):
         said = f"**{stands}.**{said.partition(_NOTHING)[2]}"
     return said, _NO_PAGE + page

@@ -9,18 +9,17 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from tools import run_outcome
+from tools import run_outcome, set_trust
 from tools.build_context import counted_labels
 from tools.case_projections import step_texts
 from tools.doc_sections import headings
 from tools.names import OWN_ERRORS, PROFILE_CASES_ONLY
 from tools.requirement_lines import document_lines, placed, requirement_marks, requirement_source
 from tools.secret_rules import quoted_line_rule
-from tools.zephyr_template import GONE, gone_why
 
 WIDE = 6  # a case that touches this many requirements or more is a through one: it proves no requirement alone
 THROUGH = "E2E"
@@ -31,8 +30,6 @@ TOP_FLAT = 3
 OWN_CHECK = f"{OWN_ERRORS[0].upper()}{OWN_ERRORS[1:]}."  # beside the first words of the planted errors, in the report and on the page
 _WORD = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")
 _SCENE_WORDS = {"WHEN": "Когда", "THEN": "Тогда", "AND": "И", "GIVEN": "Дано"}
-_TRUSTED_CANARIES = ("ALL_CAUGHT", "MOSTLY_CAUGHT")
-LISTS = ("NO_CASE", "PART_CUT")  # the reasons that are a list of requirements: the report says them in its scope line
 
 
 def _ids(text: str, prefix: str) -> Iterator[tuple[int, int]]:
@@ -272,53 +269,12 @@ def _plural(count: int, one: str, few: str, many: str) -> str:
     return one if count % 10 == 1 and count % 100 != 11 else few if 2 <= count % 10 <= 4 and not 12 <= count % 100 <= 14 else many
 
 
-def _reason_words(reason: Mapping[str, Any], name: Callable[[str], str] = str) -> str:
-    code = reason["code"]
-    if code == "NOT_ACCEPTED":
-        return "набор не принят ревью"
-    if code == "NOT_WHOLE":
-        left = int(reason.get("left") or 0)
-        return f"принята только часть набора, {_plural(left, 'не вошёл', 'не вошло', 'не вошло')} {left} {_plural(left, 'кейс', 'кейса', 'кейсов')}" if left else "принята только часть набора"
-    if code == "SELF":
-        return "их проверяла та же сессия, что писала"
-    if code == "NO_CANARIES":
-        return "ревьюер не проверялся нарочно подложенными ошибками"
-    if code == "CANARY_MISMATCH":  # the measure itself broke (the map or the answer of the reviewer could not be read): a break is no «not tried»
-        return "проверка ревьюера подложенными ошибками сорвалась"
-    if code == "CANARIES":
-        found, sown = reason.get("caught"), reason.get("seeded")
-        return f"ревьюер нашёл только {found} из {sown} нарочно подложенных ошибок" if isinstance(found, int) and isinstance(sown, int) else "ревьюер нашёл не все нарочно подложенные ошибки"
-    names = [name(item) for item in reason["codes"]]  # a number by order is «№ n»: a bare «5» is no number of a document
-    more = f" и ещё {len(names) - TOP}" if len(names) > TOP else ""
-    if code == "TAKEN_OUT":
-        return f"у {_plural(len(names), 'требования', 'требований', 'требований')} {', '.join(names[:TOP])}{more} не осталось кейсов, вы сняли их как неверные"
-    if code == "PART_CUT":
-        return f"частично без кейса — {', '.join(names[:TOP])}{more}"
-    return f"без кейса {'осталось требование' if len(names) == 1 else 'остались требования'} {', '.join(names[:TOP])}{more}"
-
-
-def _taken_out(own: Mapping[str, Sequence[str]], named: Mapping[str, str | None]) -> tuple[set[str], set[str]]:
-    """``(the requirements to be checked anew, the requirements left as they are)`` that the person's choice left with no case in the file: the first had a case taken out as a wrong one
-    (``complement.rewrites`` writes for them), the second only needless ones, doubles or ones with no reason."""
-    left = {code for case_id, codes in own.items() if case_id not in named for code in codes}
-    gone = {code for case_id, codes in own.items() if case_id in named for code in codes} - left
-    wrong = {code for case_id, codes in own.items() if named.get(case_id) == "неверный" for code in codes} & gone
-    return wrong, gone - wrong
-
-
 def _taken_lines(wrong: Sequence[str], bare: Sequence[str], added_to: bool) -> list[str]:
     said = ["Скажите «дополни набор» — напишу новые."] if wrong and added_to else []
     if bare:
         more = f" и ещё {len(bare) - TOP}" if len(bare) > TOP else ""
         said.append(f"У {_plural(len(bare), 'требования', 'требований', 'требований')} {', '.join(bare[:TOP])}{more} кейсов в файле нет: вы их сняли.")
     return said
-
-
-def _trust_words(reasons: Sequence[Mapping[str, Any]], canaries: Mapping[str, Any], name: Callable[[str], str] = str, *, numbered: bool = True) -> tuple[str, str]:
-    """The first words of the report and of the page as ``(head, why)``: the cases may be trusted, or what to look at before they are loaded (two reasons at most).  *numbered*: False where the numbers of the documents and the requirements differ."""
-    if reasons:
-        return "Кейсы можно загружать в Zephyr после просмотра", "; ".join(_reason_words(reason, name) for reason in reasons[:2])
-    return "Кейсы можно загружать в Zephyr", f"ревьюер нашёл {canaries.get('caught')} из {canaries.get('seeded')} нарочно подложенных ошибок" + (", у каждого требования есть кейс" if numbered else "")
 
 
 def _tests_state(report: Mapping[str, Any]) -> str:
@@ -504,6 +460,8 @@ def _result_line(result: Mapping[str, Any], state: str, shown: Mapping[str, Any]
     """The line of the run under the title: the state the report gave and the words the page adds to it from its own data (the failed tests and the cases they name, the cases left out).
     The state is the report's (``run_outcome.run_state``); nothing here decides it."""
     left, written, tests, fallen = shown["left"], shown["written"], shown["tests"], shown["fallen"]
+    if result["state"] == "unread":
+        return f"{run_outcome.UNREAD}{result.get('record') or ''}"
     if result["state"] == "open":
         return "Прогон ещё не закончен" + {"pending": ": автотесты написаны, ещё не запускались", "hidden": f": {NOT_SHOWN}"}.get(state, "")
     if result["state"] == "partial":
@@ -604,10 +562,11 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     acceptance, canaries = report.get("acceptance") or {}, report.get("review_canaries") or {}
     if document is None:
         line, page = run_outcome.no_set_lines(report)
-        code = "NOT_ACCEPTED" if run_outcome.no_set(report) in ("rejected", "independence") else "NOT_REVIEWED"
+        code = {"rejected": "NOT_ACCEPTED", "independence": "NOT_ACCEPTED", "unread": "UNREAD"}.get(run_outcome.no_set(report), "NOT_REVIEWED")
         return {"data": None, "reason": "NO_SET", "summary": {"trust": {"ok": False, "reasons": [{"code": code}], "line": line}, "no_page": page, "tests_state": _tests_state(report)}}
     rows = _requirements(document, sources, left_out, views)
     code_of = {sid: row["code"] for row in rows for sid in row["sids"]}
+    on_row = {row["code"]: [str(sid) for sid in row["sids"]] for row in rows}
     by_canon: dict[str, list[str]] = {}
     for mapping in document["source_to_canonical_mappings"]:
         for creq in mapping["canonical_requirement_ids"]:
@@ -708,40 +667,32 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
             "caught": canaries.get("caught"), "norun": state == "norun", "tests_state": state, "tests": tests, "fallen": fallen, "unsure": unsure, "red": red, "requirements": rows, "cases": cases,
             "result": {"state": given["state"], "line": _result_line(given, state, shown)}, "zephyr": list(zephyr), "pick": pickable(report), "restored": shown["restored"], "chosen": chosen, **extra}
 
-    cited = {code for codes in own.values() for code in codes}
-    without = [row["code"] for row in rows if row["code"] not in cited]
-    rework = acceptance.get("rework") or {}
-    reasons: list[dict[str, Any]] = []
-    wrong, bare = _taken_out(own, (chosen or {}).get("named") or {})  # the file to load is the one of the choice: what is said of it counts its cases
-    wrong, bare = [row["code"] for row in rows if row["code"] in wrong], [row["code"] for row in rows if row["code"] in bare]
-    if wrong:
-        reasons.append({"code": "TAKEN_OUT", "codes": wrong})
-    if acceptance.get("outcome") not in ("ACCEPTED_WHOLE", "PARTIAL"):  # what the review decided, not what the closing said of the run: a run still open has no verdict and no refusal
-        reasons.append({"code": "NOT_ACCEPTED"})
-    elif acceptance.get("outcome") != "ACCEPTED_WHOLE":
-        reasons.append({"code": "NOT_WHOLE", "left": left})
-    added = report.get("complement") or {}
-    if not (report.get("reviewer_isolation_state") == "verified" and rework.get("independent", True) and added.get("base_review") != "self"):  # a complement: the base has a review of its own
-        reasons.append({"code": "SELF"})
-    if canaries.get("status") == "MISMATCH":
-        reasons.append({"code": "CANARY_MISMATCH"})
-    elif not canaries or not canaries.get("seeded"):  # none seeded (NONE: nothing to mutate; NOT_SEEDED: a run before the measure): the reviewer was not tried, «found 0 of 0» is no count
-        reasons.append({"code": "NO_CANARIES"})
-    elif canaries.get("status") not in _TRUSTED_CANARIES:
-        reasons.append({"code": "CANARIES", "caught": canaries.get("caught"), "seeded": canaries.get("seeded")})
-    if without:
-        reasons.append({"code": "NO_CASE", "codes": without})
-    parted = [row["code"] for row in rows if "cut_part" in row and row["code"] not in without]  # a line the plan holds in part: the cases of the rest cannot stand for the whole of it
-    if parted:
-        reasons.append({"code": "PART_CUT", "codes": parted})
-    head, why = _trust_words(reasons, canaries, name, numbered=not report.get("requirement_labels") and not bare)
-    gone = report.get("zephyr_gone")
-    if gone:  # nothing to load: whether the cases may be trusted waits for the file
-        head, why = GONE, gone_why(gone)
+    named_out = (chosen or {}).get("named") or {}  # the file to load is the one of the choice: what is said of it counts its cases
+    found = set_trust.reasons(report, document, named_out, [str(row["source_requirement_id"]) for row in left_out])
+    lost = {reason["code"]: set(reason["sids"]) for reason in found if "sids" in reason}
+
+    def split(sids: Collection[str]) -> tuple[list[str], list[str]]:
+        """The rows of the page all of whose requirements are among *sids*, and the ones some of whose are: a line of the document may hold several."""
+        whole = [row["code"] for row in rows if set(on_row[row["code"]]) <= set(sids)]
+        return whole, [row["code"] for row in rows if row["code"] not in whole and set(on_row[row["code"]]) & set(sids)]
+
+    without, parted = split(lost.get("NO_CASE", ()))
+    parted = [row["code"] for row in rows if row["code"] in parted or row["code"] not in without and set(on_row[row["code"]]) & lost.get("PART_CUT", set())]  # the cases of the rest cannot stand for the whole of a line
+    (wrong, wrong_part), bare = split(lost.get("TAKEN_OUT", ())), split(set_trust.taken_out(report, document, named_out)[1])
+    for row in rows:
+        if row["code"] in parted:
+            row.setdefault("cut_part", "для части строки кейсов нет")
+    shown_codes = {"NO_CASE": (without, []), "PART_CUT": (parted, []), "TAKEN_OUT": (wrong, wrong_part)}
+    reasons = [reason for reason in found if reason["code"] not in set_trust.COVERAGE]
+    reasons += [{"code": code} for code in set_trust.COVERAGE if shown_codes[code][0]]
+    reasons = [{key: value for key, value in reason.items() if key != "sids"} | ({"codes": shown_codes[reason["code"]][0], **({"part": part} if (part := shown_codes[reason["code"]][1]) else {})}
+                                                                            if reason["code"] in shown_codes else {}) for reason in reasons]
+    said_reasons = [{**reason, **{key: [name(code) for code in reason[key]] for key in ("codes", "part") if key in reason}} for reason in reasons]
+    head, why = set_trust.said(said_reasons, canaries, every=not any(bare))
     line = f"{head}: {why}."
-    others = "; ".join(_reason_words(reason, name) for reason in [reason for reason in reasons if reason["code"] not in LISTS][:2])  # the report names the requirements without a case once, in its scope line: its trust line has the rest
-    short = line if gone else f"{head}: {others}." if others else f"{head}." if reasons else line
-    data["says"] = {"ok": not reasons and not gone, "head": head, "why": why, "line": line, "own": OWN_CHECK if canaries.get("seeded") else ""}
+    others = set_trust.said(said_reasons, canaries, without=set_trust.COVERAGE)[1]  # the report names the requirements without a case once, in its scope line: its trust line has the rest
+    short = line if not reasons else f"{head}: {others}." if others else f"{head}."
+    data["says"] = {"ok": not reasons, "head": head, "why": why, "line": line, "own": OWN_CHECK if canaries.get("seeded") else ""}
     weight = Counter(code for code in home.values() if code != THROUGH)
     asked_codes = [row["code"] for row in rows if row["ask"]]
     ranked = sorted(asked_codes, key=lambda code: (-weight[code], asked_codes.index(code)))
@@ -750,7 +701,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     asks = sum(len(row["ask"]) for row in rows)
     names = ", ".join(name(code) for code in top) + (f" и ещё {len(asked_codes) - len(top)}" if len(asked_codes) > len(top) else "")
     tail = f"(всего вопросов {asks} по {len(asked_codes)} {_plural(len(asked_codes), 'требованию', 'требованиям', 'требованиям')})"  # the questions and the requirements are told apart: «и ещё 5» counts the requirements
-    summary = {"trust": {"ok": not reasons and not gone, "reasons": reasons, "line": line, "short": short, "taken_out": _taken_lines([name(code) for code in wrong], [name(code) for code in bare], added_to)}, "tests_state": state,
+    summary = {"trust": {"ok": not reasons, "reasons": reasons, "line": line, "short": short, "taken_out": _taken_lines([name(code) for code in wrong], [name(code) for code in bare[0]], added_to)}, "tests_state": state,
                "scope": {"requirements": len(rows), "without": [name(code) for code in without], "part": [name(code) for code in parted]},  # the count of the requirements of the document, the unit of the person
                "code": {"divergent": [row["code"] for row in rows if row["div"]], "fell": fell, "red": red, "divergences": told, "setup": sum(1 for row in fallen if row["setup"]), "check": sum(1 for row in fallen if not row["kind"]), "silent": silent,
                         "tests": tests, "proven": {"x": sum(1 for mark in marks.values() if mark == "passed"), "y": len(rows)} if checks is not None else None,

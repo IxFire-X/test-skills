@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
-from tools import call_trace, carry, case_selection, check_page, check_run, collection_file, complement, doc_pictures, execution_gate, fixes, output_guard, pult, pult_page, run_outcome
+from tools import call_trace, carry, case_selection, check_page, check_run, collection_file, complement, doc_pictures, execution_gate, fixes, output_guard, pult, pult_page, run_outcome, set_trust
 from tools.clock import parse_z
 from tools.marker_notes import marker_notes, parse_note
 from tools.model_records import automation_artifact
@@ -32,7 +32,7 @@ from tools.requirement_lines import changed_document_lines, changed_documents, d
 from tools.project_inventory import LARGE_ADVICE, frozen_digests, large_sources, large_sources_words
 from tools.scope_pause import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE, named_report_lines
 from tools.run_receipts import read_attempt_receipt
-from tools.run_facts import count as _count, gone_file, zephyr_import as _zephyr_import
+from tools.run_facts import count as _count, gone_file, unread_record, zephyr_import as _zephyr_import
 from tools.run_store import bound_bytes, moved_recorded
 from tools.stages import ROLES, breaks
 from tools.zephyr_template import NEW_CHANGED, NO_FIELDS, THREE_STEPS, files_to_load, not_built_words
@@ -1721,10 +1721,81 @@ def _record_lines(report: Mapping[str, Any]) -> list[str]:
     return [f"**{said}, {found}" + (" — его результат к ним не относится.**" if moved["ran"] else ".**")]
 
 
+def _closing(root: Path, attempt: Mapping[str, Any] | None) -> tuple[Mapping[str, Any], Mapping[str, Any]]:
+    """``(the terminal result, its evidence with the word of the ledger about the reviewer's session)`` of the attempt."""
+    from tools import accepted_set, run_closure
+
+    terminal: Mapping[str, Any] = {}
+    if attempt and attempt["state"] == "TERMINAL":
+        try:
+            terminal = run_closure.read_terminal_result(root, attempt["attempt_id"])
+        except (OSError, KeyError, TypeError, ValueError):
+            terminal = {"completion": "FATAL"}  # as ``status`` reads it: a closed run is never said to go on
+    evidence = terminal.get("evidence") or {}
+    if attempt and "reviewer_isolation_state" not in evidence:  # a run with no finish (an ingest that refused) has no terminal result: its ledger says
+        try:
+            evidence = {**evidence, "reviewer_isolation_state": accepted_set.terminal_reviewer_evidence(root, attempt["attempt_id"]).get("isolation")}
+        except (OSError, KeyError, TypeError, ValueError):
+            pass
+    return terminal, evidence
+
+
+def _marked_requirements(root: Path, events: Sequence[Mapping[str, Any]]) -> tuple[int | None, dict[str, Any] | None]:
+    """``(the requirements of the marking, the numbers of the documents it has fewer of)``: the second as the warning of the submit of the marker counts them, None where there are none."""
+    from tools import model_records, model_steps
+
+    marker = next((event for event in events if event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") == "context-marker:baseline"), None)
+    if marker is None:
+        return None, None
+    try:
+        rows = model_records.read_model_stage_artifact(root, marker["attempt_id"], "context-marker:baseline", marker["artifact_digest"])["artifact"]["artifacts"]["analytics_documentation"]["requirements"]
+        count = len(rows)
+    except (KeyError, OSError, TypeError, ValueError):
+        return None, None
+    try:
+        labels = model_steps.requirement_label_counts(root, marker["attempt_id"], count, rows)
+        return count, labels and {**labels, **{key: [{**row, "path": _plain_path(row["path"])} for row in labels[key]] for key in ("documents", "missing") if key in labels}}  # the name of a file is no text for the report unless it is one plain line
+    except (KeyError, OSError, TypeError, ValueError):
+        return count, None
+
+
+def _measured(root: Path, attempt_id: str) -> tuple[Mapping[str, Any] | None, dict[str, Any] | None]:
+    """``(the answer of the review, what the planted errors say of it)``."""
+    from tools import review_canaries
+
+    try:
+        answer = review_canaries.recorded_answer(root, attempt_id)
+    except (OSError, KeyError, TypeError, ValueError):
+        answer = None
+    canaries = review_canaries.summary(root, attempt_id, answer)
+    return answer, None if answer is None and canaries["status"] != "MISMATCH" else canaries  # before the answer only a map that does not match is news
+
+
+def trust_facts(project: Path, root: Path, attempt: Mapping[str, Any] | None, state: Mapping[str, Any], acceptance: Mapping[str, Any] | None, document: Mapping[str, Any] | None,
+                read: tuple[Any, ...] | None = None) -> dict[str, Any]:
+    """The facts ``set_trust.reasons`` judges a set by, under the keys of the report: the one reading of them for the report, ``status`` and ``finish``.  *document*: the accepted set, None for a
+    candidate; *read* — ``(evidence, labels, answer, canaries, terminal)`` where the caller has read them already."""
+    from tools import model_steps
+
+    if attempt is None:
+        return {"scope": None, "openspec_scope": []}
+    attempt_id = str(attempt["attempt_id"])
+    if read is None:
+        terminal, evidence = _closing(root, attempt)
+        read = (evidence, _marked_requirements(root, state["events"])[1], *_measured(root, attempt_id), terminal)
+    evidence, labels, answer, canaries, terminal = read
+    added = complement.report_facts(root, attempt_id, document, answer, acceptance, attempt["state"] == "TERMINAL")
+    unread = unread_record(root, attempt_id, state) if acceptance is None and evidence.get("authoritative_verdict") == VERDICT_ACCEPTED and terminal.get("reason_code") != "INDEPENDENCE_UNVERIFIED" else None
+    return {"acceptance": acceptance, "reviewer_isolation_state": evidence.get("reviewer_isolation_state"), "review_canaries": canaries, "scope": _scope(root, attempt_id, state),
+            "openspec_scope": openspec_scope_lines(model_steps.openspec_code_lines(root, attempt_id, state)), **_unconfirmed(root, attempt_id, state),
+            "counts": {"completion": terminal.get("completion"), "review_verdict": evidence.get("authoritative_verdict")}, "stops": {"reason_code": terminal.get("reason_code")},
+            **({"requirement_labels": labels} if labels else {}), **({"complement": added} if added else {}), **({"unread_record": unread} if unread else {})}
+
+
 def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None, handed: dict[str, Any] | None = None) -> tuple[dict[str, Any], list[Any]]:
     """The report and the marker warnings of the run (the warnings feed only the analyst questions).  ``kept``: filled with the human's cases the export keeps
     (by CSV row) with their title and the reviewer's words — the one computation of the outcome serves the report and the analyst's file."""
-    from tools import accepted_set, model_records, model_steps, run_closure, run_journal, run_receipts, run_store
+    from tools import run_journal, run_receipts, run_store
     from tools.run_facts import durable_status_facts as _durable_status_facts, receipts_warning
 
     project = Path(project).resolve()
@@ -1755,18 +1826,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
     measured = step_sizes(root)
     composition = input_composition(calls)
 
-    terminal: Mapping[str, Any] = {}
-    if attempt and attempt["state"] == "TERMINAL":
-        try:
-            terminal = run_closure.read_terminal_result(root, attempt_id)
-        except (OSError, KeyError, TypeError, ValueError):
-            terminal = {"completion": "FATAL"}  # as ``status`` reads it: a closed run is never said to go on
-    evidence = terminal.get("evidence") or {}
-    if attempt_id and "reviewer_isolation_state" not in evidence:  # a run with no finish (an ingest that refused) has no terminal result: its ledger says
-        try:
-            evidence = {**evidence, "reviewer_isolation_state": accepted_set.terminal_reviewer_evidence(root, attempt_id).get("isolation")}
-        except (OSError, KeyError, TypeError, ValueError):
-            pass
+    terminal, evidence = _closing(root, attempt)
     execution: Mapping[str, Any] = {}
     ran = any(event["event_type"] == "ARTIFACT_PUBLISHED" and event.get("kind") == "execution-receipt" and event.get("attempt_id") == attempt_id for event in events)
     unread = False  # the journal has the record of the run and it does not read back: the run was made, its numbers are lost
@@ -1785,21 +1845,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         status = {key: value for key, value in status.items() if key not in ("quarantine", "quarantine_unresolved")}
 
     responses = [event for event in events if event["event_type"] == "MODEL_RESPONSE_RECEIVED"]
-    marker = next((event for event in responses if event.get("stage_instance_id") == "context-marker:baseline"), None)
-    requirements = None
-    if marker:
-        try:
-            artifact = model_records.read_model_stage_artifact(root, marker["attempt_id"], "context-marker:baseline", marker["artifact_digest"])["artifact"]
-            requirements = len(artifact["artifacts"]["analytics_documentation"]["requirements"])
-        except (KeyError, OSError, TypeError, ValueError):
-            requirements = None
-    labels = None  # fewer requirements than the numbers of the documents (the warning of the submit of the marker): the paths and the numbers
-    if requirements is not None:
-        try:
-            labels = model_steps.requirement_label_counts(root, marker["attempt_id"], requirements, artifact["artifacts"]["analytics_documentation"]["requirements"])
-            labels = labels and {**labels, **{key: [{**row, "path": _plain_path(row["path"])} for row in labels[key]] for key in ("documents", "missing") if key in labels}}  # the name of a file is no text for the report unless it is one plain line
-        except (KeyError, OSError, TypeError, ValueError):
-            labels = None
+    requirements, labels = _marked_requirements(root, events)
     changed = changed_documents(root, attempt_id, state) if attempt and attempt["state"] == "TERMINAL" else []  # no number counted and no mark read in these
     cases = None
     document, effective_unreadable = _effective_document(root, attempt_id)
@@ -1832,13 +1878,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
     codeword = None
     acceptance = None
     if attempt_id:  # what the canaries and the control word say of the review — derived from the journal, nothing stored
-        try:
-            answer = review_canaries.recorded_answer(root, attempt_id)
-        except (OSError, KeyError, TypeError, ValueError):
-            answer = None
-        canaries = review_canaries.summary(root, attempt_id, answer)
-        if answer is None and canaries["status"] != "MISMATCH":  # before the answer only a map that does not match is news
-            canaries = None
+        answer, canaries = _measured(root, attempt_id)
         try:
             from tools.orchestrate_test_case_revision import acceptance_summary
 
@@ -1879,14 +1919,14 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         review = "; ".join(filter(None, [review, f"ревьюер прочёл {read} КБ файлов проекта"]))
     if any(_boundary_fresh(run_receipts, root, attempt_id, revision) is False for revision in (1, 2) if attempt_id):  # the automation was reviewed in the session that wrote it
         review = "; ".join(filter(None, [review, "автотесты проверены в той же сессии (SELF); независимость не засчитана"]))
-    scope = _scope(root, attempt_id, state)
     refused = refusals(root, events)
     from tools.carry import own_tests_left, paraphrase_counts, report_facts as carry_facts, skipped_rows
 
     classed_rows, kinds = _failure_kinds([{key: row[key] for key in ("file", "method", "ref", "kind", "failed_rows", "disabled_passed_rows") if key in row}
                                           for row in status.get("quarantine") or []], execution, automation)
     moved = carry_facts(root, attempt_id, state, document if canon_basis is None else None, case_selection.taken_out)  # what the run carried: the warnings and the lines say it
-    added = complement.report_facts(root, attempt_id, document if canon_basis is None else None, answer, acceptance, attempt["state"] == "TERMINAL") if attempt_id else None
+    trust = trust_facts(project, root, attempt, state, acceptance, document if canon_basis is None else None, (evidence, labels, answer, canaries, terminal))
+    scope, added = trust["scope"], trust.get("complement")
     stands = None
     if added:
         from tools.zephyr_template_export import base_stands  # where the file of a set lies is the export's: loaded by a run that complements another
@@ -1926,13 +1966,13 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         "import": _with_restored(_import_summary(root, events), acceptance),
         "automation_split": _split(root, attempt_id),
         "scope": scope,  # the answer on the gaps and the excluded requirements with reasons
-        **({"openspec_scope": found} if (found := openspec_scope_lines(model_steps.openspec_code_lines(root, attempt_id, state))) else {}),  # a run of the change only; none in any other run
+        **({"openspec_scope": trust["openspec_scope"]} if trust["openspec_scope"] else {}),  # a run of the change only; none in any other run
         **({"carried_cases": moved} if moved else {}), **({"paraphrase": retold} if retold else {}),  # a run that carries only; a document that is carried badly
-        **({"complement": added} if added else {}),  # «дополни набор» only
+        **{key: trust[key] for key in ("complement", "changed_files", "unread_record") if key in trust},  # «дополни набор» only; a file or a record that is not as the package wrote it
         **({"base_stands": stands} if stands else {}),
         **({"own_tests_of_earlier_runs": left["total"]} if run["manifest"]["policy_profile"] != execution_gate.CASES_ONLY and attempt_id and (left := own_tests_left(root, attempt_id)) else {}),  # a run of cases runs no tests
         **({"large_sources": large} if attempt_id and (large := large_sources(skipped_rows(root, attempt_id, state))) else {}),  # only a run that left one out
-        **_unconfirmed(root, attempt_id, state),  # the count and the numbers of the requirements asked about — no text
+        **({"unconfirmed": trust["unconfirmed"]} if "unconfirmed" in trust else {}),  # the count and the numbers of the requirements asked about — no text
         **({"generator_questions": {"count": len(asked), "requirements": sorted({item for row in asked for item in map(_identifier, row["requirement_ids"]) if item})}}
            if (asked := _generator_questions(root, attempt_id)) else {}),  # what the generator asked instead of a case: the count and the requirements, no text
         "stops": {"stop_reason": status.get("stop_reason"), "reason_code": terminal.get("reason_code"),
@@ -2354,6 +2394,8 @@ def _acceptance_lines(report: Mapping[str, Any], under: Sequence[str] = (), revi
 
     under = [*report.get("defect", []), *_record_lines(report), *under]  # a run of a test from a defect says first what the test says of it
     acc = report.get("acceptance")
+    if not acc and run_outcome.run_state(report) == "unread" and (report.get("page") or {}).get("file"):  # the set is there, a record beside it does not read
+        under = [run_outcome.no_set_lines(report)[0], *under]
     if not acc:
         scope = _scope_headline(report)
         return [*(["## Итог", ""] if under else []), *(scope[:-1] if under else scope), *under, *([""] if under else []), *_label_lines(report), *([*report["triage"], ""] if report.get("triage") else [])]  # no review (a set the review could not hold): the scope and the warning of the numbers still stand first
@@ -2430,7 +2472,7 @@ def _acceptance_lines(report: Mapping[str, Any], under: Sequence[str] = (), revi
               f"| Не принято (вынесено отдельно) | {left} |", "",
               *([said] if said else []),
               (f"Пробелы покрытия: {len(gaps)} {plural(len(gaps), 'требование осталось', 'требования остались', 'требований остались')} без принятого кейса — см. «Пробелы покрытия»." if gaps
-               else ("Из-за ревью ни одно требование без кейса не осталось" if acc.get("awaiting") or report.get("requirement_labels") else "У каждого требования остался принятый кейс")
+               else ("Из-за ревью ни одно требование без кейса не осталось" if not set_trust.covered(report) else "У каждого требования остался принятый кейс")
                + "; какие проверки ушли с отклонёнными — смотрите в файле не принятых кейсов."),
               *([f"Из CSV отклонено ревью и вошло в выгрузку прежним: {', '.join(names)}; коды замечаний: {', '.join(sorted({code for row in kept for code in row['codes']})) or '—'}."] if kept else []), "",
               "Файлы для работы:", *_zephyr_bullets(report, acc, kept), *_collection_bullets(report), f"- Набор для чтения: {files['set']}",
@@ -3182,7 +3224,7 @@ def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attemp
         code_lines = set(openspec_code_lines(root, str(attempt_id), state))
         facts = pult.build(report, paged, receipt_documents(root, str(attempt_id), state), shown_numbers(root, str(attempt_id), document, handed.get("answer")),
                            marker_notes([line for line in warnings if line not in code_lines or not scope_only(line)], known | {str(row["source_requirement_id"]) for row in out}), asked, execution, automation, tied,
-                           {"state": run_outcome.run_state(report), "tests": words, "manual": run_outcome.manual_words(report), "why": run_outcome.why_not(report)}, [*out, *asked_rows], run_views(root), zephyr_lines(report), case_selection.page_choice(root.parent.parent, root, state), _print_rule(root, attempt_id, state), added_to)
+                           {"state": run_outcome.run_state(report), "tests": words, "manual": run_outcome.manual_words(report), "why": run_outcome.why_not(report), "record": run_outcome.record_said(report)}, [*out, *asked_rows], run_views(root), zephyr_lines(report), case_selection.page_choice(root.parent.parent, root, state), _print_rule(root, attempt_id, state), added_to)
         if facts["data"] is None:
             return None, None, {"error": facts["reason"]}
         name = f"published/{document['document_id']}.r{document['revision']}.priemka.html"
