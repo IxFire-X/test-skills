@@ -245,3 +245,30 @@ def test_a_linked_wrapper_is_not_taken(linked_builds: tuple[Path, Watch]) -> Non
         spy.on(project / name, project.parent / "outside")
     module, = discover_project.discover_project(project)["modules"]
     assert "wrapper" not in (module.get("test") or {}) and spy.hits == []
+
+
+@pytest.mark.parametrize("place, name", [(".venv", "python.exe"), (".venv/Scripts", "python.exe")])
+@pytest.mark.parametrize("share", [False, True])
+def test_a_link_to_the_interpreter_is_followed_on_this_machine_and_not_to_a_share(linked: tuple[Path, Watch], monkeypatch: pytest.MonkeyPatch, place: str, name: str, share: bool) -> None:
+    below = f"Scripts/{name}" if place == ".venv" else name
+    project, spy = _behind(linked, f"app/{place}", (below, "x"))
+    if share:
+        monkeypatch.setattr(os, "readlink", lambda path: r"\\?\UNC\host\share")
+    module = {"id": "app", "root": "app", "stack": {"language": "python"}, "test": {"adapter_id": "pytest:selected-symbols-v1", "interpreter": f".venv/Scripts/{name}"}}
+    facts = scan_plan.execution_facts(project, module)
+    assert facts["ready"] is not share
+    if share:
+        assert "не найден" in facts["reason"] and spy.hits == []
+
+
+def test_an_interpreter_on_a_share_is_not_asked(linked: tuple[Path, Watch], monkeypatch: pytest.MonkeyPatch) -> None:
+    project, _spy = linked
+    real = os.stat
+
+    def stat(path: Any, *args: Any, **kwargs: Any) -> Any:
+        assert "host" not in str(path), f"a share is asked: {path}"  # said before the network is
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", stat)
+    module = {"id": "app", "root": "app", "stack": {"language": "python"}, "test": {"adapter_id": "pytest:selected-symbols-v1", "interpreter": "//host/share/python.exe"}}
+    assert not scan_plan.execution_facts(project, module)["ready"]

@@ -451,8 +451,9 @@ def execution_facts(project: Path, module: Mapping[str, Any]) -> dict[str, Any]:
             except (project_inventory.InventoryError, OSError) as error:
                 problems.append((f"системный mvn недоступен: {error}", "установите Maven и добавьте mvn в PATH"))
         elif adapter == "pytest:selected-symbols-v1":
-            interpreter = module_root / str(test.get("interpreter") or "")
-            if not interpreter.is_file():
+            named = str(test.get("interpreter") or "")  # a link is lawful here (``.venv/bin/python``), one to a share is not followed
+            interpreter = stack_catalog.links_read(module_root / named) if output_guard.local_path_text(named) else None
+            if interpreter is None or not interpreter.is_file():
                 problems.append((f"интерпретатор модуля {shown_word(test.get('interpreter'), '.skillsrc: test.interpreter')} не найден",
                                  f"окружение модуля готовит человек: python -m venv {run_scan.printed_or(module_root / '.venv', '<папка модуля>/.venv')}, затем библиотеки для тестов. "
                                  "Агент окружение не создаёт и библиотеки не ставит. Без окружения доступны только кейсы."))

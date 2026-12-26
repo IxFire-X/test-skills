@@ -104,9 +104,9 @@ def through_link(root: Path, path: Path) -> bool:
     return False
 
 
-def _by_another_name(root: Path, typed: Path) -> Path | None:
-    """*typed*, a full path that is not below the project by its words (another letter of the drive, a link beside the project), with the links on its way read and not followed; None where a link stands
-    inside *root* or leads to a share or a device.  A letter of a drive is no link: a project on a mapped drive keeps its documents."""
+def links_read(typed: Path, root: Path | None = None) -> Path | None:
+    """The full path *typed* with the links on its way read and not followed; None where a link leads to a share or a device, or stands inside *root* where one is given (a path by another letter of the
+    drive or by a link beside the project).  A letter of a drive is no link: a project on a mapped drive keeps its documents."""
     from tools.output_guard import local_path_text  # this module also runs as a script, outside the package
 
     if not typed.is_absolute():  # the current folder of another drive
@@ -120,7 +120,7 @@ def _by_another_name(root: Path, typed: Path) -> Path | None:
             step = step.parent
         elif not _is_reparse(step / part):
             step /= part
-        elif step.resolve().is_relative_to(root):  # no link is left on the way to *step*
+        elif root is not None and step.resolve().is_relative_to(root):  # no link is left on the way to *step*
             return None
         else:
             try:
@@ -128,6 +128,8 @@ def _by_another_name(root: Path, typed: Path) -> Path | None:
             except ValueError:  # a mark of a cloud folder and the like: not a link
                 step /= part
                 continue
+            except OSError:  # no right to read the link, or it is gone
+                return None
             if target[:4] == "\\\\?\\" and target[5:6] == ":":  # the way Windows writes a local target
                 target = target[4:]
             if not local_path_text(target):
@@ -150,7 +152,7 @@ def inside_unlinked(project: Path, path: str | Path) -> Path | None:
         root = project.resolve()
         if through_link(project, typed) or through_link(root, typed):
             return None
-        if not (typed.is_relative_to(project) or typed.is_relative_to(root)) and (typed := _by_another_name(root, typed)) is None:
+        if not (typed.is_relative_to(project) or typed.is_relative_to(root)) and (typed := links_read(typed, root)) is None:
             return None
         resolved = typed.resolve()
         resolved.relative_to(root)
