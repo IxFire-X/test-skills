@@ -17,7 +17,7 @@ from tools.confined_output import is_reparse
 from tools.fixes import envelope_human
 from tools.json_cli import jsonl_lines
 from tools.model_records import automation_artifact, run_pack
-from tools.names import PROFILE_CASES_ONLY
+from tools.names import PROFILE_CASES_ONLY, plural
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.run_journal import REPAIR_GENERATOR, REPAIR_REVIEWER, REPAIR_STAGES  # the stages after the result: the circle of the repair
 from tools.run_journal import CHECK_ANSWER_KIND, CHECK_SECOND_KIND, check_kind, is_checked
@@ -225,7 +225,9 @@ def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool,
         said = f"Кейсы требуют доработки: {why}, файл для Zephyr не создан."
         return said if sent_back is None else f"{said} Кейсы с замечаниями — {sent_back}: прочтите их, поправьте документ, если дело в нём, и скажите агенту начать новый прогон."
     whole = acceptance["outcome"] == "ACCEPTED_WHOLE"
-    head = f"Кейсы приняты ({accepted} из {total})" if whole else f"Кейсы приняты частично ({accepted} из {total}): {total - accepted} не вошли в файл (отклонены ревью или сняты вместе со своей группой)"
+    left = total - accepted
+    out = f"{left} {plural(left, 'не вошёл в файл (отклонён ревью или снят', 'не вошли в файл (отклонены ревью или сняты', 'не вошли в файл (отклонены ревью или сняты')} вместе со своей группой)"
+    head = f"Кейсы приняты ({accepted} из {total})" if whole else f"Кейсы приняты частично ({accepted} из {total}): {out}"
     if not present:
         return f"{head}. {GONE}: {gone_why({'csv': csv, 'read': readable})}." if csv else f"{head}. {GONE}."
     rejected = "" if whole else f", отклонённые — {str(csv).removesuffix('.zephyr-scale.csv')}.REJECTED-CASES.html"

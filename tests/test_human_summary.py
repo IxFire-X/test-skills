@@ -45,6 +45,8 @@ def test_a_partial_set_names_the_rejected() -> None:
     acceptance = {"outcome": "PARTIAL", "generated": 12, "accepted": 9, "removed": 3}
     text = run_pipeline.human_summary(acceptance, "p/x.zephyr-scale.csv", True)
     assert text.startswith("Кейсы приняты частично (9 из 12): 3 не вошли в файл (отклонены ревью или сняты вместе со своей группой); файл") and "p/x.REJECTED-CASES.html" in text
+    one = run_pipeline.human_summary({"outcome": "PARTIAL", "generated": 8, "accepted": 7, "removed": 1}, "p/x.zephyr-scale.csv", True)
+    assert one.startswith("Кейсы приняты частично (7 из 8): 1 не вошёл в файл (отклонён ревью или снят вместе со своей группой); файл")
 
 
 def test_a_rework_says_there_is_no_file() -> None:
