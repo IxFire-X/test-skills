@@ -579,13 +579,14 @@ def _source_question(module: dict[str, Any]) -> dict[str, Any]:
             {"id": "provide-source-root", "value": "provide-source-root", "evidence": sorted(set(evidence))},
         ],
     }
-def analyze_module_roots(root:Path, manifests:Sequence[Path], named:Iterable[str]=(), docs:Sequence[str]=(), languages:Mapping[str,str]={}, frameworks:Mapping[str,str]={})->tuple[list[dict[str,Any]],list[dict[str,Any]],list[str],list[str],set[str]]:
+def analyze_module_roots(root:Path, manifests:Sequence[Path], named:Iterable[str]=(), docs:Sequence[str]=(), languages:Mapping[str,str]={}, frameworks:Mapping[str,str]={}, cases_only:bool=False)->tuple[list[dict[str,Any]],list[dict[str,Any]],list[str],list[str],set[str]]:
     parsed,errors,samples=_safe_parse(root,manifests,named,docs)
     by={}
     for p in parsed:
         if p.name not in WORKSPACE_MANIFESTS: by.setdefault(p.parent,[]).append(p)
     by.update(_built_above(root,parsed,by))
     modules=[]; qs=[]; unresolved=set(); declared=_declared_ids(root); answered=languages; left=[]
+    task=_task_folder(root,[_rel(root,base) for base in by],named,docs)
     for base,owned in sorted(by.items(),key=lambda x:_rel(root,x[0])):
         # A workspace declaration with no real confined code is evidence-only even when nested.
         all_here=[p for p in parsed if p.parent==base]
@@ -642,7 +643,8 @@ def analyze_module_roots(root:Path, manifests:Sequence[Path], named:Iterable[str
             if len(tv)==1:test["framework"]=next(iter(tv))
             elif tv:
                 field=f"modules.{mid}.test.framework"; qs.append(_question(mid,"test.framework",tv)); unresolved.add(field)
-            elif lang=="java" and other_java_tests(base,root):  # tests of another framework: no question whose one answer is false, but the word of the person is stronger than the look
+            elif lang=="java" and (other_java_tests(base,root) if not cases_only and (not task or rel in task)  # the tests are read where autotests are asked of the module
+                                   else any(_JUNIT4_MARKERS.search(text) or _TESTNG_MARKERS.search(text) for text in texts.values())):  # tests of another framework: no question whose one answer is false, but the word of the person is stronger than the look
                 if frameworks.get(mid)==supported_test: test["framework"]=supported_test
             elif supported_test:
                 field=f"modules.{mid}.test.framework"
@@ -765,7 +767,7 @@ def discover_project(project_dir:Path, skill_pack_root:Path|None=None, *, named:
         if documents is not None:
             return build_report("ready", root.name, [documents], [], [], [], project_fingerprint(root, documents["detected_from"]))
         return build_report("error",root.name,[],[],[],[NO_MANIFESTS])
-    modules,qs,warnings,errors,unresolved=analyze_module_roots(root,manifests,named,docs,languages,frameworks); evidence=[_rel(root,p) for p in manifests]
+    modules,qs,warnings,errors,unresolved=analyze_module_roots(root,manifests,named,docs,languages,frameworks,cases_only); evidence=[_rel(root,p) for p in manifests]
     if errors:return build_report("error",root.name,[],[],warnings,sorted(errors),project_fingerprint(root,evidence))
     if not modules and cases_only and (documents := _documents_module(root, pack, True)) is not None:
         return build_report("ready", root.name, [documents], [], warnings, [], project_fingerprint(root, [*evidence, *documents["detected_from"]]))

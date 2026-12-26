@@ -374,8 +374,8 @@ READS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("prepare tc-reviewer", "project file"): 2,  # each inventory build and each context check by bytes (scan: the window, needed)
         ("prepare tc-reviewer", "skillsrc"): 17,  # load_skillsrc x9 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; the window stop: run_limits compares the file with the baseline (C5); the name of the case at the publication reads the freeze of .skillsrc as the other readers do (N3, 0.10.1; needed): the attempt, the binding of its baseline, the check of a link, the digest of the file
         ("ready", "docs"): 2,  # the one read of the request by the plan of scan and the walk of its inventory (was 5: check_docs, the walk, the task document scope, the parse of scan, the size)
-        ("ready", "project file"): 7,  # each inventory build and each context check by bytes (scan: the window, needed)
-        ("ready", "skillsrc"): 26,  # load_skillsrc x12 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it
+        ("ready", "project file"): 4,  # each inventory build and each context check by bytes (scan: the window, needed)
+        ("ready", "skillsrc"): 24,  # load_skillsrc x10 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it
         ("report", "docs"): 2,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
         ("report", "inventory"): 2,  # the frozen receipt is checked once for a command (_frozen_inventory); what is over one reads it for a view or a check of its own
         ("report", "journal"): 83,  # a confined read per derive_state (x77: the key of the cache) and the two full reads (needed); +2: the end of a set says whether «дополни набор» has something to write (В14) — the source read as scan --complement reads it
@@ -419,9 +419,9 @@ READS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
     },
     "inputs": {
         ("ready", "docs"): 2,  # the one read of the request by the plan of scan and the walk of its inventory (was 5: check_docs, the walk, the task document scope, the parse of scan, the size)
-        ("ready", "project file"): 7,  # each inventory build and each context check by bytes (scan: the window, needed)
+        ("ready", "project file"): 4,  # each inventory build and each context check by bytes (scan: the window, needed)
         ("ready", "reference"): 3,  # the preflight and the plan of the context each read it, and the inventory walks
-        ("ready", "skillsrc"): 26,  # load_skillsrc x12 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it
+        ("ready", "skillsrc"): 24,  # load_skillsrc x10 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it
         ("ready", "style"): 3,  # the preflight and the plan of the context each read it, and the inventory walks
         ("scan", "docs"): 10,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again; + the walk of the plan of scan
         ("scan", "inventory"): 7,  # the frozen receipt is checked once for a command (_frozen_inventory); what is over one reads it for a view or a check of its own
@@ -487,7 +487,7 @@ CALLS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("prepare tc-reviewer", "derive_state"): 78,  # callers derive the state instead of taking it; a hit reads the journal again; the state is handed to the budget, run_limits of the window stop (C5) derives the frozen baseline once; the name of the case at the publication reads the freeze of .skillsrc as the other readers do (N3, 0.10.1; needed): the attempt, the binding of its baseline, the check of a link, the digest of the file; the frozen baseline for the inventory view of the reviewer (№ 26; needed)
         ("prepare tc-reviewer", "load_skillsrc"): 9,  # each owner asks; the same bytes are parsed once for a command (parse_skillsrc_bytes); run_limits of the window stop (C5): the file against the baseline of the run; the setting of the name of a case (C9): the receipt of the candidate says how its CSV is built, once for the command
         ("ready", "_build_inventory"): 1,
-        ("ready", "load_skillsrc"): 13,  # each owner asks; the same bytes are parsed once for a command (parse_skillsrc_bytes); +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it
+        ("ready", "load_skillsrc"): 11,  # each owner asks; the same bytes are parsed once for a command (parse_skillsrc_bytes); +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it
         ("finish", "load_skillsrc"): 1,  # the setting of the template of Zephyr, read where the fields are said (0.10.1): a person puts it in after the run, no record holds it
         ("ready", "parse_zephyr_csv"): 1,  # each reader parses the CSV bytes again
         ("report", "_derive_state"): 1,
@@ -527,7 +527,7 @@ CALLS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
     },
     "inputs": {
         ("ready", "_build_inventory"): 1,
-        ("ready", "load_skillsrc"): 13,  # each owner asks; the same bytes are parsed once for a command (parse_skillsrc_bytes); +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it
+        ("ready", "load_skillsrc"): 11,  # each owner asks; the same bytes are parsed once for a command (parse_skillsrc_bytes); +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it
         ("ready", "parse_zephyr_csv"): 3,  # each reader parses the CSV bytes again
         ("ready", "secret_rule"): 2,  # each file of the inputs
         ("ready", "secret_rule same text"): 1,

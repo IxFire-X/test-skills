@@ -922,14 +922,14 @@ def _open_run_note(root: Path, what: str) -> list[str]:
 
 
 def ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool, *, replacement_approval: Mapping[str, Any] | None = None, immutable_evidence_dir: Path | None = None, selected_module: str | None = None,
-                    autotests: bool = True, code: str | None = None) -> dict[str, Any]:
-    """*autotests* False — a run of cases only: what only autotests need is not asked (``for_cases_only``); *code* — the folder of the code the request named."""
+                    autotests: bool = True, code: str | None = None, seen: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """*seen* — the look at the project the caller has just taken, used where this one would be the same (``_same_look``).  *autotests* False — a run of cases only: what only autotests need is not asked (``for_cases_only``); *code* — the folder of the code the request named."""
     notes: list[str] = []
     builds: list[tuple[str, list[tuple[str, str]]]] = []
     taken: list[tuple[str, str]] = []
     offered: list[tuple[str, list[str]]] = []
     receipt = _ensure_skillsrc(project_dir, answers, write, replacement_approval=replacement_approval,
-                               immutable_evidence_dir=immutable_evidence_dir, selected_module=selected_module, notes=notes, autotests=autotests, code=code, builds=builds, taken=taken, offered=offered)
+                               immutable_evidence_dir=immutable_evidence_dir, selected_module=selected_module, notes=notes, autotests=autotests, code=code, builds=builds, taken=taken, offered=offered, seen=seen)
     if builds:
         receipt["_builds"] = builds
     if taken:
@@ -941,8 +941,15 @@ def ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool, 
     return receipt
 
 
+def _same_look(seen: Mapping[str, Any], autotests: bool) -> bool:
+    """A look at the project taken for its documents says the same as one for the module they lie in: a run of cases only (the tests of the module of the task are read for autotests
+    alone), and nothing left out or unread, which is where the module and the documents are asked about."""
+    return not autotests and seen.get("status") != "error" and not seen.get("warnings")
+
+
 def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool, *, replacement_approval: Mapping[str, Any] | None, immutable_evidence_dir: Path | None, selected_module: str | None, notes: list[str],
-                     autotests: bool, code: str | None, builds: list[tuple[str, list[tuple[str, str]]]], taken: list[tuple[str, str]], offered: list[tuple[str, list[str]]]) -> dict[str, Any]:
+                     autotests: bool, code: str | None, builds: list[tuple[str, list[tuple[str, str]]]], taken: list[tuple[str, str]], offered: list[tuple[str, list[str]]],
+                     seen: Mapping[str, Any] | None = None) -> dict[str, Any]:
     root = project_dir.resolve(); destination = root / ".skillsrc"
     original, existing, existing_modules, unreadable = _on_disk(destination)
     asked_languages = {str(key).split(":")[1]: value for key, value in answers.items() if re.fullmatch(r"module:[^:]+:stack\.language", str(key))}
@@ -951,7 +958,7 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
             "languages": {**{str(module.get("id")): str(module["stack"]["language"]) for module in existing_modules if (module.get("stack") or {}).get("language")}, **asked_languages},
             "frameworks": {**{str(module.get("id")): str(module["test"]["framework"]) for module in existing_modules if (module.get("test") or {}).get("framework")}, **asked_frameworks}}  # one look at the project: for the document and for the check before it is written
     try:
-        discovery = discover_project(root, **look)
+        discovery = seen if seen is not None and original is None and not answers and _same_look(seen, autotests) else discover_project(root, **look)
     except (OSError, TypeError, ValueError, KeyError):
         return _receipt("error", root, False, [], [], ["read_error"], hashlib.sha256(b"").hexdigest(), 2)
     if not isinstance(discovery, Mapping):

@@ -1,4 +1,4 @@
-"""A module with code is not lost: beside a declaration of a workspace, and under the id a person gave it."""
+"""A module with code is not lost: beside a declaration of a workspace, and under the id a person gave it; the tests of a module the run is not about are not read."""
 from __future__ import annotations
 
 import json
@@ -7,8 +7,11 @@ from pathlib import Path
 import pytest
 
 from tools import discover_project as discovery
+from tools import ready
 from tools.init_skillsrc import ensure_skillsrc
 
+POM = "<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId><artifactId>{}</artifactId><version>1</version>{}</project>"
+JUNIT4 = "package a;\nimport org.junit.Test;\npublic class ATest {\n    @Test public void x() {}\n}\n"
 
 
 def _files(root: Path, **files: str) -> Path:
@@ -54,3 +57,47 @@ def test_a_module_under_the_id_of_a_person_keeps_its_settings(tmp_path: Path, mo
     module["test"]["level"] = "stand"
     path.write_text(json.dumps(document, ensure_ascii=False, indent=2), encoding="utf-8")
     assert ensure_skillsrc(project, {}, False)["status"] == "unchanged"
+
+
+def _reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    seen: list[str] = []
+    real = discovery.other_java_tests
+    monkeypatch.setattr(discovery, "other_java_tests", lambda module, project: (seen.append(Path(module).name), real(module, project))[1])
+    return seen
+
+
+def _two_java(root: Path) -> Path:
+    return _files(root, **{f"{name}/{path}": text for name in ("core", "old") for path, text in
+                           {"pom.xml": POM.format(name, "<dependencies><dependency><groupId>junit</groupId><artifactId>junit</artifactId></dependency></dependencies>"), "src/main/java/a/A.java": "package a;\nclass A {}\n", "src/test/java/a/ATest.java": JUNIT4, "docs/req.md": "Поле обязательно.\n"}.items()})
+
+
+def test_the_tests_are_not_read_for_junit_4_in_a_run_of_cases_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = _reads(monkeypatch)
+    ready.check(_two_java(tmp_path), ["core/docs/req.md"], "cases-only-v1")
+    assert seen == []
+
+
+def test_the_tests_are_read_for_junit_4_only_in_the_module_of_the_task(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = _reads(monkeypatch)
+    report = ready.check(_two_java(tmp_path), ["core/docs/req.md"], "local-pilot-v1")
+    assert set(seen) == {"core"} and any("JUnit 4" in row["message"] for row in report["checks"]), report["checks"]
+
+
+def test_a_module_outside_the_task_is_not_written_down_as_junit_5(tmp_path: Path) -> None:
+    project = _two_java(tmp_path)
+    assert ensure_skillsrc(project, {}, True, selected_module="core", autotests=False)["status"] == "created"
+    assert all("test" not in module for module in json.loads((project / ".skillsrc").read_text(encoding="utf-8"))["modules"])
+
+
+def test_a_run_of_cases_only_looks_at_the_project_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    looks: list[object] = []
+    real = discovery.discover_project
+
+    def counted(*args: object, **kwargs: object) -> object:
+        looks.append(args)
+        return real(*args, **kwargs)
+
+    for module in ("tools.scan_plan.discover_project", "tools.init_skillsrc"):
+        monkeypatch.setattr(f"{module}.discover_project", counted)
+    ready.check(_two_java(tmp_path), ["core/docs/req.md"], "cases-only-v1")
+    assert len(looks) == 1, len(looks)

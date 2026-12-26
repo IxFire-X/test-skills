@@ -131,13 +131,13 @@ def _question_text(questions: Any) -> str:
         + (" Если JUnit 5 в модуле нет, скажите «Только кейсы»: автотесты пакет пишет только на JUnit 5." if options == "junit5" else "")
 
 
-def check_skillsrc(project: Path, module: str | None = None, autotests: bool = True, code: str | None = None) -> list[dict[str, Any]]:
-    """Validity of .skillsrc and its drift from the project, through the existing init flow (no write)."""
+def check_skillsrc(project: Path, module: str | None = None, autotests: bool = True, code: str | None = None, seen: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
+    """Validity of .skillsrc and its drift from the project, through the existing init flow (no write).  *seen* — the look at the project the caller has."""
     builds: list[tuple[str, list[tuple[str, str]]]] = []
     taken: list[tuple[str, str]] = []
     offered: list[tuple[str, list[str]]] = []
     noted: list[tuple[str, str]] = []
-    rows = _skillsrc_rows(project, module, autotests, code, builds, taken, offered, noted)
+    rows = _skillsrc_rows(project, module, autotests, code, builds, taken, offered, noted, seen)
     return (rows + [_row("skillsrc:note", CASES, level, text) for level, text in noted] + [_code_folder_row(name, folder) for name, folder in taken] + [_module_folders_row(name, folders) for name, folders in offered]
             + [_build_tool_row(name, files) for name, files in builds])
 
@@ -178,7 +178,7 @@ def _build_tool_row(module: str, files: Sequence[tuple[str, str]]) -> dict[str, 
 
 
 def _skillsrc_rows(project: Path, module: str | None, autotests: bool, code: str | None, builds: list[tuple[str, list[tuple[str, str]]]], taken: list[tuple[str, str]],
-                   offered: list[tuple[str, list[str]]], noted: list[tuple[str, str]]) -> list[dict[str, Any]]:
+                   offered: list[tuple[str, list[str]]], noted: list[tuple[str, str]], seen: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
     unreadable = skillsrc_manifest.skillsrc_file_problem(Path(project) / ".skillsrc")  # the scan's SKILLSRC_UNREADABLE, seen here first
     if unreadable is not None:
         return [_row("skillsrc", CASES, "STOP", f"SKILLSRC_UNREADABLE: {unreadable}", fixes.fix_for("SKILLSRC_UNREADABLE"))]
@@ -191,7 +191,7 @@ def _skillsrc_rows(project: Path, module: str | None, autotests: bool, code: str
     legacy = legacy_yaml_keys(project)
     if legacy is not None:
         return [_row("skillsrc", CASES, "STOP", *older_yaml_stop(legacy, _init_command(project, module, autotests, code)))]
-    receipt = init_skillsrc.ensure_skillsrc(Path(project), {}, write=False, selected_module=module, autotests=autotests, code=code)
+    receipt = init_skillsrc.ensure_skillsrc(Path(project), {}, write=False, selected_module=module, autotests=autotests, code=code, seen=seen)
     builds.extend(receipt.get("_builds") or [])
     taken.extend(receipt.get("_taken") or [])
     offered.extend(receipt.get("_offered") or [])
@@ -1074,7 +1074,7 @@ def _stages(plan: dict[str, Any], state: dict[str, Any], project: Path, docs: Se
     skillsrc_stopped = any(row["level"] == "STOP" and row["id"] == "skillsrc" for row in out)
     if full and not skillsrc_stopped:
         try:
-            out.extend(check_skillsrc(project, module, requested == PROFILE_LOCAL_PILOT, target))
+            out.extend(check_skillsrc(project, module, requested == PROFILE_LOCAL_PILOT, target, discovery))
         except skillsrc_manifest.SkillsrcError as error:
             out.append(stop_of(error, "skillsrc"))
         except (OSError, ValueError) as error:  # a file that does not read, an answer init cannot give
