@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from tests.test_requirements_file import DOC, ROWS, _file, _marked, _table
-from tools import cases_import, requirement_lines, requirements_file, run_report, scope_pause
+from tools import requirement_lines, requirements_file, run_report, scope_pause
 
 LINE = "FR-01. Размер страницы не задан окончательно.\n"
 MARKER = "FR-01. Размер страницы — требует уточнения."
@@ -49,7 +49,7 @@ def test_the_words_of_a_mark_are_its_own_where_the_document_has_it_and_the_marke
 
 def _gaps(monkeypatch: pytest.MonkeyPatch, text: str, line: str) -> list[dict]:
     monkeypatch.setattr(scope_pause, "document_texts", lambda *_args: {"docs/a.md": line})
-    monkeypatch.setattr(cases_import, "run_skeleton", lambda *_args: {})
+    monkeypatch.setattr(scope_pause, "run_skeleton", lambda *_args: {})
     return scope_pause.cut_gaps(_marker(text, "FR-02. Оплата картой.", "FR-03. Возврат."), Path("."), "a", {"attempts": []}, set())
 
 

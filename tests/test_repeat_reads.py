@@ -29,7 +29,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 COUNTED = (("run_journal", "derive_state"), ("run_journal", "_derive_state"), ("project_inventory", "_build_inventory"), ("run_journal", "_events_full"),
-           ("zephyr_csv", "parse_zephyr_csv"), ("skillsrc_manifest", "load_skillsrc"), ("secret_rules", "secret_rule"))
+           ("cases_import", "parse_zephyr_csv"), ("skillsrc_manifest", "load_skillsrc"), ("secret_rules", "secret_rule"))
 
 
 class Tally:

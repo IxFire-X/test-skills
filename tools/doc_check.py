@@ -12,7 +12,8 @@ from tools.marker_notes import marker_notes
 from tools.pause_text import differences
 from tools.requirement_lines import doubt_said, missing_said, run_documents, run_views
 from tools.run_store import project_of
-from tools.scope_pause import gap_rows, marker_of, requirements_of, unclear_of
+from tools.scope_pause import gap_rows, marker_of, unclear_of
+from tools.pause_text import requirements_of
 
 CONTRADICTIONS, STALE_CASES = "Противоречия", "Устареют кейсы"
 NOTHING = "Вопросов не нашлось. Это не значит, что документ без дыр: проверка видит только то, что можно заметить по тексту."

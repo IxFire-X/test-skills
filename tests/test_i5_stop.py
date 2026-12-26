@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tools import cases_import, scope_pause
+from tools import pause_text, scope_pause
 
 LINE = "FR-01. Размер страницы не задан окончательно.\n"
 KINDS = {"document": ("FR-01. Размер — TBD.", "FR-01. Размер — TBD.\n"), "marker": ("FR-01. Размер — требует уточнения.", LINE), "unseen": ("FR-01. Размер — TBD.", None)}
@@ -25,8 +25,8 @@ def test_the_requirement_the_marker_marked_unset_is_held_and_asked_whoever_the_m
     text, line = KINDS[kind]
     marker, texts = _marker(text), _texts(line)
     monkeypatch.setattr(scope_pause, "document_texts", lambda *_args: texts)
-    monkeypatch.setattr(cases_import, "run_skeleton", lambda *_args: {})
-    requirements = scope_pause.requirements_of(marker)
+    monkeypatch.setattr(scope_pause, "run_skeleton", lambda *_args: {})
+    requirements = pause_text.requirements_of(marker)
     assert scope_pause.unset_ids(requirements, texts) == {"SREQ-1"}
     assert [row["source_requirement_id"] for row in scope_pause.cut_rows(requirements, set(), None, texts)] == ["SREQ-1"]
     assert [row["source_requirement_ids"] for row in scope_pause.cut_gaps(marker, Path("."), "a", {"attempts": []}, set())] == [["SREQ-1"]]

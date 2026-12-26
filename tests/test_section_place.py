@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from tests.helpers_run import api_with_capsys, openspec_scan
-from tools import carry, pilot_state, pult, requirement_lines, scope_pause
+from tools import carry, pause_text, pilot_state, pult, requirement_lines, scope_pause
 from tools.carry import carry_choice, requirement_blocks, requirement_print
 
 DOC = "docs/requirements.md"
@@ -190,7 +190,7 @@ def test_the_marker_of_a_run_holds_a_view_cite_as_the_cite_of_the_file(tmp_path:
     root = _run(tmp_path, monkeypatch, capsys, view=True)
     state = pilot_state.derive_state(root)
     marker = scope_pause.marker_of(root, state, str(state["attempts"][-1]["attempt_id"]))
-    assert [row["provenance"] for row in scope_pause.requirements_of(marker)] == [[f"{DOC}:9"], [f"{DOC}:10"], [f"{DOC}:11"]]
+    assert [row["provenance"] for row in pause_text.requirements_of(marker)] == [[f"{DOC}:9"], [f"{DOC}:10"], [f"{DOC}:11"]]
 
 
 # ---- the joints: who hands the views of the run to the reader ---------------------------------------------------------------------------------

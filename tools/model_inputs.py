@@ -66,6 +66,9 @@ from tools.accepted_set import (  # the names of the accepted set these bodies r
     read_effective_canonical_with_state as _read_effective_canonical_with_state,
 )
 from tools.run_store import bound_bytes, project_of, scan_command as _scan_command, relative_to_project
+from tools.requirement_lines import changed_documents
+from tools.build_context import numbering_view
+from tools.existing_tests import own_files
 
 
 def _label_texts(project: Path, root: Path, attempt: Mapping[str, Any], receipts: Sequence[str], read: Mapping[str, str] | None = None,
@@ -264,7 +267,7 @@ def _check_generator_input(project: Path, root: Path, attempt: Mapping[str, Any]
 
 
 def _check_imported_cases(project: Path, root: Path, attempt: Mapping[str, Any], kind: str, receipt: Mapping[str, Any], state: Mapping[str, Any], common: set[str], identity_matches: bool) -> None:  # the skeleton is the one the CSV bound by the inventory gives (and the links)
-    from tools.cases_import import run_skeleton
+    from tools.model_records import run_skeleton
 
     found = run_skeleton(root, attempt)
     if set(receipt) != common | {"imported"} or not identity_matches or found is None or receipt.get("imported") != found:
@@ -593,7 +596,7 @@ def _imported_for_answer(project: Path, root: Path, state: Mapping[str, Any], at
 @closure_cached
 def publish_imported_cases(run_root: Path, attempt_id: str) -> dict[str, Any]:
     """Publish the skeleton of an import run from its CSV; the same value again changes nothing."""
-    from tools.cases_import import run_skeleton
+    from tools.model_records import run_skeleton
 
     project, root = _run_root(run_root)
     attempt = _attempt_of(derive_state(root), attempt_id)
@@ -903,8 +906,6 @@ def _comparable(project: Path, inventory: Mapping[str, Any]) -> dict[str, Any]:
     """The inventory as «the same project» reads it — the whole body but its digest, without the files the package wrote in earlier runs (``own_files``)
     and the build directories (BUILD_OUTPUT: not walked, the model never sees them).  What else the inventory says (path, bytes, kind, language, origin, the other exclusions) stays.
     An own file is left out only when it is a test (kind) under a test root of the module by the ``.skillsrc`` — the root of the receipt is not trusted here."""
-    from tools.existing_tests import own_tests
-
     own = own_tests(project, inventory)[0]
     return {**{key: value for key, value in inventory.items() if key != "digest"},
             "files": [row for row in inventory["files"] if row["project_path"] not in own],
@@ -1388,7 +1389,7 @@ def label_texts(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[s
 def plan_inputs(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str, Any]:
     """What the plan is built from — the journal's: the requirements of the answered marker (and the file of that answer, measured for the batch
     window), the context receipts, the exclusions the human recorded."""
-    from tools.cases_import import run_skeleton
+    from tools.model_records import run_skeleton
     from tools.requirement_lines import placed, run_views  # up the layers (the requirements of the subject): only inside a function
     from tools.scope_pause import cut_rows, document_texts as scope_texts, kept_of, out_of_scope, scope_state
 
@@ -1424,7 +1425,8 @@ def publish_plan(run_root: Path, attempt_id: str, answer: Any, dry_run: bool = F
     """``submit --stage plan``: the header and the plan of the batches built from the journal and the subject the agent named, every check before
     anything is written (``dry_run`` stops there), then the skeleton of an import, the header, the plan and the skeletons of its batches."""
     from tools.batch_assembly import plan_batches_for_project
-    from tools.cases_import import cases_path, run_skeleton
+    from tools.cases_import import cases_path
+    from tools.model_records import run_skeleton
     from tools.doc_sections import resolve_spec
     from tools.scope_pause import check_plan
     from tools.step_limits import require_generator_context_all  # at the call: a test replaces the limits there
@@ -1969,3 +1971,27 @@ requirement_order_rows = _requirement_order_rows
 plan_context = _plan_context
 response_digest_rows = _response_digest_rows
 reuse_source = _reuse_source
+
+
+def numbers_view(root: Path, attempt_id: str, state: Mapping[str, Any], written: Path, *, report: bool) -> tuple[bytes | None, int | None]:
+    """``(the view of the numbers of the documents as the code counts them now, the bytes of that view the step of the marker read)``; None where there is
+    none.  In a ``report`` of a run whose document changed since, the numbers cannot be counted again: the size of the view ``prepare`` wrote stands."""
+    from tools.pilot_state import label_texts
+
+    root = Path(root).resolve()
+    numbers = numbering_view(label_texts(root, attempt_id, state), project_of(root))  # the documents as the receipts hold them, the numbers as the check of the submit counts them
+    data = numbers.encode("utf-8") if numbers else None
+    size = len(data) if data else None
+    if report and written.is_file() and written.stat().st_size != size and changed_documents(root, attempt_id, state):
+        return data, written.stat().st_size
+    return data, size
+
+
+def own_tests(project: Path, inventory: Mapping[str, Any]) -> tuple[dict[str, str], list[str]]:
+    """``own_files`` narrowed to what may be hidden from the model and from «the same project»: a test (by its kind) under a test root of the module by the
+    ``.skillsrc`` of the project root — not by the root of a receipt, which an agent may write.  One rule for the context filter and ``pilot_state._comparable``."""
+    from tools import pilot_state
+
+    own, unread = own_files(project, inventory)
+    kinds, roots = {str(row.get("project_path")): row.get("kind") for row in inventory.get("files") or []}, pilot_state.module_test_roots(project, inventory)
+    return {path: run for path, run in own.items() if kinds.get(path) == "test" and path.startswith(roots)}, unread

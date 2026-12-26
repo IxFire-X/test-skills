@@ -100,6 +100,7 @@ from tools.model_inputs import (  # the names of the inputs of a step these bodi
     skill_pack_digest,
 )
 from tools.run_store import credential_like as _credential_like, project_of, safe_session_label
+from tools.cases_import import CasesImportError, cases_path, docs_run, requirements_artifact, run_csv
 
 
 def _outside_sections(project: Path, root: Path, attempt: Mapping[str, Any], receipts: Sequence[str], rows: Sequence[Any]) -> list[str]:
@@ -940,3 +941,40 @@ def publish_context_selection(run_root: Path, attempt_id: str, receipt: Mapping[
     batch_id = f"review-{readback['batch_index']:04d}"
     append_event(root, "CONTEXT_SELECTED", actor="controller", attempt_id=attempt_id, batch_id=batch_id, artifact_digest=readback["digest"])
     return read_context_selection(root, attempt_id, readback["digest"])
+
+
+IMPORT_MODEL_ID = "controller:cases-import"
+
+
+def import_requirements(run_root: Path, attempt_id: str) -> Mapping[str, Any]:
+    """Answer ``context-marker:requirements`` by code from the CSV of the run; again on an answered step changes nothing."""
+    from tools import pilot_state
+
+    root = Path(run_root).resolve()
+    path = cases_path(root)
+    if path is None:
+        raise CasesImportError("IMPORT_NOT_CASES_RUN", "у прогона нет --cases")
+    state = pilot_state.derive_state(root)
+    attempt = next(item for item in state["attempts"] if item["attempt_id"] == attempt_id)
+    stage = "context-marker:requirements"
+    if docs_run(root):  # with documents the model answers the requirements and the links, never the code
+        raise CasesImportError("IMPORT_LINKS_NOT_ANSWERED", "с --docs требования и связи отвечает модель")
+    answered = [event for event in state["events"] if event.get("attempt_id") == attempt_id
+                and event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") == stage]
+    if answered:
+        result = dict(pilot_state.read_model_stage_artifact(root, attempt_id, stage, str(answered[-1]["artifact_digest"])))
+        return {**result, "imported": pilot_state.publish_imported_cases(root, attempt_id)}
+    baseline = pilot_state.frozen_baseline(root, attempt)
+    path, data = run_csv(root, attempt)
+    pilot_state.publish_imported_cases(root, attempt_id)  # the skeleton: the last tc-generator input
+    artifact = requirements_artifact(path, data)
+    try:  # the answer is checked before its request is written — a refusal leaves no orphan request behind
+        pilot_state.check_model_stage_artifact("context-marker:requirements", artifact)
+    except ValueError as error:
+        raise CasesImportError("IMPORT_REQUIREMENTS_INVALID", str(error)) from None
+    pilot_state.publish_code_step_request(root, attempt_id, stage, model_id=IMPORT_MODEL_ID, invocation_id=f"cases-import-{attempt_id[:12]}",
+                                          input_digests=[baseline["requirements"]["digest"], baseline["inventory_digest"]])  # an import cut here goes on
+    published = dict(pilot_state.publish_model_stage_artifact(root, attempt_id, stage, artifact))
+    published["warning"] = None  # the import is code, not a model answer
+    published["imported"] = pilot_state.publish_imported_cases(root, attempt_id)
+    return published

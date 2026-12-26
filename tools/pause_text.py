@@ -13,15 +13,11 @@ import stat
 from pathlib import Path
 from typing import Any, Callable, Collection, Mapping, Sequence
 
-from tools import cases_import
 from tools.confined_output import is_reparse
-from tools.doc_sections import ANSWERS_NAME, ASSUMED, is_answers_file
+from tools.doc_sections import ANSWERS_NAME, is_answers_file
 from tools.marker_notes import marker_notes, question_theme, says_5xx
 from tools.names import one_line
-from tools.requirement_lines import document_lines, quoted_place, requirement_source, run_documents
-from tools.requirement_lines import named_line
-from tools.run_store import project_of
-from tools.scope_pause import gap_rows, marker_of, plan_of, requirements_of, unclear_of
+from tools.requirement_lines import document_lines, quoted_place, requirement_source
 from tools.secret_rules import quoted_line_rule, shown_words
 from tools.stack_catalog import through_link
 
@@ -337,24 +333,6 @@ def answers_slot(project: Path, documents: Sequence[str]) -> str | None:
     return None
 
 
-def build(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Mapping[str, Any]], drafted: bool = False,
-          empty: Sequence[Mapping[str, Any]] = (), only: Collection[str] | None = None) -> dict[str, Any]:
-    """The words of the stop of the run in *root*: its documents as the receipts of the run hold them (``run_documents``), then ``compose``.  *drafted*: ``questions-for-analyst.md`` was
-    written; the texts name it where it holds what they leave out.  *only*: the requirements whose questions a round shows (the others were seen); None — all."""
-    found = run_documents(root, attempt_id, state, live=True)  # the receipt the step has just read: the read of the command is kept, no second one
-    csv = (cases_import.cases_path(root) or "").replace("\\", "/") or None
-    file = root / "requirements.md"
-    try:
-        shown = file.relative_to(Path(project_of(root)).resolve()).as_posix() if file.is_file() else None  # from the root of the project: no path of the machine
-    except ValueError:
-        shown = file.name if file.is_file() else None
-    from tools.model_records import named_docs  # up the layers only inside a function
-
-    project = Path(project_of(root))
-    answers = answers_slot(project, named_docs(project, root))
-    return compose(marker, reasons, gaps, {path: data for path, data in found.items() if data is not None}, [path for path, data in found.items() if data is None], csv, shown, drafted, empty, only, answers)
-
-
 def _namer(marker: Mapping[str, Any], documents: Mapping[str, bytes], unread: Sequence[str], csv: str | None):
     """The requirements of *marker* in the order of the document, ``{number: place in that order}``, the lines of the documents the requirements cite, ``{number: row}`` and
     ``named(number, here)``: the place of a requirement as a person finds it (its mark — the first word of its line — and the line), None where it is not known."""
@@ -451,36 +429,9 @@ def _places_word(count: int) -> str:
     return f"{count} " + ("место" if last == 1 and tens != 11 else "места" if 2 <= last <= 4 and not 12 <= tens <= 14 else "мест")
 
 
-def differences_of(root: Path, attempt_id: str, state: Mapping[str, Any]) -> str | None:
-    """``differences`` of the run in *root*, while its plan of the batches is not published: the marking and the documents as the run holds them."""
-    marker = marker_of(root, state, attempt_id)
-    if marker is None or not any(note["kind"] == "pair" for note in marker_notes(marker.get("warnings") or [])) or plan_of(root, attempt_id, state) is not None:
-        return None
-    found = run_documents(root, attempt_id, state)
-    csv = (cases_import.cases_path(root) or "").replace("\\", "/") or None
-    return differences(marker, {path: data for path, data in found.items() if data is not None}, [path for path, data in found.items() if data is None], csv)
+def requirements_of(marker: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    return list(marker["artifacts"]["analytics_documentation"]["requirements"])
 
 
-def compose(marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Mapping[str, Any]], documents: Mapping[str, bytes], unread: Sequence[str], csv: str | None, shown: str | None,
-            drafted: bool = False, empty: Sequence[Mapping[str, Any]] = (), only: Collection[str] | None = None, answers: str | None = None) -> dict[str, Any]:
-    """``pause_text`` (seven items at most), ``pause_text_all`` (twenty at most, only where there are more than seven) and ``pause_items`` (for the agent: each item with its requirement,
-    its place and its phrase, as many as the longer text shows).  *documents*: path -> bytes of the documents of the run; *shown*: the path of the file of the requirements as the human sees it."""
-    requirements, order, cited, by_code, named = _namer(marker, documents, unread, csv)
-    pool = _pool(marker, gaps, order, {*documents, *unread}, only)
-    items = [_item(at, row, documents, unread, cited, by_code.get(row["requirement"]), csv, named) for at, row in enumerate(pool[:ALL], 1)]
-    if answers:  # the words an answer of the file begins with, made by code: the agent appends them with the phrase or the sentence
-        for item in items:
-            if item["line"] is not None:
-                lines = document_lines(documents[item["path"]])
-                item["answer_head"] = answer_head(item["path"], item["line"], " ".join(lines[item["line"] - 1].split()), lines)
-    listed = {str(row["source_requirement_id"]) for row in unclear_of(marker)} | {str(sid) for row in gap_rows(marker) for sid in row["source_requirement_ids"]}  # what the file holds
-
-    def in_file(left: Sequence[Mapping[str, Any]]) -> bool:
-        return drafted and all(row["requirement"] in listed for row in left)
-
-    lines = [named_line(row) for row in empty if row["section"]]  # the sections named and nothing taken from
-    view = {"pause_text": render(items[:AT_ONCE], reasons, shown, max(len(pool) - AT_ONCE, 0), in_file=in_file(pool[AT_ONCE:]), named=lines, answers=answers), "pause_items": items,
-            **({"answers_file": answers, "assumption_head": f"{ASSUMED}: "} if answers else {})}
-    if len(pool) > AT_ONCE:
-        view["pause_text_all"] = render(items, reasons, shown, len(pool) - len(items), show_all=True, in_file=in_file(pool[ALL:]), named=lines, answers=answers)
-    return view
+# Public names for the pause (``scope_pause``): the same objects under names without an underscore.
+item_of, namer, pool = _item, _namer, _pool

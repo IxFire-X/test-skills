@@ -24,11 +24,12 @@ from tools.confined_output import is_reparse, read_confined_bytes
 from tools.fixes import fix_for
 from tools.check_run import SAID
 from tools.json_cli import JsonArgumentParser
+from tools.case_projections import formula_safe as _formula_safe
+from tools.cases_import import parse_zephyr_csv
 from tools.names import PROFILE_CASES_ONLY
 from tools.run_facts import accepted as _accepted, human_summary_read as _human_summary_read, new_only as _new_only, zephyr_import_made_from
 from tools.run_journal import check_kind, is_checked
-from tools.case_projections import CUSTOM_KEYS as _CUSTOM_KEYS, HEADERS as _HEADERS, formula_safe as _formula_safe
-from tools.zephyr_csv import parse_zephyr_csv
+from tools.zephyr_csv import CUSTOM_KEYS as _CUSTOM_KEYS, HEADERS as _HEADERS
 from tools.zephyr_template import NEW_CHANGED, Template, ZephyrTemplateError, import_name, read_template, template_setting as _template_setting
 
 CHOICE_END = ".zephyr-scale.выбор.csv"  # the file of a choice of cases (``case_selection.CHOSEN``)

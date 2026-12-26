@@ -118,7 +118,7 @@ def test_a_title_that_already_starts_with_the_prefix_is_not_prefixed_again() -> 
 
 def test_a_csv_read_back_through_cases_keeps_its_name_and_its_labels_when_it_is_written_again() -> None:
     from tools.case_projections import render_zephyr_csv
-    from tools.zephyr_csv import parse_zephyr_csv
+    from tools.cases_import import parse_zephyr_csv
 
     document = _document()
     document["test_cases"][0]["technique"] = "BVA"

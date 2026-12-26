@@ -11,7 +11,7 @@ import pytest
 
 from tests.helpers_run import api_with_capsys
 from tests.test_c12_pause import DOC, GAP, STATUS_1, TBD, TEXT_3, _ask, _run, _scan
-from tools import pause_text
+from tools import pause_text, scope_pause
 
 FIRST = "Прежде чем писать кейсы, есть вопросы к документу."
 TAIL_FLAT = "Ответьте на то, что знаете, — парой слов. «Не знаю» — пропуск: кейс проверит только то, что документ называет."
@@ -170,7 +170,7 @@ def test_the_line_of_another_requirement_that_looks_like_a_secret_gives_its_plac
     digest = "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
     rows = [{"source_requirement_id": f"SREQ-000{n}", "display_order": n, "text": line, "provenance": [f"{DOC}:{n + 2}"], "digest": digest} for n, line in enumerate(text.splitlines()[2:], 1)]
     marker = {"artifacts": {"analytics_documentation": {"requirements": rows}}, "warnings": [_ask(1, "противоречит SREQ-0002", "какое верно?")]}
-    view = pause_text.compose(marker, ["причина"], [], {DOC: text.encode("utf-8")}, [], None, ".pilot-runs/x/requirements.md")
+    view = scope_pause.compose(marker, ["причина"], [], {DOC: text.encode("utf-8")}, [], None, ".pilot-runs/x/requirements.md")
     assert "Противоречит строка 4." in view["pause_text"] and "SK9" not in view["pause_text"] and "Sup3rS3cret" not in view["pause_text"]
 
 

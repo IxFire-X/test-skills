@@ -19,7 +19,7 @@ from tests.test_task_docs_context import _write
 from tools import run_pipeline
 from tools.cases_import import refuse_secrets
 from tools.style_samples import select
-from tools.zephyr_csv import parse_zephyr_csv
+from tools.cases_import import parse_zephyr_csv
 
 TOKEN, VALUE = "gh" + "p_" + "A1b2C3d4E5f6G7h8J9k0L1m2", "Qw" + "erty" + "-9137x"  # a token by its signature, a password by its word: built in pieces
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,7 +32,7 @@ Q = "test_c10_quoted::"
 # (kind, "module:function,function", the owner a closed row calls, the tests that hold it, why, the number of its quoting interpolations).  Kinds: closed — through the owner; upstream — the text
 # of a file the inventory or ``refuse_secrets`` judged first; id — numbers, digests, codes, closed words, paths; carrier — the error class; pattern — no message; debt — v0.10.
 ROWS = (
-    ("closed", "zephyr_csv:parse_zephyr_csv", "hide_text", (B + "test_no_steps_refusal_does_not_print_a_token_of_the_name", S + "test_a_header_that_is_a_token_of_a_service_is_not_printed"), "Name, header cells; the rest: numbers of rows, columns of a closed list", 7),
+    ("closed", "cases_import:parse_zephyr_csv", "hide_text", (B + "test_no_steps_refusal_does_not_print_a_token_of_the_name", S + "test_a_header_that_is_a_token_of_a_service_is_not_printed"), "Name, header cells; the rest: numbers of rows, columns of a closed list", 7),
     ("closed", "repair_shown:shown_files", "hide_text", ("test_repair_shown::test_a_token_in_the_change_hides_it", "test_repair_shown::test_a_change_of_a_check_is_not_shown",
                                                         "test_repair_shown::test_a_token_in_the_name_of_the_module_hides_the_change"),
      "the names of the files of the repair (the module of the run before the path) and the lines of their change, printed only where the rules of secrets read nothing in the whole diff; the rest: closed words of the reason", 3),
@@ -51,7 +51,8 @@ ROWS = (
     ("upstream", "doc_sections:view", "", (T + "test_a_document_with_a_token_is_refused_by_its_name_alone",), "headings of a scanned document", 5),
     ("upstream", "requirement_lines:_block", "", (T + "test_a_document_with_a_token_is_refused_by_its_name_alone",), "lines of a scanned document", 2),
     ("id", "cases_import:read_cases", "", (), "words of the closed set _SERVICE_EXPECTED", 1),
-    ("id", "cases_import:slice_value,_pinned,import_requirements", "", (), "digest, rule id, attempt id", 3),
+    ("id", "cases_import:slice_value,_pinned", "", (), "digest, rule id", 2),
+    ("id", "model_steps:import_requirements", "", (), "attempt id", 1),
     ("id", "pult:_date,_reason_words,_trust_words,_result_line", "", (), "the page of the acceptance: a date, counts, numbers of the requirements, the closed words of the state of the run and of the kind of a fall", 36),
     ("id", "pult:_code_line", "", (), "the line of the report about the code: numbers of requirements and of tests, the closed words of the kind of a fall (NOT_CODE_LINE), the names of the requirements the line counts (a number of the page or the code of the document, judged in _requirements)", 6),
     ("id", "pult:_by_hand_line", "", (), "the numbers «ТК-n» the code gave the cases that have no autotest or a step it does not make", 2),
@@ -74,7 +75,7 @@ ROWS = (
     ("id", "run_scan:_openspec_beside", "", (), "the folder of a change by its name in a path of --docs; no message", 1),
     ("id", "requirements_file:_scope", "", (), "the words of a mark of unset in the column of the next step: mark_said, a match of the closed set _CUT", 2),
     ("id", "requirement_lines:mark_said,doubt_said", "", (), "the words of a mark of unset: the mark is a match of the closed set _CUT («TBD», «требует уточнения» and the like), never a line of the document; the rest are closed words of where the mark stands", 8),
-    ("upstream", "pause_text:render,_said,_tail,environment,_pool,place_words,requirements_count,compose", "", ("test_c12_pause_text::test_a_line_that_looks_like_a_secret_is_not_quoted", "test_c12_pause_text::test_an_item_without_a_quote_names_the_place_only",
+    ("upstream", "pause_text:render,_said,_tail,environment,_pool,place_words,requirements_count", "", ("test_c12_pause_text::test_a_line_that_looks_like_a_secret_is_not_quoted", "test_c12_pause_text::test_an_item_without_a_quote_names_the_place_only",
                                                                  "test_c12_pause_text::test_the_text_has_no_code_numbers_even_where_the_model_wrote_them", "test_c12_pause_text::test_a_place_is_named_by_the_mark_and_the_line_and_by_the_path_where_the_document_is_another"),
      "the words of the marking and the quote of a line go through _words and shown_line (quoted_line_rule) before the render, the pool and the tail see them; the mark of another requirement is a short word of its line, judged by shown_line; the other questions of a requirement (the line «Ещё») are words of the marking through _words; a count is a number", 27),
     ("upstream", "pause_text:answer_head", "", ("test_document_lines::test_the_head_of_an_answer_quotes_no_line_that_looks_like_a_secret",), "", 4),

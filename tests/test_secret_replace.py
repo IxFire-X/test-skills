@@ -68,7 +68,7 @@ def test_the_cells_of_the_check_are_replaced_and_the_key_is_not() -> None:
 
 
 def test_the_cells_the_replacement_walks_are_the_cells_the_check_reads_but_the_key() -> None:
-    from tools.case_projections import HEADERS
+    from tools.zephyr_csv import HEADERS
 
     stream = io.StringIO(newline="")
     csv.writer(stream).writerows([list(HEADERS), [{"Priority": "Normal"}.get(name, f"текст {n}") for n, name in enumerate(HEADERS)]])

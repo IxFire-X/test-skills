@@ -6,7 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from tools import cases_import, scope_pause
+from tools import cases_import, model_records, pause_text, scope_pause
 from tools.confined_output import atomic_write_confined_bytes_at_root
 from tools.requirement_lines import ORIGIN_MARKER, ORIGIN_UNSEEN, document_lines, mark_origins, mark_said, quoted_place, recorded_from_line, requirement_source, run_documents
 from tools.run_journal import derive_state, is_left
@@ -78,7 +78,7 @@ def write_requirements_file(run_root: Path, stopped: bool = False, *, draft: boo
 
 def _render(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], marker: Mapping[str, Any], stopped: bool) -> str:
     attempt_id = str(attempt["attempt_id"])
-    requirements = sorted(scope_pause.requirements_of(marker), key=lambda row: row.get("display_order") or 0)
+    requirements = sorted(pause_text.requirements_of(marker), key=lambda row: row.get("display_order") or 0)
     found = run_documents(root, attempt_id, state)
     documents = {path: data for path, data in found.items() if data is not None}
     unread = [path for path, data in found.items() if data is None]
@@ -136,7 +136,7 @@ def _scope(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], mar
         head = (NEXT_GOING if not pending else NEXT_PAUSE if reasons & {"gap", "tbd"} else NEXT_PAUSE_THEME if "theme" in reasons else NEXT_PAUSE_NAMED if "named" in reasons
                 else NEXT_PAUSE_REQUEST)
         excluded = {str(row["source_requirement_id"]) for row in scope_pause.out_of_scope(scope["decision"])}
-        cut = {str(row["source_requirement_id"]) for row in scope_pause.cut_rows(requirements, excluded, cases_import.run_skeleton(root, attempt), texts, scope_pause.kept_of(scope["decision"]))}
+        cut = {str(row["source_requirement_id"]) for row in scope_pause.cut_rows(requirements, excluded, model_records.run_skeleton(root, attempt), texts, scope_pause.kept_of(scope["decision"]))}
     marks = scope_pause.unset_marks(requirements, texts)
     cut_said = {code: mark_said(marks[code], origin) for code, origin in mark_origins(requirements, {code: marks[code] for code in cut if code in marks}, texts).items()
                 if origin in (ORIGIN_MARKER, ORIGIN_UNSEEN)}  # a mark the document's line has is said as it always was; the marker's alone, as its own

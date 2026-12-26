@@ -11,6 +11,13 @@ and links every case of the CSV to the source requirements it checks (``analytic
 before the write.  The merged marker keeps every requirement of the answer and adds one code-made requirement per case linked
 to none («вне документов»); a document requirement no case links is a gap: the generator writes new cases for it
 beside the imported ones (the skeleton of its batch lists it in ``write``, the new cases have no Key), the report names it.
+
+``parse_zephyr_csv(bytes)`` returns the cases of the CSV with their human text byte for byte: a row with ``Name`` opens
+a case, the rows below without ``Name`` are its further steps.  The v5 profile (and a plain Zephyr export) has only
+human text in the step cells; a v4 CSV of the package carries its machine model there and is read as it is.  The only
+changes to a value are the ``'`` the projection put before a formula start and the request block v6 adds to Test Data
+(the code builds it again on export; a tester who edited its head line made it their own text).  An unknown column, a step before the first
+case or a case without steps is refused by name — never guessed.
 """
 
 from __future__ import annotations
@@ -29,11 +36,11 @@ from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 from tools.canonical_document import service_expected, with_digest
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
 from tools.fixes import FIXES, fix_for
-from tools.zephyr_csv import STEP_COLUMNS, ZephyrCsvError, detect_delimiter, parse_zephyr_csv, require_human_csv, unformula
+from tools.case_projections import PRIORITIES as _PRIORITIES
+from tools.zephyr_csv import CUSTOM_KEYS as _CUSTOM_KEYS, HEADERS as _HEADERS, REQUEST_HEAD, STEP_COLUMNS, ZephyrCsvError, detect_delimiter, require_human_csv, unformula
 from tools.run_store import bound_bytes, project_of
 from tools.secret_rules import TITLE_WORD, assigned_spans, quoted_line_rule, secret_rule, secret_value, text_word, signature_rule
 
-IMPORT_MODEL_ID = "controller:cases-import"
 _FIXES = {code: FIXES[code] for code in (
     "IMPORT_CASE_LINKS",
     "IMPORT_LINKS_NOT_ANSWERED",
@@ -1031,49 +1038,9 @@ def docs_run(root: Path) -> bool:
     return bool((manifest.get("scan_request") or {}).get("docs"))
 
 
-def requirements_answer(root: Path, attempt_id: str) -> Mapping[str, Any]:
-    """The recorded answer of ``context-marker:requirements``; refused while there is none."""
-    from tools import pilot_state
-
-    answered = [event for event in pilot_state.derive_state(root)["events"] if event.get("attempt_id") == attempt_id
-                and event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") == "context-marker:requirements"]
-    if not answered:
-        raise CasesImportError("IMPORT_LINKS_NOT_ANSWERED", "нет ответа context-marker:requirements")
-    return pilot_state.read_model_stage_artifact(root, attempt_id, "context-marker:requirements", str(answered[-1]["artifact_digest"]))["artifact"]
-
-
 def answer_links(answer: Mapping[str, Any]) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]]]:
     documentation = answer["artifacts"]["analytics_documentation"]
     return list(documentation["requirements"]), list(documentation.get("case_links") or [])
-
-
-def run_skeleton(root: Path, attempt: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The skeleton of an import run as its CSV (and, with documents, the links of the requirements answer) gives it.  A run that recorded it by the rules
-    before the headers of HTTP goes on with what it recorded: every reader of the run gets one skeleton."""
-    found = run_csv(root, attempt)
-    if found is None:
-        return None
-    given: dict[str, Any] = {}
-    if docs_run(root):
-        given["requirements"], given["links"] = answer_links(requirements_answer(root, str(attempt["attempt_id"])))
-    value, recorded = imported_value(*found, **given), _recorded_skeleton(root, str(attempt["attempt_id"]))
-    if recorded is None or recorded == value:
-        return value
-    former = imported_value(*found, **given, headers=False)  # code computes both: a file of the run only chooses between them
-    return former if recorded == former else value
-
-
-def _recorded_skeleton(root: Path, attempt_id: str) -> Any:
-    """The skeleton the receipt of the attempt holds, as the file says it (the journal is not asked: its check of the receipt calls ``run_skeleton``); else None."""
-    from tools.confined_output import read_confined_bytes  # both wait for the one caller of a run: reading a CSV needs neither
-    from tools.run_receipts import receipt_target  # the place of the receipt, read as it stands: no check of the journal, which would come back here
-
-    root = Path(root).resolve()
-    try:
-        data = read_confined_bytes(project_of(root), root, receipt_target(root, attempt_id, "imported-cases"))
-        return None if data is None else json.loads(data).get("imported")
-    except (AttributeError, OSError, ValueError):
-        return None
 
 
 def run_marker_requirements(root: Path, attempt: Mapping[str, Any], answer: Mapping[str, Any], headers: bool = True) -> list[dict[str, Any]] | None:
@@ -1101,35 +1068,89 @@ def check_requirements_answer(root: Path, attempt: Mapping[str, Any], value: Map
     require_case_links(read_cases(data), requirements, value["artifacts"]["analytics_documentation"].get("case_links"), found)
 
 
-def import_requirements(run_root: Path, attempt_id: str) -> Mapping[str, Any]:
-    """Answer ``context-marker:requirements`` by code from the CSV of the run; again on an answered step changes nothing."""
-    from tools import pilot_state
+_STEP, _DATA, _EXPECTED = STEP_COLUMNS.values()
+_CASE_ONLY = ("Objective", "Precondition", "Priority")  # what only a case has: on a row without Name it is not carried
+_PRIORITY = {"High": "HIGH", "Normal": "MEDIUM", "Low": "LOW"}
+assert set(_PRIORITY) == set(_PRIORITIES.values())
 
-    root = Path(run_root).resolve()
-    path = cases_path(root)
-    if path is None:
-        raise CasesImportError("IMPORT_NOT_CASES_RUN", "у прогона нет --cases")
-    state = pilot_state.derive_state(root)
-    attempt = next(item for item in state["attempts"] if item["attempt_id"] == attempt_id)
-    stage = "context-marker:requirements"
-    if docs_run(root):  # with documents the model answers the requirements and the links, never the code
-        raise CasesImportError("IMPORT_LINKS_NOT_ANSWERED", "с --docs требования и связи отвечает модель")
-    answered = [event for event in state["events"] if event.get("attempt_id") == attempt_id
-                and event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") == stage]
-    if answered:
-        result = dict(pilot_state.read_model_stage_artifact(root, attempt_id, stage, str(answered[-1]["artifact_digest"])))
-        return {**result, "imported": pilot_state.publish_imported_cases(root, attempt_id)}
-    baseline = pilot_state.frozen_baseline(root, attempt)
-    path, data = run_csv(root, attempt)
-    pilot_state.publish_imported_cases(root, attempt_id)  # the skeleton: the last tc-generator input
-    artifact = requirements_artifact(path, data)
-    try:  # the answer is checked before its request is written — a refusal leaves no orphan request behind
-        pilot_state.check_model_stage_artifact("context-marker:requirements", artifact)
+
+def _split(value: str) -> list[str]:
+    return [item.strip() for item in value.split(",") if item.strip()]
+
+
+def parse_zephyr_csv(data: bytes, notes: list[str] | None = None) -> list[dict[str, Any]]:
+    """The cases of the CSV; *notes* gets the sentence about the values of rows without ``Name`` that no case takes."""
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise ZephyrCsvError("ZEPHYR_CSV_ENCODING", "сохраните CSV в UTF-8 (Excel: Файл → Сохранить как → CSV UTF-8)") from None
+    try:
+        delimiter = detect_delimiter(text)
     except ValueError as error:
-        raise CasesImportError("IMPORT_REQUIREMENTS_INVALID", str(error)) from None
-    pilot_state.publish_code_step_request(root, attempt_id, stage, model_id=IMPORT_MODEL_ID, invocation_id=f"cases-import-{attempt_id[:12]}",
-                                          input_digests=[baseline["requirements"]["digest"], baseline["inventory_digest"]])  # an import cut here goes on
-    published = dict(pilot_state.publish_model_stage_artifact(root, attempt_id, stage, artifact))
-    published["warning"] = None  # the import is code, not a model answer
-    published["imported"] = pilot_state.publish_imported_cases(root, attempt_id)
-    return published
+        raise ZephyrCsvError(str(error), "нужен экспорт тест-кейсов Zephyr Scale в CSV с разделителем «,» или «;»") from None
+    try:
+        records = list(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter))
+    except csv.Error as error:  # a field over the csv limit is a refusal, not a traceback
+        raise ZephyrCsvError("ZEPHYR_CSV_NOT_CSV", f"CSV не читается: {error}") from None
+    header = [cell.strip() for cell in records[0]]
+    blank = {index for index, cell in enumerate(header) if not cell}
+    if blank:
+        blank -= {index for record in records[1:] for index, cell in enumerate(record) if cell.strip()}  # one pass over the cells, however many columns have no name
+    if blank:  # a separator left at the end of a line by a spreadsheet: a column with no name and no value holds nothing to refuse
+        records = [[cell for index, cell in enumerate(record) if index not in blank] for record in records]
+        header = [cell.strip() for cell in records[0]]
+    unknown = [cell or f"без названия (колонка {index})" for index, cell in enumerate(header, start=1) if cell not in _HEADERS]
+    if unknown or "Name" not in header or _STEP not in header:
+        missing = [name for name in ("Name", _STEP) if name not in header]
+        if unknown:
+            from tools.cases_import import hide_text  # a header can be a row of data: a name is printed with a password in it hidden
+
+            raise ZephyrCsvError("ZEPHYR_CSV_COLUMNS", "незнакомые колонки: " + ", ".join(hide_text(cell) for cell in unknown))
+        raise ZephyrCsvError("ZEPHYR_CSV_COLUMNS", "нет колонок: " + ", ".join(missing))
+    cases: list[dict[str, Any]] = []
+    errors: list[str] = []
+    skipped: list[tuple[int, list[str]]] = []
+    opened: dict[str, str] = {}  # the row that opened the case: a value a spreadsheet copied down is not another case
+    for number, record in enumerate(records[1:], start=2):
+        if not any(cell.strip() for cell in record):
+            continue
+        row = {column: unformula(record[index]) if index < len(record) else "" for index, column in enumerate(header)}
+        if row["Name"].strip():
+            opened = row
+            priority = row.get("Priority", "")
+            if priority and priority not in _PRIORITY:
+                errors.append(f"строка {number}, колонка Priority: значение не из High/Normal/Low")
+            cases.append({
+                "row": number, "key": row.get("Key", ""), "title": row["Name"], "objective": row.get("Objective", ""),
+                "preconditions": row.get("Precondition", ""), "priority": _PRIORITY.get(priority),
+                "management": {
+                    "status": row.get("Status") or None, "folder": row.get("Folder") or None, "owner": row.get("Owner") or None,
+                    "estimated_time": row.get("Estimated Time") or None, "components": _split(row.get("Component", "")),
+                    "labels": _split(row.get("Labels", "")), "issues": _split(row.get("Coverage (Issues)", "")),
+                    "pages": _split(row.get("Coverage (Pages)", "")),
+                    "custom_fields": {key: row[key] for key in _CUSTOM_KEYS if row.get(key)},
+                },
+                "steps": [],
+            })
+        elif row.get("Key", "").strip() and row["Key"] != opened.get("Key", ""):  # another key is another case, its name is missing
+            errors.append(f"строка {number}: колонка Key заполнена, а Name пуст — впишите название кейса или очистите эту ячейку")
+        elif lost := [column for column in _CASE_ONLY if row.get(column, "").strip() and row[column] != opened.get(column, "")]:
+            skipped.append((number, lost))
+        if any(row.get(column, "") for column in (_STEP, _DATA, _EXPECTED)):
+            if not cases:
+                errors.append(f"строка {number}: шаг до первого кейса (строки с Name)")
+                continue
+            data = re.split(r"\r?\n\r?\n" + re.escape(REQUEST_HEAD) + r"\r?\n", row.get(_DATA, ""), maxsplit=1)[0]  # v6, also with the CRLF of Excel: the block «Запрос curl …» goes, the human text stays
+            cases[-1]["steps"].append({"row": number, "action": row[_STEP], "test_data": data, "expected": row.get(_EXPECTED, "")})
+    if any(not case["steps"] for case in cases):
+        from tools.cases_import import hide_passwords, hide_text  # a title is printed as every other thing the package passes on: a password of the CSV hidden, a token by its signature too
+
+        titles = {case["row"]: hide_text(case["title"]) for case in hide_passwords(cases)[0]}
+        errors += [f"строка {case['row']}: у кейса «{titles[case['row']]}» нет шагов" for case in cases if not case["steps"]]
+    if errors:
+        raise ZephyrCsvError("ZEPHYR_CSV_ROWS", "; ".join(errors))
+    if skipped and notes is not None:
+        rows = ", ".join(str(number) for number, _ in skipped[:5]) + (f" и ещё {len(skipped) - 5}" if len(skipped) > 5 else "")
+        columns = ", ".join(dict.fromkeys(column for _, lost in skipped for column in lost))
+        notes.append(f"ВНИМАНИЕ: в строках без Name заполнено: {columns} (строки: {rows}) — эти значения не перенесены; если там другой кейс, впишите ему Name.")
+    return cases

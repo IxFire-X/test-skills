@@ -484,7 +484,7 @@ def stage_inputs(run_root: Path, stage: str, *, attempt_id: str | None = None, w
                 files.extend({"digest": digest, "path": str(target), "bytes": journal.sizes[target] if target in journal.sizes else target.stat().st_size, **({"sha256": journal.sha256[target]} if target in journal.sha256 else {})}
                              for target in targets)  # digest: the input of the request the file stands for; sha256: the file itself (the source digest of a requirement is this one)
             if position == 0 and stage in ("context-marker:requirements", "context-marker:baseline"):  # the step that reads the documents also reads the numbers of them, as the code counts them
-                from tools.requirement_lines import numbers_view
+                from tools.model_inputs import numbers_view
 
                 view = Path(root) / "marker-views" / (digest.removeprefix("sha256:") + ".md")
                 data, size = numbers_view(root, attempt_id, state, view, report=not write_views)

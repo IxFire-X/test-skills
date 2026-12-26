@@ -17,7 +17,8 @@ from tools.finalize_attempt import split_cases
 from tools.pilot_state import read_effective_canonical
 from tools.publish_test_case_bundle import build_bundle
 from tools.run_report import write_report
-from tools.case_projections import _HEADERS, restored_csv
+from tools.case_projections import restored_csv
+from tools.zephyr_csv import _HEADERS
 
 HEADER = ("Key,Name,Objective,Precondition,Priority,Folder,Labels,Test Script (Step-by-Step) - Step,Test Script (Step-by-Step) - Test Data,"
           "Test Script (Step-by-Step) - Expected Result")
@@ -92,7 +93,7 @@ def _published(run: dict, suffix: str = ".zephyr-scale.csv") -> Path:
 
 def _cases(data: bytes) -> list[dict]:
     """The cases of a CSV without the row numbers (they are the place in the file, not the case)."""
-    from tools.zephyr_csv import parse_zephyr_csv
+    from tools.cases_import import parse_zephyr_csv
 
     return [{**{key: value for key, value in case.items() if key != "row"}, "steps": [{key: value for key, value in step.items() if key != "row"} for step in case["steps"]]}
             for case in parse_zephyr_csv(data)]

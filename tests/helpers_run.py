@@ -692,7 +692,7 @@ def docs_to_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, exclude: tuple
 
     project, root, attempt_id = scanned_docs(tmp_path, monkeypatch)
     with pytest.raises(Exception, match="IMPORT_LINKS_NOT_ANSWERED"):
-        from tools.cases_import import import_requirements
+        from tools.model_steps import import_requirements
 
         import_requirements(root, attempt_id)
     request_requirements(root, attempt_id)

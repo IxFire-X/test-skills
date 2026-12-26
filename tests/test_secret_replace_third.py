@@ -12,7 +12,8 @@ import pytest
 from tests.test_secret_replace import DATA, EXPECTED, STEP, V, _csv
 from tools import cases_import
 from tools.cases_import import CasesImportError, read_cases
-from tools.zephyr_csv import ZephyrCsvError, parse_zephyr_csv, require_human_csv
+from tools.zephyr_csv import ZephyrCsvError, require_human_csv
+from tools.cases_import import parse_zephyr_csv
 
 
 def _human(data: bytes) -> None:
@@ -170,7 +171,7 @@ PLAIN, BDD = "Test Script (Plain Text)", "Test Script (BDD)"
 
 def _blocker(hidden: str, placement: str) -> bytes:
     """Row 2: a value the reader hides (``hidden``, itself a part of the key «password»); the real password under that key in a column outside the reader."""
-    from tools.case_projections import REQUEST_HEAD
+    from tools.zephyr_csv import REQUEST_HEAD
 
     data = f"пароль: {hidden}"
     if placement == "curl":  # the block of a request after the head: the reader cuts it off the cell

@@ -3209,7 +3209,7 @@ def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attemp
           generated: Sequence[Mapping[str, Any]], handed: Mapping[str, Any]) -> tuple[str | None, bytes | None, dict[str, str]]:
     """``(name, bytes, what the report says)`` of the page of the acceptance of the accepted set, built from ``pult.build`` (the numbers of the first lines of the report are its numbers too).
     No accepted set: no page; a page that cannot be built is a code (the report is written whatever)."""
-    from tools import scope_pause  # the pause is above this module: loaded where the page is built, and only where the report names a requirement the plan left out
+    from tools import pause_text, scope_pause  # the pause is above this module: loaded where the page is built, and only where the report names a requirement the plan left out
     from tools.orchestrate_test_case_revision import shown_numbers  # the module of the journal of the cases: loaded where the page is built, as the other steps of this report do
 
     if check := report.get("check"):
@@ -3237,7 +3237,7 @@ def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attemp
                 marker = scope_pause.marker_of(root, state, str(attempt_id))
             except scope_pause.ScopeRefused:
                 return None, None, {"error": "SCOPE_UNREADABLE"}
-            out = left_out(report, scope_pause.requirements_of(marker), known) if marker else []
+            out = left_out(report, pause_text.requirements_of(marker), known) if marker else []
         asked_rows, paged = awaiting_left(report, document, handed.get("disputed_words"))
         words, _accepted = _tests_said(report)
         from tools.model_steps import openspec_code_lines  # the lines of the scope the code wrote: a question of the model that begins with the same words is a question

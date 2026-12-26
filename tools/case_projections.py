@@ -19,6 +19,7 @@ from tools.skillsrc_manifest import NAME_FIELDS
 from tools.design_hints import technique_name, with_requirement_labels, with_technique_label
 from tools.doc_sections import visible
 from tools.secret_rules import SECRET_HEADER_LINE, quoted_line_rule
+from tools.zephyr_csv import CUSTOM_KEYS as _CUSTOM_KEYS, HEADERS as _HEADERS, REQUEST_HEAD
 
 
 _PROFILE_V1 = "zephyr-scale-step-row-24-v1"
@@ -36,18 +37,8 @@ _PROFILES = frozenset((_PROFILE_V1, _PROFILE_V2, _PROFILE_V3, _PROFILE_V4, _PROF
 _PUBLISHABLE_PROFILES = frozenset((_PROFILE_V4, _PROFILE_V5, _PROFILE_V6, _PROFILE_V7))
 _HUMAN_PROFILES = frozenset((_PROFILE_V5, _PROFILE_V6, _PROFILE_V7))  # the human-only step cells and the tidy folder
 _REQUEST_PROFILES = frozenset((_PROFILE_V6, _PROFILE_V7))  # the request block of an HTTP step in Test Data
-_CUSTOM_KEYS = ("АС", "Автоматизирован", "Вид тестирования", "Команда", "Приоритет теста", "Статус")
 # The company's Zephyr accepts only High/Normal/Low: CRITICAL goes out as High.
 _PRIORITIES = {"CRITICAL": "High", "HIGH": "High", "MEDIUM": "Normal", "LOW": "Low"}
-_HEADERS = (
-    "Key", "Name", "Status", "Precondition", "Objective", "Folder", "Priority",
-    "Component", "Labels", "Owner", "Estimated Time", "Coverage (Issues)",
-    "Coverage (Pages)", "АС", "Автоматизирован", "Вид тестирования", "Команда",
-    "Приоритет теста", "Статус", "Test Script (Step-by-Step) - Step",
-    "Test Script (Step-by-Step) - Test Data",
-    "Test Script (Step-by-Step) - Expected Result", "Test Script (Plain Text)",
-    "Test Script (BDD)",
-)
 
 
 @dataclass(frozen=True)
@@ -1063,9 +1054,6 @@ def _html_action(step: dict[str, Any], display_orders: dict[str, int] | None = N
     return _html_text(_human_action(step, display_orders))
 
 
-# The request block of an HTTP step in the v6 CSV and preview (texts approved by the user on 26.11, v09/postman-curl-plan.md §1):
-# built by the code from the machine layer — `http`, or a project action of the strict form — never written by the model.
-REQUEST_HEAD = "Запрос curl (Postman: Import → Raw text):"
 _VERBS = frozenset(("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"))
 _REQUEST_ARGS = frozenset(("method", "path", "body", "params", "parameters", "query", "headers", "session"))  # session: cookies, Postman keeps them
 _SECRET_HEADER = re.compile(r"authorization|cookie|token|secret|password|api[-_]?key", re.I)
@@ -1871,8 +1859,6 @@ def restored_csv(rows: Sequence[Mapping[str, Any]]) -> bytes:
 # zephyr_template_export): one place of the profiles; the neighbours bind them under their old private names.
 DEFAULT_PROFILE = _PROFILE
 PUBLISHABLE_PROFILES = _PUBLISHABLE_PROFILES
-CUSTOM_KEYS = _CUSTOM_KEYS
-HEADERS = _HEADERS
 PRIORITIES = _PRIORITIES
 formula_safe = _formula_safe
 reject_unknown_profile = _reject_unknown_profile

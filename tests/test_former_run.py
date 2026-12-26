@@ -19,7 +19,8 @@ from tests.test_scan_exclusions import _write
 from tests.test_stage_steps import PLAN, REQUIREMENTS, SUBJECT, _answer_the_part, _call, _put
 from tests.test_task_docs_context import _scan
 from tools import api, project_inventory, repair_circle, run_journal, run_pipeline, run_scan, secret_rules, stages
-from tools.cases_import import is_code_requirements, requirements_answer
+from tools.cases_import import is_code_requirements
+from tools.model_records import requirements_answer
 from tools.exec_commands import cmd_materialize
 from tools.pilot_state import derive_state
 

@@ -18,7 +18,8 @@ from tools import pilot_state, run_pipeline, run_report
 from tools.reference_match import reference_label, reference_match
 from tools.review_view import render
 from tools.case_projections import _PROFILE_V4, render_zephyr_csv
-from tools.zephyr_csv import ZephyrCsvError, own_v4_marker, parse_zephyr_csv
+from tools.zephyr_csv import ZephyrCsvError, own_v4_marker
+from tools.cases_import import parse_zephyr_csv
 
 
 def _example() -> dict:
@@ -32,7 +33,7 @@ def _csv(document: dict) -> bytes:
 
 
 def _reference(document: dict) -> list[dict]:
-    from tools.zephyr_csv import parse_zephyr_csv
+    from tools.cases_import import parse_zephyr_csv
 
     return parse_zephyr_csv(_csv(document))
 

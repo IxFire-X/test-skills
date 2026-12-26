@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from tools import batch_assembly, carry, cases_import, check_run, complement, confined_output, context_marker_parts, output_guard, pilot_state, run_journal, run_store, scope_pause, step_limits, step_size
+from tools import batch_assembly, carry, cases_import, check_run, complement, confined_output, context_marker_parts, model_records, model_steps, output_guard, pilot_state, run_journal, run_store, scope_pause, step_limits, step_size
 from tools import model_inputs, stand as stand_rules
 from tools.carry_records import CARRY_MODEL_ID
 from tools.command_text import abort_command, printed_or
@@ -665,7 +665,7 @@ def _by_code(root: Path, state: Mapping[str, Any], attempt_id: str, step: Mappin
     stage = step["stage"]
     if stage.startswith("tc-generator:"):
         return _carried_batch(root, state, attempt_id, step, dry_run)
-    made = {} if dry_run else pilot_state.openspec_marker_requirements(root, attempt_id) if cases_import.cases_path(root) is None else cases_import.import_requirements(root, attempt_id)
+    made = {} if dry_run else pilot_state.openspec_marker_requirements(root, attempt_id) if cases_import.cases_path(root) is None else model_steps.import_requirements(root, attempt_id)
     return {"stage": stage, "model_call": False, "note": "ответа модели не нужно: требования собрал код", **{key: value for key, value in made.items() if key != "artifact"}}
 
 
@@ -876,7 +876,7 @@ def _submit(run_root: Path, stage: str, load: Callable[[str, Path], Any], *, dry
         key = step.get("extra")  # a key of the slot that is not part of the answer (the evidence of the review): taken out before the answer is checked
         value, extra = ({k: v for k, v in answer.value.items() if k != key}, answer.value.get(key)) if key and isinstance(answer.value, Mapping) else (answer.value, None)
         if stage.startswith("context-marker:batch-"):  # the requirements of a part are the step's: code puts them in, the model writes its observations only
-            value = with_requirements(value, cases_import.requirements_answer(root, attempt_id))
+            value = with_requirements(value, model_records.requirements_answer(root, attempt_id))
         if dry_run and stage.startswith("context-marker:") and isinstance(value, Mapping) and isinstance(value.get("warnings"), list) and (lost := unread_questions(value["warnings"], _numbers_of(value))):
             told["unread_questions"] = lost
         published = pilot_state.publish_model_stage_artifact(root, attempt_id, stage, value, transport_attempts=transport_attempts, raw_bytes=answer.raw_bytes,

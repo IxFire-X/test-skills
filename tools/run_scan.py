@@ -16,12 +16,13 @@ import stat
 from typing import Any, Mapping, Sequence
 
 from tools import doc_pictures, execution_gate, run_lock
+from tools.cases_import import parse_zephyr_csv, CasesImportError, pinned_digest, read_cases, refuse_repeated_keys
 from tools.confined_output import WINDOWS_PATH_ROOM, is_reparse as _is_reparse, is_temporary_of, path_room_exceeded, read_confined_bytes
 from tools.stack_catalog import through_link, walk_confined
 from tools.doc_sections import ANSWERS_NAME, SECTION_JOIN, headings, is_answers_file
 from tools.digests import digest_bytes as _digest_bytes, json_digest
 from tools.drift_scan import scanner_digest
-from tools.existing_tests import own_tests
+from tools.model_inputs import own_tests
 from tools.command_text import HostStop, printed, printed_or
 from tools.carry import own_tests_from
 from tools.names import PROFILE_LOCAL_PILOT, shown
@@ -46,6 +47,7 @@ from tools.project_inventory import (
     taken_digest,
     template_refs,
 )
+from tools.zephyr_csv import ZephyrCsvError, require_human_csv
 
 
 def project_not_found(project: Path) -> "HostStop | None":
@@ -134,8 +136,6 @@ input_files = _input_files  # defect_source reads the file of --defect by the sa
 
 def _is_zephyr_csv(data: bytes) -> bool:
     """The file is a Zephyr Scale test-case CSV — the shared reader knows its columns (rows may still be wrong)."""
-    from tools.zephyr_csv import ZephyrCsvError, parse_zephyr_csv
-
     try:
         parse_zephyr_csv(data)
     except ZephyrCsvError as error:
@@ -261,16 +261,14 @@ def _style_samples(project: Path) -> tuple[str, bytes, list[dict[str, Any]], lis
     """``.skillsrc`` ``style.samples`` (v0.9): ``(path, bytes, samples, warnings of the scan)``; None when the project names none.
     The CSV is a file of the project as ``--reference`` (inside it, no link), refused above ``FILE_BYTES`` before the parse and with a
     secret as ``--cases`` before a sample is taken."""
+    from tools.cases_import import refuse_secrets  # at the call: a test puts its own in the owner
     from tools.skillsrc_manifest import load_skillsrc
     from tools.style_samples import FILE_BYTES, select
-    from tools.zephyr_csv import ZephyrCsvError, parse_zephyr_csv, require_human_csv
 
     manifest = project / ".skillsrc"
     named = (load_skillsrc(manifest).get("style") or {}).get("samples") if manifest.is_file() else None
     if not named:
         return None
-    from tools.cases_import import CasesImportError, refuse_secrets
-
     rel, data = _input_files(project, [named], "style.samples", outside_fix="укажите в .skillsrc style.samples путём внутри проекта")[0]
     if len(data) > FILE_BYTES:
         raise HostStop("ZEPHYR_CSV_ROWS", f"{rel}: образцы стиля — {len(data)} Б, больше {FILE_BYTES} Б",
@@ -289,11 +287,10 @@ def _style_samples(project: Path) -> tuple[str, bytes, list[dict[str, Any]], lis
 
 def _reference_cases(project: Path, reference: str | None) -> tuple[str, bytes, list[dict[str, Any]], str] | None:
     """``scan --reference <csv>`` by the shared reader (its refusal is the scan's), its passwords hidden as in ``--cases``: ``(path, bytes, cases, note)``."""
+    from tools.cases_import import refuse_secrets  # at the call: a test puts its own in the owner
+
     if not reference:
         return None
-    from tools.cases_import import CasesImportError, refuse_secrets
-    from tools.zephyr_csv import ZephyrCsvError, parse_zephyr_csv, require_human_csv
-
     rel, data = _input_files(project, [reference], "--reference")[0]
     try:
         cases = parse_zephyr_csv(data)
@@ -775,7 +772,7 @@ def _of_the_rules(project: Path, run_root: Path, baseline: Mapping[str, Any], cu
 
 def check_cases(project: Path, cases: str) -> tuple[str, int, str, str | None]:
     """``(path, number of cases, the sentence of the values hidden, the sha256 the manifest pins or None)`` of the CSV of ``--cases`` — only reads; a refusal is ``HostStop`` or ``CasesImportError``."""
-    from tools.cases_import import pinned_digest, read_cases, refuse_repeated_keys, refuse_secrets
+    from tools.cases_import import refuse_secrets  # at the call: a test puts its own in the owner
 
     [(rel, data)] = _input_files(project, [cases], "--cases",
                                  outside_fix="CSV кейсов должен лежать внутри проекта: укажите --cases путём от корня проекта")

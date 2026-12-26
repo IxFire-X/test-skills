@@ -162,12 +162,12 @@
 | `java_text` | обе | лексер Java для карты тестов и проверок автотестов |
 | `api_contract` | обе | контракт API проекта (OpenAPI 3, Swagger 2) для таблицы покрытия |
 | **кейсы извне и отчёт** | | |
-| `cases_import` | обе | готовые кейсы из CSV Zephyr (`scan --cases`) — источник прогона |
+| `cases_import` | обе | готовые кейсы из CSV Zephyr (`scan --cases`) — источник прогона; один читатель такого CSV |
 | `requirement_lines` | обе | документы прогона по квитанциям и строки требований в них по ссылкам разметки |
 | `cases_scope` | обе | какие старые кейсы судит обновление: требования, которые трогает дельта OpenSpec |
 | `reference_match` | обе | новые кейсы против эталона Zephyr (`scan --reference`) — подсказка |
 | `style_samples` | обе | образцы стиля команды (`.skillsrc style.samples`) — форма, не факты |
-| `zephyr_csv` | обе | один читатель CSV Zephyr Scale (обратный к проекции) |
+| `zephyr_csv` | обе | форма CSV Zephyr Scale: колонки, разделитель, отказ по имени; читает кейсы `cases_import`, пишет `case_projections` |
 | `zephyr_template` | обе | шаблон полей Zephyr: где он назван, единственный читатель шаблона, слова человеку о полях и о файле, который грузить |
 | `zephyr_template_export` | обе | CSV импорта по шаблону экспорта Zephyr проекта |
 | `assemble_sections` | обе | один документ по разделам: где прогоны и один CSV Zephyr |
@@ -176,7 +176,7 @@
 | `pult_page` | обе | страница приёмки: один HTML без сети из шаблона `pult_page.html` |
 | `report_canon` | обе | «Канон в числах» отчёта прогона: размеры канонического документа и их строки |
 | **основа** | | |
-| `names` | обе | лист: имена профилей исполнения и вердиктов ревью, причины остановки охвата, одно место написания строки |
+| `names` | обе | лист: имена профилей исполнения и вердиктов ревью, причины остановки охвата, одно место написания строки; вид названия и числа в строке для человека |
 | `confined_output` | обе | атомарная запись байтов только в `docs/to_do` проекта; `is_reparse` — ссылка или reparse-точка для читающих |
 | `output_guard` | обе | пути, которые называет агент: проверка по тексту, место внутри проекта, без ссылок |
 | `schema_engine` | обе | валидатор JSON Schema 2020-12 на stdlib |
@@ -229,7 +229,7 @@
 | новая стадия или шаг | `stages.py`, `stage_steps.py`, `contracts/pipeline.json` (`stage_registry`) | `render_contract_docs`, `test_stages` |
 | новый вид квитанции | `run_receipts.RECEIPT_KINDS` + `RECEIPT_CHECKS` модуля-владельца | строка `published_artifacts` в `pipeline.json` (`contract_check` сверяет путь `receipts/<attempt>.<вид>.json`) |
 | правило OpenSpec | `openspec_headings` (заголовки), `build_context` (разбор), `openspec_scope` (объём), `model_steps` (код-шаг разметки) | `ready` печатает объём |
-| проекция кейсов в Zephyr | `case_projections` (профили `zephyr-scale-step-row-24-v*`), `zephyr_csv` (чтение), `zephyr_template_export` | профиль — и в `contracts/pipeline.json`, `contract_check` |
+| проекция кейсов в Zephyr | `case_projections` (профили `zephyr-scale-step-row-24-v*`), `cases_import` (чтение), `zephyr_csv` (колонки), `zephyr_template_export` | профиль — и в `contracts/pipeline.json`, `contract_check` |
 | роль модели | `skills/<роль>/SKILL.md`, `references/` | бюджет — `tests/contract/role_bytes.py` |
 | ключ `.skillsrc` | `skillsrc_manifest`, `schemas/skillsrc.schema.json` | `init_skillsrc`, `ready` |
 | ключ вывода CLI | модуль команды | снимок `tests/contract/api-result-keys.json` |

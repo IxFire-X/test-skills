@@ -20,14 +20,18 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Collection, Mapping, NamedTuple, Sequence
 
-from tools import execution_gate
-from tools.doc_sections import SectionMissing, find_section, is_answers_file, resolve_spec, text_lines
+from tools import cases_import, execution_gate, pause_text
+from tools.cases_import import case_sources
+from tools.doc_sections import ASSUMED, SectionMissing, find_section, is_answers_file, resolve_spec, text_lines
 from tools.fixes import fix_for
 from tools.marker_notes import marker_notes, parse_note, question_theme, says_5xx
+from tools.model_records import run_skeleton, as_recorded, named_docs
 from tools.names import SCOPE_REASONS as REASONS
 from tools.run_journal import DECISION_KIND, derive_state, refuse_left
 from tools.run_store import project_of, relative_to_project
 from tools.secret_rules import shown_words
+from tools.pause_text import ALL, AT_ONCE, answer_head, answers_slot, differences, item_of as _item, namer as _namer, pool as _pool, render, requirements_of, LABEL_SKIPS, label_of, plain_words, first_words, shown_requirements
+from tools.requirement_lines import document_lines, named_line, run_documents, placed, mark_origins, mark_said, mark_lines, section_views, mark_place
 
 DECISION_NAME = "scope-decision.json"
 REASON_LIMIT = 200  # the reason is the human's text and goes into the report: a line, not a document
@@ -88,7 +92,7 @@ def _marker(root: Path, state: Mapping[str, Any], attempt_id: str) -> Mapping[st
 def _placed(marker: Mapping[str, Any], root: Path) -> Mapping[str, Any]:
     """*marker* with the marks of a view of a section the run built written as the marks of its file (``requirement_lines.placed``): the model reads the view and cites it, the places
     and the lines the stop, the file of the requirements and the rounds read are the file's.  The answer in the run folder is as it was written."""
-    from tools.requirement_lines import placed, run_views  # it takes cases_import, which takes this module back: a cycle at the top
+    from tools.requirement_lines import run_views  # at the call: a test puts its own in the owner
 
     rows = requirements_of(marker)
     fixed = placed(rows, run_views(root))
@@ -99,10 +103,6 @@ def _placed(marker: Mapping[str, Any], root: Path) -> Mapping[str, Any]:
 
 
 marker_of = _marker  # public: ``tools.requirements_file``
-
-
-def requirements_of(marker: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    return list(marker["artifacts"]["analytics_documentation"]["requirements"])
 
 
 def _owners(token: str, requirements: Sequence[Mapping[str, Any]]) -> list[str]:
@@ -217,8 +217,6 @@ def _reading(lines: Sequence[str], at: int, marks: Collection[_Mark]) -> tuple[s
     """``(how, the words of the answer, the place of the requirement it is to)`` of the line *at* of the file of answers: the head the code writes, or a number at the start of the line
     («R05: 30 дней»); the words stand on the line or under it — always under a heading and a line that says the requirement again (``_again``), wherever it stands.  The words are told apart from the head: that may hold
     a «TBD» of the requirement it names."""
-    from tools.pause_text import LABEL_SKIPS, label_of, plain_words  # the number as the head of an answer writes it; that module takes this one
-
     known = {mark.label for mark in marks} - {""}
 
     def silent(text: str) -> bool:
@@ -265,8 +263,6 @@ def _answers_read(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str,
     answers rests on the line of the answer, any other on the first line of a document it was taken from (no words of an answer: None); the second — those with an answer the code did not
     understand and none it did.  The model names the lines a requirement rests on, and the code asks of each whose answer it is (``_whose``): the answer to another requirement and «не знаю» lift no
     stop; one that cannot be placed is said to the person, never dropped."""
-    from tools.pause_text import answer_head, first_words, label_of, plain_words  # as ``_reading``
-
     split = {path: text_lines(text) for path, text in texts.items()}
     held = lambda match: 0 < int(match.group(2)) <= len(split.get(match.group(1), ()))  # noqa: E731 — a name for one expression
     words = lambda match: split[match.group(1)][int(match.group(2)) - 1]  # noqa: E731 — a name for one expression
@@ -337,8 +333,6 @@ def cut_rows(requirements: Sequence[Mapping[str, Any]], left: set[str], imported
              kept: set[str] | frozenset[str] = frozenset()) -> list[dict[str, str]]:
     """The requirements that get no case: marked as unset (``unset_ids``), not left out by the human, not kept by the human, not traced by a case of the human's CSV — and only
     while one requirement is left to plan.  ``out_of_scope`` rows of the plan with the reason ``UNCLEAR_REASON``."""
-    from tools.cases_import import case_sources
-
     traced = {source for case in (imported or {}).get("cases") or [] for source in case_sources(case)}
     rows = [{"source_requirement_id": sid, "reason": UNCLEAR_REASON} for sid in sorted(unset_ids(requirements, texts) - left - traced - kept)]
     return rows if len(rows) + len(left) < len(requirements) else []
@@ -378,7 +372,7 @@ def unclear_of(marker: Mapping[str, Any], texts: Mapping[str, str] | None = None
 
 
 def _shown(text: Any) -> str:
-    """The words of a note as they leave the marking: the one rule of the secrets (``pause_text.shown_words``) — the key of a row (``warning``) is the note as it was written."""
+    """The words of a note as they leave the marking: the one rule of the secrets (``secret_rules.shown_words``) — the key of a row (``warning``) is the note as it was written."""
     return shown_words(text)
 
 
@@ -422,14 +416,10 @@ def cut_marks(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str
 
 def _origins(requirements: Sequence[Mapping[str, Any]], marks: Mapping[str, str], texts: Mapping[str, str]) -> dict[str, str]:
     """``requirement_lines.mark_origins``: where each mark stands; the module is loaded where the origins are asked, as the places of the requirements are."""
-    from tools.requirement_lines import mark_origins  # it takes cases_import, which takes this module back: a cycle at the top
-
     return mark_origins(requirements, marks, texts)
 
 
 def _said(mark: str, origin: str | None) -> str:
-    from tools.requirement_lines import mark_said  # a cycle at the top, as _origins
-
     return mark_said(mark, origin)
 
 
@@ -445,8 +435,6 @@ def cut_origins(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[s
 def cut_gaps(marker: Mapping[str, Any], root: Path, attempt_id: str, state: Mapping[str, Any], left: set[str], kept: set[str] | frozenset[str] = frozenset()) -> list[dict[str, Any]]:
     """The requirements the code leaves out of the plan (``cut_rows``) as gaps, in the form of the four-field warnings of the marker: they take the pause one the model left out takes
     (``scope_state``), and the question to the human says what the mark is and that it may be a word of the product.  *left*, *kept*: those the human left out or kept already."""
-    from tools.cases_import import run_skeleton  # a cycle at the top: cases_import takes the scope back
-
     requirements, texts = requirements_of(marker), document_texts(root, attempt_id, state)
     attempt = next((item for item in state.get("attempts") or [] if item.get("attempt_id") == attempt_id), {"attempt_id": attempt_id})
     marks, rows = unset_marks(requirements, texts), []
@@ -587,8 +575,6 @@ def named_empty(marker: Mapping[str, Any], texts: Mapping[str, str], docs: Seque
     human left out later was taken all the same; one on the border of two named sections is taken from both).  OpenSpec files are no such case (their requirements stand in ``openspec/specs``);
     a file the receipts do not hold, or a section the file has not, is not told — nor is anything where a mark cites a view of a section that no named one explains.
     Rows ``{path, heading, section}`` in the order of *docs*, each once."""
-    from tools.requirement_lines import mark_lines, section_views  # it takes cases_import, which takes this module back: a cycle at the top
-
     marks, loose = mark_lines(requirements_of(marker), texts, section_views(project, docs))
     found: list[dict[str, Any]] = []
     for raw in docs:
@@ -695,8 +681,6 @@ def asked(root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -
 def _stood(path: Path, read: tuple[Mapping[str, Any], str, Mapping[str, Any]]) -> bool:
     """Whether the earlier run *path* showed the human its stop on the sections it named: the human answered it, or it was left at the stop; not where a plan went out without his answer, or
     the run was begun with ``--no-pause``."""
-    from tools.model_records import as_recorded  # the owner of the name
-
     state, attempt_id, _marker_read = read
     with as_recorded(path):
         if read_decision(path, attempt_id, state) is not None:
@@ -706,8 +690,6 @@ def _stood(path: Path, read: tuple[Mapping[str, Any], str, Mapping[str, Any]]) -
 
 def _first_place(requirement: Mapping[str, Any]) -> tuple[str, int] | None:
     """``(path, line)`` of the first place a requirement cites, or None where it cites no line."""
-    from tools.requirement_lines import mark_place  # it takes cases_import, which takes this module back: a cycle at the top
-
     marks = requirement.get("provenance") or []
     path, line = mark_place(marks[0]) if marks else ("", None)
     return (path, line) if path and line is not None else None
@@ -796,9 +778,6 @@ def fresh_rows(gaps: Sequence[Mapping[str, Any]], marker: Mapping[str, Any], tex
     questions.  A row whose place is not known, or is the place of two requirements, is new.  Only a gap and a mark of «unset» can be new — what leaves a requirement without a case that would
     be there before; a question of the theme «статус» or «текст» never is: the marking asks differently from run to run, and the human would have a stop after a stop.  *texts*: the documents
     as this run holds them; *moved_here*: the rows are of a run that was before this one too (its numbers are looked up in *texts* like the earlier run's)."""
-    from tools.model_records import as_recorded  # the owner of the name
-    from tools.pause_text import shown_requirements  # it takes this module
-
     path, (state, attempt_id, before) = earlier
     with as_recorded(path):
         old = [*gap_rows(before), *cut_gaps(before, path, attempt_id, state, set(), frozenset()), *theme_rows(before)]  # the rows the stop of that run had
@@ -866,8 +845,6 @@ def _fixed(path: Path, read: tuple[Mapping[str, Any], str, Mapping[str, Any]]) -
 def _brought(path: Path, read: tuple[Mapping[str, Any], str, Mapping[str, Any]], found: tuple[Path, tuple[Mapping[str, Any], str, Mapping[str, Any]]], texts: Callable[[], Mapping[str, str]]) -> bool:
     """Whether the run *path*, that went on after the run *found*, had something *found* did not show (``fresh_rows``): then it stopped, and showed that.  The numbers of both are looked up in the
     documents as they are now (*texts*): the documents of an earlier run cannot be read after the human wrote in them."""
-    from tools.model_records import as_recorded  # the owner of the name
-
     state, attempt_id, marker = read
     with as_recorded(path):
         rows = [*gap_rows(marker), *cut_gaps(marker, path, attempt_id, state, set(), frozenset()), *theme_rows(marker)]
@@ -880,8 +857,6 @@ def _stopped(path: Path, read: tuple[Mapping[str, Any], str, Mapping[str, Any]],
     before its plan stopped if it had a reason its own round (the earlier run it went on after, one level down) did not show (``_brought``: it stopped on the new), or else only if that round did
     not lift it: it did not stop where that one did.  The chain is walked, not recursed, and not more than ``ROUNDS_READ`` runs deep; a longer one is no stop (the run asked about stops as usual).
     *texts*: the documents of the run asked about, as it holds them."""
-    from tools.model_records import as_recorded  # the owner of the name
-
     flips = 0
     for _ in range(ROUNDS_READ):
         with as_recorded(path):
@@ -920,7 +895,6 @@ def _nearest(root: Path, attempt_id: str, state: Mapping[str, Any]) -> tuple[Pat
     """The earlier run of the project *root* goes on after, or None: of the runs that began before it, ``ROUNDS_READ`` of them from the newest, one without a finished marker is skipped, one of
     the same bytes of the documents is the same round and passes, a run of another module is none, the first with other bytes is it.  A run that does not read raises."""
     from tools import carry_records, requirement_lines  # the receipts take the journal and this module: up the layers only inside a function
-    from tools.model_records import as_recorded  # the owner of the name
 
     mine_began = _began(root)
     if mine_began is None:
@@ -988,8 +962,6 @@ def _refuse_after_plan(root: Path, attempt_id: str) -> None:
 def ask(root: Path, attempt_id: str, step: Mapping[str, Any], state: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """``prepare --stage scope``: the decision that stands, or the words of the stop for the human (``pause_text``, ``pause_text_all``, ``pause_items``), the draft of the questions,
     the gaps and the two forms of the answer.  *state*: the journal as the step read it."""
-    from tools import pause_text  # the words of the stop read the documents of the run through the journal, which takes this module: up the layers only inside a function
-
     if step["done"]:
         return recorded(step["decision"], answered=True)
     _refuse_after_plan(root, attempt_id)
@@ -1002,7 +974,7 @@ def ask(root: Path, attempt_id: str, step: Mapping[str, Any], state: Mapping[str
     draft = write_draft(root, attempt_id, state, step["gaps"], marker, questions=True)  # the gaps the step has worked out: the documents are not read a second time for the draft
     reasons = reason_texts(step["reasons"])
     fresh = step.get("fresh")  # a round shows what is new to the human: the rows and the questions of the requirements that stand on a new reason
-    view = (pause_text.build(Path(root).resolve(), attempt_id, state, marker, reasons, step["gaps"] if fresh is None else step["fresh_gaps"], draft is not None, step.get("named_new", step["named"]),
+    view = (build(Path(root).resolve(), attempt_id, state, marker, reasons, step["gaps"] if fresh is None else step["fresh_gaps"], draft is not None, step.get("named_new", step["named"]),
                              only=None if fresh is None else set(fresh)) if marker is not None else {})
     return {"pause_reasons": reasons, **view, **({"questions_draft": str(draft)} if draft else {}), **gap_summary(step["gaps"]), "answers": FORMS}
 
@@ -1213,10 +1185,59 @@ REPORT_LINE = "- Что взято в требования: requirements.md (с�
 
 def named_report_lines(root: Path, state: Mapping[str, Any]) -> list[str]:
     """The lines of ``named_line`` for the report of the run; none where there is nothing to tell or the run cannot be read."""
-    from tools.requirement_lines import named_line  # a cycle at the top, as _origins
-
     try:
         attempt_id = str(state["attempts"][-1]["attempt_id"])
         return [named_line(row) for row in named_of(root, attempt_id, state, marker_of(root, state, attempt_id))]
     except (KeyError, IndexError, OSError, TypeError, ValueError, ScopeRefused):
         return []
+
+
+def build(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Mapping[str, Any]], drafted: bool = False,
+          empty: Sequence[Mapping[str, Any]] = (), only: Collection[str] | None = None) -> dict[str, Any]:
+    """The words of the stop of the run in *root*: its documents as the receipts of the run hold them (``run_documents``), then ``compose``.  *drafted*: ``questions-for-analyst.md`` was
+    written; the texts name it where it holds what they leave out.  *only*: the requirements whose questions a round shows (the others were seen); None — all."""
+    found = run_documents(root, attempt_id, state, live=True)  # the receipt the step has just read: the read of the command is kept, no second one
+    csv = (cases_import.cases_path(root) or "").replace("\\", "/") or None
+    file = root / "requirements.md"
+    try:
+        shown = file.relative_to(Path(project_of(root)).resolve()).as_posix() if file.is_file() else None  # from the root of the project: no path of the machine
+    except ValueError:
+        shown = file.name if file.is_file() else None
+    project = Path(project_of(root))
+    answers = answers_slot(project, named_docs(project, root))
+    return compose(marker, reasons, gaps, {path: data for path, data in found.items() if data is not None}, [path for path, data in found.items() if data is None], csv, shown, drafted, empty, only, answers)
+
+
+def differences_of(root: Path, attempt_id: str, state: Mapping[str, Any]) -> str | None:
+    """``differences`` of the run in *root*, while its plan of the batches is not published: the marking and the documents as the run holds them."""
+    marker = marker_of(root, state, attempt_id)
+    if marker is None or not any(note["kind"] == "pair" for note in marker_notes(marker.get("warnings") or [])) or plan_of(root, attempt_id, state) is not None:
+        return None
+    found = run_documents(root, attempt_id, state)
+    csv = (cases_import.cases_path(root) or "").replace("\\", "/") or None
+    return differences(marker, {path: data for path, data in found.items() if data is not None}, [path for path, data in found.items() if data is None], csv)
+
+
+def compose(marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Mapping[str, Any]], documents: Mapping[str, bytes], unread: Sequence[str], csv: str | None, shown: str | None,
+            drafted: bool = False, empty: Sequence[Mapping[str, Any]] = (), only: Collection[str] | None = None, answers: str | None = None) -> dict[str, Any]:
+    """``pause_text`` (seven items at most), ``pause_text_all`` (twenty at most, only where there are more than seven) and ``pause_items`` (for the agent: each item with its requirement,
+    its place and its phrase, as many as the longer text shows).  *documents*: path -> bytes of the documents of the run; *shown*: the path of the file of the requirements as the human sees it."""
+    requirements, order, cited, by_code, named = _namer(marker, documents, unread, csv)
+    pool = _pool(marker, gaps, order, {*documents, *unread}, only)
+    items = [_item(at, row, documents, unread, cited, by_code.get(row["requirement"]), csv, named) for at, row in enumerate(pool[:ALL], 1)]
+    if answers:  # the words an answer of the file begins with, made by code: the agent appends them with the phrase or the sentence
+        for item in items:
+            if item["line"] is not None:
+                lines = document_lines(documents[item["path"]])
+                item["answer_head"] = answer_head(item["path"], item["line"], " ".join(lines[item["line"] - 1].split()), lines)
+    listed = {str(row["source_requirement_id"]) for row in unclear_of(marker)} | {str(sid) for row in gap_rows(marker) for sid in row["source_requirement_ids"]}  # what the file holds
+
+    def in_file(left: Sequence[Mapping[str, Any]]) -> bool:
+        return drafted and all(row["requirement"] in listed for row in left)
+
+    lines = [named_line(row) for row in empty if row["section"]]  # the sections named and nothing taken from
+    view = {"pause_text": render(items[:AT_ONCE], reasons, shown, max(len(pool) - AT_ONCE, 0), in_file=in_file(pool[AT_ONCE:]), named=lines, answers=answers), "pause_items": items,
+            **({"answers_file": answers, "assumption_head": f"{ASSUMED}: "} if answers else {})}
+    if len(pool) > AT_ONCE:
+        view["pause_text_all"] = render(items, reasons, shown, len(pool) - len(items), show_all=True, in_file=in_file(pool[ALL:]), named=lines, answers=answers)
+    return view

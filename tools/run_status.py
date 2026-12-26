@@ -162,10 +162,10 @@ def _state_of(run_root: Path) -> Mapping[str, Any] | None:
 
 def _differences(run_root: Path, attempt_id: str, state: Mapping[str, Any]) -> str | None:
     """The words of the places where the code does one thing and the document says another (``pause_text.differences_of``).  Only reads; a run that does not read says nothing here."""
-    from tools import pause_text  # the words read the documents of the run through the journal: only for a run that has a marking
+    from tools import scope_pause  # the words read the documents of the run through the journal: only for a run that has a marking
 
     try:
-        return pause_text.differences_of(run_root, attempt_id, state)
+        return scope_pause.differences_of(run_root, attempt_id, state)
     except (OSError, KeyError, TypeError, ValueError, IndexError, StopIteration):
         return None
 

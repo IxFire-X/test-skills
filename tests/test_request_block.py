@@ -9,7 +9,8 @@ import json
 import shlex
 from pathlib import Path
 
-from tools.case_projections import REQUEST_HEAD, render_html_preview, render_zephyr_csv, request_block
+from tools.case_projections import render_html_preview, render_zephyr_csv, request_block
+from tools.zephyr_csv import REQUEST_HEAD
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "docs" / "examples" / "petclinic-owner-lifecycle" / "cases.json"
@@ -111,7 +112,7 @@ def test_the_v5_bytes_stay() -> None:
 
 
 def test_the_reader_drops_the_block_but_not_an_edited_one() -> None:
-    from tools.zephyr_csv import parse_zephyr_csv
+    from tools.cases_import import parse_zephyr_csv
 
     payload = render_zephyr_csv(json.loads(EXAMPLE.read_text(encoding="utf-8")), V6).payload
     assert REQUEST_HEAD.encode() in payload and REQUEST_HEAD not in json.dumps(parse_zephyr_csv(payload), ensure_ascii=False)
@@ -146,7 +147,7 @@ def test_a_line_break_in_a_header_or_the_path_has_no_block() -> None:
 
 
 def test_the_reader_drops_the_block_of_a_crlf_cell() -> None:
-    from tools.zephyr_csv import parse_zephyr_csv
+    from tools.cases_import import parse_zephyr_csv
 
     payload = render_zephyr_csv(json.loads(EXAMPLE.read_text(encoding="utf-8")), V6).payload.decode("utf-8-sig")
     crlf = payload.replace("\r\n", "\x00").replace("\n", "\r\n").replace("\x00", "\r\n").encode("utf-8-sig")  # Excel keeps CRLF inside a cell

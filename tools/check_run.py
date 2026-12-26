@@ -21,6 +21,7 @@ from tools.doc_sections import view_name
 from tools.fixes import fix_for, human_for
 from tools.model_records import named_docs
 from tools.openspec_scope import DISPUTED, PARTIAL
+from tools.pause_text import answers_slot
 from tools.requirement_lines import run_documents
 from tools.run_journal import CHECK_ANSWER_KIND, CHECK_KIND, CHECK_SECOND_KIND, RUN_CHECKED, check_kind, derive_state, is_checked
 from tools.run_receipts import bind_bytes
@@ -125,7 +126,6 @@ def doc_view(root: Path, state: Mapping[str, Any], attempt_id: str) -> dict[str,
 def close_doc(root: Path, state: Mapping[str, Any], attempt_id: str) -> tuple[str, str | None]:
     """The page of a check of a document, written as the check is closed; the words the person gets with it and the file of answers beside the document (None: no document can have one)."""
     from tools.doc_check import OTHERWISE  # as ``doc_view``
-    from tools.pause_text import answers_slot  # the file of answers of a pause, the same one: asked only for a check of a document
 
     view, project = doc_view(root, state, attempt_id), project_of(root)
     note = STALE if stale(root, state, attempt_id) else ""

@@ -72,7 +72,7 @@ def test_the_numbers_of_an_earlier_file_give_way_to_those_of_today() -> None:
 
 
 def test_a_csv_read_back_keeps_its_labels() -> None:
-    from tools.zephyr_csv import parse_zephyr_csv
+    from tools.cases_import import parse_zephyr_csv
 
     document = _document("REQ-1 a", "REQ-2 b", labels=("smoke",), technique="EP")
     first = render_zephyr_csv_validated(document, V7, None, setup_shown=True).payload

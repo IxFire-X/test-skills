@@ -232,16 +232,6 @@ def own_files(project: Path, inventory: Mapping[str, Any]) -> tuple[dict[str, st
     return own, unread
 
 
-def own_tests(project: Path, inventory: Mapping[str, Any]) -> tuple[dict[str, str], list[str]]:
-    """``own_files`` narrowed to what may be hidden from the model and from «the same project»: a test (by its kind) under a test root of the module by the
-    ``.skillsrc`` of the project root — not by the root of a receipt, which an agent may write.  One rule for the context filter and ``pilot_state._comparable``."""
-    from tools import pilot_state
-
-    own, unread = own_files(project, inventory)
-    kinds, roots = {str(row.get("project_path")): row.get("kind") for row in inventory.get("files") or []}, pilot_state.module_test_roots(project, inventory)
-    return {path: run for path, run in own.items() if kinds.get(path) == "test" and path.startswith(roots)}, unread
-
-
 def _python_defined(project: Path, inventory: Mapping[str, Any], in_context: set[str]) -> dict[str, set[str]]:
     """``{name: {module, …}}``: the top-level classes and functions of the Python modules of the context, read as the scan saw
     them.  A test that imports ``Schema`` from the package root names the module that defines it (``schema``), not only a module it

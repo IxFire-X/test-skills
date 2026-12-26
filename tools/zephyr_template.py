@@ -10,9 +10,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from tools.case_projections import CUSTOM_KEYS as _CUSTOM_KEYS, HEADERS as _HEADERS
 from tools.confined_output import is_reparse
-from tools.zephyr_csv import detect_delimiter
+from tools.zephyr_csv import CUSTOM_KEYS as _CUSTOM_KEYS, HEADERS as _HEADERS, detect_delimiter
 
 
 TEMPLATE_LIMIT = 1024 * 1024

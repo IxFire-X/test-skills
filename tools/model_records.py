@@ -21,8 +21,9 @@ from tools.confined_output import OutputConfinementError, read_confined_bytes
 from tools.digests import digest_bytes
 from tools.project_inventory import ContextFilesDrifted, ContextSelectionError, validate_context_receipt_binding
 from tools.run_journal import REPAIR_GENERATOR, REPAIR_REVIEWER  # the two model stages after the result: their names are the journal's
-from tools.run_store import AS_RECORDED as _AS_RECORDED, read_mode, relative_to_project
+from tools.run_store import AS_RECORDED as _AS_RECORDED, project_of, read_mode, relative_to_project
 from tools.schema_validation import StrictJsonError, loads_json_strict, schema_diagnostics
+from tools.cases_import import CasesImportError, answer_links, docs_run, imported_value, run_csv
 from tools.pilot_state import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
     CANDIDATE_STAGES,
     CLOSURE_CACHE as _CLOSURE_CACHE,
@@ -723,3 +724,43 @@ validate_context_marker_sources = _validate_context_marker_sources
 validate_generator_artifact_binding = _validate_generator_artifact_binding
 validate_model_request_predecessors = _validate_model_request_predecessors
 validate_model_stage_artifact = _validate_model_stage_artifact
+
+
+def requirements_answer(root: Path, attempt_id: str) -> Mapping[str, Any]:
+    """The recorded answer of ``context-marker:requirements``; refused while there is none."""
+    from tools import pilot_state
+
+    answered = [event for event in pilot_state.derive_state(root)["events"] if event.get("attempt_id") == attempt_id
+                and event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") == "context-marker:requirements"]
+    if not answered:
+        raise CasesImportError("IMPORT_LINKS_NOT_ANSWERED", "нет ответа context-marker:requirements")
+    return pilot_state.read_model_stage_artifact(root, attempt_id, "context-marker:requirements", str(answered[-1]["artifact_digest"]))["artifact"]
+
+
+def run_skeleton(root: Path, attempt: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The skeleton of an import run as its CSV (and, with documents, the links of the requirements answer) gives it.  A run that recorded it by the rules
+    before the headers of HTTP goes on with what it recorded: every reader of the run gets one skeleton."""
+    found = run_csv(root, attempt)
+    if found is None:
+        return None
+    given: dict[str, Any] = {}
+    if docs_run(root):
+        given["requirements"], given["links"] = answer_links(requirements_answer(root, str(attempt["attempt_id"])))
+    value, recorded = imported_value(*found, **given), _recorded_skeleton(root, str(attempt["attempt_id"]))
+    if recorded is None or recorded == value:
+        return value
+    former = imported_value(*found, **given, headers=False)  # code computes both: a file of the run only chooses between them
+    return former if recorded == former else value
+
+
+def _recorded_skeleton(root: Path, attempt_id: str) -> Any:
+    """The skeleton the receipt of the attempt holds, as the file says it (the journal is not asked: its check of the receipt calls ``run_skeleton``); else None."""
+    from tools.confined_output import read_confined_bytes  # both wait for the one caller of a run: reading a CSV needs neither
+    from tools.run_receipts import receipt_target  # the place of the receipt, read as it stands: no check of the journal, which would come back here
+
+    root = Path(root).resolve()
+    try:
+        data = read_confined_bytes(project_of(root), root, receipt_target(root, attempt_id, "imported-cases"))
+        return None if data is None else json.loads(data).get("imported")
+    except (AttributeError, OSError, ValueError):
+        return None

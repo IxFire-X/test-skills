@@ -1046,7 +1046,8 @@ def run():
 
 def test_many_columns_with_no_name_over_many_rows() -> None:  # a CSV of 80 KB took 8.5 s
     _time(r"""
-from tools.zephyr_csv import ZephyrCsvError, parse_zephyr_csv
+from tools.cases_import import parse_zephyr_csv
+from tools.zephyr_csv import ZephyrCsvError
 data = ("Name" + "," * 2_000 + "\n" + ("a" + "\n") * 40_000).encode()
 def run():
     try:

@@ -629,7 +629,7 @@ def test_without_docs_an_edited_document_is_a_difference_of_the_code(tmp_path: P
 def _samples(run: dict[str, Any], text: str) -> None:
     """The style samples of ``.skillsrc`` — ``text`` is the CSV of the team's cases — published for the attempt of *run*."""
     from tools.style_samples import select
-    from tools.zephyr_csv import parse_zephyr_csv
+    from tools.cases_import import parse_zephyr_csv
 
     data = text.encode("utf-8")
     model_inputs.publish_style_samples(run["run_root"].resolve(), run["attempt_id"], "qa/style.csv", data, select(parse_zephyr_csv(data), "qa/style.csv")[0])

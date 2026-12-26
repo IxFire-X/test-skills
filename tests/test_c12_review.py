@@ -13,7 +13,7 @@ import pytest
 from tests.helpers_project import _payload, csv_project, write
 from tests.helpers_run import api_with_capsys, csv_scan, submit_plan
 from tests.test_c12_pause import DOC, EDITED, EDITED_AGAIN, GAP, TEXT, _ask, _mark, _run, _scope
-from tools import api, context_marker_parts, marker_notes, pause_text, pilot_state, run_pipeline, scope_pause, secret_rules
+from tools import api, context_marker_parts, marker_notes, pilot_state, run_pipeline, scope_pause, secret_rules
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
 from tools.model_records import as_recorded
 
@@ -236,7 +236,7 @@ def _compose(text: str, line: int) -> dict:
     digest = "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
     rows = [{"source_requirement_id": "SREQ-0001", "display_order": 1, "text": "требование", "provenance": [f"{DOC}:{line}"], "digest": digest}]
     marker = {"artifacts": {"analytics_documentation": {"requirements": rows}}, "warnings": [_ask(1, "документ не называет статус отказа", "какой статус вернуть?")]}
-    return pause_text.compose(marker, ["причина"], [], {DOC: text.encode("utf-8")}, [], None, ".pilot-runs/x/requirements.md")["pause_items"][0]
+    return scope_pause.compose(marker, ["причина"], [], {DOC: text.encode("utf-8")}, [], None, ".pilot-runs/x/requirements.md")["pause_items"][0]
 
 
 FENCED = "# T\n\nFR-01. Ответ сервиса такой:\n```json\n{\n  \"status\": 1\n}\n```\n\nFR-02. Следующее.\n"

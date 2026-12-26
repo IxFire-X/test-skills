@@ -106,7 +106,7 @@ def _tricky(document: dict) -> dict:
 def test_the_parse_of_a_v6_csv_gives_back_what_the_human_sees() -> None:
     from tools.canonical_document import validate_canonical_document
     from tools.case_projections import _human_action, render_zephyr_csv
-    from tools.zephyr_csv import parse_zephyr_csv
+    from tools.cases_import import parse_zephyr_csv
 
     for document in (_example(), _tricky(_example()), canonical_fixture()):
         assert validate_canonical_document(document) == []
@@ -122,7 +122,7 @@ def test_the_parse_of_a_v6_csv_gives_back_what_the_human_sees() -> None:
 
 
 def test_a_plain_zephyr_export_is_read_as_human_text() -> None:
-    from tools.zephyr_csv import parse_zephyr_csv
+    from tools.cases_import import parse_zephyr_csv
 
     text = "Name;Objective;Precondition;Priority;Test Script (Step-by-Step) - Step;Test Script (Step-by-Step) - Test Data;Test Script (Step-by-Step) - Expected Result\r\n" \
            "Вход;Проверить вход;Есть учётная запись;High;Открыть форму;логин anna;Форма открыта\r\n" \
@@ -135,7 +135,7 @@ def test_a_plain_zephyr_export_is_read_as_human_text() -> None:
 
 @pytest.mark.parametrize("value, noted", [("Другая цель", True), ("Цель", False)])
 def test_an_objective_on_a_row_without_a_name_is_said_and_the_import_goes_on(value: str, noted: bool) -> None:
-    from tools.zephyr_csv import parse_zephyr_csv
+    from tools.cases_import import parse_zephyr_csv
 
     data = f"Name,Objective,Test Script (Step-by-Step) - Step\r\nВход,Цель,открыть\r\n,{value},ввести\r\n".encode("utf-8")
     notes: list[str] = []
@@ -145,7 +145,8 @@ def test_an_objective_on_a_row_without_a_name_is_said_and_the_import_goes_on(val
 
 @pytest.mark.parametrize("key, refused", [("T-2", True), ("T-1", False), ("", False)])
 def test_a_row_with_a_key_and_no_name_is_refused_unless_the_key_is_the_one_of_its_case(key: str, refused: bool) -> None:
-    from tools.zephyr_csv import ZephyrCsvError, parse_zephyr_csv
+    from tools.zephyr_csv import ZephyrCsvError
+    from tools.cases_import import parse_zephyr_csv
 
     data = f"Name,Key,Test Script (Step-by-Step) - Step\r\nВход,T-1,открыть\r\n,{key},ввести\r\n".encode("utf-8")
     if refused:
@@ -161,7 +162,8 @@ def test_a_row_with_a_key_and_no_name_is_refused_unless_the_key_is_the_one_of_it
     ("Name,Test Script (Step-by-Step) - Step\r\nКейс без шагов,\r\n", "ZEPHYR_CSV_ROWS", "2"),
 ])
 def test_unknown_columns_and_rows_are_refused_by_name(text: str, code: str, named: str) -> None:
-    from tools.zephyr_csv import ZephyrCsvError, parse_zephyr_csv
+    from tools.zephyr_csv import ZephyrCsvError
+    from tools.cases_import import parse_zephyr_csv
 
     with pytest.raises(ZephyrCsvError) as refused:
         parse_zephyr_csv(text.encode("utf-8"))
