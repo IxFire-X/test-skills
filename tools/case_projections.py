@@ -358,7 +358,7 @@ def _leaf_shown(value: str | None) -> str:
 NUMBERS_FOLDED = 2  # ``setup_shown`` of a set built by the rule of v0.11: the own number of a case in its data is no difference of its group
 MARKS_KEPT = 3  # and by the next rule: a «<метка прогона>» in a curl line stays as written, a variant that puts nothing says «(пусто)»
 LINES_COUNTED = 4  # and by the next: a list of preconditions a step may name by number is whole and numbered; the legend of a curl line says what goes into a secret header
-PARTS_SHOWN = 5  # and by the next, of v1.0: a request with an array in its body is put together
+PARTS_SHOWN = 5  # and by the next, of v1.0: a request with an array in its body is put together, two records of one name are numbered in every file
 PRINTED_NOW = PARTS_SHOWN  # the rule a set built today says in its receipt; the ones above are the rules of the sets already published
 _OWN = "\ue002"  # that number while the group is built; a file says ``_ROW_NUMBER``
 _ROW_NUMBER = "<номер строки>"
@@ -958,6 +958,11 @@ def _orders(case: dict[str, Any], *, numbered: bool = False) -> dict[Any, Any]:
             **(_record_numbers(case) if numbered else {})}
 
 
+def _all_numbered(mark: Any) -> bool:
+    """Every file of a set of this rule numbers two records of one name, not only the .md and the CSV of a set of cases only: one variable never stands for both."""
+    return (mark or 0) >= PARTS_SHOWN
+
+
 def _record(source: dict[str, Any], display_orders: dict[Any, Any] | None) -> str:
     """The output of a setup as a text names it: « appointment_id 1 из 2,» where the name alone does not say which record."""
     found = (display_orders or {}).get((source["setup_id"], source["output_id"]))
@@ -1043,10 +1048,10 @@ def _human_action(step: dict[str, Any], display_orders: dict[str, int] | None = 
     return action
 
 
-def step_texts(case: dict[str, Any]) -> list[tuple[str, str, str]]:
+def step_texts(case: dict[str, Any], mark: Any = False) -> list[tuple[str, str, str]]:
     """``(action, data, expected)`` of each step of *case* as the document of cases shows it: the action with its address resolved (``<ownerId из шага 1>``), the data the model
-    wrote, the expectations as a person reads them — the same texts, one place for the document and the page of the acceptance."""
-    orders = _orders(case)
+    wrote, the expectations as a person reads them — the same texts, one place for the document and the page of the acceptance.  *mark* — ``setup_shown`` of the set."""
+    orders = _orders(case, numbered=_all_numbered(mark))
     return [(_human_action(step, orders), step["test_data"], "\n\n".join(_expected_texts(step))) for step in case["steps"]]
 
 
@@ -1391,7 +1396,7 @@ def _render_html_preview_validated(document: dict[str, Any], profile: str = _PRO
             + (("<h3>Предусловия</h3>" + (f"<{listed}>" + "".join(f"<li>{_html_text(item)}</li>" for item in own) + f"</{listed}>" if own else "<p>Не требуются.</p>")) if own or not common else ""),
             f"<table><colgroup><col style=\"width:27%\"><col style=\"width:41%\"><col style=\"width:32%\"></colgroup><thead><tr><th>Шаг</th><th>{_data_label(case['steps'])}</th><th>Ожидаемый результат</th></tr></thead><tbody>",
         ))
-        display_orders = _orders(case)
+        display_orders = _orders(case, numbered=_all_numbered((extras or {}).get("setup_shown")))
         for step_number, step in enumerate(case["steps"], 1):
             block = request_block(step, display_orders, case, (extras or {}).get("setup_shown") or 0) if profile in _REQUEST_PROFILES and group is None else None
             request = "" if block is None else f"<pre>{html.escape(block, quote=True)}</pre>"
@@ -1488,7 +1493,7 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
             lines.extend(["", "**Шаги:**", "", "| № | Действие | Тестовые данные / запрос | Ожидаемый результат |", "|---|---|---|---|"])
         else:
             lines.extend(["", "**Шаги:**"])
-        display_orders = _orders(case, numbered=by_hand)
+        display_orders = _orders(case, numbered=by_hand or _all_numbered((extras or {}).get("setup_shown")))
         for step_number, step in enumerate(case["steps"], 1):
             if profile == _PROFILE_V1:
                 expectations = "<br>".join(escape_inline(item["text"]) for item in step["expectations"])
@@ -1849,9 +1854,10 @@ def _render_zephyr_csv_validated(document: dict[str, Any], profile: str = _PROFI
     for case in document["test_cases"]:
         warnings.extend(_custom_field_warnings(case))
         capabilities = {item["capability_id"]: item for item in document["operation_capabilities"]}
-        by_hand = setup_shown and not mode_b and not case["management"]["external_keys"].get("zephyr_scale")  # a case with a Key is the person's
+        ours = setup_shown and not case["management"]["external_keys"].get("zephyr_scale")  # a case with a Key is the person's
+        by_hand = ours and not mode_b
         preparing, doing = _how_to(case, capabilities) if by_hand else ({}, {})
-        display_orders = _orders(case, numbered=by_hand)
+        display_orders = _orders(case, numbered=by_hand or ours and _all_numbered(setup_shown))
         shown = _case_of_v7(case, naming, codes, warnings, numbers) if profile == _PROFILE_V7 else case
         metadata = _case_metadata(_with_data(shown, preparing) if setup_shown else shown, tidy=profile in _HUMAN_PROFILES)  # the older profiles keep their bytes: a receipt of theirs still has to verify
         for step_index, step in enumerate(case["steps"]):

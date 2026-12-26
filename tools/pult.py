@@ -568,7 +568,7 @@ def pickable(report: Mapping[str, Any]) -> bool:
 def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources: Mapping[str, bytes], numbers: Mapping[str, Any], notes: Sequence[Mapping[str, Any]] = (),
           asked: Sequence[Mapping[str, Any]] = (), execution: Mapping[str, Any] | None = None, automation: Mapping[str, Any] | None = None,
           tied: Mapping[tuple[str, str], Sequence[str]] | None = None, result: Mapping[str, Any] | None = None, left_out: Sequence[Mapping[str, Any]] = (),
-          views: Mapping[str, str] | None = None, zephyr: Sequence[str] = (), chosen: Mapping[str, Any] | None = None) -> dict[str, Any]:
+          views: Mapping[str, str] | None = None, zephyr: Sequence[str] = (), chosen: Mapping[str, Any] | None = None, mark: Any = False) -> dict[str, Any]:
     """The data of the page of the acceptance and the numbers of the first lines of the report of one run.
 
     ``report``: the dict of ``run_report.build_report``; ``document``: the accepted canon (``None`` — no set, no page); ``sources``: path → bytes of the documents of the run that still are
@@ -578,7 +578,8 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     check; ``result``: ``{"state", "tests"}`` — the state of the run (``run_report.run_state``) and the words of the first line of the report about its tests: the page says them and counts none;
     ``left_out``: the requirements of the marker that the plan does not have, each with the words ``why`` (``run_report.left_out``); ``views``: the views of the sections of the run
     (``requirement_lines.run_views``), by which a requirement cited in a view stands in its file;
-    ``zephyr``: the lines of the report about the file to load into Zephyr and the fields of it (``run_report.zephyr_lines``), as they are: the page names the file in its header."""
+    ``zephyr``: the lines of the report about the file to load into Zephyr and the fields of it (``run_report.zephyr_lines``), as they are: the page names the file in its header; ``mark``: ``setup_shown`` of the set, by which
+    the texts of the steps are those of its files."""
     acceptance, canaries = report.get("acceptance") or {}, report.get("review_canaries") or {}
     if document is None:
         reviewed = (report.get("counts") or {}).get("review_verdict") is not None  # no verdict: the review did not reach the set (or is still open)
@@ -597,7 +598,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     home = {case: THROUGH if not codes or len(codes) >= WIDE else min(codes, key=lambda code: refs[code]) for case, codes in own.items()}
     cases = [{"key": case["case_id"], "id": labels[case["case_id"]], "home": home[case["case_id"]], "reqs": own[case["case_id"]], "kinds": _kinds(case["categories"]),
               "high": case["priority"] == "HIGH", "title": case["title"], "aim": case["objective"], "pre": list(case["preconditions"]),
-              "steps": [list(row) for row in step_texts(case)]} for case in document["test_cases"]]
+              "steps": [list(row) for row in step_texts(case, mark)]} for case in document["test_cases"]]
     signed = {row["code"]: f"№ {row['code']}" if row.get("plain") else row["code"] for row in rows}  # a number the document gives is said as it is, a number by order as «№ n»
 
     def name(code: str) -> str:

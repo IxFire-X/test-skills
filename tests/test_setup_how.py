@@ -11,7 +11,8 @@ import pytest
 
 from tests.test_request_block import _in
 from tests.test_setup_canon import with_setup
-from tools.case_projections import DEFAULT_PROFILE as PROFILE, render_html_preview_validated, render_markdown_validated, render_zephyr_csv_validated
+from tools.case_projections import (DEFAULT_PROFILE as PROFILE, LINES_COUNTED, PARTS_SHOWN, render_html_preview_validated, render_markdown_validated, render_zephyr_csv_validated,
+                                    step_texts)
 from tools.carry import new_only_csv
 from tools import orchestrate_test_case_revision as orchestrate
 from tools.publish_test_case_bundle import build_bundle
@@ -82,6 +83,34 @@ def test_two_records_of_one_name_are_numbered() -> None:
 def test_two_records_are_two_variables() -> None:
     data = _rows(_two_books())[0]["Test Script (Step-by-Step) - Test Data"]
     assert "/x/{{appointment_id_1}}/{{appointment_id_2}}'" in data and "{{appointment_id_2}} — appointment_id 2 из 2, из подготовки к предусловию 1" in data
+
+
+def _texts(document: dict[str, Any], shown: Any, mode_b: bool) -> dict[str, str]:
+    """What a person reads of case 2 in every file of a set."""
+    page = render_html_preview_validated(document, PROFILE, {"setup_shown": shown}).payload.decode("utf-8")
+    return {"csv": str(_rows(document, setup_shown=shown, mode_b=mode_b)), "md": _md(document, {"setup_shown": shown, **({"setup_by_autotest": True} if mode_b else {})}),
+            "html": page.split("<h2>ТК-2. ")[1].split("<section>")[0], "acceptance": str(step_texts(document["test_cases"][1], shown))}
+
+
+TOLD = [f"appointment_id {number} из 2, из подготовки к предусловию 1" for number in (1, 2)]
+
+
+@pytest.mark.parametrize("mode_b", [False, True], ids=["cases-only", "with-autotests"])
+def test_two_records_are_told_apart_in_every_file(mode_b: bool) -> None:
+    texts = _texts(_two_books(), PARTS_SHOWN, mode_b)
+    assert {name: [said in text for said in TOLD] for name, text in texts.items()} == {name: [True, True] for name in texts}
+    assert "{{appointment_id_1}}/{{appointment_id_2}}" in texts["html"] and "{{appointment_id_1}}/{{appointment_id_2}}" in texts["csv"]
+
+
+@pytest.mark.parametrize("mode_b, told", [(False, {"csv", "md"}), (True, set())], ids=["cases-only", "with-autotests"])
+def test_a_set_built_earlier_numbers_them_where_it_did(mode_b: bool, told: set[str]) -> None:
+    assert {name for name, text in _texts(_two_books(), LINES_COUNTED, mode_b).items() if TOLD[0] in text} == told
+
+
+def test_the_csv_of_a_case_with_a_key_keeps_the_words_of_the_person() -> None:
+    document = _two_books()
+    document["test_cases"][1]["management"]["external_keys"] = {"zephyr_scale": "PC-T2"}
+    assert TOLD[0] not in _texts(document, PARTS_SHOWN, False)["csv"]
 
 
 def test_records_no_step_takes_have_no_numbers() -> None:
@@ -253,14 +282,14 @@ def test_the_file_a_receipt_names_is_rebuilt_by_its_mode(tmp_path: Path, monkeyp
     assert orchestrate.published_csv_of(tmp_path, "attempt-1", document, receipt) == built
 
 
-@pytest.mark.parametrize("shown", [False, True, 2, 3, 4])
+@pytest.mark.parametrize("shown", [False, True, 2, 3, 4, 5])
 def test_the_file_with_a_run_label_in_an_address_is_rebuilt_by_the_rule_of_its_receipt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shown: Any) -> None:  # № 170, r15
     monkeypatch.setattr(orchestrate, "restored_tail", lambda run_root, attempt_id: b"")
     document = with_setup()
     sent = next(given for case in document["test_cases"] for step in case["steps"] if "params" in (given := {item["target"]["name"]: item["source"] for item in step["inputs"]}))
     sent["method"]["value"], sent["params"]["value"] = "GET", {"lastName": "Pilot<метка прогона>"}  # the values of a GET are in its address
     built = build_bundle(document, PROFILE, setup_shown=shown).csv_bytes
-    assert ("%3C%D0" in built.decode("utf-8-sig")) is (shown not in (3, 4))  # the label is in an address, and the rules read it apart
+    assert ("%3C%D0" in built.decode("utf-8-sig")) is (shown not in (3, 4, 5))  # the label is in an address, and the rules read it apart
     assert orchestrate.published_csv_of(tmp_path, "attempt-1", document, {"csv_profile": PROFILE, **({"setup_shown": shown} if shown else {})}) == built
 
 
