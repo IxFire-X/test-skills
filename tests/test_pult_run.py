@@ -317,3 +317,12 @@ def test_the_page_is_given_what_the_report_knows_of_the_tests_the_state_and_the_
     run_report._page(Path("."), report, warnings, "a", {"events": []}, [], [], handed)
     assert (given["tied"], given["result"]["state"], [(row["source_requirement_id"], row["why"]) for row in given["out"]], [(note["kind"], note["number"]) for note in given["notes"]]) == (
         {("tests/t.py", "test_a"): ["TC-1"]}, "not_accepted", [("SREQ-3", "в тексте «TBD»")], [("question", "SREQ-3")])
+
+
+def test_a_closing_that_does_not_read_is_said_by_the_report_and_by_its_last_words(tmp_path: Path) -> None:
+    pack, run, coordinates = _finished(tmp_path)
+    [closing] = (run["run_root"] / "closure").glob("*/terminal.json")
+    closing.write_text("{}", encoding="utf-8")
+    code, said = flows._cli(pack, "tools.run_pipeline", "report", *coordinates)
+    why = "Прогон не принят: запись о его закрытии не сходится, начните новый прогон."
+    assert code == 0 and said["ask"].startswith(why) and any(why in line for line in _markdown(run)[:6]), (said, _markdown(run)[:6])

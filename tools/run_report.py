@@ -1743,7 +1743,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         try:
             terminal = run_closure.read_terminal_result(root, attempt_id)
         except (OSError, KeyError, TypeError, ValueError):
-            terminal = {}
+            terminal = {"completion": "FATAL"}  # as ``status`` reads it: a closed run is never said to go on
     evidence = terminal.get("evidence") or {}
     if attempt_id and "reviewer_isolation_state" not in evidence:  # a run with no finish (an ingest that refused) has no terminal result: its ledger says
         try:
