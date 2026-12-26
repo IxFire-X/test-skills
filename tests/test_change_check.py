@@ -372,7 +372,7 @@ def test_the_words_of_a_long_check_stay_short(tmp_path: Path, monkeypatch: pytes
     from tools import carry
 
     rows = [(f"ТК-{n}", [(AREAS[n % 20], "Create")]) for n in range(1, 400, 2)]
-    monkeypatch.setattr(carry, "accepted_links", lambda *_args: {"run_id": "a" * 32, "day": None, "total": 400, "rows": rows})
+    monkeypatch.setattr(carry, "accepted_links", lambda *_args: [{"run_id": "a" * 32, "day": None, "total": 400, "rows": rows}])
     root = _started(_long_change(tmp_path), monkeypatch)
     answer = {"items": [_item(at, (_against(),), ("что при пустом имени", "сколько на странице")) for at in range(1, 201)]}
     said, page = _finished(root, capsys, answer)
@@ -465,6 +465,27 @@ def test_cases_under_question_are_said_where_no_case_is_stale(tmp_path: Path, mo
     assert "Устареют кейсы: нет (0 из 2)." in said and "Под вопросом, пока противоречие не решено: ТК-1 «Проверка List 1»." in said and NO_CASES not in said, said
 
 
+def test_the_cases_of_two_sets_are_named_each_with_its_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    project = _change_project(tmp_path)
+    older = _accepted(project, capsys, monkeypatch, cases=("Other", "List"))
+    newer = _accepted(project, capsys, monkeypatch, cases=("Create",))
+    said, page = _finished(_started(project, monkeypatch), capsys, _answer((_against(),)))
+    stale, doubt = said.split("Устареют кейсы: ")[1].split("Под вопросом, пока противоречие не решено: ")
+    assert newer.name[:8] in stale and "ТК-1 «Проверка Create 1» (1 из 1)" in stale and older.name[:8] in doubt and "ТК-2" in doubt, said
+    groups = _groups(page)
+    assert newer.name[:8] in groups["Устареют кейсы"]["text"] and older.name[:8] in groups["Под вопросом, пока противоречие не решено"]["text"], groups
+
+
+def test_stale_cases_of_two_sets_are_both_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import carry, change_check
+
+    sets = [{"run_id": "a" * 32, "day": None, "total": 1, "rows": [("ТК-1", [("owners", "A")])]},
+            {"run_id": "b" * 32, "day": None, "total": 3, "rows": [("ТК-1", [("owners", "A")]), ("ТК-3", [("pets", "B")])]}]
+    monkeypatch.setattr(carry, "accepted_links", lambda *_args: sets)
+    words = change_check._stale(Path("."), Path("."), {("owners", "A"), ("pets", "B")}, set())["words"]
+    assert "aaaaaaaa" in words and "ТК-1 (1 из 1)" in words and "bbbbbbbb" in words and "ТК-3 (1 из 3)" in words, words  # the older case of A is not in force any more
+
+
 def test_an_unfinished_run_gives_no_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     project = _change_project(tmp_path)
     _accepted(project, capsys, monkeypatch, close=False)
@@ -498,7 +519,7 @@ def test_many_cases_are_said_as_ranges(monkeypatch: pytest.MonkeyPatch) -> None:
     from tools import carry, change_check
 
     rows = [(f"ТК-{number}", [("visits", "A" if number < 5 else "B")]) for number in (1, 2, 3, 4, 5, 6, 7, 9)]
-    monkeypatch.setattr(carry, "accepted_links", lambda *_args: {"run_id": "a" * 32, "day": None, "total": 40, "rows": rows})
+    monkeypatch.setattr(carry, "accepted_links", lambda *_args: [{"run_id": "a" * 32, "day": None, "total": 40, "rows": rows}])
     words = change_check._stale(Path("."), Path("."), {("visits", "A")}, {("visits", "B")})["words"]
     assert "Устареют кейсы: ТК-1…4 (4 из 40)." in words and "не решено: ТК-5…7, ТК-9 (кейсов 4)." in words, words
 

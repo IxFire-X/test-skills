@@ -2464,12 +2464,13 @@ def _accepted_runs(project: Path, root: Path) -> Iterator[tuple[Path, Mapping[st
         yield run, source, attempt_id, effective["document"], numbers
 
 
-def accepted_links(project: Path, root: Path, wanted: Collection[tuple[str, str]]) -> dict[str, Any] | None:
-    """The cases of the newest accepted run (:func:`_accepted_runs`) that stand for a requirement of *wanted* (``(capability, name)`` of OpenSpec): ``{run_id, day, total,
-    rows, titles}``, a row ``(«ТК-n», the requirements the case stands for)`` in the order of the set; None where no run has such a case."""
+def accepted_links(project: Path, root: Path, wanted: Collection[tuple[str, str]]) -> list[dict[str, Any]]:
+    """The accepted runs (:func:`_accepted_runs`), the newest first, each of which is the newest that has a case for some requirement of *wanted* (``(capability, name)`` of OpenSpec): the
+    sets of two areas are two runs.  A run is ``{run_id, day, total, rows, titles}``, a row ``(«ТК-n», the requirements the case stands for)`` in the order of the set."""
     from tools.cases_scope import identities  # it takes the composition of OpenSpec: asked only for the cases a change makes stale
 
-    for run, _source, _attempt, document, numbers in _accepted_runs(project, root):
+    sets, left = [], set(wanted)
+    for run, _source, _attempt, document, numbers in _accepted_runs(project, root) if left else ():
         try:
             names = {row["source_requirement_id"]: identities(row) for row in document["source_requirements"]}
             stands: dict[str, set[tuple[str, str]]] = {}
@@ -2481,10 +2482,13 @@ def accepted_links(project: Path, root: Path, wanted: Collection[tuple[str, str]
                 cases.setdefault(numbers[case["case_id"]], set()).update(*(stands.get(requirement, ()) for requirement in case["requirement_ids"]))
         except (KeyError, TypeError, ValueError):
             continue
-        if any(found & set(wanted) for found in cases.values()):
-            return {"run_id": run.name, "day": ended_on(project, run), "total": len(cases), "rows": [(f"ТК-{number}", sorted(cases[number])) for number in sorted(cases)],
-                    "titles": titles_by_number(document, numbers)}
-    return None
+        if held := left & set().union(*cases.values()):
+            sets.append({"run_id": run.name, "day": ended_on(project, run), "total": len(cases), "rows": [(f"ТК-{number}", sorted(cases[number])) for number in sorted(cases)],
+                         "titles": titles_by_number(document, numbers)})
+            left -= held
+            if not left:
+                break
+    return sets
 
 
 _EDIT_UNTOLD = frozenset({"DOCS_SET", "DOCS_OUTSIDE", "DOCS_ORDER", "ANSWERS_CHANGED", "MOSTLY_PARAPHRASED", "CANON_BROKEN"})  # no case of the two documents can be told apart

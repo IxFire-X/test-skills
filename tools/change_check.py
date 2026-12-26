@@ -278,28 +278,46 @@ def _stale(project: Path, root: Path, wanted: set[tuple[str, str]], contradicted
     page (``""`` where there is none).  *wanted*: the requirements that stand and that the change changes or removes; *contradicted*: those a confirmed contradiction
     stands against.  *missing*: the points that edit a requirement that is not there — such a change is never said to edit nothing."""
     contradicted = contradicted - wanted
-    links = (carry.accepted_links(project, root, wanted) if wanted else None) or (carry.accepted_links(project, root, contradicted) if contradicted else None)
-    if links is None:
+    sets = carry.accepted_links(project, root, wanted | contradicted)
+    if not sets:
         none = NO_CASES if wanted or missing else NEW_ONLY  # one line: a change that edits nothing stales nothing, whatever it contradicts
         return {"words": none, "short": none, "stale": "", "doubt": ""}
-    source = f"По принятому набору прогона {carry.earlier_said(links['run_id'], links['day'])} (кейсов в нём {links['total']})."
-    words, short, stale, doubt, numbers = [], [], "", "", []
+    total, several, taken = sum(links["total"] for links in sets), len(sets) > 1, set()
+    stale, doubt, stale_count, doubt_count = [], [], 0, 0  # a part for each set: (the set as the page names it, its run for the words, the numbers)
+    for links in sets:
+        held = {name for _number, stands in links["rows"] for name in map(tuple, stands)} - taken  # a requirement is the newest set's that has it
+        taken |= held
+        earlier = carry.earlier_said(links["run_id"], links["day"])
+        source = f"По принятому набору прогона {earlier} (кейсов в нём {links['total']})."
+        numbers, wide, count = _linked(links, wanted & held)
+        if count:
+            listed = f"{carry.case_numbers_said(numbers, len(numbers), links.get('titles'))} ({len(numbers)} из {links['total']})" if numbers else ""
+            stale.append((source, earlier, "; ".join(filter(None, [listed, *wide]))))
+            stale_count += count
+        numbers, wide, count = _linked(links, contradicted & held, numbers)
+        if count:
+            many = f" (кейсов {len(numbers)})" if len(numbers) > 2 else ""  # they are said as ranges: a live check named 57 numbers in a row
+            doubt.append((source, earlier, "; ".join(filter(None, [carry.case_numbers_said(numbers, len(numbers), links.get("titles")) + many if numbers else "", *wide]))))
+            doubt_count += count
+
+    def said(parts: Sequence[tuple[str, str, str]]) -> str:  # of several sets each is named: a number «ТК-n» is of its own set
+        return "; ".join(f"в прогоне {earlier} — {text}" if several else text for _source, earlier, text in parts)
+
+    def shown(parts: Sequence[tuple[str, str, str]]) -> str:
+        return "\n".join(f"{source} {text}." for source, _earlier, text in parts)
+
+    words, short = [], []
     if wanted:
-        numbers, wide, count = _linked(links, wanted)
-        listed = f"{carry.case_numbers_said(numbers, len(numbers), links.get('titles'))} ({len(numbers)} из {links['total']})" if numbers else "" if wide else f"нет (0 из {links['total']})"
-        stale = "; ".join(filter(None, [listed, *wide]))
-        words.append(f"{STALE_CASES}: {stale}.")
-        short.append(f"{STALE_CASES}: {count} из {links['total']}, номера на странице." if count else words[-1])
+        words.append(f"{STALE_CASES}: {said(stale) or f'нет (0 из {total})'}.")
+        short.append(f"{STALE_CASES}: {stale_count} из {total}, номера на странице." if stale else words[-1])
     elif not missing:
         words.append(NEW_ONLY)
         short.append(NEW_ONLY)
-    listed_doubt, wide, count = _linked(links, contradicted, numbers)
-    if listed_doubt or wide:
-        many = f" (кейсов {len(listed_doubt)})" if len(listed_doubt) > 2 else ""  # they are said as ranges: a live check named 57 numbers in a row
-        doubt = "; ".join(filter(None, [carry.case_numbers_said(listed_doubt, len(listed_doubt), links.get("titles")) + many, *wide]))
-        words.append(f"{DOUBT_CASES}: {doubt}.")
-        short.append(f"{DOUBT_CASES}: {count}, номера на странице.")
-    return {"words": " ".join(words), "short": " ".join(short), "stale": f"{source} {stale}." if stale else "", "doubt": f"{source} {doubt}." if doubt else ""}
+    if doubt:
+        words.append(f"{DOUBT_CASES}: {said(doubt)}.")
+        short.append(f"{DOUBT_CASES}: {doubt_count}, номера на странице.")
+    none = f"По принятому набору прогона {carry.earlier_said(sets[0]['run_id'], sets[0]['day'])} (кейсов в нём {total}). нет (0 из {total})." if wanted and not stale and not several else ""
+    return {"words": " ".join(words), "short": " ".join(short), "stale": shown(stale) or none, "doubt": shown(doubt)}
 
 
 def _lead(points: int, missing: int) -> str:
