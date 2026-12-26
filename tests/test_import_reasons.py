@@ -71,7 +71,7 @@ KNOWN = {
     "run_status.py": 17,
     "run_store.py": 1,
     "run_tests.py": 24,
-    "scope_pause.py": 16,
+    "scope_pause.py": 15,
     "skillsrc_manifest.py": 3,
     "stage_steps.py": 18,
     "stand.py": 8,

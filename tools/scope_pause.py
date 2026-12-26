@@ -296,32 +296,63 @@ def unheard_answers(requirements: Sequence[Mapping[str, Any]], texts: Mapping[st
     return _answers_read(requirements, texts)[1]
 
 
-def doc_lines(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str]) -> dict[str, str]:
-    """Requirement -> the line of the document its first provenance ``path:line`` points at (``texts``: path -> text, as the receipts of the run hold it) — only where no
-    other requirement points at the same line: a line of two requirements says nothing of either.  A requirement the person answered in the file of answers rests on the words
-    of the answer: the document beside it keeps its «TBD»."""
-    from collections import Counter
+def _askers(place: tuple[str, str], members: Sequence[Mapping[str, Any]], warnings: Sequence[Any], texts: Mapping[str, str]) -> set[str]:
+    """The requirements of *members*, all taken from the line *place*, the marker asked about: a question that names this line, or no line of a document at all.  Those whose question says a mark
+    of «unset» itself go first: another question about the same line is about something else on it."""
+    asked: dict[str, list[dict[str, str]]] = {}
+    known = {str(row["source_requirement_id"]) for row in members}
+    for warning in warnings:
+        if (note := question_row(warning, known)) is not None:
+            here, _, after = note["source"].partition(":".join(place))
+            if len(here) < len(note["source"]) and not after[:1].isdigit() or not any(f"{path}:" in note["source"] for path in texts):
+                asked.setdefault(note["source_requirement_id"], []).append(note)
+    named = {sid for sid, notes in asked.items() if any(_cut_mark(f"{note['unclear']} {note['question']}") for note in notes)}
+    return named or set(asked)
 
+
+def doc_lines(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str], warnings: Sequence[Any] = ()) -> dict[str, str]:
+    """Requirement -> the line of the document its first provenance ``path:line`` points at (``texts``: path -> text, as the receipts of the run hold it).  A requirement the person answered in the
+    file of answers rests on the words of the answer: the document beside it keeps its «TBD».  A line of several requirements is told of only where it carries a mark of «unset» (``_CUT``), and only
+    of the owners of the mark: the requirement whose text kept it (the text says so by itself), else those the marker asked about (``_askers``, of its *warnings*), else all of the line — then the answer
+    to any of them is the answer to the line."""
     places, _unheard = _answers_read(requirements, texts)
-    count = Counter(found[0].groups() for found in places if found)
-    lines: dict[str, str] = {}
+    lines = {str(row["source_requirement_id"]): found[1] for row, found in zip(requirements, places) if found and found[1] is not None}
+    held: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
     for row, found in zip(requirements, places):
-        text = text_lines(texts.get(found[0].group(1), "")) if found else []
-        if found and count[found[0].groups()] == 1 and 0 < int(found[0].group(2)) <= len(text):
-            lines[str(row["source_requirement_id"])] = text[int(found[0].group(2)) - 1] if found[1] is None else found[1]
+        if place := _document_place(row) or (found[0].groups() if found else None):
+            held.setdefault(place, []).append(row)
+    for (path, number), rows in held.items():
+        text = text_lines(texts.get(path, ""))
+        if not 0 < int(number) <= len(text):
+            continue
+        said, owners = text[int(number) - 1], {str(row["source_requirement_id"]) for row in rows}
+        if len(rows) > 1:  # whose the mark is, is asked before who was answered: an answer about something else on the line leaves it standing
+            if _cut_mark(said) is None or any(_cut_mark(str(row.get("text") or "")) for row in rows):
+                continue
+            asked = _askers((path, number), rows, warnings, texts)
+            if not asked and owners & set(lines):
+                continue
+            owners = asked or owners
+        lines.update({sid: said for sid in owners if sid not in lines})
     return lines
 
 
-def unset_marks(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str] | None = None) -> dict[str, str]:
+def _document_place(requirement: Mapping[str, Any]) -> tuple[str, str] | None:
+    """The first ``(path, line)`` of a document, not of a file of answers, the requirement was taken from."""
+    found = (re.match(r"(.+?):(\d+)", str(item)) for item in requirement.get("provenance") or [])
+    return next((place.groups() for place in found if place and not is_answers_file(place[1])), None)
+
+
+def unset_marks(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str] | None = None, warnings: Sequence[Any] = ()) -> dict[str, str]:
     """``{requirement: the mark}`` of the requirements marked as unset (``_CUT``) in their text or in the line of the document they were taken from (the marker may have worded the mark away)."""
-    lines = doc_lines(requirements, texts or {})
+    lines = doc_lines(requirements, texts or {}, warnings)
     found = {str(row["source_requirement_id"]): _cut_mark(lines.get(str(row["source_requirement_id"]), "")) or _cut_mark(str(row.get("text") or "")) for row in requirements}  # the document's own words first
     return {sid: mark for sid, mark in found.items() if mark}
 
 
-def unset_ids(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str] | None = None) -> set[str]:
+def unset_ids(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str] | None = None, warnings: Sequence[Any] = ()) -> set[str]:
     """The requirements marked as unset (``_CUT``) in their text or in the line of the document they were taken from (the marker may have worded the mark away)."""
-    return set(unset_marks(requirements, texts))
+    return set(unset_marks(requirements, texts, warnings))
 
 
 def kept_of(decision: Mapping[str, Any] | None) -> set[str]:
@@ -330,11 +361,11 @@ def kept_of(decision: Mapping[str, Any] | None) -> set[str]:
 
 
 def cut_rows(requirements: Sequence[Mapping[str, Any]], left: set[str], imported: Mapping[str, Any] | None = None, texts: Mapping[str, str] | None = None,
-             kept: set[str] | frozenset[str] = frozenset()) -> list[dict[str, str]]:
+             kept: set[str] | frozenset[str] = frozenset(), warnings: Sequence[Any] = ()) -> list[dict[str, str]]:
     """The requirements that get no case: marked as unset (``unset_ids``), not left out by the human, not kept by the human, not traced by a case of the human's CSV — and only
     while one requirement is left to plan.  ``out_of_scope`` rows of the plan with the reason ``UNCLEAR_REASON``."""
     traced = {source for case in (imported or {}).get("cases") or [] for source in case_sources(case)}
-    rows = [{"source_requirement_id": sid, "reason": UNCLEAR_REASON} for sid in sorted(unset_ids(requirements, texts) - left - traced - kept)]
+    rows = [{"source_requirement_id": sid, "reason": UNCLEAR_REASON} for sid in sorted(unset_ids(requirements, texts, warnings) - left - traced - kept)]
     return rows if len(rows) + len(left) < len(requirements) else []
 
 
@@ -358,7 +389,7 @@ def unclear_of(marker: Mapping[str, Any], texts: Mapping[str, str] | None = None
         if row:
             asked.setdefault(row["source_requirement_id"], []).append(row)
     rows: list[dict[str, str]] = []
-    lines = doc_lines(requirements, texts or {})
+    lines = doc_lines(requirements, texts or {}, marker.get("warnings") or [])
     marks = {str(row["source_requirement_id"]): mark for row in requirements if str(row["source_requirement_id"]) not in asked
              if (mark := mark_of(row.get("text")) or mark_of(lines.get(str(row["source_requirement_id"]))))}
     origins = _origins(requirements, marks, texts or {})  # where each mark stands: the questions say whose words they are
@@ -411,7 +442,7 @@ def theme_rows(marker: Mapping[str, Any]) -> list[dict[str, Any]]:
 def cut_marks(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str, str]:
     """``{requirement: the mark}`` the code found in the requirements of the marker of the attempt (``unset_marks``): the words the report gives for a requirement it left out; none before the marker."""
     marker = _marker(Path(root).resolve(), state, attempt_id)
-    return unset_marks(requirements_of(marker), document_texts(Path(root).resolve(), attempt_id, state)) if marker is not None else {}
+    return unset_marks(requirements_of(marker), document_texts(Path(root).resolve(), attempt_id, state), marker.get("warnings") or []) if marker is not None else {}
 
 
 def _origins(requirements: Sequence[Mapping[str, Any]], marks: Mapping[str, str], texts: Mapping[str, str]) -> dict[str, str]:
@@ -429,7 +460,7 @@ def cut_origins(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[s
     if marker is None:
         return {}
     requirements, texts = requirements_of(marker), document_texts(Path(root).resolve(), attempt_id, state)
-    return _origins(requirements, unset_marks(requirements, texts), texts)
+    return _origins(requirements, unset_marks(requirements, texts, marker.get("warnings") or []), texts)
 
 
 def cut_gaps(marker: Mapping[str, Any], root: Path, attempt_id: str, state: Mapping[str, Any], left: set[str], kept: set[str] | frozenset[str] = frozenset()) -> list[dict[str, Any]]:
@@ -437,9 +468,12 @@ def cut_gaps(marker: Mapping[str, Any], root: Path, attempt_id: str, state: Mapp
     (``scope_state``), and the question to the human says what the mark is and that it may be a word of the product.  *left*, *kept*: those the human left out or kept already."""
     requirements, texts = requirements_of(marker), document_texts(root, attempt_id, state)
     attempt = next((item for item in state.get("attempts") or [] if item.get("attempt_id") == attempt_id), {"attempt_id": attempt_id})
-    marks, rows = unset_marks(requirements, texts), []
+    warnings = marker.get("warnings") or []
+    marks, rows = unset_marks(requirements, texts, warnings), []
     origins, unheard = _origins(requirements, marks, texts), unheard_answers(requirements, texts)
-    for cut in cut_rows(requirements, left, run_skeleton(root, attempt), texts, kept):
+    line_only = {str(row["source_requirement_id"]): _document_place(row) for row in requirements if not _cut_mark(str(row.get("text") or ""))}  # the mark is the line's: the text has none
+    told: dict[Any, dict[str, Any]] = {}
+    for cut in cut_rows(requirements, left, run_skeleton(root, attempt), texts, kept, warnings):
         sid = cut["source_requirement_id"]
         from_marker = origins.get(sid) == "marker"  # a word of the product is a word of the document: the question about it is for a mark the line has
         missing, blocks, question = f"{_said(marks[sid], origins.get(sid))} — похоже, результат не задан", "кейса не будет", CUT_ASK_MARKER if from_marker else CUT_ASK
@@ -447,8 +481,13 @@ def cut_gaps(marker: Mapping[str, Any], root: Path, attempt_id: str, state: Mapp
             path, line, why, form = unheard[sid]
             missing = f"ответ в {path} (строка {line}) не засчитан: {why}"
             question = f"Записать его одной строкой «{form}» или оставить требование без кейса?" if form else "Разобрать требования заново (новый прогон) или оставить это требование без кейса?"
+        shared = (place, missing) if (place := line_only.get(sid)) is not None else sid
+        if shared in told:  # the line is asked about once, the row names every requirement of it
+            told[shared]["source_requirement_ids"].append(sid)
+            continue
         rows.append({"requirement": sid, "source_requirement_ids": [sid], "missing": missing, "blocks": blocks, "question": question, "cut": True, **({"unheard": True} if sid in unheard else {}),
                      "warning": f"{sid}: {missing}, {blocks}. {question}"})
+        told[shared] = rows[-1]
     return rows
 
 
@@ -468,7 +507,7 @@ def unclear_rows(run_root: Path, attempt_id: str, state: Mapping[str, Any] | Non
         return []
     left = {row["source_requirement_id"] for row in (published["out_of_scope"] if published is not None else out_of_scope(decision))}
     texts = document_texts(root, attempt_id, state)
-    cut = (set(published["unclear_cut"]) if published is not None else set()) | (unset_ids(requirements_of(marker), texts) & left)  # no case is written for these: the code's cut, and the human's own
+    cut = (set(published["unclear_cut"]) if published is not None else set()) | (unset_ids(requirements_of(marker), texts, marker.get("warnings") or []) & left)  # no case is written for these: the code's cut, and the human's own
     return [dict(row, no_case=True) if row["source_requirement_id"] in cut else row for row in unclear_of(marker, texts)]
 
 
@@ -758,27 +797,43 @@ def _row_code(row: Mapping[str, Any]) -> str:
     return "tbd" if row.get("cut") else "theme" if row.get("theme") else "gap"
 
 
-def _row_keys(row: Mapping[str, Any], places: Mapping[str, tuple[str, int] | None]) -> list[tuple[str, Any]]:
-    """What a row of the stop stands on: its reason and the place of each requirement it names (None where the place is not known); a row that names none stands on the word the marking gave."""
-    ids = row.get("source_requirement_ids") or []
-    return [(_row_code(row), places.get(str(sid))) for sid in ids] if ids else [(_row_code(row), ("#", str(row.get("requirement") or "")))]
+def _line_places(requirements: Sequence[Mapping[str, Any]], places: Mapping[str, tuple[str, int] | None]) -> dict[str, tuple[str, int] | None]:
+    """*places* where a requirement whose own words are not found stands on the line the others taken from its line were found on: a mark of «unset» is the line's, however many stand on it."""
+    taken = {str(row["source_requirement_id"]): _first_place(row) for row in requirements}
+    lines: dict[tuple[str, int], set[tuple[str, int]]] = {}
+    for sid, first in taken.items():
+        if first is not None and (place := places.get(sid)) is not None:
+            lines.setdefault(first, set()).add(place)
+    return {sid: places.get(sid) or (next(iter(lines[first])) if first is not None and len(lines.get(first, ())) == 1 else None) for sid, first in taken.items()}
+
+
+def _row_keys(requirements: Sequence[Mapping[str, Any]], places: Mapping[str, tuple[str, int] | None]) -> Callable[[Mapping[str, Any]], list[tuple[str, Any]]]:
+    """What a row of the stop stands on: its reason and the place of each requirement it names (None where the place is not known, or a gap is at the place of two requirements); a row that names
+    none stands on the word the marking gave.  The place of a mark of «unset» is its line (``_line_places``)."""
+    alone, lines = _alone(places), _line_places(requirements, places)
+
+    def keys(row: Mapping[str, Any]) -> list[tuple[str, Any]]:
+        ids, known = row.get("source_requirement_ids") or [], lines if row.get("cut") else alone
+        return [(_row_code(row), known.get(str(sid))) for sid in ids] if ids else [(_row_code(row), ("#", str(row.get("requirement") or "")))]
+
+    return keys
 
 
 def fresh_rows(gaps: Sequence[Mapping[str, Any]], marker: Mapping[str, Any], texts: Mapping[str, str], earlier: tuple[Path, tuple[Mapping[str, Any], str, Mapping[str, Any]]], *,
                moved_here: bool = False) -> list[Mapping[str, Any]]:
     """The rows of *gaps* the human did not see: a row is seen where the stop of the earlier run *earlier* showed the same reason on the same line of the document — found by the place and the
     start of the line, not by the number the marking gave (``_places``).  Shown is what stood among the twenty of its pause (``shown_requirements``): the rest is only in the file of the
-    questions.  A row whose place is not known, or is the place of two requirements, is new.  Only a gap and a mark of «unset» can be new — what leaves a requirement without a case that would
+    questions.  A row whose place is not known, or a gap at the place of two requirements, is new.  Only a gap and a mark of «unset» can be new — what leaves a requirement without a case that would
     be there before; a question of the theme «статус» or «текст» never is: the marking asks differently from run to run, and the human would have a stop after a stop.  *texts*: the documents
     as this run holds them; *moved_here*: the rows are of a run that was before this one too (its numbers are looked up in *texts* like the earlier run's)."""
     path, (state, attempt_id, before) = earlier
     with as_recorded(path):
         old = [*gap_rows(before), *cut_gaps(before, path, attempt_id, state, set(), frozenset()), *theme_rows(before)]  # the rows the stop of that run had
     shown = shown_requirements(before, old, set(texts))
-    moved = _alone(_places(requirements_of(before), texts, moved=True))
-    seen = {key for row in old if str((row.get("source_requirement_ids") or [""])[0]) in shown for key in _row_keys(row, moved) if key[1] is not None}
-    here = _alone(_places(requirements_of(marker), texts, moved=moved_here))
-    return [row for row in gaps if not row.get("theme") and any(key[1] is None or key not in seen for key in _row_keys(row, here))]
+    moved = _row_keys(requirements_of(before), _places(requirements_of(before), texts, moved=True))
+    seen = {key for row in old if str((row.get("source_requirement_ids") or [""])[0]) in shown for key in moved(row) if key[1] is not None}
+    here = _row_keys(requirements_of(marker), _places(requirements_of(marker), texts, moved=moved_here))
+    return [row for row in gaps if not row.get("theme") and any(key[1] is None or key not in seen for key in here(row))]
 
 
 def unseen_sections(sections: Sequence[Mapping[str, Any]], earlier: tuple[Path, tuple[Mapping[str, Any], str, Mapping[str, Any]]], texts: Mapping[str, str], root: Path) -> list[Mapping[str, Any]]:
@@ -978,8 +1033,8 @@ def pending_message(root: Path, attempt_id: str, gaps: Sequence[Mapping[str, Any
     named = [f"{', '.join(row['source_requirement_ids']) or row['requirement']}: {row['missing']}" for row in gaps[:LISTED]]
     unbound = (f" (файл {DECISION_NAME} лежит в прогоне без событий журнала — решением не считается)" if decision_file_unbound(root, attempt_id) else "")
     more = f" (и ещё {len(gaps) - LISTED})" if len(gaps) > LISTED else ""
-    cut, theme = sum(1 for row in gaps if row.get("cut")), sum(1 for row in gaps if row.get("theme"))
-    plain = len(gaps) - cut - theme
+    cut, theme = sum(len(row["source_requirement_ids"]) for row in gaps if row.get("cut")), sum(1 for row in gaps if row.get("theme"))
+    plain = sum(1 for row in gaps if not row.get("cut") and not row.get("theme"))
     said = [*([f"разметка оставила {plain} требований без наблюдаемого канала или другого пробела"] if plain else []),
             *([f"код вынес из плана требований: {cut} (ожидаемый результат не задан)"] if cut else []),
             *([f"разметка спросила о статусе или тексте ответа у {theme} требований"] if theme else [])]
@@ -1021,10 +1076,12 @@ def prepare_decision(run_root: Path, attempt_id: str, answer: Any) -> dict[str, 
         value: dict[str, Any] = {"schema_version": "1.0.0", "kind": "scope-decision", "decision": "exclude",
                                  "excluded": [{"source_requirement_id": item, "reason": text[:REASON_LIMIT]} for item in sorted(set(excluded))]}
     else:
-        if keep and (unknown := sorted(set(keep) - {row["requirement"] for row in cut_gaps(marker, root, attempt_id, state, set())})):
+        lines = [set(row["source_requirement_ids"]) for row in cut_gaps(marker, root, attempt_id, state, set())] if keep else []
+        if keep and (unknown := sorted(set(keep) - set().union(*lines))):
             raise ScopeRefused("SCOPE_UNKNOWN_REQUIREMENT", f"код не выносил из плана требования {', '.join(unknown)} (или их нет в разметке): оставить можно только вынесенное; "
                                "fix: SREQ-id из списка status")
-        value = {"schema_version": "1.0.0", "kind": "scope-decision", "decision": "continue", "excluded": [], **({"keep": sorted(set(keep))} if keep else {})}
+        kept = sorted(set().union(*(line for line in lines if line & set(keep or []))))  # the answer to the one question of a line is for every requirement of it
+        value = {"schema_version": "1.0.0", "kind": "scope-decision", "decision": "continue", "excluded": [], **({"keep": kept} if keep else {})}
     existing = read_decision(root, attempt_id, state)
     if existing is not None and existing != value:
         raise ScopeRefused("SCOPE_DECISION_CONFLICT", f"решение уже записано ({existing['decision']}: "
@@ -1076,7 +1133,7 @@ def check_plan(run_root: Path, attempt_id: str, plan: Mapping[str, Any], state: 
     listed = [row for row in (plan.get("out_of_scope") if isinstance(plan, Mapping) else None) or [] if isinstance(row, Mapping)]
     given = sorted(str(row.get("source_requirement_id")) for row in listed if row.get("reason") != UNCLEAR_REASON)
     cut = {str(row.get("source_requirement_id")) for row in listed if row.get("reason") == UNCLEAR_REASON}  # the code's own: only requirements the text marks as unset
-    marked = unset_ids(requirements_of(marker), document_texts(root, attempt_id, state)) if marker is not None else cut
+    marked = unset_ids(requirements_of(marker), document_texts(root, attempt_id, state), marker.get("warnings") or []) if marker is not None else cut
     if given != expected or not cut <= marked:
         raise ScopeRefused("SCOPE_PLAN_MISMATCH", f"план называет вне охвата {given or 'ничего'}, решение человека — {expected or 'без исключений'}; "
                            "fix: повтори `submit --stage plan` — план строит код из записанного решения человека")

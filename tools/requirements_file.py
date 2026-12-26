@@ -137,8 +137,8 @@ def _scope(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], mar
         head = (NEXT_GOING if not pending else NEXT_PAUSE if reasons & {"gap", "tbd"} else NEXT_PAUSE_THEME if "theme" in reasons else NEXT_PAUSE_NAMED if "named" in reasons
                 else NEXT_PAUSE_REQUEST)
         excluded = {str(row["source_requirement_id"]) for row in scope_pause.out_of_scope(scope["decision"])}
-        cut = {str(row["source_requirement_id"]) for row in scope_pause.cut_rows(requirements, excluded, model_records.run_skeleton(root, attempt), texts, scope_pause.kept_of(scope["decision"]))}
-    marks = scope_pause.unset_marks(requirements, texts)
+        cut = {str(row["source_requirement_id"]) for row in scope_pause.cut_rows(requirements, excluded, model_records.run_skeleton(root, attempt), texts, scope_pause.kept_of(scope["decision"]), marker.get("warnings") or [])}
+    marks = scope_pause.unset_marks(requirements, texts, marker.get("warnings") or [])
     cut_said = {code: mark_said(marks[code], origin) for code, origin in mark_origins(requirements, {code: marks[code] for code in cut if code in marks}, texts).items()
                 if origin in (ORIGIN_MARKER, ORIGIN_UNSEEN)}  # a mark the document's line has is said as it always was; the marker's alone, as its own
     gaps = {code for row in scope_pause.gap_rows(marker) for code in row["source_requirement_ids"]}

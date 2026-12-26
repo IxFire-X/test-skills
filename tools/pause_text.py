@@ -195,7 +195,8 @@ def _pool(marker: Mapping[str, Any], gaps: Sequence[Mapping[str, Any]], order: M
         if not row.get("theme"):  # a theme row is a question of the marking: it comes below, with its own words
             ids = row.get("source_requirement_ids") or []
             found.append({"kind": "tbd" if row.get("cut") else "gap", "group": "tbd" if row.get("cut") else "gap", "five": False, "requirement": ids[0] if ids else "",
-                          "unclear": row["missing"], "ask": row["question"], "code": False})
+                          "unclear": row["missing"], "ask": row["question"], "code": False,
+                          **({"requirements": [str(sid) for sid in ids]} if row.get("cut") and len(ids) > 1 else {})})  # one line, several requirements: one item
     for note in marker_notes(marker.get("warnings") or [], known):
         if note["kind"] != "question":
             continue
@@ -239,7 +240,7 @@ def _item(at: int, row: Mapping[str, Any], documents: Mapping[str, bytes], unrea
     unclear, ask = (_words(row[key], row["requirement"], lambda code: named(code, here)) for key in ("unclear", "ask"))
     also = [_said(*(_words(text, row["requirement"], lambda code: named(code, here)) for text in pair)) for pair in row.get("also") or []]
     item: dict[str, Any] = {"n": at, "kind": row["kind"], "group": row["group"], "requirement": row["requirement"], "path": None, "line": None, "last_line": None, "quote": None,
-                            "unclear": unclear, "ask": ask, "also": also, "insert_after": None, "after_block": False, "phrase": ""}
+                            "unclear": unclear, "ask": ask, "also": also, "insert_after": None, "after_block": False, "phrase": "", **({"requirements": row["requirements"]} if row.get("requirements") else {})}
     if not _located(source, documents):
         return item
     path, (first, last) = source["path"], source["lines"]

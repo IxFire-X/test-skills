@@ -1027,7 +1027,7 @@ def run():
 """, 1.0)
 
 
-def test_the_small_expressions_of_the_plan_the_openspec_and_the_marks_over_long_runs() -> None:  # covers: _MISSED, _HEADED, _NOTE_CODE, _archived, _uncovered, doc_lines
+def test_the_small_expressions_of_the_plan_the_openspec_and_the_marks_over_long_runs() -> None:  # covers: _MISSED, _HEADED, _NOTE_CODE, _archived, _uncovered, doc_lines, _document_place
     _time(r"""
 import re
 from pathlib import Path

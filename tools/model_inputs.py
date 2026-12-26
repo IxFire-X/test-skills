@@ -1301,7 +1301,7 @@ def plan_inputs(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[s
     views = run_views(root)  # a cite of the view of a section is the place of its file: what the plan decides of a requirement reads it so, its rows (``requirements``) stay as the marker answered
     seen = placed(requirements, views)
     left = human + cut_rows(seen, {row["source_requirement_id"] for row in human}, run_skeleton(root, _attempt_of(state, attempt_id)),
-                            scope_texts(root, attempt_id, state), kept_of(decision))  # a requirement with no expected result gets no case, unless the human kept it
+                            scope_texts(root, attempt_id, state), kept_of(decision), read["artifact"].get("warnings") or [])  # a requirement with no expected result gets no case, unless the human kept it
     return {"requirements": requirements, "placed": seen, "views": views, "answer": root / read["path"], "receipts": receipts,
             "sources": read["artifact"]["artifacts"]["source_code_and_diff"].get("sources") or [], "out_of_scope": left or None}
 
