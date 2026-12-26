@@ -1227,6 +1227,8 @@ def _task_document_scope(inventory: Mapping[str, Any], project: Path, docs: list
     warnings = [f"{path} — OpenSpec контекст (proposal/design/tasks), не требования: строк требований из него нет" for path in task_paths if openspec_context_only(path)]
     if untaken:
         warnings.append(f"требования изменения не взяты: {', '.join(untaken)}; чтобы взять их, назовите папку: --docs {printed('/'.join(untaken[0].split('/')[:3]))}")
+    warnings += [f"{folder}/openspec — не в корне проекта: файлы изменения прочитаны как обычные документы, к спецификации изменение не применено; чтобы применить, назовите проектом папку {folder} (--project)"
+                 for folder in dict.fromkeys(above for above, nested, inside in (path.partition("/openspec/changes/") for path in task_paths) if nested and "/specs/" in inside)]
     warnings += [f"имена дельты не найдены среди нынешних требований, их кейсы не судятся: {', '.join(gone[:5])}"] * bool(gone)
     warnings += [f"изменение {name}: уже вписано в спецификацию, требований: {count}; они берутся из изменения, как обычно" for name, count in sorted(applied.items())]
     warnings += removed  # a REMOVED whose name the specification lacks: gone already, or a name that does not match

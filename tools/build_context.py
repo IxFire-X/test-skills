@@ -759,9 +759,11 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
         if based_only or not baseline:  # nothing to write a case from: said here, not by a step of the model that has no answer to give
             raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"в дельте нет ни одного раздела «### Requirement: <имя>»: {named}", "no-delta")
         warnings.append(f"{named} — в дельте нет ни одного раздела «### Requirement: <имя>»: взята только спецификация")
+    called: dict[tuple[str, str], str] = {}  # the old name of a RENAMED → the new one
     changed: dict[tuple[str, str], tuple[str, str]] = {}  # (operation, text) of the requirements of the change that give cases
     for key, new_name, path, digest in renames_found:
         new_key = (key[0], new_name)
+        called[key] = new_name
         if key not in baseline and new_key in baseline:  # the specification already has it under the new name
             applied[path.split("/")[2]] += 1
             changed[new_key] = ("RENAMED", baseline[new_key]["text"])
@@ -785,6 +787,13 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
             raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"repeats a requirement of this change ({operation}): {where}", "repeated-requirement")
         if operation == "MODIFIED" and have is None and key[0] in based and not any(area == key[0] for area, _name in baseline):  # the spec.md of the area is prose: no name to compare
             raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"MODIFIED on an unmarked baseline: {where}; в spec.md области {key[0]} нет ни одного «### Requirement:»", "modified-unmarked")
+        if operation == "MODIFIED" and have is None and key in called and (key[0], called[key]) in baseline:
+            why = f"это же изменение переименовало требование в «{shown_heading(called[key])}», в MODIFIED нужно новое имя"
+            if key[0] not in based_only:
+                raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"MODIFIED under the old name: {where}; {why}", "modified-renamed")
+            disputed.append((operation, *key, row["text"], row["path"], row["line"], f"{why}; пока кейсы на него идут по прежнему тексту"))
+            seen.add(key)
+            continue
         if operation == "MODIFIED" and have is None and key[0] in based_only:
             names = _close_names(baseline, key)
             disputed.append((operation, *key, row["text"], row["path"], row["line"], f"в spec.md области {key[0]} нет требования с таким именем"

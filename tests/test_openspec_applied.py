@@ -196,3 +196,19 @@ def test_a_renamed_requirement_stands_in_the_specification_under_its_old_name(tm
     assert _verbatim(project, retold)["Search"] is False  # the words of the body are still held by the specification
     (project / DELTA).write_text(ADD + SEARCH.replace("Search", "Other"), encoding="utf-8")
     assert _verbatim(project, rows)["Search"] is False  # and a rename no delta holds is none
+
+
+@pytest.mark.parametrize("base", [True, False], ids=["change-only", "base-named"])
+def test_a_modified_under_the_name_before_the_rename_says_so(base: bool) -> None:
+    from tests.test_openspec_change_only import _entry
+
+    entries = [_entry(BASE, "## Requirements\n" + CREATE + SEARCH.replace("Search", "Lookup"), **({"base": True} if base else {})),
+               _entry(DELTA, RENAME + MODIFY + SEARCH.replace("Search", "Lookup").replace("Find", "Seek"))]
+    if base:
+        [said] = [line for line in openspec_applied(entries)[1] if line.startswith("Не применено:")]
+    else:
+        with pytest.raises(RequirementConflict) as stop:
+            openspec_applied(entries)
+        assert stop.value.cause == "modified-renamed"
+        said = str(stop.value)
+    assert "переименовало требование в «Search»" in said and "нет требования с таким именем" not in said

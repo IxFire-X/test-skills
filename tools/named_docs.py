@@ -80,6 +80,10 @@ def expand_docs(project: Path, docs: list[str] | None) -> list[str]:
                 dirs[:] = sorted(dirs)
                 found += [(current / name).relative_to(root).as_posix() for name in sorted(names)]
             files = openspec_dir_files(folder, found)
+        above, nested, inside = f"{folder}/".partition("/openspec/")
+        if not files and nested:
+            raise HostStop("SNAPSHOT_DOCS", f"{raw}: openspec/ лежит не в корне проекта",
+                           fix=f"папку OpenSpec код раскрывает только из корня: назовите проектом папку {above} (--project), а в --docs — {f'openspec/{inside}'.rstrip('/')}")
         if not files:
             raise HostStop("SNAPSHOT_DOCS", f"в папке {raw} нет файлов OpenSpec для прогона (или это не папка, которую код раскрывает)",
                            fix="папкой в --docs можно назвать openspec/specs, openspec/specs/<область>, openspec/changes/<имя> или openspec/changes/archive/<имя>; остальное — файлами")

@@ -291,6 +291,18 @@ def test_a_proposal_named_without_its_deltas_says_they_are_not_taken(tmp_path: P
     assert any("требования изменения не взяты" in line and ADD in line for line in scan["warnings"])
 
 
+def test_a_change_of_a_nested_openspec_is_said_not_applied(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path)
+    nested = "services/a/" + ADD
+    _write(project, nested, ADDED)
+    assert any(line.startswith("services/a/openspec — ") and "не применено" in line for line in _scan(project, monkeypatch, [nested])["warnings"])
+
+
+def test_a_folder_of_a_nested_openspec_names_the_project_to_start_from(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path)
+    _write(project, "services/a/" + ADD, ADDED)
+    stop = _scan(project, monkeypatch, ["services/a/openspec/changes/add-search"], expect=2)
+    assert "services/a (--project)" in stop["fix"] and stop["fix"].endswith("openspec/changes/add-search")
 
 
 def test_the_folders_of_docs_are_over_the_limit_together(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
