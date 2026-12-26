@@ -493,7 +493,7 @@ def _validate_review_decision(root: Path, state: Mapping[str, Any], attempt_id: 
     from tools.refusal_log import stage_refused  # the journal of the refusals: read here only, as the check that spends the retry
 
     first = transport_attempts != 2 and not stage_refused(root, "tc-reviewer:canonical", attempt_id, events=state["events"])  # the one question: before the retry and before any refusal of the stage
-    if first and (edit := next((row for row in review_canaries.edits_left(canaries or (), value) if row["twin"]), None)):  # not dropped in silence; the same edit again is left out and told to the person
+    if first and (edit := next(iter(review_canaries.edits_left(canaries or (), value)), None)):  # not dropped in silence; the same edit again is left out and told to the person
         raise ValueError(f"REVIEW_DECISION_INVALID: правка {edit.get('correction_id')}: в кейсе {edit['case_id']} этот текст другой, old не совпадает, правка не ляжет; fix: возьми old из файла "
                          f"кандидата — «{edit['original']}», исправь в нём ошибку, проверь правки командой python -m tools.review_edits и отдай ответ единственным повтором стадии "
                          "(--transport-attempts 2), ничего не записано")

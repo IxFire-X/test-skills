@@ -771,12 +771,12 @@ def canary_only_fix(canaries: Sequence[Mapping[str, Any]], answer: Mapping[str, 
 
 
 def edits_left(canaries: Sequence[Mapping[str, Any]], answer: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """The edits of the reviewer that are not put into the set and say something else than the case does, each with the text of the case (``original``) and whether its place is a twin's:
-    the view holds another text there, so ``old`` is not the case's.  An edit that only puts the text of the case back changes nothing and is not named.  None by an older map."""
+    """The edits of a twin's text that say something else than the case does, each with the text of the case (``original``): a twin is no error, so its fix is a real one, but its ``old``
+    is not the case's.  An edit that only puts the parts back changes nothing and is not named, nor is a fix of a control error: the case never held it.  None by an older map."""
     if not _since(canaries, BY_WORDS_FROM):
         return []
-    return [{**edit, "original": row["original"], "twin": row["class"] == TWIN} for edit in (answer.get("artifacts") or {}).get("successor_edits") or [] if isinstance(edit, Mapping)
-            for row in canaries if edit_hits(row, edit) and edit.get("new") != row["original"]]
+    return [{**edit, "original": row["original"]} for edit in (answer.get("artifacts") or {}).get("successor_edits") or [] if isinstance(edit, Mapping)
+            for row in canaries if row["class"] == TWIN and edit_hits(row, edit) and edit.get("new") != row["original"]]
 
 
 def answer_over_canaries(canaries: Sequence[Mapping[str, Any]], answer: Mapping[str, Any], candidate: Mapping[str, Any]) -> dict[str, Any] | None:

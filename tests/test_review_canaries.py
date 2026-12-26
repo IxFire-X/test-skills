@@ -963,14 +963,18 @@ def test_the_same_fix_of_a_twin_again_accepts_the_set_and_the_person_is_told_of_
     assert "Форма остаётся открытой" not in (run["run_root"] / "report.json").read_text(encoding="utf-8")
 
 
-def _left(new: str, version: str = "1.3.0") -> list[dict]:
-    row = _canary(**TWIN_ROW)
+def _left(new: str, version: str = "1.3.0", place: dict = TWIN_ROW) -> list[dict]:
+    row = _canary(**place)
     edit = {"correction_id": "FIX-1", "case_id": "TC-S", "field": "expectation", "step_id": "STEP-S1", "expectation_id": "EXP-S1", "old": row["mutated"], "new": new}
     return review_canaries.edits_left(_of_map(row, version), {"artifacts": {"successor_edits": [edit]}})
 
 
 def test_an_edit_that_only_puts_the_parts_of_a_twin_back_is_not_named() -> None:
     assert _left(TWIN_ROW["original"]) == []
+
+
+def test_a_fix_of_a_control_error_is_not_named_the_text_of_the_case_is_right() -> None:
+    assert _left("Заявка будет сохранена; форма закрывается", place={**FORM, "field": "expectation"}) == []
 
 
 def test_a_fix_of_a_twin_in_a_run_of_0_11_0_is_read_as_it_was() -> None:
