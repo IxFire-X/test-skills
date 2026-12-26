@@ -74,3 +74,16 @@ ANEW = " Загружать в Zephyr нечего. Скажите агенту 
 ], ids=["open", "rework", "left", "no-verdict", "window", "same-session", "rejected"])
 def test_a_run_without_a_set_says_yet_only_where_it_goes_on(counts: dict, stops: dict, said: str, page: str) -> None:
     assert no_set_lines({"counts": counts, "stops": stops}) == (said, f"Страницы приёмки нет: {page}")
+
+
+@pytest.mark.parametrize("reason", ["BASELINE_DRIFT", "SKILLSRC_DRIFT", "BASELINE_INCOMPLETE"])
+@pytest.mark.parametrize("acceptance", [WHOLE, PART], ids=["whole", "in-part"])
+def test_a_run_closed_over_changed_files_is_not_accepted_and_says_why(acceptance: dict, reason: str) -> None:
+    report = {"policy_profile": MODE_B, "acceptance": acceptance, "counts": RAN, "stops": {"reason_code": reason}, "execution_stats": STATS}
+    why = "Прогон не принят: файлы проекта изменились до его закрытия, начните новый прогон."
+    assert (run_outcome.run_state(report), run_outcome.tests_clause(report), ask(report, "R")) == ("not_accepted", f"Автотесты: прошли 57 из 57 методов. {why}", f"{why} Отчёт: R.")
+
+
+def test_the_words_of_a_changed_project_give_way_to_a_result_that_is_not_shown() -> None:
+    report = {"policy_profile": MODE_B, "acceptance": WHOLE, "counts": RAN, "stops": {"reason_code": "BASELINE_DRIFT"}, "moved_run": {"changed": 2, "ran": True}}
+    assert ask(report, "R") == ELSEWHERE

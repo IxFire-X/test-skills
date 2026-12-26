@@ -13,6 +13,8 @@ from tools.names import PROFILE_CASES_ONLY, plural
 DONE = "Готово, отчёт: {path}."  # the one thing left after ``report`` of a run whose whole set is accepted, and of a check
 CLOSED = "{said}. Отчёт: {path}."  # of any other closed run: what it came to, first
 INVALID = ": запись о его закрытии не сходится, начните новый прогон"  # after «Прогон не принят»
+CHANGED = ": файлы проекта изменились до его закрытия, начните новый прогон"  # the same place: the tests passed, then a file of the project changed before the closing
+_DRIFTS = {"BASELINE_DRIFT", "SKILLSRC_DRIFT", "BASELINE_INCOMPLETE"}  # the reasons of such a closing (``finalize_attempt.freeze_drift``): it keeps no test in the project
 
 
 def kinds_clause(kinds: Mapping[str, int]) -> str:
@@ -32,13 +34,16 @@ def _invalid(report: Mapping[str, Any]) -> bool:
 
 def why_not(report: Mapping[str, Any]) -> str:
     """What stands after «Прогон не принят» where the words of the tests do not say it; "" where they do."""
-    return INVALID if _invalid(report) else ""
+    if _invalid(report):
+        return INVALID
+    passed = (report.get("counts") or {}).get("execution") == "PASS" and not _hidden(report)
+    return CHANGED if passed and (report.get("stops") or {}).get("reason_code") in _DRIFTS else ""
 
 
 def _in_part(report: Mapping[str, Any]) -> bool:
     """Every test passed and the closing did not accept the run for one reason: a part of the cases has no test, or was not accepted.  The run is accepted in part."""
     counts = report.get("counts") or {}
-    return (counts.get("execution") == "PASS" and counts.get("accepted") is False and bool(report.get("execution_stats")) and not _hidden(report) and not _invalid(report)
+    return (counts.get("execution") == "PASS" and counts.get("accepted") is False and bool(report.get("execution_stats")) and not _hidden(report) and not why_not(report)
             and ((report.get("stops") or {}).get("reason_code") == "AUTOMATION_PARTIAL" or (report.get("acceptance") or {}).get("outcome") == "PARTIAL"))
 
 
@@ -129,8 +134,8 @@ def _closed_said(report: Mapping[str, Any]) -> str | None:
     acc, counts = report.get("acceptance"), report.get("counts") or {}
     if report.get("check"):
         return None
-    if _invalid(report):
-        return f"Прогон не принят{INVALID}"
+    if why := why_not(report):
+        return f"Прогон не принят{why}"
     if not acc:
         return _NO_SET[no_set(report)][2]
     if acc["outcome"] not in ("ACCEPTED_WHOLE", "PARTIAL"):
