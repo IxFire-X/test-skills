@@ -2,6 +2,7 @@
 ask to sign in there."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any, Callable
 
@@ -113,3 +114,49 @@ def test_a_project_on_a_mapped_drive_keeps_its_documents(tmp_path: Path, monkeyp
     monkeypatch.setattr(output_guard, "local_path_text", lambda raw: not raw.startswith(str(project)))
     assert stack_catalog.inside_unlinked(project, project / "a.md") == project / "a.md"
     assert stack_catalog.inside_unlinked(project, project.parent / "b.md") is None
+
+
+@pytest.fixture
+def renamed(linked: tuple[Path, Watch]) -> tuple[Path, Path, Watch]:
+    """The project of ``linked`` with its second name on the disk, a link beside it: a full path by that name is not below the project by its words."""
+    project, spy = linked
+    other = project.parent / "other"
+    junction(other, project)
+    return project, other, spy.on(other / "docs" / "lnk", project.parent / "outside")
+
+
+def test_a_link_inside_the_project_is_told_in_a_path_by_another_name_of_it(renamed: tuple[Path, Path, Watch]) -> None:
+    project, other, spy = renamed
+    assert stack_catalog.inside_unlinked(project, other / LINKED) is None
+    assert doc_sections.resolve_spec(project, f"{other / LINKED}#T") == (str(other / LINKED), "T")
+    assert spy.hits == []
+
+
+def test_a_link_from_one_place_of_the_project_to_another_is_refused_by_another_name_too(renamed: tuple[Path, Path, Watch]) -> None:
+    project, other, _spy = renamed
+    junction(project / "again", project / "docs")
+    assert stack_catalog.inside_unlinked(project, other / "again" / "real.md") is None
+
+
+def test_a_link_beside_the_project_that_leads_to_a_share_is_not_followed(linked: tuple[Path, Watch], monkeypatch: pytest.MonkeyPatch) -> None:
+    project, spy = linked
+    beside = project.parent / "beside"
+    junction(beside, project.parent / "outside")
+    spy.on(beside, project.parent / "outside")
+    monkeypatch.setattr(os, "readlink", lambda path: r"\\?\UNC\host\share")
+    assert stack_catalog.inside_unlinked(project, beside / "spec.md") is None
+    assert spy.hits == []
+
+
+def test_a_project_of_a_mapped_drive_keeps_a_document_named_by_the_drive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The project is known by its real path, a share; the person names the document by the letter: no folder on the way is a link, and ``resolve`` leads to the project."""
+    share, drive = tmp_path.resolve() / "share", tmp_path.resolve() / "drive"
+    for folder in (share, drive):
+        (folder / "docs").mkdir(parents=True)
+        (folder / "docs" / "a.md").write_text("x", encoding="utf-8")
+    real = Path.resolve
+    monkeypatch.setattr(Path, "resolve", lambda self, strict=False: share / self.relative_to(drive) if self.is_relative_to(drive) else real(self, strict))
+    monkeypatch.setattr(output_guard, "local_path_text", lambda raw: not raw.startswith(str(share)))
+    assert stack_catalog.inside_unlinked(share, drive / "docs" / "a.md") == share / "docs" / "a.md"
+    junction(drive / "lnk", drive / "docs")
+    assert stack_catalog.inside_unlinked(share, drive / "lnk" / "a.md") is None

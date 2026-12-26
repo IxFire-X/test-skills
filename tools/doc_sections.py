@@ -237,11 +237,9 @@ def resolve_spec(project, raw: str) -> tuple[str, str | None]:
     """The path and the heading of a ``--docs`` value: a file that really has ``#`` in its name stays a whole file."""
     from pathlib import Path
 
-    from tools.output_guard import local_path_text
-    from tools.stack_catalog import through_link  # only a value with a section asks the disk here
+    from tools.stack_catalog import inside_unlinked  # only a value with a section asks the disk here
 
-    root, path = Path(project), Path(project) / raw
-    if "#" not in raw or (local_path_text(raw) and not through_link(root, path) and not through_link(root.resolve(), path) and path.is_file()):
+    if "#" not in raw or ((path := inside_unlinked(Path(project), raw)) is not None and path.is_file()):
         return str(raw), None
     return split_spec(raw)
 

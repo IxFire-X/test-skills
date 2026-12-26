@@ -28,7 +28,7 @@ KNOWN = {
     "context_marker_parts.py": 1,
     "contract_check.py": 3,
     "discover_project.py": 3,
-    "doc_sections.py": 2,
+    "doc_sections.py": 1,
     "doctor.py": 4,
     "effective_canonical.py": 8,
     "exec_commands.py": 52,

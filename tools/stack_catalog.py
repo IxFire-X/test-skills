@@ -104,6 +104,39 @@ def through_link(root: Path, path: Path) -> bool:
     return False
 
 
+def _by_another_name(root: Path, typed: Path) -> Path | None:
+    """*typed*, a full path that is not below the project by its words (another letter of the drive, a link beside the project), with the links on its way read and not followed; None where a link stands
+    inside *root* or leads to a share or a device.  A letter of a drive is no link: a project on a mapped drive keeps its documents."""
+    from tools.output_guard import local_path_text  # this module also runs as a script, outside the package
+
+    if not typed.is_absolute():  # the current folder of another drive
+        return None
+    step, rest = Path(typed.anchor), list(reversed(Path(os.path.normpath(typed) if os.name == "nt" else typed).parts[1:]))  # Windows takes ``..`` by the words, before any link
+    for _ in range(4096):  # links that lead to each other never end
+        if not rest:
+            return step
+        part = rest.pop()
+        if part == "..":
+            step = step.parent
+        elif not _is_reparse(step / part):
+            step /= part
+        elif step.resolve().is_relative_to(root):  # no link is left on the way to *step*
+            return None
+        else:
+            try:
+                target = os.readlink(step / part)
+            except ValueError:  # a mark of a cloud folder and the like: not a link
+                step /= part
+                continue
+            if target[:4] == "\\\\?\\" and target[5:6] == ":":  # the way Windows writes a local target
+                target = target[4:]
+            if not local_path_text(target):
+                return None
+            step /= target
+            step, rest = Path(step.anchor), rest + list(reversed(step.parts[1:]))
+    return None
+
+
 def inside_unlinked(project: Path, path: str | Path) -> Path | None:
     """The real path of *path* (as typed: relative to *project* or absolute) inside *project*, or None: outside it, on a share or a device, or through a link.  The path is judged by its text, then by the
     records of the folders on the way, and only then resolved: a link to a share asks to sign in there.  A path below *project* by its words is not judged by its text: the person named the project,
@@ -116,6 +149,8 @@ def inside_unlinked(project: Path, path: str | Path) -> Path | None:
             return None
         root = project.resolve()
         if through_link(project, typed) or through_link(root, typed):
+            return None
+        if not (typed.is_relative_to(project) or typed.is_relative_to(root)) and (typed := _by_another_name(root, typed)) is None:
             return None
         resolved = typed.resolve()
         resolved.relative_to(root)
