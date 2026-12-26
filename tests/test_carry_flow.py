@@ -223,7 +223,7 @@ def test_a_carried_batch_cut_after_its_request_is_answered_by_submit_not_by_the_
     root, attempt_id = _repeat(pack, source, _lines(), tail="\n")
     assert _plan_from(pack, root, source)[0] == 0
     stage = _stages(root, attempt_id)["B1"]
-    carry.request_batch(root, attempt_id, stage)  # a prepare cut between its request and its answer
+    stage_steps.request_batch(root, attempt_id, stage)  # a prepare cut between its request and its answer
     status = flows._status(pack, source["project"], root.name, "generator", "submit")
     assert status["next"]["stage"] == stage and "answer_slot" not in status, status
     assert _submit(pack, root, stage, str(stage_steps.slot(root, stage)), b"{}")["model_call"] is False
@@ -233,7 +233,7 @@ def test_a_changed_answer_of_a_carried_batch_assembles_nothing(pack: Path, sourc
     root, attempt_id = _repeat(pack, source, _lines(), tail="\n")
     assert _plan_from(pack, root, source)[0] == 0
     stages = _stages(root, attempt_id)
-    carry.request_batch(root, attempt_id, stages["B1"])
+    stage_steps.request_batch(root, attempt_id, stages["B1"])
     fragment = carry.code_fragment(root, attempt_id, stages["B1"].partition(":")[2])[0]
     fragment["test_cases"][0]["title"] = "Другая проверка"
     publish_model_stage_artifact(root, attempt_id, stages["B1"], with_digest({key: value for key, value in fragment.items() if key != "digest"}))

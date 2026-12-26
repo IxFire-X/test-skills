@@ -22,7 +22,7 @@ from tests.helpers_review import verdict_file
 from tests.test_carry_flow import _all_carried, _lines, _prepare, _repeat, _submit
 from tests.test_pack_profile import copy_profile
 from tests.test_reuse_cases import _all, _follow, _source
-from tools import carry, model_inputs, run_report
+from tools import carry, carry_records, model_inputs, run_report
 from tools.pilot_state import derive_state, marker_reuse_suggestion
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,7 +56,7 @@ def test_every_reason_has_one_text() -> None:
     for code, text in carry.REASONS.items():
         fixed = max(re.split(r"\{[^}]*\}", text), key=len).strip()
         if len(fixed) >= 24:  # a short piece is a word of many reasons; a long one stands in the table alone
-            assert [name for name, body in bodies.items() if fixed in body] == ["carry.py"] and bodies["carry.py"].count(fixed) == 1, code
+            assert [name for name, body in bodies.items() if fixed in body] == ["carry_records.py"] and bodies["carry_records.py"].count(fixed) == 1, code
 
 
 def test_a_refusal_keeps_its_code_and_says_one_text() -> None:
@@ -155,7 +155,8 @@ def test_the_first_run_that_fits_wins_whatever_the_older_ones_say(pack: Path, so
 def test_a_command_searches_the_earlier_runs_once(pack: Path, source: dict, monkeypatch: pytest.MonkeyPatch) -> None:
     root, _attempt_id = _repeat(pack, source, _lines(3))
     real, seen = carry.earlier_runs, []
-    monkeypatch.setattr(carry, "earlier_runs", lambda *args, **how: seen.append(args) or real(*args, **how))
+    for module in (carry_records, carry):  # the pause and the choice ask the first, the carry the second
+        monkeypatch.setattr(module, "earlier_runs", lambda *args, **how: seen.append(args) or real(*args, **how))
     carry.reuse_advice(root, "prepare", "plan")
     assert len(seen) == 1
 

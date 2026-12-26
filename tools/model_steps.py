@@ -354,7 +354,7 @@ def publish_model_request(
             extra["reuse"] = _reuse_source(project, root, state, attempt, stage_instance_id, inputs, role_policy, reuse_from)
     nonce = None
     if stage_instance_id.startswith("tc-generator:BATCH-"):  # the control word of the generator's task — the run keeps its sha256 only
-        from tools.carry import CARRY_MODEL_ID  # above the core: the model of the request of a batch the code answers is carry's
+        from tools.carry_records import CARRY_MODEL_ID  # above the core: the model of the request of a batch the code answers is carry's
         from tools.review_canaries import nonce_digest
 
         if model_id != CARRY_MODEL_ID:  # the code answers a carried batch: no task of a generator, no word; a batch that mixes carried cases with a model's binds the same receipt and has both

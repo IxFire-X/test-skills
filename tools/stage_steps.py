@@ -13,7 +13,8 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from tools import batch_assembly, carry, cases_import, check_run, complement, confined_output, context_marker_parts, output_guard, pilot_state, run_journal, run_store, scope_pause, step_limits, step_size
-from tools import stand as stand_rules
+from tools import model_inputs, stand as stand_rules
+from tools.carry_records import CARRY_MODEL_ID
 from tools.command_text import abort_command
 from tools.context_marker_merge import with_requirements
 from tools.fixes import CLOSE_RUN_FIX, fix_for, WINDOW_ABANDON, WINDOW_ABORT, refused_answer, reviewer_stage, spent_abandon, spent_abort
@@ -723,6 +724,16 @@ def _by_code(root: Path, state: Mapping[str, Any], attempt_id: str, step: Mappin
     return {"stage": stage, "model_call": False, "note": "ответа модели не нужно: требования собрал код", **{key: value for key, value in made.items() if key != "artifact"}}
 
 
+def request_batch(root: Path, attempt_id: str, stage: str) -> None:
+    """The request of a carried batch, written by the code: the inputs the journal fixes, the receipt of the carry the last of them.  A call cut after it
+    finds it again."""
+    state = pilot_state.derive_state(root)
+    attempt = next(row for row in state["attempts"] if row["attempt_id"] == attempt_id)
+    inputs = model_inputs.expected_model_inputs(project_of(root), root, state, attempt, stage)
+    pilot_state.publish_code_step_request(root, attempt_id, stage, model_id=CARRY_MODEL_ID, invocation_id=f"carry-{attempt_id[:12]}",
+                                          input_digests=[digest for digest, _source in inputs])
+
+
 def _carried_batch(root: Path, state: Mapping[str, Any], attempt_id: str, step: Mapping[str, Any], dry_run: bool) -> dict[str, Any]:
     """The answer of a carried batch: cut by the code from the source run proved anew, recorded under a request of the code after the checks of a submit — a call
     cut before the answer does the same again.  No file of a role, no control word, no slot.  A check that refuses this answer ends the run: no answer of a
@@ -735,7 +746,7 @@ def _carried_batch(root: Path, state: Mapping[str, Any], attempt_id: str, step: 
     fragment, run_id = carry.code_fragment(root, attempt_id, stage.partition(":")[2])  # before anything is written: a source that no longer holds writes nothing
     if "before" in step:  # the capabilities of the earlier batches, an input of its request
         step["before"]()
-    carry.request_batch(root, attempt_id, stage)
+    request_batch(root, attempt_id, stage)
     try:
         pilot_state.publish_model_stage_artifact(root, attempt_id, stage, fragment, before_write=lambda value: _assemble(root, stage, value, False, None))
     except Exception as error:  # noqa: BLE001 — told apart below: what refuses no answer goes on as it is

@@ -20,7 +20,7 @@ KNOWN = {
     "build_context.py": 5,
     "build_trace_document.py": 8,
     "call_trace.py": 5,
-    "carry.py": 39,
+    "carry.py": 32,
     "cases_import.py": 18,
     "code_skeleton.py": 4,
     "confined_output.py": 5,

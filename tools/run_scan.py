@@ -1360,7 +1360,7 @@ def _scan_cut(run_root: Path, request: Mapping[str, Any] | None = None) -> str |
 
 def _marker_reuse(run_root: Path, attempt_id: str) -> dict[str, Any]:
     """The scan suggests an earlier accepted run whose context marker has the very same inputs; the agent decides."""
-    from tools.carry import reason_for, say  # the table of the reasons: the scan says what ``next`` says
+    from tools.carry_records import reason_for, say  # the table of the reasons: the scan says what ``next`` says
     from tools.pilot_state import marker_reuse_suggestion
 
     try:

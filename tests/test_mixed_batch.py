@@ -13,7 +13,7 @@ import pytest
 
 from tests.test_carry import _carried
 from tests.test_verdict_per_case import _after, _cross, _kinds
-from tools import carry
+from tools import carry, carry_records
 from tools.batch_assembly import BatchAssemblyError
 from tools.schema_validation import schema_diagnostics
 
@@ -322,8 +322,8 @@ def _mixed_row() -> tuple[dict[str, Any], dict[str, Any]]:
 
 
 def _proved(monkeypatch: pytest.MonkeyPatch, row: dict[str, Any], fragment: dict[str, Any]) -> None:
-    monkeypatch.setattr(carry, "_listed", lambda *_args: {row["batch_id"]: row})
-    carry.check_carried(Path("."), "A", {}, {"digest": "d", "batches": [{"batch_id": "BATCH-1", "namespace": "B1"}]}, [fragment])
+    monkeypatch.setattr(carry_records, "_listed", lambda *_args: {row["batch_id"]: row})
+    carry_records.check_carried(Path("."), "A", {}, {"digest": "d", "batches": [{"batch_id": "BATCH-1", "namespace": "B1"}]}, [fragment])
 
 
 def test_the_recorded_answer_that_holds_the_carried_part_is_proved(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -443,7 +443,8 @@ def test_a_receipt_that_says_it_otherwise_is_refused(extra: dict[str, Any]) -> N
 
 
 def _recorded(monkeypatch: pytest.MonkeyPatch, *kinds: str) -> None:
-    monkeypatch.setattr(carry, "_recorded_carry", lambda *_args: {"batches": [{"batch_id": f"BATCH-{n}", **({} if kind == "whole" else {"kind": kind})} for n, kind in enumerate(kinds, 1)]})
+    for module in (carry_records, carry):  # the reader of the rows and those that ask the value itself
+        monkeypatch.setattr(module, "_recorded_carry", lambda *_args: {"batches": [{"batch_id": f"BATCH-{n}", **({} if kind == "whole" else {"kind": kind})} for n, kind in enumerate(kinds, 1)]})
 
 
 def test_the_code_answers_the_whole_batches_alone(monkeypatch: pytest.MonkeyPatch) -> None:

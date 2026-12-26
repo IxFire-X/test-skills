@@ -110,6 +110,8 @@ PATH_FIELDS = {
     # carry: what two runs froze of each project file — the path is the key of the comparison and a word in the reason, no file is opened by it
     # (the rows are of inventories and context receipts the journals bind; the live read of a receipt is ``model_records``)
     "carry.py": {"project_path"},
+    # carry_records: ``changed_by_the_template``, moved there from ``carry`` — the path is the key of the comparison with the template of Zephyr, no file is opened by it
+    "carry_records.py": {"project_path"},
     # complement: the rows of the same inventories — the path is compared with the name of the template of Zephyr, no file is opened by it
     "complement.py": {"project_path"},
     "run_pipeline.py": {"project_path"},

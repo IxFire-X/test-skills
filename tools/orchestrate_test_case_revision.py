@@ -1779,8 +1779,8 @@ def review_open_step(run_root: Path, attempt_id: str, *, output_dir: Path, model
 
 def _generator_label(run_root: Path, attempt_id: str, reviewer: str | None) -> str:
     """The label of a generator the reviewer's is compared with: the reviewer's own where a session that wrote cases of the set has it
-    (``carry.generator_labels``: every batch, a carried one by its source), else that of the first batch a model answered."""
-    from tools.carry import generator_labels
+    (``carry_records.generator_labels``: every batch, a carried one by its source), else that of the first batch a model answered."""
+    from tools.carry_records import generator_labels
 
     labels = generator_labels(Path(run_root), attempt_id)
     if not labels:
@@ -1962,7 +1962,7 @@ def review_inputs(run_root: Path, attempt_id: str, *, output_dir: Path | None = 
 def journal_assembly(run_root: Path, attempt_id: str) -> tuple[dict[str, Any], dict[str, Any], list[Any]]:
     """``(candidate, assembly receipt, fragments)`` — ``assemble_candidate`` over the published plan and header
     and the tc-generator answers of the journal in plan order: the bytes the last ``submit`` of the generator checked (only reads)."""
-    from tools import carry
+    from tools import carry_records
     from tools.batch_assembly import assemble_candidate
     from tools.pilot_state import _run_root, derive_state, generator_input as _generator_input, read_model_stage_artifact
 
@@ -1984,7 +1984,7 @@ def journal_assembly(run_root: Path, attempt_id: str) -> tuple[dict[str, Any], d
     if kept is not None and key in kept:
         return copy.deepcopy(kept[key])
     fragments = [read_model_stage_artifact(root, attempt_id, stage, answers[stage])["artifact"] for stage in stages]
-    carry.check_carried(root, attempt_id, state, plan, fragments)  # a carried batch is the one the code cut
+    carry_records.check_carried(root, attempt_id, state, plan, fragments)  # a carried batch is the one the code cut
     candidate, assembly = assemble_candidate(_plain(header), _plain(plan), [_plain(item) for item in fragments])
     if kept is not None:
         kept[key] = copy.deepcopy((candidate, assembly, fragments))

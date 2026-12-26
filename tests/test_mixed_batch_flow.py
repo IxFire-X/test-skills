@@ -12,7 +12,7 @@ from tests.helpers_canon import batch_fragment, refresh_digest, renumbered
 from tests.helpers_run import published_plan_of
 from tests.test_carry_flow import _by_code, _lines, _plan_from, _prepare, _repeat, _stages
 from tests.test_pack_profile import copy_profile
-from tools import carry, step_size
+from tools import carry, carry_records, step_size
 from tools.orchestrate_test_case_revision import journal_assembly
 from tools.pilot_state import derive_state, publication_in, read_attempt_receipt, read_context_selection, read_effective_canonical, read_model_request
 
@@ -92,7 +92,7 @@ def test_the_batch_the_code_answers_stays_whole_and_answered_by_the_code(mixed: 
     state = derive_state(root)
     event = next(row for row in state["events"] if row["event_type"] == "MODEL_REQUESTED" and row.get("stage_instance_id") == stage)
     request = read_model_request(root, attempt_id, stage, event["artifact_digest"])
-    assert request["model_id"] == carry.CARRY_MODEL_ID and "nonce_sha256" not in request
+    assert request["model_id"] == carry_records.CARRY_MODEL_ID and "nonce_sha256" not in request
 
 
 def test_the_answer_for_the_changed_requirement_alone_is_accepted_with_the_carried_cases_glued_to_it(mixed: dict, source: dict) -> None:
@@ -105,7 +105,7 @@ def test_the_answer_for_the_changed_requirement_alone_is_accepted_with_the_carri
 
 def test_the_generator_of_a_mixed_batch_is_among_the_labels_the_reviewer_is_compared_with(mixed: dict) -> None:
     theirs = read_attempt_receipt(mixed["run_root"], mixed["attempt_id"], "carried-cases", "ARTIFACT_PUBLISHED")["record"]["carried"]["batches"][0]["origin"]["labels"][0]
-    labels = carry.generator_labels(mixed["run_root"], mixed["attempt_id"])
+    labels = carry_records.generator_labels(mixed["run_root"], mixed["attempt_id"])
     assert "generator-subagent-2" in labels and theirs in labels, labels  # the session of the mixed batch, and the one that wrote what is carried
 
 

@@ -151,23 +151,23 @@ def _codeword_lost_note(root: Path, state: Mapping[str, Any], attempt_id: str, s
 
 
 if TYPE_CHECKING:
-    from tools.carry import Refusal
+    from tools.carry_records import Refusal
 
 
 def reason_for(code: str, **details: Any) -> Refusal:
-    from tools.carry import reason_for as made  # the table of the reasons is in carry, a layer above the journal: taken at the call
+    from tools.carry_records import reason_for as made  # the table of the reasons is in carry_records, this function has its name
 
     return made(code, **details)
 
 
 def say(refused: Refusal) -> str:
-    from tools.carry import say as said  # the same: the one text of a reason is carry's
+    from tools.carry_records import say as said  # the same: the one text of a reason is there
 
     return said(refused)
 
 
 def _samples_input() -> str:
-    from tools.carry import SAMPLES_INPUT  # the same: carry names the style samples among the inputs the cases are compared by
+    from tools.carry_records import SAMPLES_INPUT  # the same: it names the style samples among the inputs the cases are compared by
 
     return SAMPLES_INPUT
 
@@ -934,7 +934,7 @@ def _marker_differences(project: Path, root: Path, state: Mapping[str, Any], att
                         mine: Sequence[str], theirs: Sequence[str]) -> list[dict[str, Any]]:
     """The inputs of a marker (this run's ``mine``, the source's ``theirs``: requirements, inventory, the context receipts…) that differ, the projects compared by composition
     (``_tokens``) — the one place the scan's hint and ``prepare --reuse-from`` decide it.  Rows as ``_input_differences``; the receipts of the source are read as recorded.
-    A template of Zephyr set after the source is no other project (``carry.changed_by_the_template``): no marking rests on it."""
+    A template of Zephyr set after the source is no other project (``carry_records.changed_by_the_template``): no marking rests on it."""
     here = _tokens(project, root, state, attempt)
     there = _strict(source["run_id"], "context-selections", lambda: _tokens(project, source["root"], source["state"], source["attempt"], live=False))
     names = ["requirements", "inventory", *(f"квитанция контекста {index}" for index in range(1, max(len(mine), len(theirs))))]
@@ -954,7 +954,7 @@ def _read_of(root: Path, attempt: Mapping[str, Any], digests: Sequence[str], asi
 
 def _of_the_template(project: Path, root: Path, attempt: Mapping[str, Any], source: Mapping[str, Any]) -> set[str]:
     """The files by which the inventory of this run differs from the source's, where they are the template of Zephyr and its key alone; none where they are not."""
-    from tools.carry import changed_by_the_template  # the carry stands above the inputs
+    from tools.carry_records import changed_by_the_template  # the carry stands above the inputs
 
     here, there = (_comparable(project, _frozen_inventory(project, base, str(frozen_baseline(base, owner)["inventory_digest"]))) for base, owner in ((root, attempt), (source["root"], source["attempt"])))
     mine, theirs = ({row["project_path"]: row["content_digest"] for row in item["files"]} for item in (here, there))
@@ -1481,7 +1481,7 @@ def publish_plan(run_root: Path, attempt_id: str, answer: Any, dry_run: bool = F
         size = large_document(project, texts, named, automation, sum(len(labels) for labels in found_labels.values()), openspec, language, lines)
     shown = {"plan": plan_view(item_plan), "header": {"digest": header_digest},
              "notes": [*plan.notes, *([f"ВНИМАНИЕ: {bloat}"] if bloat else []), *([f"ВНИМАНИЕ: {say(size[1], size[2])}"] if size else [])]}  # a warning, never a stop: the plan goes on
-    from tools.carry import plan_words  # up the layers, as the carry of a plan is
+    from tools.carry_records import plan_words  # up the layers, as the carry of a plan is
 
     shown["for_human"] = plan_words(plan, shown["notes"])
     if dry_run:
@@ -1601,7 +1601,7 @@ def _expected_model_inputs(
                     f"MODEL_INPUTS_MISMATCH: скелет пачки {instance} не опубликован; fix: повтори submit --stage plan — он опубликует скелеты пачек"
                 ) from error
             expected.append((str(skeleton["digest"]), f"скелет пачки {instance} (submit --stage plan)"))
-        from tools.carry import request_inputs  # above the core: the receipt of a carry is its business
+        from tools.carry_records import request_inputs  # above the core: the receipt of a carry is its business
         return expected + request_inputs(root, attempt_id, state, str(plan["digest"]), instance)
     try:
         if stage == "tc-reviewer":

@@ -410,7 +410,7 @@ def _choice_left_behind(project: Path, root: Path, source: str | None = None) ->
     """The newest earlier run on the documents of *root* whose record holds a choice — what a run that carries nothing says; ``None`` where there is none, and where a
     newer record of those documents holds neither a case nor a source: «верни все кейсы» turned the choice off.  A file of answers is no other document.  *source*: the run the
     cases of *root* came from — what is older than it was said there."""
-    from tools.carry import earlier_runs  # the one search of the earlier runs: above this module
+    from tools.carry_records import earlier_runs  # the one search of the earlier runs: a test replaces it there
     from tools.run_scan import relative_to_project  # a path as the person typed it: above this module
 
     def documents(run: Path) -> list[str]:

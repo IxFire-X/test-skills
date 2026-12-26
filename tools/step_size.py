@@ -596,7 +596,8 @@ def _ready_cases(project: Path, root: Path, state: Any, attempt_id: str, stage: 
     """The file of what a mixed batch has ready (``carry.ready_file``), written beside the request, where *digest* is the receipt of the carry that request binds;
     None for any other input and for a batch the code answers alone.  The report (*write* false) counts it only when it is on the disk: the source run it is cut
     from may be gone by then."""
-    from tools.carry import CARRIED_KIND, ready_file  # the receipt of a carry is its business (a view, as the plan view is the plan's)
+    from tools.carry_records import CARRIED_KIND  # the kind of the receipt
+    from tools.carry import ready_file  # the receipt of a carry is its business (a view, as the plan view is the plan's)
     from tools.run_receipts import publication_in  # the owner of the name, not the facade (test_pilot_state_refs)
 
     receipt = publication_in(state, attempt_id, CARRIED_KIND)

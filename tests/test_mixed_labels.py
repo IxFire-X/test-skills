@@ -1,6 +1,6 @@
 """v0.10, C16, step 2: a batch that mixes cases carried from an earlier run with cases a model writes is a generator session like any other — its request binds the
 receipt ``carried-cases`` last (as the request of a batch the code answers does), and the independence of the review must not take it for the code's.  The one thing
-that tells a request of the code is its model, ``controller:carry`` (``carry.CARRY_MODEL_ID``)."""
+that tells a request of the code is its model, ``controller:carry`` (``carry_records.CARRY_MODEL_ID``)."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from tools import carry, pilot_state
+from tools import carry_records, pilot_state
 
 RECEIPT = "sha256:" + "a" * 64
 RUN, ATTEMPT = Path("run"), "attempt-1"
@@ -32,19 +32,19 @@ def _journal(monkeypatch: pytest.MonkeyPatch, requests: dict[str, dict[str, Any]
 
 def test_the_session_of_a_mixed_batch_is_a_generator_of_the_set(monkeypatch: pytest.MonkeyPatch) -> None:
     _journal(monkeypatch, {"tc-generator:BATCH-1": _request("model-generator", "gen-1", RECEIPT)})
-    assert carry.generator_labels(RUN, ATTEMPT) == ["gen-1", "old-session"]
+    assert carry_records.generator_labels(RUN, ATTEMPT) == ["gen-1", "old-session"]
 
 
 def test_the_request_of_the_code_names_no_session(monkeypatch: pytest.MonkeyPatch) -> None:
-    _journal(monkeypatch, {"tc-generator:BATCH-1": _request(carry.CARRY_MODEL_ID, "carry-abc", RECEIPT)})
-    assert carry.generator_labels(RUN, ATTEMPT) == ["old-session"]
+    _journal(monkeypatch, {"tc-generator:BATCH-1": _request(carry_records.CARRY_MODEL_ID, "carry-abc", RECEIPT)})
+    assert carry_records.generator_labels(RUN, ATTEMPT) == ["old-session"]
 
 
 def test_a_run_with_a_batch_of_each_kind_names_both_sessions_and_the_source_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    _journal(monkeypatch, {"tc-generator:BATCH-1": _request(carry.CARRY_MODEL_ID, "carry-abc", RECEIPT),
+    _journal(monkeypatch, {"tc-generator:BATCH-1": _request(carry_records.CARRY_MODEL_ID, "carry-abc", RECEIPT),
                            "tc-generator:BATCH-2": _request("model-generator", "gen-2", RECEIPT),
                            "tc-generator:BATCH-3": _request("model-generator", "gen-3", "sha256:" + "b" * 64)})
-    assert carry.generator_labels(RUN, ATTEMPT) == ["gen-2", "gen-3", "old-session"]
+    assert carry_records.generator_labels(RUN, ATTEMPT) == ["gen-2", "gen-3", "old-session"]
 
 
 def test_the_control_words_of_a_mixed_batch_and_of_its_source_both_count(monkeypatch: pytest.MonkeyPatch) -> None:

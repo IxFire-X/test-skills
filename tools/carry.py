@@ -24,7 +24,8 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from tools.canonical_document import canonical_bytes
+from tools.carry_records import (CARRIED_KIND, REASONS, SAMPLES_INPUT, Refusal, batch_row, by_the_template_alone as _by_the_template_alone, carried_rows as _listed, content_digest,
+                                 earlier_runs, pasted_digest, reason_for, recorded_carry as _recorded_carry, say, volume_note)
 from tools.confined_output import read_confined_bytes
 from tools.digests import json_digest
 from tools.doc_sections import headings, is_answers_file
@@ -38,101 +39,17 @@ BLOCKS_ERROR = "requirement_blocks_error"  # the key an answer about the plan ca
 _BLOCK_ENDS = 3  # a heading of levels 1–3 ends a block; a deeper one is a line of it
 _PACK_ROOT = Path(__file__).resolve().parents[1]
 _BLOCKS_SCHEMA = _PACK_ROOT / "schemas" / "requirement-blocks.schema.json"
-CARRIED_KIND = "carried-cases"  # the receipt of a run whose plan carries: ``{carried: {source, plan_digest, batches, affected, share}}``
 _CARRIED_SCHEMA = _PACK_ROOT / "schemas" / "carried-cases.schema.json"
-CARRY_MODEL_ID = "controller:carry"  # the label of the request of a carried batch: the report counts it as a step of the code; whether a batch is carried, the receipt says
-_CONTENT = ("source_to_canonical_mappings", "requirements", "operation_capabilities", "test_cases", "analyst_questions", "diagnostics")
 _NAMED = 8  # so many of the differing inputs a reason names
 _PATHS = 10  # so many paths — and rows of differences — an answer carries, the count of the rest beside them: a project of six hundred changed files is no answer of forty thousand characters
 _UNREADABLE = (IndexError, KeyError, OSError, StopIteration, TypeError, ValueError)  # a journal, a receipt, a lock, a refusal that does not read: that run says nothing and the search goes on
-_NAMED_IDS = 5  # so many ids a reason prints; the rest is «и ещё N»
-SAMPLES_INPUT = "образцы стиля"  # the name of the style samples among the inputs the cases of two runs are compared by (``model_inputs.input_differences``)
-
-# ---- the reasons why nothing — or only part — is taken from an earlier run: a code, one text, the details apart ---------------------------------
-# What a run takes from an earlier one is decided once (``repeat_verdict``).  A reason is a ``Refusal`` — its code and its details (fingerprints, names of inputs,
-# files) —, the text a human reads comes from this table only: ``scan``, ``next``, ``prepare --reuse-from`` and the report say one reason in the same words.
-REASONS = {
-    "NO_CARRY_CSV": "в прогон с --cases кейсы из прошлых прогонов не переносятся: каждый кейс CSV судит модель заново",
-    "NO_SOURCE": "нет прошлого прогона с разметкой",
-    "OTHER_MODULE": "другой модуль ({module})",
-    "REVIEW_NOT_ACCEPTED": "ревью кейсов не принято ({verdict}){more}",
-    "CHECK_NO_CASES": "это прогон проверки документа: кейсов в нём нет",
-    "LEFT_NO_BATCH": "готовых пачек в нём нет",
-    "LEFT_CARRIED": "его план переносил кейсы — повторить его нельзя",  # of a run left before its review
-    "DRIFT": "дрейф: после исполнения источника baseline разошёлся",
-    "PACK_UPDATED": "пакет обновлён с прошлого прогона — разметка, кейсы и автотесты пишутся заново. Если прошлый набор уже в Zephyr, загрузите новый, а прошлый перенесите в архив: иначе останутся две версии одних проверок",
-    "INPUTS_DIFFER": "входы иные: {names}",
-    "SAMPLES_DIFFER": "входы иные: образцы стиля (.skillsrc style.samples)",
-    "CODE_DIFFERS": "код не тот, что у источника: {names}",
-    "SECTION_DOC_EDITED": "документ взят по разделу (--docs файл#Раздел): кейсы переносятся, только когда вне названных разделов файл не менялся, а это не подтверждается: {path}",
-    "DOC_EDITED_LATER": "входы иные: {names} — целиком прошлый прогон не берётся; какие кейсы перенесутся, скажет `next` после разметки",
-    "SOURCE_CSV": "кейсы прогона с --cases не переносятся",
-    "NO_BLOCKS": "у него нет квитанции requirement-blocks",
-    "DOCS_SET": "другой набор документов задачи",
-    "DOCS_OUTSIDE": "изменены строки вне требований: {path}. Ответ на вопрос аналитика ставьте в строку требования или сразу под ней: новый раздел заставляет писать все кейсы заново",
-    "DOCS_ORDER": "общие требования стоят в другом порядке: {path}",
-    "ANSWERS_CHANGED": "изменён файл ответов: все кейсы пишутся заново{count}; CSV того прогона остаётся на месте",
-    "DOC_GONE": "документ этого прогона изменён или пропал",
-    "CANON_BROKEN": "канон прогона-источника не разбирается: {error}",
-    "MOSTLY_PARAPHRASED": "дословно в документе стоят требований: {verbatim}; остальные разметка записала своими словами — затронуто больше половины: кейсы пишутся заново",
-    "NO_GROUP_CONFIRMED": "ни у одного кейса прошлого прогона не подтверждены те же требования и строки документов",
-    "OVER_HALF_CHANGED": "изменено или удалено требований: {changed} из {total}; кейсов прошлого прогона {cases}, могло бы перенестись {kept} — меньше половины, и требований затронуто больше половины: все кейсы будут написаны заново. Если прошлый набор уже в Zephyr, загрузите новый, а прошлый перенесите в архив: иначе останутся две версии одних проверок",
-    "CASE_REQ_CHANGED": "изменено или удалено требование кейса",
-    "CASE_REQ_REMOVED": "требование кейса удалено: писать нечего",
-    "CASE_STALE_LINE": "проверка или данные кейса опираются на строку изменённого требования",
-    "CASE_STALE_CHECK": "проверка или данные кейса ждут значения, которого изменённая строка требования больше не называет",
-    "CASE_NAMED_ID": "в тексте назван номер требования, которое изменено или получило другой номер",
-    "CASE_LINES_UNKNOWN": "кейс перенесён в прошлый прогон из более раннего, и строки, на которые он опирается, там не записаны",
-    "CASE_VARIANT": "вариант группы параметров идёт только вместе с остальными",
-    "CASE_NO_COVER": "у требования нет кейса, который можно перенести",
-    "SOURCE_REVIEW_OPEN": "ревью источника не закрыто принятым набором",
-    "REVIEW_READ_FILE": "{what}",  # the sentence of ``reuse_evidence.said``, which names the file
-    "REVIEW_NAMED_CODEWORD": "ревьюер источника заявил свежий контекст, но назвал слово генератора — такой набор не берётся",
-    "NEW_RUN_DIFFERS": "{what}",  # what of the new run differs from the source's, for the stage of the review
-    "AT_BASELINE": "исполнение или проект иные: baseline прогона не тот",
-    "AT_NOT_WRITTEN": "автотесты в прогоне не писались",
-    "AT_REV2": "автотесты принимались на ревизии 2 — берутся только принятые на ревизии 1",
-    "AT_REVIEW_NOT_ACCEPTED": "ревью автотестов r1 не принято ({verdict})",
-    "SOURCE_INVALID": "{text}",  # REUSE_SOURCE_INVALID: the file of the source that does not read as the journal binds it, with its own words
-    "PATH_UNPRINTABLE": "путь файла ответа источника нельзя записать в команде",
-    "SEARCH_FAILED": "поиск не удался: {error}",
-    "CASES_OF_OTHER_RUN": "кейсы — из прогона {run}: какие перенесутся, скажет `next` после разметки",
-}
-_LEANING = "; кейсы опираются на строки изменённых требований ({ids})"
 _OF_THE_RUN = frozenset({"NO_CARRY_CSV", "NO_SOURCE", "DOCS_SET", "DOCS_OUTSIDE", "DOCS_ORDER", "DOC_GONE", "CANON_BROKEN", "MOSTLY_PARAPHRASED",
                          "NO_GROUP_CONFIRMED", "OVER_HALF_CHANGED", "SEARCH_FAILED", "CASES_OF_OTHER_RUN"})  # said as they are: no earlier run is named, the reason is about this run or about the groups
-
-
-class Refusal(NamedTuple):
-    """Why something is not taken: the *code* of ``REASONS`` and the *details* the text takes its words from, or keeps apart (fingerprints, files).  Not a ``str``: the
-    code stays whatever it is joined to."""
-    code: str
-    details: dict[str, Any]
-
-
-class _Blank(dict):
-    def __missing__(self, key: str) -> str:
-        return ""
-
-
-def reason_for(code: str, **details: Any) -> Refusal:
-    return Refusal(code, details)
-
-
-def say(refused: Refusal) -> str:
-    """The one text of a reason, from ``REASONS``."""
-    text = REASONS[refused.code].format_map(_Blank(refused.details))
-    return text + (_LEANING.format(ids=_few(refused.details["leaning"])) if refused.details.get("leaning") else "")
 
 
 def reason_line(run_id: str, refused: Refusal) -> str:
     """What ``scan`` and ``next`` print: the reason, with the earlier run it is about where it is about one."""
     return say(refused) if refused.code in _OF_THE_RUN else f"прогон {run_id}: {say(refused)}"  # (``_line``: the same rule where only the text is at hand)
-
-
-def _few(ids: Sequence[str]) -> str:
-    """At most ``_NAMED_IDS`` of *ids*, then the count of the rest."""
-    return ", ".join(ids[:_NAMED_IDS]) + (f" и ещё {len(ids) - _NAMED_IDS}" if len(ids) > _NAMED_IDS else "")
 
 
 def _numbered(item: str) -> tuple[str, str] | None:
@@ -1013,36 +930,6 @@ def _zephyr_template(project: Path, root: Path, attempt: Mapping[str, Any]) -> t
         return None, {}
 
 
-def _by_the_template_alone(settings: Mapping[str, Any], earlier: Any) -> bool:
-    """Whether the ``.skillsrc`` that the digest *earlier* belongs to is *settings* without the key ``projection.zephyr.template``: the digest is all the baseline of a run holds of the
-    file, so the bytes are written as the package writes the file (``init_skillsrc``: indent 2, a closing line break) and the digest of them must be that one — a file written
-    otherwise, or one that differs by anything more, is not proved to differ by the template alone (and stays a difference of the code)."""
-    rest = deepcopy(dict(settings))
-    del rest["projection"]["zephyr"]["template"]
-    for key in ("zephyr", "projection"):  # the objects that held that key alone go with it
-        holder = rest["projection"] if key == "zephyr" else rest
-        if not holder[key]:
-            del holder[key]
-    return "sha256:" + hashlib.sha256((json.dumps(rest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")).hexdigest() == earlier
-
-
-def changed_by_the_template(project: Path, source: Mapping[str, Any], changed: Collection[str]) -> bool:
-    """Whether the files *changed* since *source* was scanned are the template of the fields of Zephyr, where it was put there after it, and the one key of ``.skillsrc`` that names it,
-    nothing else: the cases rest on neither (as ``code_differences`` sets them aside)."""
-    from tools.run_journal import frozen_baseline, frozen_inventory  # the journal of the run: loaded where the settings it froze are asked
-    from tools.zephyr_template_export import read_template  # as ``_zephyr_template``
-
-    try:
-        settings = json.loads((Path(project) / ".skillsrc").read_bytes())
-        path = read_template(project, settings["projection"]["zephyr"]["template"]).path
-        held = {row["project_path"]: row["content_digest"] for row in
-                frozen_inventory(Path(project), source["root"], str(frozen_baseline(source["root"], source["attempt"])["inventory_digest"]))["files"]}
-        named = {".skillsrc"} if path in held else {path, ".skillsrc"}  # the file may have lain in the project before that run, as `ready` advises: then the key alone is new, and an edit of the file is one
-        return path.casefold().endswith(".csv") and set(changed) == named and _by_the_template_alone(settings, held.get(".skillsrc"))
-    except (AttributeError, KeyError, OSError, TypeError, ValueError):
-        return False
-
-
 def code_differences(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], source: Mapping[str, Any],
                      files: Callable[[], dict[str, list[Any]]] | None = None) -> list[str]:
     """What keeps the cases of *source* — an earlier run as a reuse reads it: ``run_id``, ``root``, ``state``, ``attempt`` — out of this run besides
@@ -1104,14 +991,6 @@ def cases_never_carried(root: Path) -> Refusal | None:
     """A run that takes no cases from an earlier run, whatever changed: one with the cases of a file (``--cases``).  A run with autotests carries its cases as
     a run of cases alone does — the autotests are written anew: the profile says nothing here."""
     return reason_for("NO_CARRY_CSV") if _csv_given(root) else None
-
-
-def earlier_runs(project: Path, root: Path, only: str | None = None) -> list[Path]:
-    """The earlier runs of the project with a journal, the newest first — the one search of them: ``scan``, ``next`` and the carry read this list.  *only*: that one run."""
-    from tools.run_store import run_roots  # the store takes no module above it
-
-    found = [path for path in run_roots(project) if path.name != root.name and (path / "events.jsonl").is_file() and only in (None, path.name)]
-    return sorted(found, key=lambda item: (item / "events.jsonl").stat().st_mtime, reverse=True)
 
 
 def _said(run_id: str, refused: Refusal, *, decided: bool = False) -> dict[str, Any]:
@@ -1480,17 +1359,6 @@ def _line(run_id: str | None, code: str, text: str) -> str:
     return text if run_id is None or code in _OF_THE_RUN else f"прогон {run_id}: {text}"
 
 
-def _recorded_carry(root: Path, attempt_id: str, state: Mapping[str, Any], plan_digest: str) -> Mapping[str, Any] | None:
-    """The value of the receipt ``carried-cases`` of a run where it is for the plan *plan_digest*: None without one, or with one for another plan — the
-    agent put the ordinary plan, and the receipt holds nothing."""
-    from tools.run_receipts import publication_in, read_attempt_receipt  # the owner of the receipts: the facade is not reached for more often (test_pilot_state_refs)
-
-    if publication_in(state, attempt_id, CARRIED_KIND) is None:
-        return None
-    value = read_attempt_receipt(root, attempt_id, CARRIED_KIND, "ARTIFACT_PUBLISHED")["record"]["carried"]
-    return value if value["plan_digest"] == plan_digest else None
-
-
 def _written_by(source: Mapping[str, Any], batch_id: str, earlier: Mapping[str, Any] | None) -> dict[str, Any]:
     """Who wrote the cases of a batch of the source: the run and the model that wrote the batch — those of the run it was first written in, where the
     source carried it itself (*earlier*, its row of the receipt) —, the labels of every generator session that wrote them, a rework included, and the sha256
@@ -1559,25 +1427,6 @@ def _need_rows(wanted: Mapping[str, Mapping[str, Sequence[str]]]) -> list[dict[s
             rows.append({"requirement": item, "kinds": list(lost["kinds"])})
         rows.extend({"creq": name} for name in lost["creq"])
     return rows
-
-
-def content_digest(fragment: Mapping[str, Any]) -> str:
-    """What a carried batch says — all of an answer but its bindings to the run."""
-    return json_digest({name: fragment.get(name) for name in _CONTENT})
-
-
-def pasted_digest(fragment: Mapping[str, Any], requirements: Collection[str], cases: Collection[str], operations: Collection[str]) -> str:
-    """What a mixed batch says of the part the code carried — the one thing of a recorded answer the receipt vouches for: the mappings of the carried requirements
-    and the canonical requirements they name, the cases and the operations of the receipt, each by its id and all but ``display_order`` (what a glue renumbers)."""
-    def bare(rows: Iterable[Mapping[str, Any]], key: str) -> list[dict[str, Any]]:
-        return sorted(({name: item for name, item in row.items() if name != "display_order"} for row in rows if isinstance(row, dict)), key=lambda row: str(row.get(key)))
-
-    mapped = [row for row in fragment.get("source_to_canonical_mappings") or () if isinstance(row, dict) and row.get("source_requirement_id") in requirements]
-    named = {name for row in mapped for name in row.get("canonical_requirement_ids", ())}
-    return json_digest({"mappings": bare(mapped, "source_requirement_id"),
-                        "requirements": bare((row for row in fragment.get("requirements") or () if isinstance(row, dict) and row.get("requirement_id") in named), "requirement_id"),
-                        "operations": bare((row for row in fragment.get("operation_capabilities") or () if isinstance(row, dict) and row.get("capability_id") in operations), "capability_id"),
-                        "cases": bare((row for row in fragment.get("test_cases") or () if isinstance(row, dict) and row.get("case_id") in cases), "case_id")})
 
 
 def _cut(found: Mapping[str, Any], plan: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], row: Mapping[str, Any], batch: Mapping[str, Any],
@@ -1917,45 +1766,11 @@ def ready_view(cut: Mapping[str, Any], dropped: Sequence[Mapping[str, Any]], nee
 
 # ---- a carried batch, answered by the code -------------------------------------------------------------------------------------------------
 
-def _listed(root: Path, attempt_id: str, state: Mapping[str, Any], plan_digest: str) -> dict[str, Mapping[str, Any]]:
-    """``{batch_id: its row of the receipt carried-cases}`` — every batch of the plan *plan_digest* that holds carried cases, whole or mixed."""
-    return {row["batch_id"]: row for row in (_recorded_carry(root, attempt_id, state, plan_digest) or {}).get("batches", ())}
-
 
 def carried_listed(root: Path, attempt_id: str, state: Mapping[str, Any], plan_digest: str) -> dict[str, Mapping[str, Any]]:
     """``{batch_id: its row of the receipt carried-cases}`` — the batches of the plan *plan_digest* the code answers alone (whole ones: a mixed batch is asked of
     a model); the journal says it, no label of a request.  A run that carries nothing reads nothing for it."""
     return {batch_id: row for batch_id, row in _listed(root, attempt_id, state, plan_digest).items() if row.get("kind", "whole") == "whole"}
-
-
-def request_inputs(root: Path, attempt_id: str, state: Mapping[str, Any], plan_digest: str, batch_id: str) -> list[tuple[str, str]]:
-    """The further input of the request of a carried batch — the digest of the receipt ``carried-cases`` — with where it comes from; none of another batch."""
-    from tools import pilot_state
-
-    if batch_id not in _listed(root, attempt_id, state, plan_digest):
-        return []
-    mixed = _listed(root, attempt_id, state, plan_digest)[batch_id].get("kind", "whole") == "mixed"
-    return [(str(pilot_state.publication_in(state, attempt_id, CARRIED_KIND)["artifact_digest"]),
-             f"квитанция {CARRIED_KIND}: " + (f"часть пачки {batch_id} перенесена, остальное пишет модель" if mixed else f"пачку {batch_id} отвечает код"))]
-
-
-def check_carried(root: Path, attempt_id: str, state: Mapping[str, Any], plan: Mapping[str, Any], fragments: Sequence[Mapping[str, Any]]) -> None:
-    """The recorded answers *fragments*, in the order of *plan*: the one of a carried batch says what the receipt says of it, or the set is not assembled."""
-    from tools import model_inputs
-    from tools.fixes import CLOSE_RUN_FIX
-
-    listed = _listed(root, attempt_id, state, plan["digest"])
-    for batch, fragment in zip(plan["batches"], fragments, strict=True):
-        if not (entry := listed.get(batch["batch_id"])):
-            continue
-        if entry.get("kind", "whole") == "mixed":  # the answer is the model's: what the code carried stands in it as the receipt says, to the byte
-            said = pasted_digest(fragment, {row["source_requirement_id"] for row in entry["requirements"]}, {row["case_id"] for row in entry["cases"]},
-                                 {row["capability_id"] for row in entry["operations"]})
-        else:
-            said = content_digest(fragment)
-        if said != entry["content"]:
-            raise model_inputs.ModelReuseMismatch(f"MODEL_REUSE_MISMATCH: пачка {batch['namespace']} перенесена, а записанный ответ не тот, что в квитанции "
-                                                  f"{CARRIED_KIND}; fix: {CLOSE_RUN_FIX}")
 
 
 def _receipt_of(root: Path, attempt_id: str, state: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -2087,44 +1902,6 @@ def ready_file(root: Path, attempt_id: str, state: Mapping[str, Any], batch_id: 
              if set(item["requirement_ids"]) & own and not set(item["requirement_ids"]) <= own]  # one that names a requirement left out as well as one carried
     return ready_view(cut, [{**case, "code": codes[case["case_id"]]} for case in row["fragment"]["test_cases"] if case["case_id"] in codes], entry["needs"], entry["next_numbers"], asked,
                       elsewhere=elsewhere, changed=changed, groups=pasted_groups(pasted_cases(_proved, row["batch"]["namespace"])))
-
-
-def request_batch(root: Path, attempt_id: str, stage: str) -> None:
-    """The request of a carried batch, written by the code: the inputs the journal fixes, the receipt of the carry the last of them.  A call cut after it
-    finds it again."""
-    from tools import model_inputs, pilot_state
-    from tools.run_store import project_of
-
-    state = pilot_state.derive_state(root)
-    attempt = next(row for row in state["attempts"] if row["attempt_id"] == attempt_id)
-    inputs = model_inputs.expected_model_inputs(project_of(root), root, state, attempt, stage)
-    pilot_state.publish_code_step_request(root, attempt_id, stage, model_id=CARRY_MODEL_ID, invocation_id=f"carry-{attempt_id[:12]}",
-                                          input_digests=[digest for digest, _source in inputs])
-
-
-def carried_origins(root: Path, attempt_id: str, state: Mapping[str, Any], asked: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
-    """``origin`` of every carried batch of a run in which the code answered one — one of *asked*, requests of its generator, binds the receipt
-    carried-cases (it was proved against the source before the code made that request); [] else, and the receipt is not read."""
-    from tools import pilot_state
-
-    receipt = pilot_state.publication_in(state, attempt_id, CARRIED_KIND)
-    if receipt is None or all(request["input_digests"][-1] != receipt["artifact_digest"] for request in asked):
-        return []
-    carried = pilot_state.read_attempt_receipt(root, attempt_id, CARRIED_KIND, "ARTIFACT_PUBLISHED")["record"]["carried"]
-    return [row["origin"] for row in carried["batches"]]
-
-
-def generator_labels(root: Path, attempt_id: str) -> list[str]:
-    """The labels of every session that wrote cases of the set, that of the first batch a model answered first: of the request of each batch of the run —
-    one of the code (``CARRY_MODEL_ID``) names no session, one that mixes carried cases with a model's (it binds the receipt carried-cases too) does — and,
-    where a request binds the receipt, of the generators of the source that the receipt keeps (``carried_origins``).  Empty where no batch has a request."""
-    from tools import pilot_state
-
-    state = pilot_state.derive_state(root)
-    asked = [pilot_state.read_model_request(root, attempt_id, str(event["stage_instance_id"]), str(event["artifact_digest"])) for event in state["events"]
-             if event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_REQUESTED" and str(event.get("stage_instance_id")).startswith("tc-generator:BATCH-")]
-    own = [str(request["invocation_id"]) for request in asked if request.get("model_id") != CARRY_MODEL_ID]
-    return own + [label for origin in carried_origins(root, attempt_id, state, asked) for label in origin["labels"]]
 
 
 REQUIREMENTS_SHOWN = 10  # the requirements the report names to the human; the rest is counted
@@ -2666,33 +2443,6 @@ def own_tests_left(root: Path, attempt_id: str) -> dict[str, Any]:
 
 # ---- the plan of a repeat ----------------------------------------------------------------------------------------------------------------
 
-def batch_row(ordinal: int, namespace: str, owned: Sequence[str], header_digest: str, context_digest: str) -> dict[str, Any]:
-    """One batch of a plan; its id is made of its place, its requirements and its bindings (of every plan: ``batch_assembly`` takes it from here)."""
-    seed = {"ordinal": ordinal, "owned_source_requirement_ids": list(owned), "header_digest": header_digest, "context_receipt_digest": context_digest}
-    return {"batch_id": "BATCH-" + hashlib.sha256(canonical_bytes(seed)).hexdigest()[:16], **seed, "namespace": namespace, "completeness": "COMPLETE"}
-
-
-def volume_note(plan: Mapping[str, Any]) -> str:
-    """The volume of the run, so that the person sees at once how long it will take (the last note of every plan)."""
-    counted = len(plan["source_requirements"])  # the excluded requirements get no cases
-    return f"пачек {len(plan['batches'])}, требований {counted}" + (f" (вне охвата {len(plan['out_of_scope'])})" if plan.get("out_of_scope") else "")
-
-
-_FOR_THE_PERSON = ("ВНИМАНИЕ: ", "Кейсов переносится: ", "Дополняется набор ")  # the notes of a plan written in the words of a person; the rest is measured in bytes, for the log
-_MISSED = re.compile(r"контекст: генератору не хватило места для (\d+) из (\d+) файлов")
-
-
-def plan_words(plan: Mapping[str, Any], notes: Sequence[str]) -> list[str]:
-    """What the person is told of a plan: how much is written and in how many goes, what of the code is not read whole, and the notes that ask or warn.  No number of the cases to
-    come: of 36 recorded runs 15 fell outside the estimate that stood here, up to 19 cases for a requirement."""
-    counted, left, goes = len(plan["source_requirements"]), len(plan.get("out_of_scope") or ()), len(plan["batches"])
-    said = f"Требований в работе: {counted}" + (f", без кейсов останется {left}: по ним нужен ответ, или вы их исключили" if left else "") + "."
-    if goes > 1:
-        said += f" Набор большой, кейсы напишу в {goes} {'захода' if goes < 5 else 'заходов'}."
-    missed = next((found for note in notes if (found := _MISSED.match(note))), None)
-    return [said, *([f"Код поместился не весь: {missed.group(1)} из {missed.group(2)} нужных файлов. По ним кейсы опираются на заметки первого чтения."] if missed else []),
-            *(note for note in notes if note.startswith(_FOR_THE_PERSON))]
-
 
 def carry_left(choice: Mapping[str, Any]) -> list[dict[str, Any]]:
     """The cases of the source that do not go, by the reason, in the order the reasons first meet: ``{code, reason, case_ids, count}`` — the numbers of the cases are
@@ -2738,30 +2488,6 @@ def review_facts(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[
                 **({"removed_among": [dict(row) for row in recorded["removed_among"]]} if recorded.get("removed_among") else {})}
     except (KeyError, OSError, TypeError, ValueError):
         return {"unbuilt": True}
-
-
-def in_requirement_order(plan: Mapping[str, Any], ordered: Sequence[Mapping[str, Any]], document: dict[str, Any]) -> None:
-    """The canonical document of a plan ``order: requirements`` — one that writes batches beside the carried ones: the mappings, the canonical
-    requirements and the cases of the fragments *ordered* are interleaved by the place of their source requirements.  A batch keeps the order of its
-    answer; a row of it stands by the furthest first requirement met in its batch so far.  Any other plan keeps the order of its batches."""
-    if "order" not in plan:
-        return
-    place = {row["source_requirement_id"]: row["display_order"] for row in document["source_requirements"]}
-    first: dict[str, int] = {}  # canonical requirement → the place of the first source requirement that maps to it
-    for row in document["source_to_canonical_mappings"]:
-        for item in row["canonical_requirement_ids"]:
-            first[item] = min(first.get(item, len(place)), place.get(row["source_requirement_id"], 0))  # an unknown id is the audit's to refuse
-    for name, key, stands in (("source_to_canonical_mappings", "source_requirement_id", lambda row: place.get(row["source_requirement_id"], 0)),
-                              ("requirements", "requirement_id", lambda row: first.get(row["requirement_id"], 0)),
-                              ("test_cases", "case_id", lambda row: min((first.get(item, 0) for item in row["requirement_ids"]), default=0))):
-        rows = {row[key]: row for row in document[name]}
-        reached: list[tuple[int, int, int, str]] = []
-        for number, fragment in enumerate(ordered):
-            far = 0
-            for index, row in enumerate(fragment[name]):
-                far = max(far, stands(rows[row[key]]))
-                reached.append((far, number, index, row[key]))
-        document[name] = [rows[item] for *_where, item in sorted(reached)]
 
 
 class Carrying(NamedTuple):

@@ -15,7 +15,7 @@ from tests.helpers_run import DOCS, build_generated_run, published_plan_of, scan
 from tests.test_requirements_file import DOC, _marked
 from tests.test_review_canaries import _answer, _select
 from tests.test_reuse_cases import REVIEW, _follow, _new, _own_context, _source
-from tools import carry, model_inputs, stage_steps
+from tools import carry, carry_records, model_inputs, stage_steps
 from tools.batch_assembly import with_digest
 from tools.carry import carry_choice, carry_plan, code_differences, cut_fragment, requirement_blocks, requirement_print, tied_groups
 from tools.fixes import CLOSE_RUN_FIX
@@ -304,7 +304,7 @@ def test_the_canon_of_a_plan_that_writes_anew_follows_the_requirements() -> None
 
     ordered = [batch([3, 1], [1, 2]), batch([2], [3])]  # the carried batch, its answer in its own order; the batch written anew
     document = {**whole, **{name: [row for part in ordered for row in part[name]] for name in ("source_to_canonical_mappings", "requirements", "test_cases")}}
-    carry.in_requirement_order({"order": "requirements"}, ordered, document)
+    carry_records.in_requirement_order({"order": "requirements"}, ordered, document)
     assert [case["case_id"] for case in document["test_cases"]] == ["TC-3", "TC-1", "TC-2"]  # TC-2 stays behind TC-1, as its batch answered
     assert [row["requirement_id"] for row in document["requirements"]] == ["CREQ-0002", "CREQ-0003", "CREQ-0001"]
 

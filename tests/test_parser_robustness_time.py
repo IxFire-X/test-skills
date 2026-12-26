@@ -1027,7 +1027,7 @@ def test_the_small_expressions_of_the_plan_the_openspec_and_the_marks_over_long_
     _time(r"""
 import re
 from pathlib import Path
-from tools.carry import _MISSED
+from tools.carry_records import _MISSED
 from tools.requirement_lines import _HEADED
 from tools.run_scan import _archived
 from tools.scan_plan import _NOTE_CODE

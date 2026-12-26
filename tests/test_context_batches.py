@@ -169,7 +169,7 @@ def test_plan_batches_estimates_the_volume_of_the_whole_run(three) -> None:
 
 
 def test_the_person_is_told_of_a_plan_in_words_not_in_bytes() -> None:
-    from tools.carry import plan_words
+    from tools.carry_records import plan_words
 
     plan = {"source_requirements": [{}] * 13, "batches": [{}] * 3, "out_of_scope": [{}]}
     notes = ["пачек 3: оценка ответа 819630 Б > порог пачки 396754 Б", "BATCH_GROUP_OVER_BUDGET: группа SREQ-0001", "контекст: генератору не хватило места для 21 из 27 файлов, нужных по разметке: a.ts",
