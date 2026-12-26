@@ -219,6 +219,29 @@ def test_the_template_of_zephyr_set_after_the_run_is_no_change_of_the_code(pack:
     assert _ids(root, attempt_id) == ["TC-B1-0001", "TC-B2-0002", "TC-B3-0003"]
 
 
+@pytest.mark.parametrize("template", [False, True], ids=["tests-alone", "and-the-template"])
+def test_the_settings_the_first_scan_with_autotests_added_are_no_change_of_the_code(pack: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, template: bool) -> None:  # noqa: F811 — the fixture
+    """«Кейсы, потом автотесты»: the package wrote the block ``test`` itself, and «дополни набор» said that the settings had been edited (No. 23)."""
+    def stored(project: Path, given: dict) -> None:  # as the package writes the file
+        (project / ".skillsrc").write_bytes((json.dumps(given, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+
+    def cases_only(project: Path, window: object) -> None:
+        write(project, window)
+        whole.update(json.loads((project / ".skillsrc").read_bytes()))
+        stored(project, {**whole, "modules": [{key: value for key, value in row.items() if key != "test"} for row in whole["modules"]]})
+
+    write, whole = flows._skillsrc, {}
+    monkeypatch.setattr(flows, "_skillsrc", cases_only)
+    run = _source(pack, tmp_path)
+    if template:
+        whole["projection"] = {"zephyr": {"template": "zephyr/fields.csv"}}
+        (run["project"] / "zephyr").mkdir()
+        (run["project"] / "zephyr" / "fields.csv").write_text(STUB, encoding="utf-8")
+    stored(run["project"], whole)
+    code, said = _scan(pack, run)
+    assert code == 0, said
+
+
 STUB = "Name,АС\nзаглушка,АС-1\n"
 
 
