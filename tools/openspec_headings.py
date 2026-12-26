@@ -11,7 +11,7 @@ was written.  Offsets are those of the text as it is given; a byte order mark is
 from __future__ import annotations
 
 import re
-from typing import NamedTuple, Sequence
+from typing import Iterable, NamedTuple, Sequence
 
 from tools.secret_rules import quoted_line_rule
 
@@ -219,6 +219,21 @@ def headings(text: str, legacy: bool | str = False) -> list[Heading]:
     if waiting is not None:
         found[waiting] = found[waiting]._replace(kind="empty")
     return found
+
+
+def steps(text: str) -> dict[str, str]:
+    """The scenarios of the text of a requirement: the name, folded to its letters and digits, → the words under it."""
+    found = headings(text)
+    ends = [item.start for item in found[1:]] + [len(text)]
+    return {"".join(_WORDS.findall(item.name)).casefold(): " ".join(text[item.end:end].split()) for item, end in zip(found, ends) if item.kind in ("scenario", "empty")}
+
+
+def dropped_names(before: str, after: str, names: Iterable[str]) -> list[str]:
+    """Which of the scenarios *names* of a requirement (*before*) its new text (*after*) has neither by the name nor by the steps: a scenario with a new name alone is not gone."""
+    old, new = steps(before), steps(after)
+    fresh = {said for key, said in new.items() if key not in old}
+    folded = {name: "".join(_WORDS.findall(name)).casefold() for name in names}
+    return [name for name, key in folded.items() if key not in new and (not old.get(key) or old[key] not in fresh)]
 
 
 def renames(text: str, found: list[Heading], index: int, legacy: bool | str = False) -> list[tuple[str, str]]:

@@ -137,6 +137,16 @@ def test_a_run_written_by_the_headings_of_0_11_goes_on(tmp_path: Path, monkeypat
     assert pilot_state.read_model_stage_artifact(root, scan["attempt_id"], "context-marker:baseline", digest)["artifact"] == merged
 
 
+@pytest.mark.parametrize(("title", "then", "said"), [("Found by a part", "итог", False), ("открыт!", "другой итог", False), ("Found by a part", "другой итог", True)],
+                         ids=["the same steps under a new name", "the same name but for a letter and a sign", "gone"])
+def test_a_scenario_that_only_changed_its_name_is_not_dropped(title: str, then: str, said: bool) -> None:
+    def requirement(name: str, end: str) -> str:
+        return f"### Requirement: Create\nA card.\n\n#### Scenario: {name}\n- **WHEN** открыт\n- **THEN** {end}\n\n"
+
+    lines = build_context._openspec_rows([_entry(BASE, "## Requirements\n" + requirement("Открыт", "итог")), _entry(ADD, "## MODIFIED Requirements\n" + requirement(title, then))])[1]
+    assert any("убрало сценарии" in line for line in lines) is said
+
+
 def test_a_dropped_scenario_that_reads_as_a_secret_is_not_shown() -> None:
     line = openspec_scope.dropped_line([("password: gapsecret99", ["password: gapsecret98", "Five"])])
     assert "gapsecret" not in line and "«(строка скрыта)», «Five» (требование «(строка скрыта)»)" in line

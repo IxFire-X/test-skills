@@ -427,7 +427,7 @@ def test_an_answer_of_the_code_the_schema_refuses_sends_no_one_to_the_model(tmp_
 
 def _dropped(scenarios: int, base: bool) -> list[str]:
     was = "## Requirements\n### Requirement: Create\nCreate.\n" + "".join(f"#### Scenario: S{number}\n- WHEN x\n- THEN y\n" for number in range(scenarios))
-    now = "## MODIFIED Requirements\n### Requirement: Create\nCreate fast.\n#### Scenario: New\n- WHEN x\n- THEN y\n"
+    now = "## MODIFIED Requirements\n### Requirement: Create\nCreate fast.\n#### Scenario: New\n- WHEN x\n- THEN z\n"
     return [line for line in openspec_applied([_entry(BASE, was, **({"base": True} if base else {})), _entry(DELTA, now)])[1] if line.startswith("Изменение убрало сценарии:")]
 
 

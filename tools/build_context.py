@@ -19,7 +19,7 @@ from tools.command_text import HostStop, printed_or
 from tools.doc_sections import is_answers_file
 from tools.json_cli import JsonArgumentParser, emit_error
 from tools.named_docs import DOCS_MAX_FILE as _DOCS_MAX_FILE, DOCS_MAX_TOTAL as _DOCS_MAX_TOTAL, OPENSPEC_PATH, expand_docs, scan_skill_pack_root, task_doc_cause, task_doc_fix
-from tools.openspec_headings import LEGACY_0_11, UNCLOSED, UNREAD, block_end, left_out, renames, shown_heading, unread_line
+from tools.openspec_headings import LEGACY_0_11, UNCLOSED, UNREAD, block_end, dropped_names, left_out, renames, shown_heading, unread_line
 from tools.openspec_headings import headings as read_headings
 from tools.openspec_scope import SCOPE_HEADS, SHOWN, dropped_line, gone_line
 from tools.openspec_scope import lines as scope_lines
@@ -829,8 +829,7 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
         else:
             if have is not None:
                 row["rename_provenance"] = have["rename_provenance"]
-                kept = {name for name, _line in row["scenarios"]}
-                if operation == "MODIFIED" and (left := [name for name, _line in have["scenarios"] if name not in kept]):
+                if operation == "MODIFIED" and (left := dropped_names(have["text"], row["text"], [name for name, _line in have["scenarios"]])):
                     dropped.append((key[1], left))
             baseline[key] = row
             changed[key] = (operation, row["text"])
