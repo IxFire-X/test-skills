@@ -32,6 +32,19 @@ def test_the_main_module_beside_a_workspace_is_found(tmp_path: Path, files: dict
     assert [module["root"] for module in discovery.discover_project(_files(tmp_path, **files))["modules"]] == roots
 
 
+def test_a_pyproject_of_tools_beside_a_workspace_is_no_module(tmp_path: Path) -> None:
+    """``full-stack-fastapi-template``: the pyproject of the root names the members of uv, the scripts beside it prepare a release."""
+    files = {"pyproject.toml": '[dependency-groups]\ndev = ["typer"]\n\n[tool.uv.workspace]\nmembers = ["backend"]\n', "scripts/release.py": "x = 1\n",
+             "backend/pyproject.toml": PYTHON["pyproject.toml"], "backend/app/main.py": "x = 1\n"}
+    web = {name: text for name, text in PYTHON.items() if name.startswith(("package", "frontend"))}
+    assert [module["root"] for module in discovery.discover_project(_files(tmp_path, **web, **files))["modules"]] == ["backend", "frontend"]
+
+
+def test_a_pyproject_of_settings_alone_beside_a_workspace_is_the_module_of_its_code(tmp_path: Path) -> None:
+    files = {**PYTHON, "pyproject.toml": "[tool.ruff]\nline-length = 100\n"}
+    assert [module["root"] for module in discovery.discover_project(_files(tmp_path, **files))["modules"]] == [".", "frontend"]
+
+
 def test_the_code_of_the_language_of_the_workspace_is_said_to_be_left_out_and_is_taken_by_name(tmp_path: Path) -> None:
     project = _files(tmp_path, **{"package.json": '{"workspaces": ["web"]}', "server/a.ts": "let a = 1\n", "web/package.json": '{"name": "w"}', "web/src/a.ts": "let a = 1\n"})
     found = discovery.discover_project(project)

@@ -594,6 +594,7 @@ def analyze_module_roots(root:Path, manifests:Sequence[Path], named:Iterable[str
         if (workspaces:=[p for p in all_here if _refs(p,parsed[p])]) and not _has_code(root,base):
             def coded(p: Path) -> bool:  # the build of another language beside the workspace, or of a member of go.work, with code of its own
                 lang=manifest_language(p.name)
+                if p.name=="pyproject.toml" and "project" not in parsed[p] and "workspace" in parsed[p].get("tool",{}).get("uv",{}): return False  # the members of uv and no package of its own: the scripts beside it are no application
                 return lang!="java" and _application_code(root,base,SOURCE_SUFFIXES[lang],[other for other in by if other!=base])
             beside=[p for p in owned if p not in workspaces and coded(p)]
             asked=_asked_for({"root":rel,"id":declared.get(rel) or _id(rel)},named,())[0]
