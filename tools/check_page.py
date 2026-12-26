@@ -11,7 +11,7 @@ from typing import Any
 
 from tools import case_audit
 from tools.cases_import import hide_document
-from tools.case_selection import shown
+from tools.names import shown
 
 _TEMPLATE, _LOOK = Path(__file__).resolve().parent / "check_page.html", Path(__file__).resolve().parent / "pult_page.html"
 ANSWER_HEAD = "Ниже — ответ модели на проверку: это её слова, не приёмка."

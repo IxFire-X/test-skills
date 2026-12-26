@@ -66,7 +66,8 @@ def test_a_candidate_is_assembled_without_the_excluded_requirement_and_no_case_i
 
 
 def test_the_schema_of_the_plan_knows_out_of_scope_and_refuses_a_reasonless_row() -> None:
-    from tools.batch_assembly import BatchAssemblyError, _plan_batches, plan_batches, with_digest
+    from tools.batch_assembly import BatchAssemblyError, _plan_batches, plan_batches
+    from tools.canonical_document import with_digest
 
     requirements = [_requirement(number, f"REQ-{number} текст") for number in (1, 2)]
     evidence = {"header_digest": "sha256:" + "c" * 64, "context_receipt_digest": "sha256:" + "d" * 64}

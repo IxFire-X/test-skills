@@ -20,7 +20,7 @@ from tools.case_projections import escape_inline
 from tools.doc_sections import ASSUMED, is_answers_file, text_lines
 from tools.accepted_set import read_effective_canonical  # the accepted cases
 from tools.model_records import automation_artifact
-from tools.names import PROFILE_LOCAL_PILOT
+from tools.names import PROFILE_LOCAL_PILOT, plural
 from tools.project_inventory import frozen_digests, read_execution_baseline
 from tools.requirement_lines import mark_place, run_documents
 from tools.run_journal import derive_state
@@ -488,8 +488,6 @@ def _place(cause: Mapping[str, Any]) -> str:
 
 
 def _tests(count: int) -> str:
-    from tools.publish_test_case_bundle import plural  # the review is above this module: loaded where a number is said
-
     return f"{count} {plural(count, 'тест', 'теста', 'тестов')}"
 
 

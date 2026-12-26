@@ -14,13 +14,13 @@ from tests.test_finish import _project
 from tests.test_marker_parts import _marker, _run
 from tests.helpers_mode_b import shared_autotest_run
 from tools import pilot_state, review_view, step_size
-from tools.batch_assembly import with_digest
+from tools.canonical_document import with_digest
 from tools.pilot_state import derive_state, read_effective_canonical
 from tools.step_size import request_files
 
 
 def _generator_run(tmp_path: Path):
-    from tools.batch_assembly import with_digest
+    from tools.canonical_document import with_digest
 
     tmp_path.mkdir(parents=True, exist_ok=True)
     root, attempt_id, baseline, receipts = _run(tmp_path, files=1)

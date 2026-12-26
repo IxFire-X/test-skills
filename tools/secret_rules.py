@@ -566,3 +566,13 @@ def _password_places(path: Path, contents: bytes, loose: frozenset[str]) -> Iter
 
 def _has_password(path: Path, contents: bytes, loose: frozenset[str] = frozenset()) -> bool:
     return next(_password_places(path, contents, loose), None) is not None
+
+
+SECRET_WORDS = "(слова не показаны: в них похоже на секрет)"
+
+
+def shown_words(text: Any) -> str:
+    """The words of a note of the marking as they leave it — the pause, the JSON of ``status`` and ``prepare``, the draft and the report of the questions: the one rule of the secrets
+    (``quoted_line_rule``) is asked of the words, and the words it reads as a secret are not shown."""
+    said = str(text)
+    return SECRET_WORDS if quoted_line_rule("", said) else said

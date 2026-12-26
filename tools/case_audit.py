@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from typing import Any
-from tools.publish_test_case_bundle import plural
+from tools.names import plural
 
 SECTIONS = ("Требования без кейсов", "Ветки внутри требований без кейса", "Повторы", "Кейсы, которые не следуют из требований",
             "Кейсы, которые противоречат требованиям", "Слабые проверки", "Главные вопросы аналитику")

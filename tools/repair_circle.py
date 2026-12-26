@@ -22,6 +22,7 @@ from tools import autotest_guard, quarantine
 from tools.case_projections import visible
 from tools.quarantine import mask_addresses
 from tools.repair_shown import shown_files
+from tools.secret_rules import shown_words
 from tools.stages import RULES_UPDATED
 
 REPAIR_OFFERED = True  # the one switch of the circle
@@ -71,8 +72,6 @@ def selected_rows(rows: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
 def said_words(text: str) -> str:
     """Words of a model as a person may see them: no invisible signs, one line; the words a rule reads as a secret are not shown and the address of the stand is hidden — both over the
     whole line, so a cut that comes after finds nothing half read (security H4)."""
-    from tools.pause_text import shown_words  # the one rule of the secrets of a text a person is shown: up the layers only inside a function
-
     return mask_addresses(shown_words(" ".join(visible(text).split())))
 
 

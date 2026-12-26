@@ -24,7 +24,8 @@ from tests.helpers_run import batch_stage as _batch_stage
 from tools import api, context_marker_parts, exec_commands, ready
 from tools.automation_validation import automation_sha256
 from tools.batch_assembly import IMPORT_ANSWER_PER_HUMAN_BYTE, fill_fragment_mechanics, plan_batches
-from tools.batch_assembly import require_imported_human_fields, with_digest
+from tools.batch_assembly import require_imported_human_fields
+from tools.canonical_document import with_digest
 from tools.cases_import import imported_value, password_cells, read_cases, refuse_repeated_keys, source_requirements, split_expected
 from tools.pilot_state import append_event, derive_state, publish_model_request, publish_model_stage_artifact
 from tools.pilot_state import read_attempt_receipt, read_effective_canonical, read_model_request
@@ -212,7 +213,7 @@ def test_selected(plugin_value: str, conftest_value: str) -> None:
 
 def _automated_fragment(run: dict) -> dict:
     """The generator's answer for the import: the human fields as imported, the first step completed by a native action."""
-    from tools.batch_assembly import with_digest
+    from tools.canonical_document import with_digest
 
     fragment = {key: value for key, value in _manual_fragment(run["plan"], run["context"], run["imported"], 0).items() if key != "digest"}
     fragment["operation_capabilities"] = [{

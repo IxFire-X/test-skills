@@ -9,7 +9,7 @@ import pytest
 from tests.test_review_requested import _generated_run
 from tests.helpers_run import shared_parts_run
 from tools import pilot_state, stage_steps
-from tools.batch_assembly import with_digest
+from tools.canonical_document import with_digest
 from tools.fixes import fix_for
 from tools.json_cli import error_fields
 from tools.pilot_state import ModelRequestDuplicate, ModelRequestInvalid, ModelStageArtifactInvalid

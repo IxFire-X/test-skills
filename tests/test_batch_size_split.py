@@ -11,7 +11,8 @@ from tests.test_batch_assembly import _fragment, _header, _header_digest, _refre
 from tests.test_phase2_scan import _skillsrc
 from tools.batch_assembly import ANSWER_PER_TEXT_BYTE, BatchAssemblyError, _plan_batches, assemble_candidate
 from tools.batch_assembly import canonical_bytes, plan_batches, plan_batches_for_project, prior_capabilities
-from tools.batch_assembly import validate_fragment, with_digest
+from tools.batch_assembly import validate_fragment
+from tools.canonical_document import with_digest
 from tools.init_skillsrc import _payload
 from tools.skillsrc_manifest import parse_skillsrc_bytes
 

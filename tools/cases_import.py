@@ -26,6 +26,7 @@ import re
 from pathlib import Path
 from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
+from tools.canonical_document import service_expected, with_digest
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
 from tools.fixes import FIXES, fix_for
 from tools.zephyr_csv import STEP_COLUMNS, ZephyrCsvError, detect_delimiter, parse_zephyr_csv, require_human_csv, unformula
@@ -597,8 +598,6 @@ def read_cases(data: bytes, hide: bool = True, headers: bool = True, notes: list
     A cell no faithful answer could keep is refused by row — an empty Step or Expected Result, a service mark
     as the expected result (the canonical rule ``service_expected``); a CSV with no case at all (only the header, or no row with a Name) is
     refused whole — with no case the run has no requirement, and scan and ready say so before a run, with ``--docs`` or without."""
-    from tools.canonical_document import service_expected
-
     try:
         cases = parse_zephyr_csv(data, notes)
         require_human_csv(cases)
@@ -836,8 +835,6 @@ def imported_value(path: str, data: bytes, links: list[Mapping[str, Any]] | None
 
     With the links of an import with documents a case traces to ``source_requirement_ids`` (its links, else its
     «вне документов» requirement) and the skeleton names the ``gaps``; without links it is the skeleton of stage 1."""
-    from tools.batch_assembly import with_digest
-
     cases, places, _values = hide_passwords(read_cases(data, hide=False), headers)  # what the model and the files of the run get is hidden
     by_row = {link["row"]: link for link in links or []}
     rows = []
@@ -867,8 +864,6 @@ def imported_value(path: str, data: bytes, links: list[Mapping[str, Any]] | None
 def slice_value(imported: Mapping[str, Any], plan: Mapping[str, Any], batch_id: str) -> dict[str, Any]:
     """The skeleton of one batch — the imported cases it owns, in the order of the plan, and the normalized cells
     of their rows only.  The last tc-generator input of that batch; the whole skeleton is no batch's input."""
-    from tools.batch_assembly import with_digest
-
     batch = next((row for row in plan.get("batches") or [] if row.get("batch_id") == batch_id), None)
     if batch is None:
         raise ValueError(f"{batch_id} is not a batch of the plan {plan.get('digest')}")

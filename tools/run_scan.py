@@ -24,7 +24,7 @@ from tools.drift_scan import scanner_digest
 from tools.existing_tests import own_tests
 from tools.command_text import HostStop, printed, printed_or
 from tools.carry import own_tests_from
-from tools.names import PROFILE_LOCAL_PILOT
+from tools.names import PROFILE_LOCAL_PILOT, shown
 from tools.open_runs import left_mark as _left_mark
 from tools.named_docs import ROOT, confined as _confined, local_input as _local_input, scan_skill_pack_root as _scan_skill_pack_root, task_doc_cause, task_doc_fix
 from tools.scan_rules import CONTENT_RULES
@@ -1123,8 +1123,6 @@ ANSWERS_BESIDE_LINK = "Рядом с документом лежит ссылк�
 def _answers_left(project: Path, task_paths: Sequence[str]) -> list[str]:
     """What ``scan`` says of a file of answers that stands beside a document of --docs and is not named: ``otvety.md``, and ``<name>.otvety.md`` only beside ``<name>.*`` of --docs —
     the numbers of two documents often coincide.  Told by its record alone (``os.scandir``): a link is named and never followed."""
-    from tools.case_selection import shown  # it takes the writer of the run: up the layers only inside a function
-
     found: dict[str, str] = {}
     own = {path.rsplit(".", 1)[0] + "." + ANSWERS_NAME for path in task_paths}  # the answers named after a document of --docs
     for folder in {path.rsplit("/", 1)[0] + "/" if "/" in path else "" for path in task_paths if not path.startswith("openspec/")}:

@@ -13,7 +13,7 @@ import pytest
 from tests.helpers_project import _payload, csv_project, write
 from tests.helpers_run import api_with_capsys, csv_scan, submit_plan
 from tests.test_c12_pause import DOC, EDITED, EDITED_AGAIN, GAP, TEXT, _ask, _mark, _run, _scope
-from tools import api, context_marker_parts, marker_notes, pause_text, pilot_state, run_pipeline, scope_pause
+from tools import api, context_marker_parts, marker_notes, pause_text, pilot_state, run_pipeline, scope_pause, secret_rules
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
 from tools.model_records import as_recorded
 
@@ -186,8 +186,8 @@ def test_no_secret_of_the_marking_is_in_the_draft_and_in_the_refusal(tmp_path: P
 
 
 def test_the_words_of_a_note_a_rule_reads_as_a_secret_are_hidden_the_others_stay() -> None:
-    assert pause_text.shown_words("нет канала password: gapsecret99") == "(слова не показаны: в них похоже на секрет)"
-    assert pause_text.shown_words("нет канала доступа") == "нет канала доступа"
+    assert secret_rules.shown_words("нет канала password: gapsecret99") == "(слова не показаны: в них похоже на секрет)"
+    assert secret_rules.shown_words("нет канала доступа") == "нет канала доступа"
 
 
 # ---- М2: «статус» is the status of an answer ------------------------------------------------------------------------------------------------------

@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Mapping, NamedTuple, Sequence
 
 from tools.case_projections import visible
-from tools.case_selection import shown
+from tools.names import shown
 from tools.cases_import import hide_text
 from tools.clock import parse_z
 from tools.command_text import HostStop

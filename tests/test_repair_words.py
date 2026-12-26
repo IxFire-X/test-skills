@@ -6,7 +6,7 @@ import json
 import pytest
 
 from tools import repair_circle as rc
-from tools.pause_text import SECRET_WORDS
+from tools.secret_rules import SECRET_WORDS
 from tools.run_report import _repair_lines
 
 from tests.test_repair_shown import _Circle

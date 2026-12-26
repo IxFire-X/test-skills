@@ -12,7 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def _receipt_with(warnings: list[dict]) -> dict:
     from tests.test_batch_assembly import _context_receipt, _fragment, _header, _plan
-    from tools.batch_assembly import assemble_candidate, with_digest
+    from tools.batch_assembly import assemble_candidate
+    from tools.canonical_document import with_digest
 
     context = _context_receipt()
     header = _header()

@@ -27,6 +27,7 @@ from tools.marker_notes import marker_notes, parse_note, question_theme, says_5x
 from tools.names import SCOPE_REASONS as REASONS
 from tools.run_journal import DECISION_KIND, derive_state, refuse_left
 from tools.run_store import project_of, relative_to_project
+from tools.secret_rules import shown_words
 
 DECISION_NAME = "scope-decision.json"
 REASON_LIMIT = 200  # the reason is the human's text and goes into the report: a line, not a document
@@ -378,8 +379,6 @@ def unclear_of(marker: Mapping[str, Any], texts: Mapping[str, str] | None = None
 
 def _shown(text: Any) -> str:
     """The words of a note as they leave the marking: the one rule of the secrets (``pause_text.shown_words``) — the key of a row (``warning``) is the note as it was written."""
-    from tools.pause_text import shown_words  # the words of the stop take this module: up the layers only inside a function
-
     return shown_words(text)
 
 

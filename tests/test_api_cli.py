@@ -128,7 +128,7 @@ def test_prepare_and_submit_match_the_direct_calls(tmp_path: Path, capsys: pytes
 from tests.journal_helpers import assert_refused_once, refusal_log, state_minus_refusals
 from tests.test_automation_revision_budget import automated_document
 from tests.test_marker_parts import _marker
-from tools import api, batch_assembly, pilot_state, stage_steps
+from tools import api, batch_assembly, canonical_document, pilot_state, stage_steps
 from tools.api import plain
 from tools.canonical_document import validate_canonical_document
 
@@ -254,7 +254,7 @@ def test_the_command_line_keeps_no_state_of_its_own() -> None:
 
 
 def test_with_digest_is_public_and_the_old_name_is_the_same_function() -> None:
-    assert batch_assembly._with_digest is batch_assembly.with_digest
+    assert batch_assembly._with_digest is canonical_document.with_digest
 
 
 def test_the_tester_documents_carry_the_p9_sections_and_no_word_of_the_security_review() -> None:

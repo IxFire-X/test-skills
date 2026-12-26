@@ -20,6 +20,7 @@ import json
 import os
 import re
 from pathlib import Path
+from tools.model_records import generator_receipts
 from typing import Any, Iterable, Mapping
 
 HINT = "CV_EXISTING_TEST"
@@ -698,7 +699,6 @@ def context_view(run_root: Path, context_digests: str | list[str], attempt_id: s
                 and _context_selection_target(root, attempt_id, str(digest)).is_file()]
     if not selected:
         return b""
-    from tools.model_records import generator_receipts
     return view_bytes(for_context(project_of(root), generator_receipts([read_context_selection(root, attempt_id, digest) for digest in selected], named)))
 
 

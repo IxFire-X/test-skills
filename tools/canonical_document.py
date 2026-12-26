@@ -7,6 +7,7 @@ import hashlib
 import json
 import re
 from http import HTTPStatus
+from copy import deepcopy
 from dataclasses import dataclass
 from itertools import islice
 from types import MappingProxyType
@@ -14,7 +15,9 @@ from pathlib import Path
 from typing import Any, Collection, Iterable, Mapping, Sequence
 
 from tools.digests import digest_bytes
+from tools.names import one_line
 from tools.schema_validation import diagnostic as _diagnostic, schema_diagnostics
+from tools.secret_rules import shown_words
 
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -572,8 +575,6 @@ DISPUTE_WORDS = 300  # the length of the words of a reviewer beside one requirem
 
 def dispute_words(findings: Iterable[Mapping[str, Any]]) -> str:
     """The words of the reviewer about one requirement as a person reads them: a model's text, so one visible line, no word the rule of the secrets reads as one, cut at ``DISPUTE_WORDS``."""
-    from tools.pause_text import one_line, shown_words  # up the layers only inside a function
-
     said = "; ".join(shown_words(one_line(finding.get("message", ""))) for finding in findings)  # the rule reads the whole line, the cut comes after it
     return said if len(said) <= DISPUTE_WORDS else said[:DISPUTE_WORDS - 1] + "…"
 
@@ -1283,6 +1284,13 @@ def _leaves(value: Any) -> Iterable[str]:
             yield from _leaves(item)
     elif not isinstance(value, bool) and value is not None:
         yield str(value)
+
+
+def with_digest(value: dict[str, Any]) -> dict[str, Any]:
+    """Copy of *value* with its own canonical self-digest (batch plan, generator header)."""
+    result = deepcopy(value)
+    result["digest"] = document_sha256(result)
+    return result
 
 
 # Public name for batch_assembly and answer_normalizer: the same object under a name without an underscore; a rename of the private name is then a rename here.

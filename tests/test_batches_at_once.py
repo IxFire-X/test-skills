@@ -384,7 +384,7 @@ def test_the_receipt_of_a_wave_batch_stands_when_the_batches_it_did_not_take_are
 
 def _forged_prior(run: dict, index: int, named: tuple[int, ...], word: str | None = None) -> dict:
     """A value of the prior capabilities of batch *index* that names the batches *named* (their operations, their digests) and says *word* — sealed as the code seals it."""
-    from tools.batch_assembly import with_digest
+    from tools.canonical_document import with_digest
 
     rows = [{"batch_id": run["plan"]["batches"][number - 1]["batch_id"], "digest": run["values"][number - 1]["digest"]} for number in named]
     capabilities = sorted((item for number in named for item in run["values"][number - 1]["operation_capabilities"]), key=lambda item: item["capability_id"])

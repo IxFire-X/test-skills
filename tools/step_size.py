@@ -28,6 +28,7 @@ from typing import Any, Collection, Iterable, Mapping, Sequence
 
 # by the attribute: a test that replaces stand.module_stand reaches with_test_env
 from tools import stand as stand_rules
+from tools.canonical_document import with_digest, document_sha256
 from tools.clock import utc_now_z
 from tools.names import DEFECT_COPY
 from tools.json_cli import JsonArgumentParser, cli_error
@@ -245,8 +246,7 @@ _BUNDLES = ("cases", "candidate-bundle")  # where publish_test_case_bundle write
 
 def _sealed(value: Mapping[str, Any]) -> bool:
     """Whether ``value['digest']`` is the digest of the rest of ``value``: the seal of the journal on a receipt, or the self-digest the plan and the header carry
-    (``batch_assembly.with_digest``)."""
-    from tools.batch_assembly import with_digest
+    (``canonical_document.with_digest``)."""
     from tools.pilot_state import check_sealed_value
 
     try:
@@ -367,8 +367,6 @@ class _Journal:
     def document(self, digest: str) -> Path | None:
         """A canonical document the run keeps by digest: the bundle file its receipt names (inside the project, see
         :meth:`outside`), else its file in the bundle folder of the run, else its carrier."""
-        from tools.canonical_document import document_sha256
-
         named = self.bundled.get(digest)
         if named is not None and not self.outside(digest) and (named if named.is_absolute() else self.root / named).is_file():
             return named if named.is_absolute() else self.root / named

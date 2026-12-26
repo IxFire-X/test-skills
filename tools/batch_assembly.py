@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Collection, Mapping, Sequence
 
 from tools.answer_normalizer import is_imported, lay_out_http_step, quote_case_templates, with_management, with_stand_name
-from tools.canonical_document import canonical_bytes, document_sha256 as _digest, json_type, unheld_root_literals, validate_canonical_document_all
+from tools.canonical_document import canonical_bytes, document_sha256 as _digest, json_type, unheld_root_literals, validate_canonical_document_all, with_digest
 from tools.carry_records import batch_row, in_requirement_order, volume_note
 from tools.fixes import delete_field_fix, fix_for
 from tools.model_records import generator_receipts
@@ -46,13 +46,6 @@ class BatchAssemblyError(ValueError):
             # PF-1: the table fix of this code sends the agent to ``diagnostics``; a refusal with none says where its reason is
             self.fix = "причина названа в message — исправь её и повтори команду; других диагностик у этого отказа нет"
         super().__init__(f"{code}: {message}")
-
-
-def with_digest(value: dict[str, Any]) -> dict[str, Any]:
-    """Copy of *value* with its own canonical self-digest (batch plan, generator header)."""
-    result = deepcopy(value)
-    result["digest"] = _digest(result)
-    return result
 
 
 _with_digest = with_digest

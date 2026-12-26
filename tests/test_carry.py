@@ -16,7 +16,7 @@ from tests.test_requirements_file import DOC, _marked
 from tests.test_review_canaries import _answer, _select
 from tests.test_reuse_cases import REVIEW, _follow, _new, _own_context, _source
 from tools import carry, carry_records, model_inputs, stage_steps
-from tools.batch_assembly import with_digest
+from tools.canonical_document import with_digest
 from tools.carry import carry_choice, carry_plan, code_differences, cut_fragment, requirement_blocks, requirement_print, tied_groups
 from tools.fixes import CLOSE_RUN_FIX
 from tools.refusal_log import spent_stages
@@ -659,7 +659,6 @@ def test_a_receipt_of_style_samples_of_the_source_that_does_not_read_carries_not
     held.unlink() if damage == "gone" else held.write_bytes(b"{not json" if damage == "not json" else held.read_bytes().replace(b"cases", b"cazes", 1))
     with pytest.raises(model_inputs.ReuseSourceInvalid, match="style-samples"):
         _found(source, run["run_root"])
-
 
 
 def test_no_earlier_run_says_nothing_and_a_run_that_never_carries_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

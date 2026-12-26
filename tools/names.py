@@ -1,10 +1,13 @@
-"""Names that more than one module of ``tools/`` spells: the two execution profiles, the two verdicts of a review and the reasons of a stop on the scope.
+"""Names that more than one module of ``tools/`` spells: the two execution profiles, the two verdicts of a review and the reasons of a stop on the scope;
+and the form in which a name or a number stands in a line for a person (``shown``, ``one_line``, ``plural``).
 
 A leaf: it imports nothing from ``tools/``.  A module writes the name, not the string; ``tests/test_names_owner.py`` keeps it so."""
 from __future__ import annotations
 
+import unicodedata
 from argparse import ArgumentTypeError
 from pathlib import Path
+from typing import Any
 
 PROFILE_CASES_ONLY = "cases-only-v1"
 PROFILE_LOCAL_PILOT = "local-pilot-v1"
@@ -39,3 +42,22 @@ def new_session(words: str) -> str:
 SCOPE_REASONS = (("gap", "в требованиях есть пробел: нет наблюдаемого результата"), ("tbd", "часть требований помечена как неясные — в самом документе или моделью; чья пометка, сказано у каждого"),
            ("theme", "документ не говорит, каким статусом или текстом отвечать"), ("named", "из названного раздела не взято ни одного требования"),
            ("request", "вы попросили сначала показать разметку"))  # the four reasons, in this order
+
+
+TITLE = 80  # characters of a title or a number of a requirement in the words
+
+
+def shown(text: object, limit: int = TITLE) -> str:
+    """A title or a number as the words say it: one line, no mark that turns the text or hides in it, cut at *limit*."""
+    seen = "".join("" if unicodedata.category(sign) == "Cf" else " " if unicodedata.category(sign).startswith("C") else sign for sign in str(text))
+    line = " ".join(seen.split())
+    return line if len(line) <= limit else line[:limit - 1] + "…"
+
+
+def one_line(text: Any) -> str:
+    """*text* as it may stand in a line: no mark that turns the text over or hides in it, no control sign, the blanks folded."""
+    return shown(text, len(str(text)) + 1)
+
+
+def plural(number: int, one: str, few: str, many: str) -> str:
+    return one if number % 10 == 1 and number % 100 != 11 else few if number % 10 in (2, 3, 4) and number % 100 not in (12, 13, 14) else many

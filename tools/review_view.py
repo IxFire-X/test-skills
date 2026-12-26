@@ -34,9 +34,13 @@ from pathlib import Path
 from typing import Any, Collection, Iterable, Mapping, Sequence
 
 from tools.canonical_document import assertion_text as _assertion, json_text as _json, leaves as _leaves, value_text as _value
+from tools.canonical_document import blocked_cases, document_sha256, require_valid_canonical_document
+from tools.model_records import generator_receipts
 from tools.json_cli import JsonArgumentParser, cli_error
 from tools.model_inputs import plan_context as _plan_context, run_context_note
+from tools.names import one_line
 from tools.reference_match import reference_match
+from tools.secret_rules import shown_words
 from tools.style_samples import hint_lines as style_hint_lines
 from tools.case_projections import SLOT, add_middles, escape_inline, shown_groups, template_texts
 from tools.run_store import project_of
@@ -231,7 +235,6 @@ def run_requirement_groups(root: Path, attempt_id: str, document: Mapping[str, A
 def run_existing_tests(root: Path, attempt_id: str) -> dict[str, Any]:
     """The map of existing project tests for the context the generator's plan was built from (the one of
     the list of reading of ``prepare``); empty when the project has none."""
-    from tools.model_records import generator_receipts
     from tools.existing_tests import for_context
     from tools.pilot_state import read_context_selection
 
@@ -472,8 +475,6 @@ def _autotest(document: Mapping[str, Any], digest: str, short: bool = False, mov
         "## Операции (capabilities)", "",
         *([line for row in document["operation_capabilities"] for line in _autotest_capability(row)] or ["- нет"]), "",
     ]
-    from tools.canonical_document import blocked_cases
-
     blocked = blocked_cases(document)
     if blocked:  # these cases stay manual — the automation lists them in excluded_cases, the reviewer sees why
         lines += ["## Кейсы с блокерами — вручную, в excluded_cases", "",
@@ -543,8 +544,6 @@ def render(document: Mapping[str, Any], profile: str = "review", groups: Mapping
     *carry* — what the receipt of a repeat says to the reviewer (``carry.review_facts``): the requirements an operation rested on, the line of a repeat
     (``CV_CARRIED_CHANGED``), the line of a list that was not built; none, the same bytes.
     *questions* — the ``analyst_questions`` of the generator: the block of the requirements without a case shows each with its question and its line of the document; none such, the same bytes."""
-    from tools.canonical_document import document_sha256, require_valid_canonical_document
-
     if profile not in PROFILES:
         raise ValueError(f"unknown view profile: {profile}")
     real = document if basis is None else basis
@@ -607,8 +606,6 @@ def render(document: Mapping[str, Any], profile: str = "review", groups: Mapping
 def _without_case_lines(document: Mapping[str, Any], questions: Sequence[Mapping[str, Any]], sources: Mapping[str, Sequence[str]]) -> list[str]:
     """The requirements the document lists without a case, each with the question the generator asked and the line of the document it comes from: the reviewer judges whether the
     document really does not set the outcome.  The question is the model's words: one line, no mark that hides in it, the words a secret rule reads are not shown."""
-    from tools.pause_text import one_line, shown_words  # a model's words shown to the reviewer: one line, the secrets out
-
     waiting = document.get("requirements_without_case") or []
     if not waiting:
         return []
@@ -800,7 +797,6 @@ def ensure_reviewer_view(project: Path, root: Path, document: Mapping[str, Any])
     ``<run>/review-views/``, the receipt ``review-canaries`` (and its publication) carries their digests and the candidate's.  A run
     that already has the receipt and files that match it is left as it is — the same call again changes nothing."""
     from tools import review_canaries
-    from tools.canonical_document import document_sha256
     from tools.confined_output import atomic_write_confined_bytes_at_root
     from tools.pilot_state import derive_state, publish_review_canaries
 
@@ -861,7 +857,6 @@ def _hints_of_run(root: Path, state: Mapping[str, Any], document: Mapping[str, A
 def ensure_autotest_view(project: Path, root: Path, state: Mapping[str, Any]) -> dict[str, Any]:
     """The autotest view of the effective document of the run: what the generator of the automation reads, made by the code — ``prepare`` of the
     generator calls it before the step is measured.  Written where the bytes differ; the same call again changes nothing."""
-    from tools.canonical_document import document_sha256
     from tools.confined_output import atomic_write_confined_bytes_at_root
     from tools.pilot_state import read_effective_canonical
     from tools.step_size import autotest_view

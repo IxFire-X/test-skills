@@ -20,7 +20,7 @@ from tools.command_text import HostStop
 from tools.fixes import COMPLEMENT_SETTINGS_HUMAN as SETTINGS
 from tools.fixes import COMPLEMENT_UPDATED_HUMAN as UPDATED
 from tools.model_records import as_recorded, of_run
-from tools.names import PROFILE_CASES_ONLY
+from tools.names import PROFILE_CASES_ONLY, one_line
 from tools.orchestrate_test_case_revision import journal_assembly, shown_numbers
 from tools.pult import case_kinds
 from tools.requirement_lines import run_views
@@ -30,6 +30,7 @@ from tools.run_journal import closure_cache
 from tools.run_receipts import read_attempt_receipt
 from tools.run_store import read_run
 from tools.zephyr_template import read_template
+from tools.secret_rules import shown_words
 
 NOT_ACCEPTED, CHANGED = "COMPLEMENT_SOURCE_NOT_ACCEPTED", "COMPLEMENT_SOURCE_CHANGED"
 LAST = "last"  # ``scan --complement`` given no run: the newest accepted run of cases
@@ -193,8 +194,6 @@ def gap_words(gaps: list[list[str]], names: Mapping[str, str]) -> list[str]:
 
 def _base_notes(root: Path, attempt_id: str, answer: Mapping[str, Any] | None, base: set[str], numbers: Mapping[str, int]) -> list[str]:
     """The blocking findings that name cases of the base and no other: they take nothing out, the person is told (the words of the reviewer: one line, cut)."""
-    from tools.pause_text import one_line, shown_words  # lazy: the words of a pause are a layer above this one
-
     report = ((answer or {}).get("artifacts") or {}).get("validation_report")
     if not isinstance(report, Mapping):
         return []

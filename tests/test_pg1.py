@@ -55,7 +55,7 @@ def _break(edit: str | None, first: dict, second: dict) -> None:
 
 def _grouped(fragment: dict, edit: str | None = None, group: str = "PG-amount") -> dict:
     """The batch *fragment* with its one case as a group of two variants of the design parameter P-amount."""
-    from tools.batch_assembly import with_digest
+    from tools.canonical_document import with_digest
 
     grouped = {key: copy.deepcopy(value) for key, value in fragment.items() if key != "digest"}
     grouped["requirements"][0]["design"] = {"parameters": [
@@ -176,7 +176,7 @@ def _without_russian(value):
 
 
 def _plain(fragment: dict) -> dict:
-    from tools.batch_assembly import with_digest
+    from tools.canonical_document import with_digest
 
     return with_digest(_without_russian({key: value for key, value in fragment.items() if key != "digest"}))
 

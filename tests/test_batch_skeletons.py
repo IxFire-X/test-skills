@@ -73,7 +73,7 @@ def test_a_forged_batch_skeleton_is_refused_on_read(run: dict) -> None:
 
 def test_a_case_of_another_batch_in_the_answer_is_refused_by_the_skeleton_of_the_batch(run: dict) -> None:
     from tests.test_review_requested import _journal
-    from tools.batch_assembly import with_digest
+    from tools.canonical_document import with_digest
 
     assert prepare_stage(run["root"], _batch_stage(run))[0] == 0
     good = _manual_fragment(run["plan"], run["context"], run["imported"], 0)

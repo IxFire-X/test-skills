@@ -17,7 +17,7 @@ from tests.helpers_review import verdict_file
 from tests.helpers_run import published_plan_of, step_events
 from tests.test_pack_profile import copy_profile
 from tools import carry, run_report, stage_steps
-from tools.batch_assembly import with_digest
+from tools.canonical_document import with_digest
 from tools.orchestrate_test_case_revision import journal_assembly
 from tools.pilot_state import (as_recorded, closure_cache, derive_state, publication_in, publish_model_stage_artifact, read_attempt_receipt, read_context_selection,
                                read_effective_canonical, read_model_request)

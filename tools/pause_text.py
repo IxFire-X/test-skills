@@ -17,11 +17,12 @@ from tools import cases_import
 from tools.confined_output import is_reparse
 from tools.doc_sections import ANSWERS_NAME, ASSUMED, is_answers_file
 from tools.marker_notes import marker_notes, question_theme, says_5xx
+from tools.names import one_line
 from tools.requirement_lines import document_lines, quoted_place, requirement_source, run_documents
 from tools.requirement_lines import named_line
 from tools.run_store import project_of
 from tools.scope_pause import gap_rows, marker_of, plan_of, requirements_of, unclear_of
-from tools.secret_rules import quoted_line_rule
+from tools.secret_rules import quoted_line_rule, shown_words
 from tools.stack_catalog import through_link
 
 AT_ONCE = 7  # items shown at once; the rest by the word «покажи все»
@@ -123,23 +124,6 @@ def requirements_count(count: int) -> str:
     """«3 требования с вопросами»: what the list leaves out is counted in requirements (an item is one requirement), in the right case."""
     last, tens = count % 10, count % 100
     return f"{count} " + ("требование" if last == 1 and tens != 11 else "требования" if 2 <= last <= 4 and not 12 <= tens <= 14 else "требований") + " с вопросами"
-
-
-SECRET_WORDS = "(слова не показаны: в них похоже на секрет)"
-
-
-def shown_words(text: Any) -> str:
-    """The words of a note of the marking as they leave it — the pause, the JSON of ``status`` and ``prepare``, the draft and the report of the questions: the one rule of the secrets
-    (``quoted_line_rule``) is asked of the words, and the words it reads as a secret are not shown."""
-    said = str(text)
-    return SECRET_WORDS if quoted_line_rule("", said) else said
-
-
-def one_line(text: Any) -> str:
-    """*text* as it may stand in a line: no mark that turns the text over or hides in it, no control sign, the blanks folded."""
-    from tools.case_selection import shown  # it takes the writer of the run: up the layers only inside a function
-
-    return shown(text, len(str(text)) + 1)
 
 
 def _cut(text: str) -> str:

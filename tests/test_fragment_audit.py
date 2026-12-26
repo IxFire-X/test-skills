@@ -21,7 +21,7 @@ def _load(name: str) -> dict:
 
 
 def _resealed(fragment: dict) -> dict:
-    from tools.batch_assembly import with_digest
+    from tools.canonical_document import with_digest
 
     return with_digest({key: value for key, value in fragment.items() if key != "digest"})
 

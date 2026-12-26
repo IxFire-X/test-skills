@@ -19,7 +19,8 @@ from tools.accepted_set import read_effective_canonical  # the accepted case
 from tools.failure_triage import fact, recorded_sides, words
 from tools.model_inputs import read_model_stage_artifact
 from tools.names import DEFECT_COPY, DEFECT_SLOT
-from tools.pause_text import one_line, shown_words
+from tools.secret_rules import shown_words
+from tools.names import one_line
 from tools.requirement_lines import mark_place
 from tools.run_journal import derive_state, is_left
 from tools.run_scan import input_files, project_not_found

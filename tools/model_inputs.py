@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Callable, Collection, Mapping, Sequence
 
 from tools import execution_gate, openspec_scope, reuse_evidence, run_lock
 from tools import stand as stand_rules  # by the attribute: a test that replaces stand.module_stand reaches step_modes
+from tools.canonical_document import with_digest, document_sha256
 from tools.command_text import HostStop, printed
 from tools.confined_output import OutputConfinementError, read_confined_bytes
 from tools.fixes import REVIEW_CHAIN
@@ -306,8 +307,6 @@ def publish_reference_cases(run_root: Path, attempt_id: str, path: str, data: by
 def publish_style_samples(run_root: Path, attempt_id: str, path: str, data: bytes, samples: Sequence[Mapping[str, Any]]) -> Mapping[str, Any]:
     """The style samples of ``.skillsrc`` ``style.samples`` (``tools.style_samples.select``) as a receipt of the attempt: an input
     of every batch of the generator, after the header and the capabilities of the earlier batches, before ``imported``."""
-    from tools.batch_assembly import with_digest
-
     value = with_digest({"path": path, "sha256": "sha256:" + hashlib.sha256(bytes(data)).hexdigest(), "cases": [dict(case) for case in samples]})
     return publish_bound(run_root, attempt_id, "style-samples", {"style_samples": value})
 
@@ -993,7 +992,6 @@ def _cases_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt_
                 same = False
             if not same:
                 return reason_for("NEW_RUN_DIFFERS", what=f"{kind} нового прогона иной, чем у источника")
-        from tools.canonical_document import document_sha256
         from tools.orchestrate_test_case_revision import journal_assembly
 
         try:
@@ -1267,8 +1265,6 @@ def _style_samples_file(root: Path, attempt_id: str) -> list[Path]:
 
 
 def _generator_input_digest(value: Mapping[str, Any]) -> str:
-    from tools.batch_assembly import with_digest
-
     return with_digest({key: item for key, item in value.items() if key != "digest"})["digest"]
 
 
@@ -1539,8 +1535,6 @@ def _expected_model_inputs(
             basis = rework_basis(root, attempt_id)
         except (KeyError, StopIteration, TypeError, ValueError, OSError) as error:
             raise ModelInputsMismatch(f"MODEL_INPUTS_MISMATCH: {stage_instance_id} is asked for only after the first review sent cases back for a rework ({error}); fix: `status` names the next step") from error
-        from tools.canonical_document import document_sha256
-
         plan = _generator_input(project, root, state, attempt_id, "plan")
         contexts = list(dict.fromkeys([*basis["contexts"], *(_plan_contexts(plan) if plan.get("context_files") else [])]))  # the files the plan names lie in all its receipts
         return [(basis["answer_digest"], "ответ tc-reviewer:canonical журнала"), (document_sha256(basis["candidate"]), "кандидат r1 журнала"),

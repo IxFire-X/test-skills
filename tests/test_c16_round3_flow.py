@@ -15,7 +15,7 @@ from tests.helpers_run import published_plan_of
 from tests.test_c16_round2_flow import OPERATION, RESULT, _calling
 from tests.test_pack_profile import copy_profile
 from tools import carry
-from tools.batch_assembly import with_digest
+from tools.canonical_document import with_digest
 from tools.pilot_state import derive_state, read_context_selection
 
 

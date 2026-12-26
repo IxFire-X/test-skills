@@ -24,7 +24,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from tools.canonical_document import leaves
+from tools.canonical_document import WITHOUT_CASE, asked_without_case, leaves, with_digest
 from tools.carry_records import (CARRIED_KIND, REASONS, SAMPLES_INPUT, Refusal, batch_row, by_the_template_alone as _by_the_template_alone, carried_rows as _listed, content_digest,
                                  earlier_runs, pasted_digest, reason_for, recorded_carry as _recorded_carry, say, volume_note)
 from tools.confined_output import read_confined_bytes
@@ -755,7 +755,7 @@ def cut_fragment(canon: Mapping[str, Any], answered: Mapping[str, Any], carried:
     (``_placed``), the questions and the diagnostics name is written as the new run names it; *only* — the cases that go (``_taken``).  Taken: what ``_taken`` takes, the questions of
     *answered* to the analyst about the requirements taken alone — one that names a requirement left out goes to the generator (``ready_view``) — and its diagnostics (``_diagnostics``).  Of a case only ``display_order`` changes.  Laid
     out as ``submit`` lays out an answer: what is cut is what is recorded."""
-    from tools.batch_assembly import fill_fragment_mechanics, normalize_fragment, with_digest
+    from tools.batch_assembly import fill_fragment_mechanics, normalize_fragment
 
     part = _taken(canon, answered, carried, only)
     mapped, cases = part["mappings"], part["cases"]
@@ -1684,8 +1684,6 @@ def unmet_fresh(entry: Mapping[str, Any], fragment: Mapping[str, Any]) -> list[s
 
 def _asked_in(value: Mapping[str, Any]) -> set[str]:
     """The canonical requirements of a fragment — or of a built document, which lists them — that need no case: asked about."""
-    from tools.canonical_document import WITHOUT_CASE, asked_without_case  # the canon's own decision
-
     return set(value.get(WITHOUT_CASE) or ()) | set(asked_without_case([row for row in value.get("requirements") or () if isinstance(row, dict)],
                                                                       [case for case in value.get("test_cases") or () if isinstance(case, dict)], value.get("analyst_questions")))
 
@@ -2505,7 +2503,7 @@ def _plan_builder(found: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -
     them where none is affected."""
     def build(requirements: list[dict[str, Any]], evidence: Mapping[str, Any], project: Path, files: list[Path], receipts: Any, imported: Any,
               out_of_scope: Any, sources: Sequence[str], modes: tuple[str, ...] = (), views: Mapping[str, str] | None = None) -> Any:
-        from tools.batch_assembly import BatchPlan, plan_batches, plan_batches_for_project, with_digest
+        from tools.batch_assembly import BatchPlan, plan_batches, plan_batches_for_project
 
         scope = plan_batches(requirements, evidence, out_of_scope=out_of_scope)  # the requirements in scope, numbered, and the exclusions, as every plan holds them
         place = {row["source_requirement_id"]: row["display_order"] for row in scope["source_requirements"]}

@@ -17,7 +17,8 @@ from tests.test_autotest_cycle import INDEPENDENT, REVIEWER, boundary_of, run_ge
 from tests.helpers_mode_b import shared_autotest_run
 from tools import pilot_state
 from tools.automation_validation import automation_sha256
-from tools.batch_assembly import BatchAssemblyError, assemble_candidate, validate_fragment, with_digest
+from tools.batch_assembly import BatchAssemblyError, assemble_candidate, validate_fragment
+from tools.canonical_document import with_digest
 from tools.canonical_document import uncovered_requirements
 
 
@@ -44,7 +45,7 @@ def test_one_digest_for_plan_and_header(tmp_path: Path) -> None:
 
 def _uncovered(fragment: dict) -> dict:
     """The microservices 4d8491a2 answer: a canonical requirement of the batch that no case references."""
-    from tools.batch_assembly import with_digest
+    from tools.canonical_document import with_digest
 
     value = {key: item for key, item in fragment.items() if key != "digest"}
     extra = dict(value["requirements"][0], requirement_id=value["requirements"][0]["requirement_id"] + "-common", display_order=100)

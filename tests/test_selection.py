@@ -13,7 +13,7 @@ from tests import test_profile_flows as flows
 from tests.helpers_canon import grouped
 from tests.test_advice_works import _do
 from tests.test_pack_profile import copy_profile
-from tools import case_selection, open_runs, run_pipeline, run_report
+from tools import case_selection, names, open_runs, run_pipeline, run_report
 from tools.selection_line import line_code, parse_drop
 
 
@@ -360,7 +360,7 @@ def test_a_case_of_the_csv_of_the_person_keeps_its_row(monkeypatch: pytest.Monke
 
 
 def test_titles_in_the_words_are_one_visible_line() -> None:
-    said = case_selection.shown("Первая\nстрока\u202e\x1b[31m " + "x" * 500)
+    said = names.shown("Первая\nстрока\u202e\x1b[31m " + "x" * 500)
     assert "\n" not in said and "\u202e" not in said and "\x1b" not in said and len(said) <= 80
 
 

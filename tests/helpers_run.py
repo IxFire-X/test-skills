@@ -563,7 +563,7 @@ def csv_scan(project: Path, monkeypatch: pytest.MonkeyPatch, **flags) -> tuple[i
 
 def manual_fragment(plan: dict, context: dict, imported: dict, index: int) -> dict:
     """A fragment of one batch as the generator would give it: the human fields of the import, manual steps."""
-    from tools.batch_assembly import with_digest
+    from tools.canonical_document import with_digest
 
     batch = plan["batches"][index]
     ns = batch["namespace"]
@@ -746,7 +746,7 @@ NEW_MANAGEMENT = {"status": None, "folder": None, "components": [], "labels": []
 def imported_fragment(run: dict) -> dict:
     """The fragment of the one batch: one canonical requirement per owned source requirement, the human fields and the
     management of the import, a case traced to every requirement it is linked to; manual steps."""
-    from tools.batch_assembly import with_digest
+    from tools.canonical_document import with_digest
     from tools.cases_import import canonical_management, case_sources
 
     [batch] = run["plan"]["batches"]
@@ -782,7 +782,7 @@ def imported_fragment(run: dict) -> dict:
 
 
 def changed_fragment(good: dict, change) -> dict:
-    from tools.batch_assembly import with_digest
+    from tools.canonical_document import with_digest
 
     value = json.loads(json.dumps({key: item for key, item in good.items() if key != "digest"}))
     change(value)

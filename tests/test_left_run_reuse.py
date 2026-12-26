@@ -14,7 +14,7 @@ from tests.helpers_run import generated_run, put_json, shared_generator_run, sta
 from tests.test_batches_at_once import _go, build_run
 from tests.test_reuse_cases import REVIEW, _answers, _follow, _new, _own_context, _reuse, _scanned, _source
 from tools import model_inputs, pilot_state, stage_steps
-from tools.batch_assembly import with_digest
+from tools.canonical_document import with_digest
 from tools.run_pipeline import cmd_finish
 from tools.run_pipeline import main as pipeline_main
 

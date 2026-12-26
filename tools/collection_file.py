@@ -9,6 +9,7 @@ from typing import Any, Mapping
 
 from tools import confined_output
 from tools.collection_postman import ONLY_STAND, WARNING, build, delete_lines, render
+from tools.names import plural
 
 SHARE = 40  # percent of the steps of the accepted set that must have a request for a file to be written
 
@@ -49,8 +50,6 @@ def collection(project: Path, root: Path, published: Path, document: Mapping[str
 
 def lines(found: Mapping[str, Any] | None, *, chosen: bool = False) -> list[str]:
     """The bullets of «Файлы для работы» about the collection, of what ``collection`` answered; *chosen* — the person has taken cases out of the file for Zephyr."""
-    from tools.publish_test_case_bundle import plural  # the word of a number, as the other lines of the report have it: loaded where the words are made
-
     if not found:
         return []
     if "share" in found:

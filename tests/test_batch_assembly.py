@@ -8,7 +8,8 @@ from tests.helpers_canon import header_digest as _header_digest, self_digest as 
 from tests.helpers_canon import batch_header as _header, batch_requirements as _requirements, batch_plan as _plan, batch_fragment as _fragment
 from tests.helpers_canon import refresh_digest as _refresh
 from tools.batch_assembly import BatchAssemblyError, assemble_candidate, canonical_bytes, validate_fragment
-from tools.batch_assembly import plan_batches, with_digest
+from tools.batch_assembly import plan_batches
+from tools.canonical_document import with_digest
 from tools.canonical_document import validate_canonical_document
 from tools.schema_validation import schema_diagnostics
 

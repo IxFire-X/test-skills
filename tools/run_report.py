@@ -22,9 +22,9 @@ from tools import call_trace, carry, case_selection, check_page, check_run, coll
 from tools.clock import parse_z
 from tools.marker_notes import marker_notes, parse_note
 from tools.model_records import automation_artifact
-from tools.pause_text import shown_words
+from tools.secret_rules import shown_words
 from tools.fixes import MODE_WORDS, fix_for, WINDOW_CLOSED_WHY, SECOND_PASS
-from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
+from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED, one_line, plural
 from tools.openspec_scope import GONE, NEIGHBOURS, PARTIAL, QUESTIONS, SCOPE_HEADS, question as openspec_question
 from tools.report_canon import canon_lines, canon_numbers
 from tools.run_journal import CHECK_ANSWER_KIND, CHECK_SECOND_KIND, check_kind
@@ -148,7 +148,6 @@ def analyst_questions(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]
     asked = {row["warning"] for row in unclear if "warning" in row}  # the questions of the marker have their own section
     changed: list[str] = []  # a run of the change only: what did not apply, and an ADDED beside it (texts of 25.11)
     from tools.case_projections import escape_inline  # the words of the document and of the marking go into the file as plain text
-    from tools.pause_text import one_line  # it takes the documents of the run through the journal: up the layers only inside a function
 
     def said_of(value: Any) -> str:  # a word of the document or of the marking as it stands in the file: one visible line, under the rule of the secrets, no markup
         return escape_inline(shown_words(one_line(value)))
@@ -1166,7 +1165,6 @@ def _group_lines(found: Mapping[str, Any], found_at: str) -> list[str]:
     """A line for every group of the input of the repair: who is at fault by the repairer's word, its reason, what the second model said of it — the quotation only where that model
     agreed (the code checked that the words are in the requirements, not that they speak of this failure) — and, under them, one line of the failures the repair does not judge."""
     from tools.case_projections import escape_inline  # the Markdown of a word of the model, asked only where a repair was
-    from tools.publish_test_case_bundle import plural  # the word of a number, as the other lines of the report have it
 
     state = found.get("state") or {}
     second = "Ревью в той же сессии (SELF)" if found.get("self") is True else "Вторая модель"  # one session is not a second opinion, and is not called one
@@ -1399,7 +1397,6 @@ def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], ke
     (``zephyr_template_export.files_to_load``, the one decision) — and, where the fields of the file of the export are empty, or the file by the template is not built, what to do.  A repeat names the
     set of this run and sends to «Что делать в Zephyr» for what of it to load; on the *page*, which has no such part, the line says it.  Nothing where the report has no ``zephyr_file`` and the set is whole: there is no block then."""
     from tools.case_projections import escape_inline  # the path of the template goes into the report as plain text
-    from tools.publish_test_case_bundle import plural  # as the lines of «Итог» take it: loaded where the words are made
 
     found, accepted = report.get("zephyr_file"), acceptance["accepted"]
     state, template = (found or {}).get("state"), (found or {}).get("template")
@@ -1630,7 +1627,6 @@ def left_out_named_line(project: Path, root: Path, state: Mapping[str, Any], att
     if not paths:
         return None
     from tools.case_projections import escape_inline  # a name is a word of the reviewer or of a file: as ``said_of`` of the questions shows one
-    from tools.pause_text import one_line  # it takes the documents of the run through the journal: up the layers only inside a function
 
     shown = ", ".join(escape_inline(shown_words(one_line(path))[:200]) for path in paths[:5]) + (f" и ещё {len(paths) - 5}" if len(paths) > 5 else "")
     kind = "" if not secret else " (похоже на пароль или токен)" if secret >= set(paths) else " (среди них похожие на пароль или токен)"
@@ -2145,8 +2141,6 @@ def _window_closed(root: Path, state: Mapping[str, Any], attempt_id: Any, reason
 def _kinds_clause(kinds: Mapping[str, int]) -> str:
     """`` (77 — не удалась подготовка; 16 нашли расхождение)``: the kinds of the failures of a Java run in the words of a person who reads them for the first time (the
     terms are in the paragraph «Находки»); empty when the run did not class its failures.  No word says that a failure of the test is not a fault of the application."""
-    from tools.publish_test_case_bundle import plural  # as _tests_clause, which calls this
-
     said = [f"{kinds['setup']} — не удалась подготовка"] if kinds.get("setup") else []
     said += [f"{kinds['check']} {plural(kinds['check'], 'нашёл расхождение', 'нашли расхождение', 'нашли расхождение')}"] if kinds.get("check") else []
     said += [f"{kinds[name]} — {words}" for name, words in (("test_code", "исключение в коде теста, вне проверки"), ("project", "исключение в коде проекта"),
@@ -2184,8 +2178,6 @@ def _tests_said(report: Mapping[str, Any]) -> tuple[str, bool | None]:
         stops = report.get("stops") or {}
         why = (WINDOW_CLOSED_WHY if stops.get("window_closed") else SECOND_PASS.get(str(stops.get("reason_code")), "")).partition(";" if stops.get("window_closed") else ":")[0]  # the review did not fit the window: no retry was spent
         return f"в проект не записаны{f' ({why})' if why else ''}", False
-    from tools.publish_test_case_bundle import plural
-
     if report.get("run_record_unread"):
         return "запуск был, но запись о нём не читается", bool(counts.get("accepted"))
     moved = report.get("moved_run") or {}
@@ -2345,8 +2337,6 @@ def _awaiting_line(rows: Sequence[Mapping[str, Any]]) -> str:
 def _unclear_line(report: Mapping[str, Any]) -> str:
     """The line of «Неясности в требованиях» for the requirements the code left without a case: how many (the requirements of the document where the report has a page), which, in part which, and whose the
     marks are — the document's line has it, the marker wrote it, the line cannot be read."""
-    from tools.publish_test_case_bundle import plural  # the word of a number, as the other lines of the report have it
-
     unconfirmed, names, scope = report.get("unconfirmed") or {}, *_named(report)
     cut, origins = unconfirmed.get("without_case") or [], unconfirmed.get("cut_origin") or {}
     said = list(dict.fromkeys(names.get(sid, sid) for sid in cut))
@@ -2385,7 +2375,6 @@ def _acceptance_lines(report: Mapping[str, Any], under: Sequence[str] = (), revi
     """The «Итог» block at the top: the outcome of the review in a line, the warning when the reviewer missed a control error and, for a partial
     acceptance, the numbers, the files to work with and the requirements left without a case.  *under*: the lines that stand straight under the first one (the words of ``pult.build``);
     *review*: whether the line about the review stands here (the report puts it under «О прогоне»)."""
-    from tools.publish_test_case_bundle import plural
     from tools.case_projections import escape_inline
 
     under = [*report.get("defect", []), *_record_lines(report), *under]  # a run of a test from a defect says first what the test says of it
@@ -2494,7 +2483,6 @@ def _code_span(text: str) -> str:
 def _contract_lines(table: Mapping[str, Any]) -> list[str]:
     """«По контракту»: the texts approved by the user on 26.11 (v09/coverage-contract-plan.md §2); the rows without a test, then those the
     tests disagree with, then by name, at most ``CONTRACT_ROWS``."""
-    from tools.publish_test_case_bundle import plural
     from tools.case_projections import escape_inline
 
     rows, unread, extra = table["rows"], table["unread"], table["extra"]

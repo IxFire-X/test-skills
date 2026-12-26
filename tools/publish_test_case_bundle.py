@@ -14,7 +14,7 @@ from typing import Any, Sequence
 
 from tools.canonical_document import CanonicalDocumentError, canonical_bytes, document_sha256, require_valid_canonical_document
 from tools.digests import digest_bytes as _digest
-from tools.names import VERDICT_REJECTED
+from tools.names import VERDICT_REJECTED, plural
 from tools.schema_validation import classify_version
 from tools.case_projections import (
     DEFAULT_PROFILE as _PROFILE,
@@ -360,9 +360,6 @@ def verify_bundle(document: dict[str, Any], output_dir: str | os.PathLike[str], 
 
 
 # --- partial acceptance: the files of a set the code took cases out of ----------------------------------------------------------
-
-def plural(number: int, one: str, few: str, many: str) -> str:
-    return one if number % 10 == 1 and number % 100 != 11 else few if number % 10 in (2, 3, 4) and number % 100 not in (12, 13, 14) else many
 
 
 def partial_context(candidate: dict[str, Any], outcome: dict[str, Any], rework: dict[str, Any] | None = None, imported: dict[str, Any] | None = None,

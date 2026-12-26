@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import os
-import unicodedata
 from collections import Counter
 from pathlib import Path
 from typing import Any, Collection, Mapping, NamedTuple, Sequence
@@ -16,6 +15,7 @@ from tools import confined_output
 from tools.canonical_document import document_sha256
 from tools.digests import digest_bytes
 from tools.doc_sections import is_answers_file
+from tools.names import shown, plural, PROFILE_CASES_ONLY
 from tools.run_journal import check_kind
 from tools.revision_selection import subtract
 from tools.run_store import run_project_move, relative_to_project, project_of, run_roots
@@ -28,7 +28,6 @@ MAX_RECORD = 200_000  # bytes; a choice of 300 cases is about 30 000
 # of the longest name of a document fits under ``confined_output.LONGEST_BELOW_ROOT``
 CHOSEN, CHOSEN_NEW = "выбор", "выбор-нов"
 LISTED = 12  # cases named one by one in the words, the rest are counted
-TITLE = 80  # characters of a title or a number of a requirement in the words
 _HEX = frozenset("0123456789abcdef")
 
 IGNORED_UNREADABLE = "Запись выбора не читается и не применена: в файле все кейсы. Выберите кейсы заново."
@@ -36,13 +35,6 @@ IGNORED_FOREIGN = "Запись выбора не от этого набора �
 LOST = "Выбор прошлого прогона ({run}) в этот набор не перенесён: в файле все кейсы. Чтобы убрать их снова, назовите кейсы."
 BROKEN = "Файл с выбором не тот, что записал пакет: не грузите его. Удалите или переименуйте его и выберите кейсы заново."
 MOVED = "Выбор меняется только в той папке, где сделан прогон, или в новом прогоне."  # of a moved project: no command of a choice works there
-
-
-def shown(text: object, limit: int = TITLE) -> str:
-    """A title or a number as the words say it: one line, no mark that turns the text or hides in it, cut at *limit*."""
-    seen = "".join("" if unicodedata.category(sign) == "Cf" else " " if unicodedata.category(sign).startswith("C") else sign for sign in str(text))
-    line = " ".join(seen.split())
-    return line if len(line) <= limit else line[:limit - 1] + "…"
 
 
 class Published(NamedTuple):
@@ -239,8 +231,6 @@ def _restored_words(rows: Sequence[Sequence[Any]], stay: str = "остались
 
 def _cases(count: int) -> str:
     """«181 кейс», «182 кейса», «185 кейсов»."""
-    from tools.publish_test_case_bundle import plural  # the word of a number, as the other lines of the report have it: loaded where the words are made
-
     return plural(count, "кейс", "кейса", "кейсов")
 
 
@@ -721,7 +711,6 @@ def _unnamed_run(project: Path, choice: Choice | None) -> str:
 def select(project: Path, run_id: str | None, *, line: str | None = None, drop: str | None = None, keep_all: bool = False, yes: bool = False) -> dict[str, Any]:
     """``select`` of the pipeline: read the choice (the line of the page, the numbers of a phrase or «keep all»), say what it does and, with ``yes``, write it."""
     from tools.model_records import as_recorded  # the journal is read where a run has a choice
-    from tools.names import PROFILE_CASES_ONLY  # the profile of a run: read by the command only
     from tools.open_runs import read_run_coordinate  # the one reader of a run of a command: it takes this module at its top
 
     choice = None if keep_all else parse_line(line) if line is not None else parse_drop(drop or "")

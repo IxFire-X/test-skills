@@ -21,7 +21,7 @@ from tools.scan_rules import is_source
 from tools.stack_catalog import walk_confined
 from tools.fixes import DEAD_ATTEMPT, INGEST_AGAIN_FIX, MATERIALIZED_ASK, fix_for
 from tools.refusal_log import one_closure as _one_closure
-from tools.names import PROFILE_LOCAL_PILOT
+from tools.names import PROFILE_LOCAL_PILOT, plural
 from tools.names import VERDICT_ACCEPTED
 from tools.command_text import HostStop, command_token
 from tools.run_tests import (
@@ -1192,7 +1192,6 @@ def _stand_fail_note(project: Any, root: Any, attempt: Mapping[str, Any], report
     network (``ConnectException``…) say the same — the same code of the answer or «нет соединения».  Then the address or the access comes first; if they are right, the
     answer is the application's.  A run with a passed test, or with no number of them, says nothing of the stand.  The name of the variable is a word of the file of the person."""
     from tools import stand  # a module of the mode-B delivery, as stand_skip_note's
-    from tools.publish_test_case_bundle import plural  # the line is built only for a run that has the failures
     from tools.quarantine import stand_is_silent, stand_key  # loaded when the line is built
     from tools.secret_rules import shown_word  # the name of the variable is a word of the file of the person
 
