@@ -76,6 +76,7 @@ BEFORE_NAME = {".", "new", "=", "(", ",", "return", "->", ":", "?", "!", "+", "&
 REQUESTS = frozenset(("get", "post", "put", "patch", "delete", "head", "options", "exchange", "execute", "send", "request", "perform", "postForEntity", "postForObject", "getForEntity", "getForObject", "patchForObject"))  # the calls that send a request: one may become another
 PLAIN = {"String", "int", "long", "short", "byte", "char", "boolean", "double", "float", "Integer", "Long", "Short", "Byte", "Character", "Boolean", "Double", "Float", "UUID",
          "BigDecimal", "BigInteger", "LocalDate", "LocalDateTime", "Instant", "Duration"}  # a value of these types cannot be changed by what it is passed to: reading it is harmless
+COLLECTIONS = {"Map", "HashMap", "LinkedHashMap", "TreeMap", "List", "ArrayList", "LinkedList", "Set", "HashSet", "LinkedHashSet", "TreeSet", "Deque", "ArrayDeque", "StringBuilder", "Properties"}  # the classes of java.util that hold the data of a test
 KEYWORDS = {"return", "new", "throw", "if", "else", "for", "while", "do", "switch", "case", "try", "catch", "finally", "this", "super", "class", "static", "private", "public", "protected",
             "void", "instanceof", "yield", "true", "false", "null"}
 LIBS = ("org.junit.", "org.assertj.", "org.hamcrest.", "org.mockito.", "org.springframework.", "io.restassured.", "org.awaitility.", "org.testng.", "org.opentest4j.", "com.jayway.")
@@ -1291,7 +1292,7 @@ def _test_rules(key: str, fb: _File, fa: _File, cone: _Cone, add: Add, ret: bool
                 paired.add(mate)
             elif s.chain or s.head or d > first_before:
                 add("П13", key, s.line, s.text)
-            elif not _checks_nothing(s, fb):
+            elif not _checks_nothing(s, fb, key):
                 if (mate := next((a for a in inserted if a not in standing and not sa[a].chain and _same_calls(s, sa[a])), None)) is None:
                     add("П15", key, s.line, s.text)
                 else:
@@ -1308,13 +1309,45 @@ def _test_rules(key: str, fb: _File, fa: _File, cone: _Cone, add: Add, ret: bool
                 _free_rules(key, s, cone, sb, own, add)
 
 
-def _checks_nothing(s: St, f: _File) -> bool:
-    """It is seen in the file that the statement checks nothing: it sets a variable, calls nothing, or is a chain of methods of the file with no check in them and of calls that send a request."""
+def _type_of(f: _File, key: str, name: str) -> str | None:
+    """The class a variable of the method *key* (a local, else a field) is declared of: ``Map`` of ``Map<String, Object> body = …``, ``ArticleCleanup`` of ``var cleanup = new ArticleCleanup(…)``;
+    None where it is not declared in the file, or declared of two classes."""
+    for toks in (f.ms[key].body, f.skeleton):
+        found = set()
+        for i, x in enumerate(toks[:-1]):
+            if x != name or toks[i + 1] not in ("=", ";", ":") or i == 0:
+                continue
+            j = i - 1
+            if toks[j] == ">":
+                depth = 0
+                while j >= 0:
+                    depth += (toks[j] == ">") - (toks[j] == "<")
+                    j -= 1
+                    if depth == 0:
+                        break
+            if j < 0 or not _name(toks[j]) or toks[j] in KEYWORDS:
+                continue  # a new value of a variable, no declaration
+            found.add(_last(toks[i + 3]) if toks[j] == "var" and toks[i + 1:i + 3] == ["=", "new"] else _last(toks[j]))
+        if found:
+            return found.pop() if len(found) == 1 else None
+    return None
+
+
+def _checks_nothing(s: St, f: _File, key: str) -> bool:
+    """It is seen in the file that the statement checks nothing: it sets a variable, calls nothing, is a chain of methods of the file with no check in them and of calls that send a
+    request, or calls a method of an object whose class is seen: one of this file, the method with no check in it, or a collection of the language."""
     toks = s.text.split(" ")
     if "=" in toks or "(" not in toks:
         return True
     chain = _chain(toks)
-    return chain is not None and all(name in REQUESTS or (not chain[0] and name in f.named and name not in f.helpers) for name in chain[1])
+    if chain is None:
+        return False
+    if all(name in REQUESTS or (not chain[0] and name in f.named and name not in f.helpers) for name in chain[1]):
+        return True
+    kind = _type_of(f, key, chain[0]) if chain[0] and "." not in chain[0] and len(chain[1]) == 1 else None
+    if kind in {c[0] for c in f.classes}:
+        return chain[1][0] not in f.helpers and any(m.name == chain[1][0] and m.cls.rsplit(".", 1)[-1] == kind for m in f.ms.values())
+    return kind in COLLECTIONS
 
 
 def _same_calls(old: St, new: St) -> bool:

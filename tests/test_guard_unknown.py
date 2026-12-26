@@ -50,6 +50,23 @@ def test_a_call_of_a_method_of_the_file_that_checks_nothing_may_go() -> None:
     assert _rules(_file("        clean();\n" + SEND + CHECK, members), _file(SEND + CHECK, members)) == set()
 
 
+HOLDER = "    static class Cleanup {\n        void track(String id) {\n            this.id = id;\n        }\n        void status(Resp r, int code) {\n            assertEquals(code, r.status());\n        }\n    }\n"
+
+
+@pytest.mark.parametrize(("declared", "step"), [
+    ("Map<String, Object> body = new LinkedHashMap<>();", 'body.remove("city");'), ("var body = new HashMap<String, Object>();", 'body.put("city", "x");'),
+    ("Cleanup cleanup = new Cleanup();", 'cleanup.track("x");')])
+def test_a_step_on_an_object_whose_class_is_seen_to_check_nothing_may_go(declared: str, step: str) -> None:
+    before = f"        {declared}\n        {step}\n{SEND}{CHECK}"
+    assert _rules(_file(before, HOLDER), _file(before.replace(f"        {step}\n", ""), HOLDER)) == set()
+
+
+@pytest.mark.parametrize(("declared", "step"), [("Cleanup cleanup = new Cleanup();", "cleanup.status(other, 200);"), ("Remote cleanup = remote();", 'cleanup.track("x");')])
+def test_a_step_on_an_object_that_checks_or_is_not_seen_may_not_go(declared: str, step: str) -> None:
+    before = f"        {declared}\n        {step}\n{SEND}{CHECK}"
+    assert _rules(_file(before, HOLDER), _file(before.replace(f"        {step}\n", ""), HOLDER))
+
+
 @pytest.mark.parametrize("line", ['        org.junit.jupiter.api.Assumptions.abort("no");\n', "        abort();\n", '        Assumptions.abort(() -> "no");\n'])
 def test_a_test_is_not_skipped_by_an_abort(line: str) -> None:
     assert _rules(_file(SEND + CHECK), _file(line + SEND + CHECK))
