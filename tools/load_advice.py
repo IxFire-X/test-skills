@@ -16,7 +16,7 @@ from tools.carry import carried_from, earlier_said, ended_on, new_case_ids, requ
 from tools.carry_records import earlier_runs, requested_documents
 from tools.case_selection import made_here
 from tools.confined_output import read_confined_bytes
-from tools.names import plural, shown
+from tools.names import TITLED, plural, shown
 from tools.requirement_lines import mark_place
 from tools.run_journal import derive_state
 from tools.zephyr_template import files_to_load
@@ -24,7 +24,6 @@ from tools.zephyr_template import files_to_load
 NEVER, BASE, OTHER, SAME = "never", "base", "other", "same"  # by which run the person loaded the last time
 WHAT_TO_LOAD = "Что грузить в Zephyr — выберите свой случай:"
 ONCE = "Загрузите один раз: повторная загрузка создаёт дубли."  # after the rows, where there is a choice between them
-LISTED = 12  # cases named one by one, the rest are counted
 TITLES = 5  # the names of cases of an earlier set in a row, the rest are in the report
 _REVISION = re.compile(r"\.r([0-9]{1,9})\.json$")  # the document of a published set
 
@@ -85,7 +84,7 @@ def about(documents: Sequence[str]) -> str:
 
 
 def named(cases: Sequence[str]) -> str:
-    return ", ".join(cases[:LISTED]) + (f" и ещё {len(cases) - LISTED}" if len(cases) > LISTED else "")
+    return ", ".join(cases[:TITLED]) + (f" и ещё {len(cases) - TITLED}" if len(cases) > TITLED else "")
 
 
 def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, int | None] | None = None, among: str = "", others: bool = False, after_export: bool = False,

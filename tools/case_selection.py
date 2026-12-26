@@ -437,6 +437,10 @@ def _offered(project: Path, published: Published, record: Mapping[str, Any], dro
             **({"again": _again_said(record["again"])} if record.get("again") else {})}
 
 
+def _by_name(cases: Sequence[Mapping[str, Any]], labels: Mapping[str, str]) -> list[str]:
+    return with_titles([labels[case["case_id"]] for case in cases], {labels[case["case_id"]]: case["title"] for case in cases})
+
+
 def made_here(project: Path, root: Path, state: Mapping[str, Any]) -> tuple[list[str], list[str], bool]:
     """``(the cases a choice made in this run took out, those of them the files of an earlier run held, whether some case is back)`` for the advice on what to load, a case as «ТК-n «название»»;
     nothing for a choice carried from an earlier run: nobody took a case out after a file of this run was there."""
@@ -452,7 +456,8 @@ def made_here(project: Path, root: Path, state: Mapping[str, Any]) -> tuple[list
             new = set(_new_there(published))
         except (SelectionRefused, KeyError, OSError, TypeError, ValueError, IndexError):
             return [], [], False
-    named = {case["case_id"]: f"{labels[case['case_id']]} «{shown(case['title'])}»" for case in published.document["test_cases"] if case["case_id"] in found[1]}
+    out = [case for case in published.document["test_cases"] if case["case_id"] in found[1]]
+    named = dict(zip([case["case_id"] for case in out], _by_name(out, labels)))
     return list(named.values()), [name for case_id, name in named.items() if case_id not in new], not found[1] or bool(record.get("back"))
 
 
@@ -559,7 +564,7 @@ def _written_again(root: Path, attempt_id: str, state: Mapping[str, Any], theirs
         replaced = set() if recorded is None else set(earlier_split(theirs.document, recorded, {case_id for case_id, digest in mine.items() if (case_id, digest) in listed_there})["replaced"])
         with as_recorded(theirs.root):
             labels, _mark = page_numbers(theirs)
-        return [f"{labels[case['case_id']]} «{shown(case['title'])}»" for case in theirs.document["test_cases"] if case["case_id"] in replaced & set(dropped)]
+        return _by_name([case for case in theirs.document["test_cases"] if case["case_id"] in replaced & set(dropped)], labels)
     except (KeyError, OSError, TypeError, ValueError):
         return []
 
