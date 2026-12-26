@@ -137,6 +137,8 @@ def _closed_said(report: Mapping[str, Any]) -> str | None:
         return "Набор не принят ревью"
     part = acc["outcome"] == "PARTIAL"
     of = f"{acc['accepted']} из {acc['generated']} {plural(acc['generated'], 'кейса', 'кейсов', 'кейсов')}"
+    if counts.get("automation") and _hidden(report):  # the first line shows no result of the tests: neither do the last words, whatever the closing said
+        return f"{'Кейсы приняты частично' if part else 'Кейсы приняты'}, автотесты: {tests_said(report)[0]}"
     if report.get("policy_profile") in (None, PROFILE_CASES_ONLY) or counts.get("accepted"):
         return f"Набор принят частично: {of}" if part else None
     if _in_part(report):

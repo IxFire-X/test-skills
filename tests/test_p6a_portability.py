@@ -262,6 +262,23 @@ def test_the_files_of_the_inventory_are_held_against_the_run(tmp_path: Path, cap
     assert report["counts"]["execution"] == (None if changed else "PASS"), report["counts"]
 
 
+@pytest.mark.parametrize("unread", [False, True], ids=["other files", "unread record"])
+def test_report_and_status_tell_the_outcome_by_the_same_record_of_the_run(tmp_path: Path, capsys: pytest.CaptureFixture[str], ingested, monkeypatch: pytest.MonkeyPatch, unread: bool) -> None:
+    source, run_id = ingested
+    target = tmp_path / "copy"
+    shutil.copytree(source, target)
+    if unread:
+        [record] = (target / ".pilot-runs" / run_id / "receipts").glob("*.execution-receipt.json")
+        record.write_bytes(b"{}")
+    else:
+        (target / "src/sample.py").write_bytes((target / "src/sample.py").read_bytes() + b"\n")
+    told: list[tuple] = []
+    monkeypatch.setattr(run_outcome, "ask", lambda facts, path: told.append((facts["moved_run"], bool(facts["run_record_unread"]))) or path)
+    for verb in ("report", "status"):
+        _call([verb, "--project", str(target), "--run", run_id], capsys)
+    assert told == [({"changed": 0 if unread else 1, "ran": True}, unread)] * 2
+
+
 def test_the_recorded_folder_is_never_touched(tmp_path: Path, capsys: pytest.CaptureFixture[str], made_runs, monkeypatch: pytest.MonkeyPatch) -> None:
     source, target, run_id = _moved(tmp_path, made_runs, "terminal")
     old = os.path.normcase(str(source))

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import pytest
 
+from tools import run_outcome
 from tools.run_outcome import ask, no_set_lines
 
 CASES_ONLY, MODE_B = "cases-only-v1", "local-pilot-v1"
@@ -33,6 +34,22 @@ STATS, FELL = {"total": 57, "passed": 57, "failed": 0, "errors": 0}, {"total": 5
 def test_the_last_words_of_a_closed_run_say_what_it_came_to(profile: str, acceptance: dict | None, counts: dict, reason: str | None, stats: dict | None, said: str) -> None:
     report = {"policy_profile": profile, "acceptance": acceptance, "counts": counts, "stops": {"reason_code": reason}, "execution_stats": stats, "automation_split": {"manual": [{}] * 5}}
     assert ask(report, "R") == said
+
+
+ELSEWHERE = "Кейсы приняты, автотесты: результат запуска из другой папки к этим файлам не относится. Отчёт: R."
+
+
+@pytest.mark.parametrize(("facts", "said"), [
+    ({"moved_run": {"changed": 2, "ran": True}}, ELSEWHERE),
+    ({"moved_run": {"changed": 2, "ran": True}, "counts": {**RAN, "accepted": True}}, ELSEWHERE),
+    ({"run_record_unread": True}, "Кейсы приняты, автотесты: запуск был, но запись о нём не читается. Отчёт: R."),
+    ({"moved_run": {"changed": 0, "ran": True}}, "Прогон принят частично: 2 кейса без автотестов. Отчёт: R."),
+], ids=["other-files", "other-files-accepted", "unread", "same-files"])
+def test_the_last_words_say_no_result_the_first_line_does_not_show(facts: dict, said: str) -> None:
+    report = {"policy_profile": MODE_B, "acceptance": WHOLE, "counts": RAN, "stops": {"reason_code": "AUTOMATION_PARTIAL"}, "execution_stats": STATS, "automation_split": {"manual": [{}] * 2}, **facts}
+    assert ask(report, "R") == said
+    if "Прогон принят частично" not in said:
+        assert run_outcome.tests_said(report)[0] in said
 
 
 def test_a_check_accepts_nothing_and_is_done() -> None:
