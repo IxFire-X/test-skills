@@ -286,7 +286,7 @@ def _stale(project: Path, root: Path, wanted: set[tuple[str, str]], contradicted
     words, short, stale, doubt, numbers = [], [], "", "", []
     if wanted:
         numbers, wide, count = _linked(links, wanted)
-        listed = f"{carry.case_numbers_said(numbers, len(numbers), links['titles'])} ({len(numbers)} из {links['total']})" if numbers else "" if wide else f"нет (0 из {links['total']})"
+        listed = f"{carry.case_numbers_said(numbers, len(numbers), links.get('titles'))} ({len(numbers)} из {links['total']})" if numbers else "" if wide else f"нет (0 из {links['total']})"
         stale = "; ".join(filter(None, [listed, *wide]))
         words.append(f"{STALE_CASES}: {stale}.")
         short.append(f"{STALE_CASES}: {count} из {links['total']}, номера на странице." if count else words[-1])
@@ -296,7 +296,7 @@ def _stale(project: Path, root: Path, wanted: set[tuple[str, str]], contradicted
     listed_doubt, wide, count = _linked(links, contradicted, numbers)
     if listed_doubt or wide:
         many = f" (кейсов {len(listed_doubt)})" if len(listed_doubt) > 2 else ""  # they are said as ranges: a live check named 57 numbers in a row
-        doubt = "; ".join(filter(None, [carry.case_numbers_said(listed_doubt, len(listed_doubt), links["titles"]) + many, *wide]))
+        doubt = "; ".join(filter(None, [carry.case_numbers_said(listed_doubt, len(listed_doubt), links.get("titles")) + many, *wide]))
         words.append(f"{DOUBT_CASES}: {doubt}.")
         short.append(f"{DOUBT_CASES}: {count}, номера на странице.")
     return {"words": " ".join(words), "short": " ".join(short), "stale": f"{source} {stale}." if stale else "", "doubt": f"{source} {doubt}." if doubt else ""}

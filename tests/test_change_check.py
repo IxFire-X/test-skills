@@ -453,7 +453,7 @@ def test_stale_cases_only_by_links(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     project = _change_project(tmp_path)
     accepted = _accepted(project, capsys, monkeypatch)
     said, page = _finished(_started(project, monkeypatch), capsys, _answer((_against(),)))
-    assert "Устареют кейсы: ТК-1, ТК-2 (2 из 4)." in said and "Под вопросом, пока противоречие не решено: ТК-3." in said and "ТК-4" not in said, said
+    assert "Устареют кейсы: ТК-1 «Проверка Create 1», ТК-2 «Проверка Fax 2» (2 из 4)." in said and "Под вопросом, пока противоречие не решено: ТК-3 «Проверка List 3»." in said and "ТК-4" not in said, said
     groups = _groups(page)
     assert "ТК-1" in groups["Устареют кейсы"]["text"] and accepted.name[:8] in groups["Устареют кейсы"]["text"], groups
 
@@ -462,7 +462,7 @@ def test_cases_under_question_are_said_where_no_case_is_stale(tmp_path: Path, mo
     project = _change_project(tmp_path)
     _accepted(project, capsys, monkeypatch, cases=("List", "Other"))  # nothing of it stands on a requirement the change edits
     said, _page = _finished(_started(project, monkeypatch), capsys, _answer((_against(),)))
-    assert "Устареют кейсы: нет (0 из 2)." in said and "Под вопросом, пока противоречие не решено: ТК-1." in said and NO_CASES not in said, said
+    assert "Устареют кейсы: нет (0 из 2)." in said and "Под вопросом, пока противоречие не решено: ТК-1 «Проверка List 1»." in said and NO_CASES not in said, said
 
 
 def test_an_unfinished_run_gives_no_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -477,7 +477,7 @@ def test_the_accepted_run_is_found_behind_a_newer_check(tmp_path: Path, monkeypa
     _accepted(project, capsys, monkeypatch)
     _finished(_started(project, monkeypatch), capsys, _answer())
     said, _page = _finished(_started(project, monkeypatch), capsys, _answer())
-    assert "Устареют кейсы: ТК-1, ТК-2 (2 из 4)." in said, said
+    assert "Устареют кейсы: ТК-1 «Проверка Create 1», ТК-2 «Проверка Fax 2» (2 из 4)." in said, said
 
 
 def test_the_cases_of_a_small_set_are_named(tmp_path: Path) -> None:
@@ -491,7 +491,7 @@ def test_wide_requirement_is_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     project = _change_project(tmp_path)
     _accepted(project, capsys, monkeypatch, cases=(*("Create",) * 11, "Fax", "List"))
     said, _page = _finished(_started(project, monkeypatch), capsys, _answer())
-    assert "Устареют кейсы: ТК-12 (1 из 13); требование «Create» сквозное — его проверяют 11 из 13 кейсов" in said, said
+    assert "Устареют кейсы: ТК-12 «Проверка Fax 12» (1 из 13); требование «Create» сквозное — его проверяют 11 из 13 кейсов" in said, said
 
 
 def test_many_cases_are_said_as_ranges(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -507,7 +507,7 @@ def test_a_renamed_requirement_stales_the_cases_of_its_old_name(tmp_path: Path, 
     project = _change_project(tmp_path, ADDED + "## RENAMED Requirements\n- FROM: `### Requirement: Fax`\n- TO: `### Requirement: Telefax`\n")
     _accepted(project, capsys, monkeypatch)
     said, _page = _finished(_started(project, monkeypatch), capsys, {"items": [_item(1)]})
-    assert "Устареют кейсы: ТК-2 (1 из 4)." in said, said
+    assert "Устареют кейсы: ТК-2 «Проверка Fax 2» (1 из 4)." in said, said
 
 
 def test_a_change_of_new_requirements_only_stales_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -538,7 +538,7 @@ def test_edits_that_miss_keep_the_cases_under_question(tmp_path: Path, monkeypat
     project = _change_project(tmp_path, MISSED)
     _accepted(project, capsys, monkeypatch)
     said, _page = _finished(_started(project, monkeypatch), capsys, {"items": [_item(1, (_against(),)), _item(2)]})
-    assert "Под вопросом, пока противоречие не решено: ТК-3." in said and NEW_ONLY not in said and NO_CASES not in said, said
+    assert "Под вопросом, пока противоречие не решено: ТК-3 «Проверка List 3»." in said and NEW_ONLY not in said and NO_CASES not in said, said
 
 
 # --- the module of a change check --------------------------------------------------------------------------------------------------------
@@ -679,7 +679,7 @@ def _document_checked(source: dict, monkeypatch: pytest.MonkeyPatch, capsys: pyt
 
 def test_an_edited_document_names_the_cases_it_leaves_stale(source: dict, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:  # noqa: F811 — the fixture
     said, page = _document_checked(source, monkeypatch, capsys, _lines(2))
-    assert "Устареют кейсы после правки: ТК-2 (1 из 3)." in said, said
+    assert "Устареют кейсы после правки: ТК-2 «Проверка» (1 из 3)." in said, said
     assert source["run_root"].name[:8] in _groups(page)["Устареют кейсы"]["text"], page["groups"]
     assert "Код делает не так" not in said  # the text of the group is of the cases: the code was found to differ in nothing
 
