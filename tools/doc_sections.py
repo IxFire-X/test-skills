@@ -17,7 +17,7 @@ import unicodedata
 from pathlib import PurePosixPath
 from typing import NamedTuple, Sequence
 
-_FENCE = re.compile(r"\s*(`{3,}|~{3,})(.*)")
+_FENCE = re.compile(r"\s*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+){0,3}(`{3,}|~{3,})(.*)")  # on the line of an item of a list too: «1. ```sh»
 _CLOSING = re.compile(r"\s*(`{3,}|~{3,})\s*$")
 _FORMER_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")  # up to 0.12: any such line opened a block or closed one, whatever stood after the signs
 _HEADING = re.compile(r"^ {0,3}(#{1,6})[ \t]+")  # the opening of a heading line; the title is cut by hand below: a lazy `(.*?)[ \t]*$` and a `[ \t]+#+$` are n squared on a long run of blanks
@@ -105,6 +105,26 @@ def code_blocks(lines: Sequence[str]) -> tuple[list[tuple[int, int]], list[int]]
             else:
                 unclosed.append(number)
     return blocks, unclosed
+
+
+def doubted_blocks(lines: Sequence[str]) -> list[tuple[int, int]]:
+    """The blocks of ``code_blocks`` that were not closed in their place, by their trace: another block opens inside one (a closing fence has no word after it), or a fence is left over below."""
+    blocks, unclosed = code_blocks(lines)
+    left = {sign: max((number for number in unclosed if opens_fence(lines[number - 1])[0] == sign), default=0) for sign in "`~"}
+    return [(first, last) for first, last in blocks if last < left[(fence := opens_fence(lines[first - 1]))[0]]
+            or any(opens_fence(line).startswith(fence) for line in lines[first:last - 1])]
+
+
+def hidden_headings(text: str) -> list[tuple[int, list[tuple[int, str]]]]:
+    """``[(the line of a doubted block, [(line, title) of each heading in it])]``.  A heading in it is told from a comment of the code by its level: one the document has outside its blocks, the lone
+    title of the document aside."""
+    lines, seen = text_lines(text.removeprefix("\ufeff")), headings(text)
+    levels = {level for _line, level, _title in seen} - ({1} if sum(level == 1 for _line, level, _title in seen) == 1 else set())
+    found = []
+    for first, last in doubted_blocks(lines):
+        inside = [(number, _title_of(line[match.end():])) for number, line in enumerate(lines[first:last - 1], start=first + 1) if (match := _HEADING.match(line)) and len(match[1]) in levels]
+        found += [(first, inside)] if inside else []
+    return found
 
 
 def headings(text: str, former: bool = False) -> list[tuple[int, int, str]]:

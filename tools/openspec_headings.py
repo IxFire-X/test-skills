@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from typing import Iterable, NamedTuple, Sequence
 
-from tools.doc_sections import closes_fence, code_blocks, opens_fence
+from tools.doc_sections import code_blocks, doubted_blocks
 from tools.secret_rules import quoted_line_rule
 
 BOM = "\ufeff"
@@ -115,28 +115,9 @@ def _commented(lines: list[str], mask: list[bool]) -> list[bool]:
     return found
 
 
-def _swallowed(lines: list[str], mask: list[bool], unclosed: set[int]) -> set[int]:
-    """The numbers of the lines of a requirement in a block of code that was not closed in its place: another block opens inside it (a closing fence has no word after it),
-    or a fence is left over below.  An example of a specification in a block of its own is none."""
-    found: set[int] = set()
-    held: list[int] = []
-    fence, odd = "", False
-    leftover = {sign: max((number for number in unclosed if lines[number].lstrip().startswith(sign)), default=-1) for sign in "`~"}
-    for number, (line, fenced) in enumerate(zip(lines, mask)):
-        if not fenced:
-            continue
-        if not fence:
-            fence, held, odd = opens_fence(line), [], False
-            continue
-        if closes_fence(line, fence):
-            if odd or number < leftover[fence[0]]:
-                found.update(held)
-            fence = ""
-        elif opens_fence(line).startswith(fence):  # a word after it: it closes nothing
-            odd = True
-        elif (named := _REQUIREMENT.match(line)) and named[1].strip():
-            held.append(number)
-    return found
+def _swallowed(lines: list[str]) -> set[int]:
+    """The numbers (from 0) of the lines of a requirement in a block of code that was not closed in its place (``doubted_blocks``).  An example of a specification in a block of its own is none."""
+    return {number for first, last in doubted_blocks(lines) for number in range(first, last - 1) if (named := _REQUIREMENT.match(lines[number])) and named[1].strip()}
 
 
 def _odd(line: str) -> str:
@@ -169,7 +150,7 @@ def headings(text: str, legacy: bool | str = False) -> list[Heading]:
     mask, unclosed = _masked(lines)
     now = legacy != LEGACY_0_11
     commented = _commented(lines, mask) if now else [False] * len(lines)
-    swallowed = _swallowed(lines, mask, unclosed) if now else set()
+    swallowed = _swallowed(lines) if now else set()
     for number, (raw, line, fenced) in enumerate(zip(raws, lines, mask), start=1):
         at = offset + (1 if number == 1 and raw.startswith(BOM) else 0)
         offset += len(raw) + 1

@@ -615,7 +615,12 @@ def check_size(project: Path, docs: Sequence[str], automation: bool, language: s
             if heading := doc_sections.resolve_spec(root, raw)[1]:
                 named.setdefault(rel, []).append(heading)
     pictures = [_row("docs:pictures", CASES, "WARN", doc_pictures.message(document), doc_pictures.fix(document)) for document in doc_pictures.of_documents(documents, root)]
-    fences = [_row("docs:fence", CASES, "WARN", f"В документе {shown_word(path, 'имя документа')}, строка {unclosed[0]}, блок кода не закрыт: строки после него прочитаны как текст",
+    fences = [_row("docs:fence", CASES, "WARN", f"В документе {shown_word(path, 'имя документа')} блок кода со строки {first}, похоже, не закрыт: внутри него остались заголовки "
+                   + ", ".join(f"«{shown_word(title, 'заголовок')}» (строка {line})" for line, title in inside[:SECTION_NAMES_SAID])
+                   + (f" и ещё {len(inside) - SECTION_NAMES_SAID}" if len(inside) > SECTION_NAMES_SAID else "") + ", как разделы они не видны",
+                   "закройте блок строкой из тех же знаков (``` или ~~~) и повторите") for path, text in sorted(documents.items())
+              if not path.startswith("openspec/") for first, inside in doc_sections.hidden_headings(text)]
+    fences += [_row("docs:fence", CASES, "WARN", f"В документе {shown_word(path, 'имя документа')}, строка {unclosed[0]}, блок кода не закрыт: строки после него прочитаны как текст",
                    "закройте блок строкой из тех же знаков (``` или ~~~) и повторите") for path, text in sorted(documents.items())
               if not path.startswith("openspec/") and (unclosed := doc_sections.code_blocks(doc_sections.text_lines(text))[1])]  # a file of OpenSpec says its own
     twin = [_row("docs:twin", CASES, "WARN", what, way) for what, way in run_scan.twin_headings(root, state["docs"] if (state or {}).get("entries") else [])]  # as they were read, a folder by its files; not read: the docs row says it

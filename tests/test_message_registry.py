@@ -127,7 +127,7 @@ ROWS = (
     ("closed", "run_scan:skillsrc_left_out", "quoted_line_rule", ("test_c10_skillsrc::test_the_stop_names_the_file_the_line_and_the_reason_and_never_the_value",), "the line of .skillsrc the rules read, never the value; the rest: a rule id", 3),
     ("closed", "run_scan:_said_path,_outside_stop,secret_warnings", "shown_word", ("test_secret_words::test_a_file_name_that_reads_as_a_password_is_not_said",),
      "a path of the project through shown_word; the rest: counts and numbers of lines", 8),
-    ("closed", "scan_plan:check_size", "shown_word", ("test_doc_sections::test_ready_and_scan_say_a_block_of_code_that_is_not_closed",), "the path of a document through shown_word, the number of its line", 2),
+    ("closed", "scan_plan:check_size", "shown_word", ("test_doc_sections::test_ready_and_scan_say_a_block_of_code_that_is_not_closed",), "the path of a document and the headings a block of code took through shown_word, the numbers of their lines", 6),
     ("closed", "run_scan:twin_headings,twin_heading_warnings", "shown_word", ("test_doc_sections::test_a_heading_that_reads_as_a_password_is_not_said",),
      "the heading --docs named and the chapters over its twins through shown_word (a chapter it hides is left out), the path through _said_path; the rest: numbers of lines", 12),
     ("id", "case_projections:_reject_unknown_profile,_render_zephyr_csv_validated", "", (), "the profile of the CSV a command or a receipt names, and the closed list of them: no text of the input", 3),

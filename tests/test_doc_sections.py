@@ -130,7 +130,8 @@ CODE_IN_A_LINE = "# Документ\n\n## Вход\n\n```GET /login```\n\nREQ-1
     ("# А\n~~~ a`b\n# код\n~~~\n# Б\n", ["А", "Б"]),
     ("# Doc\n## Sec1\n```json\n{}\n```python\n# Fake\nx = 1\n```\n## RealSec2\n", ["Doc", "Sec1", "RealSec2"]),
     ("# А\n- пункт\n    ```\n# код\n    ```\n# Б\n", ["А", "Б"]),
-    ("# А\n```\nкод\n# Б\n", ["А", "Б"])], ids=["code in a line", "a word after the fence", "a longer fence", "tildes", "another block inside", "in a list", "never closed"])
+    ("# А\n1. ```sh\n   # код\n   ```\n# Б\n- пункт\n  ```\n  x\n  ```\n# В\n", ["А", "Б", "В"]),
+    ("# А\n```\nкод\n# Б\n", ["А", "Б"])], ids=["code in a line", "a word after the fence", "a longer fence", "tildes", "another block inside", "in a list", "on the line of an item", "never closed"])
 def test_the_headings_outside_the_blocks_of_code(text: str, found: list[str]) -> None:
     assert [title for _line, _level, title in doc_sections.headings(text)] == found
 
@@ -153,6 +154,24 @@ def test_ready_and_scan_say_a_block_of_code_that_is_not_closed(tmp_path: Path, m
     assert [(row["level"], row["message"]) for row in rows] == ([("WARN", f"В документе {DOCS}, строка 5, блок кода не закрыт: строки после него прочитаны как текст")] if said else [])
     code, payload = _scan(project, monkeypatch, docs=[DOCS])
     assert code == 0 and sum("блок кода не закрыт" in line for line in payload.get("warnings", [])) == said, payload.get("warnings")
+
+
+LOST = "# Док\n\n## Sec1\n\n```json\n{}\n\n## Real2\n\nREQ-2 Два.\n\n```python\nx = 1\n```\n\n## Real3\n\nREQ-3 Три.\n"
+HIDDEN = f"В документе {DOCS} блок кода со строки 5, похоже, не закрыт: внутри него остались заголовки «Real2» (строка 8), как разделы они не видны"
+
+
+@pytest.mark.parametrize(("text", "said"), [
+    (LOST, [HIDDEN]),
+    (LOST.replace("```python", "```"), [HIDDEN, f"В документе {DOCS}, строка 14, блок кода не закрыт: строки после него прочитаны как текст"]),
+    ("# Док\n\n## А\n\n```sh\n# ставим\n## и запускаем\nrun\n```\n\n## Б\n\nREQ-1 Один.\n", []),
+    ("# Док\n\n## А\n\n````md\n## Пример\n```js\nx\n```\n````\n\n## Б\n\nREQ-1 Один.\n", []),
+    (LOST.replace("## Real2", "# комментарий"), [])], ids=["another block inside", "a block of no word", "a closed example", "an example of a block", "a comment of the code"])
+def test_the_headings_an_unclosed_block_took_are_named(tmp_path: Path, text: str, said: list[str]) -> None:
+    from tools.ready import check
+
+    project = _project_with_sections(tmp_path)
+    (project / DOCS).write_text(text, encoding="utf-8")
+    assert [row["message"] for row in check(project, [DOCS], "cases-only-v1")["checks"] if row["id"] == "docs:fence"] == said
 
 
 def test_code_in_a_line_opens_no_block_for_the_other_readers() -> None:
