@@ -404,13 +404,13 @@ def _applied(project: Path, root: Path, state: Mapping[str, Any] | None) -> dict
 def page_choice(project: Path, root: Path, state: Mapping[str, Any] | None = None) -> dict[str, Any] | None:
     """What the page of the run says of the written choice: ``None`` where there is none; ``{"note": words}`` for one that is not applied; else the cases the person named
     (with their reasons), the names of all that left the file, its numbers and a mark of the record — a draft the browser kept before it is none of this one."""
-    found = applied(project, root, state)
-    if found is None:
-        return None
-    if not found.get("named"):  # not applied, or every case is back
-        return {"note": words(found)}  # the words of the report and of status: a moved project is not told to choose again
-    mark = digest_bytes(json.dumps(sorted(found["named"].items()), ensure_ascii=False).encode("utf-8"))[-8:]
-    return {"mark": mark, "named": found["named"], "removed": [label for label, _why in found["dropped"]], "kept": found["kept"], "total": found["total"]}
+    found, record = applied(project, root, state), read_record(project, root)[0]
+    named, written = (found or {}).get("named") or {}, (record or {}).get("written")
+    mark = digest_bytes(json.dumps([*sorted(named.items()), *([written] if written else [])], ensure_ascii=False).encode("utf-8"))[-8:]  # the same choice made again is another record
+    if named:
+        return {"mark": mark, "named": named, "removed": [label for label, _why in found["dropped"]], "kept": found["kept"], "total": found["total"]}
+    back = {"mark": mark} if written and not record["dropped"] else {}  # every case is back: the drafts of before the choice are over too
+    return {**back, **({"note": words(found)} if found is not None else {})} or None  # the words of the report and of status: a moved project is not told to choose again
 
 
 def _offered(project: Path, published: Published, record: Mapping[str, Any], dropped: Mapping[str, str | None], removed: Sequence[str]) -> dict[str, Any]:

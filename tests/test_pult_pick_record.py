@@ -89,6 +89,18 @@ def test_a_new_record_ends_the_old_draft(run: dict, tmp_path: Path) -> None:
     assert first != second and keys[0] == "vybor-R-S" and keys[1] == keys[3] == "vybor-R-S-" + first and len(set(keys[:3])) == 3
 
 
+def test_a_draft_of_before_every_case_came_back_is_not_opened(run: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import case_selection
+
+    marks = [None]  # the page of the run before any choice
+    for second, asked in enumerate((("--drop", "1"), ("--keep-all",), ("--drop", "1"), ("--keep-all",))):
+        monkeypatch.setattr(case_selection, "utc_now_z", lambda second=second: f"2026-12-26T10:00:0{second}Z")
+        code, said = _select(run, *asked, "--yes")
+        assert code == 0 and said["written"] is True, said
+        marks.append(_page(run)["chosen"]["mark"])
+    assert len(set(marks)) == 5
+
+
 def test_a_record_that_is_not_applied_is_said_and_left_out(run: dict) -> None:
     (run["run_root"] / "selection.json").write_text("{не запись", encoding="utf-8")
     chosen = _page(run)["chosen"]
