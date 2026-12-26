@@ -11,7 +11,7 @@ from tests.helpers_mode_b import prepared_project
 from tests.p4_flow import ingest, junit, materialize, word, write_report
 from tests.snapshots import restored
 from tests.test_p6a_portability import _pack_copy
-from tools import pilot_state, run_report
+from tools import pilot_state, run_facts
 from tools.doctor import inspect_environment
 from tools.run_facts import run_numbers
 
@@ -48,7 +48,7 @@ def test_the_line_names_twenty_failed_methods_and_counts_the_rest(tmp_path: Path
     symbols = [{"file_id": "F", "symbol_id": name, "locator": {"kind": "python_module_function", "function_name": name}} for name in methods]
     monkeypatch.setattr(pilot_state, "read_attempt_receipt", lambda *_args: {"record": {"payload": payload}})
     monkeypatch.setattr(pilot_state, "derive_state", lambda *_args: {"events": []})
-    monkeypatch.setattr(run_report, "automation_artifact", lambda *_args: {"artifacts": {"generated_symbols": symbols}})
+    monkeypatch.setattr(run_facts, "automation_artifact", lambda *_args: {"artifacts": {"generated_symbols": symbols}})
     assert run_numbers(tmp_path, "0" * 32)["for_human"] == (
         f"По отчётам пакета: тестовых методов 23, прошли 1, упали 22, пропущены 0; упали: {', '.join(methods[:20])} и ещё 2. Сверьте с выводом вашей сборки.")
 

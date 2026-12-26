@@ -677,6 +677,34 @@ class ModelStageArtifactInvalid(ValueError):
         self.row_codes = tuple(row_codes)
 
 
+def automation_artifact(root: Path, events: Sequence[Mapping[str, Any]]) -> Any:
+    """The newest ``tc-to-autotest`` answer of the run, by its journal digest."""
+    response = next((event for event in reversed(events) if event["event_type"] == "MODEL_RESPONSE_RECEIVED"
+                     and str(event.get("stage_instance_id")).startswith("tc-to-autotest:") and not str(event.get("stage_instance_id")).endswith(":repair")), None)  # the repair answer is no automation
+    if not response:
+        return None
+    from tools import pilot_state as pilot
+
+    try:  # by the journal (the stage, the digest, the bytes checked), not the first file of that name in the run
+        return pilot.read_model_stage_artifact(root, str(response["attempt_id"]), str(response["stage_instance_id"]), str(response["artifact_digest"]))["artifact"]
+    except (KeyError, OSError, TypeError, ValueError):
+        return None
+
+
+def run_pack(root: Path, attempt_id: str) -> str | None:
+    """The ``skill_pack_digest`` that the marker's request of the attempt recorded, or None: a run before the fingerprint, a run with no
+    request of the marker, or a request that does not read."""
+    from tools import pilot_state as pilot
+
+    try:
+        asked = next((event for event in pilot.derive_state(root)["events"] if event.get("attempt_id") == attempt_id
+                      and event["event_type"] == "MODEL_REQUESTED" and str(event.get("stage_instance_id")).startswith("context-marker")), None)
+        value = asked and pilot.read_model_request(root, attempt_id, str(asked["stage_instance_id"]), str(asked["artifact_digest"])).get("skill_pack_digest")
+    except (KeyError, OSError, TypeError, ValueError):
+        return None
+    return value if isinstance(value, str) else None
+
+
 # public names of the same objects: what the modules above and ``pilot_state``'s callers take from here (П1 of the cut
 # of v0.8)
 context_marker_parts = _context_marker_parts

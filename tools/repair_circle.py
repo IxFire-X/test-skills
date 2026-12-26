@@ -529,7 +529,7 @@ def _read_context(project: Path, root: Path, attempt_id: str) -> dict[str, Any]:
     from tools.project_inventory import java_classes, read_execution_baseline, read_inventory_receipt  # the main classes of the project, as the frozen inventory has them
     from tools.run_journal import derive_state  # the journal: the attempt and the automation that ran
     from tools.run_receipts import read_attempt_receipt  # the receipts of the input and of the first run
-    from tools.run_report import automation_artifact  # the answer of the generator that the run executed
+    from tools.model_records import automation_artifact  # the answer of the generator that the run executed
     from tools import stand  # the name of the variable of the address of the stand
 
     state = derive_state(root)

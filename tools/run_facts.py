@@ -9,18 +9,22 @@ import json
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from tools import check_run, execution_gate, stages
+from tools import check_run, execution_gate, output_guard, stages
 from tools.change_check import of_run as change_of_run
-from tools.check_run import ANSWER_FILE, OUTCOME, RESULT_FILE, SAID, SECOND_FILE, second_pending
+from tools.check_run import ANSWER_FILE, OUTCOME, RESULT_FILE, SECOND_FILE, second_pending
+from tools.confined_output import is_reparse
 from tools.fixes import envelope_human
 from tools.json_cli import jsonl_lines
+from tools.model_records import automation_artifact, run_pack
 from tools.names import PROFILE_CASES_ONLY
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.run_journal import REPAIR_GENERATOR, REPAIR_REVIEWER, REPAIR_STAGES  # the stages after the result: the circle of the repair
 from tools.run_journal import CHECK_ANSWER_KIND, CHECK_SECOND_KIND, check_kind, is_checked
 from tools.run_receipts import publication_in  # the receipts the journal publishes, from the file that owns them
+from tools.run_store import project_of
 from tools.stages import (AUTOMATION, AUTOMATION_REVIEW, CHECK, CLOSURE, DRIFT, GENERATOR, HUMAN_RUN, MARKER, MATERIALIZE, REVIEW, REVIEW_ANSWER, SCAN,
                           answer_of)
+from tools.zephyr_template import NO_FIELDS, THREE_STEPS, files_to_load, not_built_words, read_template
 
 
 def _exclusion_summary(run_root: Path, attempt: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -28,7 +32,6 @@ def _exclusion_summary(run_root: Path, attempt: Mapping[str, Any]) -> dict[str, 
     from tools.pilot_state import frozen_baseline
     from tools.project_inventory import read_inventory_receipt
     from tools.scan_rules import exclusion_summary
-    from tools.run_store import project_of
 
     root = Path(run_root)
     try:
@@ -89,21 +92,6 @@ def _quarantine_summary(run_root: Path, attempt_id: str) -> dict[str, Any]:
         "QUARANTINE_UNRESOLVED: упавшие методы не удалось однозначно сопоставить с отчётом ingest, "
         f"поэтому сгенерированные файлы убраны целиком, включая прошедшие тесты: {', '.join(unresolved)}"
     )} if unresolved else {})}
-
-
-def _review_notes_summary(run_root: Path, attempt_id: str) -> dict[str, Any]:
-    """How many notes the accepted case/autotest review left and where its answer is; nothing when there are none."""
-    from tools.run_report import review_notes
-
-    summary: dict[str, Any] = {}
-    for field, review in (("review_notes", "cases"), ("autotest_review_notes", "autotests")):
-        try:
-            notes = review_notes(run_root, attempt_id, review)
-        except (KeyError, OSError, TypeError, ValueError):  # a hint never fails the step
-            continue
-        if notes["count"]:
-            summary[field] = {"count": notes["count"], "path": notes["path"], **({"paths": notes["paths"]} if "paths" in notes else {})}
-    return summary
 
 
 _KEPT_DISPOSITIONS = frozenset({"RETAINED", "QUARANTINED", "PRESERVED_EXECUTION_UNKNOWN", "PRESERVED_CONTENT_CONFLICT",
@@ -184,7 +172,6 @@ def _run_numbers(run_root: Path, attempt_id: str) -> dict[str, str]:
     if not execution_gate.mode_b_available():
         return {}
     from tools import pilot_state as pilot
-    from tools.run_report import automation_artifact
 
     method_name = execution_gate.from_mode_b("quarantine", "method_name")[0]
     try:
@@ -229,8 +216,6 @@ def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool,
     took the whole set of that run: the same set, nothing to load where it is in Zephyr; *zephyr* — ``zephyr_template_export.zephyr_file`` of the set: the files to load are those it decides
     (``files_to_load``) — the file by the template where the template is set, said to be still to build where it is not built — and where the template is not set the file is said to have empty fields
     and the steps to fill them; *sent_back* — of a set rejected whole, the file of its cases with the words of the reviewer."""
-    from tools.zephyr_template import files_to_load  # the one decision of the file to load: the template's; loaded where a line is made
-
     total, accepted = acceptance["generated"], acceptance["accepted"]
     if acceptance["outcome"] == "REWORK":
         why = (f"ревью отклонило {acceptance['removed']} из {total} (больше допустимой доли)" if acceptance.get("reason") == "OVER_SHARE"
@@ -290,54 +275,12 @@ def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool,
 
 def _not_built(zephyr: Mapping[str, Any]) -> str:
     """The words of a file by the template that is not built yet, as ``finish`` and ``status`` say them: the agent builds it (the command is in the report and in the answer of the key)."""
-    from tools.zephyr_template import not_built_words  # the words are the template's: one place for them; loaded where a line is made
-
     return not_built_words(zephyr, str)
 
 
 def _no_fields(zephyr: Mapping[str, Any] | None) -> str:
     """The words after a file for Zephyr whose fields are empty (no template), with a space before them; nothing where the template is set or is not known."""
-    from tools.zephyr_template import NO_FIELDS, THREE_STEPS  # the words are the template's: one place for them; loaded where a line is made
-
     return f" {NO_FIELDS} {THREE_STEPS}" if (zephyr or {}).get("state") == "none" and not zephyr.get("filled") else ""
-
-
-def _outcome_facts(project: Path, root: Path, attempt_id: str, manifest: Mapping[str, Any], state: Mapping[str, Any] | None = None, closed: bool | None = None) -> dict[str, Any]:
-    """What ``finish`` and ``status`` say of the outcome of the review, from one reading of it: ``human_summary`` (a run of cases only, from the same outcome the report draws) and ``zephyr_file``
-    (either mode: where the template of Zephyr stands for the file of the set); nothing before the verdict of the review.  *closed* — the attempt is closed (``finish`` has just closed it, ``status`` reads
-    it from the journal; by the *state* where it is not said): a closed attempt is read as it was recorded, like its report — a file of the project edited since (the settings, a template) is no part of it."""
-    if check_kind(manifest):  # a check run has no review: its line only, once its mark closed it
-        from tools.run_journal import derive_state  # read only for a check run; the journal (its owner), as below
-
-        state = derive_state(root) if state is None else state
-        return {"human_summary": SAID} if is_checked(state["events"], attempt_id) else {}
-    if closed is None:
-        from tools.run_journal import derive_state  # the journal (its owner, not the facade), taken where the line is made
-
-        state = derive_state(root) if state is None else state
-        closed = any(str(attempt["attempt_id"]) == attempt_id and attempt["state"] == "TERMINAL" for attempt in state["attempts"])
-
-    def read() -> dict[str, Any]:
-        found = _accepted(root, attempt_id)
-        if found is None:
-            return {}
-        acceptance, document, csv = found
-        shown = acceptance["outcome"] != "REWORK" and csv is not None and csv.is_file()
-        from tools.carry import carry_state  # the carry is above this module: up the layers only inside a function
-
-        carried = carry_state(root, attempt_id, state)  # a repeat reads its journal once for what the line says of the earlier set; a run that carries nothing reads none for it
-        new_only = _new_only(project, root, attempt_id, document, carried) if shown else None
-        zephyr = _zephyr_state(project, root, csv, None if not new_only or new_only[0] is None else Path(project).resolve() / new_only[0]) if shown else None
-        line = _human_summary_read(project, root, attempt_id, carried, found, zephyr, new_only) if manifest.get("policy_profile") == PROFILE_CASES_ONLY else {}
-        return {**line, **({"zephyr_file": zephyr} if zephyr is not None else {})}
-
-    facts = read()
-    if not facts and closed:  # a closed attempt whose outcome does not read as the files are today (the settings edited after the run): read as it was recorded, like its report
-        from tools.model_records import as_recorded  # the journal is below this module: read where the closed attempt is read as it was recorded
-
-        with as_recorded(root):
-            facts = read()
-    return facts
 
 
 def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any] | None, found: tuple[Mapping[str, Any], Mapping[str, Any], Path | None],
@@ -346,7 +289,6 @@ def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mappi
     from tools.canonical_document import awaiting_said  # the words of a requirement without a case: the canon's
     from tools.openspec_scope import summary_tail
     from tools.pilot_state import openspec_code_lines
-    from tools.run_store import project_of  # the store of the runs: the project of a run named by its folder
 
     acceptance, document, csv = found
     try:
@@ -396,15 +338,6 @@ def _accepted(root: Path, attempt_id: str) -> tuple[Mapping[str, Any], Mapping[s
         return None
     document = (effective or {}).get("document") or {}
     return acceptance, document, (root / "published" / f"{document['document_id']}.r{document['revision']}.zephyr-scale.csv" if document else None)
-
-
-def _zephyr_state(project: Path, root: Path, csv: Path | None, second: Path | None = None) -> dict[str, Any] | None:
-    from tools.zephyr_template_export import zephyr_file  # the state of the template is the export's: loaded where the line or the key is made
-
-    try:
-        return None if csv is None else zephyr_file(project, root, csv, second)
-    except (KeyError, OSError, TypeError, ValueError):  # a word about the fields never fails the command that says it
-        return None
 
 
 def _new_only(project: Path, root: Path, attempt_id: str, document: Mapping[str, Any], state: Mapping[str, Any] | None) -> tuple[str | None, int] | None:
@@ -732,24 +665,48 @@ def receipts_warning(project: Path, root: Path, attempt_id: str | None, state: M
     return "RUN_OF_OTHER_VERSION" if here is not None and run_pack(root, attempt_id) not in (None, here) else "RECEIPTS_UNREADABLE"
 
 
-def run_pack(root: Path, attempt_id: str) -> str | None:
-    """The ``skill_pack_digest`` that the marker's request of the attempt recorded, or None: a run before the fingerprint, a run with no
-    request of the marker, or a request that does not read."""
-    from tools import pilot_state as pilot
+def _count(value: Any) -> int | None:
+    return value if type(value) is int else None
 
+
+ZEPHYR_BASIS = "по файлу zephyr-import.json, журналом не подтверждено"
+
+
+def _zephyr_import(root: Path) -> Any:
+    """Only the template path and digest of the import CSV, never its values. The file has no event in the journal (the export runs after
+    ``finish``, the attempt is closed): it is printed only for the template it names — the digest of the file at ``template_path`` in the project — and
+    labelled as the file's."""
     try:
-        asked = next((event for event in pilot.derive_state(root)["events"] if event.get("attempt_id") == attempt_id
-                      and event["event_type"] == "MODEL_REQUESTED" and str(event.get("stage_instance_id")).startswith("context-marker")), None)
-        value = asked and pilot.read_model_request(root, attempt_id, str(asked["stage_instance_id"]), str(asked["artifact_digest"])).get("skill_pack_digest")
-    except (KeyError, OSError, TypeError, ValueError):
+        if is_reparse(root / "zephyr-import.json"):  # never read through a link
+            return None
+        record = json.loads((root / "zephyr-import.json").read_text(encoding="utf-8"))
+        shown = {key: record[key] for key in ("template_path", "template_digest", "columns_added", "rows")}
+        template = output_guard.project_file(project_of(root), str(shown["template_path"]))  # its text and place first, then the bytes
+        if "sha256:" + hashlib.sha256(template.read_bytes()).hexdigest() != shown["template_digest"]:
+            return None
+        read, added = read_template(project_of(root), shown["template_path"]), shown["columns_added"]
+        header = read.header
+        return {**shown, "template_path": read.path, "columns_added": [column for column in added if column in header] if isinstance(added, list) else [],  # only names the checked template has
+                "rows": _count(shown["rows"]), "basis": ZEPHYR_BASIS,
+                **({"columns_added_other": other} if type(other := record.get("columns_added_other")) is int and other >= 0 else {})}  # the columns the export did not name: a number only
+    except (OSError, ValueError, KeyError, TypeError):
         return None
-    return value if isinstance(value, str) else None
 
-# Public names for run_pipeline, run_report and the execution files: the same objects under names without an underscore (П1).
+
+def zephyr_import_made_from(root: Path, template: str) -> bool:
+    """Whether the run holds the record of an export that is valid (``_zephyr_import``: the template it names has the bytes it had) and was made from *template* — the template the settings name now."""
+    record = _zephyr_import(root)
+    return record is not None and str(record["template_path"]) == template.replace("\\", "/")
+
+
+# Public names for run_pipeline, run_report, zephyr_template_export and the execution files: the same objects under names without an underscore (П1).
 durable_status_facts = _durable_status_facts
+accepted = _accepted
+new_only = _new_only
+human_summary_read = _human_summary_read
+count = _count
+zephyr_import = _zephyr_import
 run_numbers = _run_numbers
 quarantine_summary = _quarantine_summary
-review_notes_summary = _review_notes_summary
-run_outcome_facts = _outcome_facts
 style_notes = _style_notes
 report_mismatch = _report_mismatch

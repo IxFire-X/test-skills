@@ -19,6 +19,7 @@ from tools import confined_output, quarantine, repair_circle
 from tools.case_projections import escape_inline
 from tools.doc_sections import ASSUMED, is_answers_file, text_lines
 from tools.effective_canonical import read_effective_canonical  # the accepted cases
+from tools.model_records import automation_artifact
 from tools.names import PROFILE_LOCAL_PILOT
 from tools.project_inventory import frozen_digests, read_execution_baseline
 from tools.requirement_lines import mark_place, run_documents
@@ -318,8 +319,6 @@ def _spent(rows: Sequence[Mapping[str, str]] = ()) -> TriageRefused:
 
 def _context(project: Path, root: Path) -> dict[str, Any]:
     """What the triage reads of a closed run: the manifest, the journal, the receipt of the run, the tests that ran, the accepted cases and the frozen inventory.  Only reads."""
-    from tools.run_report import automation_artifact  # the report calls this module for its block: up only inside a function
-
     manifest = read_run(root)["manifest"]
     if manifest.get("policy_profile") != PROFILE_LOCAL_PILOT:
         raise TriageRefused("TRIAGE_NOT_MODE_B", "разбор падений есть только у прогона «Кейсы и автотесты»")

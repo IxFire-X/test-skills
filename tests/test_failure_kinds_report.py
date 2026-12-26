@@ -8,7 +8,7 @@ from __future__ import annotations
 import pytest
 
 from tests.test_report_first_line import CASES_ONLY, CLOSED, MODE_B, RED, WHOLE
-from tools import exec_commands, exec_runner, project_inventory, quarantine, run_report, stand
+from tools import exec_commands, exec_runner, project_inventory, quarantine, run_facts, run_report, stand
 from tools.run_report import _acceptance_lines
 
 FIRST = "**Кейсы: принято 66 из 66. Автотесты: упали {failed} из {total} методов{kinds}, групп похожих падений: 5. Прогон не принят.**"
@@ -176,7 +176,7 @@ def test_the_line_of_numbers_for_the_human_counts_the_flaky_tests(tmp_path, monk
     symbols = [{"file_id": "F", "symbol_id": name, "locator": {"kind": "python_module_function", "function_name": f"test_{name}"}} for name in "abcd"]
     monkeypatch.setattr(pilot_state, "read_attempt_receipt", lambda *_args: {"record": {"payload": payload}})
     monkeypatch.setattr(pilot_state, "derive_state", lambda *_args: {"events": []})
-    monkeypatch.setattr(run_report, "automation_artifact", lambda *_args: {"artifacts": {"generated_symbols": symbols}})
+    monkeypatch.setattr(run_facts, "automation_artifact", lambda *_args: {"artifacts": {"generated_symbols": symbols}})
     assert run_numbers(tmp_path, "0" * 32)["for_human"] == ("По отчётам пакета: тестовых методов 4, прошли 1, упали 1, пропущены 0, нестабильных 2; упали: test_b. Сверьте с выводом вашей сборки.")
 
 

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import contextlib
 import functools
-import hashlib
 import json
 import platform
 import re
@@ -21,8 +20,8 @@ from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
 from tools import call_trace, carry, case_selection, check_page, check_run, collection_file, complement, doc_pictures, execution_gate, fixes, output_guard, pult, pult_page
 from tools.clock import parse_z
-from tools.confined_output import is_reparse
 from tools.marker_notes import marker_notes, parse_note
+from tools.model_records import automation_artifact
 from tools.pause_text import shown_words
 from tools.fixes import MODE_WORDS
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
@@ -33,8 +32,10 @@ from tools.requirement_lines import changed_document_lines, changed_documents, d
 from tools.project_inventory import LARGE_ADVICE, frozen_digests, large_sources, large_sources_words
 from tools.requirements_file import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE, named_report_lines
 from tools.run_receipts import read_attempt_receipt
-from tools.run_store import bound_bytes, moved_recorded, project_of
+from tools.run_facts import count as _count, zephyr_import as _zephyr_import
+from tools.run_store import bound_bytes, moved_recorded
 from tools.stages import ROLES, breaks
+from tools.zephyr_template import NEW_CHANGED, NO_FIELDS, THREE_STEPS, files_to_load, not_built_words
 
 GUARANTEE = ("без кода проекта, документа и ответов модели целиком; бывают короткие слова моделей, в них — слова документа, и правка автотеста; из кейсов — только строка предусловия, если её подготовка не удалась; "
              "у прогона по дефекту — начало текста падения теста, в нём бывает ответ приложения; "
@@ -484,6 +485,22 @@ def review_notes(run_root: Path, attempt_id: str, review: str = "cases") -> dict
     return {"count": len(items), "path": paths[-1], "items": items, "texts": texts, **({"paths": paths} if len(paths) > 1 else {})}
 
 
+def _review_notes_summary(run_root: Path, attempt_id: str) -> dict[str, Any]:
+    """How many notes the accepted case/autotest review left and where its answer is; nothing when there are none."""
+    summary: dict[str, Any] = {}
+    for field, review in (("review_notes", "cases"), ("autotest_review_notes", "autotests")):
+        try:
+            notes = review_notes(run_root, attempt_id, review)
+        except (KeyError, OSError, TypeError, ValueError):  # a hint never fails the step
+            continue
+        if notes["count"]:
+            summary[field] = {"count": notes["count"], "path": notes["path"], **({"paths": notes["paths"]} if "paths" in notes else {})}
+    return summary
+
+
+review_notes_summary = _review_notes_summary
+
+
 # --- model calls --------------------------------------------------------------------------------
 
 def _time(value: Any) -> datetime | None:
@@ -791,10 +808,6 @@ def _identifier(value: Any) -> str | None:
 def _plain_path(value: Any) -> str | None:
     """The path of a file of the project as the inventory has it; one with a control character (a line break in a file name) is dropped."""
     return value if isinstance(value, str) and re.fullmatch(r"[^\x00-\x1f\x7f-\x9f]+", value) else None
-
-
-def _count(value: Any) -> int | None:
-    return value if type(value) is int else None
 
 
 _STEP_FILTERS = {"step": _identifier, "role": _identifier, "warning": _identifier, "fits": lambda value: value if type(value) is bool else None,
@@ -1318,20 +1331,6 @@ def _cause_lines(report: Mapping[str, Any]) -> list[str]:
                           + (f" и ещё {len(group['methods']) - shown}" if len(group["methods"]) > shown else "") for group in report["failure_groups"]), ""]
 
 
-def automation_artifact(root: Path, events: Sequence[Mapping[str, Any]]) -> Any:
-    """The newest ``tc-to-autotest`` answer of the run, by its journal digest."""
-    response = next((event for event in reversed(events) if event["event_type"] == "MODEL_RESPONSE_RECEIVED"
-                     and str(event.get("stage_instance_id")).startswith("tc-to-autotest:") and not str(event.get("stage_instance_id")).endswith(":repair")), None)  # the repair answer is no automation
-    if not response:
-        return None
-    from tools import pilot_state as pilot
-
-    try:  # by the journal (the stage, the digest, the bytes checked), not the first file of that name in the run
-        return pilot.read_model_stage_artifact(root, str(response["attempt_id"]), str(response["stage_instance_id"]), str(response["artifact_digest"]))["artifact"]
-    except (KeyError, OSError, TypeError, ValueError):
-        return None
-
-
 def autotest_summary(artifact: Mapping[str, Any]) -> dict[str, Any]:
     """Weak assertions of the generated tests — file ID, line, rule and ASSERT ID, never the code."""
     autotest_hints, capped_autotest_hints, counts = execution_gate.from_mode_b("autotest_hints", "autotest_hints", "capped_autotest_hints", "counts")
@@ -1345,38 +1344,6 @@ def render_autotest_assertions(summary: Mapping[str, Any]) -> str:
     lines += [f"  - {gap['code']} {gap['detail']}" if "file_id" not in gap else
               f"  - {gap['code']} {gap['file_id']}:{gap['line']} {gap['rule']} {gap.get('assertion_id', '')}".rstrip() for gap in summary["gaps"]]
     return "\n".join(lines)
-
-
-ZEPHYR_BASIS = "по файлу zephyr-import.json, журналом не подтверждено"
-
-
-def _zephyr_import(root: Path) -> Any:
-    """Only the template path and digest of the import CSV, never its values. The file has no event in the journal (the export runs after
-    ``finish``, the attempt is closed): it is printed only for the template it names — the digest of the file at ``template_path`` in the project — and
-    labelled as the file's."""
-    try:
-        if is_reparse(root / "zephyr-import.json"):  # never read through a link
-            return None
-        record = json.loads((root / "zephyr-import.json").read_text(encoding="utf-8"))
-        shown = {key: record[key] for key in ("template_path", "template_digest", "columns_added", "rows")}
-        template = output_guard.project_file(project_of(root), str(shown["template_path"]))  # its text and place first, then the bytes
-        if "sha256:" + hashlib.sha256(template.read_bytes()).hexdigest() != shown["template_digest"]:
-            return None
-        from tools.zephyr_template import read_template
-
-        read, added = read_template(project_of(root), shown["template_path"]), shown["columns_added"]
-        header = read.header
-        return {**shown, "template_path": read.path, "columns_added": [column for column in added if column in header] if isinstance(added, list) else [],  # only names the checked template has
-                "rows": _count(shown["rows"]), "basis": ZEPHYR_BASIS,
-                **({"columns_added_other": other} if type(other := record.get("columns_added_other")) is int and other >= 0 else {})}  # the columns the export did not name: a number only
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
-
-
-def zephyr_import_made_from(root: Path, template: str) -> bool:
-    """Whether the run holds the record of an export that is valid (``_zephyr_import``: the template it names has the bytes it had) and was made from *template* — the template the settings name now."""
-    record = _zephyr_import(root)
-    return record is not None and str(record["template_path"]) == template.replace("\\", "/")
 
 
 def _zephyr_file_key(project: Path, root: Path, document: Mapping[str, Any] | None, acceptance: Mapping[str, Any] | None, moved: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -1433,7 +1400,6 @@ def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], ke
     set of this run and sends to «Что делать в Zephyr» for what of it to load; on the *page*, which has no such part, the line says it.  Nothing where the report has no ``zephyr_file`` and the set is whole: there is no block then."""
     from tools.case_projections import escape_inline  # the path of the template goes into the report as plain text
     from tools.publish_test_case_bundle import plural  # as the lines of «Итог» take it: loaded where the words are made
-    from tools.zephyr_template import NO_FIELDS, THREE_STEPS, files_to_load, not_built_words  # the words and the decision of the template, as finish and ready say them
 
     found, accepted = report.get("zephyr_file"), acceptance["accepted"]
     state, template = (found or {}).get("state"), (found or {}).get("template")
@@ -2646,8 +2612,6 @@ def _zephyr_lines(carried: Mapping[str, Any], found: Mapping[str, Any] | None = 
     run.  The cases of the earlier set are named by their number in its document of cases — to archive where their requirements are gone, to check where new ones stand in their
     place, where they checked a removed requirement too, or where they are not in the new set; nothing is deleted for the person, and no id of the package is in the text.  A line says
     only what the code counted: a path only where the file lies, «written anew» only where something was."""
-    from tools.zephyr_template import NEW_CHANGED, files_to_load, not_built_words  # the words and the decision of the template, as finish and ready say them
-
     choice = (found or {}).get("choice")
     if choice and choice["state"] == "broken":
         return [ZEPHYR_HEAD, "", f"- {choice['words']}", ""]
@@ -2767,8 +2731,6 @@ def _whole_zephyr_lines(report: Mapping[str, Any]) -> list[str]:
     taken = report.get("reused_set")
     if not taken:
         return []
-    from tools.zephyr_template import files_to_load, not_built_words  # the decision and the words of the template, as finish and ready say them
-
     found = report.get("zephyr_file")
     choice = (found or {}).get("choice")
     if choice and choice["state"] == "broken":

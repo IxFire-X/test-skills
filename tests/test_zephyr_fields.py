@@ -306,7 +306,7 @@ def test_a_template_put_in_after_finish_is_said_by_status_and_the_export_says_th
 
 def test_the_key_is_there_in_the_mode_with_autotests_where_no_line_is_made(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     from tools import pilot_state
-    from tools.run_facts import run_outcome_facts
+    from tools.zephyr_template_export import run_outcome_facts
 
     project, root, where = _reviewed(tmp_path, capsys, monkeypatch)
     _command(capsys, "finish", *where)
@@ -318,7 +318,7 @@ def test_the_key_is_there_in_the_mode_with_autotests_where_no_line_is_made(tmp_p
 
 def test_a_run_without_a_verdict_has_no_key(tmp_path: Path) -> None:
     from tools import pilot_state
-    from tools.run_facts import run_outcome_facts
+    from tools.zephyr_template_export import run_outcome_facts
 
     run = _generated_run(tmp_path)
     attempt_id = str(pilot_state.derive_state(run["run_root"])["attempts"][-1]["attempt_id"])

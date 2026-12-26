@@ -26,8 +26,6 @@ from tools.run_facts import (
     quarantine_summary as _quarantine_summary,
     receipts_warning,
     report_mismatch as _report_mismatch,
-    review_notes_summary as _review_notes_summary,
-    run_outcome_facts as _outcome_facts,
     step_line_of,
     style_notes as _style_notes,
 )
@@ -811,7 +809,8 @@ def cmd_finish(args: Any) -> int:
         raise HostStop("FINISH_FACT_UNDETERMINED", f"the started execution has no receipt yet ({error})", _INTERRUPTED_FIX) from error
     result = closed["result"]
     manifest = run["manifest"]
-    from tools.zephyr_template_export import built_at_finish  # the file by the template, built where the set is closed; loaded where it is
+    from tools.run_report import review_notes_summary as _review_notes_summary  # the report is loaded only where a command says its words
+    from tools.zephyr_template_export import built_at_finish, run_outcome_facts as _outcome_facts  # the file by the template, built where the set is closed; loaded where it is
     from tools.orchestrate_test_case_revision import close_without_verdict
 
     unreviewed = close_without_verdict(root, attempt_id)  # a run closed before the verdict leaves the UNREVIEWED file, never a CSV
@@ -1026,6 +1025,9 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
     if added := complement.of_run(root):  # «дополни набор»: who accepted what
         result["complement"] = {"from": added["run_id"], "review": complement.review_words(added)}
     if attempt is not None:
+        from tools.run_report import review_notes_summary as _review_notes_summary  # the report is loaded only where a command says its words
+        from tools.zephyr_template_export import run_outcome_facts as _outcome_facts  # the outcome with the file by the template, as ``finish`` says it
+
         result.update(_review_notes_summary(root, str(attempt["attempt_id"])))
         result.update(_outcome_facts(project, root, str(attempt["attempt_id"]), run["manifest"], state, attempt.get("state") == "TERMINAL"))  # status writes nothing: its journal holds
         from tools.review_canaries import status_fields

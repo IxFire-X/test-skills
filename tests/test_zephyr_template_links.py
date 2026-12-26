@@ -71,7 +71,7 @@ def _record(root: Path, name: str, data: bytes, **more: str) -> None:
 
 
 def test_a_file_changed_after_the_package_wrote_it_is_not_built(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("tools.run_report.zephyr_import_made_from", lambda _root, _setting: True)
+    monkeypatch.setattr("tools.zephyr_template_export.zephyr_import_made_from", lambda _root, _setting: True)
     target = tmp_path / "x.zephyr-import.csv"
     _record(tmp_path, target.name, b"rows", output_sha256=export._digest(b"rows"))
     assert export._built(tmp_path, target, TEMPLATE)
@@ -82,7 +82,7 @@ def test_a_file_changed_after_the_package_wrote_it_is_not_built(tmp_path: Path, 
 
 
 def test_a_second_file_the_export_did_not_write_is_not_built(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("tools.run_report.zephyr_import_made_from", lambda _root, _setting: True)
+    monkeypatch.setattr("tools.zephyr_template_export.zephyr_import_made_from", lambda _root, _setting: True)
     target, second = tmp_path / "x.zephyr-import.csv", tmp_path / "x.zephyr-import.новые-1.csv"
     second.write_bytes(b"of a person")
     _record(tmp_path, target.name, b"rows", output_sha256=export._digest(b"rows"))

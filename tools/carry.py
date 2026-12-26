@@ -1035,7 +1035,7 @@ def cheap_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt: 
 
 def _own_pack(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any]) -> str | None:
     """The package a run that already carries was begun by: a plan made by it goes on after an update of the package (its cases were taken then); None before such a plan."""
-    from tools.run_facts import run_pack  # the facts of a run stand above the carry
+    from tools.model_records import run_pack  # what the model answered, from the journal: in a circle with this module until the check of the receipts is cut
     from tools.run_receipts import publication_in  # the owner of the name, not the facade (test_pilot_state_refs)
 
     attempt_id = str(attempt["attempt_id"])

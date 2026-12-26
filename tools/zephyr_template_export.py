@@ -21,7 +21,11 @@ from typing import Any, Collection, Mapping, Sequence
 from tools import output_guard, run_store
 from tools.confined_output import is_reparse, read_confined_bytes
 from tools.fixes import fix_for
+from tools.check_run import SAID
 from tools.json_cli import JsonArgumentParser
+from tools.names import PROFILE_CASES_ONLY
+from tools.run_facts import accepted as _accepted, human_summary_read as _human_summary_read, new_only as _new_only, zephyr_import_made_from
+from tools.run_journal import check_kind, is_checked
 from tools.case_projections import CUSTOM_KEYS as _CUSTOM_KEYS, HEADERS as _HEADERS, formula_safe as _formula_safe
 from tools.zephyr_csv import parse_zephyr_csv
 from tools.zephyr_template import NEW_CHANGED, Template, ZephyrTemplateError, import_name, read_template, template_setting as _template_setting
@@ -216,8 +220,6 @@ def _built(root: Path, target: Path, setting: str, second: Path | None = None) -
         return False
     if any(path is not None and key in record and record[key] != _digest(path.read_bytes()) for path, key in ((target, "output_sha256"), (second, "new_output_sha256"))):
         return False
-    from tools.run_report import zephyr_import_made_from  # the one reader of zephyr-import.json: its template path and its digest are judged there, never trusted from the file
-
     return zephyr_import_made_from(root, setting)
 
 
@@ -448,14 +450,60 @@ def built_at_finish(project: Path, root: Path, facts: Mapping[str, Any]) -> dict
 
 def _after_build(project: Path, root: Path, bundle_csv: Path, manifest: Mapping[str, Any], state: Mapping[str, Any]) -> dict[str, Any]:
     """What the human is told once the file is built, in place of the words that said its fields were empty: the key and the line of ``finish`` and ``status`` as they say it now."""
-    from tools.run_facts import run_outcome_facts  # the line and the key of the outcome are made there; read where the export has built the file it names
-
     facts = run_outcome_facts(project, root, str(state["attempts"][-1]["attempt_id"]), manifest, state, closed=True)  # the export is of a closed run (ZEPHYR_EXPORT_NOT_CLOSED)
     found, line = facts.get("zephyr_file"), facts.get("human_summary")
     if found is None or found["state"] != "built":
         return {}
     named = f"поля — из шаблона {found['template']}" if found["template"] else "поля — из вашего шаблона"
     return {"zephyr_file": found, "human_summary": line or f"Файл для загрузки в Zephyr: {found['file']} ({named})."}
+
+
+def _outcome_facts(project: Path, root: Path, attempt_id: str, manifest: Mapping[str, Any], state: Mapping[str, Any] | None = None, closed: bool | None = None) -> dict[str, Any]:
+    """What ``finish`` and ``status`` say of the outcome of the review, from one reading of it: ``human_summary`` (a run of cases only, from the same outcome the report draws) and ``zephyr_file``
+    (either mode: where the template of Zephyr stands for the file of the set); nothing before the verdict of the review.  *closed* — the attempt is closed (``finish`` has just closed it, ``status`` reads
+    it from the journal; by the *state* where it is not said): a closed attempt is read as it was recorded, like its report — a file of the project edited since (the settings, a template) is no part of it."""
+    if check_kind(manifest):  # a check run has no review: its line only, once its mark closed it
+        from tools.run_journal import derive_state  # read only for a check run; the journal (its owner), as below
+
+        state = derive_state(root) if state is None else state
+        return {"human_summary": SAID} if is_checked(state["events"], attempt_id) else {}
+    if closed is None:
+        from tools.run_journal import derive_state  # the journal (its owner, not the facade), taken where the line is made
+
+        state = derive_state(root) if state is None else state
+        closed = any(str(attempt["attempt_id"]) == attempt_id and attempt["state"] == "TERMINAL" for attempt in state["attempts"])
+
+    def read() -> dict[str, Any]:
+        found = _accepted(root, attempt_id)
+        if found is None:
+            return {}
+        acceptance, document, csv = found
+        shown = acceptance["outcome"] != "REWORK" and csv is not None and csv.is_file()
+        from tools.carry import carry_state  # the carry is above this module: up the layers only inside a function
+
+        carried = carry_state(root, attempt_id, state)  # a repeat reads its journal once for what the line says of the earlier set; a run that carries nothing reads none for it
+        new_only = _new_only(project, root, attempt_id, document, carried) if shown else None
+        zephyr = _zephyr_state(project, root, csv, None if not new_only or new_only[0] is None else Path(project).resolve() / new_only[0]) if shown else None
+        line = _human_summary_read(project, root, attempt_id, carried, found, zephyr, new_only) if manifest.get("policy_profile") == PROFILE_CASES_ONLY else {}
+        return {**line, **({"zephyr_file": zephyr} if zephyr is not None else {})}
+
+    facts = read()
+    if not facts and closed:  # a closed attempt whose outcome does not read as the files are today (the settings edited after the run): read as it was recorded, like its report
+        from tools.model_records import as_recorded  # the journal is below this module: read where the closed attempt is read as it was recorded
+
+        with as_recorded(root):
+            facts = read()
+    return facts
+
+
+run_outcome_facts = _outcome_facts
+
+
+def _zephyr_state(project: Path, root: Path, csv: Path | None, second: Path | None = None) -> dict[str, Any] | None:
+    try:
+        return None if csv is None else zephyr_file(project, root, csv, second)
+    except (KeyError, OSError, TypeError, ValueError):  # a word about the fields never fails the command that says it
+        return None
 
 
 def main(argv: list[str] | None = None) -> int:
