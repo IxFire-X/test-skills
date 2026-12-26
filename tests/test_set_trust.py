@@ -10,7 +10,7 @@ from tests.test_carry_flow import pack  # noqa: F401  (the fixture of the flow, 
 from tests.test_complement import _done, _new_case, _source
 from tests.test_pult_data import FOUR, _document, _facts, _report
 from tests.test_pult_run import _data, _finished, _markdown, _pages
-from tools import run_outcome, run_report
+from tools import run_facts, run_outcome, run_report, set_trust
 
 READY, LOOK, HOLD = "Кейсы можно загружать в Zephyr: ", "Кейсы можно загружать в Zephyr после просмотра: ", "Кейсы пока не загружайте: "
 ADDED = {"from": "a" * 32, "base_review": "fresh", "base_canaries": {"status": "ALL_CAUGHT", "seeded": 4, "caught": 4}, "review": "—"}
@@ -128,3 +128,21 @@ def test_a_whole_run_has_no_record_that_does_not_read(pack: Path, tmp_path: Path
 def test_an_accepted_verdict_is_never_a_refusal() -> None:
     report = {"counts": {"completion": "COMPLETE", "review_verdict": "ACCEPTED"}, "stops": {}, "unread_record": "receipts/x.json"}
     assert run_outcome.no_set(report) == "unread" and run_outcome.no_set({**report, "counts": {"completion": "PARTIAL", "review_verdict": "REJECTED"}}) == "rejected"
+
+
+def test_the_report_names_a_part_of_a_line_the_review_left_without_a_case() -> None:
+    document = _document(FOUR, lines=SAME_LINE)
+    document["test_cases"].pop(1)
+    facts = _facts(document=document, numbers={"TC-1": 1, "TC-3": 2, "TC-4": 3})
+    [line, _blank] = run_report._scope_headline({**_report(), "page": {"facts": facts}})
+    assert line == "Кейсы есть у 4 из 4 требований документа. Без кейса: часть U01 — кейсы не прошли ревью."
+
+
+def test_where_the_requirements_are_not_named_the_whole_and_the_part_are_one_phrase() -> None:
+    found = [{"code": "NO_CASE", "sids": ["SREQ-1"]}, {"code": "PART_CUT", "sids": ["SREQ-2"]}]
+    assert set_trust.said(found, {})[1] == "не у всех требований есть кейсы (каких нет — в report.md)"
+
+
+@pytest.mark.parametrize(("codes", "told"), [(["NOT_WHOLE"], ""), (["NOT_WHOLE", "SELF"], " Перед загрузкой просмотрите кейсы: их проверяла та же сессия, что писала.")], ids=["said-already", "another-reason"])
+def test_the_summary_does_not_say_twice_that_a_part_was_taken(codes: list[str], told: str) -> None:
+    assert run_facts.reasons_tail([{"code": code} for code in codes]) == told

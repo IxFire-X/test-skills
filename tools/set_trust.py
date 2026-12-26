@@ -133,9 +133,11 @@ def words(reason: Mapping[str, Any]) -> str:
         said = [f"у {plural(len(codes), 'требования', 'требований', 'требований')} {_several(codes)} не осталось кейсов, вы сняли их как неверные"] if codes else []
         said += [f"часть {plural(len(part), 'требования', 'требований', 'требований')} {_several(part)} осталась без кейса, вы сняли его как неверный"] if part else []
         return "; ".join(said) or "есть требования, у которых вы сняли все кейсы как неверные (какие — в report.md)"
+    if not codes:  # which of them are a part of a line only the page knows
+        return "не у всех требований есть кейсы (каких нет — в report.md)"
     if code == "PART_CUT":
-        return f"частично без кейса — {_several(codes)}" if codes else "есть требования, частично оставшиеся без кейса (какие — в report.md)"
-    return f"без кейса {'осталось требование' if len(codes) == 1 else 'остались требования'} {_several(codes)}" if codes else "есть требования без кейса (какие — в report.md)"
+        return f"частично без кейса — {_several(codes)}"
+    return f"без кейса {'осталось требование' if len(codes) == 1 else 'остались требования'} {_several(codes)}"
 
 
 def said(found: Sequence[Mapping[str, Any]], canaries: Mapping[str, Any], every: bool = True, without: Collection[str] = ()) -> tuple[str, str]:
@@ -145,5 +147,5 @@ def said(found: Sequence[Mapping[str, Any]], canaries: Mapping[str, Any], every:
             return GONE, gone_why(holds[0]["gone"])
         return HOLD, "; ".join(words(reason) for reason in holds)
     if found:
-        return LOOK, "; ".join(words(reason) for reason in found if reason["code"] not in without)
+        return LOOK, "; ".join(dict.fromkeys(words(reason) for reason in found if reason["code"] not in without))
     return READY, f"ревьюер нашёл {canaries.get('caught')} из {canaries.get('seeded')} нарочно подложенных ошибок" + (", у каждого требования есть кейс" if every else "")

@@ -287,10 +287,18 @@ def _with_reasons(said: str, project: Path, root: Path, attempt_id: str, state: 
     attempt = next(row for row in state["attempts"] if str(row["attempt_id"]) == attempt_id)
     choice = ((zephyr or {}).get("choice") or {}).get("state") == "applied" and read_record(Path(project), root)[0]
     found = set_trust.reasons({**trust_facts(project, root, attempt, state, acceptance, document), "zephyr_gone": gone}, document, {row["case_id"]: row.get("why") for row in choice["dropped"]} if choice else None)
-    if not found or gone:
+    if gone or not found:
         return said
     head, why = set_trust.said(found, {})
-    return f"{head}: {why}." if head == set_trust.HOLD else f"{said} Перед загрузкой просмотрите кейсы: {why}."
+    return f"{head}: {why}." if head == set_trust.HOLD else said + reasons_tail(found)
+
+
+def reasons_tail(found: Sequence[Mapping[str, Any]]) -> str:
+    """What the line of the outcome adds of the reasons: that a part of the set was not taken it has said itself."""
+    from tools import set_trust  # above this module, as in ``_with_reasons``
+
+    why = set_trust.said(found, {}, without=("NOT_WHOLE",))[1]
+    return f" Перед загрузкой просмотрите кейсы: {why}." if why else ""
 
 
 def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any] | None, found: tuple[Mapping[str, Any], Mapping[str, Any], Path | None],
