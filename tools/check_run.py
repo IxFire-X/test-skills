@@ -11,10 +11,16 @@ from typing import Any
 
 from tools import case_audit, cases_import, check_page, step_size
 from tools.step_limits import WINDOW_SHARE  # the share of the window that leaves room for the answer
+from tools.cases_import import hide_document
+from tools.change_check import (
+    ANSWER_FILE, BASE_FILE, ITEMS_FILE, PAGE_FILE, ROLE_FILE as CHANGE_ROLE_FILE, STEP as CHANGE_STEP, answer_rows, base_text as _base_text, composed_of as _composed,
+    items_text as _items_text, recorded, sorted_answer as _sorted, stale_cases as _stale, unbound,
+)
 from tools.confined_output import atomic_write_confined_bytes_at_root, is_reparse, read_confined_bytes
 from tools.doc_sections import view_name
 from tools.fixes import fix_for, human_for
 from tools.model_records import named_docs
+from tools.openspec_scope import DISPUTED, PARTIAL
 from tools.requirement_lines import run_documents
 from tools.run_journal import CHECK_ANSWER_KIND, CHECK_KIND, CHECK_SECOND_KIND, RUN_CHECKED, check_kind, derive_state, is_checked
 from tools.run_receipts import bind_bytes
@@ -24,8 +30,7 @@ KINDS = ("cases", "doc")
 FAMILIES = {"cases": ("check",), "doc": ("context-marker", "check"), "change": ("check",)}  # the stages ``prepare`` and ``submit`` take, by the shape of the check run
 STEP, SECOND_STEP = "check:cases", "check:second"  # the steps a check of cases asks the model; a check of a document is the marking, the step an ordinary run has too
 PAGE_LIMIT = 200_000
-ANSWER_FILE, SECOND_FILE, RESULT_FILE = "check-answer.json", "check-second.json", "check-result.json"
-PAGE_FILE = "check.html"
+SECOND_FILE, RESULT_FILE = "check-second.json", "check-result.json"
 PACK_NAME = "check-second-pack.json"  # what the second look reads, in doc-sections
 ANSWER_TEXT = "check-answer.txt"  # the page of the answer for the person: plain text, so no markup and no link of a model's answer is ever run by opening it
 ROLE_FILE = Path(__file__).resolve().parents[1] / "skills" / "orchestrate" / "references" / "audit.md"
@@ -43,7 +48,7 @@ def kind_of(root: Path) -> str | None:
 
 def shape_of(root: Path) -> str | None:
     """:func:`kind_of`, with ``change`` for a check of a document that asks about one change of OpenSpec (``change_check``)."""
-    from tools.change_check import of_run  # it takes this module: asked only here
+    from tools.change_check import of_run  # its name is that of the check of a document too: taken where it is asked
 
     kind = kind_of(root)
     return "change" if kind == "doc" and of_run(root) else kind
@@ -60,17 +65,6 @@ def answered(state: Mapping[str, Any], attempt_id: str, kind: str) -> bool:
 def stale(root: Path, state: Mapping[str, Any], attempt_id: str) -> bool:
     """A document or the CSV of the run changed, or is gone, since the scan: the remarks are about what was there."""
     return None in run_documents(root, attempt_id, state).values()
-
-
-def recorded(root: Path, state: Mapping[str, Any], attempt_id: str, kind: str = CHECK_ANSWER_KIND, name: str = ANSWER_FILE) -> dict[str, Any] | None:
-    """A file of the run as the journal binds it; None where there is none, or the file is not the bytes of its publication."""
-    digest = next((event["artifact_digest"] for event in state["events"] if event.get("attempt_id") == attempt_id and event.get("kind") == kind), None)
-    data = read_confined_bytes(project_of(root), root, root / name) if digest else None
-    return json.loads(data) if data is not None and "sha256:" + hashlib.sha256(data).hexdigest() == digest else None
-
-
-def unbound(name: str) -> ValueError:
-    return ValueError(f"CHECK_ANSWER_UNBOUND: {name} в прогоне — не те байты, что записаны в журнале; fix: {fix_for('CHECK_ANSWER_UNBOUND')}")
 
 
 def second_answered(state: Mapping[str, Any], attempt_id: str) -> bool:
@@ -120,7 +114,7 @@ def doc_view(root: Path, state: Mapping[str, Any], attempt_id: str) -> dict[str,
     """What the person reads of a check of a document (``doc_check.view``), from the marking the journal binds; of a change, what the journal binds of its step
     (``change_check.view``)."""
     if shape_of(root) == "change":
-        from tools.change_check import view  # it takes this module: asked only for a change
+        from tools.change_check import view  # as in ``shape_of``
 
         return view(root, state, attempt_id)
     from tools.doc_check import of_run  # it takes the pause and the page of the acceptance: asked only for a check of a document
@@ -137,7 +131,7 @@ def close_doc(root: Path, state: Mapping[str, Any], attempt_id: str) -> tuple[st
     note = STALE if stale(root, state, attempt_id) else ""
     atomic_write_confined_bytes_at_root(project, root, root / PAGE_FILE, check_page.document_page(view, note))
     if "change" in view:
-        from tools.change_check import words  # as ``doc_view``
+        from tools.change_check import words  # as in ``shape_of``
 
         return words(root.name, view, note), None
     summary = view["summary"]
@@ -165,10 +159,8 @@ def steps(root: Path) -> list[dict[str, Any]]:
     look at them by a fresh subagent; of a check of a change its one step, after the marking; none in any other run."""
     shape = shape_of(root)
     if shape == "change":
-        from tools.change_check import STEP as change_step, ask as ask_change, take as take_change  # it takes this module: asked only for a change
-
         state = derive_state(root)
-        return [{"stage": change_step, "input_digests": [], "done": answered(state, str(state["attempts"][-1]["attempt_id"]), shape),
+        return [{"stage": CHANGE_STEP, "input_digests": [], "done": answered(state, str(state["attempts"][-1]["attempt_id"]), shape),
                  "direct": (ask_change, take_change), "waiting_for": "model"}]
     if shape != "cases":
         return []
@@ -311,6 +303,57 @@ def take_second(root: Path, value: Any, dry_run: bool) -> dict[str, Any]:
     given = case_audit.verdicts(value, [item["id"] for item in first["found"]["items"]])
     if not dry_run:
         bind(root, attempt_id, SECOND_FILE, {"attempt_id": attempt_id, "verdicts": given}, CHECK_SECOND_KIND, "check second")
+    return {"answered": True}
+
+
+def _requirements_by_code(root: Path) -> None:
+    """The requirements of the change as the code composes them, recorded once: the lines of what does not apply come from them.  No model is asked."""
+    from tools.model_steps import openspec_marker_requirements  # read only for a check of a change
+
+    openspec_marker_requirements(root, str(derive_state(root)["attempts"][-1]["attempt_id"]))
+
+
+def ask_change(root: Path, step: Mapping[str, Any]) -> dict[str, Any]:
+    """What the model reads for the check of the change; the two files are written while the step waits for its answer."""
+    folder = root / "doc-sections"
+    asked: dict[str, Any] = {"read": {"base": str(folder / BASE_FILE), "change": str(folder / ITEMS_FILE), "role_files": [str(CHANGE_ROLE_FILE)]}}
+    if step["done"]:
+        return asked
+    project = project_of(root)
+    name, composed = _composed(root)
+    _requirements_by_code(root)
+    hidden = composed["hidden"]
+    for file, text in ((BASE_FILE, _base_text(composed)), (ITEMS_FILE, _items_text(name, composed))):
+        text, lines = hide_document(text)  # the texts of the requirements are clean already, their names are not
+        hidden += lines
+        atomic_write_confined_bytes_at_root(project, root, folder / file, text.encode("utf-8"))
+    asked["budget"], over = size(project, root, [folder / BASE_FILE, folder / ITEMS_FILE, CHANGE_ROLE_FILE], CHANGE_STEP, "разделить изменение на два поменьше")
+    said = [asked["budget"]["human"]] if over else []
+    if hidden:
+        said.append(HIDDEN_DOCS.format(hidden))
+    if said:
+        asked["for_human"] = " ".join(said)
+    return asked
+
+
+def take_change(root: Path, value: Any, dry_run: bool) -> dict[str, Any]:
+    """Record the answer of the check of the change and what the code made of it: a file of the run bound to the journal, once."""
+    from tools.model_steps import openspec_code_lines  # read only for a check of a change
+
+    name, composed = _composed(root)
+    rows = answer_rows(value, len(composed["items"]))
+    if not dry_run:
+        _requirements_by_code(root)  # recorded by prepare: here for a submit that came without it
+        state = derive_state(root)
+        attempt_id = str(state["attempts"][-1]["attempt_id"])
+        project = project_of(root)
+        found = _sorted(composed, rows)
+        wanted = {(area, title) for area, title in composed["wanted"]}
+        cases = _stale(project, root, wanted, {(area, title) for area, title in found.pop("contradicted")}, composed["missing"])
+        lines = [line for line in openspec_code_lines(root, attempt_id) if line.startswith((DISPUTED, PARTIAL))]
+        record = {"attempt_id": attempt_id, "change": name, "areas": composed["areas"], "requirements": len(composed["requirements"]), "lines": lines, "found": found,
+                  "points": composed["points"], "missing": composed["missing"], "cases": cases}
+        bind(root, attempt_id, ANSWER_FILE, record, CHECK_ANSWER_KIND, "check answer")
     return {"answered": True}
 
 

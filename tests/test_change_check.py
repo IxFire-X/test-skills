@@ -294,12 +294,12 @@ def test_an_item_stands_once_above_all_it_contradicts(tmp_path: Path, monkeypatc
 
 
 def test_an_answer_recorded_before_the_grouping_is_shown_flat(monkeypatch: pytest.MonkeyPatch) -> None:
-    from tools import change_check, check_run
+    from tools import change_check
 
     row = {"label": "Пункт 1 (Search) против R03 «List»", "quotes": ["ten"], "text": "why", "said": ""}
     record = {"change": "add-search", "areas": ["owners"], "requirements": 3, "lines": [], "cases": {"words": NEW_ONLY, "stale": "", "doubt": ""},
               "found": {"against": [row], "folded": [], "not_said": [], "clean": [], "cut": 0}}
-    monkeypatch.setattr(check_run, "recorded", lambda *_args: record)
+    monkeypatch.setattr(change_check, "recorded", lambda *_args: record)
     assert change_check.view(Path("."), {}, "a")["groups"][0]["items"] == [row]
 
 

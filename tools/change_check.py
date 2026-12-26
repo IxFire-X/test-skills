@@ -7,25 +7,28 @@ each quote against the requirement it names (what is not confirmed is folded), k
 makes stale (``carry.accepted_links``)."""
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from tools import carry, check_page, check_run
+from tools import carry, check_page
 from tools.build_context import OPENSPEC_PATH
 from tools.cases_import import hide_document
-from tools.confined_output import atomic_write_confined_bytes_at_root
+from tools.confined_output import read_confined_bytes
 from tools.doc_sections import resolve_spec
+from tools.fixes import fix_for
 from tools.openspec_headings import headings as read_headings, renames
 from tools.model_records import named_docs
-from tools.openspec_scope import DISPUTED, PARTIAL
+from tools.openspec_scope import DISPUTED
 from tools.run_journal import CHECK_ANSWER_KIND
 from tools.run_store import project_of, read_run
 
 STEP = "check:change"
 ROLE_FILE = Path(__file__).resolve().parents[1] / "skills" / "orchestrate" / "references" / "check-change.md"
 BASE_FILE, ITEMS_FILE = "change-base.md", "change-items.md"
+ANSWER_FILE, PAGE_FILE = "check-answer.json", "check.html"  # the answer the journal binds and the page for the person, the same in every check
 MOST = 3  # «not said» of an item
 SAID_MOST, NAME_MOST = 1200, 80  # the words of the chat on any change, and the name of the change in them
 ROWS, LETTERS, WHOLE = 60, 2000, 200_000  # the answer: rows of a list, a string, the whole of it
@@ -184,37 +187,6 @@ def _composed(root: Path) -> tuple[str, dict[str, Any]]:
     return str(change_of(docs)), compose(held, docs)
 
 
-def _requirements_by_code(root: Path) -> None:
-    """The requirements of the change as the code composes them, recorded once: the lines of what does not apply come from them.  No model is asked."""
-    from tools.model_steps import openspec_marker_requirements  # the steps of the model take the check run: up the layers only inside a function
-    from tools.run_journal import derive_state  # the journal (its owner, not the facade)
-
-    openspec_marker_requirements(root, str(derive_state(root)["attempts"][-1]["attempt_id"]))
-
-
-def ask(root: Path, step: Mapping[str, Any]) -> dict[str, Any]:
-    """What the model reads for the check of the change; the two files are written while the step waits for its answer."""
-    folder = root / "doc-sections"
-    asked: dict[str, Any] = {"read": {"base": str(folder / BASE_FILE), "change": str(folder / ITEMS_FILE), "role_files": [str(ROLE_FILE)]}}
-    if step["done"]:
-        return asked
-    project = project_of(root)
-    name, composed = _composed(root)
-    _requirements_by_code(root)
-    hidden = composed["hidden"]
-    for file, text in ((BASE_FILE, _base_text(composed)), (ITEMS_FILE, _items_text(name, composed))):
-        text, lines = hide_document(text)  # the texts of the requirements are clean already, their names are not
-        hidden += lines
-        atomic_write_confined_bytes_at_root(project, root, folder / file, text.encode("utf-8"))
-    asked["budget"], over = check_run.size(project, root, [folder / BASE_FILE, folder / ITEMS_FILE, ROLE_FILE], STEP, "разделить изменение на два поменьше")
-    said = [asked["budget"]["human"]] if over else []
-    if hidden:
-        said.append(check_run.HIDDEN_DOCS.format(hidden))
-    if said:
-        asked["for_human"] = " ".join(said)
-    return asked
-
-
 def _refused(why: str) -> ValueError:
     return ValueError(f'MODEL_STAGE_ARTIFACT_INVALID: {why}; fix: в answer_slot один JSON {{"items": [{{"item": 1, "contradicts": [{{"requirement": "R01", "quote": "…", '
                       '"why": "…"}], "not_said": ["…"]}]} — каждый пункт изменения один раз, других полей нет; исправь и повтори submit')
@@ -358,34 +330,23 @@ def _by_item(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     return grouped
 
 
-def take(root: Path, value: Any, dry_run: bool) -> dict[str, Any]:
-    """Record the answer of the check of the change and what the code made of it: a file of the run bound to the journal, once."""
-    from tools.model_steps import openspec_code_lines  # the steps of the model take the check run: up the layers only inside a function
-    from tools.run_journal import derive_state  # the journal (its owner, not the facade)
+def recorded(root: Path, state: Mapping[str, Any], attempt_id: str, kind: str = CHECK_ANSWER_KIND, name: str = ANSWER_FILE) -> dict[str, Any] | None:
+    """A file of the run as the journal binds it; None where there is none, or the file is not the bytes of its publication."""
+    digest = next((event["artifact_digest"] for event in state["events"] if event.get("attempt_id") == attempt_id and event.get("kind") == kind), None)
+    data = read_confined_bytes(project_of(root), root, root / name) if digest else None
+    return json.loads(data) if data is not None and "sha256:" + hashlib.sha256(data).hexdigest() == digest else None
 
-    name, composed = _composed(root)
-    rows = answer_rows(value, len(composed["items"]))
-    if not dry_run:
-        _requirements_by_code(root)  # recorded by prepare: here for a submit that came without it
-        state = derive_state(root)
-        attempt_id = str(state["attempts"][-1]["attempt_id"])
-        project = project_of(root)
-        found = _sorted(composed, rows)
-        wanted = {(area, title) for area, title in composed["wanted"]}
-        cases = _stale(project, root, wanted, {(area, title) for area, title in found.pop("contradicted")}, composed["missing"])
-        lines = [line for line in openspec_code_lines(root, attempt_id) if line.startswith((DISPUTED, PARTIAL))]
-        record = {"attempt_id": attempt_id, "change": name, "areas": composed["areas"], "requirements": len(composed["requirements"]), "lines": lines, "found": found,
-                  "points": composed["points"], "missing": composed["missing"], "cases": cases}
-        check_run.bind(root, attempt_id, check_run.ANSWER_FILE, record, CHECK_ANSWER_KIND, "check answer")
-    return {"answered": True}
+
+def unbound(name: str) -> ValueError:
+    return ValueError(f"CHECK_ANSWER_UNBOUND: {name} в прогоне — не те байты, что записаны в журнале; fix: {fix_for('CHECK_ANSWER_UNBOUND')}")
 
 
 def view(root: Path, state: Mapping[str, Any], attempt_id: str) -> dict[str, Any]:
     """What the person reads of the check of the change, from the record the journal binds: ``{title, said, lead, summary, notes, groups}`` of the page; ``compared_short``,
     ``left``, ``cases``, ``cases_short``, ``change`` and ``asked`` for the words of the chat."""
-    record = check_run.recorded(root, state, attempt_id)
+    record = recorded(root, state, attempt_id)
     if record is None:
-        raise check_run.unbound(check_run.ANSWER_FILE)
+        raise unbound(ANSWER_FILE)
     found, cases = record["found"], record["cases"]
     summary = f"Противоречий действующим требованиям {len(found['against'])}, не сказано {len(found['not_said'])}."
     areas = ", ".join(map(_said, record["areas"]))
@@ -413,7 +374,7 @@ def words(run_id: str, shown: Mapping[str, Any], note: str) -> str:
     said = f"Изменение {name}: " + summary[0].lower() + summary[1:]
     left = f"Не применено требований изменения: {shown['left']} — список на странице." if shown["left"] else ""
     reply = "Ответьте здесь — впишу в изменение с вашего согласия." if shown["asked"] else ""
-    page = f"Откройте .pilot-runs/{run_id}/{check_run.PAGE_FILE}. На ней тексты изменения и требований, за пределы компании не отправляйте."
+    page = f"Откройте .pilot-runs/{run_id}/{PAGE_FILE}. На ней тексты изменения и требований, за пределы компании не отправляйте."
     compared, rest = shown["notes"][0], shown["notes"][1:]
 
     def told(cases: str, areas: str) -> str:
@@ -425,3 +386,11 @@ def words(run_id: str, shown: Mapping[str, Any], note: str) -> str:
     if len(text) > SAID_MOST:
         text = told(shown["cases_short"], shown["compared_short"])
     return text
+
+
+# Public names for the step of the check in ``check_run``: the same objects under names without an underscore (П1).
+base_text = _base_text
+composed_of = _composed
+items_text = _items_text
+sorted_answer = _sorted
+stale_cases = _stale
