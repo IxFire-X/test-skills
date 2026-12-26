@@ -286,8 +286,9 @@ def placed_answer(root: Path, value: Any, attempt_id: str, state: Mapping[str, A
     if not isinstance(rows, list) or not all(isinstance(row, Mapping) for row in rows):
         return value
     fixed = placed(rows, views)
-    if state is not None:
-        fixed = cited_right(fixed, {path: document_lines(data) for path, data in receipt_documents(root, attempt_id, state).items()})
+    cited = {found["path"] for row in fixed if isinstance(row.get("provenance"), list) for mark in row["provenance"] if (found := _CITED.match(str(mark)))}
+    if state is not None and any(not is_answers_file(path) for path in cited):  # the documents are read again only where a line of one is cited, by the receipt the command has just checked
+        fixed = cited_right(fixed, {path: document_lines(data) for path, data in run_documents(root, attempt_id, state, live=True).items() if data is not None})
     return {**value, "artifacts": {**value["artifacts"], "analytics_documentation": {**documentation, "requirements": fixed}}}
 
 

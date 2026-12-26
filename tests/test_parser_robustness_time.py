@@ -1077,7 +1077,7 @@ def run():
 """, 1.0)
 
 
-def test_the_head_of_an_answer_over_long_runs_of_brackets() -> None:  # covers: _ANSWER, _BEFORE_HEAD, _head, _JUST_UNKNOWN, _YET, _UNKNOWN_ALONE, _WHERE_UNKNOWN, _IN_A_CONDITION, _WHAT_THEN, _rule_for_unknown, _OTHER_NUMBER, _QUOTED, _NO_ANSWER, _IN_DOUBT, _NOT_KNOWN, _ASKED, _spoken, _PART_ENDS, _parts, _again, _reading, _answers_read, pause_text.EMPHASIS
+def test_the_head_of_an_answer_over_long_runs_of_brackets() -> None:  # covers: _ANSWER, _BEFORE_HEAD, _head, _JUST_UNKNOWN, _YET, _UNKNOWN_ALONE, _WHERE_UNKNOWN, _IN_A_CONDITION, _WHAT_THEN, _rule_for_unknown, _OTHER_NUMBER, _QUOTED, _NO_ANSWER, _IN_DOUBT, _NOT_KNOWN, _ASKED, _spoken, _PART_ENDS, _parts, _again, _reading, _answers_read, _own_text, pause_text.EMPHASIS
     _time(r"""
 from tools.pause_text import EMPHASIS
 from tools.scope_pause import _ANSWER, _ASKED, _head, _IN_DOUBT, _NO_ANSWER, doc_lines
