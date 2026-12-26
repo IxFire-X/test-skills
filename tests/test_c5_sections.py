@@ -253,6 +253,21 @@ def test_a_run_no_case_of_which_is_in_the_file_is_not_asked_for_the_fields_of_ze
     assert _file(assemble(project, [], doc=DOC)) == ["Новый"] and asked == [newer]
 
 
+def test_a_case_of_the_person_both_runs_gave_back_stands_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The review of both runs refused the new wording of a case of ``--cases``: the CSV of each ends with it as the person had it."""
+    project = _project(tmp_path, _chapters(43, 43, 42))
+    older, newer = _run(project, monkeypatch, DOC), _run(project, monkeypatch, f"{DOC}#1. Глава 1")
+    _with_cases(monkeypatch, project, {older: {"Старый": ["1.1.1"], "Вторая глава": ["2.1.1"]}, newer: {"Новый": ["1.1.1"]}})
+    held, back = assemble_sections._facts, {older: ["Мой кейс", "Мой другой"], newer: ["Мой кейс"]}
+
+    def facts(root: Path, run_id: str, **more: Any) -> dict[str, Any]:
+        fact = held(root, run_id, **more)
+        return {**fact, "csv": fact["csv"] + "".join(f"{name},шаг\r\n,второй\r\n" for name in back[run_id]).encode("utf-8"), "names": [*fact["names"], *(name.casefold() for name in back[run_id])]}
+
+    monkeypatch.setattr(assemble_sections, "_facts", facts)
+    assert _file(assemble(project, [], doc=DOC)) == ["Новый", "Мой кейс", "Вторая глава", "Мой другой"]
+
+
 def test_two_runs_named_one_by_one_that_took_one_section_are_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _project(tmp_path, _chapters(43, 43, 42))
     runs = [_run(project, monkeypatch, f"{DOC}#1. Глава 1") for _ in range(2)]

@@ -515,7 +515,9 @@ def _parted(project: Path, runs: Sequence[Mapping[str, Any]], rel: str, raw: byt
         stay = {index for index, of in enumerate(cases) if of & touching and of & touching <= beside - turned} - same_name
         whole = {index for index, of in enumerate(cases) if of and of <= within and index not in stay} | same_name
         stale = {index for index, of in enumerate(cases) if index not in whole and of & turned}
-        if not whole and not stale:
+        given = {name for other in newer for name in other["names"]}  # a case of ``--cases`` the CSV of a run gives back stands after its set: the newer run's file has it already
+        back = {place for place, (name, _record) in enumerate(_records(fact["csv"])[1]) if place >= len(cases) and " ".join(name.split()).casefold() in given}
+        if not whole and not stale and not back:
             continue
         others = set().union(*(cases[index] for index in stale)) - touching if stale else set()
         shown = [(title, first, last) for title, first, last in leaves if title is not None and title not in retaken] or [
@@ -526,7 +528,7 @@ def _parted(project: Path, runs: Sequence[Mapping[str, Any]], rel: str, raw: byt
         kept = set().union(*(of for index, of in enumerate(cases) if index not in whole | stale or index in same_name and fact["titles"][index] in in_newer))  # a requirement a case of the same name checked has it in the newer run
         lost = [item for item in names if item in beside and any(item in of for of in cases) and not any(item in cases[index] for index in stay)]
         bare = [item for item in names if item not in touching and item not in kept and any(item in of for of in cases)]
-        found[fact["run_id"]] = {"out": whole | stale, "stale": len(stale), "total": len(cases), "within": within | {name for name, of in owners.items() if of <= within}, "day": ended_on(project, Path(fact["root"])), "sections": retaken, "again": again,
+        found[fact["run_id"]] = {"out": whole | stale | back, "stale": len(stale), "total": len(cases), "within": within | {name for name, of in owners.items() if of <= within}, "day": ended_on(project, Path(fact["root"])), "sections": retaken, "again": again,
                                  "changed": [names[item] for item in names if item in turned and any(item in cases[index] for index in stale)], "bare": [names[item] for item in bare],
                                  "outside": [names[item] for item in lost if item not in turned], "outside_changed": [names[item] for item in lost if item in turned]}
     return found
