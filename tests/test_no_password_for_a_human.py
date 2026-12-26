@@ -98,3 +98,9 @@ def test_the_page_shows_the_cases_as_the_file_for_zephyr_holds_them(seen: dict[s
     '**Вход:** `{"token": "...", "new_password": "..."}`. Пароль — от 8 до 128 символов.'])
 def test_a_line_about_a_password_without_one_is_shown_as_it_is(line: str) -> None:
     assert cases_import.shown_text(line) == line
+
+
+@pytest.mark.parametrize("text", [f"до\n{SAID}\nпосле", f"до\nПароль:\n{WORD}\nпосле", f"до\n- пароль:\n\n  {WORD}\nпосле"])
+def test_a_password_is_hidden_and_the_lines_beside_it_stay(text: str) -> None:
+    shown = cases_import.shown_text(text)
+    assert WORD not in shown and shown.startswith("до\n") and shown.endswith("\nпосле")
