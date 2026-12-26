@@ -387,10 +387,10 @@ def _validate_accepted_terminal_closure(
         raise ValueError("accepted local result has incomplete trace relations")
 
 
-def read_terminal_result(run_root: Path, attempt_id: str) -> Mapping[str, Any]:
-    """Return only a result already bound by the immutable terminal event: the section ``result`` of the terminal file that event names."""
+def read_terminal_result(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> Mapping[str, Any]:
+    """Return only a result already bound by the immutable terminal event: the section ``result`` of the terminal file that event names; *state*: the journal the caller has derived."""
     project, root = _run_root(run_root)
-    state = derive_state(root)
+    state = state if state is not None else derive_state(root)
     attempt = next((item for item in state["attempts"] if item["attempt_id"] == attempt_id), None)
     if attempt is None or attempt["state"] != "TERMINAL":
         raise KeyError(attempt_id)

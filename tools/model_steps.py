@@ -149,11 +149,11 @@ def _missing_numbers(project: Path, root: Path, attempt: Mapping[str, Any], rece
     return missing_numbers([row for row in rows if isinstance(row, Mapping)], label_places(texts, project), texts, run_views(root))
 
 
-def requirement_label_counts(run_root: Path, attempt_id: str, requirements: int, rows: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any] | None:
+def requirement_label_counts(run_root: Path, attempt_id: str, requirements: int, rows: Sequence[Mapping[str, Any]] = (), state: Mapping[str, Any] | None = None) -> dict[str, Any] | None:
     """For the report: ``{"documents": [{"path", "labels"}], "requirements": n}`` where the marker has fewer requirements than its documents have labels, or took none for a label (the warning of the submit), else
     None; ``missing`` beside them where *rows* of the marker tell which numbers it did not take."""
     project, root = _run_root(run_root)
-    state = derive_state(root)
+    state = state if state is not None else derive_state(root)
     attempt, receipts = _attempt_of(state, attempt_id), _published_context_receipts(state, attempt_id, "context-marker:baseline")
     found = _label_found(project, root, attempt, receipts)[1]
     missing = _missing_numbers(project, root, attempt, receipts, rows) if rows and found else []

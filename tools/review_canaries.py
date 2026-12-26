@@ -427,36 +427,36 @@ def _mismatch(reason: str) -> CanaryMismatch:
     return CanaryMismatch(f"REVIEW_CANARY_MISMATCH: {reason}")
 
 
-def _bound_events(run_root: Path, attempt_id: str) -> list[dict[str, Any]]:
+def _bound_events(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None) -> list[dict[str, Any]]:
     from tools import run_journal, run_store
 
-    return [event for event in run_journal.derive_state(run_store.run_root_of(Path(run_root))[1])["events"]
+    return [event for event in (state if state is not None else run_journal.derive_state(run_store.run_root_of(Path(run_root))[1]))["events"]
             if event.get("attempt_id") == attempt_id and event.get("kind") == RECEIPT_KIND]  # «seeded or not» is the journal's, not a file's
 
 
-def verify(run_root: Path, attempt_id: str) -> list[dict[str, Any]] | None:
+def verify(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> list[dict[str, Any]] | None:
     """The canaries of the attempt, read through the journal, or ``None`` when the journal has no event of a ``review-canaries``
     receipt for the attempt (a run opened by an earlier version: not measured).  A publication that is there binds a receipt, and the receipt three
     digests; the receipt, the map and the view must all be there and give them — a file removed or changed is
     ``REVIEW_CANARY_MISMATCH``, whatever the reason it cannot be read."""
-    if not _bound_events(run_root, attempt_id):
+    if not _bound_events(run_root, attempt_id, state):
         return None
     try:
-        return _read_canaries(run_root, attempt_id)
+        return _read_canaries(run_root, attempt_id, state)
     except CanaryMismatch:
         raise
     except (OSError, KeyError, TypeError, ValueError) as error:
         raise _mismatch(f"канарейки не читаются ({str(error)[:120]})") from error
 
 
-def _read_canaries(run_root: Path, attempt_id: str) -> list[dict[str, Any]]:
-    from tools import run_receipts, run_store
+def _read_canaries(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
+    from tools import run_journal, run_receipts, run_store
     from tools.confined_output import read_confined_bytes
     from tools.schema_validation import schema_diagnostics
 
     project, root = run_store.run_root_of(Path(run_root))
     try:
-        record = dict(run_receipts.read_attempt_receipt(root, attempt_id, RECEIPT_KIND, "ARTIFACT_PUBLISHED")["record"])
+        record = dict(run_receipts.read_attempt_receipt_with_state(project, root, state if state is not None else run_journal.derive_state(root), attempt_id, RECEIPT_KIND, "ARTIFACT_PUBLISHED")["record"])
     except (OSError, KeyError, TypeError, ValueError) as error:
         raise _mismatch("квитанция review-canaries есть в журнале, а файл удалён или не проходит проверку") from error
     candidate = str(record["candidate_digest"])
@@ -865,26 +865,27 @@ def outcome(canaries: Sequence[Mapping[str, Any]] | None, answer: Mapping[str, A
             "note": "; ".join([*notes, NOTE])}
 
 
-def recorded_answer(run_root: Path, attempt_id: str) -> Mapping[str, Any] | None:
-    """The recorded tc-reviewer answer of the attempt, or ``None`` before it."""
+def recorded_answer(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> Mapping[str, Any] | None:
+    """The recorded tc-reviewer answer of the attempt, or ``None`` before it; *state*: the journal the caller has derived."""
     from tools import model_records, run_journal, run_store
 
     project, root = run_store.run_root_of(Path(run_root))
-    events = [event for event in run_journal.derive_state(root)["events"] if event.get("attempt_id") == attempt_id
+    state = state if state is not None else run_journal.derive_state(root)
+    events = [event for event in state["events"] if event.get("attempt_id") == attempt_id
               and event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") == REVIEW_STAGE]
     if len(events) != 1:
         return None
-    return model_records.read_model_stage_artifact(root, attempt_id, REVIEW_STAGE, str(events[0]["artifact_digest"]))["artifact"]
+    return model_records.read_model_stage_artifact(root, attempt_id, REVIEW_STAGE, str(events[0]["artifact_digest"]), state)["artifact"]
 
 
-def summary(run_root: Path, attempt_id: str, answer: Mapping[str, Any] | None = None) -> dict[str, Any]:
+def summary(run_root: Path, attempt_id: str, answer: Mapping[str, Any] | None = None, state: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """The outcome for the report and the status: never raises — and never silent: a map that does not match, or any failure to read
     the canaries of a run whose journal has them, is ``MISMATCH`` with the warning ``REVIEW_CANARY_MISMATCH``."""
     try:
         from tools import run_store
         from tools.cases_import import cases_path
 
-        canaries = verify(run_root, attempt_id)
+        canaries = verify(run_root, attempt_id, state)
         return outcome(canaries, answer if answer is not None else recorded_answer(run_root, attempt_id), lambda: cases_path(run_store.run_root_of(Path(run_root))[1]) is not None)
     except CanaryMismatch as error:
         note = str(error)

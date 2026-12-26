@@ -1431,7 +1431,7 @@ def published_scope(run_root: Path, attempt_id: str, state: Mapping[str, Any] | 
     ``scope-decision.json`` is not (it has no event).  None before the plan.  ``mismatch`` — the file says another thing than the
     plan (or is no answer at all): a rewritten file never changes what the report and ``status`` say, it is named."""
     root = Path(run_root).resolve()
-    plan = plan_of(root, attempt_id)
+    plan = plan_of(root, attempt_id, state)
     if plan is None:
         return None
     in_plan = [{"source_requirement_id": str(row["source_requirement_id"]), "reason": str(row["reason"])}

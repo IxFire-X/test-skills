@@ -5,13 +5,14 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Iterable, Mapping
 
 from tools import complement
 from tools.fixes import fix_for
 from tools.names import VERDICT_ACCEPTED
 from tools.openspec_scope import SCOPE_HEADS
 from tools.run_facts import unread_record
+from tools.run_store import project_of
 
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$")
 
@@ -101,53 +102,53 @@ def _unconfirmed(root: Path, attempt_id: str | None, state: Mapping[str, Any]) -
                                 **({"cut_origin": origins} if origins else {})} if cut else {})}} if ids else {}
 
 
-def _closing(root: Path, attempt: Mapping[str, Any] | None) -> tuple[Mapping[str, Any], Mapping[str, Any]]:
+def _closing(root: Path, attempt: Mapping[str, Any] | None, state: Mapping[str, Any]) -> tuple[Mapping[str, Any], Mapping[str, Any]]:
     """``(the terminal result, its evidence with the word of the ledger about the reviewer's session)`` of the attempt."""
     from tools import accepted_set, run_closure  # the closing: read where a run has one
 
     terminal: Mapping[str, Any] = {}
     if attempt and attempt["state"] == "TERMINAL":
         try:
-            terminal = run_closure.read_terminal_result(root, attempt["attempt_id"])
+            terminal = run_closure.read_terminal_result(root, attempt["attempt_id"], state)
         except (OSError, KeyError, TypeError, ValueError):
             terminal = {"completion": "FATAL"}  # as ``status`` reads it: a closed run is never said to go on
     evidence = terminal.get("evidence") or {}
     if attempt and "reviewer_isolation_state" not in evidence:  # a run with no finish (an ingest that refused) has no terminal result: its ledger says
         try:
-            evidence = {**evidence, "reviewer_isolation_state": accepted_set.terminal_reviewer_evidence(root, attempt["attempt_id"]).get("isolation")}
+            evidence = {**evidence, "reviewer_isolation_state": accepted_set.terminal_reviewer_evidence_with_state(project_of(root), root, state, attempt["attempt_id"]).get("isolation")}
         except (OSError, KeyError, TypeError, ValueError):
             pass
     return terminal, evidence
 
 
-def _marked_requirements(root: Path, events: Sequence[Mapping[str, Any]]) -> tuple[int | None, dict[str, Any] | None]:
+def _marked_requirements(root: Path, state: Mapping[str, Any]) -> tuple[int | None, dict[str, Any] | None]:
     """``(the requirements of the marking, the numbers of the documents it has fewer of)``: the second as the warning of the submit of the marker counts them, None where there are none."""
     from tools import model_records, model_steps  # the answer of the marker: read where it was given
 
-    marker = next((event for event in events if event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") == "context-marker:baseline"), None)
+    marker = next((event for event in state["events"] if event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") == "context-marker:baseline"), None)
     if marker is None:
         return None, None
     try:
-        rows = model_records.read_model_stage_artifact(root, marker["attempt_id"], "context-marker:baseline", marker["artifact_digest"])["artifact"]["artifacts"]["analytics_documentation"]["requirements"]
+        rows = model_records.read_model_stage_artifact(root, marker["attempt_id"], "context-marker:baseline", marker["artifact_digest"], state)["artifact"]["artifacts"]["analytics_documentation"]["requirements"]
         count = len(rows)
     except (KeyError, OSError, TypeError, ValueError):
         return None, None
     try:
-        labels = model_steps.requirement_label_counts(root, marker["attempt_id"], count, rows)
+        labels = model_steps.requirement_label_counts(root, marker["attempt_id"], count, rows, state)
         return count, labels and {**labels, **{key: [{**row, "path": _plain_path(row["path"])} for row in labels[key]] for key in ("documents", "missing") if key in labels}}  # the name of a file is no text for the report unless it is one plain line
     except (KeyError, OSError, TypeError, ValueError):
         return count, None
 
 
-def _measured(root: Path, attempt_id: str) -> tuple[Mapping[str, Any] | None, dict[str, Any] | None]:
+def _measured(root: Path, attempt_id: str, state: Mapping[str, Any]) -> tuple[Mapping[str, Any] | None, dict[str, Any] | None]:
     """``(the answer of the review, what the planted errors say of it)``."""
     from tools import review_canaries  # the measure of the review: the same
 
     try:
-        answer = review_canaries.recorded_answer(root, attempt_id)
+        answer = review_canaries.recorded_answer(root, attempt_id, state)
     except (OSError, KeyError, TypeError, ValueError):
         answer = None
-    canaries = review_canaries.summary(root, attempt_id, answer)
+    canaries = review_canaries.summary(root, attempt_id, answer, state)
     return answer, None if answer is None and canaries["status"] != "MISMATCH" else canaries  # before the answer only a map that does not match is news
 
 
@@ -161,8 +162,8 @@ def collect(root: Path, attempt: Mapping[str, Any] | None, state: Mapping[str, A
         return {"scope": None, "openspec_scope": []}
     attempt_id = str(attempt["attempt_id"])
     if read is None:
-        terminal, evidence = _closing(root, attempt)
-        read = (evidence, _marked_requirements(root, state["events"])[1], *_measured(root, attempt_id), terminal)
+        terminal, evidence = _closing(root, attempt, state)
+        read = (evidence, _marked_requirements(root, state)[1], *_measured(root, attempt_id, state), terminal)
     evidence, labels, answer, canaries, terminal = read
     added = complement.report_facts(root, attempt_id, document, answer, acceptance, attempt["state"] == "TERMINAL")
     unread = unread_record(root, attempt_id, state) if acceptance is None and evidence.get("authoritative_verdict") == VERDICT_ACCEPTED and terminal.get("reason_code") != "INDEPENDENCE_UNVERIFIED" else None

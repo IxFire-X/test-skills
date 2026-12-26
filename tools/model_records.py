@@ -624,7 +624,7 @@ def generator_receipts(receipts: Sequence[Mapping[str, Any]], named: Sequence[st
     return [dict(item) if named is None else {**item, "files": [row for row in item["files"] if row["project_path"] in named]} for item in receipts]
 
 
-def read_context_selection(run_root: Path, attempt_id: str, receipt_digest: str, *, live: bool = True) -> Mapping[str, Any]:
+def read_context_selection(run_root: Path, attempt_id: str, receipt_digest: str, *, live: bool = True, state: Mapping[str, Any] | None = None) -> Mapping[str, Any]:
     """Read a C-lite receipt only when immutable bytes and attempt event both bind it. Once per closure — the receipt is
     content-addressed and its event is in the journal for good.  ``live=False`` (the receipt of a reuse source, compared as it was recorded) does not
     read the files of the project again: the digest of the body, the frozen inventory and the event still bind it."""
@@ -633,13 +633,13 @@ def read_context_selection(run_root: Path, attempt_id: str, receipt_digest: str,
     key = ("context-selection", str(run_root), attempt_id, receipt_digest, live)
     if kept is not None and key in kept:
         return copy.deepcopy(kept[key])
-    receipt = _read_context_selection_checked(run_root, attempt_id, receipt_digest, live)
+    receipt = _read_context_selection_checked(run_root, attempt_id, receipt_digest, live, state)
     if kept is not None:
         kept[key] = copy.deepcopy(receipt)
     return receipt
 
 
-def _read_context_selection_checked(run_root: Path, attempt_id: str, receipt_digest: str, live: bool = True) -> Mapping[str, Any]:
+def _read_context_selection_checked(run_root: Path, attempt_id: str, receipt_digest: str, live: bool = True, state: Mapping[str, Any] | None = None) -> Mapping[str, Any]:
     project, root = _run_root(run_root)
     target = _context_selection_target(root, attempt_id, receipt_digest)
     try:
@@ -660,7 +660,7 @@ def _read_context_selection_checked(run_root: Path, attempt_id: str, receipt_dig
         raise ContextDrifted() from error
     except (OSError, UnicodeDecodeError, StrictJsonError, ContextSelectionError, OutputConfinementError) as error:
         raise ValueError("invalid context selection readback") from error
-    state = derive_state(root)
+    state = state if state is not None else derive_state(root)
     attempt = next((item for item in state["attempts"] if item["attempt_id"] == attempt_id), None)
     batch_id = f"review-{receipt['batch_index']:04d}"
     event = next((item for item in state["events"] if item["event_type"] == "CONTEXT_SELECTED" and item.get("attempt_id") == attempt_id and item.get("batch_id") == batch_id and item.get("artifact_digest") == receipt_digest), None)
@@ -884,7 +884,7 @@ def context_receipts(root: Path, attempt_id: str, state: Mapping[str, Any]) -> l
     """The context receipts of the attempt in batch_index order."""
     digests = dict.fromkeys(str(event["artifact_digest"]) for event in state["events"] if event.get("attempt_id") == attempt_id and event["event_type"] == "CONTEXT_SELECTED")
     try:
-        return sorted((read_context_selection(root, attempt_id, digest) for digest in digests), key=lambda receipt: int(receipt["batch_index"]))
+        return sorted((read_context_selection(root, attempt_id, digest, state=state) for digest in digests), key=lambda receipt: int(receipt["batch_index"]))
     except ValueError as error:  # the receipts are the attempt's: one that does not read back is a changed file of the context
         raise ContextDrifted() from error
 

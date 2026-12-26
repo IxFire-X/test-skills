@@ -1670,7 +1670,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
     measured = step_sizes(root)
     composition = input_composition(calls)
 
-    terminal, evidence = _closing(root, attempt)
+    terminal, evidence = _closing(root, attempt, state)
     execution: Mapping[str, Any] = {}
     ran = any(event["event_type"] == "ARTIFACT_PUBLISHED" and event.get("kind") == "execution-receipt" and event.get("attempt_id") == attempt_id for event in events)
     unread = False  # the journal has the record of the run and it does not read back: the run was made, its numbers are lost
@@ -1689,7 +1689,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         status = {key: value for key, value in status.items() if key not in ("quarantine", "quarantine_unresolved")}
 
     responses = [event for event in events if event["event_type"] == "MODEL_RESPONSE_RECEIVED"]
-    requirements, labels = _marked_requirements(root, events)
+    requirements, labels = _marked_requirements(root, state)
     changed = changed_documents(root, attempt_id, state) if attempt and attempt["state"] == "TERMINAL" else []  # no number counted and no mark read in these
     cases = None
     document, effective_unreadable = _effective_document(root, attempt_id)
@@ -1722,7 +1722,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
     codeword = None
     acceptance = None
     if attempt_id:  # what the canaries and the control word say of the review — derived from the journal, nothing stored
-        answer, canaries = _measured(root, attempt_id)
+        answer, canaries = _measured(root, attempt_id, state)
         try:
             from tools.orchestrate_test_case_revision import acceptance_summary
 

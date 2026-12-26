@@ -24,7 +24,7 @@ def _after_the_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pyt
     scan = _scan(project, monkeypatch, [DOC])
     assert _marker(project, scan, 10, capsys)[0] == 0 and _numbers(scan)
     read = pilot_state.read_context_selection
-    monkeypatch.setattr(pilot_state, "read_context_selection", lambda root, attempt, digest, *, live=True: read(root, attempt, digest, live=False))
+    monkeypatch.setattr(pilot_state, "read_context_selection", lambda root, attempt, digest, *, live=True, state=None: read(root, attempt, digest, live=False))
     return project, scan
 
 
