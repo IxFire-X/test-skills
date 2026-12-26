@@ -21,8 +21,8 @@ const any = () => new Proxy(function () {}, {get: (o, k) => k === Symbol.toPrimi
   apply: () => any(), construct: () => any(), set: () => true, has: () => true});
 const no = () => {}, store = () => ({getItem: () => null, setItem: no});
 // an element is there where the markup or the script gives something its id: a name of nothing is an error of the page, as null is in a browser
-const ids = new Set([...html.matchAll(/\bid(?:=|: )"([\w-]+)"/g)].map(found => found[1]));
-const found = id => { if (!ids.has(id)) throw new Error("no element of the page: " + id); return any(); };
+const ids = new Set([...html.matchAll(/\bid(?:=|: )"([\w-]+)"(?! \+)/g)].map(got => got[1])), heads = [...html.matchAll(/\bid: "([\w-]+)" \+/g)].map(got => got[1]);  // «id: "r-" + code»
+const found = id => { if (!ids.has(id) && !heads.some(head => id.startsWith(head))) throw new Error("no element of the page: " + id); return any(); };
 // the walk over the words of the header, which the strings are hung under, ends at once: any() would never end it
 const page = new Proxy(any(), {get: (o, k) => k === "createTreeWalker" ? () => ({nextNode: () => null}) : k === "getElementById" ? found : o[k]});
 const screen = {document: page, NodeFilter: {SHOW_TEXT: 4}, window: any(), location: {hash: process.argv[3] || "", reload: no}, history: {}, localStorage: store(), sessionStorage: store(), innerWidth: 1440, innerHeight: 1000,
