@@ -322,6 +322,7 @@ def _state_of(fact: Mapping[str, Any]) -> str:
 def where(project: Path, doc: str) -> dict[str, Any]:
     """Each section of the document: the latest run that covers it (a run with a CSV first) and its state."""
     from tools.doc_sections import not_led  # as ``_leaves``
+    from tools.run_journal import closure_cache  # as in ``assemble``
 
     project = project.resolve()
     rel, leaves = _leaves(project, doc)
@@ -331,10 +332,10 @@ def where(project: Path, doc: str) -> dict[str, Any]:
     for item in run_roots(project):
         if re.fullmatch(r"[0-9a-f]{32}", item.name):
             try:
-                with run_lock.for_one_read(project, item.resolve()):  # for this read only: the command does not keep every run of the project
+                with run_lock.for_one_read(project, item.resolve()), closure_cache():  # for this read only: the command does not keep every run of the project
                     fact = _facts(project, item.name)
                 runs += [] if fact["check"] else [fact]  # a check of a section writes nothing for Zephyr: it covers none
-            except (AssembleRefused, JournalRefusal) as error:  # a run that cannot be read now (busy, damaged) may have been the answer to a section: said, with its code
+            except (AssembleRefused, JournalRefusal, ValueError) as error:  # a run that cannot be read now (busy, damaged, changed while it was read) may have been the answer to a section: said, with its code
                 unreadable.append({"run_id": item.name, "code": str(getattr(error, "code", "ASSEMBLE_RUN"))})
     runs.sort(key=lambda fact: fact["started"])
     if runs:  # the sections the runs name, and a run of the whole file with a CSV, decide what is shown
