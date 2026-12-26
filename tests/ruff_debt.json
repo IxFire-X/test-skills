@@ -22,9 +22,10 @@
  "tools/exec_runner.py": {"BLE001": 2},
  "tools/init_skillsrc.py": {"BLE001": 1},
  "tools/next_step.py": {"BLE001": 3},
- "tools/orchestrate_test_case_revision.py": {"BLE001": 3},
+ "tools/orchestrate_test_case_revision.py": {"BLE001": 1},
  "tools/ready.py": {"BLE001": 2},
  "tools/refusal_log.py": {"BLE001": 1},
+ "tools/review_steps.py": {"BLE001": 2},
  "tools/run_pipeline.py": {"BLE001": 2},
  "tools/run_scan.py": {"BLE001": 2}
 }
