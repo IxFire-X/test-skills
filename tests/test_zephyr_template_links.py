@@ -89,6 +89,16 @@ def test_a_second_file_the_export_did_not_write_is_not_built(tmp_path: Path, mon
     assert export._built(tmp_path, target, TEMPLATE) and not export._built(tmp_path, target, TEMPLATE, second)
 
 
+def test_a_second_file_changed_since_the_export_is_not_built(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("tools.zephyr_template_export.zephyr_import_made_from", lambda _root, _setting: True)
+    target, second = tmp_path / "x.zephyr-import.csv", tmp_path / "x.zephyr-import.новые-1.csv"
+    second.write_bytes(b"new rows")
+    _record(tmp_path, target.name, b"rows", output_sha256=export._digest(b"rows"), new_output=str(second), new_output_sha256=export._digest(b"new rows"))
+    assert export._built(tmp_path, target, TEMPLATE, second)
+    second.write_bytes(b"new rows, edited")
+    assert not export._built(tmp_path, target, TEMPLATE, second) and export._built(tmp_path, target, TEMPLATE)
+
+
 def test_a_conflict_is_found_before_anything_is_written(tmp_path: Path) -> None:
     (tmp_path / "x.csv").write_bytes(b"of a person")
     with pytest.raises(export.ZephyrTemplateError):
