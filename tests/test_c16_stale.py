@@ -54,6 +54,12 @@ OLD = "T05. `DELETE /api/articles/:slug` удаляет статью и возв
 NEW = "T05. `DELETE /api/articles/:slug` удаляет статью и возвращает 200 и тело с удалённой статьёй; чужая статья — 403."
 
 
+@pytest.mark.parametrize("row", ["| DELETE | /orders/{id} | %s |", "|DELETE|/orders/{id}|%s|", "| T05 | `DELETE` | `/orders/{id}` | %s |"])
+def test_a_request_named_in_the_cells_of_a_table_is_a_request_of_the_line(row: str) -> None:
+    plan = _edited(_source(row % 204, _call("DELETE", "/orders/{id}", 204)), row % 200)
+    assert _left(plan) == {"TC-1": "CASE_REQ_CHANGED", "TC-2": "CASE_STALE_CHECK"}
+
+
 def test_a_cleanup_that_waits_for_the_status_the_changed_line_no_longer_names_is_not_carried() -> None:
     plan = _edited(_source(OLD, _call("DELETE", "/api/articles/{slug}", 204)), NEW)
     assert _left(plan) == {"TC-1": "CASE_REQ_CHANGED", "TC-2": "CASE_STALE_CHECK"} and "TC-3" in _carried(plan) and "SREQ-0002" in plan["affected"]

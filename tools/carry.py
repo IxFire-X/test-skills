@@ -271,8 +271,9 @@ def _segments(path: str) -> tuple[str, ...]:
 
 
 def _named_requests(text: str) -> set[tuple[str, tuple[str, ...]]]:
-    """The requests a text names: an HTTP verb and, right after it, a word that begins with «/» — read by words, no pattern over the text of a document."""
-    words = [word.strip("`*_()[],;\"'«»") for word in text.split()]
+    """The requests a text names: an HTTP verb and, right after it, a word that begins with «/» — read by words, no pattern over the text of a document; the bars of a table stand between
+    words, they are none."""
+    words = [word for part in text.replace("|", " ").split() if (word := part.strip("`*_()[],;\"'«»"))]
     return {(verb, _segments(path.rstrip(".:;,"))) for verb, path in zip(words, words[1:]) if verb in _VERBS and path.startswith("/")}
 
 
