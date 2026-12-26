@@ -328,7 +328,7 @@ READS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
     "cases": {
         ("prepare context-marker", "cases"): 1,
         ("prepare context-marker", "inventory"): 11,  # the frozen receipt is checked once for a command (_frozen_inventory); what is over one reads it for a view or a check of its own
-        ("prepare context-marker", "journal"): 68,  # a confined read per derive_state (x51: the key of the cache) and the two full reads (needed)
+        ("prepare context-marker", "journal"): 67,  # a confined read per derive_state (x51: the key of the cache) and the two full reads (needed)
         ("prepare context-marker", "project file"): 2,  # each inventory build and each context check by bytes (scan: the window, needed)
         ("prepare context-marker", "skillsrc"): 11,  # load_skillsrc x6 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
         ("scan", "cases"): 6,  # check_cases, the baseline and two inventory walks; + the walk of the plan of scan (a first scan: the run folder is not there, the plan cannot be the first build)
@@ -343,19 +343,19 @@ READS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("status", "skillsrc"): 8,  # load_skillsrc x3 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
     },
     "cases-only": {
-        ("finish", "docs"): 2,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
+        ("finish", "docs"): 3,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again; +1: the numbers of the document beside the requirements taken, for the word on the trust of the set (1.0)
         ("finish", "inventory"): 1,
-        ("finish", "journal"): 93,  # a confined read per derive_state (x77: the key of the cache) and the two full reads (needed)
+        ("finish", "journal"): 82,  # a confined read per derive_state (x77: the key of the cache) and the two full reads (needed)
         ("finish", "project file"): 2,  # each inventory build and each context check by bytes (scan: the window, needed)
-        ("finish", "skillsrc"): 5,  # load_skillsrc x0 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it
+        ("finish", "skillsrc"): 6,  # load_skillsrc x0 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it; +1: the numbers of the document beside the requirements taken, for the word on the trust of the set (1.0)
         ("prepare context-marker", "docs"): 3,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
         ("prepare context-marker", "inventory"): 1,
-        ("prepare context-marker", "journal"): 24,  # a confined read per derive_state (x16: the key of the cache) and the two full reads (needed)
+        ("prepare context-marker", "journal"): 23,  # a confined read per derive_state (x16: the key of the cache) and the two full reads (needed)
         ("prepare context-marker", "project file"): 2,  # each inventory build and each context check by bytes (scan: the window, needed)
         ("prepare context-marker", "skillsrc"): 10,  # load_skillsrc x6 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
         ("prepare plan", "docs"): 2,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
         ("prepare plan", "inventory"): 2,  # the frozen receipt is checked once for a command (_frozen_inventory); what is over one reads it for a view or a check of its own
-        ("prepare plan", "journal"): 31,  # a confined read per derive_state (x27: the key of the cache) and the two full reads (needed)
+        ("prepare plan", "journal"): 30,  # a confined read per derive_state (x27: the key of the cache) and the two full reads (needed)
         ("prepare plan", "project file"): 1,
         ("prepare plan", "skillsrc"): 1,
         ("prepare scope", "docs"): 2,  # the receipt binding of the marker (drift: needed) + the line of the document each requirement was taken from: the code finds a TBD there when the marker worded it away
@@ -365,12 +365,12 @@ READS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("prepare scope", "skillsrc"): 1,
         ("prepare tc-generator", "docs"): 1,
         ("prepare tc-generator", "inventory"): 1,
-        ("prepare tc-generator", "journal"): 43,  # a confined read per derive_state (x31: the key of the cache) and the two full reads (needed); +2: whether the answer of a batch is a part taken beside others (its command says --follow, В14)
+        ("prepare tc-generator", "journal"): 42,  # a confined read per derive_state (x31: the key of the cache) and the two full reads (needed); +2: whether the answer of a batch is a part taken beside others (its command says --follow, В14)
         ("prepare tc-generator", "project file"): 3,  # each inventory build and each context check by bytes (scan: the window, needed)
         ("prepare tc-generator", "skillsrc"): 12,  # load_skillsrc x6 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; +2: the frozen parts_at_once for the command of the batch (В14)
         ("prepare tc-reviewer", "docs"): 2,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
         ("prepare tc-reviewer", "inventory"): 2,  # the frozen receipt is checked once for a command (_frozen_inventory); what is over one reads it for a view or a check of its own; the inventory view prepare writes and names for the reviewer (№ 26; needed)
-        ("prepare tc-reviewer", "journal"): 106,  # a confined read per derive_state (x75: the key of the cache) and the two full reads (needed); the state is handed to the budget, the window stop reads the frozen limits of the run once; the name of the case at the publication reads the freeze of .skillsrc as the other readers do (N3, 0.10.1; needed): the attempt, the binding of its baseline, the check of a link, the digest of the file; the baseline for that view (№ 26; needed)
+        ("prepare tc-reviewer", "journal"): 105,  # a confined read per derive_state (x75: the key of the cache) and the two full reads (needed); the state is handed to the budget, the window stop reads the frozen limits of the run once; the name of the case at the publication reads the freeze of .skillsrc as the other readers do (N3, 0.10.1; needed): the attempt, the binding of its baseline, the check of a link, the digest of the file; the baseline for that view (№ 26; needed)
         ("prepare tc-reviewer", "project file"): 2,  # each inventory build and each context check by bytes (scan: the window, needed)
         ("prepare tc-reviewer", "skillsrc"): 17,  # load_skillsrc x9 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; the window stop: run_limits compares the file with the baseline (C5); the name of the case at the publication reads the freeze of .skillsrc as the other readers do (N3, 0.10.1; needed): the attempt, the binding of its baseline, the check of a link, the digest of the file
         ("ready", "docs"): 2,  # the one read of the request by the plan of scan and the walk of its inventory (was 5: check_docs, the walk, the task document scope, the parse of scan, the size)
@@ -378,7 +378,7 @@ READS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("ready", "skillsrc"): 24,  # load_skillsrc x10 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it
         ("report", "docs"): 2,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
         ("report", "inventory"): 2,  # the frozen receipt is checked once for a command (_frozen_inventory); what is over one reads it for a view or a check of its own
-        ("report", "journal"): 83,  # a confined read per derive_state (x77: the key of the cache) and the two full reads (needed); +2: the end of a set says whether «дополни набор» has something to write (В14) — the source read as scan --complement reads it
+        ("report", "journal"): 69,  # a confined read per derive_state (x77: the key of the cache) and the two full reads (needed); +2: the end of a set says whether «дополни набор» has something to write (В14) — the source read as scan --complement reads it
         ("report", "project file"): 1,
         ("report", "skillsrc"): 14,  # load_skillsrc x8 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it
         ("scan", "docs"): 10,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again; + the walk of the plan of scan
@@ -388,34 +388,34 @@ READS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("scan", "skillsrc"): 44,  # load_skillsrc x11 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; + the plan of scan (tools.scan_plan) reads it before a run is made: no refusal leaves a run
         ("status", "docs"): 3,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
         ("status", "inventory"): 2,  # the frozen receipt is checked once for a command (_frozen_inventory); what is over one reads it for a view or a check of its own
-        ("status", "journal"): 45,  # a confined read per derive_state (x41: the key of the cache) and the two full reads (needed)
+        ("status", "journal"): 43,  # a confined read per derive_state (x41: the key of the cache) and the two full reads (needed)
         ("status", "project file"): 2,  # each inventory build and each context check by bytes (scan: the window, needed)
         ("status", "skillsrc"): 9,  # load_skillsrc x3 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
         ("submit context-marker", "docs"): 2,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
         ("submit context-marker", "inventory"): 2,  # the frozen receipt is checked once for a command (_frozen_inventory); what is over one reads it for a view or a check of its own
-        ("submit context-marker", "journal"): 43,  # a confined read per derive_state (x35: the key of the cache) and the two full reads (needed)
+        ("submit context-marker", "journal"): 41,  # a confined read per derive_state (x35: the key of the cache) and the two full reads (needed)
         ("submit context-marker", "project file"): 1,  # each inventory build and each context check by bytes (scan: the window, needed)
         ("submit context-marker", "skillsrc"): 10,  # load_skillsrc x6 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
         ("submit plan", "docs"): 4,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
         ("submit plan", "inventory"): 2,  # the frozen receipt is checked once for a command (_frozen_inventory); what is over one reads it for a view or a check of its own
-        ("submit plan", "journal"): 60,  # a confined read per derive_state (x44: the key of the cache) and the two full reads (needed)
+        ("submit plan", "journal"): 58,  # a confined read per derive_state (x44: the key of the cache) and the two full reads (needed)
         ("submit plan", "project file"): 3,  # each inventory build and each context check by bytes (scan: the window, needed)
         ("submit plan", "skillsrc"): 10,  # load_skillsrc x8 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
         ("submit scope", "docs"): 2,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
         ("submit scope", "inventory"): 2,  # the frozen receipt is checked once for a command (_frozen_inventory); what is over one reads it for a view or a check of its own
-        ("submit scope", "journal"): 37,  # a confined read per derive_state (x29: the key of the cache) and the two full reads (needed)
+        ("submit scope", "journal"): 36,  # a confined read per derive_state (x29: the key of the cache) and the two full reads (needed)
         ("submit scope", "project file"): 1,
         ("submit scope", "skillsrc"): 1,
         ("submit tc-generator", "docs"): 1,
         ("submit tc-generator", "inventory"): 3,  # the frozen receipt is checked once for a command (_frozen_inventory); what is over one reads it for a view or a check of its own
-        ("submit tc-generator", "journal"): 48,  # a confined read per derive_state (x37: the key of the cache) and the two full reads (needed)
+        ("submit tc-generator", "journal"): 47,  # a confined read per derive_state (x37: the key of the cache) and the two full reads (needed)
         ("submit tc-generator", "project file"): 1,
         ("submit tc-generator", "skillsrc"): 3,  # load_skillsrc x1 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk
-        ("submit tc-reviewer", "docs"): 1,
+        ("submit tc-reviewer", "docs"): 2,  # +1: the numbers of the document beside the requirements taken, for the word on the trust of the set (1.0)
         ("submit tc-reviewer", "inventory"): 3,  # the frozen receipt is checked once for a command (_frozen_inventory); what is over one reads it for a view or a check of its own
-        ("submit tc-reviewer", "journal"): 126,  # a confined read per derive_state (x108: the key of the cache) and the two full reads (needed); the name of the case at the publication reads the freeze of .skillsrc as the other readers do (N3, 0.10.1; needed): the attempt, the binding of its baseline, the check of a link, the digest of the file
+        ("submit tc-reviewer", "journal"): 118,  # a confined read per derive_state (x108: the key of the cache) and the two full reads (needed); the name of the case at the publication reads the freeze of .skillsrc as the other readers do (N3, 0.10.1; needed): the attempt, the binding of its baseline, the check of a link, the digest of the file
         ("submit tc-reviewer", "project file"): 1,
-        ("submit tc-reviewer", "skillsrc"): 11,  # load_skillsrc x4 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; the name of the case at the publication reads the freeze of .skillsrc as the other readers do (N3, 0.10.1; needed): the attempt, the binding of its baseline, the check of a link, the digest of the file; +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it
+        ("submit tc-reviewer", "skillsrc"): 12,  # load_skillsrc x4 and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; the name of the case at the publication reads the freeze of .skillsrc as the other readers do (N3, 0.10.1; needed): the attempt, the binding of its baseline, the check of a link, the digest of the file; +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it; +1: the numbers of the document beside the requirements taken, for the word on the trust of the set (1.0)
     },
     "inputs": {
         ("ready", "docs"): 2,  # the one read of the request by the plan of scan and the walk of its inventory (was 5: check_docs, the walk, the task document scope, the parse of scan, the size)
@@ -444,7 +444,7 @@ CALLS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
     "cases": {
         ("prepare context-marker", "_derive_state"): 4,  # a miss after each event the command appends
         ("prepare context-marker", "_events_full"): 2,  # the first and the final full read (needed)
-        ("prepare context-marker", "derive_state"): 51,  # callers derive the state instead of taking it; a hit reads the journal again
+        ("prepare context-marker", "derive_state"): 50,  # callers derive the state instead of taking it; a hit reads the journal again
         ("prepare context-marker", "load_skillsrc"): 6,  # each owner asks; the same bytes are parsed once for a command (parse_skillsrc_bytes)
         ("prepare context-marker", "parse_zephyr_csv"): 10,  # each reader parses the CSV bytes again
         ("prepare context-marker", "secret_rule"): 1,
@@ -467,32 +467,32 @@ CALLS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("finish", "_build_inventory"): 1,
         ("finish", "_derive_state"): 4,  # a miss after each event the command appends
         ("finish", "_events_full"): 2,  # the first and the final full read (needed)
-        ("finish", "derive_state"): 77,  # callers derive the state instead of taking it; a hit reads the journal again
+        ("finish", "derive_state"): 66,  # callers derive the state instead of taking it; a hit reads the journal again
         ("prepare context-marker", "_derive_state"): 2,  # a miss after each event the command appends
         ("prepare context-marker", "_events_full"): 2,  # the first and the final full read (needed)
-        ("prepare context-marker", "derive_state"): 16,  # callers derive the state instead of taking it; a hit reads the journal again
+        ("prepare context-marker", "derive_state"): 15,  # callers derive the state instead of taking it; a hit reads the journal again
         ("prepare context-marker", "load_skillsrc"): 6,  # each owner asks; the same bytes are parsed once for a command (parse_skillsrc_bytes)
         ("prepare plan", "_derive_state"): 1,
         ("prepare plan", "_events_full"): 2,  # the first and the final full read (needed)
-        ("prepare plan", "derive_state"): 27,  # callers derive the state instead of taking it; a hit reads the journal again
+        ("prepare plan", "derive_state"): 26,  # callers derive the state instead of taking it; a hit reads the journal again
         ("prepare scope", "_derive_state"): 1,
         ("prepare scope", "_events_full"): 2,  # the first and the final full read (needed)
         ("prepare scope", "derive_state"): 6,  # callers derive the state instead of taking it; a hit reads the journal again (C12: the draft of the questions takes the state of the step)
         ("prepare tc-generator", "_derive_state"): 3,  # a miss after each event the command appends
         ("prepare tc-generator", "_events_full"): 2,  # the first and the final full read (needed)
-        ("prepare tc-generator", "derive_state"): 31,  # callers derive the state instead of taking it; a hit reads the journal again; +2: the command of a batch asks for the parts of the run (В14)
+        ("prepare tc-generator", "derive_state"): 30,  # callers derive the state instead of taking it; a hit reads the journal again; +2: the command of a batch asks for the parts of the run (В14)
         ("prepare tc-generator", "load_skillsrc"): 6,  # each owner asks; the same bytes are parsed once for a command (parse_skillsrc_bytes); +1: the frozen parts_at_once for the command of a batch (В14)
         ("prepare tc-reviewer", "_derive_state"): 7,  # a miss after each event the command appends
         ("prepare tc-reviewer", "_events_full"): 2,  # the first and the final full read (needed)
-        ("prepare tc-reviewer", "derive_state"): 78,  # callers derive the state instead of taking it; a hit reads the journal again; the state is handed to the budget, run_limits of the window stop (C5) derives the frozen baseline once; the name of the case at the publication reads the freeze of .skillsrc as the other readers do (N3, 0.10.1; needed): the attempt, the binding of its baseline, the check of a link, the digest of the file; the frozen baseline for the inventory view of the reviewer (№ 26; needed)
+        ("prepare tc-reviewer", "derive_state"): 77,  # callers derive the state instead of taking it; a hit reads the journal again; the state is handed to the budget, run_limits of the window stop (C5) derives the frozen baseline once; the name of the case at the publication reads the freeze of .skillsrc as the other readers do (N3, 0.10.1; needed): the attempt, the binding of its baseline, the check of a link, the digest of the file; the frozen baseline for the inventory view of the reviewer (№ 26; needed)
         ("prepare tc-reviewer", "load_skillsrc"): 9,  # each owner asks; the same bytes are parsed once for a command (parse_skillsrc_bytes); run_limits of the window stop (C5): the file against the baseline of the run; the setting of the name of a case (C9): the receipt of the candidate says how its CSV is built, once for the command
         ("ready", "_build_inventory"): 1,
         ("ready", "load_skillsrc"): 11,  # each owner asks; the same bytes are parsed once for a command (parse_skillsrc_bytes); +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it
-        ("finish", "load_skillsrc"): 1,  # the setting of the template of Zephyr, read where the fields are said (0.10.1): a person puts it in after the run, no record holds it
+        ("finish", "load_skillsrc"): 2,  # the setting of the template of Zephyr, read where the fields are said (0.10.1): a person puts it in after the run, no record holds it; +1: the numbers of the document beside the requirements taken, for the word on the trust of the set (1.0)
         ("ready", "parse_zephyr_csv"): 1,  # each reader parses the CSV bytes again
         ("report", "_derive_state"): 1,
         ("report", "_events_full"): 2,  # the first and the final full read (needed)
-        ("report", "derive_state"): 79,  # callers derive the state instead of taking it; a hit reads the journal again; +2: the end of a set says whether «дополни набор» has something to write (В14) — the source read as scan --complement reads it
+        ("report", "derive_state"): 65,  # callers derive the state instead of taking it; a hit reads the journal again; +2: the end of a set says whether «дополни набор» has something to write (В14) — the source read as scan --complement reads it
         ("report", "load_skillsrc"): 9,  # each owner asks; the same bytes are parsed once for a command (parse_skillsrc_bytes); +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it
         ("scan", "_build_inventory"): 3,  # the second build by bytes (needed: the scan window); + the build of the plan of scan: the first build of the scan itself when .skillsrc and .pilot-runs are there (a second scan: 2), a first scan builds it again
         ("scan", "_derive_state"): 4,  # a miss after each event the command appends
@@ -503,27 +503,27 @@ CALLS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
         ("status", "_build_inventory"): 1,
         ("status", "_derive_state"): 1,
         ("status", "_events_full"): 2,  # the first and the final full read (needed)
-        ("status", "derive_state"): 41,  # callers derive the state instead of taking it; a hit reads the journal again
+        ("status", "derive_state"): 39,  # callers derive the state instead of taking it; a hit reads the journal again
         ("status", "load_skillsrc"): 3,  # each owner asks; the same bytes are parsed once for a command (parse_skillsrc_bytes)
         ("submit context-marker", "_derive_state"): 2,  # a miss after each event the command appends
         ("submit context-marker", "_events_full"): 2,  # the first and the final full read (needed)
-        ("submit context-marker", "derive_state"): 35,  # callers derive the state instead of taking it; a hit reads the journal again
+        ("submit context-marker", "derive_state"): 33,  # callers derive the state instead of taking it; a hit reads the journal again
         ("submit context-marker", "load_skillsrc"): 6,  # each owner asks; the same bytes are parsed once for a command (parse_skillsrc_bytes)
         ("submit plan", "_derive_state"): 4,  # a miss after each event the command appends
         ("submit plan", "_events_full"): 2,  # the first and the final full read (needed)
-        ("submit plan", "derive_state"): 44,  # callers derive the state instead of taking it; a hit reads the journal again
+        ("submit plan", "derive_state"): 42,  # callers derive the state instead of taking it; a hit reads the journal again
         ("submit plan", "load_skillsrc"): 8,  # each owner asks; the same bytes are parsed once for a command (parse_skillsrc_bytes)
         ("submit scope", "_derive_state"): 2,  # a miss after each event the command appends
         ("submit scope", "_events_full"): 2,  # the first and the final full read (needed)
-        ("submit scope", "derive_state"): 29,  # callers derive the state instead of taking it; a hit reads the journal again
+        ("submit scope", "derive_state"): 28,  # callers derive the state instead of taking it; a hit reads the journal again
         ("submit tc-generator", "_derive_state"): 2,  # a miss after each event the command appends
         ("submit tc-generator", "_events_full"): 2,  # the first and the final full read (needed)
-        ("submit tc-generator", "derive_state"): 37,  # callers derive the state instead of taking it; a hit reads the journal again
+        ("submit tc-generator", "derive_state"): 36,  # callers derive the state instead of taking it; a hit reads the journal again
         ("submit tc-generator", "load_skillsrc"): 1,
         ("submit tc-reviewer", "_derive_state"): 4,  # a miss after each event the command appends
         ("submit tc-reviewer", "_events_full"): 2,  # the first and the final full read (needed)
-        ("submit tc-reviewer", "derive_state"): 110,  # callers derive the state instead of taking it; a hit reads the journal again; the name of the case at the publication reads the freeze of .skillsrc as the other readers do (N3, 0.10.1; needed): the attempt, the binding of its baseline, the check of a link, the digest of the file
-        ("submit tc-reviewer", "load_skillsrc"): 5,  # each owner asks; the same bytes are parsed once for a command (parse_skillsrc_bytes); the setting of the name of a case (C9): the receipt of the set a review publishes, once for the command; +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it
+        ("submit tc-reviewer", "derive_state"): 102,  # callers derive the state instead of taking it; a hit reads the journal again; the name of the case at the publication reads the freeze of .skillsrc as the other readers do (N3, 0.10.1; needed): the attempt, the binding of its baseline, the check of a link, the digest of the file
+        ("submit tc-reviewer", "load_skillsrc"): 6,  # each owner asks; the same bytes are parsed once for a command (parse_skillsrc_bytes); the setting of the name of a case (C9): the receipt of the set a review publishes, once for the command; +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it; +1: the numbers of the document beside the requirements taken, for the word on the trust of the set (1.0)
     },
     "inputs": {
         ("ready", "_build_inventory"): 1,
@@ -551,37 +551,37 @@ CALLS_AT_MOST: dict[str, dict[tuple[str, str], int]] = {
 # A repeat that carries two cases and writes one anew (``repeat_path``): the commands that name the earlier set.  ``finish`` takes the state of the journal once
 # for the line of the earlier set (``carry_state``): the number of the earlier run no longer reads it once more.
 READS_AT_MOST["repeat"] = {
-    ("finish", "docs"): 2,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
+    ("finish", "docs"): 3,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again; +1: the numbers of the document beside the requirements taken, for the word on the trust of the set (1.0)
     ("finish", "inventory"): 1,
-    ("finish", "journal"): 102,  # a confined read per derive_state (the key of the cache) and the two full reads (needed); I6-b: finish gives the line of the outcome the state it read, so one read less
+    ("finish", "journal"): 92,  # a confined read per derive_state (the key of the cache) and the two full reads (needed); I6-b: finish gives the line of the outcome the state it read, so one read less
     ("finish", "project file"): 2,  # each inventory build and each context check by bytes (scan: the window, needed)
-    ("finish", "skillsrc"): 5,  # load_skillsrc and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it
+    ("finish", "skillsrc"): 6,  # load_skillsrc and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it; +1: the numbers of the document beside the requirements taken, for the word on the trust of the set (1.0)
     ("report", "docs"): 2,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
     ("report", "inventory"): 3,  # the frozen receipt is checked once for a command (_frozen_inventory); what is over one reads it for a view or a check of its own
-    ("report", "journal"): 107,  # a confined read per derive_state (the key of the cache) and the two full reads (needed); +2: the end of a set says whether «дополни набор» has something to write (В14) — the source read as scan --complement reads it; +2: the rows on what to load — the receipt of the carry and the day the earlier run ended
+    ("report", "journal"): 89,  # a confined read per derive_state (the key of the cache) and the two full reads (needed); +2: the end of a set says whether «дополни набор» has something to write (В14) — the source read as scan --complement reads it; +2: the rows on what to load — the receipt of the carry and the day the earlier run ended
     ("report", "project file"): 1,  # each inventory build and each context check by bytes (scan: the window, needed)
     ("report", "skillsrc"): 14,  # load_skillsrc and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it
-    ("status", "docs"): 2,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again
+    ("status", "docs"): 3,  # inventory walks and context checks by bytes (drift: needed), label and code-map texts again; +1: the numbers of the document beside the requirements taken, for the word on the trust of the set (1.0)
     ("status", "inventory"): 2,  # the frozen receipt is checked once for a command (_frozen_inventory); what is over one reads it for a view or a check of its own
-    ("status", "journal"): 49,  # a confined read per derive_state (the key of the cache) and the two full reads (needed)
+    ("status", "journal"): 47,  # a confined read per derive_state (the key of the cache) and the two full reads (needed)
     ("status", "project file"): 2,  # each inventory build and each context check by bytes (scan: the window, needed)
-    ("status", "skillsrc"): 5,  # load_skillsrc and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it
+    ("status", "skillsrc"): 6,  # load_skillsrc and raw readers (_skillsrc_paths, the binding, the frozen copy), one more per inventory walk; +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it; +1: the numbers of the document beside the requirements taken, for the word on the trust of the set (1.0)
 }
 CALLS_AT_MOST["repeat"] = {
     ("finish", "_build_inventory"): 1,
     ("finish", "_derive_state"): 4,  # a miss after each event the command appends
     ("finish", "_events_full"): 2,  # the first and the final full read (needed)
-    ("finish", "derive_state"): 85,  # callers derive the state instead of taking it; a hit reads the journal again; finish takes the state once for the line of the earlier set (C16b)
+    ("finish", "derive_state"): 75,  # callers derive the state instead of taking it; a hit reads the journal again; finish takes the state once for the line of the earlier set (C16b)
     ("report", "_derive_state"): 2,  # a miss after each event the command appends
     ("report", "_events_full"): 4,  # the first and the final full read (needed)
-    ("report", "derive_state"): 97,  # callers derive the state instead of taking it; a hit reads the journal again; +2: the end of a set says whether «дополни набор» has something to write (В14) — the source read as scan --complement reads it; +1: the receipt of the carry, for the rows on what to load
+    ("report", "derive_state"): 79,  # callers derive the state instead of taking it; a hit reads the journal again; +2: the end of a set says whether «дополни набор» has something to write (В14) — the source read as scan --complement reads it; +1: the receipt of the carry, for the rows on what to load
     ("report", "load_skillsrc"): 9,  # each owner asks; the same bytes are parsed once for a command (parse_skillsrc_bytes); +1: the setting of the template of Zephyr (0.10.1: the fields of Zephyr in the answer), read where it is said: a person puts it in after the run, no record holds it
-    ("finish", "load_skillsrc"): 1,  # the setting of the template of Zephyr, read where the fields are said (0.10.1): a person puts it in after the run, no record holds it
-    ("status", "load_skillsrc"): 1,  # the setting of the template of Zephyr, read where the fields are said (0.10.1): a person puts it in after the run, no record holds it
+    ("finish", "load_skillsrc"): 2,  # the setting of the template of Zephyr, read where the fields are said (0.10.1): a person puts it in after the run, no record holds it; +1: the numbers of the document beside the requirements taken, for the word on the trust of the set (1.0)
+    ("status", "load_skillsrc"): 2,  # the setting of the template of Zephyr, read where the fields are said (0.10.1): a person puts it in after the run, no record holds it; +1: the numbers of the document beside the requirements taken, for the word on the trust of the set (1.0)
     ("status", "_build_inventory"): 1,
     ("status", "_derive_state"): 1,  # a miss after each event the command appends
     ("status", "_events_full"): 2,  # the first and the final full read (needed)
-    ("status", "derive_state"): 44,  # callers derive the state instead of taking it; a hit reads the journal again
+    ("status", "derive_state"): 42,  # callers derive the state instead of taking it; a hit reads the journal again
 }
 
 
