@@ -572,8 +572,8 @@ def _scan_request(args: Any) -> dict[str, Any]:
 
 
 def _request_key(project: Path, request: Mapping[str, Any]) -> tuple[Any, ...]:
-    """The same request: the module (resolved by .skillsrc when not given), the --docs paths, the requested profile, the
-    --reference and the --cases CSV; a request without --cases (and every journal of an earlier version) has ``None``."""
+    """The same request: the module (resolved by .skillsrc when not given), the --docs paths, the --target folder, the requested profile, the
+    --reference and the --cases CSV; a request without --target or --cases (and every journal of an earlier version) has ``None``."""
     module = request.get("module")
     if module is None:
         try:
@@ -584,11 +584,12 @@ def _request_key(project: Path, request: Mapping[str, Any]) -> tuple[Any, ...]:
         except Exception:  # an unreadable .skillsrc: the scan itself will say so
             module = None
     docs = [relative_to_project(project, raw) for raw in request.get("docs") or []]
+    target = relative_to_project(project, request["target"]) if request.get("target") else None  # from the root of the module, which is in the key: only the form of the path is made one
     cases = relative_to_project(project, request["cases"]) if request.get("cases") else None
     check = (request["check"],) if request.get("check") else ()  # a check is another request than the generation from the same files
     of_complement = (request["complement"].get("run_id"),) if request.get("complement") else ()  # and a complement of another run
     of_defect = (relative_to_project(project, request["defect"]), request.get("defect_sha256")) if request.get("defect") else ()  # the same slot, other words: another request
-    return module, tuple(sorted(docs)), request.get("profile"), request.get("reference"), cases, *check, *of_complement, *of_defect
+    return module, tuple(sorted(docs)), target, request.get("profile"), request.get("reference"), cases, *check, *of_complement, *of_defect
 
 
 def _open_run_of(project: Path, request: Mapping[str, Any], skip: Sequence[Path] = ()) -> tuple[Path | None, list[str]]:

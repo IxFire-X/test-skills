@@ -68,3 +68,15 @@ def test_a_request_without_cases_keeps_its_old_key(tmp_path: Path) -> None:
         assert backslash == _request_key(tmp_path, {**old, "cases": "cases/zephyr.csv"})
     else:  # on POSIX a backslash is an ordinary character of a file name: another file, another key
         assert backslash != _request_key(tmp_path, {**old, "cases": "cases/zephyr.csv"})
+
+
+def test_another_folder_of_the_code_is_another_request(tmp_path: Path) -> None:
+    from tools.run_scan import _request_key
+
+    asked = {"module": "m", "docs": ["d.md"], "profile": "cases-only-v1"}
+    orders = _request_key(tmp_path, {**asked, "target": "src/orders"})
+    assert orders != _request_key(tmp_path, {**asked, "target": "src/billing"}) and orders != _request_key(tmp_path, asked)
+    assert orders == _request_key(tmp_path, {**asked, "target": "./src/orders/"})
+    assert _request_key(tmp_path, asked) == _request_key(tmp_path, {**asked, "target": None})
+    if os.name == "nt":
+        assert orders == _request_key(tmp_path, {**asked, "target": "src\\orders"})
