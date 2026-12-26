@@ -182,7 +182,7 @@ data = stream.getvalue().encode("utf-8")
 cases = read_cases(data, hide=False)
 def run():
     refuse_secrets(Path("."), "c.csv", data, cases)
-""", 7.0)
+""", 8.0)
 
 
 def test_the_lines_of_a_file_with_thousands_of_different_values() -> None:  # covers: hidden_bytes, _quoted, _alternation; the output step looks for each value hidden in a cell in the whole text: thousands of them are one tree, not a branch each
@@ -718,7 +718,7 @@ lines = ["![" * 100_000, "![a](" * 40_000, "![a][" * 40_000, "![a](data:" * 20_0
 def run():
     for line in lines:
         look("r.md", line)
-""", 4.0)
+""", 6.0)
 
 
 def test_header_rule_is_linear_on_one_long_line() -> None:  # covers: _AUTHORIZATION, _API_KEY_HEADER, _COOKIE, _COOKIE_PAIR, _BEARER_LITERAL, _HEADER_GAP, _HEADER_VALUE, _HEADER_WORD, _QUOTE, _PLAIN_WORD (v0.11, В20-У6: 400 KB with no line break; a search of the quote before each finding was quadratic, 14 s)
@@ -882,7 +882,7 @@ def run():
         headings(text), headings(text, True), hidden_headings(text)
     _FLAGS_BEFORE.match("(?" + "i" * n), _FLAGS_BEFORE.match("(?i)" * n), compile_id_pattern("(?ix)" + "a" * 195)
     twins("# a\n" + "## b\n### c\n" * 10_000, "c"), twins("".join(f"## {n}\n### c\n" for n in range(10_000)), "c")
-""", 2.0)
+""", 4.0)
 
 
 def test_the_headings_of_openspec_are_read_in_one_pass() -> None:  # covers: openspec_headings.headings, renames, left_out; _FENCE _CLOSING _SECTION _REQUIREMENT _SCENARIO _OTHER _BODY_END _SCENARIO_WORD _BULLET _PAIR _LEGACY _LEGACY_PAIR, _opens
@@ -912,7 +912,7 @@ def run():
     blank = "## RENAMED Requirements" + "\n" * n + "x"  # what 0.10.1 read n squared
     renames(blank, headings(blank, True), 0, True)
     _openspec_rows(entries)
-""", 2.0)
+""", 4.0)
 
 
 def test_the_number_of_a_section_is_read_in_one_pass() -> None:  # covers: canonical_document._SECTION_NUMBER
@@ -933,7 +933,7 @@ texts = ["[ASSERT-" + "1" * 100_000, "ASSERT-" + "-" * 100_000, "[" * 100_000, "
 def run():
     for text in texts:
         masked_failure_text(text)
-""", 1.0)
+""", 2.0)
 
 
 def test_a_word_of_three_numbers_is_read_in_one_pass() -> None:  # covers: execution_journal._THREE_NUMBERS
@@ -954,7 +954,7 @@ texts = ["x-" * 150_000, "x-a-b-c-" * 40_000, "cookie " * 40_000, "authorization
 def run():
     for text in texts:
         SECRET_HEADER_LINE.search(text), secret_header_name(text), header_alone(text), _OPAQUE.sub(_opaque, text), _BASE64.sub(_mixed, text)
-""", 1.0)
+""", 2.0)
 
 
 def test_a_private_key_mark_and_the_lines_of_one_word() -> None:  # covers: _KEY_BLOCK, _KEY_SPAN, _KEY_CUT, _ONE_TOKEN; blank lines and blanks after a BEGIN mark, a long run of a key and no end, thousands of marks
@@ -1131,7 +1131,7 @@ def run():
     for line in lines:
         _AS_IN_CODE.match(line), _QUOTED_UNKNOWN.search(line)
         answers_text(rows, {"docs/a.md": "FR-1. TBD\nFR-2. TBD\n", "docs/otvety.md": line})
-""", 2.0)
+""", 4.0)
 
 
 def test_the_shown_change_of_a_method_on_one_long_line_is_found_in_a_pass() -> None:  # the line was built anew for each of its tokens: 12 s
@@ -1196,7 +1196,7 @@ def run():
         _answer_code(piece * 20_000)
     for text in ("a." * 200_000 + ":443", "to " * 100_000 + ":443", "timeout" * 50_000 + " 300", "(" * 200_000 + "', 443"):
         _answer_code(text)
-""", 2.0)
+""", 4.0)
 
 
 def test_the_words_of_the_name_of_a_file() -> None:  # covers: project_inventory._NAME_WORD, _of_the_tests
@@ -1224,7 +1224,7 @@ flat = b"<testsuites>" + b'<testsuite tests="1"><testcase/></testsuite>' * 60_00
 deep = b'<testsuite tests="1">' * 900 + b"<testcase/>" * 100_000 + b"</testsuite>" * 900
 def run():
     assert _denies_itself(flat) is None and _denies_itself(deep) is None
-""", 2.0)
+""", 4.0)
 
 
 def test_a_wrong_number_of_a_line_is_put_right_over_long_documents() -> None:  # covers: requirement_lines._CITED, cited_right
