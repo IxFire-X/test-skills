@@ -17,7 +17,7 @@ from tests.helpers_run import durable_status, marker_answer, openspec_scan, stag
 from tests.test_carry_flow import DOCUMENT, _lines, pack  # noqa: F401 — the fixtures of a real accepted and closed run of a plain document
 from tests.test_check_page import _data
 from tests.test_check_run import _command, _project, _scan
-from tests.test_complement import _reviewed, source  # noqa: F401 — the fixture of an accepted and closed run of a change
+from tests.test_complement import _reviewed, _source, source  # noqa: F401 — the fixture of an accepted and closed run of a change
 from tests.test_sections import _closed_run
 from tools import pilot_state, ready, run_pipeline, stage_steps
 from tools.step_size import plan
@@ -703,6 +703,23 @@ def test_an_edited_document_names_the_cases_it_leaves_stale(source: dict, monkey
     assert "Устареют кейсы после правки: ТК-2 «Проверка» (1 из 3)." in said, said
     assert source["run_root"].name[:8] in _groups(page)["Устареют кейсы"]["text"], page["groups"]
     assert "Код делает не так" not in said  # the text of the group is of the cases: the code was found to differ in nothing
+
+
+def test_the_check_reads_the_carried_cases_of_the_last_run_as_a_repeat_does(pack: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:  # noqa: F811 — the fixture
+    """The last accepted run took a part of its cases from an earlier one: their marks are of the document of that one, and the receipt of the carry says so."""
+    from tests.test_carry_flow import _accepted_by_review, _answered
+    from tools import carry
+
+    first = _source(pack, tmp_path)
+    root, attempt_id = _answered(pack, first)
+    _accepted_by_review(pack, root, attempt_id)
+    assert _command(capsys, "finish", root)[1]["completion"] == "COMPLETE"
+    asked, real = [], carry.carry_choice
+    monkeypatch.setattr(carry, "carry_choice", lambda *args, **more: asked.append((args[5] if len(args) > 5 else more.get("earlier"))) or real(*args, **more))
+    said, _page = _document_checked({**first, "run_root": root}, monkeypatch, capsys, _lines(2, 3))
+    [earlier] = asked
+    assert earlier is not None and earlier["source"]["run_id"] == first["run_root"].name
+    assert "Устареют кейсы после правки: ТК-3 (1 из 3)." in said, said
 
 
 def test_a_run_whose_review_did_not_accept_the_cases_gives_none(pack: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:  # noqa: F811 — the fixture

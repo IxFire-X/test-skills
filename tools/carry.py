@@ -2525,7 +2525,7 @@ def stale_by_edit(project: Path, root: Path, state: Mapping[str, Any], attempt_i
                 if _standing(held) == _standing(mine) or frozen_baseline(source["root"], source["attempt"])["requirements"]["digest"] == documents:
                     return None  # the same documents, though the marking of today may cut them otherwise
                 answers = strict_read(run.name, "tc-generator answers", lambda: journal_assembly(source["root"], satt)[2])
-                choice = carry_choice(document, held, requirements, mine, answers, views=(run_views(source["root"]), run_views(root)))
+                choice = carry_choice(document, held, requirements, mine, answers, _earlier(project, source), (run_views(source["root"]), run_views(root)))  # as ``carry_from`` reads it
         except (OSError, KeyError, TypeError, ValueError, IndexError, StopIteration):
             continue
         found = {"run_id": run.name, "day": ended_on(project, run), "total": len({numbers[case["case_id"]] for case in document["test_cases"]})}
