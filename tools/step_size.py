@@ -36,176 +36,19 @@ from tools.output_guard import OutputRefused, project_path, run_name
 from tools.requirement_lines import mark_place
 from tools.revision_selection import REWORK_REVIEW_STAGE, REWORK_STAGE, REWORK_VIEW
 from tools.run_journal import REPAIR_GENERATOR, REPAIR_REVIEWER  # the two stages of the repair circle
-from tools import complement, stages
+from tools import complement
 from tools.run_store import input_file, project_of, read_run
+from tools.step_limits import (AUTOTEST_ROLES, FEWER_REQUIREMENT_ROLES, MODES, OVER_BUDGET, PACK, REVIEW_ANSWER_BYTES, TOKENS_PER_BYTE, WINDOW_SHARE, live_limits,
+                               live_limits as _live_limits, role_files, run_limits, step_budget, step_window, whole_limit)
 
-PACK = Path(__file__).resolve().parents[1]
-DEFAULT_BUDGET = 500_000
-AUTOTEST_ROLES = tuple(role for role in stages.ROLES if stages.state_of(role).startswith("automation"))  # the steps of the mode with autotests: their input is the cases and the code of the tests
-FEWER_REQUIREMENT_ROLES = ("tc-reviewer", *AUTOTEST_ROLES)  # the input of these steps grows with the requirements of a run (the view of the cases, the code of the tests), not with the code of the module
-REVIEW_ANSWER_BYTES = {"tc-reviewer": 40_000, "autotest-reviewer": 70_000}  # the answer a review is expected to write: the largest of 206 and 58 recorded answers (31 923 and 66 715 B), up to 10 KB
 SESSION_ADVICE_BYTES = 750_000  # the advice of a new session: the answered steps of one session have read this much, three quarters of the window.  One batch of a big project is 400 KB and the next adds 6–11: at a quarter of the window the person was sent to a new chat after every batch, and the chat read the 400 KB again.  A history shortened once or twice costs less than a step of the person
-DEFAULT_WINDOW = 1_000_000  # the working model: 239k tokens / 0.239 tok/B
-OVER_BUDGET = "STEP_OVER_BUDGET"
 RECORD = "step-sizes.jsonl"
 OUTPUT_LARGE = "STEP_OUTPUT_LARGE"
-OUTPUT_TRUNCATED = "MODEL_OUTPUT_TRUNCATED"
 OUTPUT_SIZES = "output-sizes.jsonl"
-TRUNCATED_HINT = ("похоже, ответ упёрся в лимит выхода модели; повтори стадию один раз (как при ошибке схемы) и попроси "
-                  "ответить тем же JSON целиком, компактно, без отступов и переносов — так ответ почти вдвое меньше")
-JSON_INVALID_FIX = ('ответ целый, но не разбирается как JSON (место ошибки — в сообщении): запиши его заново целиком одним JSON-объектом в UTF-8 — без текста до и после, без комментариев и дублей ключей, кавычки внутри строк экранированы; подай новый файл единственным повтором стадии (--transport-attempts 2)')  # a whole answer that does not read as JSON: not cut, so the repeat asks for it written again, not shortened
-TRUNCATED_FIX = ("повтори стадию один раз (--transport-attempts 2) и попроси модель ответить тем же JSON целиком, компактно, без отступов "
-                 "и переносов; дальше — finish, если повтор тоже оборван")
 DEFAULT_OUTPUT_WARN = 128_000  # ≈ 31 000 tokens at 0.24 tok/B; the real output limit of the work model is not known yet
-TOKENS_PER_BYTE = 0.24
 _STAGE_ROLES = {"context-marker": "context-marker"}
 INPUT_UNRESOLVED = "STEP_INPUT_UNRESOLVED"
 _REQUEST_STAGES = ("tc-generator", "tc-reviewer", "tc-to-autotest", "autotest-reviewer")
-
-
-def whole_limit(value: Any) -> int | None:
-    """A ``.skillsrc`` limit as an int: an integer, or a float that is whole (``2000.0``, ``2e3``, ``0.0`` — the schema's ``type: integer`` accepts them,
-    JSON Schema says they are integers); None for anything else (missing, boolean, fractional).  The one reader of the limits, so that a limit written
-    as ``2e3`` is honoured and never silently replaced by the default."""
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return value
-    if isinstance(value, float) and value.is_integer():
-        return int(value)
-    return None
-
-
-LIMITS_DRIFT_NOTE = ".skillsrc изменён после scan: пороги по умолчанию; новый прогон возьмёт новые"
-
-
-def _live_limits(project: Path) -> Mapping[str, Any]:
-    path = Path(project) / ".skillsrc"
-    if not path.is_file():
-        return {}
-    from tools.skillsrc_manifest import load_skillsrc
-
-    return load_skillsrc(path).get("limits") or {}
-
-
-def live_limits(project: Path) -> Mapping[str, Any]:
-    """The ``limits`` of the live ``.skillsrc``, read once: a caller that asks several of them hands the mapping on (``step_budget`` and ``step_window`` take it as *limits*)."""
-    return _live_limits(project)
-
-
-def run_limits(project: Path, root: Path, state: Any, attempt_id: str) -> tuple[Mapping[str, Any], str | None]:
-    """The ``limits`` of the ``.skillsrc`` the run froze — ``(limits, note)``.  The baseline keeps the digest of the file's bytes, not its
-    values: the live file counts only while its bytes are those of the baseline; edited since the scan it gives ``({}, LIMITS_DRIFT_NOTE)`` — the defaults,
-    named.  Warnings and measurements only: the limits that shape a plan are read at plan time, before it is published."""
-    from tools.pilot_state import frozen_skillsrc_matches
-
-    try:
-        attempt = next(item for item in state["attempts"] if item["attempt_id"] == attempt_id)
-    except (KeyError, StopIteration, TypeError):
-        return {}, None
-    matches = frozen_skillsrc_matches(project, root, attempt)
-    if matches is None:
-        return {}, None  # no .skillsrc or no frozen baseline to compare with: the defaults, as for a project without the file
-    if not matches:
-        return {}, LIMITS_DRIFT_NOTE
-    try:
-        return _live_limits(project), None
-    except (OSError, KeyError, TypeError, ValueError):
-        return {}, None
-
-
-def _limit(project: Path, key: str, default: int, *, zero: bool = False, limits: Mapping[str, Any] | None = None) -> int:
-    value = whole_limit((_live_limits(project) if limits is None else limits).get(key))
-    return value if value is not None and (value > 0 or zero and value == 0) else default
-
-
-def step_budget(project: Path, limits: Mapping[str, Any] | None = None) -> int:
-    return _limit(project, "step_input_bytes", DEFAULT_BUDGET, limits=limits)
-
-
-def step_window(project: Path, limits: Mapping[str, Any] | None = None) -> int:
-    """The model window in bytes (``.skillsrc`` ``limits.step_window_bytes``, or of *limits*); 0 turns off the split of the batches and the stop of the reviews."""
-    return _limit(project, "step_window_bytes", DEFAULT_WINDOW, zero=True, limits=limits)
-
-
-MARKER_PARTS_AT_ONCE = 5  # with no key: the parts of the marker have nothing to agree on; the batches of the generator may name one operation in two wordings and go in turn
-
-
-def parts_at_once(project: Path, limits: Mapping[str, Any] | None = None, default: int = 1) -> int:
-    """How many ready batches of the generator — with *default* ``MARKER_PARTS_AT_ONCE``, parts of the marker — may go at the same time (``.skillsrc`` ``limits.parts_at_once``, or of *limits*).
-    The file is read by ``skillsrc_manifest``, which refuses a number outside 1..10: it has no other way in."""
-    return _limit(project, "parts_at_once", default, limits=limits)
-
-
-def run_parts_at_once(project: Path, root: Path, state: Any, attempt_id: str) -> int:
-    """``parts_at_once`` of the limits the run froze, read once for a command: ``status``, the steps of the generator and the request of a batch each ask it, inside one
-    ``closure_cache`` (the command and the next step it says) they take the first answer.  Outside a closure every ask reads."""
-    from tools.run_store import CLOSURE_CACHE  # the cache of the command: a layer below this module, taken at the call as the other readers of it do
-
-    kept = CLOSURE_CACHE.get()
-    key = ("parts-at-once", str(root), attempt_id)
-    if kept is not None and key in kept:
-        return kept[key]
-    value = parts_at_once(project, run_limits(project, root, state, attempt_id)[0])
-    if kept is not None:
-        kept[key] = value
-    return value
-
-
-class GeneratorContextNotImplemented(ValueError):
-    code = "GENERATOR_CONTEXT_NOT_IMPLEMENTED"
-
-
-def generator_context(project: Path) -> str:
-    """``.skillsrc`` ``limits.generator_context`` — ``all`` (default: every generator batch reads the context receipts
-    of its plan) or ``own``.  ``own`` (the receipts of the batch's own group plus an index of the others) waits for a
-    measurement on a project with known defects and a definition of «own group»; the plan refuses it with a code."""
-    path = Path(project) / ".skillsrc"
-    if not path.is_file():
-        return "all"
-    from tools.skillsrc_manifest import load_skillsrc
-
-    value = (load_skillsrc(path).get("limits") or {}).get("generator_context")
-    return value if value in {"all", "own"} else "all"
-
-
-def require_generator_context_all(project: Path) -> None:
-    if generator_context(project) == "own":
-        raise GeneratorContextNotImplemented(
-            "GENERATOR_CONTEXT_NOT_IMPLEMENTED: limits.generator_context: own ещё не реализовано — оно ждёт замера на линейке PQ1 "
-            "и определения «своей группы»; fix: убери ключ из .skillsrc или поставь all (по умолчанию), см. plan-new P3")
-
-
-def looks_truncated(text: str) -> bool:
-    """The JSON ends inside a string or with an open bracket and reads as a valid beginning to its end — cut in the middle, not merely malformed."""
-    depth, in_string, escape = 0, False, False
-    for char in text:
-        if in_string:
-            if escape:
-                escape = False
-            elif char == "\\":
-                escape = True
-            elif char == '"':
-                in_string = False
-        elif char == '"':
-            in_string = True
-        elif char in "{[":
-            depth += 1
-        elif char in "}]":
-            depth -= 1
-    if not (text.strip() and (in_string or depth > 0)):
-        return False
-    try:  # a cut text is a valid beginning: the parser reaches its end; a mistake in the middle (an unescaped quote, a comma) stops it there, and the answer is whole
-        json.loads(text)
-    except json.JSONDecodeError as error:
-        return error.pos >= len(text.rstrip()) - 6 or error.msg.startswith("Unterminated string")  # 6: a cut inside true, false, null
-    except (ValueError, RecursionError):  # a nesting past the recursion limit (RecursionError is no ValueError) and the like: open at the end is cut
-        pass
-    return True
-
-
-def truncated_message(byte_count: int) -> str:
-    return f"{OUTPUT_TRUNCATED}: ответ модели оборван на {byte_count} Б (JSON не закрыт) — {TRUNCATED_HINT}"
 
 
 def record_output(project: Path, root: Path, step: str, response_digest: str, raw_bytes: int, filled: Sequence[str] = ()) -> None:
@@ -249,21 +92,6 @@ def output_warning(project: Path, byte_count: int, limits: Mapping[str, Any] | N
     except (OSError, ValueError):  # SkillsrcError is a ValueError
         limit = DEFAULT_OUTPUT_WARN
     return OUTPUT_LARGE if byte_count > limit else None
-
-
-ANSWER_SCHEMAS = frozenset({("autotest-reviewer", "repair")})  # the role and the mode whose answer has its form among the files it reads: a reviewer that was not told to read it answered in another form
-
-
-def role_files(role: str, modes: tuple[str, ...] = ()) -> list[Path]:
-    """The files of a role; ``modes`` adds the insert of a rare mode (``modes/<mode>.md``, W3.2), read only by a run in that mode — and, for the mode of ``ANSWER_SCHEMAS``, the schema of
-    its answer before the inserts (the insert of the mode stays the last file)."""
-    base = PACK / "skills" / role
-    if not (base / "SKILL.md").is_file():
-        raise ValueError(f"unknown role: {role}")
-    # tc-to-autotest also reads assets/ (the Java/Python conventions)
-    return [base / "SKILL.md", *sorted(path for folder in ("references", "assets") for path in (base / folder).rglob("*") if path.is_file()),
-            *(schema for mode in modes if (role, mode) in ANSWER_SCHEMAS and (schema := PACK / "schemas" / f"{role}-{mode}-output.schema.json").is_file()),
-            *(insert for mode in modes if (insert := base / "modes" / f"{mode}.md").is_file())]
 
 
 def _requirement_files(project: Path, root: Path) -> list[Path]:
@@ -1155,8 +983,6 @@ def build_file_rows(project: Path, inventory: Mapping[str, Any], module_root: Pa
             for row, path in found if row and (raw := held_bytes(project, row)) is not None]
 
 
-MODES = ("stand", "shared-data", "import", "param-groups", "repair", "complement", "defect")  # one order for every step: a repeat reads the same files in the same order
-REVIEW_MODES = tuple(mode for mode in MODES if mode != "repair")  # what a review of the plan may read: the repair of the autotests is a stage of its own, after the run
 _STAND_STAGES = ("tc-generator:BATCH-", "tc-generator:rework-", "tc-reviewer:rework-", "tc-to-autotest:", "autotest-reviewer:")  # the steps whose read carries ``stand`` (compact_inputs), and the review of the cases
 
 
@@ -1312,10 +1138,8 @@ def run_language(root: Path, state: Mapping[str, Any]) -> str | None:
 
 def window_refusal(project: Path, limits: Mapping[str, Any] | None, role: str, step_bytes: int, role_bytes: int) -> str | None:
     """``STEP_OVER_WINDOW`` of a review: the input of the step with its role (*step_bytes*, *role_bytes* of them the role's) and the answer it is expected to write
-    (``REVIEW_ANSWER_BYTES``) are over the share of the window the generator's batches keep to (``batch_assembly.WINDOW_SHARE``); the message, or None.  A window of 0 switches
+    (``REVIEW_ANSWER_BYTES``) are over the share of the window the generator's batches keep to (``step_limits.WINDOW_SHARE``); the message, or None.  A window of 0 switches
     the stop off, as it does the split of the batches; a step whose answer is not known before it (the marker, the generator, the automation) is never stopped."""
-    from tools.batch_assembly import WINDOW_SHARE  # the share of the window the generator's batches keep to: batch_assembly imports this module
-
     window, answer = step_window(project, limits), REVIEW_ANSWER_BYTES.get(role)
     if not window or answer is None:
         return None

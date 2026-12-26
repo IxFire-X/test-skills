@@ -19,7 +19,7 @@ from tests.test_module_knot import graph
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 
 COMMANDS = ("api", "run_pipeline", "run_scan", "scan_plan", "run_facts", "run_report", "ready", "doctor", "assemble_sections", "zephyr_template_export", "code_files")
-STEPS = ("stage_steps", "stages", "next_step", "scope_pause", "step_size", "requirements_file", "pause_text", "review_fit", "check_run", "doc_check", "change_check", "open_runs")
+STEPS = ("stage_steps", "next_step", "scope_pause", "step_size", "requirements_file", "pause_text", "review_fit", "check_run", "doc_check", "change_check", "open_runs")
 SUBJECT = ("canonical_document", "answer_normalizer", "batch_assembly", "carry", "orchestrate_test_case_revision", "revision_selection", "review_view",
            "review_canaries", "case_projections", "publish_test_case_bundle", "cases_import", "requirement_lines", "build_context",
            "existing_tests",
@@ -28,7 +28,7 @@ SUBJECT = ("canonical_document", "answer_normalizer", "batch_assembly", "carry",
            "doc_pictures", "finalize_attempt", "init_skillsrc", "marker_notes", "pult", "pult_page", "reference_match", "report_canon", "review_edits", "stand", "style_samples", "design_hints",
            "zephyr_csv", "case_selection", "selection_line", "collection_postman", "collection_file", "check_page", "case_audit", "complement", "call_trace", "refusal_log",
            # the steps of the model: they stand on the journal and know what lies in it, so they are no part of it
-           "model_records", "effective_canonical", "run_closure", "model_inputs", "reuse_evidence", "model_steps", "execution_journal", "validate_artifact")
+           "stages", "step_limits", "model_records", "effective_canonical", "run_closure", "model_inputs", "reuse_evidence", "model_steps", "execution_journal", "validate_artifact")
 JOURNAL = ("project_inventory", "run_store", "run_journal", "run_receipts", "review_ledger", "pilot_state")  # a module takes only the ones to its left
 BASE = ("confined_output", "output_guard", "schema_validation", "schema_engine", "digests", "clock", "run_lock", "json_cli", "fixes", "command_text", "secret_rules",
         # not named by § 2: the helpers the journal and the base take

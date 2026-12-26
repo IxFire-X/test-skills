@@ -141,7 +141,8 @@ def test_over_budget_hint_and_human_of_every_role_give_one_advice(tmp_path: Path
 
 def test_the_estimate_of_the_plan_counts_no_insert_of_the_repair() -> None:
     """The repair of the autotests is a stage after the run: its insert is in no review the plan is measured against (it moved the advice from 21 requirements to 20)."""
-    from tools.step_size import MODES, REVIEW_MODES, role_files
+    from tools.step_limits import REVIEW_MODES
+    from tools.step_size import MODES, role_files
 
     assert "repair" in MODES and "repair" not in REVIEW_MODES and set(MODES) - set(REVIEW_MODES) == {"repair"}
     assert not [path for role in ("tc-reviewer", "autotest-reviewer") for path in role_files(role, REVIEW_MODES) if path.name == "repair.md"]

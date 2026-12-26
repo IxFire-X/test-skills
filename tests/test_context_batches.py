@@ -56,14 +56,14 @@ def test_every_context_batch_that_adds_no_batch_is_in_the_plan_in_batch_index_or
 
 
 def test_a_context_batch_that_would_add_a_batch_stays_out_and_the_note_names_it(three, monkeypatch: pytest.MonkeyPatch) -> None:
-    from tools import step_size
+    from tools import step_limits
     from tools.batch_assembly import WINDOW_SHARE, plan_batches_for_project
 
     project, _root, _attempt, _baseline, receipts = three
     one = plan_batches_for_project(_requirements(), _grouping(receipts[:1]), project, [], receipts[0])
     step, answer = _number(one, r"вход шага (\d+) Б"), _number(one, r"оценка ответа (\d+) Б")
     # the answer fits beside one receipt in one batch, beside two (each ~72 KB) it would need two batches
-    monkeypatch.setattr(step_size, "step_window", lambda _project: int((step + answer + 10_000) / WINDOW_SHARE))
+    monkeypatch.setattr(step_limits, "step_window", lambda _project: int((step + answer + 10_000) / WINDOW_SHARE))
     plan = plan_batches_for_project(_requirements(), _grouping(receipts), project, [], receipts)
     assert "context_receipt_digests" not in plan and len(plan["batches"]) == 1, plan.notes
     note = next(note for note in plan.notes if note.startswith("контекст:"))

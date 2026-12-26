@@ -9,7 +9,7 @@ import pytest
 from tests.helpers import prepare_stage, put_in_slot, submit_stage
 from tests.helpers_mode_b import run_reviewer, shared_autotest_run
 from tests.test_automation_revision_budget import automation
-from tools import next_step, step_size
+from tools import next_step, step_limits, step_size
 
 GENERATOR = "tc-to-autotest:r1"
 
@@ -31,7 +31,7 @@ def test_three_batches_of_a_big_project_stay_in_one_chat() -> None:
     """A live run of 24.12: 403 KB for the first batch, 6 and 11 more for the next two.  The advice asked for a new chat after each."""
     rows = [("tc-generator:a", "main", 403_000), ("tc-generator:b", "main", 6_000), ("tc-generator:c", "main", 11_000)]
     assert [step_size.session_crossed(rows[:count], step_size.SESSION_ADVICE_BYTES) for count in (1, 2, 3)] == [None] * 3
-    assert step_size.SESSION_ADVICE_BYTES < step_size.DEFAULT_WINDOW
+    assert step_size.SESSION_ADVICE_BYTES < step_limits.DEFAULT_WINDOW
 
 
 def test_advice_comes_once_when_the_sum_crosses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

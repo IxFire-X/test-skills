@@ -18,7 +18,8 @@ from tools import cases_import, existing_tests, pilot_state, step_size
 from tools.existing_tests import own_files
 from tools.project_inventory import _canonical_bytes, _digest
 from tools.run_report import _zephyr_import, budget_warnings
-from tools.step_size import DEFAULT_BUDGET, LIMITS_DRIFT_NOTE, journal_files, request_files, run_limits, step_budget
+from tools.step_limits import DEFAULT_BUDGET, LIMITS_DRIFT_NOTE
+from tools.step_size import journal_files, request_files, run_limits, step_budget
 from tools.zephyr_template_export import export_import_csv
 
 STAGE = "tc-generator:BATCH-fixture"

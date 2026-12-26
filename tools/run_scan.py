@@ -31,6 +31,7 @@ from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.scan_rules import CONTENT_RULES, SECRET_DIRS
 from tools.secret_rules import header_lines, secret_lines, secret_rule, shown_word
 from tools.run_facts import durable_status_facts as _durable_status_facts
+from tools.step_limits import scan_context_budget as _scan_context_budget
 from tools.run_store import CLOSURE_CACHE, earlier_run_note, read_run, run_roots, scan_command as _scan_command
 from tools.project_inventory import (
     ContextSelectionError,
@@ -51,8 +52,6 @@ from tools.project_inventory import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-
-_SCAN_CONTEXT_BYTE_BUDGET = 256 * 1024  # default of .skillsrc limits.context_batch_bytes
 
 
 def project_not_found(project: Path) -> "HostStop | None":
@@ -178,7 +177,7 @@ def _beside_others(project: Path, run_root: Path, stage: str) -> bool:
     the steps behind it are the lead's, so its command names no ``--follow``.  A run that does not read says no."""
     if not stage.startswith(_PARTS):
         return False
-    from tools.step_size import run_parts_at_once  # read only for a part of a step, and the budgets load the journal
+    from tools.step_limits import run_parts_at_once  # read only for a part of a step, and the budgets load the journal
 
     state = _state_of(run_root)
     try:
@@ -800,22 +799,6 @@ def _write_section_views(project: Path, run_root: Path, docs: list[str] | None, 
         rows.append({"path": entry["path"], "section": entry["section"], "lines": entry["lines"],
                      "view": target.relative_to(project).as_posix()})
     return rows
-
-
-def _scan_context_budget(inventory: Mapping[str, Any], project: Path | None = None) -> int:
-    """The byte budget of one context batch: ``.skillsrc limits.context_batch_bytes``, else 256 KiB."""
-    del inventory
-    path = None if project is None else project / ".skillsrc"
-    if path is not None and path.is_file():
-        from tools.skillsrc_manifest import load_skillsrc
-
-        value = (load_skillsrc(path).get("limits") or {}).get("context_batch_bytes")
-        from tools.step_size import whole_limit
-
-        value = whole_limit(value)
-        if value is not None and value > 0:
-            return value
-    return _SCAN_CONTEXT_BYTE_BUDGET
 
 
 def _scan_execution_baseline(
@@ -1798,4 +1781,3 @@ outside_task_files = _outside_task_files
 task_document_scope = _task_document_scope
 scan_baseline_blockers = _baseline_blockers
 exclusion_note = _exclusion_note
-scan_context_budget = _scan_context_budget

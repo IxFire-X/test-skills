@@ -3,7 +3,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from tests.helpers_project import nested_skillsrc as _skillsrc, nested_args as _args, nested_project as _project
-from tools import run_pipeline, run_scan
+from tools import run_pipeline, step_limits
 from tools.init_skillsrc import _payload
 from tools import exec_commands
 
@@ -87,7 +87,7 @@ def test_scan_target_narrows_only_context_and_never_executes(tmp_path: Path, mon
 def test_scan_rejects_an_oversized_context_file_without_silent_truncation(tmp_path: Path, monkeypatch) -> None:
     project, module = _project(tmp_path)
     source = module / "src"
-    (source / "large.py").write_bytes(b"x" * (run_scan._SCAN_CONTEXT_BYTE_BUDGET + 1))
+    (source / "large.py").write_bytes(b"x" * (step_limits._SCAN_CONTEXT_BYTE_BUDGET + 1))
     payloads: list[dict] = []
     monkeypatch.setattr(run_pipeline, "_print", payloads.append)
 

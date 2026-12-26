@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from tools import review_view, step_size
-from tools.batch_assembly import WINDOW_SHARE  # the share of the window the stop of the review keeps to
+from tools.step_limits import WINDOW_SHARE  # the share of the window the stop of the review keeps to
 from tools.design_hints import size_entry
 from tools.run_store import project_of
 

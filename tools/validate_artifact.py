@@ -35,7 +35,7 @@ def _report_error(message: str) -> tuple[int, dict[str, Any]]:
 
 def _truncated(path: Path) -> tuple[int, dict[str, Any]] | None:
     """An answer cut in the middle (open string or bracket at the end) — its bytes, a hint and a retry prompt."""
-    from tools.step_size import OUTPUT_TRUNCATED, TRUNCATED_HINT, looks_truncated, truncated_message
+    from tools.step_limits import OUTPUT_TRUNCATED, TRUNCATED_HINT, looks_truncated, truncated_message
 
     try:
         raw = path.read_bytes()

@@ -179,12 +179,12 @@ def drive(tmp_path: Path, monkeypatch) -> Observed:
 
         # (9) the parts of the marker at once (limits.parts_at_once above 1): the answer of a part says which parts may go now, each with its command
         from tests.helpers_run import marker_answer, parts_run, publish_requirements, write_slot
-        from tools import step_size
+        from tools import step_limits
 
         (tmp_path / "parts").mkdir()
         with monkeypatch.context() as seams:
-            seams.setattr(step_size, "DEFAULT_WINDOW", 0)  # a receipt a part
-            seams.setattr(step_size, "_live_limits", lambda _project: {"parts_at_once": 3})
+            seams.setattr(step_limits, "DEFAULT_WINDOW", 0)  # a receipt a part
+            seams.setattr(step_limits, "_live_limits", lambda _project: {"parts_at_once": 3})
             seams.setattr(pilot_state, "frozen_skillsrc_matches", lambda *_args: True)
             parts_root, parts_attempt, parts_baseline, _receipts = parts_run(tmp_path / "parts")
             publish_requirements(parts_root, parts_attempt, parts_baseline)

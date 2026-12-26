@@ -11,7 +11,7 @@ import pytest
 from tests.helpers_run import api_with_capsys, openspec_scan, published_plan_of, record_scope, submit_plan
 from tests.test_section_place import DOC, LINES, SECTION, TEXT
 from tests.test_task_docs_context import _write
-from tools import pilot_state, run_scan, step_size
+from tools import pilot_state, step_limits, step_size
 from tools.context_marker_parts import plan
 
 READS_DOCUMENTS = ("context-marker:baseline", "context-marker:requirements")
@@ -24,7 +24,7 @@ def _scan(project: Path, monkeypatch: pytest.MonkeyPatch, *, text: str = NEIGHBO
     if budget is not None:
         _write(project, ".skillsrc", json.dumps({"project": {"name": "p", "language": "python"}, "limits": {"step_input_bytes": budget}}))
     if parts:
-        monkeypatch.setattr(run_scan, "_SCAN_CONTEXT_BYTE_BUDGET", 4000)
+        monkeypatch.setattr(step_limits, "_SCAN_CONTEXT_BYTE_BUDGET", 4000)
         for index in range(4):
             _write(project, f"openspec/specs/a{index}/spec.md", "## Requirements\n### Requirement: R\nText.\n#### Scenario: S\n- WHEN a\n- THEN b\n" + "x " * 1500)
     return Path(openspec_scan(project, monkeypatch, [f"{DOC}#{SECTION}"])["run_root"])

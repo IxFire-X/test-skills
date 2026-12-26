@@ -28,11 +28,11 @@
 Направление импортов наверху модуля держит `tests/test_layers.py`: таблица слоёв — в самом тесте (модули, которых ниже нет, поставлены по такой же форме), вверх и вправо по цепочке журнала краснеет; нынешних нарушений нет. Не видны тесту импорт в теле класса или цикла и через `importlib`; импорт под `if TYPE_CHECKING:` не считается.
 ```
 команды        api (prepare/submit)  run_pipeline (scan → run_scan; status, finish → run_facts; report → run_report)  scan_plan (план scan: что остановит прогон, до первой записи)  ready  doctor
-шаги агента    stage_steps → stages (следующий шаг по фактам), next_step (что дальше — в ответе), scope_pause, step_size (бюджет входа)
+шаги агента    stage_steps, next_step (что дальше — в ответе), scope_pause, step_size (бюджет входа)
                requirements_file
 предметные     canonical_document  answer_normalizer  batch_assembly  carry  orchestrate_test_case_revision  revision_selection  review_view  review_canaries
                case_projections  publish_test_case_bundle  cases_import  requirement_lines  build_context  existing_tests  collection_postman  collection_file …
-               шаги модели: model_records  effective_canonical  run_closure  model_inputs  model_steps  execution_journal (только автотесты)
+               шаги модели: stages (следующий шаг по фактам)  step_limits (пределы шага)  model_records  effective_canonical  run_closure  model_inputs  model_steps  execution_journal (только автотесты)
 журнал прогона project_inventory < run_store < run_journal < run_receipts < review_ledger < pilot_state (фасад)
 основа         confined_output  output_guard  schema_validation → schema_engine  digests  clock  run_lock  json_cli  fixes  command_text  secret_rules …
 автотесты      exec_*, run_tests, generated_delta, … — ядро берёт их только через execution_gate (закрытые списки)
@@ -85,7 +85,8 @@
 | `pause_text` | обе | слова паузы для человека: вопросы к документу с местом и строкой, ответ по номерам |
 | `marker_notes` | обе | одно чтение заметок разметки: пробел, вопрос, расхождение, прочее |
 | `requirements_file` | обе | requirements.md после разметки: требования строками из документов человека и что с каждым дальше; прогон файл не читает |
-| `step_size` | обе | размер входа шага модели до вызова против бюджета шага; лимиты `.skillsrc` |
+| `step_limits` | обе | пределы шага модели: бюджет, окно и число шагов сразу из `.skillsrc` (живые и те, что прогон заморозил), файлы роли, признак оборванного ответа |
+| `step_size` | обе | размер входа шага модели до вызова против бюджета шага: что шаг прочитает и поместится ли это |
 | `call_trace` | обе | счёт вызовов прогона для кампании: с `TRASSA_TRACE=1` — строка на команду в `.pilot-runs/.trace/`, сводка `calls` в `report.json`; без флага ничего |
 | `stand` | обе | стенд модуля и общая среда: правила кейсов и тестов на стенде, модуль попытки по замороженному `.skillsrc`, строка `ingest` о тестах, пропущенных без адреса |
 | `ready` | обе | готовность проекта к первому прогону: строки машины и сборки (Python, пакет, git, стиль, уровень Java, JDK сборки против `JAVA_HOME`, pytest-xdist при `-n`) и вердикты плана `scan`; у каждой — команда исправления |

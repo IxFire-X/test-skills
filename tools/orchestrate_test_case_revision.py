@@ -373,7 +373,7 @@ def reviewer_session_start(
     reviewer invocation are the host's statement; the generator invocation is ``_generator_label``'s;
     the code computes ``distinct_invocations``, the evidence digest and the budget."""
     from tools.pilot_state import require_fresh_context_statement
-    from tools.run_scan import scan_context_budget as _scan_context_budget
+    from tools.step_limits import scan_context_budget as _scan_context_budget
 
     require_fresh_context_statement(Path(run_root), fresh_context)
     package = reviewer_package_binding(
@@ -486,7 +486,7 @@ def _read_reviewer_boundary(run_root: Path, attempt_id: str, package: Mapping[st
 def configured_share(run_root: Path, attempt_id: str) -> int:
     """``.skillsrc`` ``limits.review_reject_share`` (percent, 0..50) of the limits the run froze at scan; 20 when none."""
     from tools.pilot_state import derive_state, run_root_of
-    from tools.step_size import run_limits, whole_limit
+    from tools.step_limits import run_limits, whole_limit
 
     project, root = run_root_of(Path(run_root))
     value = whole_limit(run_limits(project, root, derive_state(root), attempt_id)[0].get("review_reject_share"))
@@ -670,7 +670,7 @@ def rework_rounds(run_root: Path, attempt_id: str) -> int:
     the added cases is taken out."""
     from tools import complement  # lazy: complement imports this module
     from tools.pilot_state import derive_state, run_root_of
-    from tools.step_size import run_limits, whole_limit
+    from tools.step_limits import run_limits, whole_limit
 
     project, root = run_root_of(Path(run_root))
     if complement.of_run(root):

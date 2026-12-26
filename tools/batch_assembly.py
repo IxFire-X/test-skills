@@ -18,6 +18,7 @@ from tools.requirement_lines import placed
 from tools.schema_validation import CATEGORY_PRECEDENCE, schema_diagnostics
 from tools.pilot_state import closure_cached as _closure_cached
 from tools.design_hints import capped_code_hints, code_hints
+from tools.step_limits import WINDOW_SHARE
 
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -108,7 +109,6 @@ def context_digests(value: Mapping[str, Any]) -> list[str]:
 ANSWER_PER_TEXT_BYTE = 42  # the largest "fragment bytes / source requirement text bytes" of the 28.10 campaign (23–41)
 IMPORT_ANSWER_PER_HUMAN_BYTE = 5  # a full case of the campaign is 3.9–4.5 times its human fields
 NO_ROOM = "не оставляет места ответу"  # the note of a step input that leaves the answer no room; the ceiling of the context reads it
-WINDOW_SHARE = 0.85  # input + expected answer of one batch stay under this share of the model window
 _LETTER_ID = re.compile(r"(?:#{1,6}[^\n]*\n\s*)?(?:[-*]\s+)?([^\W\d_]{1,4})[-_.]?\d")
 _HEADING = re.compile(r"#{1,2}\s+(\S.*)")
 
@@ -430,7 +430,8 @@ def plan_batches_for_project(source_requirements: list[dict[str, Any]], grouping
     ``views`` — the views of the sections the run named (``requirement_lines.run_views``): the documents the generator reads are looked for by the places the requirements cite as the
     stop reads them, a view is the file it is a part of; the rows of the plan stay as the marker answered."""
     from tools.existing_tests import for_context, view_bytes
-    from tools.step_size import measure, step_window
+    from tools.step_limits import step_window  # at the call: a test replaces the limits there
+    from tools.step_size import measure
 
     project = Path(project).resolve()
     receipts = list(context_receipt) if isinstance(context_receipt, list) else [context_receipt]

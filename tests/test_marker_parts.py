@@ -11,7 +11,7 @@ from tests.test_execution_receipt import _execution_facts
 from tests.test_pilot_state import AUTHORIZATION
 from tests.helpers_run import marker_requirements as _requirements, marker_answer as _marker, parts_run as _run
 from tests.helpers_run import publish_requirements as _publish_requirements, publish_part as _publish_part
-from tools import pilot_state, step_size
+from tools import pilot_state, step_limits, step_size
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER, merge_marker_artifacts
 from tools.context_marker_parts import merge_parts, plan
 
@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.fixture(autouse=True)
 def _one_receipt_a_part(monkeypatch: pytest.MonkeyPatch) -> None:
     """The mechanics of the parts: with no model window a part holds one receipt (the groups are test_marker_groups)."""
-    monkeypatch.setattr(step_size, "DEFAULT_WINDOW", 0)
+    monkeypatch.setattr(step_limits, "DEFAULT_WINDOW", 0)
 
 
 def test_three_batches_make_requirements_three_parts_and_a_merge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -236,9 +236,9 @@ def test_a_receipt_over_the_budget_is_named_before_the_requirements_answer(tmp_p
 def test_the_parts_are_planned_by_the_limits_the_run_froze(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # review 332f9f60 item 3
     """A .skillsrc edited after the scan (its bytes are not the frozen ones) does not reshape the parts: the plan takes run_limits, as prepare."""
     root, _attempt_id, _baseline, _receipts = _run(tmp_path)
-    monkeypatch.setattr(step_size, "_live_limits", lambda _project: {"step_input_bytes": 2048, "step_window_bytes": 0})
+    monkeypatch.setattr(step_limits, "_live_limits", lambda _project: {"step_input_bytes": 2048, "step_window_bytes": 0})
     monkeypatch.setattr(pilot_state, "frozen_skillsrc_matches", lambda *_args: False)
-    assert step_size.step_budget(tmp_path) == 2048 and plan(root)["budget_bytes"] == step_size.DEFAULT_BUDGET
+    assert step_size.step_budget(tmp_path) == 2048 and plan(root)["budget_bytes"] == step_limits.DEFAULT_BUDGET
 
 
 @pytest.mark.parametrize("silent", [(1,), (1, 3), (1, 2, 3)])

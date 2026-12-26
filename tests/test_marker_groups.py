@@ -7,7 +7,7 @@ import pytest
 
 from tests.test_marker_parts import _marker, _publish_requirements, _run
 from tests.helpers_run import shared_parts_run
-from tools import pilot_state, step_size
+from tools import pilot_state, step_limits, step_size
 from tools.context_marker_parts import merge_parts, plan
 from tools.model_records import part_receipts
 
@@ -30,7 +30,7 @@ def test_small_receipts_are_one_part(tmp_path):
 
 
 def test_a_part_ends_where_its_worst_case_leaves_the_window(tmp_path, monkeypatch):
-    monkeypatch.setattr(step_size, "DEFAULT_WINDOW", 240_000)  # 0.85 of it holds two receipts of 72 KB whole with the role, not three
+    monkeypatch.setattr(step_limits, "DEFAULT_WINDOW", 240_000)  # 0.85 of it holds two receipts of 72 KB whole with the role, not three
     root, attempt_id, baseline, receipts = _run(tmp_path)
     _publish_requirements(root, attempt_id, baseline)
     assert _groups(root) == [[receipts[0]["digest"], receipts[1]["digest"]], [receipts[2]["digest"]]]
@@ -85,7 +85,7 @@ def test_a_part_with_a_gap_or_out_of_order_is_refused(tmp_path, order):
 
 def test_a_part_neither_reads_nor_counts_the_inventory(tmp_path, monkeypatch):
     """On a project of 1414 files the view of the inventory was 107 of the 163 KB of every part, and no word of the role asks for it."""
-    monkeypatch.setattr(step_size, "DEFAULT_WINDOW", 240_000)
+    monkeypatch.setattr(step_limits, "DEFAULT_WINDOW", 240_000)
     root, attempt_id, baseline, _receipts = _run(tmp_path)
     _publish_requirements(root, attempt_id, baseline)
     groups = _groups(root)
@@ -94,11 +94,11 @@ def test_a_part_neither_reads_nor_counts_the_inventory(tmp_path, monkeypatch):
 
 
 def test_a_part_asked_past_a_regrouped_receipt_is_refused(tmp_path, monkeypatch):  # review 9b2e8a65 M5
-    monkeypatch.setattr(step_size, "DEFAULT_WINDOW", 240_000)
+    monkeypatch.setattr(step_limits, "DEFAULT_WINDOW", 240_000)
     root, attempt_id, baseline, receipts = _run(tmp_path)
     requirements = _publish_requirements(root, attempt_id, baseline)
     _part(root, attempt_id, baseline, 2, receipts[2:], requirements)  # part 001 would hold receipts 1 and 2
-    monkeypatch.setattr(step_size, "DEFAULT_WINDOW", 0)  # now it holds receipt 1 alone: receipt 2 falls out
+    monkeypatch.setattr(step_limits, "DEFAULT_WINDOW", 0)  # now it holds receipt 1 alone: receipt 2 falls out
     with pytest.raises(ValueError) as refused:
         plan(root)
     assert str(refused.value) == ("CONTEXT_MARKER_PARTS_REGROUPED: часть context-marker:batch-002 спрошена с квитанциями batch-003, а по порядку ей идут "

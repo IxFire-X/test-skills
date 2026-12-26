@@ -14,7 +14,7 @@ import pytest
 
 from tests.helpers_canon import batch_fragment, batch_header, batch_plan, letter_digest, refresh_digest
 from tests.helpers_run import ROOT, durable_status, generator_run, new_run, stage_call, step_events, write_slot
-from tools import pilot_state, run_pipeline, step_size
+from tools import pilot_state, run_pipeline, step_limits
 from tools.orchestrate_test_case_revision import journal_assembly
 from tools.run_receipts import read_attempt_receipt
 
@@ -179,7 +179,7 @@ def test_a_run_of_one_or_two_batches_never_reads_the_limit(tmp_path: Path, capsy
     def refuse(*_args, **_kwargs):
         raise AssertionError("the limit is read in a run of two batches")
 
-    monkeypatch.setattr(step_size, "parts_at_once", refuse)
+    monkeypatch.setattr(step_limits, "parts_at_once", refuse)
     durable_status(run["root"])
     _go(capsys, run, 1)
     durable_status(run["root"])
@@ -591,13 +591,13 @@ def test_the_answer_of_the_rework_is_no_batch_to_assemble(tmp_path: Path, capsys
 def _count_limit_reads(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     """One entry for each read of ``limits.parts_at_once`` of the run (the read of the file is behind it)."""
     reads: list[int] = []
-    real = step_size.parts_at_once
+    real = step_limits.parts_at_once
 
     def counting(*args, **kwargs):
         reads.append(1)
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(step_size, "parts_at_once", counting)
+    monkeypatch.setattr(step_limits, "parts_at_once", counting)
     return reads
 
 

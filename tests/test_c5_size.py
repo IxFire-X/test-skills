@@ -72,7 +72,8 @@ def test_a_marker_of_62_rows_at_35_numbers_is_no_refusal(tmp_path: Path, monkeyp
 
 def test_csv_import_warns_only_above_the_budget(tmp_path: Path) -> None:
     from tools.build_context import IMPORT_PER_CASE, csv_import_size
-    from tools.step_size import REVIEW_MODES, role_files, step_budget
+    from tools.step_limits import REVIEW_MODES
+    from tools.step_size import role_files, step_budget
 
     project = tmp_path / "project"
     project.mkdir()
@@ -193,7 +194,8 @@ def test_the_question_of_the_plan_for_autotests_is_asked_by_the_measure_of_the_l
 
 def test_the_question_for_the_autotests_of_java_begins_where_13_000_a_number_do_not_fit_the_window(tmp_path: Path) -> None:
     from tools.build_context import AUTOTEST_PER_NUMBER, large_document
-    from tools.step_size import REVIEW_MODES, REVIEW_ANSWER_BYTES, role_files
+    from tools.step_limits import REVIEW_MODES
+    from tools.step_size import REVIEW_ANSWER_BYTES, role_files
 
     room = int(1_000_000 * 0.85) - sum(item.stat().st_size for item in role_files("autotest-reviewer", REVIEW_MODES)) - REVIEW_ANSWER_BYTES["autotest-reviewer"]
     fits = room // AUTOTEST_PER_NUMBER
@@ -210,14 +212,16 @@ def _with_limits(tmp_path: Path, **limits: int) -> Path:
 
 
 def _room(role: str, window: int, answer: int) -> int:
-    from tools.step_size import REVIEW_MODES, role_files
+    from tools.step_limits import REVIEW_MODES
+    from tools.step_size import role_files
 
     return int(window * 0.85) - sum(item.stat().st_size for item in role_files(role, REVIEW_MODES)) - answer
 
 
 def test_the_cap_of_an_advice_is_the_lower_of_the_budget_and_the_window(tmp_path: Path) -> None:
     from tools.build_context import AUTOTEST_PER_NUMBER, REVIEW_PER_NUMBER, review_cap
-    from tools.step_size import REVIEW_MODES, role_files
+    from tools.step_limits import REVIEW_MODES
+    from tools.step_size import role_files
 
     big = _with_limits(tmp_path / "a", step_input_bytes=5_000_000)  # a budget the default window does not hold: 622 of the budget, 98 of the window
     assert review_cap(big) == _room("tc-reviewer", 1_000_000, 40_000) // REVIEW_PER_NUMBER
@@ -288,11 +292,12 @@ def test_a_whole_file_run_keeps_the_document_one_section(tmp_path: Path, monkeyp
 # --- the number for the human is the project's own, by the language of the run
 def test_the_number_for_the_human_of_a_review_over_the_budget_is_the_projects_own(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     from tests.test_review_stage import _prepare, _run
-    from tools import step_size
+    from tools import step_limits, step_size
     from tools.build_context import review_cap
 
     run = _run(tmp_path, monkeypatch)
-    monkeypatch.setattr(step_size, "step_budget", lambda *_args, **_kwargs: 20_000)  # the budget of this project: less than the role of the review alone takes
+    for module in (step_limits, step_size):  # the reader of the number and the one of the stop
+        monkeypatch.setattr(module, "step_budget", lambda *_args, **_kwargs: 20_000)  # the budget of this project: less than the role of the review alone takes
     code, out = _prepare(capsys, run)
     budget = out["result"]["budget"]
     assert code == 0 and budget["fits"] is False, out
@@ -302,11 +307,12 @@ def test_the_number_for_the_human_of_a_review_over_the_budget_is_the_projects_ow
 def _over_budget_autotest_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, dict]:
     from tests.helpers import prepare_stage
     from tests.helpers_mode_b import INDEPENDENT, run_generator, shared_autotest_run
-    from tools import step_size
+    from tools import step_limits, step_size
 
     run = shared_autotest_run(tmp_path)
     assert run_generator(run)[0] == 0
-    monkeypatch.setattr(step_size, "step_budget", lambda *_args, **_kwargs: 18_000)  # less than the review of the autotests takes
+    for module in (step_limits, step_size):  # the reader of the number and the one of the stop
+        monkeypatch.setattr(module, "step_budget", lambda *_args, **_kwargs: 18_000)  # less than the review of the autotests takes
     code, out = prepare_stage(run["root"], "autotest-reviewer:r1", *INDEPENDENT)
     assert code == 0 and out["result"]["budget"]["fits"] is False, out
     return Path(run["root"]).parents[1], out["result"]["budget"]
@@ -343,7 +349,8 @@ def test_a_big_budget_does_not_silence_the_window_state(tmp_path: Path) -> None:
 
 def test_the_expected_answer_is_part_of_the_estimate_against_the_window(tmp_path: Path) -> None:
     from tools.build_context import REVIEW_PER_NUMBER, large_document
-    from tools.step_size import REVIEW_MODES, REVIEW_ANSWER_BYTES, role_files
+    from tools.step_limits import REVIEW_MODES
+    from tools.step_size import REVIEW_ANSWER_BYTES, role_files
 
     project = _project(tmp_path, "# Т\n")
     role = sum(item.stat().st_size for item in role_files("tc-reviewer", REVIEW_MODES))

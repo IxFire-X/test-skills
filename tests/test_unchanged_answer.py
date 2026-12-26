@@ -11,7 +11,7 @@ from tests.helpers_review import open_with_canaries
 from tests.helpers_run import durable_status, shared_generator_run, stage_call, write_slot
 from tests.test_parts_at_once import _answered_requirements, _at_once, _go, _part
 from tests.test_review_requested import _generated_run
-from tools import model_steps, pilot_state, refusal_log, stage_steps, step_size
+from tools import model_steps, pilot_state, refusal_log, stage_steps, step_limits
 from tools.fixes import RETRY_SPENT
 from tools.refusal_log import spent_stages
 
@@ -124,7 +124,7 @@ def test_line_no_event_confirms_ignored(tmp_path: Path, capsys: pytest.CaptureFi
 
 
 def test_a_ready_part_with_a_refused_answer_carries_the_flag(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(step_size, "DEFAULT_WINDOW", 0)  # a part holds one receipt: three files, three parts
+    monkeypatch.setattr(step_limits, "DEFAULT_WINDOW", 0)  # a part holds one receipt: three files, three parts
     root = _answered_requirements(tmp_path)
     _at_once(monkeypatch, 3)
     assert _go(capsys, root, 2, {**BAD, "stage": "context-marker"})[1]["code"] == "MODEL_STAGE_ARTIFACT_INVALID"

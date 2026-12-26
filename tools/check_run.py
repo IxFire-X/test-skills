@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from tools import case_audit, cases_import, check_page, step_size
-from tools.batch_assembly import WINDOW_SHARE  # the share of the window that leaves room for the answer
+from tools.step_limits import WINDOW_SHARE  # the share of the window that leaves room for the answer
 from tools.confined_output import atomic_write_confined_bytes_at_root, is_reparse, read_confined_bytes
 from tools.doc_sections import view_name
 from tools.fixes import fix_for, human_for

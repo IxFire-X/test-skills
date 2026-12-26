@@ -9,7 +9,7 @@ import pytest
 from tests import helpers_run
 from tests.helpers_review import open_review as _open, select_verdict as _select_verdict, verdict_file
 from tests.test_cut_review import _evidence_verdict, _ledger_events
-from tools import pilot_state, run_scan
+from tools import pilot_state, step_limits
 from tools.run_report import build_report
 
 WORDS = "файлов проекта"
@@ -51,7 +51,7 @@ def test_a_list_past_the_room_is_taken_and_the_csv_is_there(tmp_path: Path, monk
 
 def test_every_file_of_the_inventory_at_once_is_taken(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The exact edge: no other room than the inventory itself, and the list is the whole of it."""
-    monkeypatch.setattr(run_scan, "scan_context_budget", lambda _inventory, project: 0)
+    monkeypatch.setattr(step_limits, "scan_context_budget", lambda _inventory, project: 0)
     run = helpers_run.generated_run(tmp_path)
     assert _open(run)[0] == 0
     rows = _inventory(run)
@@ -71,7 +71,7 @@ def test_a_second_list_past_the_rest_is_refused(tmp_path: Path, monkeypatch: pyt
     from tools import orchestrate_test_case_revision as review
 
     monkeypatch.setattr(review, "_nameable_bytes", lambda _inventory: 0, raising=False)
-    monkeypatch.setattr(run_scan, "scan_context_budget", lambda _inventory, project: 300_000)  # the big file alone
+    monkeypatch.setattr(step_limits, "scan_context_budget", lambda _inventory, project: 300_000)  # the big file alone
     run = _big_run(tmp_path, monkeypatch)
     assert _open(run)[0] == 0
     review.provide_reviewer_evidence(run["run_root"], run["attempt_id"], ["src/big.py"])
@@ -81,7 +81,7 @@ def test_a_second_list_past_the_rest_is_refused(tmp_path: Path, monkeypatch: pyt
 
 
 def test_a_small_context_batch_bytes_does_not_lose_the_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(run_scan, "scan_context_budget", lambda _inventory, project: 1)  # what ``limits.context_batch_bytes: 1`` gives
+    monkeypatch.setattr(step_limits, "scan_context_budget", lambda _inventory, project: 1)  # what ``limits.context_batch_bytes: 1`` gives
     run = helpers_run.generated_run(tmp_path)
     assert _open(run)[0] == 0
     code, taken = _select_verdict(run, _evidence_verdict(run, "src/extra.py"))

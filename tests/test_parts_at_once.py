@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from tests.helpers_run import ROOT, durable_status, marker_answer, parts_run, publish_part, publish_requirements, shared_parts_run, stage_call, step_events, write_slot
-from tools import context_marker_parts, pilot_state, run_journal, run_lock, step_size
+from tools import context_marker_parts, pilot_state, run_journal, run_lock, step_limits
 from tools.context_marker_parts import _ready
 from tools.fixes import FIXES
 from tools.skillsrc_manifest import SkillsrcError, parse_skillsrc_bytes
@@ -27,12 +27,12 @@ def _part(index: int) -> str:
 @pytest.fixture(autouse=True)
 def _one_receipt_a_part(monkeypatch: pytest.MonkeyPatch) -> None:
     """With no model window a part holds one receipt: three files, three parts."""
-    monkeypatch.setattr(step_size, "DEFAULT_WINDOW", 0)
+    monkeypatch.setattr(step_limits, "DEFAULT_WINDOW", 0)
 
 
 def _at_once(monkeypatch: pytest.MonkeyPatch, count: int) -> None:
     """The limit as the run froze it (the live .skillsrc of the run is the frozen one)."""
-    monkeypatch.setattr(step_size, "_live_limits", lambda _project: {"parts_at_once": count})
+    monkeypatch.setattr(step_limits, "_live_limits", lambda _project: {"parts_at_once": count})
     monkeypatch.setattr(pilot_state, "frozen_skillsrc_matches", lambda *_args: True)
 
 
@@ -157,7 +157,7 @@ def test_the_parts_of_the_marker_go_at_once_with_no_key_in_the_settings(tmp_path
     assert _words(found["ready"]) == [("prepare", _part(1)), ("prepare", _part(2)), ("prepare", _part(3))]
     code, out = _go(capsys, root, 1)
     assert code == 0 and _words(out["result"]["ready"]) == [("prepare", _part(2)), ("prepare", _part(3))]
-    assert step_size.parts_at_once(tmp_path) == 1
+    assert step_limits.parts_at_once(tmp_path) == 1
 
 
 def _calls(monkeypatch: pytest.MonkeyPatch, module: object, name: str) -> list[int]:
@@ -265,13 +265,13 @@ def _skillsrc(limits: str) -> bytes:
 @pytest.mark.parametrize("count", [1, 2, 3, 4, 10])
 def test_one_to_ten_parts_at_once_are_taken(tmp_path: Path, count: int) -> None:
     (tmp_path / ".skillsrc").write_bytes(_skillsrc('{"parts_at_once":%d}' % count))
-    assert step_size.parts_at_once(tmp_path) == count
+    assert step_limits.parts_at_once(tmp_path) == count
 
 
 def test_no_key_is_one_batch_at_once(tmp_path: Path) -> None:
-    assert step_size.parts_at_once(tmp_path) == 1
+    assert step_limits.parts_at_once(tmp_path) == 1
     (tmp_path / ".skillsrc").write_bytes(_skillsrc('{"context_batch_bytes":1048576}'))
-    assert step_size.parts_at_once(tmp_path) == 1
+    assert step_limits.parts_at_once(tmp_path) == 1
 
 
 @pytest.mark.parametrize("value", ["11", "100", "0", "-1"])

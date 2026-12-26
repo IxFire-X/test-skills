@@ -15,12 +15,12 @@ NAMED = ["src/part2.py:5 — наблюдение"]  # a file of the third conte
 
 def _narrow(monkeypatch: pytest.MonkeyPatch, project: Path, receipts: list[dict]) -> None:
     """A window where a second context batch would add a batch: the plan takes the first one only."""
-    from tools import step_size
+    from tools import step_limits
     from tools.batch_assembly import WINDOW_SHARE, plan_batches_for_project
 
     one = plan_batches_for_project(_requirements(), _grouping(receipts[:1]), project, [], receipts[0])
     step, answer = _number(one, r"вход шага (\d+) Б"), _number(one, r"оценка ответа (\d+) Б")
-    monkeypatch.setattr(step_size, "step_window", lambda _project: int((step + answer + 10_000) / WINDOW_SHARE))
+    monkeypatch.setattr(step_limits, "step_window", lambda _project: int((step + answer + 10_000) / WINDOW_SHARE))
 
 
 def _plan(found, sources: list[str]):

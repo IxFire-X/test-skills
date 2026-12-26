@@ -20,7 +20,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
-from tools import canonical_document, context_marker_parts, next_step, output_guard, run_store, stage_steps, step_size
+from tools import canonical_document, context_marker_parts, next_step, output_guard, run_store, stage_steps, step_limits
 from tools.fixes import CHECKS_HUMAN, CHECKS_MOST, RETRY_SPENT, named_human, refused_answer
 from tools.json_cli import JsonArgumentParser, emit_json, error_envelope
 from tools.refusal_log import checks_refused, record_refusal
@@ -108,10 +108,10 @@ def _load_answer(path: str, project: Path | None = None) -> _Answer:
     try:
         return _Answer(loads_json_strict(raw.decode("utf-8-sig")), len(raw), digest)  # a byte order mark of the editor that wrote the file is no part of the JSON
     except (UnicodeDecodeError, StrictJsonError) as error:
-        if step_size.looks_truncated(raw.decode("utf-8-sig", "replace")):
-            refused = ValueError(step_size.truncated_message(len(raw)) + "; fix: " + step_size.TRUNCATED_FIX)
+        if step_limits.looks_truncated(raw.decode("utf-8-sig", "replace")):
+            refused = ValueError(step_limits.truncated_message(len(raw)) + "; fix: " + step_limits.TRUNCATED_FIX)
         else:
-            refused = ValueError(f"ANSWER_JSON_INVALID: {path}: {error}; fix: " + step_size.JSON_INVALID_FIX)
+            refused = ValueError(f"ANSWER_JSON_INVALID: {path}: {error}; fix: " + step_limits.JSON_INVALID_FIX)
         refused.answer_sha256 = digest  # type: ignore[attr-defined]  # the line of the refusal keeps it
         raise refused from error
 

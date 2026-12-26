@@ -9,7 +9,7 @@ import pytest
 from tests.helpers_project import CSV, csv_project, csv_row
 from tests.helpers_run import durable_status, marker_answer, new_run, stage_call, step_events, write_slot
 from tests.test_release_ways_out import _argv, _main
-from tools import context_marker_parts, pilot_state, pult, run_pipeline, stage_steps, step_size
+from tools import context_marker_parts, pilot_state, pult, run_pipeline, stage_steps, step_limits
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
 
 SPEC = "# Склейка\n\nФункция combine соединяет значения через двоеточие.\n"
@@ -263,7 +263,7 @@ def test_a_changed_csv_names_the_scan_of_this_check(tmp_path: Path, monkeypatch:
 
 
 def test_a_check_larger_than_the_window_is_warned_before_the_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    monkeypatch.setattr(step_size, "DEFAULT_WINDOW", 100)  # the window the scan freezes: nothing of a check fits it
+    monkeypatch.setattr(step_limits, "DEFAULT_WINDOW", 100)  # the window the scan freezes: nothing of a check fits it
     root = _checked(tmp_path, monkeypatch)
     code, told = stage_call(capsys, "prepare", root, "check:cases")
     budget = told["result"]["budget"]

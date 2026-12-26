@@ -15,7 +15,7 @@ from tests.helpers_run import stage_call as _call, write_slot as _put, step_even
 from tests.helpers_run import answer_batch as _answer
 from tests.helpers_run import shared_parts_run, shared_paused_run
 from tests.helpers_run import shared_generator_run
-from tools import api, pilot_state, run_scan, stage_steps, stand, step_size
+from tools import api, pilot_state, run_scan, stage_steps, stand, step_limits, step_size
 from tools.fixes import RETRY_SPENT
 
 
@@ -128,7 +128,7 @@ def test_the_last_part_merges_the_marker_and_only_the_last(tmp_path: Path, capsy
     from tools.context_marker_merge import merge_marker_artifacts
 
     root, attempt_id, _baseline, receipts = shared_parts_run(tmp_path)
-    monkeypatch.setattr(step_size, "DEFAULT_WINDOW", 0)  # no model window: a part a receipt, three parts
+    monkeypatch.setattr(step_limits, "DEFAULT_WINDOW", 0)  # no model window: a part a receipt, three parts
     _requirements_step(capsys, root)
     parts = [_marker([f"src/part{index}.py — наблюдение {index}"]) for index in range(len(receipts))]
     for index, value in enumerate(parts, start=1):

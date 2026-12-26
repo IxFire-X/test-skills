@@ -10,7 +10,7 @@ import pytest
 from tests.p4_flow import ingest
 from tests.test_repair_offer import _as_setup, _failed_run
 from tests.test_repair_round2 import row
-from tools import api, repair_circle, step_size
+from tools import api, repair_circle, step_limits, step_size
 
 REVIEWER = "autotest-reviewer"
 SCHEMA = step_size.PACK / "schemas" / "autotest-reviewer-repair-output.schema.json"
@@ -40,7 +40,7 @@ def test_the_schema_of_the_reviewer_is_among_the_files_it_reads_in_the_repair_an
     assert SCHEMA in files and files[-1].name == "repair.md" and files.index(SCHEMA) < files.index(files[-1])
 
 
-@pytest.mark.parametrize(("role", "modes"), [(REVIEWER, ()), (REVIEWER, ("stand",)), (REVIEWER, step_size.REVIEW_MODES), ("tc-to-autotest", ("repair",))])
+@pytest.mark.parametrize(("role", "modes"), [(REVIEWER, ()), (REVIEWER, ("stand",)), (REVIEWER, step_limits.REVIEW_MODES), ("tc-to-autotest", ("repair",))])
 def test_no_other_role_or_mode_reads_a_schema_among_its_files(role: str, modes: tuple[str, ...]) -> None:
     assert not [path.name for path in step_size.role_files(role, modes) if path.name.endswith(".schema.json")]
 

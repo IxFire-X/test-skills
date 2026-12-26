@@ -12,7 +12,7 @@ from tests.test_check_run import _checked, _command
 from tests.test_partial_acceptance import r1_document
 from tests.test_parts_at_once import _answered_requirements
 from tests.test_review_stage import _prepare, _run
-from tools import step_size
+from tools import step_limits
 from tools.revision_selection import rework_review_request
 
 PAGE = "## Главные вопросы аналитику\n- Что отвечает склейка на пустое значение?\n- Нужен ли пробел после двоеточия?\n"
@@ -55,7 +55,7 @@ def _part(sources: list[str], warnings: list[str]) -> dict:
 
 def _part_asked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Path:
     """A run whose code is marked in parts: its requirements are answered, the first part is asked."""
-    monkeypatch.setattr(step_size, "DEFAULT_WINDOW", 0)  # a part holds one receipt
+    monkeypatch.setattr(step_limits, "DEFAULT_WINDOW", 0)  # a part holds one receipt
     root = _answered_requirements(tmp_path)
     assert stage_call(capsys, "prepare", root, BATCH)[0] == 0
     return root

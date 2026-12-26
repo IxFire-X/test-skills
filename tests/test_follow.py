@@ -10,7 +10,7 @@ import pytest
 from tests.helpers_review import boundary_and_removed, canary_answer, finding, first_two_cases, open_with_canaries
 from tests.helpers_run import (GAP, durable_status, generated_run, marker_answer, payment_marker_rows, shared_generator_run, shared_parts_run,
                                stage_call as call, step_events, write_slot as put)
-from tools import finalize_attempt, orchestrate_test_case_revision as orchestrate, run_scan, stage_steps, step_size
+from tools import finalize_attempt, orchestrate_test_case_revision as orchestrate, run_scan, stage_steps, step_limits
 
 REVIEW = "tc-reviewer:canonical"
 MARKER = "context-marker:baseline"
@@ -125,7 +125,7 @@ def test_without_follow_the_answer_is_what_it_was(tmp_path: Path, capsys: pytest
                                             (REVIEW, True), ("plan", True)])
 def test_a_part_that_goes_beside_others_is_not_told_to_follow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stage: str, flagged: bool) -> None:
     run = shared_generator_run(tmp_path)
-    monkeypatch.setattr(step_size, "run_parts_at_once", lambda *_args: 3)
+    monkeypatch.setattr(step_limits, "run_parts_at_once", lambda *_args: 3)
     from tools import context_marker_parts
 
     monkeypatch.setattr(context_marker_parts, "plan", lambda _root: {"ready": [{"verb": "submit", "stage": stage}]} if ":batch-" in stage else {})

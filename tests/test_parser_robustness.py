@@ -10,7 +10,7 @@ from tools import secret_rules
 from tools.autotest_hints import _ZERO, _helper_ge_zero_calls, _strip_python_comment
 from tools.code_skeleton import skeleton
 from tools.existing_tests import _PY_CLASS, _PY_TEST, _PY_IMPORT, _python_owners
-from tools.step_size import looks_truncated
+from tools.step_limits import looks_truncated
 
 
 def _old_secret_value(raw: bytes) -> bool:  # project_inventory._secret_value of 7c1bf4e3, now secret_rules.secret_value

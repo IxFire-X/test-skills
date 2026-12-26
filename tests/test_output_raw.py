@@ -13,7 +13,8 @@ from tests.test_review_requested import _generated_run
 from tests.test_review_two_commands import _open, _select_verdict
 from tools import step_size
 from tools.run_report import write_report
-from tools.step_size import OUTPUT_TRUNCATED, TOKENS_PER_BYTE, looks_truncated
+from tools.step_limits import OUTPUT_TRUNCATED, looks_truncated
+from tools.step_size import TOKENS_PER_BYTE
 from tools.validate_artifact import validate
 
 pytestmark = pytest.mark.contract

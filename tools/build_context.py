@@ -206,8 +206,7 @@ def _question_per_number(language: str | None) -> int:
 def _window_room(window: int, role: str) -> int | None:
     """What the input of the review of *role* may take of a *window*: the share the stop of ``prepare`` keeps to, less the texts of the role and the answer the review is expected to write;
     None where the window is 0 (no stop, no limit)."""
-    from tools.batch_assembly import WINDOW_SHARE  # step_size is read at call time: a cycle at the top
-    from tools.step_size import REVIEW_MODES, REVIEW_ANSWER_BYTES, role_files  # a cycle at the top, as in ``review_cap``
+    from tools.step_limits import WINDOW_SHARE, REVIEW_MODES, REVIEW_ANSWER_BYTES, role_files  # at the call: a test replaces the limits there
 
     return int(window * WINDOW_SHARE) - sum(item.stat().st_size for item in role_files(role, REVIEW_MODES)) - REVIEW_ANSWER_BYTES[role] if window else None
 
@@ -217,7 +216,7 @@ def review_cap(project: Path | None, automation: bool = False, language: str | N
     sentences for the tester take their number from (the budget of the project less the texts of the role, over the bytes per requirement; the share of the window the stop of ``prepare``
     keeps to less the role and the expected answer, over the measure of the question of the plan, unless the window is 0); with autotests the lower of the review of the cases and of
     the autotests, and of the measure of the campaign of the language.  ``project`` None: the default budget and window.  *limits*: the ``.skillsrc`` limits the caller has read."""
-    from tools.step_size import DEFAULT_BUDGET, DEFAULT_WINDOW, REVIEW_MODES, live_limits, role_files, step_budget, step_window  # step_size reads this module at call time: a cycle at the top
+    from tools.step_limits import DEFAULT_BUDGET, DEFAULT_WINDOW, REVIEW_MODES, live_limits, role_files, step_budget, step_window  # at the call: a test replaces the limits there
 
     limits = (live_limits(project) if project is not None else {}) if limits is None else limits  # one read of the .skillsrc for the budget and the window
     budget = budget if budget is not None else DEFAULT_BUDGET if project is None else step_budget(project, limits)
@@ -242,8 +241,7 @@ def _window_estimate(project: Path, total: int, automation: bool, language: str 
     the stop of ``prepare`` keeps to (``step_size.window_refusal``); None where all fit, or the project froze a window of 0.  The input is *total* numbers of *per_number* bytes (the review of
     the cases), and with autotests of the measure of the question (``_question_per_number``: the review of the autotests) — in the text and in the comparison alike.  An estimate is no
     proof: the plan does not stop, it asks the human."""
-    from tools.batch_assembly import WINDOW_SHARE  # step_size is read at call time: a cycle at the top
-    from tools.step_size import REVIEW_MODES, REVIEW_ANSWER_BYTES, role_files, step_window  # a cycle at the top, as in ``review_cap``
+    from tools.step_limits import WINDOW_SHARE, REVIEW_MODES, REVIEW_ANSWER_BYTES, role_files, step_window  # at the call: a test replaces the limits there
 
     window = step_window(project, limits)
     if not window:
@@ -291,7 +289,7 @@ def large_document(project: Path, documents: Mapping[str, str], named: Mapping[s
     the sections still come from the numbers of the document where it has them; *openspec*: the advice is fewer areas; *language*: of the module (a run with autotests: the measure of the campaign
     of that language, a warning beside the stop; python — its own, any other — the Java one); *requirement_lines*: the lines of the requirements of the marker per document (the plan has them): a document with no numbers is told apart by its headings by them."""
     from tools.doc_sections import SectionMissing, find_section, split_sections
-    from tools.step_size import REVIEW_MODES, live_limits, role_files, step_budget
+    from tools.step_limits import REVIEW_MODES, live_limits, role_files, step_budget  # at the call: a test replaces the limits there
 
     if requirements is None and _project_id_pattern(project) is not None:
         return None
@@ -431,7 +429,7 @@ def numbering_view(documents: Mapping[str, str], project: Path) -> str | None:
 def csv_import_size(project: Path, cases: int) -> tuple[bool, str, str] | None:
     """An import of cases without documents: its requirements are the cases of the CSV (4.3 KB of the view a case on the live run, not the 8 KB of a numbered statement), so
     a warning only, and only where the view of that many cases is over what the step budget leaves the review."""
-    from tools.step_size import REVIEW_MODES, live_limits, role_files, step_budget, step_window  # a cycle at the top, as in review_cap
+    from tools.step_limits import REVIEW_MODES, live_limits, role_files, step_budget, step_window  # at the call: a test replaces the limits there
 
     limits = live_limits(project)  # one read of the .skillsrc for the budget and the window
     room = step_budget(project, limits) - sum(item.stat().st_size for item in role_files("tc-reviewer", REVIEW_MODES))

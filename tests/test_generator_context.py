@@ -8,7 +8,7 @@ import pytest
 
 from tools.json_cli import error_envelope
 from tools.skillsrc_manifest import SkillsrcError, load_skillsrc
-from tools.step_size import GeneratorContextNotImplemented, generator_context, require_generator_context_all
+from tools.step_limits import GeneratorContextNotImplemented, generator_context, require_generator_context_all
 
 
 

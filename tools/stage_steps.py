@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from tools import batch_assembly, carry, cases_import, check_run, complement, confined_output, context_marker_parts, output_guard, pilot_state, run_journal, run_store, scope_pause, step_size
+from tools import batch_assembly, carry, cases_import, check_run, complement, confined_output, context_marker_parts, output_guard, pilot_state, run_journal, run_store, scope_pause, step_limits, step_size
 from tools import stand as stand_rules
 from tools.command_text import abort_command
 from tools.context_marker_merge import with_requirements
@@ -97,7 +97,7 @@ def _batch_stage(batch: Mapping[str, Any]) -> str:
 
 def _at_once(root: Path, state: Mapping[str, Any], attempt_id: str) -> int:
     """``limits.parts_at_once`` the run froze: how many batches after the first may go at the same time; 1 — one after another.  Read once for a command (``run_parts_at_once``)."""
-    return step_size.run_parts_at_once(project_of(root), root, state, attempt_id)
+    return step_limits.run_parts_at_once(project_of(root), root, state, attempt_id)
 
 
 def _generator_steps(root: Path) -> list[dict[str, Any]]:

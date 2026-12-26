@@ -120,8 +120,8 @@ def _ready(parts: list[Mapping[str, Any]], asked: Mapping[str, str], limit: int)
 
 
 def plan(root: Path, budget: int | None = None) -> dict[str, Any]:
-    from tools.step_size import (MARKER_PARTS_AT_ONCE, code_map_bytes, code_map_path, inventory_view_bytes, parts_at_once, requirements_read_bytes, requirements_view_bytes, requirements_view_path,
-                                 role_files, run_limits, step_budget, step_window)
+    from tools.step_limits import MARKER_PARTS_AT_ONCE, parts_at_once, role_files, run_limits, step_budget, step_window  # at the call: a test replaces the limits there
+    from tools.step_size import code_map_bytes, code_map_path, inventory_view_bytes, requirements_read_bytes, requirements_view_bytes, requirements_view_path
 
     root = Path(root).resolve()
     project = project_of(root)
@@ -179,7 +179,7 @@ def plan(root: Path, budget: int | None = None) -> dict[str, Any]:
         if openspec or imported and not docs_run(root):  # code, not a model call: no prompt, no budget (an import with --docs: the model)
             parts[0].update(fits=True, hint=None, by_code=True)
         if answer:  # no part before the requirements answer: a part is measured with the view of that answer (status names the requirements step)
-            from tools.batch_assembly import WINDOW_SHARE
+            from tools.step_limits import WINDOW_SHARE
 
             read = pilot_state.read_model_stage_artifact(root, attempt_id, "context-marker:requirements", answer)
             view = len(requirements_view_bytes(read["artifact"], answer))

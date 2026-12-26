@@ -14,7 +14,7 @@ import pytest
 from tests.test_marker_parts import _run
 from tests.test_review_canaries import _answer, _boundary_and_removed, _candidate, _finding, _generated_run, _ids, _open, _select
 from tests.test_stage_steps import _call, _events, _put, _status
-from tools import orchestrate_test_case_revision as orchestrate, pilot_state, stage_steps, step_size
+from tools import orchestrate_test_case_revision as orchestrate, pilot_state, stage_steps, step_limits
 from tools.batch_assembly import fill_rework_mechanics
 from tools.canonical_document import document_sha256
 from tools.orchestrate_test_case_revision import acceptance_summary, close_pending_rework, configured_share, reject_share
@@ -208,12 +208,12 @@ def test_the_rounds_are_read_from_the_limits_the_run_froze(tmp_path: Path, monke
     run = _generated_run(tmp_path)
     args = (run["run_root"], run["attempt_id"])
     for limits, wanted in (({"rework_rounds": 1}, 1), ({"rework_rounds": 0}, 0), ({}, 1), ({"rework_rounds": 7}, 1)):
-        monkeypatch.setattr(step_size, "run_limits", lambda *_args, limits=limits: (limits, None))
+        monkeypatch.setattr(step_limits, "run_limits", lambda *_args, limits=limits: (limits, None))
         assert rework_rounds(*args) == wanted
 
 
 def _frozen_limits(monkeypatch: pytest.MonkeyPatch, **limits) -> None:
-    monkeypatch.setattr(step_size, "run_limits", lambda *_args: (limits, None))
+    monkeypatch.setattr(step_limits, "run_limits", lambda *_args: (limits, None))
 
 
 @pytest.mark.parametrize("limits, first, set_", [({"review_reject_share": 20, "rework_rounds": 1}, 50, 20), ({"review_reject_share": 20, "rework_rounds": 0}, 20, 20),

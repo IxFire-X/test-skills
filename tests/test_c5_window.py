@@ -15,13 +15,14 @@ from tests.test_review_stage import _answer, _prepare, _run, _submit
 from tests.helpers import submit_stage
 from tests.helpers_mode_b import boundary_of, review
 from tests.helpers_run import durable_status as _status, step_events as _events
-from tools import api, run_pipeline, step_size
+from tools import api, run_pipeline, step_limits, step_size
 
 REVIEWER = "autotest-reviewer:r1"
 
 
 def _small_window(monkeypatch: pytest.MonkeyPatch, size: int = 60_000) -> None:
-    monkeypatch.setattr(step_size, "step_window", lambda *_args, **_kwargs: size)
+    for module in (step_limits, step_size):  # the reader of the number and the one of the stop
+        monkeypatch.setattr(module, "step_window", lambda *_args, **_kwargs: size)
 
 
 def _run_fix(fix: str, run_root: Path, capsys: pytest.CaptureFixture[str]) -> list[tuple[int, dict]]:
@@ -88,7 +89,8 @@ def test_the_biggest_recorded_review_goes_on(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("review", ["cases", "autotests"])
 def test_over_budget_phrase_reaches_both_reviews(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], review: str) -> None:
-    monkeypatch.setattr(step_size, "step_budget", lambda *_args, **_kwargs: 5_000)
+    for module in (step_limits, step_size):  # the reader of the number and the one of the stop
+        monkeypatch.setattr(module, "step_budget", lambda *_args, **_kwargs: 5_000)
     if review == "cases":
         code, out = _prepare(capsys, _run(tmp_path, monkeypatch))
         budget = out["result"]["budget"]
@@ -172,7 +174,8 @@ def test_submit_of_the_autotest_review_over_the_window_is_refused_and_writes_not
 
 def test_the_stop_holds_the_window_the_request_was_fixed_with(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     run, _out = _refused_cases(tmp_path, monkeypatch, capsys)
-    monkeypatch.setattr(step_size, "step_window", lambda _project, limits=None: (limits or {}).get("step_window_bytes", 1_000_000))  # the project has the default window now: the request keeps the one it was measured against
+    for module in (step_limits, step_size):  # the reader of the number and the one of the stop
+        monkeypatch.setattr(module, "step_window", lambda _project, limits=None: (limits or {}).get("step_window_bytes", 1_000_000))  # the project has the default window now: the request keeps the one it was measured against
     status = _status(run["run_root"])
     assert status["next"] == {"verb": None, "stage": None} and status["waiting_for"] == "agent", status
     assert _submit(capsys, run, _answer(run))[1]["code"] == "STEP_OVER_WINDOW"
