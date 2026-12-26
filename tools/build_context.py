@@ -21,7 +21,7 @@ from tools.json_cli import JsonArgumentParser, emit_error
 from tools.named_docs import DOCS_MAX_FILE as _DOCS_MAX_FILE, DOCS_MAX_TOTAL as _DOCS_MAX_TOTAL, OPENSPEC_PATH, expand_docs, scan_skill_pack_root, task_doc_cause, task_doc_fix
 from tools.openspec_headings import UNCLOSED, UNREAD, Heading, renames, shown_heading, unread_line
 from tools.openspec_headings import headings as read_headings
-from tools.openspec_scope import SCOPE_HEADS, SHOWN, gone_line
+from tools.openspec_scope import SCOPE_HEADS, SHOWN, dropped_line, gone_line
 from tools.openspec_scope import lines as scope_lines
 from tools.schema_validation import diagnostic, schema_diagnostics
 from tools.stack_catalog import inside_unlinked
@@ -690,6 +690,7 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
     based_only: set[str] = set()  # change only: the areas whose spec.md is the base of the change, no requirements of the run
     pool: list[tuple[str, str, str]] = []  # change only: the requirements of the base the change does not touch (neighbours, never rows)
     unknown: list[str] = []  # the lines of a REMOVED that names no requirement of the specification
+    dropped: list[tuple[str, list[str]]] = []  # the scenarios of the specification a MODIFIED does not have, by its requirement
     taken_away: list[tuple[str, str, int]] = []  # the requirements a REMOVED took out of the specification
     proposal = ""
     for entry in sorted(entries, key=lambda row: row["path"]):
@@ -812,6 +813,9 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
         else:
             if have is not None:
                 row["rename_provenance"] = have["rename_provenance"]
+                kept = {name for name, _line in row["scenarios"]}
+                if operation == "MODIFIED" and (left := [name for name, _line in have["scenarios"] if name not in kept]):
+                    dropped.append((key[1], left))
             baseline[key] = row
             changed[key] = (operation, row["text"])
     within = {entry["path"].replace("\\", "/"): entry["ranges"] for entry in entries if entry.get("ranges")}  # ``path#Section``: the lines the run is of
@@ -834,6 +838,8 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
     warnings += lost
     if taken_away:
         warnings.append(gone_line(taken_away))
+    if dropped:
+        warnings.append(dropped_line(dropped))
     if based_only:
         pool += [(*key, row["text"]) for key, row in baseline.items() if key[0] in based_only and key not in changed]
         warnings += scope_lines(min(changes), sorted(based_only), [(operation, *key, text) for key, (operation, text) in changed.items()],

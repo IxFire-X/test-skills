@@ -423,3 +423,25 @@ def test_an_answer_of_the_code_the_schema_refuses_sends_no_one_to_the_model(tmp_
     refused = json.loads(out)
     assert (code, refused["code"]) == (2, "MODEL_STAGE_ARTIFACT_INVALID") and "собрал код" in refused["fix"] and "retry_prompt" not in refused["fix"], refused
 
+
+
+def _dropped(scenarios: int, base: bool) -> list[str]:
+    was = "## Requirements\n### Requirement: Create\nCreate.\n" + "".join(f"#### Scenario: S{number}\n- WHEN x\n- THEN y\n" for number in range(scenarios))
+    now = "## MODIFIED Requirements\n### Requirement: Create\nCreate fast.\n#### Scenario: New\n- WHEN x\n- THEN y\n"
+    return [line for line in openspec_applied([_entry(BASE, was, **({"base": True} if base else {})), _entry(DELTA, now)])[1] if line.startswith("Изменение убрало сценарии:")]
+
+
+@pytest.mark.parametrize("base", [True, False], ids=["change-only", "base-named"])
+def test_the_scenarios_a_modified_left_out_are_said(base: bool) -> None:
+    [line] = _dropped(2, base)
+    assert "«S0», «S1» (требование «Create»)" in line and "ещё" not in line
+
+
+def test_seven_scenarios_are_shown_and_the_rest_counted() -> None:
+    [line] = _dropped(9, True)
+    assert "«S6»" in line and "«S7»" not in line and "ещё 2" in line
+
+
+def test_the_scenarios_left_out_are_a_line_of_the_report() -> None:
+    found = openspec_scope_lines(_dropped(1, True))
+    assert found and "Изменение убрало сценарии: «S0»" in "\n".join(_scope_lines({"openspec_scope": found}))

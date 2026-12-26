@@ -17,8 +17,9 @@ from typing import Iterable, Sequence
 
 from tools.openspec_headings import shown_heading
 
-SCOPE_HEADS = ("Объём OpenSpec:", "Проверьте регресс:", "Объём неполный:", "Не применено:", "Удалено изменением:")
-SCOPE, NEIGHBOURS, PARTIAL, DISPUTED, GONE = SCOPE_HEADS
+SCOPE_HEADS = ("Объём OpenSpec:", "Проверьте регресс:", "Объём неполный:", "Не применено:", "Удалено изменением:", "Изменение убрало сценарии:")
+SCOPE, NEIGHBOURS, PARTIAL, DISPUTED, GONE, DROPPED = SCOPE_HEADS
+DROPPED_SHOWN = 7  # the scenarios in the line
 GONE_SHOWN = 10  # the names of the removed requirements in the line; the delta has them all
 # the line about an ADDED tied to a MODIFIED that did not apply, with the place of the MODIFIED in front: a warning of the marker is «… — …» by its schema (inline_provenance_string)
 LINKED = re.compile(r"^(?:.+?:\d+ — )?(ADDED «.+» связан с неприменённым MODIFIED «.+»: его кейсы написаны по нынешнему тексту базы\. Верно ли это\?)$")
@@ -124,6 +125,17 @@ def gone_line(removed: Sequence[tuple[str, str, int]]) -> str:
     """The line of the requirements the change takes away — ``(name, path, line)`` —: no case is written of them, and nothing else tells the tester that the old cases are of no use."""
     names = "; ".join(f"«{shown_heading(name)}» ({path}:{line})" for name, path, line in removed[:GONE_SHOWN]) + (f" и ещё {len(removed) - GONE_SHOWN}" if len(removed) > GONE_SHOWN else "")
     return f"{GONE} {names} — новых кейсов на это нет; старые кейсы на {'это требование' if len(removed) == 1 else 'эти требования'} пора убрать или пометить устаревшими"
+
+
+def dropped_line(dropped: Sequence[tuple[str, Sequence[str]]]) -> str:
+    """The line of the scenarios a MODIFIED left out — ``(requirement, scenarios)``: a MODIFIED replaces the whole requirement, and an author who wrote the new scenarios alone took the old ones away."""
+    shown, left = [], DROPPED_SHOWN
+    for name, scenarios in dropped:
+        if left > 0:
+            shown.append(", ".join(f"«{shown_heading(title)}»" for title in scenarios[:left]) + f" (требование «{shown_heading(name)}»)")
+            left -= len(scenarios)
+    more = sum(len(scenarios) for _name, scenarios in dropped) - DROPPED_SHOWN
+    return f"{DROPPED} {'; '.join(shown)}{f'; ещё {more}' if more > 0 else ''} — отдельных кейсов на них не будет. Так и задумано? Если нет, автор изменения возвращает их в MODIFIED"
 
 
 def summary_tail(said: str, warnings: Iterable[object]) -> str:
