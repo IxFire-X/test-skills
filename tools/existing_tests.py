@@ -522,12 +522,15 @@ _CODE_PATH = re.compile(r"[\w./-]+\.(?:java|kt|py)\b")
 _ENDPOINT = re.compile(r"\b(GET|POST|PUT|DELETE|PATCH)\s+(/[^\s:;,)]*)")
 
 
+_VERSION = re.compile(r"[vV]\d{1,3}(?:\.\d{1,3}){0,2}")  # a segment of the address itself
+
+
 def _template(key: str) -> str:
-    """``МЕТОД /путь`` of a case with its data as ``{}``: a segment with a digit is a value (``/profiles/anna-b1-001`` is ``/profiles/{}``).  A test
+    """``МЕТОД /путь`` of a case with its data as ``{}``: a segment with a digit is a value (``/profiles/anna-b1-001`` is ``/profiles/{}``), but not the version of an API (``v1``, ``v2.0``).  A test
     names it with the same segments only (``_same_endpoint``): ``{}`` of a case is not a literal route beside it (``/articles/feed``), and a test
     that calls it with a value without a digit (``/profiles/jake``) is not seen — the limit of a map by the text."""
     method, _, path = key.partition(" ")
-    return f"{method} /" + "/".join("{}" if any(char.isdigit() for char in part) else part for part in _segments(path))
+    return f"{method} /" + "/".join("{}" if any(char.isdigit() for char in part) and not _VERSION.fullmatch(part) else part for part in _segments(path))
 
 
 def linked_code(document: Mapping[str, Any], sources: Iterable[str]) -> dict[str, set[str]]:

@@ -53,6 +53,14 @@ def test_the_data_of_a_literal_path_is_a_template() -> None:
     assert linked_code({"test_cases": [_case("CREQ-1", {"inputs": inputs})]}, []) == {"DELETE /api/profiles/{}/follow": {"CREQ-1"}}
 
 
+@pytest.mark.parametrize("path", ["/api/v1/users", "/api/v2.0/users", "/V3/users"])
+def test_the_version_of_an_api_is_no_data(path: str) -> None:
+    step = {"operation": {"kind": "http", "method": "GET", "path": path}}
+    linked = linked_code({"test_cases": [_case("CREQ-1", step)]}, [])
+    found = coverage(DOCUMENT, {}, linked, {f"GET {path}": _called("lists", "200")})
+    assert ([row["tests"] for row in found["rows"]], found["unnamed"]) == ([1], []), found
+
+
 def _called(test: str, *codes: str) -> dict:
     return {"tests": {("Tests", test)}, "outcomes": set(codes), "codes": set(codes)}
 
