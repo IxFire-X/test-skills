@@ -1191,20 +1191,27 @@ def _block_digests(blocks: Mapping[str, Any]) -> set[str]:
     return {block["digest"] for row in blocks["requirements"] if row["verbatim"] for block in row["blocks"]}
 
 
+def requirement_places(run: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str, frozenset[str]]:
+    """``{requirement of the marking: the prints of its places}`` of a run, those that stand word for word alone, by its receipt ``requirement-blocks``; ``{}`` of a run without one."""
+    from tools.run_receipts import publication_in, read_attempt_receipt  # the owner of the receipts
+
+    if publication_in(state, attempt_id, BLOCKS_KIND) is None:
+        return {}
+    blocks = read_attempt_receipt(run, attempt_id, BLOCKS_KIND, "ARTIFACT_PUBLISHED")["record"]["blocks"]
+    return {row["source_requirement_id"]: frozenset(block["digest"] for block in row["blocks"]) for row in blocks["requirements"] if row["verbatim"]}
+
+
 def _same_ground(project: Path, root: Path, run: Path, own: _Own) -> bool:
     """Whether the earlier *run* stands on the documents of this one: the scan of both took the same (a file of answers aside), or a requirement of it stands word for word here — the prints
     of the blocks name no file, so a document under a new name is found too."""
     from tools.run_journal import derive_state  # the journal takes this module: up the layers only inside a function
-    from tools.run_receipts import publication_in, read_attempt_receipt  # the owner of the receipts
 
     mine = requested_documents(project, root)
     if mine and requested_documents(project, run) == mine:
         return True
     state = derive_state(run)
-    satt = str(state["attempts"][-1]["attempt_id"])
-    if (blocks := own.blocks()) is None or publication_in(state, satt, BLOCKS_KIND) is None:
-        return False
-    return bool(_block_digests(blocks) & _block_digests(read_attempt_receipt(run, satt, BLOCKS_KIND, "ARTIFACT_PUBLISHED")["record"]["blocks"]))
+    theirs = requirement_places(run, str(state["attempts"][-1]["attempt_id"]), state)
+    return (blocks := own.blocks()) is not None and bool(_block_digests(blocks) & set().union(*theirs.values()))
 
 
 def _passed_over(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], run_id: str, wanted: Sequence[Mapping[str, Any]], own: _Own) -> dict[str, str] | None:

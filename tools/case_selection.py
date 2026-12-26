@@ -7,18 +7,19 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from collections import Counter
 from pathlib import Path
 from typing import Any, Collection, Mapping, NamedTuple, Sequence
 
 from tools import confined_output
 from tools.canonical_document import document_sha256
+from tools.clock import utc_now_z
 from tools.digests import digest_bytes
-from tools.doc_sections import is_answers_file
 from tools.model_records import as_recorded
 from tools.names import shown, plural
 from tools.revision_selection import subtract
-from tools.run_store import run_project_move, relative_to_project, project_of
+from tools.run_store import run_project_move, project_of
 from tools.selection_line import WHY, Choice, SelectionRefused
 from tools.zephyr_template import import_name
 
@@ -29,10 +30,12 @@ MAX_RECORD = 200_000  # bytes; a choice of 300 cases is about 30 000
 CHOSEN, CHOSEN_NEW = "выбор", "выбор-нов"
 LISTED = 12  # cases named one by one in the words, the rest are counted
 _HEX = frozenset("0123456789abcdef")
+_MOMENT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,20}Z")
 
 IGNORED_UNREADABLE = "Запись выбора не читается и не применена: в файле все кейсы. Выберите кейсы заново."
 IGNORED_FOREIGN = "Запись выбора не от этого набора и не применена: в файле все кейсы. Выберите кейсы заново."
 LOST = "Выбор прошлого прогона ({run}) в этот набор не перенесён: в файле все кейсы. Чтобы убрать их снова, назовите кейсы."
+LATER = " Выбор в прогоне {run} сделан позже и здесь не применён."  # beside a choice that did carry: a later one was made in an older run
 BROKEN = "Файл с выбором не тот, что записал пакет: не грузите его. Удалите или переименуйте его и выберите кейсы заново."
 MOVED = "Выбор меняется только в той папке, где сделан прогон, или в новом прогоне."  # of a moved project: no command of a choice works there
 
@@ -248,7 +251,7 @@ def words(found: Mapping[str, Any]) -> str:
         return f"Возвращены все кейсы, снятые в прошлый раз. В файле {found['kept']} из {found['total']} {_of_cases(found['total'])}.{_restored_words(found['restored'])}"
     head = f"Как в прошлый раз (прогон {found['source'][:8]}{', ' + found['day'] if found.get('day') else ''}), сняты" if found["source"] else "Сняты вами"
     back = MOVED if found.get("moved") else "Вернуть — «верни все кейсы»."
-    return f"{head}: {listed(found['dropped'])}. В файле {found['kept']} из {found['total']} {_of_cases(found['total'])}. {back}{_restored_words(found['restored'])}"
+    return f"{head}: {listed(found['dropped'])}. В файле {found['kept']} из {found['total']} {_of_cases(found['total'])}. {back}{_restored_words(found['restored'])}{found.get('later', '')}"
 
 
 def choice_key(found: Mapping[str, Any]) -> dict[str, Any]:
@@ -276,11 +279,19 @@ def _once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return found
 
 
+_MAY_HOLD = frozenset({"written", "later"})  # the fields a record may lack: one of before v1.0 has none of them, and is read as it was
+
+
+def _run_id(value: Any) -> bool:
+    return isinstance(value, str) and len(value) == 32 and set(value) <= _HEX
+
+
 def _closed_record(record: Any) -> bool:
-    """Whether *record* holds exactly the fields of the package, each of its kind."""
-    return (isinstance(record, dict) and set(record) == {"schema_version", "run", "document_sha256", "dropped", "unloaded", "source", "files"}
+    """Whether *record* holds exactly the fields of the package, each of its kind; those of ``_MAY_HOLD`` where they are there."""
+    return (isinstance(record, dict) and set(record) - _MAY_HOLD == {"schema_version", "run", "document_sha256", "dropped", "unloaded", "source", "files"}
+            and ("later" not in record or _run_id(record["later"])) and ("written" not in record or isinstance(record["written"], str) and _MOMENT.fullmatch(record["written"]) is not None)
             and record["schema_version"] == "1.0.0" and isinstance(record["unloaded"], list) and all(isinstance(item, str) for item in record["unloaded"]) and isinstance(record["run"], str) and isinstance(record["document_sha256"], str)
-            and (record["source"] is None or isinstance(record["source"], str) and len(record["source"]) == 32 and set(record["source"]) <= _HEX)
+            and (record["source"] is None or _run_id(record["source"]))
             and isinstance(record["files"], dict) and all(isinstance(value, list) and all(isinstance(item, str) for item in value) for value in record["files"].values())
             and isinstance(record["dropped"], list)
             and all(isinstance(row, dict) and set(row) == {"case_id", "why"} and isinstance(row["case_id"], str)
@@ -327,12 +338,19 @@ def applied(project: Path, root: Path, state: Mapping[str, Any] | None = None) -
     return found
 
 
+def _called(project: Path, run_id: str) -> str:
+    """How the words call an earlier run: its number and the day it ended."""
+    from tools.carry import earlier_said, ended_on  # the carry is above this module: loaded where a choice is built
+
+    return earlier_said(run_id, ended_on(Path(project), Path(project) / ".pilot-runs" / run_id))
+
+
 def _applied(project: Path, root: Path, state: Mapping[str, Any] | None) -> dict[str, Any] | None:
     record, unreadable = read_record(project, root)
     if record is None:
         return {"ignored": IGNORED_UNREADABLE} if unreadable else None
     if not record["dropped"] and record["source"]:  # the choice of an earlier run did not carry
-        return {"lost": LOST.format(run=record["source"][:8])}
+        return {"lost": LOST.format(run=_called(project, record["source"]))}
     if not record["dropped"] and not record["files"]:  # no case taken out and no file of a choice: the set as it is
         return None
     from tools.run_journal import derive_state  # the journal is read where a run has a choice
@@ -384,7 +402,8 @@ def _offered(project: Path, published: Published, record: Mapping[str, Any], dro
             "new_document": {**reduced, "test_cases": [case for case in reduced["test_cases"] if case["case_id"] in set(anew)]}, "new_ids": anew,
             "attempt_id": published.attempt_id, "total": total, "kept": total - len(removed) + len({case_id for case_id, _row in rows}),
             "removed": removed, "named": dict(dropped), "dropped": [[labels[case_id], dropped.get(case_id)] for case_id in removed],
-            "restored": [[row["key"], row["row"]] for _case, row in rows], "source": record["source"], "day": day}
+            "restored": [[row["key"], row["row"]] for _case, row in rows], "source": record["source"], "day": day,
+            **({"later": LATER.format(run=_called(project, record["later"]))} if record.get("later") else {})}
 
 
 # ---- a repeat ------------------------------------------------------------------------------------------------------------------------------
@@ -395,30 +414,58 @@ def carried_drops(dropped: Mapping[str, str | None], now: Mapping[str, str], car
     return {case_id: why for case_id, why in dropped.items() if case_id in now and now[case_id] == carried.get(case_id)}
 
 
+def _stands_here(project: Path, root: Path, run: Path, record: Mapping[str, Any]) -> bool:
+    """Whether a requirement of a case the choice of the earlier *run* took out stands word for word in the documents of *root*, whatever their names: a new version under another name, or a
+    second document beside the first, is the ground of that choice too; the run of another section is not."""
+    from tools.carry import requirement_places  # the carry is above this module: loaded where a choice is built
+    from tools.run_journal import derive_state  # the journal is read where a run has a choice
+
+    with as_recorded(run):
+        state = derive_state(run)
+        document = published_set(project, run, state, csv=False).document
+        theirs = requirement_places(run, str(state["attempts"][-1]["attempt_id"]), state)
+    dropped = {row["case_id"] for row in record["dropped"]}
+    checked = {name for case in document["test_cases"] if case["case_id"] in dropped for name in case["requirement_ids"]}
+    ours = derive_state(root)
+    here = set().union(*requirement_places(root, str(ours["attempts"][-1]["attempt_id"]), ours).values())
+    return any(theirs.get(row["source_requirement_id"], frozenset()) & here for row in document["source_to_canonical_mappings"] if checked.intersection(row["canonical_requirement_ids"]))
+
+
+def _ended_at(run: Path) -> str:
+    """The moment of the last line of the journal of *run*, as the journal writes it."""
+    from tools.run_journal import derive_state  # the journal is read where a run has a choice
+
+    with as_recorded(run):
+        return str(derive_state(run)["events"][-1]["observed_at"])
+
+
 def _choice_left_behind(project: Path, root: Path, source: str | None = None) -> str | None:
-    """The newest earlier run on the documents of *root* whose record holds a choice — what a run that carries nothing says; ``None`` where there is none, and where a
-    newer record of those documents holds neither a case nor a source: «верни все кейсы» turned the choice off.  A file of answers is no other document.  *source*: the run the
-    cases of *root* came from — what is older than it was said there."""
-    from tools.carry_records import earlier_runs  # the one search of the earlier runs: a test replaces it there
+    """The newest earlier run whose record holds a choice about the documents of *root* — the same documents, or a requirement of a case it took out stands in them (``_stands_here``) — what a
+    run that carries nothing says; ``None`` where there is none, and where a newer record of the same documents holds neither a case nor a source: «верни все кейсы» turned the choice
+    off.  A file of answers is no other document.  *source*: the run the cases of *root* came from — what is older than it was said there, but for a choice made after it ended."""
+    from tools.carry_records import earlier_runs, requested_documents  # the one search of the earlier runs: a test replaces it there
 
-    def documents(run: Path) -> list[str]:
-        request = json.loads(_read(project, run, run / "run-manifest.json") or b"{}").get("scan_request") or {}  # read as the scan compares requests: a moved run too
-        return sorted(path for item in request.get("docs") or [] if not is_answers_file(path := relative_to_project(project, item)))
-
-    ours = documents(root)
+    ours, ended = requested_documents(project, root), None
     for run in earlier_runs(project, root) if ours else []:
         if run.name == source:
-            return None
+            try:
+                ended = _ended_at(run)
+            except (IndexError, KeyError, OSError, TypeError, ValueError):  # when it ended is not known: what is older is taken for said
+                return None
+            continue
         if not os.path.lexists(run / RECORD):
             continue
         record, _unreadable = read_record(project, run)
         if record is None or not record["dropped"] and record["source"]:  # unreadable, or it only says a choice did not carry there: looked further
             continue
-        try:
-            same = documents(run) == ours
-        except (AttributeError, KeyError, OSError, TypeError, ValueError):
+        if ended is not None and record.get("written", "") <= ended:  # a record of before v1.0 names no moment: it is taken for one that was said
             continue
-        if same:
+        try:
+            same = requested_documents(project, run) == ours
+            told = same or bool(record["dropped"]) and _stands_here(project, root, run, record)
+        except (AttributeError, IndexError, KeyError, OSError, TypeError, ValueError):
+            continue
+        if told:
             return run.name if record["dropped"] else None
     return None
 
@@ -466,7 +513,8 @@ def carry_over(run_root: Path, attempt_id: str) -> None:
             inherited = carried_drops(there[0], mine, unchanged)
             removed = in_order(ours.document, list(inherited))
             if inherited and len(removed) < len(mine):
-                write_choice(ours._replace(unloaded=tuple(case_id for case_id in unloaded if case_id in inherited)), inherited, removed, source=str(source))
+                write_choice(ours._replace(unloaded=tuple(case_id for case_id in unloaded if case_id in inherited)), inherited, removed, source=str(source),
+                             later=_choice_left_behind(project, root, str(source)))
                 return
     except (KeyError, OSError, TypeError, ValueError, IndexError):
         pass  # said below as a choice that did not carry
@@ -515,8 +563,10 @@ def owns(root: Path, path: Path) -> bool:
     return record is not None and lies is not None and _known(record, {}, path.name, lies)
 
 
-def _record(published: Published, dropped: Mapping[str, str | None], source: str | None, files: Mapping[str, list[str]]) -> dict[str, Any]:
-    return {"schema_version": "1.0.0", "run": published.root.name, "document_sha256": document_sha256(published.document),
+def _record(published: Published, dropped: Mapping[str, str | None], source: str | None, files: Mapping[str, list[str]], later: str | None = None) -> dict[str, Any]:
+    """The record of a choice; ``written`` — when the person made it (none of a choice carried over: nobody decided anything then), ``later`` — an older run whose choice is newer."""
+    return {**({} if source else {"written": utc_now_z()}), **({"later": later} if later else {}),
+            "schema_version": "1.0.0", "run": published.root.name, "document_sha256": document_sha256(published.document),
             "dropped": [{"case_id": case_id, "why": dropped[case_id]} for case_id in in_order(published.document, list(dropped))], "unloaded": list(published.unloaded), "source": source,
             "files": dict(files)}
 
@@ -586,7 +636,7 @@ def _asked(published: Published, labels: Mapping[str, str], dropped: Mapping[str
     return " ".join([*said, "Записать? Ответьте «да»."])
 
 
-def write_choice(published: Published, dropped: Mapping[str, str | None], removed: Sequence[str], source: str | None = None) -> None:
+def write_choice(published: Published, dropped: Mapping[str, str | None], removed: Sequence[str], source: str | None = None, later: str | None = None) -> None:
     """Write the files of the choice and, last, its record (the record is what makes it a choice).  Before a file is written its digest is recorded under its
     name, so a write cut short is finished by the next one; only the package's own files are replaced or removed."""
     record, _before, derived = _previous(published)
@@ -605,7 +655,7 @@ def write_choice(published: Published, dropped: Mapping[str, str | None], remove
         for name, value in files.items():
             confined_output.atomic_write_confined_bytes_at_root(published.project, published.root, paths[name], value)
         name = RECORD
-        _store(published.project, published.root, _record(published, dropped, source, {other: [digest_bytes(value)] for other, value in files.items()}))
+        _store(published.project, published.root, _record(published, dropped, source, {other: [digest_bytes(value)] for other, value in files.items()}, later))
     except SelectionRefused:
         raise
     except (OSError, ValueError) as error:

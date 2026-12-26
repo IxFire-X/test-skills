@@ -22,7 +22,7 @@ from tests.test_batch_assembly import _fragment
 from tests.test_carry_flow import _accepted_by_review, _all_carried, _answered, pack  # noqa: F401  (the fixture of the flow, taken by its name)
 from tests.test_zephyr_template import _template_bytes
 from tests.test_zephyr_what_to_load import _settings
-from tools import assemble_sections, confined_output, run_facts, run_pipeline, run_report, zephyr_template_export
+from tools import assemble_sections, case_selection, confined_output, run_facts, run_pipeline, run_report, zephyr_template_export
 from tools.pilot_state import read_context_selection
 from tools.selection_line import line_code
 
@@ -421,7 +421,7 @@ def test_a_run_that_carries_nothing_says_the_choice_left_behind(pack: Path, tmp_
         shutil.copytree(source["project"], moved_to)
         source = {"project": moved_to, "run_root": moved_to / ".pilot-runs" / source["run_root"].name}
     said, report = _anew(pack, source)
-    words = f"Выбор прошлого прогона ({source['run_root'].name[:8]}) в этот набор не перенесён"
+    words = f"Выбор прошлого прогона ({carry_flow._earlier(source)}) в этот набор не перенесён"
     [first] = [line for line in report.splitlines()[1:] if line][:1]
     assert said.startswith(words) and first.startswith(words), (said, first)
 
@@ -432,7 +432,7 @@ def test_a_choice_left_behind_is_told_where_a_file_of_answers_was_added(pack: Pa
     scan = flows._scan
     monkeypatch.setattr(flows, "_scan", lambda pack, *argv: scan(pack, *argv, "--docs", "docs/otvety.md"))
     said, _report = _anew(pack, source)
-    assert said.startswith(f"Выбор прошлого прогона ({source['run_root'].name[:8]})"), said
+    assert said.startswith(f"Выбор прошлого прогона ({source['run_root'].name[:8]}, "), said
 
 
 def test_a_choice_newer_than_the_set_a_repeat_took_is_told(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
@@ -445,19 +445,59 @@ def test_a_choice_newer_than_the_set_a_repeat_took_is_told(pack: Path, tmp_path_
     third, attempt_id = carry_flow._all_carried(pack, first)  # the set is taken from the first run again
     carry_flow._accepted_by_review(pack, third, attempt_id)
     said, _report = _finished(first["project"], third)
-    assert said.startswith(f"Выбор прошлого прогона ({second.name[:8]})"), said
+    assert said.startswith(f"Выбор прошлого прогона ({second.name[:8]}, "), said
 
 
 def test_a_choice_left_behind_is_told_by_the_run_after_next(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
     source = _source(pack, tmp_path_factory.mktemp("twice"), "1")
     _anew(pack, source)  # its record only says that the choice did not carry
     said, _report = _anew(pack, source)
-    assert said.startswith(f"Выбор прошлого прогона ({source['run_root'].name[:8]})"), said
+    assert said.startswith(f"Выбор прошлого прогона ({source['run_root'].name[:8]}, "), said
+
+
+def test_a_choice_made_for_a_document_of_another_name_is_told_where_its_requirement_stands(pack: Path, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811  (the fixture of the flow)
+    source = _source(pack, tmp_path_factory.mktemp("renamed"), "1")
+    monkeypatch.setattr(carry_flow, "DOCUMENT", "docs/requirements-1.4.md")
+    said, _report = _anew(pack, source)
+    assert said.startswith(f"Выбор прошлого прогона ({source['run_root'].name[:8]}, "), said
+
+
+def test_a_choice_made_in_an_older_run_after_the_repeat_is_told_by_the_next_one(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
+    first = flows._front(pack, tmp_path_factory.mktemp("late"), "cases-only-v1", requirements=3)
+    flows._cases_to_effective(pack, first)
+    _finished(first["project"], first["run_root"])
+    second, attempt_id = _all_carried(pack, first)
+    _accepted_by_review(pack, second, attempt_id)
+    _finished(first["project"], second)
+    _select(first, "--drop", "1", "--yes")  # the page of the first run was still open
+    repeat = {"project": first["project"], "run_root": second}
+    third, attempt_id = _all_carried(pack, repeat)
+    _accepted_by_review(pack, third, attempt_id)
+    said, _report = _finished(first["project"], third)
+    assert said.startswith(f"Выбор прошлого прогона ({first['run_root'].name[:8]}, "), said
+    _select(repeat, "--drop", "2", "--yes")
+    _select(first, "--drop", "3", "--yes")
+    fourth, attempt_id = _all_carried(pack, repeat)
+    _accepted_by_review(pack, fourth, attempt_id)
+    said, _report = _finished(first["project"], fourth)
+    assert said.startswith("Как в прошлый раз") and f"Выбор в прогоне {first['run_root'].name[:8]}" in said and "сделан позже и здесь не применён" in said, said
+
+
+def test_a_record_of_before_names_no_moment_and_is_read_as_it_was(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
+    source = _source(pack, tmp_path_factory.mktemp("old-record"), "1")
+    path = source["run_root"] / "selection.json"
+    record = json.loads(path.read_bytes())
+    assert record.pop("written").endswith("Z")
+    path.write_text(json.dumps(record), encoding="utf-8")
+    assert case_selection.applied(source["project"], source["run_root"])["kept"] == 2
+    path.write_text(json.dumps({**record, "written": "вчера"}), encoding="utf-8")
+    assert "не читается" in case_selection.applied(source["project"], source["run_root"])["ignored"]
 
 
 def test_a_choice_of_another_document_is_not_told(pack: Path, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811  (the fixture of the flow)
     source = _source(pack, tmp_path_factory.mktemp("another"), "1")
     monkeypatch.setattr(carry_flow, "DOCUMENT", "docs/other.md")
+    monkeypatch.setattr(carry_flow, "_lines", lambda *_changed: [f"REQ-{number} " + "Пользователь видит другой экран. " * 60 for number in (1, 2, 3)])
     said, report = _anew(pack, source)
     assert "Выбор прошлого прогона" not in said + report, said
 

@@ -12,10 +12,11 @@ from typing import Any, NamedTuple
 
 from tools import model_records, run_journal, run_receipts
 from tools.canonical_document import canonical_bytes
+from tools.confined_output import read_confined_bytes
 from tools.digests import json_digest
 from tools.doc_sections import is_answers_file
 from tools.fixes import CLOSE_RUN_FIX
-from tools.run_store import read_run, relative_to_project, run_roots
+from tools.run_store import relative_to_project, run_roots
 from tools.zephyr_template import read_template
 
 
@@ -143,8 +144,8 @@ def earlier_runs(project: Path, root: Path, only: str | None = None) -> list[Pat
 
 def requested_documents(project: Path, run: Path) -> list[str]:
     """The documents the scan of *run* took (``--docs``, a section with its name), as project paths — of a moved run too; a file of answers is no other document."""
-    asked = (read_run(run)["manifest"].get("scan_request") or {}).get("docs") or []
-    return sorted(path for item in asked if not is_answers_file(path := relative_to_project(Path(project), str(item))))
+    manifest = json.loads(read_confined_bytes(Path(project), run, run / "run-manifest.json") or b"{}")  # as the scan compares requests: the owner refuses a run of another folder
+    return sorted(path for item in (manifest.get("scan_request") or {}).get("docs") or [] if not is_answers_file(path := relative_to_project(Path(project), str(item))))
 
 
 def _recorded_carry(root: Path, attempt_id: str, state: Mapping[str, Any], plan_digest: str) -> Mapping[str, Any] | None:
