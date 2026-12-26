@@ -158,6 +158,23 @@ def test_the_reader_drops_the_block_of_a_crlf_cell() -> None:
 
 
 @pytest.mark.parametrize("end", ["\n", "\r\n"], ids=["LF", "the CRLF of Excel"])
+@pytest.mark.parametrize(("mark", "whole"), [(4, False), (5, True)], ids=["a set built earlier", "now"])
+def test_a_step_of_a_case_with_a_key_goes_to_zephyr_as_the_person_wrote_it(mark: int, whole: bool) -> None:
+    from tests.test_http_mechanics import _laid, _step
+    from tools.cases_import import parse_zephyr_csv
+    from tools.publish_test_case_bundle import build_bundle
+
+    document, _summary = _laid(_step("/owners"))
+    [case] = [case for case in document["test_cases"] if case["steps"][0]["operation"]["kind"] == "http"]
+    case["management"]["external_keys"] = {"zephyr_scale": "PC-T1"}
+    [step] = case["steps"]
+    step["action"] = "Открыть список владельцев"
+    payload = build_bundle(document, setup_shown=mark).csv_bytes
+    assert (REQUEST_HEAD.encode() not in payload) is whole
+    [read] = [found["steps"][0] for found in parse_zephyr_csv(payload) if found["key"] == "PC-T1"]
+    assert (read["action"] == step["action"]) is whole and read["test_data"] == step["test_data"]
+
+
 def test_the_line_a_tester_wrote_below_the_block_is_read(end: str) -> None:
     from tools.cases_import import _REQUEST_BLOCK
 

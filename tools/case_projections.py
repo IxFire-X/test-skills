@@ -1915,11 +1915,12 @@ def _render_zephyr_csv_validated(document: dict[str, Any], profile: str = _PROFI
                 # Human scenario only: the action with its resolved URL, the authored test data
                 # and the expectation prose.  No operation, binding or assertion model.
                 expected = "\n\n".join(_expected_texts(step, case, setup_shown))
-                block = request_block(step, display_orders, case, setup_shown) if profile in _REQUEST_PROFILES else None
+                theirs = setup_shown >= PARTS_SHOWN and not ours  # a load updates the case of this Key in Zephyr: its step goes as the person wrote it
+                block = request_block(step, display_orders, case, setup_shown) if profile in _REQUEST_PROFILES and not theirs else None
                 data = step["test_data"] if block is None else step["test_data"] + "\n\n" + block
                 if step["step_id"] in doing:
                     data = data + "\n\n" + doing[step["step_id"]]
-                record = list(record) + [_human_action(step, display_orders), data, expected, "", ""]
+                record = list(record) + [step["action"] if theirs else _human_action(step, display_orders), data, expected, "", ""]
                 records.append([_formula_safe(value) for value in record])
                 continue
             data = _step_data(step, display_orders) if profile == _PROFILE_V1 else _detailed_step_data(step, display_orders, capabilities)

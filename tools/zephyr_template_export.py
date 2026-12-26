@@ -79,7 +79,8 @@ def build_import_csv(bundle_csv: bytes, document: Mapping[str, Any], template: T
         filled = list(row)
         for index, column in enumerate(ours):
             if column == AUTOMATED and column in template.values:
-                filled[index] = _formula_safe(_automated(template.values[column], automated))
+                if automated or not filled[index]:  # a value the case has of its own is the person's: only an accepted autotest changes it
+                    filled[index] = _formula_safe(_automated(filled[index] or template.values[column], automated))
             elif column in _CUSTOM_KEYS and column in template.values and not filled[index]:
                 filled[index] = _formula_safe(template.values[column])
         output.append(filled + [_formula_safe(template.values.get(column, "")) for column in extra])

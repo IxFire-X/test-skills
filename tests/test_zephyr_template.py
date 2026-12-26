@@ -144,6 +144,21 @@ def test_automated_is_computed_in_the_template_form(tmp_path: Path, template_val
     assert dict(zip(rows[0], rows[1]))["Автоматизирован"] == expected
 
 
+@pytest.mark.parametrize(("automated", "expected"), [(set(), "Да"), ({"TC-batch-a-001"}, "Да")], ids=["no autotest", "an accepted one"])
+def test_the_value_a_case_of_the_person_has_is_not_put_out(tmp_path: Path, automated: set, expected: str) -> None:
+    from tools.publish_test_case_bundle import build_bundle
+    from tools.zephyr_template_export import build_import_csv, read_template
+
+    document, _bundle_csv = _published(tmp_path)
+    document["test_cases"][0]["management"].update(external_keys={"zephyr_scale": "PROJ-T1"}, custom_fields={"Автоматизирован": "Да"})
+    row = list(TEMPLATE_ROW)
+    row[3] = "Нет"
+    (tmp_path / "stubs.csv").write_bytes(_template_bytes(row=row))
+    data = build_import_csv(build_bundle(document).csv_bytes, document, read_template(tmp_path, "stubs.csv"), automated_case_ids=automated)
+    _delimiter, rows = _rows(data)
+    assert dict(zip(rows[0], rows[1]))["Автоматизирован"] == expected
+
+
 def test_a_case_with_blockers_is_never_automated(tmp_path: Path) -> None:
     from tools.zephyr_template_export import build_import_csv, read_template
 
