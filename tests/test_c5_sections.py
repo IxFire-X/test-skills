@@ -1,8 +1,10 @@
 """C5, round 3: one command says where the runs of a document stand, by the sections the runs themselves name.  The plan of a run with autotests cuts a document finer
 than the cap of the cases (21 of Java, 37 of Python against 59): the sections it names are found whatever the cap says; a run without a set answers for the lines it named
-and for no part of them; a run of the whole file with a CSV is the document."""
+and for no part of them; a section belongs to the newest run that has a CSV of it, and the one file holds no case of an older run in its place."""
 from __future__ import annotations
 
+import csv
+import io
 from pathlib import Path
 from typing import Any
 
@@ -94,13 +96,89 @@ def test_a_run_of_a_chapter_with_a_csv_answers_for_the_parts_of_it(tmp_path: Pat
     assert _rows(project) == [("Раздел 1.1", 40, "passed"), ("Раздел 1.2", 40, "passed"), ("Раздел 2.1", 40, "not_started"), ("Раздел 2.2", 40, "not_started")]
 
 
-def test_a_run_of_the_whole_file_with_a_csv_is_the_document_whatever_was_rerun_after_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_section_run_again_after_the_whole_file_is_the_newer_runs_and_the_rest_the_older_ones(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _project(tmp_path, _chapters(43, 43, 42))
     whole = _run(project, monkeypatch, DOC)
     rerun = _run(project, monkeypatch, f"{DOC}#2. Глава 2")
     _outcomes(monkeypatch, csv=(whole, rerun))
     found = where(project, DOC)
-    assert [(row["section"], row["numbers"], row["state"], row["run_id"]) for row in found["sections"]] == [(None, 128, "passed", whole)] and found["complete"] is True
+    assert [(row["section"], row["numbers"], row["state"], row["run_id"]) for row in found["sections"]] == [("2. Глава 2", 43, "passed", rerun), (None, 85, "passed", whole)] and found["complete"] is True
+
+
+def test_a_run_of_the_whole_file_after_its_sections_is_the_document(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path, _chapters(43, 43, 42))
+    section = _run(project, monkeypatch, f"{DOC}#2. Глава 2")
+    whole = _run(project, monkeypatch, DOC)
+    _outcomes(monkeypatch, csv=(whole, section))
+    assert [(row["section"], row["run_id"]) for row in where(project, DOC)["sections"]] == [(None, whole)]
+
+
+def _with_cases(monkeypatch: pytest.MonkeyPatch, project: Path, cases: dict[str, dict[str, list[str]]]) -> None:
+    """The runs of *cases* hold an accepted set: ``{run: {the title of a case: the numbers of the statements it checks}}``, each statement a requirement on its line of the document as it is now."""
+    real, lines = assemble_sections._facts, (project / DOC).read_text(encoding="utf-8").splitlines()
+
+    def fact(run_id: str) -> dict[str, Any]:
+        numbers = list(dict.fromkeys(number for of in cases[run_id].values() for number in of))
+        at = {number: next(line for line, text in enumerate(lines, 1) if text.startswith(f"{number}. ")) for number in numbers}
+        document = {"source_requirements": [{"source_requirement_id": f"SREQ-{number}", "text": lines[at[number] - 1], "provenance": [f"{DOC}:{at[number]}"]} for number in numbers],
+                    "source_to_canonical_mappings": [{"source_requirement_id": f"SREQ-{number}", "canonical_requirement_ids": [f"CREQ-{number}"]} for number in numbers],
+                    "test_cases": [{"title": title, "requirement_ids": [f"CREQ-{number}" for number in of]} for title, of in cases[run_id].items()]}
+        csv = "\ufeffName,Step\r\n" + "".join(f'{title},"шаг\nещё ""строка"""\r\n,второй\r\n' for title in cases[run_id])
+        return {"document": document, "csv": csv.encode("utf-8"), "code": None, "bundle": "set", "titles": [title.casefold() for title in cases[run_id]], "names": [title.casefold() for title in cases[run_id]]}
+
+    held = {run_id: fact(run_id) for run_id in cases}
+    monkeypatch.setattr(assemble_sections, "_facts", lambda root, run_id, **more: {**real(root, run_id, **more), "attempt_id": "0" * 32, **held.get(run_id, {})})
+    monkeypatch.setattr(assemble_sections, "_with_fields", lambda *_args: (None, ""))
+
+
+def _file(said: dict[str, Any]) -> list[str]:
+    """The names of the cases of the one file, each with both of its records."""
+    rows = list(csv.reader(io.StringIO(Path(said["output"]).read_bytes().decode("utf-8-sig"), newline="")))[1:]
+    assert [row for row in rows if not row[0]] == [["", "второй"]] * (len(rows) // 2), rows
+    return [row[0] for row in rows if row[0]]
+
+
+OLD = {"Первая глава": ["1.1.1"], "Обе главы": ["1.1.2", "2.1.1"], "Обе главы ещё раз": ["1.1.1", "2.1.2"], "Вторая глава": ["2.1.1"], "Третья глава": ["3.1.1"]}
+
+
+def test_the_one_file_holds_no_case_of_a_section_a_newer_run_took(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path, _chapters(43, 43, 42))
+    older = _run(project, monkeypatch, *(f"{DOC}#{chapter}. Глава {chapter}" for chapter in (1, 2, 3)))
+    newer = _run(project, monkeypatch, f"{DOC}#1. Глава 1")
+    _with_cases(monkeypatch, project, {older: OLD, newer: {"Первая глава (новый)": ["1.1.1"], "Обе главы ещё раз": ["1.1.1"]}})
+    said = assemble(project, [], doc=DOC)
+    assert _file(said) == ["Первая глава (новый)", "Обе главы ещё раз", "Обе главы", "Вторая глава", "Третья глава"], said  # the same check under the same name is the newer run's; the other one stays
+    assert (said["cases"], said["title_repeats"]) == (5, 0) and "left_out" not in said and where(project, DOC)["complete"] is True
+
+
+@pytest.mark.parametrize("whole", [False, True], ids=["a run of sections", "a run of the whole file"])
+def test_a_case_on_a_changed_requirement_of_that_section_is_left_out_and_named(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, whole: bool) -> None:
+    project = _project(tmp_path, _chapters(43, 43, 42))
+    older = _run(project, monkeypatch, *([DOC] if whole else [f"{DOC}#{chapter}. Глава {chapter}" for chapter in (1, 2, 3)]))
+    _with_cases(monkeypatch, project, {older: OLD})
+    _rewrite(project, "Утверждение 1.2.", "Утверждение переписано.")
+    newer = _run(project, monkeypatch, f"{DOC}#1. Глава 1")
+    _with_cases(monkeypatch, project, {newer: {"Первая глава (новый)": ["1.1.1", "1.1.2"]}})
+    said = assemble(project, [], doc=DOC)
+    assert _file(said) == ["Первая глава (новый)", "Обе главы ещё раз", "Вторая глава", "Третья глава"], said
+    assert said["complete"] is False and "не вошёл 1 кейс из 5: в разделе «1. Глава 1» изменилось: 1.1.2. Прогоните раздел «2. Глава 2», чтобы эти проверки вернулись." in said["left_out"], said
+    assert list(said).index("left_out") < list(said).index("output")  # one of five is over a tenth: before the name of the file
+    found = where(project, DOC)
+    assert found["complete"] is False and found["left_out"] == said["left_out"] and "changed" not in found, found
+
+
+def test_two_runs_named_one_by_one_that_took_one_section_are_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path, _chapters(43, 43, 42))
+    runs = [_run(project, monkeypatch, f"{DOC}#1. Глава 1") for _ in range(2)]
+    _with_cases(monkeypatch, project, {run: {f"Кейс {number}": ["1.1.1"]} for number, run in enumerate(runs)})
+    said = assemble(project, runs)
+    assert _file(said) == ["Кейс 0", "Кейс 1"] and "раздел «1. Глава 1» — прогоны" in said["both"], said
+
+
+def test_the_rows_of_the_file_by_the_template_are_left_out_by_the_same_cases() -> None:
+    table = [["Name", "Step"], ["А", "1"], ["", "2"], ["Б", "1"], ["А", "3"]]  # «В» is a case of the person the template leaves out
+    fact = {"out": {0}, "order": ["А", "В", "Б", "А"]}
+    assert assemble_sections._kept_rows(table, fact) == [["Name", "Step"], ["Б", "1"], ["А", "3"]]
 
 
 def test_the_run_of_a_plan_the_human_answered_by_sections_is_closed_by_the_abandon_the_reference_names(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

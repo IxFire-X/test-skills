@@ -4,8 +4,10 @@
 apart by (the sections ``ready`` names), whether a run has passed it (closed, its set published and its CSV the one the receipt of the publication stands for),
 has no CSV (``UNREVIEWED``, rejected, not closed — with the code) or was not started; a passed section edited since is ``changed`` and the line ``changed``
 says so.  Nothing is written.
+A section belongs to one run, the newest that has a CSV of it: of an older run that took more than the section — several of them, or the whole file — the cases of the section are left out,
+and so are a case on this and another section the newer run wrote again under the same name, and one where a requirement of the section it checks has changed (``left_out`` names those: the file lacks their checks until their sections are run again).
 With ``--write`` — or with ``--run <id>`` (once for each run, in the order of the CSV) — the CSVs of the runs are put into one: one header, the records of every
-run in order, byte for byte as published.  It lies, with the summary (numbers, codes, run ids and the sections as the scans recorded them — no text of a case or
+run in order, byte for byte as published (of runs named by ``--run`` every record: what two of them hold of one section is said in ``both``).  It lies, with the summary (numbers, codes, run ids and the sections as the scans recorded them — no text of a case or
 of a requirement), in ``<last run>/assembled/``.  The files of the runs never change.  Where the settings name the template of Zephyr, the file to load is made the same way of
 the files by the template of the runs (one that has none yet gets it by its own export, as ``finish`` makes it): ``output`` is that file, ``fields`` says what stands in it.
 """
@@ -21,7 +23,7 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Collection, Mapping, NamedTuple, Sequence
 
 from tools import run_lock, run_store
 from tools.fixes import fix_for
@@ -142,6 +144,7 @@ def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, An
         names = [name for row in csv.DictReader(io.StringIO(bytes(data).removeprefix(_BOM).decode("utf-8"), newline=""))
                  if (name := " ".join(row.get("Name", "").split()).casefold())]  # the column of the file that is assembled; the rows of the steps hold none
         return {**fact, "csv": data, "bundle": str(root / "published" / Path(str(receipt["csv_path"])).name), "titles": [" ".join(str(case["title"]).split()).casefold() for case in document["test_cases"]], "names": names,
+                "document": document, "attempt_id": attempt,
                 **(_numbers(root, attempt) if numbers else {}), **_uncovered(accepted, _disputed(root, attempt) if accepted.get("requirements_without_case") else set()), **({"chosen": chosen} if chosen else {})}
 
 
@@ -226,8 +229,12 @@ def _leaves(project: Path, doc: str, runs: Sequence[Mapping[str, Any]] = ()) -> 
         raise AssembleRefused("ASSEMBLE_DOC", doc) from None
     lines = sorted(line for line, _label in counted_labels(text))
     rel, whole = path.relative_to(project.resolve()).as_posix(), (None, 1, len(text_lines(text)), len(lines))
-    if any(fact["csv"] is not None and _covers(project, fact, rel, text, 1, whole[2]) for fact in runs):
-        return rel, [whole]
+    if entire := [fact["started"] for fact in runs if fact["csv"] is not None and _covers(project, fact, rel, text, 1, whole[2])]:
+        led = _outermost(_named_by(project, rel, text, [fact for fact in runs if fact["csv"] is not None and fact["started"] > max(entire)]))
+        if not led:
+            return rel, [whole]
+        numbers = [(item, sum(item.first <= line <= item.last for line in lines)) for item in led]  # the sections run again after the run of the whole file, and what is left of that run
+        return rel, [*((item.heading, item.first, item.last, count) for item, count in numbers), (None, 1, whole[2], len(lines) - sum(count for _item, count in numbers))]
     cap = review_cap(project)  # the runs of ``ready`` are cut by the same number: what the review of the step budget holds
     found = split_sections(text, lines, cap) if len(lines) > cap else None
     leaves = [whole] if found is None else [(title, (section := find_section(text, str(title))).first, section.last, number) for title, number in found]
@@ -295,7 +302,7 @@ def _edited(project: Path, fact: Mapping[str, Any], rel: str, raw: bytes, title:
 
 def _changed_line(titles: Sequence[str | None]) -> str:
     one = len(titles) == 1
-    named = "документ изменён" if titles == [None] else f"{'раздел' if one else 'разделы'} {', '.join(f'«{title}»' for title in titles)} {'изменён' if one else 'изменены'}"
+    named = "документ изменён" if titles == [None] else f"{'раздел' if one else 'разделы'} {', '.join(f'«{title}»' if title else 'остальной документ' for title in titles)} {'изменён' if one else 'изменены'}"
     return f"{named} после прогона: кейсы по прежнему тексту"
 
 
@@ -328,13 +335,236 @@ def where(project: Path, doc: str) -> dict[str, Any]:
         covering = [fact for fact in runs if _covers(project, fact, rel, text, first, last)]
         best = next((fact for fact in reversed(covering) if fact["csv"] is not None), covering[-1] if covering else None)
         state = _state_of(best) if best else "not_started"
-        if state == "passed" and _edited(project, best, rel, raw, title):
+        if state == "passed" and (_edited(project, best, rel, raw, title) if title is not None or len(leaves) == 1 else _rest_edited(project, best, rel, raw, [leaf[0] for leaf in leaves if leaf[0]])):
             state = "changed"
             changed.append(title)
         sections.append({"section": title, "numbers": number, "state": state, "run_id": best["run_id"] if best else None, "code": best["code"] if best else None})
-    complete = all(row["state"] not in ("not_started", "changed") for row in sections) and not unreadable
+    held = [fact for fact in runs if fact["run_id"] in {row["run_id"] for row in sections}]
+    parted = _parted(project, held, rel, raw, [(title, first, last) for title, first, last, _number in leaves])
+    complete = all(row["state"] not in ("not_started", "changed") for row in sections) and not unreadable and not any(part["stale"] for part in parted.values())
     return {"document": rel, "sections": sections, "unreadable": unreadable, "complete": complete, **({"changed": _changed_line(changed)} if changed else {}),
-            **({"not_led": beside} if (beside := not_led(text, leaves)) else {})}
+            **({"not_led": beside} if (beside := not_led(text, leaves)) else {}), **({"left_out": said} if (said := _left_out(parted)) else {})}
+
+
+class _Stands(NamedTuple):
+    """Where a requirement of an older run stands among the sections a newer run took, and whether it stands as it was."""
+
+    touches: bool  # a line of it lies in one of them
+    within: bool  # every line of it does
+    same: bool  # word for word, under the same headings and with the same lines below it
+    lines: tuple[int, ...]  # its lines in the document as it is now; empty where they are not found
+
+
+def _stands(project: Path, fact: Mapping[str, Any], rel: str, raw: bytes, retaken: Sequence[str]) -> dict[str, _Stands]:
+    """:class:`_Stands` of every requirement of the run *fact* that comes from the document *rel* (its bytes now: *raw*), against the sections *retaken*.  The document as the run read it is
+    the file where it is the same, the view of its sections otherwise; of a run of the whole file edited since nothing is left but the requirements: each is looked for word for word, then by its number, and one
+    that is not found stands where its neighbours do.  In doubt it is a changed one of the section: its cases are left out and named, never kept in silence."""
+    from tools.build_context import counted_labels  # as ``_leaves``
+    from tools.carry import BLOCKS_KIND, requirement_blocks, requirement_label  # the prints of a requirement and of its places, as a carry reads them
+    from tools.confined_output import read_confined_bytes  # as ``_edited``
+    from tools.doc_sections import SectionMissing, find_section, headings, resolve_spec, view_name  # as ``_covers``
+    from tools.project_inventory import frozen_digests  # as ``_edited``
+    from tools.requirement_lines import document_lines, requirement_marks, run_views  # the places a requirement cites
+    from tools.run_receipts import read_attempt_receipt  # the owner of the receipts
+
+    def ranges(text: str) -> list[tuple[int, int]]:
+        found = []
+        for heading in retaken:
+            with contextlib.suppress(SectionMissing):
+                section = find_section(text, heading)
+                found.append((section.first, section.last))
+        return found
+
+    root, lines, views = Path(fact["root"]), document_lines(raw), run_views(Path(fact["root"]))
+    rows = [(row, sorted(line for _path, line in requirement_marks(row, {rel}, views))) for row in fact["document"]["source_requirements"]]
+    rows = sorted(((row, marks) for row, marks in rows if marks), key=lambda item: item[1][0])
+    here = ranges(raw.decode("utf-8"))
+    inside = lambda line, places: any(first <= line <= last for first, last in places)  # noqa: E731
+    before = None
+    with contextlib.suppress(KeyError, OSError, ValueError):
+        if frozen_digests(project, root, fact["baseline"]).get(rel) == "sha256:" + hashlib.sha256(raw).hexdigest():
+            return {row["source_requirement_id"]: _Stands(any(inside(line, here) for line in marks), all(inside(line, here) for line in marks), True, tuple(marks)) for row, marks in rows}
+        named = [heading for path, heading in (resolve_spec(project, doc) for doc in fact["docs"]) if heading is not None and relative_to_project(project.resolve(), path) == rel]
+        before = read_confined_bytes(project, root, root / "doc-sections" / view_name(rel, list(dict.fromkeys(named)))) if named else None
+    then, there = (document_lines(before), ranges(before.decode("utf-8"))) if before is not None else (None, [])
+    titled = {line for line, _level, _title in headings(raw.decode("utf-8"))}
+    try:
+        held = read_attempt_receipt(root, fact["attempt_id"], BLOCKS_KIND, "ARTIFACT_PUBLISHED")["record"]["blocks"]["requirements"]
+        was = {row["source_requirement_id"]: sorted(block["digest"] for block in row["blocks"] if block["path"] == rel) for row in held}
+    except (KeyError, OSError, TypeError, ValueError):  # a run of before the receipt: the lines alone say it
+        was = {}
+    stood: dict[str, tuple[int, ...]] = {}
+    same: set[str] = set()
+    for of_heading in (False, True):  # the words of a requirement begin on its line, or on the heading above it, as the marking cited it: the reading whose prints are the run's holds
+        placed = _found_lines(rows, then, lines, titled if of_heading else set(), titled)
+        moved = [{**row, "provenance": [f"{rel}:{at}" for at in placed[row["source_requirement_id"]]]} for row, _marks in rows if row["source_requirement_id"] in placed]
+        now = {row["source_requirement_id"]: sorted(block["digest"] for block in row["blocks"]) for row in requirement_blocks(moved, {rel: raw})["requirements"]}
+        held_so = {item for item in placed if now[item] == was.get(item, now[item])} - same
+        stood.update({item: places for item, places in placed.items() if item in held_so or item not in stood})
+        same |= held_so
+    seen = counted_labels(raw.decode("utf-8"))
+    numbered = {label: line for line, label in seen if sum(label == other for _line, other in seen) == 1}
+    order, answer = [row["source_requirement_id"] for row, _marks in rows], {}
+    for at, (row, marks) in enumerate(rows):
+        item = row["source_requirement_id"]
+        if item in stood:
+            answer[item] = _Stands(any(inside(line, here) for line in stood[item]), all(inside(line, here) for line in stood[item]), item in same, stood[item])
+        elif (line := numbered.get(requirement_label(row))) is not None:  # its words are others now, its number is where it was
+            answer[item] = _Stands(inside(line, here), inside(line, here), False, (line,))
+        elif then is not None:
+            answer[item] = _Stands(any(inside(line, there) for line in marks), all(inside(line, there) for line in marks), False, ())
+        else:  # between its neighbours that are found: a section taken again that begins or ends there may hold it
+            low = next((max(stood[other]) for other in reversed(order[:at]) if other in stood), 1)
+            high = next((min(stood[other]) for other in order[at + 1:] if other in stood), len(lines))
+            near = any(first <= high and low <= last for first, last in here)
+            answer[item] = _Stands(near, near and inside(low, here) and inside(high, here), False, ())
+    return answer
+
+
+def _found_lines(rows: Sequence[tuple[Mapping[str, Any], Sequence[int]]], then: Sequence[str] | None, lines: Sequence[str], first: Collection[int], titled: Collection[int]) -> dict[str, tuple[int, ...]]:
+    """``{requirement: its lines}`` in the document *lines* as it is now: each line it cited, where the document of the run is there (*then*), else the line its words begin on; a line of *first*
+    (the headings) before the others where given, else a heading (*titled*) after them.  One found nowhere is left out."""
+    from tools.requirement_lines import recorded_from_line  # the reading of the words of a requirement
+
+    stood: dict[str, tuple[int, ...]] = {}
+    reached = 0
+    for row, marks in rows:
+        places = []
+        for mark in marks if then is not None else marks[:1]:
+            found = [at for at, line in enumerate(lines, 1) if (line.strip() == then[mark - 1].strip() and line.strip() if then is not None and mark <= len(then) else recorded_from_line(row["text"], lines, at))]
+            if not found:
+                break
+            after = [at for at in found if at > reached] or found
+            places.append(next((at for at in after if at in first), None) or next((at for at in after if at not in titled), after[0]))
+        else:
+            stood[row["source_requirement_id"]] = tuple(places)
+            reached = max(places)
+    return stood
+
+
+def _rest_edited(project: Path, fact: Mapping[str, Any], rel: str, raw: bytes, retaken: Sequence[str]) -> bool:
+    """Whether what a run of the whole file still answers for — all but the sections *retaken* by newer runs — has changed since: a requirement of it stands otherwise, or a numbered line there
+    is no line of its requirements."""
+    from tools.build_context import counted_labels  # as ``_leaves``
+    from tools.doc_sections import find_section
+
+    if not fact.get("document"):
+        return _edited(project, fact, rel, raw, None)
+    if not _edited(project, fact, rel, raw, None):
+        return False
+    stands, text = _stands(project, fact, rel, raw, retaken), raw.decode("utf-8")
+    places = [find_section(text, heading) for heading in retaken]
+    cited = {line for item in stands.values() for line in item.lines}
+    return (any(not item.same for item in stands.values() if not item.touches)
+            or any(line not in cited and not any(place.first <= line <= place.last for place in places) and not any(at < line and not _heading_between(text, at, line) for at in cited)
+                   for line, _label in counted_labels(text)))
+
+
+def _heading_between(text: str, first: int, last: int) -> bool:
+    from tools.doc_sections import headings  # as ``_leaves``
+
+    return any(first < line <= last and level <= 3 for line, level, _title in headings(text))
+
+
+def _parted(project: Path, runs: Sequence[Mapping[str, Any]], rel: str, raw: bytes, leaves: Sequence[tuple[str | None, int, int]] = ()) -> dict[str, dict[str, Any]]:
+    """``{run id: {out, stale, total, within, changed, again, bare}}`` of the *runs* of the document a newer one took a section from: ``out`` — the places (in the set) of the cases that do not go into the
+    one file —, ``stale`` — how many of them checked another section too and rest on a requirement of the section that changed; ``within`` — the requirements of the run that lie in the section; ``changed`` — those requirements by their number, ``again`` — the
+    sections to run again for these checks, ``bare`` — the requirements of the other sections left with no case.  A case all of whose requirements lie in the section, and one the newer run wrote again under
+    the same name, is the newer run's to check."""
+    from tools.carry import ended_on, requirement_labels  # the day a run ended, the number a document gives a requirement
+    from tools.requirement_lines import run_views
+
+    held, found = sorted((fact for fact in runs if fact.get("csv") is not None and fact.get("document")), key=lambda fact: fact["started"]), {}
+    text = raw.decode("utf-8")
+    for at, fact in enumerate(held):
+        newer = held[at + 1:]
+        retaken = [item.heading for item in _named_by(project, rel, text, newer) if _covers(project, fact, rel, text, item.first, item.last)]
+        if not retaken:
+            continue
+        document, stands = fact["document"], _stands(project, fact, rel, raw, retaken)
+        owners: dict[str, set[str]] = {}
+        for row in document["source_to_canonical_mappings"]:
+            for name in row["canonical_requirement_ids"]:
+                owners.setdefault(name, set()).add(row["source_requirement_id"])
+        names, cases = requirement_labels(document["source_requirements"], run_views(Path(fact["root"]))), []
+        for case in document["test_cases"]:
+            cases.append(set().union(*(owners.get(name, set()) for name in case["requirement_ids"])))
+        within = {item for item, place in stands.items() if place.within}
+        turned = {item for item, place in stands.items() if place.touches and not place.same}
+        again_written = {title for other in newer for title in other["titles"]}  # a run of the same section calls the same check by the same name: the newer one stands for both
+        touching = {item for item, place in stands.items() if place.touches}
+        same_name = {index for index, of in enumerate(cases) if of & touching and fact["titles"][index] in again_written}
+        whole = {index for index, of in enumerate(cases) if of and of <= within} | same_name
+        stale = {index for index, of in enumerate(cases) if index not in whole and of & turned}
+        if not whole and not stale:
+            continue
+        others = set().union(*(cases[index] for index in stale)) - touching if stale else set()
+        shown = [(title, first, last) for title, first, last in leaves if title is not None and title not in retaken] or [
+            (item.heading, item.first, item.last) for item in _named_by(project, rel, text, [fact]) if item.heading not in retaken]
+        again = [title for title, first, last in shown if any(first <= line <= last for item in others if item in stands for line in stands[item].lines)]
+        if not again:  # a run of the whole file: the sections by the headings the lines stand under
+            again = _headings_over(text, sorted(line for item in others if item in stands for line in stands[item].lines), retaken)
+        kept = set().union(*(of for index, of in enumerate(cases) if index not in whole | stale or index in same_name))  # a requirement a case of the same name checked has it in the newer run
+        bare = [item for item in names if item not in touching and item not in kept and any(item in of for of in cases)]
+        found[fact["run_id"]] = {"out": whole | stale, "stale": len(stale), "total": len(cases), "within": within, "day": ended_on(project, Path(fact["root"])), "sections": retaken, "again": again,
+                                 "changed": [names[item] for item in names if item in turned and any(item in cases[index] for index in stale)], "bare": [names[item] for item in bare]}
+    return found
+
+
+def _headings_over(text: str, lines: Sequence[int], retaken: Sequence[str]) -> list[str]:
+    """The sections of the second level (the first where there is none) the *lines* stand in, in the order of the document, but those *retaken*."""
+    from tools.doc_sections import headings
+
+    rows = headings(text)
+    level = 2 if any(depth == 2 for _line, depth, _title in rows) else 1
+    tops = [(line, title) for line, depth, title in rows if depth == level]
+    return [title for title in dict.fromkeys(next((title for at, title in reversed(tops) if at <= line), "") for line in lines) if title and title not in retaken]
+
+
+def _left_out(parted: Mapping[str, Mapping[str, Any]]) -> str:
+    """What the person is told where the file lacks checks: the cases of an older run on several sections that a change of one of them made stale, and what to run for them; "" where there is none."""
+    from tools.carry import cases_said, said_list  # a list cut as the report cuts it
+
+    said = []
+    for run_id, part in parted.items():
+        if part["stale"]:
+            one = len(part["sections"]) == 1
+            what = f"в {'разделе' if one else 'разделах'} {_quoted(part['sections'])} изменилось: {said_list(part['changed'])}"
+            again = f" Прогоните {'раздел' if len(part['again']) == 1 else 'разделы'} {_quoted(part['again'])}, чтобы эти проверки вернулись." if part["again"] else " Прогоните документ целиком, чтобы эти проверки вернулись."
+            said.append(f"Файл неполный. Из прогона{' от ' + part['day'] if part['day'] else ''} ({run_id[:8]}) {'не вошёл' if part['stale'] % 10 == 1 and part['stale'] % 100 != 11 else 'не вошли'} {cases_said(part['stale'])} из {part['total']}: {what}.{again}")
+        if part["bare"]:
+            said.append(f"Без кейсов остались: {said_list(part['bare'])}.")
+    return " ".join(said)
+
+
+def _quoted(titles: Sequence[str]) -> str:
+    return ", ".join(f"«{title}»" for title in titles)
+
+
+def _records(data: bytes, delimiter: str = ",") -> tuple[str, list[tuple[str, str]]]:
+    """``(the header, [(the Name of a case, its records as they stand)])`` of a CSV of cases: a case is the record that has a name and those of its steps after it, not a sign of them changed."""
+    text, records, held = bytes(data).removeprefix(_BOM).decode("utf-8"), [], ""
+    for line in io.StringIO(text, newline=""):  # a line break inside a cell stands between quotes: a record ends where they are even
+        held += line
+        if held.count('"') % 2 == 0:
+            records.append(held)
+            held = ""
+    records += [held] if held else []
+    column = next(csv.reader([records[0]], delimiter=delimiter)).index("Name")
+    cases: list[tuple[str, str]] = []
+    for record in records[1:]:
+        name = next(csv.reader(io.StringIO(record, newline=""), delimiter=delimiter))[column]
+        if name or not cases:
+            cases.append((name, record))
+        else:
+            cases[-1] = (cases[-1][0], cases[-1][1] + record)
+    return records[0], cases
+
+
+def _without(data: bytes, out: Collection[int]) -> bytes:
+    """The CSV without the cases that stand at the places *out*."""
+    head, cases = _records(data)
+    return _BOM + (head + "".join(records for place, (_name, records) in enumerate(cases) if place not in out)).encode("utf-8")
 
 
 def _with_fields(project: Path, included: Sequence[Mapping[str, Any]]) -> tuple[bytes | None, str]:
@@ -363,13 +593,40 @@ def _with_fields(project: Path, included: Sequence[Mapping[str, Any]]) -> tuple[
             return None, (f"Поля Zephyr в общий файл не попали: у прогона {fact['run_id'][:8]} не собрался файл с полями{f' ({code})' if code else ''}. "
                           "Общий файл не грузите — поля в нём пустые; загрузите файлы прогонов по одному.")
     delimiter = read_template(project, str(template_setting(project))).delimiter
-    tables = [list(csv.reader(io.StringIO((project / found["file"]).read_bytes().decode("utf-8-sig"), newline=""), delimiter=delimiter)) for _fact, found, _code in states]
+    tables = [_kept_rows(list(csv.reader(io.StringIO((project / found["file"]).read_bytes().decode("utf-8-sig"), newline=""), delimiter=delimiter)), fact) for fact, found, _code in states]
     if any(table[0] != tables[0][0] for table in tables):
         return None, "Поля Zephyr в общий файл не попали: колонки файлов у прогонов разные. Общий файл не грузите — поля в нём пустые; загрузите файлы прогонов по одному."
     buffer = io.StringIO(newline="")
     csv.writer(buffer, delimiter=delimiter, quotechar='"', lineterminator="\r\n").writerows([tables[0][0], *(row for table in tables for row in table[1:])])
     named = states[0][1].get("template")
     return buffer.getvalue().encode("utf-8-sig"), f"Поля — из шаблона {named}." if named else "Поля — из вашего шаблона."
+
+
+def _kept_rows(table: list[list[str]], fact: Mapping[str, Any]) -> list[list[str]]:
+    """The rows of the file by the template of a run without the cases that are ``out`` of it: the file holds the cases of the CSV in its order, some of the person's own left out."""
+    if not fact.get("out"):
+        return table
+    column, order, place, kept = table[0].index("Name"), fact["order"], -1, [table[0]]
+    for row in table[1:]:
+        if row[column]:
+            place = order.index(row[column], place + 1)
+        if place not in fact["out"]:
+            kept.append(row)
+    return kept
+
+
+def _both(project: Path, facts: Sequence[Mapping[str, Any]]) -> str:
+    """Of runs named one by one: the sections two of them took, both of whose cases the file holds; "" where there is none."""
+    from tools.doc_sections import resolve_spec  # as ``_covers``
+
+    taken: dict[tuple[str, str | None], list[str]] = {}
+    for fact in facts:
+        for doc in dict.fromkeys(fact["docs"]):
+            with contextlib.suppress(OSError, ValueError):
+                path, heading = resolve_spec(project, doc)
+                taken.setdefault((relative_to_project(project.resolve(), path), heading), []).append(fact["run_id"][:8])
+    twice = [f"{'раздел «' + heading + '»' if heading else path} — прогоны {', '.join(runs)}" for (path, heading), runs in taken.items() if len(runs) > 1]
+    return f"В файле кейсы обоих прогонов: {'; '.join(twice)}. Чтобы у раздела был один прогон, самый новый, соберите файл по документу (--doc)." if twice else ""
 
 
 def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> dict[str, Any]:
@@ -394,6 +651,12 @@ def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> di
         raise AssembleRefused("ASSEMBLE_CSV_MISMATCH", ", ".join(fact["run_id"] for fact in facts if fact["code"] == "CSV_MISMATCH"))
     if any(fact["code"] == "CHOICE_BROKEN" for fact in facts):  # never the whole set in silence for the file of a choice that does not stand
         raise AssembleRefused("ASSEMBLE_CSV_MISMATCH", "выбор кейсов не применён — запись или файл не тот: " + ", ".join(fact["run_id"] for fact in facts if fact["code"] == "CHOICE_BROKEN"))
+    parted: dict[str, dict[str, Any]] = {}
+    if where_found is not None:  # the runs of a document: of each section the cases of its newest run alone
+        raw = run_store.input_file(doc, project, base=project).read_bytes()
+        rel = where_found["document"]
+        parted = _parted(project, facts, rel, raw, [(title, first, last) for title, first, last, _number in _leaves(project, doc, facts)[1]])
+        facts = [_cut(fact, parted[fact["run_id"]]["out"], parted[fact["run_id"]]["within"]) if fact["run_id"] in parted else fact for fact in facts]
     included = [fact for fact in facts if fact["csv"] is not None]
     if not included:
         raise AssembleRefused("ASSEMBLE_NOTHING")
@@ -411,7 +674,8 @@ def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> di
         repeats = sum(name in seen for name in fact["names"])  # by the Name of the CSV: what the person sees in Zephyr, with the system and the code before the title
         seen.update(fact["names"])
         runs.append({"run_id": fact["run_id"], "docs": fact["docs"], "csv": "none" if fact["csv"] is None else "included", "code": fact["code"], "cases": len(fact["titles"]),
-                     "title_repeats": repeats, **{key: fact[key] for key in ("outcome", "generated", "accepted", "canaries", "uncovered", "awaiting", "chosen") if key in fact}})
+                     "title_repeats": repeats, **{key: fact[key] for key in ("outcome", "generated", "accepted", "canaries", "uncovered", "awaiting", "chosen") if key in fact},
+                     **({"left_out": len(parted[fact["run_id"]]["out"]), "stale": parted[fact["run_id"]]["stale"]} if fact["run_id"] in parted else {})})
     by_template, fields = _with_fields(project, included)
     if resaved := [fact["resaved"] for fact in included if "resaved" in fact]:
         from tools.zephyr_template_export import resaved_words  # as ``_with_fields``
@@ -426,10 +690,22 @@ def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> di
         if _already_there(root, target, payload):
             continue
         atomic_write_confined_bytes_at_root(project, root, target, payload)
-    return {"status": "ok", "output": str(root / "assembled" / f"{stem}.zephyr-{'import' if by_template else 'scale'}.csv"), **({"fields": fields} if fields else {}), "summary": str(root / "assembled" / f"{stem}.summary.json"), **{key: summary[key] for key in ("cases", "title_repeats")},
+    said = _left_out(parted)
+    much = any(part["stale"] * 10 > part["total"] for part in parted.values())  # over a tenth of a set: said before the name of the file
+    lacking = {"complete": False, "left_out": said} if said else {}
+    both = _both(project, included) if where_found is None else ""
+    return {"status": "ok", **(lacking if much else {}), "output": str(root / "assembled" / f"{stem}.zephyr-{'import' if by_template else 'scale'}.csv"), **({"fields": fields} if fields else {}), "summary": str(root / "assembled" / f"{stem}.summary.json"), **{key: summary[key] for key in ("cases", "title_repeats")},
             "runs": [{key: row[key] for key in ("run_id", "csv", "code")} for row in runs], **_without_case(runs),
-            **({key: where_found[key] for key in ("changed", "not_led") if key in where_found} if where_found else {}),
+            **({key: where_found[key] for key in ("changed", "not_led") if key in where_found} if where_found else {}), **lacking, **({"both": both} if both else {}),
             **({"chosen": "; ".join(f"прогон {row['run_id'][:8]}: {row['chosen']}" for row in runs if "chosen" in row)} if any("chosen" in row for row in runs) else {})}
+
+
+def _cut(fact: Mapping[str, Any], out: Collection[int], within: Collection[str]) -> dict[str, Any]:
+    """The run *fact* without the cases at the places *out* of its set, and without the requirements *within* the section a newer run answers for among those that have no case: its CSV, its titles and its names; ``order`` keeps the names of all, for the file by the template."""
+    _head, cases = _records(fact["csv"])
+    kept = [name for place, (name, _records_of) in enumerate(cases) if place not in out]
+    return {**fact, "csv": _without(fact["csv"], out), "out": set(out), **{key: [row for row in fact[key] if row["requirement"] not in within] for key in ("uncovered", "awaiting") if key in fact}, "order": [name for name, _records_of in cases], "names": [" ".join(name.split()).casefold() for name in kept if name],
+            "titles": [title for place, title in enumerate(fact["titles"]) if place not in out]}
 
 
 def _without_case(runs: Sequence[Mapping[str, Any]]) -> dict[str, str]:
