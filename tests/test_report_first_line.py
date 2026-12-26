@@ -87,6 +87,16 @@ def test_the_first_line_of_the_report_by_the_profile_and_the_state_of_the_run(pr
     assert _acceptance_lines(report)[2] == first
 
 
+@pytest.mark.parametrize(("left", "grouped", "said"), [
+    (2, 1, "2 кейса не вошли в набор: 1 не прошёл ревью после доработки, 1 снят вместе со своей группой."),
+    (5, 3, "5 кейсов не вошли в набор: 2 не прошли ревью после доработки, 3 сняты вместе со своей группой."),
+    (2, 0, "2 кейса не прошли ревью после доработки и в набор не вошли."),
+])
+def test_a_case_taken_out_with_its_group_is_not_said_to_be_rejected(left: int, grouped: int, said: str) -> None:
+    report = {"acceptance": _reworked("reviewed", "PARTIAL", accepted=66 - left, removed=left, rejected_with_group=grouped), "policy_profile": CASES_ONLY, "counts": CLOSED, "stops": {}, "quarantine": []}
+    assert _acceptance_lines(report)[2] == f"**ПРИНЯТ ЧАСТИЧНО: {66 - left} из 66 кейсов.** {said}"
+
+
 PASSED = {"automation": True, "execution": "PASS", "accepted": False, "completion": "PARTIAL"}
 
 

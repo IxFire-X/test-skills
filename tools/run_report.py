@@ -2327,10 +2327,13 @@ def _acceptance_lines(report: Mapping[str, Any], under: Sequence[str] = (), revi
         after = f" ({rework['accepted']} — после доработки)" if rework and rework["accepted"] else ""
         head = f"**Кейсы: принято {total} из {total}{after}. {tests}**" if tests else f"**ПРИНЯТ: {total} из {total} кейсов{after}.**" if done else f"**Прогон не завершён. Кейсы: принято {total} из {total}{after}.**"
     elif acc["outcome"] == "PARTIAL":
-        state = rework["state"] if rework else ""
+        state, grouped = rework["state"] if rework else "", acc.get("rejected_with_group") or 0
         words = {"reviewed": ("кейс не прошёл ревью после доработки и в набор не вошёл", "кейса не прошли ревью после доработки и в набор не вошли", "кейсов не прошли ревью после доработки и в набор не вошли")}.get(
             state, ("кейс не дорабатывался", "кейса не дорабатывались", "кейсов не дорабатывались"))
         said = f"Доработка {left} {'кейса' if left % 10 == 1 and left % 100 != 11 else 'кейсов'} не завершена." if state == "unfinished" else f"{left} {plural(left, *words)}."
+        if state == "reviewed" and 0 < grouped < left:  # the review did not reject these: they left with the case they stand in one group with
+            said = (f"{left} {plural(left, 'кейс не вошёл', 'кейса не вошли', 'кейсов не вошли')} в набор: {left - grouped} {plural(left - grouped, 'не прошёл', 'не прошли', 'не прошли')} ревью после доработки, "
+                    f"{grouped} {plural(grouped, 'снят', 'сняты', 'сняты')} вместе со своей группой.")
         head = ((f"**ПРИНЯТ ЧАСТИЧНО: {accepted} из {total} кейсов.**" if done else f"**Прогон не завершён. Кейсы: принято {accepted} из {total}.**") + f" {said} {tests}").rstrip()
     elif acc["reason"] == "OVER_SHARE":
         head = f"**ТРЕБУЕТ ДОРАБОТКИ:** отклонено {removed} из {total} кейсов — больше допустимого ({acc['share']} %)."
