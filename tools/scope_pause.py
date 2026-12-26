@@ -164,7 +164,6 @@ NOT_TAKEN = "агент отнёс его к другому требованию
 AS_CODE = "«как в коде» не принимаем: код мог быть неправ"
 BARE_NUMBER = "не видно, номер это требования или пункта вопросов; начните строку с «Ответ к …»"
 MARKED = "в ответе осталось «{}», напишите одно значение"
-TWO_ANSWERS = "на это требование есть разные ответы (строки {}), оставьте один"
 BESIDE = "ответ на {} стоит в одной строке с другим, дайте ему свою строку"
 NO_WORDS, WHOSE, DOUBT = "самого ответа в нём нет (повтор слов требования не считается, подтверждение начните с «да»)", "не видно, на какое требование он отвечает", "в нём есть «не знаю», и не видно, ответ это или нет"
 
@@ -306,10 +305,9 @@ def _apart(said: str, others: Collection[str]) -> tuple[str, tuple[str, ...]]:
     return (first if _spoken(first) and first.casefold() != "и" else rest), tuple(dict.fromkeys(core for _word, core in found))
 
 
-def _answer_lines(split: Mapping[str, Sequence[str]], marks: Collection[_Mark], shared: Collection[tuple[str, str]] = ()) -> dict[tuple[str, int], _Read]:
+def _answer_lines(split: Mapping[str, Sequence[str]], marks: Collection[_Mark]) -> dict[tuple[str, int], _Read]:
     """``{(file of answers, line): how it reads}`` of every line that says something: a head or a number with its words, wherever they stand, is one; a line that is of none is ``WHOSE``.  Only a
-    line with no letter and no digit, and a heading that names no requirement, are left out.  Two answers to one requirement that differ are none: the code does not choose (but on a line *shared* by
-    several requirements each may have its own)."""
+    line with no letter and no digit, and a heading that names no requirement, are left out."""
     known = {mark.label for mark in marks} - {""}
     found: dict[tuple[str, int], _Read] = {}
     for path in filter(is_answers_file, split):
@@ -322,28 +320,19 @@ def _answer_lines(split: Mapping[str, Sequence[str]], marks: Collection[_Mark], 
                 under = found[path, at].stands
             elif not line.lstrip().startswith("#"):
                 found[path, at] = _Read(WHOSE, line, None, at)
-    given: dict[tuple[str, str], list[tuple[str, int]]] = {}
-    for key, read in found.items():
-        if read.how == HEARD and read.whose is not None and read.whose not in shared:
-            given.setdefault(read.whose, []).append(key)
-    for keys in given.values():
-        if len({_parts(found[key].said) for key in keys}) > 1:
-            why = TWO_ANSWERS.format(", ".join(str(at) for _path, at in keys))
-            found.update({key: found[key]._replace(how=why) for key in keys})
     return found
 
 
-def _marks_of(requirements: Sequence[Mapping[str, Any]], split: Mapping[str, Sequence[str]]) -> tuple[set[_Mark], set[tuple[str, str]]]:
-    """The lines of the documents the requirements were taken from, and the places of those that hold several of them."""
-    marks, places = set(), Counter()
+def _marks_of(requirements: Sequence[Mapping[str, Any]], split: Mapping[str, Sequence[str]]) -> set[_Mark]:
+    """The lines of the documents the requirements were taken from."""
+    marks = set()
     for row in requirements:
-        cited = {match.groups() for item in row.get("provenance") or [""] if (match := re.match(r"(.+?):(\d+)", str(item))) and not is_answers_file(match[1])}
-        for path, number in cited:
-            if 0 < int(number) <= len(split.get(path, ())):
-                line = split[path][int(number) - 1]
-                marks.add(_Mark(path, number, label_of(line), first_words(line), _parts(plain_words(line))))
-                places[path, number] += 1
-    return marks, {place for place, count in places.items() if count > 1}
+        for item in row.get("provenance") or [""]:
+            match = re.match(r"(.+?):(\d+)", str(item))
+            if match and not is_answers_file(match[1]) and 0 < int(match[2]) <= len(split.get(match[1], ())):
+                line = split[match[1]][int(match[2]) - 1]
+                marks.add(_Mark(match[1], match[2], label_of(line), first_words(line), _parts(plain_words(line))))
+    return marks
 
 
 def _answers_read(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str]) -> tuple[list[tuple[re.Match[str], str | None] | None], dict[str, tuple[str, int, str, str]]]:
@@ -356,8 +345,8 @@ def _answers_read(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str,
     words = lambda match: split[match.group(1)][int(match.group(2)) - 1]  # noqa: E731 — a name for one expression
     cited = [[match for item in row.get("provenance") or [""] if (match := re.match(r"(.+?):(\d+)", str(item)))] for row in requirements]
     documents = [[match for match in found if not is_answers_file(match.group(1))] for found in cited]
-    marks, shared = _marks_of(requirements, split)
-    table = _answer_lines(split, marks, shared)
+    marks = _marks_of(requirements, split)
+    table = _answer_lines(split, marks)
     under = {(path, read.stands): read for (path, _at), read in table.items()}  # the marking may cite the head or the words under it
     spoken: dict[tuple[str, str], tuple[str, int]] = {}  # the place of a requirement → the line of the answer to it, cited by the marking or not
     refused: dict[tuple[str, str], tuple[str, int]] = {}  # the same of an answer that was not taken
@@ -432,8 +421,8 @@ def answers_text(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, 
     if not any(map(is_answers_file, texts)):
         return None
     split = {path: text_lines(text) for path, text in texts.items()}
-    marks, shared = _marks_of(requirements, split)
-    table = _answer_lines(split, marks, shared)
+    marks = _marks_of(requirements, split)
+    table = _answer_lines(split, marks)
     taken: dict[tuple[str, str], set[tuple[str, int]]] = {}  # the place of a requirement → the lines of the answers its marking cites
     for row in requirements:
         cited = [match.groups() for item in row.get("provenance") or [] if (match := re.match(r"(.+?):(\d+)", str(item)))]
@@ -450,19 +439,22 @@ def answers_text(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, 
     for path in filter(is_answers_file, split):
         rows = {at: read for (file, at), read in table.items() if file == path}
         heard, skipped, refused = [], [], []
+        given: dict[tuple[str, str], dict[int, str]] = {}  # the place of a requirement → the lines of its answers with their words
         for at, read in rows.items():
             line = split[path][at - 1]
             said = _answer_alone(read.said or line).strip(" .") if shown_line(path, line) is not None else SECRET_LINE  # the whole line is judged, not the part shown
             if read.how == HEARD and read.whose is not None and {(path, at), (path, read.stands)} & taken.get(read.whose, set()):
                 heard.append((read.whose, said))
+                given.setdefault(read.whose, {})[at] = _parts(read.said)
             elif read.how == NOT_GIVEN and read.whose is not None:
                 skipped.append(read.whose)
             else:
                 refused.append((at, said, NOT_TAKEN if read.how == HEARD else WHOSE if read.how == NOT_GIVEN else read.how))
             refused += [(at, line[line.rfind(label):] if said != SECRET_LINE else said, BESIDE.format(label)) for label in read.beside]
         answered = {place for place, _said in heard}
+        several_said = [(name(place), list(lines)) for place, lines in given.items() if len(set(lines.values())) > 1]  # the status and the text, or 30 days and 60: only the person can tell
         if rows:
-            told.append(answers_said(path, [(name(place), said) for place, said in heard], [name(place) for place in dict.fromkeys(skipped) if place not in answered], refused))
+            told.append(answers_said(path, [(name(place), said) for place, said in heard], [name(place) for place in dict.fromkeys(skipped) if place not in answered], refused, several_said))
     return "\n".join(told) or None
 
 

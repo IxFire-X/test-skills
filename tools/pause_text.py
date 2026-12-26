@@ -311,9 +311,10 @@ def render(items: Sequence[Mapping[str, Any]], reasons: Sequence[str], requireme
     return "\n".join([*lines, "", NOT_AS_IN_CODE, *offered, OR_EXCLUDE])
 
 
-def answers_said(path: str, heard: Sequence[tuple[str, str]], skipped: Sequence[str], refused: Sequence[tuple[int, str, str]]) -> str:
+def answers_said(path: str, heard: Sequence[tuple[str, str]], skipped: Sequence[str], refused: Sequence[tuple[int, str, str]],
+                 several: Sequence[tuple[str, Sequence[int]]] = ()) -> str:
     """How the file of answers *path* was read, before the plan: ``(the requirement, the words)`` of each answer taken, the requirements the person left without one, ``(line, the words, why)`` of each
-    line not taken.  An answer only the person can tell for no answer («спрошу у Ивана») is seen here by its words."""
+    line not taken, ``(the requirement, the lines)`` of the *several* answers taken for one.  An answer only the person can tell for no answer («спрошу у Ивана») is seen here by its words."""
     def words(text: str) -> str:
         return _start(shown_words(one_line(text)))
 
@@ -323,6 +324,13 @@ def answers_said(path: str, heard: Sequence[tuple[str, str]], skipped: Sequence[
     lines = [f"Ваши ответы из {path}:"]
     if heard:
         lines.append(f"Засчитано: {some([f'{whose} — «{words(said)}»' for whose, said in heard], AT_ONCE)}.")
+    for whose, at in several[:ALL]:
+        on = "строку" + whose.removeprefix("строка") if whose.startswith("строка ") else whose
+        count = "два ответа" if len(at) == 2 else f"ответов: {len(at)}"
+        shown = ", ".join(map(str, at[:-1])) + f" и {at[-1]}" if len(at) <= ALL else some([str(line) for line in at], ALL)
+        lines.append(f"На {on} {count} (строки {shown}): если они об одном и том же, оставьте один.")
+    if len(several) > ALL:
+        lines.append(f"Требований с несколькими ответами ещё: {len(several) - ALL}.")
     if skipped:
         lines.append(f"Без ответа: {some(skipped, ALL)}.")
     lines += [f"Не засчитано: строка {line} «{words(said)}» — {why}." for line, said, why in refused[:ALL]]

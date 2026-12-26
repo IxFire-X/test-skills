@@ -67,9 +67,41 @@ def test_two_answers_in_a_line_are_the_first_and_a_word_about_the_second(line: s
     assert scope_pause.unheard_answers(_rows((1, 1), (2, 1)), {"docs/a.md": LINES, ANSWERS: line})["SREQ-2"][2] == scope_pause.BESIDE.format("FR-2")
 
 
-def test_two_different_answers_are_none_and_the_same_twice_is_one() -> None:
-    assert _said(f"{HEAD}30 дней\n{HEAD}60 дней\n", (1, 1), (1, 2)).count(scope_pause.TWO_ANSWERS.format("1, 2")) == 2
-    assert scope_pause.TWO_ANSWERS.split("{")[0] not in _said(f"{HEAD}30 дней\n{HEAD}30 дней.\n", (1, 1), (1, 2))
+def test_two_answers_to_one_requirement_are_both_taken_and_named() -> None:
+    said = _said(f"{HEAD}409\n{HEAD}Занято\n", (1, 1), (1, 2))
+    assert "Засчитано: FR-1 — «409»; FR-1 — «Занято».\nНа FR-1 два ответа (строки 1 и 2): если они об одном и том же, оставьте один." in said and "Не засчитано" not in said
+
+
+def test_three_answers_are_counted_and_the_same_twice_is_one() -> None:
+    assert "На FR-1 ответов: 3 (строки 1, 2 и 3): " in _said(f"{HEAD}409\n{HEAD}Занято\n{HEAD}30 дней\n", (1, 1), (1, 2), (1, 3))
+    assert "На FR-1" not in _said(f"{HEAD}30 дней\n{HEAD}30 дней.\n", (1, 1), (1, 2))
+
+
+def test_two_answers_to_a_line_with_no_number_name_the_line() -> None:
+    answers = "Ответ (docs/a.md, строка 1, «Срок хранения»): 30 дней\nОтвет (docs/a.md, строка 1, «Срок хранения»): по звонку\n"
+    assert "На строку 1 два ответа (строки 1 и 2): " in _said(answers, (1, 1), (1, 2), document="Срок хранения — TBD.\nЛимит — TBD.\nОтмена заказа.\n")
+
+
+def test_the_answers_to_the_status_and_to_the_text_of_one_requirement_do_not_stop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """The pause asks both of one requirement; both answers are written by the head it gives."""
+    from tests import test_c12_pause as pause
+    from tests.test_c12_pause_text import _prepare
+    from tools.run_status import durable_status
+
+    document = TEXT.replace("10 цифр.", "10 цифр. Отказ — TBD.")
+    asked = [STATUS_1, pause._ask(1, "не назван текст ответа при отказе", "какой текст сообщения вернуть?")]
+    first = Path(_scan(tmp_path, monkeypatch, capsys, files={DOC: document})[1]["run_root"])
+    _mark(capsys, first, document, asked)
+    stop = _prepare(capsys, first)
+    [head] = {item["answer_head"] for item in stop["pause_items"]}
+    assert "Какой статус вернуть" in stop["pause_text"] and "Какой текст сообщения" in stop["pause_text"]
+    second = Path(_scan(tmp_path, monkeypatch, capsys, (DOC, ANSWERS), {DOC: document, ANSWERS: f"{head}409\n{head}Занято\n"})[1]["run_root"])
+    rows = pause._rows(document)
+    rows[0]["provenance"] += [f"{ANSWERS}:1", f"{ANSWERS}:2"]
+    monkeypatch.setattr(pause, "_rows", lambda _text: rows)
+    _mark(capsys, second, document, [])
+    assert _scope(second)["pending"] is False, _scope(second)
+    assert "На FR-01 два ответа (строки 1 и 2)" in durable_status(tmp_path, second, stage="status")["differences_text"]
 
 
 def test_an_answer_the_marking_did_not_take_is_said_where_the_document_has_no_mark() -> None:
