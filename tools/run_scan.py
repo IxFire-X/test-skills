@@ -1158,7 +1158,7 @@ def _task_document_scope(inventory: Mapping[str, Any], project: Path, docs: list
     by_path = {str(item["project_path"]): item for item in files}
     to_do = [item for item in files if _under_to_do(str(item["project_path"]))]
     from tools.build_context import (OPENSPEC_PATH, RequirementConflict, openspec_applied, openspec_change_only, openspec_unmarked_areas, openspec_context_only, openspec_gone_names, openspec_live_changes,
-                                     openspec_partial_archives, openspec_selected_changes, openspec_unnamed_archive_areas, openspec_unnamed_areas, openspec_unnamed_baseline,
+                                     openspec_other_names, openspec_partial_archives, openspec_selected_changes, openspec_unnamed_archive_areas, openspec_unnamed_areas, openspec_unnamed_baseline,
                                      openspec_unnamed_deltas, openspec_unselected)
     from tools.scan_rules import include_mode
 
@@ -1194,7 +1194,7 @@ def _task_document_scope(inventory: Mapping[str, Any], project: Path, docs: list
     if unnamed := [path for path in openspec_unnamed_areas(task_paths, list(by_path)) if path not in base]:  # a change of an area whose spec.md is no requirements of the run
         raise HostStop("OPENSPEC_SOURCE_CONFLICT", "изменение OpenSpec меняет область, чей spec.md не назван в --docs: " + ", ".join(unnamed),
                        fix="назовите spec.md области изменения: " + " ".join(f"--docs {printed(path)}" for path in unnamed))
-    composed = [row for row in entries if row["path"] not in sectioned] + (_docs_entries(project, sectioned) if sectioned else [])  # a change is compared with the whole spec.md of an area
+    composed = [row for row in entries if row["path"] not in sectioned] + ([{**row, "sectioned": True} for row in _docs_entries(project, sectioned)] if sectioned else [])  # a change is compared with the whole spec.md of an area
     if base:  # change only: the spec.md of its areas is the base, the other spec.md and the proposal give the neighbours — as the marker composes them
         excludes = skillsrc_exclude(project, module_root) if module_root else ()
         areas = [path for path in by_path if openspec_unnamed_baseline(path, task_paths) and path not in base and include_mode(path, excludes) != "full"]
@@ -1227,6 +1227,8 @@ def _task_document_scope(inventory: Mapping[str, Any], project: Path, docs: list
     warnings = [f"{path} — OpenSpec контекст (proposal/design/tasks), не требования: строк требований из него нет" for path in task_paths if openspec_context_only(path)]
     if untaken:
         warnings.append(f"требования изменения не взяты: {', '.join(untaken)}; чтобы взять их, назовите папку: --docs {printed('/'.join(untaken[0].split('/')[:3]))}")
+    if others_named := openspec_other_names(task_paths, list(by_path)):
+        warnings.append(f"не прочитано, файл дельты называется spec.md: {', '.join(others_named[:5])}" + (f" и ещё {len(others_named) - 5}" if len(others_named) > 5 else ""))
     warnings += [f"{folder}/openspec — не в корне проекта: файлы изменения прочитаны как обычные документы, к спецификации изменение не применено; чтобы применить, назовите проектом папку {folder} (--project)"
                  for folder in dict.fromkeys(above for above, nested, inside in (path.partition("/openspec/changes/") for path in task_paths) if nested and "/specs/" in inside)]
     warnings += [f"имена дельты не найдены среди нынешних требований, их кейсы не судятся: {', '.join(gone[:5])}"] * bool(gone)

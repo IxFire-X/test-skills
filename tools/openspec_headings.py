@@ -3,7 +3,9 @@ of a file about what of it is not read.
 
 The rules are those of OpenSpec 2.3.0: a line of a fenced block is no heading, the case of the letters of a heading does not matter, any ``####`` line is a scenario and one with nothing under it is
 none, a removal may be a list.  Where the package leaves them on purpose: a fence that no line closes is no block (OpenSpec reads the rest of the file as code) — the lines after it are read as text
-and the file says so, since a requirement in excess is seen by the person and one that is gone is not.  ``legacy=True`` reads as the package did up to 0.10.1: the marking of a run recorded then is reconciled with its sources at every read and must come out as it
+and the file says so, since a requirement in excess is seen by the person and one that is gone is not.  Every line of a file either is of a requirement that is read or is named to the person: a heading
+written almost by the form (an indent, a no-break space, another word or level) is of a kind of its own, ends the requirement above it and is said; a requirement in a comment is none.
+``legacy`` reads as an earlier package did (``LEGACY_0_11``; True: up to 0.10.1): the marking of a run recorded then is reconciled with its sources at every read and must come out as it
 was written.  Offsets are those of the text as it is given; a byte order mark is no part of the first line.  Pure: no input, no output.
 """
 from __future__ import annotations
@@ -15,6 +17,7 @@ from tools.secret_rules import quoted_line_rule
 
 BOM = "\ufeff"
 UNREAD = " — не прочитано: "  # the line of a file about its headings that are read neither as a requirement nor as a scenario
+LEGACY_0_11 = "0.11"  # the headings as 0.11 read them: a heading almost by the form is a line of the text
 UNCLOSED = "блок кода не закрыт, строки после него прочитаны как текст"  # in the same line of a file: a fence that nothing closes
 _LEGACY = re.compile(r"^(##\s+[^\n]+|### Requirement:\s*[^\n]+|#### Scenario:\s*[^\n]+)$", re.M)
 _LEGACY_PAIR = re.compile(r"^[^\S\n]*(?:[-*+]\s+)?(FROM|TO):\s*`?### Requirement:\s*(.+?)`?\s*$", re.M)  # 0.10.1 began with ``^\s*``: the same pairs, n squared on blank lines
@@ -28,11 +31,26 @@ _BODY_END = re.compile(r"#{1,4}[ \t]")
 _SCENARIO_WORD = re.compile(r"^(?:scenario|сценарий):\s*", re.IGNORECASE)
 _BULLET = re.compile(r"[ \t]*[-*+][ \t]*`?###[ \t]*requirement:(.*)", re.IGNORECASE)
 _PAIR = re.compile(r"[ \t]*(?:[-*+][ \t]*)?(FROM|TO):[ \t]*`?###[ \t]*(?i:requirement):(.*)")
+_BLANK = r"[ \t\u00a0]*"  # what stands after the signs of a heading, the no-break space of a copied text too
+_INDENT = r"[ \u00a0]{0,3}"  # more is code
+_ODD_OPERATION = re.compile(rf"{_INDENT}#{{1,6}}{_BLANK}(?:(?i:added|modified|removed|renamed)[ \u00a0](?i:requirements?)|ADDED|MODIFIED|REMOVED|RENAMED)[ \t\u00a0:#]*$")
+_ODD_REQUIREMENT = re.compile(rf"{_INDENT}#{{2,3}}(?!#){_BLANK}(?:requirement|требование)\b[^:]{{0,40}}:", re.IGNORECASE)
+_ODD_SCENARIO = re.compile(rf"{_INDENT}#{{2,6}}(?!#){_BLANK}(?:scenario|сценарий)[ \u00a0]*:", re.IGNORECASE)
+_ODD_OTHER = re.compile(rf"{_INDENT}###(?!#){_BLANK}[^\s#]")
+_NORM = re.compile(r"\b(?:SHALL|MUST|SHOULD)\b|\b(?i:долж(?:ен|на|но|ны))\b")  # a rule in a section the package takes no requirement from
+_REASON = re.compile(r"\W*(?:reason|migration|причина|миграция)\b", re.IGNORECASE)  # the words the form puts under a removed requirement
+_WORDS = re.compile(r"[^\W_]+|/")
+_NOTHING = {"", "none", "n/a", "na", "nothing", "нет", "отсутствуют"}  # a section left empty in words
+_ENDS = ("section", "requirement", "other", "operation", "comment", "")  # what ends the block of a requirement
+_ODD_PAIR = re.compile(r"[\W_]*(?:FROM|TO)[\W_]*:", re.IGNORECASE)
 _SECTIONS = {name.casefold(): name for name in ("Requirements", "ADDED Requirements", "MODIFIED Requirements", "REMOVED Requirements", "RENAMED Requirements")}
 
 
 class Heading(NamedTuple):
-    kind: str  # "section", "requirement", "scenario", "empty" (a scenario with nothing under it), "other" (a ### that names no requirement), "fence" (opened, never closed); "" — legacy: only ends the block above
+    # "section", "requirement", "scenario", "empty" (a scenario with nothing under it), "other" (a heading that names no requirement by the form), "form" (a scenario not by the form),
+    # "operation" (a section of a delta not by the form), "comment" (a requirement in a comment), "swallowed" (a requirement in a block of code that was not closed in its place),
+    # "fence" (opened, never closed); "" — legacy: only ends the block above
+    kind: str
     name: str
     start: int
     end: int
@@ -89,9 +107,64 @@ def _legacy(text: str) -> list[Heading]:
     return found
 
 
-def headings(text: str, legacy: bool = False) -> list[Heading]:
+def _commented(lines: list[str], mask: list[bool]) -> list[bool]:
+    """Which of ``lines`` lie in a comment of several lines, ``<!--`` at the beginning of a line; one that no line closes is none."""
+    last = max((number for number, line in enumerate(lines) if "-->" in line), default=-1)
+    found, inside = [], False
+    for number, (line, fenced) in enumerate(zip(lines, mask)):
+        if not inside and not fenced and line.lstrip().startswith("<!--") and number <= last:
+            inside = True
+        found.append(inside)
+        if inside and "-->" in line:
+            inside = False
+    return found
+
+
+def _swallowed(lines: list[str], mask: list[bool], unclosed: set[int]) -> set[int]:
+    """The numbers of the lines of a requirement in a block of code that was not closed in its place: another block opens inside it (a closing fence has no word after it),
+    or a fence is left over below.  An example of a specification in a block of its own is none."""
+    found: set[int] = set()
+    held: list[int] = []
+    fence, odd = "", False
+    leftover = {sign: max((number for number in unclosed if lines[number].lstrip().startswith(sign)), default=-1) for sign in "`~"}
+    for number, (line, fenced) in enumerate(zip(lines, mask)):
+        if not fenced:
+            continue
+        if not fence:
+            opening = _FENCE.match(line)
+            fence, held, odd = opening[1] if opening else "", [], False
+            continue
+        if (closing := _CLOSING.match(line)) and closing[1].startswith(fence):
+            if odd or number < leftover[fence[0]]:
+                found.update(held)
+            fence = ""
+        elif (inner := _FENCE.match(line)) and inner[1].startswith(fence) and inner[2].strip() and "`" not in inner[2]:
+            odd = True
+        elif (named := _REQUIREMENT.match(line)) and named[1].strip():
+            held.append(number)
+    return found
+
+
+def _odd(line: str) -> str:
+    """The kind of a line written almost as a heading of OpenSpec; empty for a heading by the form and for a line of the text."""
+    if _ODD_OPERATION.match(line) and not ((section := _SECTION.match(line)) and _title(section[1]).casefold() in _SECTIONS):
+        return "operation"
+    if _ODD_SCENARIO.match(line) and not _SCENARIO.match(line):
+        return "form"
+    if (named := _REQUIREMENT.match(line)) and named[1].strip():
+        return ""
+    return "other" if _ODD_REQUIREMENT.match(line) or _ODD_OTHER.match(line) else ""
+
+
+def block_end(found: Sequence[Heading], index: int, text: str, legacy: bool | str = False) -> int:
+    """Where the block of the requirement ``found[index]`` of *text* ends."""
+    ends = ("section", "requirement", "") if legacy else _ENDS
+    return next((item.start for item in found[index + 1:] if item.kind in ends), len(text))
+
+
+def headings(text: str, legacy: bool | str = False) -> list[Heading]:
     """The headings of *text* in its order."""
-    if legacy:
+    if legacy is True:
         return _legacy(text)
     raws = text.split("\n")
     lines = [raw.removeprefix(BOM if number == 0 else "").rstrip("\r") for number, raw in enumerate(raws)]
@@ -99,6 +172,9 @@ def headings(text: str, legacy: bool = False) -> list[Heading]:
     offset, section = 0, ""
     waiting: int | None = None  # the scenario nothing stands under yet
     mask, unclosed = _masked(lines)
+    now = legacy != LEGACY_0_11
+    commented = _commented(lines, mask) if now else [False] * len(lines)
+    swallowed = _swallowed(lines, mask, unclosed) if now else set()
     for number, (raw, line, fenced) in enumerate(zip(raws, lines, mask), start=1):
         at = offset + (1 if number == 1 and raw.startswith(BOM) else 0)
         offset += len(raw) + 1
@@ -106,11 +182,19 @@ def headings(text: str, legacy: bool = False) -> list[Heading]:
             if not fenced and (_BODY_END.match(line) or _REQUIREMENT.match(line)):
                 found[waiting] = found[waiting]._replace(kind="empty")
             waiting = None
+        if number - 1 in swallowed or commented[number - 1]:
+            if (match := _REQUIREMENT.match(line)) and match[1].strip():
+                found.append(Heading("swallowed" if number - 1 in swallowed else "comment", match[1].strip(), at, at + len(line), number))
+            continue
         if fenced:
             continue
         kind = name = ""
         if number - 1 in unclosed:
             kind, name = "fence", line.strip()
+        elif now and (kind := _odd(line)):
+            name = line.strip()
+            if kind == "operation":
+                section = ""
         elif match := _SECTION.match(line):
             title = _title(match[1])
             kind, name = "section", _SECTIONS.get(title.casefold(), title)
@@ -131,14 +215,60 @@ def headings(text: str, legacy: bool = False) -> list[Heading]:
     return found
 
 
-def renames(text: str, found: list[Heading], index: int, legacy: bool = False) -> list[tuple[str, str]]:
+def renames(text: str, found: list[Heading], index: int, legacy: bool | str = False) -> list[tuple[str, str]]:
     """``(FROM | TO, name)`` of the lines of the ``## RENAMED Requirements`` section that ``found[index]`` opens."""
     stop = next((item.start for item in found[index + 1:] if item.kind == "section"), len(text))
     body = text[found[index].end:stop]
-    if legacy:
+    if legacy is True:
         return _LEGACY_PAIR.findall(body)
     lines = [line.rstrip("\r") for line in body.split("\n")]
     return [(match[1], match[2].strip().removesuffix("`").strip()) for line, fenced in zip(lines, _masked(lines)[0]) if not fenced and (match := _PAIR.match(line))]
+
+
+def left_out(text: str, found: Sequence[Heading], delta: bool) -> list[tuple[int, str, str]]:
+    """``(line, kind, words)`` of the text of a file that is of no requirement and is no heading, the first line of each place: "loose" — before the first requirement of a section of requirements,
+    or a rule in any other section but «Purpose», whose sentence about the whole area is often a SHALL; "removed" — what a ``## REMOVED Requirements`` holds that names no requirement by the form; "renamed" — a FROM or TO not by the form."""
+    raws = text.split("\n")
+    lines = [raw.removeprefix(BOM if number == 0 else "").rstrip("\r") for number, raw in enumerate(raws)]
+    mask, _unclosed = _masked(lines)
+    hidden = [one or two for one, two in zip(mask, _commented(lines, mask))]
+    at = {item.line: item for item in found}
+    said: list[tuple[int, str, str]] = []
+    taken = ("ADDED Requirements", "MODIFIED Requirements", "REMOVED Requirements") if delta else ("Requirements",)
+    section, open_, told, named = "", True, False, False  # open_: no requirement of the section yet; told: its place is said; named: a REMOVED that names a requirement
+    first: tuple[int, str, str] | None = None  # the first line of a REMOVED that is no name
+
+    def close() -> None:
+        if first is not None:
+            said.append((first[0], "loose" if named and first[1] == "removed" else first[1], first[2]))
+
+    for number, line in enumerate(lines, start=1):
+        item = at.get(number)
+        if item is not None and item.kind in ("section", "operation"):
+            close()
+            section, open_, told, named, first = item.name if item.kind == "section" else "", True, False, False, None
+            continue
+        if item is not None and item.kind in ("requirement", "other", "comment"):
+            open_ = False
+            named = named or item.kind == "requirement"
+            if section == "REMOVED Requirements" and item.kind == "other" and not _REASON.match(item.name):
+                said.append((number, "removed", item.name))
+            continue
+        if hidden[number - 1] or told or "".join(_WORDS.findall(line)).casefold() in _NOTHING:
+            continue
+        if section == "RENAMED Requirements" and delta:
+            if _ODD_PAIR.match(line) and not _PAIR.match(line):
+                first, told = (number, "renamed", line.strip()), True
+            continue
+        if section in taken and not open_:
+            continue
+        if section == "REMOVED Requirements" and delta:
+            first, told = (number, "removed", line.strip()), True
+        elif section in taken or section.casefold() != "purpose" and _NORM.search(line):
+            said.append((number, "loose", line.strip()))
+            told = True
+    close()
+    return sorted(said)
 
 
 def shown_heading(heading: str) -> str:
@@ -152,8 +282,10 @@ def shown_heading(heading: str) -> str:
 def unread_line(path: str, found: Sequence[tuple[int, str, str]]) -> str:
     """The one warning of a file about what of it is not read — ``(line, kind, heading)`` each: the places and what to write."""
     said = []
-    for kind, note in (("other", "требование пишется «### Requirement: <имя>»"), ("empty", "пустой сценарий, под ним ни строки")):
-        rows = [f"строка {line} «{shown_heading(heading)}»" for line, at, heading in found if at == kind]
+    spaced = [("spaced" if kind == "other" and (heading != heading.lstrip() or "\u00a0" in heading) else kind, line, heading) for line, kind, heading in found]
+    for kind, note in (("other", "требование пишется «### Requirement: <имя>»"), ("spaced", "пробел в начале строки или неразрывный пробел, заголовок пишется без них"), ("form", "сценарий пишется «#### Scenario: <имя>»"), ("empty", "пустой сценарий, под ним ни строки"),
+                       ("comment", "требование в комментарии"), ("loose", "текст вне требований, кейсов по нему не будет")):
+        rows = [f"строка {line} «{shown_heading(heading)}»" for at, line, heading in spaced if at == kind]
         if rows:
             more = f" и ещё {len(rows) - 5}" if len(rows) > 5 else ""
             said.append(f"{', '.join(rows[:5])}{more} ({note})")

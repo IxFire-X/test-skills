@@ -840,16 +840,19 @@ def run():
 """, 0.5)
 
 
-def test_the_headings_of_openspec_are_read_in_one_pass() -> None:  # covers: openspec_headings.headings, renames; _FENCE _CLOSING _SECTION _REQUIREMENT _SCENARIO _OTHER _BODY_END _SCENARIO_WORD _BULLET _PAIR _LEGACY _LEGACY_PAIR, _openspec_rows
+def test_the_headings_of_openspec_are_read_in_one_pass() -> None:  # covers: openspec_headings.headings, renames, left_out; _FENCE _CLOSING _SECTION _REQUIREMENT _SCENARIO _OTHER _BODY_END _SCENARIO_WORD _BULLET _PAIR _LEGACY _LEGACY_PAIR, _opens
+    # covers: _BLANK _INDENT _ODD_OPERATION _ODD_REQUIREMENT _ODD_SCENARIO _ODD_OTHER _ODD_PAIR _NORM _REASON _WORDS
     _time(r"""
 import hashlib
 from tools.build_context import _openspec_rows
-from tools.openspec_headings import headings, renames
+from tools.openspec_headings import headings, left_out, renames
 n = 100_000
 texts = ["```x\n" * (n // 5), "".join("`" * k + "x\n" for k in range(440, 2, -1)) + "~~~x\n" * 5_000,  # fences nothing closes: each searched for once
          "```\n" + "### Requirement: x\n" * (n // 20), "``` " + " " * n + "`", "`" * n + " x `", "~~~\n" * (n // 4), "```\n" + "`" * n + " x",
          "## a" + " " * n + "x", "## a " + "#" * n + "x", "###" + " " * n + "x", "#### Scenario:" + " " * n + "x", "#### a" + " #" * (n // 2), "#### Scenario:\n" * (n // 14),
-         "## REMOVED Requirements\n- " + " " * n + "x", "## RENAMED Requirements\n- FROM:" + " " * n + "x", "## RENAMED Requirements\nFROM: `### Requirement: a" + " " * n + "x"]
+         "## REMOVED Requirements\n- " + " " * n + "x", "## RENAMED Requirements\n- FROM:" + " " * n + "x", "## RENAMED Requirements\nFROM: `### Requirement: a" + " " * n + "x",
+         "##REMOVED Requirements" + ": " * (n // 2) + "x", "##\u00a0Requirement" + " " * n, " ###" + "\u00a0" * n + "x", "## Scenario" + " " * n + "x", "<!--\n" * (n // 5), "<!--\n" * (n // 5) + "-->",
+         "```\n### Requirement: a\n" * (n // 25) + "```x\n", "## REMOVED Requirements\n" + "_" * n + "a", "## RENAMED Requirements\n" + "*" * n + "x", "## Notes\n" + "дол" * (n // 3)]
 def entry(path, text):
     return {"path": path, "sha256": "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest(), "content": text}
 entries = [entry("openspec/specs/a/spec.md", "## Requirements\n###" + " " * n + "Requirement: A\nA.\n"),
@@ -857,6 +860,7 @@ entries = [entry("openspec/specs/a/spec.md", "## Requirements\n###" + " " * n + 
 def run():
     for text in texts:
         found = headings(text)
+        left_out(text, found, True)
         for index, item in enumerate(found):
             if item.kind == "section":
                 renames(text, found, index)

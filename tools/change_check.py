@@ -19,7 +19,7 @@ from tools.cases_import import hide_document
 from tools.confined_output import read_confined_bytes
 from tools.doc_sections import resolve_spec
 from tools.fixes import fix_for
-from tools.openspec_headings import headings as read_headings, renames
+from tools.openspec_headings import block_end, headings as read_headings, renames
 from tools.model_records import named_docs
 from tools.openspec_scope import DISPUTED
 from tools.run_journal import CHECK_ANSWER_KIND
@@ -87,8 +87,7 @@ def _blocks(text: str) -> list[tuple[str, str, str]]:
         if heading.kind == "section":
             section = heading.name.removesuffix(" Requirements")
         elif heading.kind == "requirement":
-            end = next((item.start for item in found[index + 1:] if item.kind in ("section", "requirement", "")), len(text))
-            rows.append((section, heading.name, text[heading.end:end].strip()))
+            rows.append((section, heading.name, text[heading.end:block_end(found, index, text)].strip()))
     return rows
 
 

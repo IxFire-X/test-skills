@@ -19,7 +19,7 @@ from tools.command_text import HostStop, printed_or
 from tools.doc_sections import is_answers_file
 from tools.json_cli import JsonArgumentParser, emit_error
 from tools.named_docs import DOCS_MAX_FILE as _DOCS_MAX_FILE, DOCS_MAX_TOTAL as _DOCS_MAX_TOTAL, OPENSPEC_PATH, expand_docs, scan_skill_pack_root, task_doc_cause, task_doc_fix
-from tools.openspec_headings import UNCLOSED, UNREAD, Heading, renames, shown_heading, unread_line
+from tools.openspec_headings import LEGACY_0_11, UNCLOSED, UNREAD, block_end, left_out, renames, shown_heading, unread_line
 from tools.openspec_headings import headings as read_headings
 from tools.openspec_scope import SCOPE_HEADS, SHOWN, dropped_line, gone_line
 from tools.openspec_scope import lines as scope_lines
@@ -536,6 +536,12 @@ def openspec_unnamed_deltas(docs: list[str], paths: list[str]) -> list[str]:
     return sorted(path for path in paths if (match := _OPENSPEC_PATH.fullmatch(path)) and match.group(3) in selected and path not in docs)
 
 
+def openspec_other_names(docs: list[str], paths: list[str]) -> list[str]:
+    """The ``.md`` files (of ``paths``) beside the deltas of the selected change that are not named ``spec.md``: no requirement of them is read."""
+    folders = tuple(f"openspec/changes/{name}/specs/" for name in openspec_selected_changes(docs))
+    return sorted(path for path in paths if folders and path.startswith(folders) and path.lower().endswith(".md") and not path.endswith("/spec.md") and path not in docs)
+
+
 def openspec_unnamed_areas(docs: list[str], paths: list[str]) -> list[str]:
     """The baseline ``spec.md`` (of ``paths``, the inventory) of the areas any delta of the selected change (named or not) changes, that ``--docs`` does not name."""
     selected = openspec_selected_changes(docs)
@@ -618,13 +624,8 @@ def _blocks(text: str, section: str = "") -> list[tuple[str, str]]:
         if heading.kind == "section":
             current = heading.name
         elif heading.kind == "requirement" and (not section or current == section):
-            found.append((heading.name, text[heading.start:_block_end(headings, index, text)].strip()))
+            found.append((heading.name, text[heading.start:block_end(headings, index, text)].strip()))
     return found
-
-
-def _block_end(headings: list[Heading], index: int, text: str) -> int:
-    """Where the block of the requirement ``headings[index]`` ends: at the next requirement or section."""
-    return next((item.start for item in headings[index + 1:] if item.kind in ("section", "requirement", "")), len(text))
 
 
 def _scenarios(block: str) -> tuple[list[str], dict[str, list[str]]]:
@@ -669,14 +670,14 @@ def _has_plain(entries: Sequence[Mapping[str, Any]]) -> bool:
     return any(not (path.startswith("openspec/") or is_answers_file(path)) for path in (str(entry["path"]).replace("\\", "/") for entry in entries))
 
 
-def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None = None, shown: int | None = None, legacy: bool = False, beside: bool = False) -> tuple[list[dict[str, Any]], list[str]]:
+def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None = None, shown: int | None = None, legacy: bool | str = False, beside: bool = False) -> tuple[list[dict[str, Any]], list[str]]:
     """Compose only standard spec documents explicitly present in authorized inputs.  ``applied`` counts, by change, what its delta
     says and the specification already has (ADDED or MODIFIED with the same text, REMOVED gone, RENAMED under the new name).
 
     Change only (an entry ``base``: the spec.md of an area the run does not name): the requirements of that area the change does
     not touch are context, no rows; a MODIFIED its spec.md lacks and an ADDED it has with another text leave the run as lines
     (``openspec_scope``), not a stop.  Entries ``context`` (the other spec.md, the proposal) give the neighbours only.
-    ``shown`` cuts the list of the neighbours in the line (None: all of them).  ``legacy``: the headings as 0.10.1 read them (``openspec_headings``).
+    ``shown`` cuts the list of the neighbours in the line (None: all of them).  ``legacy``: the headings as an earlier package read them (``openspec_headings``).
     ``beside``: a change no case comes of is no stop here — the run has a plain document too (``_has_plain``), whose requirements it is of, or the question was settled before the step of the model.
     An entry with ``ranges`` (``path#Section``) gives the requirements that begin on those lines; the whole of it is composed."""
     applied = Counter() if applied is None else applied
@@ -720,6 +721,8 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
         text = entry["content"]
         headings = read_headings(text, legacy)
         section = "Requirements" if is_baseline else ""
+        if not legacy and not any(map(entry.get, ("base", "ranges", "sectioned"))):  # the rest of the base of a change, or of a file named by a section, is none of the run
+            unread.setdefault(path, []).extend(row for row in left_out(text, headings, bool(change)) if row[1] == "loose")
         for index, heading in enumerate(headings):
             if heading.kind == "section":
                 section = heading.name
@@ -730,12 +733,13 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
                     for position in range(0, len(pairs), 2):
                         renames_found.append(((capability, pairs[position][1]), pairs[position + 1][1], path, entry["sha256"]))
                 continue
-            if heading.kind in ("empty", "fence") or heading.kind == "other" and change and section in ("ADDED Requirements", "MODIFIED Requirements"):
+            if heading.kind in ("empty", "fence", "comment", "form") or heading.kind == "other" and (
+                    change and section in ("ADDED Requirements", "MODIFIED Requirements") or is_baseline and section == "Requirements" and not legacy):
                 unread.setdefault(path, []).append((heading.line, heading.kind, text[heading.start:heading.end]))
             if heading.kind != "requirement":
                 continue
             name, line = heading.name, heading.line
-            stop = _block_end(headings, index, text)
+            stop = block_end(headings, index, text, legacy)
             block = text[heading.start:stop].strip()
             scenarios = [(item.name, item.line) for item in headings[index + 1:] if item.start < stop and item.kind == "scenario"]
             row = {"capability": capability, "name": name, "text": block, "path": path, "digest": entry["sha256"], "line": line, "scenarios": scenarios, "rename_provenance": []}
@@ -751,8 +755,11 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
                 operations.append((operation, key, row))
     if len(changes) > 1:
         raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", "authorize one selected OpenSpec change, not multiple pending changes", "several-changes")
+    unread = {path: sorted(found) for path, found in unread.items() if found}
     lost = [unread_line(path, found) for path, found in sorted(unread.items())]
-    if not operations and not renames_found and (others := [unread_line(path, found) for path, found in sorted(unread.items()) if any(kind == "other" for _line, kind, _heading in found)]):
+    lost_here = [line for line in lost if line.startswith("openspec/changes/")]  # of the change: only these say why nothing of it applies
+    if not operations and not renames_found and (others := [unread_line(path, found) for path, found in sorted(unread.items())
+                                                            if path.startswith("openspec/changes/") and any(kind == "other" for _line, kind, _heading in found)]):
         raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", "; ".join(others), "unread-headings")  # the delta says nothing the package reads
     if changes and not operations and not renames_found:
         named = ", ".join(sorted(path for path in (entry["path"].replace("\\", "/") for entry in entries) if (delta := _OPENSPEC_PATH.fullmatch(path)) and delta.group(3)))
@@ -831,12 +838,12 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
     rows = sorted((row for key, row in baseline.items() if (key[0] not in based_only or key in changed)
                    and (row["path"] not in within or any(first <= row["line"] <= last for first, last in within[row["path"]]))), key=lambda row: (row["path"], row["line"], row["name"]))
     nothing = changes and not rows and not beside
-    if nothing and taken_away and not disputed and not lost:  # a change no case comes of never reaches the model, whatever the reason.  Here nothing is wrong in the files: what is to be done is said
+    if nothing and taken_away and not disputed and not lost_here:  # a change no case comes of never reaches the model, whatever the reason.  Here nothing is wrong in the files: what is to be done is said
         raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", "the change only removes requirements: " + gone_line(taken_away), "only-removes")
-    if nothing and unknown and not disputed and not lost:
+    if nothing and unknown and not disputed and not lost_here:
         raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", "; ".join(unknown[:SHOWN]) + (f" и ещё {len(unknown) - SHOWN}" if len(unknown) > SHOWN else ""), "modified-missing")
     if nothing:  # no case to write — nothing of the change applied, or it only removes
-        said = [f"{operation} {shown_heading(name)} ({path}:{line}) — {cause}" for operation, _area, name, _text, path, line, cause in disputed] + lost
+        said = [f"{operation} {shown_heading(name)} ({path}:{line}) — {cause}" for operation, _area, name, _text, path, line, cause in disputed] + lost_here
         more = f" и ещё {len(said) - SHOWN}" if len(said) > SHOWN else ""
         raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", "no requirement of the change applies: " + ("; ".join(said[:SHOWN]) + more or "the change only removes requirements"))
     for row in rows:
@@ -863,10 +870,30 @@ def openspec_unmarked_areas(entries: list[dict[str, str]]) -> list[str]:
     return sorted({match.group(4) for match, _text in matched if match.group(3) and match.group(4) in bases and not any(item.kind == "requirement" for item in read_headings(bases[match.group(4)]))})
 
 
+def _misread(entries: Sequence[Mapping[str, Any]]) -> None:
+    """The stop on what would give a wrong case and no missing one: a removal the package does not read (the case of what is removed), a section of a delta not by the form (a removal read as a change),
+    a requirement swallowed by a block of code.  Asked at the scan alone, of the named documents, those of the archive too: before the model there is a way out."""
+    for entry in sorted(entries, key=lambda row: row["path"]):
+        path = entry["path"].replace("\\", "/")
+        delta = path.startswith("openspec/changes/") and "/specs/" in path and path.endswith("/spec.md")
+        if entry.get("context") or not (delta or _OPENSPEC_PATH.fullmatch(path)):
+            continue
+        found = read_headings(entry["content"])
+        for cause, places in (
+                ("odd-section", [(item.line, item.name) for item in found if item.kind == "operation"] if delta else []),
+                ("swallowed", [(item.line, "### Requirement: " + item.name) for item in found if item.kind == "swallowed"]),
+                ("removed-unread", [(line, words) for line, kind, words in left_out(entry["content"], found, True) if kind == "removed"] if delta else []),
+                ("unpaired-rename", [(line, words) for line, kind, words in left_out(entry["content"], found, True) if kind == "renamed"] if delta else [])):
+            if places:
+                more = f" и ещё {len(places) - 5}" if len(places) > 5 else ""
+                raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"{path} — " + ", ".join(f"строка {line} «{shown_heading(words)}»" for line, words in places[:5]) + more, cause)
+
+
 def openspec_applied(entries: list[dict[str, str]]) -> tuple[dict[str, int], list[str]]:
     """By change, how many requirements its delta shows already written in the specification, and the lines of the REMOVED whose name the specification lacks,
     of what is not read (``UNREAD``, ``UNCLOSED``) and of the scope of a change only (whole files only); ``RequirementConflict`` when they do not compose."""
     applied: Counter[str] = Counter()
+    _misread([row for row in entries if not row.get("section")])
     warnings = _openspec_rows([row for row in entries if not row.get("section")], applied, SHOWN, beside=_has_plain(entries))[1]
     return dict(applied), [line for line in warnings if " — REMOVED: " in line or UNREAD in line or UNCLOSED in line or line.startswith(SCOPE_HEADS)]
 
@@ -892,21 +919,22 @@ def _openspec_marks(row: dict[str, Any]) -> list[str]:
 
 def openspec_diagnostics(context: dict[str, Any], docs_snapshot: list[dict[str, str]], *, recorded: bool = False) -> list[dict[str, str]]:
     """Reconcile final identities and origins; semantic body review is still required.  ``recorded``: the answer of the journal is read again, or merged with a requirements
-    answer that is — what the headings of 0.10.1 give passes too, so a run started on them goes on; a new answer is held by the rules of today alone."""
+    answer that is — what the headings of an earlier package give passes too, so a run started on them goes on; a new answer is held by the rules of today alone."""
     try:
         found, refused = _differences(context, docs_snapshot, legacy=False), None
     except RequirementConflict as conflict:
         found, refused = [], conflict
     if recorded and (found or refused):
-        with contextlib.suppress(RequirementConflict):
-            if not _differences(context, docs_snapshot, legacy=True):
-                return []
+        for legacy in (LEGACY_0_11, True):
+            with contextlib.suppress(RequirementConflict):
+                if not _differences(context, docs_snapshot, legacy=legacy):
+                    return []
     if refused:
         raise refused
     return found
 
 
-def _differences(context: dict[str, Any], docs_snapshot: list[dict[str, str]], legacy: bool) -> list[dict[str, str]]:
+def _differences(context: dict[str, Any], docs_snapshot: list[dict[str, str]], legacy: bool | str) -> list[dict[str, str]]:
     expected, warnings = _openspec_rows(docs_snapshot, legacy=legacy, beside=True)
     marks = {mark: row for row in expected for mark in _openspec_marks(row)}
     actual: set[str] = set()

@@ -1,0 +1,136 @@
+"""Every line of a specification and of a delta is of a requirement that is read, or is named to the person; what would give a case of a removed requirement stops the scan."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from tests.test_openspec_change_only import _entry
+from tests.test_openspec_headings import DOCS, SCENARIO, SEARCH, _marks, _merged, _run
+from tests.test_openspec_selection import ADD, BASE, SPEC, _project, _scan
+from tests.test_task_docs_context import _write
+from tools import build_context, openspec_headings, pilot_state
+from tools.build_context import RequirementConflict, openspec_applied
+
+LOCK = "Locks after five errors.\n#### Scenario: Five\n- WHEN x\n- THEN y\n"
+NBSP = "\u00a0"
+REMOVED = "## REMOVED Requirements\n"
+
+
+def _applied(spec: str = SPEC, delta: str = SEARCH) -> list[str]:
+    return openspec_applied([_entry(BASE, spec), _entry(ADD, delta)])[1]
+
+
+def _cause(spec: str = SPEC, delta: str = SEARCH) -> tuple[str, str]:
+    with pytest.raises(RequirementConflict) as stop:
+        _applied(spec, delta)
+    return stop.value.cause, str(stop.value)
+
+
+ALMOST = ["### Требование: Lock", "### Requirement 3: Lock", "### Lock", " ### Requirement: Lock", f"###{NBSP}Requirement: Lock", "## Requirement: Lock"]
+
+
+@pytest.mark.parametrize("place", ["specification", "delta"])
+@pytest.mark.parametrize("heading", ALMOST)
+def test_a_heading_almost_by_the_form_is_named_and_joins_no_neighbour(heading: str, place: str) -> None:
+    more = f"{heading}\n{LOCK}"
+    texts = {"spec": SPEC + more} if place == "specification" else {"delta": SEARCH + more}
+    [line] = [line for line in _applied(**texts) if "не прочитано" in line]
+    assert "Lock»" in line and line.startswith(BASE if place == "specification" else ADD)
+    rows = build_context._openspec_rows([_entry(BASE, texts.get("spec", SPEC)), _entry(ADD, texts.get("delta", SEARCH))])[0]
+    assert not any("Five" in row["text"] for row in rows)
+
+
+def test_a_space_before_a_heading_is_said_as_a_space() -> None:
+    [line] = [line for line in _applied(SPEC + " ### Requirement: Lock\n" + LOCK) if "не прочитано" in line]
+    assert "пробел в начале строки" in line
+
+
+def test_a_requirement_below_a_heading_of_the_second_level_is_read() -> None:
+    spec = SPEC + "## Requirement: Lock\n" + LOCK + "### Requirement: Next\nNext.\n" + SCENARIO
+    assert "Next" in [row["name"] for row in build_context._openspec_rows([_entry(BASE, spec)])[0]]
+
+
+def test_a_scenario_of_another_level_is_named_and_stays_in_its_requirement() -> None:
+    entries = [_entry(BASE, SPEC + "### Requirement: Lock\nLocks.\n### Scenario: Five\n- WHEN x\n")]
+    rows, warnings = build_context._openspec_rows(entries)
+    assert "- WHEN x" in rows[-1]["text"] and any("сценарий пишется «#### Scenario: <имя>»" in line for line in warnings)
+
+
+@pytest.mark.parametrize("spec", [SPEC + "## Limits\n- A password SHALL be short.\n", SPEC.replace("## Requirements\n", "## Requirements\nEvery answer has a code.\n"),
+                                  SPEC + "## Ограничения\nПароль должен быть коротким.\n"], ids=["a rule in another section", "before the first requirement", "in Russian"])
+def test_a_rule_of_no_requirement_is_named(spec: str) -> None:
+    [line] = [line for line in _applied(spec) if "не прочитано" in line]
+    assert "текст вне требований" in line
+
+
+@pytest.mark.parametrize("spec", ["## Purpose\nThe area SHALL keep owners.\n" + SPEC, "# owners\n\nAbout owners.\n" + SPEC, SPEC + "## Notes\nSee the wiki.\n"])
+def test_a_text_that_sets_no_rule_is_not_named(spec: str) -> None:
+    assert not [line for line in _applied(spec) if "не прочитано" in line]
+
+
+def test_a_requirement_in_a_comment_is_named_and_not_taken() -> None:
+    spec = SPEC + "<!--\n### Requirement: Draft\nNot agreed.\n" + SCENARIO + "-->\n"
+    rows, warnings = build_context._openspec_rows([_entry(BASE, spec)])
+    assert not any("Not agreed" in row["text"] for row in rows) and any("Draft» (требование в комментарии)" in line for line in warnings)
+
+
+@pytest.mark.parametrize("body", ["- Fax\n", "- Requirement: Fax\n", "### Fax\n", "### Requirement: Create\n### Fax\n"])
+def test_a_removal_that_is_not_read_stops(body: str) -> None:
+    cause, said = _cause(delta=SEARCH + REMOVED + body)
+    assert cause == "removed-unread" and "Fax" in said and ADD in said
+
+
+@pytest.mark.parametrize("body", ["", "None\n", "- Нет.\n", "---\n", "<!-- nothing -->\n", "### Requirement: Fax\n**Reason**: old\n### Migration\nMail.\n"])
+def test_a_removal_that_names_nothing_or_all_goes_on(body: str) -> None:
+    assert not [line for line in _applied(delta=SEARCH + REMOVED + body) if "не прочитано" in line]
+
+
+@pytest.mark.parametrize("heading", ["##REMOVED Requirements", "# REMOVED Requirements", "### Removed Requirements", "## REMOVED Requirements:", f"##{NBSP}REMOVED Requirements", "## REMOVED"])
+def test_a_section_of_a_delta_almost_by_the_form_stops(heading: str) -> None:
+    cause, said = _cause(delta=SEARCH + heading + "\n### Requirement: Fax\n**Reason**: old\n")
+    assert cause == "odd-section" and "REMOVED" in said.upper()
+
+
+def test_a_second_rename_that_is_not_read_stops() -> None:
+    delta = "## RENAMED Requirements\n- FROM: `### Requirement: Fax`\n- TO: `### Requirement: Mail`\n- FROM: Create\n- TO: Make\n"
+    assert _cause(delta=delta)[0] == "unpaired-rename"
+
+
+OPEN = "```json\n{}\n### Requirement: Lost\nLost.\n" + SCENARIO
+
+
+@pytest.mark.parametrize("below", ["```json\n{}\n```\n", "```\n{}\n```\n"], ids=["the next block has a word", "a fence is left over"])
+def test_a_requirement_swallowed_by_a_block_of_code_stops(below: str) -> None:
+    cause, said = _cause(SPEC + OPEN + below)
+    assert cause == "swallowed" and "Lost" in said
+
+
+def test_an_example_of_a_specification_in_a_block_is_no_loss() -> None:
+    assert not [line for line in _applied(SPEC + "```markdown\n### Requirement: Inside\n```\n\n```json\n{}\n```\n") if "не прочитано" in line]
+
+
+def test_the_stop_comes_before_any_run_with_a_way_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path)
+    _write(project, ADD, SEARCH + REMOVED + "- Fax\n")
+    stop = _scan(project, monkeypatch, DOCS, expect=2)
+    assert stop["reason"] == "OPENSPEC_SOURCE_CONFLICT" and "### Requirement: <имя из spec.md>" in stop["fix"] and not (project / ".pilot-runs").exists()
+
+
+def test_a_file_of_a_change_under_another_name_is_named(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path)
+    _write(project, "openspec/changes/add-search/specs/pay.md", SEARCH)
+    assert any("add-search/specs/pay.md" in line and "spec.md" in line for line in _scan(project, monkeypatch, DOCS)["warnings"])
+
+
+def test_a_run_written_by_the_headings_of_0_11_goes_on(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    old, compose = openspec_headings.LEGACY_0_11, build_context._openspec_rows
+    with monkeypatch.context() as then:
+        then.setattr(build_context, "_openspec_rows", lambda *args, **more: compose(*args, **{**more, "legacy": old}))
+        scan, _answer = _run(tmp_path, monkeypatch, capsys, spec=SPEC + "### Требование: Lock\n" + LOCK)
+        root = Path(scan["run_root"])
+        merged = _merged(root, scan["attempt_id"], capsys)
+    assert any("Five" in mark for mark in _marks(merged))
+    state = pilot_state.derive_state(root)
+    [digest] = [event["artifact_digest"] for event in state["events"] if event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") == "context-marker:baseline"]
+    assert pilot_state.read_model_stage_artifact(root, scan["attempt_id"], "context-marker:baseline", digest)["artifact"] == merged

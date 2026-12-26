@@ -149,6 +149,7 @@ def test_a_section_of_a_delta_is_refused_at_scan(tmp_path: Path, monkeypatch: py
 def _as_0_10_1(then: pytest.MonkeyPatch) -> None:
     """The headings as the package read them up to 0.10.1, in the composition and in the check of its sources."""
     then.setattr(build_context, "read_headings", lambda text, legacy=False: openspec_headings.headings(text, True))
+    then.setattr(build_context, "_misread", lambda entries: None)  # it had no stop on what is not read
     then.setattr(build_context, "renames", lambda text, found, index, legacy=False: openspec_headings.renames(text, found, index, True))
 
 
