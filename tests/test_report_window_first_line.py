@@ -7,7 +7,7 @@ import pytest
 
 from tests.helpers_mode_b import run_generator, shared_autotest_run
 from tests.test_c5_window import _pipeline, _refused_autotests, _run_fix, _with_scan_request
-from tools.run_outcome import tests_clause
+from tools import run_outcome
 from tools.run_report import build_report
 
 WINDOW = "Автотесты: в проект не записаны (ревью не поместилось в окно модели). Прогон не принят."
@@ -20,7 +20,7 @@ def _report(**stops: object) -> dict:
 
 @pytest.mark.parametrize("code", ["STAGE_RETRY_EXHAUSTED", "REVIEW_CONTEXT_LIMIT"])  # the two closings a window stop leaves (step_size.WINDOW_CLOSES)
 def test_the_first_line_names_the_window_when_it_closed_the_run(code: str) -> None:
-    assert tests_clause(_report(reason_code=code, window_closed=True)) == WINDOW
+    assert run_outcome.tests_clause(_report(reason_code=code, window_closed=True)) == WINDOW
 
 
 @pytest.mark.parametrize("code", ["STAGE_RETRY_EXHAUSTED", "REVIEW_CONTEXT_LIMIT"])
@@ -34,7 +34,7 @@ def test_the_window_is_asked_for_each_of_its_two_closings(monkeypatch: pytest.Mo
 
 
 def test_the_first_line_names_the_retry_when_no_window_closed_the_run() -> None:
-    assert tests_clause(_report()) == RETRY
+    assert run_outcome.tests_clause(_report()) == RETRY
 
 
 def test_the_report_of_a_run_the_window_closed_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -42,7 +42,7 @@ def test_the_report_of_a_run_the_window_closed_says_so(tmp_path: Path, monkeypat
     _with_scan_request(monkeypatch)
     _run_fix(out["fix"], Path(run["root"]), capsys)
     report = build_report(Path(run["root"]).parents[1], Path(run["root"]).name)[0]
-    assert report["stops"]["window_closed"] is True and tests_clause(report) == WINDOW
+    assert report["stops"]["window_closed"] is True and run_outcome.tests_clause(report) == WINDOW
 
 
 def test_the_report_of_a_run_that_spent_its_retry_names_the_retry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -50,7 +50,7 @@ def test_the_report_of_a_run_that_spent_its_retry_names_the_retry(tmp_path: Path
     assert run_generator(run)[0] == 0
     _pipeline(capsys, "finish", Path(run["root"]), "--abandon", "STAGE_RETRY_EXHAUSTED")
     report = build_report(Path(run["root"]).parents[1], Path(run["root"]).name)[0]
-    assert "window_closed" not in report["stops"] and tests_clause(report) == RETRY
+    assert "window_closed" not in report["stops"] and run_outcome.tests_clause(report) == RETRY
 
 
 def test_a_window_question_that_cannot_be_answered_leaves_the_retry_words(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -65,7 +65,7 @@ def test_a_window_question_that_cannot_be_answered_leaves_the_retry_words(tmp_pa
 
     monkeypatch.setattr(step_size, "window_stop", busy)
     report = build_report(Path(run["root"]).parents[1], Path(run["root"]).name)[0]
-    assert "window_closed" not in report["stops"] and tests_clause(report) == RETRY
+    assert "window_closed" not in report["stops"] and run_outcome.tests_clause(report) == RETRY
 
 
 def test_the_window_is_asked_for_the_closings_a_window_stop_leaves_only(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -136,4 +136,4 @@ def test_the_flag_is_in_report_json_and_not_in_the_stops_of_report_md(tmp_path: 
     report = build_report(Path(run["root"]).parents[1], Path(run["root"]).name)[0]
     markdown = render_markdown(report)
     stops = markdown.split("## Остановки и ошибки", 1)[1].split("\n## ", 1)[0]
-    assert report["stops"]["window_closed"] is True and "- window_closed:" not in stops and tests_clause(report) == WINDOW
+    assert report["stops"]["window_closed"] is True and "- window_closed:" not in stops and run_outcome.tests_clause(report) == WINDOW

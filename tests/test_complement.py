@@ -386,7 +386,7 @@ def test_a_complement_writes_anew_what_the_person_took_out_as_wrong(pack: Path, 
     _command("select", *coordinates, "--drop", "2: неверный", "--yes")
     assert "Без кейсов осталось требований: 1. Скажите «дополни набор»" in _command("report", *coordinates)["ask"]
     markdown = (run["run_root"] / "report.md").read_text(encoding="utf-8")
-    assert "не осталось кейсов, вы сняли их как неверные.\nСкажите «дополни набор» — напишу новые." in markdown and "у каждого требования есть кейс" not in markdown
+    assert "не осталось кейсов, вы сняли их как неверные" in markdown and "\nСкажите «дополни набор» — напишу новые.\n" in markdown and "у каждого требования есть кейс" not in markdown
 
     root, attempt_id = _begin(pack, run)
     held = read_attempt_receipt(root, attempt_id, carry.CARRIED_KIND, "ARTIFACT_PUBLISHED")["record"]["carried"]
@@ -397,7 +397,7 @@ def test_a_complement_writes_anew_what_the_person_took_out_as_wrong(pack: Path, 
     ready = carry.ready_file(root, attempt_id, derive_state(root), held["batches"][index]["batch_id"])
     [shown] = [row for row in ready["needs"] if "taken_out" in row]
     assert shown["taken_out"][0]["title"] and "не повторяй" in shown["note"]
-    _written(pack, root, attempt_id, {index: [_new_case(root, attempt_id, index, 2)]})
+    _written(pack, root, attempt_id, {index: [_new_case(root, attempt_id, index, 4)]})
     assert _reviewed(pack, root, attempt_id) == "EFFECTIVE_SELECTED"
     _command("finish", "--project", str(run["project"]), "--run", root.name)
     assert [label for label, _why in case_selection.applied(run["project"], root)["dropped"]] == ["ТК-2"]  # the wrong one stays out

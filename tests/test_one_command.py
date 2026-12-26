@@ -152,12 +152,13 @@ def test_after_the_report_the_person_opens_it_and_status_names_no_command(tmp_pa
     assert status["waiting_for"] == "human", status
 
 
-def test_a_run_whose_review_sent_the_set_back_is_not_said_to_be_done(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_run_whose_review_took_a_part_of_the_cases_is_not_said_to_be_done(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     project, run_id, report = _reported(tmp_path, capsys, "ТРЕБУЕТ ДОРАБОТКИ")
 
     status = run_pipeline.status_result(project, run_id)
 
-    assert report["ask"] == status["ask"] == f"Набор не принят ревью. Отчёт: {report['report_md']}.", (report, status)
+    assert report["ask"] == status["ask"] and report["ask"].startswith(f"Набор принят частично: 1 из 2 кейсов. Отчёт: {report['report_md']}."), (report, status)
+    assert "ПРИНЯТ ЧАСТИЧНО: 1 из 2" in Path(report["report_md"]).read_text(encoding="utf-8")
 
 
 def test_a_report_older_than_the_run_is_written_again(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
