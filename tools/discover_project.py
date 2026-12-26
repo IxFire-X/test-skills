@@ -218,6 +218,20 @@ def _test_values(lang: str, texts: Mapping[str, str]) -> dict[str, list[str]]:
     if lang == "java" and "junit5" in values and "junit-jupiter" not in text and _JUNIT4_MARKERS.search(text):
         values.pop("junit5")
     return values
+_TESTNG_MARKERS = re.compile(r"<artifactid>\s*testng\s*</artifactid>|org\.testng:testng|\busetestng\b")
+def other_java_tests(module_root: Path, project_root: Path) -> tuple[str, str] | None:
+    """``(JUnit 4 or TestNG, the build file that names it)`` where the build of a Java module has that and no sign of JUnit 5, in its own files or its parents': the autotests of the
+    package are JUnit 5 and would not compile.  None where JUnit 5 is there, may come with ``spring-boot-starter-test``, or nothing is named."""
+    root, project = Path(module_root).resolve(), Path(project_root).resolve()
+    own = [root / name for name in ("pom.xml", "build.gradle", "build.gradle.kts") if (root / name).is_file()]
+    around = [*build_files(root, project), *(project / name for name in ("build.gradle", "build.gradle.kts") if (project / name).is_file())]
+    if any("junit-jupiter" in _build_text(path, project).lower() for path in around): return None
+    texts = {path: _build_text(path, project).lower() for path in own}
+    if any("spring-boot-starter-test" in text for text in texts.values()): return None
+    for name, marker in (("JUnit 4", _JUNIT4_MARKERS), ("TestNG", _TESTNG_MARKERS)):
+        for path, text in texts.items():
+            if marker.search(text): return name, _rel(project, path)
+    return None
 def module_test_evidenced(project_dir: Path, module: Mapping[str, Any]) -> bool:
     """Is the module's test.framework seen in its own build files (not taken by default)?"""
     lang = (module.get("stack") or {}).get("language")
@@ -499,7 +513,7 @@ def analyze_module_roots(root:Path, manifests:Sequence[Path], named:Iterable[str
             if len(tv)==1:test["framework"]=next(iter(tv))
             elif tv:
                 field=f"modules.{mid}.test.framework"; qs.append(_question(mid,"test.framework",tv)); unresolved.add(field)
-            elif supported_test:
+            elif supported_test and not (lang=="java" and other_java_tests(base,root)):  # tests of another framework: no question whose one answer is false
                 field=f"modules.{mid}.test.framework"
                 qs.append(_question(mid, "test.framework", {supported_test: ["host:supported-runner"]}))
                 unresolved.add(field)

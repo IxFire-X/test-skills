@@ -405,7 +405,11 @@ def execution_facts(project: Path, module: Mapping[str, Any]) -> dict[str, Any]:
     test = module.get("test") if isinstance(module.get("test"), Mapping) else None
     language = (module.get("stack") or {}).get("language") if isinstance(module.get("stack"), Mapping) else None
     problems: list[tuple[str, str]] = []
-    if test is None:
+    if language == "java" and (test or {}).get("level") != "stand" and (other := discover_project.other_java_tests(module_root, root)) is not None:
+        name, build = other
+        problems.append((f"тесты модуля на {name} ({shown_word(build, 'файл сборки')}), а автотесты пакет пишет только на JUnit 5",
+                         "для автотестов добавьте в сборку модуля JUnit 5 (junit-jupiter); без него пакет сделает только кейсы"))
+    elif test is None:
         # the reason init gave (no build tool), else the general one
         problems.append(init_skillsrc.build_tool_missing(module, root) or ("у модуля нет тестового адаптера в .skillsrc", _init_command(project, str(module.get("id") or "") or None)))
     else:
