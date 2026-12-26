@@ -404,9 +404,12 @@ def _effective(tmp_path: Path, mark: Any) -> dict[str, Any]:
 
 
 def test_a_file_beside_an_accepted_set_is_built_by_the_rule_of_that_set(tmp_path: Path) -> None:
+    from tools import run_report
+    from tools.run_journal import derive_state
+
     run_root, attempt_id, document = _accepted(tmp_path, 4)  # no group: the numbers are the same by every rule, the requests are not
     assert orchestrate.run_shown(run_root, attempt_id, document) == PRINTED_NOW
-    assert orchestrate.run_shown(run_root, attempt_id, document, numbers_only=False) == 4
+    assert run_report._print_rule(run_root, attempt_id, derive_state(run_root)) == 4
 
 
 def test_the_effective_receipt_keeps_the_mark(tmp_path: Path) -> None:

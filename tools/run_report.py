@@ -1362,24 +1362,24 @@ def _zephyr_file_key(project: Path, root: Path, document: Mapping[str, Any] | No
     return {} if found is None else {"zephyr_file": found}
 
 
-def _print_rule(root: Path, attempt_id: Any, document: Mapping[str, Any]) -> Any:
-    """``setup_shown`` of the accepted set: what stands beside its files is built by the rule of the files."""
-    from tools.orchestrate_test_case_revision import run_shown  # the review is above this module: loaded where a file beside the set is built
+def _print_rule(root: Path, attempt_id: Any, state: Mapping[str, Any]) -> Any:
+    """``setup_shown`` of the accepted set: what stands beside its files is built by the rule of the files.  *state*: the journal the caller has read."""
+    from tools.accepted_set import read_effective_canonical_with_state  # a reader of the records of the journal: loaded where a file beside the set is built
 
     try:
-        return run_shown(root, str(attempt_id), document, numbers_only=False)
+        return read_effective_canonical_with_state(root.parent.parent, root, state, str(attempt_id))["effective_bundle_receipt"].get("setup_shown", False)
     except (KeyError, OSError, TypeError, ValueError):
         return False
 
 
-def _collection_key(project: Path, root: Path, document: Mapping[str, Any] | None, acceptance: Mapping[str, Any] | None, attempt_id: Any) -> dict[str, Any]:
+def _collection_key(project: Path, root: Path, document: Mapping[str, Any] | None, acceptance: Mapping[str, Any] | None, attempt_id: Any, state: Mapping[str, Any]) -> dict[str, Any]:
     """``collection`` of the report: the file of the requests of the accepted set (``collection_file``); nothing where no set is accepted with its CSV."""
     if not isinstance(document, Mapping) or not acceptance or acceptance.get("outcome") == "REWORK":
         return {}
     published = root / "published"
     if not (published / f"{document.get('document_id')}.r{document.get('revision')}.zephyr-scale.csv").is_file():
         return {}
-    found = collection_file.collection(project, root, published, document, _print_rule(root, attempt_id, document))
+    found = collection_file.collection(project, root, published, document, _print_rule(root, attempt_id, state))
     return {"collection": found} if found else {}
 
 
@@ -1952,7 +1952,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         "quarantine_unresolved": "QUARANTINE_UNRESOLVED" if status.get("quarantine_unresolved") else None,
         "zephyr_import": _zephyr_import(root),
         **_zephyr_file_key(project, root, document, acceptance, moved),
-        **_collection_key(project, root, document, acceptance, attempt_id),
+        **_collection_key(project, root, document, acceptance, attempt_id, state),
         "test_design": test_design_summary(document) if isinstance(document, Mapping) else None,
         "expectations": expectation_summary(document) if isinstance(document, Mapping) else None,
         "autotest_assertions": autotest_summary(automation) if isinstance(automation, Mapping) else None,
@@ -3250,7 +3250,7 @@ def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attemp
         code_lines = set(openspec_code_lines(root, str(attempt_id), state))
         facts = pult.build(report, paged, receipt_documents(root, str(attempt_id), state), shown_numbers(root, str(attempt_id), document, handed.get("answer")),
                            marker_notes([line for line in warnings if line not in code_lines or not scope_only(line)], known | {str(row["source_requirement_id"]) for row in out}), asked, execution, automation, tied,
-                           {"state": run_state(report), "tests": words}, [*out, *asked_rows], run_views(root), zephyr_lines(report), case_selection.page_choice(root.parent.parent, root, state), _print_rule(root, attempt_id, document))
+                           {"state": run_state(report), "tests": words}, [*out, *asked_rows], run_views(root), zephyr_lines(report), case_selection.page_choice(root.parent.parent, root, state), _print_rule(root, attempt_id, state))
         if facts["data"] is None:
             return None, None, {"error": facts["reason"]}
         name = f"published/{document['document_id']}.r{document['revision']}.priemka.html"

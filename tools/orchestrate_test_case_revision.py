@@ -502,14 +502,14 @@ def answer_outcome(run_root: Path, attempt_id: str, report: Mapping[str, Any]) -
     return review_outcome(journal_assembly(Path(run_root), attempt_id)[0], _plain(report), verify(run_root, attempt_id) or (), reject_share(run_root, attempt_id))
 
 
-def run_shown(run_root: Path, attempt_id: str, document: Mapping[str, Any], *, numbers_only: bool = True) -> Any:
+def run_shown(run_root: Path, attempt_id: str, document: Mapping[str, Any]) -> Any:
     """``setup_shown`` the files of the run were built by, so its numbers «ТК-n» stay those of its files: of the accepted set; else of the review opened for it; else of today.
-    Where the rule changes no number of *document*, the journal is not read: a caller that builds a file by the rule says ``numbers_only=False``."""
+    Where the rule changes no number of *document*, the journal is not read: this is no rule to build a file by."""
     from tools.case_projections import mark_matters  # the module of the files is loaded where a number is asked for
     from tools.accepted_set import read_effective_canonical_if_present  # a reader of the records of the journal: loaded where the mark is asked for
     from tools.review_ledger import read_reviewer_session_ledger  # the same
 
-    if numbers_only and not mark_matters(document):
+    if not mark_matters(document):
         return PRINTED_NOW
     root = Path(run_root)
     if accepted := read_effective_canonical_if_present(root, attempt_id):
