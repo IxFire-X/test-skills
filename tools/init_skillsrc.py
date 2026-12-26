@@ -207,6 +207,12 @@ _DISCOVERED = {"": {"schema_version", "version", "project", "discovery", "module
                "module": {"id", "root", "stack", "detected_from", "paths", "test"}, "paths": {"source", "tests", "resources", "context"}}
 
 
+def _written(modules: Iterable[Any], module: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The module of the file the *module* of a proposal is: by its id, else by its folder (a person may give a module an id of their own); empty where there is none."""
+    rows = [row for row in modules if isinstance(row, Mapping)]
+    return next((row for key in ("id", "root") for row in rows if row.get(key) and row.get(key) == module.get(key)), {})
+
+
 def _keep_human_keys(proposed: dict[str, Any], existing: Mapping[str, Any], declared_modules: list[Any]) -> list[str]:
     """What detection does not derive is the person's (limits, review, paths.exclude, the name …): it goes into the proposal as the file has it; returns the paths."""
     kept: list[str] = []
@@ -226,7 +232,9 @@ def _keep_human_keys(proposed: dict[str, Any], existing: Mapping[str, Any], decl
         carry(proposed, existing, _DISCOVERED[""], "")
         carry(proposed["project"], project, _DISCOVERED["/project"], "/project")
     for index, module in enumerate(proposed["modules"]):
-        declared = next((row for row in declared_modules if isinstance(row, Mapping) and row.get("id") == module.get("id")), {})
+        declared = _written(declared_modules, module)
+        if v3 and declared:
+            module["id"] = declared["id"]
         carry(module, declared, _DISCOVERED["module"] if v3 else set(declared) - {"service_url_env"}, f"/modules/{index}")
         stack, declared_stack = module.get("stack"), declared.get("stack")
         if isinstance(stack, dict) and isinstance(declared_stack, Mapping) and "framework" not in declared_stack:
@@ -1072,7 +1080,7 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
             if isinstance(module, dict) and module.get("id") in source_paths:
                 module.setdefault("paths", {})["source"] = list(source_paths[module["id"]])
             # discovery cannot see what the person declared; a repeated init keeps it instead of proposing its removal
-            declared = next((row for row in existing_modules if isinstance(module, dict) and row.get("id") == module.get("id")), {})
+            declared = _written(existing_modules, module) if isinstance(module, dict) else {}
             if (declared.get("paths") or {}).get("context") and module.get("id") not in context_paths:
                 module.setdefault("paths", {})["context"] = list(declared["paths"]["context"])
             if (declared.get("paths") or {}).get("source") and (not (module.get("paths") or {}).get("source") or (

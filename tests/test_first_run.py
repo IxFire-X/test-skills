@@ -84,6 +84,7 @@ def _blocked(module: str, argv: str) -> str:
 
 def test_ready_runs_without_any_third_party_package(tmp_path: Path) -> None:
     project = _python_project(tmp_path, runtime=False)
+    (project / "services" / "api" / "tests").mkdir(exist_ok=True)  # .skillsrc names it
     script = _blocked("tools.ready", f"['ready', '--project', {str(project)!r}, '--docs', 'services/api/docs/feature.md']")
     completed = subprocess.run([sys.executable, "-c", script], cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
                                env={**os.environ, "PYTHONIOENCODING": "utf-8"})

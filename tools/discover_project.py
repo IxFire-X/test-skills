@@ -266,16 +266,18 @@ def _safe_parse(root: Path, manifests: Sequence[Path], named_modules: Iterable[s
     return parsed,errors,warnings
 def _id(rel: str) -> str:
     return module_id_for(rel)
-def _declared_legacy_ids(root: Path) -> dict[str,str]:
-    """The old hex ids an existing .skillsrc already uses stay the ids of those folders — the file is not rewritten and its
-    modules are not taken for removed ones."""
+def _declared_ids(root: Path) -> dict[str,str]:
+    """The ids an existing .skillsrc gives the folders of its modules, an old hex one or a word of the person, stay their ids: the file is not rewritten and its
+    modules are not taken for removed ones.  Left out: an id the field of a question cannot carry (``modules.<id>.stack.language``), one that is the id of another folder, and one the rules read as a password or a token (it would go into the words of a question)."""
+    from tools.secret_rules import shown_word  # the one check of a text a person is shown
     try:
         if __package__: from .skillsrc_manifest import load_skillsrc
         else: from skillsrc_manifest import load_skillsrc
         modules=load_skillsrc(root/".skillsrc").get("modules",[])
     except Exception: return {}  # a missing or invalid .skillsrc is the business of scan and ready
     if not isinstance(modules,list): return {}
-    return {m["root"]:m["id"] for m in modules if isinstance(m,dict) and isinstance(m.get("root"),str) and m.get("id")==legacy_module_id(m["root"])}
+    named={m["root"]:m["id"] for m in modules if isinstance(m,dict) and isinstance(m.get("root"),str) and isinstance(m.get("id"),str)}
+    return {rel:mid for rel,mid in named.items() if mid==legacy_module_id(rel) or mid!="root" and not set(mid)&set(".:") and list(named.values()).count(mid)==1 and shown_word(mid,"")==mid and not _usable_dir(root,root/mid)}
 def _question(mid:str, field:str, values:dict[str,list[str]])->dict[str,Any]:
     return {"id":f"module:{mid}:{field}","field":f"modules.{mid}.{field}","impact":"Определяет шаблон генерации и средство запуска тестов","options":[{"id":v,"value":v,"evidence":sorted(values[v])} for v in sorted(values)]}
 def _test_values(lang: str, texts: Mapping[str, str]) -> dict[str, list[str]]:
@@ -583,12 +585,22 @@ def analyze_module_roots(root:Path, manifests:Sequence[Path], named:Iterable[str
     for p in parsed:
         if p.name not in WORKSPACE_MANIFESTS: by.setdefault(p.parent,[]).append(p)
     by.update(_built_above(root,parsed,by))
-    modules=[]; qs=[]; unresolved=set(); declared=_declared_legacy_ids(root); answered=languages
+    modules=[]; qs=[]; unresolved=set(); declared=_declared_ids(root); answered=languages; left=[]
     for base,owned in sorted(by.items(),key=lambda x:_rel(root,x[0])):
         # A workspace declaration with no real confined code is evidence-only even when nested.
         all_here=[p for p in parsed if p.parent==base]
-        if any(_refs(p,parsed[p]) for p in all_here) and not _has_code(root,base): continue
-        rel=_rel(root,base); mid=declared.get(rel) or _id(rel); languages={}
+        rel=_rel(root,base)
+        if (workspaces:=[p for p in all_here if _refs(p,parsed[p])]) and not _has_code(root,base):
+            def coded(p: Path) -> bool:  # the build of another language beside the workspace, or of a member of go.work, with code of its own
+                lang=manifest_language(p.name)
+                return lang!="java" and _application_code(root,base,SOURCE_SUFFIXES[lang],[other for other in by if other!=base])
+            beside=[p for p in owned if p not in workspaces and coded(p)]
+            asked=_asked_for({"root":rel,"id":declared.get(rel) or _id(rel)},named,())[0]
+            if not beside and not asked:
+                left+=[f"{rel}: код в папке есть, но {_rel(root,p)} объявляет workspaces — модулем не считается; нужен — назовите его: --module" for p in owned if p in workspaces and coded(p)]
+                continue
+            owned=beside or owned
+        mid=declared.get(rel) or _id(rel); languages={}
         for p in owned:
             lang=manifest_language(p.name); languages.setdefault(lang,[]).append(f"{_rel(root,p)}:manifest")
         stack={}
@@ -654,7 +666,7 @@ def analyze_module_roots(root:Path, manifests:Sequence[Path], named:Iterable[str
         by_name,by_document=_asked_for(m,named,docs); base=root/m["root"]; others=[root/other["root"] for other in modules if other is not m]
         return by_name or _application_code(root,base,SOURCE_SUFFIXES.get(m["stack"]["language"],frozenset()),others,samples=by_document)
     foreign=[m for m in foreign if not kept(m)]
-    warnings=samples+[f"{m['root']}: найден по {m['detected_from'][0]}, кода приложения в папке не видно — модулем не считается; нужен — назовите его: --module" for m in foreign]
+    warnings=samples+left+[f"{m['root']}: найден по {m['detected_from'][0]}, кода приложения в папке не видно — модулем не считается; нужен — назовите его: --module" for m in foreign]
     for m in foreign:
         qs=[q for q in qs if not q["field"].startswith(f"modules.{m['id']}.")]; unresolved={f for f in unresolved if not f.startswith(f"modules.{m['id']}.")}
     return [m for m in modules if m not in foreign],qs,warnings,errors,unresolved
