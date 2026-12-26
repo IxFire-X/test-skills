@@ -120,6 +120,42 @@ def test_a_file_with_two_different_sections_is_one_entry_and_with_the_whole_file
     assert len(_docs_entries(project, [f"{DOCS}#{FUNCTIONAL}", f"{DOCS}#{FUNCTIONAL}"])) == 1
 
 
+CODE_IN_A_LINE = "# Документ\n\n## Вход\n\n```GET /login```\n\nREQ-1 Вход.\n\n## Выход\n\nREQ-2 Выход.\n"
+
+
+@pytest.mark.parametrize(("text", "found"), [
+    (CODE_IN_A_LINE, ["Документ", "Вход", "Выход"]),
+    ("# А\n```\n```js\n# код\n```\n# Б\n", ["А", "Б"]),  # a fence with a word closes nothing
+    ("# А\n````\n```\n# код\n````\n# Б\n", ["А", "Б"]),
+    ("# А\n~~~ a`b\n# код\n~~~\n# Б\n", ["А", "Б"]),
+    ("# А\n```\n# код\n", ["А"])], ids=["code in a line", "a word after the fence", "a longer fence", "tildes", "never closed"])
+def test_the_headings_outside_the_blocks_of_code(text: str, found: list[str]) -> None:
+    assert [title for _line, _level, title in doc_sections.headings(text)] == found
+
+
+def test_code_in_a_line_opens_no_block_for_the_other_readers() -> None:
+    from tools import doc_pictures, pause_text
+
+    lines = CODE_IN_A_LINE.splitlines()
+    assert pause_text._block_end(lines, 7, 7) is None and pause_text._block_end(["```", "a", "```js", "b", "```", "c"], 2, 2) == 5
+    assert [line for _number, line in doc_pictures._visible("```\na\n```js\nb\n```\nв тексте")] == ["в тексте"]
+
+
+def test_a_run_begun_by_the_former_reading_keeps_its_section(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.model_records import run_sections
+
+    project = _project_with_sections(tmp_path)
+    (project / DOCS).write_text(CODE_IN_A_LINE, encoding="utf-8")
+    with monkeypatch.context() as patched:
+        patched.setattr(doc_sections, "headings", lambda text, former=False, _read=doc_sections.headings: _read(text, True))
+        code, begun = _scan(project, patched, docs=[f"{DOCS}#Вход"])
+    assert code == 0, begun
+    code, now = _scan(project, monkeypatch, docs=[f"{DOCS}#Вход"], new_run=True)
+    assert code == 0, now
+    ranges = [[(item.first, item.last) for item in run_sections(project, Path(scan["run_root"]), DOCS, CODE_IN_A_LINE, ["Вход"])] for scan in (begun, now)]
+    assert ranges == [[(3, 11)], [(3, 8)]]
+
+
 def test_a_missing_section_stops_the_scan_before_a_run_exists(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _project_with_sections(tmp_path)
     code, payload = _scan(project, monkeypatch, docs=[f"{DOCS}#Интеграции"])

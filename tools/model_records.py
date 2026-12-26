@@ -10,7 +10,7 @@ import copy
 import hashlib
 import json
 import re
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any, Iterator, Mapping, Sequence
 
@@ -198,7 +198,6 @@ def _context_marker_snapshots(
         items += receipt["files"]
     from tools.build_context import openspec_change_only, openspec_selected_changes, openspec_unnamed_baseline
     from tools.cases_import import cases_path
-    from tools.doc_sections import find_section  # the journal takes the sections of a file as the scan found them
 
     named = _named_docs(project, root)
     base = openspec_change_only(named, [str(item["project_path"]).replace("\\", "/") for item in items], cases_path(root) is not None)
@@ -217,7 +216,7 @@ def _context_marker_snapshots(
         snapshots[path] = {"path": path, "sha256": item["content_digest"], "content": content}
     for path, headings in _named_sections(project, root).items():
         if headings and path in snapshots:  # ``path#Section``: the composition takes the requirements that begin on these lines
-            sections = [find_section(snapshots[path]["content"], heading, path) for heading in headings]
+            sections = run_sections(project, root, path, snapshots[path]["content"], headings)
             snapshots[path] = {**snapshots[path], "ranges": [(section.first, section.last) for section in sections]}
     if not base:
         return [row for row in snapshots.values() if not (named and openspec_unnamed_baseline(row["path"], named))]  # the areas --docs does not name are context, no requirements
@@ -767,6 +766,20 @@ def _recorded_skeleton(root: Path, attempt_id: str) -> Any:
         return None if data is None else json.loads(data).get("imported")
     except (AttributeError, OSError, ValueError):
         return None
+
+
+def run_sections(project: Path, root: Path, path: str, text: str, names: Sequence[str]) -> list[Any]:
+    """The sections *names* of the document *path* (its text: *text*) with the lines the scan of this run took: the view of them in the folder of the run says by which reading of the
+    headings it was made — a run begun by an earlier package keeps its own."""
+    from tools.doc_sections import SectionMissing, find_section, headings, view, view_name  # as ``_context_marker_snapshots``
+
+    if headings(text) != headings(text, True):
+        held = read_confined_bytes(project, root, root / "doc-sections" / view_name(path, names))
+        with suppress(SectionMissing):
+            former = [find_section(text, name, path, True) for name in names]
+            if held is not None and held == view(text, former, path).encode("utf-8"):
+                return former
+    return [find_section(text, name, path) for name in names]
 
 
 def _named_texts(project: Path, root: Path, attempt: Mapping[str, Any], receipts: Sequence[str]) -> dict[str, str]:

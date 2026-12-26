@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Callable, Collection, Mapping, Sequence
 
 from tools.confined_output import is_reparse
-from tools.doc_sections import ANSWERS_NAME, is_answers_file
+from tools.doc_sections import ANSWERS_NAME, closes_fence, is_answers_file, opens_fence
 from tools.marker_notes import marker_notes, question_theme, says_5xx
 from tools.names import one_line
 from tools.requirement_lines import document_lines, quoted_place, requirement_source
@@ -261,19 +261,17 @@ def _item(at: int, row: Mapping[str, Any], documents: Mapping[str, bytes], unrea
 def _block_end(lines: Sequence[str], first: int, last: int) -> int | None:
     """The last line of the block of code (between two fences) or of the table (rows that begin with ``|``) that the lines *first*–*last* touch; None for a line of plain text.  One pass
     over the lines up to *last*; a block of code that is not closed goes to the end of the document."""
-    fence: tuple[str, int] | None = None
+    fence = ""
     for number, line in enumerate(lines, start=1):
-        if fence is None and number > last:
+        if not fence and number > last:
             break
-        word = line.strip()
-        if fence is None:
-            if word[:3] in ("```", "~~~"):
-                fence = (word[0], len(word) - len(word.lstrip(word[0])))
-        elif word.startswith(fence[0] * fence[1]) and not word.strip(fence[0]):
+        if not fence:
+            fence = opens_fence(line)
+        elif closes_fence(line, fence):
             if number >= first:  # the fence was opened at *last* or before: the block is touched
                 return number
-            fence = None
-    if fence is not None:
+            fence = ""
+    if fence:
         return len(lines)
     end = last
     if lines[end - 1].lstrip().startswith("|"):

@@ -112,11 +112,11 @@ def _lines_at(lines: Sequence[str], numbers: Sequence[int]) -> list[str]:
     return [lines[at - 1].rstrip() for at in numbers if lines[at - 1].strip()]
 
 
-def _divided(lines: Sequence[str], cited: Collection[int]) -> tuple[dict[int, str], str]:
+def _divided(lines: Sequence[str], cited: Collection[int], former: bool = False) -> tuple[dict[int, str], str]:
     """``({cited line: the print of its block}, the print of the rest)`` of one document.  A block starts on a cited line and ends before the next cited
     one or the next heading of levels 1–3; its print takes its lines and the headings it stands under.  The rest is every line outside every block;
-    blank lines and trailing blanks count nowhere."""
-    levels = {at: level for at, level, _title in headings("\n".join(lines))}
+    blank lines and trailing blanks count nowhere.  *former*: the headings as up to 0.12 (``doc_sections.headings``)."""
+    levels = {at: level for at, level, _title in headings("\n".join(lines), former)}
     stops = sorted({*cited, *(at for at, level in levels.items() if level <= _BLOCK_ENDS)})
     blocks, inside = {}, set()
     for start in cited:
@@ -131,7 +131,7 @@ def _divided(lines: Sequence[str], cited: Collection[int]) -> tuple[dict[int, st
 
 
 def requirement_blocks(requirements: Sequence[Mapping[str, Any]], documents: Mapping[str, bytes],
-                       views: Mapping[str, str] | None = None) -> dict[str, list[dict[str, Any]]]:
+                       views: Mapping[str, str] | None = None, former: bool = False) -> dict[str, list[dict[str, Any]]]:
     """The prints of the places of *requirements* in *documents* (project path → bytes), nothing of their texts; *views* — those of the run of the requirements (``run_views``):
 
     ``documents``    — by path: the print of the ``rest`` and the ``order`` the requirements stand in it;
@@ -139,7 +139,7 @@ def requirement_blocks(requirements: Sequence[Mapping[str, Any]], documents: Map
                        of its lines (``_divided``); a mark that names no line of a document has none."""
     texts = {path: document_lines(documents[path]) for path in sorted(documents)}
     places = [(row, [(path, line) for path, line in requirement_marks(row, texts, views) if 0 < line <= len(texts[path])]) for row in requirements]
-    divided = {path: _divided(lines, {line for _row, found in places for at, line in found if at == path}) for path, lines in texts.items()}
+    divided = {path: _divided(lines, {line for _row, found in places for at, line in found if at == path}, former) for path, lines in texts.items()}
     first = {path: [(min(line for at, line in found if at == path), index, row["source_requirement_id"])
                     for index, (row, found) in enumerate(places) if any(at == path for at, _line in found)] for path in texts}
     return {
@@ -816,15 +816,24 @@ def cut_fragment(canon: Mapping[str, Any], answered: Mapping[str, Any], carried:
 def run_blocks(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[str, Any] | None:
     """:func:`requirement_blocks` of every requirement the marker of a run names — one left out of the scope cuts a block too, or its lines would count
     to its neighbour — over the documents as the receipts of the run hold them; None where one of them is changed or gone, or the run has no marker yet:
-    nothing is proved then."""
+    nothing is proved then.  A run whose receipt was written by the former reading of the headings keeps that reading."""
     from tools.model_records import read_model_stage_artifact  # at the call: a test puts its own in the owner
+    from tools.run_receipts import publication_in, read_attempt_receipt  # the owner of the receipts
 
     marked = _marker_answers(state, attempt_id)
     if not marked:
         return None
     answer = read_model_stage_artifact(root, attempt_id, "context-marker:baseline", marked[-1], state)
     documents = run_documents(root, attempt_id, state)
-    return None if None in documents.values() else requirement_blocks(answer["artifact"]["artifacts"]["analytics_documentation"]["requirements"], documents, run_views(root))
+    if None in documents.values():
+        return None
+    subject = answer["artifact"]["artifacts"]["analytics_documentation"]["requirements"], documents, run_views(root)
+    blocks = requirement_blocks(*subject)
+    if publication_in(state, attempt_id, BLOCKS_KIND) is not None:
+        held = {key: value for key, value in read_attempt_receipt(root, attempt_id, BLOCKS_KIND, "ARTIFACT_PUBLISHED")["record"]["blocks"].items() if key != "marker_digest"}
+        if held != blocks and held == (former := requirement_blocks(*subject, former=True)):
+            return former
+    return blocks
 
 
 def _marker_answers(state: Mapping[str, Any], attempt_id: str) -> list[str]:

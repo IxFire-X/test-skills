@@ -19,7 +19,7 @@ from tools.canonical_document import with_digest, document_sha256
 from tools.command_text import HostStop, printed
 from tools.confined_output import OutputConfinementError, read_confined_bytes
 from tools.fixes import REVIEW_CHAIN
-from tools.model_records import run_skeleton
+from tools.model_records import run_sections, run_skeleton
 from tools.names import PROFILE_LOCAL_PILOT
 from tools.output_guard import OutputRefused
 from tools.schema_validation import StrictJsonError, loads_json_strict
@@ -88,12 +88,12 @@ def _label_texts(project: Path, root: Path, attempt: Mapping[str, Any], receipts
                  named: Mapping[str, Sequence[str]] | None = None) -> dict[str, str]:
     """The texts the labels are counted in: the plain documents ``--docs`` names (read where the receipts hold them, by their digests) — the named sections of a file, not the whole file.
     *read* and *named* are what the caller already holds (``_named_texts``, ``_named_sections``): they are not read again."""
-    from tools.doc_sections import find_section, view
+    from tools.doc_sections import view
 
     texts = dict(read) if read is not None else _named_texts(project, root, attempt, receipts)
     for path, headings in (named if named is not None else _named_sections(project, root)).items():
         if headings and path in texts:
-            texts[path] = view(texts[path], [find_section(texts[path], heading, path) for heading in headings], path, note=False)
+            texts[path] = view(texts[path], run_sections(project, root, path, texts[path], headings), path, note=False)
     return texts
 
 

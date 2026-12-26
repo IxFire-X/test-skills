@@ -407,10 +407,10 @@ def _stands(project: Path, fact: Mapping[str, Any], rel: str, raw: bytes, retake
         was = {}
     stood: dict[str, tuple[int, ...]] = {}
     same: set[str] = set()
-    for of_heading in (False, True):  # the words of a requirement begin on its line, or on the heading above it, as the marking cited it: the reading whose prints are the run's holds
+    for of_heading, former in ((False, False), (True, False), *(((False, True), (True, True)) if headings(raw.decode("utf-8")) != headings(raw.decode("utf-8"), True) else ())):  # the words of a requirement begin on its line, or on the heading above it, as the marking cited it: the reading whose prints are the run's holds; the last two — a run of up to 0.12
         placed = _found_lines(rows, then, lines, titled if of_heading else set(), titled)
         moved = [{**row, "provenance": [f"{rel}:{at}" for at in placed[row["source_requirement_id"]]]} for row, _marks in rows if row["source_requirement_id"] in placed]
-        now = {row["source_requirement_id"]: sorted(block["digest"] for block in row["blocks"]) for row in requirement_blocks(moved, {rel: raw})["requirements"]}
+        now = {row["source_requirement_id"]: sorted(block["digest"] for block in row["blocks"]) for row in requirement_blocks(moved, {rel: raw}, former=former)["requirements"]}
         held_so = {item for item in placed if now[item] == was.get(item, now[item])} - same
         stood.update({item: places for item, places in placed.items() if item in held_so or item not in stood})
         same |= held_so

@@ -42,7 +42,7 @@ KNOWN = {
     "json_cli.py": 1,
     "model_inputs.py": 25,
     "model_records.py": 17,
-    "model_steps.py": 26,
+    "model_steps.py": 25,
     "open_runs.py": 3,
     "orchestrate_test_case_revision.py": 55,
     "pilot_state.py": 1,

@@ -25,7 +25,7 @@ from tools.cases_import import case_sources
 from tools.doc_sections import ASSUMED, SectionMissing, find_section, is_answers_file, resolve_spec, text_lines
 from tools.fixes import fix_for
 from tools.marker_notes import marker_notes, parse_note, question_theme, says_5xx
-from tools.model_records import run_skeleton, as_recorded, named_docs
+from tools.model_records import run_sections, run_skeleton, as_recorded, named_docs
 from tools.names import SCOPE_REASONS as REASONS
 from tools.run_journal import DECISION_KIND, derive_state, refuse_left
 from tools.run_store import project_of, relative_to_project
@@ -816,11 +816,16 @@ def _request(root: Path) -> dict[str, Any]:
     return request if isinstance(request, Mapping) else {}
 
 
-def named_empty(marker: Mapping[str, Any], texts: Mapping[str, str], docs: Sequence[str], project: Path) -> list[dict[str, Any]]:
+def named_empty(marker: Mapping[str, Any], texts: Mapping[str, str], docs: Sequence[str], project: Path, root: Path | None = None) -> list[dict[str, Any]]:
     """What ``--docs`` named — a file, or ``file#section`` — and the marking took no requirement from: no mark of a requirement stands in its lines (``mark_lines``; a requirement the
     human left out later was taken all the same; one on the border of two named sections is taken from both).  OpenSpec files are no such case (their requirements stand in ``openspec/specs``);
     a file the receipts do not hold, or a section the file has not, is not told — nor is anything where a mark cites a view of a section that no named one explains.
-    Rows ``{path, heading, section}`` in the order of *docs*, each once."""
+    Rows ``{path, heading, section}`` in the order of *docs*, each once.  *root*: the run whose documents these are (``run_sections``)."""
+    named: dict[str, list[str]] = {}
+    for raw in docs:
+        path, heading = resolve_spec(project, raw)
+        rows = named.setdefault(relative_to_project(Path(project).resolve(), path), [])
+        rows += [heading] * (heading is not None and heading not in rows)
     marks, loose = mark_lines(requirements_of(marker), texts, section_views(project, docs))
     found: list[dict[str, Any]] = []
     for raw in docs:
@@ -829,7 +834,8 @@ def named_empty(marker: Mapping[str, Any], texts: Mapping[str, str], docs: Seque
         if loose or path.startswith("openspec/") or path not in texts:
             continue
         try:
-            first, last = (1, len(text_lines(texts[path]))) if heading is None else find_section(texts[path], heading, path)[2:]
+            first, last = (1, len(text_lines(texts[path]))) if heading is None else (
+                find_section(texts[path], heading, path) if root is None else run_sections(project, root, path, texts[path], named[path])[named[path].index(heading)])[2:]
         except SectionMissing:
             continue
         row = {"path": path, "heading": heading, "section": heading is not None}
@@ -842,7 +848,7 @@ def named_empty(marker: Mapping[str, Any], texts: Mapping[str, str], docs: Seque
 def named_of(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapping[str, Any] | None, request: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
     """``named_empty`` of a run: its request's ``--docs``, its documents as the receipts hold them; none where it has no marking or no ``--docs``."""
     docs = (request if request is not None else _request(root)).get("docs") or []
-    return named_empty(marker, document_texts(root, attempt_id, state), docs, project_of(root)) if docs and marker is not None else []
+    return named_empty(marker, document_texts(root, attempt_id, state), docs, project_of(root), root) if docs and marker is not None else []
 
 
 def reasons_of(rows: Sequence[Mapping[str, Any]], requested: bool, named: bool = False, later: bool = False) -> list[dict[str, str]]:

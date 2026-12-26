@@ -94,6 +94,7 @@ from tools.model_inputs import (  # the names of the inputs of a step these bodi
     response_digest_rows as _response_digest_rows,
     reuse_family,
     reuse_source as _reuse_source,
+    run_sections,
     skill_pack_digest,
 )
 from tools.run_store import credential_like as _credential_like, project_of, safe_session_label
@@ -102,11 +103,9 @@ from tools.cases_import import CasesImportError, cases_path, docs_run, requireme
 
 def _outside_sections(project: Path, root: Path, attempt: Mapping[str, Any], receipts: Sequence[str], rows: Sequence[Any]) -> list[str]:
     """The ids of the requirements whose provenance ``path:line`` is a line outside the sections ``--docs`` names of that file (the rest of the file is context)."""
-    from tools.doc_sections import find_section
-
     named = {path: headings for path, headings in _named_sections(project, root).items() if headings}
     texts = _named_texts(project, root, attempt, receipts) if named else {}
-    ranges = {path: [(item.first, item.last) for item in (find_section(texts[path], heading, path) for heading in headings)] for path, headings in named.items() if path in texts}
+    ranges = {path: [(item.first, item.last) for item in run_sections(project, root, path, texts[path], headings)] for path, headings in named.items() if path in texts}
     outside = []
     for row in rows:
         for reference in (row.get("provenance") or []) if isinstance(row, Mapping) else []:

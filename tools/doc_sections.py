@@ -16,7 +16,9 @@ import unicodedata
 from pathlib import PurePosixPath
 from typing import NamedTuple, Sequence
 
-_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+_FENCE = re.compile(r"\s*(`{3,}|~{3,})(.*)")
+_CLOSING = re.compile(r"\s*(`{3,}|~{3,})\s*$")
+_FORMER_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")  # up to 0.12: any such line opened a block or closed one, whatever stood after the signs
 _HEADING = re.compile(r"^ {0,3}(#{1,6})[ \t]+")  # the opening of a heading line; the title is cut by hand below: a lazy `(.*?)[ \t]*$` and a `[ \t]+#+$` are n squared on a long run of blanks
 
 
@@ -70,13 +72,40 @@ def text_lines(text: str) -> list[str]:
     return [line.removesuffix("\r") for line in lines]
 
 
-def headings(text: str) -> list[tuple[int, int, str]]:
-    """``(line, level, title)`` of every ATX heading outside code fences, in file order."""
+def opens_fence(line: str) -> str:
+    """The signs of the fence *line* opens a block of code with, else "": three or more backticks or tildes; backticks with another backtick after them (```a```) are code in a line.  The one
+    rule of a fence, CommonMark's, but for the indent, which is the caller's."""
+    found = _FENCE.match(line)
+    return found[1] if found and not (found[1][0] == "`" and "`" in found[2]) else ""
+
+
+def closes_fence(line: str, fence: str) -> bool:
+    """Whether *line* closes the block opened by *fence*: the same sign, no fewer of them, nothing after them."""
+    return (found := _CLOSING.match(line)) is not None and found[1].startswith(fence)
+
+
+def headings(text: str, former: bool = False) -> list[tuple[int, int, str]]:
+    """``(line, level, title)`` of every ATX heading outside code fences, in file order.  *former*: as up to 0.12, for a run begun then (``model_records.run_sections``)."""
+    if former:
+        return _former_headings(text)
+    found: list[tuple[int, int, str]] = []
+    fence = ""
+    # Notepad saves with a BOM; a heading on the first line is still a heading (the digests stay those of the bytes)
+    for number, line in enumerate(text_lines(text.removeprefix("\ufeff")), start=1):
+        flush = len(line) - len(line.lstrip(" ")) <= 3  # deeper is code by its indent
+        if fence:
+            fence = "" if flush and closes_fence(line, fence) else fence
+        elif not (fence := opens_fence(line) if flush else "") and (match := _HEADING.match(line)):
+            found.append((number, len(match.group(1)), _title_of(line[match.end():])))
+    return found
+
+
+def _former_headings(text: str) -> list[tuple[int, int, str]]:
     found: list[tuple[int, int, str]] = []
     fence: str | None = None
     # Notepad saves with a BOM; a heading on the first line is still a heading (the digests stay those of the bytes)
     for number, line in enumerate(text_lines(text.removeprefix("﻿")), start=1):
-        opening = _FENCE.match(line)
+        opening = _FORMER_FENCE.match(line)
         if opening:
             mark = opening.group(1)
             if fence is None:
@@ -93,9 +122,9 @@ def headings(text: str) -> list[tuple[int, int, str]]:
     return found
 
 
-def find_section(text: str, heading: str, path: str = "") -> Section:
-    """The first heading whose title is *heading* (whitespace-normalised, case-sensitive) with the section it opens."""
-    rows = headings(text)
+def find_section(text: str, heading: str, path: str = "", former: bool = False) -> Section:
+    """The first heading whose title is *heading* (whitespace-normalised, case-sensitive) with the section it opens; *former*: as for ``headings``."""
+    rows = headings(text, former)
     wanted = " ".join(heading.split())
     for index, (line, level, title) in enumerate(rows):
         if title == wanted:

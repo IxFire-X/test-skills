@@ -83,6 +83,20 @@ def test_the_blocks_of_a_run_tell_a_view_cite_word_for_word(tmp_path: Path, monk
     assert _blocks(by_view) == _blocks(by_file)  # the prints name the document by the file
 
 
+def test_the_blocks_of_a_run_keep_the_reading_of_the_headings_its_receipt_was_written_by(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    text = TEXT.replace("LIST-1. Список отдаёт страницы по 20 записей.\n", "```GET /list```\n")  # up to 0.12 it hid the heading «Вход», and every one below it
+    monkeypatch.setitem(globals(), "SECTION", "Требования")
+    root = _run(tmp_path, monkeypatch, capsys, view=False, text=text)
+    state = pilot_state.derive_state(root)
+    attempt_id, read, now = str(state["attempts"][-1]["attempt_id"]), carry.requirement_blocks, _blocks(root)
+    with monkeypatch.context() as patched:
+        patched.setattr(carry, "requirement_blocks", lambda *subject, former=False: read(*subject, former=True))
+        then = _blocks(root)
+    assert then != now
+    pilot_state.publish_bound(root, attempt_id, carry.BLOCKS_KIND, {"blocks": {"marker_digest": carry._marker_answers(state, attempt_id)[-1], **then}})
+    assert _blocks(root) == then
+
+
 def test_the_report_of_a_run_does_not_call_a_view_cite_paraphrased(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     root = _run(tmp_path, monkeypatch, capsys, view=True)
     state = pilot_state.derive_state(root)

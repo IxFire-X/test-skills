@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 from typing import Iterable, NamedTuple, Sequence
 
+from tools.doc_sections import closes_fence, opens_fence
 from tools.secret_rules import quoted_line_rule
 
 BOM = "\ufeff"
@@ -23,8 +24,6 @@ KEPT = " — подзаголовок оставлен в требовании "
 UNCLOSED = "блок кода не закрыт, строки после него прочитаны как текст"  # in the same line of a file: a fence that nothing closes
 _LEGACY = re.compile(r"^(##\s+[^\n]+|### Requirement:\s*[^\n]+|#### Scenario:\s*[^\n]+)$", re.M)
 _LEGACY_PAIR = re.compile(r"^[^\S\n]*(?:[-*+]\s+)?(FROM|TO):\s*`?### Requirement:\s*(.+?)`?\s*$", re.M)  # 0.10.1 began with ``^\s*``: the same pairs, n squared on blank lines
-_FENCE = re.compile(r"\s*(`{3,}|~{3,})(.*)")
-_CLOSING = re.compile(r"\s*(`{3,}|~{3,})\s*$")
 _SECTION = re.compile(r"##(?!#)[ \t]+(\S.*)")
 _REQUIREMENT = re.compile(r"###[ \t]*requirement:(.*)", re.IGNORECASE)
 _SCENARIO = re.compile(r"####(?!#)[ \t]+(.*)")
@@ -70,19 +69,18 @@ def _masked(lines: list[str]) -> tuple[list[bool], set[int]]:
     longest, closed_by = {"`": 0, "~": 0}, []  # per line: the longest closing fence of each kind after it — one pass back, so no opening is searched for in vain
     for line in reversed(lines):
         closed_by.append(dict(longest))
-        if closing := _CLOSING.match(line):
-            longest[closing[1][0]] = max(longest[closing[1][0]], len(closing[1]))
+        if (signs := opens_fence(line)) and closes_fence(line, signs):
+            longest[signs[0]] = max(longest[signs[0]], len(signs))
     mask, fence, unclosed = [], "", set()
     for number, (line, after) in enumerate(zip(lines, reversed(closed_by))):
         if fence:
             mask.append(True)
-            if (closing := _CLOSING.match(line)) and closing[1].startswith(fence):
+            if closes_fence(line, fence):
                 fence = ""
             continue
-        opening = _FENCE.match(line)
-        if opening and not (opening[1][0] == "`" and "`" in opening[2]):  # ```a``` is code in a line, no fence
-            if after[opening[1][0]] >= len(opening[1]):
-                fence = opening[1]
+        if opening := opens_fence(line):
+            if after[opening[0]] >= len(opening):
+                fence = opening
             else:
                 unclosed.add(number)
         mask.append(bool(fence))
@@ -139,14 +137,13 @@ def _swallowed(lines: list[str], mask: list[bool], unclosed: set[int]) -> set[in
         if not fenced:
             continue
         if not fence:
-            opening = _FENCE.match(line)
-            fence, held, odd = opening[1] if opening else "", [], False
+            fence, held, odd = opens_fence(line), [], False
             continue
-        if (closing := _CLOSING.match(line)) and closing[1].startswith(fence):
+        if closes_fence(line, fence):
             if odd or number < leftover[fence[0]]:
                 found.update(held)
             fence = ""
-        elif (inner := _FENCE.match(line)) and inner[1].startswith(fence) and inner[2].strip() and "`" not in inner[2]:
+        elif opens_fence(line).startswith(fence):  # a word after it: it closes nothing
             odd = True
         elif (named := _REQUIREMENT.match(line)) and named[1].strip():
             held.append(number)
