@@ -211,3 +211,14 @@ def test_the_refusal_of_an_operation_of_a_mixed_batch_names_both_inputs() -> Non
     with pytest.raises(BatchAssemblyError) as caught:
         validate_fragment(fragment, plan, header, context, carried_operations=[other])
     assert "file of ready cases" in str(caught.value)
+
+
+def test_a_setup_id_of_a_batch_accepted_before_is_refused_at_the_submit_of_the_batch(monkeypatch: Any) -> None:
+    """The clash was seen only by the assembly at the last batch, where both answers are written already."""
+    seen: list[Any] = []
+    monkeypatch.setattr(batch_assembly, "_taken_setups", lambda _fragment, others: seen.extend(part["namespace"] for part in others) or [])
+    header, context = batch_header(), context_receipt()
+    plan = batch_plan(header, context)
+    first = batch_fragment(plan, context, 0)
+    validate_fragment(batch_fragment(plan, context, 1), plan, header, context, [first])
+    assert seen == [first["namespace"]]

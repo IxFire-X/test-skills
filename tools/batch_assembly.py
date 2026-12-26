@@ -1189,7 +1189,7 @@ def validate_fragment(fragment: dict[str, Any], plan: dict[str, Any], header: di
     for path, message in _taken_groups(fragment, earlier, carried_cases or ()):
         add("BATCH_SEMANTIC_CONFLICT", "SEMANTIC_PARAM_GROUP_MISMATCH", path, message,
             "дай группе этой пачки своё имя PG-…, которого нет в других пачках (прошлые и `param_groups_elsewhere` файла готовых кейсов): группа живёт в одной пачке")
-    for path, message in _taken_setups(fragment, carried_cases or ()):
+    for path, message in _taken_setups(fragment, [*earlier, *(carried_cases or ())]):
         add("BATCH_ID_CONFLICT", "BATCH_ID_CONFLICT", path, message, "оставь `setup_id` пустым: код даёт ему номер сам, как номер шага, или назови его иначе — такого нет в других пачках")
     if {part["batch_id"] for part in earlier} | {batch["batch_id"]} == set(batches) and all(part["status"] == "COMPLETE" for part in earlier):
         # the batch that completes the set (the last by number, one after another): the rules of the whole document on the document assemble builds, so assemble refuses none of them
@@ -1272,10 +1272,10 @@ def _taken_groups(fragment: dict[str, Any], earlier: list[dict[str, Any]], carri
     return rows
 
 
-def _taken_setups(fragment: dict[str, Any], carried: Sequence[Mapping[str, Any]]) -> list[tuple[str, str]]:
-    """A ``setup_id`` the code pastes into another batch (*carried*) that a case of the fragment names too — (path, message): a setup id is the document's, not a case's
+def _taken_setups(fragment: dict[str, Any], others: Sequence[Mapping[str, Any]]) -> list[tuple[str, str]]:
+    """A ``setup_id`` of another batch (*others*: accepted before this one, or pasted by the code) that a case of the fragment names too — (path, message): a setup id is the document's, not a case's
     (``SEMANTIC_DUPLICATE_ID``).  The code numbers an empty one by its case, so only a name the model chose can clash."""
-    taken = {setup.get("setup_id"): part["namespace"] for part in carried for case in part["test_cases"] for setup in case.get("setup") or () if isinstance(setup, dict)}
+    taken = {setup.get("setup_id"): part["namespace"] for part in others for case in part.get("test_cases") or () for setup in case.get("setup") or () if isinstance(setup, dict)}
     return [(f"/test_cases/{index}/setup/{place}/setup_id", f"{setup['setup_id']}: the setup id is already in batch {taken[setup['setup_id']]}; a setup id is the document's")
             for index, case in enumerate(fragment["test_cases"]) for place, setup in enumerate(case.get("setup") or ())
             if isinstance(setup, dict) and setup.get("setup_id") and setup["setup_id"] in taken]
