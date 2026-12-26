@@ -163,6 +163,8 @@ _AS_IN_CODE = re.compile(r"как в коде\b", re.IGNORECASE)  # the answer t
 _QUOTED_UNKNOWN = re.compile(r"[«\"“„]\s{0,3}неизвестно\b", re.IGNORECASE)  # a value the product shows, no word of the person about the answer
 _UNKNOWN_ALONE = re.compile(r"[\s—–:-]*(?:точно|пока|ещё|еще)?[\s)]*\Z", re.IGNORECASE)  # nothing is said after it
 _WHERE_UNKNOWN = re.compile(r"неизвестно\s{0,5}[—–:-]", re.IGNORECASE)  # «неизвестно — показываем прочерк»: what to do, not the word of a person who does not know
+_IN_A_CONDITION = re.compile(r"(?:если|когда|при)\s", re.IGNORECASE)  # «если время неизвестно — вернуть пустую строку» is a rule of the product, an answer like any other
+_WHAT_THEN = re.compile(r"(?:\s[—–-]\s|[—–:,])\s{0,5}\w")  # after the condition: what to do
 _OTHER_NUMBER = re.compile(r"[^\W\d_]{1,8}-?\d[\w.-]{0,8}\s{0,3}[:—–]")  # «R02: 45 дней»: the number of a requirement the marking has not
 _QUOTED = re.compile(r"«[^«»]*»|“[^“”]*”|\"[^\"]*\"")
 _JUST_UNKNOWN = re.compile(r"(?:(?:я|мы|пока|ещё|еще|точно)[\s—–:-]{1,5}){0,3}\Z", re.IGNORECASE)  # the words before a «не знаю» that is said of the answer itself: «пока не знаю, спрошу у Ивана»
@@ -178,7 +180,7 @@ BARE_NUMBER = "не видно, номер это требования или п
 MARKED = "в ответе осталось «{}», напишите одно значение или скажите, что это слова продукта"
 BESIDE = "ответ на {} стоит в одной строке с другим, дайте ему свою строку"
 OTHER_DOCUMENT = "это ответ к документу {}, а требований из него в этом прогоне нет"
-NO_WORDS, WHOSE, DOUBT = "самого ответа в нём нет (повтор слов требования не считается, подтверждение начните с «да»)", "не видно, на какое требование он отвечает", "в нём есть «не знаю», и не видно, ответ это или нет"
+NO_WORDS, WHOSE, DOUBT = "самого ответа в нём нет (повтор слов требования не считается, подтверждение начните с «да»)", "не видно, на какое требование он отвечает", "в нём есть «{}», и не видно, ответ это или нет; напишите ответ без этого слова"
 
 
 class _Mark(NamedTuple):
@@ -314,6 +316,13 @@ def _reading(lines: Sequence[str], at: int, marks: Collection[_Mark]) -> _Read:
     return _Read(_how(said, whose), said, whose, stands, beside)
 
 
+def _rule_for_unknown(sentence: str) -> bool:
+    """Whether *sentence* says what the product does where a value is not known: a condition with «неизвестно» and what to do after it, with no «не знаю» of the person there."""
+    unknown = re.search(r"неизвестно\b", sentence, re.IGNORECASE) if _IN_A_CONDITION.match(sentence) else None
+    after = sentence[unknown.end():] if unknown else ""
+    return bool(_WHAT_THEN.search(after)) and not re.search(_NOT_KNOWN, after, re.IGNORECASE)
+
+
 def _how(said: str, whose: tuple[str, str] | None) -> str:
     """Whether the words *said* are an answer: ``HEARD``, ``NOT_GIVEN``, or why they are not taken."""
     sentence = re.split(r"[.;!?]", _spoken(said)[:200], maxsplit=1)[0]
@@ -325,8 +334,9 @@ def _how(said: str, whose: tuple[str, str] | None) -> str:
             before, after = sentence[:start], sentence[unknown.end():]
             if _UNKNOWN_ALONE.match(after) or not re.search(r"\d", after) and _JUST_UNKNOWN.match(before) and not _YET.match(after) and not _WHERE_UNKNOWN.match(sentence, start):
                 return NOT_GIVEN
-        if unknown or _IN_DOUBT.search(sentence):  # «не знаю точно, наверное 30 дней», «если срок не знаем, храним вечно»: something is said beside it
-            return DOUBT
+        doubt = unknown or _IN_DOUBT.search(sentence)
+        if doubt and not _rule_for_unknown(sentence):  # «не знаю точно, наверное 30 дней», «если срок не знаем, храним вечно»: something is said beside it
+            return DOUBT.format(" ".join(re.search(_NOT_KNOWN, doubt[0], re.IGNORECASE)[0].casefold().split()))
     if whose is None:
         return WHOSE
     if _AS_IN_CODE.match(sentence):

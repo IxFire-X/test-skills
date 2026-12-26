@@ -29,7 +29,7 @@ def test_the_lines_taken_left_and_refused_are_told_apart() -> None:
 
 @pytest.mark.parametrize(("answer", "why"), [
     ("TBD → 30 дней", scope_pause.MARKED.format("TBD")), ("TBD, спросим завтра", scope_pause.MARKED.format("TBD")), ("как в коде", scope_pause.AS_CODE), ("Как в коде, 409", scope_pause.AS_CODE),
-    ("", scope_pause.NO_WORDS), ("не знаю точно, наверное 30 дней", scope_pause.DOUBT)])
+    ("", scope_pause.NO_WORDS), ("не знаю точно, наверное 30 дней", scope_pause.DOUBT.format("не знаю"))])
 def test_an_answer_that_is_none_is_refused_with_its_reason(answer: str, why: str) -> None:
     said = _said(f"{HEAD}{answer}\n", (1, 1))
     assert "Засчитано" not in said.replace("Не засчитано", "") and why in said
@@ -232,7 +232,7 @@ def test_another_answer_that_begins_with_a_preposition_is_still_apart() -> None:
 
 @pytest.mark.parametrize("answer", ["если срок не знаем, храним вечно", "Неизвестно почему, но пишем «Ошибка входа»"])
 def test_words_after_the_comma_of_an_unknown_are_asked_about(answer: str) -> None:
-    assert scope_pause.DOUBT in _said(f"{HEAD}{answer}\n", (1, 1))
+    assert scope_pause.DOUBT.split("«")[0] in _said(f"{HEAD}{answer}\n", (1, 1))
 
 
 @pytest.mark.parametrize("answer", ["не знаю, спрошу у Ивана", "пока не знаю, узнаю в понедельник"])
@@ -300,3 +300,18 @@ def test_a_doubt_of_the_marking_beside_an_answer_stays() -> None:
     rows = _rows((1, 1))
     rows[0]["text"] = "Срок — 30 дней, требует уточнения"  # the line of the document says «TBD» alone
     assert scope_pause.unset_marks(rows, {"docs/a.md": LINES, ANSWERS: f"{HEAD}30 дней\n"})["SREQ-1"] == "требует уточнения"
+
+
+@pytest.mark.parametrize("answer", ["Если время создания неизвестно — вернуть пустую строку", "если время неизвестно, показываем прочерк", "Когда срок неизвестно — 404", "При входе неизвестно кто: отказать"])
+def test_a_rule_for_an_unknown_value_is_an_answer(answer: str) -> None:
+    assert f"Засчитано: FR-1 — «{answer}»." in _said(f"{HEAD}{answer}\n", (1, 1))
+
+
+@pytest.mark.parametrize("answer", ["пока неизвестно, спрошу", "если честно, не знаю", "если время неизвестно, то не знаю", "Если время неизвестно"])
+def test_an_unknown_that_leads_to_nothing_is_no_answer(answer: str) -> None:
+    assert "Засчитано: " not in _said(f"{HEAD}{answer}\n", (1, 1)).replace("Не засчитано: ", "")
+
+
+@pytest.mark.parametrize(("answer", "word"), [("неизвестно — показываем прочерк", "неизвестно"), ("если срок не знаем, храним вечно", "не знаем"), ("не знаю точно, наверное 30 дней", "не знаю")])
+def test_the_refusal_names_the_word_the_answer_has(answer: str, word: str) -> None:
+    assert f"— в нём есть «{word}», " in _said(f"{HEAD}{answer}\n", (1, 1))
