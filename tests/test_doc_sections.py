@@ -173,7 +173,32 @@ def test_the_scan_says_that_the_first_of_two_headings_of_one_title_is_taken(tmp_
     code, payload = _scan(project, monkeypatch, docs=[f"{DOCS}#{FUNCTIONAL}"])
     again = len(text.split("\n")) + 2
     warnings = [text for text in payload.get("warnings", []) if "несколько заголовков" in text]
-    assert code == 0 and warnings == ([f"В документе {DOCS} несколько заголовков «{FUNCTIONAL}», строки 5 и {again}: взят раздел со строки 5. Нужен другой — сделайте названия разными."] if said else []), payload
+    assert code == 0 and warnings == ([f"В документе {DOCS} несколько заголовков «{FUNCTIONAL}», строки 5 и {again}: взят раздел со строки 5 (строки 5–16). "
+                                       "Нужен другой — сделайте названия разными."] if said else []), payload.get("warnings")  # no chapter of its own over the second
+
+
+TWINS = "# Документ\n\n## Заказ\n\n### Ошибки\n\nREQ-1 Один.\n\n## Оплата\n\n### Ошибки\n\nREQ-2 Два.\n\n## Возврат\n\n### Ошибки\n\nREQ-3 Три.\n"
+
+
+def test_the_other_of_two_headings_is_reached_by_the_chapter_over_it(tmp_path: Path) -> None:
+    from tools.ready import check
+
+    project = _project_with_sections(tmp_path)
+    (project / DOCS).write_text(TWINS, encoding="utf-8")
+    [said] = run_scan.twin_heading_warnings(project, [f"{DOCS}#Ошибки"])
+    assert said == (f"В документе {DOCS} несколько заголовков «Ошибки», строки 5, 11 и 17: взят раздел со строки 5 (строки 5–8). Нужен другой — назовите главу над ним: "
+                    f'--docs "{DOCS}#Оплата" (строки 9–14), --docs "{DOCS}#Возврат" (строки 15–19); или сделайте названия разными.')
+    [row] = [row for row in check(project, [f"{DOCS}#Ошибки"], "cases-only-v1")["checks"] if row["id"] == "docs:twin"]
+    assert row["level"] == "WARN" and f"{row['message'].rstrip('.')}. {row['fix']}" == said, row
+    assert not [row for row in check(project, [f"{DOCS}#Оплата"], "cases-only-v1")["checks"] if row["id"] == "docs:twin"]
+
+
+def test_a_chapter_that_is_a_twin_itself_or_holds_the_first_too_is_not_advised(tmp_path: Path) -> None:
+    (tmp_path / "a.md").write_text("## Заказ\n### Ошибки\nодин\n## Заказ\n### Ошибки\nдва\n", encoding="utf-8")
+    (tmp_path / "b.md").write_text("## Заказ\n### Ошибки\nодин\n### Ошибки\nдва\n", encoding="utf-8")
+    for name in ("a.md", "b.md"):
+        [said] = run_scan.twin_heading_warnings(tmp_path, [f"{name}#Ошибки"])
+        assert said.endswith("Нужен другой — сделайте названия разными."), said
 
 
 def test_a_heading_that_reads_as_a_password_is_not_said(tmp_path: Path) -> None:

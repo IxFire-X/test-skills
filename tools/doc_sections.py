@@ -146,6 +146,27 @@ def find_section(text: str, heading: str, path: str = "", former: bool = False) 
                          "fix: --docs путь#Заголовок — точный текст заголовка без # (регистр важен)")
 
 
+CHAPTERS_SAID = 3  # chapters named to reach another heading of the same title
+
+
+def twins(text: str, name: str) -> tuple[list[int], list[Section]]:
+    """``(the lines of the headings with the title *name*, the chapters ``path#Section`` reaches the later ones by)``: the heading over a twin, where it is the first of its own title and does not
+    hold the twin that is read, the first one, as well.  ``CHAPTERS_SAID`` of them at most; one pass."""
+    first: dict[str, int] = {}
+    lines, over, chapters = [], [], []  # *over*: the headings the line stands under, the outermost first
+    for row in headings(text):
+        line, level, title = row
+        first.setdefault(title, line)
+        while over and over[-1][1] >= level:
+            over.pop()
+        if title == name:
+            if lines and over and over[-1][2] and first[over[-1][2]] == over[-1][0] > lines[0] and over[-1][2] not in chapters[:CHAPTERS_SAID]:
+                chapters.append(over[-1][2])
+            lines.append(line)
+        over.append(row)
+    return lines, [find_section(text, chapter) for chapter in chapters[:CHAPTERS_SAID]]
+
+
 def visible(text: str) -> str:
     """*text* without the signs that are not seen or that turn a text over (the format signs of Unicode: zero width, the direction of the text), the other control signs a space."""
     return "".join(" " if unicodedata.category(sign) == "Cc" and sign not in "\n\t" else sign for sign in text if unicodedata.category(sign) != "Cf")

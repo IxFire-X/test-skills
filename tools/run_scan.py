@@ -19,7 +19,7 @@ from tools import doc_pictures, execution_gate, run_lock
 from tools.cases_import import parse_zephyr_csv, CasesImportError, pinned_digest, read_cases, refuse_repeated_keys
 from tools.confined_output import WINDOWS_PATH_ROOM, is_reparse as _is_reparse, is_temporary_of, path_room_exceeded, read_confined_bytes
 from tools.stack_catalog import through_link, walk_confined
-from tools.doc_sections import ANSWERS_NAME, SECTION_JOIN, headings, is_answers_file
+from tools.doc_sections import ANSWERS_NAME, SECTION_JOIN, is_answers_file, twins
 from tools.digests import digest_bytes as _digest_bytes, json_digest
 from tools.drift_scan import scanner_digest
 from tools.model_inputs import own_tests
@@ -1023,20 +1023,30 @@ def secret_warnings(project: Path, docs: list[str] | None, exclusions: Sequence[
     return said
 
 
-def twin_heading_warnings(project: Path, docs: list[str] | None) -> list[str]:
-    """``--docs path#Section`` takes the first heading of that title: said where the file has more than one, so the person knows which section the run reads."""
-    if not docs:
+def twin_headings(project: Path, docs: list[str] | None) -> list[tuple[str, str]]:
+    """``--docs path#Section`` takes the first heading of that title.  ``[(what is read and where the others stand, how to take another)]`` where the file has more than one."""
+    from tools.doc_sections import find_section  # as ``_section_entry``
+
+    if not any("#" in doc for doc in docs or ()):
         return []
     entries, _raw, texts = _docs_full(project, docs)
     said = []
     for entry in (row for row in entries if "section" in row):
-        rows = headings(texts[entry["path"]])
         for name in entry["section"].split(SECTION_JOIN):
-            lines = [line for line, _level, title in rows if title == name]
+            lines, chapters = twins(texts[entry["path"]], name)
             if len(lines) > 1:
-                said.append(f"В документе {_said_path(entry['path'])} несколько заголовков «{shown_word(name, 'заголовок')}», строки {_lines_said(lines)}: "
-                            f"взят раздел со строки {lines[0]}. Нужен другой — сделайте названия разными.")
+                taken = find_section(texts[entry["path"]], name)
+                ways = [f"--docs {token} (строки {item.first}–{item.last})" for item in chapters
+                        if shown_word(item.heading, "") == item.heading and (token := printed_or(f"{entry['path']}#{item.heading}", ""))]
+                said.append((f"В документе {_said_path(entry['path'])} несколько заголовков «{shown_word(name, 'заголовок')}», строки {_lines_said(lines)}: "
+                             f"взят раздел со строки {taken.first} (строки {taken.first}–{taken.last})",
+                             f"Нужен другой — назовите главу над ним: {', '.join(ways)}; или сделайте названия разными." if ways else "Нужен другой — сделайте названия разными."))
     return said
+
+
+def twin_heading_warnings(project: Path, docs: list[str] | None) -> list[str]:
+    """``twin_headings`` as lines of the scan."""
+    return [f"{what}. {way}" for what, way in twin_headings(project, docs)]
 
 
 def outside_task_problems(project: Path, module_root: Path, docs: list[str] | None, cases: str | None) -> tuple[list[Path], list[tuple[str, HostStop]]]:
