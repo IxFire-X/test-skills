@@ -272,3 +272,11 @@ def test_an_interpreter_on_a_share_is_not_asked(linked: tuple[Path, Watch], monk
     monkeypatch.setattr(os, "stat", stat)
     module = {"id": "app", "root": "app", "stack": {"language": "python"}, "test": {"adapter_id": "pytest:selected-symbols-v1", "interpreter": "//host/share/python.exe"}}
     assert not scan_plan.execution_facts(project, module)["ready"]
+
+
+def test_a_share_that_is_no_full_path_here_is_refused_by_its_text(linked: tuple[Path, Watch], monkeypatch: pytest.MonkeyPatch) -> None:
+    """``\\\\server\\share`` is a plain name below the project on Linux: only a full path below the project goes on without its text being judged."""
+    project, _spy = linked
+    monkeypatch.setattr(output_guard, "local_path_text", lambda raw: False)
+    assert stack_catalog.inside_unlinked(project, "docs/real.md") is None
+    assert stack_catalog.inside_unlinked(project, project / "docs" / "real.md") == project / "docs" / "real.md"
