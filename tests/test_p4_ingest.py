@@ -247,6 +247,13 @@ def test_story_an_old_report_a_stale_one_beside_a_fresh_one_the_flags_and_a_buil
     assert _ingest(project, run_root, capsys, no_reports=True)[1]["reason"] == "INGEST_REASON_UNKNOWN"
     assert _ingest(project, run_root, capsys, reason="BUILD_FAILED")[1]["reason"] == "INGEST_REASON_UNKNOWN"
     assert _terminal(run_root, attempt_id) is None
+    # row: a report of the last command with a test in it says the tests ran, whatever tests they are: the statement waits for a new command
+    refused = _ingest(project, run_root, capsys, no_reports=True, reason="BUILD_FAILED")[1]
+    assert refused["reason"] == "INGEST_REASON_WITH_REPORTS" and "--again" in refused["fix"], refused
+    args = _args(project, run_root)
+    args.again = True
+    assert exec_commands.cmd_materialize(args) == 0
+    capsys.readouterr()
     # row: the build failed — a negative result on the human's word, the files taken out again
     code, output = _ingest(project, run_root, capsys, no_reports=True, reason="BUILD_FAILED")
     assert output["verdict"] == "NOT_RUNNABLE" and output["accepted"] is False and code != 0, output
