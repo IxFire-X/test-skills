@@ -23,7 +23,7 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import Any, Collection, Mapping, NamedTuple, Sequence
+from typing import Any, Callable, Collection, Mapping, NamedTuple, Sequence
 
 from tools import run_lock, run_store
 from tools.fixes import fix_for
@@ -423,12 +423,14 @@ def _stands(project: Path, fact: Mapping[str, Any], rel: str, raw: bytes, retake
     stood: dict[str, tuple[int, ...]] = {}
     same: set[str] = set()
     for of_heading, former in ((False, False), (True, False), *(((False, True), (True, True)) if headings(raw.decode("utf-8")) != headings(raw.decode("utf-8"), True) else ())):  # the words of a requirement begin on its line, or on the heading above it, as the marking cited it: the reading whose prints are the run's holds; the last two — a run of up to 0.12
-        placed = _found_lines(rows, then, lines, titled if of_heading else set(), titled)
+        placed = _found_lines(rows, then, lines, titled if of_heading else set(), titled, lambda line: inside(line, there), lambda line: inside(line, here))
         moved = [{**row, "provenance": [f"{rel}:{at}" for at in placed[row["source_requirement_id"]]]} for row, _marks in rows if row["source_requirement_id"] in placed]
         now = {row["source_requirement_id"]: sorted(block["digest"] for block in row["blocks"]) for row in requirement_blocks(moved, {rel: raw}, former=former)["requirements"]}
         held_so = {item for item in placed if now[item] == was.get(item, now[item])} - same
         stood.update({item: places for item, places in placed.items() if item in held_so or item not in stood})
         same |= held_so
+    owned = {line for item in same for line in stood[item]}  # by its print and the headings over it: the same words of another section, edited since, are no line of it
+    stood = {item: places for item, places in stood.items() if item in same or not owned.intersection(places)}
     seen = counted_labels(raw.decode("utf-8"))
     numbered = {label: line for line, label in seen if sum(label == other for _line, other in seen) == 1}
     order, answer = [row["source_requirement_id"] for row, _marks in rows], {}
@@ -448,9 +450,11 @@ def _stands(project: Path, fact: Mapping[str, Any], rel: str, raw: bytes, retake
     return answer
 
 
-def _found_lines(rows: Sequence[tuple[Mapping[str, Any], Sequence[int]]], then: Sequence[str] | None, lines: Sequence[str], first: Collection[int], titled: Collection[int]) -> dict[str, tuple[int, ...]]:
+def _found_lines(rows: Sequence[tuple[Mapping[str, Any], Sequence[int]]], then: Sequence[str] | None, lines: Sequence[str], first: Collection[int], titled: Collection[int],
+                 was_in: Callable[[int], bool], is_in: Callable[[int], bool]) -> dict[str, tuple[int, ...]]:
     """``{requirement: its lines}`` in the document *lines* as it is now: each line it cited, where the document of the run is there (*then*), else the line its words begin on; a line of *first*
-    (the headings) before the others where given, else a heading (*titled*) after them.  One found nowhere is left out."""
+    (the headings) before the others where given, else a heading (*titled*) after them.  One found nowhere is left out, and so is a line of a section taken again (*was_in*: in the
+    document of the run) that stands outside of it now (*is_in*): the same words elsewhere are of another requirement."""
     from tools.requirement_lines import recorded_from_line  # the reading of the words of a requirement
 
     stood: dict[str, tuple[int, ...]] = {}
@@ -459,6 +463,8 @@ def _found_lines(rows: Sequence[tuple[Mapping[str, Any], Sequence[int]]], then: 
         places = []
         for mark in marks if then is not None else marks[:1]:
             found = [at for at, line in enumerate(lines, 1) if (line.strip() == then[mark - 1].strip() and line.strip() if then is not None and mark <= len(then) else recorded_from_line(row["text"], lines, at))]
+            if then is not None:
+                found = [at for at in found if is_in(at) == was_in(mark)]
             if not found:
                 break
             after = [at for at in found if at > reached] or found

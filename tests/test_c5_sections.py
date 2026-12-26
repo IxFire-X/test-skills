@@ -279,6 +279,34 @@ def test_the_chapters_whose_runs_gave_no_set_are_named_and_the_file_is_not_whole
     assert found["left_out"] == said["left_out"] == "Файл неполный: в нём нет раздела «2. Глава 2» — прогон не закрыт. Файл неполный: в нём нет раздела «3. Глава 3» — прогон закончился без принятых кейсов."
 
 
+TWO_FORMS = "# Документ\n\n## Форма клиента\n\n1.1. Клиента создаёт менеджер.\n\n- Поле «Имя» обязательно.\n\n## Форма договора\n\n2.1. Договор создаёт юрист.\n\n- Поле «Имя» обязательно.\n\n## Отчёт\n\n3.1. Отчёт за месяц.\n"
+
+
+@pytest.mark.parametrize("whole", [False, True], ids=["a run of sections", "a run of the whole file"])
+def test_a_requirement_edited_in_one_section_is_not_taken_for_the_same_words_in_another(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, whole: bool) -> None:
+    from tools import run_receipts
+    from tools.carry import requirement_blocks
+
+    project = _project(tmp_path, TWO_FORMS)
+    (project / DOC).write_bytes(TWO_FORMS.encode("utf-8"))
+    older = _run(project, monkeypatch, *([DOC] if whole else [f"{DOC}#{name}" for name in ("Форма клиента", "Форма договора", "Отчёт")]))
+    lines, at = TWO_FORMS.splitlines(), {"С": 7, "Д": 13, "О": 17}
+    rows = [{"source_requirement_id": f"S-{name}", "text": lines[line - 1].removeprefix("- "), "provenance": [f"{DOC}:{line}"]} for name, line in at.items()]
+    document = {"source_requirements": rows, "source_to_canonical_mappings": [{"source_requirement_id": f"S-{name}", "canonical_requirement_ids": [f"C-{name}"]} for name in at],
+                "test_cases": [{"title": title, "requirement_ids": [f"C-{name}"]} for title, name in (("Имя клиента", "С"), ("Имя договора", "Д"), ("Отчёт", "О"))]}
+    blocks = requirement_blocks(rows, {DOC: TWO_FORMS.encode("utf-8")})
+    real = run_receipts.read_attempt_receipt
+    monkeypatch.setattr(run_receipts, "read_attempt_receipt", lambda root, *rest: {"record": {"blocks": blocks}} if Path(root).name == older else real(root, *rest))
+    _rewrite(project, "- Поле «Имя» обязательно.\n\n## Форма договора", "- Поле «Имя» заполнять не нужно.\n\n## Форма договора")
+    newer = _run(project, monkeypatch, f"{DOC}#Форма клиента")
+    _with_cases(monkeypatch, project, {older: {"Имя клиента": ["1.1"], "Имя договора": ["2.1"], "Отчёт": ["3.1"]}, newer: {"Имя клиента не нужно": ["1.1"]}})
+    held = assemble_sections._facts
+    monkeypatch.setattr(assemble_sections, "_facts", lambda root, run_id, **more: {**held(root, run_id, **more), **({"document": document} if run_id == older else {})})
+    found = where(project, DOC)
+    assert _file(assemble(project, [], doc=DOC)) == ["Имя клиента не нужно", "Имя договора", "Отчёт"]
+    assert found["complete"] is not whole and ("не вошёл 1 кейс из 3" in found.get("left_out", "")) is whole, found  # the text a run of the whole file read is not kept: in doubt the case is named
+
+
 def test_two_runs_named_one_by_one_that_took_one_section_are_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _project(tmp_path, _chapters(43, 43, 42))
     runs = [_run(project, monkeypatch, f"{DOC}#1. Глава 1") for _ in range(2)]
