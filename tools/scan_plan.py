@@ -615,7 +615,7 @@ def check_size(project: Path, docs: Sequence[str], automation: bool, language: s
             if heading := doc_sections.resolve_spec(root, raw)[1]:
                 named.setdefault(rel, []).append(heading)
     pictures = [_row("docs:pictures", CASES, "WARN", doc_pictures.message(document), doc_pictures.fix(document)) for document in doc_pictures.of_documents(documents, root)]
-    twin = [_row("docs:twin", CASES, "WARN", what, way) for what, way in run_scan.twin_headings(root, [raw for raw in docs if (state or {}).get("entries")])]  # not read: the docs row says it
+    twin = [_row("docs:twin", CASES, "WARN", what, way) for what, way in run_scan.twin_headings(root, state["docs"] if (state or {}).get("entries") else [])]  # as they were read, a folder by its files; not read: the docs row says it
     try:
         found = build_context.large_document(root, documents, named, automation, language=language)
     except (OSError, ValueError):  # a foreign .skillsrc (SkillsrcError is a ValueError): the skillsrc row says what is wrong
