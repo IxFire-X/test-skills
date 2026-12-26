@@ -133,8 +133,8 @@ def generator_context(project: Path) -> str:
 def require_generator_context_all(project: Path) -> None:
     if generator_context(project) == "own":
         raise GeneratorContextNotImplemented(
-            "GENERATOR_CONTEXT_NOT_IMPLEMENTED: limits.generator_context: own ещё не реализовано — оно ждёт замера на линейке PQ1 "
-            "и определения «своей группы»; fix: убери ключ из .skillsrc или поставь all (по умолчанию), см. plan-new P3")
+            "GENERATOR_CONTEXT_NOT_IMPLEMENTED: limits.generator_context: own — такой настройки пока нет; "
+            "fix: убери ключ из .skillsrc или поставь all (так по умолчанию)")
 
 
 def looks_truncated(text: str) -> bool:

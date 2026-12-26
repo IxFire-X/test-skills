@@ -44,4 +44,4 @@ def test_own_is_refused_by_the_plan_with_a_code_and_a_fix(tmp_path: Path) -> Non
         require_generator_context_all(_project(tmp_path, {"generator_context": "own"}))
     payload = error_envelope(refused.value)
     assert payload["code"] == GeneratorContextNotImplemented.code == "GENERATOR_CONTEXT_NOT_IMPLEMENTED", payload
-    assert "all" in payload["fix"] and "plan-new" in payload["fix"]
+    assert "поставь all" in payload["fix"] and "plan-new" not in payload["fix"]
