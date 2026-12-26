@@ -1,6 +1,7 @@
 """v0.11 В5, step 2: the page of a check run (``tools.check_page``) — the answer of the model by its sections, as text only, in the look of the acceptance page."""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -8,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from tests.test_check_run import _answered, _closed, _command, _marked
-from tools import case_audit, check_page
+from tools import case_audit, check_page, pause_text
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 TITLES = ["1. Требования без кейсов", "2. Ветки внутри требований без кейса", "3. Повторы", "4. Кейсы, которые не следуют из требований",
@@ -110,3 +111,18 @@ def test_the_page_is_built_of_the_recorded_answer_only(tmp_path: Path, monkeypat
     code, told = _command(capsys, "report", root)
     page = root / "check.html"
     assert not page.exists() or "Чужой текст" not in page.read_text(encoding="utf-8"), told
+
+
+def test_the_places_where_the_code_does_otherwise_keep_the_look_the_page_reads_as_a_list() -> None:
+    """``written`` of ``check_page.html`` tells the points of this text by the number and their lines by three spaces: another look would be shown as one piece, in silence."""
+    lines = [f"Правило {at}." for at in range(1, 13)]
+    rows = [{"source_requirement_id": f"SREQ-{at:04d}", "display_order": at, "text": line, "provenance": [f"docs/a.md:{at}"],
+             "digest": "sha256:" + hashlib.sha256(line.encode()).hexdigest()} for at, line in enumerate(lines, 1)]
+    marker = {"artifacts": {"analytics_documentation": {"requirements": rows}},
+              "warnings": [f"SREQ-{at:04d}: счётчик {at} — по документу: a{at}; по коду: b{at} (почему: c{at}; src/A{at}.js:1)" for at in range(1, 13)]}
+    points = pause_text.differences(marker, {"docs/a.md": "\n".join(lines).encode()}, [], None).split("\n")[1:]
+    numbered = [line for line in points if re.match(r"\d+\. .", line)]
+    assert points[0].startswith("1. ") and len(numbered) == pause_text.CAUSES
+    assert all(line.startswith("   ") and line[3] != " " for line in points[:-1] if line not in numbered) and not points[-1].startswith(" "), points
+    page = (TOOLS / "check_page.html").read_text(encoding="utf-8")
+    assert r"/^\d+\. (.+)$/" in page and r"/^ {3}\S/" in page

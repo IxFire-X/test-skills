@@ -19,6 +19,8 @@
 #list .doubt{display:block;color:var(--mute);font-size:15px}
 #list .quote{display:block;margin:.15em 0;padding-left:.8em;border-left:2px solid var(--strp)}
 #list .as-is{white-space:pre-wrap}
+#list li>b{font-weight:600}#list .half{display:block;margin-top:4px}#list .half small{color:var(--mute);font-size:15px}
+@media (max-width:700px){#list ul,#list ol{padding-left:1.5em}#list .half small{display:block}}
 #list li,#list p{margin:10px 0;max-width:80ch;overflow-wrap:anywhere}
 .lead p{max-width:60em;overflow-wrap:anywhere}
 .lead .note{width:fit-content;background:var(--loud);color:var(--onloud);border-radius:var(--pl);padding:12px 20px 13px}
@@ -50,13 +52,34 @@ const list = rows => {
   }));
   return node;
 };
+/* Места, где код делает иначе, приходят одним текстом: пункт начинается с номера, его строки стоят с отступом. Показываем списком. Любой другой текст остаётся как есть. */
+const written = text => {
+  const lines = text.split("\n"), rows = [], rest = [];
+  if (!/^\d+\. /.test(lines[0])) return [el("p", text, "as-is")];
+  for (const line of lines) {
+    const head = line.match(/^\d+\. (.+)$/);
+    if (head) rows.push([head[1]]); else if (/^ {3}\S/.test(line)) rows[rows.length - 1].push(line.trim()); else if (line.trim()) rest.push(line);
+  }
+  const node = document.createElement("ol");
+  node.append(...rows.map(([head, ...halves]) => {
+    const item = el("li");
+    item.append(el("b", head), ...halves.map(half => {
+      const words = el("span", "", "half"), cut = half.indexOf(": ");
+      words.append(...(cut < 0 ? [half] : [el("small", half.slice(0, cut + 1)), " " + half.slice(cut + 2)]));
+      return words;
+    }));
+    return item;
+  }));
+  return [node, ...rest.map(line => el("p", line))];
+};
 const block = (title, ...parts) => {
   const node = document.createElement("section");
   node.append(el("h2", title), ...parts);
   return node;
 };
 const blocks = (D.groups || []).map(group => {
-  const body = group.text ? el("p", group.text, "as-is") : list(group.items);
+  if (group.text) return block(group.title, ...written(group.text));
+  const body = list(group.items);
   if (!group.fold) return block(group.title, body);
   const more = document.createElement("details");
   more.append(el("summary", "Показать: " + group.items.length), body);
