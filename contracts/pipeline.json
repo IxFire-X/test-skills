@@ -61,6 +61,7 @@
     {"path": "receipts/<attempt>.materialization-ownership.json", "event": "bound", "profiles": ["local-pilot-v1"], "writer": "tools.run_receipts:_receipt_target", "kind": "materialization-ownership"},
     {"path": "receipts/<attempt>.generated-delta.json", "event": "bound", "profiles": ["local-pilot-v1"], "writer": "tools.run_receipts:_receipt_target", "kind": "generated-delta", "registry_id": "generated_delta"},
     {"path": "receipts/<attempt>.materialization-command.json", "event": "bound", "profiles": ["local-pilot-v1"], "writer": "tools.run_receipts:_receipt_target", "kind": "materialization-command"},
+    {"path": "receipts/<attempt>.materialization-command-<number>.json", "event": "bound", "profiles": ["local-pilot-v1"], "writer": "tools.run_receipts:_receipt_target", "kind": "materialization-command-<number>"},
     {"path": "receipts/<attempt>.execution-receipt.json", "event": "bound", "profiles": ["local-pilot-v1"], "writer": "tools.run_receipts:_receipt_target", "kind": "execution-receipt", "registry_id": "execution_receipt"},
     {"path": "receipts/<attempt>.resume-validation.json", "event": "bound", "profiles": ["local-pilot-v1"], "writer": "tools.run_receipts:_receipt_target", "kind": "resume-validation", "registry_id": "resume_validation_receipt"},
     {"path": null, "event": "none", "profiles": ["local-pilot-v1"], "registry_id": "execution_trace", "note": "a projection of the facts of the attempt, never stored: the pre-finalization trace carries the sha256 of the trace and the verdict of the audit"},

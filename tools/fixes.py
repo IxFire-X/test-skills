@@ -329,16 +329,16 @@ FIXES: dict[str, str] = {
     "INGEST_WITHOUT_MATERIALIZE": "сначала `run_pipeline materialize --project <project> --run <run_id>`: он кладёт тесты в проект и печатает команду для человека",
     "INGEST_REPORT_MISSING": "запустите команду из materialize (`materialize --run <run_id>` напечатает её снова) и повторите ingest; отчёты ищутся там, где напечатал "
                              "materialize, — `--reports` не нужен, а с ним путь абсолютный; сборка не дошла до тестов — `ingest --no-reports --reason BUILD_FAILED|TESTS_NOT_STARTED`",
-    "INGEST_REPORT_STALE": "в каталоге отчёты, лежавшие до materialize, или после запуска тестов меняли код: запустите команду из materialize заново и повторите ingest",
+    "INGEST_REPORT_STALE": "в каталоге отчёты, лежавшие до materialize, или после запуска тестов меняли код: напечатайте новую команду — `materialize --run <run_id> --again`, — запустите её и повторите ingest",
     "INGEST_REPORT_OUTSIDE_MODULE": "отчёты читаются только там, куда их пишет команда из materialize (report_location, без ссылок): перенесите XML туда "
                                     "и повторите ingest без --reports",
-    "INGEST_REPORT_MISMATCH": "в отчётах не те тесты, что рецензированы (чужой модуль, лишние, недостающие, дубликаты): запустите команду из materialize целиком "
-                              "и повторите ingest",
+    "INGEST_REPORT_MISMATCH": "в отчётах не те тесты, что рецензированы (чужой модуль, лишние, недостающие, дубликаты): напечатайте новую команду — `materialize --run <run_id> --again`, — "
+                              "запустите её целиком и повторите ingest",
     "INGEST_CHALLENGE_MISSING": "в отчёте нет слова команды из materialize: отчёт получен не этой командой; запустите её и повторите ingest",
     "INGEST_CHALLENGE_MISMATCH": "в отчёте слово другого запуска: запустите команду этой попытки (materialize напечатает её) и повторите ingest",
-    "INGEST_TESTS_CHANGED": "верните файлы тестов командой `materialize --run <run_id> --restore` — ваши правки сохранятся в <папка прогона>/replaced/<путь файла>, — запустите команду из materialize и повторите ingest; "
+    "INGEST_TESTS_CHANGED": "верните файлы тестов командой `materialize --run <run_id> --restore` — ваши правки сохранятся в <папка прогона>/replaced/<путь файла>, — запустите новую команду из её ответа и повторите ingest; "
                             "вернуть нельзя — `ingest --no-reports --reason RESULT_UNAVAILABLE`",
-    "INGEST_REQUEST_CHANGED": "проект или среда модуля изменились после materialize (имена файлов в message): верните их (новые удалите). Меняли их вы — запустите команду из materialize снова, потом ingest; их записали сами тесты — сразу ingest",
+    "INGEST_REQUEST_CHANGED": "проект или среда модуля изменились после materialize (имена файлов в message): верните их (новые удалите). Меняли их вы — `materialize --run <run_id> --again`, запустите новую команду, потом ingest; их записали сами тесты — сразу ingest",
     "INGEST_REPORT_CHANGED": "отчёты другие, чем те, по которым записан результат; результат не меняется — для нового прогона `scan --new-run`",
     "INGEST_REASON_WITH_REPORTS": "оставьте одно: отчёты — `--reports <каталог>`, их отсутствие — `--no-reports --reason …`; отчёты этого запуска уже лежат на месте — ingest без `--no-reports`",
     "INGEST_REASON_UNKNOWN": "`--no-reports` требует `--reason BUILD_FAILED|TESTS_NOT_STARTED|RESULT_UNAVAILABLE`, а `--reason` без `--no-reports` не принимается",

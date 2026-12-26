@@ -34,7 +34,7 @@ from tools.run_tests import (
     report_snapshots as _report_snapshots,
     runner_report as _core_report,
 )
-from tools.run_receipts import ReceiptFileUnbound, publish_bound as _publish_bound, published_ns as _published_ns
+from tools.run_receipts import ReceiptFileUnbound, last_command_kind, next_command_kind, publish_bound as _publish_bound, published_ns as _published_ns, receipt_installed
 from tools.run_store import canonical_digest as _canonical_digest
 from tools.run_facts import quarantine_summary as _quarantine_summary, report_mismatch as _report_mismatch, run_numbers as _run_numbers, style_notes as _style_notes, execution_payload as _execution_payload
 from tools.open_runs import read_run_coordinate as _read_run_coordinate
@@ -742,12 +742,43 @@ def _inventory_rows(project: Path, entries: Sequence[tuple[Path, os.stat_result]
 
 
 def _read_printed(root: Path, attempt_id: str) -> Mapping[str, Any] | None:
+    """The command printed last."""
+    from tools.run_journal import derive_state  # the owners, taken where they are read
     from tools.run_receipts import read_attempt_receipt
 
     try:
-        return read_attempt_receipt(root, attempt_id, "materialization-command", "ARTIFACT_PUBLISHED")["record"]
+        return read_attempt_receipt(root, attempt_id, last_command_kind(derive_state(root), attempt_id), "ARTIFACT_PUBLISHED")["record"]
     except (KeyError, ValueError, OSError):
         return None
+
+
+def _new_command(project: Path, coordinates: Mapping[str, Any], printed: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The command of *printed* under the next number and a new word, with the reports that lie there now: from here on only the report of this command is taken."""
+    from tools.run_journal import derive_state  # the owner, taken where it is read
+
+    root, attempt_id, module_root = Path(coordinates["run_root"]), str(coordinates["attempt"]["attempt_id"]), Path(coordinates["module_root"])
+    kind = next_command_kind(root, derive_state(root), attempt_id)
+    facts = {key: value for key, value in printed.items() if key not in {"schema_version", "kind", "run_id", "attempt_id", "policy_profile", "digest"}}
+    challenge = dict(printed["challenge"])
+    if challenge["value"] is not None:  # Gradle carries no word: its old reports are told by the list alone
+        word = hashlib.sha256(f"{attempt_id}\n{printed['generated_delta_digest']}\n{printed['execution_request_digest']}\n{kind}".encode("utf-8")).hexdigest()[:16]
+        challenge["value"] = ("PILOT-" if challenge["kind"] == "suite-name" else "") + word
+        facts["command"] = [token.replace(printed["challenge"]["value"], challenge["value"]) for token in printed["command"]]
+    taken = time.time_ns()  # before the look at the reports
+    facts.update(challenge=challenge, inventory_taken_ns=taken, command_digest=_canonical_digest({"working_directory": facts["working_directory"], "command": facts["command"]}),
+                 report_inventory=_inventory_rows(project, _report_files(module_root / printed["report_location"], [module_root])))
+    return _publish_bound(root, attempt_id, kind, facts)["record"]
+
+
+def _new_command_note(project: Path, coordinates: Mapping[str, Any], printed: Mapping[str, Any]) -> dict[str, str]:
+    """The line of ``materialize`` for a command printed after the first one.  Maven takes the classes of an edit for fresh when a source came back with its old time: only a person can remove them."""
+    if printed["kind"] == "materialization-command":
+        return {}
+    note = "Это новая команда: отчёт прежней пакет уже не примет. Запустите её целиком."
+    if printed["challenge"]["kind"] == "system-property":
+        target = (Path(coordinates["module_root"]) / "target").relative_to(project).as_posix()
+        note += f" Если исходники правили и вернули, сначала удалите {target}/classes и {target}/test-classes: иначе Maven может проверить старую правку."
+    return {"new_command_note": note}
 
 
 def _changed_files(coordinates: Mapping[str, Any], printed: Mapping[str, Any]) -> list[tuple[str, str]]:
@@ -923,7 +954,7 @@ def _materialize_answer(project: Path, coordinates: Mapping[str, Any], printed: 
         "status": "ok", "stage": "materialize", "run_id": coordinates["manifest"]["run_id"], "attempt_id": attempt_id,
         "repeated": repeated, "working_directory": working, "command": command,
         "command_text": shown, "command_text_powershell": shown_powershell,
-        "report_location": printed["report_location"], "challenge": printed["challenge"]["kind"],
+        "report_location": printed["report_location"], "challenge": printed["challenge"]["kind"], **_new_command_note(project, coordinates, printed),
         "files_to_review": [(module_root / Path(row["path"])).relative_to(project).as_posix() for row in printed["files"]],
         **({"files_changed_since_materialize": changed} if changed else {}),
         **({"files_restored": list(restored)} if restored else {}),
@@ -975,6 +1006,12 @@ def _unprepared_next(project: Path, run_id: str) -> dict[str, str]:
         return {}
 
 
+def _refused_after_result(project: Path, root: Path, attempt_id: str) -> int:
+    _print({"status": "error", "stage": "materialize", "reason": "INGEST_REASON_AFTER_RESULT", "message": "результат запуска уже записан: новая команда его не изменит", "attempt_id": attempt_id,
+            "fix": f"закончить этот прогон — {_pipeline_line('ingest', project, root.name)}; запустить тесты заново — новый прогон (scan --new-run)"})
+    return 2
+
+
 @_one_closure
 def cmd_materialize(args: Any) -> int:
     """The accepted tests into the project, then the command a human runs — nothing is started."""
@@ -994,7 +1031,18 @@ def cmd_materialize(args: Any) -> int:
     printed = _read_printed(root, attempt_id)
     if printed is not None:
         kept: dict[str, str] = {}
-        restored, stuck = _restore_files(coordinates, printed, kept) if getattr(args, "restore", False) else ([], [])
+        restore, again = getattr(args, "restore", False), getattr(args, "again", False)
+        recorded = receipt_installed(root, attempt_id, "execution-receipt", "unsafe execution receipt path")
+        if again and recorded:
+            return _refused_after_result(project, root, attempt_id)
+        restored, stuck = _restore_files(coordinates, printed, kept) if restore else ([], [])
+        if (restore or again) and not recorded:  # a report made before this moment may be of other code
+            try:
+                printed = _new_command(project, coordinates, printed)
+            except (HostStop, KeyError, TypeError, ValueError, OSError) as error:
+                _print({"status": "error", "stage": "materialize", "reason": getattr(error, "code", "MATERIALIZATION_COMMAND_UNBOUND"), "message": str(error), "attempt_id": attempt_id,
+                        "fix": "уберите причину из message и повторите ту же команду: тесты уже в проекте, повтор безопасен"})
+                return 2
         return _materialize_answer(project, coordinates, printed, repeated=True, restored=restored, stuck=stuck, kept=kept)
     if getattr(args, "restore", False):
         _print({"status": "error", "stage": "materialize", "reason": "MATERIALIZE_RESTORE_NOTHING", "message": "тесты ещё не положены в проект: восстанавливать нечего",
@@ -1359,8 +1407,8 @@ def _finish_ingest(coordinates: Mapping[str, Any], report: Mapping[str, Any]) ->
     return int(closed["exit_code"])
 
 
-def _mismatch_way_out(problems: Sequence[str], sources: Mapping[str, Sequence[str]], again: str, command: str, close: Callable[[str], str]) -> str:
-    """The words and the ways out of a report that is not the reviewed tests: run again, and where that gives the same, close the attempt with no result (``close(reason)``: the
+def _mismatch_way_out(problems: Sequence[str], sources: Mapping[str, Sequence[str]], renew: str, command: str, close: Callable[[str], str]) -> str:
+    """The words and the ways out of a report that is not the reviewed tests: a new command (the reports of two runs are not mixed so), and where that gives the same, close the attempt with no result (``close(reason)``: the
     command of it).  A file that does not import ran no test: a library or a setting is mended by the person, a test is not edited after materialize.  A testcase the build names
     by text is named so again — by @DisplayName where the reviewed tests carry one (*sources*, ``generated_sources``), else by a setting of the project."""
     broken = next((problem.removeprefix(COLLECTION) for problem in problems if problem.startswith(COLLECTION)), None)
@@ -1371,7 +1419,7 @@ def _mismatch_way_out(problems: Sequence[str], sources: Mapping[str, Sequence[st
     head, named = "отчёты не те тесты, что рецензированы", next((problem.removeprefix(RENAMED) for problem in problems if problem.startswith(RENAMED)), None)
     closing = f"закрыть попытку без результата (тесты останутся в проекте): {close('RESULT_UNAVAILABLE')}"
     if named is None:
-        return f"{head}: {again}. Команда: {command}. Если повтор даст то же — {closing}"
+        return f"{head}: {renew}. Если повтор даст то же — {closing}"
     if any("@DisplayName" in line for lines in sources.values() for line in lines):
         return (f"{head}: тесты после materialize не правят, та же команда даст те же имена: уберите @DisplayName из автотестов и начните новый прогон тем же scan --new-run. "
                 f"Можно {closing}")
@@ -1440,10 +1488,11 @@ def _attempt_time(root: Path, attempt_id: str) -> str:
 
 
 def _printed_time(root: Path, attempt_id: str) -> str:
-    """A time that is a fact of the attempt, not a clock: the modification time of the receipt of the printed command."""
+    """A time that is a fact of the attempt, not a clock: the modification time of the receipt of the command printed last."""
+    from tools.run_journal import derive_state  # the owners, taken where they are read
     from tools.run_receipts import receipt_target
 
-    path = receipt_target(root, attempt_id, "materialization-command")
+    path = receipt_target(root, attempt_id, last_command_kind(derive_state(root), attempt_id))
     return datetime.fromtimestamp(os.stat(path).st_mtime_ns / 1_000_000_000, timezone.utc).isoformat()
 
 
@@ -1497,6 +1546,7 @@ def cmd_ingest(args: Any) -> int:
     if printed is None:
         lay = _pipeline_line("materialize", project, root.name)
         return _ingest_refusal(attempt_id, "INGEST_WITHOUT_MATERIALIZE", "команда запуска не напечатана: тесты ещё не положены в проект", lay, next=lay)
+    renew = f"напечатайте новую команду — {_pipeline_line('materialize', project, root.name, '--again')}, — запустите её и повторите ingest"  # where a report that lies there may be of other code or of two runs
     existing = None
     try:
         existing = read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]
@@ -1516,9 +1566,9 @@ def cmd_ingest(args: Any) -> int:
             return _ingest_refusal(
                 attempt_id, "INGEST_TESTS_CHANGED", "файлы тестов не такие, как были при materialize: отчёт нельзя отнести к рецензированному коду; "
                 + "; ".join(f"{path} (ожидался {digest})" for path, digest in changed),
-                f"верните файлы командой {restore} — ваши правки сохранятся в <папка прогона>/{REPLACED}/<путь файла>, — запустите команду из materialize снова и повторите ingest; "
+                f"верните файлы командой {restore} — ваши правки сохранятся в <папка прогона>/{REPLACED}/<путь файла>, — запустите новую команду из её ответа и повторите ingest; "
                 f"если вернуть нельзя — {statement} (файлы сохранятся)", files_changed=[path for path, _digest in changed])
-        return _ingest_refusal(attempt_id, "INGEST_REQUEST_CHANGED", f"{error.code}: {error.message}", "верните файлы и окружение модуля, как были при materialize (новые удалите). Меняли их вы — запустите команду из materialize снова, потом повторите ingest; "
+        return _ingest_refusal(attempt_id, "INGEST_REQUEST_CHANGED", f"{error.code}: {error.message}", "верните файлы и окружение модуля, как были при materialize (новые удалите). Меняли их вы — " + renew + "; "
                                "их записали сами тесты или приложение (данные, отчёт покрытия; не код и не файл сборки вроде pom.xml) — повторите ingest сразу, без запуска. Не вернуть — новый прогон")
     except (HostStop, KeyError, ValueError, TypeError, OSError) as error:
         return _ingest_refusal(attempt_id, getattr(error, "code", "RUNNER_INPUT"), str(error), "повторите команду; если не помогает — новый scan")
@@ -1567,9 +1617,8 @@ def cmd_ingest(args: Any) -> int:
     if edited := _code_written_after(project, coordinates, printed, fresh):
         return _ingest_refusal(attempt_id, "INGEST_REPORT_STALE", f"после этого запуска тестов записывали файлы: {', '.join(edited[:5])}{f' и ещё {len(edited) - 5}' if len(edited) > 5 else ''}; "
                                "отчёт мог быть о других тестах или о другом коде",
-                               f"{again}. Если эти файлы при каждом запуске переписывает сама сборка, повтор даст то же: оставьте их переписанными и начните новый прогон "
-                               f"или закройте попытку без результата: {_pipeline_line('ingest', project, root.name, '--no-reports', '--reason', 'RESULT_UNAVAILABLE')}. "
-                               f"Команда: {command_text}")
+                               f"{renew}. Если эти файлы при каждом запуске переписывает сама сборка, повтор даст то же: оставьте их переписанными и начните новый прогон "
+                               f"или закройте попытку без результата: {_pipeline_line('ingest', project, root.name, '--no-reports', '--reason', 'RESULT_UNAVAILABLE')}")
     problem = _challenge_problem(printed["challenge"], snapshots)
     if problem is not None:
         return _ingest_refusal(attempt_id, problem, "в отчёте нет слова напечатанной команды" if problem.endswith("MISSING") else "в отчёте слово другого запуска",
@@ -1578,7 +1627,7 @@ def cmd_ingest(args: Any) -> int:
     source = carriers["automation"]["artifacts"]["source"]
     problems = report_set_problems(snapshots, compatibility, source, language)
     if problems:
-        way_out = _mismatch_way_out(problems, generated_sources(compatibility, carriers["automation"]), again, command_text,
+        way_out = _mismatch_way_out(problems, generated_sources(compatibility, carriers["automation"]), renew, command_text,
                                     lambda reason: _pipeline_line("ingest", project, root.name, "--no-reports", "--reason", reason))
         return _ingest_refusal(attempt_id, "INGEST_REPORT_MISMATCH", "; ".join(problems[:3]), way_out,
                                reports=[path.relative_to(project).as_posix() for path, _info in fresh][:10])
@@ -1623,7 +1672,8 @@ def add_parsers(sub: Any, shared: Any) -> None:
     materialize_parser = sub.add_parser("materialize", parents=[shared], help="P4: put the accepted tests into the project and print the command a human runs.")
     materialize_parser.add_argument("--run", required=True)
     materialize_parser.add_argument("--language", choices=("python", "java"))
-    materialize_parser.add_argument("--restore", action="store_true", help="write again the test files that are not as materialize wrote them (from the reviewed answer of the journal)")
+    materialize_parser.add_argument("--restore", action="store_true", help="write again the test files that are not as materialize wrote them (from the reviewed answer of the journal), and print a new command")
+    materialize_parser.add_argument("--again", action="store_true", help="print a new command: from then on only its report is taken")
     ingest_parser = sub.add_parser("ingest", parents=[shared], help="P4: take the reports of the human's run of the printed command.")
     ingest_parser.add_argument("--run", required=True)
     ingest_parser.add_argument("--language", choices=("python", "java"))

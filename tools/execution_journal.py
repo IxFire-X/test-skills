@@ -35,6 +35,7 @@ from tools.run_receipts import (  # noqa: F401  (a name per line of the journal 
     read_attempt_receipt_with_state as _read_attempt_receipt_with_state,
     execution_inputs_frontier_closed as _execution_inputs_frontier_closed,
     receipt_target as _receipt_target,
+    last_command_kind,
     publish_bound,
     read_attempt_receipt,
     is_published,
@@ -610,7 +611,7 @@ def _check_execution_receipt(project: Path, root: Path, attempt: Mapping[str, An
     request = _execution_request_from_payload(payload)
     if isinstance(payload.get("execution_source"), Mapping):  # the command the human was given is the one the receipt names
         try:
-            printed = _read_attempt_receipt_with_state(project, root, state, str(attempt["attempt_id"]), "materialization-command", "ARTIFACT_PUBLISHED")["record"]
+            printed = _read_attempt_receipt_with_state(project, root, state, str(attempt["attempt_id"]), last_command_kind(state, str(attempt["attempt_id"])), "ARTIFACT_PUBLISHED")["record"]
         except (KeyError, TypeError, ValueError) as error:
             raise ValueError("invalid execution receipt") from error
         if (
@@ -637,8 +638,9 @@ def _check_execution_receipt(project: Path, root: Path, attempt: Mapping[str, An
 
 
 def _check_materialization_command(project: Path, root: Path, attempt: Mapping[str, Any], kind: str, receipt: Mapping[str, Any], state: Mapping[str, Any], common: set[str], identity_matches: bool) -> None:
-    # the command printed to the human who runs the build — and the facts a report is later held against
-    _validate_schema("materialization-command-receipt.schema.json", receipt)
+    # the command printed to the human who runs the build — and the facts a report is later held against; a later command (``materialization-command-N``) has the
+    # fields of the first one, and its number is held by ``identity_matches``: the schema, and with it the format of a run, stays as it was
+    _validate_schema("materialization-command-receipt.schema.json", {**receipt, "kind": "materialization-command"})
     try:
         delta = _phase5_generated_delta(project, root, state, attempt)
     except (KeyError, TypeError, ValueError) as error:

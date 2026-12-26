@@ -165,11 +165,11 @@ def test_the_run_goes_on_to_a_passing_ingest_after_a_restore_that_kept_an_edit(t
     from tools import run_pipeline
 
     project, run_root, _attempt_id = _project(tmp_path)
-    printed = _materialize(project, run_root, capsys)
+    _materialize(project, run_root, capsys)
     target = project / "tests" / "test_generated.py"
     target.write_bytes(target.read_bytes() + b"\n# by hand\n")
     assert exec_commands.cmd_materialize(_with_restore(_args(project, run_root))) == 0
-    _out(capsys)
+    printed = _out(capsys)
     assert (run_root / "replaced" / "tests" / "test_generated.py").is_file()
 
     status = run_pipeline.status_result(project, run_root.name)

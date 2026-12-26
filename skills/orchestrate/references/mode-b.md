@@ -38,14 +38,14 @@ Show the human `own_tests_left` of `materialize` (and `own_tests` of `scan`) as 
 ## 5. The run by the human and `ingest`
 
 The human runs the build and the tests with the printed command — once, the exact reviewed targets; the human starts the stand. Maven `test` reads Surefire: the project needs the Failsafe/integration-test lifecycle — this route is not enough, keep the blocker.
-Wait for the human's words that they reviewed the files, ran the command and where the reports are — only then `ingest`. Do not edit the tests after `materialize` (`INGEST_TESTS_CHANGED`; to restore — `materialize --restore`) and do not fix them after a runtime `FAIL`.
+Wait for the human's words that they reviewed the files, ran the command and where the reports are — only then `ingest`. Do not edit the tests after `materialize` (`INGEST_TESTS_CHANGED`; to restore — `materialize --restore`, it prints a new command) and do not fix them after a runtime `FAIL`.
 
 ```powershell
 python -m tools.run_pipeline materialize --project "$project" --module "$moduleId" --run "$runId"
 python -m tools.run_pipeline ingest --project "$project" --module "$moduleId" --run "$runId"
 ```
 
-`ingest` takes the reports by `report_location` from `materialize` and from there only (do not open them yourself, the texts of the failures are in its answer and the report): `--reports` is not needed (another folder is refused). It checks the reports against the attempt and closes it; the build did not reach the tests — `ingest --no-reports --reason BUILD_FAILED|TESTS_NOT_STARTED|RESULT_UNAVAILABLE`. An interrupted `ingest` is repeated with the same reports.
+`ingest` takes the reports by `report_location` from `materialize` and from there only (do not open them yourself, the texts of the failures are in its answer and the report): `--reports` is not needed (another folder is refused). It checks the reports against the attempt and closes it; the build did not reach the tests — `ingest --no-reports --reason BUILD_FAILED|TESTS_NOT_STARTED|RESULT_UNAVAILABLE`. An interrupted `ingest` is repeated with the same reports. Files were edited and put back, or a refusal asks for a new command — `materialize --again`: give the human the new command and `new_command_note`; the reports of the earlier command are not taken.
 No report — `UNKNOWN`; a timeout of an exact test by the framework's report — `FAIL`. After `EXECUTION_STARTED` do not restart an interruption automatically; the continuation is a new scan.
 
 ## 6. Closing

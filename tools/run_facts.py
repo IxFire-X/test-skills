@@ -533,7 +533,7 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
         ("rework-round", GENERATOR),
         ("effective-canonical", CLOSURE if attempt["policy_profile"] == PROFILE_CASES_ONLY else AUTOMATION),
         ("execution-inputs", MATERIALIZE), ("generated-delta", MATERIALIZE),
-        ("materialization-command", HUMAN_RUN), ("execution-receipt", CLOSURE),
+        (run_receipts.last_command_kind(state, attempt_id), HUMAN_RUN), ("execution-receipt", CLOSURE),
         ("disposition-receipt", CLOSURE), ("resume-validation", DRIFT), ("repair-input", AUTOMATION),
     ):
         path = run_receipts.receipt_target(root, attempt_id, kind)

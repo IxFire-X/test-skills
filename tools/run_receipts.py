@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
@@ -56,14 +57,31 @@ RECEIPT_KINDS = (
 )
 _PRIOR_KIND = "prior-capabilities-"  # + batch_id — the fifth tc-generator input from batch 2
 _SKELETON_KIND = "imported-cases-"  # + batch_id — the skeleton of the batch, its last tc-generator input
+_COMMAND_KIND = "materialization-command-"  # + number, from 2 — a command printed after the first one, ``materialization-command``
+_FAMILY_TAILS = {_PRIOR_KIND: r"BATCH-[a-z0-9-]+", _SKELETON_KIND: r"BATCH-[a-z0-9-]+", _COMMAND_KIND: r"[2-9]|[1-9][0-9]{1,5}"}
 
 
 def _receipt_target(root: Path, attempt_id: str, kind: str) -> Path:
-    family = next((prefix for prefix in (_PRIOR_KIND, _SKELETON_KIND) if kind.startswith(prefix)), None)
-    known = re.fullmatch(r"BATCH-[a-z0-9-]+", kind[len(family):]) if family else kind in RECEIPT_KINDS
+    family = next((prefix for prefix in _FAMILY_TAILS if kind.startswith(prefix)), None)
+    known = re.fullmatch(_FAMILY_TAILS[family], kind[len(family):]) if family else kind in RECEIPT_KINDS
     if not known or not re.fullmatch(r"[0-9a-f]{32}", attempt_id):
         raise ValueError("invalid factual receipt")
     return root / "receipts" / f"{attempt_id}.{kind}.json"
+
+
+def last_command_kind(state: Mapping[str, Any], attempt_id: str) -> str:
+    """The kind of the command printed last for the attempt, by the journal: a report is held against this one alone."""
+    first = _COMMAND_KIND.rstrip("-")
+    return next((event["kind"] for event in reversed(state["events"]) if event["event_type"] == "ARTIFACT_PUBLISHED" and event.get("attempt_id") == attempt_id
+                 and (event["kind"] == first or event["kind"].startswith(_COMMAND_KIND))), first)
+
+
+def next_command_kind(root: Path, state: Mapping[str, Any], attempt_id: str) -> str:
+    """The kind of the next command: the number after the last one; a file a cut command left without its event keeps its number and is passed by."""
+    number = int(last_command_kind(state, attempt_id).removeprefix(_COMMAND_KIND.rstrip("-")).lstrip("-") or 1) + 1
+    while os.path.lexists(_receipt_target(root, attempt_id, f"{_COMMAND_KIND}{number}")):
+        number += 1
+    return f"{_COMMAND_KIND}{number}"
 
 
 def _phase5_generated_delta(
@@ -129,6 +147,8 @@ def _check_of(kind: str) -> Callable[..., None] | None:
     """The check of a kind: ``_RECEIPT_CHECKS``, then the ``RECEIPT_CHECKS`` of the owners above the journal (``execution_gate.RECEIPT_OWNERS``,
     loaded here, at the check itself: an owner nobody loaded would make a good receipt a bad one), then the families of cases by prefix, then
     a kind of mode B by its module through the gate; ``None``: a kind of none."""
+    if kind.startswith(_COMMAND_KIND):
+        kind = _COMMAND_KIND.rstrip("-")
     owners = execution_gate.receipt_owners()
     for table in (_RECEIPT_CHECKS, *(owner.RECEIPT_CHECKS for owner in owners)):
         if kind in table:

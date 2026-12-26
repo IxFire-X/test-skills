@@ -293,9 +293,9 @@ def test_story_a_test_file_changed_after_materialize_is_refused_by_name_and_rest
     extra.unlink()
     # the files are back, the report is still the one of the edited test
     assert _reason(_ingest(project, run_root, capsys)) == "INGEST_REPORT_STALE"
-    # the person runs the command again; the ingest passes
+    # the person runs the command the restore printed; the ingest passes
     shutil.rmtree(project / "test-results", ignore_errors=True)
-    assert _human_run(project, printed).returncode == 0
+    assert _human_run(project, restored).returncode == 0
     code, output = _ingest(project, run_root, capsys)
     assert code == 0 and output["verdict"] == "PASS" and output["accepted"] is True, output
 
@@ -331,7 +331,7 @@ def test_a_file_of_data_put_back_after_the_run_needs_no_new_run(tmp_path: Path, 
     data = _write(project / "docs" / "orders.csv", "id\n")
     assert _human_run(project, printed).returncode == 0
     code, output = _ingest(project, run_root, capsys)  # a file nobody froze lies in the project: refused
-    assert code == 2 and output["reason"] == "INGEST_REQUEST_CHANGED" and "без запуска" in output["fix"] and "Меняли их вы — запустите" in output["fix"], output
+    assert code == 2 and output["reason"] == "INGEST_REQUEST_CHANGED" and "без запуска" in output["fix"] and "Меняли их вы — напечатайте новую команду" in output["fix"], output
     data.unlink()
     assert _ingest(project, run_root, capsys)[1]["verdict"] == "PASS"
 

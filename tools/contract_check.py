@@ -320,7 +320,7 @@ def _validate_published_artifacts(contract: Mapping[str, Any], root: Path, error
         errors.append("published_artifacts: tools/run_receipts.py unavailable")
         return
     receipt_kinds = {*(_module_assignment(state[1], "RECEIPT_KINDS") or ()),
-                     *(f"{_module_assignment(state[1], name)}<batch>" for name in ("_PRIOR_KIND", "_SKELETON_KIND"))}  # a row a family
+                     *(f"{_module_assignment(state[1], name)}<{tail}>" for name, tail in (("_PRIOR_KIND", "batch"), ("_SKELETON_KIND", "batch"), ("_COMMAND_KIND", "number")))}  # a row a family
     registry_ids = {row.get("id") for row in contract.get("artifact_registry", []) if isinstance(row, Mapping)}
     stages = {row.get("stage") for row in contract.get("stage_registry", []) if isinstance(row, Mapping)}
     kinds, seen_ids = set(), []
