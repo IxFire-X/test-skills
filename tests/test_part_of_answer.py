@@ -110,3 +110,17 @@ def test_the_words_of_a_case_with_a_key_come_back_as_they_were_printed() -> None
     answer["text"] = answer["text"].replace(WHOLE, PART)  # our file of the last run, loaded into Zephyr and exported from it
     lay_out_http_step(step, {})
     assert PART in answer["text"] and WHOLE not in answer["text"] and PART in step_texts(case, PRINTED_NOW)[case["steps"].index(step)][2]
+
+
+@pytest.mark.parametrize(("mark", "label"), [(PRINTED_NOW, PART), (4, WHOLE)])
+def test_the_file_of_postman_says_the_label_of_its_set(mark: int, label: str) -> None:
+    from tools.collection_postman import build, render
+
+    document = _document()
+    [step] = [step for case in document["test_cases"] for step in case["steps"] if step["operation"].get("kind") == "http"]
+    step["expectations"][0]["assertions"][-1]["operator"] = "exists"  # nothing a script compares: the text is for the eye
+    step["expectations"][0]["assertions"][-1].pop("expected")
+    step["expectations"][0]["assertions"][0]["actual"] = {"kind": "http_body", "pointer": "/x", "semantic_type": {"kind": "json", "type": "integer"}, "type_provenance": ["test"]}
+    step["expectations"][0]["assertions"][0].update(operator="matches", expected={"kind": "regex", "pattern": "(a+)+$"})
+    text = render(build(document, mark)[0]).decode("utf-8")
+    assert label in text and ({PART, WHOLE} - {label}).pop() not in text

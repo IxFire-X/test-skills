@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 from urllib.parse import quote
 
-from tools.case_projections import PARTS_SHOWN, RequestWriter, escape_human, request_parts, section_labels
+from tools.case_projections import PARTS_SHOWN, RequestWriter, escape_human, labelled, request_parts, section_labels
 from tools.pult import case_labels
 from tools.secret_rules import signature_rule
 
@@ -311,9 +311,9 @@ def _case(names: _Names, index: int, case: Mapping[str, Any], label: str, totals
             steps.append((step, f"Шаг {step['display_order']} · {_one_line(step['action'], _NAME_LIMIT)}", request))
         except _Unbuildable as error:
             why = f" ({error})" if str(error) else ""
-            expected = "; ".join(_said(item["text"]) for item in step["expectations"])
+            expected = "; ".join(_said(labelled(item["text"], item, case, mark)) for item in step["expectations"])
             manual.append(f"Шаг {step['display_order']} — сделайте вручную{why}: {_said(step['action'])}" + (f" Ожидается: {expected}" if expected else ""))
-    checks = {id(op): _checks(op, names, index, orders, setups, outputs) for op, _title, _request_ in steps}
+    checks = {id(op): _checks(op, case, names, index, orders, setups, outputs, mark) for op, _title, _request_ in steps}
     items = {id(op): _item(title, request, op, checks.get(id(op), ([], [])), outputs) for op, title, request in [*prepared, *steps]}
     first = [*prepared, *steps]
     methods = {(str(op.get("step_id") or op.get("setup_id")), str(output["output_id"])): (request["method"], output["source"]["kind"])
@@ -385,7 +385,8 @@ def _plain_path(path: str, *, parameters: bool) -> bool:
             and not any(part.casefold() in _DOTS for part in head.split("/")))
 
 
-def _checks(step: Mapping[str, Any], names: _Names, index: int, orders: dict[str, int], setups: dict[str, int], outputs: dict[tuple[str, str], tuple[str, set[str]]]) -> tuple[list[str], list[str]]:
+def _checks(step: Mapping[str, Any], case: Mapping[str, Any], names: _Names, index: int, orders: dict[str, int], setups: dict[str, int], outputs: dict[tuple[str, str], tuple[str, set[str]]],
+            mark: Any = False) -> tuple[list[str], list[str]]:
     """``(the lines of the script, the texts a person checks by eye)`` of a step's expectations."""
     writer = _Collection(names, index, orders, setups, outputs)
     lines, by_eye = [], []
@@ -397,7 +398,7 @@ def _checks(step: Mapping[str, Any], names: _Names, index: int, orders: dict[str
                 said = " ".join(f"pm.expect({value}).{chain};" for value, chain in check)
                 lines.append(f'pm.test({literal(f"ожидание {order}, проверка {number}")}, () => {{ {said} }});')
         if not found or None in found:
-            by_eye.append(_said(expected["text"]))
+            by_eye.append(_said(labelled(expected["text"], expected, case, mark)))
     return lines, by_eye
 
 

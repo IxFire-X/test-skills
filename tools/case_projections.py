@@ -223,12 +223,14 @@ def _labelled(text: str, whole: bool) -> str:
     return "\n".join(lines)
 
 
+def labelled(text: str, item: Mapping[str, Any], case: Mapping[str, Any], mark: Any) -> str:
+    """*text* of the expectation *item* with the label its set prints (the file of Postman takes its texts from here too)."""
+    return text if (mark or 0) < PARTS_SHOWN or case["management"]["external_keys"].get("zephyr_scale") else _labelled(text, _checked_whole(item))
+
+
 def _expected_texts(step: dict[str, Any], case: Mapping[str, Any], mark: Any) -> list[str]:
     """The expectations of a step as the files print them; in a set of ``PARTS_SHOWN`` the label over a body says whether it is the whole of it — not in a case with a Key of Zephyr, whose words are the person's."""
-    texts = [text for item in step["expectations"] if (text := readable_expectation(item["text"], mark)).strip()]
-    if (mark or 0) < PARTS_SHOWN or case["management"]["external_keys"].get("zephyr_scale"):
-        return texts
-    return [text for item in step["expectations"] if (text := _labelled(readable_expectation(item["text"], mark), _checked_whole(item))).strip()]
+    return [text for item in step["expectations"] if (text := labelled(readable_expectation(item["text"], mark), item, case, mark)).strip()]
 
 
 # a parameter group is shown once — the texts of its first case with a slot where the variants differ, and a
