@@ -41,6 +41,25 @@ def test_a_heading_almost_by_the_form_is_named_and_joins_no_neighbour(heading: s
     assert not any("Five" in row["text"] for row in rows)
 
 
+NOTES = "### Requirement: Lock\nLocks.\n### Notes\nAll fields.\n#### Scenario: Five\n- WHEN x\n- THEN y\n### Rationale\nAsked.\n#### Scenario: Six\n- WHEN x\n- THEN y\n"
+
+
+@pytest.mark.parametrize("place", ["specification", "delta"])
+def test_a_heading_inside_a_requirement_that_has_no_scenario_yet_keeps_its_scenarios(place: str) -> None:
+    entries = [_entry(BASE, SPEC + (NOTES if place == "specification" else "")), _entry(ADD, SEARCH + (NOTES if place == "delta" else ""))]
+    rows, warnings = build_context._openspec_rows(entries)
+    [row] = [row for row in rows if row["name"] == "Lock"]
+    assert [name for name, _line in row["scenarios"]] == ["Five"] and "All fields." in row["text"] and "Rationale" not in row["text"]
+    [kept] = [line for line in openspec_applied(entries)[1] if "подзаголовок оставлен в требовании «Lock»" in line]
+    assert "«### Notes»" in kept and "«### Requirement: <имя>»" in kept and "Rationale" not in kept
+    assert any("не прочитано" in line and "Rationale" in line and "Notes" not in line for line in warnings)
+
+
+def test_a_requirement_almost_by_the_form_is_kept_in_no_other() -> None:
+    rows = build_context._openspec_rows([_entry(BASE, SPEC + "### Requirement: Lock\nLocks.\n### Требование: Fax\n#### Scenario: Five\n- WHEN x\n")])[0]
+    assert next(row for row in rows if row["name"] == "Lock")["scenarios"] == []
+
+
 def test_a_space_before_a_heading_is_said_as_a_space() -> None:
     [line] = [line for line in _applied(SPEC + " ### Requirement: Lock\n" + LOCK) if "не прочитано" in line]
     assert "пробел в начале строки" in line

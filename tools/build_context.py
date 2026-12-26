@@ -19,7 +19,7 @@ from tools.command_text import HostStop, printed_or
 from tools.doc_sections import is_answers_file
 from tools.json_cli import JsonArgumentParser, emit_error
 from tools.named_docs import DOCS_MAX_FILE as _DOCS_MAX_FILE, DOCS_MAX_TOTAL as _DOCS_MAX_TOTAL, OPENSPEC_PATH, expand_docs, scan_skill_pack_root, task_doc_cause, task_doc_fix
-from tools.openspec_headings import LEGACY_0_11, UNCLOSED, UNREAD, block_end, dropped_names, left_out, renames, shown_heading, unread_line
+from tools.openspec_headings import KEPT, LEGACY_0_11, UNCLOSED, UNREAD, block_end, dropped_names, kept_line, left_out, renames, shown_heading, unread_line
 from tools.openspec_headings import headings as read_headings
 from tools.openspec_scope import SCOPE_HEADS, SHOWN, dropped_line, gone_line
 from tools.openspec_scope import lines as scope_lines
@@ -691,6 +691,7 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
     based_only: set[str] = set()  # change only: the areas whose spec.md is the base of the change, no requirements of the run
     pool: list[tuple[str, str, str]] = []  # change only: the requirements of the base the change does not touch (neighbours, never rows)
     unknown: list[str] = []  # the lines of a REMOVED that names no requirement of the specification
+    kept: dict[str, list[tuple[int, str, str]]] = {}  # the headings that are a part of a requirement, by the file
     dropped: list[tuple[str, list[str]]] = []  # the scenarios of the specification a MODIFIED does not have, by its requirement
     taken_away: list[tuple[str, str, int]] = []  # the requirements a REMOVED took out of the specification
     proposal = ""
@@ -742,6 +743,8 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
             stop = block_end(headings, index, text, legacy)
             block = text[heading.start:stop].strip()
             scenarios = [(item.name, item.line) for item in headings[index + 1:] if item.start < stop and item.kind == "scenario"]
+            if not any(map(entry.get, ("base", "ranges", "sectioned"))) and (inner := [(item.line, name, item.name) for item in headings[index + 1:] if item.start < stop and item.kind == "inner"]):
+                kept.setdefault(path, []).extend(inner)
             row = {"capability": capability, "name": name, "text": block, "path": path, "digest": entry["sha256"], "line": line, "scenarios": scenarios, "rename_provenance": []}
             key = (capability, name)
             if is_baseline:
@@ -850,7 +853,7 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
             warnings.append(f"{row['path']}:{row['line']} — Requirement: {row['name']}; missing: scenario/observable outcome; blocks: complete scenario coverage; question: which conditions and result are required?")
         if len({name for name, _ in row["scenarios"]}) != len(row["scenarios"]):
             raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"duplicate scenario: {row['path']} — {shown_heading(row['name'])}", "duplicate-scenario")
-    warnings += lost
+    warnings += [*lost, *(kept_line(path, found) for path, found in sorted(kept.items()))]
     if taken_away:
         warnings.append(gone_line(taken_away))
     if dropped:
@@ -890,11 +893,11 @@ def _misread(entries: Sequence[Mapping[str, Any]]) -> None:
 
 def openspec_applied(entries: list[dict[str, str]]) -> tuple[dict[str, int], list[str]]:
     """By change, how many requirements its delta shows already written in the specification, and the lines of the REMOVED whose name the specification lacks,
-    of what is not read (``UNREAD``, ``UNCLOSED``) and of the scope of a change only (whole files only); ``RequirementConflict`` when they do not compose."""
+    of what is not read (``UNREAD``, ``UNCLOSED``), of what is kept in a requirement (``KEPT``) and of the scope of a change only (whole files only); ``RequirementConflict`` when they do not compose."""
     applied: Counter[str] = Counter()
     _misread([row for row in entries if not row.get("section")])
     warnings = _openspec_rows([row for row in entries if not row.get("section")], applied, SHOWN, beside=_has_plain(entries))[1]
-    return dict(applied), [line for line in warnings if " — REMOVED: " in line or UNREAD in line or UNCLOSED in line or line.startswith(SCOPE_HEADS)]
+    return dict(applied), [line for line in warnings if " — REMOVED: " in line or UNREAD in line or UNCLOSED in line or KEPT in line or line.startswith(SCOPE_HEADS)]
 
 
 def openspec_gone_names(entries: list[dict[str, str]]) -> tuple[list[str], int]:

@@ -4,7 +4,8 @@ of a file about what of it is not read.
 The rules are those of OpenSpec 2.3.0: a line of a fenced block is no heading, the case of the letters of a heading does not matter, any ``####`` line is a scenario and one with nothing under it is
 none, a removal may be a list.  Where the package leaves them on purpose: a fence that no line closes is no block (OpenSpec reads the rest of the file as code) — the lines after it are read as text
 and the file says so, since a requirement in excess is seen by the person and one that is gone is not.  Every line of a file either is of a requirement that is read or is named to the person: a heading
-written almost by the form (an indent, a no-break space, another word or level) is of a kind of its own, ends the requirement above it and is said; a requirement in a comment is none.
+written almost by the form (an indent, a no-break space, another word or level) is of a kind of its own, ends the requirement above it and is said — but a heading that names no requirement, under one that has
+no scenario yet, is a part of it, as OpenSpec reads it; a requirement in a comment is none.
 ``legacy`` reads as an earlier package did (``LEGACY_0_11``; True: up to 0.10.1): the marking of a run recorded then is reconciled with its sources at every read and must come out as it
 was written.  Offsets are those of the text as it is given; a byte order mark is no part of the first line.  Pure: no input, no output.
 """
@@ -18,6 +19,7 @@ from tools.secret_rules import quoted_line_rule
 BOM = "\ufeff"
 UNREAD = " — не прочитано: "  # the line of a file about its headings that are read neither as a requirement nor as a scenario
 LEGACY_0_11 = "0.11"  # the headings as 0.11 read them: a heading almost by the form is a line of the text
+KEPT = " — подзаголовок оставлен в требовании "  # the line of a file about its headings that are a part of a requirement
 UNCLOSED = "блок кода не закрыт, строки после него прочитаны как текст"  # in the same line of a file: a fence that nothing closes
 _LEGACY = re.compile(r"^(##\s+[^\n]+|### Requirement:\s*[^\n]+|#### Scenario:\s*[^\n]+)$", re.M)
 _LEGACY_PAIR = re.compile(r"^[^\S\n]*(?:[-*+]\s+)?(FROM|TO):\s*`?### Requirement:\s*(.+?)`?\s*$", re.M)  # 0.10.1 began with ``^\s*``: the same pairs, n squared on blank lines
@@ -54,7 +56,7 @@ _SECTIONS = {name.casefold(): name for name in ("Requirements", "ADDED Requireme
 
 class Heading(NamedTuple):
     # "section", "requirement", "scenario", "empty" (a scenario with nothing under it), "other" (a heading that names no requirement by the form), "form" (a scenario not by the form),
-    # "operation" (a section of a delta not by the form), "comment" (a requirement in a comment), "swallowed" (a requirement in a block of code that was not closed in its place),
+    # "inner" (such a heading that is a part of the requirement above it), "operation" (a section of a delta not by the form), "comment" (a requirement in a comment), "swallowed" (a requirement in a block of code that was not closed in its place),
     # "fence" (opened, never closed); "" — legacy: only ends the block above
     kind: str
     name: str
@@ -176,6 +178,7 @@ def headings(text: str, legacy: bool | str = False) -> list[Heading]:
     lines = [raw.removeprefix(BOM if number == 0 else "").rstrip("\r") for number, raw in enumerate(raws)]
     found: list[Heading] = []
     offset, section = 0, ""
+    bare = False  # the requirement above has no scenario yet
     waiting: int | None = None  # the scenario nothing stands under yet
     mask, unclosed = _masked(lines)
     now = legacy != LEGACY_0_11
@@ -190,6 +193,7 @@ def headings(text: str, legacy: bool | str = False) -> list[Heading]:
             waiting = None
         if number - 1 in swallowed or commented[number - 1]:
             if (match := _REQUIREMENT.match(line)) and match[1].strip():
+                bare = False
                 found.append(Heading("swallowed" if number - 1 in swallowed else "comment", match[1].strip(), at, at + len(line), number))
             continue
         if fenced:
@@ -214,7 +218,10 @@ def headings(text: str, legacy: bool | str = False) -> list[Heading]:
             kind, name = "other", line.strip()
         elif section == "REMOVED Requirements" and (match := _BULLET.match(line)) and (listed := match[1].strip().removesuffix("`").strip()):
             kind, name = "requirement", listed
+        if kind == "other" and now and bare and section != "REMOVED Requirements" and not _ODD_REQUIREMENT.match(line):
+            kind = "inner"
         if kind:
+            bare = kind == "requirement" or bare and kind in ("inner", "fence")
             found.append(Heading(kind, name, at, at + len(line), number))
     if waiting is not None:
         found[waiting] = found[waiting]._replace(kind="empty")
@@ -303,6 +310,12 @@ def shown_heading(heading: str) -> str:
     if quoted_line_rule(".md", text):
         return "(строка скрыта)"
     return text if len(text) <= 60 else text[:60] + "…"
+
+
+def kept_line(path: str, found: Sequence[tuple[int, str, str]]) -> str:
+    """The one warning of a file about the headings that are a part of a requirement — ``(line, requirement, heading)`` each."""
+    rows = [f"«{shown_heading(name)}» (строка {line} «{shown_heading(heading)}»)" for line, name, heading in found]
+    return f"{path}:{found[0][0]}{KEPT}{', '.join(rows[:5])}{f' и ещё {len(rows) - 5}' if len(rows) > 5 else ''}; если это отдельное требование, пишется «### Requirement: <имя>»"
 
 
 def unread_line(path: str, found: Sequence[tuple[int, str, str]]) -> str:
