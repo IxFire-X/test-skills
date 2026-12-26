@@ -607,7 +607,7 @@ def test_a_base_reviewed_in_the_same_session_is_said_and_not_trusted(pack: Path,
                          ids=["fresh", "self", "no-word"])
 def test_the_review_of_the_base_is_what_the_source_says(review: str | None, word: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(run_report, "build_report", lambda project, run_id: ({"review": review}, []))
-    assert run_pipeline._review_of(tmp_path, {"root": tmp_path, "run_id": "a" * 32}) == word
+    assert run_pipeline._review_of(tmp_path, {"root": tmp_path, "run_id": "a" * 32})["base_review"] == word
 
 
 def test_the_gaps_an_added_case_closes_are_counted_by_code() -> None:
