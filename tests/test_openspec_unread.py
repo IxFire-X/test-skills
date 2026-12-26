@@ -100,6 +100,15 @@ def test_a_requirement_in_a_comment_is_named_and_not_taken() -> None:
     assert not any("Not agreed" in row["text"] for row in rows) and any("Draft» (требование в комментарии)" in line for line in warnings)
 
 
+@pytest.mark.parametrize(("before", "kind"), [("Пример: <!--\n", "comment"), ("### Requirement: Fax <!--\n", "comment"), ("Знак `<!--` открывает комментарий.\n", "requirement"),
+                                               ("Пример <!-- закрыт --> здесь.\n", "requirement"), ("```\nПример: <!--\n```\n", "requirement")])
+def test_a_comment_begun_after_words_holds_no_requirement(before: str, kind: str) -> None:
+    text = "## REMOVED Requirements\n" + before + "### Requirement: A\n-->\n### Requirement: Z\n"
+    found = [(item.kind, item.name) for item in openspec_headings.headings(text) if item.name in ("A", "Z")]
+    assert found == [(kind, "A"), ("requirement", "Z")]
+    assert [item.kind for item in openspec_headings.headings(text) if item.name.startswith("Fax")] == ["requirement"] * ("Fax" in before)
+
+
 @pytest.mark.parametrize("body", ["- Fax\n", "- No Fax\n", "- Нет Fax\n", "- Requirement: Fax\n", "### Fax\n", "### Requirement: Create\n### Fax\n"])
 def test_a_removal_that_is_not_read_stops(body: str) -> None:
     cause, said = _cause(delta=SEARCH + REMOVED + body)

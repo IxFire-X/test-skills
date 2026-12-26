@@ -100,15 +100,18 @@ def _legacy(text: str) -> list[Heading]:
 
 
 def _commented(lines: list[str], mask: list[bool]) -> list[bool]:
-    """Which of ``lines`` lie in a comment of several lines, ``<!--`` at the beginning of a line; one that no line closes is none."""
+    """Which of ``lines`` lie in a comment of several lines; one that no line closes is none.  A comment begun after other words of a line takes the lines after it: the line itself is read."""
     last = max((number for number, line in enumerate(lines) if "-->" in line), default=-1)
     found, inside = [], False
     for number, (line, fenced) in enumerate(zip(lines, mask)):
-        if not inside and not fenced and line.lstrip().startswith("<!--") and number <= last:
+        held = inside or not fenced and line.lstrip().startswith("<!--") and number <= last
+        found.append(held)
+        rest = line.rpartition("-->")[2] if held else line  # what stands after the comment, where it ends on this line
+        if held and "-->" not in line:
             inside = True
-        found.append(inside)
-        if inside and "-->" in line:
-            inside = False
+        else:
+            at = -1 if fenced else rest.rfind("<!--")
+            inside = at >= 0 and "-->" not in rest[at:] and number < last and not rest[:at].count("`") % 2  # `<!--` between backticks is a word
     return found
 
 
