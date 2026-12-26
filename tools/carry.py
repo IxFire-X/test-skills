@@ -26,13 +26,13 @@ from typing import Any, NamedTuple
 
 from tools import model_records
 from tools.canonical_document import WITHOUT_CASE, asked_without_case, leaves, with_digest
-from tools.carry_records import (CARRIED_KIND, REASONS, SAMPLES_INPUT, Refusal, batch_row, by_the_template_alone as _by_the_template_alone, carried_rows as _listed, content_digest,
+from tools.carry_records import (CARRIED_KIND, REASONS, SAMPLES_INPUT, Refusal, batch_row, by_the_template_alone as _by_the_template_alone, by_the_tests_alone as _by_the_tests_alone, carried_rows as _listed, content_digest,
                                  earlier_runs, pasted_digest, reason_for, recorded_carry as _recorded_carry, requested_documents, say, volume_note)
 from tools.confined_output import read_confined_bytes
 from tools.digests import json_digest
 from tools.doc_sections import headings, is_answers_file
 from tools.model_records import as_recorded, read_model_request_with_state, of_run
-from tools.names import shown as one_title
+from tools.names import PROFILE_CASES_ONLY, shown as one_title
 from tools.refusal_log import stage_refused
 from tools.requirement_lines import document_lines, mark_place, recorded_from_line, requirement_marks, run_documents, run_views, text_before_rename
 from tools.revision_selection import coverage_gaps
@@ -962,6 +962,17 @@ def _zephyr_template(project: Path, root: Path, attempt: Mapping[str, Any]) -> t
         return None, {}
 
 
+def _tests_were_added(project: Path, root: Path, attempt: Mapping[str, Any], differences: Sequence[Mapping[str, Any]]) -> bool:
+    """Whether the ``.skillsrc`` the run froze is that of the source with the settings of the autotests added and nothing else (``by_the_tests_alone``)."""
+    from tools.run_journal import frozen_skillsrc_matches  # as in ``_zephyr_template``
+
+    try:
+        settings = json.loads((Path(project) / ".skillsrc").read_bytes()) if frozen_skillsrc_matches(project, root, attempt) is True else {}
+        return any(row["input"] == ".skillsrc" and _by_the_tests_alone(settings, row["source"]) for row in differences)
+    except (AttributeError, KeyError, OSError, TypeError, ValueError):
+        return False
+
+
 def code_differences(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], source: Mapping[str, Any],
                      files: Callable[[], dict[str, list[Any]]] | None = None) -> list[str]:
     """What keeps the cases of *source* — an earlier run as a reuse reads it: ``run_id``, ``root``, ``state``, ``attempt`` — out of this run besides
@@ -983,6 +994,8 @@ def code_differences(project: Path, root: Path, state: Mapping[str, Any], attemp
             aside = {*aside, template}
         if any(row["input"] == ".skillsrc" and _by_the_template_alone(settings, row["source"]) for row in differences):
             other, aside = [name for name in other if name != ".skillsrc"], {*aside, ".skillsrc"}
+    if ".skillsrc" in other and attempt.get("policy_profile") == PROFILE_CASES_ONLY and _tests_were_added(project, root, attempt, differences):
+        other, aside = [name for name in other if name != ".skillsrc"], {*aside, ".skillsrc"}
     return list(dict.fromkeys([*other, *sorted(path for path in mine.keys() | theirs.keys() if path not in aside and mine.get(path) != theirs.get(path))]))  # a name once: ``.skillsrc`` is an input of the baseline and a file of the inventory
 
 

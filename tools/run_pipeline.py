@@ -393,6 +393,12 @@ def _scan(args: Any) -> int:
         autotests = run["manifest"]["policy_profile"] != PROFILE_CASES_ONLY
         args.plan_warnings = [*getattr(args, "plan_warnings", ()), f"в .skillsrc дописан модуль {shown_word(appended, '--module')} по проекту; записанные модули не тронуты",
                               *(text for _level, text in preview_notes(receipt, autotests))]
+    if completed := receipt.get("_completed"):
+        from tools.scan_plan import preview_notes  # as above: only where a scan has written to .skillsrc
+        from tools.secret_rules import shown_word  # the one check of a text a person is shown
+
+        args.plan_warnings = [*getattr(args, "plan_warnings", ()), f"в .skillsrc дописаны настройки автотестов модуля {shown_word(completed, '.skillsrc: id модуля')}; остальное не тронуто",
+                              *(text for _level, text in preview_notes(receipt))]
     _keep_defect(project, run_root, args)
     scope: dict[str, Any] = {"module": None, "parent_files": None, "dependency_files": []}
     try:

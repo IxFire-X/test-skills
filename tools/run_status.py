@@ -288,6 +288,9 @@ def _init_skillsrc_run(project: Path, args: Any, scan_request: Mapping[str, Any]
         if module_absent(binding, getattr(args, "module", None)):  # the file lacks the module of the task: it is added (a name the project does not know stays MODULE_UNKNOWN)
             added = ensure_skillsrc(project, {}, write=True, selected_module=getattr(args, "module", None), **asked)
             receipt = added if added.get("_appended") else receipt
+        elif asked["autotests"]:  # written for cases only: the settings of the autotests are added, and nothing else of the file is touched
+            added = ensure_skillsrc(project, {}, write=True, selected_module=getattr(args, "module", None), **asked)
+            receipt = added if added.get("_completed") else receipt
     else:
         # ``--target`` is C-lite context scope, not an instruction to mutate .skillsrc: it only answers the question of where the code is, nothing of it is written.
         receipt = ensure_skillsrc(project, {}, write=True, selected_module=getattr(args, "module", None), **asked)

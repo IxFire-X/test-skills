@@ -202,6 +202,12 @@ def _skillsrc_rows(project: Path, module: str | None, autotests: bool, code: str
             return [_row("skillsrc", CASES, "OK", f".skillsrc валиден; модуля {shown_word(receipt['_appended'], '--module')} в нём нет — первый scan допишет его по проекту, записанные модули не тронет")]
         return [_row("skillsrc", CASES, "STOP", f"в .skillsrc нет модуля {shown_word(receipt['_appended'], '--module')}: " + _question_text(receipt.get("questions")),
                      init_skillsrc.answers_hint(Path(project), receipt.get("questions") or [], module, autotests, code), {"questions": receipt.get("questions")})]
+    if (completed := receipt.get("_completed")) and status in {"preview", "needs_input"}:  # written for cases only: the first scan with autotests adds what they need
+        name = shown_word(completed, ".skillsrc: id модуля")
+        if status == "preview":
+            return [_row("skillsrc", CASES, "OK", f".skillsrc валиден; настройки автотестов модуля {name} первый scan допишет, остальное не тронет")]
+        return [_row("skillsrc", CASES, "STOP", f"в .skillsrc нет настроек автотестов модуля {name}: " + _question_text(receipt.get("questions")),
+                     init_skillsrc.answers_hint(Path(project), receipt.get("questions") or [], module, autotests, code), {"questions": receipt.get("questions")})]
     if module is None and (status == "conflict" or status == "needs_input" and not (Path(project) / ".skillsrc").is_file()) and module_choice(project):
         return []  # no question about a module (the first of the list) before the module is named: the module row says so
     if status == "error" and receipt.get("_fix") and stack_catalog.NO_MODULE_ERRORS.issuperset(receipt.get("errors") or ["?"]):  # one stop, with or without a .skillsrc: no module of a supported stack
@@ -596,6 +602,15 @@ def select_module(modules: Sequence[Mapping[str, Any]], module_id: str | None) -
         return None, error.code
 
 
+def _with_tests(root: Path, module_id: str | None, module: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The module as the scan will have it: with the settings of its autotests, where ``.skillsrc`` was written for cases only and the scan adds them (``init_skillsrc.with_tests``)."""
+    if "test" in module or not (root / ".skillsrc").is_file():
+        return module
+    named = str(module["id"])
+    look = discover_project.discover_project(root, named=(str(module["root"]),), languages={named: str((module.get("stack") or {}).get("language"))})
+    return init_skillsrc.with_tests(root, skillsrc_manifest.load_skillsrc(root / ".skillsrc"), init_skillsrc.with_code_folders(root, look, False)[0], module_id, {}) or module
+
+
 def check_module(project: Path, module_id: str | None, autotests: bool = True, code: str | None = None,
                  samples: list[str] | None = None, discovery: Mapping[str, Any] | None = None,
                  held: Sequence[Mapping[str, Any]] | None = None) -> tuple[dict[str, Any], Mapping[str, Any] | None]:
@@ -623,6 +638,8 @@ def check_module(project: Path, module_id: str | None, autotests: bool = True, c
             return verdict("module", "STOP", "MODULE_UNKNOWN", detail, fix), None
         return _row("module", CASES, "STOP", "модулей нет" if not modules else f"модуль выбрать нельзя: {problem}", "укажите --module <ID> из списка"), None
 
+    if autotests:
+        module = _with_tests(Path(project).resolve(), module_id, module)
     problem = run_journal.module_path_problem(Path(project).resolve(), module.get("root"))  # what create_attempt checks, before the scan meets it
     if problem is not None:
         return verdict("module", "STOP", "MODULE_ROOT_INVALID", f"модуль {_id(module)}: {problem}",

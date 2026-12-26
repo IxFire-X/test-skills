@@ -120,6 +120,17 @@ def _by_the_template_alone(settings: Mapping[str, Any], earlier: Any) -> bool:
     return "sha256:" + hashlib.sha256((json.dumps(rest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")).hexdigest() == earlier
 
 
+def _by_the_tests_alone(settings: Mapping[str, Any], earlier: Any) -> bool:
+    """The same of the settings of the autotests: whether *earlier* is the digest of *settings* without the key ``test`` of one module — what a run of cases only leaves out and the first
+    scan with autotests adds (``init_skillsrc.with_tests``).  The cases of a run of cases only rest on nothing in it."""
+    for index, module in enumerate(settings.get("modules") or []):
+        if isinstance(module, Mapping) and "test" in module:
+            rest = {**settings, "modules": [{name: value for name, value in row.items() if name != "test"} if at == index else row for at, row in enumerate(settings["modules"])]}
+            if "sha256:" + hashlib.sha256((json.dumps(rest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")).hexdigest() == earlier:
+                return True
+    return False
+
+
 def changed_by_the_template(project: Path, source: Mapping[str, Any], changed: Collection[str]) -> bool:
     """Whether the files *changed* since *source* was scanned are the template of the fields of Zephyr, where it was put there after it, and the one key of ``.skillsrc`` that names it,
     nothing else: the cases rest on neither (as ``code_differences`` sets them aside)."""
@@ -287,3 +298,4 @@ def in_requirement_order(plan: Mapping[str, Any], ordered: Sequence[Mapping[str,
 recorded_carry = _recorded_carry
 carried_rows = _listed
 by_the_template_alone = _by_the_template_alone
+by_the_tests_alone = _by_the_tests_alone

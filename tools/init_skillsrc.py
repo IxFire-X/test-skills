@@ -857,6 +857,62 @@ def module_absent(document: Mapping[str, Any] | None, selected_module: str | Non
         return False
 
 
+def _without_tests(document: Mapping[str, Any] | None, selected_module: str | None) -> Mapping[str, Any] | None:
+    """The module of the task in ``document`` (a loaded .skillsrc, v3) that has no word of its tests: written for a run of cases only, or by a hand.  None when it has one, or is not told."""
+    from tools.module_ids import select  # read only when a file is there
+
+    if document is None or document.get("version") != "3.0":
+        return None
+    modules = [module for module in document.get("modules") or [] if isinstance(module, Mapping)]
+    module = select(modules, selected_module) if selected_module is not None else modules[0] if len(modules) == 1 else None
+    return module if module is not None and "test" not in module and (module.get("stack") or {}).get("language") in {"python", "java"} else None
+
+
+def with_tests(root: Path, document: Mapping[str, Any] | None, discovery: Mapping[str, Any], selected_module: str | None,
+               answers: Mapping[str, str]) -> dict[str, Any] | None:
+    """The module of the task with the settings of its autotests added, where ``.skillsrc`` has none (``_without_tests``): what a new file would hold, asked as for a new file (``NeedsInput``),
+    and nothing that is written changed.  None — there is nothing to add: the build tool is missing, the tests are of another framework, or the project does not show the module."""
+    written = _without_tests(document, selected_module)
+    found = next((module for module in discovery.get("modules") or [] if written is not None and module.get("root") == written.get("root")), None)
+    if written is None or found is None:
+        return None
+    module_id = str(found["id"])
+    module = copy.deepcopy(dict(found))
+    module["stack"] = {**(module.get("stack") or {}), **written["stack"]}
+    module["paths"] = {**(module.get("paths") or {}), **(written.get("paths") or {})}
+    if build_tool_missing(module, root) is not None:
+        return None
+    known = {f"modules.{module_id}.stack.{key}" for key in written["stack"]} | ({f"modules.{module_id}.paths.source"} if any(module["paths"].get(key) for key in ("source", "context")) else set())
+    questions = [question for question in discovery.get("questions") or [] if str(question.get("field", "")).startswith(f"modules.{module_id}.") and question["field"] not in known
+                 and not _no_code_seen(question)]
+    one: dict[str, Any] = {**discovery, "modules": [module], "questions": questions}
+    one, rest, context, stand = _tests_only_context(root, one, answers, set())
+    one, rest, source = _answered_sources(root, one, rest, set())
+    [done] = compile_skillsrc(one, rest, root)["modules"]
+    if "test" not in done:
+        return None
+    added = copy.deepcopy(dict(written))
+    if context.get(module_id):
+        added["paths"] = {**(added.get("paths") or {}), "context": context[module_id]}
+    if source.get(module_id):
+        added["paths"] = {**(added.get("paths") or {}), "source": source[module_id]}
+    if stand.get(module_id):
+        added["service_url_env"] = stand[module_id]
+    if "build_tool" in done["stack"]:
+        added["stack"] = {**added["stack"], "build_tool": done["stack"]["build_tool"]}
+    has_context = bool((added.get("paths") or {}).get("context"))
+    level = "stand" if stand.get(module_id) or added.get("service_url_env") else None if has_context else "in-process"
+    added["test"] = {**done["test"], **({"level": level} if level else {})}
+    return added
+
+
+def _open_run_note(root: Path, what: str) -> list[str]:
+    """The note that a write to ``.skillsrc`` is a drift of the runs that wait: the file is in their baseline."""
+    open_runs = _open_runs(root)
+    return [f"OPEN_RUN: в .skillsrc {what}; есть незаконченный прогон {', '.join(open_runs)} — после записи он увидит, что .skillsrc изменился: "
+            "сначала закончите его или начните новый после записи"] if open_runs else []
+
+
 def ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool, *, replacement_approval: Mapping[str, Any] | None = None, immutable_evidence_dir: Path | None = None, selected_module: str | None = None,
                     autotests: bool = True, code: str | None = None) -> dict[str, Any]:
     """*autotests* False — a run of cases only: what only autotests need is not asked (``for_cases_only``); *code* — the folder of the code the request named."""
@@ -923,6 +979,29 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
         if getattr(error, "fix", None):  # an older YAML .skillsrc: what to do goes beside the code (the receipt schema stays as it is)
             receipt.update(_message=str(error), _fix=str(error.fix))
         return receipt
+    if autotests and (written := _without_tests(existing, selected_module)) is not None:  # cases first, then autotests: what was not asked then is asked now and added, the rest stays
+        completed = {"_completed": str(written["id"])}
+        try:
+            added = with_tests(root, existing, with_code_folders(root, discovery, False)[0], selected_module, answers)
+        except NeedsInput as error:
+            return _receipt("needs_input", root, False, modules, error.questions, [], fingerprint) | completed
+        except InitError as error:
+            fixes = {"source_root_invalid": SOURCE_ROOT_FIX, "context_root_invalid": CONTEXT_ROOT_FIX}
+            return _receipt("error", root, False, modules, [], [error.code], fingerprint, _input_exit_code(error.code)) | ({"_message": str(error), "_fix": fixes[error.code]} if error.code in fixes else {})
+        if added is not None:
+            document = {**existing, "modules": [added if module is written else module for module in existing["modules"]]}
+            notes[:] = _open_run_note(root, f"дописываются настройки автотестов модуля {written['id']}")
+            try:
+                actual = normalize_skillsrc(document)["modules"]
+            except (SkillsrcError, TypeError, ValueError, KeyError) as error:
+                return _receipt("error", root, False, modules, [], [getattr(error, "code", "invalid_shape")], fingerprint, 2)
+            if not write:
+                return _receipt("preview", root, False, actual, [], [], fingerprint) | completed
+            try:
+                read_back = atomic_write_skillsrc(root, destination, document, fingerprint, original, look=look)
+            except (OSError, ValueError) as error:
+                return _why_not_written(error, _receipt("error", root, False, _modules_on_disk(destination), [], [getattr(error, "code", "write_error")], fingerprint, 1))
+            return _receipt("updated", root, True, actual, [], [], fingerprint, read_back=read_back) | completed
     working_discovery = copy.deepcopy(discovery)
     if not autotests:
         builds.extend(_unasked_builds(discovery, existing, selected_module))
@@ -1025,9 +1104,7 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
         return _receipt("error", root, False, modules, [], [error.code], fingerprint, _input_exit_code(error.code))
     if appended is not None and isinstance(existing, Mapping) and isinstance(existing.get("modules"), list):
         document = {**existing, "modules": [*existing["modules"], *proposed["modules"]]}  # the written modules are not touched
-        if open_runs := _open_runs(root):  # .skillsrc is in the baseline of a run: the write is a drift of the runs that wait
-            notes.append(f"OPEN_RUN: в .skillsrc дописывается модуль {appended}; есть незаконченный прогон {', '.join(open_runs)} — после записи он увидит, что .skillsrc изменился: "
-                         "сначала закончите его или начните новый после записи")
+        notes.extend(_open_run_note(root, f"дописывается модуль {appended}"))
         try:
             actual_modules = normalize_skillsrc(document)["modules"]
         except (SkillsrcError, TypeError, ValueError, KeyError) as error:
