@@ -123,14 +123,15 @@ def test_with_cases_and_no_docs_two_live_changes_stop_the_scan_and_the_next_scan
     _scan(project, monkeypatch, [BASE, ADD], new_run=False, cases=CASES)  # the refusal made no run: the corrected scan goes on
 
 
-def test_an_excluded_change_is_no_live_change_with_cases_and_no_docs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("glob", ["openspec/changes/drop-fax/**", "./OpenSpec/changes/drop-fax/**"])
+def test_an_excluded_change_is_no_live_change_with_cases_and_no_docs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, glob: str) -> None:
     from tools.init_skillsrc import _payload
     from tools.skillsrc_manifest import load_skillsrc
 
     project = _cases_project(tmp_path)
     _scan(project, monkeypatch, [BASE, ADD], cases=CASES)  # writes the .skillsrc
     document = load_skillsrc(project / ".skillsrc")
-    document["modules"][0].setdefault("paths", {})["exclude"] = ["openspec/changes/drop-fax/**"]
+    document["modules"][0].setdefault("paths", {})["exclude"] = [glob]
     (project / ".skillsrc").write_bytes(_payload(document))
     _scan(project, monkeypatch, [], cases=CASES)  # the model would get one change: add-search
 

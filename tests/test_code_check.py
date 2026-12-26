@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Callable
 
 import pytest
 
@@ -58,8 +59,9 @@ def test_a_link_is_named_and_not_followed(tmp_path: Path, capsys: pytest.Capture
     assert result["files"] == [OWNER] and result["links"] == ["src/linked"]
 
 
-def test_what_skillsrc_keeps_from_the_model_is_not_listed_and_is_counted(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    project = _project(tmp_path, {OWNER: "class Owner {}\n", HIDDEN: "class H {}\n", "src/main/java/hidden/Db.java": HELD, ".skillsrc": _settings(("app", ".", CLOSED))})
+@pytest.mark.parametrize("spelled", [lambda glob: glob, lambda glob: "./" + glob, str.upper], ids=["plain", "dot", "capitals"])
+def test_what_skillsrc_keeps_from_the_model_is_not_listed_and_is_counted(tmp_path: Path, capsys: pytest.CaptureFixture[str], spelled: Callable[[str], str]) -> None:
+    project = _project(tmp_path, {OWNER: "class Owner {}\n", HIDDEN: "class H {}\n", "src/main/java/hidden/Db.java": HELD, ".skillsrc": _settings(("app", ".", [spelled(glob) for glob in CLOSED]))})
     junction(project / "src/main/java/hidden/linked", _project(tmp_path / "other", {"Out.java": "class Out {}\n"}))
     result = _ask(capsys, project)[1]["result"]
     assert (result["files"], result["not_opened"], result["links"], result["excluded"]) == ([OWNER], [], [], 3)

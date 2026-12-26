@@ -1180,11 +1180,11 @@ def _task_document_scope(inventory: Mapping[str, Any], project: Path, docs: list
     from tools.build_context import (OPENSPEC_PATH, RequirementConflict, openspec_applied, openspec_change_only, openspec_unmarked_areas, openspec_context_only, openspec_gone_names, openspec_live_changes,
                                      openspec_other_names, openspec_partial_archives, openspec_selected_changes, openspec_unnamed_archive_areas, openspec_unnamed_areas, openspec_unnamed_baseline,
                                      openspec_unnamed_deltas, openspec_unselected)
-    from tools.scan_rules import include_mode
+    from tools.scan_rules import closing_glob
 
     if not docs:
         excludes = skillsrc_exclude(project, module_root) if module_root else ()  # the filter of the context leaves these out: the model does not get them
-        if len(live := sorted(openspec_live_changes([path for path in by_path if include_mode(path, excludes) != "full"]))) > 1:  # no answer of the model can compose two
+        if len(live := sorted(openspec_live_changes([path for path in by_path if closing_glob(path, excludes) is None]))) > 1:  # no answer of the model can compose two
             raise HostStop("OPENSPEC_SOURCE_CONFLICT", "в проекте несколько живых изменений OpenSpec, а --docs не задан: " + ", ".join(live),
                            fix="повторите scan с --docs: папка одного изменения (openspec/changes/<имя>) и папки или spec.md его областей (openspec/specs/<область>) — --new-run не нужен", cause="several-changes-without-docs")
         warnings = []
@@ -1217,7 +1217,7 @@ def _task_document_scope(inventory: Mapping[str, Any], project: Path, docs: list
     composed = [row for row in entries if row["path"] not in sectioned] + ([{**row, "sectioned": True} for row in _docs_entries(project, sectioned)] if sectioned else [])  # a change is compared with the whole spec.md of an area
     if base:  # change only: the spec.md of its areas is the base, the other spec.md and the proposal give the neighbours — as the marker composes them
         excludes = skillsrc_exclude(project, module_root) if module_root else ()
-        areas = [path for path in by_path if openspec_unnamed_baseline(path, task_paths) and path not in base and include_mode(path, excludes) != "full"]
+        areas = [path for path in by_path if openspec_unnamed_baseline(path, task_paths) and path not in base and closing_glob(path, excludes) is None]
         proposals = [path for name in sorted(openspec_selected_changes(task_paths)) if (path := f"openspec/changes/{name}/proposal.md") in by_path]
         context = []
         for path in [*areas, *proposals]:  # files the person did not name: one that does not read gives no neighbours, never a stop

@@ -1511,7 +1511,7 @@ def context_filter(
     a batch, an exclude of a task document, or nothing left of the code is a ContextStop with a fix.  ``skip_large_sources`` (a run of cases only): a source
     larger than a batch is left out like any other large file, except ``named`` — the project path ``--target`` names.
     """
-    from tools.scan_rules import include_mode, is_source, non_code_class
+    from tools.scan_rules import closing_glob, include_mode, is_source, non_code_class
 
     from_scan = list(opaque_file_ids)
     index = _inventory_index(inventory)
@@ -1527,7 +1527,7 @@ def context_filter(
         if item is None:
             raise ContextSelectionError("context requires an eligible opaque file ID")
         project_path = str(item["project_path"])
-        pattern = next((pattern for pattern in patterns if include_mode(project_path, [pattern]) == "full"), None)
+        pattern = closing_glob(project_path, patterns)
         if opaque_id in tasks:
             if pattern is not None:
                 raise ContextStop("CONTEXT_EXCLUDE_TASK_DOCUMENT", project_path,

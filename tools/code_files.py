@@ -11,7 +11,7 @@ from typing import Any, Iterable, Sequence
 from tools.confined_output import is_reparse
 from tools.json_cli import JsonArgumentParser
 from tools.project_inventory import build_inventory
-from tools.scan_rules import include_mode, is_source
+from tools.scan_rules import closing_glob, is_source
 from tools.skillsrc_manifest import SkillsrcError, normalize_skillsrc, parse_skillsrc_bytes, resolve_module_root, select_module
 
 LISTED = 600  # sources named at most: a larger module is asked for folder by folder
@@ -36,7 +36,7 @@ def code_files(project: Path, module: str | None = None, folder: str | None = No
     found = {"files": [path for path in paths(inventory["files"]) if is_source(path.rsplit("/", 1)[-1])],
              "not_opened": [path for path in paths(inventory["exclusions"], "SECRET_SUSPECTED") if is_source(path.rsplit("/", 1)[-1])],
              "links": paths(inventory["exclusions"], "REPARSE_ESCAPE")}
-    closed = {path for rows in found.values() for path in rows if include_mode(path, excludes) == "full"}  # the comparison of context_filter
+    closed = {path for rows in found.values() for path in rows if closing_glob(path, excludes) is not None}  # the comparison of context_filter
     given = {key: [path for path in rows if path not in closed and path.isprintable()] for key, rows in found.items()}  # a path goes to a person only as it shows
     return {"module": inventory["module"], **given, "files": given["files"][:LISTED], "more": max(0, len(given["files"]) - LISTED), "excluded": len(closed),
             "unnamed": sum(map(len, found.values())) - len(closed) - sum(map(len, given.values()))}

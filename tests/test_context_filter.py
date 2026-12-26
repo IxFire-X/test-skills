@@ -12,6 +12,7 @@ from tests.test_phase2_scan import _args
 from tools import run_pipeline
 from tools.project_inventory import ContextSelectionError, build_inventory, context_filter
 from tools.ready import check
+from tools.scan_rules import closing_glob
 
 MODULE = "services/api"
 DOCS = "services/api/docs/feature.md"
@@ -108,6 +109,23 @@ def test_user_exclude_skips_and_beats_include(tmp_path: Path, monkeypatch: pytes
     receipts = _receipts(scan)
     assert _skipped(receipts)[f"{MODULE}/static/page.css"] == ("CONTEXT_EXCLUDED_BY_USER", f"{MODULE}/static/**")
     assert f"{MODULE}/static/page.css" not in _selected_paths(receipts)
+
+
+@pytest.mark.parametrize("glob", ["./services/api/private/**", "Services/API/Private/**", "services/api/private/", "services//api/./private/**", "**/PRIVATE"])
+def test_a_folder_is_closed_however_the_glob_is_written(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, glob: str) -> None:
+    project = _project(tmp_path, exclude=[glob])
+    _write(project, f"{MODULE}/private/keys.py", "PLAN = 1\n")
+    code, scan = _scan(project, monkeypatch)
+    assert code == 0, scan
+    receipts = _receipts(scan)
+    assert _skipped(receipts)[f"{MODULE}/private/keys.py"] == ("CONTEXT_EXCLUDED_BY_USER", glob)  # said as the person wrote it
+    assert f"{MODULE}/private/keys.py" not in _selected_paths(receipts)
+
+
+def test_a_glob_closes_no_neighbour() -> None:
+    for glob in ("./private/**", "Private", "private\\**", "/private/", "private/*.py", "x/../private/**"):
+        assert closing_glob("private/keys.py", [glob]) == glob
+        assert closing_glob("private2/keys.py", [glob]) is None and closing_glob("src/private.py", [glob]) is None
 
 
 def test_the_task_document_cannot_be_excluded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

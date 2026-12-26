@@ -8,6 +8,8 @@ out only outside a ``src`` tree; inside ``src/…`` they are code, and the conte
 
 from __future__ import annotations
 
+import functools
+import posixpath
 import re
 from fnmatch import fnmatchcase
 from typing import Any, Container, Iterable, Mapping, Sequence
@@ -136,6 +138,19 @@ def include_mode(project_path: str, include: Iterable[str]) -> str | None:
         if bare.startswith("/".join(parts) + "/"):
             through = True
     return "through" if through else None
+
+
+@functools.lru_cache(maxsize=256)
+def _one_spelling(glob: str) -> str:
+    """A glob in the one form it is compared in: «/» for «\\», no «./», «//» or «..» inside, small letters."""
+    return posixpath.normpath(glob.replace("\\", "/")).casefold()
+
+
+def closing_glob(project_path: str, excludes: Iterable[str]) -> str | None:
+    """The glob of ``paths.exclude``, as the person wrote it, that keeps the file from the model; None: none does.  The one question of every place that asks it: a folder the person closed stays closed
+    however its path is spelled (``./x``, ``X``, ``x\\y``)."""
+    path = project_path.casefold()
+    return next((glob for glob in excludes if include_mode(path, (_one_spelling(glob),)) == "full"), None)
 
 
 def exclusion_summary(exclusions: Iterable[Mapping[str, Any]], module: str = ".") -> dict[str, Any]:

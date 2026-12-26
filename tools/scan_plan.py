@@ -547,7 +547,7 @@ def check_openspec_base(project: Path, docs: Sequence[str], paths: Sequence[str]
     base = build_context.openspec_change_only(named, list(paths), cases)
     if not base:
         return rows
-    areas = [path for path in paths if build_context.openspec_unnamed_baseline(path, named) and path not in base and scan_rules.include_mode(path, excludes) != "full"]
+    areas = [path for path in paths if build_context.openspec_unnamed_baseline(path, named) and path not in base and scan_rules.closing_glob(path, excludes) is None]
     proposals = [path for name in sorted(build_context.openspec_selected_changes(named)) if (path := f"openspec/changes/{name}/proposal.md") in paths]
     try:
         _applied, lines = build_context.openspec_applied(entries + read(base, base=True) + read([*areas, *proposals], context=True))
