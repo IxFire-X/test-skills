@@ -726,8 +726,9 @@ def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> di
         runs.append({"run_id": fact["run_id"], "docs": fact["docs"], "csv": "none" if fact["csv"] is None else "included", "code": fact["code"], "cases": len(fact["titles"]),
                      "title_repeats": repeats, **{key: fact[key] for key in ("outcome", "generated", "accepted", "canaries", "uncovered", "awaiting", "chosen") if key in fact},
                      **({"left_out": len(parted[fact["run_id"]]["out"]), "stale": parted[fact["run_id"]]["stale"]} if fact["run_id"] in parted else {})})
-    by_template, fields = _with_fields(project, included)
-    if resaved := [fact["resaved"] for fact in included if "resaved" in fact]:
+    filled = [fact for fact in included if fact["names"]] or included  # a run newer ones replaced whole has nothing in the file: its fields and its own file are nobody's trouble
+    by_template, fields = _with_fields(project, filled)
+    if resaved := [fact["resaved"] for fact in filled if "resaved" in fact]:
         from tools.zephyr_template_export import resaved_words  # as ``_with_fields``
 
         fields = f"{fields} {resaved_words(resaved)}".strip()

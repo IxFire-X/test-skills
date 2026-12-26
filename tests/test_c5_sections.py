@@ -244,6 +244,15 @@ def test_a_case_that_also_checks_a_requirement_the_newer_run_took_is_the_newer_r
     assert _file(said) == ["К1 новый", "Вторая глава"] and said["left_out"] == "Без кейса: 1.1.2 — вне охвата нового прогона." and "complete" not in said, said
 
 
+def test_a_run_no_case_of_which_is_in_the_file_is_not_asked_for_the_fields_of_zephyr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path, _chapters(43, 43, 42))
+    older, newer = _run(project, monkeypatch, DOC), _run(project, monkeypatch, f"{DOC}#1. Глава 1")
+    _with_cases(monkeypatch, project, {older: {"Старый": ["1.1.1"]}, newer: {"Новый": ["1.1.1"]}})
+    asked: list[str] = []
+    monkeypatch.setattr(assemble_sections, "_with_fields", lambda _project, facts: (asked.extend(fact["run_id"] for fact in facts), (None, ""))[1])
+    assert _file(assemble(project, [], doc=DOC)) == ["Новый"] and asked == [newer]
+
+
 def test_two_runs_named_one_by_one_that_took_one_section_are_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _project(tmp_path, _chapters(43, 43, 42))
     runs = [_run(project, monkeypatch, f"{DOC}#1. Глава 1") for _ in range(2)]
