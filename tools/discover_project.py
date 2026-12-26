@@ -3,7 +3,7 @@
 from __future__ import annotations
 import fnmatch, hashlib, json, posixpath, re, tomllib, xml.etree.ElementTree as ET
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterable, Mapping, Sequence
 
 if __package__:  # as ``init_skillsrc`` takes its neighbours: by package or by the folder of the tools
     from .clock import utc_now_z
@@ -65,6 +65,9 @@ MARKERS = {"python": (PYTHON_FRAMEWORK_MARKERS, PYTHON_TEST_MARKERS, "pip"), "ja
 # JUnit 4 in the same build — spring-boot-starter-test alone is then no proof of JUnit 5.
 _JUNIT4_MARKERS = re.compile(r"junit-vintage-engine|<artifactid>\s*junit\s*</artifactid>|['\"]junit:junit[:'\"]")
 SOURCE_SUFFIXES = {"python": frozenset({".py"}), "java": frozenset({".java", ".kt"}), "typescript": frozenset({".ts", ".tsx", ".js", ".jsx"}), "go": frozenset({".go"})}
+NOT_THE_CODE = frozenset({"tests", "test", "testing", "docs", "doc", "documentation", "examples", "example", "samples", "scripts", "benchmarks", "benchmark", "tools", "ci", "migrations", "fixtures", "e2e"})
+NOT_LOOSE_CODE = frozenset({"setup.py", "conftest.py", "manage.py", "noxfile.py", "fabfile.py", "__init__.py", "gulpfile.js", "gruntfile.js"})  # files of a module root that are no code of the application
+_CONFIG_NAME = re.compile(r"\..*|[^.]+\.(?:config|conf|setup)\.[a-z]+")  # .eslintrc.js, webpack.config.js, jest.setup.ts: the settings of a tool
 def _parts(root: Path, path: Path) -> tuple[str, ...]:
     try:
         return path.relative_to(root).parts
@@ -389,6 +392,20 @@ def _source_dir_has_code(root: Path, directory: Path, suffixes: frozenset[str]) 
             if path.suffix in suffixes and not _is_reparse(path) and _ok(root, path) and path.is_file():
                 return True
     return False
+def _application_code(root: Path, base: Path, suffixes: frozenset[str], others: Sequence[Path], samples: bool = False) -> bool:
+    """Whether the folder *base* holds code of its language anywhere below it: not the settings of a tool, not what lies in another module (*others*), and — unless *samples* —
+    not tests, documents, examples or scripts (``NOT_THE_CODE``), be it a folder inside or the way to *base* itself."""
+    def aside(name: str) -> bool: return name.startswith(".") or not samples and name.casefold() in NOT_THE_CODE
+    if any(aside(name) for name in _parts(root, base)): return False
+    for parent, directories, files, _links in walk_confined(base):
+        directories[:] = [name for name in directories if not aside(name) and parent / name not in others and not is_ignored_dir(_parts(root, parent), name)]
+        if any(Path(name).suffix in suffixes and name.casefold() not in NOT_LOOSE_CODE and not _CONFIG_NAME.fullmatch(name) for name in files): return True
+    return False
+def _asked_for(module: Mapping[str, Any], named: Iterable[str], docs: Sequence[str]) -> tuple[bool, bool]:
+    """``(the person named the module, a document of the task lies in its folder)``; the root of the project holds every document, so it is no sign there."""
+    rel = module["root"]
+    given = {name.strip().replace("\\", "/").rstrip("/") for name in named}
+    return not given.isdisjoint({rel, module["id"], module_id_for(rel), legacy_module_id(rel)}), rel != "." and any(doc.startswith(rel + "/") for doc in docs)
 def _paths(root:Path, base:Path)->dict[str,list[str]]:
     """Return source/test/resource dirs relative to the module root, not the project.  ``src`` that holds ``src/test`` and no
     ``src/main`` and no code of its own beside it is no source root: the module has tests only (its source question carries ``…:tests-only``)."""
@@ -436,7 +453,7 @@ def _source_question(module: dict[str, Any]) -> dict[str, Any]:
             {"id": "provide-source-root", "value": "provide-source-root", "evidence": sorted(set(evidence))},
         ],
     }
-def analyze_module_roots(root:Path, manifests:Sequence[Path])->tuple[list[dict[str,Any]],list[dict[str,Any]],list[str],list[str],set[str]]:
+def analyze_module_roots(root:Path, manifests:Sequence[Path], named:Iterable[str]=(), docs:Sequence[str]=())->tuple[list[dict[str,Any]],list[dict[str,Any]],list[str],list[str],set[str]]:
     parsed,errors,samples=_safe_parse(root,manifests)
     by={}
     for p in parsed:
@@ -497,10 +514,14 @@ def analyze_module_roots(root:Path, manifests:Sequence[Path])->tuple[list[dict[s
             if test:
                 module["test"] = test
         modules.append(module)
-    # A folder with one manifest of another stack and no source folder (`examples/package.json` beside a Python package) is no module.
+    # A folder with one manifest of another stack and no code of its language (`examples/package.json` beside a Python package) is no module.
     sourced={m["stack"].get("language") for m in modules if m["_source_ready"] and not m.get("_auto_root")}  # the root taken by itself is no source folder of its own
     foreign=[m for m in modules if sourced and (not m.get("paths") or m.get("_auto_root")) and len(m["detected_from"])==1 and m["stack"].get("language") not in sourced|{None}]
-    warnings=samples+[f"{m['root']}: найден по {m['detected_from'][0]}, исходников нет — модулем не считается; нужен — объявите его в .skillsrc" for m in foreign]
+    def kept(m: dict[str,Any]) -> bool:
+        by_name,by_document=_asked_for(m,named,docs); base=root/m["root"]; others=[root/other["root"] for other in modules if other is not m]
+        return by_name or _application_code(root,base,SOURCE_SUFFIXES.get(m["stack"]["language"],frozenset()),others,samples=by_document)
+    foreign=[m for m in foreign if not kept(m)]
+    warnings=samples+[f"{m['root']}: найден по {m['detected_from'][0]}, кода приложения в папке не видно — модулем не считается; нужен — назовите его: --module" for m in foreign]
     for m in foreign:
         qs=[q for q in qs if not q["field"].startswith(f"modules.{m['id']}.")]; unresolved={f for f in unresolved if not f.startswith(f"modules.{m['id']}.")}
     return [m for m in modules if m not in foreign],qs,warnings,errors,unresolved
@@ -587,7 +608,8 @@ def _documents_module(root: Path, skill_pack_root: Path | None = None) -> dict[s
     if not documents:
         return None
     return {"id": "root", "root": ".", "stack": {"language": "documents"}, "detected_from": documents[:20], "readiness": "source_ready"}
-def discover_project(project_dir:Path, skill_pack_root:Path|None=None)->dict[str,Any]:
+def discover_project(project_dir:Path, skill_pack_root:Path|None=None, *, named:Iterable[str]=(), docs:Sequence[str]=())->dict[str,Any]:
+    """The modules of the project.  *named* — the modules the person named, *docs* — the documents of the task by their paths from the root: what was asked for is not left out in silence."""
     root=project_dir.resolve(); pack=Path(skill_pack_root).resolve() if skill_pack_root is not None else _own_pack_root(root)
     manifests=find_confined_manifests(root,pack)
     if not manifests:
@@ -595,7 +617,7 @@ def discover_project(project_dir:Path, skill_pack_root:Path|None=None)->dict[str
         if documents is not None:
             return build_report("ready", root.name, [documents], [], [], [], project_fingerprint(root, documents["detected_from"]))
         return build_report("error",root.name,[],[],[],[NO_MANIFESTS])
-    modules,qs,warnings,errors,unresolved=analyze_module_roots(root,manifests); evidence=[_rel(root,p) for p in manifests]
+    modules,qs,warnings,errors,unresolved=analyze_module_roots(root,manifests,named,docs); evidence=[_rel(root,p) for p in manifests]
     if errors:return build_report("error",root.name,[],[],warnings,sorted(errors),project_fingerprint(root,evidence))
     if not modules:return build_report("error",root.name,[],[],warnings,[NO_RUNNABLE],project_fingerprint(root,evidence))
     modules=sorted(modules,key=lambda m:(m["root"],m["id"]))

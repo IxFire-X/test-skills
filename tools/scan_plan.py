@@ -275,7 +275,7 @@ def proposed_modules(project: Path, selected: str | None = None, known_only: boo
     """The modules the first scan would write into a missing .skillsrc; ``known_only``: none when ``selected`` is no module of the project; ``discovery``: the look at the project
     the caller has taken already."""
     root = Path(project).resolve()
-    discovery = discovery if discovery is not None else discover_project.discover_project(root)
+    discovery = discovery if discovery is not None else discover_project.discover_project(root, named=() if selected is None else (selected,))
     if known_only and selected is not None:
         if module_ids.select(discovery.get("modules", []), selected) is None:  # a name the project does not know: no question about the others, select_module says so
             return []
@@ -311,12 +311,28 @@ def _deepest(modules: Sequence[Mapping[str, Any]], relative: str) -> str | None:
     return found[0] if len(found) == 1 else None
 
 
+def _unlisted_module(root: Path, modules: Sequence[Mapping[str, Any]], docs: Sequence[str]) -> str | None:
+    """The module that holds every document while ``.skillsrc`` does not have it: the file names the modules of the runs before, and the document of another is not run on their code.
+    The project is looked at only when a build file lies on the way to a document no written module holds."""
+    if not (root / ".skillsrc").is_file():
+        return None  # the look at the project has every module
+    named = _docs_rels(root, docs)
+    if not named or len(named) != len(docs) or any(_deepest(modules, relative) is not None for relative in named):
+        return None
+    if not all(any((root / folder / name).is_file() for folder in list(PurePosixPath(relative).parents)[:-1] for name in stack_catalog.MANIFEST_LANGUAGES) for relative in named):
+        return None
+    owners = {_deepest(discover_project.discover_project(root, docs=named)["modules"], relative) for relative in named}
+    return owners.pop() if len(owners) == 1 else None
+
+
 def module_by_path(project: Path, docs: Sequence[str], target: str | None, discovery: Mapping[str, Any] | None = None,
                    root_by_document: bool = True, held: Sequence[Mapping[str, Any]] | None = None) -> tuple[str, str, str | None] | None:
     """``(id, by what, the target as that module reads it)`` of the one module the paths of a request name, for a project of several when none is named: ``--target`` first (the modules that
     have this folder or file: from the folder of a module, as ``--target`` is read, or from the root of the project, as a person copies it — then the module that holds it most closely), then ``--docs`` (the module that holds every document most closely).  Without *root_by_document* the root module beside nested ones is not named by documents alone.  None — the question stays."""
     root = Path(project).resolve()
     modules = _found_modules(root, held, discovery)
+    if (unlisted := _unlisted_module(root, modules, docs)) is not None:
+        return unlisted, "по пути документа", target
     if len(modules) < 2:
         return None
     candidates: dict[str, str | None] = {str(item["id"]): target for item in modules}  # the module → the target from its folder
@@ -570,7 +586,7 @@ def check_module(project: Path, module_id: str | None, autotests: bool = True, c
     """``samples`` receives the lines about the build files of test data and examples that the look at the project could not read.  *held* — the modules of ``.skillsrc`` where the
     caller has read them: the file is read once."""
     if discovery is None and not (Path(project) / ".skillsrc").is_file():  # the project is looked at once: for the question and for the choice
-        discovery = discover_project.discover_project(Path(project).resolve())
+        discovery = discover_project.discover_project(Path(project).resolve(), named=() if module_id is None else (module_id,))
     if samples is not None and discovery is not None:
         samples.extend(line for line in discovery.get("warnings") or [] if discover_project.SAMPLE_BUILD in line)
     if held is None and module_id is None and discovery is None:  # the file is read once for the question and for the choice
@@ -954,7 +970,7 @@ def _stages(plan: dict[str, Any], state: dict[str, Any], project: Path, docs: Se
             if (project / ".skillsrc").is_file():
                 held = _modules(project)
             else:
-                discovery = discover_project.discover_project(project)
+                discovery = discover_project.discover_project(project, docs=_docs_rels(project, plan["docs"]))
             # where the module decides where the tests go, for a check, and after a check that took a module by itself, the root is not taken by a document alone
             root_by_document = requested != PROFILE_LOCAL_PILOT and not state.get("check") and not skillsrc_manifest.module_unasked(project)
             by_path = module_by_path(project, plan["docs"], target, discovery, root_by_document, held)

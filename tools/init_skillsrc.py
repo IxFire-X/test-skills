@@ -17,13 +17,13 @@ from tools.names import PROFILE_CASES_ONLY, profile_named, profile_word
 
 if __package__:
     from .confined_output import ConfinedOutputTarget, OutputConfinementError, acquire_confined_output, atomic_write_confined_bytes_in_project, create_confined_bytes_exclusive, is_reparse as _is_reparse, read_confined_bytes
-    from .discover_project import SOURCE_SUFFIXES, _ok, _parts, _source_dir_has_code, _usable_dir, discover_project
+    from .discover_project import NOT_LOOSE_CODE, NOT_THE_CODE, SOURCE_SUFFIXES, _ok, _parts, _source_dir_has_code, _usable_dir, discover_project
     from .schema_validation import StrictJsonError, load_json_strict
     from .stack_catalog import NO_MODULE_ERRORS, is_ignored_dir, is_ignored_path, no_module_text, through_link
     from .skillsrc_manifest import SkillsrcError, load_skillsrc, normalize_skillsrc, parse_skillsrc_bytes
 else:
     from confined_output import ConfinedOutputTarget, OutputConfinementError, acquire_confined_output, atomic_write_confined_bytes_in_project, create_confined_bytes_exclusive, is_reparse as _is_reparse, read_confined_bytes
-    from discover_project import SOURCE_SUFFIXES, _ok, _parts, _source_dir_has_code, _usable_dir, discover_project
+    from discover_project import NOT_LOOSE_CODE, NOT_THE_CODE, SOURCE_SUFFIXES, _ok, _parts, _source_dir_has_code, _usable_dir, discover_project
     from schema_validation import StrictJsonError, load_json_strict
     from stack_catalog import NO_MODULE_ERRORS, is_ignored_dir, is_ignored_path, no_module_text, through_link
     from skillsrc_manifest import SkillsrcError, load_skillsrc, normalize_skillsrc, parse_skillsrc_bytes
@@ -331,10 +331,10 @@ def _preserve_immutable_evidence(project_root: Path, directory: Path | None, ori
         raise InitError("evidence_write_error", "immutable evidence read-back failed: the file written differs from the original")
 
 
-def atomic_write_skillsrc(project_dir: Path, destination: Path, document: Mapping[str, Any], expected_fingerprint: str, expected_destination: bytes | None, *, before_replace: Any = None) -> bytes:
+def atomic_write_skillsrc(project_dir: Path, destination: Path, document: Mapping[str, Any], expected_fingerprint: str, expected_destination: bytes | None, *, before_replace: Any = None, named: Iterable[str] = ()) -> bytes:
     payload = _payload(document)
     parse_skillsrc_bytes(payload)  # the check the temporary file had: valid before anything is written
-    fresh = discover_project(project_dir)
+    fresh = discover_project(project_dir, named=named)  # the look the document was made by
     if fresh.get("fingerprint") != expected_fingerprint:
         raise InitError("project_changed", "project manifests changed during initialization")
     current = destination.read_bytes() if destination.exists() else None
@@ -526,8 +526,6 @@ def _code_folder(root: Path, base: str, code: str | None) -> bool:
     return folder is not None and folder.is_dir()
 
 
-NOT_THE_CODE = frozenset({"tests", "test", "testing", "docs", "doc", "documentation", "examples", "example", "samples", "scripts", "benchmarks", "benchmark", "tools", "ci", "migrations", "fixtures", "e2e"})
-NOT_LOOSE_CODE = frozenset({"setup.py", "conftest.py", "manage.py", "noxfile.py", "fabfile.py", "__init__.py"})  # files of a module root that are no code of the application
 BESIDE_TESTS = frozenset({"helpers", "helper", "pages", "pageobjects", "page_objects", "pom", "support", "steps", "utils"})  # beside the tests of a module: the tests' own code, not the application
 
 
@@ -840,8 +838,9 @@ def ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool, 
 def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool, *, replacement_approval: Mapping[str, Any] | None, immutable_evidence_dir: Path | None, selected_module: str | None, notes: list[str],
                      autotests: bool, code: str | None, builds: list[tuple[str, list[tuple[str, str]]]], taken: list[tuple[str, str]], offered: list[tuple[str, list[str]]]) -> dict[str, Any]:
     root = project_dir.resolve(); destination = root / ".skillsrc"
+    named = () if selected_module is None else (selected_module,)
     try:
-        discovery = discover_project(root)
+        discovery = discover_project(root, named=named)
     except (OSError, TypeError, ValueError, KeyError):
         return _receipt("error", root, False, [], [], ["read_error"], hashlib.sha256(b"").hexdigest(), 2)
     if not isinstance(discovery, Mapping):
@@ -987,7 +986,7 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
         if not write:
             return _receipt("preview", root, False, actual_modules, [], [], fingerprint) | {"_appended": appended}
         try:
-            read_back = atomic_write_skillsrc(root, destination, document, fingerprint, original)
+            read_back = atomic_write_skillsrc(root, destination, document, fingerprint, original, named=named)
         except (OSError, ValueError) as error:
             return _why_not_written(error, _receipt("error", root, False, _modules_on_disk(destination), [], [getattr(error, "code", "write_error")], fingerprint, 1))
         return _receipt("updated", root, True, actual_modules, [], [], fingerprint, read_back=read_back) | {"_appended": appended}
@@ -1011,6 +1010,7 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
                 fingerprint,
                 original,
                 before_replace=lambda: _preserve_immutable_evidence(root, immutable_evidence_dir, original),
+                named=named,
             )
         except (OSError, ValueError) as error:  # OS errors and the package's refusals (InitError, OutputConfinementError)
             return _why_not_written(error, _receipt("error", root, False, normalize_skillsrc(existing)["modules"], [], [getattr(error, "code", "write_error")], fingerprint, 1, proposal=proposal))
@@ -1028,7 +1028,7 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
         return _receipt("error", root, False, modules, [], [getattr(error, "code", "invalid_shape")], fingerprint, 2)
     if not write: return _receipt("preview", root, False, actual_modules, [], [], fingerprint)
     try:
-        read_back = atomic_write_skillsrc(root, destination, reconciled["document"], fingerprint, original)
+        read_back = atomic_write_skillsrc(root, destination, reconciled["document"], fingerprint, original, named=named)
     except (OSError, ValueError) as error:  # OS errors and the package's refusals (InitError, OutputConfinementError)
         return _why_not_written(error, _receipt("error", root, False, _modules_on_disk(destination), [], [getattr(error, "code", "write_error")], fingerprint, 1))
     return _receipt(reconciled["status"], root, True, actual_modules, [], [], fingerprint, read_back=read_back)
