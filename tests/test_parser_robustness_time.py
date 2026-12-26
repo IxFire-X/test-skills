@@ -770,7 +770,7 @@ def run():
 """, 1.5)
 
 
-def test_the_words_that_are_never_a_value_are_linear_on_one_long_line() -> None:  # covers: _WORD, _RUSSIAN_WORD, _JAVA_ERROR (400 KB with no line break: many keys on it, or a long tail behind one)
+def test_the_words_that_are_never_a_value_are_linear_on_one_long_line() -> None:  # covers: _WORD, _WORDS, _CLOSED_WORDS, _FIELD_NAMES, _RUSSIAN_WORD, _JAVA_ERROR (400 KB with no line break: many keys on it, or a long tail behind one)
     _time(r"""
 from pathlib import Path
 from tools.execution_journal import _token_like
@@ -786,14 +786,16 @@ def run():
 """, 1.5)
 
 
-def test_a_name_of_a_file_is_judged_at_once() -> None:  # covers: _SECRET_WORDS_NAME, _COPY_MARK (a name is no longer than 255 signs)
+def test_a_name_of_a_file_is_judged_at_once() -> None:  # covers: _SECRET_WORDS_NAME, _COPY_MARK, _secret_word (a name is no longer than 255 signs)
     _time(r"""
 from pathlib import Path
+from tools.named_docs import _secret_word
 from tools.secret_rules import secret_rule
 names = ["(1)" * 83 + "x.txt", " (1)" * 60 + ".", " - copy" * 35 + "x", "token" * 50 + ".txt", "(" * 250, ".env" * 60]
 def run():
     for name in names:
         secret_rule(Path(name), b"x", name)
+        _secret_word(name)
 """, 0.5)
 
 

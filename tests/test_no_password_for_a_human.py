@@ -13,7 +13,7 @@ import pytest
 from tests import helpers_review, test_profile_flows as flows
 from tests.helpers_canon import refresh_digest
 from tests.test_asked_without_case import _batch
-from tools import cases_import, run_pipeline, run_report
+from tools import cases_import, run_pipeline
 
 WORD = "Qwerty" + "123!x"
 SAID = f"password={WORD}"
@@ -44,7 +44,6 @@ def seen(cases_only_pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dic
         def noted(run: dict, *more: object) -> str:
             path = verdict(run, *more)
             answer = json.loads(Path(path).read_bytes())
-            case = answer["_case"] if "_case" in answer else None
             answer["artifacts"]["validation_report"]["findings"] = [helpers_review.finding("INFO", run["noted"], f"Проверьте {SAID} в шаге.")]
             Path(path).write_text(json.dumps(answer, ensure_ascii=False), encoding="utf-8")
             return path
