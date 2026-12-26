@@ -102,3 +102,42 @@ def test_a_set_without_keys_names_its_cases_by_title() -> None:
     found = case_audit.sort_out(_page({4: ["кейс «Вход по паролю» не следует", "REQ-T5 не следует"]}), cases, [DOCUMENT])
     assert found["unknown"] == 0 and len(found["items"]) == 2
     assert sorted(case_audit.pack(found, cases, [DOCUMENT])["items"][0]["cases"]) == ["Вход по паролю"]
+
+
+def _person(page: str, cases: list[dict] = CASES) -> dict:
+    return case_audit.person(case_audit.sort_out(page, cases, [DOCUMENT]), None)
+
+
+@pytest.mark.parametrize("written", ["KEY-T1 противоречит требованию: ждёт 200.\nKEY-T2 ждёт выход без подтверждения.", "| Кейс | Замечание |\n|---|---|\n| KEY-T1 | противоречит |", "- KEY-T9 противоречит требованию"],
+                         ids=["paragraphs", "a table", "an unknown case"])
+def test_what_is_written_and_not_read_is_never_called_no_remarks(written: str) -> None:
+    said = _person(_page({}).replace(f"5. {NAMES[4]}\n- нет", f"5. {NAMES[4]}\n{written}"))
+    assert "не нашлось" not in said["summary"] and "разобрать не удалось" in said["summary"] and "check-answer.txt" in said["summary"] and said["counted"], said
+
+
+def test_an_empty_page_of_seven_sections_still_says_no_remarks() -> None:
+    said = _person(_page({}))
+    assert said["summary"].startswith("Замечаний не нашлось") and said["notes"] == [], said
+
+
+@pytest.mark.parametrize("sub", ["### Подраздел авторизации", "### 5. Блокировка", "##### Глубже"])
+def test_a_remark_under_a_heading_inside_a_section_stays_in_the_section(sub: str) -> None:
+    page = _page({}).replace(f"1. {NAMES[0]}\n- нет", f"1. {NAMES[0]}\n{sub}\n- Нет кейса на блокировку.")
+    found = case_audit.sort_out(page, CASES, [DOCUMENT])
+    assert [(item["section"], item["text"]) for item in found["items"]] == [(1, "Нет кейса на блокировку.")] and found["other"] == 0, found
+
+
+def test_a_deeper_heading_that_names_a_section_opens_it() -> None:
+    found = case_audit.sort_out(f"## 1. {NAMES[0]}\n- нет\n### 3. {NAMES[2]}\n- KEY-T1 и KEY-T2 об одном", CASES, [DOCUMENT])
+    assert [item["section"] for item in found["items"]] == [3]
+
+
+def test_a_number_of_the_text_is_no_case_where_the_keys_are_bare_numbers() -> None:
+    cases = [{**case, "key": str(number)} for number, case in enumerate(CASES, 1)]
+    found = case_audit.sort_out(_page({1: ["Нет кейса на статус 404 при входе."], 5: ["Кейс 2 противоречит требованию"]}), cases, [DOCUMENT])
+    assert [item["keys"] for item in found["items"]] == [[], ["2"]] and found["unknown"] == 0, found
+
+
+def test_the_questions_past_the_tenth_are_counted() -> None:
+    said = _person(_page({7: [f"Вопрос {number}?" for number in range(13)]}))
+    assert len(said["questions"]) == 10 and "Ещё вопросов аналитику не показано: 3 — все они в check-answer.txt." in said["notes"], said

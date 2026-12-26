@@ -97,7 +97,7 @@ def test_the_verdicts_reach_the_words_the_report_and_the_page(tmp_path: Path, mo
     assert page["summary"] == "З" + said[1:] and page["summary"] in report
     assert [row["text"] for row in page["main"]] == [THIRD] and [(row["text"], row["label"]) for row in page["fold"]] == [(SECOND, "повтор")]
     assert "второй взгляд не уверен" in page["fold"][0]["doubt"] and "Qwerty123" not in str(page) and FIRST not in str(page)
-    assert page["questions"] == FINDINGS[7] and "Кодом выброшено замечаний с несуществующим кейсом: 1." in page["notes"]
+    assert page["questions"] == FINDINGS[7] and "Кодом выброшено замечаний с несуществующим кейсом: 1 — они в check-answer.txt." in page["notes"]
 
 
 def test_without_the_second_look_the_remarks_are_not_rechecked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

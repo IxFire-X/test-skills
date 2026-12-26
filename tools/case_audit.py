@@ -14,7 +14,7 @@ ORDER = (5, 6, 3, 2, 1, 4)  # the order of the windows: what contradicts first, 
 MAIN, FOLD, QUESTIONS = 12, 20, 10
 VERDICTS = ("подтверждаю", "снять", "не уверен")
 WHY_LIMIT = 500
-_HEADING = re.compile(r"#{1,4}[ \t]*(?:(\d)[ \t]*[.)])?(.*)")
+_HEADING = re.compile(r"(#{1,6})[ \t]*(?:(\d)[ \t]*[.)])?(.*)")
 _BULLET = re.compile(r"(?:[-*•]|\d{1,3}[.)])[ \t]+(\S.*)")
 _NOTHING = re.compile(r"(?i)(?:нет|—|-|нет замечаний|не найдено)\.?")
 _QUOTE = re.compile(r'«([^«»]*)»|["“„]([^"“”„]*)["“”]')
@@ -39,18 +39,22 @@ def _case_text(case: Mapping[str, Any]) -> str:
 
 
 def _sections(page: str) -> tuple[dict[int, list[str]], int]:
-    """``(the items of each section the model wrote, the lines that are no item)``: an indented line goes on with the item before it, «нет» is nothing."""
+    """``(the items of each section the model wrote, the lines that are no item)``: an indented line goes on with the item before it, «нет» is nothing.  A heading deeper than the one of
+    its section stays in it, unless it names another section."""
     found: dict[int, list[str]] = {}
-    other, section, item = 0, None, None
+    other, section, item, depth = 0, None, None, 0
     for raw in page.split("\n"):
         line = raw.strip()
         if not line:
             continue
         if heading := _HEADING.fullmatch(line):
-            number, title = heading.group(1), _plain(heading.group(2))
+            number, title = heading.group(2), _plain(heading.group(3))
             named = [at for at, name in enumerate(SECTIONS, 1) if len(title) >= 5 and (_plain(name).startswith(title) or title.startswith(_plain(name)))]
-            section = int(number) if number and 1 <= int(number) <= len(SECTIONS) else named[0] if len(named) == 1 else None
             item = None
+            if section and len(heading.group(1)) > depth and len(named) != 1:
+                continue
+            depth = len(heading.group(1))
+            section = int(number) if number and 1 <= int(number) <= len(SECTIONS) else named[0] if len(named) == 1 else None
             if section:
                 found.setdefault(section, [])
         elif raw[0] in " \t" and item is not None:
@@ -61,7 +65,7 @@ def _sections(page: str) -> tuple[dict[int, list[str]], int]:
             if not _NOTHING.fullmatch(body.strip(" *_")):
                 found[section].append(body)
                 item = len(found[section]) - 1
-        else:
+        elif _plain(line):  # a line of dashes alone says nothing
             other, item = other + 1, None
     return found, other
 
@@ -104,11 +108,13 @@ def sort_out(page: str, cases: list[Mapping[str, Any]], documents: list[str]) ->
             plain = _plain(body)
             named = [_name(case) for case in cases
                      if (case.get("key") and str(case["key"]) in said) or (not case.get("key") and len(title := _plain(str(case.get("title", "")))) >= 6 and title in plain)]
-            if said - set(keys) - set(keyish.findall(text_of_documents) if keyish else ()):
+            strange = said - set(keys) - set(keyish.findall(text_of_documents) if keyish else ())
+            if any(not name.isdigit() for name in strange):  # where the Keys are bare numbers, any number of the text looks like one («статус 404»)
                 unknown += 1
                 continue
             items.append({"id": f"P{len(items) + 1:03d}", "section": section, "text": body, "keys": named, "doubt": _doubt(section, body, *hay)})
-    return {"items": items, "questions": sections.get(7, [])[:QUESTIONS], "unknown": unknown, "other": other,
+    asked = sections.get(7, [])
+    return {"items": items, "questions": asked[:QUESTIONS], "more_questions": max(0, len(asked) - QUESTIONS), "unknown": unknown, "other": other,
             "missing": [name for number, name in enumerate(SECTIONS, 1) if number not in sections]}
 
 
@@ -150,17 +156,20 @@ def person(found: Mapping[str, Any], second: Mapping[str, Mapping[str, str]] | N
     """What the person reads of a check: the two windows, the questions, the sentence of the counts and what else they must know — the one text of ``finish``,
     the report and the page."""
     view = windows(found, second)
-    empty = not view["total"] and not view["removed"] and not found["missing"]
-    removed = view["removed"]
-    summary = ("Замечаний не нашлось. Это не значит, что набор полон: проверка находит большинство дыр, не все." if empty else
+    unread = found["other"] + found["unknown"]
+    nothing = not view["total"] and not view["removed"] and not found["missing"]
+    empty, removed = nothing and not unread, view["removed"]
+    summary = (f"Готовых замечаний нет, но {unread} {plural(unread, 'строку', 'строки', 'строк')} ответа модели разобрать не удалось: замечания могут быть там, прочитайте check-answer.txt." if nothing and unread else
+               "Замечаний не нашлось. Это не значит, что набор полон: проверка находит большинство дыр, не все." if empty else
                f"Замечаний {view['total']}, вопросов аналитику {len(found['questions'])}"
                + (f"; ещё {removed} {plural(removed, 'замечание', 'замечания', 'замечаний')} снял второй взгляд" if removed else "") + ".")
     missing, one = "», «".join(found["missing"]), len(found["missing"]) == 1
     notes = [f"Модель не написала {'раздел' if one else 'разделы'}: «{missing}» — замечаний по {'нему' if one else 'ним'} нет не потому, что всё хорошо."] if missing else []
     notes += ["Замечания не перепроверены: свежего взгляда не было — отнеситесь к ним строже."] if view["total"] and second is None else []
     notes += [f"{said}: {count} — {where}." for said, count, where in (
-        ("Кодом выброшено замечаний с несуществующим кейсом", found["unknown"], ""),
+        ("Кодом выброшено замечаний с несуществующим кейсом", found["unknown"], "они в check-answer.txt"),
         ("Ещё замечаний не показано (предел списка)", view["hidden"], "все они в check-answer.txt"),
+        ("Ещё вопросов аналитику не показано", found.get("more_questions", 0), "все они в check-answer.txt"),  # an answer recorded before has no such number
         ("Строк вне пунктов", found["other"], "они в check-answer.txt")) if count]
     return {"main": view["main"], "fold": view["fold"], "questions": list(found["questions"]), "summary": summary, "counted": not empty, "notes": [note.replace(" — .", ".") for note in notes]}
 
