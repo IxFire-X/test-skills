@@ -430,9 +430,9 @@ def unheard_answers(requirements: Sequence[Mapping[str, Any]], texts: Mapping[st
     return _answers_read(requirements, texts)[1]
 
 
-def _askers(place: tuple[str, str], members: Sequence[Mapping[str, Any]], warnings: Sequence[Any], texts: Mapping[str, str]) -> set[str]:
-    """The requirements of *members*, all taken from the line *place*, the marker asked about: a question that names this line, or no line of a document at all.  Those whose question says a mark
-    of «unset» itself go first: another question about the same line is about something else on it."""
+def _askers(place: tuple[str, str], members: Sequence[Mapping[str, Any]], warnings: Sequence[Any], texts: Mapping[str, str]) -> tuple[set[str], set[str]]:
+    """``(those whose question says a mark of «unset» itself, all the marker asked about)`` of the requirements *members*, taken from the line *place*: a question that names this line, or no line
+    of a document at all.  Only the first own the mark: another question about the same line may be about something else on it."""
     asked: dict[str, list[dict[str, str]]] = {}
     known = {str(row["source_requirement_id"]) for row in members}
     for warning in warnings:
@@ -441,7 +441,7 @@ def _askers(place: tuple[str, str], members: Sequence[Mapping[str, Any]], warnin
             if len(here) < len(note["source"]) and not after[:1].isdigit() or not any(f"{path}:" in note["source"] for path in texts):
                 asked.setdefault(note["source_requirement_id"], []).append(note)
     named = {sid for sid, notes in asked.items() if any(_cut_mark(f"{note['unclear']} {note['question']}") for note in notes)}
-    return named or set(asked)
+    return named, set(asked)
 
 
 def _answer_alone(said: str) -> str:
@@ -509,8 +509,8 @@ def answers_read(root: Path, attempt_id: str, state: Mapping[str, Any]) -> str |
 def doc_lines(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str], warnings: Sequence[Any] = ()) -> dict[str, str]:
     """Requirement -> the line of the document its first provenance ``path:line`` points at (``texts``: path -> text, as the receipts of the run hold it).  A requirement the person answered in the
     file of answers rests on the words of the answer: the document beside it keeps its «TBD».  A line of several requirements is told of only where it carries a mark of «unset» (``_CUT``), and only
-    of the owners of the mark: the requirement whose text kept it (the text says so by itself), else those the marker asked about (``_askers``, of its *warnings*), else all of the line — then the answer
-    to any of them is the answer to the line."""
+    of the owners of the mark: the requirement whose text kept it (the text says so by itself), else those the marker asked about in the words of the mark (``_askers``, of its *warnings*), else all of the
+    line — then the answer to any of them is the answer to the line, where no other of them was asked."""
     places, _unheard = _answers_read(requirements, texts)
     lines = {str(row["source_requirement_id"]): found[1] for row, found in zip(requirements, places) if found and found[1] is not None}
     held: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
@@ -527,10 +527,10 @@ def doc_lines(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str
             if _cut_mark(said) is None or kept and _same_marks(said) <= len(kept):
                 continue
             rows, owners = [row for row in rows if str(row["source_requirement_id"]) not in kept], owners - kept
-            asked = _askers((path, number), rows, warnings, texts)
-            if not asked and owners & set(lines):
+            named, asked = _askers((path, number), rows, warnings, texts)
+            if not named and owners & set(lines) and asked <= set(lines):
                 continue
-            owners = asked or owners
+            owners = named or (asked if owners & set(lines) else owners)
         lines.update({sid: said for sid in owners if sid not in lines})
     return lines
 

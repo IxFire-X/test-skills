@@ -196,3 +196,25 @@ def test_a_mark_that_stands_twice_on_a_line_is_not_lost_with_the_second_requirem
 def test_an_answer_whose_words_of_the_product_hold_a_mark_is_told_the_way_out() -> None:
     """«Уточните у администратора» may be the text the product shows: the decision ``keep`` takes it, and the person is told to say so."""
     assert "скажите, что это слова продукта" in _said(f"{HEAD}«Можно уточнить у администратора»\n", (1, 1))
+
+
+SHARED = "Заказ хранится 30 дней, отмена через поддержку — TBD."
+ABOUT_DAYS = "SREQ-0001 вопрос (docs/a.md:1) — рабочие или календарные дни — какие дни считать?"
+ABOUT_CANCEL = "SREQ-0002 вопрос (docs/a.md:1) — порядок отмены не задан — как отменить?"
+
+
+def _of_one_line(warnings: list[str], *cites: int) -> set[str]:
+    """The stopped of two requirements of one line; *cites*: those whose marking took the answer to the line."""
+    rows = [{"source_requirement_id": f"SREQ-000{n}", "text": f"Требование {n}", "provenance": ["docs/a.md:1", *([f"{ANSWERS}:1"] if n in cites else [])]} for n in (1, 2)]
+    texts = {"docs/a.md": SHARED + "\n", ANSWERS: "Ответ (docs/a.md, строка 1): рабочие\n"}
+    return set(scope_pause.unset_marks(rows, texts, warnings))
+
+
+def test_a_question_about_something_else_on_the_line_does_not_take_its_mark() -> None:
+    assert _of_one_line([ABOUT_DAYS]) == {"SREQ-0001", "SREQ-0002"}
+    assert _of_one_line([ABOUT_DAYS, ABOUT_CANCEL.replace("не задан", "TBD")]) == {"SREQ-0002"}
+
+
+def test_an_answer_to_one_of_two_questions_of_a_line_leaves_the_other_standing() -> None:
+    assert _of_one_line([ABOUT_DAYS, ABOUT_CANCEL], 1) == {"SREQ-0002"}
+    assert _of_one_line([ABOUT_DAYS], 1) == set()
