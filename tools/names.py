@@ -51,6 +51,9 @@ SCOPE_REASONS = (("gap", "в требованиях есть пробел: не�
 TITLE = 80  # characters of a title or a number of a requirement in the words
 
 
+GAP_WORDS = 60  # the first signs of a requirement the document gives no number, where it is named among those without a case
+
+
 def shown(text: object, limit: int = TITLE) -> str:
     """A title or a number as the words say it: one line, no mark that turns the text or hides in it, cut at *limit*."""
     seen = "".join("" if unicodedata.category(sign) == "Cf" else " " if unicodedata.category(sign).startswith("C") else sign for sign in str(text))

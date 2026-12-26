@@ -583,7 +583,7 @@ def test_a_run_list_without_write_is_refused(tmp_path: Path, capsys: pytest.Capt
     assert json.loads(capsys.readouterr().out)["code"] == "ASSEMBLE_ARGUMENTS"
 
 
-def test_the_assembly_names_the_requirement_left_without_a_case_by_its_id_and_never_by_its_text(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_the_assembly_names_the_requirement_left_without_a_case_as_the_document_does_and_keeps_its_words_out_of_the_summary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     from tools import pilot_state, revision_selection
     from tools.assemble_sections import assemble
 
@@ -594,8 +594,9 @@ def test_the_assembly_names_the_requirement_left_without_a_case_by_its_id_and_ne
     monkeypatch.setattr(revision_selection, "coverage_gaps", lambda _document: left)  # the requirement's cases were all rejected by the review
     result = assemble(tmp_path, [run.name])
     summary = Path(result["summary"]).read_text(encoding="utf-8")
-    assert result["without_case"].startswith("без кейса: ") and f"({source['source_requirement_id']}, прогон 1 — нет принятого кейса)" in result["without_case"]
-    assert json.loads(summary)["runs"][0]["uncovered"][0]["requirement"] == source["source_requirement_id"] and source["text"] not in summary + result["without_case"]
+    assert result["without_case"].startswith("без кейса: ") and "(прогон 1 — нет принятого кейса)" in result["without_case"] and "REQ-" not in result["without_case"]
+    assert " ".join(source["text"].split())[:20] in result["without_case"]
+    assert json.loads(summary)["runs"][0]["uncovered"][0]["requirement"] == source["source_requirement_id"] and source["text"] not in summary
 
 
 def test_a_set_with_a_case_for_every_requirement_has_no_without_case_line(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

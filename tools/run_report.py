@@ -24,7 +24,7 @@ from tools.marker_notes import marker_notes, parse_note
 from tools.model_records import automation_artifact
 from tools.secret_rules import shown_words
 from tools.fixes import MODE_WORDS, fix_for
-from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED, one_line, plural
+from tools.names import GAP_WORDS, VERDICT_ACCEPTED, VERDICT_REJECTED, one_line, plural, shown
 from tools.openspec_scope import GONE, NEIGHBOURS, PARTIAL, QUESTIONS, SCOPE_HEADS, question as openspec_question
 from tools.report_canon import canon_lines, canon_numbers
 from tools.run_journal import CHECK_ANSWER_KIND, CHECK_SECOND_KIND, check_kind
@@ -2403,7 +2403,7 @@ def _acceptance_lines(report: Mapping[str, Any], under: Sequence[str] = (), revi
               f"- Не принятые кейсы — не импортировать: {files['rejected']}", "- Вопросы аналитику: questions-for-analyst.md", ""]
     if gaps:
         lines += ["## Пробелы покрытия", "", "| Требование | Почему нет кейса | Что сказал ревьюер |", "|---|---|---|",
-                  *(f"| {row['requirement']} | Его покрывали только отклонённые кейсы: {', '.join(f'ТК-{label}' for label in row['labels'])} | "
+                  *(f"| {escape_inline(_gap_name(report, row['requirement']))} | Его покрывали только отклонённые кейсы: {', '.join(f'ТК-{label}' for label in row['labels'])} | "
                     + (escape_inline(", ".join(row["codes"])) + " (текст — в файле набора)" if row["codes"] else "—") + " |" for row in gaps), ""]
     return lines
 
@@ -2491,6 +2491,14 @@ def _carried_line(row: Mapping[str, Any]) -> str:
 def _operation_lines(row: Mapping[str, Any]) -> list[str]:
     """Of the cases carried, those whose operation is described by a line the edit changed: the reviewer is told of them (``CV_CARRIED_OPERATION``)."""
     return [f"- У {row['operation_cases']} из них изменилась строка, по которой описана операция: ревьюеру они названы."] if row.get("operation_cases") else []
+
+
+def _gap_name(report: Mapping[str, Any], creq: str) -> str:
+    """A canonical requirement without a case as the page calls its requirement: the number of the document; where it has none, the number of the page and the first words."""
+    facts = (report.get("page") or {}).get("facts") or {}
+    name = ((facts.get("said") or {}).get("CREQ-") or {}).get(creq)
+    row = next((row for row in (facts.get("data") or {}).get("requirements") or () if row.get("plain") and name == f"№ {row['code']}"), None)
+    return f"{name} «{shown(row['name'] or row['lead'], GAP_WORDS)}»" if row else name or creq
 
 
 def _page_names(report: Mapping[str, Any]) -> Mapping[str, str]:

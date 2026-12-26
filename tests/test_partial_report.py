@@ -32,6 +32,15 @@ def test_a_partial_acceptance_says_so_with_the_numbers_the_files_and_the_gaps() 
     assert "| CREQ-B1-001 | Его покрывали только отклонённые кейсы: ТК-1 | MISSING\\_STATE\\_CHECK (текст — в файле набора) |" in text
 
 
+def test_a_gap_is_named_by_the_number_of_the_document_or_by_the_first_words_of_the_requirement() -> None:
+    said = {"CREQ-": {"CREQ-B1-001": "4.3.4", "CREQ-B1-002": "№ 7"}}
+    rows = [{"code": "7", "plain": True, "name": "", "lead": "Система хранит историю | заказов " + "и ещё слова " * 20}, {"code": "4.3.4", "name": "", "lead": "Поиск"}]
+    report = {"acceptance": _acceptance(), "counts": {"completion": "COMPLETE"}, "page": {"facts": {"said": said, "data": {"requirements": rows}}}}
+    text = "\n".join(_acceptance_lines(report))
+    assert "| 4.3.4 | Его покрывали" in text and "| № 7 «Система хранит историю \\| заказов" in text and "CREQ-" not in text
+    assert max(map(len, text[text.index("## Пробелы покрытия"):].splitlines())) < 260
+
+
 def test_the_number_of_cases_that_were_not_reworked_is_declined() -> None:
     assert "2 кейса не дорабатывались." in _lines(_acceptance(removed=2, accepted=64))
     assert "5 кейсов не дорабатывались." in _lines(_acceptance(removed=5, accepted=61))

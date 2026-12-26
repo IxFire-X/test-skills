@@ -28,8 +28,10 @@ from typing import Any, Collection, Mapping, NamedTuple, Sequence
 from tools import run_lock, run_store
 from tools.fixes import fix_for
 from tools.json_cli import JsonArgumentParser
+from tools.names import GAP_WORDS, shown
 from tools.run_lock import JournalRefusal
 from tools.run_store import relative_to_project, run_roots
+from tools.secret_rules import shown_words
 
 _BOM = b"\xef\xbb\xbf"
 _HINTS = {
@@ -162,7 +164,8 @@ def _disputed(root: Path, attempt_id: str) -> set[str]:
 
 
 def _uncovered(document: Mapping[str, Any], disputed: set[str] = frozenset()) -> dict[str, Any]:
-    """The requirements of the accepted set with no case (the rule of «Пробелы покрытия»), each by its id and its number in the document («4.3.4»), never its text."""
+    """The requirements of the accepted set with no case (the rule of «Пробелы покрытия»), each by its id and its number in the document («4.3.4»); ``without_words`` — how the answer calls them
+    and those that wait (the number, else the first words): never in the summary."""
     from tools.canonical_document import WITHOUT_CASE, awaiting_rows, section_number  # the words and the numbers of a requirement without a case: the canon's
     from tools.revision_selection import coverage_gaps
 
@@ -171,7 +174,19 @@ def _uncovered(document: Mapping[str, Any], disputed: set[str] = frozenset()) ->
     gaps = [{"requirement": sid, "number": section_number(texts.get(sid, ""))}
             for row in document["source_to_canonical_mappings"] if (sid := row["source_requirement_id"]) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}", sid)
             and gone.intersection(row["canonical_requirement_ids"]) and bare.issuperset(row["canonical_requirement_ids"])]
-    return {**({"uncovered": gaps} if gaps else {}), **({"awaiting": waiting} if (waiting := [{**row, **({"disputed": True} if row["requirement"] in disputed else {})} for row in awaiting_rows(document)]) else {})}
+    waiting = [{**row, **({"disputed": True} if row["requirement"] in disputed else {})} for row in awaiting_rows(document)]
+    called = {row["requirement"]: _called(row["number"], texts.get(row.get("source", row["requirement"]), "")) for row in [*gaps, *waiting]}
+    return {**({"uncovered": gaps} if gaps else {}), **({"awaiting": waiting} if waiting else {}), **({"without_words": called} if called else {})}
+
+
+def _called(number: str | None, text: str) -> str:
+    """A requirement as the person finds it: the number its document gives it, else its first words."""
+    from tools.build_context import document_labels  # the reader of the numbers of a document, as ``carry.requirement_label``
+
+    line = " ".join(text.split()).lstrip(">#*- ")
+    if number:
+        return f"п. {number}"
+    return found[0] if (found := document_labels(line.replace("*", ""))) and line.replace("*", "").startswith(found[0]) else f"«{shown(shown_words(line), GAP_WORDS)}»"
 
 
 def _named_by(project: Path, rel: str, text: str, runs: Sequence[Mapping[str, Any]]) -> list[Any]:
@@ -749,7 +764,7 @@ def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> di
     lacking = {**({"complete": False} if any(part["stale"] or part["outside_changed"] for part in parted.values()) else {}), "left_out": said} if said else {}
     both = _both(project, included) if where_found is None else ""
     return {"status": "ok", **(lacking if much else {}), "output": str(root / "assembled" / f"{stem}.zephyr-{'import' if by_template else 'scale'}.csv"), **({"fields": fields} if fields else {}), "summary": str(root / "assembled" / f"{stem}.summary.json"), **{key: summary[key] for key in ("cases", "title_repeats")},
-            "runs": [{key: row[key] for key in ("run_id", "csv", "code")} for row in runs], **_without_case(runs),
+            "runs": [{key: row[key] for key in ("run_id", "csv", "code")} for row in runs], **_without_case([{**row, "without_words": fact.get("without_words")} for row, fact in zip(runs, facts)]),
             **({key: where_found[key] for key in ("changed", "not_led") if key in where_found} if where_found else {}), **lacking, **({"both": both} if both else {}),
             **({"chosen": "; ".join(f"прогон {row['run_id'][:8]}: {row['chosen']}" for row in runs if "chosen" in row)} if any("chosen" in row for row in runs) else {})}
 
@@ -763,8 +778,8 @@ def _cut(fact: Mapping[str, Any], out: Collection[int], within: Collection[str])
 
 
 def _without_case(runs: Sequence[Mapping[str, Any]]) -> dict[str, str]:
-    """``without_case``: the requirements of the runs with no case — the ones the accepted set lacks, then the ones that wait for the analyst — each by its number, its run and why."""
-    said = [(f"п. {gap['number']} " if gap["number"] else "") + f"({gap['requirement']}, прогон {number} — {why}{', ревьюер спорит' if gap.get('disputed') else ''})"
+    """``without_case``: the requirements of the runs with no case — the ones the accepted set lacks, then the ones that wait for the analyst — each by its number or its first words, its run and why."""
+    said = [f"{row['without_words'][gap['requirement']]} (прогон {number} — {why}{', ревьюер спорит' if gap.get('disputed') else ''})"
             for key, why in (("uncovered", "нет принятого кейса"), ("awaiting", "ждёт ответа аналитика")) for number, row in enumerate(runs, 1) for gap in row.get(key) or ()]
     return {"without_case": "без кейса: " + "; ".join(said)} if said else {}
 
