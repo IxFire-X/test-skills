@@ -479,7 +479,7 @@ def foreign_stack_rows(module: Mapping[str, Any], paths: Sequence[str], project:
         holder = _deepest(known, target.replace("\\", "/")) if target else None
         names = [_id(item) for item in known]
         return [_row("module:foreign", CASES, "WARN", f"в .skillsrc записано «только документы», а в проекте есть код, который пакет читает (модули: {', '.join(names)}); "
-                     f"без имени модуля он не разбирается: {goes}", f"назовите агенту модуль задачи: --module {shown_word(holder or known[0]['id'], '--module')}")]
+                     f"без имени модуля он не разбирается: {goes}", f"назовите агенту модуль задачи: --module {run_scan.printed_or(shown_word(holder or known[0]['id'], '--module'), '<id модуля>')}")]
     found = stack_catalog.foreign_stacks(PurePosixPath(path).name for path in paths)
     if not found and not sources:
         return []
