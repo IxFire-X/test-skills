@@ -484,8 +484,8 @@ const WHOLE = D.verdict && !D.left && D.accepted === D.written;  // отчёт �
    Слова первой части даёт пакет (data.says): те же, что в отчёте; страница своих не считает */
 const SETSAY = D.says.head, SETOK = D.says.ok, SETWHY = D.says.why ? D.says.why[0].toUpperCase() + D.says.why.slice(1) + ". " : "", OWN = D.says.own ? " " + D.says.own : "";
 const ZEPHYR = D.zephyr || [];  // какой файл грузить в Zephyr и что с его полями: слова даёт отчёт (data.zephyr), страница их не складывает
-const FACTS = [{n: D.accepted + " из " + D.written, t: "кейсов прошли проверку"}];  // почему кейсам можно верить
-if (D.sown && !D.says.why.includes(D.caught + " из " + D.sown)) FACTS.push({n: D.caught + " из " + D.sown, t: "нарочно подложенных ошибок проверка нашла"});
+const FACTS = [{n: D.accepted + " из " + D.written, t: "кейсов прошли ревью"}];  // почему кейсам можно верить
+if (D.sown && !D.says.why.includes(D.caught + " из " + D.sown)) FACTS.push({n: D.caught + " из " + D.sown, t: "нарочно подложенных ошибок нашёл ревьюер"});
 const PARTED = GROUPS.filter(g => g.cut_part && !g.cut);  // у этих требований кейса нет на часть строки: они названы рядом с теми, у кого его нет совсем
 FACTS.push(N.none ? {n: N.none + " из " + N.req, t: "требований без кейса" + (PARTED.length ? ", " + PARTED.map(shown).join(", ") + " — частично" : "")} : D.gaps.length ? {n: String(D.gaps.length), t: plural(D.gaps.length, "подробность", "подробности", "подробностей") + " без кейса у " + plural(D.gaps.length, "требования ", "требований ", "требований ") + D.gaps.map(code => shown(byCode.get(code))).join(", ")} : {n: String(N.req), t: plural(N.req, "требование", "требования", "требований") + (SETOK || GROUPS.some(g => g.cut_part) ? "" : ", и у каждого есть кейс")});  // у части строки кейса нет: «у каждого есть кейс» не говорим
 /* судьба прогона одной строкой: состояние и слова даёт отчёт (data.result), страница их не считает */

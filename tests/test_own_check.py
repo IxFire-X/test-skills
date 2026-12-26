@@ -55,3 +55,8 @@ def test_the_report_of_an_accepted_run_says_it_once(tmp_path: Path, monkeypatch:
         assert run_pipeline.main(["report", "--project", str(project), "--run", root.name]) == 0, out.getvalue()
     text = (root / "report.md").read_text(encoding="utf-8")
     assert text.count(OWN) == 1, text[:1500]
+
+
+def test_the_page_calls_the_review_a_review_and_not_a_check() -> None:
+    template = (Path(__file__).resolve().parents[1] / "tools" / "pult_page.html").read_text(encoding="utf-8")
+    assert "кейсов прошли ревью" in template and "ошибок нашёл ревьюер" in template and "прошли проверку" not in template and "проверка нашла" not in template
