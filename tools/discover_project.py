@@ -32,7 +32,7 @@ if __package__:
         pack_copies,
         through_link,
     )
-    from .schema_validation import StrictJsonError, load_json_strict
+    from .schema_validation import StrictJsonError, loads_json_strict
     from .module_ids import legacy_module_id, module_id_for
     from .confined_output import is_reparse as _is_reparse, read_confined_bytes
 else:
@@ -57,7 +57,7 @@ else:
         pack_copies,
         through_link,
     )
-    from schema_validation import StrictJsonError, load_json_strict
+    from schema_validation import StrictJsonError, loads_json_strict
     from module_ids import legacy_module_id, module_id_for
     from confined_output import is_reparse as _is_reparse, read_confined_bytes
 
@@ -85,7 +85,7 @@ def _usable_dir(root: Path, path: Path) -> bool:
     except OSError:
         return False
 def _read(p: Path) -> str:
-    try: return p.read_text(encoding="utf-8", errors="replace")
+    try: return p.read_text(encoding="utf-8-sig", errors="replace")  # Notepad and PowerShell 5 put a BOM before a build file: the build reads it, so does the package
     except OSError: return ""
 _CATALOG_REF = re.compile(r"\blibs\.(\w+(?:\.\w+)*)")
 def _catalog_libraries(folder: Path, project: Path) -> dict[str, list[str]]:
@@ -118,7 +118,7 @@ def _build_text(path: Path, project: Path) -> str:
     return text + "".join(f'\n"{coordinate}"' for ref in refs for coordinate in catalog.get(ref, ()))
 def _parse(p: Path) -> Any:
     text = _read(p)
-    if p.name == "package.json": return load_json_strict(p)
+    if p.name == "package.json": return loads_json_strict(text)
     if p.name == "pyproject.toml": return tomllib.loads(text)
     if p.name == "pom.xml": return ET.fromstring(text)
     return text
@@ -128,11 +128,32 @@ def _safe_module_ref(value: Any, depth: int = 0) -> bool:
     if not isinstance(value, str): return False
     value=value.strip()
     if not value or "\\" in value or value.startswith("/") or re.match(r"^[A-Za-z]:",value): return False
-    for part in value.split("/"):
-        if part in {"", "."} or any(char in part for char in ':*?"<>|'): return False
+    parts = [part for part in value.removesuffix("/").split("/") if part != "."]  # ``./core`` and ``core/`` are ``core``, as Maven reads them
+    if not parts: return False
+    for part in parts:
+        if part == "" or any(char in part for char in ':*?"<>|'): return False
         depth += -1 if part == ".." else 1
         if depth < 0: return False
     return True
+class _OutsideModule(ValueError):
+    """A pom names a module by a path the package does not follow: out of the project, rooted, or no path."""
+_CONFLICT = re.compile(r"^(?:<{7}|>{7}) ", re.MULTILINE)
+def _why_unread(path: Path, error: BaseException) -> str:
+    """Why a build file does not read, in the words of a person, with its line where there is one; no text of the file."""
+    text=_read(path)
+    if (mark:=_CONFLICT.search(text)): return f"в нём остались метки конфликта слияния, строка {text.count(chr(10), 0, mark.start())+1}"
+    if isinstance(error,_OutsideModule): return "в <modules> назван модуль, чей путь ведёт за пределы проекта или записан не как путь папки"
+    if not text.strip(): return "он пустой"
+    cause=error.__cause__ if isinstance(error.__cause__,json.JSONDecodeError) else error
+    line=cause.lineno if isinstance(cause,json.JSONDecodeError) else error.position[0] if isinstance(error,ET.ParseError) else None
+    if line is None and (found:=re.search(r"at line (\d+)",str(error))): line=int(found.group(1))
+    return f"ошибка в строке {line}" if line else "ключ записан в нём дважды" if "duplicate" in str(error) else "его содержимое не разбирается"
+def _task_folder(root: Path, folders: Iterable[str], named: Iterable[str], docs: Sequence[str]) -> set[str]:
+    """The module folders the request is about, of the *folders* with a build file: those the person named, else the one that holds every document; empty where it is not told."""
+    folders=set(folders)
+    if own:={rel for rel in folders if _asked_for({"root":rel,"id":module_id_for(rel)},named,())[0]}: return own
+    holders=[max((rel for rel in folders if rel!="." and doc.startswith(rel+"/")),key=len,default=None) for doc in docs]
+    return set(holders) if holders and None not in holders and len(set(holders))==1 else set()
 def _maven_refs(data: ET.Element) -> list[str]:
     return [module.text.strip() for modules in data if _xml_name(modules)=="modules" for module in modules if _xml_name(module)=="module"]
 def _validate_maven(data: ET.Element, depth: int = 0) -> None:
@@ -141,7 +162,7 @@ def _validate_maven(data: ET.Element, depth: int = 0) -> None:
         if _xml_name(modules)!="modules": continue
         if modules.text and not modules.text.isspace(): raise ValueError
         for module in modules:
-            if _xml_name(module)!="module" or list(module) or not _safe_module_ref(module.text, depth): raise ValueError
+            if _xml_name(module)!="module" or list(module) or not _safe_module_ref(module.text, depth): raise _OutsideModule
             if module.tail and not module.tail.isspace(): raise ValueError
 def _own_pack_root(root: Path) -> Path | None:
     """The folder of this skill pack when it lies inside the project (HOW-TO-USE allows it beside the project's files) —
@@ -162,6 +183,17 @@ def _refs(p: Path, data: Any) -> list[str]:
     if p.name.startswith("settings.gradle") or p.name.startswith("build.gradle"): return [x.replace(":","/").lstrip("/") for x in re.findall(r"include\s*[('\"]+\s*([^'\")]+)",data)]
     if p.name=="go.work": return re.findall(r"\./[^\s)]+",data)
     return []
+INVALID_MANIFEST = "invalid manifest: "
+def unread_build(project_dir: Path, errors: Iterable[str]) -> tuple[str, str] | None:
+    """``(what is wrong, what to do)`` of the first build file the discovery stopped at (its *errors*); None where it stopped at something else."""
+    from tools.secret_rules import shown_word  # the one check of a text a person is shown
+    rel=next((error.removeprefix(INVALID_MANIFEST) for error in errors if error.startswith(INVALID_MANIFEST)),None)
+    if rel is None: return None
+    path=Path(project_dir).resolve()/rel; said=shown_word(rel,"файл сборки")
+    try: value=_parse(path); why=_why_unread(path,_OutsideModule() if path.name=="pom.xml" and _xml_name(value)=="project" else ValueError())
+    except (tomllib.TOMLDecodeError, ET.ParseError, ValueError) as error: why=_why_unread(path,error)
+    return f"файл сборки {said} не читается: {why}", f"исправьте {said} и повторите команду; если задача о другом модуле, назовите его: --module <папка модуля>"
+OUTSIDE_TASK = "модуль вне задачи, прогону не мешает"
 SAMPLE_BUILD = "файл сборки не разобран"  # ``ready`` shows the warnings that carry it
 _SAMPLE_FOLDERS = frozenset({"testdata", "fixtures", "examples"})
 def _sample_build(rel: str) -> bool:
@@ -175,9 +207,10 @@ def _named_folders(root: Path, parsed: Mapping[Path,Any]) -> list[str]:
     while taken := [p for p in left if not _sample_build(_rel(root, p)) or _is_named(_rel(root, p.parent), named)]:
         named += [posixpath.normpath(posixpath.join(_rel(root, p.parent), ref)) for p in taken for ref in _refs(p, left.pop(p))]
     return named
-def _safe_parse(root: Path, manifests: Sequence[Path]) -> tuple[dict[Path,Any],list[str],list[str]]:
-    """``(what reads, errors, warnings)``: a sample that does not read and no build names as its module warns."""
-    parsed={}; failed=[]
+def _safe_parse(root: Path, manifests: Sequence[Path], named_modules: Iterable[str]=(), docs: Sequence[str]=()) -> tuple[dict[Path,Any],list[str],list[str]]:
+    """``(what reads, errors, warnings)``: a sample that does not read and no build names as its module warns, and so does a build file of a module the request is not about; the build
+    file of the module itself, or of a parent of its stack, stops — and so does any where the module is not told."""
+    parsed={}; failed={}
     for p in manifests:
         try:
             value=_parse(p)
@@ -188,14 +221,19 @@ def _safe_parse(root: Path, manifests: Sequence[Path]) -> tuple[dict[Path,Any],l
                 refs=work.get("packages") if isinstance(work,dict) else work
                 if not isinstance(refs,list) or not all(isinstance(item,str) for item in refs): raise ValueError
             parsed[p]=value
-        except (json.JSONDecodeError, tomllib.TOMLDecodeError, ET.ParseError, StrictJsonError, ValueError): failed.append(p)
-    named=_named_folders(root,parsed)
+        except (json.JSONDecodeError, tomllib.TOMLDecodeError, ET.ParseError, StrictJsonError, ValueError) as error: failed[p]=error
+    named=_named_folders(root,parsed); task=_task_folder(root,{_rel(root,p.parent) for p in manifests},named_modules,docs) if failed else set()
+    stacks={manifest_language(p.name) for p in manifests if _rel(root,p.parent) in task}
+    def of_task(p: Path) -> bool:
+        folder=_rel(root,p.parent)
+        return not task or folder in task or manifest_language(p.name) in stacks and any(folder=="." or own.startswith(folder+"/") for own in task)
     errors=[]; warnings=[]
     for p in failed:
         rel = _rel(root, p)
         if _sample_build(rel) and not _is_named(_rel(root, p.parent), named):
             warnings.append(f"{''.join(c if c.isprintable() else '?' for c in rel)}: {SAMPLE_BUILD} — образец среди тестовых данных или примеров, модулем не считается")
-        else: errors.append(f"invalid manifest: {rel}")
+        elif not of_task(p): warnings.append(f"{''.join(c if c.isprintable() else '?' for c in rel)}: {SAMPLE_BUILD} ({_why_unread(p,failed[p])}) — {OUTSIDE_TASK}")
+        else: errors.append(f"{INVALID_MANIFEST}{rel}")
     return parsed,errors,warnings
 def _id(rel: str) -> str:
     return module_id_for(rel)
@@ -468,7 +506,7 @@ def _source_question(module: dict[str, Any]) -> dict[str, Any]:
         ],
     }
 def analyze_module_roots(root:Path, manifests:Sequence[Path], named:Iterable[str]=(), docs:Sequence[str]=())->tuple[list[dict[str,Any]],list[dict[str,Any]],list[str],list[str],set[str]]:
-    parsed,errors,samples=_safe_parse(root,manifests)
+    parsed,errors,samples=_safe_parse(root,manifests,named,docs)
     by={}
     for p in parsed:
         if p.name not in WORKSPACE_MANIFESTS: by.setdefault(p.parent,[]).append(p)

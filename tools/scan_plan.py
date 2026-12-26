@@ -206,6 +206,10 @@ def _skillsrc_rows(project: Path, module: str | None, autotests: bool, code: str
         return []  # no question about a module (the first of the list) before the module is named: the module row says so
     if status == "error" and receipt.get("_fix") and stack_catalog.NO_MODULE_ERRORS.issuperset(receipt.get("errors") or ["?"]):  # one stop, with or without a .skillsrc: no module of a supported stack
         return [verdict("skillsrc", "STOP", "NO_SUPPORTED_MODULE", str(receipt["_message"]), str(receipt["_fix"]), details={"no_module": True})]
+    if receipt.get("_unread"):  # a build file of the task does not read: there is nothing to write by; a file that is there is taken by the scan as it is
+        if (Path(project) / ".skillsrc").is_file():
+            return [_row("skillsrc", CASES, "WARN", f".skillsrc валиден, scan возьмёт его как есть; {receipt['_message']}", str(receipt["_fix"]))]
+        return [_row("skillsrc", CASES, "STOP", f".skillsrc не создаётся: {receipt['_message']}", str(receipt["_fix"]), {"no_module": True})]
     if not (Path(project) / ".skillsrc").is_file():
         return [_row("skillsrc", CASES, "OK", ".skillsrc нет — первый scan создаст его по проекту")] if status in {"preview", "created"} else \
             [_row("skillsrc", CASES, "STOP", ".skillsrc не создаётся: " + (_question_text(receipt.get("questions")) if status == "needs_input"
@@ -335,7 +339,7 @@ def module_by_path(project: Path, docs: Sequence[str], target: str | None, disco
     modules = _found_modules(root, held, discovery)
     if (unlisted := _unlisted_module(root, modules, docs)) is not None:
         return unlisted, "по пути документа", target
-    if len(modules) < 2:
+    if len(modules) < 2 and not any(discover_project.OUTSIDE_TASK in line for line in (discovery or {}).get("warnings") or []):  # one module left because another does not read: the document names it
         return None
     candidates: dict[str, str | None] = {str(item["id"]): target for item in modules}  # the module → the target from its folder
     if target:

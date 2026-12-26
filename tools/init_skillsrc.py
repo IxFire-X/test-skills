@@ -17,13 +17,13 @@ from tools.names import PROFILE_CASES_ONLY, profile_named, profile_word
 
 if __package__:
     from .confined_output import ConfinedOutputTarget, OutputConfinementError, acquire_confined_output, atomic_write_confined_bytes_in_project, create_confined_bytes_exclusive, is_reparse as _is_reparse, read_confined_bytes
-    from .discover_project import NOT_LOOSE_CODE, NOT_THE_CODE, SOURCE_SUFFIXES, _ok, _parts, _source_dir_has_code, _usable_dir, discover_project
+    from .discover_project import unread_build, NOT_LOOSE_CODE, NOT_THE_CODE, SOURCE_SUFFIXES, _ok, _parts, _source_dir_has_code, _usable_dir, discover_project
     from .schema_validation import StrictJsonError, load_json_strict
     from .stack_catalog import NO_MODULE_ERRORS, is_ignored_dir, is_ignored_path, no_module_text, through_link
     from .skillsrc_manifest import SkillsrcError, load_skillsrc, normalize_skillsrc, parse_skillsrc_bytes
 else:
     from confined_output import ConfinedOutputTarget, OutputConfinementError, acquire_confined_output, atomic_write_confined_bytes_in_project, create_confined_bytes_exclusive, is_reparse as _is_reparse, read_confined_bytes
-    from discover_project import NOT_LOOSE_CODE, NOT_THE_CODE, SOURCE_SUFFIXES, _ok, _parts, _source_dir_has_code, _usable_dir, discover_project
+    from discover_project import unread_build, NOT_LOOSE_CODE, NOT_THE_CODE, SOURCE_SUFFIXES, _ok, _parts, _source_dir_has_code, _usable_dir, discover_project
     from schema_validation import StrictJsonError, load_json_strict
     from stack_catalog import NO_MODULE_ERRORS, is_ignored_dir, is_ignored_path, no_module_text, through_link
     from skillsrc_manifest import SkillsrcError, load_skillsrc, normalize_skillsrc, parse_skillsrc_bytes
@@ -437,6 +437,13 @@ def _modules_on_disk(destination: Path) -> list[dict[str, Any]]:
         return normalize_skillsrc(load_skillsrc(destination))["modules"]
     except (OSError, SkillsrcError, ValueError):
         return []
+
+
+def _written_roots(destination: Path) -> tuple[str, ...]:
+    """The folders of the modules ``.skillsrc`` has: what the look at the project is about when the request names no module."""
+    if not destination.is_file():
+        return ()
+    return tuple(str(module["root"]) for module in _modules_on_disk(destination) if module.get("root"))
 
 
 def _resolve_explicit_target(root: Path, value: str | None) -> Path | None:
@@ -862,7 +869,7 @@ def ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool, 
 def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool, *, replacement_approval: Mapping[str, Any] | None, immutable_evidence_dir: Path | None, selected_module: str | None, notes: list[str],
                      autotests: bool, code: str | None, builds: list[tuple[str, list[tuple[str, str]]]], taken: list[tuple[str, str]], offered: list[tuple[str, list[str]]]) -> dict[str, Any]:
     root = project_dir.resolve(); destination = root / ".skillsrc"
-    named = () if selected_module is None else (selected_module,)
+    named = (selected_module,) if selected_module is not None else _written_roots(destination)
     try:
         discovery = discover_project(root, named=named)
     except (OSError, TypeError, ValueError, KeyError):
@@ -879,6 +886,9 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
         receipt = _receipt("error", root, False, modules, [], errors, fingerprint, 2)
         if NO_MODULE_ERRORS.issuperset(errors):  # no module of a supported stack: said with what was found, not as a bare error
             receipt["_message"], receipt["_fix"] = no_module_text(root)
+        elif (unread := unread_build(root, errors)) is not None:  # which build file, what is wrong in it and where
+            receipt["_message"], receipt["_fix"] = unread
+            receipt["_unread"] = True
         return receipt
     try:
         if destination.exists():
