@@ -777,3 +777,29 @@ def test_without_a_number_and_without_an_accepted_set_there_is_no_source(pack: P
     code, refused = flows._scan(pack, "--project", str(open_run["project"]), "--complement", "--new-run")
 
     assert code == 2 and refused["code"] == "COMPLEMENT_SOURCE_NOT_ACCEPTED" and "нет" in refused["message"], refused
+
+
+def _ended(pack: Path, run: dict, end: str) -> tuple[str, list[str], dict, dict]:  # noqa: F811 — the fixture
+    """A complement with one case written, ended by its review as *end* says, closed and reported: ``(what stays in force, the report, the answer of report, status)``."""
+    root, attempt_id = _begin(pack, run)
+    _written(pack, root, attempt_id, {0: [_new_case(root, attempt_id, 0, 2)]})
+    if end == "rejected":
+        assert _reviewed(pack, root, attempt_id, [["CREQ-B1-0001"]]) == "EFFECTIVE_SELECTED"
+    else:
+        stage = ("--run-root", str(root), "--stage", "tc-reviewer:canonical")
+        assert flows._api(pack, "prepare", *stage, "--invocation-id", REVIEWER, "--fresh-context", "yes")[0] == 0
+        assert flows._api(pack, "submit", *stage, "--abort", "REVIEW_UNUSABLE")[0] == 0
+    where = ("--project", str(run["project"]), "--run", root.name)
+    _command("finish", *where)
+    said, status = _command("report", *where), _command("status", *where)
+    [base] = (run["run_root"] / "published").glob("*.zephyr-scale.csv")
+    stands = f"Набор прогона {run['run_root'].name[:8]} остаётся в силе: {base.relative_to(run['project']).as_posix()}."
+    return stands, (root / "report.md").read_text(encoding="utf-8").splitlines(), said, status
+
+
+@pytest.mark.parametrize(("end", "why"), [("rejected", "Дописанное ревью не приняло."), ("aborted", "Дописанное не проверено: ревью не закончилось.")])
+def test_a_complement_that_added_nothing_says_the_set_it_began_with_stands(pack: Path, source: dict, end: str, why: str) -> None:  # noqa: F811 — the fixture
+    stands, report, said, status = _ended(pack, source, end)
+    assert any(line.startswith(f"**{why} {stands}**") for line in report[:6]), report[:6]
+    assert said["ask"] == status["ask"] and said["ask"].startswith(f"{why} {stands} Отчёт: ")
+    assert "Загружать в Zephyr нечего" not in "\n".join(report) and "принято частично" not in status["complement"]["review"]

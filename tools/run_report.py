@@ -1907,6 +1907,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         **({"openspec_scope": found} if (found := openspec_scope_lines(model_steps.openspec_code_lines(root, attempt_id, state))) else {}),  # a run of the change only; none in any other run
         **({"carried_cases": moved} if moved else {}), **({"paraphrase": retold} if retold else {}),  # a run that carries only; a document that is carried badly
         **({"complement": added} if added else {}),  # «дополни набор» only
+        **({"base_stands": base} if added and (base := complement.stands(project, root, acceptance, document if canon_basis is None else None)) else {}),
         **({"reused_set": taken} if not moved and canon_basis is None and (taken := _reused_set(project, root, attempt_id, document, calls)) else {}),  # a run that took the whole set of an earlier one
         **({"own_tests_of_earlier_runs": left["total"]} if run["manifest"]["policy_profile"] != execution_gate.CASES_ONLY and attempt_id and (left := own_tests_left(root, attempt_id)) else {}),  # a run of cases runs no tests
         **({"large_sources": large} if attempt_id and (large := large_sources(skipped_rows(root, attempt_id, state))) else {}),  # only a run that left one out
@@ -2328,6 +2329,8 @@ def _acceptance_lines(report: Mapping[str, Any], under: Sequence[str] = (), revi
     if acc["outcome"] == "ACCEPTED_WHOLE":
         after = f" ({rework['accepted']} — после доработки)" if rework and rework["accepted"] else ""
         head = f"**Кейсы: принято {total} из {total}{after}. {tests}**" if tests else f"**ПРИНЯТ: {total} из {total} кейсов{after}.**" if done else f"**Прогон не завершён. Кейсы: принято {total} из {total}{after}.**"
+    elif stands := run_outcome.base_stands(report):
+        head = f"**{stands}.**"
     elif acc["outcome"] == "PARTIAL":
         state, grouped = rework["state"] if rework else "", acc.get("rejected_with_group") or 0
         words = {"reviewed": ("кейс не прошёл ревью после доработки и в набор не вошёл", "кейса не прошли ревью после доработки и в набор не вошли", "кейсов не прошли ревью после доработки и в набор не вошли")}.get(

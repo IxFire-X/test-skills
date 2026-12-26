@@ -976,7 +976,8 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
         closed = attempt is not None and attempt.get("state") == "TERMINAL"
         with as_recorded(root) if closed else contextlib.nullcontext():  # a file edited after the closing is no part of the outcome
             judged = _accepted(root, str(attempt["attempt_id"])) if attempt is not None else None
-        result["complement"] = {"from": added["run_id"], "review": complement.review_words(added, judged and judged[0], closed)}
+        result["complement"] = {"from": added["run_id"], "review": complement.review_words(added, judged and judged[0], closed, bool(judged and judged[0]["accepted"] == len(judged[1].get("base_cases") or ())
+                                                                                                                                and judged[0]["outcome"] == "PARTIAL"))}
     if attempt is not None:
         from tools.run_report import review_notes_summary as _review_notes_summary  # the report is loaded only where a command says its words
         from tools.zephyr_template_export import run_outcome_facts as _outcome_facts  # the outcome with the file by the template, as ``finish`` says it
@@ -1052,7 +1053,7 @@ def _continue_result(project: Path) -> dict[str, Any]:
     return open_runs.with_unreadable(open_runs.no_open(request, command), unreadable)
 
 
-_OUTCOME = ("check", "policy_profile", "acceptance", "execution_stats", "automation_split", "stops", "counts", "moved_run", "run_record_unread", "zephyr_gone")  # what ``status`` reads of the outcome; ``report`` hands the same of the facts it wrote
+_OUTCOME = ("check", "policy_profile", "acceptance", "execution_stats", "automation_split", "stops", "counts", "moved_run", "run_record_unread", "zephyr_gone", "base_stands")  # what ``status`` reads of the outcome; ``report`` hands the same of the facts it wrote
 
 
 def _outcome_of(project: Path, root: Path, manifest: Mapping[str, Any], state: Mapping[str, Any]) -> dict[str, Any]:
@@ -1082,7 +1083,8 @@ def _outcome_of(project: Path, root: Path, manifest: Mapping[str, Any], state: M
                 split = automation_split(root, attempt_id)
         windowed = _window_closed(root, state, attempt_id, reason)
     evidence = terminal.get("evidence") or {}
-    return {"policy_profile": manifest["policy_profile"], "acceptance": None if found is None else found[0], "zephyr_gone": None if found is None else gone_file(project, found[2]), "execution_stats": execution.get("stats"), "automation_split": split,
+    return {"policy_profile": manifest["policy_profile"], "acceptance": None if found is None else found[0], "zephyr_gone": None if found is None else gone_file(project, found[2]),
+            "base_stands": complement.stands(project, root, *(found or (None, None))[:2]), "execution_stats": execution.get("stats"), "automation_split": split,
             "stops": {"reason_code": reason, "window_closed": windowed}, "moved_run": moved, "run_record_unread": ran and not execution and not (moved and moved["changed"] != 0),
             "counts": {"completion": terminal.get("completion"), "accepted": terminal.get("accepted"), "execution": execution.get("verdict") or terminal.get("verification"),
                        "automation": evidence.get("automation_accepted"), "review_verdict": evidence.get("authoritative_verdict")}}

@@ -141,6 +141,8 @@ def _closed_said(report: Mapping[str, Any]) -> str | None:
         return None
     if why := why_not(report):
         return f"Прогон не принят{why}"
+    if stands := base_stands(report):
+        return stands
     if not acc:
         return _NO_SET[no_set(report)][2]
     if acc["outcome"] not in ("ACCEPTED_WHOLE", "PARTIAL"):
@@ -203,14 +205,31 @@ def no_set(report: Mapping[str, Any]) -> str:
     return "left" if stops.get("left") else "rework" if stops.get("rework") else "open"
 
 
+# a complement that ended with nothing added (``complement.stands``), by why: the set it began with is there all the same
+_NOT_ADDED = {"rejected": "Дописанное ревью не приняло", "independence": "Дописанное не принято: не подтверждено, что ревьюер работал в свежей сессии",
+              "window": "Дописанное не проверено: ревью не поместилось в окно модели", "unreviewed": "Дописанное не проверено: ревью не закончилось",
+              "left": "Дописанное не проверено: прогон оставлен до ревью"}
+
+
+def base_stands(report: Mapping[str, Any]) -> str:
+    """«Дописанное ревью не приняло. Набор прогона 317e21f6 остаётся в силе: …» of a complement that added nothing and goes on no more; "" for any other run."""
+    base = report.get("base_stands")
+    why = _NOT_ADDED.get("rejected" if report.get("acceptance") else no_set(report)) if base else None
+    return f"{why}. Набор прогона {base['from'][:8]} остаётся в силе" + (f": {base['file']}" if base["file"] else "") if base and why else ""
+
+
 def no_set_lines(report: Mapping[str, Any]) -> tuple[str, str]:
     """``(the first words of the report, the line about the page)`` of a run with no accepted set."""
     said, page, _ask = _NO_SET[no_set(report)]
+    if stands := base_stands(report):
+        said = f"**{stands}.**{said.partition(_NOTHING)[2]}"
     return said, _NO_PAGE + page
 
 
-def added_said(acceptance: Mapping[str, Any] | None, closed: bool) -> str:
-    """What became of the cases a complement («дополни набор») wrote: the review of this run judges them alone, the base was accepted by another."""
+def added_said(acceptance: Mapping[str, Any] | None, closed: bool, none: bool = False) -> str:
+    """What became of the cases a complement («дополни набор») wrote: the review of this run judges them alone, the base was accepted by another.  *none*: it took none of them."""
+    if none:
+        return "дописанное ревью не приняло"
     if not acceptance:
         return "дописанное не проверено" if closed else "дописанное ещё не проверено"
     return {"ACCEPTED_WHOLE": "дописанное — ревью этого прогона", "PARTIAL": "дописанное принято частично"}.get(acceptance["outcome"], "дописанное ревью не приняло")
