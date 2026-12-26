@@ -350,7 +350,7 @@ def where(project: Path, doc: str) -> dict[str, Any]:
         sections.append({"section": title, "numbers": number, "state": state, "run_id": best["run_id"] if best else None, "code": best["code"] if best else None})
     held = [fact for fact in runs if fact["run_id"] in {row["run_id"] for row in sections}]
     parted = _parted(project, held, rel, raw, [(title, first, last) for title, first, last, _number in leaves])
-    complete = all(row["state"] not in ("not_started", "changed") for row in sections) and not unreadable and not any(part["stale"] for part in parted.values())
+    complete = all(row["state"] not in ("not_started", "changed") for row in sections) and not unreadable and not any(part["stale"] or part["outside_changed"] for part in parted.values())
     return {"document": rel, "sections": sections, "unreadable": unreadable, "complete": complete, **({"changed": _changed_line(changed)} if changed else {}),
             **({"not_led": beside} if (beside := not_led(text, leaves)) else {}), **({"left_out": said} if (said := _left_out(parted)) else {})}
 
@@ -483,7 +483,8 @@ def _heading_between(text: str, first: int, last: int) -> bool:
 def _parted(project: Path, runs: Sequence[Mapping[str, Any]], rel: str, raw: bytes, leaves: Sequence[tuple[str | None, int, int]] = ()) -> dict[str, dict[str, Any]]:
     """``{run id: {out, stale, total, within, changed, again, bare}}`` of the *runs* of the document a newer one took a section from: ``out`` — the places (in the set) of the cases that do not go into the
     one file —, ``stale`` — how many of them checked another section too and rest on a requirement of the section that changed; ``within`` — the requirements of the run that lie in the section, by both of their numbers (one that waits for the analyst is named by the canonical one); ``changed`` — those requirements by their number, ``again`` — the
-    sections to run again for these checks, ``bare`` — the requirements of the other sections left with no case.  A case all of whose requirements lie in the section, and one the newer run wrote again under
+    sections to run again for these checks, ``bare`` — the requirements of the other sections left with no case, ``outside`` and ``outside_changed`` — those of the section the newer run left out of
+    its scope and no case is left of, as they were and edited since; a case on such requirements alone, as they were, stays.  A case all of whose requirements lie in the section, and one the newer run wrote again under
     the same name, is the newer run's to check."""
     from tools.carry import ended_on, requirement_labels  # the day a run ended, the number a document gives a requirement
     from tools.requirement_lines import run_views  # the texts the run read
@@ -509,7 +510,10 @@ def _parted(project: Path, runs: Sequence[Mapping[str, Any]], rel: str, raw: byt
         again_written = in_newer.union(*(other.get("taken_out", ()) for other in newer))  # one the person took out of the newer run does not come back from the older
         touching = {item for item, place in stands.items() if place.touches}
         same_name = {index for index, of in enumerate(cases) if of & touching and fact["titles"][index] in again_written}
-        whole = {index for index, of in enumerate(cases) if of and of <= within} | same_name
+        aside = _aside(project, rel, raw, newer)
+        beside = {item for item in touching if stands[item].lines and aside.keys() >= set(stands[item].lines)}  # the newer run holds them and was not asked for them: a case on them alone, as they were, stays
+        stay = {index for index, of in enumerate(cases) if of & touching and of & touching <= beside - turned} - same_name
+        whole = {index for index, of in enumerate(cases) if of and of <= within and index not in stay} | same_name
         stale = {index for index, of in enumerate(cases) if index not in whole and of & turned}
         if not whole and not stale:
             continue
@@ -520,9 +524,37 @@ def _parted(project: Path, runs: Sequence[Mapping[str, Any]], rel: str, raw: byt
         if not again:  # a run of the whole file: the sections by the headings the lines stand under
             again = _headings_over(text, sorted(line for item in others if item in stands for line in stands[item].lines), retaken)
         kept = set().union(*(of for index, of in enumerate(cases) if index not in whole | stale or index in same_name and fact["titles"][index] in in_newer))  # a requirement a case of the same name checked has it in the newer run
+        lost = [item for item in names if item in beside and any(item in of for of in cases) and not any(item in cases[index] for index in stay)]
         bare = [item for item in names if item not in touching and item not in kept and any(item in of for of in cases)]
         found[fact["run_id"]] = {"out": whole | stale, "stale": len(stale), "total": len(cases), "within": within | {name for name, of in owners.items() if of <= within}, "day": ended_on(project, Path(fact["root"])), "sections": retaken, "again": again,
-                                 "changed": [names[item] for item in names if item in turned and any(item in cases[index] for index in stale)], "bare": [names[item] for item in bare]}
+                                 "changed": [names[item] for item in names if item in turned and any(item in cases[index] for index in stale)], "bare": [names[item] for item in bare],
+                                 "outside": [names[item] for item in lost if item not in turned], "outside_changed": [names[item] for item in lost if item in turned]}
+    return found
+
+
+def _outside_scope(fact: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The requirements the marking of the run *fact* holds and its scope does not: left out by the person, or cut as unset; none where the marking does not read."""
+    from tools import model_inputs, run_journal  # what the plan of a run was built from: read where a newer run took a section
+    from tools.model_records import as_recorded  # as ``_facts``
+
+    root, scope = Path(fact["root"]), {row["source_requirement_id"] for row in fact["document"]["source_requirements"]}
+    with contextlib.suppress(AttributeError, IndexError, KeyError, OSError, StopIteration, TypeError, ValueError), as_recorded(root):
+        return [row for row in model_inputs.plan_inputs(root, fact["attempt_id"], run_journal.derive_state(root))["placed"] if row["source_requirement_id"] not in scope]
+    return []
+
+
+def _aside(project: Path, rel: str, raw: bytes, newer: Sequence[Mapping[str, Any]]) -> dict[int, str]:
+    """``{line of the document as it is now: the number of a requirement there}`` of those the *newer* runs left out of their scope; a line answers to the newest run that took its section."""
+    from tools.carry import requirement_labels  # as ``_parted``
+
+    text, taken, found = raw.decode("utf-8"), [], {}
+    for other in reversed(newer):
+        spans = _named_by(project, rel, text, [other])
+        if rows := _outside_scope(other):
+            names, held = requirement_labels(rows), {**other, "document": {**other["document"], "source_requirements": rows}}
+            stood = _stands(project, held, rel, raw, [item.heading for item in spans])
+            found.update({line: names[item] for item, place in stood.items() if place.within for line in place.lines if not any(first <= line <= last for first, last in taken)})
+        taken += [(item.first, item.last) for item in spans]
     return found
 
 
@@ -549,6 +581,9 @@ def _left_out(parted: Mapping[str, Mapping[str, Any]]) -> str:
             said.append(f"Файл неполный. Из прогона{' от ' + part['day'] if part['day'] else ''} ({run_id[:8]}) {'не вошёл' if part['stale'] % 10 == 1 and part['stale'] % 100 != 11 else 'не вошли'} {cases_said(part['stale'])} из {part['total']}: {what}.{again}")
         if part["bare"]:
             said.append(f"Без кейсов остались: {said_list(part['bare'])}.")
+        for key, why in (("outside", ""), ("outside_changed", ", документ с тех пор изменён")):
+            if part[key]:
+                said.append(f"Без кейса: {said_list(part[key])} — вне охвата нового прогона{why}.")
     return " ".join(said)
 
 
@@ -707,7 +742,7 @@ def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> di
         atomic_write_confined_bytes_at_root(project, root, target, payload)
     said = _left_out(parted)
     much = any(part["stale"] * 10 > part["total"] for part in parted.values())  # over a tenth of a set: said before the name of the file
-    lacking = {**({"complete": False} if any(part["stale"] for part in parted.values()) else {}), "left_out": said} if said else {}
+    lacking = {**({"complete": False} if any(part["stale"] or part["outside_changed"] for part in parted.values()) else {}), "left_out": said} if said else {}
     both = _both(project, included) if where_found is None else ""
     return {"status": "ok", **(lacking if much else {}), "output": str(root / "assembled" / f"{stem}.zephyr-{'import' if by_template else 'scale'}.csv"), **({"fields": fields} if fields else {}), "summary": str(root / "assembled" / f"{stem}.summary.json"), **{key: summary[key] for key in ("cases", "title_repeats")},
             "runs": [{key: row[key] for key in ("run_id", "csv", "code")} for row in runs], **_without_case(runs),

@@ -131,6 +131,13 @@ def _with_cases(monkeypatch: pytest.MonkeyPatch, project: Path, cases: dict[str,
     monkeypatch.setattr(assemble_sections, "_with_fields", lambda *_args: (None, ""))
 
 
+def _left_out_of_scope(monkeypatch: pytest.MonkeyPatch, project: Path, run_id: str, *numbers: str) -> None:
+    """The marking of the run *run_id* holds the statements *numbers* too, and its scope does not."""
+    lines = (project / DOC).read_text(encoding="utf-8").splitlines()
+    rows = [{"source_requirement_id": f"OUT-{number}", "text": text, "provenance": [f"{DOC}:{at}"]} for number in numbers for at, text in enumerate(lines, 1) if text.startswith(f"{number}. ")]
+    monkeypatch.setattr(assemble_sections, "_outside_scope", lambda fact: rows if fact["run_id"] == run_id else [])
+
+
 def _file(said: dict[str, Any]) -> list[str]:
     """The names of the cases of the one file, each with both of its records."""
     rows = list(csv.reader(io.StringIO(Path(said["output"]).read_bytes().decode("utf-8-sig"), newline="")))[1:]
@@ -210,6 +217,31 @@ def test_a_requirement_that_waited_in_the_older_run_is_not_said_where_a_newer_ru
     monkeypatch.setattr(assemble_sections, "_facts", lambda root, run_id, **more: {**held(root, run_id, **more), **({"awaiting": waits} if run_id == older else {})})
     said = assemble(project, [], doc=DOC)["without_case"]
     assert "2.1.1" in said and "1.1.1" not in said, said
+
+
+@pytest.mark.parametrize(("edited", "kept", "said_of"), [
+    (False, True, None), (True, False, "Без кейса: 1.1.2 — вне охвата нового прогона, документ с тех пор изменён.")], ids=["as it was", "edited"])
+def test_a_case_of_a_requirement_the_newer_run_left_out_of_its_scope(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, edited: bool, kept: bool, said_of: str | None) -> None:
+    project = _project(tmp_path, _chapters(43, 43, 42))
+    older = _run(project, monkeypatch, DOC)
+    _with_cases(monkeypatch, project, {older: {"К1": ["1.1.1"], "К2": ["1.1.2"], "Вторая глава": ["2.1.1"]}})
+    if edited:
+        _rewrite(project, "Утверждение 1.2.", "Утверждение переписано.")
+    newer = _run(project, monkeypatch, f"{DOC}#1. Глава 1")
+    _with_cases(monkeypatch, project, {newer: {"К1 новый": ["1.1.1"]}})
+    _left_out_of_scope(monkeypatch, project, newer, "1.1.2")
+    said, found = assemble(project, [], doc=DOC), where(project, DOC)
+    assert _file(said) == ["К1 новый", *(["К2"] if kept else []), "Вторая глава"], said
+    assert said.get("left_out") == found.get("left_out") == said_of and found["complete"] is kept and ("complete" in said) is not kept, (said, found)
+
+
+def test_a_case_that_also_checks_a_requirement_the_newer_run_took_is_the_newer_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path, _chapters(43, 43, 42))
+    older, newer = _run(project, monkeypatch, DOC), _run(project, monkeypatch, f"{DOC}#1. Глава 1")
+    _with_cases(monkeypatch, project, {older: {"К12": ["1.1.1", "1.1.2"], "Вторая глава": ["2.1.1"]}, newer: {"К1 новый": ["1.1.1"]}})
+    _left_out_of_scope(monkeypatch, project, newer, "1.1.2")
+    said = assemble(project, [], doc=DOC)
+    assert _file(said) == ["К1 новый", "Вторая глава"] and said["left_out"] == "Без кейса: 1.1.2 — вне охвата нового прогона." and "complete" not in said, said
 
 
 def test_two_runs_named_one_by_one_that_took_one_section_are_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
