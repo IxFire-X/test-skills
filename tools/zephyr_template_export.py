@@ -30,8 +30,8 @@ from tools.names import PROFILE_CASES_ONLY
 from tools.load_advice import closing, rows_of_run
 from tools.run_facts import accepted as _accepted, human_summary_read as _human_summary_read, new_only as _new_only, zephyr_import_made_from
 from tools.run_journal import check_kind, is_checked
-from tools.zephyr_csv import CUSTOM_KEYS as _CUSTOM_KEYS, HEADERS as _HEADERS
-from tools.zephyr_template import NEW_CHANGED, Template, ZephyrTemplateError, files_to_load, import_name, read_template, template_setting as _template_setting
+from tools.zephyr_csv import CUSTOM_KEYS as _CUSTOM_KEYS, detect_delimiter, HEADERS as _HEADERS
+from tools.zephyr_template import NEW_CHANGED, files_to_load, import_name, read_template, Template, template_setting as _template_setting, ZephyrTemplateError
 
 CHOICE_END = ".zephyr-scale.выбор.csv"  # the file of a choice of cases (``case_selection.CHOSEN``)
 AUTOMATED = "Автоматизирован"
@@ -40,7 +40,7 @@ _YES = {"да", "yes", "true"}
 
 SCALE_SUFFIX = ".zephyr-scale.csv"
 IMPORT_SUFFIX = ".zephyr-import.csv"
-BROKEN_FILE = "Файл {name} изменён после записи, кейсов в нём {lies} из {total}: не грузите его. Скажите агенту повторить прогон — кейсы возьмутся готовыми."
+BROKEN_FILE = "Файл {name} изменён после записи, {what} в нём {lies} из {total}: не грузите его. Скажите агенту повторить прогон — кейсы возьмутся готовыми."
 EDITED_FILE = "Файл {name} изменён после записи (так бывает, если пересохранить его в Excel): правок из него ревью не видело."
 
 
@@ -295,16 +295,27 @@ def _as_written(project: Path, root: Path, csv_file: Path) -> dict[str, str]:
         data = read_confined_bytes(project, csv_file.parent, csv_file)
         records = [json.loads(read_confined_bytes(project, root, path) or b"{}") for path in sorted((root / "receipts").glob("*.effective-canonical.json"))]
         [record] = [record for record in records if Path(record["effective_bundle_receipt"]["csv_path"].replace("\\", "/")).name == csv_file.name]
-        total = len(record["document"]["test_cases"])
+        total, steps = len(record["document"]["test_cases"]), sum(len(case["steps"]) for case in record["document"]["test_cases"])
         if data is None or _digest(data) == record["effective_bundle_receipt"]["csv_sha256"]:
             return {}
     except (AttributeError, KeyError, OSError, RecursionError, TypeError, ValueError):
         return {}
+    lies, rows = _counted(data)
+    for what, found, wanted in (("кейсов", lies, total), ("шагов", rows, steps)):
+        if found < wanted:
+            return {"broken": BROKEN_FILE.format(name=csv_file.name, what=what, lies=found, total=wanted)}
+    return {"edited": EDITED_FILE.format(name=csv_file.name)}
+
+
+def _counted(data: bytes) -> tuple[int, int]:
+    """``(the cases, the rows of steps)`` of a CSV as it lies, whatever a person added to it; zeroes where it is no table of cases."""
     try:
-        lies = len(parse_zephyr_csv(data))
-    except ValueError:
-        lies = 0
-    return {"broken": BROKEN_FILE.format(name=csv_file.name, lies=lies, total=total)} if lies < total else {"edited": EDITED_FILE.format(name=csv_file.name)}
+        text = data.decode("utf-8-sig", errors="replace")
+        rows = list(csv.reader(io.StringIO(text, newline=""), delimiter=detect_delimiter(text)))
+        name, step = (rows[0].index(column) for column in ("Name", "Test Script (Step-by-Step) - Step"))
+    except (IndexError, ValueError, csv.Error):
+        return 0, 0
+    return tuple(sum(1 for row in rows[1:] if len(row) > at and row[at].strip()) for at in (name, step))
 
 
 def _choice(project: Path, root: Path) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:

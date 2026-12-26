@@ -76,8 +76,9 @@ def test_the_two_files_of_a_repeat_are_the_files_by_the_template_where_it_is_set
 
     assert said(none) == f"Кейсы приняты (12 из 12).\n{TWO.format(new=NEW_SCALE, whole=CSV)} {NONE_WORDS}"
     assert said(built) == f"Кейсы приняты (12 из 12).\n{TWO.format(new=NEW_IMPORT, whole=IMPORT)}"
-    assert said(only_set) == (f"Кейсы приняты (12 из 12).\n{TWO.format(new=NEW_IMPORT, whole=IMPORT)} "
-                              f"Файлов по шаблону ещё нет: агент соберёт их следующим шагом. Файлы {CSV} и {NEW_SCALE} не грузите: поля в них пустые.")
+    assert said(only_set) == ("Кейсы приняты (12 из 12).\n"  # that the files are not there yet is said before the rows that name them
+                              f"Файлов по шаблону ещё нет: агент соберёт их следующим шагом. Файлы {CSV} и {NEW_SCALE} не грузите: поля в них пустые.\n"
+                              f"{TWO.format(new=NEW_IMPORT, whole=IMPORT)}")
 
 
 def test_a_repeat_taken_in_part_names_the_rejected_before_the_rows() -> None:

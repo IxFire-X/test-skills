@@ -38,6 +38,12 @@ def test_a_file_with_cases_missing_is_not_said_to_be_ready(run: dict, part: int)
     assert changed_files(key) == [_full(run).relative_to(run["project"]).as_posix()]
 
 
+def test_a_file_cut_in_its_last_case_is_not_offered(run: dict) -> None:  # noqa: F811
+    lines = _full(run).read_bytes().splitlines(keepends=True)
+    _full(run).write_bytes(_full(run).read_bytes().rpartition("Проверка 3".encode())[0] + "Проверка 3".encode())
+    assert len(lines) > 1 and "шагов в нём " in _status(run)
+
+
 def test_a_file_saved_again_is_offered_with_a_word(run: dict) -> None:  # noqa: F811
     assert "изменён после записи" not in _status(run)
     _full(run).write_bytes(_full(run).read_bytes().replace(b"\r\n", b"\n"))
