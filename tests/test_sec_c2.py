@@ -113,7 +113,6 @@ PATH_FIELDS = {
     # carry_records: ``changed_by_the_template``, moved there from ``carry`` — the path is the key of the comparison with the template of Zephyr, no file is opened by it
     "carry_records.py": {"project_path"},
     # complement: the rows of the same inventories — the path is compared with the name of the template of Zephyr, no file is opened by it
-    "complement.py": {"project_path"},
     "run_pipeline.py": {"project_path"},
     "run_facts.py": {"template_path"}, "run_scan.py": {"project_path"}, "run_store.py": {"project_path"}, "scan_rules.py": {"project_path"},
     "step_size.py": {"project_path"}, "style_samples.py": {"project_path"},
