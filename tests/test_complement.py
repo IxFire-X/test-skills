@@ -690,7 +690,7 @@ def test_a_repeat_after_an_edit_carries_what_a_complement_added(pack: Path, tmp_
 def _complement_the_review_cut(pack: Path, run: dict) -> tuple[Path, str, str]:  # noqa: F811 — the fixture
     """``(the complement of *run*, the added case the review took, the one it rejected)``, closed."""
     base, attempt_id = _begin(pack, run)
-    kept, lost = _new_case(base, attempt_id, 0, 2, "Принятый"), _new_case(base, attempt_id, 1, 2, "Отклонённый")
+    kept, lost = _new_case(base, attempt_id, 0, 2, "Принятый"), _new_case(base, attempt_id, 1, 3, "Отклонённый")
     _written(pack, base, attempt_id, {0: [kept], 1: [lost]})
     assert _reviewed(pack, base, attempt_id, [[lost["case_id"]]]) == "EFFECTIVE_SELECTED"
     _command("finish", "--project", str(run["project"]), "--run", base.name)
@@ -702,7 +702,9 @@ def test_a_repeat_carries_from_a_complement_though_the_review_rejected_one_added
 
     run = _source(pack, tmp_path)
     base, kept, lost = _complement_the_review_cut(pack, run)
-    root, attempt_id = _repeat(pack, run, _lines(3))
+    root, attempt_id = _repeat(pack, run, _lines(), said=(scans := []))
+    cases = scans[0]["reuse"]["cases"]
+    assert (cases["taken"], cases["code"]) == ("later", "SET_IN_PART") and "исход PARTIAL" in cases["reason"], cases  # the document as it was: the scan promises what ``next`` gives
     assert carry.plan_source(root) == (base.name, None)
     assert _plan_from(pack, root, {"run_root": base})[0] == 0
     carried = read_attempt_receipt(root, attempt_id, "carried-cases", "ARTIFACT_PUBLISHED")["record"]["carried"]

@@ -1134,7 +1134,7 @@ def carry_from(project: Path, root: Path, state: Mapping[str, Any], attempt: Map
         return _said(run_id, reason_for("DOC_GONE"))
     earlier = _earlier(project, found["source"])
     views = (run_views(found["source"]["root"]), run_views(root))  # a requirement cited in the view of a section stands in the file the section is of, in each of the two runs
-    choice = carry_choice(found["effective"]["document"], found["blocks"], requirements, blocks, found["answers"], earlier, views, scoped)
+    choice = carry_choice(found["effective"]["document"], found["blocks"], requirements, blocks, found["answers"], earlier, views, **({} if scoped else {"scoped": False}))
     return {**found, "choice": choice, "earlier": earlier, "views": views} if choice["carried"] else {"reason": choice["reason"], "code": choice["code"], "decided": True}  # decided: a source that reads, the choice refused
 
 

@@ -218,7 +218,7 @@ def test_the_new_run_ends_as_the_source_did_with_the_same_control_errors(caught:
     assert review_canaries.summary(run["run_root"], run["attempt_id"]) == review_canaries.summary(caught["run_root"], caught["attempt_id"])  # caught and missed
 
 
-def test_a_source_that_rejected_a_real_case_gives_its_marker_and_the_scan_says_its_accepted_cases_come_later(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_source_that_rejected_a_real_case_gives_its_marker_and_the_scan_names_the_outcome_for_the_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(review_canaries, "seed", _fake_seed)
     monkeypatch.setattr(orchestrate, "reject_share", lambda *_args: 50)  # one case of the two of the fixture goes out: PARTIAL
     monkeypatch.setattr(review_steps, "reject_share", lambda *_args: 50)
@@ -231,8 +231,7 @@ def test_a_source_that_rejected_a_real_case_gives_its_marker_and_the_scan_says_i
     run_root, attempt_id = _scanned(src)
     offered = carry.marker_reuse_suggestion(run_root, attempt_id)
     assert offered["run_id"] == src["run_root"].name and [row["stage"] for row in offered["stages"]] == ["context-marker:baseline"], offered
-    assert (offered["cases"]["reused"], offered["cases"]["taken"], offered["cases"]["code"]) == (False, "later", "SET_IN_PART"), offered
-    assert "исход PARTIAL" in offered["cases"]["reason"], offered
+    assert offered["cases"]["reused"] is False and "исход PARTIAL" in offered["cases"]["reason"], offered
 
 
 def test_a_source_of_another_package_is_named_so_even_with_the_review_that_needs_its_outcome(caught: dict, monkeypatch: pytest.MonkeyPatch, seeded: None) -> None:
