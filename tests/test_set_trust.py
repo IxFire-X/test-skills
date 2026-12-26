@@ -117,6 +117,14 @@ def test_a_set_the_review_accepted_stays_accepted_when_another_record_does_not_r
         assert "ещё не закончен" not in _data(page)["result"]["line"] and "не принят" not in _data(page)["says"]["line"]
 
 
+def test_a_whole_run_has_no_record_that_does_not_read(pack: Path, tmp_path: Path) -> None:  # noqa: F811 — the fixture
+    from tools.pilot_state import derive_state
+    from tools.run_facts import unread_record
+
+    run = _source(pack, tmp_path)
+    assert unread_record(run["run_root"], run["attempt_id"], derive_state(run["run_root"])) is None
+
+
 def test_an_accepted_verdict_is_never_a_refusal() -> None:
     report = {"counts": {"completion": "COMPLETE", "review_verdict": "ACCEPTED"}, "stops": {}, "unread_record": "receipts/x.json"}
     assert run_outcome.no_set(report) == "unread" and run_outcome.no_set({**report, "counts": {"completion": "PARTIAL", "review_verdict": "REJECTED"}}) == "rejected"

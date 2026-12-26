@@ -636,7 +636,10 @@ def unread_record(root: Path, attempt_id: str, state: Mapping[str, Any]) -> str 
 
     events = [event for event in state["events"] if event.get("attempt_id") == attempt_id]
     for kind in dict.fromkeys(str(event["kind"]) for event in events if event["event_type"] == "ARTIFACT_PUBLISHED" and event.get("kind")):
-        path = run_receipts.receipt_target(root, attempt_id, kind)
+        try:
+            path = run_receipts.receipt_target(root, attempt_id, kind)
+        except ValueError:  # a mark of the journal, or a file that is no receipt of the attempt
+            continue
         try:
             run_receipts.read_attempt_receipt(root, attempt_id, kind, "ARTIFACT_PUBLISHED")
         except (KeyError, OSError, TypeError, ValueError):
