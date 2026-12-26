@@ -369,6 +369,11 @@ def module_by_path(project: Path, docs: Sequence[str], target: str | None, disco
     return (owner, "по пути документа", candidates[owner]) if owner in candidates else None
 
 
+def _root_alone_takes_tests(modules: Sequence[Mapping[str, Any]]) -> bool:
+    """No module beside the root can hold autotests (a site, a folder of deployment in TypeScript): the tests have one place to go, so the document may name the root."""
+    return not any(item["root"] != "." and mode_stop(item) is None for item in modules)
+
+
 def module_choice(project: Path, modules: Sequence[Mapping[str, Any]] | None = None, discovery: Mapping[str, Any] | None = None) -> str | None:
     """«назовите модуль: --module <id>; модули: …» for a project of several modules when none is named (up to 12 ids), else None.  ``modules``: what ``.skillsrc`` holds, ``discovery``: the look at the project, when the caller has them."""
     ids = [shown_word(item["id"], ".skillsrc: id модуля") for item in _found_modules(project, modules, discovery)]
@@ -1031,7 +1036,7 @@ def _stages(plan: dict[str, Any], state: dict[str, Any], project: Path, docs: Se
             else:
                 discovery = discover_project.discover_project(project, docs=_docs_rels(project, plan["docs"]), cases_only=requested != PROFILE_LOCAL_PILOT)
             # where the module decides where the tests go, for a check, and after a check that took a module by itself, the root is not taken by a document alone
-            root_by_document = requested != PROFILE_LOCAL_PILOT and not state.get("check") and not skillsrc_manifest.module_unasked(project)
+            root_by_document = (requested != PROFILE_LOCAL_PILOT or _root_alone_takes_tests(_found_modules(project, held, discovery))) and not state.get("check") and not skillsrc_manifest.module_unasked(project)
             by_path = module_by_path(project, plan["docs"], target, discovery, root_by_document, held)
         except (OSError, ValueError):  # a project or a .skillsrc that does not read: the stages below say it
             pass

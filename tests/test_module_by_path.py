@@ -78,6 +78,18 @@ def test_a_document_alone_does_not_take_the_root_module_where_the_tests_would_go
     assert row["level"] == "STOP" and "MODULE_REQUIRED" in row["message"], row
 
 
+def test_the_root_module_is_taken_where_no_module_beside_it_can_hold_autotests(tmp_path: Path, monkeypatch) -> None:
+    """A site or a folder of deployment beside the code: the package writes no autotests in TypeScript, so there is one place for them and nothing to ask."""
+    project = _project(tmp_path, ".")
+    (project / "website" / "pages").mkdir(parents=True)
+    (project / "website" / "package.json").write_text('{"name": "site"}', encoding="utf-8")
+    (project / "website" / "pages" / "a.ts").write_text("let a = 1\n", encoding="utf-8")
+    code, answer = _scan(project, monkeypatch, docs=[_write(project, "docs/req.md")], profile="local-pilot-v1")
+    assert answer.get("code") != "MODULE_REQUIRED" and code == 0, answer
+    [manifest] = project.glob(".pilot-runs/*/run-manifest.json")
+    assert json.loads(manifest.read_text(encoding="utf-8"))["scan_request"]["module"] == "root"
+
+
 @pytest.mark.parametrize(("target", "read"), [("web/src", "src"), ("web", None)])
 def test_a_folder_of_the_code_from_the_root_of_the_project_names_the_module_that_holds_it(tmp_path: Path, monkeypatch, target: str, read: str | None) -> None:
     """The root has a module too and held the path as well: it was taken in silence, and the tests went into it."""
