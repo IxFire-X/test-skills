@@ -877,9 +877,9 @@ def run():
 """, 0.5)
 
 
-def test_the_label_of_a_failure_is_read_in_one_pass() -> None:  # covers: run_tests.masked_failure_text; a label that never ends, brackets nobody closes
+def test_the_label_of_a_failure_is_read_in_one_pass() -> None:  # covers: quarantine.masked_failure_text; a label that never ends, brackets nobody closes
     _time(r"""
-from tools.run_tests import masked_failure_text
+from tools.quarantine import masked_failure_text
 texts = ["[ASSERT-" + "1" * 100_000, "ASSERT-" + "-" * 100_000, "[" * 100_000, "[SETUP-1] " + "x" * 100_000]
 def run():
     for text in texts:

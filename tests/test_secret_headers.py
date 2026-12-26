@@ -13,7 +13,8 @@ from tests.test_exec_prepares import _project
 from tests.test_p4_ingest import REPORT, _ingest, _junit, _materialize, _word, _write
 from tests.test_repair_offer import _as_setup, _failed_run
 from tools import repair_circle, run_pipeline, secret_rules
-from tools.run_tests import _durable_execution_artifacts, masked_failure_text
+from tools.quarantine import masked_failure_text
+from tools.run_tests import _durable_execution_artifacts
 from tools.secret_rules import assigned_spans, quoted_line_rule, secret_rule, token_signature_rule
 
 RULE = "token-assignment-v1"

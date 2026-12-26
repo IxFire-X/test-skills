@@ -1236,7 +1236,7 @@ def _late_lines(coordinates: Mapping[str, Any]) -> dict[str, Any]:
 def _method_names(root: Path) -> dict[str, str]:
     """``node id -> the name of the method`` of the generated tests of the run, for the lines that name them."""
     from tools.run_journal import derive_state  # the journal is read only for a run with flaky tests
-    from tools.generated_delta import method_name  # as run_facts reads the names
+    from tools.quarantine import method_name  # as run_facts reads the names
     from tools.run_report import automation_artifact  # as run_facts reads the automation
 
     try:

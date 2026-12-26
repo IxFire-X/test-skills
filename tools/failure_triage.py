@@ -122,7 +122,7 @@ def _opaque(found: re.Match[str]) -> str:
 def fact(message: Any) -> str:
     """A message of a failure from the receipt as it is shown: the scan of the text of a run once more (a secret is replaced there, the label of the check stays), the opaque values
     out, for the draft goes to a tracker, then ``words``."""
-    from tools.run_tests import masked_failure_text  # the same scan the receipt got
+    from tools.quarantine import masked_failure_text  # the same scan the receipt got
 
     said = _OPAQUE.sub(_opaque, _BASE64.sub(_mixed, masked_failure_text(str(message or ""))))
     return words(said.replace("<redacted>", HIDDEN), MAX_MESSAGE)

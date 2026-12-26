@@ -25,6 +25,7 @@ from tools.canonical_document import validate_canonical_document
 from tools.digests import digest_bytes, json_bytes as _bytes
 from tools.names import PROFILE_LOCAL_PILOT
 from tools.pilot_state import ReceiptFileUnbound, closure_cached as _closure_cached
+from tools.quarantine import method_name as _method_name
 from tools.run_store import moved_recorded, project_of
 from tools.schema_validation import ReceiptSchemaError
 
@@ -709,17 +710,6 @@ def inspect_attempt_delta(project: Path, delta: Mapping[str, Any], *, run_root: 
         else:
             files.append({"path": row["path"], "state": "CONTENT_DRIFT", "reason_code": "CONTENT_CONFLICT"})
     return {"valid": True, "generated_delta_digest": owned["digest"], "files": files}
-
-
-def _method_name(locator: Mapping[str, Any]) -> str:
-    if locator.get("kind") == "java_class_method":
-        return f"{str(locator['class_fqn']).rsplit('.', 1)[-1]}.{locator['method_name']}"
-    if locator.get("kind") == "python_class_method":
-        return f"{locator['qualified_class_name']}.{locator['method_name']}"
-    return str(locator.get("function_name"))
-
-
-method_name = _method_name  # the name of a marked method: the report ties the text of a failure to it (quarantine.failure_texts)
 
 
 def plan_quarantine(

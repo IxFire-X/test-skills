@@ -961,21 +961,6 @@ def _testcase_status(item: ET.Element) -> str:
     return "PASSED"
 
 
-_FAILURE_HEAD, _FAILURE_TAIL = 299, 200  # characters kept of a longer text of a failure: its label and what was expected, 500 with the «…» between them
-
-
-def masked_failure_text(text: str) -> str:
-    """A line of framework output that looks like a secret (the check the runner output gets) is ``<redacted>``: the text of a failure goes
-    into the receipt, the report and the annotation of a quarantined method.  The rules read the whole line; only then is it cut, in characters."""
-    from tools.execution_journal import canonical_runner_output
-
-    lead = re.match(r"\[?(?:ASSERT|SETUP)-[A-Za-z0-9_.:-]+\]?", text)  # AssertJ writes it in brackets; the label of the assertion (or of the setup, 1.2.0) is the reference of the quarantine mark, not free text
-    head, rest = (lead.group(0), text[lead.end():]) if lead else ("", text)
-    masked = canonical_runner_output(rest, limit=1 << 30, headers=True).decode("utf-8", errors="replace") if rest.strip() else rest  # no cut in bytes: a Russian character takes two
-    kept = head + (" " + masked.strip() if head and masked.strip() == "<redacted>" else masked)
-    return kept if len(kept) <= _FAILURE_HEAD + 1 + _FAILURE_TAIL else f"{kept[:_FAILURE_HEAD]}…{kept[-_FAILURE_TAIL:]}"
-
-
 def _failure_message(item: ET.Element) -> str:
     """The first line of a failure or error, kept for the quarantine note (500 characters at most: ``masked_failure_text``)."""
     found = item.find("failure")
@@ -984,7 +969,7 @@ def _failure_message(item: ET.Element) -> str:
     if found is None:
         return ""
     text = (found.attrib.get("message") or found.text or "").strip()
-    from tools.quarantine import failure_line  # several failures: the line of the first check, not the head «Multiple Failures (N failures)»
+    from tools.quarantine import failure_line, masked_failure_text  # several failures: the line of the first check, not the head «Multiple Failures (N failures)»
 
     return masked_failure_text(failure_line(text)) if text else ""
 

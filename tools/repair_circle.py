@@ -349,7 +349,7 @@ def question(document: Mapping[str, Any], *, failed: int, total: int, repair: st
 def automation_tables(automation: Mapping[str, Any]) -> dict[str, Any]:
     """From the artifact of the automation that the run executed: ``names`` (node id → ``Class.method``), ``cases`` (node id → the cases it implements) and ``setup`` (the
     names of the methods that the relations of kind ``setup`` point at — the helpers that prepare the data of a case) and ``setup_cases`` (each of them → the cases it prepares)."""
-    from tools.generated_delta import method_name  # the one reading of a locator that the reports and the quarantine use
+    from tools.quarantine import method_name  # the one reading of a locator that the reports and the quarantine use
 
     body = automation["artifacts"]
     names = {f"{row['file_id']}::{row['symbol_id']}": method_name(row["locator"]) for row in body["generated_symbols"]}

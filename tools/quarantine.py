@@ -91,10 +91,23 @@ def mask_addresses(text: str, mark: str = "<адрес>") -> str:
     return _ADDRESS.sub(mark, text)
 
 
+_FAILURE_HEAD, _FAILURE_TAIL = 299, 200  # characters kept of a longer text of a failure: its label and what was expected, 500 with the «…» between them
+
+
+def masked_failure_text(text: str) -> str:
+    """A line of framework output that looks like a secret (the check the runner output gets) is ``<redacted>``: the text of a failure goes
+    into the receipt, the report and the annotation of a quarantined method.  The rules read the whole line; only then is it cut, in characters."""
+    from tools.execution_journal import canonical_runner_output
+
+    lead = re.match(r"\[?(?:ASSERT|SETUP)-[A-Za-z0-9_.:-]+\]?", text)  # AssertJ writes it in brackets; the label of the assertion (or of the setup, 1.2.0) is the reference of the quarantine mark, not free text
+    head, rest = (lead.group(0), text[lead.end():]) if lead else ("", text)
+    masked = canonical_runner_output(rest, limit=1 << 30, headers=True).decode("utf-8", errors="replace") if rest.strip() else rest  # no cut in bytes: a Russian character takes two
+    kept = head + (" " + masked.strip() if head and masked.strip() == "<redacted>" else masked)
+    return kept if len(kept) <= _FAILURE_HEAD + 1 + _FAILURE_TAIL else f"{kept[:_FAILURE_HEAD]}…{kept[-_FAILURE_TAIL:]}"
+
+
 def failure_note(message: str) -> tuple[str, str]:
     """``(ref, message)`` of a framework failure — the ``ASSERT-…`` label or ``FAIL``, and its first line made safe."""
-    from tools.run_tests import masked_failure_text  # the same check as the receipt: a secret is not written into the source file
-
     first = masked_failure_text((message or "").strip().splitlines()[0].strip()) if (message or "").strip() else ""
     first = mask_addresses(first, "<address>")  # the address of the stand is not written into the source file either
     match = _ASSERT_REF.search(first)
@@ -212,10 +225,20 @@ def stand_key(failure_type: str, message: str) -> str | None:
     return f"ответ {found.group(0)}" if found else None
 
 
+def _method_name(locator: Mapping[str, Any]) -> str:
+    if locator.get("kind") == "java_class_method":
+        return f"{str(locator['class_fqn']).rsplit('.', 1)[-1]}.{locator['method_name']}"
+    if locator.get("kind") == "python_class_method":
+        return f"{locator['qualified_class_name']}.{locator['method_name']}"
+    return str(locator.get("function_name"))
+
+
+method_name = _method_name  # the name of a marked method: the report ties the text of a failure to it (quarantine.failure_texts)
+
+
 def _method_index(execution: Mapping[str, Any], automation: Mapping[str, Any] | None) -> dict[str, tuple[str, str]]:
     """``node id -> (path, method)`` of the generated methods of *automation*; nothing when it is not the one the run executed."""
     from tools.automation_validation import automation_sha256
-    from tools.generated_delta import method_name
 
     try:
         if not automation or automation_sha256(automation) != execution.get("automation_sha256"):

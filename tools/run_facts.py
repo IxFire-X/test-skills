@@ -186,7 +186,7 @@ def _run_numbers(run_root: Path, attempt_id: str) -> dict[str, str]:
     from tools import pilot_state as pilot
     from tools.run_report import automation_artifact
 
-    method_name = execution_gate.from_mode_b("generated_delta", "method_name")[0]
+    method_name = execution_gate.from_mode_b("quarantine", "method_name")[0]
     try:
         payload = execution_payload(run_root, attempt_id)
         if payload["verdict"] not in ("PASS", "FAIL") or payload["execution_source"]["statement"] != "reports":

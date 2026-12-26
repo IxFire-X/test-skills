@@ -65,7 +65,7 @@ KNOWN = {
     "run_report.py": 69,
     "run_scan.py": 58,
     "run_store.py": 1,
-    "run_tests.py": 25,
+    "run_tests.py": 24,
     "scope_pause.py": 20,
     "skillsrc_manifest.py": 3,
     "stage_steps.py": 16,
