@@ -260,6 +260,7 @@ def _window_estimate(project: Path, total: int, automation: bool, language: str 
 
 
 OPENSPEC_ADVICE = "назовите меньше областей: --docs openspec/specs/<область> по одной-две на прогон (прогоны по очереди одним запросом; где мы и сборка — tools.assemble_sections)"
+CHANGE_ADVICE = "изменение берётся целиком; если ревью не поместится, автор делит его на два изменения"  # the spec.md of an area holds the text before the change
 
 
 def even_runs(leaves: Sequence[tuple[str, str | None, int]], cap: int) -> list[list[tuple[str, str | None, int]]]:
@@ -288,7 +289,7 @@ def large_document(project: Path, documents: Mapping[str, str], named: Mapping[s
     over the step budget, or (autotests) over what the campaigns of the language showed the steps hold; the advice names the runs by sections, taken together up to what
     ``review_cap`` allows, or says that no heading tells the numbers apart; ``say`` joins it to the estimate.
     *requirements*: the plan knows the requirements of the marker — the exact number, whatever the document is (without numbers, OpenSpec, ``id_pattern``): the estimate is theirs,
-    the sections still come from the numbers of the document where it has them; *openspec*: the advice is fewer areas; *language*: of the module (a run with autotests: the measure of the campaign
+    the sections still come from the numbers of the document where it has them; *openspec*: the advice is fewer areas, for a change — that it is taken whole; *language*: of the module (a run with autotests: the measure of the campaign
     of that language, a warning beside the stop; python — its own, any other — the Java one); *requirement_lines*: the lines of the requirements of the marker per document (the plan has them): a document with no numbers is told apart by its headings by them."""
     from tools.doc_sections import SectionMissing, find_section, split_sections
     from tools.step_limits import REVIEW_MODES, live_limits, role_files, step_budget  # at the call: a test replaces the limits there
@@ -339,7 +340,7 @@ def large_document(project: Path, documents: Mapping[str, str], named: Mapping[s
             f"по замерам прошлых прогонов вход ревью автотестов ≈ {total * campaign} Б при {total} требованиях — больше бюджета шага {pairs[1][1]} Б: "
             "шаги автотестов могут не уместиться в окно модели; прогон идёт дальше")
     if len(runs) < 2:
-        return False, head, OPENSPEC_ADVICE if openspec else AUTOTEST_CAMPAIGN_ADVICE.format(cap=cap) if tight else NOT_DIVISIBLE_ADVICE.format(cap=cap) + ("" if window else AS_IS)
+        return False, head, (CHANGE_ADVICE if any(path.startswith("openspec/changes/") for path in named) else OPENSPEC_ADVICE) if openspec else AUTOTEST_CAMPAIGN_ADVICE.format(cap=cap) if tight else NOT_DIVISIBLE_ADVICE.format(cap=cap) + ("" if window else AS_IS)
 
     def argument(path: str, title: str | None) -> str:  # a heading the shell would read otherwise (a quote…) is not printed: the advice says so
         return "--docs " + printed_or(f"{path}#{title}" if title else path, f'"{path}#…" (заголовок «{title}» с символом, который оболочка читает иначе: набери аргумент сам)')

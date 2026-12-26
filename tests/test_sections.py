@@ -181,6 +181,13 @@ def test_the_advice_for_a_set_of_openspec_areas_is_fewer_areas(tmp_path: Path) -
     assert found and found[0] is False and found[2] == OPENSPEC_ADVICE and "openspec/specs/<область>" in found[2]
 
 
+def test_the_advice_for_a_change_names_no_area_whose_text_is_the_old_one(tmp_path: Path) -> None:
+    from tools.build_context import large_document
+
+    found = large_document(_project(tmp_path, "# Т\n"), {}, {"openspec/changes/a/specs/b/spec.md": [], "openspec/specs/b/spec.md": []}, False, requirements=70, openspec=True)
+    assert found and found[0] is False and "openspec/specs" not in found[2] and "изменение берётся целиком" in found[2]
+
+
 def test_the_plan_of_a_set_that_fits_has_no_new_line(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     project = _project(tmp_path, _doc(30))
     scan = _scan(project, monkeypatch, [DOC])
