@@ -25,7 +25,7 @@ from tools.drift_scan import scanner_digest
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 from tools.scan_rules import INCLUDABLE_RULES, directory_reason, include_mode, is_log, is_log_name, is_source, path_reason
 from tools.secret_rules import secret_rule as _secret_rule
-from tools.stack_catalog import MANIFEST_LANGUAGES, is_pack_copy, walk_confined
+from tools.stack_catalog import MANIFEST_LANGUAGES, is_pack_copy, through_link, walk_confined
 from tools.schema_validation import StrictJsonError, loads_json_strict, schema_diagnostics
 
 
@@ -889,6 +889,7 @@ def _verify_inventory_root(project_root: Path, inventory: Mapping[str, Any]) -> 
     files = inventory.get("files")
     if not isinstance(files, list) or not files:
         raise InventoryError("inventory has no eligible files")
+    plain: set[Path] = set()
     for item in files:
         if not isinstance(item, Mapping) or not isinstance(item.get("project_path"), str):
             raise InventoryError("inventory file identity is invalid")
@@ -897,10 +898,11 @@ def _verify_inventory_root(project_root: Path, inventory: Mapping[str, Any]) -> 
             raise InventoryError("inventory file path is unsafe")
         candidate = project_root / relative
         try:
-            candidate.resolve().relative_to(project_root)
+            if through_link(project_root, candidate.parent, plain): raise ValueError("a link on the way")  # before anything follows it
+            if not (linked := _is_reparse(candidate)): candidate.resolve().relative_to(project_root)
         except ValueError as error:
             raise InventoryError("inventory file escapes project root") from error
-        if _is_reparse(candidate) or not candidate.is_file() or _content_digest(candidate) != item.get("content_digest"):
+        if linked or not candidate.is_file() or _content_digest(candidate) != item.get("content_digest"):
             raise InventoryError("project root does not match frozen inventory")
 
 
@@ -1442,14 +1444,15 @@ _SIZE_FIX = ("исключите файл из контекста модели (
              "предел даёт окно модели (≈ 1 МБ у рабочей модели)")
 
 
-def _read_context_file(project_root: Path, project_path: str) -> bytes:
-    """The bytes of one context file, only inside the project and only a regular non-reparse file (filter and batches)."""
+def _read_context_file(project_root: Path, project_path: str, plain: set[Path] | None = None) -> bytes:
+    """The bytes of one context file, only inside the project and only a regular non-reparse file (filter and batches); ``plain``: of ``through_link``, for a pass over many files."""
     candidate = project_root / Path(project_path)
     try:
-        candidate.resolve().relative_to(project_root)
+        if through_link(project_root, candidate.parent, plain): raise ValueError("a link on the way")  # before anything follows it
+        if not (linked := _is_reparse(candidate)): candidate.resolve().relative_to(project_root)
     except (OSError, ValueError) as error:
         raise ContextSelectionError("context path confinement failed") from error
-    if _is_reparse(candidate) or not candidate.is_file():
+    if linked or not candidate.is_file():
         raise _context_file_refusal(candidate, project_path)  # the one check above decides; this only chooses the words
     try:
         return candidate.read_bytes()
@@ -1518,6 +1521,7 @@ def context_filter(
     known = {str(item["project_path"]) for item in index.values()}
     kept: list[str] = []
     skipped: list[dict[str, Any]] = []
+    plain: set[Path] = set()
     for opaque_id in from_scan:
         item = index.get(opaque_id)
         if item is None:
@@ -1548,7 +1552,7 @@ def context_filter(
         if project_path in own and include_mode(project_path, kept_by_user) != "full":  # a file the human named in paths.include stays
             skipped.append({"project_path": project_path, "size": size, "reason": "CONTEXT_OWN_TEST", "rule": f"записан пакетом, прогон {own[project_path]}"})
             continue
-        contents = _read_context_file(Path(project_root).resolve(), project_path)
+        contents = _read_context_file(Path(project_root).resolve(), project_path, plain)
         rule = _asset_rule(project_path, contents)
         if rule is not None:
             skipped.append({"project_path": project_path, "size": size, "reason": "CONTEXT_ASSET", "rule": rule})
@@ -1612,11 +1616,11 @@ def template_refs(inventory: Mapping[str, Any], project_root: Path, kept: Iterab
                 tails.setdefault(key, []).append(item)
     refs: Counter[str] = Counter()
     suffixes: set[str] = set()
-    root = Path(project_root).resolve()
+    root, plain = Path(project_root).resolve(), set()
     for opaque in kept:
         path = str(index[opaque]["project_path"])
         if is_source(Path(path).name):
-            for match in _STRING.finditer(_read_context_file(root, path).decode("utf-8", "replace")):
+            for match in _STRING.finditer(_read_context_file(root, path, plain).decode("utf-8", "replace")):
                 literal = re.sub(r"^(?:classpath\*?:|file:)?/*", "", match.group(2))
                 _, dot, tail = literal.rpartition(".")
                 suffixed = bool(dot) and "." + tail.casefold() in _TEMPLATE_SUFFIXES
@@ -1685,8 +1689,9 @@ def select_context_batches(
     current: list[dict[str, Any]] = []
     current_count = 0
     current_bytes = bytearray()
+    plain: set[Path] = set()
     for item in selected:
-        contents = _read_context_file(project_root, str(item["project_path"]))
+        contents = _read_context_file(project_root, str(item["project_path"]), plain)
         if "sha256:" + hashlib.sha256(contents).hexdigest() != item["content_digest"]:
             raise ContextSelectionError("context digest drift")
         if len(contents) > byte_budget:

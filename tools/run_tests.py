@@ -32,6 +32,7 @@ from tools.skillsrc_manifest import (
 
 from tools.java_text import mask_java_noncode  # the Java lexer is shared with the map of existing tests
 from tools.schema_validation import diagnostic as _diag
+from tools.stack_catalog import through_link
 
 _mask_java_noncode = mask_java_noncode
 _ROOT = Path(__file__).resolve().parents[1]
@@ -135,7 +136,7 @@ def _freeze(value: Any) -> Any:
 
 def _path(root: Path, raw_path: str) -> Path | None:
     raw = Path(raw_path)
-    if raw.is_absolute() or ".." in raw.parts:
+    if raw.is_absolute() or ".." in raw.parts or through_link(root, root / raw):  # a link is told before anything follows it
         return None
     try:
         value = (root / raw).resolve(strict=True)

@@ -89,9 +89,11 @@ def walk_confined(top: Path, onerror: Callable[[OSError], None] | None = None) -
         pending.extend(folder / name for name in reversed(folders))
 
 
-def through_link(root: Path, path: Path) -> bool:
+def through_link(root: Path, path: Path, plain: set[Path] | None = None) -> bool:
     """A symbolic link or a junction on the way from *root* down to *path*: each folder is told by its own record before anything behind it is asked.  A path that is not below *root* by its words is none of
-    this question — it is outside the project and refused as that."""
+    this question — it is outside the project and refused as that.  ``plain``: what one pass over many files has asked already and found no link; it is not asked again and grows here."""
+    if plain is not None and path in plain:
+        return False
     try:
         parts = Path(path).relative_to(root).parts
     except ValueError:
@@ -99,8 +101,12 @@ def through_link(root: Path, path: Path) -> bool:
     step = Path(root)
     for part in parts:
         step = step.parent if part == ".." else step / part
-        if part != ".." and _is_reparse(step):
+        if part == ".." or plain is not None and step in plain:
+            continue
+        if _is_reparse(step):
             return True
+        if plain is not None:
+            plain.add(step)
     return False
 
 

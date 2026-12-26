@@ -11,7 +11,7 @@ import pytest
 from tests.helpers_project import junction, python_project
 from tests.test_c4_links import Watch
 from tests.test_java_api_level import PARENT_REF, RELEASE_8, _pom
-from tools import build_context, discover_project, doc_sections, init_skillsrc, output_guard, ready, run_journal, run_pipeline, run_store, scan_plan, stack_catalog
+from tools import build_context, carry, discover_project, doc_sections, init_skillsrc, output_guard, project_inventory, ready, run_journal, run_pipeline, run_store, run_tests, scan_plan, stack_catalog
 
 LINKED = "docs/lnk/spec.md"
 
@@ -280,3 +280,43 @@ def test_a_share_that_is_no_full_path_here_is_refused_by_its_text(linked: tuple[
     monkeypatch.setattr(output_guard, "local_path_text", lambda raw: False)
     assert stack_catalog.inside_unlinked(project, "docs/real.md") is None
     assert stack_catalog.inside_unlinked(project, project / "docs" / "real.md") == project / "docs" / "real.md"
+
+
+RUN_SITES: dict[str, tuple[Callable[[Path], Any], type[Exception]]] = {
+    "_read_context_file": (lambda p: project_inventory._read_context_file(p, LINKED), project_inventory.ContextSelectionError),
+    "_read_context_file, the file itself": (lambda p: project_inventory._read_context_file(p, "docs/lnk"), project_inventory.ContextSelectionError),
+    "_verify_inventory_root": (lambda p: project_inventory._verify_inventory_root(p, {"files": [{"project_path": LINKED}]}), project_inventory.InventoryError),
+}
+
+
+@pytest.mark.parametrize("site", RUN_SITES)
+def test_a_file_that_became_a_link_in_the_middle_of_a_run_is_refused_without_a_look_behind_it(linked: tuple[Path, Watch], site: str) -> None:
+    project, spy = linked
+    call, refusal = RUN_SITES[site]
+    with pytest.raises(refusal):
+        call(project)
+    assert spy.hits == []
+
+
+def test_a_test_the_model_places_behind_a_link_is_not_looked_at(linked: tuple[Path, Watch]) -> None:
+    project, spy = linked
+    assert run_tests._path(project, LINKED) is None
+    assert spy.hits == []
+
+
+def test_a_document_of_an_older_run_that_became_a_link_is_not_followed(linked: tuple[Path, Watch], monkeypatch: pytest.MonkeyPatch) -> None:
+    project, spy = linked
+    monkeypatch.setattr(run_store, "read_run", lambda root: {"manifest": {"scan_request": {"docs": [LINKED, "docs/real.md"]}}})
+    assert carry.task_documents(project, project) == {"docs/real.md"}
+    assert spy.hits == []
+
+
+def test_a_pass_over_many_files_asks_a_folder_once_and_still_tells_a_link(linked: tuple[Path, Watch], monkeypatch: pytest.MonkeyPatch) -> None:
+    project, spy = linked
+    asked: list[Path] = []
+    real = stack_catalog._is_reparse
+    monkeypatch.setattr(stack_catalog, "_is_reparse", lambda path: asked.append(path) or real(path))
+    plain: set[Path] = set()
+    assert [stack_catalog.through_link(project, project / name, plain) for name in ("docs/real.md", "docs/gone.md", LINKED, LINKED)] == [False, False, True, True]
+    assert asked.count(project / "docs") == 1 and project / "docs" / "lnk" not in plain
+    assert spy.hits == []

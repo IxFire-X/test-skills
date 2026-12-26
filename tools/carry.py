@@ -38,6 +38,7 @@ from tools.requirement_lines import document_lines, mark_place, recorded_from_li
 from tools.revision_selection import coverage_gaps
 from tools.schema_validation import schema_diagnostics
 from tools.zephyr_template import read_template
+from tools.stack_catalog import inside_unlinked
 
 MOST_AFFECTED = 0.5  # with over this share of the requirements of the new run affected and over this share of the cases of the source left nothing is carried: the whole run is simpler and no dearer
 BLOCKS_KIND = "requirement-blocks"  # the receipt of every run whose plan stands: ``{blocks: {marker_digest, documents, requirements}}``
@@ -893,8 +894,7 @@ def _named_documents(project: Path, root: Path) -> tuple[set[str], set[str]]:
     base, whole, named = Path(project).resolve(), set(), set()
     for raw in (read_run(root)["manifest"].get("scan_request") or {}).get("docs") or []:
         path, heading = resolve_spec(base, raw)
-        found = (base / path).resolve()  # an absolute path stays as it is
-        if found.is_relative_to(base):
+        if (found := inside_unlinked(base, path)) is not None:
             (whole if heading is None else named).add(found.relative_to(base).as_posix())
     return whole, named - whole
 
