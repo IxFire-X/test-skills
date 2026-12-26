@@ -236,12 +236,16 @@ def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool,
     choice = (zephyr or {}).get("choice")
     if choice and choice["state"] == "broken":  # the file of the choice is not the one the package wrote: no file is offered
         return f"{head}. {choice['words']}"
+    if broken := (zephyr or {}).get("broken"):
+        return f"{head}. {broken}"
+    after += f" {zephyr['edited']}" if (zephyr or {}).get("edited") else ""
     applied = choice if choice and choice["state"] == "applied" else None  # the person took cases out: the words of a choice carried from an earlier run come first
     before, beside = (f"{applied['words']} ", "") if applied and applied["carried"] else ("", f" {applied['words']}" if applied else "")
     if len(rows) > 1:
         from tools.load_advice import WHAT_TO_LOAD, closing  # the advice is above this module: up the layers only inside a function
 
-        return "\n".join([f"{before}{head}{rejected}.{beside}", WHAT_TO_LOAD, *(f"- {row.text}" for row in rows), " ".join([*closing(rows), after.strip()]).strip()]).rstrip()
+        first, last = (after.strip(), "") if state == "set" else ("", after.strip())  # files that are not there yet are said before the rows that name them
+        return "\n".join([f"{before}{head}{rejected}.{beside}", *([first] if first else []), WHAT_TO_LOAD, *(f"- {row.text}" for row in rows), " ".join([*closing(rows), last]).strip()]).rstrip()
     if applied:
         fields_said = "" if state == "none" else " " + fields
         return f"{before}{head}.{beside} {'Набор для импорта в Zephyr' if state == 'set' else 'Файл для Zephyr готов'}: {load}{fields_said}{rejected}.{after}"

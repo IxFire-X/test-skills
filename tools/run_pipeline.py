@@ -1190,12 +1190,6 @@ def argparse_parent():
     return shared
 
 
-def _edited_words(published: Published, path: str) -> str:
-    """What is said where the file to load is the one a person saved anew: the package does not touch it, and the review has not seen what was changed."""
-    same = published.resaved and path == published.full.relative_to(published.project).as_posix()
-    return " Этот файл изменён после записи: ваши правки в нём ревью не видело." if same else ""
-
-
 def _file_to_load(published: Published) -> tuple[str, str]:
     """``(the file the person loads now, the words of a file by the template that is not there)`` — where the project has a template, the file by it is built
     here, so the person need not ask for it; the decision of the file is ``zephyr_file``'s, as in every place."""
@@ -1286,7 +1280,6 @@ def select(project: Path, run_id: str | None, *, line: str | None = None, drop: 
         from tools.zephyr_template_export import resaved_words  # as ``_file_to_load``
 
         beside = f" {resaved_words([published.full.name])}"
-    beside += _edited_words(published, path)
     with as_recorded(root):
         repeat = _said_of_a_repeat(published, run["manifest"])
         found = applied(project, root, state)

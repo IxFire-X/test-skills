@@ -31,6 +31,7 @@ LISTED = TITLED  # cases named one by one in the words, the rest are counted
 _HEX = frozenset("0123456789abcdef")
 
 IGNORED_UNREADABLE = "Запись выбора не читается и не применена: в файле все кейсы. Выберите кейсы заново."
+IGNORED_GONE = "Запись выбора не найдена и не применена: в файле все кейсы. Выберите кейсы заново."
 IGNORED_FOREIGN = "Запись выбора не от этого набора и не применена: в файле все кейсы. Выберите кейсы заново."
 LOST = "Выбор прошлого прогона ({run}) в этот набор не перенесён: в файле все кейсы. Чтобы убрать их снова, назовите кейсы."
 ONLY_CASES = "Снимать кейсы можно только в прогоне «Только кейсы»."  # of a run with autotests: the command of a choice refuses it
@@ -369,10 +370,15 @@ def _called(project: Path, run_id: str) -> str:
     return earlier_said(run_id, ended_on(Path(project), Path(project) / ".pilot-runs" / run_id))
 
 
+def left_file(root: Path) -> bool:
+    """Whether a file of a choice lies in the folder of the set: the person took cases out here, whatever became of the record."""
+    return any((root / "published").glob(f"*.zephyr-scale.{CHOSEN}.csv"))
+
+
 def _applied(project: Path, root: Path, state: Mapping[str, Any] | None) -> dict[str, Any] | None:
     record, unreadable = read_record(project, root)
     if record is None:
-        return {"ignored": IGNORED_UNREADABLE} if unreadable else None
+        return {"ignored": IGNORED_UNREADABLE} if unreadable else {"ignored": IGNORED_GONE} if left_file(root) else None
     if not record["dropped"] and record["source"]:  # the choice of an earlier run did not carry
         return {"lost": LOST.format(run=_called(project, record["source"]))}
     if not record["dropped"] and not record["files"]:  # no case taken out and no file of a choice: the set as it is

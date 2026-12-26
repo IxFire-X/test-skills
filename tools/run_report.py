@@ -1417,6 +1417,8 @@ def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], ke
         return []
     if choice and choice["state"] == "broken":
         return [f"- {choice['words']}"]
+    if found and found.get("broken"):
+        return [f"- {found['broken']}"]
     if choice and choice["state"] == "applied":
         accepted, kept = choice["kept"], ()
 
@@ -1439,12 +1441,13 @@ def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], ke
         lead = f"Набор для импорта в Zephyr: {csv} ({count}{fields})"
     if choice:
         lead = f"{lead if lead.endswith('.') else lead + '.'} {_choice_words(choice, page)}"
+    edited = [f"- {found['edited']}"] if found and found.get("edited") else []
     if state == "none" and not found.get("filled"):
-        return [f"- {lead}", f"- {NO_FIELDS} {THREE_STEPS}"]
+        return [f"- {lead}", *edited, f"- {NO_FIELDS} {THREE_STEPS}"]
     if state == "set":
         command = None if page or not found.get("command") else _code_span(found["command"])
         return [f"- {lead if lead.endswith('.') else lead + '.'} {not_built_words(found, shown, command)}"]
-    return [f"- {lead}"]
+    return [f"- {lead}", *edited]
 
 
 def _load_key(project: Path, root: Path, attempt_id: Any, state: Mapping[str, Any], document: Mapping[str, Any] | None, acceptance: Mapping[str, Any] | None,
@@ -2584,11 +2587,10 @@ def _zephyr_lines(report: Mapping[str, Any]) -> list[str]:
         return []
     carried = case_selection.as_chosen(report.get("carried_cases"), choice) or {}
     new_cases = carried.get("new_cases", 0)
-    lines = [ZEPHYR_HEAD, "", WHAT_TO_LOAD, "", *(f"- {_as_text(row)}" for row in load["rows"]), "", *(f"- {line}" for line in load["after"])]
+    unbuilt = [f"- {not_built_words(found, lambda path: PurePosixPath(path).name)}", ""] if found and found["state"] == "set" else []  # files that are not there yet are said before the rows that name them
+    lines = [ZEPHYR_HEAD, "", *unbuilt, WHAT_TO_LOAD, "", *(f"- {_as_text(row)}" for row in load["rows"]), "", *(f"- {line}" for line in load["after"])]
     if new_cases and carried.get("new_changed"):
         lines.append(f"- {NEW_CHANGED.format(name=carried['new_changed'])}")
-    if found and found["state"] == "set":
-        lines.append(f"- {not_built_words(found, lambda path: PurePosixPath(path).name)}")
     if choice:
         lines.append(f"- {_choice_words(choice)}")
 

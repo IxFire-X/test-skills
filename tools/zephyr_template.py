@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from tools.confined_output import is_reparse
+from tools.names import shown
 from tools.zephyr_csv import CUSTOM_KEYS as _CUSTOM_KEYS, HEADERS as _HEADERS, detect_delimiter
 
 
@@ -103,6 +104,10 @@ def read_template(project: Path, relative: str) -> Template:
     header = [cell.strip() for cell in rows[0]]
     if "Name" not in header or not set(header) & set(_CUSTOM_KEYS):
         raise ZephyrTemplateError("ZEPHYR_TEMPLATE_COLUMNS")
+    if twice := sorted({cell for cell in header if cell and header.count(cell) > 1 and (cell not in _HEADERS or cell in _CUSTOM_KEYS)}):
+        from tools.cases_import import hide_text  # a header can be a row of data: a name is printed with a password in it hidden
+
+        raise ZephyrTemplateError("ZEPHYR_TEMPLATE_COLUMNS", hint=f"колонка «{shown(hide_text(twice[0]))}» в шаблоне повторяется: какое из значений брать, не видно; оставьте одну и повторите")
     name = header.index("Name")
     stub = next((row for row in rows[1:] if len(row) > name and row[name].strip()), None)
     if stub is None:
@@ -154,6 +159,12 @@ GONE = "Файла для Zephyr в прогоне нет"
 def gone_why(gone: Mapping[str, Any]) -> str:
     """After ``GONE``: what became of the file of an accepted set and what to do.  *gone*: ``csv`` — where it lay, ``read`` — the set to read, where that file is there."""
     return f"его удалили или перенесли. Верните {gone['csv']} на место" + (f"; набор для чтения — {gone['read']}" if gone.get("read") else "")
+
+
+def changed_files(found: Mapping[str, Any] | None) -> list[str]:
+    """Of the key ``zephyr_file``: the files to load that lie there and do not hold the accepted set any more — empty, cut or with cases missing —, by their paths from the project.  A file a person
+    saved again with every case in it is not one (``edited``), a file that is not there is another fact."""
+    return [str(found["file"])] if found and found.get("broken") else []
 
 
 def not_built_words(found: Mapping[str, Any], show: Callable[[str], str], command: str | None = None) -> str:

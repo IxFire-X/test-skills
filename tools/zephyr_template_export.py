@@ -40,6 +40,8 @@ _YES = {"да", "yes", "true"}
 
 SCALE_SUFFIX = ".zephyr-scale.csv"
 IMPORT_SUFFIX = ".zephyr-import.csv"
+BROKEN_FILE = "Файл {name} изменён после записи, кейсов в нём {lies} из {total}: не грузите его. Скажите агенту повторить прогон — кейсы возьмутся готовыми."
+EDITED_FILE = "Файл {name} изменён после записи (так бывает, если пересохранить его в Excel): правок из него ревью не видело."
 
 
 def _in_form(sample: str, word: str) -> str:
@@ -153,7 +155,17 @@ def _package_wrote(path: Path, record: Mapping[str, Any]) -> bool:
     for named, digest in (("output", "output_sha256"), ("new_output", "new_output_sha256")):
         if isinstance(record.get(named), str) and Path(record[named]).name == path.name:
             return record.get(digest) == _digest(path.read_bytes())
-    return False
+    held = record.get("held")  # what the exports before the last one wrote
+    return isinstance(held, Mapping) and path.name in held and held[path.name] == _digest(path.read_bytes())
+
+
+def _held(record: Mapping[str, Any], written: Collection[str]) -> dict[str, str]:
+    """``{name: digest}`` of the files the record of the export before says the package wrote, without those *written* now: the file of a choice does not make that of the whole set a stranger's."""
+    held = record.get("held")
+    known = {**({name: digest for name, digest in held.items() if isinstance(digest, str)} if isinstance(held, Mapping) else {}),
+             **{Path(record[named]).name: record[digest] for named, digest in (("output", "output_sha256"), ("new_output", "new_output_sha256"))
+                if isinstance(record.get(named), str) and isinstance(record.get(digest), str)}}
+    return {name: digest for name, digest in sorted(known.items()) if name not in written}
 
 
 def _of_a_choice(root: Path, path: Path) -> bool:
@@ -260,6 +272,7 @@ def zephyr_file(project: Path, root: Path, bundle_csv: Path, second: Path | None
         setting = None  # the settings do not read: the file of a choice is still the one to name, never the whole set in silence
     if setting is None:
         filled = {"filled": True} if _fields_filled(project, Path(root), bundle_csv) else {}
+        filled.update(_as_written(project, Path(root), bundle_csv) if found is None or "csv" not in found else {})  # the files of a choice are derived again and compared
         return {"state": "none", "file": _shown(project, bundle_csv), **filled, **({"new_file": _shown(project, second)} if second else {}), **extra}
     target = bundle_csv.with_name(import_name(bundle_csv.name))
     new_target = None if second is None else second.with_name(import_name(second.name))
@@ -275,12 +288,31 @@ def zephyr_file(project: Path, root: Path, bundle_csv: Path, second: Path | None
             **({"stale": "replace" if all(_package_wrote(path, record) or _of_a_choice(Path(root), path) for path in lying) else "keep"} if lying else {}), **extra}
 
 
+def _as_written(project: Path, root: Path, csv_file: Path) -> dict[str, str]:
+    """``{}`` where the CSV of the accepted set is byte for byte the one the package wrote (by the digest its receipt names); ``broken`` — words, where cases are missing in it or it does not read:
+    it is not to load; ``edited`` — words, where every case is there: a person saved it again.  Nothing where the receipt does not read."""
+    try:
+        data = read_confined_bytes(project, csv_file.parent, csv_file)
+        records = [json.loads(read_confined_bytes(project, root, path) or b"{}") for path in sorted((root / "receipts").glob("*.effective-canonical.json"))]
+        [record] = [record for record in records if Path(record["effective_bundle_receipt"]["csv_path"].replace("\\", "/")).name == csv_file.name]
+        total = len(record["document"]["test_cases"])
+        if data is None or _digest(data) == record["effective_bundle_receipt"]["csv_sha256"]:
+            return {}
+    except (AttributeError, KeyError, OSError, RecursionError, TypeError, ValueError):
+        return {}
+    try:
+        lies = len(parse_zephyr_csv(data))
+    except ValueError:
+        lies = 0
+    return {"broken": BROKEN_FILE.format(name=csv_file.name, lies=lies, total=total)} if lies < total else {"edited": EDITED_FILE.format(name=csv_file.name)}
+
+
 def _choice(project: Path, root: Path) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     """``(the choice of the run as it stands, what ``zephyr_file`` says of it)``; ``(None, None)`` where the run has none."""
-    if not os.path.lexists(root / "selection.json"):
-        return None, None
-    from tools import case_selection  # the choice is read where one is there
+    from tools import case_selection  # above this module: up the layers only inside a function
 
+    if not os.path.lexists(root / "selection.json") and not case_selection.left_file(root):
+        return None, None
     found = case_selection.applied(project, root)
     return (None, None) if found is None else (found, case_selection.choice_key(found))
 
@@ -399,6 +431,8 @@ def export_import_csv(project: Path, run_id: str, bundle_csv: Path) -> dict[str,
         record["output_sha256"] = _digest(data)  # what the package wrote, by its bytes: a file of the same name that is not these bytes is somebody's, and the next export leaves it
         if "new_output" in record:
             record["new_output_sha256"] = _digest(second["data"])
+        if held := _held(_recorded(root), [Path(record[key]).name for key in ("output", "new_output") if key in record]):
+            record["held"] = held
         atomic_write_confined_bytes_at_root(project, root, root / "zephyr-import.json",
                                             json.dumps(record, ensure_ascii=False, sort_keys=True).encode("utf-8") + b"\n")
         after = _after_build(project, root, bundle_csv, _run["manifest"], state)
