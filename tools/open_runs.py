@@ -20,9 +20,9 @@ from tools import run_lock
 from tools.execution_gate import LOCAL_PILOT
 from tools.fixes import CONTINUE_NOTHING, CONTINUE_OFFER, CONTINUE_SEVERAL, CONTINUE_UNREADABLE, MODE_WORDS
 from tools.names import PROFILE_CASES_ONLY
-from tools.run_journal import derive_state, is_checked
+from tools.run_journal import derive_state, is_checked, look_aside
 from tools.run_lock import JournalRefusal
-from tools.run_store import moved_project_allowed, read_run, run_roots
+from tools.run_store import read_run, run_roots
 from tools.stages import working_seconds
 
 RUNS_SHOWN, DOCS_SHOWN, NAME_CHARS = 5, 3, 120
@@ -116,7 +116,7 @@ def _worked(events: Sequence[Mapping[str, Any]], full: bool) -> float | None:
 
 def closed_cases(project: Path) -> list[str]:
     """The ids of the closed runs of cases only that are no check, newest first — where ``select`` and ``scan --complement`` given no run look for the last one."""
-    with moved_project_allowed():  # a copied project reads: what a command refuses of such a run, it says itself
+    with look_aside():  # a copied project reads: what a command refuses of such a run, it says itself
         runs, _unreadable = found(project)
     return [run.root.name for run in runs if run.closed and not run.full and not run.request.get("check")]
 
@@ -135,7 +135,7 @@ def sections_beside(project: Path, manifest: Mapping[str, Any]) -> bool:
     if not mine:
         return False
     try:
-        with moved_project_allowed():  # as ``closed_cases``
+        with look_aside():  # as ``closed_cases``
             others = [run for run in found(project)[0] if run.closed and not run.request.get("check") and run.root.name != manifest.get("run_id")]
     except JournalRefusal:
         return False

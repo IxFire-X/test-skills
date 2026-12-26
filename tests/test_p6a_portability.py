@@ -20,7 +20,7 @@ from tests.helpers_mode_b import prepared_project
 from tests.helpers_project import junction
 from tests.test_p4_ingest import _args, _human_run
 from tests.test_review_notes import _selected_run, _two_notes
-from tools import exec_commands, ready, run_outcome, run_pipeline, run_report
+from tools import exec_commands, open_runs, ready, run_journal, run_outcome, run_pipeline, run_report, run_store
 from tools.doctor import inspect_environment
 from tools.run_pipeline import HostStop, _read_run_coordinate
 
@@ -89,6 +89,21 @@ def test_status_of_a_moved_open_attempt_makes_no_baseline_comparison(tmp_path: P
     with pytest.raises(HostStop) as stop:
         _read_run_coordinate(target, run_id)
     assert stop.value.code == "EXECUTION_COORDINATES" and stop.value.fix.startswith("проект перенесён:")
+
+
+@pytest.mark.parametrize("look", [open_runs.closed_cases, lambda project: open_runs.sections_beside(project, {"run_id": "0" * 32, "scan_request": {"docs": ["docs/a.md#One"]}})],
+                         ids=["the closed runs", "the sections beside"])
+def test_a_command_that_looks_at_an_older_run_of_a_moved_project_is_not_refused_for_it(tmp_path: Path, made_runs, look) -> None:
+    _source, target, _run_id = _moved(tmp_path, made_runs, "terminal")
+    with run_journal.closure_cache():  # as «убери кейс» and «дополни набор» ask: the run is another's, the command works with its own
+        look(target)
+
+
+def test_a_moved_run_is_still_refused_by_a_command_that_works_with_it(tmp_path: Path, made_runs) -> None:
+    _source, target, run_id = _moved(tmp_path, made_runs, "terminal")
+    with pytest.raises(ValueError, match="PROJECT_MOVED"), run_journal.closure_cache():
+        open_runs.closed_cases(target)  # the look before gives no permission
+        run_store.read_run(target / ".pilot-runs" / run_id)
 
 
 def test_report_of_a_moved_project_is_written(tmp_path: Path, capsys: pytest.CaptureFixture[str], made_runs) -> None:

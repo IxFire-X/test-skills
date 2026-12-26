@@ -31,6 +31,7 @@ from tools.run_store import (  # the files of a run, right below
     canonical_digest as _digest,
     check_sealed_value as _check_sealed,
     is_reparse as _is_reparse,
+    moved_project_allowed,
     moved_recorded as _moved_recorded,
     parse_json_bytes as _parse_json_bytes,
     project_root as _project_root,
@@ -514,6 +515,17 @@ def closure_cache():
         for key in [key for key in cache if isinstance(key, tuple) and key[0] == "boundary"]:
             if _read_run_boundary(Path(key[1]), Path(key[2])) != cache[key]:
                 raise ValueError("invalid run boundary")
+    finally:
+        _CLOSURE_CACHE.reset(token)
+
+
+@contextmanager
+def look_aside():
+    """A look at the other runs of the project, one of a moved project too: what it reads is checked on leaving it, by the permission it was read with, and is no part of the closure of the command."""
+    token = _CLOSURE_CACHE.set(None)
+    try:
+        with moved_project_allowed(), closure_cache():
+            yield
     finally:
         _CLOSURE_CACHE.reset(token)
 
