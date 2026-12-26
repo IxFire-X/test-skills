@@ -241,7 +241,7 @@ def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool,
     if len(rows) > 1:
         from tools.load_advice import ONCE, WHAT_TO_LOAD  # the advice is above this module: up the layers only inside a function
 
-        return "\n".join([f"{before}{head}{rejected}.{beside}", WHAT_TO_LOAD, *(f"- {row.text}" for row in rows), f"{ONCE}{after}"])
+        return "\n".join([f"{before}{head}{rejected}.{beside}", WHAT_TO_LOAD, *(f"- {row.text}" for row in rows), *([f"{ONCE}{after}"] if any(row.load for row in rows) else [after.strip()] if after else [])])
     if applied:
         fields_said = "" if state == "none" else " " + fields
         return f"{before}{head}.{beside} {'Набор для импорта в Zephyr' if state == 'set' else 'Файл для Zephyr готов'}: {load}{fields_said}{rejected}.{after}"

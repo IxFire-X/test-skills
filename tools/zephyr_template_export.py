@@ -488,7 +488,7 @@ def _outcome_facts(project: Path, root: Path, attempt_id: str, manifest: Mapping
         rows = rows_of_run(project, root, attempt_id, carried, document, acceptance, zephyr, new_only) if zephyr is not None else []
         if manifest.get("policy_profile") == PROFILE_CASES_ONLY:
             return {**_human_summary_read(project, root, attempt_id, carried, found, zephyr, rows), **({"zephyr_file": zephyr} if zephyr is not None else {})}
-        return {} if zephyr is None else {"zephyr_file": {**zephyr, **({"load": [*(row.text for row in rows), ONCE]} if len(rows) > 1 else {})}}  # with autotests no line is said: the rows stand in the key
+        return {} if zephyr is None else {"zephyr_file": {**zephyr, **({"load": [*(row.text for row in rows), *([ONCE] if any(row.load for row in rows) else [])]} if len(rows) > 1 else {})}}  # with autotests no line is said: the rows stand in the key
 
     facts = read()
     if not facts and closed:  # a closed attempt whose outcome does not read as the files are today (the settings edited after the run): read as it was recorded, like its report

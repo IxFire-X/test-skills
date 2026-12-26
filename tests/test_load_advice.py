@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from tests.test_reuse_cases import _all, _follow, _source
-from tools.load_advice import BASE, NEVER, OTHER, SAME, about, earlier_sets, load_advice
+from tools.load_advice import BASE, NEVER, OTHER, SAME, about, earlier_sets, load_advice, put_back
 
 A = "aaaaaaaa, 17.12.2026"
 
@@ -77,7 +77,7 @@ def test_what_is_new_and_not_known_is_in_the_report() -> None:
 
 
 def test_another_run_is_the_whole_set_and_the_archive() -> None:
-    assert _said(others=True)[1] == ("Грузили по другому прогону или не помните — грузите весь набор: F.csv, "
+    assert _said(others=True)[1] == ("Грузили по другому прогону или не помните — грузите весь набор (файл — строкой выше), "
                                      "а прежние кейсы Камертона по этому документу уберите в архив.")
 
 
@@ -86,17 +86,63 @@ def test_a_choice_after_the_load_loads_nothing() -> None:
                                                    "уберите в архив: ТК-5 «Вход».")
 
 
+def test_a_case_of_this_run_alone_goes_to_the_archive_only_where_this_run_was_loaded() -> None:
+    """ТК-5 lay in the set of the earlier run, ТК-9 was written here and taken out at once: after the earlier set it was never there."""
+    rows = {row.when: row.text for row in load_advice(F, base=A, new=(N, 1), taken_out=["ТК-5 «Вход»", "ТК-9 «Выход»"], to_archive=["ТК-5 «Вход»"])}
+    assert "ТК-5" in rows[BASE] and "ТК-9" not in rows[BASE] and "ТК-9" in rows[SAME]
+
+
 # --- a run by the export of the person ----------------------------------------------------------------------------------------
 
 def test_the_cases_of_the_person_never_go_to_the_archive() -> None:
     rows = load_advice(F, by_export=3, others=True, taken_out=["ТК-2 «b»"])
     assert not any(row.archive for row in rows) and "архив" not in " ".join(row.text for row in rows)
-    assert rows[0].text == "Грузите весь набор: F.csv. Ваши кейсы с Key обновятся, без Key (3) создадутся новыми."
+    assert rows[0].text == "После этой выгрузки ещё ничего не грузили — грузите весь набор: F.csv. Кейсы с Key обновятся, без Key (3) — новые."
 
 
 def test_an_ordinary_run_after_one_by_the_export_archives_nothing() -> None:
     other = next(row for row in load_advice(F, base=A, others=True, after_export=True) if row.when == OTHER)
     assert other.load is None and not other.archive and "свежую выгрузку" in other.text
+
+
+# --- a requirement left out and taken back ------------------------------------------------------------------------------------
+
+def _set(*requirements: str, title: str = "Проверка") -> dict[str, Any]:
+    return {"source_requirements": [{"source_requirement_id": name, "text": f"{name}. Текст.", "provenance": ["docs/a.md:1"]} for name in requirements],
+            "source_to_canonical_mappings": [{"source_requirement_id": name, "canonical_requirement_ids": [f"C-{name}"]} for name in requirements],
+            "test_cases": [{"case_id": f"TC-{name}", "title": f"{title} {name}", "requirement_ids": [f"C-{name}"]} for name in requirements]}
+
+
+def _published_sets(project: Path, **sets: dict[str, Any]) -> None:
+    for name, document in sets.items():
+        (_run(project, name, ["docs/a.md"]) / "published" / "TCDOC-a.r1.json").write_text(json.dumps(document), encoding="utf-8")
+
+
+def test_the_old_cases_of_a_requirement_taken_back_are_named(tmp_path: Path) -> None:
+    """A checked P02 and was loaded, B left it out, C wrote its cases anew: after B the cases of A are still there."""
+    _published_sets(tmp_path, a=_set("P01", "P02", title="Прежняя"), b=_set("P01"))
+    said = put_back(tmp_path, "b" * 32, ["a" * 32], _set("P01", "P02"), ["TC-P02"])
+    assert said == ("Требование P02 проверял и прогон aaaaaaaa, теперь кейсы по нему написаны заново. "
+                    "Если прежние ещё в Zephyr, уберите их в архив: «Прежняя P02».")
+    assert said in _said(base=A, new=(N, 1), put_back=said)[0]
+
+
+def test_five_names_stand_in_the_row_and_the_rest_in_the_report(tmp_path: Path) -> None:
+    earlier = _set("P01", "P02")
+    earlier["test_cases"] += [{"case_id": f"TC-{at}", "title": f"Ещё {at}", "requirement_ids": ["C-P02"]} for at in range(6)]
+    _published_sets(tmp_path, a=earlier, b=_set("P01"))
+    said = put_back(tmp_path, "b" * 32, ["a" * 32], _set("P01", "P02", title="Новая"), ["TC-P02"])
+    assert said.endswith("«Ещё 3» и ещё 2 — в report.md, раздел «Что делать в Zephyr».") and "«Ещё 4»" not in said, said
+
+
+def test_a_requirement_the_run_before_checked_too_is_told_by_the_report(tmp_path: Path) -> None:
+    _published_sets(tmp_path, a=_set("P01", "P02"), b=_set("P01", "P02"))
+    assert put_back(tmp_path, "b" * 32, ["a" * 32], _set("P01", "P02"), ["TC-P02"]) == ""
+
+
+def test_a_requirement_no_run_checked_is_only_new(tmp_path: Path) -> None:
+    _published_sets(tmp_path, a=_set("P01"), b=_set("P01"))
+    assert put_back(tmp_path, "b" * 32, ["a" * 32], _set("P01", "P02"), ["TC-P02"]) == ""
 
 
 # --- the earlier sets of the project ------------------------------------------------------------------------------------------
@@ -152,6 +198,12 @@ def test_the_archive_is_of_what_this_run_covers(docs: list[str], words: str) -> 
 
 # --- finish -------------------------------------------------------------------------------------------------------------------
 
+@pytest.fixture
+def one_document(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The runs of the fixtures are made without a scan, so their manifest names no document: all are of one."""
+    monkeypatch.setattr("tools.load_advice.requested_documents", lambda _project, _run: ["docs/a.md"])
+
+
 def _finish(run: dict, capsys: pytest.CaptureFixture[str]) -> list[str]:
     from tools import run_pipeline
 
@@ -160,18 +212,18 @@ def _finish(run: dict, capsys: pytest.CaptureFixture[str]) -> list[str]:
     return json.loads(capsys.readouterr().out)["human_summary"].splitlines()
 
 
-def test_finish_of_a_third_run_tells_of_the_set_it_did_not_take(accepted: dict, capsys: pytest.CaptureFixture[str]) -> None:
+def test_finish_of_a_third_run_tells_of_the_set_it_did_not_take(accepted: dict, capsys: pytest.CaptureFixture[str], one_document: None) -> None:
     second = _follow(accepted)
     _all(second)
     assert [line for line in _finish(second, capsys) if "загружать нечего" in line] and not [line for line in _finish(second, capsys) if "другому прогону" in line]
     third = _follow(second)
     _all(third)
-    assert [line for line in _finish(third, capsys) if line.startswith("- Грузили по другому прогону или не помните — грузите весь набор: ")]
+    assert [line for line in _finish(third, capsys) if line.startswith("- Грузили по другому прогону или не помните — грузите весь набор (файл — строкой выше), ")]
 
 
-def test_finish_of_a_run_that_took_nothing_names_the_way_without_duplicates(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_finish_of_a_run_that_took_nothing_names_the_way_without_duplicates(tmp_path: Path, capsys: pytest.CaptureFixture[str], one_document: None) -> None:
     alone = _source(tmp_path)
     assert len(_finish(alone, capsys)) == 1
-    _run(alone["project"], "b", json.loads((alone["run_root"] / "run-manifest.json").read_bytes())["scan_request"]["docs"])  # the set of a run the package took nothing from
+    _run(alone["project"], "b", ["docs/a.md"])  # the set of a run the package took nothing from
     said = _finish(alone, capsys)
     assert said[2].startswith("- Кейсы по этому документу в Zephyr ещё не грузили") and "уберите в архив" in said[3], said

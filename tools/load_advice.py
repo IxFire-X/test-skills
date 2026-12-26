@@ -12,10 +12,11 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from tools.carry import carried_from, earlier_said, ended_on, whole_set_source, written_anew
+from tools.carry import carried_from, earlier_said, ended_on, requirement_labels, whole_set_source, written_anew
 from tools.carry_records import earlier_runs, requested_documents
 from tools.confined_output import read_confined_bytes
-from tools.names import plural
+from tools.names import plural, shown
+from tools.requirement_lines import mark_place
 from tools.run_journal import derive_state
 from tools.zephyr_template import files_to_load
 
@@ -23,6 +24,7 @@ NEVER, BASE, OTHER, SAME = "never", "base", "other", "same"  # by which run the 
 WHAT_TO_LOAD = "Что грузить в Zephyr — выберите свой случай:"
 ONCE = "Загрузите один раз: повторная загрузка создаёт дубли."  # after the rows, where there is a choice between them
 LISTED = 12  # cases named one by one, the rest are counted
+TITLES = 5  # the names of cases of an earlier set in a row, the rest are in the report
 _REVISION = re.compile(r"\.r([0-9]{1,9})\.json$")  # the document of a published set
 
 
@@ -81,15 +83,15 @@ def named(cases: Sequence[str]) -> str:
 
 
 def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, int | None] | None = None, others: bool = False, after_export: bool = False,
-                by_export: int | None = None, taken_out: Sequence[str] = (), to_archive: Sequence[str] = (), left_over: bool = False, returned: bool = False, scope: str = "по этому документу") -> list[Row]:
+                by_export: int | None = None, taken_out: Sequence[str] = (), to_archive: Sequence[str] = (), left_over: bool = False, put_back: str = "", returned: bool = False, scope: str = "по этому документу") -> list[Row]:
     """The rows, the likeliest first; one row is a run with nothing to choose.  *whole*, *new* — the file of the set and of its new cases (``(None, None)``: what is new is not known), as
     ``files_to_load`` gives them; *base* — the run the cases were taken from (``carry.earlier_said``); *others* — a set of one more run stands in the project (``earlier_sets``), *after_export* —
     one of them by the export of the person; *by_export* — of a run by the export, how many of its cases have no Key; *taken_out* — the cases a choice made in this run took out, *to_archive* —
-    those of them the set of *base* holds, *left_over* — that set holds cases this one has not: the report names them, *returned* — cases taken out in this run are back: «ТК-n «название»»; *scope* — ``about`` of the documents of the run."""
+    those of them the set of *base* holds, *left_over* — that set holds cases this one has not: the report names them, *put_back* — the words of :func:`put_back`, *returned* — cases taken out in this run are back: «ТК-n «название»»; *scope* — ``about`` of the documents of the run."""
     rows = []
     if by_export is not None:
-        fresh = f", без Key ({by_export}) создадутся новыми" if by_export else ""
-        rows = [Row(NEVER, "whole", f"Грузите весь набор: {whole}. Ваши кейсы с Key обновятся{fresh}."),
+        fresh = f", без Key ({by_export}) — новые" if by_export else ""
+        rows = [Row(NEVER, "whole", f"После этой выгрузки ещё ничего не грузили — грузите весь набор: {whole}. Кейсы с Key обновятся{fresh}."),
                 Row(OTHER, None, "После этой выгрузки уже что-то грузили — не грузите: новые кейсы задвоятся. Сделайте свежую выгрузку из Zephyr и повторите прогон по ней.")]
     else:
         if base:
@@ -97,7 +99,7 @@ def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, i
             loaded = f"Последний раз грузили по прогону {run}" + (f" от {day}" if day else "")
             name, count = new or (None, 0)
             gone = ((f" Снятые кейсы уберите в архив: {named(to_archive)}." if to_archive else "")
-                    + (" Какие прежние кейсы убрать в архив, сказано в report.md, раздел «Что делать в Zephyr»." if left_over else ""))
+                    + (" Какие прежние кейсы убрать в архив, сказано в report.md, раздел «Что делать в Zephyr»." if left_over else "") + (f" {put_back}" if put_back else ""))
             archive = "named" if gone else None
             if name:
                 rows.append(Row(BASE, "new", f"{loaded} — грузите только новое: {name} ({count} {plural(count or 0, 'кейс', 'кейса', 'кейсов')}).{gone}", archive))
@@ -110,7 +112,7 @@ def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, i
         if others or returned:
             when = "Грузили этот набор без возвращённых кейсов, по другому прогону или не помните" if returned else "Грузили по другому прогону или не помните"
             rows.append(Row(OTHER, None, f"{when} — этот файл не грузите: в Zephyr уже лежат ваши кейсы с Key. Сделайте свежую выгрузку из Zephyr и повторите прогон по ней.") if after_export else
-                        Row(OTHER, "whole", f"{when} — грузите весь набор: {whole}, а прежние кейсы Камертона {scope} уберите в архив.", "all"))
+                        Row(OTHER, "whole", f"{when} — грузите весь набор (файл — строкой выше), а прежние кейсы Камертона {scope} уберите в архив.", "all"))
     if taken_out and by_export is None:  # in a run by the export a case taken out may be the person's own
         rows.append(Row(SAME, None, f"Файл этого прогона уже загрузили, а потом сняли кейсы — ничего не грузите, уберите в архив: {named(taken_out)}.", "named"))
     return rows
@@ -136,18 +138,64 @@ def rows_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str, 
     elif carried and not chosen and written_anew(root, attempt_id, document):  # cases are new and no one file holds them
         new = None, None
     others = [found for found in earlier_sets(project, root) if found.run_id != base]
+    anew = (written_anew(root, attempt_id, document) or []) if carried and others else []
     return load_advice(whole, base=base and earlier_said(base, ended_on(project, Path(project) / ".pilot-runs" / base)), new=new, others=bool(others),
-                       after_export=any(found.by_export for found in others), left_over=bool(carried) and _left_over(project, carried), scope=scope)
+                       after_export=any(found.by_export for found in others), left_over=bool(carried) and _left_over(project, carried), put_back=put_back(project, str(base), [found.run_id for found in others if not found.by_export], document, anew) if anew else "", scope=scope)
 
 
 def _left_over(project: Path, carried: tuple[str, Mapping[str, str]]) -> bool:
     """Whether the earlier set holds more cases than this one carried: by the count of its published document, no journal is read for it."""
-    run = Path(project) / ".pilot-runs" / carried[0]
+    return len((_published(project, carried[0]) or {"test_cases": ()})["test_cases"]) > len(carried[1])
+
+
+def _published(project: Path, run_id: str) -> dict[str, Any] | None:
+    """The document of the published set of an earlier run as its file holds it — enough for words, nothing is taken from it; None where it does not read."""
+    run = Path(project) / ".pilot-runs" / run_id
     try:
-        last = max((path for path in (run / "published").iterdir() if _REVISION.search(path.name)), key=lambda path: int(_REVISION.search(path.name)[1]))
-        return len(json.loads(read_confined_bytes(Path(project), run, last) or b"{}")["test_cases"]) > len(carried[1])
+        last = max((int(found[1]), path) for path in (run / "published").iterdir() if (found := _REVISION.search(path.name)))[1]
+        document = json.loads(read_confined_bytes(Path(project), run, last) or b"{}")
+        return document if all(isinstance(document[key], list) for key in ("test_cases", "source_requirements", "source_to_canonical_mappings")) else None
     except (KeyError, OSError, TypeError, ValueError):
-        return False
+        return None
+
+
+def put_back(project: Path, base: str, others: Sequence[str], document: Mapping[str, Any], anew: Sequence[str]) -> str:
+    """The words for a requirement the run *base* did not check and a run before it did: its cases are written *anew* here, and those of the earlier run may still lie in Zephyr — *base* had
+    nothing to say of a requirement it was not asked for."""
+    earlier = _published(project, base)
+    if earlier is None:
+        return ""
+    ours, there = _checked(document), _checked(earlier)
+    written = set(anew)
+    back = {key: label for key, (label, cases) in ours.items() if key not in there and written.intersection(case["case_id"] for case in cases)}
+    kept = {case["title"] for case in document["test_cases"] if case["case_id"] not in written}
+    for run_id in others if back else ():
+        checked = _checked(_published(project, run_id) or {})
+        labels = [label for key, label in back.items() if key in checked]
+        titles = list(dict.fromkeys(case["title"] for key in back if key in checked for case in checked[key][1] if case["title"] not in kept))
+        if titles:
+            run = earlier_said(run_id, ended_on(project, Path(project) / ".pilot-runs" / run_id)).replace(", ", " от ")
+            what, them = ("Требования", "ним") if len(labels) > 1 else ("Требование", "нему")
+            return (f"{what} {', '.join(labels)} проверял и прогон {run}, теперь кейсы по {them} написаны заново. "
+                    f"Если прежние ещё в Zephyr, уберите их в архив: {_titles([f'«{shown(title)}»' for title in titles])}.")
+    return ""
+
+
+def _titles(names: Sequence[str]) -> str:
+    return "; ".join(names[:TITLES]) + (f" и ещё {len(names) - TITLES} — в report.md, раздел «Что делать в Zephyr»" if len(names) > TITLES else "")
+
+
+def _checked(document: Mapping[str, Any]) -> dict[tuple[str, str], tuple[str, list[Mapping[str, Any]]]]:
+    """``{requirement → (its label, the cases that check it)}`` of a set; a requirement with no case is not there.  Two runs mean the same one by its file and its number in it, or its text
+    where the document gives no number."""
+    rows = {row["source_requirement_id"]: row for row in document.get("source_requirements") or ()}
+    labels, found = requirement_labels(list(rows.values())), {}
+    for mapping in document.get("source_to_canonical_mappings") or ():
+        name, canonical = mapping["source_requirement_id"], set(mapping["canonical_requirement_ids"])
+        if name in rows and (cases := [case for case in document["test_cases"] if canonical.intersection(case["requirement_ids"])]):
+            numbered = not labels[name].startswith(("строка ", "—"))
+            found[mark_place(next(iter(rows[name]["provenance"]), ""))[0], labels[name] if numbered else rows[name]["text"]] = labels[name], cases
+    return found
 
 
 def _documents(project: Path, root: Path) -> list[str]:
