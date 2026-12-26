@@ -219,6 +219,16 @@ def test_a_missing_file_and_a_changed_byte_are_refused(tmp_path: Path) -> None:
     assert "does not match runtime bytes" in " ".join(_doctor(pack)["messages"])
 
 
+def test_a_new_delivery_copied_over_another_is_stopped_with_what_to_do(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import ready
+
+    pack = copy_profile(tmp_path / "pack", "mode-b")
+    (pack / "README.md").write_bytes((pack / "README.md").read_bytes() + b"x")
+    monkeypatch.setattr(ready, "PACK", pack)
+    row = ready.check_pack()
+    assert row["level"] == "STOP" and "удалите папку пакета" in row["fix"] and "не поверх старой" in row["fix"], row
+
+
 def test_a_copy_that_is_half_of_each_profile_is_refused_not_matched_to_the_nearest(tmp_path: Path) -> None:
     pack = copy_profile(tmp_path / "pack", "cases-only")
     (pack / "tools" / "release_manifest.py").write_text("", encoding="utf-8")  # one file of the universal profile only

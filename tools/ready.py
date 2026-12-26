@@ -61,6 +61,9 @@ def bytecode_rows() -> list[dict[str, Any]]:
                  "это не стоп. Агенту: если настройки среды это позволяют, не задавай PYTHONDONTWRITEBYTECODE для команд пакета; человека набирать команды не проси")]
 
 
+REPLACE_PACK = "в папке пакета не те файлы, что в поставке: удалите папку пакета целиком и положите поставку заново, не поверх старой"
+
+
 def check_deps() -> dict[str, Any]:
     """The package needs no third-party software: only its own schema validator has to import."""
     try:
@@ -72,7 +75,7 @@ def check_deps() -> dict[str, Any]:
     except Exception as error:
         problem = f"{type(error).__name__}: {error}"
     return _row("deps", CASES, "STOP", f"не импортируется собственный валидатор схем (tools/schema_engine.py): {problem}",
-                "сверьте папку пакета с поставкой")
+                REPLACE_PACK)
 
 
 def check_pack() -> dict[str, Any]:
@@ -81,13 +84,13 @@ def check_pack() -> dict[str, Any]:
 
         report = inspect_environment(PACK)
     except Exception as error:  # the doctor itself is broken: say so, keep checking
-        return _row("pack", CASES, "STOP", f"doctor не запустился: {type(error).__name__}: {error}", "сверьте папку пакета с поставкой")
+        return _row("pack", CASES, "STOP", f"doctor не запустился: {type(error).__name__}: {error}", REPLACE_PACK)
     if report.get("status") == "PASS":
         return _row("pack", CASES, "OK", "; ".join(filter(None, ("пакет цел (doctor PASS)", report.get("for_human")))))  # the fingerprint: the person holds it against the page the pack was taken from
     missing = report.get("integrity", {}).get("missing") or []
     crlf = report.get("crlf")  # only the line endings differ — the fix is the .gitattributes line, not a new copy of the package
     return _row("pack", CASES, "STOP", "doctor: " + "; ".join([*map(str, missing), *map(str, report.get("messages") or [])]),
-                crlf["fix"] if isinstance(crlf, dict) else "сверьте папку пакета с поставкой (файлы и SHA-256)", {"doctor": report})
+                crlf["fix"] if isinstance(crlf, dict) else REPLACE_PACK, {"doctor": report})
 
 
 def _git_row(project: Path, profile: str) -> dict[str, Any]:
