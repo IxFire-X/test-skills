@@ -237,6 +237,30 @@ def _keep_human_keys(proposed: dict[str, Any], existing: Mapping[str, Any], decl
     return kept
 
 
+def _keep_written_modules(root: Path, proposed: dict[str, Any], existing: Mapping[str, Any]) -> tuple[list[str], list[str]]:
+    """The modules of the file the look at the project did not find: one whose folder is there stays as it is written — a person put it there, often by the word of the package — and only one
+    whose folder is gone leaves the proposal.  The modules keep the order of the file.  Returns ``(the paths of the kept, the ids of the gone)``."""
+    from tools.run_journal import module_path_problem  # the one rule of a module folder: inside the project, there, no link
+
+    if existing.get("version") != "3.0":
+        return [], []
+    written = [module for module in existing.get("modules") or [] if isinstance(module, Mapping)]
+    found = {key for module in proposed["modules"] for key in (("id", module.get("id")), ("root", module.get("root")))}
+    kept: list[str] = []
+    gone: list[str] = []
+    for module in written:
+        if ("id", module.get("id")) in found or ("root", module.get("root")) in found:
+            continue
+        if module_path_problem(root, module.get("root")) is None:
+            proposed["modules"].append(copy.deepcopy(dict(module)))
+            kept.append(str(module.get("id")))
+        else:
+            gone.append(str(module.get("id")))
+    order = {module.get("id"): index for index, module in enumerate(written)}
+    proposed["modules"].sort(key=lambda module: order.get(module.get("id"), len(order)))
+    return [f"/modules/{index}" for index, module in enumerate(proposed["modules"]) if module.get("id") in kept], gone
+
+
 def reconcile_skillsrc(existing: dict[str, Any] | None, proposed: dict[str, Any], answers: Mapping[str, str]) -> dict[str, Any]:
     if existing is None:
         if answers:
@@ -991,9 +1015,12 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
             return _why_not_written(error, _receipt("error", root, False, _modules_on_disk(destination), [], [getattr(error, "code", "write_error")], fingerprint, 1))
         return _receipt("updated", root, True, actual_modules, [], [], fingerprint, read_back=read_back) | {"_appended": appended}
     if existing is not None:
-        kept = _keep_human_keys(proposed, existing, existing_modules)
+        whole, gone = _keep_written_modules(root, proposed, existing)
+        kept = _keep_human_keys(proposed, existing, existing_modules) + whole
         proposal = _proposal(existing, original, proposed)
         shown = {"warnings": [f"сохранены ключи человека (только пути): {', '.join(kept)}"], "_preserved": kept} if kept else {}
+        if gone:
+            shown["_gone"] = gone
         if not proposal["structural_diff"]:
             return _receipt("unchanged", root, False, normalize_skillsrc(existing)["modules"], [], [], fingerprint, proposal=proposal)
         if not _replacement_is_bound(replacement_approval, proposal):

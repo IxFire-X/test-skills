@@ -134,3 +134,38 @@ def test_a_v2_file_keeps_its_old_way_nothing_of_the_persons_goes_over(tmp_path: 
     assert receipt["status"] == "updated" and not any("сохранены" in item for item in receipt.get("warnings", [])), receipt
     module = json.loads((project / ".skillsrc").read_text(encoding="utf-8"))["modules"][0]
     assert "feature_sources" not in module and "exclude" not in module["paths"]
+
+
+def _with_modules(project: Path, *modules: dict, first: bool = False) -> None:
+    path = project / ".skillsrc"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    document["modules"] = [*modules, *document["modules"]] if first else [*document["modules"], *modules]
+    path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+
+
+BY_HAND = {"id": "legacy", "root": "legacy", "stack": {"language": "python", "build_tool": "pip"}, "paths": {"source": ["app"]}, "detected_from": ["legacy/a.txt"]}
+
+
+def test_a_module_the_person_wrote_is_no_drift_while_its_folder_is_there(tmp_path: Path) -> None:
+    for first in (False, True):
+        project = _configured(tmp_path / str(first))
+        _write(project, "legacy/app/a.py", "X = 1\n")
+        _with_modules(project, BY_HAND, first=first)
+        assert ensure_skillsrc(project, {}, write=False)["status"] == "unchanged"
+
+
+def test_a_replacement_keeps_the_module_the_person_wrote(tmp_path: Path) -> None:
+    project = _configured(tmp_path)
+    _write(project, "legacy/app/a.py", "X = 1\n")
+    _with_modules(project, BY_HAND)
+    _stale(project)
+    receipt = ensure_skillsrc(project, {}, write=False)
+    assert [row["path"] for row in receipt["proposal"]["structural_diff"]] == ["/modules/0/test/interpreter"], receipt["proposal"]
+    assert "/modules/1" in receipt["_preserved"], receipt
+
+
+def test_ready_names_the_module_a_replacement_removes(tmp_path: Path) -> None:
+    project = _configured(tmp_path)
+    _with_modules(project, BY_HAND)
+    row = check_skillsrc(project)[0]
+    assert row["level"] == "WARN" and "папки в проекте нет: legacy" in row["message"], row

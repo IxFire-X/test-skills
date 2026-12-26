@@ -227,6 +227,8 @@ def _skillsrc_rows(project: Path, module: str | None, autotests: bool, code: str
         check_id, block = ("execution:skillsrc-switch", EXECUTION) if switch else ("skillsrc", CASES)
         message = ("в .skillsrc записан wrapper, которого нет в проекте; предлагается системный mvn" if switch
                    else ".skillsrc расходится с проектом; предлагается замена")
+        if gone := receipt.get("_gone"):
+            message += "; замена уберёт из файла то, чьей папки в проекте нет: " + ", ".join(shown_word(name, ".skillsrc: id модуля") for name in gone)
         return [_row(check_id, block, "WARN", message, fix, {"diff": diff, "approval": approval})]
     if status == "needs_input":
         # The scan takes an existing valid .skillsrc as it is; a discovery question only says detection is unsure.
