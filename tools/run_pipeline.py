@@ -18,7 +18,7 @@ from tools.case_selection import (
     Published, applied, asked_first, cases_word as _cases, csv_path, derive, in_order, keep_every as _keep_all, listed, not_accepted as _not_accepted, of_cases_word as _of_cases, page_numbers,
     previous_choice as _previous, published_set, refuse_moved as _refuse_moved, resolve, restored_words as _restored_words, write_choice,
 )
-from tools.fixes import COMPLEMENT_ASK, COMPLEMENT_SETTINGS_HUMAN as SETTINGS, COMPLEMENT_UPDATED_HUMAN as UPDATED, SECTIONS_ASK, envelope_human, family_of, fix_for, named_human, SECOND_PASS as _SECOND_PASS
+from tools.fixes import COMPLEMENT_ASK, COMPLEMENT_SETTINGS_HUMAN as SETTINGS, COMPLEMENT_UPDATED_HUMAN as UPDATED, LACKING_ASK, SECTIONS_ASK, envelope_human, family_of, fix_for, named_human, SECOND_PASS as _SECOND_PASS
 from tools.carry import choice
 from tools.carry_records import changed_by_the_template
 from tools.digests import digest_bytes
@@ -818,9 +818,9 @@ def cmd_report(args: Any) -> int:
     root, run, state = _read_run_coordinate(project, args.run, allow_moved=True)
     closed = bool(state["attempts"]) and state["attempts"][-1].get("state") == "TERMINAL"
     made: dict[str, Any] = {}
-    count = lacking(project, run["manifest"]["run_id"]) if closed else 0  # asked once: the report and the last words offer «дополни набор» by one answer
-    written = {Path(path).name: path for path in write_report(project, run["manifest"]["run_id"], made, bool(count))}
-    ask = {"ask": _asked(project, run["manifest"], {key: made.get(key) for key in _OUTCOME}, written["report.md"], count)} if closed else {}
+    lacks = lacking(project, run["manifest"]["run_id"]) if closed else (0, False)  # asked once: the report and the last words offer «дополни набор» by one answer
+    written = {Path(path).name: path for path in write_report(project, run["manifest"]["run_id"], made, lacks[1])}
+    ask = {"ask": _asked(project, run["manifest"], {key: made.get(key) for key in _OUTCOME}, written["report.md"], lacks)} if closed else {}
     _print(_with_moved_note({"status": "ok", "stage": "report", "run_id": run["manifest"]["run_id"], "report_md": written["report.md"], **ask,
                              "report_json": written["report.json"], "questions": written["questions-for-analyst.md"],
                              "guarantee": GUARANTEE, "warnings": []}, project, root))
@@ -1087,10 +1087,11 @@ def _outcome_of(project: Path, root: Path, manifest: Mapping[str, Any], state: M
                        "automation": evidence.get("automation_accepted"), "review_verdict": evidence.get("authoritative_verdict")}}
 
 
-def _asked(project: Path, manifest: Mapping[str, Any], outcome: Mapping[str, Any], report: str, count: int) -> str:
-    """The one ask at the end of a finished run: what it came to and where the report is (``run_outcome.ask``), and — where requirements of an accepted set have no case — the word that writes them
-    (*count*: ``lacking``); where another section of its document has a run — the word that makes one file of them."""
-    return run_outcome.ask(outcome, report) + (COMPLEMENT_ASK.format(count=count) if count else "") + (SECTIONS_ASK if open_runs.sections_beside(project, manifest) else "")
+def _asked(project: Path, manifest: Mapping[str, Any], outcome: Mapping[str, Any], report: str, lacks: tuple[int, bool]) -> str:
+    """The one ask at the end of a finished run: what it came to and where the report is (``run_outcome.ask``), and — where requirements of an accepted set have no case — how many, with the word that writes them
+    where it would be taken (*lacks*: ``lacking``); where another section of its document has a run — the word that makes one file of them."""
+    count, taken = lacks
+    return run_outcome.ask(outcome, report) + (LACKING_ASK.format(count=count) if count else "") + (COMPLEMENT_ASK if taken else "") + (SECTIONS_ASK if open_runs.sections_beside(project, manifest) else "")
 
 
 def _current_report(root: Path) -> str | None:
@@ -1375,14 +1376,14 @@ def _review_of(project: Path, source: Mapping[str, Any]) -> str:
     return "fresh" if said and "SELF" not in said else "self"
 
 
-def lacking(project: Path, run_id: str) -> int:
-    """How many requirements of the accepted set of the run ``run_id`` have no case — what «дополни набор» would write; 0 where the run is no source of it."""
+def lacking(project: Path, run_id: str) -> tuple[int, bool]:
+    """``(how many requirements of the accepted set of the run have no case, whether «дополни набор» would write them now)``; ``(0, False)`` where a run of this kind is no source of it."""
     try:
         source, _request, effective = read_source(project, run_id)
         count = len(choice(effective["document"], _rewrites(project, source, effective))["needs"])
-        return count if count and not _moved_on(project, source) else 0  # the word is offered only where it would not be refused
+        return count, bool(count) and not _moved_on(project, source)  # the word is offered only where ``adopt`` would not refuse it
     except (OSError, KeyError, TypeError, ValueError):  # ``ComplementRefused`` among them: a run that is no source gets no offer
-        return 0
+        return 0, False
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -414,6 +414,18 @@ def test_the_word_is_not_offered_where_the_document_moved_on(pack: Path, tmp_pat
     said = _command("report", *coordinates)["ask"]
     markdown = (run["run_root"] / "report.md").read_text(encoding="utf-8")
     assert "дополни набор" not in said and "дополни набор" not in markdown and "вы сняли их как неверные" in markdown
+    assert said.endswith(" Без кейсов осталось требований: 1."), said
+
+
+def test_after_an_update_of_the_package_the_number_is_said_and_the_word_is_not(pack: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811 — the fixture
+    run = _source(pack, tmp_path)
+    coordinates = ("--project", str(run["project"]), "--run", run["run_root"].name)
+    _command("select", *coordinates, "--drop", "2: неверный", "--yes")
+    _command("report", *coordinates)
+    monkeypatch.setattr(run_pipeline, "_moved_on", lambda *_args: run_pipeline.UPDATED)
+    for command in ("status", "report"):
+        said = _command(command, *coordinates)["ask"]
+        assert said.endswith(" Без кейсов осталось требований: 1."), (command, said)
 
 
 def test_the_input_of_a_complement_without_a_wrong_case_is_what_it_was(pack: Path, tmp_path: Path) -> None:  # noqa: F811 — the fixture

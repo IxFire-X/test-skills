@@ -1061,8 +1061,9 @@ FAMILY_NAMES = {"FIX_ANSWER": "исправить ответ", "FOLLOW_NEXT": "�
 
 # the family phrase of a wrong call promises a command: where ``next`` holds none it says that the agent looks itself
 FOLLOW_UNNAMED_HUMAN = "Агент вызвал не тот шаг. Делать ничего не нужно: он сам посмотрит, что дальше."
-# after the outcome and the path of the report (``run_outcome.ask``), where requirements of an accepted «Только кейсы» set have no case: what the word «дополни набор» then writes
-COMPLEMENT_ASK = " Без кейсов осталось требований: {count}. Скажите «дополни набор» — допишу только их."
+# after the outcome and the path of the report (``run_outcome.ask``), where requirements of an accepted «Только кейсы» set have no case: the number, and the word that writes them where it would be taken
+LACKING_ASK = " Без кейсов осталось требований: {count}."
+COMPLEMENT_ASK = " Скажите «дополни набор» — допишу только их."
 # beside it, where another closed run holds the cases of another section of the same document
 SECTIONS_ASK = " Есть кейсы и по другим разделам этого документа. Скажите «собери в один файл» — соберу общий CSV."
 # «продолжай» where the code cannot choose a run (``tools.open_runs``)
