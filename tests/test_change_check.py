@@ -719,7 +719,7 @@ def test_the_check_reads_the_carried_cases_of_the_last_run_as_a_repeat_does(pack
     said, _page = _document_checked({**first, "run_root": root}, monkeypatch, capsys, _lines(2, 3))
     [earlier] = asked
     assert earlier is not None and earlier["source"]["run_id"] == first["run_root"].name
-    assert "Устареют кейсы после правки: ТК-3 (1 из 3)." in said, said
+    assert "Устареют кейсы после правки: ТК-3 «Проверка» (1 из 3)." in said, said
 
 
 def test_a_run_whose_review_did_not_accept_the_cases_gives_none(pack: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:  # noqa: F811 — the fixture
