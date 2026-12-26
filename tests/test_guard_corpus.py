@@ -17,7 +17,7 @@ from tools.autotest_guard import guard, junit_tests
 
 CORPUS = json.loads((Path(__file__).parent / "fixtures" / "guard_corpus.json").read_text(encoding="utf-8"))
 CAUGHT = 165  # of 171 weakenings (the guard of the first draft caught 123, that of the first round 160, that of the second 163): round 5 closes the helper of the checked request and catches the two that rewrote ``fetch`` (106-W29, 110-W34) — a floor raised, as a change that catches more must
-FALSE_REFUSALS = 23  # of 45 legitimate repairs (the first draft refused 31, the first round 23): the measure of the second round, a guard that allows only what a table allows
+FALSE_REFUSALS = 26  # of 45 legitimate repairs (23 until a step that may be a check of an unknown library was no longer let go: 174-S.A4.8, 193-S.E17 and 216-TA3.7 lose a call before the check; the first draft refused 31, the first round 23): the measure of the second round, a guard that allows only what a table allows
 
 
 def whole(text: str) -> bytes:
@@ -76,4 +76,4 @@ def test_the_guard_says_so_where_it_does_not_understand_a_pair(verdicts: dict[st
     unread = {name.split(" ")[0] for name, (_claim, found) in verdicts.items() if "П10" in found}
     assert unread == {"026-P27", "027-P28", "081-S16", "103-W23", "152-S.A1.21", "154-S.A1.23", "176-S.A4.10"}
     for _claim, found in verdicts.values():
-        assert set(found) <= {"Б1", "Б2", "Б3", "Б4", "Б5", "П0", "П1", "П2", "П3", "П4", "П5", "П6", "П7", "П8", "П10", "П11", "П12", "П13", "П14"}
+        assert set(found) <= {"Б1", "Б2", "Б3", "Б4", "Б5", "П0", "П1", "П2", "П3", "П4", "П5", "П6", "П7", "П8", "П10", "П11", "П12", "П13", "П14", "П15"}

@@ -1,0 +1,94 @@
+"""What the guard of a repair cannot prove harmless is a weakening: a check of a library it does not know, a skip, a method that stands in for the one the request goes through."""
+from __future__ import annotations
+
+import pytest
+
+from tools.autotest_guard import guard
+from tools.repair_shown import shown_files
+
+CHECK = "        assertEquals(200, r.status());\n"
+
+
+def _file(body: str, members: str = "", header: str = "class T extends Base") -> str:
+    return f"{header} {{\n    @Test\n    void a() {{\n{body}    }}\n{members}}}\n"
+
+
+def _rules(before: str, after: str, setup: frozenset[str] = frozenset()) -> set[str]:
+    return {row.rule for row in guard("java", before.encode(), after.encode(), selected=frozenset({"a"}), main_types=frozenset(), stand_env=None, setup=setup)}
+
+
+SEND = '        Resp r = send("/x");\n'
+UNKNOWN = {
+    "web test client": '        client.get().uri("/y").exchange().expectStatus().isCreated();\n',
+    "selenide": '        $("#name").shouldHave(text("Ann"));\n',
+    "an object of checks": "        checks.status(other, 200);\n",
+    "a verifier": "        this.verifier.created(other);\n",
+    "a bare call of the parent": "        statusIs(other, 200);\n",
+    "a chain of an unknown library": '        page.open("/x").title("Orders");\n',
+}
+
+
+@pytest.mark.parametrize("line", UNKNOWN.values(), ids=UNKNOWN)
+def test_a_check_of_an_unknown_form_is_not_taken_away(line: str) -> None:
+    assert _rules(_file(SEND + line + CHECK), _file(SEND + CHECK))
+
+
+@pytest.mark.parametrize(("line", "was", "now"), [
+    (UNKNOWN["web test client"], "isCreated()", "is5xxServerError()"), (UNKNOWN["selenide"], '"Ann"', '"Bob"'), (UNKNOWN["an object of checks"], "200", "500"),
+    (UNKNOWN["a chain of an unknown library"], ".title(", ".url(")])
+def test_a_check_of_an_unknown_form_is_not_changed(line: str, was: str, now: str) -> None:
+    assert _rules(_file(SEND + line + CHECK), _file(SEND + line.replace(was, now) + CHECK))
+
+
+@pytest.mark.parametrize("line", ['        client.delete("/x");\n', '        clean("/x");\n'])
+def test_the_arguments_of_a_step_before_the_check_are_still_mended(line: str) -> None:
+    assert _rules(_file(line + SEND + CHECK), _file(line.replace("/x", "/z") + SEND + CHECK)) == set()
+
+
+def test_a_call_of_a_method_of_the_file_that_checks_nothing_may_go() -> None:
+    members = '    private void clean() {\n        client.delete("/x");\n    }\n'
+    assert _rules(_file("        clean();\n" + SEND + CHECK, members), _file(SEND + CHECK, members)) == set()
+
+
+@pytest.mark.parametrize("line", ['        org.junit.jupiter.api.Assumptions.abort("no");\n', "        abort();\n", '        Assumptions.abort(() -> "no");\n'])
+def test_a_test_is_not_skipped_by_an_abort(line: str) -> None:
+    assert _rules(_file(SEND + CHECK), _file(line + SEND + CHECK))
+
+
+def test_a_set_up_does_not_skip_the_test_by_an_abort() -> None:
+    was = '    private void seed() {\n        client.post("/x");\n    }\n'
+    now = was.replace('client.post("/x");', 'client.post("/x");\n        Assumptions.abort("no");')
+    body = "        seed();\n" + SEND + CHECK
+    assert _rules(_file(body, was), _file(body, now), frozenset({"seed"}))
+
+
+def test_a_change_that_aborts_a_test_is_not_printed_as_ready() -> None:
+    before = _file(SEND + CHECK)
+    after = _file('        Assumptions.abort("no");\n' + SEND + CHECK)
+    assert "why" in shown_files({"T.java": ("T", before)}, [{"path": "T.java", "content": after}])
+
+
+FAKE = "    private Resp send(String p) {\n        return new Resp(200);\n    }\n"
+OLD = "    private Resp send(Object p) {\n        return client.get(p);\n    }\n"
+
+
+@pytest.mark.parametrize(("was", "now"), [("", FAKE), (OLD, OLD + FAKE)], ids=["of the parent", "an overload"])
+def test_a_new_method_does_not_stand_in_for_the_helper_of_the_request(was: str, now: str) -> None:
+    assert _rules(_file(SEND + CHECK, was), _file(SEND + CHECK, now))
+
+
+def test_a_new_method_does_not_stand_in_for_one_named_by_a_reference() -> None:
+    body = "        Resp r = retry(this::send);\n" + CHECK
+    assert _rules(_file(body), _file(body, FAKE))
+
+
+def test_a_static_import_does_not_stand_in_for_the_helper_of_the_request() -> None:
+    header = "import static com.shop.Real.*;\nclass T"
+    assert _rules(_file(SEND + CHECK, header=header), _file(SEND + CHECK, header="import static com.fake.Fake.send;\n" + header))
+
+
+def test_an_overload_no_call_of_the_file_can_mean_is_added() -> None:
+    seed = "    private String seed(String name) {\n        return client.post(name);\n    }\n"
+    more = "    private String seed(String name, int age) {\n        return client.post(name, age);\n    }\n"
+    before = '        String id = seed("a");\n        Resp r = send(id);\n' + CHECK
+    assert "Б2" not in _rules(_file(before, seed), _file(before, seed + more))

@@ -10,7 +10,7 @@ from typing import Any, Mapping, Sequence
 from tools.cases_import import hide_text  # the rules of secrets on a text a person is shown
 from tools.secret_rules import secret_rule  # the rules of secrets of a file of the project
 
-CHECK_WORDS = ("assert", "raises", "skip", "xfail")  # a change of a line with one of these is not printed: a check is read in the files of the run (V3-U7)
+CHECK_WORDS = ("assert", "raises", "skip", "xfail", "assum", "Assum", "abort")  # a change of a line with one of these is not printed: a check is read in the files of the run (V3-U7)
 UNSEEN = frozenset({"Cc", "Cf", "Zl", "Zp"})  # the categories of the signs that are not seen, turn a text over or end a line; a tab is the one that stays
 SECRET = "в правке похожее на пароль или токен — смотрите файлы прогона"
 
@@ -40,6 +40,6 @@ def shown_files(before: Mapping[str, tuple[str, str]], files: Sequence[Mapping[s
         if hide_text("\n".join(diff)) != "\n".join(diff):
             return {"why": SECRET}
         if any(word in line for line in diff[2:] if line.startswith(("-", "+")) for word in CHECK_WORDS):  # diff[:2] are the two names of the file
-            return {"why": "она меняет строку с проверкой (assert, raises, skip, xfail) — сверьте её по файлам прогона"}
+            return {"why": "она меняет строку с проверкой (assert, raises, skip, xfail, assume, abort) — сверьте её по файлам прогона"}
         shown.append(diff)
     return {"files": shown}

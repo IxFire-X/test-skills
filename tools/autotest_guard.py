@@ -43,6 +43,7 @@ REASONS = {
     "П10": "разбор файла не уверен", "П11": "затронут адрес стенда", "П12": "оператор читает или меняет то, что читает проверка",
     "П13": "оператор вне места, где менять можно (после первой проверки или внутри рамки)",
     "П14": "через этот помощник идёт проверяемый запрос: правка изменит то, что тест проверяет",
+    "П15": "убран или заменён шаг, о котором нельзя доказать, что он ничего не проверяет",
 }
 CLOSED = "П14"  # the helper through which a checked request goes: a repair does not change it, whoever else it serves (the caller sets the file aside, the person mends it)
 MAX_TOKENS = 60_000  # a generated test file is far smaller; a bigger one is not read
@@ -54,7 +55,7 @@ MAX_LITERALS = 12  # changed literals that are shown, the rest is counted
 MAX_SHOWN = 200
 TESTS = {"Test", "ParameterizedTest", "RepeatedTest", "TestFactory", "TestTemplate"}
 CHECK_EXACT = {"fail", "verify", "verifyNoMoreInteractions", "verifyNoInteractions", "verifyZeroInteractions", "andExpect", "andExpectAll", "expect", "expectMessage",
-               "expectCause", "expectThrows", "assumeTrue", "assumeFalse", "assumeThat", "assumeNotNull", "assumingThat", "assumeNoException", "until", "untilAsserted",
+               "expectCause", "expectThrows", "assumeTrue", "assumeFalse", "assumeThat", "assumeNotNull", "assumingThat", "assumeNoException", "abort", "until", "untilAsserted",
                "untilTrue", "untilFalse", "untilNotNull", "untilNull", "untilCall", "untilAtomic"}
 REST_CHECKS = {"statusCode", "statusLine", "body", "contentType", "content", "time", "header", "headers", "cookie", "cookies", "spec"}
 DIRECT_BLOCK = {"assertThrows", "assertThrowsExactly", "assertDoesNotThrow", "assertAll", "assertTimeout", "assertTimeoutPreemptively", "assertThatThrownBy", "assertThatCode",
@@ -78,7 +79,8 @@ PLAIN = {"String", "int", "long", "short", "byte", "char", "boolean", "double", 
 KEYWORDS = {"return", "new", "throw", "if", "else", "for", "while", "do", "switch", "case", "try", "catch", "finally", "this", "super", "class", "static", "private", "public", "protected",
             "void", "instanceof", "yield", "true", "false", "null"}
 LIBS = ("org.junit.", "org.assertj.", "org.hamcrest.", "org.mockito.", "org.springframework.", "io.restassured.", "org.awaitility.", "org.testng.", "org.opentest4j.", "com.jayway.")
-CHECK_TYPE = re.compile(r"(?:^|\.)[A-Z]\w*(?:Check|Checks|Assert|Asserts|Assertion|Assertions|Verify|Verifier|Validator|Verification)\.\w+$")  # ``ApiCheck.status(r, 200)``: a call that is no word of a check
+CHECK_TYPE = re.compile(r"(?:^|\.)(?:(?:[A-Za-z_]\w*)?(?:Check|Checker|Assert|Assertion|Verify|Verifier|Validator|Verification)s?|(?:check|checker|assertion|verifier|validator)s?)\.\w+$")  # ``ApiCheck.status(r, 200)``, ``checks.status(r, 200)``: a call that is no word of a check
+CHECK_WORD = re.compile(r"assert|failBecause|(?:expect|should)(?:$|[A-Z])")  # the word a check begins with, of a library the guard knows or not: ``expectStatus``, ``shouldHave``; ``expected(…)`` is a value, ``verifyEmail(…)`` may be a word of the application
 LABEL = ("@", "Tag", "(", '"test-skills-finding"', ")")  # the label of the package itself: it may come and go
 SURFACE = {"getenv": "env", "getProperty": "env", "setProperty": "env", "ProcessBuilder": "process", "Runtime": "process", "getRuntime": "process", "exit": "process", "halt": "process",
            **dict.fromkeys(REFLECTION, "reflection"), **dict.fromkeys(("Socket", "ServerSocket", "DatagramSocket", "HttpClient", "HttpURLConnection", "URLConnection", "URL"), "net"),
@@ -499,7 +501,7 @@ def _helpers(ms: dict[str, M]) -> frozenset[str]:
 # ---- the statements and the checks among them ----------------------------------------------------------------------------------------------
 
 def _is_check_word(w: str) -> bool:
-    return w.startswith("assert") or w.startswith("failBecause") or w in CHECK_EXACT
+    return w in CHECK_EXACT or CHECK_WORD.match(w) is not None
 
 
 def _check_in(toks: Sequence[str], hs: set[str] | frozenset[str]) -> bool:
@@ -1125,7 +1127,7 @@ def _imports_rules(fb: _File, fa: _File, cone: _Cone, add: Add) -> None:
     read = {_last(x) for s in (s for k in fb.ms for s in fb.stmts(k) if s.check) for x in s.text.split(" ")}
     for text in sorted((_imports(fa) - _imports(fb)).elements()):
         name = _last(text.split(" ")[-1])
-        if text.startswith("static ") and not text[7:].startswith(LIBS) and (name == "*" or _is_check_word(name) or name in read or name in cone.names):
+        if text.startswith("static ") and not text[7:].startswith(LIBS) and (name == "*" or _is_check_word(name) or name in read or name in cone.names or name in _own_calls(fb)):
             add("Б2", "", 0, f"проверка подменена статическим импортом: {text}")
     old_names = {_last(x.split(" ")[-1]): x for x in _imports(fb) if not x.endswith("*")}
     for text in sorted((_imports(fa) - _imports(fb)).elements()):
@@ -1198,12 +1200,34 @@ def _body_rules(key: str, mb: M, ma: M, fb: _File, fa: _File, cone: _Cone, add: 
         add("П2", key, ma.line, f"{mb.name}: прибавился catch или снят throw")
 
 
+def _own_calls(f: _File) -> dict[str, set[int | None]]:
+    """The calls with no receiver (``send(x)``, ``this.send(x)``, ``super::send``) by their name, with the numbers of their arguments (None: a reference, any number): the ones a method or
+    a static import that comes with a repair can take over."""
+    out: dict[str, set[int | None]] = {}
+    headers = {i for m in f.ms.values() for i in range(m.hdr, m.at)}
+    for i, x in enumerate(f.t[:-1]):
+        if i in headers:
+            continue
+        name = x.removeprefix("this.").removeprefix("super.")
+        if x == "::" and f.t[i - 1] in ("this", "super"):
+            out.setdefault(f.t[i + 1], set()).add(None)
+        elif f.t[i + 1] == "(" and _name(name) and "." not in name and name not in NOT_METHOD and f.t[i - 1:i] not in (["."], ["new"], ["@"]):
+            out.setdefault(name, set()).add(len(_call_args(f.t, i + 1)[0]))
+    return out
+
+
+def _may_mean(f: _File, m: M, many: bool) -> bool:
+    """A call the file had may mean the new method *m* (*many*: it takes a list of any length): it hides one of the parent class, or is chosen over the overload that was called."""
+    counts = _own_calls(f).get(m.name, set())
+    return bool(counts) and (None in counts or many or len(m.params) in counts)
+
+
 def _new_method_rules(key: str, m: M, fb: _File, fa: _File, cone: _Cone, add: Add) -> None:
     """A new method: private, no annotation, a name no check reads, no way out but the one ``return`` that ends it, nothing a check reads."""
     if "private" not in fa.t[m.hdr:m.at] or m.ann:
         add("П5", key, m.line, f"новый метод {m.name} не private или с аннотацией")
         return
-    if _is_check_word(m.name) or m.name in cone.calls or m.name in fb.helpers:
+    if _is_check_word(m.name) or m.name in cone.calls or m.name in fb.helpers or _may_mean(fb, m, any(x.endswith("...") for x in fa.t[m.hdr:m.at])):
         add("Б2", key, m.line, f"в файле появился метод с именем, которое читает проверка: {m.name}")
         return
     body = list(m.body)
@@ -1247,6 +1271,7 @@ def _test_rules(key: str, fb: _File, fa: _File, cone: _Cone, add: Add, ret: bool
             continue
         deleted, inserted = list(range(i1, i2)), list(range(j1, j2))
         paired: set[int] = set()
+        standing: set[int] = set()  # the statements that stand for one that may be a check
         for d in deleted:
             s = sb[d]
             role = roles.get(s.text)
@@ -1266,6 +1291,11 @@ def _test_rules(key: str, fb: _File, fa: _File, cone: _Cone, add: Add, ret: bool
                 paired.add(mate)
             elif s.chain or s.head or d > first_before:
                 add("П13", key, s.line, s.text)
+            elif not _checks_nothing(s, fb):
+                if (mate := next((a for a in inserted if a not in standing and not sa[a].chain and _same_calls(s, sa[a])), None)) is None:
+                    add("П15", key, s.line, s.text)
+                else:
+                    standing.add(mate)  # not in *paired*: it is judged below as any statement that came
         for a in inserted:
             if a in paired:
                 continue
@@ -1276,6 +1306,21 @@ def _test_rules(key: str, fb: _File, fa: _File, cone: _Cone, add: Add, ret: bool
                 add("П13", key, s.line, s.text)
             else:
                 _free_rules(key, s, cone, sb, own, add)
+
+
+def _checks_nothing(s: St, f: _File) -> bool:
+    """It is seen in the file that the statement checks nothing: it sets a variable, calls nothing, or is a chain of methods of the file with no check in them and of calls that send a request."""
+    toks = s.text.split(" ")
+    if "=" in toks or "(" not in toks:
+        return True
+    chain = _chain(toks)
+    return chain is not None and all(name in REQUESTS or (not chain[0] and name in f.named and name not in f.helpers) for name in chain[1])
+
+
+def _same_calls(old: St, new: St) -> bool:
+    """The same calls on the same receiver, the arguments free; a call that sends a request may be another that sends it."""
+    a, b = _chain(old.text.split(" ")), _chain(new.text.split(" "))
+    return a is not None and b is not None and a[0] == b[0] and len(a[1]) == len(b[1]) and all(x == y or {x, y} <= REQUESTS for x, y in zip(a[1], b[1]))
 
 
 def _same_step(s, d, after, inserted, paired, cone, own):

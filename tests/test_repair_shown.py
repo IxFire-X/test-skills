@@ -152,7 +152,7 @@ def test_a_change_of_a_check_is_not_shown(monkeypatch: pytest.MonkeyPatch, line:
     removed = _Circle(monkeypatch, before=BEFORE.replace("old();", line)).text()
 
     for text in (added, removed):
-        assert "Правку не показываю: она меняет строку с проверкой (assert, raises, skip, xfail) — сверьте её по файлам прогона." in text and "```" not in text
+        assert "Правку не показываю: она меняет строку с проверкой (assert, raises, skip, xfail, assume, abort) — сверьте её по файлам прогона." in text and "```" not in text
 
 
 def test_an_unchanged_check_near_the_change_does_not_hide_it(monkeypatch: pytest.MonkeyPatch) -> None:
