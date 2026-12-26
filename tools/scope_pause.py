@@ -341,9 +341,15 @@ def _goes_on(line: str, whose: tuple[str, str] | None, marks: Collection[_Mark])
     return not any(mark.label in named and not mark.label.isdigit() or mark.words.casefold().split()[:2] == begins for mark in others)
 
 
+def _table_head(lines: Sequence[str], at: int) -> bool:
+    """The line *at* is the head of a table: a row right above the line of dashes."""
+    under = lines[at].strip() if at < len(lines) else ""
+    return "|" in lines[at - 1] and "|" in under and "---" in under and set(under) <= set("|-: ")
+
+
 def _answer_lines(split: Mapping[str, Sequence[str]], marks: Collection[_Mark]) -> dict[tuple[str, int], _Read]:
     """``{(file of answers, line): how it reads}`` of every line that says something: a head or a number with its words, wherever they stand, is one; a line that is of none is ``WHOSE``.  Only a
-    line with no letter and no digit, and a heading that names no requirement, are left out."""
+    line with no letter and no digit, a heading that names no requirement and the head of a table are left out."""
     known = {mark.label for mark in marks} - {""}
     found: dict[tuple[str, int], _Read] = {}
     for path in filter(is_answers_file, split):
@@ -354,7 +360,7 @@ def _answer_lines(split: Mapping[str, Sequence[str]], marks: Collection[_Mark]) 
             if _head(line) or label_of(line) in known:
                 found[path, at] = _reading(split[path], at, marks)
                 under, above = found[path, at].stands, (path, at)
-            elif not line.lstrip().startswith("#"):
+            elif not line.lstrip().startswith("#") and not _table_head(split[path], at):
                 if above is not None and at == under + 1 and (over := found[above]).how == HEARD and len(over.said) < 20_000 and _goes_on(line, over.whose, marks):
                     said = over.said.rstrip() + (" " if over.said.rstrip()[-1:] in ".,;:!?" else "; ") + line.strip(" \t-*+>")
                     found[above], under = over._replace(said=said, last=at), at

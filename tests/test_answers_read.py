@@ -238,3 +238,10 @@ def test_words_after_the_comma_of_an_unknown_are_asked_about(answer: str) -> Non
 @pytest.mark.parametrize("answer", ["не знаю, спрошу у Ивана", "пока не знаю, узнаю в понедельник"])
 def test_a_plain_unknown_with_a_promise_is_no_answer(answer: str) -> None:
     assert "Без ответа: FR-1." in _said(f"{HEAD}{answer}\n", (1, 1))
+
+
+def test_the_head_of_a_table_of_answers_is_not_told_as_a_line_not_understood() -> None:
+    table = "| № | Вопрос | Ответ |\n|---|:---:|---|\n| FR-1 | Срок? | 30 дней |\n"
+    said = _said(table, (1, 3))
+    assert "Засчитано: FR-1" in said and "Не засчитано" not in said
+    assert "строка 1 «| Прочее | да |»" in _said(table.replace("| № | Вопрос | Ответ |\n|---|:---:|---|", "| Прочее | да |"), (1, 2))
