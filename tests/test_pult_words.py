@@ -356,3 +356,14 @@ def test_a_broken_check_by_seeded_errors_is_not_said_by_the_count_it_carries(can
     facts = _facts(report=_report(review_canaries=canaries))
     assert facts["summary"]["trust"]["reasons"] == [{"code": "CANARY_MISMATCH"}]
     assert "из 3" not in facts["summary"]["trust"]["line"] and "сорвалась" in facts["summary"]["trust"]["line"]
+
+
+# «the autotests did not fall» is said only where none did (No. 81)
+@pytest.mark.parametrize(("silent", "check", "failed", "said"), [
+    ({"setup": 1}, 0, 1, "автотесты о коде ничего не сказали: упали на подготовке, проверка кейса не выполнялась."),
+    ({}, 1, 1, "упали автотесты (1), но к требованиям их отнести не удалось."),
+    ({}, 0, 0, "автотесты не упали."),
+], ids=["on-setup", "of-no-case", "none"])
+def test_beside_a_divergence_of_the_code_a_fallen_test_is_not_denied(silent: dict, check: int, failed: int, said: str) -> None:
+    line = pult._code_line(4, ["U01"], ["U01"], [], "ran", {"total": 4, "passed": 4 - failed, "failed": failed}, silent, check, False)
+    assert line == f"Код расходится с документом в 1 требовании из 4: названо при чтении кода; {said}"

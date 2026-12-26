@@ -378,6 +378,9 @@ def _code_line(rows: int, red: Sequence[str], divergent: Sequence[str], fell: Se
     those a test fell on (*fell*); where the tests did not run the line says that the run has not proved the code.  «Прошли все автотесты» only where the report *accepted* the run, as
     ``SURE`` of the page: a flaky or a skipped test fails nothing and is no pass (verdict UNKNOWN).  *unread*: the failed tests of an open attempt, counted by the receipt and not classed yet —
     the classes come with the closing, and until then no line denies the falls or says they cannot be placed."""
+    kinds = "; ".join(words for kind, words in NOT_CODE_LINE.items() if silent.get(kind))
+    fallen = ("автотесты не упали." if not (tests or {}).get("failed") else f"автотесты о коде ничего не сказали: {kinds}." if kinds and not check else
+              f"упали автотесты ({check or tests['failed']}), но к требованиям их отнести не удалось.")
     later = f"упали автотесты ({unread}), разбор по требованиям появится после завершения прогона."
     if red:
         head = (f"Код расходится с документом в {len(red)} {_plural(len(red), 'требовании', 'требованиях', 'требованиях')} из {rows}"
@@ -390,7 +393,7 @@ def _code_line(rows: int, red: Sequence[str], divergent: Sequence[str], fell: Se
         if not divergent:
             return head + ": упал автотест."
         if len(divergent) == len(red):
-            return head + ": названо при чтении кода; " + (f"на {both} из них упал и автотест." if both else "автотесты не упали.")
+            return head + ": названо при чтении кода; " + (f"на {both} из них упал и автотест." if both else fallen)
         return head + f": {len(divergent)} видно при чтении кода, ещё по {len(red) - len(divergent)} упал автотест."
     if state != "ran" or tests is None:
         return "По чтению кода расхождений с документом не найдено; " + (f"{NOT_SHOWN}." if state == "hidden" else "запуском это не проверено.")
@@ -400,7 +403,7 @@ def _code_line(rows: int, red: Sequence[str], divergent: Sequence[str], fell: Se
     if unread:
         return later[0].upper() + later[1:]
     if silent and not check:  # every fall that is named says nothing of the code: each kind in its words
-        return "О коде автотесты ничего не сказали: " + "; ".join(words for kind, words in NOT_CODE_LINE.items() if silent.get(kind)) + "."
+        return f"О коде автотесты ничего не сказали: {kinds}."
     return f"Упали автотесты ({check or tests['failed']}), но к требованиям их отнести не удалось: какой кейс, не определить."
 
 
