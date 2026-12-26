@@ -7,8 +7,10 @@ from typing import Any
 
 import pytest
 
+from tests.test_exec_prepares import _project
 from tests.test_own_tests import _prior, _scan
-from tools import carry, exec_commands, run_pipeline, run_report
+from tests.test_p4_ingest import _materialize
+from tools import carry, run_pipeline, run_report
 
 
 def _skipped(count: int) -> list[dict[str, Any]]:
@@ -33,17 +35,11 @@ def test_the_list_of_own_tests_is_cut_at_twenty_paths() -> None:
     assert said["total"] == 25 and len(said["files"]) == 20 and said["files"] == sorted(said["files"]) and "assets/logo.png" not in said["files"]
 
 
-def test_materialize_names_the_tests_of_earlier_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    printed: list[dict[str, Any]] = []
-    monkeypatch.setattr(exec_commands, "_print", printed.append)
-    monkeypatch.setattr(exec_commands, "printed_forms", lambda *_args: ("run tests", "run tests"))
-    coordinates = {"run_root": tmp_path / "run", "attempt": {"attempt_id": "a1"}, "module_root": tmp_path, "manifest": {"run_id": "run"}}
-    row = {"files": [], "command": ["pytest"], "working_directory": str(tmp_path), "report_location": "report", "challenge": {"kind": "word"}}
-    monkeypatch.setattr(carry, "own_tests_left", lambda _root, _attempt: {})
-    assert exec_commands._materialize_answer(tmp_path, coordinates, row, repeated=False) == 0 and "own_tests_left" not in printed[-1]
-    monkeypatch.setattr(carry, "own_tests_left", lambda _root, _attempt: {"files": ["tests/test_old.py"], "total": 1})
-    assert exec_commands._materialize_answer(tmp_path, coordinates, row, repeated=False) == 0
-    said = printed[-1]["own_tests_left"]
+def test_materialize_names_the_tests_of_earlier_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    project, root, attempt_id = _project(tmp_path)
+    assert "own_tests_left" not in _materialize(project, root, capsys)
+    monkeypatch.setattr(carry, "own_tests_left", lambda run_root, attempt: {"files": ["tests/test_old.py"], "total": 1} if (run_root, attempt) == (root.resolve(), attempt_id) else {})
+    said = _materialize(project, root, capsys)["own_tests_left"]  # the command printed before, by the record of the run
     assert (said["files"], said["total"]) == (["tests/test_old.py"], 1) and "удалите, когда этот прогон закрыт, и начните новый scan" in said["note"] and "до следующего scan" not in said["note"]
 
 
