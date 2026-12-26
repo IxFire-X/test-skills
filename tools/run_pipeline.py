@@ -1060,7 +1060,7 @@ def _outcome_of(project: Path, root: Path, manifest: Mapping[str, Any], state: M
         return {"check": True}
     from tools.finalize_attempt import automation_split  # the closing is read only where a run is closed, as in ``status`` above
     from tools.run_closure import read_terminal_result  # the same
-    from tools.run_report import _elsewhere  # the same
+    from tools.run_report import moved_facts  # the same
 
     attempt = state["attempts"][-1]
     attempt_id = str(attempt["attempt_id"])
@@ -1074,7 +1074,7 @@ def _outcome_of(project: Path, root: Path, manifest: Mapping[str, Any], state: M
             execution = read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
         except (KeyError, OSError, TypeError, ValueError):
             execution = {}
-        moved = _elsewhere(project, root, attempt, ran, state["events"])
+        moved = moved_facts(project, root, attempt, ran, state["events"])
         found, reason, split = _accepted(root, attempt_id), terminal.get("reason_code"), None
         if reason == "AUTOMATION_PARTIAL":
             with contextlib.suppress(KeyError, OSError, TypeError, ValueError):

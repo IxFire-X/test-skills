@@ -1674,7 +1674,7 @@ def _tests_left(root: Path, attempt: Mapping[str, Any], published: Collection[st
     return left
 
 
-def _elsewhere(project: Path, root: Path, attempt: Mapping[str, Any] | None, ran: bool, events: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
+def moved_facts(project: Path, root: Path, attempt: Mapping[str, Any] | None, ran: bool, events: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
     """``None`` for a run read in the folder it was made in; else ``{"changed": N, "ran"}`` — how many files of the run differ here: the files of the inventory its last attempt
     froze and the tests it wrote.  The same names may be another project's, so the result of the run is shown only where none differs; N is ``None`` where the files of the run can
     not be read back, which shows no result either."""
@@ -1760,7 +1760,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
             execution, tested = receipt["payload"], receipt.get("digest")
         except (KeyError, OSError, TypeError, ValueError):
             execution, unread = {}, ran
-    elsewhere = _elsewhere(project, root, attempt, ran, events)
+    elsewhere = moved_facts(project, root, attempt, ran, events)
     other_files = elsewhere is not None and elsewhere["changed"] != 0
     if other_files:  # the result of the run says nothing of the files here
         execution, unread = {}, False
