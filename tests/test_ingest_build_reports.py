@@ -171,7 +171,7 @@ def test_a_report_of_all_the_tests_the_person_ran_before_is_not_judged_beside_ou
 
 
 @pytest.mark.parametrize("edited", ["pom.xml", "src/main/java/x/App.java"])
-def test_a_build_that_broke_on_an_edit_after_the_tests_is_closed_as_one_that_did_not_reach_them(tmp_path: Path, edited: str) -> None:
+def test_a_build_that_broke_on_an_edit_after_the_tests_is_closed_so_by_a_new_command(tmp_path: Path, edited: str) -> None:
     run, word = _maven(tmp_path)
     _surefire(run, word, _case("products", "", "sample.ProductsTest"))
     assert _ingest(run, "--no-reports", "--reason", "BUILD_FAILED")[1]["reason"] == "INGEST_REASON_WITH_REPORTS"
@@ -181,6 +181,9 @@ def test_a_build_that_broke_on_an_edit_after_the_tests_is_closed_as_one_that_did
     source.write_bytes(source.read_bytes() + b"\n")
     for path, later in ((reports / "TEST-sample.ProductsTest.xml", 0), (source, 1), (reports / "TEST-sample.OwnTest.xml", 2)):
         os.utime(path, ns=(now + later * 1_000_000,) * 2)
+    refused = _ingest(run, "--no-reports", "--reason", "BUILD_FAILED")[1]
+    assert refused["reason"] == "INGEST_REASON_WITH_REPORTS" and "--again" in refused["fix"], refused  # the report of the last command lies there
+    assert cli("materialize", "--project", str(run["project"]), "--run", run["root"].name, "--again")[0] == 0
     _code, out = _ingest(run, "--no-reports", "--reason", "BUILD_FAILED")
     assert out.get("verdict") == "NOT_RUNNABLE", out
 
@@ -373,7 +376,7 @@ def test_collection_failure_of_a_foreign_file_keeps_the_usual_words(tmp_path: Pa
     path.parent.mkdir(exist_ok=True)
     path.write_text(f'<testsuites><testsuite name="{suite}" tests="1"><testcase classname="" name="tests.test_other">{error}</testcase></testsuite></testsuites>', encoding="utf-8")
     _code, out = _pytest_ingest(project, run_root, capsys)
-    assert out["reason"] == "INGEST_REPORT_MISMATCH" and "не импортируется" not in out["fix"] and "запустите команду из materialize" in out["fix"], out["fix"]
+    assert out["reason"] == "INGEST_REPORT_MISMATCH" and "не импортируется" not in out["fix"] and "напечатайте новую команду" in out["fix"], out["fix"]
 
 
 def _collection(text: str, classname: str = "", name: str = "tests.test_g", message: str = "collection failure", tag: str = "error") -> list[str]:

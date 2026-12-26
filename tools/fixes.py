@@ -334,13 +334,14 @@ FIXES: dict[str, str] = {
                                     "и повторите ingest без --reports",
     "INGEST_REPORT_MISMATCH": "в отчётах не те тесты, что рецензированы (чужой модуль, лишние, недостающие, дубликаты): напечатайте новую команду — `materialize --run <run_id> --again`, — "
                               "запустите её целиком и повторите ingest",
-    "INGEST_CHALLENGE_MISSING": "в отчёте нет слова команды из materialize: отчёт получен не этой командой; запустите её и повторите ingest",
+    "INGEST_CHALLENGE_MISSING": "в отчёте нет слова команды из materialize: отчёт получен не этой командой; запустите её и повторите ingest. Запускали её — у surefire выключен enablePropertiesElement: `ingest --no-reports --reason RESULT_UNAVAILABLE`",
     "INGEST_CHALLENGE_MISMATCH": "в отчёте слово другого запуска: запустите команду этой попытки (materialize напечатает её) и повторите ingest",
     "INGEST_TESTS_CHANGED": "верните файлы тестов командой `materialize --run <run_id> --restore` — ваши правки сохранятся в <папка прогона>/replaced/<путь файла>, — запустите новую команду из её ответа и повторите ingest; "
                             "вернуть нельзя — `ingest --no-reports --reason RESULT_UNAVAILABLE`",
     "INGEST_REQUEST_CHANGED": "проект или среда модуля изменились после materialize (имена файлов в message): верните их (новые удалите). Меняли их вы — `materialize --run <run_id> --again`, запустите новую команду, потом ingest; их записали сами тесты — сразу ingest",
     "INGEST_REPORT_CHANGED": "отчёты другие, чем те, по которым записан результат; результат не меняется — для нового прогона `scan --new-run`",
-    "INGEST_REASON_WITH_REPORTS": "оставьте одно: отчёты — `--reports <каталог>`, их отсутствие — `--no-reports --reason …`; отчёты этого запуска уже лежат на месте — ingest без `--no-reports`",
+    "INGEST_REASON_WITH_REPORTS": "оставьте одно: отчёты — `--reports <каталог>`, их отсутствие — `--no-reports --reason …`; отчёт последней команды уже лежит на месте — ingest без `--no-reports`; "
+                                  "последняя сборка сорвалась до тестов — `materialize --run <run_id> --again`, запустите новую команду и повторите заявление; больше не запускать — `--reason RESULT_UNAVAILABLE`",
     "INGEST_REASON_UNKNOWN": "`--no-reports` требует `--reason BUILD_FAILED|TESTS_NOT_STARTED|RESULT_UNAVAILABLE`, а `--reason` без `--no-reports` не принимается",
     "INGEST_REASON_AFTER_RESULT": "результат попытки уже записан: ingest без --no-reports печатает его снова",
     "MATERIALIZE_RESTORE_NOTHING": "тесты ещё не положены в проект: `materialize` без --restore",

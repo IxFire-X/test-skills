@@ -1497,25 +1497,15 @@ def _printed_time(root: Path, attempt_id: str) -> str:
     return datetime.fromtimestamp(os.stat(path).st_mtime_ns / 1_000_000_000, timezone.utc).isoformat()
 
 
-def _tests_did_run(project: Path, coordinates: Mapping[str, Any], carriers: Mapping[str, Any], args: Any, printed: Mapping[str, Any]) -> bool:
-    """Whether the reports of the printed command lie where the build writes them, with the reviewed tests in them: «the build did not reach the tests» is not true of this run then, whatever
-    else the run changed in the project — ``ingest`` names it.  Any doubt leaves the statement of the person as it is."""
-    from tools.exec_runner import report_set_problems  # as ``cmd_ingest``: loaded where the reports are judged
-    from tools.execution_adapters import is_zero_test_report  # the same
-    from tools.run_tests import validate_artifact_runner_compatibility  # the same
-
+def _tests_did_run(project: Path, coordinates: Mapping[str, Any], printed: Mapping[str, Any]) -> bool:
+    """One rule for «the build did not reach the tests»: a report of the last command with a test in it says that it did.  A row of pytest for a file it could not import is no test."""
     location = Path(coordinates["module_root"]) / printed["report_location"]
     try:
-        execution_root, language, _module = _attempt_module(project, coordinates, args)
-        fresh, snapshots, _problem = _reports_to_judge(project, printed, _report_files(location, [location]))
-        if not fresh or _code_written_after(project, coordinates, printed, fresh):  # the last build may be the one after that edit: it may have stopped before the tests
-            return False
-        if all(is_zero_test_report(content) for content in snapshots.values()):  # none with a test in it
-            return False
-        compatibility = validate_artifact_runner_compatibility(execution_root.resolve(), language, carriers["document"], carriers["automation"], project_root=project)
-        return not report_set_problems(snapshots, compatibility, carriers["automation"]["artifacts"]["source"], language)
-    except (_NotBuilt, HostStop, KeyError, ValueError, TypeError, OSError):
+        _fresh, snapshots, _problem = _reports_to_judge(project, printed, _report_files(location, [location]))
+    except (HostStop, OSError):  # no report is read there: the statement of the person stays as it is
         return False
+    return any(case.get("classname") or not any(row.get("message") == "collection failure" for row in case.iter("error"))
+               for content in snapshots.values() if (tree := _tree(content)) is not None for case in tree.iter("testcase"))
 
 
 @_one_closure
@@ -1548,6 +1538,7 @@ def cmd_ingest(args: Any) -> int:
         lay = _pipeline_line("materialize", project, root.name)
         return _ingest_refusal(attempt_id, "INGEST_WITHOUT_MATERIALIZE", "команда запуска не напечатана: тесты ещё не положены в проект", lay, next=lay)
     renew = f"напечатайте новую команду — {_pipeline_line('materialize', project, root.name, '--again')}, — запустите её и повторите ingest"  # where a report that lies there may be of other code or of two runs
+    no_result = _pipeline_line("ingest", project, root.name, "--no-reports", "--reason", "RESULT_UNAVAILABLE")
     existing = None
     try:
         existing = read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]
@@ -1563,12 +1554,11 @@ def cmd_ingest(args: Any) -> int:
         if error.code == "RUNNER_COMPATIBILITY":
             changed = _changed_files(coordinates, printed)
             restore = _pipeline_line("materialize", project, root.name, "--restore")
-            statement = _pipeline_line("ingest", project, root.name, "--no-reports", "--reason", "RESULT_UNAVAILABLE")
             return _ingest_refusal(
                 attempt_id, "INGEST_TESTS_CHANGED", "файлы тестов не такие, как были при materialize: отчёт нельзя отнести к рецензированному коду; "
                 + "; ".join(f"{path} (ожидался {digest})" for path, digest in changed),
                 f"верните файлы командой {restore} — ваши правки сохранятся в <папка прогона>/{REPLACED}/<путь файла>, — запустите новую команду из её ответа и повторите ingest; "
-                f"если вернуть нельзя — {statement} (файлы сохранятся)", files_changed=[path for path, _digest in changed])
+                f"если вернуть нельзя — {no_result} (файлы сохранятся)", files_changed=[path for path, _digest in changed])
         return _ingest_refusal(attempt_id, "INGEST_REQUEST_CHANGED", f"{error.code}: {error.message}", "верните файлы и окружение модуля, как были при materialize (новые удалите). Меняли их вы — " + renew + "; "
                                "их записали сами тесты или приложение (данные, отчёт покрытия; не код и не файл сборки вроде pom.xml) — повторите ingest сразу, без запуска. Не вернуть — новый прогон")
     except (HostStop, KeyError, ValueError, TypeError, OSError) as error:
@@ -1579,10 +1569,11 @@ def cmd_ingest(args: Any) -> int:
     if existing is not None and no_reports:
         return _ingest_refusal(attempt_id, "INGEST_REASON_AFTER_RESULT", "результат попытки уже записан", "ingest без --no-reports печатает его снова")
     if no_reports:
-        if _INGEST_REASONS[str(reason)] == "NOT_RUNNABLE" and _tests_did_run(project, coordinates, carriers, args, printed):
+        if _INGEST_REASONS[str(reason)] == "NOT_RUNNABLE" and _tests_did_run(project, coordinates, printed):
             return _ingest_refusal(attempt_id, "INGEST_REASON_WITH_REPORTS",
-                                   f"тесты запускались: их отчёты лежат в {printed['report_location']}; «BUILD FAILURE» и «BUILD FAILED» сборка пишет и тогда, когда упали сами тесты",
-                                   f"повторите ingest без --no-reports: {_pipeline_line('ingest', project, root.name)}")
+                                   f"тесты запускались: отчёт последней команды лежит в {printed['report_location']}; «BUILD FAILURE» и «BUILD FAILED» сборка пишет и тогда, когда упали сами тесты",
+                                   f"упали сами тесты — примите отчёт: {_pipeline_line('ingest', project, root.name)}; последняя сборка сорвалась, а отчёт остался от прошлой — {renew}, "
+                                   f"а не дойдёт до тестов и она — повторите это заявление; запускать больше не будете — закройте попытку без результата: {no_result}")
         return _ingest_statement(project, coordinates, carriers, request, printed, str(reason), language)
     # the reports
     module_root = Path(coordinates["module_root"])
@@ -1613,20 +1604,22 @@ def cmd_ingest(args: Any) -> int:
                                f"{again}; отчёты ищутся там, где напечатал materialize, — --reports не нужен, а с ним путь абсолютный (относительный считается от текущей папки команды); "
                                f"если сборка не дошла до тестов — ingest --no-reports --reason BUILD_FAILED|TESTS_NOT_STARTED. Команда: {command_text}")
     if problem is not None:
+        no_word = (f"{again}. Если запускали именно её, запись свойств в отчёт выключена в pom.xml (enablePropertiesElement=false у surefire), и повтор не поможет: закройте попытку без результата "
+                   f"(тесты останутся в проекте) — {no_result}")
         return _ingest_refusal(attempt_id, problem, "в отчётах нет слова последней команды: тесты запускали не ею" if problem.endswith("MISSING") else "отчёты прежней команды или другого прогона, а не последней команды",
-                               f"{again}. Команда: {command_text}")
+                               f"{no_word if problem.endswith('MISSING') and printed['challenge']['kind'] == 'system-property' else again}. Команда: {command_text}")
     if not fresh:
         return _ingest_refusal(attempt_id, "INGEST_REPORT_STALE", "все отчёты старые: они лежали здесь до последней напечатанной команды или старше её по времени файла",
                                f"{again}. Команда: {command_text}")
     if unread := [path.relative_to(project).as_posix() for path, content in snapshots.items() if _tree(content) is None]:
         return _ingest_refusal(attempt_id, "INGEST_REPORT_MISMATCH", f"отчёт не читается: {', '.join(unread[:5])} (обрезан, пуст или слишком большой)",
                                f"удалите этот файл и повторите ingest: если в нём были проверяемые тесты, пакет назовёт, каких не хватает, — тогда {renew}. Не хотите запускать снова — закройте попытку "
-                               f"без результата (тесты останутся в проекте): {_pipeline_line('ingest', project, root.name, '--no-reports', '--reason', 'RESULT_UNAVAILABLE')}", reports=unread[:10])
+                               f"без результата (тесты останутся в проекте): {no_result}", reports=unread[:10])
     if edited := _code_written_after(project, coordinates, printed, fresh):
         return _ingest_refusal(attempt_id, "INGEST_REPORT_STALE", f"после этого запуска тестов записывали файлы: {', '.join(edited[:5])}{f' и ещё {len(edited) - 5}' if len(edited) > 5 else ''}; "
                                "отчёт мог быть о других тестах или о другом коде",
                                f"{renew}. Если эти файлы при каждом запуске переписывает сама сборка, повтор даст то же: оставьте их переписанными и начните новый прогон "
-                               f"или закройте попытку без результата: {_pipeline_line('ingest', project, root.name, '--no-reports', '--reason', 'RESULT_UNAVAILABLE')}")
+                               f"или закройте попытку без результата: {no_result}")
     compatibility = validate_artifact_runner_compatibility(execution_root.resolve(), language, carriers["document"], carriers["automation"], project_root=project)
     source = carriers["automation"]["artifacts"]["source"]
     problems = report_set_problems(snapshots, compatibility, source, language)

@@ -1126,3 +1126,18 @@ def run():
     for key in ("module:" * (n // 7), "module:" + "a" * n + ":stack.languag"):
         re.fullmatch(r"module:[^:]+:stack\.language", key)
 """, 2.0)
+
+
+def test_the_name_of_a_receipt_over_long_tails_of_its_kind() -> None:  # covers: run_receipts._receipt_target, _FAMILY_TAILS
+    _time(r"""
+from pathlib import Path
+from tools.run_receipts import _FAMILY_TAILS, _receipt_target
+n = 100_000
+def run():
+    for kind in [family + tail for family in _FAMILY_TAILS for tail in ("9" * n + "x", "BATCH-" + "a-" * n + "/", "-" * n)]:
+        for attempt in ("a" * 32, "a" * n):
+            try:
+                _receipt_target(Path("run"), attempt, kind)
+            except ValueError:
+                pass
+""", 2.0)

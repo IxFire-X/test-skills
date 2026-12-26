@@ -361,7 +361,7 @@ def test_a_build_that_ran_the_tests_is_not_closed_as_one_that_did_not(tmp_path: 
     written = _write(project / "coverage.xml", "<coverage/>")  # what the tests write in the project is no sign that they did not run
     code, output = _ingest(project, run_root, capsys, no_reports=True, reason="BUILD_FAILED")
     written.unlink()
-    assert code == 2 and output["reason"] == "INGEST_REASON_WITH_REPORTS" and "--no-reports" not in output["fix"].split(": ", 1)[1], output
+    assert code == 2 and output["reason"] == "INGEST_REASON_WITH_REPORTS" and "--no-reports" not in output["fix"].split("; ", 1)[0], output
     assert (project / "tests" / "test_generated.py").exists() and _terminal(run_root, attempt_id) is None
     assert _ingest(project, run_root, capsys)[1]["verdict"] == "PASS"
 

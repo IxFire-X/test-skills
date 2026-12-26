@@ -9,7 +9,7 @@ import pytest
 
 from tests.helpers_accept import JAVA_TEST, cli, flow, java_answer, java_run
 from tests.test_exec_prepares import _project
-from tests.test_ingest_build_reports import _case, _maven, _surefire
+from tests.test_ingest_build_reports import _case, _maven
 from tests.test_ingest_build_reports import _ingest as _ingest_java
 from tests.test_p4_ingest import _human_run, _ingest, _junit, _materialize, _word, _write, REPORT
 from tools import run_receipts
