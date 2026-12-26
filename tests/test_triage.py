@@ -359,6 +359,42 @@ def test_a_host_with_a_port_is_hidden_and_a_place_of_a_file_is_not(said: str, ke
     assert ft.words(said, 500) == kept
 
 
+def test_two_errors_at_one_place_are_both_said() -> None:
+    result = _result([_verdict("G1", wrong="email is not checked"), _verdict("G2", wrong="fails with 500 without a name", requirement="R2")], _row("F::a"), _row("F::b"))
+    [cause] = result["causes"]
+    document = {**DOCUMENT, "test_cases": [*DOCUMENT["test_cases"], {**DOCUMENT["test_cases"][0], "case_id": "TC-2"}]}
+    for text in (ft.draft_text(cause, document), "\n".join(ft.report_section(result))):
+        assert "email is not checked" in text and "fails with 500 without a name" in text, text
+    assert "первый из 2" in ft.draft_text(cause, document)
+
+
+def test_the_draft_says_the_numbers_the_person_knows() -> None:
+    result = {**_result([_verdict("G1")], _row("F::a")), "names": {"R1": "FR-07", "TC-1": "ТК-12"}}
+    draft, report = ft.draft_text(result["causes"][0], DOCUMENT, result), "\n".join(ft.report_section(result))
+    assert "Требование FR-07:" in draft and "Шаги (кейс ТК-12)" in draft and "TC-1" not in draft and "Требование FR-07." in report, (draft, report)
+
+
+def test_data_and_messages_stand_in_a_draft_as_they_are() -> None:
+    step = {**DOCUMENT["test_cases"][0]["steps"][0], "action": "Отправить форму статьи", "test_data": '{"email": "<адрес без домена>"}'}
+    document = {**DOCUMENT, "test_cases": [{**DOCUMENT["test_cases"][0], "steps": [step]}]}
+    draft = ft.draft_text(_result([_verdict("G1")], _row("F::a", message="[ASSERT-1] expected: <422>"))["causes"][0], document)
+    assert 'Отправить форму статьи. Данные: `{"email": "<адрес без домена>"}`' in draft and "`[ASSERT-1] expected: <422>`" in draft and "\\" not in draft, draft
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_a_file_edited_after_the_run_is_said(tmp_path: Path, capsys, edited: bool) -> None:
+    project, run_root = _closed(tmp_path, capsys)
+    _code, asked = _triage(project, run_root, capsys)
+    if edited:
+        with (project / "src" / "sample.py").open("a", encoding="utf-8") as handle:
+            handle.write("# later\n")
+    _answer(asked)
+    code, done = _triage(project, run_root, capsys, "--submit")
+    draft = (run_root / "published" / "defects" / "D1.md").read_text(encoding="utf-8")
+    assert code == 0 and [("изменён после запуска тестов" in text) for text in (done["for_human"], draft)] == [edited, edited], (done, draft)
+    assert "SREQ-" not in draft and "ТК-1" in draft, draft
+
+
 def _recorded(tmp_path: Path, capsys) -> tuple[Path, Path]:
     project, run_root = _closed(tmp_path, capsys)
     _code, asked = _triage(project, run_root, capsys)
