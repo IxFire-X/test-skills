@@ -214,50 +214,29 @@ def test_selected(value):
     assert not any(marker.encode() in path.read_bytes() for path in root.rglob("*") if path.is_file())
 
 
-def test_zero_collection_is_fail_and_cleanup_uses_bound_durable_execution_artifacts(
-    tmp_path: Path, capsys,
-) -> None:
+def test_a_build_that_collected_no_test_closes_nothing_and_keeps_the_tests(tmp_path: Path, capsys) -> None:
     from tests.p4_flow import human_run, ingest, materialize
+    from tests.test_new_command import _again
 
-    fixture = Path(__file__).parent / "fixtures" / "projects" / "python-pytest"
     project = tmp_path / "project"
-    shutil.copytree(fixture, project)
+    shutil.copytree(Path(__file__).parent / "fixtures" / "projects" / "python-pytest", project)
     with (project / "conftest.py").open("a", encoding="utf-8") as stream:
-        stream.write("\n\ndef pytest_collection_modifyitems(items):\n    items.clear()\n")
+        stream.write("\nimport os\n\n\ndef pytest_collection_modifyitems(items):\n    if not os.environ.get('STAND'):\n        items.clear()\n")
     _module_python(project)
-    document, artifact, static_review, evidence, run_root, attempt_id, authorization, delta = _reviewed_inputs(project, materialize=False)
+    *_rest, run_root, attempt_id, _authorization, _delta = _reviewed_inputs(project, materialize=False)
     printed = materialize(project, run_root, capsys)
-    generated = project / "tests" / "test_generated.py"
-    generated_bytes = generated.read_bytes()
     human_run(project, printed)  # pytest exits 5: nothing was collected, the report is there
     code, output = ingest(project, run_root, capsys)
-
-    report = read_attempt_receipt(run_root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
-    retained_report = next(row for row in report["execution"]["artifact_evidence"] if row["kind"] == "native_report")
-    assert report["verdict"] == "FAIL", (run_root / retained_report["path"]).read_text(encoding="utf-8")
-    assert report["evidence_authoritative"] is True
-    assert report["stats"]["total"] == 0
-    assert [row["kind"] for row in report["process_evidence"]] == ["NO_TESTS_COLLECTED"]
-    artifacts = report["execution"]["artifact_evidence"]
-    assert {row["kind"] for row in artifacts} == {
-        "native_report", "generated_test", "runner_output",
-    }
-    for row in artifacts:
-        assert (run_root / row["path"]).is_file()
-    retained_generated = next(row for row in artifacts if row["kind"] == "generated_test")
-    assert retained_generated["source_path"] == "tests/test_generated.py"
-    assert (run_root / retained_generated["path"]).read_bytes() == generated_bytes
-    runner_output = (run_root / next(row for row in artifacts if row["kind"] == "runner_output")["path"]).read_bytes()
-    assert len(runner_output) <= 2000  # nobody observed a process: the tail is empty (the human has the output)
-    assert read_effective_canonical(run_root, attempt_id)["document"] == document
-
-    assert code == 1, json.dumps(output, indent=2)
-    assert output["verdict"] == "FAIL"
-    assert output["finalization"] == "complete"
-
-    assert read_terminal_result(run_root, attempt_id)["reason_code"] == "NO_TESTS_COLLECTED"
-    assert not generated.exists()
-    assert (run_root / retained_generated["path"]).read_bytes() == generated_bytes
+    assert code == 2 and output["reason"] == "INGEST_TESTS_NOT_RUN" and "ни один тест не запускался" in output["message"], output
+    assert "--again" in output["fix"] and "RESULT_UNAVAILABLE" in output["fix"]
+    assert (project / "tests" / "test_generated.py").is_file() and not list(run_root.glob("receipts/*.execution-receipt.json"))
+    os.environ["STAND"] = "1"  # the advice, done literally: the stand is there, a new command
+    try:
+        human_run(project, _again(project, run_root))
+        code, output = ingest(project, run_root, capsys)
+    finally:
+        del os.environ["STAND"]
+    assert (code, output["verdict"]) == (0, "PASS"), output
 
 
 def test_the_printed_command_keeps_nested_module_runtime_cwd_and_selector_without_root_fallback(tmp_path: Path, capsys) -> None:

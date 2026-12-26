@@ -334,6 +334,8 @@ FIXES: dict[str, str] = {
                                     "и повторите ingest без --reports",
     "INGEST_REPORT_MISMATCH": "в отчётах не те тесты, что рецензированы (чужой модуль, лишние, недостающие, дубликаты): напечатайте новую команду — `materialize --run <run_id> --again`, — "
                               "запустите её целиком и повторите ingest",
+    "INGEST_TESTS_NOT_RUN": "ни один тест не запускался, новые тесты остаются в проекте: найдите в выводе сборки, почему (остановка до тестов, отбор настройкой), поправьте, "
+                            "`materialize --run <run_id> --again`, запустите новую команду, потом ingest; больше не запускать — `ingest --no-reports --reason RESULT_UNAVAILABLE`",
     "INGEST_CHALLENGE_MISSING": "в отчёте нет слова команды из materialize: отчёт получен не этой командой; запустите её и повторите ingest. Запускали её — у surefire выключен enablePropertiesElement: `ingest --no-reports --reason RESULT_UNAVAILABLE`",
     "INGEST_CHALLENGE_MISMATCH": "в отчёте слово другого запуска: запустите команду этой попытки (materialize напечатает её) и повторите ingest",
     "INGEST_TESTS_CHANGED": "верните файлы тестов командой `materialize --run <run_id> --restore` — ваши правки сохранятся в <папка прогона>/replaced/<путь файла>, — запустите новую команду из её ответа и повторите ingest; "
@@ -877,6 +879,8 @@ _WORDED = (
      "RUNNER_NATIVE_REPORT_SECRET"),
     ("Отчёты в папке не от того запуска, который напечатал пакет. Запустите эту команду целиком и скажите агенту, когда она закончится.",
      "INGEST_CHALLENGE_MISMATCH INGEST_CHALLENGE_MISSING INGEST_REPORT_MISMATCH"),
+    ("Ни один тест не запускался, новые тесты остались в проекте. Посмотрите в выводе сборки, почему она остановилась до тестов, поправьте и скажите агенту напечатать новую команду.",
+     "INGEST_TESTS_NOT_RUN"),
     ("Отчёты в папке старые: после того запуска меняли файлы, или он был до записи тестов. Запустите команду ещё раз и скажите агенту, когда она закончится.",
      "INGEST_REPORT_STALE"),
     ("Отчёты лежат не там, куда их пишет команда тестов. Запустите команду целиком, как напечатана, и скажите агенту.",
@@ -998,7 +1002,7 @@ _FAMILY_CODES = {
         COMPLEMENT_SOURCE_NOT_ACCEPTED COMPLEMENT_SOURCE_CHANGED
         PROFILE_NOT_IN_PACKAGE MODEL_STAGE_NOT_IN_PROFILE EXECUTION_RUNTIME_UNAVAILABLE MATERIALIZATION_CONFLICT NOT_RUNNABLE RUNNER_ADAPTER
         RUNNER_COMPATIBILITY RUNNER_NATIVE_REPORT_INVALID RUNNER_NATIVE_REPORT_LIMIT RUNNER_NATIVE_REPORT_SECRET RUNNER_REPORT_SCHEMA RUNNER_REQUEST
-        INGEST_CHALLENGE_MISMATCH INGEST_CHALLENGE_MISSING INGEST_REPORT_MISMATCH INGEST_REPORT_MISSING INGEST_REPORT_OUTSIDE_MODULE INGEST_REPORT_STALE
+        INGEST_CHALLENGE_MISMATCH INGEST_CHALLENGE_MISSING INGEST_REPORT_MISMATCH INGEST_REPORT_MISSING INGEST_REPORT_OUTSIDE_MODULE INGEST_REPORT_STALE INGEST_TESTS_NOT_RUN
         INGEST_REQUEST_CHANGED INGEST_TESTS_CHANGED REPAIR_FILES_CHANGED TRIAGE_NOT_MODE_B TRIAGE_NO_RESULT TRIAGE_ANSWER_SPENT TRIAGE_INBOX_UNSAFE TRIAGE_DRAFTS_UNSAFE DEFECT_FILE_TOO_LARGE DEFECT_FILE_UNREADABLE DEFECT_FILE_SECRET DEFECT_SLOT_UNSAFE DEFECT_NEEDS_TESTS FINALIZATION RUNNER_INPUT MATERIALIZATION_INCOMPLETE INTERNAL""",
     "RETRY_OR_WAIT": """CONCURRENT_WRITER PUBLICATION_UNKNOWN RECEIPT_FILE_UNBOUND REVIEW_LEDGER_UNBOUND REVIEW_ALREADY_OPEN ORCHESTRATION_INPUT
         ORCHESTRATION_PUBLICATION ORCHESTRATION_RECEIPT ORCHESTRATION_VERIFICATION TARGET_INSTALL_FAILED TARGET_READ_FAILED TEMPORARY_WRITE_FAILED

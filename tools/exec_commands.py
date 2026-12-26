@@ -1511,7 +1511,7 @@ def _tests_did_run(project: Path, coordinates: Mapping[str, Any], printed: Mappi
 @_one_closure
 def cmd_ingest(args: Any) -> int:
     """The reports of a run a human made of the printed command, held against the attempt — or the human's statement that there are none."""
-    from tools.execution_adapters import request_digest
+    from tools.execution_adapters import is_zero_test_report, request_digest
     from tools.exec_runner import generated_sources, ingest_reports, report_set_problems
     from tools.execution_journal import claim_execution_start
     from tools.run_receipts import read_attempt_receipt
@@ -1620,6 +1620,10 @@ def cmd_ingest(args: Any) -> int:
                                "отчёт мог быть о других тестах или о другом коде",
                                f"{renew}. Если эти файлы при каждом запуске переписывает сама сборка, повтор даст то же: оставьте их переписанными и начните новый прогон "
                                f"или закройте попытку без результата: {no_result}")
+    if all(is_zero_test_report(content) for content in snapshots.values()):  # no test failed: the build stopped before them or a setting took them out, and they stay in the project
+        return _ingest_refusal(attempt_id, "INGEST_TESTS_NOT_RUN", "ни один тест не запускался: отчёт сборки есть, но тестов в нём нет; новые тесты остаются в проекте",
+                               f"посмотрите в выводе сборки, почему: она остановилась до тестов (например, нет стенда) или настройка проекта их отсеяла. Поправьте это и {renew}. "
+                               f"Не хотите запускать снова — закройте попытку без результата (тесты останутся в проекте): {no_result}")
     compatibility = validate_artifact_runner_compatibility(execution_root.resolve(), language, carriers["document"], carriers["automation"], project_root=project)
     source = carriers["automation"]["artifacts"]["source"]
     problems = report_set_problems(snapshots, compatibility, source, language)
