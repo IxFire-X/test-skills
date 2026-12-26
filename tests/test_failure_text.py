@@ -82,3 +82,18 @@ def test_a_record_of_before_is_checked_by_the_rules_it_was_written_by() -> None:
 def test_a_secret_in_the_cut_middle_of_a_line_hides_the_line() -> None:
     token = "ghp_" + "a1B2c3D4" * 5  # invented
     assert _recorded("expected 200 " + "x " * 400 + f"token {token} " + "y " * 400) == "<redacted>"
+
+
+@pytest.mark.parametrize("name", ["java.net.ConnectException", "java.io.IOException", "java.lang.OutOfMemoryError"])
+def test_the_name_of_an_error_of_java_is_no_token(name: str) -> None:
+    from tools.quarantine import stand_is_silent
+
+    said = _recorded(f"SETUP-1 GET http://stand/visits: {name}")
+    assert said == f"SETUP-1 GET http://stand/visits: {name}" and _recorded(name) == name
+    assert stand_is_silent("com.x.OwnerTest$SetupFailed", said) is (name == "java.net.ConnectException")
+
+
+@pytest.mark.parametrize("word", ["my.secret.Exception", "java.net.CredentialException", "app.auth.TokenError", "abc.def.ghi", "kjhsd.qweoiu.Zxcvbn", "java.net.ConnectException1", "Java.net.ConnectException",
+                                  "java.n3t.ConnectException", "java.net.connectException", "java.net.Connect_Exception", "java.net.Exceptional", "eyJhbGciOi.eyJzdWIi.abcException", "sk-java.net.IOException"])
+def test_a_word_of_three_parts_that_is_no_such_name_stays_hidden(word: str) -> None:
+    assert _recorded(f"отказ {word} конец") == "<redacted>"

@@ -896,7 +896,12 @@ RECEIPT_CHECKS = {
 _THREE_NUMBERS = re.compile(r"[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}")  # «31.12.2025», «1.2.3»: the rule of three parts (a token) would hide the whole line of a failure for a date
 
 
+_JAVA_ERROR = re.compile(r"(?:[a-z]++\.)++[A-Z][A-Za-z]*+")  # java.net.ConnectException: three parts as a token has, and the cause of a failure
+
+
 def _token_like(word: str) -> bool:
+    if word.endswith(("Exception", "Error")) and _JAVA_ERROR.fullmatch(word):
+        word = word.replace(".", " ")  # no longer three parts of a token; a word like «secret» in the name still hides it
     return _THREE_NUMBERS.fullmatch(word) is None and _credential_like(word)
 
 
