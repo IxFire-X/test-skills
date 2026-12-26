@@ -83,6 +83,7 @@ ROWS = (
     ("id", "requirement_lines:changed_document_lines", "", (), "a path (see debt: file names)", 2),
     ("id", "zephyr_template_export:export_import_csv", "", (), "a path of the package, and the names of the files of the set (made from the document and the run: no word of the input)", 4),
     ("id", "zephyr_template:not_built_words", "", (), "the command that builds the file, which _command judged whole by command_token (printed) before it went into the key; the paths of the files are made of the run and the document; the rest of the placeholders are words chosen by the state of the key (a file lies or not, one file or two)", 14),
+    ("id", "zephyr_template:gone_why", "", (), "the paths of the files of the set (made of the run and the document), as in export_import_csv", 2),
     ("id", "zephyr_template_export:_command", "", (), "an interpreter, a project, a run id and a path of the set in the command a person runs: each judged whole by command_token (printed) before it is put in", 4),
     ("id", "zephyr_template_export:resaved_words", "", (), "the names of the files of the set, as in export_import_csv", 1),
     ("upstream", "zephyr_template_export:_after_build", "", ("test_zephyr_fields::test_a_template_path_that_looks_like_a_secret_is_not_named",),
