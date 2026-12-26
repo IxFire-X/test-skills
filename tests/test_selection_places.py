@@ -81,6 +81,8 @@ def test_a_case_taken_out_by_the_person_is_no_gap_of_the_assembly(walked: tuple)
         accepted = read_effective_canonical(root, derive_state(root)["attempts"][-1]["attempt_id"])["document"]
     fact = _facts(project, root.name)
     assert "ТК-1" in fact["chosen"] and fact.get("uncovered") == _uncovered(accepted).get("uncovered"), fact.get("uncovered")
+    titles = [" ".join(case["title"].split()).casefold() for case in accepted["test_cases"]]
+    assert fact.get("taken_out", []) == [titles[0]] * (titles.count(titles[0]) == 1), fact.get("taken_out")  # by it an older run of the document does not bring the case back
 
 
 @pytest.mark.parametrize("state", STATES)

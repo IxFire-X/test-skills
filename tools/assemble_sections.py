@@ -145,7 +145,9 @@ def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, An
                  if (name := " ".join(row.get("Name", "").split()).casefold())]  # the column of the file that is assembled; the rows of the steps hold none
         return {**fact, "csv": data, "bundle": str(root / "published" / Path(str(receipt["csv_path"])).name), "titles": [" ".join(str(case["title"]).split()).casefold() for case in document["test_cases"]], "names": names,
                 "document": document, "attempt_id": attempt,
-                **(_numbers(root, attempt) if numbers else {}), **_uncovered(accepted, _disputed(root, attempt) if accepted.get("requirements_without_case") else set()), **({"chosen": chosen} if chosen else {})}
+                **(_numbers(root, attempt) if numbers else {}), **_uncovered(accepted, _disputed(root, attempt) if accepted.get("requirements_without_case") else set()), **({"chosen": chosen} if chosen else {}),
+                **({"taken_out": taken} if document is not accepted and (taken := sorted({" ".join(str(case["title"]).split()).casefold() for case in accepted["test_cases"]}
+                                                                                         - {" ".join(str(case["title"]).split()).casefold() for case in document["test_cases"]})) else {})}
 
 
 def _disputed(root: Path, attempt_id: str) -> set[str]:
@@ -503,7 +505,8 @@ def _parted(project: Path, runs: Sequence[Mapping[str, Any]], rel: str, raw: byt
             cases.append(set().union(*(owners.get(name, set()) for name in case["requirement_ids"])))
         within = {item for item, place in stands.items() if place.within}
         turned = {item for item, place in stands.items() if place.touches and not place.same}
-        again_written = {title for other in newer for title in other["titles"]}  # a run of the same section calls the same check by the same name: the newer one stands for both
+        in_newer = {title for other in newer for title in other["titles"]}  # a run of the same section calls the same check by the same name: the newer one stands for both
+        again_written = in_newer.union(*(other.get("taken_out", ()) for other in newer))  # one the person took out of the newer run does not come back from the older
         touching = {item for item, place in stands.items() if place.touches}
         same_name = {index for index, of in enumerate(cases) if of & touching and fact["titles"][index] in again_written}
         whole = {index for index, of in enumerate(cases) if of and of <= within} | same_name
@@ -516,7 +519,7 @@ def _parted(project: Path, runs: Sequence[Mapping[str, Any]], rel: str, raw: byt
         again = [title for title, first, last in shown if any(first <= line <= last for item in others if item in stands for line in stands[item].lines)]
         if not again:  # a run of the whole file: the sections by the headings the lines stand under
             again = _headings_over(text, sorted(line for item in others if item in stands for line in stands[item].lines), retaken)
-        kept = set().union(*(of for index, of in enumerate(cases) if index not in whole | stale or index in same_name))  # a requirement a case of the same name checked has it in the newer run
+        kept = set().union(*(of for index, of in enumerate(cases) if index not in whole | stale or index in same_name and fact["titles"][index] in in_newer))  # a requirement a case of the same name checked has it in the newer run
         bare = [item for item in names if item not in touching and item not in kept and any(item in of for of in cases)]
         found[fact["run_id"]] = {"out": whole | stale, "stale": len(stale), "total": len(cases), "within": within, "day": ended_on(project, Path(fact["root"])), "sections": retaken, "again": again,
                                  "changed": [names[item] for item in names if item in turned and any(item in cases[index] for index in stale)], "bare": [names[item] for item in bare]}
@@ -704,7 +707,7 @@ def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> di
         atomic_write_confined_bytes_at_root(project, root, target, payload)
     said = _left_out(parted)
     much = any(part["stale"] * 10 > part["total"] for part in parted.values())  # over a tenth of a set: said before the name of the file
-    lacking = {"complete": False, "left_out": said} if said else {}
+    lacking = {**({"complete": False} if any(part["stale"] for part in parted.values()) else {}), "left_out": said} if said else {}
     both = _both(project, included) if where_found is None else ""
     return {"status": "ok", **(lacking if much else {}), "output": str(root / "assembled" / f"{stem}.zephyr-{'import' if by_template else 'scale'}.csv"), **({"fields": fields} if fields else {}), "summary": str(root / "assembled" / f"{stem}.summary.json"), **{key: summary[key] for key in ("cases", "title_repeats")},
             "runs": [{key: row[key] for key in ("run_id", "csv", "code")} for row in runs], **_without_case(runs),

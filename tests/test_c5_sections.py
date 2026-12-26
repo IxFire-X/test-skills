@@ -190,6 +190,18 @@ def test_a_part_of_a_section_run_again_after_the_whole_file_is_the_newest_runs(t
     assert _file(assemble(project, [], doc=DOC)) == ["В11", "Б12", "А2"]
 
 
+def test_a_case_the_person_took_out_of_the_newer_run_does_not_come_back_from_the_older_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path, _chapters(43, 43, 42))
+    older, newer = _run(project, monkeypatch, DOC), _run(project, monkeypatch, f"{DOC}#1. Глава 1")
+    _with_cases(monkeypatch, project, {older: OLD, newer: {"Первая глава (новый)": ["1.1.1"]}})
+    held = assemble_sections._facts
+    monkeypatch.setattr(assemble_sections, "_facts", lambda root, run_id, **more: {**held(root, run_id, **more), **({"taken_out": ["обе главы ещё раз"]} if run_id == newer else {})})
+    said = assemble(project, [], doc=DOC)
+    assert _file(said) == ["Первая глава (новый)", "Обе главы", "Вторая глава", "Третья глава"], said
+    assert said["left_out"] == "Без кейсов остались: 2.1.2."  # the only case of it was the one taken out
+    assert "complete" not in said and where(project, DOC)["complete"] is True  # the person left it so: no run brings it back
+
+
 def test_two_runs_named_one_by_one_that_took_one_section_are_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _project(tmp_path, _chapters(43, 43, 42))
     runs = [_run(project, monkeypatch, f"{DOC}#1. Глава 1") for _ in range(2)]
