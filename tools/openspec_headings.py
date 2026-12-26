@@ -40,6 +40,7 @@ _ODD_OTHER = re.compile(rf"{_INDENT}###(?!#){_BLANK}[^\s#]")
 _NORM = re.compile(r"\b(?:SHALL|MUST|SHOULD)\b|\b(?i:долж(?:ен|на|но|ны))\b")  # a rule in a section the package takes no requirement from
 _REASON = re.compile(r"\W*(?:reason|migration|причина|миграция)\b", re.IGNORECASE)  # the words the form puts under a removed requirement
 _WORDS = re.compile(r"[^\W_]+|/")
+_PURPOSE = {"purpose", "назначение", "цель"}  # a sentence about the whole area, often a SHALL
 _NOTHING = {"", "none", "n/a", "na", "nothing", "нет", "отсутствуют"}  # a section left empty in words
 _NOT = {"no", "none", "nothing", "not", "нет", "ничего", "не", "без", "отсутствуют"}
 # a sentence of these words alone, one of ``_NOT`` among them, says the section is empty: a name of a requirement has a word of its own
@@ -274,7 +275,7 @@ def left_out(text: str, found: Sequence[Heading], delta: bool) -> list[tuple[int
             continue
         if section == "REMOVED Requirements" and delta:
             first, told = (number, "removed", line.strip()), True
-        elif section in taken or section.casefold() != "purpose" and _NORM.search(line):
+        elif section in taken or section.casefold() not in _PURPOSE and _NORM.search(line):
             said.append((number, "loose", line.strip()))
             told = True
     close()

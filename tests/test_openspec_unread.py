@@ -64,7 +64,7 @@ def test_a_rule_of_no_requirement_is_named(spec: str) -> None:
     assert "текст вне требований" in line
 
 
-@pytest.mark.parametrize("spec", ["## Purpose\nThe area SHALL keep owners.\n" + SPEC, "# owners\n\nAbout owners.\n" + SPEC, SPEC + "## Notes\nSee the wiki.\n"])
+@pytest.mark.parametrize("spec", ["## Purpose\nThe area SHALL keep owners.\n" + SPEC, "## Назначение\nСервис должен хранить владельцев.\n" + SPEC, "# owners\n\nAbout owners.\n" + SPEC, SPEC + "## Notes\nSee the wiki.\n"])
 def test_a_text_that_sets_no_rule_is_not_named(spec: str) -> None:
     assert not [line for line in _applied(spec) if "не прочитано" in line]
 
