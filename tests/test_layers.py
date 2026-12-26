@@ -15,6 +15,7 @@ import ast
 from pathlib import Path
 
 from tests.test_module_knot import graph
+from tools import execution_gate
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 
@@ -48,14 +49,15 @@ KNOWN: set[tuple[str, str]] = set()
 
 # The two statements of v0.12, over every import, the ones inside a function too (``test_module_knot.graph``):
 # 1. the base takes nobody but the base; 2. the journal takes nobody but itself and the base: it does not know what lies in it.
-# Not seen: a module of mode B that ``execution_gate`` loads by its name.
-# The two exceptions of the second statement, each with its reason.
+# Not seen: a module that ``execution_gate`` loads by its name: one of mode B, or an owner of a kind of receipt (``JOURNAL_LATE``).
+# The one exception of the second statement, with its reason.
 JOURNAL_KEPT = {
     # the facade gives the names of the modules above it and carries a patch of a test to each of them: it goes when the facade goes
     **{("pilot_state", name): "facade" for name in ("model_records", "accepted_set", "effective_canonical", "run_closure", "model_inputs", "model_steps")},
-    # a receipt is judged by the module that owns its kind, loaded at the check itself: an owner nobody loaded would make a good receipt a bad one
-    **{("run_receipts", name): "checks" for name in ("effective_canonical", "run_closure", "model_inputs", "carry")},
 }
+# A link no import shows, and named here for that: ``run_receipts`` has a receipt judged by the module that owns its kind, and the gate loads
+# that module at the check itself (``execution_gate.RECEIPT_OWNERS``).  An owner more is a line here.
+JOURNAL_LATE = ("effective_canonical", "run_closure", "model_inputs", "carry")
 
 
 def _is_type_checking(test: ast.expr) -> bool:
@@ -131,6 +133,10 @@ def test_the_base_takes_nobody_above_it_even_inside_a_function() -> None:
 def test_the_journal_does_not_know_what_lies_in_it() -> None:
     found = outward(graph(TOOLS), set(JOURNAL) | set(BASE))
     assert {pair for pair in found if pair[0] in JOURNAL} == set(JOURNAL_KEPT)  # an exception that is gone leaves the list
+
+
+def test_the_owners_the_journal_asks_through_the_gate_are_the_named_ones() -> None:
+    assert execution_gate.RECEIPT_OWNERS == JOURNAL_LATE
 
 
 def test_an_upward_import_inside_a_function_is_a_pair_that_goes_out(tmp_path: Path) -> None:

@@ -1,12 +1,14 @@
 """v0.9 A2-в: the receipts of an attempt lie in one folder, each file named by its attempt and kind."""
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from tests.helpers_run import new_run
-from tools import carry, effective_canonical, execution_journal, model_inputs, run_closure, run_receipts
+from tools import carry, effective_canonical, execution_gate, execution_journal, model_inputs, run_closure, run_receipts
 
 ATTEMPT = "a" * 32
 FAMILIES = ("imported-cases-BATCH-x", "prior-capabilities-BATCH-x")
@@ -29,6 +31,34 @@ def test_every_kind_has_a_check_and_every_check_a_kind() -> None:
               **execution_journal.RECEIPT_CHECKS, **carry.RECEIPT_CHECKS}
     assert set(checks) == set(run_receipts.RECEIPT_KINDS)
     assert {prefix for prefix, _check in model_inputs.RECEIPT_FAMILIES} == {run_receipts.PRIOR_KIND, run_receipts.SKELETON_KIND}
+
+
+def _unchecked(kinds: tuple[str, ...]) -> list[str]:
+    return [kind for kind in kinds if run_receipts._check_of(kind) is None]
+
+
+def test_the_journal_loaded_alone_finds_the_check_of_every_kind() -> None:
+    """A fresh interpreter: nobody has loaded the owners before the first receipt is checked."""
+    code = f"from tools import run_receipts as r; print([k for k in (*r.RECEIPT_KINDS, *{FAMILIES}) if r._check_of(k) is None])"
+    done = subprocess.run([sys.executable, "-B", "-c", code], cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, encoding="utf-8")
+    assert (done.stdout.strip(), done.returncode) == ("[]", 0), done.stderr
+
+
+def test_a_kind_written_wrong_in_the_list_or_by_its_owner_has_no_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _unchecked((*run_receipts.RECEIPT_KINDS, "review-canarie")) == ["review-canarie"]
+    monkeypatch.setattr(run_closure, "RECEIPT_CHECKS", {"review-canarie": run_closure.RECEIPT_CHECKS["review-canaries"]})
+    assert _unchecked(run_receipts.RECEIPT_KINDS) == ["review-canaries"]
+
+
+def test_an_owner_missing_from_the_list_leaves_its_kinds_without_a_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(execution_gate, "RECEIPT_OWNERS", tuple(name for name in execution_gate.RECEIPT_OWNERS if name != "carry"))
+    assert set(_unchecked(run_receipts.RECEIPT_KINDS)) == set(carry.RECEIPT_CHECKS)
+
+
+def test_an_owner_written_wrong_stops_the_run_and_does_not_call_the_receipt_bad(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(execution_gate, "RECEIPT_OWNERS", ("run_closur",))
+    with pytest.raises(ImportError):
+        run_receipts._check_of("review-canaries")
 
 
 def test_the_execution_inputs_are_not_published_after_materialization_began(tmp_path: Path) -> None:

@@ -7,8 +7,11 @@ without copying the code — so a delivery without them is cases-only, and ``loc
 The modules of mode B (generation and run of automated tests) are the same kind of thing: a delivery of cases does not carry
 them, and the core reaches one only through ``load_mode_b`` — the module, or ``ModeBMissing`` with a code and a fix.
 
+The owners of the kinds of receipts (``RECEIPT_OWNERS``) are in every delivery; they are loaded here because the journal, which asks
+them, stands below them and imports none of them.
+
 This module is the only place that loads a module by name (``find_spec`` and ``import_module``), and only ``tools.<name>`` for
-a name in a closed list (``EXEC_MODULES``, ``MODE_B_MODULES``).
+a name in a closed list (``EXEC_MODULES``, ``MODE_B_MODULES``, ``RECEIPT_OWNERS``).
 """
 
 from __future__ import annotations
@@ -23,6 +26,8 @@ from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
 EXEC_MODULES = ("exec_commands", "exec_runner")
 MODE_B_MODULES = ("run_tests", "generated_delta", "automation_validation", "execution_adapters", "autotest_hints", "trace_check",
                   "build_trace_document", "quarantine", "code_slices", "automation_text", "execution_journal", "automation_acceptance", "autotest_guard", "repair_circle", "repair_shown", "failure_triage", "defect_source")
+# the modules above the journal that check a kind of receipt (their ``RECEIPT_CHECKS``), in the order they are asked
+RECEIPT_OWNERS = ("effective_canonical", "run_closure", "model_inputs", "carry")
 LOCAL_PILOT = PROFILE_LOCAL_PILOT
 CASES_ONLY = PROFILE_CASES_ONLY
 NOT_OFFERED = "в этой поставке нет файлов исполнения (tools/exec_*.py): режим «Кейсы и автотесты» она не предлагает"
@@ -91,6 +96,11 @@ def from_mode_b(name: str, *attributes: str) -> tuple[Any, ...]:
     """What ``from tools.<name> import a, b`` would give, for a module of mode B: ``a, b = from_mode_b("<name>", "a", "b")``."""
     module = load_mode_b(name)
     return tuple(getattr(module, attribute) for attribute in attributes)
+
+
+def receipt_owners() -> tuple[ModuleType, ...]:
+    """The modules of ``RECEIPT_OWNERS``, loaded at the call: a name that is no module is an ``ImportError``, never a receipt called bad."""
+    return tuple(importlib.import_module("tools." + name) for name in RECEIPT_OWNERS)
 
 
 def acceptance_rows(moment: str, root: Any, stage: str, value: Any, *, fresh: bool = True) -> list[dict[str, Any]]:

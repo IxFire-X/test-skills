@@ -2,7 +2,8 @@
 
 ``test_layers`` holds the direction of the imports at the top of a module; this one holds the circles over all of them: at the top, inside
 ``if``/``try``, inside a function or a class.  A circle is a strongly connected part of more than one module.  Under ``if TYPE_CHECKING:``
-an import is not counted, in the ``else`` of it it is.  Not seen, and said once here: an import through ``importlib`` or ``__import__``.
+an import is not counted, in the ``else`` of it it is.  Not seen, and said once here: an import through ``importlib`` or ``__import__``
+(the gate loads mode B and, for the journal, the owners of receipts: ``test_layers.JOURNAL_LATE``).
 The circles of today are listed in ``KNOWN`` — the list only shrinks: a module that left its circle leaves the list."""
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ KNOWN: tuple[frozenset[str], ...] = (
         "accepted_set batch_assembly carry carry_records case_projections cases_import code_skeleton complement "
         "context_marker_parts effective_canonical existing_tests finalize_attempt model_inputs model_records model_steps "
         "orchestrate_test_case_revision pause_text pilot_state publish_test_case_bundle pult refusal_log requirement_lines "
-        "reuse_evidence review_canaries review_edits review_ledger revision_selection run_closure run_receipts scope_pause "
+        "reuse_evidence review_canaries review_edits revision_selection run_closure scope_pause "
         "stand step_size zephyr_template"
     ).split()),
     frozenset("contract_check release_manifest".split()),
