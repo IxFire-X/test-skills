@@ -125,6 +125,20 @@ def test_a_document_changed_since_the_scan_gets_no_promise(tmp_path: Path, monke
     assert "разбирать документ заново не придётся" not in said and "о прежней версии" in said and "о прежней версии" in page["note"], said
 
 
+def test_a_document_edited_after_the_check_keeps_its_questions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _marked(tmp_path, monkeypatch, capsys)
+    _finished(root, capsys)
+    assert _command(capsys, "report", root)[0] == 0
+    asked, counts = (root / "questions-for-analyst.md").read_text(encoding="utf-8"), json.loads((root / "report.json").read_text(encoding="utf-8"))["counts"]
+    with (root.parents[1] / "docs" / "spec.md").open("a", encoding="utf-8") as handle:
+        handle.write("R-7. Новая строка.\n")
+    assert _command(capsys, "report", root)[0] == 0
+    report = json.loads((root / "report.json").read_text(encoding="utf-8"))
+    kept = [line for line in asked.splitlines() if "вопрос:" in line.lower()]
+    assert len(kept) > 1 and [line for line in (root / "questions-for-analyst.md").read_text(encoding="utf-8").splitlines() if "вопрос:" in line.lower()] == kept and report["counts"] == counts, kept
+    assert "изменили после начала проверки" in (root / "report.md").read_text(encoding="utf-8")
+
+
 def test_a_number_the_marking_left_out_is_said_on_top(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     numbered = SPEC + "R-7. Корзина очищается.\nR-8. Заказ можно отменить.\n"  # the numbers are counted from eight
     said, page = _finished(_marked(tmp_path, monkeypatch, capsys, warnings=(QUESTION,), spec=numbered, lines=range(3, 10)), capsys)

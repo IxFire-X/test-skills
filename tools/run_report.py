@@ -3030,8 +3030,7 @@ def _reading(project: Path, run_id: str, work: Callable[[Path, str], Any]) -> An
     root = Path(project).resolve() / ".pilot-runs" / run_id
     with run_journal.closure_cache():
         state = run_journal.derive_state(root)
-        attempts = state["attempts"]
-        closed = bool(attempts) and attempts[-1]["state"] == "TERMINAL"
+        attempts, closed = state["attempts"], run_journal.is_closed(state)
         with model_records.as_recorded(root) if closed else contextlib.nullcontext():
             try:
                 return work(project, run_id)

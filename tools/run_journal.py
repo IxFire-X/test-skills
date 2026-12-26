@@ -620,6 +620,12 @@ def is_checked(events: Sequence[Mapping[str, Any]], attempt_id: str) -> bool:
                for event in events)
 
 
+def is_closed(state: Mapping[str, Any]) -> bool:
+    """The last attempt takes no further step: it has its terminal result, or it is a check closed by its mark.  Such a run is read as it was recorded."""
+    attempt = state["attempts"][-1] if state["attempts"] else None
+    return attempt is not None and (attempt.get("state") == "TERMINAL" or is_checked(state["events"], str(attempt["attempt_id"])))
+
+
 def _refuse_outside_check(manifest: Mapping[str, Any], event_type: str, kind: str | None, stage: str | None) -> None:
     """One door for both sides: a check run gets no candidate, review, execution or terminal result, and an ordinary run never closes as a check."""
     check = check_kind(manifest)
