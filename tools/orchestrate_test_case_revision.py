@@ -1191,7 +1191,7 @@ def close_without_verdict(run_root: Path, attempt_id: str) -> list[str]:
     in ``<run>/published``, unless the review ended in an effective document or a REJECTED set.  Called by ``finish``; a file an earlier ``finish`` left
     (maybe of another version of the package, whose words differ) stays as it is.  The run is read as it was recorded, like its report: the cases are the journal's, and a file of the
     project edited since takes none of them from the person."""
-    from tools.accepted_set import read_effective_canonical_if_present
+    from tools.accepted_set import read_effective_canonical_if_present  # the reading of the accepted set is above this module: up the layers only inside a function
     from tools.model_records import as_recorded  # read where the run is
 
     try:
