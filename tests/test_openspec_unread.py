@@ -9,7 +9,7 @@ from tests.test_openspec_change_only import _entry
 from tests.test_openspec_headings import DOCS, SCENARIO, SEARCH, _marks, _merged, _run
 from tests.test_openspec_selection import ADD, BASE, SPEC, _project, _scan
 from tests.test_task_docs_context import _write
-from tools import build_context, openspec_headings, pilot_state
+from tools import build_context, openspec_headings, openspec_scope, pilot_state
 from tools.build_context import RequirementConflict, openspec_applied
 
 LOCK = "Locks after five errors.\n#### Scenario: Five\n- WHEN x\n- THEN y\n"
@@ -134,3 +134,8 @@ def test_a_run_written_by_the_headings_of_0_11_goes_on(tmp_path: Path, monkeypat
     state = pilot_state.derive_state(root)
     [digest] = [event["artifact_digest"] for event in state["events"] if event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") == "context-marker:baseline"]
     assert pilot_state.read_model_stage_artifact(root, scan["attempt_id"], "context-marker:baseline", digest)["artifact"] == merged
+
+
+def test_a_dropped_scenario_that_reads_as_a_secret_is_not_shown() -> None:
+    line = openspec_scope.dropped_line([("password: gapsecret99", ["password: gapsecret98", "Five"])])
+    assert "gapsecret" not in line and "«(строка скрыта)», «Five» (требование «(строка скрыта)»)" in line
