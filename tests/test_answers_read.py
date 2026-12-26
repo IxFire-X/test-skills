@@ -228,3 +228,13 @@ def test_a_requirement_the_answer_refers_to_does_not_cut_it(answer: str) -> None
 
 def test_another_answer_that_begins_with_a_preposition_is_still_apart() -> None:
     assert scope_pause.BESIDE.format("FR-2") in _said(f"{HEAD}30 дней, по FR-2: 5 попыток\n", (1, 1))
+
+
+@pytest.mark.parametrize("answer", ["если срок не знаем, храним вечно", "Неизвестно почему, но пишем «Ошибка входа»"])
+def test_words_after_the_comma_of_an_unknown_are_asked_about(answer: str) -> None:
+    assert scope_pause.DOUBT in _said(f"{HEAD}{answer}\n", (1, 1))
+
+
+@pytest.mark.parametrize("answer", ["не знаю, спрошу у Ивана", "пока не знаю, узнаю в понедельник"])
+def test_a_plain_unknown_with_a_promise_is_no_answer(answer: str) -> None:
+    assert "Без ответа: FR-1." in _said(f"{HEAD}{answer}\n", (1, 1))

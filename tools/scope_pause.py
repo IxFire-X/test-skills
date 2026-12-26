@@ -161,6 +161,8 @@ _NO_ANSWER = re.compile(rf"(?:[^\W\d]{{1,30}}[\s—–:-]{{1,5}}){{0,3}}{_NOT_KN
 _SKIPPED = "пропуск"  # the word the pause itself gives to «не знаю» (``pause_text.HOW``): alone it is no answer
 _AS_IN_CODE = re.compile(r"как в коде\b", re.IGNORECASE)  # the answer the pause itself says it does not take (``pause_text.NOT_AS_IN_CODE``)
 _QUOTED_UNKNOWN = re.compile(r"[«\"“„]\s{0,3}неизвестно\b", re.IGNORECASE)  # a value the product shows, no word of the person about the answer
+_JUST_UNKNOWN = re.compile(r"(?:(?:я|мы|пока|ещё|еще|точно)[\s—–:-]{1,5}){0,3}\Z", re.IGNORECASE)  # the words before a «не знаю» that is said of the answer itself: «пока не знаю, спрошу у Ивана»
+_YET = re.compile(r"[^,]{0,80},\s{0,5}(?:но|а|то|тогда|поэтому)\b", re.IGNORECASE)  # the words after it that go on to an answer: «неизвестно почему, но пишем …»
 _IN_DOUBT = re.compile(rf"\b{_NOT_KNOWN}\s{{0,5}}$", re.IGNORECASE)  # «30 дней, но точно не знаю»: the person says which
 _NEXT = 3  # the answer may stand under its head: so many lines are looked at
 _ASKED = re.compile(r"(?:[^.;!?]|\.(?=\S|\s[а-яёa-z]))*\?(?!\w)")  # the question written again before the answer: «какой срок? 30 дней»
@@ -299,9 +301,11 @@ def _how(said: str, whose: tuple[str, str] | None) -> str:
     if sentence.strip(" ,)").casefold() == _SKIPPED:
         return NOT_GIVEN
     if not _QUOTED_UNKNOWN.search(said):
-        if (unknown := _NO_ANSWER.match(sentence)) and not re.search(r"\d", sentence[unknown.end():]):
-            return NOT_GIVEN
-        if unknown or _IN_DOUBT.search(sentence):  # «не знаю точно, наверное 30 дней»: a value is named
+        if unknown := _NO_ANSWER.match(sentence):
+            before, after = sentence[:re.search(rf"{_NOT_KNOWN}\Z", unknown[0], re.IGNORECASE).start()], sentence[unknown.end():]
+            if not re.search(r"\d", after) and ("," not in after or _JUST_UNKNOWN.match(before) and not _YET.match(after)):
+                return NOT_GIVEN
+        if unknown or _IN_DOUBT.search(sentence):  # «не знаю точно, наверное 30 дней», «если срок не знаем, храним вечно»: something is said beside it
             return DOUBT
     if whose is None:
         return WHOSE
