@@ -2603,7 +2603,7 @@ def _repeat_lines(report: Mapping[str, Any]) -> list[str]:
         return _added_lines(added, names, _unmet_lines(carried, names) if carried else [])
     if carried:  # a requirement that was dropped writes nothing anew, and its cases stay in Zephyr: the lines are there whatever was written
         names = _page_names(report)
-        return ["## Подробнее о повторе", "", _carried_line(carried), *_operation_lines(carried), _anew_line(carried, names), *_fewer_lines(carried, names), *_unmet_lines(carried, names), ""]
+        return ["## Подробнее о повторе", "", _carried_line(carried), *([f"- {carried['passed_over']}"] if carried.get("passed_over") else []), *_operation_lines(carried), _anew_line(carried, names), *_fewer_lines(carried, names), *_unmet_lines(carried, names), ""]
     reused = [row for row in report["model_calls"] if row.get("by") == "reuse" and row.get("reused_from")]
     if not reused:
         return []

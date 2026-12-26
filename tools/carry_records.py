@@ -13,8 +13,9 @@ from typing import Any, NamedTuple
 from tools import model_records, run_journal, run_receipts
 from tools.canonical_document import canonical_bytes
 from tools.digests import json_digest
+from tools.doc_sections import is_answers_file
 from tools.fixes import CLOSE_RUN_FIX
-from tools.run_store import run_roots
+from tools.run_store import read_run, relative_to_project, run_roots
 from tools.zephyr_template import read_template
 
 
@@ -41,6 +42,7 @@ REASONS = {
     "CODE_DIFFERS": "код не тот, что у источника: {names}",
     "SECTION_DOC_EDITED": "документ взят по разделу (--docs файл#Раздел): кейсы переносятся, только когда вне названных разделов файл не менялся, а это не подтверждается: {path}",
     "DOC_EDITED_LATER": "входы иные: {names} — целиком прошлый прогон не берётся; какие кейсы перенесутся, скажет `next` после разметки",
+    "SET_IN_PART": "ревью приняло не все кейсы ({verdict}) — целиком прошлый прогон не берётся; какие из принятых перенесутся, скажет `next` после разметки",
     "SOURCE_CSV": "кейсы прогона с --cases не переносятся",
     "NO_BLOCKS": "у него нет квитанции requirement-blocks",
     "DOCS_SET": "другой набор документов задачи",
@@ -138,6 +140,12 @@ def earlier_runs(project: Path, root: Path, only: str | None = None) -> list[Pat
     return sorted(found, key=lambda item: (item / "events.jsonl").stat().st_mtime, reverse=True)
 
 
+def requested_documents(project: Path, run: Path) -> list[str]:
+    """The documents the scan of *run* took (``--docs``, a section with its name), as project paths — of a moved run too; a file of answers is no other document."""
+    asked = (read_run(run)["manifest"].get("scan_request") or {}).get("docs") or []
+    return sorted(path for item in asked if not is_answers_file(path := relative_to_project(Path(project), str(item))))
+
+
 def _recorded_carry(root: Path, attempt_id: str, state: Mapping[str, Any], plan_digest: str) -> Mapping[str, Any] | None:
     """The value of the receipt ``carried-cases`` of a run where it is for the plan *plan_digest*: None without one, or with one for another plan — the
     agent put the ordinary plan, and the receipt holds nothing."""
@@ -233,7 +241,7 @@ def volume_note(plan: Mapping[str, Any]) -> str:
     return f"пачек {len(plan['batches'])}, требований {counted}" + (f" (вне охвата {len(plan['out_of_scope'])})" if plan.get("out_of_scope") else "")
 
 
-_FOR_THE_PERSON = ("ВНИМАНИЕ: ", "Кейсов переносится: ", "Дополняется набор ")  # the notes of a plan written in the words of a person; the rest is measured in bytes, for the log
+_FOR_THE_PERSON = ("ВНИМАНИЕ: ", "Кейсов переносится: ", "Дополняется набор ", "Прогон ")  # the notes of a plan written in the words of a person; the rest is measured in bytes, for the log
 _MISSED = re.compile(r"контекст: генератору не хватило места для (\d+) из (\d+) файлов")
 
 

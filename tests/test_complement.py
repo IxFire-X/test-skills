@@ -15,7 +15,7 @@ from tests.helpers_run import published_plan_of
 from tests.test_carry_flow import pack  # noqa: F401  (the fixture of the flow, taken by its name)
 from tools import carry, case_selection, complement, model_records, run_pipeline, run_report, scope_pause, step_size
 from tools.batch_assembly import canonical_bytes
-from tools.pilot_state import read_attempt_receipt, read_context_selection, read_effective_canonical
+from tools.pilot_state import derive_state, read_attempt_receipt, read_context_selection, read_effective_canonical
 
 REVIEWER = "reviewer-of-the-complement"
 
@@ -685,6 +685,47 @@ def test_a_repeat_after_an_edit_carries_what_a_complement_added(pack: Path, tmp_
     assert _plan_from(pack, root, of_complement)[0] == 0
     carried = read_attempt_receipt(root, attempt_id, "carried-cases", "ARTIFACT_PUBLISHED")["record"]["carried"]
     assert carried["source"]["run_id"] == base.name and added["case_id"] in [case["case_id"] for batch in carried["batches"] for case in batch["cases"]]
+
+
+def _complement_the_review_cut(pack: Path, run: dict) -> tuple[Path, str, str]:  # noqa: F811 — the fixture
+    """``(the complement of *run*, the added case the review took, the one it rejected)``, closed."""
+    base, attempt_id = _begin(pack, run)
+    kept, lost = _new_case(base, attempt_id, 0, 2, "Принятый"), _new_case(base, attempt_id, 1, 2, "Отклонённый")
+    _written(pack, base, attempt_id, {0: [kept], 1: [lost]})
+    assert _reviewed(pack, base, attempt_id, [[lost["case_id"]]]) == "EFFECTIVE_SELECTED"
+    _command("finish", "--project", str(run["project"]), "--run", base.name)
+    return base, kept["case_id"], lost["case_id"]
+
+
+def test_a_repeat_carries_from_a_complement_though_the_review_rejected_one_added_case(pack: Path, tmp_path: Path) -> None:  # noqa: F811 — the fixture
+    from tests.test_carry_flow import _lines, _plan_from, _repeat
+
+    run = _source(pack, tmp_path)
+    base, kept, lost = _complement_the_review_cut(pack, run)
+    root, attempt_id = _repeat(pack, run, _lines(3))
+    assert carry.plan_source(root) == (base.name, None)
+    assert _plan_from(pack, root, {"run_root": base})[0] == 0
+    carried = read_attempt_receipt(root, attempt_id, "carried-cases", "ARTIFACT_PUBLISHED")["record"]["carried"]
+    ids = [case["case_id"] for batch in carried["batches"] for case in batch["cases"]]
+    assert carried["source"]["run_id"] == base.name and "passed_over" not in carried and kept in ids and lost not in ids, ids
+
+
+def test_a_newer_set_no_case_is_carried_from_is_named(pack: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811 — the fixture
+    from tests.test_carry_flow import _lines, _plan_from, _repeat
+
+    run = _source(pack, tmp_path)
+    newer, _kept, _lost = _complement_the_review_cut(pack, run)
+    root, attempt_id = _repeat(pack, run, _lines(3))
+    real = carry.cheap_refusal
+    monkeypatch.setattr(carry, "cheap_refusal", lambda project, root, state, attempt, source, *rest, **more: (
+        (carry.reason_for("SOURCE_CSV"), None) if source["run_id"] == newer.name else real(project, root, state, attempt, source, *rest, **more)))
+    said = carry.plan_from(root, attempt_id, run["run_root"].name)
+    [line] = [note for note in said["for_human"] if note.startswith("Прогон ")]
+    assert newer.name[:8] in line and "новее, но кейсы взяты из прогона" in line and run["run_root"].name[:8] in line and line.endswith("кейсы прогона с --cases не переносятся."), line
+    carried = read_attempt_receipt(root, attempt_id, "carried-cases", "ARTIFACT_PUBLISHED")["record"]["carried"]
+    assert carried["passed_over"]["run_id"] == newer.name
+    state = derive_state(root)
+    assert carry.proved_carry(run["project"], root, state, state["attempts"][-1])  # the line is no part of what the source proves
 
 
 def test_a_complement_is_the_source_of_the_next_one(pack: Path, complemented: dict) -> None:  # noqa: F811 — the fixture

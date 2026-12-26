@@ -132,6 +132,13 @@
       "uniqueItems": true,
       "items": {"$ref": "#/$defs/name"}
     },
+    "passed_over": {
+      "description": "the newest accepted run on the same documents that is newer than the source and gave no case, and why: the person is told, nothing of the source proves it; absent where the newest was taken",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run_id", "reason"],
+      "properties": {"run_id": {"$ref": "#/$defs/run"}, "reason": {"type": "string"}}
+    },
     "removed": {
       "description": "the requirements of the source that no requirement of this run stands in place of, with the start of their text: the reviewer is told of them apart; absent where none was removed",
       "type": "array",

@@ -27,7 +27,7 @@ from typing import Any, NamedTuple
 from tools import model_records
 from tools.canonical_document import WITHOUT_CASE, asked_without_case, leaves, with_digest
 from tools.carry_records import (CARRIED_KIND, REASONS, SAMPLES_INPUT, Refusal, batch_row, by_the_template_alone as _by_the_template_alone, carried_rows as _listed, content_digest,
-                                 earlier_runs, pasted_digest, reason_for, recorded_carry as _recorded_carry, say, volume_note)
+                                 earlier_runs, pasted_digest, reason_for, recorded_carry as _recorded_carry, requested_documents, say, volume_note)
 from tools.confined_output import read_confined_bytes
 from tools.digests import json_digest
 from tools.doc_sections import headings, is_answers_file
@@ -1031,8 +1031,20 @@ def cheap_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt: 
             if outside.code == "ANSWERS_CHANGED":
                 outside = _outside_differs(held["record"]["blocks"], mine, _case_count(source["root"], satt))
             return outside, held  # as the choice would say after the source was read whole
-    refused = refused or code_refusal(project, root, state, attempt, source, own.files) or model_inputs.outcome_refusal(source, "plan")
+    refused = refused or code_refusal(project, root, state, attempt, source, own.files) or _no_set(source)
     return refused, held
+
+
+def _no_set(source: Mapping[str, Any]) -> Refusal | None:
+    """Why *source* published no accepted set to carry from; None where it did — accepted whole, reworked, or with the rejected cases taken out: a carry reads the accepted set alone, and
+    what the review rejected is not in it.  A repeat of the whole run asks more (``model_inputs.outcome_refusal``): it takes the answer of the review too."""
+    from tools import model_inputs  # the journal takes this module: up the layers only inside a function
+    from tools.accepted_set import read_effective_canonical_if_present  # the set a run published: taken at the call, as in ``_case_count``
+
+    if (refused := model_inputs.outcome_refusal(source, "plan")) is None:
+        return None
+    satt = str(source["attempt"]["attempt_id"])
+    return refused if model_inputs.strict_read(source["run_id"], "effective-canonical", lambda: read_effective_canonical_if_present(source["root"], satt)) is None else None
 
 
 def _own_pack(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any]) -> str | None:
@@ -1143,6 +1155,48 @@ def plan_source(run_root: Path, only: str | None = None, runs: Sequence[Path] | 
                 said = said or str(got["reason"])
                 decided = decided or (str(got["reason"]) if got.get("decided") else None)
     return None, decided or said
+
+
+def _block_digests(blocks: Mapping[str, Any]) -> set[str]:
+    return {block["digest"] for row in blocks["requirements"] if row["verbatim"] for block in row["blocks"]}
+
+
+def _same_ground(project: Path, root: Path, run: Path, own: _Own) -> bool:
+    """Whether the earlier *run* stands on the documents of this one: the scan of both took the same (a file of answers aside), or a requirement of it stands word for word here — the prints
+    of the blocks name no file, so a document under a new name is found too."""
+    from tools.run_journal import derive_state  # the journal takes this module: up the layers only inside a function
+    from tools.run_receipts import publication_in, read_attempt_receipt  # the owner of the receipts
+
+    mine = requested_documents(project, root)
+    if mine and requested_documents(project, run) == mine:
+        return True
+    state = derive_state(run)
+    satt = str(state["attempts"][-1]["attempt_id"])
+    if (blocks := own.blocks()) is None or publication_in(state, satt, BLOCKS_KIND) is None:
+        return False
+    return bool(_block_digests(blocks) & _block_digests(read_attempt_receipt(run, satt, BLOCKS_KIND, "ARTIFACT_PUBLISHED")["record"]["blocks"]))
+
+
+def _passed_over(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], run_id: str, wanted: Sequence[Mapping[str, Any]], own: _Own) -> dict[str, str] | None:
+    """``{run_id, reason}`` of the newest run with an accepted set that is newer than *run_id*, whose cases are carried, and gives none itself: the newest run is taken or named.  Only a
+    run of the same module on the ground of this one (:func:`_same_ground`): in a project led by sections the run of another section is none passed over.  None where there is none, and
+    where it could be carried from: the older one was asked for."""
+    from tools.accepted_set import read_effective_canonical_if_present  # the set a run published: taken at the call, as in ``_case_count``
+    from tools.run_journal import check_kind, derive_state  # the journal takes this module: up the layers only inside a function
+    from tools.run_store import read_run  # the owner of the name; the store takes no module above it
+
+    for path in earlier_runs(project, root):
+        if path.name == run_id:
+            return None
+        with contextlib.suppress(*_UNREADABLE):
+            with as_recorded(path):
+                theirs = derive_state(path)["attempts"][-1]
+                if (check_kind(read_run(path)["manifest"]) or theirs.get("module") != attempt.get("module") or not _same_ground(project, root, path, own)
+                        or read_effective_canonical_if_present(path, str(theirs["attempt_id"])) is None):
+                    continue
+            got = carry_from(project, root, state, attempt, path.name, wanted, wait=1.0, own=own)
+            return {"run_id": path.name, "reason": str(got["reason"]).removeprefix(f"прогон {path.name}: ")} if "reason" in got else None
+    return None
 
 
 def _taken_from(run_root: Path) -> tuple[str, bool, str | None]:
@@ -1307,6 +1361,8 @@ def _verdict(project: Path, root: Path, attempt: Mapping[str, Any], offered: dic
         taken, said_why = "later", reason_for("CASES_OF_OTHER_RUN", run=other)
     elif why is None and by_inputs is not None:
         taken, said_why = "later", reason_for("DOC_EDITED_LATER", **by_inputs.details)
+    elif why is None and offered is not None and flag["cases"].code == "REVIEW_NOT_ACCEPTED":  # the whole is not repeated, its accepted set is carried from (``_no_set``)
+        taken, said_why = "later", reason_for("SET_IN_PART", **flag["cases"].details)
     else:
         taken, said_why = "none", why if why is not None else flag.get("cases")
     marker_rows = [row for row in rows if row["stage"].startswith("context-marker:")]
@@ -1479,7 +1535,7 @@ def carried_value(found: Mapping[str, Any], plan: Mapping[str, Any], rows: Seque
                        "document_digest": effective["document_digest"], "ledger_digest": effective["reviewer_session_digest"],
                        "blocks_digest": found["blocks_digest"]},
             "plan_digest": plan["digest"], "batches": [_carried_entry(found, plan, rows, row, batches[row["batch"]["namespace"]]) for row in rows],
-            "affected": choice["affected"], "share": choice["share"], **({"operations_to_check": to_check} if to_check else {}),
+            "affected": choice["affected"], "share": choice["share"], **({"passed_over": dict(found["passed_over"])} if found.get("passed_over") else {}), **({"operations_to_check": to_check} if to_check else {}),
             **({"leaning": leaning} if leaning.get("cases") or leaning.get("operations") or leaning.get("requirements") else {}), **({"fewer": fewer} if fewer else {}),
             **({"changed": list(choice["changed"])} if "changed" in choice else {}), **({"removed": removed} if removed else {}), **({"removed_among": among} if among else {})}
 
@@ -1502,6 +1558,8 @@ def proved_carry(project: Path, root: Path, state: Mapping[str, Any], attempt: M
         found = carry_from(project, root, state, attempt, recorded["source"]["run_id"], plan["source_requirements"])
         if "reason" in found:
             raise ValueError(found["reason"])
+        if "passed_over" in recorded:  # what the search of that time said of a newer run: told to the person, proved by nothing of the source
+            found["passed_over"] = recorded["passed_over"]
         rows = carried_batches(project, found)
         if carried_value(found, plan, rows) != recorded:
             raise ValueError(f"квитанция {CARRIED_KIND} не та, что строится по источнику")
@@ -2225,6 +2283,7 @@ def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted
             **({"anew_labels": labels} if labels is not None else {}), "models": ", ".join(dict.fromkeys(row["origin"]["model"] for row in rows or recorded["batches"])),
             **({"operation_cases": called} if called else {}), **({"fewer": fewer[:UNMET_SHOWN], "fewer_count": len(fewer)} if fewer else {}),
             **({"unmet": unmet[:UNMET_SHOWN], "unmet_count": len(unmet)} if unmet else {}), "changed": asked, "changed_ids": changed,
+            **({"passed_over": passed_over_said(Path(project_of(root)), recorded["passed_over"], str(recorded["source"]["run_id"]))} if recorded.get("passed_over") else {}),
             **_set_facts(root, accepted, numbers, len(anew), attempt_id, state), **_earlier_facts(root, recorded, standing)}
 
 
@@ -2308,8 +2367,6 @@ def _accepted_runs(project: Path, root: Path) -> Iterator[tuple[Path, Mapping[st
                 if source["check"] or source["drift"] or source["attempt"].get("state") != "TERMINAL" or source["verdict"] not in (*model_inputs.ACCEPTED_REVIEW, "ТРЕБУЕТ ДОРАБОТКИ"):
                     continue
                 source = model_inputs.run_source(project, run.name, wait=0.5)  # the whole journal and every answer, strictly
-                if model_inputs.outcome_refusal(source, "plan") is not None:  # «ТРЕБУЕТ ДОРАБОТКИ» whose cases were neither accepted whole nor reworked
-                    continue
                 attempt_id = str(source["attempt"]["attempt_id"])
                 effective = read_effective_canonical_if_present(source["root"], attempt_id)
                 if effective is None:
@@ -2389,6 +2446,16 @@ def stale_by_edit(project: Path, root: Path, state: Mapping[str, Any], attempt_i
 def earlier_said(run_id: str, day: str | None) -> str:
     """How the report and ``finish`` call the set of the earlier run: by the run (eight characters) and the day it ended — its CSV has the name of this run's, the same document and revision."""
     return f"{run_id[:8]}, {day}" if day else run_id[:8]
+
+
+def passed_over_said(project: Path, row: Mapping[str, str], taken: str) -> str:
+    """The line of the newer run that gave no case (*row*, ``_passed_over``) and of the run *taken* in its place, each by its day and its number."""
+    def called(run_id: str) -> tuple[str, str]:
+        day = ended_on(Path(project), Path(project) / ".pilot-runs" / run_id)
+        return (f" от {day}" if day else ""), run_id[:8]
+
+    (newer, number), (older, other) = called(row["run_id"]), called(taken)
+    return f"Прогон{newer} ({number}) новее, но кейсы взяты из прогона{older} ({other}): {row['reason'].rstrip('.')}."
 
 
 def earlier_run_said(root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> str | None:
@@ -2533,7 +2600,8 @@ def _plan_builder(found: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -
         if "base" in found["choice"]:  # «дополни набор»: the base stands as it was, what is added after it
             body["base_cases"] = list(found["choice"]["base"])
         plan = BatchPlan(with_digest(body))
-        plan.notes = [*(basis.notes[:-1] if affected else ()), carried_note(found["choice"]), volume_note(plan)]
+        said = [passed_over_said(project, found["passed_over"], str(found["source"]["run_id"]))] if found.get("passed_over") else []
+        plan.notes = [*(basis.notes[:-1] if affected else ()), carried_note(found["choice"]), *said, volume_note(plan)]
         return plan
 
     return build
@@ -2584,9 +2652,11 @@ def plan_from(run_root: Path, attempt_id: str, run_id: str) -> dict[str, Any]:
     project, state = project_of(root), run_journal.derive_state(root)
     attempt = next(row for row in state["attempts"] if row["attempt_id"] == attempt_id)
     inputs = model_inputs.plan_inputs(root, attempt_id, state)
-    found = carry_from(project, root, state, attempt, run_id, in_scope_requirements(inputs["requirements"], {"out_of_scope": inputs["out_of_scope"]}))
+    wanted, own = in_scope_requirements(inputs["requirements"], {"out_of_scope": inputs["out_of_scope"]}), _own(project, root, state, attempt)
+    found = carry_from(project, root, state, attempt, run_id, wanted, own=own)
     if "reason" in found:
         return {"carry": {"carried": False, "reason": found["reason"]}}
+    found["passed_over"] = _passed_over(project, root, state, attempt, run_id, wanted, own)
     source, rows = found["source"], carried_batches(project, found)
     header = model_inputs.strict_read(run_id, "generator-header", lambda: model_records.generator_input(
         project, source["root"], source["state"], str(source["attempt"]["attempt_id"]), "header"))
