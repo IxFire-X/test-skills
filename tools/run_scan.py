@@ -818,6 +818,7 @@ def refuse_long_root(project: Path) -> None:
 def preflight_skillsrc(project: Path) -> None:
     """``.skillsrc`` is read before a run is created — a directory, a link, an unreadable or a foreign file is a refusal
     with its fix and no run behind it (the run_id line of a scan means a run exists)."""
+    from tools.build_context import refuse_id_pattern  # the context module is above the helpers of scan
     from tools.skillsrc_manifest import load_skillsrc, skillsrc_file_problem
 
     refuse_long_root(project)  # first: no run can be written below a path too long
@@ -827,6 +828,7 @@ def preflight_skillsrc(project: Path) -> None:
         raise HostStop("SKILLSRC_UNREADABLE", problem)
     if path.is_file():
         load_skillsrc(path)
+        refuse_id_pattern(project)
 
 
 def scan_preflight(project: Path, docs: list[str] | None, cases: str | None, reference: str | None) -> None:

@@ -186,6 +186,20 @@ def test_the_neighbours_of_a_section_are_named_at_every_level(text: str, named: 
     assert doc_sections.left_out_parts(text, [doc_sections.find_section(text, name) for name in named])[1] == others
 
 
+@pytest.mark.parametrize(("pattern", "why"), [("[", "не читается как регулярное выражение, символ 1"), ("x?", "подходит к пустой строке")])
+def test_a_bad_id_pattern_stops_ready_and_scan_before_a_run_exists(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pattern: str, why: str) -> None:
+    from tools.ready import check
+
+    project = _project_with_sections(tmp_path)
+    settings = json.loads((project / ".skillsrc").read_text(encoding="utf-8"))
+    (project / ".skillsrc").write_text(json.dumps({**settings, "requirements": {"id_pattern": pattern}}), encoding="utf-8")
+    [row] = [row for row in check(project, [DOCS], "cases-only-v1")["checks"] if row["level"] == "STOP" and row["id"] != "pack"]  # the package of the tree has an older manifest
+    assert row["id"] == "skillsrc" and "requirements.id_pattern" in row["message"] and why in row["message"] and "уберите ключ" in row["fix"], row
+    code, payload = _scan(project, monkeypatch, docs=[DOCS])
+    assert code == 2 and why in payload["detail"], payload
+    assert not [path for path in (project / ".pilot-runs").glob("*") if len(path.name) == 32]
+
+
 def test_a_missing_section_stops_the_scan_before_a_run_exists(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _project_with_sections(tmp_path)
     code, payload = _scan(project, monkeypatch, docs=[f"{DOCS}#Интеграции"])

@@ -50,11 +50,14 @@ def _compare_key(value: str) -> str:
 _BUILTIN_ID = r"(?:REQ|AC|US|FR|BR|TR|ТР|ПС)[-_]\d+\b"
 
 
+_FLAGS_BEFORE = re.compile(r"\(\?([aimsux]{1,6})\)")
+
+
 def compile_id_pattern(pattern: str | None) -> re.Pattern[str] | None:
     """The project's explicit requirement ID (``.skillsrc`` ``requirements.id_pattern``), or None.
 
     The pattern marks an ID at the start of a line, exactly like the built-in ``REQ-``/``AC-`` IDs;
-    a pattern that does not compile or matches the empty string is rejected.
+    a pattern that does not compile or matches the empty string is rejected.  The flags before it (``(?i)…``) are made its own (``(?i:…)``): the pattern stands inside others.
     """
     if pattern is None:
         return None
@@ -62,6 +65,8 @@ def compile_id_pattern(pattern: str | None) -> re.Pattern[str] | None:
         raise ValueError("requirements.id_pattern must be a non-empty string of at most 200 characters")
     try:
         compiled = re.compile(pattern)
+        if flags := _FLAGS_BEFORE.match(pattern):
+            compiled = re.compile(f"(?{flags[1]}:{pattern[flags.end():]}" + ("\n)" if "x" in flags[1] else ")"))  # in the verbose form a comment goes to the end of its line
     except re.error as error:
         raise ValueError(f"requirements.id_pattern does not compile: {error}") from error
     if compiled.fullmatch("") is not None or compiled.match("") is not None:
@@ -73,6 +78,23 @@ def _heading_regex(id_re: re.Pattern[str] | None) -> re.Pattern[str]:
     if id_re is None:
         return HEADING_RE
     return re.compile(r"^(?:#{1,6}\s+[^\n]+|(?:[-*]\s+)?(?:" + _BUILTIN_ID + r"|(?-i:" + id_re.pattern + r"))[^\n]*)", re.M | re.I)
+
+
+def refuse_id_pattern(project: Path) -> None:
+    """``requirements.id_pattern`` is tried before a run is made, as the split of the documents and the groups of the plan will use it: ``.skillsrc`` cannot be put right in the middle of a run."""
+    from tools.skillsrc_manifest import SkillsrcError  # the refusal of the file, as its other keys are refused
+
+    pattern = _project_id_pattern(project)
+    try:
+        _heading_regex(compile_id_pattern(pattern))
+        return
+    except (re.error, ValueError) as error:
+        cause = error if isinstance(error, re.error) else error.__cause__
+        at = f", символ {cause.pos + 1}" if isinstance(cause, re.error) and cause.pos is not None else ""
+        why = f"не читается как регулярное выражение{at}" if cause is not None else "подходит к пустой строке"
+    words = f"requirements.id_pattern {why}"
+    raise SkillsrcError("schema_invalid", f".skillsrc: {words}", [{"path": "/requirements/id_pattern", "message": words}],
+                        fix="исправьте шаблон в .skillsrc (пример: \"TREB-\\\\d+\") или уберите ключ requirements.id_pattern, затем повторите команду")
 
 
 def extract_inventory(analytics: str, id_pattern: str | re.Pattern[str] | None = None) -> list[dict[str, Any]]:
@@ -1114,6 +1136,7 @@ def _skillsrc_preflight(project: Path) -> None:
         raise HostStop("SKILLSRC_UNREADABLE", problem)
     if path.is_file():
         load_skillsrc(path)
+        refuse_id_pattern(project)
 
 
 def _refuse_unreadable_inputs(project: Path, docs: Sequence[Path], sources: Sequence[str]) -> None:

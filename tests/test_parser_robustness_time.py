@@ -842,14 +842,16 @@ def run():
 """, 0.5)
 
 
-def test_the_fences_and_the_headings_of_a_document_over_long_runs() -> None:  # covers: doc_sections._FENCE, _CLOSING, _FORMER_FENCE, opens_fence, closes_fence, code_blocks, headings, twins
+def test_the_fences_and_the_headings_of_a_document_over_long_runs() -> None:  # covers: doc_sections._FENCE, _CLOSING, _FORMER_FENCE, opens_fence, closes_fence, code_blocks, headings, twins; build_context._FLAGS_BEFORE
     _time(r"""
+from tools.build_context import _FLAGS_BEFORE
 from tools.doc_sections import headings, twins
 n = 100_000
 texts = ["`" * n, "`" * n + " x `", "```" + " " * n + "x", "```" + " " * n + "`", " " * n + "```", "~" * n + " " * n + "x", "```a```\n" * (n // 8), "```\n" * (n // 4), "```\n```x\n" * (n // 9), "```\n" + ("`" * n + " x\n") * 2]
 def run():
     for text in texts:
         headings(text), headings(text, True)
+    _FLAGS_BEFORE.match("(?" + "i" * n), _FLAGS_BEFORE.match("(?i)" * n)
     twins("# a\n" + "## b\n### c\n" * 10_000, "c"), twins("".join(f"## {n}\n### c\n" for n in range(10_000)), "c")
 """, 2.0)
 

@@ -61,6 +61,17 @@ def test_a_bad_id_pattern_is_rejected(pattern: str) -> None:
         compile_id_pattern(pattern)
 
 
+@pytest.mark.parametrize("pattern", [r"(?i)TREB-(?P<group>\d+)", r"(?ix)TREB - (?P<group>\d+)  # номер"])
+def test_a_pattern_with_flags_before_it_splits_and_groups(pattern: str) -> None:
+    from tools.batch_assembly import _group_keys
+    from tools.build_context import compile_id_pattern, extract_inventory
+
+    rows = extract_inventory("Введение\ntreb-1 Вход\nтекст\nTREB-2 Выход\n", pattern)
+    assert [(row["kind"], row["title"]) for row in rows] == [("flow", "Введение"), ("requirement", "treb-1 Вход"), ("requirement", "TREB-2 Выход")]
+    keys, _counts = _group_keys([{"source_requirement_id": "S1", "text": "treb-7 Вход"}], compile_id_pattern(pattern), {})
+    assert keys == {"S1": "id:7"}
+
+
 def test_skillsrc_carries_requirements_and_limits(tmp_path: Path) -> None:
     from tests.test_phase2_scan import _skillsrc
     from tools.schema_validation import schema_diagnostics
