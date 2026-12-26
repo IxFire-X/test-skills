@@ -68,16 +68,26 @@ def read_source(project: Path, run_id: str, wait: float | None = None) -> tuple[
     return source, request, effective
 
 
+def _owners(document: Mapping[str, Any]) -> dict[str, list[str]]:
+    """Canonical requirement → every source requirement it stands for: one check may answer for several."""
+    owners: dict[str, list[str]] = {}
+    for row in document["source_to_canonical_mappings"]:
+        for name in row["canonical_requirement_ids"]:
+            owners.setdefault(name, []).append(row["source_requirement_id"])
+    return owners
+
+
 def rewrites(document: Mapping[str, Any], taken: Mapping[str, str | None]) -> list[dict[str, Any]]:
     """The canonical requirements to write a case for though the set has one: every case of their requirement was taken out by the person (*taken*: case id -> why), and one of them as a wrong
     one.  A requirement whose cases were all said to be needless or doubles, or taken out with no reason, is left as the person left it."""
-    owners = {name: row["source_requirement_id"] for row in document["source_to_canonical_mappings"] for name in row["canonical_requirement_ids"]}
+    owners = _owners(document)
     checked: dict[str, dict[str, None]] = {}  # the cases of a requirement, in the order of the set
     for case in document["test_cases"]:
         for name in case["requirement_ids"]:
-            checked.setdefault(owners[name], {})[case["case_id"]] = None
+            for owner in owners[name]:
+                checked.setdefault(owner, {})[case["case_id"]] = None
     again = {item for item, cases in checked.items() if set(cases) <= set(taken) and any(taken[name] == WRONG for name in cases)}
-    rows = [(name, [case["case_id"] for case in document["test_cases"] if name in case["requirement_ids"]]) for name in owners if owners[name] in again]
+    rows = [(name, [case["case_id"] for case in document["test_cases"] if name in case["requirement_ids"]]) for name in owners if again & set(owners[name])]
     return [{"creq": name, "taken_out": [{"id": item, **({"why": taken[item]} if taken[item] else {})} for item in cases]} for name, cases in rows if cases]
 
 
@@ -93,10 +103,10 @@ def review_words(of: Mapping[str, Any], acceptance: Mapping[str, Any] | None, cl
 def closes(document: Mapping[str, Any], base: set[str]) -> dict[str, list[list[str]]]:
     """Added case id -> ``[source requirement id, kind]``: the kinds of check the requirement had none of in the base (``none``: no case at all).  Code alone counts it."""
 
-    owners = {name: row["source_requirement_id"] for row in document["source_to_canonical_mappings"] for name in row["canonical_requirement_ids"]}
+    owners = _owners(document)
 
     def sources(case: Mapping[str, Any]) -> list[str]:
-        return list(dict.fromkeys(owners[name] for name in case["requirement_ids"] if name in owners))
+        return list(dict.fromkeys(owner for name in case["requirement_ids"] for owner in owners.get(name, ())))
 
     had: dict[str, set[str]] = {}
     for case in document["test_cases"]:

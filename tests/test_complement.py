@@ -373,6 +373,21 @@ def test_only_a_requirement_whose_last_case_was_taken_out_as_wrong_is_written_an
         assert rows({"B": why, "C": None})[0]["taken_out"] == [{"id": "B", "why": "неверный"}, {"id": "C"}]
 
 
+SHARED = [{"source_requirement_id": "SREQ-1", "canonical_requirement_ids": ["CREQ-1"]}, {"source_requirement_id": "SREQ-2", "canonical_requirement_ids": ["CREQ-1", "CREQ-2"]}]
+
+
+@pytest.mark.parametrize("mappings", [SHARED, SHARED[::-1]], ids=["as-written", "reversed"])
+def test_a_requirement_that_shares_its_check_with_another_is_written_anew(mappings: list[dict]) -> None:
+    document = {"source_to_canonical_mappings": mappings, "test_cases": [{"case_id": "A", "requirement_ids": ["CREQ-1"]}, {"case_id": "B", "requirement_ids": ["CREQ-2"]}]}
+    assert complement.rewrites(document, {"A": "неверный"}) == [{"creq": "CREQ-1", "taken_out": [{"id": "A", "why": "неверный"}]}]
+
+
+@pytest.mark.parametrize("mappings", [SHARED, SHARED[::-1]], ids=["as-written", "reversed"])
+def test_an_added_case_closes_the_gap_of_every_requirement_it_checks(mappings: list[dict]) -> None:
+    document = {"source_to_canonical_mappings": mappings, "test_cases": [{"case_id": "B", "requirement_ids": ["CREQ-2"], "categories": ["positive"]}, {"case_id": "N", "requirement_ids": ["CREQ-1"], "categories": ["positive"]}]}
+    assert complement.closes(document, {"B"}) == {"N": [["SREQ-1", "none"]]}
+
+
 def test_a_case_taken_out_as_wrong_is_no_case_of_what_the_generator_must_write() -> None:
     need = {"creq": "CREQ-1", "taken_out": [{"id": "B", "why": "неверный"}]}
     fragment = {"source_to_canonical_mappings": [], "test_cases": [{"case_id": "B", "title": "Старый", "requirement_ids": ["CREQ-1"]}]}
