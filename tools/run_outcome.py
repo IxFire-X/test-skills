@@ -10,6 +10,8 @@ from typing import Any
 from tools.fixes import SECOND_PASS, WINDOW_CLOSED_WHY
 from tools.names import PROFILE_CASES_ONLY, plural
 
+DONE = "Готово, отчёт: {path}."  # the one thing left after ``report`` of a run whose whole set is accepted, and of a check
+CLOSED = "{said}. Отчёт: {path}."  # of any other closed run: what it came to, first
 INVALID = ": запись о его закрытии не сходится, начните новый прогон"  # after «Прогон не принят»
 
 
@@ -120,3 +122,53 @@ def run_state(report: Mapping[str, Any]) -> str:
     if acc["outcome"] == "PARTIAL" or _in_part(report):
         return "partial" if done else "open"
     return "accepted" if accepted or done else "open"
+
+
+def _closed_said(report: Mapping[str, Any]) -> str | None:
+    """What a closed run came to, in one phrase; ``None`` where all of it is accepted (a check of a document or of cases accepts nothing and has nothing else to say)."""
+    acc, counts = report.get("acceptance"), report.get("counts") or {}
+    if report.get("check"):
+        return None
+    if _invalid(report):
+        return f"Прогон не принят{INVALID}"
+    if not acc:
+        return _NO_SET_ASK[no_set(report)]
+    if acc["outcome"] not in ("ACCEPTED_WHOLE", "PARTIAL"):
+        return "Набор не принят ревью"
+    part = acc["outcome"] == "PARTIAL"
+    of = f"{acc['accepted']} из {acc['generated']} {plural(acc['generated'], 'кейса', 'кейсов', 'кейсов')}"
+    if report.get("policy_profile") in (None, PROFILE_CASES_ONLY) or counts.get("accepted"):
+        return f"Набор принят частично: {of}" if part else None
+    if _in_part(report):
+        return f"Прогон принят частично: {manual_words(report, False) or of}"
+    cases, stats = "Кейсы приняты частично" if part else "Кейсы приняты", report.get("execution_stats") or {}
+    if not counts.get("automation"):
+        return f"{cases}, автотесты в проект не записаны"
+    if counts.get("execution") == "NOT_RUNNABLE":
+        return f"{cases}, автотесты не запустились"
+    if counts.get("execution") == "FAIL" and stats.get("total"):
+        return f"{cases}, автотесты: упали {stats.get('failed', 0) + stats.get('errors', 0)} из {stats['total']}"
+    return f"{cases}, результат автотестов не получен"
+
+
+def ask(report: Mapping[str, Any], path: str) -> str:
+    """The last words of a closed run, in the answer of ``report`` and in ``status``: what it came to and where the report is.  «Готово» is said of an accepted set alone."""
+    said = _closed_said(report)
+    return DONE.format(path=path) if said is None else CLOSED.format(said=said, path=path)
+
+
+# a run without an accepted set, by why it has none
+_NO_SET_ASK = {
+    "rejected": "Набор не принят ревью", "independence": "Набор не принят: не подтверждено ревью в свежей сессии",
+    "window": "Прогон закрыт, набор не проверен", "unreviewed": "Прогон закрыт, набор не проверен",
+}
+
+
+def no_set(report: Mapping[str, Any]) -> str:
+    """Why a closed run has no accepted set: a key of ``_NO_SET_ASK``."""
+    stops = report.get("stops") or {}
+    if stops.get("reason_code") == "INDEPENDENCE_UNVERIFIED":
+        return "independence"
+    if (report.get("counts") or {}).get("review_verdict") is not None:
+        return "rejected"
+    return "window" if stops.get("window_closed") else "unreviewed"

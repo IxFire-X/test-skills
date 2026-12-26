@@ -131,10 +131,10 @@ def test_materialize_asks_the_person_to_run_the_tests(tmp_path: Path, capsys: py
     assert code == 0 and "Запустите тесты" in laid["ask"] and " ingest " in laid["next"], laid  # the person runs the tests first
 
 
-def _reported(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> tuple[Path, str, dict]:
+def _reported(tmp_path: Path, capsys: pytest.CaptureFixture[str], verdict: str = "ПРИНЯТО") -> tuple[Path, str, dict]:
     run = generated_run(tmp_path)
     assert open_review(run, "--model-id", "m1")[0] == 0
-    assert select_verdict(run, verdict_file(run))[0] == 0
+    assert select_verdict(run, verdict_file(run, verdict))[0] == 0
     project, run_id = run["project"], run["run_root"].name
     assert _pipeline(capsys, "finish", "--project", project, "--run", run_id)[1]["status"] == "ok"
     code, report = _pipeline(capsys, "report", "--project", project, "--run", run_id)
@@ -150,6 +150,14 @@ def test_after_the_report_the_person_opens_it_and_status_names_no_command(tmp_pa
     assert report["report_md"] in report["ask"], report
     assert status["next"]["verb"] is None and "next_command" not in status and report["report_md"] in status["ask"], status
     assert status["waiting_for"] == "human", status
+
+
+def test_a_run_whose_review_sent_the_set_back_is_not_said_to_be_done(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    project, run_id, report = _reported(tmp_path, capsys, "ТРЕБУЕТ ДОРАБОТКИ")
+
+    status = run_pipeline.status_result(project, run_id)
+
+    assert report["ask"] == status["ask"] == f"Набор не принят ревью. Отчёт: {report['report_md']}.", (report, status)
 
 
 def test_a_report_older_than_the_run_is_written_again(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
