@@ -505,12 +505,12 @@ def _source_question(module: dict[str, Any]) -> dict[str, Any]:
             {"id": "provide-source-root", "value": "provide-source-root", "evidence": sorted(set(evidence))},
         ],
     }
-def analyze_module_roots(root:Path, manifests:Sequence[Path], named:Iterable[str]=(), docs:Sequence[str]=())->tuple[list[dict[str,Any]],list[dict[str,Any]],list[str],list[str],set[str]]:
+def analyze_module_roots(root:Path, manifests:Sequence[Path], named:Iterable[str]=(), docs:Sequence[str]=(), languages:Mapping[str,str]={})->tuple[list[dict[str,Any]],list[dict[str,Any]],list[str],list[str],set[str]]:
     parsed,errors,samples=_safe_parse(root,manifests,named,docs)
     by={}
     for p in parsed:
         if p.name not in WORKSPACE_MANIFESTS: by.setdefault(p.parent,[]).append(p)
-    modules=[]; qs=[]; unresolved=set(); declared=_declared_legacy_ids(root)
+    modules=[]; qs=[]; unresolved=set(); declared=_declared_legacy_ids(root); answered=languages
     for base,owned in sorted(by.items(),key=lambda x:_rel(root,x[0])):
         # A workspace declaration with no real confined code is evidence-only even when nested.
         all_here=[p for p in parsed if p.parent==base]
@@ -519,6 +519,12 @@ def analyze_module_roots(root:Path, manifests:Sequence[Path], named:Iterable[str
         for p in owned:
             lang=manifest_language(p.name); languages.setdefault(lang,[]).append(f"{_rel(root,p)}:manifest")
         stack={}
+        chosen=answered.get(mid) if answered.get(mid) in languages else None
+        if len(languages)>1 and chosen is None:  # the code tells: a package.json of tools beside a Java build is no second language
+            with_code=[lang for lang in languages if _application_code(root,base,SOURCE_SUFFIXES[lang],[other for other in by if other!=base])]
+            chosen=with_code[0] if len(with_code)==1 else None
+        if chosen is not None:
+            languages={chosen:languages[chosen]}; owned=[p for p in owned if manifest_language(p.name)==chosen]
         if len(languages)==1: stack["language"]=next(iter(languages))
         else:
             field=f"modules.{mid}.stack.language"; qs.append(_question(mid,"stack.language",languages)); unresolved.add(field)
@@ -529,7 +535,7 @@ def analyze_module_roots(root:Path, manifests:Sequence[Path], named:Iterable[str
         if len(tool_values)==1: stack["build_tool"]=next(iter(tool_values))
         elif tool_values:
             field=f"modules.{mid}.stack.build_tool"; qs.append(_question(mid,"stack.build_tool",tool_values)); unresolved.add(field)
-        module={"id":mid,"root":rel,"stack":stack,"detected_from":sorted(_rel(root,p) for p in owned)}
+        module={"id":mid,"root":rel,"stack":stack,"detected_from":sorted(_rel(root,p) for p in by[base])}
         paths=_paths(root,base)
         if lang=="go" and "source" not in paths and _go_sources_in_root(root,base): paths["source"]=["."]; module["_auto_root"]=True  # a Go module keeps its sources in its root
         if paths: module["paths"]=paths
@@ -660,9 +666,10 @@ def _documents_module(root: Path, skill_pack_root: Path | None = None, beside_co
     if not documents:
         return None
     return {"id": "root", "root": ".", "stack": {"language": "documents"}, "detected_from": documents[:20], "readiness": "source_ready"}
-def discover_project(project_dir:Path, skill_pack_root:Path|None=None, *, named:Iterable[str]=(), docs:Sequence[str]=(), cases_only:bool=False)->dict[str,Any]:
+def discover_project(project_dir:Path, skill_pack_root:Path|None=None, *, named:Iterable[str]=(), docs:Sequence[str]=(), cases_only:bool=False, languages:Mapping[str,str]={})->dict[str,Any]:
     """The modules of the project.  *named* — the modules the person named, *docs* — the documents of the task by their paths from the root: what was asked for is not left out in silence.
-    *cases_only* — cases are written by a document: where the package finds no module of a stack it reads, the project is one of documents and the person is told the code is not read."""
+    *cases_only* — cases are written by a document: where the package finds no module of a stack it reads, the project is one of documents and the person is told the code is not read.
+    *languages* — the language of a module by its id, answered or written before: what follows from it (the build tool, the test runner) is looked for in the build of that language."""
     root=project_dir.resolve(); pack=Path(skill_pack_root).resolve() if skill_pack_root is not None else _own_pack_root(root)
     manifests=find_confined_manifests(root,pack)
     if not manifests:
@@ -670,7 +677,7 @@ def discover_project(project_dir:Path, skill_pack_root:Path|None=None, *, named:
         if documents is not None:
             return build_report("ready", root.name, [documents], [], [], [], project_fingerprint(root, documents["detected_from"]))
         return build_report("error",root.name,[],[],[],[NO_MANIFESTS])
-    modules,qs,warnings,errors,unresolved=analyze_module_roots(root,manifests,named,docs); evidence=[_rel(root,p) for p in manifests]
+    modules,qs,warnings,errors,unresolved=analyze_module_roots(root,manifests,named,docs,languages); evidence=[_rel(root,p) for p in manifests]
     if errors:return build_report("error",root.name,[],[],warnings,sorted(errors),project_fingerprint(root,evidence))
     if not modules and cases_only and (documents := _documents_module(root, pack, True)) is not None:
         return build_report("ready", root.name, [documents], [], warnings, [], project_fingerprint(root, [*evidence, *documents["detected_from"]]))

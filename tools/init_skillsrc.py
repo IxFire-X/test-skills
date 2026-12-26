@@ -355,10 +355,10 @@ def _preserve_immutable_evidence(project_root: Path, directory: Path | None, ori
         raise InitError("evidence_write_error", "immutable evidence read-back failed: the file written differs from the original")
 
 
-def atomic_write_skillsrc(project_dir: Path, destination: Path, document: Mapping[str, Any], expected_fingerprint: str, expected_destination: bytes | None, *, before_replace: Any = None, named: Iterable[str] = (), cases_only: bool = False) -> bytes:
+def atomic_write_skillsrc(project_dir: Path, destination: Path, document: Mapping[str, Any], expected_fingerprint: str, expected_destination: bytes | None, *, before_replace: Any = None, look: Mapping[str, Any] | None = None) -> bytes:
     payload = _payload(document)
     parse_skillsrc_bytes(payload)  # the check the temporary file had: valid before anything is written
-    fresh = discover_project(project_dir, named=named, cases_only=cases_only)  # the look the document was made by
+    fresh = discover_project(project_dir, **(look or {}))  # the look the document was made by
     if fresh.get("fingerprint") != expected_fingerprint:
         raise InitError("project_changed", "project manifests changed during initialization")
     current = destination.read_bytes() if destination.exists() else None
@@ -444,6 +444,11 @@ def _written_roots(destination: Path) -> tuple[str, ...]:
     if not destination.is_file():
         return ()
     return tuple(str(module["root"]) for module in _modules_on_disk(destination) if module.get("root"))
+
+
+def _written_languages(destination: Path) -> dict[str, str]:
+    """``{module id: its language}`` of the modules ``.skillsrc`` has."""
+    return {str(module.get("id")): str(module["stack"]["language"]) for module in _modules_on_disk(destination) if (module.get("stack") or {}).get("language")} if destination.is_file() else {}
 
 
 def _resolve_explicit_target(root: Path, value: str | None) -> Path | None:
@@ -875,13 +880,17 @@ def ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool, 
 def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool, *, replacement_approval: Mapping[str, Any] | None, immutable_evidence_dir: Path | None, selected_module: str | None, notes: list[str],
                      autotests: bool, code: str | None, builds: list[tuple[str, list[tuple[str, str]]]], taken: list[tuple[str, str]], offered: list[tuple[str, list[str]]]) -> dict[str, Any]:
     root = project_dir.resolve(); destination = root / ".skillsrc"
-    named = (selected_module,) if selected_module is not None else _written_roots(destination)
+    asked_languages = {str(key).split(":")[1]: value for key, value in answers.items() if re.fullmatch(r"module:[^:]+:stack\.language", str(key))}
+    look = {"named": (selected_module,) if selected_module is not None else _written_roots(destination), "cases_only": not autotests,
+            "languages": {**_written_languages(destination), **asked_languages}}  # one look at the project: for the document and for the check before it is written
     try:
-        discovery = discover_project(root, named=named, cases_only=not autotests)
+        discovery = discover_project(root, **look)
     except (OSError, TypeError, ValueError, KeyError):
         return _receipt("error", root, False, [], [], ["read_error"], hashlib.sha256(b"").hexdigest(), 2)
     if not isinstance(discovery, Mapping):
         return _receipt("error", root, False, [], [], ["discovery_invalid"], hashlib.sha256(b"").hexdigest(), 2)
+    taken_languages = {str(module.get("id")): (module.get("stack") or {}).get("language") for module in discovery.get("modules") or [] if isinstance(module, Mapping)}
+    answers = {key: value for key, value in answers.items() if not (str(key).endswith(":stack.language") and taken_languages.get(str(key).split(":")[1]) == value)}  # the look has taken it
     fingerprint = _safe_fingerprint(discovery.get("fingerprint"))
     notes.extend(str(item) for item in discovery.get("warnings") or [])
     raw_modules = discovery.get("modules", [])
@@ -1026,7 +1035,7 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
         if not write:
             return _receipt("preview", root, False, actual_modules, [], [], fingerprint) | {"_appended": appended}
         try:
-            read_back = atomic_write_skillsrc(root, destination, document, fingerprint, original, named=named, cases_only=not autotests)
+            read_back = atomic_write_skillsrc(root, destination, document, fingerprint, original, look=look)
         except (OSError, ValueError) as error:
             return _why_not_written(error, _receipt("error", root, False, _modules_on_disk(destination), [], [getattr(error, "code", "write_error")], fingerprint, 1))
         return _receipt("updated", root, True, actual_modules, [], [], fingerprint, read_back=read_back) | {"_appended": appended}
@@ -1053,7 +1062,7 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
                 fingerprint,
                 original,
                 before_replace=lambda: _preserve_immutable_evidence(root, immutable_evidence_dir, original),
-                named=named, cases_only=not autotests,
+                look=look,
             )
         except (OSError, ValueError) as error:  # OS errors and the package's refusals (InitError, OutputConfinementError)
             return _why_not_written(error, _receipt("error", root, False, normalize_skillsrc(existing)["modules"], [], [getattr(error, "code", "write_error")], fingerprint, 1, proposal=proposal))
@@ -1071,7 +1080,7 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
         return _receipt("error", root, False, modules, [], [getattr(error, "code", "invalid_shape")], fingerprint, 2)
     if not write: return _receipt("preview", root, False, actual_modules, [], [], fingerprint)
     try:
-        read_back = atomic_write_skillsrc(root, destination, reconciled["document"], fingerprint, original, named=named, cases_only=not autotests)
+        read_back = atomic_write_skillsrc(root, destination, reconciled["document"], fingerprint, original, look=look)
     except (OSError, ValueError) as error:  # OS errors and the package's refusals (InitError, OutputConfinementError)
         return _why_not_written(error, _receipt("error", root, False, _modules_on_disk(destination), [], [getattr(error, "code", "write_error")], fingerprint, 1))
     return _receipt(reconciled["status"], root, True, actual_modules, [], [], fingerprint, read_back=read_back)
