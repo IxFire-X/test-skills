@@ -178,3 +178,8 @@ def test_an_unset_word_in_the_next_line_of_an_answer_is_seen() -> None:
 def test_a_secret_in_the_next_line_of_an_answer_is_not_shown() -> None:
     said = _said(f"{HEAD}вход по паролю\npassword=Qwerty123!\n", (1, 1))
     assert "Qwerty123" not in said and pause_text.SECRET_LINE in said
+
+
+def test_a_later_word_that_it_is_not_known_is_said_beside_the_answer_taken() -> None:
+    assert "На FR-1 два ответа (строки 1 и 2): " in _said(f"{HEAD}30 дней\n{HEAD}уже не знаю\n", (1, 1))
+    assert "На FR-1" not in _said(f"{HEAD}не знаю\n{HEAD}30 дней\n", (1, 2))

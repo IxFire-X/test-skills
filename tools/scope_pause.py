@@ -481,6 +481,8 @@ def answers_text(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, 
                 given.setdefault(read.whose, {})[at] = _parts(read.said)
             elif read.how == NOT_GIVEN and read.whose is not None:
                 skipped.append(read.whose)
+                if read.whose in given:  # said after an answer: the person may have taken it back
+                    given[read.whose][at] = NOT_GIVEN
             else:
                 refused.append((at, said, _left_out((path, at), read, everywhere) if read.how == HEARD else WHOSE if read.how == NOT_GIVEN else read.how))
             refused += [(at, line[line.rfind(label):] if said != SECRET_LINE else said, BESIDE.format(label)) for label in read.beside]
