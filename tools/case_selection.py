@@ -7,14 +7,13 @@ from __future__ import annotations
 
 import json
 import os
-import re
 from collections import Counter
 from pathlib import Path
 from typing import Any, Collection, Mapping, NamedTuple, Sequence
 
 from tools import confined_output
 from tools.canonical_document import document_sha256
-from tools.clock import utc_now_z
+from tools.clock import parse_z, utc_now_z
 from tools.digests import digest_bytes
 from tools.model_records import as_recorded
 from tools.names import PROFILE_CASES_ONLY, shown, plural
@@ -30,7 +29,6 @@ MAX_RECORD = 200_000  # bytes; a choice of 300 cases is about 30 000
 CHOSEN, CHOSEN_NEW = "выбор", "выбор-нов"
 LISTED = 12  # cases named one by one in the words, the rest are counted
 _HEX = frozenset("0123456789abcdef")
-_MOMENT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,20}Z")
 
 IGNORED_UNREADABLE = "Запись выбора не читается и не применена: в файле все кейсы. Выберите кейсы заново."
 IGNORED_FOREIGN = "Запись выбора не от этого набора и не применена: в файле все кейсы. Выберите кейсы заново."
@@ -287,10 +285,17 @@ def _run_id(value: Any) -> bool:
     return isinstance(value, str) and len(value) == 32 and set(value) <= _HEX
 
 
+def _moment(value: Any) -> bool:
+    try:
+        return isinstance(value, str) and value.endswith("Z") and parse_z(value) is not None
+    except ValueError:
+        return False
+
+
 def _closed_record(record: Any) -> bool:
     """Whether *record* holds exactly the fields of the package, each of its kind; those of ``_MAY_HOLD`` where they are there."""
     return (isinstance(record, dict) and set(record) - _MAY_HOLD == {"schema_version", "run", "document_sha256", "dropped", "unloaded", "source", "files"}
-            and ("later" not in record or _run_id(record["later"])) and ("written" not in record or isinstance(record["written"], str) and _MOMENT.fullmatch(record["written"]) is not None)
+            and ("later" not in record or _run_id(record["later"])) and ("written" not in record or _moment(record["written"]))
             and record["schema_version"] == "1.0.0" and isinstance(record["unloaded"], list) and all(isinstance(item, str) for item in record["unloaded"]) and isinstance(record["run"], str) and isinstance(record["document_sha256"], str)
             and (record["source"] is None or _run_id(record["source"]))
             and isinstance(record["files"], dict) and all(isinstance(value, list) and all(isinstance(item, str) for item in value) for value in record["files"].values())
