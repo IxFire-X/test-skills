@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import pytest
 
@@ -76,6 +76,14 @@ def test_a_key_that_names_a_file_the_export_cannot_read_is_code(tmp_path: Path, 
 def test_a_key_that_names_a_file_outside_the_project_is_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     out = {**OLD, "projection": {"zephyr": {"template": "../stubs.csv"}}}
     assert _differences(tmp_path, monkeypatch, out, OLD, files=("lib/util.py",), template=None) == [".skillsrc", "lib/util.py"]
+
+
+@pytest.mark.parametrize("save", [lambda text: text.replace("\n", "\r\n"), lambda text: text.rstrip("\n"), lambda text: json.dumps(json.loads(text), ensure_ascii=False, indent=4) + "\n"],
+                         ids=["the line ends of Windows", "no closing line break", "indent 4"])
+def test_settings_an_editor_saved_differ_by_the_template_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, save: Callable[[str], str]) -> None:
+    before, now = (save(_bytes(item).decode("utf-8")).encode("utf-8") for item in (OLD, WITH))
+    assert _differences(tmp_path, monkeypatch, now, before) == []
+    assert _differences(tmp_path, monkeypatch, save(_bytes({**WITH, "language": "xx"}).decode("utf-8")).encode("utf-8"), before) == [".skillsrc"]
 
 
 def test_settings_formatted_by_hand_are_not_proved_to_differ_by_the_key_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -109,17 +109,28 @@ def _few(ids: Sequence[str]) -> str:
     return ", ".join(ids[:_NAMED_IDS]) + (f" и ещё {len(ids) - _NAMED_IDS}" if len(ids) > _NAMED_IDS else "")
 
 
+def _written_as(settings: Mapping[str, Any], earlier: Any) -> bool:
+    """Whether the digest *earlier* is that of a file with *settings* and nothing else.  The digest is all a run holds of its ``.skillsrc``, so the bytes are written again: as the package writes the file
+    (``init_skillsrc``: indent 2, a closing line break), and as an editor saves the same — indent 4, the line ends of Windows, no closing break.  A file laid out otherwise is proved nothing of."""
+    for indent in (2, 4):
+        text = json.dumps(settings, ensure_ascii=False, indent=indent)
+        for end in ("\n", "\r\n"):
+            for last in (end, ""):
+                if "sha256:" + hashlib.sha256((text.replace("\n", end) + last).encode("utf-8")).hexdigest() == earlier:
+                    return True
+    return False
+
+
 def _by_the_template_alone(settings: Mapping[str, Any], earlier: Any) -> bool:
-    """Whether the ``.skillsrc`` that the digest *earlier* belongs to is *settings* without the key ``projection.zephyr.template``: the digest is all the baseline of a run holds of the
-    file, so the bytes are written as the package writes the file (``init_skillsrc``: indent 2, a closing line break) and the digest of them must be that one — a file written
-    otherwise, or one that differs by anything more, is not proved to differ by the template alone (and stays a difference of the code)."""
+    """Whether the ``.skillsrc`` that the digest *earlier* belongs to is *settings* without the key ``projection.zephyr.template``: one laid out by hand (:func:`_written_as`),
+    or one that differs by anything more, is not proved to differ by the template alone (and stays a difference of the code)."""
     rest = deepcopy(dict(settings))
     del rest["projection"]["zephyr"]["template"]
     for key in ("zephyr", "projection"):  # the objects that held that key alone go with it
         holder = rest["projection"] if key == "zephyr" else rest
         if not holder[key]:
             del holder[key]
-    return "sha256:" + hashlib.sha256((json.dumps(rest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")).hexdigest() == earlier
+    return _written_as(rest, earlier)
 
 
 def _by_the_tests_alone(settings: Mapping[str, Any], earlier: Any) -> bool:
@@ -133,7 +144,7 @@ def _by_the_tests_alone(settings: Mapping[str, Any], earlier: Any) -> bool:
             for taken in combinations(there, count):
                 bare = _without(module, (("test",), *taken))
                 rest = {**settings, "modules": [bare if at == index else row for at, row in enumerate(settings["modules"])]}
-                if "sha256:" + hashlib.sha256((json.dumps(rest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")).hexdigest() == earlier:
+                if _written_as(rest, earlier):
                     return True
     return False
 
