@@ -870,7 +870,7 @@ def _check_dispositions(project: Path, root: Path, attempt: Mapping[str, Any], k
                 "QUARANTINED": plan_row.get("quarantine") not in (None, [])
                 and final_row.get("quarantine") == plan_row.get("quarantine")
                 and final_row.get("quarantined_digest") == plan_row.get("quarantined_digest"),
-                "RETAINED": plan_row.get("quarantine") == [],
+                "RETAINED": plan_row.get("quarantine_unresolved") is True if final_row.get("reason_code") else plan_row.get("quarantine") == [],
                 "CLEANED": plan_row.get("quarantine_unresolved") is True,
             }.get(str(final_row.get("disposition")), True):
                 raise ValueError("invalid disposition-receipt receipt")

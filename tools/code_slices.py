@@ -156,8 +156,8 @@ def _matching(tokens: Sequence[_Token], start: int, opening: str, closing: str) 
     raise SliceError(f"unbalanced {opening}{closing}")
 
 
-def _java_members(tokens: Sequence[_Token], body_start: int, body_end: int, owner: str, out: list[Member]) -> None:
-    """Members between the braces of one class body (indexes of ``{`` and ``}``)."""
+def _java_members(tokens: Sequence[_Token], body_start: int, body_end: int, owner: str, out: list[Member], *, enum: bool = False) -> None:
+    """Members between the braces of one class body (indexes of ``{`` and ``}``); the constants of an *enum* need no ``;`` after them."""
     index = body_start + 1
     while index < body_end:
         first = index
@@ -166,6 +166,7 @@ def _java_members(tokens: Sequence[_Token], body_start: int, body_end: int, owne
         name = None
         kind = None
         type_name = None
+        of_enum = False
         modifiers: list[str] = []
         end_index = None
         while index < body_end:
@@ -202,7 +203,7 @@ def _java_members(tokens: Sequence[_Token], body_start: int, body_end: int, owne
                     close = _matching(tokens, index, "{", "}")
                     if type_name is not None:
                         kind, name = "type", type_name
-                        _java_members(tokens, index, close, f"{owner}.{type_name}" if owner else type_name, out)
+                        _java_members(tokens, index, close, f"{owner}.{type_name}" if owner else type_name, out, enum=of_enum)
                     elif kind is None:
                         kind, name = "initializer", "static" if "static" in modifiers else "instance"
                     end_index = close
@@ -212,14 +213,16 @@ def _java_members(tokens: Sequence[_Token], body_start: int, body_end: int, owne
             elif token.kind == "ident":
                 if token.text in _TYPE_WORDS and paren == 0 and not saw_assign and type_name is None and kind is None:
                     if index + 1 < body_end and tokens[index + 1].kind == "ident":
-                        type_name = tokens[index + 1].text
+                        type_name, of_enum = tokens[index + 1].text, token.text == "enum"
                 elif token.text in _MODIFIERS and paren == 0 and not saw_assign:
                     modifiers.append(token.text)
             index += 1
         if end_index is None:
-            if index >= body_end and first < body_end:
+            if index >= body_end and first < body_end and not enum:
                 raise SliceError("member without an end")
-            break
+            if first >= body_end:
+                break
+            name, kind, end_index = name or "?", kind or "field", body_end - 1  # the constants to the brace, as those that end at ";"
         member = Member(name=str(name), kind=str(kind), start=tokens[first].line, end=tokens[end_index].line, owner=owner, modifiers=tuple(modifiers))
         _java_uses(tokens[first:end_index + 1], member)
         out.append(member)
@@ -268,7 +271,7 @@ def java_file(file_id: str, path: str, source: str) -> tuple[list[Member], int]:
             close = _matching(tokens, opening, "{", "}")
             if header_end is None:
                 header_end = tokens[opening].line
-            _java_members(tokens, opening, close, name, members)
+            _java_members(tokens, opening, close, name, members, enum=token.text == "enum")
             found = True
             index = close + 1
             continue

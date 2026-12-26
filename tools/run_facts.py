@@ -86,13 +86,13 @@ def _quarantine_summary(run_root: Path, attempt_id: str) -> dict[str, Any]:
          **{key: item[key] for key in ("kind", "failed_rows", "disabled_passed_rows") if key in item}}  # the kind of the failure and a group method's rows
         for row in rows if row.get("disposition") == "QUARANTINED" for item in row["quarantine"]
     ]
-    unresolved = [row["path"] for row in rows if row.get("reason_code") == "QUARANTINE_UNRESOLVED"]
-    if not quarantine and not unresolved:
+    left, removed = ([row["path"] for row in rows if row.get("reason_code") == "QUARANTINE_UNRESOLVED" and (row.get("disposition") == "RETAINED") is kept] for kept in (True, False))
+    if not quarantine and not left and not removed:
         return {}
-    return {"quarantine": quarantine, **({"quarantine_unresolved": (
-        "QUARANTINE_UNRESOLVED: упавшие методы не удалось однозначно сопоставить с отчётом ingest, "
-        f"поэтому сгенерированные файлы убраны целиком, включая прошедшие тесты: {', '.join(unresolved)}"
-    )} if unresolved else {})}
+    said = [f"упавшие тесты в этих файлах пометить не удалось, файлы оставлены в проекте как есть: {', '.join(left)}"] if left else []
+    if removed:  # a run closed by 0.11
+        said.append(f"упавшие методы не удалось однозначно сопоставить с отчётом ingest, поэтому сгенерированные файлы убраны целиком, включая прошедшие тесты: {', '.join(removed)}")
+    return {"quarantine": quarantine, **({"quarantine_unresolved": "QUARANTINE_UNRESOLVED: " + "; ".join(said)} if said else {})}
 
 
 _KEPT_DISPOSITIONS = frozenset({"RETAINED", "QUARANTINED", "PRESERVED_EXECUTION_UNKNOWN", "PRESERVED_CONTENT_CONFLICT",

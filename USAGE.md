@@ -376,8 +376,8 @@ materialization -> execution -> retain/cleanup decision
   или `@pytest.mark.test_skills_finding  # test-skills finding: …`; файл с ними — `QUARANTINED` (новый digest
   в receipt), файл без упавших — `RETAINED`. Если упали все методы, файл остаётся, помечен
   каждый метод. Правятся только byte-identical pipeline-owned файлы, иначе — `PRESERVED_*`.
-  Если отказ нельзя однозначно сопоставить с методом, файлы очищаются (`CLEANED`,
-  `QUARANTINE_UNRESOLVED`). `finish`/`status` выводят `quarantine` (файл, метод, ref, kind,
+  Если упавший метод в файле пометить нельзя, файл остаётся как есть, без метки (`RETAINED`,
+  `QUARANTINE_UNRESOLVED`); остальных файлов это не касается. `finish`/`status` выводят `quarantine` (файл, метод, ref, kind,
   сообщение); `kind` — вид падения из отчёта запуска (`assertion_failed`/`error`), в записи старого прогона его может не быть. Приёмка не меняется: `FAIL` даёт `accepted=false`. Прежняя очистка —
   `scan --disposition-policy cleanup` или `"disposition_policy": "cleanup"` в `.skillsrc`;
   выбор фиксируется в authorization receipt на scan, флаг сильнее `.skillsrc`;

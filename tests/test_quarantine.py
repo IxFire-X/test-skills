@@ -356,15 +356,15 @@ def test_a_file_changed_after_writing_is_not_touched(tmp_path: Path) -> None:
     assert generated.read_bytes() == before
 
 
-def test_an_unresolved_failure_cleans_as_before_and_says_why(tmp_path: Path) -> None:
+def test_an_unresolved_failure_leaves_the_file_and_says_why(tmp_path: Path) -> None:
     from tools.finalize_attempt import decide_dispositions
 
     twice = "def test_selected():\n    assert False\n\n\ndef test_selected():\n    assert False\n"
     run_root, attempt_id, delta = _fail(tmp_path, content=twice)
     result = decide_dispositions(tmp_path, delta, "FAIL", pre_trace_valid=True, run_root=run_root, attempt_id=attempt_id)
 
-    assert [(row["disposition"], row["reason_code"]) for row in result["files"]] == [("CLEANED", "QUARANTINE_UNRESOLVED")]
-    assert not (tmp_path / delta["files"][0]["path"]).exists()
+    assert [(row["disposition"], row["reason_code"]) for row in result["files"]] == [("RETAINED", "QUARANTINE_UNRESOLVED")]
+    assert (tmp_path / delta["files"][0]["path"]).exists()
 
 
 def test_cleanup_policy_keeps_the_old_cleaning(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -390,7 +390,7 @@ def test_quarantine_summary_lists_file_method_and_ref(tmp_path: Path) -> None:
     assert "quarantine_unresolved" not in summary
 
 
-def test_quarantine_summary_names_an_unresolved_cleanup(tmp_path: Path) -> None:
+def test_quarantine_summary_names_a_file_left_without_a_mark(tmp_path: Path) -> None:
     from tools.finalize_attempt import decide_dispositions
     from tools.run_pipeline import _quarantine_summary
 

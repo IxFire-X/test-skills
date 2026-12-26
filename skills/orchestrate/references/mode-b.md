@@ -58,7 +58,7 @@ A closed run with failed tests: run the triage yourself, without asking — `pyt
 `ingest` may also print `flaky_note` (tests that failed and passed on a rerun: the run has no result) and `stand_fail_note` (no test passed and the set-up of the tests broke the same way at a stand: the address or the access first, then the answer of the application): pass them to the human as they are. `failure_classes` is for the report.
 Partial automation (cases with canon blockers are manual): `ingest` prints `automation_split` — pass the human its `summary` as is; the outcome is `PARTIAL`/`AUTOMATION_PARTIAL`, `accepted=false`.
 
-The fate of the files (the code checks it): `PASS` — `RETAINED`; `FAIL` — findings: the failed methods stay active and get the mark `test-skills-finding`, the passed ones stay; failed ones that cannot be matched — a cleanup with `QUARANTINE_UNRESOLVED`; `NOT_RUNNABLE` — a cleanup of the byte-identical files of the package;
+The fate of the files (the code checks it): `PASS` — `RETAINED`; `FAIL` — findings: the failed methods stay active and get the mark `test-skills-finding`, the passed ones stay; a file whose failed method cannot be marked stays as it is with `QUARANTINE_UNRESOLVED`; `NOT_RUNNABLE` — a cleanup of the byte-identical files of the package;
 `UNKNOWN` — cleanup is forbidden. After `FAIL` show the human the list `quarantine` (file, method, ref, kind) and the line `quarantine_unresolved` as is; do not remove the marks, do not fix the tests. `scan --disposition-policy cleanup` — only at the human's request.
 Pass `style_checks_skipped` and `format_hint` to the human as is; do not format the files.
 

@@ -720,9 +720,9 @@ def inspect_attempt_delta(project: Path, delta: Mapping[str, Any], *, run_root: 
 def plan_quarantine(
     files: Sequence[Mapping[str, Any]], symbols: Sequence[Mapping[str, Any]], payload: Mapping[str, Any],
 ) -> dict[str, dict[str, Any]] | None:
-    """Per generated path, the failed methods named by the authoritative execution evidence and the marked bytes.
+    """Per generated path, the failed methods named by the authoritative execution evidence and the marked bytes; no entry for a file whose failed method can not be marked.
 
-    ``None`` when a failure cannot be tied to exactly one generated method; the caller then cleans as before.
+    ``None`` when a failure cannot be tied to exactly one generated method.  Nothing is deleted for either: the caller leaves such a file as it lies.
     """
     from tools.code_slices import SliceError
     from tools.quarantine import failure_note, quarantine
@@ -767,9 +767,9 @@ def plan_quarantine(
         try:
             marked = quarantine(path, content, methods).encode("utf-8")
         except (SliceError, KeyError, IndexError):
-            return None
+            continue
         if marked == content.encode("utf-8"):
-            return None
+            continue
         plan[path] = {
             "quarantine": [{"method": _method_name(locator), "ref": ref, "message": message,
                             **({"kind": kind_of[_method_name(locator)]} if _method_name(locator) in kind_of else {}), **rows_of.get(_method_name(locator), {})}
@@ -816,7 +816,8 @@ def resolve_disposition_policy(
         "RETAIN_IF_EXACT": frozenset({("RETAINED", None), ("PRESERVED_CONTENT_CONFLICT", "CONTENT_CONFLICT")}),
         "CLEAN_IF_EXACT": frozenset({("CLEANED", None), ("PRESERVED_CONTENT_CONFLICT", "CONTENT_CONFLICT"), ("PRESERVED_CLEANUP_CONFLICT", "CLEANUP_CONFLICT")}),
         "QUARANTINE_IF_EXACT": frozenset({
-            ("QUARANTINED", None), ("RETAINED", None), ("CLEANED", "QUARANTINE_UNRESOLVED"),
+            ("QUARANTINED", None), ("RETAINED", None), ("RETAINED", "QUARANTINE_UNRESOLVED"),
+            ("CLEANED", "QUARANTINE_UNRESOLVED"),  # 0.11 deleted the file it could not mark
             ("PRESERVED_CONTENT_CONFLICT", "CONTENT_CONFLICT"), ("PRESERVED_CLEANUP_CONFLICT", "CLEANUP_CONFLICT"),
         }),
         "PRESERVE_UNKNOWN": frozenset({("PRESERVED_EXECUTION_UNKNOWN", "EXECUTION_UNKNOWN"), ("PRESERVED_CONTENT_CONFLICT", "CONTENT_CONFLICT")}),
@@ -901,20 +902,6 @@ def apply_dispositions(
                 "execution receipt does not authorize this cleanup outcome",
             )
 
-    marked_bytes: dict[str, bytes] = {}
-    if any(row["operation"] == "QUARANTINE_IF_EXACT" for row in base_plan_rows):
-        planned = _attempt_quarantine(run_root, attempt_id, result, execution_payload)
-        for row in base_plan_rows:
-            if row["operation"] != "QUARANTINE_IF_EXACT":
-                continue
-            if planned is None or row["path"] not in planned:
-                row["quarantine_unresolved"] = True
-                continue
-            entry = planned[row["path"]]
-            row.update(quarantine=entry["quarantine"], quarantined_digest=entry["quarantined_digest"])
-            if entry["content"] is not None:
-                marked_bytes[row["path"]] = entry["content"]
-
     module, root = _delta_root(project, result)
 
     def durable(kind: str, broken: str) -> Mapping[str, Any] | None:
@@ -927,6 +914,24 @@ def apply_dispositions(
             raise GeneratedDeltaError("MATERIALIZATION_CONFLICT", broken) from error
 
     existing_plan = durable("disposition-plan", "disposition plan is invalid or unbound")
+    marked_bytes: dict[str, bytes] = {}
+    if any(row["operation"] == "QUARANTINE_IF_EXACT" for row in base_plan_rows):
+        planned = _attempt_quarantine(run_root, attempt_id, result, execution_payload)
+        if planned is not None and existing_plan is not None:  # what a plan already published could not mark stays unmarked: 0.11 marked no file when one did not read
+            for row in existing_plan.get("files") or []:
+                if isinstance(row, Mapping) and row.get("quarantine_unresolved"):
+                    planned.pop(row.get("path"), None)
+        for row in base_plan_rows:
+            if row["operation"] != "QUARANTINE_IF_EXACT":
+                continue
+            if planned is None or row["path"] not in planned:
+                row["quarantine_unresolved"] = True
+                continue
+            entry = planned[row["path"]]
+            row.update(quarantine=entry["quarantine"], quarantined_digest=entry["quarantined_digest"])
+            if entry["content"] is not None:
+                marked_bytes[row["path"]] = entry["content"]
+
     if existing_plan is not None:
         plan_rows = existing_plan.get("files")
         if not isinstance(plan_rows, list) or existing_plan.get("generated_delta_digest") != generated_delta_digest or existing_plan.get("verification") != verification or existing_plan.get("execution_unknown_evidence_digest") != execution_unknown_evidence_digest or len(plan_rows) != len(base_plan_rows) or any(
@@ -1028,6 +1033,9 @@ def apply_dispositions(
                 raise GeneratedDeltaError("MATERIALIZATION_INTERRUPTED", "injected interruption after disposition effect")
             continue
         unresolved = {"reason_code": "QUARANTINE_UNRESOLVED"} if plan_row.get("quarantine_unresolved") else {}
+        if unresolved and exact:
+            final_rows.append(final_row | {"disposition": "RETAINED"} | unresolved)
+            continue
         if current is None:
             final_rows.append(final_row | {"disposition": "CLEANED"} | unresolved)
             continue
