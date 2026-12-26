@@ -180,8 +180,8 @@ def test_a_project_with_no_module_is_a_stop_of_the_plan_and_leaves_no_run(tmp_pa
     project = tmp_path / "bare"
     write(project, "src.py", "x = 1\n")
     write(project, "docs/req.md", "# Требования\n\nПлатёж принимается.\n")
-    agree(project, monkeypatch, "NO_SUPPORTED_MODULE", docs=["docs/req.md"])
-    row = _stops(ready.check(project, ["docs/req.md"], "cases-only-v1"))[0]
+    agree(project, monkeypatch, "NO_SUPPORTED_MODULE", docs=["docs/req.md"], profile="local-pilot-v1")
+    row = _stops(ready.check(project, ["docs/req.md"], "local-pilot-v1"))[0]
     assert "модулей поддерживаемых стеков не найдено" in row["message"] and not (project / ".skillsrc").exists(), row
     assert fixes.FAMILY["NO_SUPPORTED_MODULE"] == "ASK_HUMAN" and fixes.fix_for("NO_SUPPORTED_MODULE")
 

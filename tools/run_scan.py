@@ -6,7 +6,7 @@ code: the command ``scan`` is ``run_pipeline``.  ``HostStop`` and the printing o
 from __future__ import annotations
 
 import copy
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import difflib
 import json
@@ -28,7 +28,7 @@ from tools.carry import own_tests_from
 from tools.names import PROFILE_LOCAL_PILOT, shown
 from tools.open_runs import left_mark as _left_mark
 from tools.named_docs import ROOT, confined as _confined, local_input as _local_input, scan_skill_pack_root as _scan_skill_pack_root, task_doc_cause, task_doc_fix
-from tools.scan_rules import CONTENT_RULES
+from tools.scan_rules import CONTENT_RULES, is_source
 from tools.secret_rules import header_lines, secret_lines, shown_word
 from tools.stages import RULES_UPDATED, stops_on_drift
 from tools.step_limits import scan_context_budget as _scan_context_budget
@@ -423,14 +423,30 @@ def _without_cases_csv(ids: list[str], inventory: Mapping[str, Any], *paths: str
     return [opaque for opaque in ids if opaque not in named]
 
 
+def _without_foreign_code(ids: list[str], inventory: Mapping[str, Any], documents: bool, target: str | None, tasks: Sequence[str]) -> list[str]:
+    """The files of a module of documents without its code: the package does not read that stack and has said that the cases go by the documents.  ``--target`` names the code, then it stays."""
+    if not documents or target is not None:
+        return ids
+    code = {str(item["opaque_id"]) for item in inventory["files"] if is_source(PurePosixPath(str(item["project_path"])).name)} - set(tasks)
+    return [opaque for opaque in ids if opaque not in code]
+
+
+def _of_documents(project: Path, module_root: Path) -> bool:
+    """Whether the module of the run is one of documents, by the ``.skillsrc`` the scan has read or written."""
+    from tools.skillsrc_manifest import normalize_skillsrc  # as everywhere here: the reader of .skillsrc is loaded where it is read
+
+    modules = normalize_skillsrc(_read_skillsrc_binding(project / ".skillsrc")[0])["modules"]
+    return any((project / str(module["root"])).resolve() == module_root.resolve() and (module.get("stack") or {}).get("language") == "documents" for module in modules)
+
+
 def context_preview(inventory: Mapping[str, Any], project: Path, module_root: Path, docs: list[str] | None,
-                    target: str | None = None, cases: str | None = None, cases_only: bool = False) -> tuple[list[str], list[dict[str, Any]], int, dict[str, Any]]:
+                    target: str | None = None, cases: str | None = None, cases_only: bool = False, documents: bool = False) -> tuple[list[str], list[dict[str, Any]], int, dict[str, Any]]:
     """What the scan would hand the model, without a run: ``(ids, skipped, batch budget, the templates the code names)``; only reads."""
     task_ids, other_task_ids, _summary, _warnings = _task_document_scope(inventory, project, docs, module_root=module_root, cases=bool(cases))
     selected = [opaque for opaque in _context_scope_ids(inventory, project, module_root, target) if opaque not in other_task_ids]
     selected += [opaque for opaque in task_ids if opaque not in selected]
     selected += [opaque for opaque in _uncut_ids(inventory, _summary.get("task_documents", []), target) if opaque not in selected]
-    selected = _without_cases_csv(selected, inventory, cases and relative_to_project(project.resolve(), cases))
+    selected = _without_foreign_code(_without_cases_csv(selected, inventory, cases and relative_to_project(project.resolve(), cases)), inventory, documents, target, task_ids)
     budget = _scan_context_budget(inventory, project)
     kept, skipped, templates = _filtered_context(inventory, project, module_root, selected, task_ids, budget, own_tests(project, inventory)[0], cases_only, target)
     return kept, skipped, budget, templates
@@ -864,6 +880,7 @@ def _scan_context_plan(project: Path, args: Any, run_root: Path, frozen_inventor
     reference = _reference_cases(project, getattr(args, "reference", None))
     samples = _style_samples(project)  # the form of the team's cases: a receipt, an input of the generator, never context
     selected_ids = _without_cases_csv(selected_ids, frozen_inventory, getattr(args, "cases", None), reference and reference[0], samples and samples[0], getattr(args, "defect", None))
+    selected_ids = _without_foreign_code(selected_ids, frozen_inventory, _of_documents(project, module_root), getattr(args, "target", None), task_ids)
     context_summary["code_files"] = sum(1 for opaque in selected_ids if opaque not in task_ids and "to_do" not in by_id[opaque].split("/"))
     budget = _scan_context_budget(frozen_inventory, project)
     own, unread = own_tests(project, frozen_inventory)

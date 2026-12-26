@@ -648,29 +648,32 @@ def validate_report(report:dict[str,Any], unresolved_fields:set[str]|None=None)-
     if status in {"needs_input","needs_source"} and not questions: errors.append(f"{status} report has no questions")
     return errors
 def build_report(status,project_name,modules,questions,warnings,errors,fingerprint=None): return {"status":status,"project_name":project_name,"modules":modules,"questions":questions,"warnings":warnings,"errors":errors,"fingerprint":fingerprint or hashlib.sha256(b"").hexdigest(),"scanned_at":utc_now_z()}
-def _documents_module(root: Path, skill_pack_root: Path | None = None) -> dict[str, Any] | None:
+def _documents_module(root: Path, skill_pack_root: Path | None = None, beside_code: bool = False) -> dict[str, Any] | None:
     """A project of requirement documents only — no build manifest and no source file — is one module `documents`
-    at the root: cases from its documents (cases-only-v1), nothing to build or run. Any source file keeps the old refusal."""
+    at the root: cases from its documents (cases-only-v1), nothing to build or run. Any source file keeps the old refusal, unless *beside_code*: a run of cases only needs no code."""
     from tools.scan_rules import SOURCE_SUFFIXES as ANY_SOURCE
 
     files = _outside_pack(confined_files(root), skill_pack_root, root)
-    if any(path.suffix.lower() in ANY_SOURCE and path.suffix.lower() not in DOCUMENT_SUFFIXES for path in files):
+    if not beside_code and any(path.suffix.lower() in ANY_SOURCE and path.suffix.lower() not in DOCUMENT_SUFFIXES for path in files):
         return None
     documents = sorted(_rel(root, path) for path in files if path.suffix.lower() in DOCUMENT_SUFFIXES)
     if not documents:
         return None
     return {"id": "root", "root": ".", "stack": {"language": "documents"}, "detected_from": documents[:20], "readiness": "source_ready"}
-def discover_project(project_dir:Path, skill_pack_root:Path|None=None, *, named:Iterable[str]=(), docs:Sequence[str]=())->dict[str,Any]:
-    """The modules of the project.  *named* — the modules the person named, *docs* — the documents of the task by their paths from the root: what was asked for is not left out in silence."""
+def discover_project(project_dir:Path, skill_pack_root:Path|None=None, *, named:Iterable[str]=(), docs:Sequence[str]=(), cases_only:bool=False)->dict[str,Any]:
+    """The modules of the project.  *named* — the modules the person named, *docs* — the documents of the task by their paths from the root: what was asked for is not left out in silence.
+    *cases_only* — cases are written by a document: where the package finds no module of a stack it reads, the project is one of documents and the person is told the code is not read."""
     root=project_dir.resolve(); pack=Path(skill_pack_root).resolve() if skill_pack_root is not None else _own_pack_root(root)
     manifests=find_confined_manifests(root,pack)
     if not manifests:
-        documents = _documents_module(root, pack)
+        documents = _documents_module(root, pack, cases_only)
         if documents is not None:
             return build_report("ready", root.name, [documents], [], [], [], project_fingerprint(root, documents["detected_from"]))
         return build_report("error",root.name,[],[],[],[NO_MANIFESTS])
     modules,qs,warnings,errors,unresolved=analyze_module_roots(root,manifests,named,docs); evidence=[_rel(root,p) for p in manifests]
     if errors:return build_report("error",root.name,[],[],warnings,sorted(errors),project_fingerprint(root,evidence))
+    if not modules and cases_only and (documents := _documents_module(root, pack, True)) is not None:
+        return build_report("ready", root.name, [documents], [], warnings, [], project_fingerprint(root, [*evidence, *documents["detected_from"]]))
     if not modules:return build_report("error",root.name,[],[],warnings,[NO_RUNNABLE],project_fingerprint(root,evidence))
     modules=sorted(modules,key=lambda m:(m["root"],m["id"]))
     for module in modules:

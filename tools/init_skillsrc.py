@@ -355,10 +355,10 @@ def _preserve_immutable_evidence(project_root: Path, directory: Path | None, ori
         raise InitError("evidence_write_error", "immutable evidence read-back failed: the file written differs from the original")
 
 
-def atomic_write_skillsrc(project_dir: Path, destination: Path, document: Mapping[str, Any], expected_fingerprint: str, expected_destination: bytes | None, *, before_replace: Any = None, named: Iterable[str] = ()) -> bytes:
+def atomic_write_skillsrc(project_dir: Path, destination: Path, document: Mapping[str, Any], expected_fingerprint: str, expected_destination: bytes | None, *, before_replace: Any = None, named: Iterable[str] = (), cases_only: bool = False) -> bytes:
     payload = _payload(document)
     parse_skillsrc_bytes(payload)  # the check the temporary file had: valid before anything is written
-    fresh = discover_project(project_dir, named=named)  # the look the document was made by
+    fresh = discover_project(project_dir, named=named, cases_only=cases_only)  # the look the document was made by
     if fresh.get("fingerprint") != expected_fingerprint:
         raise InitError("project_changed", "project manifests changed during initialization")
     current = destination.read_bytes() if destination.exists() else None
@@ -614,6 +614,12 @@ def with_code_folders(root: Path, discovery: Mapping[str, Any], take: bool, answ
     return {**discovery, "modules": modules, "questions": questions}, taken, offered
 
 
+def _no_code_seen(question: Mapping[str, Any]) -> bool:
+    """The question about the sources of a module in which no code of its language was found (``with_code_folders`` left it as the discovery asked it): there is no folder to answer with."""
+    return not _is_tests_only(question) and all(option.get("id") == "provide-source-root" and list(option.get("evidence") or []) != ["code:module-root"]
+                                                for option in question.get("options") or [] if isinstance(option, Mapping))
+
+
 _ONLY_AUTOTESTS = (".stack.build_tool", ".test.framework")  # cases are written and reviewed with no build and no run: neither is asked, so neither is written
 
 
@@ -633,7 +639,7 @@ def for_cases_only(root: Path, discovery: Mapping[str, Any], selected: str | Non
             base = str((modules.get(parts[1]) or {}).get("root") or ".")
             if field.endswith(_ONLY_AUTOTESTS):
                 continue
-            if field.endswith(".paths.source") and (_code_folder(root, base, code) or _is_tests_only(question) and not _context_candidates(root, modules, parts[1])):
+            if field.endswith(".paths.source") and (_code_folder(root, base, code) or _no_code_seen(question) or _is_tests_only(question) and not _context_candidates(root, modules, parts[1])):
                 continue
         questions.append(question)
     return {**discovery, "questions": questions}
@@ -871,7 +877,7 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
     root = project_dir.resolve(); destination = root / ".skillsrc"
     named = (selected_module,) if selected_module is not None else _written_roots(destination)
     try:
-        discovery = discover_project(root, named=named)
+        discovery = discover_project(root, named=named, cases_only=not autotests)
     except (OSError, TypeError, ValueError, KeyError):
         return _receipt("error", root, False, [], [], ["read_error"], hashlib.sha256(b"").hexdigest(), 2)
     if not isinstance(discovery, Mapping):
@@ -1020,7 +1026,7 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
         if not write:
             return _receipt("preview", root, False, actual_modules, [], [], fingerprint) | {"_appended": appended}
         try:
-            read_back = atomic_write_skillsrc(root, destination, document, fingerprint, original, named=named)
+            read_back = atomic_write_skillsrc(root, destination, document, fingerprint, original, named=named, cases_only=not autotests)
         except (OSError, ValueError) as error:
             return _why_not_written(error, _receipt("error", root, False, _modules_on_disk(destination), [], [getattr(error, "code", "write_error")], fingerprint, 1))
         return _receipt("updated", root, True, actual_modules, [], [], fingerprint, read_back=read_back) | {"_appended": appended}
@@ -1047,7 +1053,7 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
                 fingerprint,
                 original,
                 before_replace=lambda: _preserve_immutable_evidence(root, immutable_evidence_dir, original),
-                named=named,
+                named=named, cases_only=not autotests,
             )
         except (OSError, ValueError) as error:  # OS errors and the package's refusals (InitError, OutputConfinementError)
             return _why_not_written(error, _receipt("error", root, False, normalize_skillsrc(existing)["modules"], [], [getattr(error, "code", "write_error")], fingerprint, 1, proposal=proposal))
@@ -1065,7 +1071,7 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
         return _receipt("error", root, False, modules, [], [getattr(error, "code", "invalid_shape")], fingerprint, 2)
     if not write: return _receipt("preview", root, False, actual_modules, [], [], fingerprint)
     try:
-        read_back = atomic_write_skillsrc(root, destination, reconciled["document"], fingerprint, original, named=named)
+        read_back = atomic_write_skillsrc(root, destination, reconciled["document"], fingerprint, original, named=named, cases_only=not autotests)
     except (OSError, ValueError) as error:  # OS errors and the package's refusals (InitError, OutputConfinementError)
         return _why_not_written(error, _receipt("error", root, False, _modules_on_disk(destination), [], [getattr(error, "code", "write_error")], fingerprint, 1))
     return _receipt(reconciled["status"], root, True, actual_modules, [], [], fingerprint, read_back=read_back)

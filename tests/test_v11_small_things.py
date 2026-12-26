@@ -63,6 +63,6 @@ def test_ready_says_the_code_of_a_foreign_stack_is_not_read(tmp_path: Path) -> N
         (tmp_path / name).parent.mkdir(exist_ok=True)
         (tmp_path / name).write_text(text, encoding="utf-8")
     [row] = _rows(ready.check(tmp_path, ["docs/req.md"], "cases-only-v1"), "module:foreign")
-    assert row["level"] == "WARN" and "Rust (Cargo.toml)" in row["message"], row
+    assert row["level"] == "WARN" and "Rust: Cargo.toml" in row["message"], row
     (tmp_path / "Cargo.toml").unlink()
     assert not _rows(ready.check(tmp_path, ["docs/req.md"], "cases-only-v1"), "module:foreign")

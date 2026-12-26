@@ -27,11 +27,12 @@ def _stops(report: dict) -> list[dict]:
     return [row for row in report["checks"] if row["level"] == "STOP"]
 
 
-def _run_ready(capsys: pytest.CaptureFixture[str], project: Path, doc: str = DOC) -> dict:
+def _run_ready(capsys: pytest.CaptureFixture[str], project: Path, doc: str = DOC, profile: str = "local-pilot-v1") -> dict:
+    """*profile*: with autotests the project stops here; a run of cases only goes on by the documents (``test_cases_without_code.py``)."""
     from tools import ready
 
     capsys.readouterr()
-    ready.main(["--project", str(project), "--profile", "cases-only-v1", "--docs", doc])
+    ready.main(["--project", str(project), "--profile", profile, "--docs", doc])
     out = capsys.readouterr().out
     return json.loads(out[out.index("{"):out.rindex("}") + 1])
 
@@ -89,7 +90,7 @@ def test_scan_says_the_same_words(tmp_path: Path, capsys: pytest.CaptureFixture[
     from tools import run_pipeline
 
     capsys.readouterr()
-    run_pipeline.main(["scan", "--project", str(_dotnet(tmp_path)), "--profile", "cases-only-v1", "--docs", DOC])
+    run_pipeline.main(["scan", "--project", str(_dotnet(tmp_path)), "--profile", "local-pilot-v1", "--docs", DOC])
     out = capsys.readouterr().out
     answer = json.loads(out[out.index("{"):out.rindex("}") + 1])
     assert ".NET: *.csproj" in answer["message"] and "без исходных файлов" in answer["fix"]
