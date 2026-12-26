@@ -100,7 +100,7 @@ def package_file(value: str | Path) -> Path:
     raw = str(value)
     if not _plain(raw):
         raise OutputRefused(IN_CODE, f"{raw}: not a local path (UNC, device, NUL or ..)", PACK_FIX)
-    return _inside(PACK_ROOT, Path(os.path.abspath(raw)))
+    return _inside(PACK_ROOT, Path(os.path.abspath(PACK_ROOT / raw)))  # a relative one is counted from the package, as PACK_FIX says, not from the folder of the command
 
 
 def run_name(value: object) -> str:

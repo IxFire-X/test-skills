@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from tools import output_guard
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -64,3 +66,15 @@ def test_no_tool_takes_the_flags_of_a_written_path_any_more() -> None:
 
 def test_the_removed_publish_parser_left_no_unchecked_output_dir() -> None:
     assert "--output-dir" not in (ROOT / "tools" / "publish_test_case_bundle.py").read_text(encoding="utf-8")
+
+
+def test_a_schema_is_named_from_the_folder_of_the_package_wherever_the_command_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    schema = output_guard.PACK_ROOT / "schemas" / "skillsrc.schema.json"
+    assert output_guard.package_file("schemas/skillsrc.schema.json") == output_guard.package_file(schema) == schema
+    (tmp_path / "schemas").mkdir()
+    (tmp_path / "schemas" / "own.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(FileNotFoundError):  # looked for in the package alone
+        output_guard.package_file("schemas/own.json")
+    with pytest.raises(output_guard.OutputRefused):
+        output_guard.package_file(tmp_path / "schemas" / "own.json")
