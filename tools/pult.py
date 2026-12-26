@@ -289,9 +289,28 @@ def _reason_words(reason: Mapping[str, Any], name: Callable[[str], str] = str) -
         return f"ревьюер нашёл только {found} из {sown} нарочно подложенных ошибок" if isinstance(found, int) and isinstance(sown, int) else "ревьюер нашёл не все нарочно подложенные ошибки"
     names = [name(item) for item in reason["codes"]]  # a number by order is «№ n»: a bare «5» is no number of a document
     more = f" и ещё {len(names) - TOP}" if len(names) > TOP else ""
+    if code == "TAKEN_OUT":
+        return f"у {_plural(len(names), 'требования', 'требований', 'требований')} {', '.join(names[:TOP])}{more} не осталось кейсов, вы сняли их как неверные"
     if code == "PART_CUT":
         return f"частично без кейса — {', '.join(names[:TOP])}{more}"
     return f"без кейса {'осталось требование' if len(names) == 1 else 'остались требования'} {', '.join(names[:TOP])}{more}"
+
+
+def _taken_out(own: Mapping[str, Sequence[str]], named: Mapping[str, str | None]) -> tuple[set[str], set[str]]:
+    """``(the requirements to be checked anew, the requirements left as they are)`` that the person's choice left with no case in the file: the first had a case taken out as a wrong one
+    (``complement.rewrites`` writes for them), the second only needless ones, doubles or ones with no reason."""
+    left = {code for case_id, codes in own.items() if case_id not in named for code in codes}
+    gone = {code for case_id, codes in own.items() if case_id in named for code in codes} - left
+    wrong = {code for case_id, codes in own.items() if named.get(case_id) == "неверный" for code in codes} & gone
+    return wrong, gone - wrong
+
+
+def _taken_lines(wrong: Sequence[str], bare: Sequence[str]) -> list[str]:
+    said = ["Скажите «дополни набор» — напишу новые."] if wrong else []
+    if bare:
+        more = f" и ещё {len(bare) - TOP}" if len(bare) > TOP else ""
+        said.append(f"У {_plural(len(bare), 'требования', 'требований', 'требований')} {', '.join(bare[:TOP])}{more} кейсов в файле нет: вы их сняли.")
+    return said
 
 
 def _trust_words(reasons: Sequence[Mapping[str, Any]], canaries: Mapping[str, Any], name: Callable[[str], str] = str, *, numbered: bool = True) -> tuple[str, str]:
@@ -692,6 +711,10 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     without = [row["code"] for row in rows if row["code"] not in cited]
     rework = acceptance.get("rework") or {}
     reasons: list[dict[str, Any]] = []
+    wrong, bare = _taken_out(own, (chosen or {}).get("named") or {})  # the file to load is the one of the choice: what is said of it counts its cases
+    wrong, bare = [row["code"] for row in rows if row["code"] in wrong], [row["code"] for row in rows if row["code"] in bare]
+    if wrong:
+        reasons.append({"code": "TAKEN_OUT", "codes": wrong})
     if acceptance.get("outcome") not in ("ACCEPTED_WHOLE", "PARTIAL"):  # what the review decided, not what the closing said of the run: a run still open has no verdict and no refusal
         reasons.append({"code": "NOT_ACCEPTED"})
     elif acceptance.get("outcome") != "ACCEPTED_WHOLE":
@@ -710,7 +733,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     parted = [row["code"] for row in rows if "cut_part" in row and row["code"] not in without]  # a line the plan holds in part: the cases of the rest cannot stand for the whole of it
     if parted:
         reasons.append({"code": "PART_CUT", "codes": parted})
-    head, why = _trust_words(reasons, canaries, name, numbered=not report.get("requirement_labels"))
+    head, why = _trust_words(reasons, canaries, name, numbered=not report.get("requirement_labels") and not bare)
     line = f"{head}: {why}."
     others = "; ".join(_reason_words(reason, name) for reason in [reason for reason in reasons if reason["code"] not in LISTS][:2])  # the report names the requirements without a case once, in its scope line: its trust line has the rest
     short = f"{head}: {others}." if others else f"{head}." if reasons else line
@@ -723,7 +746,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     asks = sum(len(row["ask"]) for row in rows)
     names = ", ".join(name(code) for code in top) + (f" и ещё {len(asked_codes) - len(top)}" if len(asked_codes) > len(top) else "")
     tail = f"(всего вопросов {asks} по {len(asked_codes)} {_plural(len(asked_codes), 'требованию', 'требованиям', 'требованиям')})"  # the questions and the requirements are told apart: «и ещё 5» counts the requirements
-    summary = {"trust": {"ok": not reasons, "reasons": reasons, "line": line, "short": short}, "tests_state": state,
+    summary = {"trust": {"ok": not reasons, "reasons": reasons, "line": line, "short": short, "taken_out": _taken_lines([name(code) for code in wrong], [name(code) for code in bare])}, "tests_state": state,
                "scope": {"requirements": len(rows), "without": [name(code) for code in without], "part": [name(code) for code in parted]},  # the count of the requirements of the document, the unit of the person
                "code": {"divergent": [row["code"] for row in rows if row["div"]], "fell": fell, "red": red, "divergences": told, "setup": sum(1 for row in fallen if row["setup"]), "check": sum(1 for row in fallen if not row["kind"]), "silent": silent,
                         "tests": tests, "proven": {"x": sum(1 for mark in marks.values() if mark == "passed"), "y": len(rows)} if checks is not None else None,

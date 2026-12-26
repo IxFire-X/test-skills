@@ -21,6 +21,7 @@ from tools.revision_selection import blocking_named
 from tools.run_store import read_run
 from tools.secret_rules import shown_words
 
+WRONG = "неверный"  # the one reason of ``selection_line.WHY`` that leaves the requirement to be checked anew
 NOT_ACCEPTED, CHANGED = "COMPLEMENT_SOURCE_NOT_ACCEPTED", "COMPLEMENT_SOURCE_CHANGED"
 LAST = "last"  # ``scan --complement`` given no run: the newest accepted run of cases
 ONLY_CASES = "Дополнить можно только принятый набор «Только кейсы»."
@@ -65,6 +66,19 @@ def read_source(project: Path, run_id: str, wait: float | None = None) -> tuple[
     if effective is None:
         raise ComplementRefused(NOT_ACCEPTED, f"{ONLY_CASES} {why or 'Ревью того прогона набор не приняло.'}")
     return source, request, effective
+
+
+def rewrites(document: Mapping[str, Any], taken: Mapping[str, str | None]) -> list[dict[str, Any]]:
+    """The canonical requirements to write a case for though the set has one: every case of their requirement was taken out by the person (*taken*: case id -> why), and one of them as a wrong
+    one.  A requirement whose cases were all said to be needless or doubles, or taken out with no reason, is left as the person left it."""
+    owners = {name: row["source_requirement_id"] for row in document["source_to_canonical_mappings"] for name in row["canonical_requirement_ids"]}
+    checked: dict[str, dict[str, None]] = {}  # the cases of a requirement, in the order of the set
+    for case in document["test_cases"]:
+        for name in case["requirement_ids"]:
+            checked.setdefault(owners[name], {})[case["case_id"]] = None
+    again = {item for item, cases in checked.items() if set(cases) <= set(taken) and any(taken[name] == WRONG for name in cases)}
+    rows = [(name, [case["case_id"] for case in document["test_cases"] if name in case["requirement_ids"]]) for name in owners if owners[name] in again]
+    return [{"creq": name, "taken_out": [{"id": item, **({"why": taken[item]} if taken[item] else {})} for item in cases]} for name, cases in rows if cases]
 
 
 def how_reviewed(of: Mapping[str, Any]) -> str:

@@ -24,7 +24,9 @@
         "check": {"enum": ["cases", "doc"], "description": "scan --check: a check of a ready set of cases or of a document — no case for Zephyr, nothing accepted"},
         "cases": {"type": ["string", "null"], "minLength": 1, "description": "FaT-IMP: the Zephyr CSV of scan --cases, the requirement document of the run"},
         "complement": {"type": "object", "additionalProperties": false, "required": ["run_id", "base_digest", "base_review"], "description": "scan --complement: the accepted run of cases this one adds to, the digest of its set and what its report says of its review",
-          "properties": {"run_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"}, "base_digest": {"$ref": "#/$defs/digest"}, "base_review": {"enum": ["fresh", "self"]}}},
+          "properties": {"run_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"}, "base_digest": {"$ref": "#/$defs/digest"}, "base_review": {"enum": ["fresh", "self"]},
+            "rewrite": {"type": "array", "minItems": 1, "description": "the canonical requirements of the set every case of whose requirement the person took out, one of them as a wrong one: a new case is written; absent otherwise",
+              "items": {"type": "object", "additionalProperties": false, "required": ["creq", "taken_out"], "properties": {"creq": {"type": "string", "minLength": 1}, "taken_out": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false, "required": ["id"], "properties": {"id": {"type": "string", "minLength": 1}, "why": {"enum": ["лишний", "дубль", "неверный"]}}}}}}}}},
         "cases_sha256": {"$ref": "#/$defs/digest", "description": "the sha256 of the bytes of the --cases CSV the inventory leaves out by a rule of «key — value» (a password in a cell); the run reads that file by these bytes, hidden; absent otherwise"},
         "defect": {"type": "string", "minLength": 1, "description": "scan --defect: the description of a defect (a path from the root); the run keeps a copy of it"},
         "defect_sha256": {"$ref": "#/$defs/digest", "description": "the sha256 of the bytes of the --defect description; a change after scan is drift"}

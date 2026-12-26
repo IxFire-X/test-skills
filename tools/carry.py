@@ -1423,7 +1423,7 @@ def _need_rows(wanted: Mapping[str, Mapping[str, Sequence[str]]]) -> list[dict[s
     for item, lost in wanted.items():
         if lost["kinds"]:
             rows.append({"requirement": item, "kinds": list(lost["kinds"])})
-        rows.extend({"creq": name} for name in lost["creq"])
+        rows.extend({"creq": name, **({"taken_out": taken[name]} if name in (taken := lost.get("taken_out", {})) else {})} for name in lost["creq"])
     return rows
 
 
@@ -1662,7 +1662,8 @@ def unmet_needs(needs: Sequence[Mapping[str, Any]], fragment: Mapping[str, Any])
     unmet: list[dict[str, str]] = []
     for row in needs:
         if "creq" in row:
-            if row["creq"] not in asked and not any(row["creq"] in case.get("requirement_ids", ()) for case in cases):
+            gone = {item["id"] for item in row.get("taken_out", ())}  # the person took them out of the file: they are no case of it
+            if row["creq"] not in asked and not any(row["creq"] in case.get("requirement_ids", ()) and case.get("case_id") not in gone for case in cases):
                 unmet.append({"creq": row["creq"]})
             continue
         held = frozenset().union(*(_kinds(case) | (frozenset({THROUGH}) if len({item for name in case.get("requirement_ids", ()) for item in owners.get(name, ())}) > 1 else frozenset())
@@ -1739,6 +1740,9 @@ def _head(text: Any) -> str:
     return text if len(text) <= READY_TEXT else text[:READY_TEXT - 1] + "…"
 
 
+TAKEN_OUT_NOTE = "человек снял эти кейсы из файла (`why` — причина): напиши новый кейс вместо них и не повторяй снятый как неверный"  # beside a row of ``needs`` with ``taken_out``
+
+
 def ready_view(cut: Mapping[str, Any], dropped: Sequence[Mapping[str, Any]], needs: Sequence[Mapping[str, Any]], numbers: Mapping[str, int],
                questions: Sequence[Mapping[str, Any]] = (), *, elsewhere: Sequence[Mapping[str, Any]] = (), changed: Sequence[Mapping[str, Any]] = (),
                groups: Sequence[str] = ()) -> dict[str, Any]:
@@ -1750,12 +1754,14 @@ def ready_view(cut: Mapping[str, Any], dropped: Sequence[Mapping[str, Any]], nee
     requirement carried and one that is not (*questions*: not carried with the cut; the generator asks them again or does not), and the names of the groups of parameters the code
     pastes into the other batches (*groups*: a group lives in one batch, so a name of them is no name for this one)."""
     asked = {row["creq"] for row in needs if "creq" in row}
+    titles = {case["case_id"]: _head(case.get("title")) for case in cut.get("test_cases", ())}
+    wanted = [{**row, "taken_out": [{**item, "title": titles.get(item["id"], "")} for item in row["taken_out"]], "note": TAKEN_OUT_NOTE} if "taken_out" in row else dict(row) for row in needs]
     return {"requirements": [{"id": row["requirement_id"], "text": str(row.get("text") or "") if row["requirement_id"] in asked else _head(row.get("text"))} for row in cut.get("requirements", ())],
             "operations": [dict(row) for row in cut.get("operation_capabilities", ())],
             "cases": [{"id": case["case_id"], "title": _head(case.get("title")), "kinds": sorted(_kinds(case)), "creq": list(case.get("requirement_ids", ()))} for case in cut.get("test_cases", ())],
             "dropped": [{"id": case["case_id"], "title": _head(case.get("title")), "kinds": sorted(_kinds(case)), "creq": list(case.get("requirement_ids", ())),
                          "reason": REASONS[case["code"]]} for case in dropped],
-            "needs": [dict(row) for row in needs], "next_numbers": dict(numbers), **({"questions": [dict(row) for row in questions]} if questions else {}),
+            "needs": wanted, "next_numbers": dict(numbers), **({"questions": [dict(row) for row in questions]} if questions else {}),
             **({"operations_elsewhere": [dict(row) for row in elsewhere]} if elsewhere else {}), **({"operations_changed": [dict(row) for row in changed]} if changed else {}),
             **({"param_groups_elsewhere": list(groups)} if groups else {})}
 
@@ -2594,13 +2600,18 @@ def plan_from(run_root: Path, attempt_id: str, run_id: str) -> dict[str, Any]:
             "carry": {"carried": True, **({"left": left} if (left := carry_left(found["choice"])) else {})}}
 
 
-def choice(canon: Mapping[str, Any]) -> dict[str, Any]:
-    """What a carry takes where it takes everything: every group and case; ``needs`` — the canonical requirements the review left without a case; ``base`` — the ids in order."""
+def choice(canon: Mapping[str, Any], rewrite: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
+    """What a carry takes where it takes everything: every group and case; ``needs`` — the canonical requirements the review left without a case, and those of *rewrite*
+    (``complement.rewrites``) with the cases the person took out; ``base`` — the ids in order."""
 
     owners = {name: row["source_requirement_id"] for row in canon["source_to_canonical_mappings"] for name in row["canonical_requirement_ids"]}
-    needs: dict[str, dict[str, list[str]]] = {}
+    needs: dict[str, dict[str, Any]] = {}
     for creq in coverage_gaps(dict(canon)):
         needs.setdefault(owners[creq], {"kinds": [], "creq": []})["creq"].append(creq)
+    for row in rewrite:
+        need = needs.setdefault(owners[row["creq"]], {"kinds": [], "creq": []})
+        need["creq"].append(row["creq"])
+        need.setdefault("taken_out", {})[row["creq"]] = [dict(item) for item in row["taken_out"]]
     ids = [case["case_id"] for case in canon["test_cases"]]
     return {"carried": [{"requirements": {item: item for item in sources}, "case_ids": list(cases)} for sources, cases in tied_groups(canon)],
             "left": [], "affected": [], "share": 0.0, "cases": {"total": len(ids), "kept": len(ids)},
@@ -2627,7 +2638,7 @@ def complement_found(project: Path, root: Path, run_id: str, wait: float | None 
         earlier = earlier_of(project, source)
     views = (run_views(source["root"]), run_views(root))
     return {"source": source, "effective": effective, "blocks": held["record"]["blocks"], "blocks_digest": held["digest"], "answers": answers,
-            "choice": {**choice(effective["document"]), "leaning": leaning_whole(effective["document"], earlier, views[0])}, "earlier": earlier, "views": views}
+            "choice": {**choice(effective["document"], of.get("rewrite", ())), "leaning": leaning_whole(effective["document"], earlier, views[0])}, "earlier": earlier, "views": views}
 
 
 def marker_reuse_suggestion(run_root: Path, attempt_id: str, only: str | None = None, runs: Sequence[Path] | None = None) -> dict[str, Any]:

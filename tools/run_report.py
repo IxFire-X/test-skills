@@ -2752,7 +2752,7 @@ def _first_lines(report: Mapping[str, Any]) -> list[str]:
     facts = (report.get("page") or {}).get("facts") or {}
     summary, data = facts.get("summary") or {}, facts.get("data")
     result, asked = (data or {}).get("result") or {}, summary.get("questions") or {}
-    lines = [*(report.get("named_empty") or ()), *([summary["trust"].get("short") or summary["trust"]["line"]] if summary.get("trust") else [])]  # what the human named and nothing was taken from stands first (C12)
+    lines = [*(report.get("named_empty") or ()), *([summary["trust"].get("short") or summary["trust"]["line"]] if summary.get("trust") else []), *((summary.get("trust") or {}).get("taken_out") or ())]  # what the human named and nothing was taken from stands first (C12)
     if result.get("state") == "partial" and not run_outcome.manual_words(report) or (result.get("state") == "open" and summary.get("tests_state") == "pending"):
         lines.append(f"{result['line']}.")
     code = summary.get("code") or {}

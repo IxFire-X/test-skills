@@ -720,3 +720,13 @@ def test_a_case_taken_out_of_the_set_is_named_by_its_number_too() -> None:  # v0
     said = _facts(numbers={"TC-1": 1, "TC-2": 2, "TC-3": 3, "TC-4": 4, "TC-9": 9})["said"]
     assert said["TC-"]["TC-9"] == "ТК-9" and said["TC-"]["TC-1"] == "ТК-1"
 
+
+@pytest.mark.parametrize(("named", "short", "beside"), [
+    ({"TC-1": "неверный"}, "Кейсы можно загружать в Zephyr после просмотра: у требования U01 не осталось кейсов, вы сняли их как неверные.", ["Скажите «дополни набор» — напишу новые."]),
+    ({"TC-1": "лишний"}, "Кейсы можно загружать в Zephyr: ревьюер нашёл 9 из 10 нарочно подложенных ошибок.", ["У требования U01 кейсов в файле нет: вы их сняли."]),
+    ({"TC-1": None, "TC-2": "дубль"}, "Кейсы можно загружать в Zephyr: ревьюер нашёл 9 из 10 нарочно подложенных ошибок.", ["У требований U01, U02 кейсов в файле нет: вы их сняли."]),
+    (None, "Кейсы можно загружать в Zephyr: ревьюер нашёл 9 из 10 нарочно подложенных ошибок, у каждого требования есть кейс.", []),
+], ids=["wrong", "needless", "two", "no-choice"])
+def test_what_is_said_of_the_file_counts_the_cases_the_person_left_in_it(named: dict | None, short: str, beside: list[str]) -> None:
+    trust = _facts(chosen=None if named is None else {"named": named, "mark": "m", "removed": [], "kept": 3, "total": 4})["summary"]["trust"]
+    assert (trust["short"], trust["taken_out"]) == (short, beside)

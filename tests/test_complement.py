@@ -360,6 +360,58 @@ def test_the_cases_the_person_dropped_stay_dropped(pack: Path, tmp_path: Path) -
     assert [label for label, _why in found["dropped"]] == ["ТК-2"], (said, found)
 
 
+@pytest.mark.parametrize(("why", "creq"), [("неверный", ["CREQ-B1-0002"]), ("лишний", []), (None, [])], ids=["wrong", "needless", "no-reason"])
+def test_only_a_requirement_whose_last_case_was_taken_out_as_wrong_is_written_anew(why: str | None, creq: list[str]) -> None:
+    def rows(taken: dict) -> list[dict]:
+        return complement.rewrites(document, taken)
+
+    document = {"source_to_canonical_mappings": [{"source_requirement_id": f"SREQ-{number}", "canonical_requirement_ids": [f"CREQ-B1-000{number}"]} for number in (1, 2)],
+                "test_cases": [{"case_id": "A", "requirement_ids": ["CREQ-B1-0001"]}, {"case_id": "B", "requirement_ids": ["CREQ-B1-0002"]}, {"case_id": "C", "requirement_ids": ["CREQ-B1-0002"]}]}
+    assert [row["creq"] for row in rows({"B": why, "C": "дубль"})] == creq
+    assert rows({"B": "неверный"}) == []  # another case still checks it
+    if creq:
+        assert rows({"B": why, "C": None})[0]["taken_out"] == [{"id": "B", "why": "неверный"}, {"id": "C"}]
+
+
+def test_a_case_taken_out_as_wrong_is_no_case_of_what_the_generator_must_write() -> None:
+    need = {"creq": "CREQ-1", "taken_out": [{"id": "B", "why": "неверный"}]}
+    fragment = {"source_to_canonical_mappings": [], "test_cases": [{"case_id": "B", "title": "Старый", "requirement_ids": ["CREQ-1"]}]}
+    assert carry.unmet_needs([need], fragment) == [{"creq": "CREQ-1"}] and carry.unmet_needs([{"creq": "CREQ-1"}], fragment) == []
+    assert carry.unmet_needs([need], {**fragment, "test_cases": [*fragment["test_cases"], {"case_id": "N", "requirement_ids": ["CREQ-1"]}]}) == []
+
+
+def test_a_complement_writes_anew_what_the_person_took_out_as_wrong(pack: Path, tmp_path: Path) -> None:  # noqa: F811 — the fixture
+    run = _source(pack, tmp_path)
+    coordinates = ("--project", str(run["project"]), "--run", run["run_root"].name)
+    _command("select", *coordinates, "--drop", "2: неверный", "--yes")
+    assert "Без кейсов осталось требований: 1. Скажите «дополни набор»" in _command("report", *coordinates)["ask"]
+    markdown = (run["run_root"] / "report.md").read_text(encoding="utf-8")
+    assert "не осталось кейсов, вы сняли их как неверные.\nСкажите «дополни набор» — напишу новые." in markdown and "у каждого требования есть кейс" not in markdown
+
+    root, attempt_id = _begin(pack, run)
+    held = read_attempt_receipt(root, attempt_id, carry.CARRIED_KIND, "ARTIFACT_PUBLISHED")["record"]["carried"]
+    [index, need] = next([at, row] for at, batch in enumerate(held["batches"]) for row in batch.get("needs", ()) if "taken_out" in row)
+    assert [item["why"] for item in need["taken_out"]] == ["неверный"]
+    from tools.run_journal import derive_state
+
+    ready = carry.ready_file(root, attempt_id, derive_state(root), held["batches"][index]["batch_id"])
+    [shown] = [row for row in ready["needs"] if "taken_out" in row]
+    assert shown["taken_out"][0]["title"] and "не повторяй" in shown["note"]
+    _written(pack, root, attempt_id, {index: [_new_case(root, attempt_id, index, 2)]})
+    assert _reviewed(pack, root, attempt_id) == "EFFECTIVE_SELECTED"
+    _command("finish", "--project", str(run["project"]), "--run", root.name)
+    assert [label for label, _why in case_selection.applied(run["project"], root)["dropped"]] == ["ТК-2"]  # the wrong one stays out
+
+
+def test_the_input_of_a_complement_without_a_wrong_case_is_what_it_was(pack: Path, tmp_path: Path) -> None:  # noqa: F811 — the fixture
+    run = _source(pack, tmp_path)
+    _command("select", "--project", str(run["project"]), "--run", run["run_root"].name, "--drop", "2: дубль", "--yes")
+    root, attempt_id = _begin(pack, run)
+    assert "rewrite" not in model_records.of_run(root)
+    held = read_attempt_receipt(root, attempt_id, carry.CARRIED_KIND, "ARTIFACT_PUBLISHED")["record"]["carried"]
+    assert not [row for batch in held["batches"] for row in batch.get("needs", ())]
+
+
 def _setup_and_a_question(fragments: list[dict]) -> None:
     """The case of the first batch gets a setup, its batch a second canonical requirement only a question covers."""
     fragment = fragments[0]

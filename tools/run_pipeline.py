@@ -1339,7 +1339,14 @@ def adopt(project: Path, args: Any) -> None:
         raise HostStop(CHANGED, why, cause={UPDATED: "updated", SETTINGS: "settings"}.get(why, ""))
     args.docs, args.module, args.target, args.reference = list(request.get("docs") or []), request.get("module"), request.get("target"), request.get("reference")
     args.profile, args.no_pause = PROFILE_CASES_ONLY, True  # the scope is the source's: nothing to stop for; a consent to a review in the same session is of this run alone
-    args.complement = {"run_id": run_id, "base_digest": effective["document_digest"], "base_review": _review_of(project, source)}
+    args.complement = {"run_id": run_id, "base_digest": effective["document_digest"], "base_review": _review_of(project, source),
+                       **({"rewrite": again} if (again := _rewrites(project, source, effective)) else {})}  # frozen: a choice made while the run goes changes nothing in it
+
+
+def _rewrites(project: Path, source: Mapping[str, Any], effective: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """What the person's choice of the source leaves to be written anew (``complement.rewrites``); nothing where the source has no choice that applies."""
+    chosen = applied(project, source["root"]) or {}
+    return complement.rewrites(effective["document"], chosen["named"]) if chosen.get("named") else []
 
 
 def _review_of(project: Path, source: Mapping[str, Any]) -> str:
@@ -1358,7 +1365,7 @@ def lacking(project: Path, run_id: str) -> int:
     """How many requirements of the accepted set of the run ``run_id`` have no case — what «дополни набор» would write; 0 where the run is no source of it."""
     try:
         source, _request, effective = read_source(project, run_id)
-        count = len(choice(effective["document"])["needs"])
+        count = len(choice(effective["document"], _rewrites(project, source, effective))["needs"])
         return count if count and not _moved_on(project, source) else 0  # the word is offered only where it would not be refused
     except (OSError, KeyError, TypeError, ValueError):  # ``ComplementRefused`` among them: a run that is no source gets no offer
         return 0
