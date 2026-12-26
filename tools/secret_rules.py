@@ -20,6 +20,10 @@ _PRIVATE_SUFFIXES = frozenset({".cer", ".crt", ".der", ".kdbx", ".key", ".p12", 
 _PRIVATE_NAMES = frozenset({".netrc", ".pgpass", "_netrc", "id_dsa", "id_ecdsa", "id_ed25519", "id_rsa", "pgpass.conf"})  # «machine … password», «host:port:db:user:password»
 # the plural too (secrets.json, passwords.txt, api_keys.yaml) — but not «tokens»: tokens.json is the common name of design tokens.
 _SECRET_NAME = re.compile(r"(?:^|[._-])(credentials?|passwords?|passwd|private|secrets?|token|api[_-]?keys?)(?:$|[._-])", re.I)
+# the same words with a blank or a bracket for a border («my passwords.txt»), for a file that is no prose: «Password reset.md» is the name of requirements
+_SECRET_WORDS_NAME = re.compile(r"(?:^|[ ()._-])(credentials?|passwords?|passwd|private|secrets?|token|api[_ -]?keys?)(?:$|[ ()._-])", re.I)
+_PROSE_SUFFIXES = frozenset({".md", ".markdown", ".mdx", ".adoc", ".rst"})
+_COPY_MARK = re.compile(r"(?: ?\(\d{1,3}\)| - (?:копия|copy))++$", re.I)  # what a file manager writes to the name of a copy: the copy is what the file is
 # the form of «scheme://user:password@» for text (str), where the old ``[A-Za-z][A-Za-z0-9+.-]*://…`` was still written: one attempt per
 # run of scheme characters instead of one per letter of it (100 KB of letters — 8 s).  ``URL_CREDENTIALS_TEXT`` finds the credentials,
 # ``URL_USERINFO_TEXT`` any user info (group 1 is everything before the user info, so a sub keeps it); the matches are the old ones.
@@ -504,22 +508,25 @@ def shown_word(text: object, place: str) -> str:
     return word if quoted_line_rule("", word) is None else f"<{place}: значение скрыто>"
 
 
-def secret_rule(path: Path, contents: bytes, project_path: str | None = None, *, words: bool = True) -> tuple[str, str] | None:
-    """``(rule, label)`` of the secret of a file, or None.  ``words`` False: as the package before 1.0 read a document, where «password: required» was a secret."""
+def secret_rule(path: Path, contents: bytes, project_path: str | None = None, *, former: bool = False) -> tuple[str, str] | None:
+    """``(rule, label)`` of the secret of a file, or None.  ``former``: as the package before 1.0 read it, where «password: required» of a document was a secret, and «passwords (1).txt» and
+    «.envrc» were names like any other."""
     name = path.name.casefold()
+    if not former:  # the mark of a copy stands before the suffix, or at the end of a name with none
+        name, path = _COPY_MARK.sub("", name), path.with_name((_COPY_MARK.sub("", path.stem) or path.stem) + path.suffix)
     if project_path is not None and not is_source(path.name) and any(
             part.casefold() in SECRET_DIRS for part in project_path.split("/")[:-1]):
         return "secret-directory-v1", "credential-material"
-    if name == ".env" or name.startswith(".env.") or name.endswith(".env"):  # .env, .env.local, prod.env, secrets.env
+    if name == ".env" or name.startswith(".env.") or name.endswith(".env") or not former and name.startswith(".env") and not name.startswith(".environment"):  # .env, .env.local, prod.env, .envrc
         return "filename-dotenv-v1", "dotenv"
     if path.suffix.casefold() in _PRIVATE_SUFFIXES or name in _PRIVATE_NAMES:
         return "private-extension-v1", "private-material"
     # a secret-looking name is a rule for non-source files; a source file is judged by its content.
     # Secret directories are left out by place (scan_rules.directory_reason); inside src/ only their non-source files (above).
-    if not is_source(path.name) and _SECRET_NAME.search(path.stem):
+    if not is_source(path.name) and (_SECRET_NAME.search(path.stem) or not former and path.suffix.casefold() not in _PROSE_SUFFIXES and _SECRET_WORDS_NAME.search(path.stem)):
         return "secret-filename-v1", "credential-material"
     reading = _reading(path, contents)
-    rule_id = _content_rule(path, contents, **(reading if words else {**reading, "loose": reading["loose"] - {"word"}}))
+    rule_id = _content_rule(path, contents, **(reading if not former else {**reading, "loose": reading["loose"] - {"word"}}))
     return None if rule_id is None else (rule_id, "token-signature")
 
 

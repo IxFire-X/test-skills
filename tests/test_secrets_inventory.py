@@ -103,3 +103,14 @@ def test_the_init_cli_prints_the_overlap_and_its_fix(tmp_path: Path) -> None:
                          cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, encoding="utf-8")
     output = json.loads(ran.stdout)
     assert (output["message"], output["fix"]) == ("app/src: пересекается с app — назовите один из них", "ответ на вопрос о коде приложения — путь папки от корня проекта вне модуля (несколько — через запятую), без пересечений между ними")  # approved 27.11, п. 10 and п. 12
+
+
+@pytest.mark.parametrize("name, rule", [
+    *((name, "secret-filename-v1") for name in ("passwords (1).txt", "passwords - копия.txt", "passwords - Copy (2).txt", "credentials (1).json", "my passwords.txt", "secrets(1).json", "Password-reset (1).md")),
+    *((name, "filename-dotenv-v1") for name in (".env - копия", ".env (1)", ".envrc", ".env-local", ".env_old", "prod.env - Copy", "prod.env (2)")),
+    ("id_rsa (1)", "private-extension-v1"),
+    *((name, None) for name in ("Password reset.md", "Token refresh rules (1).md", "Правила (secret santa).md", "notes (1).txt", "passwordless login.txt", ".environment.md", "environment.txt", "my.envelope")),
+])
+def test_a_copy_of_a_file_of_secrets_is_left_out_as_the_file_is(name: str, rule: str | None) -> None:
+    found = _secret_rule(Path(name), b"x", name)
+    assert (found[0] if found else None) == rule

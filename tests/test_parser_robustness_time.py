@@ -786,6 +786,17 @@ def run():
 """, 1.5)
 
 
+def test_a_name_of_a_file_is_judged_at_once() -> None:  # covers: _SECRET_WORDS_NAME, _COPY_MARK (a name is no longer than 255 signs)
+    _time(r"""
+from pathlib import Path
+from tools.secret_rules import secret_rule
+names = ["(1)" * 83 + "x.txt", " (1)" * 60 + ".", " - copy" * 35 + "x", "token" * 50 + ".txt", "(" * 250, ".env" * 60]
+def run():
+    for name in names:
+        secret_rule(Path(name), b"x", name)
+""", 0.5)
+
+
 def test_the_numbering_of_the_lines_is_linear_on_one_long_line() -> None:  # covers: secret_lines, header_lines (v0.11, В20: the places of every finding, each counted to its line once)
     _time(r"""
 from pathlib import Path

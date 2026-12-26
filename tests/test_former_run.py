@@ -85,39 +85,43 @@ def test_a_former_run_with_autotests_says_the_package_was_updated(tmp_path: Path
     assert "изменились после scan" not in said and "верните" not in said and "ваши файлы ни при чём" in closed["human"]
 
 
-def _no_word(former: pytest.MonkeyPatch) -> None:
-    former.setattr(secret_rules, "_WORD_SUFFIXES", frozenset())
+def _before_the_words(former: pytest.MonkeyPatch) -> None:
+    rule = secret_rules.secret_rule
+    former.setattr(project_inventory, "_secret_rule", lambda *args: rule(*args, former=True))
 
 
-def _former_run_beside_a_word(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
-    """A run with autotests whose scan left ``docs/login.md`` out for the words «password: required»."""
+BESIDE = {"docs/login.md": "password: required\n", "docs/passwords (1).txt": "the list of the fields\n"}  # left out before and taken now; taken before and left out now
+
+
+def _former_run_beside_them(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
     written = helpers_mode_b.module_python
 
-    def with_file(project: Path) -> None:
+    def with_files(project: Path) -> None:
         written(project)
-        _write(project, "docs/login.md", "password: required\n")
+        for name, text in BESIDE.items():
+            _write(project, name, text)
 
     with monkeypatch.context() as former:
-        former.setattr(helpers_mode_b, "module_python", with_file)
-        _former(former, _no_word)
+        former.setattr(helpers_mode_b, "module_python", with_files)
+        _former(former, _before_the_words)
         project, run_root, _attempt = helpers_mode_b.prepared_project(tmp_path)
     return project, run_root
 
 
-def test_a_former_run_with_autotests_goes_on_beside_a_document_it_left_out_for_a_word(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-                                                                                     capsys: pytest.CaptureFixture[str]) -> None:
-    project, run_root = _former_run_beside_a_word(tmp_path, monkeypatch)
+def test_a_former_run_with_autotests_keeps_its_list_of_files_and_goes_on(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    project, run_root = _former_run_beside_them(tmp_path, monkeypatch)
     status = _answer(capsys, lambda: run_pipeline.cmd_status(SimpleNamespace(project=str(project), run=run_root.name)))
     made = _answer(capsys, lambda: cmd_materialize(flow_args(project, run_root)))
     assert status["state"] != "drift" and "drift" not in status, status
     assert made["status"] == "ok", made
 
 
-def test_a_document_a_former_run_left_out_and_a_hand_made_plain_is_a_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    project, run_root = _former_run_beside_a_word(tmp_path, monkeypatch)
-    _write(project, "docs/login.md", "No word of it.\n")
+@pytest.mark.parametrize("name", BESIDE)
+def test_such_a_file_changed_by_a_hand_is_a_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], name: str) -> None:
+    project, run_root = _former_run_beside_them(tmp_path, monkeypatch)
+    _write(project, name, "No word of it.\n")
     status = _answer(capsys, lambda: run_pipeline.cmd_status(SimpleNamespace(project=str(project), run=run_root.name)))
-    assert status["state"] == "drift" and "docs/login.md" in status["drift"]["changed"]
+    assert status["state"] == "drift" and name in status["drift"]["changed"]
 
 
 def test_a_former_run_with_a_file_changed_by_hand_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

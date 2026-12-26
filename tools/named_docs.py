@@ -111,8 +111,8 @@ _NAME_RULES = {"secret-filename-v1": "secret-filename", "secret-directory-v1": "
 
 def _secret_word(stem: str) -> str:
     """The word of a file name the rule ``secret-filename-v1`` takes for a secret, as it stands in the name: one part, else two joined by their own separator
-    (cut at «. _ -»), that the rule alone refuses — asked of the rule itself, so the words are never listed here twice."""
-    parts = list(re.finditer(r"[^._-]+", stem))
+    (cut at «. _ -», a blank and a bracket), that the rule alone refuses — asked of the rule itself, so the words are never listed here twice."""
+    parts = list(re.finditer(r"[^ ()._-]+", stem))
     for size in (1, 2):  # a single part first: «auth-credentials» is «credentials», «api_key» only as two
         for start in range(len(parts) - size + 1):
             word = stem[parts[start].start():parts[start + size - 1].end()]

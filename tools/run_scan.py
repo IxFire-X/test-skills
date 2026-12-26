@@ -733,7 +733,7 @@ def _baseline_check(project: Path, root: Path, attempt: Mapping[str, Any], modul
     current["files"] = [row for row in current["files"] if row.get("project_path") not in generated_paths]
     current["exclusions"] = [row for row in current["exclusions"] if row.get("project_path") not in generated_paths]  # the same set: a test of the package with a password is not a new secret input
     if baseline.get("scanner_digest") != scanner_digest():
-        _leave_out_the_words(project, root, baseline, current)
+        _keep_the_former_list(project, root, baseline, current)
     body = {key: value for key, value in current.items() if key != "digest"}
     current["digest"] = json_digest(body)
     if request is not None:
@@ -770,21 +770,31 @@ def _baseline_check(project: Path, root: Path, attempt: Mapping[str, Any], modul
     return {**result, "status": "DECLARED_INPUT_DRIFT", "changed": [vanished, *(result.get("changed") or [])]}
 
 
-def _frozen_exclusions(project: Path, run_root: Path, baseline: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """What ``scan`` of this baseline left out of the inventory, from its receipt."""
-    return read_inventory_receipt(project, run_root, run_root / "inventories" / (str(baseline["inventory_digest"]).removeprefix("sha256:") + ".json"))["exclusions"]
+def _frozen_inventory(project: Path, run_root: Path, baseline: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The inventory ``scan`` froze this baseline by, from its receipt."""
+    return read_inventory_receipt(project, run_root, run_root / "inventories" / (str(baseline["inventory_digest"]).removeprefix("sha256:") + ".json"))
 
 
-def _leave_out_the_words(project: Path, run_root: Path, baseline: Mapping[str, Any], current: dict[str, Any]) -> None:
-    """A run another version of the package froze keeps its list of files left out: a document its ``scan`` left out for «password: required», and the rule of that version still would, stays out of *current*."""
-    new = {str(row["project_path"]) for row in current["files"]} - {str(row["project_path"]) for row in baseline["inputs"]}
-    if not new:
+_FORMER_RULES = frozenset({"token-assignment-v1", "secret-filename-v1", "filename-dotenv-v1"})  # what ``secret_rule`` reads otherwise since 1.0
+
+
+def _keep_the_former_list(project: Path, run_root: Path, baseline: Mapping[str, Any], current: dict[str, Any]) -> None:
+    """A run another version of the package froze keeps its list of files: a document its ``scan`` left out for «password: required» stays out of *current*, and a file it took by the name «passwords (1).txt»
+    stays in with the bytes it had — each only where ``secret_rule`` of that version says so of the file as it is now."""
+    inputs, root = {str(row["project_path"]): row["content_digest"] for row in baseline["inputs"]}, project.resolve()
+    came = {str(row["project_path"]) for row in current["files"]} - inputs.keys()
+    went = {str(row["project_path"]) for row in current["exclusions"] if row["scanner_rule_id"] in _FORMER_RULES} & inputs.keys()
+    if not came and not went:
         return
-    left = {str(row["project_path"]): row for row in _frozen_exclusions(project, run_root, baseline) if row.get("scanner_rule_id") == "token-assignment-v1"}
-    kept = {path for path in left.keys() & new
-            if (file := plain_file(project.resolve(), path)) is not None and secret_rule(file, file.read_bytes(), path, words=False)}
-    current["files"] = [row for row in current["files"] if row["project_path"] not in kept]
-    current["exclusions"] = sorted([*current["exclusions"], *(left[path] for path in kept)], key=lambda row: (row["project_path"], row["reason_code"], row["scanner_rule_id"]))
+    frozen = _frozen_inventory(project, run_root, baseline)
+
+    def former(path: str) -> bool:  # a secret by the rules of the version before
+        return (file := plain_file(root, path)) is not None and secret_rule(file, file.read_bytes(), path, former=True) is not None
+
+    out = {row["project_path"]: row for row in frozen["exclusions"] if row["project_path"] in came and row["scanner_rule_id"] in _FORMER_RULES and former(row["project_path"])}
+    back = {row["project_path"]: row for row in frozen["files"] if row["project_path"] in went and holds_digest(root, row["project_path"], inputs[row["project_path"]]) and not former(row["project_path"])}
+    current["files"] = sorted([*(row for row in current["files"] if row["project_path"] not in out), *back.values()], key=lambda row: row["project_path"])
+    current["exclusions"] = sorted([*(row for row in current["exclusions"] if row["project_path"] not in back), *out.values()], key=lambda row: (row["project_path"], row["reason_code"], row["scanner_rule_id"]))
 
 
 def _of_the_rules(project: Path, run_root: Path, baseline: Mapping[str, Any], current: Mapping[str, Any], result: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -793,7 +803,7 @@ def _of_the_rules(project: Path, run_root: Path, baseline: Mapping[str, Any], cu
     if result.get("status") == "UNCHANGED" or not result.get("changed") or baseline.get("scanner_digest") == scanner_digest():
         return result
     frozen = {str(row["project_path"]): row["content_digest"] for key in ("inputs", "secret_inputs", "binary_inputs") for row in baseline.get(key) or []}
-    left = {str(row["project_path"]) for row in _frozen_exclusions(project, run_root, baseline) if str(row.get("scanner_rule_id")) in CONTENT_RULES}
+    left = {str(row["project_path"]) for row in _frozen_inventory(project, run_root, baseline)["exclusions"] if str(row.get("scanner_rule_id")) in CONTENT_RULES}
     taken = {str(row["project_path"]) for row in current["files"]} & left
     root = project.resolve()
     for path in map(str, result["changed"]):
