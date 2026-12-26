@@ -735,3 +735,28 @@ def test_the_texts_describe_the_carry_by_cases_and_tell_the_agent_to_retell_the_
     assert "В прогоне с автотестами кейсы переносятся так же, а автотесты пишутся заново." in how_to_use
     assert "the cases are carried one by one" in scan_md and "retell it to the human once" in scan_md
     assert "into a run with autotests nothing is carried" not in scan_md and "a run with autotests carries its cases too" in scan_md
+
+
+def _scoped(text: str, out: int, **more: Any) -> dict[str, Any]:
+    """:func:`_chosen` of a run whose scope leaves the requirement *out* of the page out: its blocks are of the whole marking."""
+    rows, blocks = _read(TEXT_OF_PAGE)
+    source = {**_document(["", "", ""], [(1,), (2,), (3,)]), "source_requirements": rows}
+    marked, here = _read(text)
+    return carry_choice(source, blocks, [row for row in marked if row["source_requirement_id"] != f"SREQ-{out:04}"], here, **more)
+
+
+@pytest.mark.parametrize("text", [TEXT_OF_PAGE, TEXT_OF_PAGE.replace("по фамилии", "по имени")], ids=["as it was", "edited too"])
+def test_a_requirement_the_scope_leaves_out_is_not_removed(text: str) -> None:
+    chosen = _scoped(text, 2)
+    assert ([row["id"] for row in chosen["outside"]], chosen["removed"], _carried(chosen)) == (["SREQ-0002"], [], ["TC-1", "TC-3"])
+    assert [row["code"] for row in chosen["items"]] == [None, "CASE_REQ_OUTSIDE", None]
+
+
+def test_a_requirement_the_document_lost_is_removed_beside_one_out_of_the_scope() -> None:
+    chosen = _scoped(TEXT_OF_PAGE.replace("FR-3. Список по 5.\n", ""), 2)
+    assert ([row["id"] for row in chosen["outside"]], [row["id"] for row in chosen["removed"]]) == (["SREQ-0002"], ["SREQ-0003"])
+
+
+def test_a_receipt_of_before_counts_what_the_scope_leaves_out_as_removed() -> None:
+    chosen = _scoped(TEXT_OF_PAGE, 2, scoped=False)
+    assert "outside" not in chosen and [row["id"] for row in chosen["removed"]] == ["SREQ-0002"]

@@ -711,7 +711,7 @@ def test_a_repeat_carries_from_a_complement_though_the_review_rejected_one_added
 
 
 def test_a_newer_set_no_case_is_carried_from_is_named(pack: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811 — the fixture
-    from tests.test_carry_flow import _lines, _plan_from, _repeat
+    from tests.test_carry_flow import _lines, _repeat
 
     run = _source(pack, tmp_path)
     newer, _kept, _lost = _complement_the_review_cut(pack, run)

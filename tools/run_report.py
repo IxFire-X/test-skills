@@ -2577,6 +2577,8 @@ def _zephyr_lines(carried: Mapping[str, Any], found: Mapping[str, Any] | None = 
             ("Проверьте", absent, "в новом наборе их нет. Лишние уберите в архив.", "в новом наборе его нет. Лишний уберите в архив.")):
         if numbers:
             lines.append(said(head, numbers, many, one))
+    if aside := carried.get("outside_cases"):  # their requirements stand in the document, this run was not asked for them
+        lines.append(f"- Вне охвата этого прогона: {carry.said_list(carried['outside'])}. Кейсы прошлого набора по ним ({carry.said_list(aside, case_selection.LISTED)}) остаются в силе, в архив их не убирайте.")
     if gone or replaced or with_removed or absent:
         earlier = f"по документу кейсов прогона {str(carried['run_id'])[:8]}" + (f": .pilot-runs/{carried['run_id']}/published/{carried['previous_file']}" if carried.get("previous_file") else "")  # the file is named where it lies in the folder of the earlier run
         lines += ["", f"Номера прошлого набора — {earlier}. Не удаляйте кейсы: вместе с ними пропадёт история запусков.", ""]

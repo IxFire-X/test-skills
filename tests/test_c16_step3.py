@@ -121,6 +121,17 @@ def test_the_receipt_of_a_repeat_sorts_the_cases_that_do_not_stand_into_four_kin
     assert carry.earlier_split(_cross(), recorded, {"TC-1"}) == {"gone": ["TC-2"], "replaced": ["TC-4"], "with_removed": ["TC-3"], "absent": ["TC-5"]}
 
 
+def test_the_cases_of_a_requirement_out_of_the_scope_are_apart_and_stay_in_force() -> None:
+    recorded = {**_recorded(carried=("SREQ-0001", "SREQ-0004")), "outside": [{"id": "SREQ-0002", "text": "x"}]}
+    assert carry.earlier_split(_cross(), recorded, {"TC-1"}) == {"gone": [], "replaced": ["TC-4"], "with_removed": [], "absent": ["TC-5"], "outside": ["TC-2", "TC-3"]}
+
+
+def test_the_report_leaves_the_cases_out_of_the_scope_in_zephyr() -> None:
+    lines = run_report._zephyr_lines(_facts(gone=None, replaced=None, outside=["п. 3.1", "п. 3.4"], outside_cases=["ТК-5 «Вход»"]))
+    assert "- Вне охвата этого прогона: п. 3.1, п. 3.4. Кейсы прошлого набора по ним (ТК-5 «Вход») остаются в силе, в архив их не убирайте." in lines, lines
+    assert not any("Уберите в архив" in line for line in lines), lines
+
+
 def test_the_receipt_names_the_requirements_of_which_one_of_several_is_gone() -> None:
     recorded = _recorded(among=("SREQ-0002", "SREQ-0003"), carried=("SREQ-0001", "SREQ-0004"))
     assert carry.earlier_split(_cross(), recorded, {"TC-1", "TC-5"}) == {"gone": [], "replaced": [], "with_removed": [], "absent": ["TC-2", "TC-3", "TC-4"]}

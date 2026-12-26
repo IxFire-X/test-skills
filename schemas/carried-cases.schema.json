@@ -150,6 +150,17 @@
         "properties": {"id": {"$ref": "#/$defs/name"}, "text": {"type": "string"}}
       }
     },
+    "outside": {
+      "description": "the requirements of the source that the document still holds and the scope of this run does not, with the start of their text: their cases are not written and are not wrong; absent where there is none, a receipt of before counts them in 'removed'",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "text"],
+        "properties": {"id": {"$ref": "#/$defs/name"}, "text": {"type": "string"}}
+      }
+    },
     "removed_among": {
       "description": "where, between two requirements that stay, the source had more requirements than the run has: not fewer than `count` of `of` are gone, which of them the package cannot tell (the start of their text); no count is made against the new requirements; absent where none",
       "type": "array",
