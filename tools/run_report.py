@@ -1372,7 +1372,7 @@ def _collection_key(project: Path, root: Path, document: Mapping[str, Any] | Non
     from tools.orchestrate_test_case_revision import run_shown  # the review is above this module: loaded where the file of requests is named
 
     try:
-        mark = run_shown(root, str(attempt_id), document)
+        mark = run_shown(root, str(attempt_id), document, numbers_only=False)
     except (KeyError, OSError, TypeError, ValueError):
         mark = False
     found = collection_file.collection(project, root, published, document, mark)

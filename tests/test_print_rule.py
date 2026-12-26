@@ -1,5 +1,5 @@
 """v0.11: the files of a published set are rebuilt byte for byte by the rule its receipt names (``setup_shown``).  A file of an old rule that comes out otherwise
-is «ASSEMBLE_CSV_MISMATCH» for a person whose set is whole.  A red print here is a new rule number (``LINES_COUNTED`` + 1), never a new print."""
+is «ASSEMBLE_CSV_MISMATCH» for a person whose set is whole.  A red print here is a new rule number (``PRINTED_NOW`` + 1), never a new print."""
 from __future__ import annotations
 
 import copy
@@ -13,7 +13,7 @@ import pytest
 
 from tests.helpers_canon import document_codes, grouped
 from tests.test_request_block import _in
-from tools.case_projections import DEFAULT_PROFILE as PROFILE, LINES_COUNTED, _render_markdown_validated
+from tools.case_projections import DEFAULT_PROFILE as PROFILE, PRINTED_NOW, _render_markdown_validated
 from tools.publish_test_case_bundle import build_bundle
 
 
@@ -72,12 +72,12 @@ def _with_a_common_line() -> dict[str, Any]:
 
 def test_the_contract_of_the_receipt_knows_the_rule_of_today() -> None:
     schema = json.loads((Path(__file__).resolve().parents[1] / "schemas" / "orchestrator-output.schema.json").read_text(encoding="utf-8"))
-    assert LINES_COUNTED in schema["$defs"]["receipt"]["properties"]["setup_shown"]["enum"]
+    assert PRINTED_NOW in schema["$defs"]["receipt"]["properties"]["setup_shown"]["enum"]
 
 
 def test_the_documents_hold_what_the_rules_print_apart() -> None:
     assert document_codes(_document()) == document_codes(_with_an_imported_variant()) == document_codes(_with_a_common_line()) == []
-    bundle = build_bundle(_document(), PROFILE, setup_shown=LINES_COUNTED)
+    bundle = build_bundle(_document(), PROFILE, setup_shown=PRINTED_NOW)
     text = bundle.csv_bytes.decode("utf-8-sig")
     assert "Как подготовить" in text and "lastName=Pilot<метка прогона>" in text and "<td>(пусто)</td>" in bundle.preview_bytes.decode("utf-8")
     assert "/owners/{{ownerId}}/pets/{{ownerId_шаг2}}" in text
@@ -90,9 +90,9 @@ def _named(text: str) -> list[str]:
 def test_a_precondition_has_one_number_in_every_file() -> None:
     document = _with_a_common_line()
     [pre] = [case["preconditions"] for case in document["test_cases"] if case["case_id"] == "TC-B1-053"]
-    bundle = build_bundle(document, PROFILE, setup_shown=LINES_COUNTED)
+    bundle = build_bundle(document, PROFILE, setup_shown=PRINTED_NOW)
     page, csv = bundle.preview_bytes.decode("utf-8"), bundle.csv_bytes.decode("utf-8-sig")
-    text = _render_markdown_validated(document, PROFILE, {"setup_shown": LINES_COUNTED, "setup_by_autotest": True}).payload.decode("utf-8")
+    text = _render_markdown_validated(document, PROFILE, {"setup_shown": PRINTED_NOW, "setup_by_autotest": True}).payload.decode("utf-8")
     assert _named(page) == _named(csv) == _named(text) == ["1", "3"] and pre[2] == "Есть визит."
     assert "<ol><li>Стенд поднят." in page and "\n1. Стенд поднят." in text and "\n3. Есть визит." in text
     assert "Общие предусловия" not in page + text
@@ -110,6 +110,9 @@ def test_a_set_built_earlier_keeps_the_common_lines_apart() -> None:
     (_with_an_imported_variant, False, False, "c24a29951bc6 673ce6bc4919"),  # v0.10.1 too
     (_with_an_imported_variant, 3, False, "58e1fc4962f3 3cc683cbc849"),
     (_with_a_common_line, 3, False, "28edcb74621d 113900d39290"),
+    (_document, 4, False, "307c5993fda2 1ad0e9bc6bd5"),  # v0.11.0 and the cut of v0.12 print the same
+    (_document, 4, True, "dab09963aad2 05036907810a"),
+    (_with_an_imported_variant, 4, False, "58e1fc4962f3 3cc683cbc849"),
     (_with_a_common_line, 4, False, "fa2d32670db2 8de63de2dca8"),
     (_with_a_common_line, 4, True, "dd886d0889cd ebcb6a8c0930"),
 ])

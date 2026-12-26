@@ -18,7 +18,7 @@ from tools.digests import json_digest
 from tools.model_records import ContextDrifted
 from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
 from tools.output_guard import project_file, project_relative_text
-from tools.publish_test_case_bundle import LINES_COUNTED, MARKS_KEPT, NUMBERS_FOLDED, Receipt, partial_context, planned_receipt, status_payloads
+from tools.publish_test_case_bundle import LINES_COUNTED, MARKS_KEPT, NUMBERS_FOLDED, PRINTED_NOW, Receipt, partial_context, planned_receipt, status_payloads
 from tools.revision_selection import (DEFAULT_REJECT_SHARE, DEFAULT_REWORK_ROUNDS, REWORK_REVIEW_STAGE, REWORK_STAGE, SelectionError, candidate_rows, check_rework,
                                       disputes, finding_code, review_outcome, reviewer_verdict_is_bound, rework_final, select_effective_document, validate_review_decision)
 from tools.review_edits import reviewer_successor
@@ -106,9 +106,9 @@ def _run_setting(run_root: Path, candidate: Mapping[str, Any], output_dir: str |
     """The profile, the setting of the name and whether the files show the data of a setup — what a run builds its sets by.  *bound* is the ``candidate_receipt_digest`` of the ledger of the run's review (None before the review is open): the profile
     and the setting are those whose receipt of the candidate is the one the package binds (a run begun by an older version has the profile of that version and no setting); a run before its
     review has those of today.  The set the review ends in is built by them."""
-    today: tuple[str, tuple[str, str] | None, Any] = (_PROFILE, _naming(run_root), LINES_COUNTED)
+    today: tuple[str, tuple[str, str] | None, Any] = (_PROFILE, _naming(run_root), PRINTED_NOW)
     if bound is not None:
-        before = [(_PROFILE, today[1], shown) for shown in (MARKS_KEPT, NUMBERS_FOLDED, True, False)]  # a run begun before the lists were numbered, before the run label was kept, before the numbers were folded, before the data of a setup was shown
+        before = [(_PROFILE, today[1], shown) for shown in (LINES_COUNTED, MARKS_KEPT, NUMBERS_FOLDED, True, False)]  # a run begun before the arrays were put together, before the lists were numbered, before the run label was kept, before the numbers were folded, before the data of a setup was shown
         for profile, naming, shown in (today, *before, *((older, None, False) for older in sorted(_PROFILES - {_PROFILE}))):  # the digest names them: which one is tried first changes nothing
             if _receipt_digest(planned_receipt(_plain(candidate), output_dir, profile, mode_b=mode_b, naming=naming, setup_shown=shown)) == bound:
                 return profile, naming, shown
@@ -502,22 +502,22 @@ def answer_outcome(run_root: Path, attempt_id: str, report: Mapping[str, Any]) -
     return review_outcome(journal_assembly(Path(run_root), attempt_id)[0], _plain(report), verify(run_root, attempt_id) or (), reject_share(run_root, attempt_id))
 
 
-def run_shown(run_root: Path, attempt_id: str, document: Mapping[str, Any]) -> Any:
+def run_shown(run_root: Path, attempt_id: str, document: Mapping[str, Any], *, numbers_only: bool = True) -> Any:
     """``setup_shown`` the files of the run were built by, so its numbers «ТК-n» stay those of its files: of the accepted set; else of the review opened for it; else of today.
-    Where the rule changes nothing of *document*, the journal is not read."""
+    Where the rule changes no number of *document*, the journal is not read: a caller that builds a file by the rule says ``numbers_only=False``."""
     from tools.case_projections import mark_matters  # the module of the files is loaded where a number is asked for
     from tools.accepted_set import read_effective_canonical_if_present  # a reader of the records of the journal: loaded where the mark is asked for
     from tools.review_ledger import read_reviewer_session_ledger  # the same
 
-    if not mark_matters(document):
-        return LINES_COUNTED
+    if numbers_only and not mark_matters(document):
+        return PRINTED_NOW
     root = Path(run_root)
     if accepted := read_effective_canonical_if_present(root, attempt_id):
         return accepted["effective_bundle_receipt"].get("setup_shown", False)
     try:
         bound = read_reviewer_session_ledger(root, attempt_id)["package_binding"]["candidate_receipt_digest"]
     except (KeyError, OSError, TypeError, ValueError):
-        return LINES_COUNTED  # no review was opened
+        return PRINTED_NOW  # no review was opened
     return _run_setting(root, journal_assembly(root, attempt_id)[0], published_dir(root), bound, _mode_b(root, attempt_id))[2]
 
 
@@ -1156,7 +1156,7 @@ def publish_unreviewed_candidate(
                 and event["event_type"] == "CANDIDATE_PUBLISHED" and event.get("stage_instance_id") == "assembly"]
     if recorded and recorded[0] != digest:
         raise ValueError(f"assembled candidate already published: {recorded[0]}, not {digest}")
-    receipt = planned_receipt(value, output_dir, csv_profile, mode_b=_mode_b(run_root, attempt_id), naming=_naming(run_root), setup_shown=LINES_COUNTED)
+    receipt = planned_receipt(value, output_dir, csv_profile, mode_b=_mode_b(run_root, attempt_id), naming=_naming(run_root), setup_shown=PRINTED_NOW)
     if _receipt_rows(receipt, value, output_dir, csv_profile):
         raise OrchestrationError("ORCHESTRATION_RECEIPT", [_diag("/receipt", "ORCHESTRATION_VERIFY_RECEIPT")])
     if not recorded:
@@ -1481,7 +1481,7 @@ def review_inputs(run_root: Path, attempt_id: str, *, output_dir: Path | None = 
     if output_dir is not None and candidate is not None:
         try:
             mode_b = _mode_b(run_root, attempt_id)
-            profile, naming, setup_shown = (csv_profile, _naming(run_root), LINES_COUNTED) if csv_profile else _run_setting(run_root, candidate, output_dir, bound, mode_b)
+            profile, naming, setup_shown = (csv_profile, _naming(run_root), PRINTED_NOW) if csv_profile else _run_setting(run_root, candidate, output_dir, bound, mode_b)
             journal["candidate_receipt"] = planned_receipt(_plain(candidate), output_dir, profile, mode_b=mode_b, naming=naming, setup_shown=setup_shown)
         except (OSError, ValueError) as error:
             missing["candidate_receipt"] = f"bundle кандидата в {output_dir} не проверен ({error})"

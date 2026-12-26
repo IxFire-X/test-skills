@@ -15,7 +15,7 @@ from tests.helpers_canon import automated_document, grouped
 from tests.test_request_block import _arg
 from tests.test_setup_canon import with_setup
 from tools import orchestrate_test_case_revision as orchestrate, review_steps
-from tools.case_projections import DEFAULT_PROFILE as PROFILE, render_html_preview_validated, render_markdown_validated, render_zephyr_csv_validated
+from tools.case_projections import DEFAULT_PROFILE as PROFILE, PRINTED_NOW, render_html_preview_validated, render_markdown_validated, render_zephyr_csv_validated
 from tools.collection_postman import build, render
 from tools.publish_test_case_bundle import planned_receipt
 
@@ -327,8 +327,8 @@ def test_the_receipt_of_a_new_set_says_that_its_files_show_the_data(tmp_path: Pa
     assert (old.preview_sha256 == new.preview_sha256, old.csv_sha256 == new.csv_sha256) == (True, False)
 
 
-@pytest.mark.parametrize("shown", [False, True], ids=["opened-before", "opened-now"])
-def test_a_run_keeps_the_way_its_review_was_opened_with(tmp_path: Path, shown: bool) -> None:
+@pytest.mark.parametrize("shown", [False, True, 4, PRINTED_NOW], ids=["v0.10.1", "marked", "v0.11.0", "today"])
+def test_a_run_keeps_the_way_its_review_was_opened_with(tmp_path: Path, shown: Any) -> None:
     from tests.test_reviewer_protocol import _new_run
 
     run_root, _attempt = _new_run(tmp_path / "run")
@@ -337,7 +337,7 @@ def test_a_run_keeps_the_way_its_review_was_opened_with(tmp_path: Path, shown: b
     assert orchestrate._run_setting(run_root, document, tmp_path / "out", bound, False)[2] is shown
 
 
-def _effective(tmp_path: Path, mark: Any) -> dict[str, Any]:
+def _accepted(tmp_path: Path, mark: Any) -> tuple[Path, str, dict[str, Any]]:
     from tests.helpers_review import effective_bundle, published_reviewer_ledger
     from tests.helpers_run import new_run
     from tests.test_zephyr_name import _document as example
@@ -347,7 +347,20 @@ def _effective(tmp_path: Path, mark: Any) -> dict[str, Any]:
     document = example()
     bundle = {**effective_bundle(document), "csv_profile": PROFILE, "setup_shown": mark}
     pilot_state.publish_effective_canonical(run_root, attempt_id, document, bundle, published_reviewer_ledger(run_root, attempt_id, document))
+    return run_root, attempt_id, document
+
+
+def _effective(tmp_path: Path, mark: Any) -> dict[str, Any]:
+    from tools import pilot_state
+
+    run_root, attempt_id, _document_ = _accepted(tmp_path, mark)
     return pilot_state.read_effective_canonical(run_root, attempt_id)["effective_bundle_receipt"]
+
+
+def test_a_file_beside_an_accepted_set_is_built_by_the_rule_of_that_set(tmp_path: Path) -> None:
+    run_root, attempt_id, document = _accepted(tmp_path, 4)  # no group: the numbers are the same by every rule, the requests are not
+    assert orchestrate.run_shown(run_root, attempt_id, document) == PRINTED_NOW
+    assert orchestrate.run_shown(run_root, attempt_id, document, numbers_only=False) == 4
 
 
 def test_the_effective_receipt_keeps_the_mark(tmp_path: Path) -> None:
@@ -401,11 +414,11 @@ def test_the_set_a_review_accepts_shows_the_data_and_is_compared_as_it_was_built
     session, package, review, receipt = reviewer_protocol_inputs(document, run_root, attempt_id, bundle_root=bundle)
     for written in bundle.iterdir():  # the helper leaves the set as a version before the mark wrote it
         written.unlink()
-    assert receipt.setup_shown == 4
+    assert receipt.setup_shown == PRINTED_NOW
     review_steps.orchestrate_revision(document, receipt, package, session, review, bundle, run_root=run_root, attempt_id=attempt_id)
     effective = pilot_state.read_effective_canonical(run_root, attempt_id)["effective_bundle_receipt"]
     data = next(bundle.glob("*.zephyr-scale.csv")).read_bytes()
-    assert effective["setup_shown"] == 4 and 'records: ""alice-7""' in data.decode("utf-8-sig")
+    assert effective["setup_shown"] == PRINTED_NOW and 'records: ""alice-7""' in data.decode("utf-8-sig")
     assert 'records: "alice-7"' in next(bundle.glob("*.md")).read_text(encoding="utf-8")
     assert orchestrate.published_csv_of(run_root, attempt_id, document, effective) == data
     assert orchestrate.published_csv(run_root, attempt_id, document, PROFILE) != data  # without a receipt: as a set before the mark

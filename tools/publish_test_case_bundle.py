@@ -29,6 +29,7 @@ from tools.case_projections import (
     LINES_COUNTED,  # noqa: F401  # handed on to the review, which is above this module
     MARKS_KEPT,  # noqa: F401  # as above
     NUMBERS_FOLDED,  # noqa: F401  # as above
+    PRINTED_NOW,  # noqa: F401  # as above
     section_labels,
     shown_groups,
 )
