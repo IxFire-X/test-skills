@@ -9,10 +9,10 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping, Sequence
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, NamedTuple
 
-from tools.carry import carried_from, earlier_said, ended_on, requirement_labels, whole_set_source, written_anew
+from tools.carry import carried_from, earlier_said, ended_on, new_case_ids, requirement_labels, whole_set_source
 from tools.carry_records import earlier_runs, requested_documents
 from tools.confined_output import read_confined_bytes
 from tools.names import plural, shown
@@ -35,6 +35,11 @@ class Row(NamedTuple):
     load: str | None
     text: str
     archive: str | None = None
+
+
+def closing(rows: Sequence[Row]) -> list[str]:
+    """The last line after the rows: only where one of them loads a file."""
+    return [ONCE] if any(row.load for row in rows) else []
 
 
 class Earlier(NamedTuple):
@@ -82,10 +87,10 @@ def named(cases: Sequence[str]) -> str:
     return ", ".join(cases[:LISTED]) + (f" и ещё {len(cases) - LISTED}" if len(cases) > LISTED else "")
 
 
-def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, int | None] | None = None, others: bool = False, after_export: bool = False,
+def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, int | None] | None = None, among: str = "", others: bool = False, after_export: bool = False,
                 by_export: int | None = None, taken_out: Sequence[str] = (), to_archive: Sequence[str] = (), left_over: bool = False, put_back: str = "", returned: bool = False, scope: str = "по этому документу") -> list[Row]:
     """The rows, the likeliest first; one row is a run with nothing to choose.  *whole*, *new* — the file of the set and of its new cases (``(None, None)``: what is new is not known), as
-    ``files_to_load`` gives them; *base* — the run the cases were taken from (``carry.earlier_said``); *others* — a set of one more run stands in the project (``earlier_sets``), *after_export* —
+    ``files_to_load`` gives them, *among* — the numbers of the new cases where no one file holds them; *base* — the run the cases were taken from (``carry.earlier_said``); *others* — a set of one more run stands in the project (``earlier_sets``), *after_export* —
     one of them by the export of the person; *by_export* — of a run by the export, how many of its cases have no Key; *taken_out* — the cases a choice made in this run took out, *to_archive* —
     those of them the set of *base* holds, *left_over* — that set holds cases this one has not: the report names them, *put_back* — the words of :func:`put_back`, *returned* — cases taken out in this run are back: «ТК-n «название»»; *scope* — ``about`` of the documents of the run."""
     rows = []
@@ -103,6 +108,8 @@ def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, i
             archive = "named" if gone else None
             if name:
                 rows.append(Row(BASE, "new", f"{loaded} — грузите только новое: {name} ({count} {plural(count or 0, 'кейс', 'кейса', 'кейсов')}).{gone}", archive))
+            elif count is None and among:
+                rows.append(Row(BASE, "new", f"{loaded} — грузите из {whole} только новое: {among}.{gone}", archive))
             elif count is None:
                 rows.append(Row(BASE, "report", f"{loaded} — что из набора новое, сказано в report.md, раздел «Что делать в Zephyr».{gone}", archive))
             else:
@@ -119,28 +126,30 @@ def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, i
 
 
 def rows_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any] | None, document: Mapping[str, Any], acceptance: Mapping[str, Any], zephyr: Mapping[str, Any],
-                new_only: tuple[str | None, int] | None) -> list[Row]:
-    """:func:`load_advice` of the accepted set of a run.  *zephyr* — ``zephyr_file`` of it, *new_only* — ``run_facts.new_only`` of a run that carries cases, *state* — its journal where it is read."""
-    whole, new_file = files_to_load(zephyr)
+                new_only: tuple[str | None, int] | None, among: str | None = None) -> list[Row]:
+    """:func:`load_advice` of the accepted set of a run.  *zephyr* — ``zephyr_file`` of it, *new_only* — ``run_facts.new_only`` of a run that carries cases, *state* — its journal where it is read;
+    *among* — for the report alone, which is where the others send: the numbers of the new cases («» — none); its files are named without a folder, and it says every name itself."""
     choice = zephyr.get("choice") or {}
     if choice.get("state") == "broken":
         return []
-    chosen = choice.get("state") == "applied"
-    scope = about(_documents(project, root))
+    report = among is not None
+    whole, new_file = (PurePosixPath(name).name if report and name else name for name in files_to_load(zephyr))
+    chosen, scope = choice.get("state") == "applied", about(_documents(project, root))
     if by_export(project, root):
-        return load_advice(whole, by_export=_without_key(document, acceptance), scope=scope)
+        return load_advice(str(whole), by_export=_without_key(document, acceptance), scope=scope)
     state = state if state is not None else derive_state(root)
     carried = carried_from(root, attempt_id, state) if new_only is not None else None
     base = carried[0] if carried else whole_set_source(root, attempt_id, state)
+    others = [found for found in earlier_sets(project, root) if found.run_id != base]
+    anew = new_case_ids(document, set(carried[1].items())) if carried else []
     new: tuple[str | None, int | None] = (None, 0)
     if new_file:
         new = new_file, choice["new"] if chosen else (new_only or (None, 0))[1]
-    elif carried and not chosen and written_anew(root, attempt_id, document):  # cases are new and no one file holds them
+    elif anew and not chosen:  # cases are new and no one file holds them
         new = None, None
-    others = [found for found in earlier_sets(project, root) if found.run_id != base]
-    anew = (written_anew(root, attempt_id, document) or []) if carried and others else []
-    return load_advice(whole, base=base and earlier_said(base, ended_on(project, Path(project) / ".pilot-runs" / base)), new=new, others=bool(others),
-                       after_export=any(found.by_export for found in others), left_over=bool(carried) and _left_over(project, carried), put_back=put_back(project, str(base), [found.run_id for found in others if not found.by_export], document, anew) if anew else "", scope=scope)
+    return load_advice(str(whole), base=base and earlier_said(base, ended_on(project, Path(project) / ".pilot-runs" / base)), new=new, among=among or "", others=bool(others),
+                       after_export=any(found.by_export for found in others), left_over=not report and bool(carried) and _left_over(project, carried),
+                       put_back=put_back(project, str(base), [found.run_id for found in others if not found.by_export], document, anew, whole=report) if anew and others else "", scope=scope)
 
 
 def _left_over(project: Path, carried: tuple[str, Mapping[str, str]]) -> bool:
@@ -159,9 +168,9 @@ def _published(project: Path, run_id: str) -> dict[str, Any] | None:
         return None
 
 
-def put_back(project: Path, base: str, others: Sequence[str], document: Mapping[str, Any], anew: Sequence[str]) -> str:
+def put_back(project: Path, base: str, others: Sequence[str], document: Mapping[str, Any], anew: Sequence[str], whole: bool = False) -> str:
     """The words for a requirement the run *base* did not check and a run before it did: its cases are written *anew* here, and those of the earlier run may still lie in Zephyr — *base* had
-    nothing to say of a requirement it was not asked for."""
+    nothing to say of a requirement it was not asked for.  *whole*: every name, for the report the others send to."""
     earlier = _published(project, base)
     if earlier is None:
         return ""
@@ -177,11 +186,13 @@ def put_back(project: Path, base: str, others: Sequence[str], document: Mapping[
             run = earlier_said(run_id, ended_on(project, Path(project) / ".pilot-runs" / run_id)).replace(", ", " от ")
             what, them = ("Требования", "ним") if len(labels) > 1 else ("Требование", "нему")
             return (f"{what} {', '.join(labels)} проверял и прогон {run}, теперь кейсы по {them} написаны заново. "
-                    f"Если прежние ещё в Zephyr, уберите их в архив: {_titles([f'«{shown(title)}»' for title in titles])}.")
+                    f"Если прежние ещё в Zephyr, уберите их в архив: {_titles([f'«{shown(title)}»' for title in titles], whole)}.")
     return ""
 
 
-def _titles(names: Sequence[str]) -> str:
+def _titles(names: Sequence[str], whole: bool = False) -> str:
+    if whole:
+        return "; ".join(names)
     return "; ".join(names[:TITLES]) + (f" и ещё {len(names) - TITLES} — в report.md, раздел «Что делать в Zephyr»" if len(names) > TITLES else "")
 
 

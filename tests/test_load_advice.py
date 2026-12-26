@@ -227,3 +227,13 @@ def test_finish_of_a_run_that_took_nothing_names_the_way_without_duplicates(tmp_
     _run(alone["project"], "b", ["docs/a.md"])  # the set of a run the package took nothing from
     said = _finish(alone, capsys)
     assert said[2].startswith("- Кейсы по этому документу в Zephyr ещё не грузили") and "уберите в архив" in said[3], said
+
+
+def test_the_report_of_a_run_that_took_nothing_has_the_section_too(tmp_path: Path, one_document: None) -> None:
+    from tools import run_report
+
+    alone = _source(tmp_path)
+    assert "## Что делать в Zephyr" not in run_report.render_markdown(run_report.build_report(alone["project"], alone["run_root"].name)[0])
+    _run(alone["project"], "b", ["docs/a.md"])
+    text = run_report.render_markdown(run_report.build_report(alone["project"], alone["run_root"].name)[0])
+    assert "- Грузили по другому прогону или не помните — " in text.split("## Что делать в Zephyr")[1].split("## О прогоне")[0]

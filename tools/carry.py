@@ -2165,10 +2165,6 @@ def _receipt_on_disk(root: Path, attempt_id: str) -> bool:
         return False
 
 
-WHOLE_TAKEN = ("Набор тот же, что в прошлом прогоне ({earlier}): кейсы взяты целиком, без изменений. "
-               "Если он уже загружен в Zephyr — загружать нечего: будут дубли.")  # the words of the report, of ``finish`` and of the page for a repeat that took the whole set
-
-
 def taken_whole(steps: Sequence[Mapping[str, Any]]) -> str | None:
     """The run whose set of cases a run took whole — every step of the generator and of the review answered from it, with no model call, and from one run; else None.  A batch written anew or a
     review asked again may make another set, and then the CSV is a new one.  *steps*: ``{stage, by, reused_from}`` of the model calls (the report) or of the requests (``whole_set_source``)."""

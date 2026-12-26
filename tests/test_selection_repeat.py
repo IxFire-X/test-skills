@@ -167,9 +167,9 @@ def test_a_case_brought_back_in_a_repeat_of_the_whole_set_has_its_own_file(tmp_p
     _finished(project, followed["run_root"])
     said = _command("select", "--project", str(project), "--run", followed["run_root"].name, "--keep-all", "--yes")
     _said, report = _finished(project, followed["run_root"])
-    assert "выбор-нов.csv (1 кейс)" in said["human_summary"] and "загрузите только возвращённое" in report and _new_file(followed["run_root"]), said
+    assert "выбор-нов.csv (1 кейс)" in said["human_summary"] and "грузите только новое: " in report and _new_file(followed["run_root"]), said
     built = run_report.build_report(project, followed["run_root"].name)[0]
-    assert any("только возвращённое" in line and "выбор-нов.csv" in line for line in run_report.zephyr_lines(built)), run_report.zephyr_lines(built)
+    assert any("грузите только новое" in line and "выбор-нов.csv" in line for line in run_report.zephyr_lines(built)), run_report.zephyr_lines(built)
     assert "Возвращены все кейсы" in case_selection.page_choice(project, followed["run_root"])["note"]
 
 
