@@ -104,6 +104,26 @@ def through_link(root: Path, path: Path) -> bool:
     return False
 
 
+def inside_unlinked(project: Path, path: str | Path) -> Path | None:
+    """The real path of *path* (as typed: relative to *project* or absolute) inside *project*, or None: outside it, on a share or a device, or through a link.  The path is judged by its text, then by the
+    records of the folders on the way, and only then resolved: a link to a share asks to sign in there.  A path below *project* by its words is not judged by its text: the person named the project,
+    and a mapped drive resolves to a share."""
+    from tools.output_guard import local_path_text  # this module also runs as a script, outside the package
+
+    try:
+        typed = project / path
+        if not local_path_text(str(path)) and not typed.is_relative_to(project):
+            return None
+        root = project.resolve()
+        if through_link(project, typed) or through_link(root, typed):
+            return None
+        resolved = typed.resolve()
+        resolved.relative_to(root)
+    except (OSError, ValueError):
+        return None
+    return resolved
+
+
 def _walk(root: Path) -> Iterator[tuple[Path, list[str]]]:
     """``(folder, names of its files)`` of the walk below *root* without following links, the folders left out in their place (``tools.scan_rules``) and the links never entered: the one walk of
     ``confined_files`` and of ``confined_dirs``."""

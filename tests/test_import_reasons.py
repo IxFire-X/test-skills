@@ -18,7 +18,7 @@ KNOWN = {
     "automation_validation.py": 3,
     "autotest_hints.py": 2,
     "batch_assembly.py": 9,
-    "build_context.py": 4,
+    "build_context.py": 3,
     "build_trace_document.py": 8,
     "call_trace.py": 5,
     "carry.py": 28,

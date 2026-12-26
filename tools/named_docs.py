@@ -12,7 +12,7 @@ from tools.confined_output import is_reparse as _is_reparse
 from tools.output_guard import local_path_text
 from tools.scan_rules import SECRET_DIRS
 from tools.secret_rules import secret_rule
-from tools.stack_catalog import through_link, walk_confined
+from tools.stack_catalog import inside_unlinked, walk_confined
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -41,10 +41,8 @@ def docs_over_limit(sizes: list[int], named: tuple[int, ...] | list[int] = ()) -
 
 
 def _confined(project: Path, candidate: Path) -> Path:
-    if through_link(project, candidate) or through_link(project.resolve(), candidate):  # before anything follows it: a link to a share asks to sign in there
-        raise ValueError("a link on the way")
-    resolved = candidate.resolve()
-    resolved.relative_to(project.resolve())
+    if (resolved := inside_unlinked(project, candidate)) is None:
+        raise ValueError("outside the project or through a link")
     return resolved
 
 

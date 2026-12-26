@@ -30,6 +30,7 @@ if __package__:
         is_ignored_dir,
         manifest_language,
         pack_copies,
+        through_link,
     )
     from .schema_validation import StrictJsonError, load_json_strict
     from .module_ids import legacy_module_id, module_id_for
@@ -54,6 +55,7 @@ else:
         is_ignored_dir,
         manifest_language,
         pack_copies,
+        through_link,
     )
     from schema_validation import StrictJsonError, load_json_strict
     from module_ids import legacy_module_id, module_id_for
@@ -311,10 +313,11 @@ def _reactor_chain(root: Path, project_root: Path | None = None) -> tuple[list[P
         except ET.ParseError: break
         parent = next((child for child in data if _xml_name(child) == "parent"), None)
         relative = next(((child.text or "").strip() for child in parent if _xml_name(child) == "relativePath"), "../pom.xml") if parent is not None else ""
-        candidate = (pom.parent / (relative or "../pom.xml")).resolve() if parent is not None and project is not None and _plain_relative_path(relative) else None
+        place = pom.parent.resolve() / (relative or "../pom.xml") if parent is not None and project is not None and _plain_relative_path(relative) else None
+        candidate = place.resolve() if place is not None and not through_link(project, place) else None  # a link is told before anything follows it
         if candidate is not None and _in_project(candidate, project) and candidate.is_dir(): candidate = candidate / "pom.xml"
-        if candidate is not None and not _in_project(candidate, project): candidate = None
-        try: listed = {(candidate.parent / ref).resolve() for ref in _maven_refs(ET.fromstring(_read(candidate)))} if candidate is not None and candidate.is_file() else set()
+        if candidate is not None and (not _in_project(candidate, project) or through_link(project, candidate)): candidate = None
+        try: listed = {(candidate.parent / ref).resolve() for ref in _maven_refs(ET.fromstring(_read(candidate))) if _plain_relative_path(ref) and not through_link(project, candidate.parent / ref)} if candidate is not None and candidate.is_file() else set()
         except ET.ParseError: listed = set()
         if pom.parent.resolve() not in listed:  # only a reactor parent of this project, never a pom outside it
             external = next(((child.text or "").strip() for child in parent if _xml_name(child) == "artifactId"), None) if parent is not None else None

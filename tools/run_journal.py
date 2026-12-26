@@ -46,6 +46,7 @@ from tools.run_store import (  # the files of a run, right below
     validate_authorization as _validate_authorization,
     validate_schema as _validate_schema,
 )
+from tools.stack_catalog import through_link
 
 
 _MODEL_EVENT_TYPES = {"MODEL_REQUESTED", "MODEL_RESPONSE_RECEIVED", "CANDIDATE_PUBLISHED", "REVIEW_REQUESTED"}
@@ -821,13 +822,10 @@ def module_path_problem(project: Path, value: Any) -> str | None:
     if not raw or raw.startswith("/") or any(char in _MODULE_PATH_CHARS for char in raw.replace("/", "")) or any(part in {"", ".", ".."} for part in raw.split("/")):
         return "путь модуля должен быть относительным путём папки проекта из частей без «.», «..», «:» и управляющих символов"
     candidate = project.joinpath(*raw.split("/"))
+    if through_link(project, candidate):  # before anything follows it
+        return "папка модуля — ссылка (junction или symlink)"
     if not candidate.exists() or not candidate.is_dir():
         return "папки модуля нет в проекте"
-    current = project
-    for part in raw.split("/"):
-        current /= part
-        if _is_reparse(current):
-            return "папка модуля — ссылка (junction или symlink)"
     try:
         candidate.resolve(strict=True).relative_to(project)
     except ValueError:

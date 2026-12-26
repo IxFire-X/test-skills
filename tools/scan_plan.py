@@ -367,11 +367,8 @@ def _docs_rels(root: Path, docs: Sequence[str]) -> list[str]:
     ``путь#Раздел`` is the file ``путь``; the heading is the docs row's business."""
     rels = []
     for raw in docs:
-        if not output_guard.local_path_text(raw):  # the docs row has refused it
-            continue
-        candidate = Path(doc_sections.resolve_spec(root, raw)[0])
-        path = (candidate if candidate.is_absolute() else root / candidate).resolve()
-        if path.is_file() and path.is_relative_to(root):
+        path = stack_catalog.inside_unlinked(root, doc_sections.resolve_spec(root, raw)[0])  # None: the docs row has refused it
+        if path is not None and path.is_relative_to(root) and path.is_file():
             rels.append(path.relative_to(root).as_posix())
     return rels
 
@@ -397,9 +394,10 @@ def execution_facts(project: Path, module: Mapping[str, Any]) -> dict[str, Any]:
         adapter = str(test.get("adapter_id"))
         if adapter in {"maven-wrapper:selected-symbols-v1", "gradle-wrapper:selected-symbols-v1"}:
             wrapper, said = module_root / str(test.get("wrapper") or ""), shown_word(test.get("wrapper"), ".skillsrc: test.wrapper")
-            usable = wrapper.is_file() and (os.name == "nt" or os.access(wrapper, os.X_OK))
+            linked = stack_catalog.through_link(root, wrapper)  # before anything follows it
+            usable = not linked and wrapper.is_file() and (os.name == "nt" or os.access(wrapper, os.X_OK))
             if not usable:
-                state = "не исполняемый" if wrapper.is_file() else "нет"
+                state = "путь идёт через ссылку" if linked else "не исполняемый" if wrapper.is_file() else "нет"
                 if adapter.startswith("gradle"):
                     problems.append((f"{said}: {state}; системный gradle не поддерживается, нужен wrapper",
                                      "добавьте gradle wrapper (gradlew) в проект или сделайте его исполняемым (chmod +x gradlew); агент wrapper не создаёт"))

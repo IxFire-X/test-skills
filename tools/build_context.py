@@ -24,6 +24,7 @@ from tools.openspec_headings import headings as read_headings
 from tools.openspec_scope import SCOPE_HEADS, SHOWN, gone_line
 from tools.openspec_scope import lines as scope_lines
 from tools.schema_validation import diagnostic, schema_diagnostics
+from tools.stack_catalog import inside_unlinked
 from tools.step_limits import AUTOTEST_ROLES, FEWER_REQUIREMENT_ROLES, OVER_BUDGET, TOKENS_PER_BYTE
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -470,19 +471,6 @@ def _nfc(value: str) -> str:
 def _source_requirement_id(index: int) -> str:
     """Return a controller-owned sequential source ID after stable normalization."""
     return f"SREQ-{index:04d}"
-
-
-def _confined(project: Path, candidate: Path) -> Path | None:
-    from tools.output_guard import local_path_text
-
-    if not local_path_text(str(candidate)):  # a share or a device: refused by its text, never resolved
-        return None
-    try:
-        resolved = candidate.resolve()
-        resolved.relative_to(project.resolve())
-    except (OSError, ValueError):
-        return None
-    return resolved
 
 
 def extract_handles(text: str) -> list[str]:
@@ -944,7 +932,7 @@ def build_context(
     doc_entries: list[dict[str, str]] = []
     if docs_snapshot is None:
         for doc in docs or []:
-            confined = _confined(project, doc if doc.is_absolute() else project / doc)
+            confined = inside_unlinked(project, doc)
             if confined is None or not confined.is_file():
                 one_each = "; fix: один файл или одна папка OpenSpec на каждый --docs, флаг повторяется (не через запятую)" if "," in str(doc) else ""
                 raise ValueError(f"docs path must stay inside the project: {doc}{one_each}" if confined is None else f"INVALID_ARGUMENT: {doc} — нет такого файла; fix: проверьте имя и путь в --docs, от корня проекта{one_each}")
@@ -1029,7 +1017,7 @@ def build_context(
     snapshot_entries = source_snapshot if source_snapshot is not None else None
     if snapshot_entries is None:
         for path in source_files or []:
-            confined = _confined(project, path if path.is_absolute() else project / path)
+            confined = inside_unlinked(project, path)
             if confined is None or not confined.is_file():
                 continue
             rel = confined.relative_to(project).as_posix()
@@ -1083,14 +1071,14 @@ def _refuse_unreadable_inputs(project: Path, docs: Sequence[Path], sources: Sequ
 
     pack = scan_skill_pack_root(project)
     for doc in docs:
-        confined = _confined(project, doc if doc.is_absolute() else project / doc)
+        confined = inside_unlinked(project, doc)
         if confined is None or not confined.is_file():  # a path outside the project or no file (a comma-joined value, a typo): ``build_context`` names it with its own words
             continue
         relative = confined.relative_to(project.resolve()).as_posix()
         if (problem := task_document_problem(project, relative, skill_pack_root=pack)) is not None:
             raise HostStop("TASK_DOC_OUTSIDE_CONTEXT", f"документ задачи {relative} не может войти в inventory: {problem}", task_doc_fix(relative, problem), cause=task_doc_cause(problem))
     for item in sources:
-        found = _confined(project, Path(item) if Path(item).is_absolute() else project / item)
+        found = inside_unlinked(project, item)
         if found is None or not found.is_file():
             raise ValueError(f"INVALID_ARGUMENT: файл {item} из --source вне проекта или не найден; fix: назови файл внутри проекта или не давай флаг")
 

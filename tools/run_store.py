@@ -32,6 +32,7 @@ from tools.output_guard import (DIR_CODE, DIR_FIX, IN_CODE, IN_FIX, OUT_CODE, OU
 from tools.run_lock import JournalRefusal
 from tools.secret_rules import token_signature_rule
 from tools.schema_validation import _json_validation_key
+from tools.stack_catalog import inside_unlinked
 
 
 RUN_FORMAT = 2  # of a run folder, in its manifest: raised once a release when a schema of a run changes (tests/test_run_format.py holds them)
@@ -832,10 +833,5 @@ validate_schema = _validate_schema
 
 def relative_to_project(project: Path, raw: Any) -> str:
     """A path as the person typed it (relative or absolute), as the path inside the project with posix separators — the form the context and the inventory know."""
-    if not local_path_text(str(raw)):  # a share or a device is never looked at: not even by resolve()
-        return str(raw).replace("\\", "/")
-    path = Path(str(raw))
-    try:
-        return (path if path.is_absolute() else project / path).resolve().relative_to(project).as_posix()
-    except (OSError, ValueError):
-        return str(raw).replace("\\", "/")
+    inside = inside_unlinked(project, str(raw))  # a share, a device or what lies behind a link is never looked at: not even by resolve()
+    return inside.relative_to(project).as_posix() if inside is not None and inside.is_relative_to(project) else str(raw).replace("\\", "/")

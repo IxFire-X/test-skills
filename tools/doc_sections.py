@@ -238,9 +238,10 @@ def resolve_spec(project, raw: str) -> tuple[str, str | None]:
     from pathlib import Path
 
     from tools.output_guard import local_path_text
+    from tools.stack_catalog import through_link  # only a value with a section asks the disk here
 
-    candidate = Path(raw)
-    if "#" not in raw or (local_path_text(raw) and (candidate if candidate.is_absolute() else Path(project) / candidate).is_file()):
+    root, path = Path(project), Path(project) / raw
+    if "#" not in raw or (local_path_text(raw) and not through_link(root, path) and not through_link(root.resolve(), path) and path.is_file()):
         return str(raw), None
     return split_spec(raw)
 
