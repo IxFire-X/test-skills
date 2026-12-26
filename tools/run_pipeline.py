@@ -810,9 +810,10 @@ def cmd_report(args: Any) -> int:
 
     project = Path(args.project).resolve()
     root, run, state = _read_run_coordinate(project, args.run, allow_moved=True)
-    written = {Path(path).name: path for path in write_report(project, run["manifest"]["run_id"])}
+    made: dict[str, Any] = {}
+    written = {Path(path).name: path for path in write_report(project, run["manifest"]["run_id"], made)}
     closed = bool(state["attempts"]) and state["attempts"][-1].get("state") == "TERMINAL"
-    ask = {"ask": _asked(project, root, run["manifest"], state, written["report.md"])} if closed else {}
+    ask = {"ask": _asked(project, run["manifest"], {key: made.get(key) for key in _OUTCOME}, written["report.md"])} if closed else {}
     _print(_with_moved_note({"status": "ok", "stage": "report", "run_id": run["manifest"]["run_id"], "report_md": written["report.md"], **ask,
                              "report_json": written["report.json"], "questions": written["questions-for-analyst.md"],
                              "guarantee": GUARANTEE, "warnings": []}, project, root))
@@ -994,7 +995,7 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
         except (KeyError, OSError, TypeError, ValueError):
             pass
     if result["state"] == "done" and (report := _current_report(root)):  # nothing is left to run: the person opens the report
-        result["next"], result["waiting_for"], result["ask"] = {"verb": None, "stage": None}, "human", _asked(project, root, run["manifest"], state, report)
+        result["next"], result["waiting_for"], result["ask"] = {"verb": None, "stage": None}, "human", _asked(project, run["manifest"], _outcome_of(root, run["manifest"], state), report)
         result.pop("next_command", None)
     if attempt is not None and (line := step_line_of(root, result.get("policy_profile"), result["state"], (result.get("next") or {}).get("stage"), state)):
         result["step_line"] = line
@@ -1043,12 +1044,15 @@ def _continue_result(project: Path) -> dict[str, Any]:
     return open_runs.with_unreadable(open_runs.no_open(request, command), unreadable)
 
 
+_OUTCOME = ("check", "policy_profile", "acceptance", "execution_stats", "automation_split", "stops", "counts")  # what ``status`` reads of the outcome; ``report`` hands the same of the facts it wrote
+
+
 def _outcome_of(root: Path, manifest: Mapping[str, Any], state: Mapping[str, Any]) -> dict[str, Any]:
     """The facts of a closed run ``run_outcome`` tells its outcome by, in the shape of the report: from the journal, never from ``report.json`` (a file anybody edits)."""
     if check_kind(manifest):
         return {"check": True}
     from tools.finalize_attempt import automation_split  # the closing is read only where a run is closed, as in ``status`` above
-    from tools.run_closure import read_terminal_result
+    from tools.run_closure import read_terminal_result  # the same
 
     attempt_id = str(state["attempts"][-1]["attempt_id"])
     with as_recorded(root):  # a file of the project edited since is no part of the outcome
@@ -1072,11 +1076,11 @@ def _outcome_of(root: Path, manifest: Mapping[str, Any], state: Mapping[str, Any
                        "automation": evidence.get("automation_accepted"), "review_verdict": evidence.get("authoritative_verdict")}}
 
 
-def _asked(project: Path, root: Path, manifest: Mapping[str, Any], state: Mapping[str, Any], report: str) -> str:
+def _asked(project: Path, manifest: Mapping[str, Any], outcome: Mapping[str, Any], report: str) -> str:
     """The one ask at the end of a finished run: what it came to and where the report is (``run_outcome.ask``), and — where requirements of an accepted set have no case — the word that writes them; where
     another section of its document has a run — the word that makes one file of them."""
     count = lacking(project, manifest["run_id"])
-    return run_outcome.ask(_outcome_of(root, manifest, state), report) + (COMPLEMENT_ASK.format(count=count) if count else "") + (SECTIONS_ASK if open_runs.sections_beside(project, manifest) else "")
+    return run_outcome.ask(outcome, report) + (COMPLEMENT_ASK.format(count=count) if count else "") + (SECTIONS_ASK if open_runs.sections_beside(project, manifest) else "")
 
 
 def _current_report(root: Path) -> str | None:

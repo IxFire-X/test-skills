@@ -2982,11 +2982,12 @@ def _verdict_line(summary: Mapping[str, Any]) -> str:
             + (" (" + ", ".join(filter(None, summary["new"])) + ")" if summary["new"] else "") + "; тексты — в questions-for-analyst.md")
 
 
-def write_report(project: Path, run_id: str) -> list[str]:
+def write_report(project: Path, run_id: str, made: dict[str, Any] | None = None) -> list[str]:
     """Build and write the report inside one closure_cache: each journal and receipt is checked once, not per read.  A closed run is read as
     it was recorded (``model_records.as_recorded``): a file of the project edited since is no part of its report, every file of the run still is checked.
-    An open run that fails over a changed file of its context is refused as CONTEXT_DRIFTED, as ``prepare`` and ``submit`` refuse it."""
-    return _reading(project, run_id, _write_report)
+    An open run that fails over a changed file of its context is refused as CONTEXT_DRIFTED, as ``prepare`` and ``submit`` refuse it.
+    *made* takes the facts written, for a caller that says the outcome of the run without reading it again."""
+    return _reading(project, run_id, functools.partial(_write_report, made=made))
 
 
 def _reading(project: Path, run_id: str, work: Callable[[Path, str], Any]) -> Any:
@@ -3006,12 +3007,14 @@ def _reading(project: Path, run_id: str, work: Callable[[Path, str], Any]) -> An
                 raise
 
 
-def _write_report(project: Path, run_id: str) -> list[str]:
+def _write_report(project: Path, run_id: str, made: dict[str, Any] | None = None) -> list[str]:
     from tools.confined_output import atomic_write_confined_bytes_at_root, read_confined_bytes, remove_confined_bytes_if_equal
 
     project = Path(project).resolve()
     root = project / ".pilot-runs" / run_id
     outputs, page_name, page_data = _outputs(project, run_id)
+    if made is not None:
+        made.update(json.loads(outputs["report.json"]))
     written = []
     for name, data in outputs.items():
         atomic_write_confined_bytes_at_root(project, root, root / name, data)
