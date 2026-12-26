@@ -55,6 +55,12 @@ def test_a_heading_inside_a_requirement_that_has_no_scenario_yet_keeps_its_scena
     assert any("не прочитано" in line and "Rationale" in line and "Notes" not in line for line in warnings)
 
 
+def test_a_heading_kept_in_a_requirement_that_reads_as_a_secret_is_not_shown() -> None:
+    notes = NOTES.replace("Requirement: Lock", "Requirement: password: gapsecret99").replace("### Notes", "### password: gapsecret98")
+    [kept] = [line for line in _applied(SPEC + notes) if "подзаголовок оставлен" in line]
+    assert "gapsecret" not in kept and "в требовании «(строка скрыта)» (строка" in kept and kept.count("(строка скрыта)") == 2
+
+
 def test_a_requirement_almost_by_the_form_is_kept_in_no_other() -> None:
     rows = build_context._openspec_rows([_entry(BASE, SPEC + "### Requirement: Lock\nLocks.\n### Требование: Fax\n#### Scenario: Five\n- WHEN x\n")])[0]
     assert next(row for row in rows if row["name"] == "Lock")["scenarios"] == []
