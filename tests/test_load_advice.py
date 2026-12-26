@@ -265,3 +265,29 @@ def test_the_report_of_a_run_that_took_nothing_has_the_section_too(tmp_path: Pat
     _run(alone["project"], "b", ["docs/a.md"])
     text = run_report.render_markdown(run_report.build_report(alone["project"], alone["run_root"].name)[0])
     assert "- Грузили по другому прогону или не помните — " in text.split("## Что делать в Zephyr")[1].split("## О прогоне")[0]
+
+
+# --- a choice, and the load before it ------------------------------------------------------------------------------------------
+
+def _select(run: dict, capsys: pytest.CaptureFixture[str], *asked: str) -> str:
+    from tools import run_pipeline
+
+    capsys.readouterr()
+    run_pipeline.main(["select", "--project", str(run["project"]), "--run", run["run_root"].name, *asked, "--yes"])
+    return json.loads(capsys.readouterr().out)["human_summary"]
+
+
+def test_a_choice_says_what_to_do_where_the_file_was_loaded_before_it(tmp_path: Path, capsys: pytest.CaptureFixture[str], one_document: None) -> None:
+    run = _source(tmp_path)
+    _finish(run, capsys)
+    said = _select(run, capsys, "--drop", "1")
+    assert "- Файл этого прогона уже загрузили, а потом сняли кейсы — ничего не грузите, уберите в архив: ТК-1 «" in said, said
+    assert "без возвращённых" not in said and said.splitlines()[1:] == _finish(run, capsys)[1:]  # select and finish say the same rows
+
+
+@pytest.mark.parametrize("asked", [("--keep-all",), ("--drop", "2")], ids=["every case back", "another case out"])
+def test_a_case_brought_back_is_not_lost_where_the_file_without_it_was_loaded(tmp_path: Path, capsys: pytest.CaptureFixture[str], one_document: None, asked: tuple[str, ...]) -> None:
+    run = _source(tmp_path)
+    _finish(run, capsys)
+    _select(run, capsys, "--drop", "1")
+    assert "- Грузили этот набор без возвращённых кейсов, по другому прогону или не помните — грузите весь набор" in _select(run, capsys, *asked)

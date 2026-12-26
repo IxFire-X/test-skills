@@ -14,6 +14,7 @@ from typing import Any, NamedTuple
 
 from tools.carry import carried_from, earlier_said, ended_on, new_case_ids, requirement_labels, whole_set_source
 from tools.carry_records import earlier_runs, requested_documents
+from tools.case_selection import made_here
 from tools.confined_output import read_confined_bytes
 from tools.names import plural, shown
 from tools.requirement_lines import mark_place
@@ -151,7 +152,8 @@ def rows_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str, 
         new = new_file, choice["new"] if chosen else (new_only or (None, 0))[1]
     elif anew and not chosen:  # cases are new and no one file holds them
         new = None, None
-    return load_advice(str(whole), base=base and earlier_said(base, ended_on(project, Path(project) / ".pilot-runs" / base)), new=new, among=among or "", others=bool(others) or unread,
+    taken_out, to_archive, returned = made_here(project, root, state)
+    return load_advice(str(whole), taken_out=taken_out, to_archive=to_archive, returned=returned, base=base and earlier_said(base, ended_on(project, Path(project) / ".pilot-runs" / base)), new=new, among=among or "", others=bool(others) or unread,
                        after_export=any(found.by_export for found in others), left_over=not report and bool(carried) and _left_over(project, carried),
                        put_back=put_back(project, str(base), [found.run_id for found in others if not found.by_export], document, anew, whole=report) if anew and others else "", scope=scope)
 

@@ -1215,12 +1215,9 @@ def _file_to_load(published: Published) -> tuple[str, str]:
 
 
 def _said_of_a_repeat(published: Published, manifest: Mapping[str, Any]) -> str | None:
-    """The line of ``finish`` and ``status`` for a run that took cases of an earlier one: which of its two files to load depends on whether the earlier set is in Zephyr; None for any other run."""
-    from tools.carry import carries, whole_set_source  # the module of the carry: loaded by the command
+    """The words of ``finish`` and ``status`` after the choice: what to load depends on what was loaded before it; None where they do not read."""
     from tools.zephyr_template_export import run_outcome_facts  # the outcome with the file by the template, as ``finish`` says it
 
-    if not carries(published.root, published.attempt_id, published.state) and not whole_set_source(published.root, published.attempt_id, published.state):
-        return None
     return run_outcome_facts(published.project, published.root, published.attempt_id, manifest, published.state, True).get("human_summary")
 
 
