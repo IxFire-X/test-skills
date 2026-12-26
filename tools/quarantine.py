@@ -202,6 +202,22 @@ _PYTHON_NETWORK_WORD = re.compile(r"\b(?:" + "|".join(sorted(PYTHON_NETWORK_TYPE
 _OS_ERROR_NUMBER = re.compile(r"\[(?:Errno|WinError) \d+\]")  # ``[Errno 111] Connection refused``: the number of the system is no code of an answer
 
 
+# What stands right before a number of three digits that is no code of an answer: a port (after an address, or named) and a time (``timeout=300``; «Gateway Timeout: 504» is an answer).
+_PORT_BEFORE = re.compile(r"(?:(?:://|@|\b(?:to|host)\s|/(?=[^/\s:]*\.))[^/\s:]*|\blocalhost|[\w-]\.[\w-]+|[\]>]):$|\b(?:port|порт\w{0,3})\W{0,3}$|\('[^']*',\s?$", re.IGNORECASE)
+_TIME_BEFORE = re.compile(r"timeout\w{0,8}\s?=\s?$|(?<!gateway )(?<!request )timeout\w{0,8}(?:\W{1,3}|\sof\s)$|\btimed out (?:after|in) $", re.IGNORECASE)
+_TIME_UNIT = re.compile(r"\s?(?:ms|msecs?|millis(?:econds?)?|s|secs?|seconds?|мс|сек(?:унд\w?)?)\b", re.IGNORECASE)
+
+
+def _answer_code(message: str) -> str | None:
+    """The first code of an answer in the text of a failure: not a number of the system, not a port, not a time."""
+    text = SETUP_REF.sub("", _OS_ERROR_NUMBER.sub("", message))
+    for found in _CODE.finditer(text):
+        before = text[max(0, found.start() - 80):found.start()]  # bounded: a long text is read in one pass
+        if _PORT_BEFORE.search(before) is None and _TIME_BEFORE.search(before) is None and _TIME_UNIT.match(text, found.end()) is None:
+            return found.group(0)
+    return None
+
+
 def stand_is_silent(failure_type: str, message: str = "") -> bool:
     """The failure says the stand was not reached or did not answer: its type is a network one, or a set-up wrapped it (``SetupFailed … ConnectException: Connection refused``) and the text
     holds no answer of the application — no answer was read, so it is neither a check nor a fault of the test.  A text with a code of an answer (``HTTP 500, body: … ConnectException``)
@@ -212,8 +228,7 @@ def stand_is_silent(failure_type: str, message: str = "") -> bool:
         return True
     if name.startswith("Assertion") or name in ("ComparisonFailure", "MultipleFailuresError"):  # a check that did not hold read an answer, whatever it quotes
         return False
-    answered = _CODE.search(SETUP_REF.sub("", _OS_ERROR_NUMBER.sub("", message))) is not None
-    return (any(name in message for name in NETWORK_TYPES) or (name == "SetupFailed" and _PYTHON_NETWORK_WORD.search(message) is not None)) and not answered
+    return (any(name in message for name in NETWORK_TYPES) or (name == "SetupFailed" and _PYTHON_NETWORK_WORD.search(message) is not None)) and _answer_code(message) is None
 
 
 def stand_key(failure_type: str, message: str) -> str | None:
@@ -221,8 +236,8 @@ def stand_key(failure_type: str, message: str) -> str | None:
     one, no code).  The id of the set-up and the time are no part of it."""
     if stand_is_silent(failure_type, message):
         return "нет соединения"
-    found = _CODE.search(SETUP_REF.sub("", message))  # a masked text or none has no code: it is no key
-    return f"ответ {found.group(0)}" if found else None
+    code = _answer_code(message)  # a masked text or none has no code: it is no key
+    return f"ответ {code}" if code else None
 
 
 def _method_name(locator: Mapping[str, Any]) -> str:

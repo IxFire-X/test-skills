@@ -1142,3 +1142,14 @@ def run():
             except ValueError:
                 pass
 """, 2.0)
+
+
+def test_the_code_of_an_answer_among_many_ports_and_times() -> None:  # covers: quarantine._answer_code, _PORT_BEFORE, _TIME_BEFORE, _TIME_UNIT
+    _time(r"""
+from tools.quarantine import _answer_code
+def run():
+    for piece in ("https://stand:443 ", "timeout=300 ", "a.a.a:443 ", "('" + "a" * 90 + "', 443", "300" + " " * 50, "a-" * 50 + ":443 to "):
+        _answer_code(piece * 20_000)
+    for text in ("a." * 200_000 + ":443", "to " * 100_000 + ":443", "timeout" * 50_000 + " 300", "(" * 200_000 + "', 443"):
+        _answer_code(text)
+""", 2.0)
