@@ -181,3 +181,17 @@ def test_an_openspec_requirement_without_a_case_stays_in_the_marker_and_the_comp
 def test_the_role_and_the_fix_count_the_row_of_a_case_from_the_header_as_one() -> None:
     role = (PACK_ROOT / "skills" / "context-marker" / "SKILL.md").read_text(encoding="utf-8")
     assert "the header being 1, the first case 2" in role and "шапка — 1, первый кейс — 2" in FIXES["IMPORT_CASE_LINKS"]
+
+
+def test_a_case_of_a_requirement_the_human_left_out_is_taken_with_its_other_requirement(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run = shared_docs_to_plan(tmp_path, monkeypatch, exclude=("SREQ-0003",))  # line 2 of the CSV links SREQ-0001 and SREQ-0003
+    [batch] = run["plan"]["batches"]
+    fragment = _fragment({**run, "imported": _without(run["imported"], "SREQ-0003")})
+    stage = f"tc-generator:{batch['batch_id']}"
+    assert prepare_stage(run["root"], stage)[0] == 0
+    code, answered = submit_stage(run["root"], stage, fragment)
+    assert code == 0, answered
+
+
+def _without(imported: dict, left_out: str) -> dict:
+    return {**imported, "cases": [{**case, "source_requirement_ids": [item for item in case["source_requirement_ids"] if item != left_out]} for case in imported["cases"]]}

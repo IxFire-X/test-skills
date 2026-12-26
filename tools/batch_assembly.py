@@ -681,10 +681,11 @@ def _new_cases(fragment: dict[str, Any], batch: dict[str, Any], imported: Mappin
     return ordered, {index for index, case in ordered if is_new_case(case, fragment.get("source_to_canonical_mappings") or [], write)}
 
 
-def require_imported_human_fields(fragment: dict[str, Any], batch: dict[str, Any], imported: Mapping[str, Any]) -> None:
+def require_imported_human_fields(fragment: dict[str, Any], batch: dict[str, Any], imported: Mapping[str, Any], excluded: Collection[str] = ()) -> None:
     """The cases of the batch keep the human fields of the import byte for byte — one case per imported case of
     the batch, in its order; the model completes only the machine part.  A difference names its path.  Besides them the
-    batch has new cases for the requirements of ``write`` (no case of the CSV links them): no Key, a trace to ``write`` only."""
+    batch has new cases for the requirements of ``write`` (no case of the CSV links them): no Key, a trace to ``write`` only.  *excluded*: the source requirements the
+    human left out of the plan — no batch owns them, so a case that links one is asked for its other links alone."""
     from tools.cases_import import canonical_management, case_sources
 
     owned = batch["owned_source_requirement_ids"]
@@ -722,9 +723,10 @@ def require_imported_human_fields(fragment: dict[str, Any], batch: dict[str, Any
         raise BatchAssemblyError("IMPORT_HUMAN_FIELD_CHANGED", "человеческие поля импорта изменены: " + ", ".join(differences[:12])
                                  + " — верни их байт в байт из входа imported, достраивай только машинную часть")
     # the case of an imported row traces to that row's source requirement only — never to another case's one
-    traced = [f"/test_cases/{index}/requirement_ids: ведут к {', '.join(sorted(found)) or 'ничему'}, у кейса импорта {', '.join(case_sources(source))}"
+    wanted = lambda source: [item for item in case_sources(source) if item not in excluded]  # noqa: E731 — a name for one expression
+    traced = [f"/test_cases/{index}/requirement_ids: ведут к {', '.join(sorted(found)) or 'ничему'}, у кейса импорта {', '.join(wanted(source))}"
               for (index, case), source in zip(cases, expected)
-              if (found := set().union(*(sources.get(item, set()) for item in case.get("requirement_ids") or []))) != set(case_sources(source))]
+              if (found := set().union(*(sources.get(item, set()) for item in case.get("requirement_ids") or []))) != set(wanted(source))]
     if traced:
         raise BatchAssemblyError("IMPORT_TRACE_CHANGED", "трассировка кейсов импорта ведёт не к их строке CSV: " + "; ".join(traced[:12])
                                  + " — требования каждого кейса должны отображаться только в source requirement его строки")
@@ -1116,7 +1118,7 @@ def validate_fragment(fragment: dict[str, Any], plan: dict[str, Any], header: di
         check(_require_prior_capabilities, fragment, [*earlier, {"operation_capabilities": [dict(item) for item in carried_operations]}] if carried_operations else earlier,
               carried_operations is not None or carried_cases is not None)  # a mixed batch of a repeat has the file of ready cases: both are given, empty or not
     if imported is not None:
-        check(require_imported_human_fields, fragment, batch, imported)
+        check(require_imported_human_fields, fragment, batch, imported, {str(row["source_requirement_id"]) for row in plan.get("out_of_scope") or []})
         from tools.cases_import import tracker_fields  # cases_import imports this module (a cycle): lazy, as the other imports of it here
 
         for index in sorted(_new_cases(fragment, batch, imported)[1]):  # a case the CSV does not hold has no Key and no link of a tracker: its own words, not those of the human fields
