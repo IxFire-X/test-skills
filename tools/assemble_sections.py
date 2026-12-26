@@ -346,6 +346,7 @@ def _with_fields(project: Path, included: Sequence[Mapping[str, Any]]) -> tuple[
     and its bytes hold —, else its export makes it now; a run that gets none leaves the joined file bare, and the words name it."""
     from tools.model_records import as_recorded  # as ``_facts``
     from tools import zephyr_template_export as export  # the files by the template: asked at the end alone
+    from tools.zephyr_template import NO_FIELDS, THREE_STEPS, read_template, template_setting  # the same
 
     states = []
     for fact in included:
@@ -360,12 +361,12 @@ def _with_fields(project: Path, included: Sequence[Mapping[str, Any]]) -> tuple[
                     code = str(getattr(error, "code", "ZEPHYR_EXPORT_FAILED"))
         states.append((fact, found, code))
     if all(found is not None and found["state"] == "none" for _fact, found, _code in states):
-        return None, "" if all(found.get("filled") for _fact, found, _code in states) else f"{export.NO_FIELDS} {export.THREE_STEPS}"
+        return None, "" if all(found.get("filled") for _fact, found, _code in states) else f"{NO_FIELDS} {THREE_STEPS}"
     for fact, found, code in states:
         if found is None or found["state"] != "built":
             return None, (f"Поля Zephyr в общий файл не попали: у прогона {fact['run_id'][:8]} не собрался файл с полями{f' ({code})' if code else ''}. "
                           "Общий файл не грузите — поля в нём пустые; загрузите файлы прогонов по одному.")
-    delimiter = export.read_template(project, str(export.template_setting(project))).delimiter
+    delimiter = read_template(project, str(template_setting(project))).delimiter
     tables = [list(csv.reader(io.StringIO((project / found["file"]).read_bytes().decode("utf-8-sig"), newline=""), delimiter=delimiter)) for _fact, found, _code in states]
     if any(table[0] != tables[0][0] for table in tables):
         return None, "Поля Zephyr в общий файл не попали: колонки файлов у прогонов разные. Общий файл не грузите — поля в нём пустые; загрузите файлы прогонов по одному."

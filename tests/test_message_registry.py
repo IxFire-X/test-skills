@@ -24,7 +24,7 @@ from tools.zephyr_csv import parse_zephyr_csv
 TOKEN, VALUE = "gh" + "p_" + "A1b2C3d4E5f6G7h8J9k0L1m2", "Qw" + "erty" + "-9137x"  # a token by its signature, a password by its word: built in pieces
 ROOT = Path(__file__).resolve().parent.parent
 OWNERS = {"hide_text", "quoted_line_rule", "hide_passwords"}
-SCOPE = ("cases_import zephyr_csv doc_sections requirements_file zephyr_template_export cases_scope openspec_scope style_samples "
+SCOPE = ("cases_import zephyr_csv doc_sections requirements_file zephyr_template zephyr_template_export cases_scope openspec_scope style_samples "
          "reference_match requirement_lines command_text").split()
 RENDERS = {"case_projections"}  # renders the accepted document: an f-string there is the document itself; a message about an input is what it raises
 B, S, R, T = "test_secret_bypasses::", "test_secret_replace_third::", "test_cases_import::", "test_message_registry::"
@@ -79,14 +79,14 @@ ROWS = (
     ("upstream", "pause_text:answer_head", "", ("test_document_lines::test_the_head_of_an_answer_quotes_no_line_that_looks_like_a_secret",), "", 4),
     ("id", "requirement_lines:changed_document_lines", "", (), "a path (see debt: file names)", 2),
     ("id", "zephyr_template_export:export_import_csv", "", (), "a path of the package, and the names of the files of the set (made from the document and the run: no word of the input)", 4),
-    ("id", "zephyr_template_export:not_built_words", "", (), "the command that builds the file, which _command judged whole by command_token (printed) before it went into the key; the paths of the files are made of the run and the document; the rest of the placeholders are words chosen by the state of the key (a file lies or not, one file or two)", 14),
+    ("id", "zephyr_template:not_built_words", "", (), "the command that builds the file, which _command judged whole by command_token (printed) before it went into the key; the paths of the files are made of the run and the document; the rest of the placeholders are words chosen by the state of the key (a file lies or not, one file or two)", 14),
     ("id", "zephyr_template_export:_command", "", (), "an interpreter, a project, a run id and a path of the set in the command a person runs: each judged whole by command_token (printed) before it is put in", 4),
     ("id", "zephyr_template_export:resaved_words", "", (), "the names of the files of the set, as in export_import_csv", 1),
     ("upstream", "zephyr_template_export:_after_build", "", ("test_zephyr_fields::test_a_template_path_that_looks_like_a_secret_is_not_named",),
      "the path of the template is judged by quoted_line_rule in _template_words before it is in the key (None: the words go without it); the file is a path of the package", 3),
     ("carrier", "cases_import:__init__", "", (), "code and detail are judged where raised", 1),
     ("carrier", "zephyr_csv:__init__", "", (), "code and detail are judged where raised", 1),
-    ("carrier", "zephyr_template_export:__init__", "", (), "code and detail are judged where raised", 1),
+    ("carrier", "zephyr_template:__init__", "", (), "code and detail are judged where raised", 1),
     ("pattern", "cases_import:_alternation,_masked,_quoted,hide_passwords,tree", "", (), "builds a regex or a view, no message", 6),
     # c10, the plan of scan and its stops (scan_plan, run_scan): a text of the person's own files — a module id, an interpreter, a wrapper, a line of an older .skillsrc, the text of its error — passes ``shown_word``
     ("closed", "scan_plan:_id,check_module,check_shared_data,check_test_level,lowering,module_choice,module_unknown", "shown_word",

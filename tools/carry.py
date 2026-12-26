@@ -32,6 +32,7 @@ from tools.doc_sections import headings, is_answers_file
 from tools.refusal_log import stage_refused
 from tools.requirement_lines import document_lines, mark_place, recorded_from_line, requirement_marks, run_documents, run_views, text_before_rename
 from tools.schema_validation import schema_diagnostics
+from tools.zephyr_template import read_template
 
 MOST_AFFECTED = 0.5  # with over this share of the requirements of the new run affected and over this share of the cases of the source left nothing is carried: the whole run is simpler and no dearer
 BLOCKS_KIND = "requirement-blocks"  # the receipt of every run whose plan stands: ``{blocks: {marker_digest, documents, requirements}}``
@@ -918,7 +919,6 @@ def _zephyr_template(project: Path, root: Path, attempt: Mapping[str, Any]) -> t
     export reads as a template (a ``.csv`` that ``read_template`` passes — a file of the code, a path outside the project, a file that is no CSV of fields is none); ``(None, {})`` otherwise, and
     where the ``.skillsrc`` of the project is not the one the run froze."""
     from tools.run_journal import frozen_skillsrc_matches  # the journal of the run: loaded where the settings it froze are asked
-    from tools.zephyr_template_export import read_template  # the commands stand above the subject: loaded where the one reader of the template is asked
 
     if frozen_skillsrc_matches(project, root, attempt) is not True:
         return None, {}

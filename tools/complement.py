@@ -28,6 +28,7 @@ from tools.revision_selection import blocking_named, coverage_gaps
 from tools.run_journal import closure_cache
 from tools.run_receipts import read_attempt_receipt
 from tools.run_store import read_run
+from tools.zephyr_template import read_template
 
 NOT_ACCEPTED, CHANGED = "COMPLEMENT_SOURCE_NOT_ACCEPTED", "COMPLEMENT_SOURCE_CHANGED"
 LAST = "last"  # ``scan --complement`` given no run: the newest accepted run of cases
@@ -93,7 +94,6 @@ def _named_source(project: Path, run_id: str) -> tuple[str, dict[str, Any], Mapp
 def _settings_alone(project: Path, source: Mapping[str, Any], changed: set[str]) -> bool:
     """Whether the files *changed* since the scan of *source* are ``.skillsrc`` alone, or it and the template of Zephyr it names, new since then: both put back, the set is taken again."""
     from tools.run_journal import frozen_baseline, frozen_inventory  # as ``changed_by_the_template``
-    from tools.zephyr_template_export import read_template  # as there
 
     if changed == {".skillsrc"}:
         return True

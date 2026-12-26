@@ -15,6 +15,7 @@ from tools.canonical_document import canonical_bytes
 from tools.digests import json_digest
 from tools.fixes import CLOSE_RUN_FIX
 from tools.run_store import run_roots
+from tools.zephyr_template import read_template
 
 
 CARRIED_KIND = "carried-cases"  # the receipt of a run whose plan carries: ``{carried: {source, plan_digest, batches, affected, share}}``
@@ -119,7 +120,6 @@ def changed_by_the_template(project: Path, source: Mapping[str, Any], changed: C
     """Whether the files *changed* since *source* was scanned are the template of the fields of Zephyr, where it was put there after it, and the one key of ``.skillsrc`` that names it,
     nothing else: the cases rest on neither (as ``code_differences`` sets them aside)."""
     from tools.run_journal import frozen_baseline, frozen_inventory  # the journal of the run: loaded where the settings it froze are asked
-    from tools.zephyr_template_export import read_template  # as ``_zephyr_template``
 
     try:
         settings = json.loads((Path(project) / ".skillsrc").read_bytes())

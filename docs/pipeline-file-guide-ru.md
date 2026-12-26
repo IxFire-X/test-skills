@@ -1352,6 +1352,22 @@ Markdown сверяется при публикации, но не входит 
 </details>
 
 
+### `tools/zephyr_template.py`
+
+**Шаблон полей Zephyr.**
+
+Находит шаблон, который назван в `.skillsrc`, читает его внутри проекта и не идёт по ссылкам. Здесь же слова человеку: чего не хватает, если шаблона нет, и какой файл грузить в Zephyr. Сам файл импорта собирает `zephyr_template_export`.
+
+[Открыть файл](../tools/zephyr_template.py)
+
+<details>
+<summary>Технические подробности</summary>
+
+**Основные определения в коде:** `template_setting`, `read_template`, `files_to_load`, `not_built_words`.
+
+</details>
+
+
 ### `tools/zephyr_template_export.py`
 
 **CSV для импорта в Zephyr по шаблону проекта.**
@@ -1363,7 +1379,7 @@ Markdown сверяется при публикации, но не входит 
 <details>
 <summary>Технические подробности</summary>
 
-**Основные определения в коде:** `read_template`, `build_import_csv`, `export_import_csv`.
+**Основные определения в коде:** `build_import_csv`, `export_import_csv`, `zephyr_file`.
 
 </details>
 

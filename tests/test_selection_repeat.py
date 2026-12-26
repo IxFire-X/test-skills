@@ -175,7 +175,7 @@ def test_a_case_brought_back_in_a_repeat_of_the_whole_set_has_its_own_file(tmp_p
 
 def test_finish_of_a_repeat_builds_the_file_of_the_choice_by_the_template(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
     from tests.test_finish_zephyr import _template_in
-    from tools.zephyr_template_export import files_to_load
+    from tools.zephyr_template import files_to_load
 
     source = _source(pack, tmp_path_factory.mktemp("sel-template"), "3")
     root, attempt_id = _all_carried(pack, source)

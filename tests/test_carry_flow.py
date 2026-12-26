@@ -22,7 +22,7 @@ from tools.orchestrate_test_case_revision import journal_assembly
 from tools.pilot_state import (as_recorded, closure_cache, derive_state, publication_in, publish_model_stage_artifact, read_attempt_receipt, read_context_selection,
                                read_effective_canonical, read_model_request)
 from tools.review_canaries import nonce_digest
-from tools.zephyr_template_export import NO_FIELDS, THREE_STEPS
+from tools.zephyr_template import NO_FIELDS, THREE_STEPS
 
 DOCUMENT = "docs/requirements.md"
 

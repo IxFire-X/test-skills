@@ -1362,7 +1362,7 @@ def _zephyr_import(root: Path) -> Any:
         template = output_guard.project_file(project_of(root), str(shown["template_path"]))  # its text and place first, then the bytes
         if "sha256:" + hashlib.sha256(template.read_bytes()).hexdigest() != shown["template_digest"]:
             return None
-        from tools.zephyr_template_export import read_template
+        from tools.zephyr_template import read_template
 
         read, added = read_template(project_of(root), shown["template_path"]), shown["columns_added"]
         header = read.header
@@ -1433,7 +1433,7 @@ def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], ke
     set of this run and sends to «Что делать в Zephyr» for what of it to load; on the *page*, which has no such part, the line says it.  Nothing where the report has no ``zephyr_file`` and the set is whole: there is no block then."""
     from tools.case_projections import escape_inline  # the path of the template goes into the report as plain text
     from tools.publish_test_case_bundle import plural  # as the lines of «Итог» take it: loaded where the words are made
-    from tools.zephyr_template_export import NO_FIELDS, THREE_STEPS, files_to_load, not_built_words  # the words and the decision of the template, as finish and ready say them
+    from tools.zephyr_template import NO_FIELDS, THREE_STEPS, files_to_load, not_built_words  # the words and the decision of the template, as finish and ready say them
 
     found, accepted = report.get("zephyr_file"), acceptance["accepted"]
     state, template = (found or {}).get("state"), (found or {}).get("template")
@@ -2646,7 +2646,7 @@ def _zephyr_lines(carried: Mapping[str, Any], found: Mapping[str, Any] | None = 
     run.  The cases of the earlier set are named by their number in its document of cases — to archive where their requirements are gone, to check where new ones stand in their
     place, where they checked a removed requirement too, or where they are not in the new set; nothing is deleted for the person, and no id of the package is in the text.  A line says
     only what the code counted: a path only where the file lies, «written anew» only where something was."""
-    from tools.zephyr_template_export import NEW_CHANGED, files_to_load, not_built_words  # the words and the decision of the template, as finish and ready say them
+    from tools.zephyr_template import NEW_CHANGED, files_to_load, not_built_words  # the words and the decision of the template, as finish and ready say them
 
     choice = (found or {}).get("choice")
     if choice and choice["state"] == "broken":
@@ -2767,7 +2767,7 @@ def _whole_zephyr_lines(report: Mapping[str, Any]) -> list[str]:
     taken = report.get("reused_set")
     if not taken:
         return []
-    from tools.zephyr_template_export import files_to_load, not_built_words  # the decision and the words of the template, as finish and ready say them
+    from tools.zephyr_template import files_to_load, not_built_words  # the decision and the words of the template, as finish and ready say them
 
     found = report.get("zephyr_file")
     choice = (found or {}).get("choice")

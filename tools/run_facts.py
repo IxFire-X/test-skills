@@ -229,7 +229,7 @@ def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool,
     took the whole set of that run: the same set, nothing to load where it is in Zephyr; *zephyr* — ``zephyr_template_export.zephyr_file`` of the set: the files to load are those it decides
     (``files_to_load``) — the file by the template where the template is set, said to be still to build where it is not built — and where the template is not set the file is said to have empty fields
     and the steps to fill them; *sent_back* — of a set rejected whole, the file of its cases with the words of the reviewer."""
-    from tools.zephyr_template_export import files_to_load  # the one decision of the file to load: the template's; loaded where a line is made
+    from tools.zephyr_template import files_to_load  # the one decision of the file to load: the template's; loaded where a line is made
 
     total, accepted = acceptance["generated"], acceptance["accepted"]
     if acceptance["outcome"] == "REWORK":
@@ -290,14 +290,14 @@ def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool,
 
 def _not_built(zephyr: Mapping[str, Any]) -> str:
     """The words of a file by the template that is not built yet, as ``finish`` and ``status`` say them: the agent builds it (the command is in the report and in the answer of the key)."""
-    from tools.zephyr_template_export import not_built_words  # the words are the template's: one place for them; loaded where a line is made
+    from tools.zephyr_template import not_built_words  # the words are the template's: one place for them; loaded where a line is made
 
     return not_built_words(zephyr, str)
 
 
 def _no_fields(zephyr: Mapping[str, Any] | None) -> str:
     """The words after a file for Zephyr whose fields are empty (no template), with a space before them; nothing where the template is set or is not known."""
-    from tools.zephyr_template_export import NO_FIELDS, THREE_STEPS  # the words are the template's: one place for them; loaded where a line is made
+    from tools.zephyr_template import NO_FIELDS, THREE_STEPS  # the words are the template's: one place for them; loaded where a line is made
 
     return f" {NO_FIELDS} {THREE_STEPS}" if (zephyr or {}).get("state") == "none" and not zephyr.get("filled") else ""
 

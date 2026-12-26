@@ -372,12 +372,12 @@ def test_the_sections_are_assembled_again_after_the_template_is_set_or_edited(tm
 
 def test_the_file_of_the_sections_with_no_fields_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     from tests.test_finish_zephyr import _template_in
-    from tools import zephyr_template_export
+    from tools import zephyr_template, zephyr_template_export
     from tools.assemble_sections import assemble
 
     runs = [_closed_run(tmp_path, capsys).name, _closed_run(tmp_path, capsys).name]
     bare = assemble(tmp_path, runs)
-    assert bare["output"].endswith(".zephyr-scale.csv") and bare["fields"].startswith(zephyr_template_export.NO_FIELDS), bare
+    assert bare["output"].endswith(".zephyr-scale.csv") and bare["fields"].startswith(zephyr_template.NO_FIELDS), bare
     _template_in(tmp_path)
 
     def refuse(*_args: object) -> dict:

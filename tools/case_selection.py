@@ -19,6 +19,7 @@ from tools.doc_sections import is_answers_file
 from tools.run_journal import check_kind
 from tools.revision_selection import subtract
 from tools.selection_line import WHY, Choice, SelectionRefused, parse_drop, parse_line
+from tools.zephyr_template import ZephyrTemplateError, files_to_load, import_name, not_built_words, template_is_set
 
 RECORD = "selection.json"
 MAX_RECORD = 200_000  # bytes; a choice of 300 cases is about 30 000
@@ -492,7 +493,6 @@ def carry_over(run_root: Path, attempt_id: str) -> None:
 
 def choice_files(published: Published) -> dict[str, Path]:
     """The four files a choice may lie in: the CSV of the choice and the one of its cases written anew, and the file by the template of each."""
-    from tools.zephyr_template_export import import_name  # the export is above this module: loaded where the names of its files are asked for
 
     scale = [csv_path(published), csv_path(published, CHOSEN_NEW)]
     return {path.name: path for path in [*scale, *(path.with_name(import_name(path.name)) for path in scale)]}
@@ -669,7 +669,7 @@ def _keep_all(published: Published, yes: bool) -> dict[str, Any]:
 def _file_to_load(published: Published) -> tuple[str, str]:
     """``(the file the person loads now, the words of a file by the template that is not there)`` — where the project has a template, the file by it is built
     here, so the person need not ask for it; the decision of the file is ``zephyr_file``'s, as in every place."""
-    from tools.zephyr_template_export import ZephyrTemplateError, export_import_csv, files_to_load, not_built_words, template_is_set, zephyr_file  # the export is above this module: loaded where a file by the template is built or named
+    from tools.zephyr_template_export import export_import_csv, zephyr_file  # the export is above this module: loaded where a file by the template is built or named
 
     project, root = published.project, published.root
     if template_is_set(project):

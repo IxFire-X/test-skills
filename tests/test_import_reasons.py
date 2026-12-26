@@ -75,7 +75,8 @@ KNOWN = {
     "case_projections.py": 1,
     "trace_check.py": 5,
     "validate_artifact.py": 4,
-    "zephyr_template_export.py": 11,
+    "zephyr_template.py": 1,
+    "zephyr_template_export.py": 10,
 }
 
 
