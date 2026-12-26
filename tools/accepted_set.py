@@ -44,7 +44,7 @@ def _terminal_reviewer_evidence_with_state(
         from tools.review_canaries import codeword_state, recorded_answer
 
         with as_recorded(root):  # the evidence is a fact of the journal: a file of the project edited since is no part of it (the answer was checked against the files when it was written)
-            verified = codeword_state(root, attempt_id, recorded_answer(root, attempt_id)) != "named"
+            verified = codeword_state(root, attempt_id, recorded_answer(root, attempt_id, state)) != "named"
     evidence = {
         "canonical_digest": boundary["canonical_branch_digest"],
         "digest": ledger["digest"],
