@@ -135,7 +135,7 @@ ROWS = (
     ("carrier", "run_scan:_style_samples,_reference_cases", "", (Q + "test_a_header_that_is_a_secret_is_not_said_by_the_samples_of_style", Q + "test_a_header_that_is_a_secret_is_not_said_by_the_reference"),
      "the text of ZephyrCsvError and CasesImportError, judged where raised (parse_zephyr_csv, refuse_secrets); the path of the CSV", 3),
     ("carrier", "run_scan:_inventory_invalid_detail", "", (), "ModulePathError is a reason that carries nothing of the project's text, the schema cause is fixed", 2),
-    ("id", "scan_plan:foreign_stack_rows", "", (), "the names of the stacks and their signs, the suffixes of scan_rules.is_source: closed words, no name of a file of the project; the id of the module through module_said", 5),
+    ("closed", "scan_plan:foreign_stack_rows", "shown_word", (Q + "test_the_module_to_name_for_code_after_the_file_does_not_print_a_secret",), "the names of the stacks and their signs, the suffixes of scan_rules.is_source: closed words, no name of a file of the project; the id of the module through module_said, the one to name through shown_word", 11),
     ("pattern", "scan_plan:module_by_path", "", (), "the folder of a module and --target joined into a path to look at, no message", 2),
     ("carrier", "scan_plan:verdict", "", (), "the detail and the fix of a stop are judged where the stop is raised", 3),
     ("id", "run_scan:project_not_found,_missing_path_fix,_archived,_input_files,_read_docs,_context_scope_ids,_scan_execution_baseline,outside_task_problems,cases_csv_stop,left_out_documents,_exclusion_note", "", (),

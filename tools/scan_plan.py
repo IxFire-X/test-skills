@@ -458,19 +458,35 @@ def execution_facts(project: Path, module: Mapping[str, Any]) -> dict[str, Any]:
     return {"ready": False, "reason": "; ".join(reason for reason, _fix in problems), "fix": "; ".join(fix for _reason, fix in problems)}
 
 
-def foreign_stack_rows(module: Mapping[str, Any], paths: Sequence[str]) -> list[dict[str, Any]]:
-    """The run goes by the documents alone and the person is told so: a project of a stack the package does not read, taken for one of documents, or a module in which no code was found.
-    *paths* — the files of the inventory, no second walk of the project."""
+def _read_modules(project: Path, paths: Sequence[str]) -> list[Mapping[str, Any]]:
+    """The modules with code the package reads in a project whose ``.skillsrc`` says documents only: the file is older than the code.  The project is looked at only when it has a build file."""
+    if not any(PurePosixPath(path).name in stack_catalog.MANIFEST_LANGUAGES for path in paths):
+        return []
+    found = discover_project.discover_project(Path(project).resolve(), cases_only=True).get("modules") or []
+    return [module for module in found if (module.get("stack") or {}).get("language") != "documents"]
+
+
+def foreign_stack_rows(module: Mapping[str, Any], paths: Sequence[str], project: Path, target: str | None = None) -> list[dict[str, Any]]:
+    """The run goes by the documents alone and the person is told why: a ``.skillsrc`` older than the code of the project, a stack the package does not read, or a module in which no code
+    was found.  *paths* — the files of the inventory, no second walk of the project; *target* — the folder of code the request named: it goes to the model, and is not advised again."""
     sources = sorted({PurePosixPath(path).suffix.casefold() for path in paths if scan_rules.is_source(PurePosixPath(path).name)})
     if (module.get("stack") or {}).get("language") != "documents":
         if (module.get("paths") or {}).get("source") or (module.get("paths") or {}).get("tests") or (module.get("paths") or {}).get("context") or sources:
             return []
-        return [_row("module:foreign", CASES, "WARN", f"кода в модуле {_id(module)} пакет не нашёл: кейсы пойдут только по документам", CODE_FOLDER_FIX)]
+        return [_row("module:foreign", CASES, "WARN", f"кода в модуле {_id(module)} пакет не нашёл: кейсы пойдут только по документам", None if target else CODE_FOLDER_FIX)]
+    goes = "модель прочитает названную папку кода как есть" if target else "кейсы пойдут только по документам"
+    if (Path(project) / ".skillsrc").is_file() and (known := _read_modules(project, paths)):
+        holder = _deepest(known, target.replace("\\", "/")) if target else None
+        names = [_id(item) for item in known]
+        return [_row("module:foreign", CASES, "WARN", f"в .skillsrc записано «только документы», а в проекте есть код, который пакет читает (модули: {', '.join(names)}); "
+                     f"без имени модуля он не разбирается: {goes}", f"назовите агенту модуль задачи: --module {shown_word(holder or known[0]['id'], '--module')}")]
     found = stack_catalog.foreign_stacks(PurePosixPath(path).name for path in paths)
     if not found and not sources:
         return []
     said = "; ".join(f"{stack}: {', '.join(signs)}" for stack, signs in found.items()) or ", ".join("*" + suffix for suffix in sources)
-    return [_row("module:foreign", CASES, "WARN", f"код проекта пакет не разбирает ({said}): кейсы пойдут только по документам", CODE_FOLDER_FIX)]
+    lone = not found and frozenset().union(*discover_project.SOURCE_SUFFIXES.values()).issuperset(sources)  # a language the package reads, but no build file makes the folder a module
+    why = f"у кода проекта ({said}) нет файла сборки, поэтому пакет его не разбирает" if lone else f"код проекта пакет не разбирает ({said})"
+    return [_row("module:foreign", CASES, "WARN", f"{why}: {goes}", None if target else CODE_FOLDER_FIX)]
 
 
 CODE_FOLDER_FIX = "если код для кейсов нужен, назовите агенту его папку (--target)"
@@ -1062,7 +1078,7 @@ def _stages(plan: dict[str, Any], state: dict[str, Any], project: Path, docs: Se
         plan["inventory"], plan["inventory_key"] = inventory, state.get("inventory_key")
         if inventory is not None:
             plan["paths"] = [str(item["project_path"]) for item in inventory.get("files", [])]
-            out.extend(foreign_stack_rows(selected, plan["paths"]))
+            out.extend(foreign_stack_rows(selected, plan["paths"], project, target))
             if full:  # the scope of a change (the openspec baseline row) is a row of ready
                 plan["excludes"] = project_inventory.skillsrc_exclude(project, (project / str(selected.get("root") or ".")).resolve())
             mode_rows, plan["mode"] = mode_verdicts(project, selected, effective, requested, inventory)  # before the context: a run of cases only leaves a large source out

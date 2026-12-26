@@ -31,7 +31,7 @@ def _stops(rows: dict[str, dict[str, Any]]) -> list[str]:
 @pytest.mark.parametrize("files, said", [
     ({"requirements.txt": "mkdocs\n", "mkdocs.yml": "site_name: x\n"}, "кода в модуле root пакет не нашёл"),
     ({"App.sln": "", "src/App.csproj": "<Project/>", "src/P.cs": "class P {}\n"}, "пакет не разбирает (.NET: *.csproj, *.sln)"),
-    ({"tooling/export.py": "x = 1\n"}, "пакет не разбирает (*.py)"),
+    ({"tooling/export.py": "x = 1\n"}, "у кода проекта (*.py) нет файла сборки"),
 ], ids=["a build file alone", "another stack", "a script beside the documents"])
 def test_ready_and_scan_go_by_the_documents(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, files: dict[str, str], said: str) -> None:
     project = _project(tmp_path, files)
@@ -82,3 +82,20 @@ def test_the_written_file_is_read_again(tmp_path: Path) -> None:
     assert ensure_skillsrc(project, {}, True, autotests=False)["status"] == "created"
     rows = _rows(project)
     assert not _stops(rows) and rows["skillsrc"]["level"] == "OK", rows
+
+
+@pytest.mark.parametrize("target, goes", [(None, "только по документам"), ("backend/app", "модель прочитает названную папку")], ids=["no folder", "the folder is named"])
+def test_code_that_came_after_the_file_is_said_with_the_module_to_name(tmp_path: Path, target: str | None, goes: str) -> None:
+    project = _project(tmp_path, {})
+    assert ensure_skillsrc(project, {}, True)["status"] == "created"
+    _project(tmp_path, {"backend/requirements.txt": "fastapi\n", "backend/app/main.py": "x = 1\n", "frontend/package.json": '{"name": "f"}', "frontend/src/App.tsx": "x\n"})
+    row = _rows(project, target=target)["module:foreign"]
+    assert "не разбирает (" not in row["message"] and "backend, frontend" in row["message"] and goes in row["message"], row
+    assert "--module backend" in row["fix"] and "--target" not in row["fix"], row
+    named = {item["id"]: item for item in ready.check(project, [DOC], "cases-only-v1", "backend")["checks"]}
+    assert "module:foreign" not in named and named["module"]["level"] == "OK", named
+
+
+def test_a_named_folder_of_an_unread_stack_is_not_advised_again(tmp_path: Path) -> None:
+    row = _rows(_project(tmp_path, {"App.sln": "", "src/P.cs": "class P {}\n"}), target="src")["module:foreign"]
+    assert "модель прочитает названную папку" in row["message"] and "fix" not in row, row

@@ -87,6 +87,16 @@ def test_a_module_that_leaves_or_gets_its_tests_does_not_print_its_id_that_is_a_
     assert said in rows and _clean(rows), rows
 
 
+def test_the_module_to_name_for_code_after_the_file_does_not_print_a_secret(tmp_path: Path) -> None:
+    documents = {"id": "root", "root": ".", "stack": {"language": "documents"}, "detected_from": ["docs/req.md"]}
+    project = _project(tmp_path, lambda document: document.update(modules=[documents]))
+    (project / TOKEN / "src").mkdir(parents=True)
+    (project / TOKEN / "pyproject.toml").write_text("[project]\nname = 'x'\n", encoding="utf-8")
+    (project / TOKEN / "src" / "m.py").write_text("X = 1\n", encoding="utf-8")
+    [row] = scan_plan.foreign_stack_rows(documents, ["pyproject.toml", f"{TOKEN}/src/m.py"], project, f"{TOKEN}/src")
+    assert "только документы" in row["message"] and _clean(_said(row)), row
+
+
 @pytest.mark.parametrize("form", FORMS)
 def test_ids_that_are_secrets_are_not_listed_when_the_module_is_not_named(tmp_path: Path, form: str) -> None:
     def two(document: dict[str, Any]) -> None:
