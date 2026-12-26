@@ -41,6 +41,7 @@ NOT_RUN = "Не проверено: результата теста нет, о �
 BY_TRIAGE = "Воспроизведён: тест упал, разбор падений винит приложение{message}. После исправления запустите ту же команду: прошёл — исправлено."
 BEFORE_CHECK = "Не проверено: тест упал ещё на подготовке данных и к проверке по описанию не дошёл{message}. Разбор падений винит приложение — это другая ошибка, разберите её отдельно."
 EXCEPTION = "Не проверено: проверка не выполнялась, приложение бросило исключение. Если в описании эта же ошибка — дефект повторён."
+SKIPPED = "Не проверено: тесты прошли не все, часть пропущена, о дефекте это ничего не говорит."
 FLAKY = "Не проверено: тест упал и прошёл на повторе, о дефекте это ничего не говорит."
 BY_HAND = "Не проверено: проверка по описанию осталась ручной."
 OF_THE_STAND = "Не проверено: разбор падений винит стенд, о дефекте это ничего не говорит."
@@ -241,7 +242,7 @@ def verdict_lines(payload: Mapping[str, Any], sides: Sequence[str]) -> list[str]
     if not rows:
         if stats.get("failed") or stats.get("errors"):
             return [NOT_CHECKED]
-        return [NOT_REPRODUCED if stats.get("passed") else FLAKY if stats.get("flaky") else NOT_RUN]
+        return [FLAKY if stats.get("flaky") else SKIPPED if stats.get("passed") and stats.get("skipped") else NOT_REPRODUCED if stats.get("passed") else NOT_RUN]
     if any(_silent(row) for row in rows):
         return [NO_ANSWER]
     of_application = "application" in sides

@@ -407,6 +407,8 @@ def _failed(failure_class: str | None = "check", message: str = "expected: <a:b>
     (_payload(_failed("setup", "java.net.ConnectException: Connection refused", "SetupFailed", "error")), [], "Не проверено: стенд не ответил"),
     ({"stats": {"total": 0, "passed": 0, "failed": 0, "errors": 0, "skipped": 0}, "failed_methods": None}, [], "Не проверено:"),
     ({"stats": {"total": 1, "passed": 0, "failed": 0, "errors": 0, "skipped": 0, "flaky": 1}, "failed_methods": None}, [], "Не проверено: тест упал и прошёл на повторе"),
+    ({"stats": {"total": 2, "passed": 1, "failed": 0, "errors": 0, "skipped": 0, "flaky": 1}, "failed_methods": None}, [], "Не проверено: тест упал и прошёл на повторе"),
+    ({"stats": {"total": 2, "passed": 1, "failed": 0, "errors": 0, "skipped": 1}, "failed_methods": None}, [], "Не проверено:"),
     (_payload(_failed()), ["stand"], "Не проверено: разбор падений винит стенд"),
     (_payload(_failed()), ["unclear"], "Не проверено: разбор падений не смог определить, кто виноват"),
     (_payload(_failed("project", "NullPointerException", "NullPointerException", "error")), [], "Не проверено: проверка не выполнялась, приложение бросило исключение. Если в описании эта же ошибка — дефект повторён."),
