@@ -75,14 +75,19 @@ def tests_clause(report: Mapping[str, Any]) -> str:
     return " ".join(filter(None, (said, run)))
 
 
+def _held_count(stats: Mapping[str, Any], unit: Any) -> str:
+    """How many tests hold the result back: «нестабильных 2 и пропущено 1 из 10»."""
+    flaky, skipped = stats.get("flaky", 0), stats.get("skipped", 0)
+    return " и ".join([*([f"нестабильных {flaky}"] if flaky else []), *([f"пропущено {skipped}"] if skipped else [])]) + f" из {unit}"
+
+
 def _held_words(stats: Mapping[str, Any], unit: str) -> str:
     """The words of a run whose reports were read and which has no result because of a flaky or a skipped test: neither is a pass.  The way on is a new run — the result of an attempt is written
     once (a second ``ingest`` of other reports answers ``INGEST_REPORT_CHANGED``); a test is skipped most often for want of the address of the stand."""
-    flaky, skipped = stats.get("flaky", 0), stats.get("skipped", 0)
-    if not skipped:
-        return f"нестабильных {flaky} из {unit} (упали, на повторе прошли), результат не определён"
-    return (f"нестабильных {flaky} и " if flaky else "") + (f"пропущено {skipped} из {unit}, результат не определён: пропущенный тест не считается прошедшим "
-                                                          "(чаще всего не задан адрес стенда); задайте его и начните новый прогон")
+    said = _held_count(stats, unit)
+    if not stats.get("skipped"):
+        return f"{said} (упали, на повторе прошли), результат не определён"
+    return f"{said}, результат не определён: пропущенный тест не считается прошедшим (чаще всего не задан адрес стенда); задайте его и начните новый прогон"
 
 
 def tests_said(report: Mapping[str, Any]) -> tuple[str, bool | None]:
@@ -155,6 +160,10 @@ def _closed_said(report: Mapping[str, Any]) -> str | None:
         return f"{cases}, автотесты не запустились"
     if counts.get("execution") == "FAIL" and stats.get("total"):
         return f"{cases}, автотесты: упали {stats.get('failed', 0) + stats.get('errors', 0)} из {stats['total']}"
+    if counts.get("execution") == "NOT_APPLICABLE":  # the tests were not written whole: nothing was run
+        return f"{cases}, автотесты не запускались"
+    if counts.get("execution") == "UNKNOWN" and (stats.get("flaky") or stats.get("skipped")):  # the reports were read, as ``tests_said`` says
+        return f"{cases}, результат автотестов не определён: {_held_count(stats, stats['total'])}"
     return f"{cases}, результат автотестов не получен"
 
 

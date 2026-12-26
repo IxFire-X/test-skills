@@ -87,3 +87,14 @@ def test_a_run_closed_over_changed_files_is_not_accepted_and_says_why(acceptance
 def test_the_words_of_a_changed_project_give_way_to_a_result_that_is_not_shown() -> None:
     report = {"policy_profile": MODE_B, "acceptance": WHOLE, "counts": RAN, "stops": {"reason_code": "BASELINE_DRIFT"}, "moved_run": {"changed": 2, "ran": True}}
     assert ask(report, "R") == ELSEWHERE
+
+
+@pytest.mark.parametrize(("counts", "reason", "stats", "said"), [
+    ({"execution": "UNKNOWN"}, "EXECUTION_UNKNOWN", {"total": 10, "passed": 7, "skipped": 3}, "Кейсы приняты, результат автотестов не определён: пропущено 3 из 10"),
+    ({"execution": "UNKNOWN"}, "EXECUTION_UNKNOWN", {"total": 10, "passed": 8, "skipped": 0, "flaky": 2}, "Кейсы приняты, результат автотестов не определён: нестабильных 2 из 10"),
+    ({"execution": "UNKNOWN"}, "EXECUTION_UNKNOWN", {"total": 10, "passed": 7, "skipped": 1, "flaky": 2}, "Кейсы приняты, результат автотестов не определён: нестабильных 2 и пропущено 1 из 10"),
+    ({"execution": "NOT_APPLICABLE"}, "MATERIALIZATION_INCOMPLETE", None, "Кейсы приняты, автотесты не запускались"),
+], ids=["skipped", "flaky", "both", "written-in-part"])
+def test_a_result_that_was_received_or_never_asked_is_not_said_to_be_missing(counts: dict, reason: str, stats: dict | None, said: str) -> None:
+    report = {"policy_profile": MODE_B, "acceptance": WHOLE, "counts": {**RAN, **counts}, "stops": {"reason_code": reason}, "execution_stats": stats}
+    assert ask(report, "R") == f"{said}. Отчёт: R."
