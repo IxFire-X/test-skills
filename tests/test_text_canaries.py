@@ -134,7 +134,7 @@ def test_a_map_of_1_0_0_still_validates() -> None:
 
 def _row(cls: str, n: int, canary_id: str | None = None) -> dict:
     return {"canary_id": canary_id or f"CAN-{n}", "class": cls, "case_id": f"TC-{n}", "step_id": f"STEP-{n}", "expectation_id": f"EXP-{n}",
-            "assertion_id": None, "field": "expectation", "original": "Создан.", "mutated": "Не создан.", "markers": []}
+            "assertion_id": None, "field": "expectation", "original": "Создан.", "mutated": "Не создан.", "markers": ["Не создан", "Создан"]}
 
 
 def _answer(findings=(), edits=None) -> dict:
@@ -145,7 +145,7 @@ def _answer(findings=(), edits=None) -> dict:
 
 
 def _on(n: int, severity: str) -> dict:
-    return {"severity": severity, "related_ids": [f"TC-{n}", f"EXP-{n}"], "message": "Ожидание противоречит требованию."}
+    return {"severity": severity, "related_ids": [f"TC-{n}", f"EXP-{n}"], "message": "Кейс ждёт «не создан», а требование — «создан»."}
 
 
 def test_a_warning_on_a_text_error_is_a_miss() -> None:
@@ -206,7 +206,7 @@ def _data_row() -> dict:
 
 
 def _blocking(*ids: str) -> dict:
-    return {"severity": "BLOCKING", "related_ids": ["TC-1", *ids], "message": "Данные шага расходятся с требованием."}
+    return {"severity": "BLOCKING", "related_ids": ["TC-1", *ids], "message": "Имя в данных шага из 31 буквы, в требовании 30."}
 
 
 def test_a_blocking_on_data_with_an_expectation_of_its_step_is_a_catch_and_rejects_no_case() -> None:

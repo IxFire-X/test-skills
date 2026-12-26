@@ -1836,6 +1836,8 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
             acceptance = {**acceptance, "restored": [{"row": row["row"], "key": _identifier(row["key"]), "codes": row["codes"]} for row in acceptance["restored"]]}
         if answer is not None:
             codeword = review_canaries.codeword_state(root, attempt_id, answer)
+        if handed is not None and acceptance and canaries and canaries.get("seeded"):  # the words of the reviewer: for report.md, not report.json
+            handed["edits_left"] = review_canaries.edits_left(review_canaries.verify(root, attempt_id) or (), answer)
         spoken = {row["requirement"]: row.pop("said") for row in (acceptance or {}).get("awaiting") or [] if "said" in row}  # the reviewer's words: not in report.json
         if handed is not None and spoken:
             handed["disputed_words"] = spoken
@@ -2134,6 +2136,18 @@ def _canary_lines(report: Mapping[str, Any]) -> list[str]:
     if codeword:
         lines.append(f"- кодовое слово: {codeword['state']} — {codeword['note']}")
     return lines + [""]
+
+
+def _edits_left_lines(report: Mapping[str, Any]) -> list[str]:
+    """The fixes the reviewer gave over a text the cases do not hold: not put in, so the person is told of each — the case and what the reviewer wanted there."""
+    from tools.case_projections import escape_inline  # the words of a model go into the report as plain text
+
+    names = (report.get("said") or {}).get("TC-") or {}
+    said = lambda text: escape_inline(shown_words(one_line(text))[:300])  # noqa: E731 — the secrets rule reads the whole text, the cut comes after it
+    lines = [line for row in report.get("edits_left") or [] for line in (
+        f"- {escape_inline(str(names.get(row['case_id']) or row['case_id']))}: ревьюер хотел исправить текст, правка не внесена. Проверьте этот кейс.",
+        f"  - В кейсе: «{said(row['original'])}»", f"  - Ревьюер предлагал: «{said(row['new'])}»")]
+    return ["## Правки ревьюера, которых нет в кейсах", "", *lines, ""] if lines else []
 
 
 def _rework_begun(events: Sequence[Mapping[str, Any]], attempt_id: Any) -> bool:
@@ -2946,6 +2960,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
           if report.get("reference") and "CV_REFERENCE" in report["warnings"] else []),
         *changed_document_lines(report.get("changed_documents") or []),
         *([] if report["warnings"] or report.get("changed_documents") else ["- нет"]), "",
+        *_edits_left_lines(report),
         *_canary_lines(report),
         *_notes_section("Замечания ревью", "кейсы", report.get("review_notes")),
         *_notes_section("Замечания ревью автотестов", "автотесты", report.get("autotest_review_notes")),
@@ -3096,7 +3111,7 @@ def _outputs(project: Path, run_id: str, added_to: bool = False) -> tuple[dict[s
     outputs = {
         "report.json": json.dumps({**report, **({"calls": calls} if (calls := call_trace.summary(project, run_id)) else {})}, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8") + b"\n",  # calls: TRASSA_TRACE=1
         "report.md": render_markdown({**report, "requirements_file": (root / REQUIREMENTS_FILE).is_file(), "named_empty": named_report_lines(root, state), "analyst_other": other_questions(questions),
-                                      "analyst_file": questions != NO_QUESTIONS, "analyst_pairs": PAIRS_HEADING + "\n" in questions, "page": page, "said": said, "pictures": doc_pictures.report_line(pictures), "disputed_words": handed.get("disputed_words"), "uncovered_words": handed.get("uncovered_words")}).encode("utf-8"),  # the count is for the text only
+                                      "analyst_file": questions != NO_QUESTIONS, "analyst_pairs": PAIRS_HEADING + "\n" in questions, "page": page, "said": said, "pictures": doc_pictures.report_line(pictures), "disputed_words": handed.get("disputed_words"), "edits_left": handed.get("edits_left"), "uncovered_words": handed.get("uncovered_words")}).encode("utf-8"),  # the count is for the text only
         "questions-for-analyst.md": questions.encode("utf-8"),
     }
     return outputs, page_name, page_data

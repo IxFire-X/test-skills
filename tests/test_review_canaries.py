@@ -321,7 +321,7 @@ def test_the_outcome_counts_the_caught_by_kind_of_error() -> None:
 def test_the_outcome_counts_the_blocking_findings_that_stand_on_canaries() -> None:
     canaries = [{"canary_id": f"CAN-{n}", "class": "assertion_removed", "case_id": f"TC-{n}", "step_id": f"STEP-{n}", "expectation_id": f"EXP-{n}", "assertion_id": None,
                  "field": "assertions", "original": "a", "mutated": "", "markers": []} for n in (1, 2)]
-    findings = [_finding("BLOCKING", ["TC-1", "EXP-1"]), _finding("BLOCKING", ["TC-2", "EXP-2"]), _finding("BLOCKING", ["TC-3", "EXP-3"]), _finding("WARNING", ["TC-1", "EXP-1"])]
+    findings = [_finding(severity, [f"TC-{n}", f"EXP-{n}"], "Проверки нет.") for severity, n in (("BLOCKING", 1), ("BLOCKING", 2), ("BLOCKING", 3), ("WARNING", 1))]
     assert outcome(canaries, {"artifacts": {"validation_report": {"findings": findings}}})["blocking"] == 2  # the real case TC-3 and a warning are not counted
 
 
@@ -423,7 +423,7 @@ def test_a_vague_blocking_finding_on_a_canary_case_rejects_the_case_at_three_and
     for rows in (canaries[:3], canaries):
         done = review_outcome(document, vague, rows)
         assert done["kind"] == "PARTIAL" and done["rejected"] == [case_id]
-    strict = {"findings": [{**vague["findings"][0], "related_ids": [canaries[0]["expectation_id"]]}]}
+    strict = {"findings": [{**vague["findings"][0], "message": "У шага нет ни одной проверки.", "related_ids": [canaries[0]["expectation_id"]]}]}
     assert review_outcome(document, strict, canaries)["kind"] == "ACCEPTED_WHOLE"  # the finding that names the expectation of the canary rejects nothing
 
 
@@ -922,21 +922,68 @@ def test_a_run_with_a_map_of_0_11_0_keeps_the_place_alone_as_a_catch() -> None:
 TWIN_ROW = {"class": "twin", "field": "expectation", "original": "Заявка сохраняется; форма закрывается", "mutated": "Форма закрывается; заявка сохраняется", "markers": []}
 
 
-def _fix_of_twin(new: str, version: str = "1.3.0") -> dict | None:
+def _twin_view(document: dict, human=()) -> tuple[dict, list[dict]]:
+    """The view of two control errors with one more case whose two parts are swapped."""
+    work, rows = _fake_seed(document)
+    case = rows[0]
+    return work, [{**case, "canary_id": "TWIN-1", "class": "twin", "markers": []}, rows[1]]
+
+
+def _twin_answer(run: dict, new: str) -> dict:
+    return _answer(run, "AUTO_FIX_APPLIED", edits=[_canary_edit(run, new)], corrections=[_correction("FIX-1")])
+
+
+def _open_with_twin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
+    run = _generated_run(tmp_path)
+    monkeypatch.setattr(review_canaries, "seed", _twin_view)
+    _open(run, monkeypatch, seed=False)
+    return run
+
+
+def test_a_fix_of_a_twin_is_asked_for_once_over_the_text_of_the_case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run = _open_with_twin(tmp_path, monkeypatch)
+    text = _ids(run)[0]["steps"][0]["expectations"][0]["text"]
+    with pytest.raises(ValueError, match="REVIEW_DECISION_INVALID: правка FIX-1") as refused:
+        _select(run, _twin_answer(run, "Форма остаётся открытой"))
+    assert f"«{text}»" in str(refused.value)
+
+
+def test_the_same_fix_of_a_twin_again_accepts_the_set_and_the_person_is_told_of_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.run_report import write_report
+
+    run = _open_with_twin(tmp_path, monkeypatch)
+    answer = _twin_answer(run, "Форма остаётся открытой")
+    with pytest.raises(ValueError, match="REVIEW_DECISION_INVALID"):
+        _select(run, answer)
+    assert _select(run, answer, transport_attempts=2)["status"] == "EFFECTIVE_SELECTED"
+    write_report(run["project"], run["run_root"].name)
+    markdown = (run["run_root"] / "report.md").read_text(encoding="utf-8")
+    part = markdown.split("## Правки ревьюера, которых нет в кейсах", 1)[1].split("\n## ", 1)[0]
+    assert "- ТК-1" in part and "Ревьюер предлагал: «Форма остаётся открытой»" in part, part
+    assert "Форма остаётся открытой" not in (run["run_root"] / "report.json").read_text(encoding="utf-8")
+
+
+def _left(new: str, version: str = "1.3.0") -> list[dict]:
     row = _canary(**TWIN_ROW)
     edit = {"correction_id": "FIX-1", "case_id": "TC-S", "field": "expectation", "step_id": "STEP-S1", "expectation_id": "EXP-S1", "old": row["mutated"], "new": new}
-    answer = {"artifacts": {"validation_report": {"verdict": "AUTO_FIX_APPLIED"}, "successor_edits": [edit]}}
-    return review_canaries.answer_over_canaries(_of_map(row, version), answer, {"document_id": "D", "revision": 1})
+    return review_canaries.edits_left(_of_map(row, version), {"artifacts": {"successor_edits": [edit]}})
 
 
-def test_a_fix_of_a_twin_is_asked_for_over_the_text_of_the_case() -> None:
-    with pytest.raises(ValueError, match="REVIEW_DECISION_INVALID.*FIX-1.*«Заявка сохраняется; форма закрывается»"):
-        _fix_of_twin("Форма остаётся открытой; заявка сохраняется")
-
-
-def test_an_edit_that_only_puts_the_parts_of_a_twin_back_changes_nothing() -> None:
-    assert _fix_of_twin(TWIN_ROW["original"])["verdict"] == "ПРИНЯТО"
+def test_an_edit_that_only_puts_the_parts_of_a_twin_back_is_not_named() -> None:
+    assert _left(TWIN_ROW["original"]) == []
 
 
 def test_a_fix_of_a_twin_in_a_run_of_0_11_0_is_read_as_it_was() -> None:
-    assert _fix_of_twin("Форма остаётся открытой; заявка сохраняется", "1.2.0")["verdict"] == "ПРИНЯТО"
+    assert _left("Форма остаётся открытой", "1.2.0") == [] and len(_left("Форма остаётся открытой")) == 1
+
+
+@pytest.mark.parametrize("message", ["Проверка сравнивает status, а не поле owner.id: требование R05 о другом поле", "Проверяется код 200, но в требовании R07 его нет",
+                                     "Проверка ожидает 400, требование R03 говорит 409, это не тот код", "assert compares the wrong field, not owner.id"])
+def test_a_check_that_is_a_wrong_one_is_no_catch_of_a_removed_check(message: str) -> None:
+    assert not _is_canary(_canary(**{**REMOVED, "markers": ["status = 200", "status"]}), _blocking(["EXP-S1"], message), {"TC-S"})
+
+
+@pytest.mark.parametrize("message", ["У шага нет ни одной проверки", "Ожидание ничем не подкреплено проверкой", "Проверки read_status = 404 у него нет", "Шаг читает владельца и ни с чем его не сравнивает",
+                                     "Строка «Проверки:» отсутствует", "status не проверяется", "The step has no assertions"])
+def test_a_check_that_is_not_there_is_the_catch_of_a_removed_check(message: str) -> None:
+    assert _is_canary(_canary(**REMOVED), _blocking(["EXP-S1"], message), {"TC-S"})

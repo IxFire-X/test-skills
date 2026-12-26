@@ -610,18 +610,20 @@ def _has_id_either(text: str, identifier: str) -> bool:
 
 
 _BY_PLACE = frozenset({"assertion_removed", TWIN, *TEXT_CLASSES})
-_ABSENT, _CHECK = r"(?:нет|без|отсутству\w*|не|ни|пуст\w*|no|not|without|missing|lacks?|empty)", r"\w*(?:провер|сравнив|сверя|подкрепл|assert|check|verif)\w*"
-_NO_CHECK = re.compile(rf"\b{_ABSENT}\b(?:\W+\w+){{0,6}}?\W+{_CHECK}|\b{_CHECK}(?:\W+\w+){{0,8}}?\W+{_ABSENT}\b", re.I)  # «нет ни одной проверки», «проверок у шага нет»: 336 of 336 recorded catches
+# «there is no check», not «the check is a wrong one»: the negation belongs to the check itself and stands in one clause with it (no sign of the text between them)
+_NO_CHECK = re.compile(r"""\b(?:нет|без|ни\ одн\w+|отсутству\w+|не\ (?:имеет|имеют|содержит|содержат|хватает)|no|without|missing|lacks?)(?:\ [\w«"`-]+){0,4}?\ [«"`(]*(?:провер(?:ка|ки|ке|ку|кой|ок|ками)|assert\w*|checks?)\b
+    |\b(?:провер(?:ка|ки|ок)|assertions?|checks?):?[»"`)]*(?:\ [\w«»"`()=-]+){0,5}?\ (?:нет|отсутству\w+|пуст\w*|missing|absent|empty)\b(?!\ в\ требован)
+    |\b(?:не|not)\ (?:\w+\ ){0,2}?(?:проверя\w+|проверен\w*|проверит|сверя\w+|сравнива\w+|подкреплен\w*|checked|asserted|verified|compared)\b""", re.I | re.X)
 
 
 def _says_error(canary: Mapping[str, Any], text: str) -> bool:
     """Whether the words of a finding on the place of an error say that error, not another defect of the same text: the wrong or the right value, for a removed check that there is
     none, for a dropped clause the state it named."""
-    said = text.lower().replace("ё", "е")
+    said = " ".join(text.lower().replace("ё", "е").split())
+    if canary["class"] == "assertion_removed":  # its values are the ones of a check that is gone: a finding on another defect names them too
+        return _NO_CHECK.search(said) is not None
     if any(_names(str(marker).lower().replace("ё", "е"), said) for marker in canary.get("markers") or []):
         return True
-    if canary["class"] == "assertion_removed":
-        return _NO_CHECK.search(text) is not None
     return canary["class"] == "state" and any(_state_stem(hit) in said for hit in _STATE_WORDS.finditer(str(canary["original"])))
 
 
@@ -768,13 +770,13 @@ def canary_only_fix(canaries: Sequence[Mapping[str, Any]], answer: Mapping[str, 
             and "successor_edits" not in filter_edits(canaries, artifacts)[0])
 
 
-def _twin_edit(canaries: Sequence[Mapping[str, Any]], answer: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The first edit of a twin's text that says something else than the case does, with the text of the case (``original``): a twin is no error, so its fix is a real one and is not
-    dropped in silence.  An edit that only puts the parts back changes nothing.  An older map keeps the old reading: its recorded answer was accepted by it."""
+def edits_left(canaries: Sequence[Mapping[str, Any]], answer: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The edits of the reviewer that are not put into the set and say something else than the case does, each with the text of the case (``original``) and whether its place is a twin's:
+    the view holds another text there, so ``old`` is not the case's.  An edit that only puts the text of the case back changes nothing and is not named.  None by an older map."""
     if not _since(canaries, BY_WORDS_FROM):
-        return None
-    return next(({**edit, "original": row["original"]} for edit in (answer.get("artifacts") or {}).get("successor_edits") or [] if isinstance(edit, Mapping)
-                 for row in canaries if row["class"] == TWIN and edit_hits(row, edit) and edit.get("new") != row["original"]), None)
+        return []
+    return [{**edit, "original": row["original"], "twin": row["class"] == TWIN} for edit in (answer.get("artifacts") or {}).get("successor_edits") or [] if isinstance(edit, Mapping)
+            for row in canaries if edit_hits(row, edit) and edit.get("new") != row["original"]]
 
 
 def answer_over_canaries(canaries: Sequence[Mapping[str, Any]], answer: Mapping[str, Any], candidate: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -789,10 +791,6 @@ def answer_over_canaries(canaries: Sequence[Mapping[str, Any]], answer: Mapping[
         raise ValueError("REVIEW_SUCCESSOR_DOCUMENT: в этом ревью целый документ (successor_document) не принимается — только правки; "
                          "fix: дай исправления правками artifacts.successor_edits (SKILL tc-reviewer, AUTO_FIX), целый документ убери; "
                          "отдай ответ единственным повтором стадии (--transport-attempts 2), ничего не записано")
-    if (edit := _twin_edit(canaries, answer)) is not None:
-        raise ValueError(f"REVIEW_DECISION_INVALID: правка {edit['correction_id']}: в кейсе {edit['case_id']} этот текст другой, old не совпадает, правка не легла бы; "
-                         f"fix: возьми old и смысл из файла кандидата — «{edit['original']}», исправь в нём ошибку, проверь правки командой python -m tools.review_edits и отдай ответ "
-                         "единственным повтором стадии (--transport-attempts 2), ничего не записано")
     if not canary_only_fix(canaries, answer):
         return None
     reference = {"document_id": candidate["document_id"], "revision": candidate["revision"], "document_sha256": document_sha256(dict(candidate))}

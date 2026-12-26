@@ -490,6 +490,13 @@ def _validate_review_decision(root: Path, state: Mapping[str, Any], attempt_id: 
         raise ValueError("REVIEW_CODEWORD_NAMED: ревьюер назвал контрольное слово генератора — он видел задачу генератора, это ревью в той же "
                          "сессии; fix: проведи ревью в новой сессии (/clear или новое окно: " + new_session("Проведи ревью прогона <run_id>") + ") и подай её "
                          "ответ как есть; ничего не записано. Ревью в той же сессии допустимо, только если человек согласен: prepare с --fresh-context no --accept-self-review")
+    from tools.refusal_log import stage_refused  # the journal of the refusals: read here only, as the check that spends the retry
+
+    first = transport_attempts != 2 and not stage_refused(root, "tc-reviewer:canonical", attempt_id, events=state["events"])  # the one question: before the retry and before any refusal of the stage
+    if first and (edit := next((row for row in review_canaries.edits_left(canaries or (), value) if row["twin"]), None)):  # not dropped in silence; the same edit again is left out and told to the person
+        raise ValueError(f"REVIEW_DECISION_INVALID: правка {edit.get('correction_id')}: в кейсе {edit['case_id']} этот текст другой, old не совпадает, правка не ляжет; fix: возьми old из файла "
+                         f"кандидата — «{edit['original']}», исправь в нём ошибку, проверь правки командой python -m tools.review_edits и отдай ответ единственным повтором стадии "
+                         "(--transport-attempts 2), ничего не записано")
     try:
         from tools.orchestrate_test_case_revision import reject_share
 
@@ -499,11 +506,9 @@ def _validate_review_decision(root: Path, state: Mapping[str, Any], attempt_id: 
                          for row in error.diagnostics[:8])
         raise ValueError(f"REVIEW_DECISION_INVALID: {rows}; fix: это ошибка ответа ревьюера — исправь решение и отдай его "
                          "единственным повтором стадии (--transport-attempts 2), ничего не записано") from None
-    from tools.refusal_log import stage_refused  # the journal of the refusals: read here only, as the check that spends the retry
     from tools.revision_selection import blocking_unknown_case, blocking_without_case  # the selection is above this module: up the layers only inside a function
 
     report = value["artifacts"]["validation_report"]
-    first = transport_attempts != 2 and not stage_refused(root, "tc-reviewer:canonical", attempt_id, events=state["events"])  # the one question: before the retry and before any refusal of the stage
     if first and report.get("verdict") == "ТРЕБУЕТ ДОРАБОТКИ" and (slip := blocking_unknown_case(candidate, report, canaries)):
         raise ValueError(f"REVIEW_BLOCKING_NO_CASE: замечание {slip[0].get('code')} называет {shown(slip[1])}, а в наборе такого номера нет — кейс не нашёлся; fix: проверь номер по виду кейсов "
                          "(регистр, дефисы, лишняя буква), поправь related_ids и подай ответ единственным повтором стадии (--transport-attempts 2), ничего не записано")
