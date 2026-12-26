@@ -36,7 +36,7 @@ def test_materialize_and_ingest_take_the_carriers_from_the_attempt(tmp_path: Pat
 
 
 def _report_command(project: Path, run_root: Path) -> str:
-    from tools.run_scan import next_command
+    from tools.run_status import next_command
 
     return str(next_command(project, run_root, {"verb": "report"}))
 

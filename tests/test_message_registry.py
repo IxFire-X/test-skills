@@ -25,7 +25,7 @@ TOKEN, VALUE = "gh" + "p_" + "A1b2C3d4E5f6G7h8J9k0L1m2", "Qw" + "erty" + "-9137x
 ROOT = Path(__file__).resolve().parent.parent
 OWNERS = {"hide_text", "quoted_line_rule", "hide_passwords"}
 SCOPE = ("cases_import zephyr_csv doc_sections requirements_file zephyr_template zephyr_template_export cases_scope openspec_scope style_samples "
-         "reference_match requirement_lines command_text named_docs").split()
+         "reference_match requirement_lines command_text named_docs run_status").split()
 RENDERS = {"case_projections"}  # renders the accepted document: an f-string there is the document itself; a message about an input is what it raises
 B, S, R, T = "test_secret_bypasses::", "test_secret_replace_third::", "test_cases_import::", "test_message_registry::"
 Q = "test_c10_quoted::"
@@ -108,7 +108,7 @@ ROWS = (
      "the id of a module and the name of its one folder of code, both through shown_word", 3),
     ("closed", "scan_plan:_build_tool_row", "shown_word", ("test_first_run_questions::test_the_row_of_two_build_files_does_not_print_an_id_that_is_a_secret",),
      "the id of a module and the name of a build file of the project, both through shown_word; the names of the tools are a closed list", 5),
-    ("closed", "run_scan:_skillsrc_defaults", "shown_word", (Q + "test_the_framework_taken_by_default_does_not_print_the_id_or_the_framework",),
+    ("closed", "run_status:_skillsrc_defaults", "shown_word", (Q + "test_the_framework_taken_by_default_does_not_print_the_id_or_the_framework",),
      "the id and the framework of .skillsrc", 3),
     ("closed", "command_text:command_token", "shown_word", (Q + "test_a_value_no_shell_takes_is_not_said_back_when_it_is_a_secret", Q + "test_a_value_no_shell_takes_is_said_as_it_was"),
      "the value no shell takes (a path, a heading of --docs), judged whole and then cut", 2),
@@ -128,14 +128,16 @@ ROWS = (
     ("upstream", "run_scan:_task_document_scope", "", (T + "test_a_document_with_a_token_is_refused_by_its_name_alone",), "the names of a delta that are gone come from a document the inventory judged first; the rest: paths of the project, counts, names of OpenSpec folders", 22),
     ("carrier", "run_scan:_style_samples,_reference_cases", "", (Q + "test_a_header_that_is_a_secret_is_not_said_by_the_samples_of_style", Q + "test_a_header_that_is_a_secret_is_not_said_by_the_reference"),
      "the text of ZephyrCsvError and CasesImportError, judged where raised (parse_zephyr_csv, refuse_secrets); the path of the CSV", 3),
-    ("carrier", "run_scan:_inventory_invalid_detail,_marker_reuse", "", (), "ModulePathError is a reason that carries nothing of the project's text, the schema cause is fixed; the error of the journals of a run is the package's own", 2),
+    ("carrier", "run_scan:_inventory_invalid_detail", "", (), "ModulePathError is a reason that carries nothing of the project's text, the schema cause is fixed", 2),
     ("id", "scan_plan:foreign_stack_rows", "", (), "the names of the stacks and their signs: closed words of the catalogue, no name of a file of the project", 3),
     ("pattern", "scan_plan:module_by_path", "", (), "the folder of a module and --target joined into a path to look at, no message", 2),
     ("carrier", "scan_plan:verdict", "", (), "the detail and the fix of a stop are judged where the stop is raised", 3),
-    ("id", "run_scan:project_not_found,_next_command,_missing_path_fix,_archived,_input_files,_read_docs,_context_scope_ids,_scan_execution_baseline,_run_in_progress,_scan_payload,outside_task_problems,cases_csv_stop,left_out_documents,_exclusion_note", "", (),
-     "a path or an option the person typed (--project, --docs, --target, --cases, --reference), a path of the project, a run id: said back in the command a person runs (debt: file names); counts, rule ids, the names of the large files a run of cases left out; the run id of a complement, the documents and the number of the cases of a check, the folder of the OpenSpec change it is asked of, the path of --defect", 57),
+    ("id", "run_scan:project_not_found,_missing_path_fix,_archived,_input_files,_read_docs,_context_scope_ids,_scan_execution_baseline,outside_task_problems,cases_csv_stop,left_out_documents,_exclusion_note", "", (),
+     "a path or an option the person typed (--project, --docs, --target, --cases, --reference), a path of the project, a run id: said back in the command a person runs (debt: file names); counts, rule ids, the names of the large files a run of cases left out; the run id of a complement, the documents and the number of the cases of a check, the folder of the OpenSpec change it is asked of, the path of --defect", 31),
     ("id", "run_scan:refuse_long_root", "", (), "the length of the path of the project and the most there is room for: two numbers, never the path", 4),
-    ("id", "run_scan:_durable_status,_section_entry,_init_skillsrc_run,_open_run_of,_scan_cut", "", (), "a count, a run id, a number of lines", 9),
+    ("id", "run_scan:_section_entry,_open_run_of,_scan_cut", "", (), "a count, a run id, a number of lines", 7),
+    ("id", "run_status:_durable_status,_init_skillsrc_run", "", (), "a count, a run id", 2),
+    ("id", "run_status:_next_command,_run_in_progress,_scan_payload", "", (), "the path of the project, a run id, the name of a stage: said back in the command a person or the agent runs (debt: file names); counts, the names of the large files a run of cases left out", 26),
     ("id", "named_docs:_local_input,expand_docs,openspec_dir_files", "", (), "a path or a flag the person typed (--docs, --cases, --reference), said back (debt: file names); counts and sizes; the folder of OpenSpec joined into the paths to look for, no message", 8),
     ("id", "named_docs:_name_fix", "", (), "a closed word of the rule of a file name, a folder of the closed list SECRET_DIRS", 2),
     ("id", "scan_plan:check_openspec_base,_docs_id,_doc_rows,_each_document,early_document_verdicts,check_scan,check_context,left_out_words", "", (), "paths of --docs, names of OpenSpec folders (debt: file names), rule ids, counts, sizes, the closed list of suffixes", 32),

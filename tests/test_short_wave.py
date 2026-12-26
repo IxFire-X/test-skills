@@ -54,7 +54,7 @@ def test_status_keeps_the_lines_not_applied_to_the_end_of_the_marker(tmp_path: P
     from tests.test_openspec_selection import ADD, ADDED, _project, _scan as _scan_docs
     from tests.test_task_docs_context import _write
     from tools import api
-    from tools.run_scan import durable_status
+    from tools.run_status import durable_status
 
     project = _project(tmp_path)
     _write(project, ADD, ADDED + "### Requirement: Create\nCreate two owners.\n#### Scenario: Ok\n- WHEN saved\n- THEN stored\n")

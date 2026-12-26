@@ -44,7 +44,7 @@ SPECIFIC = {
     ("model_steps.py", "cause"): "an abandon code of the closed table of spent_abandon",
     ("stage_steps.py", "cause"): "an abandon code of the closed table of spent_abandon",
     ("run_pipeline.py", "run.root.name"): "a run of open_runs.found: it takes no directory whose name is not 32 hex",
-    ("run_scan.py", "abandon"): "an abandon code of the closed table of spent_abandon, from the status of a stage",
+    ("run_status.py", "abandon"): "an abandon code of the closed table of spent_abandon, from the status of a stage",
     ("skillsrc_manifest.py", "python"): "set from printed() or the literal template on the lines above",
     ("skillsrc_manifest.py", "where"): "set from printed() or the literal template on the lines above",
 }

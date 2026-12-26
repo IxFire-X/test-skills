@@ -145,7 +145,7 @@ def test_the_init_command_takes_the_module(tmp_path: Path) -> None:
 
 
 def test_scan_appends_the_named_module_missing_from_the_file(tmp_path: Path) -> None:
-    from tools.run_scan import init_skillsrc_run
+    from tools.run_status import init_skillsrc_run
     from types import SimpleNamespace
 
     project = _click_like(tmp_path)
@@ -211,7 +211,7 @@ def test_a_skillsrc_written_while_the_scan_creates_its_run_is_no_crash(tmp_path:
     from types import SimpleNamespace
 
     import tools.pilot_state as pilot_state
-    from tools.run_scan import init_skillsrc_run
+    from tools.run_status import init_skillsrc_run
 
     project = _click_like(tmp_path)
     ids = _ids(project)

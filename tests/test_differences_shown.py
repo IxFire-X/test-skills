@@ -11,7 +11,7 @@ from tests.helpers_run import api_with_capsys, submit_plan
 from tests.test_c12_pause import ASK, TEXT, _rows, _scan
 from tools import run_report
 from tools.run_report import write_report
-from tools.run_scan import durable_status
+from tools.run_status import durable_status
 
 PHONE = "SREQ-0001: телефон — по документу: 10 цифр; по коду: любое число цифр (почему: нет проверки длины; src/Owner.java:12)"
 SEARCH = "SREQ-0002: поиск — по документу: по фамилии; по коду: по имени (почему: сравнивается не то поле; src/Search.java:30-34)"

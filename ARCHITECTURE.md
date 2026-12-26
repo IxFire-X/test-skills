@@ -27,7 +27,7 @@
 ловит `tests/test_journal_facade.py` (свежий интерпретатор).
 Направление импортов наверху модуля держит `tests/test_layers.py`: таблица слоёв — в самом тесте (модули, которых ниже нет, поставлены по такой же форме), вверх и вправо по цепочке журнала краснеет; нынешних нарушений нет. Не видны тесту импорт в теле класса или цикла и через `importlib`; импорт под `if TYPE_CHECKING:` не считается.
 ```
-команды        api (prepare/submit)  run_pipeline (scan → run_scan; status, finish → run_facts; report → run_report)  scan_plan (план scan: что остановит прогон, до первой записи)  ready  doctor
+команды        api (prepare/submit)  run_pipeline (scan → run_scan; status → run_status; status, finish → run_facts; report → run_report)  scan_plan (план scan: что остановит прогон, до первой записи)  ready  doctor
 шаги агента    stage_steps, next_step (что дальше — в ответе), scope_pause, step_size (бюджет входа)
                requirements_file  review_steps (шаги ревью, которые пишут)
 предметные     canonical_document  answer_normalizer  batch_assembly  carry  orchestrate_test_case_revision  revision_selection  review_view  review_canaries
@@ -74,7 +74,8 @@
 | **команды и шаги агента** | | |
 | `api` | обе | JSON-команды `prepare`/`submit` стадий для агента; `submit --follow` выполняет и шаги кода за ответом (план, пауза, после последнего ревью — `finish` и `report`) |
 | `run_pipeline` | обе | CLI `scan`/`status`/`finish`/`report`; `materialize`/`ingest` передаёт модулям автотестов |
-| `run_scan` | обе | что вычисляет `scan`: входы и документы, выбор прогона, контекст и база, `state`/`next` |
+| `run_scan` | обе | что вычисляет `scan`: входы и документы, выбор прогона, контекст и база |
+| `run_status` | обе | где прогон и что дальше: `state`, кого ждём, команда `next`; прогон, который создаёт `scan`, ещё открытый прогон того же запроса и ответ `scan` |
 | `scan_plan` | обе | план `scan`: вердикты (стоп или предупреждение: код, текст, fix), опись, режим прогона — только чтение, до первой записи; по нему `scan` отказывает, а `ready` печатает те же вердикты |
 | `open_runs` | обе | «продолжай»: какие прогоны проекта не закончены и что спросить у человека, когда выбрать нельзя, и сколько обычно идёт прогон этого проекта; только чтение |
 | `run_facts` | обе | факты прогона только чтением — общие для `status`, `finish`, отчёта и команд исполнения |

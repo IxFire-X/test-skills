@@ -202,7 +202,7 @@ def after_prepare(run_root: Path, stage: str, result: Mapping[str, Any], model_i
 
         if line := step_line_of(root, journal["attempts"][-1].get("policy_profile"), found["state"], stage, journal):
             found["step_line"] = line
-        from tools.run_scan import next_command  # up the layers
+        from tools.run_status import next_command  # up the layers
 
         if command := next_command(project, root, step):
             found["next_command"] = command
@@ -242,7 +242,7 @@ def step_command(run_root: Path, verb: str, stage: str | None) -> str | None:
     """The line of the step *verb* of *stage*; None where it cannot be printed or the run is not found."""
     try:
         project, root = run_store.existing_run(run_root)
-        from tools.run_scan import next_command  # up the layers
+        from tools.run_status import next_command  # up the layers
 
         return next_command(project, root, {"verb": verb, "stage": stage})
     except Exception:  # noqa: BLE001  # as in ``_as_status``: the refusal stays itself

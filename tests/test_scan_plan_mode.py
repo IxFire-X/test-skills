@@ -11,7 +11,7 @@ import pytest
 
 from tests.helpers_project import java_project, python_project
 from tests.test_scan_plan_table import DOC, _project, _scan
-from tools import project_inventory, ready, run_scan, scan_plan
+from tools import project_inventory, ready, run_scan, run_status, scan_plan
 
 NESTED_DOCS = ["services/api/docs/feature.md"]
 
@@ -44,7 +44,7 @@ def test_the_lowering_names_every_reason(tmp_path: Path) -> None:
 
 def test_the_run_takes_the_mode_and_the_reason_from_the_plan(tmp_path: Path, monkeypatch) -> None:
     project = _lowered_project(tmp_path)
-    monkeypatch.setattr(run_scan, "_execution_skipped", lambda *_args, **_kwargs: pytest.fail("the plan has said it: the run does not work it out again"))
+    monkeypatch.setattr(run_status, "_execution_skipped", lambda *_args, **_kwargs: pytest.fail("the plan has said it: the run does not work it out again"))
     seen: list[Any] = []
     from tools import pilot_state
 

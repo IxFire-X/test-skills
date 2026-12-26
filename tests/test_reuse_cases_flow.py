@@ -247,7 +247,7 @@ def test_a_repeat_by_the_next_command_alone_calls_no_model_for_what_the_scan_off
 
 def test_after_the_first_stage_taken_the_next_command_names_its_source_and_searches_no_run_again(pack: Path, source: dict, monkeypatch: pytest.MonkeyPatch) -> None:
     from tools import pilot_state
-    from tools.run_scan import next_command
+    from tools.run_status import next_command
 
     for _ in range(2):  # K >= 2 earlier runs besides the source
         _scan(pack, source["project"])

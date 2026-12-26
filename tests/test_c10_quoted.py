@@ -14,7 +14,7 @@ from typing import Any, Callable
 import pytest
 
 from tests.helpers_project import csv_project, csv_row
-from tools import command_text, execution_gate, init_skillsrc, module_ids, ready, run_pipeline, run_scan, scan_plan, skillsrc_manifest
+from tools import command_text, execution_gate, init_skillsrc, module_ids, ready, run_pipeline, run_scan, run_status, scan_plan, skillsrc_manifest
 from tools.secret_rules import shown_word
 
 TOKEN, VALUE = "gh" + "p_" + "A1b2C3d4E5f6G7h8J9k0L1m2", "Qw" + "erty" + "-9137x"
@@ -119,7 +119,7 @@ def test_the_derived_level_of_a_module_does_not_print_its_id(monkeypatch: pytest
 
 @pytest.mark.parametrize("form", FORMS)
 def test_the_framework_taken_by_default_does_not_print_the_id_or_the_framework(tmp_path: Path, form: str) -> None:
-    said = run_scan._skillsrc_defaults(tmp_path, {"id": form, "stack": {"language": "python"}, "test": {"framework": form}})
+    said = run_status._skillsrc_defaults(tmp_path, {"id": form, "stack": {"language": "python"}, "test": {"framework": form}})
     assert said and _clean(_said(said))
 
 

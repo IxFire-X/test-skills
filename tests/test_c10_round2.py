@@ -266,14 +266,14 @@ def _published_before_the_update(root: Path, capsys: pytest.CaptureFixture[str],
 
 
 def test_a_published_plan_closes_the_question_of_the_scope(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
-    from tools import run_scan
+    from tools import run_status
 
     root, attempt_id = _marked_run(tmp_path, TBD)
-    assert scope_pause.scope_state(root, attempt_id)["pending"] is True and run_scan._scope_pause(root, attempt_id) is not None  # no plan: the pause
+    assert scope_pause.scope_state(root, attempt_id)["pending"] is True and run_status._scope_pause(root, attempt_id) is not None  # no plan: the pause
     _published_before_the_update(root, capsys, monkeypatch)
     state = scope_pause.scope_state(root, attempt_id)
     assert state["pending"] is False and len(state["gaps"]) == 1, state
-    assert run_scan._scope_pause(root, attempt_id) is None  # what the next step of status is taken from: the batches, not a scope no answer can reach
+    assert run_status._scope_pause(root, attempt_id) is None  # what the next step of status is taken from: the batches, not a scope no answer can reach
 
 
 def test_the_report_of_a_plan_published_before_the_update_says_the_pause_was_not_set(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:

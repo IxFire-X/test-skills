@@ -15,7 +15,7 @@ from tests.test_c12_named import DOC as NAMED_DOC, _run as _run_named, _scope as
 from tests.test_c12_pause import DOC, _scan, _scope
 from tests.test_c12_pause_text import _lines, _many, _prepare
 from tests.test_c12_step4 import _answered, _gap
-from tools import run_scan, scope_pause
+from tools import run_status, scope_pause
 from tools.run_journal import derive_state
 
 
@@ -144,7 +144,7 @@ def test_scan_lists_the_new_gaps_at_the_stop_of_a_round(tmp_path: Path, monkeypa
     lines = _lines(5)
     _many(tmp_path, monkeypatch, capsys, lines, [_gap(3)])
     root = _many(tmp_path, monkeypatch, capsys, _answered(lines), [_gap(3), _gap(5)])
-    shown = run_scan._scope_pause(root, str(derive_state(root)["attempts"][-1]["attempt_id"]))
+    shown = run_status._scope_pause(root, str(derive_state(root)["attempts"][-1]["attempt_id"]))
     assert shown is not None and [row["requirement"] for row in shown["scope_gaps"]] == ["SREQ-0005"]
 
 

@@ -12,7 +12,7 @@ from tests.helpers_project import python_project, write
 from tests.helpers_run import DOCS, scan_nested
 from tests.test_carry_flow import _accepted_by_review, _by_code, _lines, _plan_from, _repeat, _stages, _written_by_model
 from tests.test_pack_profile import copy_profile
-from tools import carry, run_scan
+from tools import carry, run_status
 from tools.pilot_state import derive_state, read_attempt_receipt
 
 TEXT = ("# Описание\n\nОбщее условие.\n\n## Функции\n\nПользователь видит список.\n\n### Поиск\n\nПоиск по имени.\n\n"
@@ -96,7 +96,7 @@ def test_a_run_that_recorded_nothing_of_the_outside_carries_nothing(tmp_path: Pa
 @pytest.mark.parametrize("code, said", [("SECTION_DOC_EDITED", ["почему"]), ("DOC_EDITED_LATER", []), (None, [])])
 def test_scan_says_of_a_run_without_sections_only_a_refusal(tmp_path: Path, code: str | None, said: list[str]) -> None:
     reuse = {"cases": {"code": code, "reason": "почему"}} if code else {}
-    assert run_scan._section_reuse_warnings(tmp_path, ["docs/a.md"], reuse) == said
+    assert run_status._section_reuse_warnings(tmp_path, ["docs/a.md"], reuse) == said
 
 
 # ---- by the commands of a delivery: scan with a section → the accepted set → one requirement of it edited → the repeat ---------------------

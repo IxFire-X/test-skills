@@ -15,7 +15,7 @@ from tests.helpers_run import stage_call as _call, write_slot as _put, step_even
 from tests.helpers_run import answer_batch as _answer
 from tests.helpers_run import shared_parts_run, shared_paused_run
 from tests.helpers_run import shared_generator_run
-from tools import api, pilot_state, run_scan, stage_steps, stand, step_limits, step_size
+from tools import api, pilot_state, run_status, stage_steps, stand, step_limits, step_size
 from tools.fixes import RETRY_SPENT
 
 
@@ -171,7 +171,7 @@ def test_status_next_command_for_prepare_and_submit_names_the_api_module(tmp_pat
 def test_status_next_command_for_finish_and_report_names_run_pipeline_with_project_and_run() -> None:
     project, root = Path("/p"), Path("/p/.pilot-runs/r1")
     for verb in ("finish", "report"):
-        assert run_scan.next_command(project, root, {"verb": verb, "stage": None}) == f'"{sys.executable}" -m tools.run_pipeline {verb} --project "{project}" --run "r1"'
+        assert run_status.next_command(project, root, {"verb": verb, "stage": None}) == f'"{sys.executable}" -m tools.run_pipeline {verb} --project "{project}" --run "r1"'
 
 
 def test_status_has_no_next_command_when_the_step_could_not_be_named(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -186,7 +186,7 @@ def test_status_has_no_next_command_when_the_step_could_not_be_named(tmp_path: P
 
 
 def test_status_has_no_next_command_while_the_next_step_is_the_humans() -> None:
-    assert run_scan.next_command(Path("/p"), Path("/p/.pilot-runs/r1"), {"verb": None, "stage": None}) is None
+    assert run_status.next_command(Path("/p"), Path("/p/.pilot-runs/r1"), {"verb": None, "stage": None}) is None
 
 
 def test_a_stage_the_table_does_not_know_is_refused_with_the_way(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

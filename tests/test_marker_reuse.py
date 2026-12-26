@@ -261,7 +261,7 @@ def test_a_source_whose_requirements_were_made_by_code_starts_with_that_step(tmp
 
 
 def test_the_next_command_has_the_flag_only_for_a_stage_the_suggestion_offers_with_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from tools.run_scan import next_command
+    from tools.run_status import next_command
 
     run_root, attempt_id, inputs = _fresh(tmp_path)
     module = next(row for row in pilot_state.derive_state(run_root)["attempts"] if row["attempt_id"] == attempt_id)["module"]
@@ -278,7 +278,7 @@ def test_the_next_command_has_the_flag_only_for_a_stage_the_suggestion_offers_wi
 
 
 def test_the_next_command_takes_the_offer_it_is_given_and_reads_no_other_for_a_stage_that_is_never_reused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from tools.run_scan import next_command
+    from tools.run_status import next_command
 
     run_root, _attempt_id, _inputs = _fresh(tmp_path)
 
@@ -300,7 +300,7 @@ def test_the_scan_searches_the_earlier_runs_once_for_its_suggestion_and_its_next
 
 
 def test_a_plan_has_no_flag_where_the_suggestion_offers_the_marker_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from tools.run_scan import next_command
+    from tools.run_status import next_command
 
     run_root, attempt_id, inputs = _fresh(tmp_path)
     module = next(row for row in pilot_state.derive_state(run_root)["attempts"] if row["attempt_id"] == attempt_id)["module"]
@@ -313,7 +313,7 @@ def test_a_plan_has_no_flag_where_the_suggestion_offers_the_marker_only(tmp_path
 
 
 def test_a_request_of_the_code_is_neither_a_stage_taken_nor_done_anew(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from tools.run_scan import next_command
+    from tools.run_status import next_command
 
     run_root, attempt_id, inputs = _fresh(tmp_path)
     module = next(row for row in pilot_state.derive_state(run_root)["attempts"] if row["attempt_id"] == attempt_id)["module"]
