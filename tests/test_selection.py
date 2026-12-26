@@ -430,3 +430,10 @@ def test_the_number_of_cases_is_declined(total: int, words: str) -> None:
     found = {"source": None, "dropped": [("ТК-3", "дубль")], "kept": total - 2, "total": total, "restored": []}
 
     assert words in case_selection.words(found), case_selection.words(found)
+
+
+def test_the_words_of_a_choice_name_a_few_cases_with_their_titles() -> None:
+    from tools.case_selection import listed
+
+    rows = [["ТК-1", None], ["ТК-21", "лишний"]]
+    assert listed(rows, {"ТК-1": "Вход", "ТК-21": "Выход"}) == "ТК-1 «Вход», ТК-21 «Выход» (лишний)" and listed(rows) == "ТК-1, ТК-21 (лишний)"

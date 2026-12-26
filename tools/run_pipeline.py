@@ -1289,7 +1289,7 @@ def select(project: Path, run_id: str | None, *, line: str | None = None, drop: 
         raise SelectionRefused("SELECTION_FILE_FOREIGN", "файл выбора не записался тем, что собрал пакет")
     if repeat:
         return {**answer, "run_id": run_id, "file": path, "human_summary": f"Готово. {repeat}{beside}"}
-    return {**answer, "run_id": run_id, "file": path, "human_summary": (f"Готово: сняты {listed(found['dropped'])}, в файле {found['kept']} из {found['total']} {_of_cases(found['total'])} — грузите {path}."
+    return {**answer, "run_id": run_id, "file": path, "human_summary": (f"Готово: сняты {listed(found['dropped'], found.get('titles'))}, в файле {found['kept']} из {found['total']} {_of_cases(found['total'])} — грузите {path}."
                                                       f"{not_built}{beside} Набор, принятый ревью, не изменён. Вернуть — «верни все кейсы».{_restored_words(found['restored'])}")}
 
 

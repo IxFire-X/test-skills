@@ -16,7 +16,7 @@ from typing import Any, Literal, Mapping, Sequence
 from tools.canonical_document import CanonicalDocumentError, awaiting_rows, canonical_bytes, dispute_words, document_sha256, require_valid_canonical_document
 from tools.digests import json_digest
 from tools.model_records import ContextDrifted
-from tools.names import VERDICT_ACCEPTED, VERDICT_REJECTED
+from tools.names import TITLED, VERDICT_ACCEPTED, VERDICT_REJECTED, shown
 from tools.output_guard import project_file, project_relative_text
 from tools.publish_test_case_bundle import LINES_COUNTED, MARKS_KEPT, NUMBERS_FOLDED, PRINTED_NOW, Receipt, partial_context, planned_receipt, status_payloads
 from tools.revision_selection import (DEFAULT_REJECT_SHARE, DEFAULT_REWORK_ROUNDS, REWORK_REVIEW_STAGE, REWORK_STAGE, SelectionError, candidate_rows, check_rework,
@@ -641,7 +641,7 @@ def acceptance_summary(run_root: Path, attempt_id: str, answer: Mapping[str, Any
         summary.update(**({"restored": [{"row": item["row"]["row"], "key": item["row"]["key"], "codes": codes([out[item["case_id"]]]),
                                          **({"title": item["row"]["title"], "said": [text for _code, text in out[item["case_id"]]["said"]]} if texts else {})}
                                         for item in partial["restored"]]} if partial.get("restored") else {}))
-        summary.update(coverage_gaps=[{"requirement": gap["requirement"], "labels": gap["labels"], "codes": codes(row for row in partial["rejected"] if gap["requirement"] in row["requirements"])}
+        summary.update(coverage_gaps=[{"requirement": gap["requirement"], "labels": gap["labels"], "titles": {f"ТК-{row['label']}": row["title"] for row in partial["rejected"] if gap["requirement"] in row["requirements"]}, "codes": codes(row for row in partial["rejected"] if gap["requirement"] in row["requirements"])}
                                       for gap in partial["gaps"]],
                        rejected_cases=[{"case_id": row["case_id"], "label": row["label"], "with_group": row["with_group"], "codes": codes([row])} for row in partial["rejected"]],
                        files={"csv": f"{name}.zephyr-scale.csv", "set": f"{name}.html, .md", "rejected": f"{name}.REJECTED-CASES.html, .md"})
@@ -1224,8 +1224,9 @@ def _blocking_notes(report: Mapping[str, Any], run_root: Path, attempt_id: str, 
 
     canaries, owners = verify(run_root, attempt_id) or (), case_owners(_plain(document))
     labels = section_labels(_plain(document), mark)
-    named = lambda item: f"ТК-{labels[item]}" if item in labels else str(item)  # noqa: E731 — a name for one expression
-    return [f"{row.get('code', '—')} ({', '.join(named(str(item)) for item in row.get('related_ids') or []) or '—'}): {row.get('message', '')}"
+    titles = {case["case_id"]: case["title"] for case in document["test_cases"]}
+    named = lambda item, few: (f"ТК-{labels[item]}" + (f" «{shown(titles[item])}»" if few and item in titles else "")) if item in labels else str(item)  # noqa: E731 — a name for one expression
+    return [f"{row.get('code', '—')} ({', '.join(named(str(item), len(row['related_ids']) <= TITLED) for item in row.get('related_ids') or []) or '—'}): {row.get('message', '')}"
             for row in report.get("findings") or [] if row.get("severity") == "BLOCKING" and not canary_finding(canaries, row, named_cases(row, owners, FOR_REFUSAL))]
 
 

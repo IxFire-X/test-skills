@@ -32,7 +32,7 @@ from tools.confined_output import read_confined_bytes
 from tools.digests import json_digest
 from tools.doc_sections import headings, is_answers_file
 from tools.model_records import as_recorded, read_model_request_with_state, of_run
-from tools.names import PROFILE_CASES_ONLY, shown as one_title
+from tools.names import PROFILE_CASES_ONLY, TITLED, shown as one_title, titles_by_number, with_titles
 from tools.refusal_log import stage_refused
 from tools.requirement_lines import document_lines, mark_place, recorded_from_line, requirement_marks, run_documents, run_views, text_before_rename
 from tools.revision_selection import coverage_gaps
@@ -2044,8 +2044,10 @@ def said_list(items: Sequence[str], limit: int = REQUIREMENTS_SHOWN) -> str:
     return ", ".join(items[:limit]) + (f" и ещё {len(items) - limit}" if len(items) > limit else "")
 
 
-def case_numbers_said(labels: Sequence[str], limit: int = CASES_SHOWN) -> str:
-    """The numbers of the cases *labels* (``ТК-n``) as ranges, the first *limit* of them, the rest counted."""
+def case_numbers_said(labels: Sequence[str], limit: int = CASES_SHOWN, titles: Mapping[str, str] | None = None) -> str:
+    """The numbers of the cases *labels* (``ТК-n``): with their *titles* where they are few, else as ranges, the first *limit* of them, the rest counted."""
+    if titles and len(labels) <= TITLED:
+        return ", ".join(with_titles(labels, titles))
     return id_ranges(list(labels)[:limit]) + (f" и ещё {len(labels) - limit}" if len(labels) > limit else "")
 
 
@@ -2340,8 +2342,9 @@ def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted
     try:  # the person finds a case by the number of the document of cases — the ids of the package are in the record, not in the text
         numbers = shown_numbers(root, attempt_id, accepted)
         labels = list(dict.fromkeys(f"ТК-{numbers[case_id]}" for case_id in anew))
+        titled = {label: title for label, title in titles_by_number(accepted, numbers).items() if label in labels}
     except (KeyError, OSError, TypeError, ValueError):
-        numbers, labels = {}, None  # the line says how many were written anew, not which
+        numbers, labels, titled = {}, None, {}  # the line says how many were written anew, not which
     named = requirement_labels(accepted["source_requirements"], run_views(root))  # the requirements as the document of the human numbers them, never as the package
     owner = {name: item for item, row in ((row["source_requirement_id"], row) for row in accepted.get("source_to_canonical_mappings") or ()) for name in row["canonical_requirement_ids"]}
     fewer = [{**row, "id": row["requirement"], "requirement": named.get(row["requirement"], row["requirement"])} for row in fewer]  # the id stays beside the label: the report names the requirement as the page does
@@ -2350,7 +2353,7 @@ def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted
     changed = [item for item in recorded.get("changed", recorded["affected"]) if item in named]
     asked = [named[item] for item in changed]
     return {"run_id": recorded["source"]["run_id"], "cases": len(accepted["test_cases"]), "carried": len(rows), "affected": list(recorded["affected"]), "anew": anew,
-            **({"anew_labels": labels} if labels is not None else {}), "models": ", ".join(dict.fromkeys(row["origin"]["model"] for row in rows or recorded["batches"])),
+            **({"anew_labels": labels} if labels is not None else {}), **({"titles": titled} if titled and len(titled) <= TITLED else {}), "models": ", ".join(dict.fromkeys(row["origin"]["model"] for row in rows or recorded["batches"])),
             **({"operation_cases": called} if called else {}), **({"fewer": fewer[:UNMET_SHOWN], "fewer_count": len(fewer)} if fewer else {}),
             **({"unmet": unmet[:UNMET_SHOWN], "unmet_count": len(unmet)} if unmet else {}), "changed": asked, "changed_ids": changed,
             **({"passed_over": passed_over_said(Path(project_of(root)), recorded["passed_over"], str(recorded["source"]["run_id"]))} if recorded.get("passed_over") else {}),
@@ -2418,7 +2421,10 @@ def _earlier_facts(root: Path, recorded: Mapping[str, Any], standing: Collection
         labels = lambda ids: list(dict.fromkeys(f"ТК-{before[case_id]}" for case_id in ids))  # noqa: E731  (a case of a group has the number of its group)
         folder = published_dir(source)
         file = next((f"{base}{suffix}" for suffix in (".html", ".md") if (folder / f"{base}{suffix}").is_file()), None)
-        return {**({"previous_file": file} if file else {}), **{kind: labels(ids) for kind, ids in cases.items() if ids}, **shown}
+        said_kinds = {kind: labels(ids) for kind, ids in cases.items() if ids}
+        named = titles_by_number(document, before)
+        few = {label: named[label] for kind in said_kinds.values() if len(kind) <= TITLED for label in kind if label in named}
+        return {**({"previous_file": file} if file else {}), **said_kinds, **({"previous_titles": few} if few else {}), **shown}
     except (KeyError, OSError, TypeError, ValueError):
         return shown
 
@@ -2460,7 +2466,7 @@ def _accepted_runs(project: Path, root: Path) -> Iterator[tuple[Path, Mapping[st
 
 def accepted_links(project: Path, root: Path, wanted: Collection[tuple[str, str]]) -> dict[str, Any] | None:
     """The cases of the newest accepted run (:func:`_accepted_runs`) that stand for a requirement of *wanted* (``(capability, name)`` of OpenSpec): ``{run_id, day, total,
-    rows}``, a row ``(«ТК-n», the requirements the case stands for)`` in the order of the set; None where no run has such a case."""
+    rows, titles}``, a row ``(«ТК-n», the requirements the case stands for)`` in the order of the set; None where no run has such a case."""
     from tools.cases_scope import identities  # it takes the composition of OpenSpec: asked only for the cases a change makes stale
 
     for run, _source, _attempt, document, numbers in _accepted_runs(project, root):
@@ -2476,7 +2482,8 @@ def accepted_links(project: Path, root: Path, wanted: Collection[tuple[str, str]
         except (KeyError, TypeError, ValueError):
             continue
         if any(found & set(wanted) for found in cases.values()):
-            return {"run_id": run.name, "day": ended_on(project, run), "total": len(cases), "rows": [(f"ТК-{number}", sorted(cases[number])) for number in sorted(cases)]}
+            return {"run_id": run.name, "day": ended_on(project, run), "total": len(cases), "rows": [(f"ТК-{number}", sorted(cases[number])) for number in sorted(cases)],
+                    "titles": titles_by_number(document, numbers)}
     return None
 
 
@@ -2491,7 +2498,7 @@ def _standing(blocks: Mapping[str, Any]) -> tuple[list[Any], list[Any]]:
 
 def stale_by_edit(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, requirements: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
     """What an edit of the documents leaves stale of the newest accepted run of the same documents, by the reading of a carry — the check of a plain document (v0.11 В18):
-    ``{run_id, day, total, stale: [«ТК-n»]}``, with ``reason`` in place of ``stale`` where the cases cannot be told apart; None where no accepted run has these
+    ``{run_id, day, total, stale: [«ТК-n»], titles}``, with ``reason`` in place of ``stale`` where the cases cannot be told apart; None where no accepted run has these
     documents, they have not changed since, or this run does not say where its requirements stand.  *requirements*: those of the marking of this run."""
     from tools.model_inputs import strict_read  # as ``cheap_refusal``
     from tools.orchestrate_test_case_revision import journal_assembly  # the answers of the batches of the source, as ``read_source`` takes them
@@ -2520,7 +2527,7 @@ def stale_by_edit(project: Path, root: Path, state: Mapping[str, Any], attempt_i
         if choice.get("code") in _EDIT_UNTOLD:
             return {**found, "reason": str(choice["reason"])}
         stale = {numbers[row["case_id"]] for row in choice["items"] if not row["taken"]}
-        return {**found, "stale": [f"ТК-{number}" for number in sorted(stale)]}
+        return {**found, "stale": [f"ТК-{number}" for number in sorted(stale)], "titles": titles_by_number(document, numbers)}
     return None
 
 

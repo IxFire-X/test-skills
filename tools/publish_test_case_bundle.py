@@ -14,7 +14,7 @@ from typing import Any, Sequence
 
 from tools.canonical_document import CanonicalDocumentError, canonical_bytes, document_sha256, require_valid_canonical_document
 from tools.digests import digest_bytes as _digest
-from tools.names import VERDICT_REJECTED, plural
+from tools.names import TITLED, VERDICT_REJECTED, plural, with_titles
 from tools.schema_validation import classify_version
 from tools.case_projections import (
     DEFAULT_PROFILE as _PROFILE,
@@ -29,6 +29,7 @@ from tools.case_projections import (
     LINES_COUNTED,  # noqa: F401  # handed on to the review, which is above this module
     MARKS_KEPT,  # noqa: F401  # as above
     NUMBERS_FOLDED,  # noqa: F401  # as above
+    PARTS_SHOWN,
     PRINTED_NOW,  # noqa: F401  # as above
     section_labels,
     shown_groups,
@@ -394,7 +395,7 @@ def partial_context(candidate: dict[str, Any], outcome: dict[str, Any], rework: 
     gaps = [{"requirement": item, "shown": requirement_label(candidate, item), "labels": [row["label"] for row in rejected if item in row["requirements"]],
              "said": list(dict.fromkeys(text for row in rejected if item in row["requirements"] for _code, text in row["said"]))} for item in coverage_gaps(outcome["effective"])]
     restored = [{"case_id": case_id, "row": row} for case_id, row in restored_rows(candidate, out, imported)] if imported else []
-    return {"total": len(candidate["test_cases"]), "kept": len(outcome["effective"]["test_cases"]), "labels": labels, "rejected": rejected, "gaps": gaps,
+    return {**({"titled": True} if (mark or 0) >= PARTS_SHOWN else {}), "total": len(candidate["test_cases"]), "kept": len(outcome["effective"]["test_cases"]), "labels": labels, "rejected": rejected, "gaps": gaps,
             **({"restored": restored} if restored else {}), "rework": (rework or {}).get("state"), "versions": final["reworked"] if final else {}, "revision": outcome["effective"]["revision"],
             "file": f"{candidate['document_id']}.r{outcome['effective']['revision']}.REJECTED-CASES.md"}
 
@@ -402,7 +403,7 @@ def partial_context(candidate: dict[str, Any], outcome: dict[str, Any], rework: 
 def _partial_header(partial: dict[str, Any]) -> tuple[str, str]:
     """``(bold, rest)``: the sentence that says the set is partial and the one that says where the rest is."""
     rows, count = partial["rejected"], len(partial["rejected"])
-    names = ", ".join(f"ТК-{row['label']}" + (f" «{row['title']}»" if count <= 5 else "") for row in rows)
+    names = ", ".join(f"ТК-{row['label']}" + (f" «{row['title']}»" if count <= (TITLED if partial.get("titled") else 5) else "") for row in rows)  # a set built before ``PARTS_SHOWN`` keeps its words
     where = (f"Кейс {names} ревью не прошёл и в этот набор не входит. Он лежит" if count == 1
              else f"Кейсы {names} ревью не прошли и в этот набор не входят. Они лежат") + f" в файле {partial['file']} вместе с замечаниями ревьюера."
     gaps = len(partial["gaps"])
@@ -418,7 +419,8 @@ def restored_sentence(partial: dict[str, Any]) -> str:
 
 
 def gap_rows(partial: dict[str, Any]) -> list[tuple[str, str, str]]:
-    return [(row["shown"], "Его покрывали только отклонённые кейсы: " + ", ".join(f"ТК-{label}" for label in row["labels"]) + ("; отклонён дважды" if partial["rework"] == "reviewed" else ""), "; ".join(" ".join(text.split()) for text in row["said"]) or "—")
+    titles = {f"ТК-{row['label']}": row["title"] for row in partial["rejected"]} if partial.get("titled") else None  # as the header: by the rule of the set
+    return [(row["shown"], "Его покрывали только отклонённые кейсы: " + ", ".join(with_titles([f"ТК-{label}" for label in row["labels"]], titles)) + ("; отклонён дважды" if partial["rework"] == "reviewed" else ""), "; ".join(" ".join(text.split()) for text in row["said"]) or "—")
             for row in partial["gaps"]]
 
 

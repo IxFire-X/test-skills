@@ -7,7 +7,7 @@ from __future__ import annotations
 import unicodedata
 from argparse import ArgumentTypeError
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping, Sequence
 
 PROFILE_CASES_ONLY = "cases-only-v1"
 PROFILE_LOCAL_PILOT = "local-pilot-v1"
@@ -62,6 +62,24 @@ def shown(text: object, limit: int = TITLE) -> str:
     seen = "".join("" if unicodedata.category(sign) == "Cf" else " " if unicodedata.category(sign).startswith("C") else sign for sign in str(text))
     line = " ".join(seen.split())
     return line if len(line) <= limit else line[:limit - 1] + "…"
+
+
+TITLED = 12  # so many cases are named with their titles: a number is another case in the next run
+
+
+def titles_by_number(document: Mapping[str, Any], numbers: Mapping[str, int]) -> dict[str, str]:
+    """``{«ТК-n»: the title}`` of the cases of *document*; of a group shown under one number, the title of its first case."""
+    found: dict[str, str] = {}
+    for case in document["test_cases"]:
+        if case["case_id"] in numbers:
+            found.setdefault(f"ТК-{numbers[case['case_id']]}", str(case["title"]))
+    return found
+
+
+def with_titles(labels: Sequence[str], titles: Mapping[str, str] | None) -> list[str]:
+    """The numbers of cases («ТК-n»), each with the title of the case beside it where they are few enough to be named one by one."""
+    few = titles if len(labels) <= TITLED else None
+    return [f"{label} «{shown(few[label])}»" if few and few.get(label) else label for label in labels]
 
 
 def one_line(text: Any) -> str:

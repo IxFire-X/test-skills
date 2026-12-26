@@ -24,7 +24,7 @@ from tools.marker_notes import marker_notes, parse_note
 from tools.model_records import automation_artifact
 from tools.secret_rules import shown_words
 from tools.fixes import MODE_WORDS, fix_for
-from tools.names import GAP_WORDS, VERDICT_ACCEPTED, VERDICT_REJECTED, one_line, plural, shown
+from tools.names import GAP_WORDS, TITLED, VERDICT_ACCEPTED, VERDICT_REJECTED, one_line, plural, shown, with_titles
 from tools.openspec_scope import GONE, NEIGHBOURS, PARTIAL, QUESTIONS, SCOPE_HEADS, question as openspec_question
 from tools.report_canon import canon_lines, canon_numbers
 from tools.run_journal import CHECK_ANSWER_KIND, CHECK_SECOND_KIND, check_kind
@@ -1449,7 +1449,7 @@ def _page_repeat_line(carried: Mapping[str, Any] | None, taken: Mapping[str, Any
         return f"Прошлый набор уже загружен — только новое: {new}; не загружали — весь набор: {whole}. Оба файла сразу не грузите: будут дубли."
     cases = carried.get("new_cases", 0)
     labels = carried.get("anew_labels") or []
-    only = f"только новое: {carry.case_numbers_said(labels) if labels else _cases(cases)} из {whole}" if cases else "новых кейсов нет, загружать нечего"
+    only = f"только новое: {carry.case_numbers_said(labels, titles=carried.get('titles')) if labels else _cases(cases)} из {whole}" if cases else "новых кейсов нет, загружать нечего"
     return f"Прошлый набор уже загружен — {only}; не загружали — весь набор: {whole}."
 
 
@@ -2403,7 +2403,7 @@ def _acceptance_lines(report: Mapping[str, Any], under: Sequence[str] = (), revi
               f"- Не принятые кейсы — не импортировать: {files['rejected']}", "- Вопросы аналитику: questions-for-analyst.md", ""]
     if gaps:
         lines += ["## Пробелы покрытия", "", "| Требование | Почему нет кейса | Что сказал ревьюер |", "|---|---|---|",
-                  *(f"| {escape_inline(_gap_name(report, row['requirement']))} | Его покрывали только отклонённые кейсы: {', '.join(f'ТК-{label}' for label in row['labels'])} | "
+                  *(f"| {escape_inline(_gap_name(report, row['requirement']))} | Его покрывали только отклонённые кейсы: {', '.join(with_titles([f'ТК-{label}' for label in row['labels']], row.get('titles')))} | "
                     + (escape_inline(", ".join(row["codes"])) + " (текст — в файле набора)" if row["codes"] else "—") + " |" for row in gaps), ""]
     return lines
 
@@ -2567,7 +2567,7 @@ def _zephyr_lines(carried: Mapping[str, Any], found: Mapping[str, Any] | None = 
     if new_file:
         first = f"- {loaded} — загрузите только новое: {new} ({_how_many(new_cases, len(labels) or None)})."
     elif new_cases:  # the file does not lie in the run (or is not the one the package wrote): the cases are named by their numbers
-        first = (f"- {loaded} — загрузите только новое: {carry.case_numbers_said(labels) if labels else _cases(new_cases)} из {whole}."
+        first = (f"- {loaded} — загрузите только новое: {carry.case_numbers_said(labels, titles=carried.get('titles')) if labels else _cases(new_cases)} из {whole}."
                  + (f" {NEW_CHANGED.format(name=carried['new_changed'])}" if carried.get("new_changed") else ""))
     else:
         first = f"- {loaded} — новых кейсов нет, загружать нечего."
@@ -2579,7 +2579,7 @@ def _zephyr_lines(carried: Mapping[str, Any], found: Mapping[str, Any] | None = 
         lines.append(f"- {_choice_words(choice)}")
 
     def said(head: str, numbers: Sequence[str], many: str, one: str) -> str:
-        return f"- {head}: {carry.case_numbers_said(numbers)} прошлого набора — {one if len(numbers) == 1 else many}"
+        return f"- {head}: {carry.case_numbers_said(numbers, titles=carried.get('previous_titles'))} прошлого набора — {one if len(numbers) == 1 else many}"
 
     gone, with_removed = carried.get("gone") or [], carried.get("with_removed") or []
     replaced, absent = (carried.get("replaced") or [], carried.get("absent") or []) if new_cases else ([], _in_order([*(carried.get("replaced") or []), *(carried.get("absent") or [])]))  # nothing written anew: a case that does not stand is not in the new set, and that is all the code knows
@@ -2607,7 +2607,7 @@ def _anew_line(carried: Mapping[str, Any], names: Mapping[str, str] | None = Non
     anew, numbers, names = carried.get("anew") or [], carried.get("anew_labels"), names or {}
     ids = carried.get("changed_ids") or []
     changed = list(dict.fromkeys(names[item] for item in ids)) if ids and len(ids) == len(carried.get("changed") or []) and all(item in names for item in ids) else carried.get("changed")
-    written = f"{carry.case_numbers_said(numbers)} ({len(anew)})" if anew and numbers else _cases(len(anew)) if anew else "ничего"
+    written = f"{carry.case_numbers_said(numbers, titles=carried.get('titles'))} ({len(anew)})" if anew and numbers else _cases(len(anew)) if anew else "ничего"
     said = [f"Написано заново: {written}", *(f"{head}: {carry.said_list(items)}" for head, items in (("Изменены требования", changed), ("Удалены требования", carried.get("removed"))) if items),
             *(f"Удалено не меньше {row['count']} из: {carry.said_list(row['of'])}" for row in carried.get("removed_among") or ())]
     return "- " + ". ".join(said) + "."
@@ -2637,7 +2637,7 @@ def _added_lines(added: Mapping[str, Any], names: Mapping[str, str], unmet: Sequ
     from tools.case_projections import escape_inline  # lazy: of the section of a complement
 
     source, labels = added["from"][:8], added.get("labels") or []
-    lines = [f"- Дописаны по вашей просьбе: {len(labels)} ({carry.said_list(labels)}). Прежние кейсы прогона {source} ({added['kept']}) взяты как есть." if labels
+    lines = [f"- Дописаны по вашей просьбе: {len(labels)} ({carry.said_list(with_titles(labels, added.get('titles')), TITLED)}). Прежние кейсы прогона {source} ({added['kept']}) взяты как есть." if labels
              else f"- {pult.nothing_added(added)}", f"- {added['review']}"]
     closed = [f"{label} — {', '.join(pult.gap_words(added['closes'][case_id], names))}" for case_id, label in zip(added["added"], labels) if case_id in added["closes"]]
     if closed:

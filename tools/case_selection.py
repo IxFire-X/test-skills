@@ -16,7 +16,7 @@ from tools.canonical_document import document_sha256
 from tools.clock import parse_z, utc_now_z
 from tools.digests import digest_bytes
 from tools.model_records import as_recorded
-from tools.names import PROFILE_CASES_ONLY, shown, plural
+from tools.names import PROFILE_CASES_ONLY, TITLED, shown, plural, with_titles
 from tools.revision_selection import subtract
 from tools.run_store import run_project_move, project_of
 from tools.selection_line import WHY, Choice, SelectionRefused
@@ -27,7 +27,7 @@ MAX_RECORD = 200_000  # bytes; a choice of 300 cases is about 30 000
 # not the start of the name of the second file of a repeat (``carry.NEW_ONLY``): that one is found by its name; no longer than «выбор-нов», so the file by the template
 # of the longest name of a document fits under ``confined_output.LONGEST_BELOW_ROOT``
 CHOSEN, CHOSEN_NEW = "выбор", "выбор-нов"
-LISTED = 12  # cases named one by one in the words, the rest are counted
+LISTED = TITLED  # cases named one by one in the words, the rest are counted
 _HEX = frozenset("0123456789abcdef")
 
 IGNORED_UNREADABLE = "Запись выбора не читается и не применена: в файле все кейсы. Выберите кейсы заново."
@@ -219,8 +219,8 @@ def requirement_rows(published: Published) -> list[tuple[str, list[tuple[str, li
     return pult.requirement_cases(published.document, receipt_documents(published.root, published.attempt_id, published.state), run_views(published.root))
 
 
-def listed(rows: Sequence[Sequence[str | None]]) -> str:
-    names = [str(name) + (f" ({why})" if why else "") for name, why in rows]
+def listed(rows: Sequence[Sequence[str | None]], titles: Mapping[str, str] | None = None) -> str:
+    names = [name + (f" ({why})" if why else "") for name, (_label, why) in zip(with_titles([str(label) for label, _why in rows], titles), rows)]
     return ", ".join(names[:LISTED]) + (f" и ещё {len(names) - LISTED}" if len(names) > LISTED else "")
 
 
@@ -250,7 +250,7 @@ def words(found: Mapping[str, Any]) -> str:
         return f"Возвращены все кейсы, снятые в прошлый раз. В файле {found['kept']} из {found['total']} {_of_cases(found['total'])}.{_restored_words(found['restored'])}"
     head = f"Как в прошлый раз (прогон {found['source'][:8]}{', ' + found['day'] if found.get('day') else ''}), сняты" if found["source"] else "Сняты вами"
     back = MOVED if found.get("moved") else "Вернуть — «верни все кейсы»."
-    return f"{head}: {listed(found['dropped'])}. В файле {found['kept']} из {found['total']} {_of_cases(found['total'])}. {back}{_restored_words(found['restored'])}{found.get('later', '')}"
+    return f"{head}: {listed(found['dropped'], found.get('titles'))}. В файле {found['kept']} из {found['total']} {_of_cases(found['total'])}. {back}{_restored_words(found['restored'])}{found.get('later', '')}"
 
 
 def choice_key(found: Mapping[str, Any]) -> dict[str, Any]:
@@ -417,7 +417,7 @@ def _offered(project: Path, published: Published, record: Mapping[str, Any], dro
             "new_document": {**reduced, "test_cases": [case for case in reduced["test_cases"] if case["case_id"] in set(anew)]}, "new_ids": anew,
             "attempt_id": published.attempt_id, "total": total, "kept": total - len(removed) + len({case_id for case_id, _row in rows}),
             "removed": removed, "named": dict(dropped), "dropped": [[labels[case_id], dropped.get(case_id)] for case_id in removed],
-            "restored": [[row["key"], row["row"]] for _case, row in rows], "source": record["source"], "day": day,
+            "titles": {labels[case["case_id"]]: case["title"] for case in published.document["test_cases"] if case["case_id"] in removed}, "restored": [[row["key"], row["row"]] for _case, row in rows], "source": record["source"], "day": day,
             **({"later": LATER.format(run=_called(project, record["later"]))} if record.get("later") else {})}
 
 
@@ -661,7 +661,7 @@ def _asked(published: Published, labels: Mapping[str, str], dropped: Mapping[str
     named = [f"{labels[case_id]} «{shown(titles[case_id])}»" + (f" ({dropped[case_id]})" if dropped.get(case_id) else "") for case_id in removed]
     said = ["Понял так: снять " + (", ".join(named[:LISTED]) + (f" и ещё {len(named) - LISTED}" if len(named) > LISTED else "")) + "."]
     if back := [case_id for case_id in before if case_id not in set(removed)]:
-        said.append("Вернутся в файл: " + ", ".join(labels[case_id] for case_id in back) + ".")
+        said.append("Вернутся в файл: " + ", ".join(with_titles([labels[case_id] for case_id in back], {labels[case_id]: titles[case_id] for case_id in back})) + ".")
     said.append(f"В файле останется {total - len(removed) + len({case_id for case_id, _row in rows})} из {total} кейсов." + _restored_words([[row["key"], row["row"]] for _case, row in rows], "останутся"))
     said += losses(requirement_rows(published), set(removed))
     return " ".join([*said, "Записать? Ответьте «да»."])

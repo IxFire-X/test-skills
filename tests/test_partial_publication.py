@@ -70,6 +70,17 @@ def test_several_cases_are_named_and_more_than_five_only_by_number() -> None:
     assert "Кейсы ТК-1, ТК-2, ТК-3, ТК-4, ТК-5, ТК-6 ревью не прошли" in many
 
 
+def test_a_set_of_today_names_up_to_twelve_cases_with_their_titles() -> None:
+    from tools.case_projections import PARTS_SHOWN
+    from tools.publish_test_case_bundle import _partial_header, gap_rows, partial_context
+
+    document = r1_document()
+    partial = partial_context(document, _outcome(document, _real(document, 1, 2, 3, 4, 5, 6)), mark=PARTS_SHOWN)
+    head = _partial_header(partial)[1]
+    assert all(f"ТК-{row['label']} «" in head for row in partial["rejected"])
+    assert all("ТК-" not in why or " «" in why for _shown, why, _said in gap_rows(partial))
+
+
 def test_the_gaps_are_the_last_section_with_the_reviewers_words() -> None:
     document = r1_document()
     finding = _finding("BLOCKING", [document["test_cases"][0]["case_id"]], "Шаг 6 не проверяет, что питомец не изменился.")

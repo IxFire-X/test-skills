@@ -13,7 +13,7 @@ from typing import Any
 from tools import model_inputs, run_lock, run_outcome
 from tools.accepted_set import read_effective_canonical_if_present
 from tools.model_records import as_recorded, of_run
-from tools.names import PROFILE_CASES_ONLY, one_line
+from tools.names import PROFILE_CASES_ONLY, one_line, titles_by_number, with_titles
 from tools.orchestrate_test_case_revision import journal_assembly, shown_numbers
 from tools.pult import case_kinds
 from tools.review_canaries import verify
@@ -145,10 +145,11 @@ def _base_notes(root: Path, attempt_id: str, answer: Mapping[str, Any] | None, b
     if not isinstance(report, Mapping):
         return []
     candidate = journal_assembly(Path(root), attempt_id)[0]
+    titles = titles_by_number(candidate, numbers)
     notes = []
     for finding, named in blocking_named(candidate, dict(report), verify(Path(root), attempt_id) or ()):
         if named and named <= base:
-            who = ", ".join(f"ТК-{numbers[item]}" for item in sorted(named) if item in numbers)
+            who = ", ".join(with_titles([f"ТК-{numbers[item]}" for item in sorted(named) if item in numbers], titles))
             notes.append(f"{who or '—'}: {shown_words(one_line(finding.get('message') or ''))[:NOTE_CHARS]}")  # the secrets rule reads the whole line, the cut comes after it
     return notes[:NOTES_SHOWN]
 
@@ -170,7 +171,7 @@ def report_facts(root: Path, attempt_id: str, document: Mapping[str, Any] | None
         added = [case["case_id"] for case in document["test_cases"] if case["case_id"] not in base]
         if refused := {case["case_id"] for case in journal_assembly(Path(root), attempt_id)[0]["test_cases"]} - {case["case_id"] for case in document["test_cases"]} - base:
             facts["refused"] = len(refused)
-        facts.update(kept=len(base), added=added, labels=[f"ТК-{numbers[item]}" for item in added], closes=closes(document, base))
+        facts.update(kept=len(base), added=added, labels=[f"ТК-{numbers[item]}" for item in added], titles=titles_by_number({"test_cases": [case for case in document["test_cases"] if case["case_id"] in added]}, numbers), closes=closes(document, base))
         if notes := _base_notes(root, attempt_id, answer, base, numbers):
             facts["base_notes"] = notes
     except (OSError, KeyError, TypeError, ValueError, IndexError, StopIteration):
