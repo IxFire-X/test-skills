@@ -652,7 +652,7 @@ def _check_materialization_command(project: Path, root: Path, attempt: Mapping[s
 
 def _check_repair_input(project: Path, root: Path, attempt: Mapping[str, Any], kind: str, receipt: Mapping[str, Any], state: Mapping[str, Any], common: set[str], identity_matches: bool) -> None:
     """What the repairing model reads (step 3a): the failures of the first run in groups, bound to the receipt of that run and to the failures it carries."""
-    from tools import repair_circle  # a file of mode B, as this one
+    repair_circle = execution_gate.load_mode_b("repair_circle")  # by its name, and the dependency stays: repair_circle takes this journal itself, and the guard of the circles does not see it
 
     payload = receipt.get("payload")
     try:
