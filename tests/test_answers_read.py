@@ -283,3 +283,20 @@ def test_a_text_that_asks_is_an_answer(answer: str) -> None:
 
 def test_the_question_written_again_alone_is_still_no_answer() -> None:
     assert scope_pause.NO_WORDS in _said(f"{HEAD}какой срок хранения?\n", (1, 1))
+
+
+@pytest.mark.parametrize("text", ["Срок — TBD", "Срок — TBD. Ответ: 30 дней"])
+def test_an_answer_taken_lifts_the_mark_of_the_document_the_marking_kept(text: str) -> None:
+    rows = _rows((1, 1))
+    rows[0]["text"] = text
+    texts = {"docs/a.md": LINES, ANSWERS: f"{HEAD}30 дней\n"}
+    assert "Засчитано: FR-1 — «30 дней»." in (scope_pause.answers_text(rows, texts) or "")
+    assert "SREQ-1" not in scope_pause.unset_marks(rows, texts)
+    marker = {"warnings": [], "artifacts": {"analytics_documentation": {"requirements": rows}}}
+    assert "SREQ-1" not in [row["source_requirement_id"] for row in scope_pause.unclear_of(marker, texts)]
+
+
+def test_a_doubt_of_the_marking_beside_an_answer_stays() -> None:
+    rows = _rows((1, 1))
+    rows[0]["text"] = "Срок — 30 дней, требует уточнения"  # the line of the document says «TBD» alone
+    assert scope_pause.unset_marks(rows, {"docs/a.md": LINES, ANSWERS: f"{HEAD}30 дней\n"})["SREQ-1"] == "требует уточнения"

@@ -579,10 +579,29 @@ def _document_place(requirement: Mapping[str, Any]) -> tuple[str, str] | None:
     return next((place.groups() for place in found if place and not is_answers_file(place[1])), None)
 
 
+def _own_text(requirement: Mapping[str, Any], answered: bool, texts: Mapping[str, str]) -> str:
+    """The words of a requirement a mark is looked for in.  One the person *answered* is asked without the marks its lines of the document have too: the answer lifted them, though the marking wrote
+    them down again; a mark no line of it has is a doubt of the marking and stays."""
+    text = str(requirement.get("text") or "")
+    if not answered:
+        return text
+    places = [match.groups() for item in requirement.get("provenance") or [] if (match := re.match(r"(.+?):(\d+)", str(item))) and not is_answers_file(match[1])]
+    lines = {path: text_lines(texts.get(path, "")) for path, _line in places}
+    stood = {found.group(0).casefold() for path, line in places if 0 < int(line) <= len(lines[path]) for found in _MARK.finditer(lines[path][int(line) - 1])}
+    return _MARK.sub(lambda found: " " if found.group(0).casefold() in stood else found.group(0), text)
+
+
+def _answered(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str]) -> set[str]:
+    """The requirements whose answer in the file of answers is taken."""
+    if not any(map(is_answers_file, texts)):
+        return set()
+    return {str(row["source_requirement_id"]) for row, place in zip(requirements, _answers_read(requirements, texts)[0]) if place is not None and place[1] is not None}
+
+
 def unset_marks(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str] | None = None, warnings: Sequence[Any] = ()) -> dict[str, str]:
     """``{requirement: the mark}`` of the requirements marked as unset (``_CUT``) in their text or in the line of the document they were taken from (the marker may have worded the mark away)."""
-    lines = doc_lines(requirements, texts or {}, warnings)
-    found = {str(row["source_requirement_id"]): _cut_mark(lines.get(str(row["source_requirement_id"]), "")) or _cut_mark(str(row.get("text") or "")) for row in requirements}  # the document's own words first
+    lines, answered = doc_lines(requirements, texts or {}, warnings), _answered(requirements, texts or {})
+    found = {sid: _cut_mark(lines.get(sid, "")) or _cut_mark(_own_text(row, sid in answered, texts or {})) for row in requirements if (sid := str(row["source_requirement_id"]))}  # the document's own words first
     return {sid: mark for sid, mark in found.items() if mark}
 
 
@@ -625,9 +644,9 @@ def unclear_of(marker: Mapping[str, Any], texts: Mapping[str, str] | None = None
         if row:
             asked.setdefault(row["source_requirement_id"], []).append(row)
     rows: list[dict[str, str]] = []
-    lines = doc_lines(requirements, texts or {}, marker.get("warnings") or [])
+    lines, answered = doc_lines(requirements, texts or {}, marker.get("warnings") or []), _answered(requirements, texts or {})
     marks = {str(row["source_requirement_id"]): mark for row in requirements if str(row["source_requirement_id"]) not in asked
-             if (mark := mark_of(row.get("text")) or mark_of(lines.get(str(row["source_requirement_id"]))))}
+             if (mark := mark_of(_own_text(row, str(row["source_requirement_id"]) in answered, texts or {})) or mark_of(lines.get(str(row["source_requirement_id"]))))}
     origins = _origins(requirements, marks, texts or {})  # where each mark stands: the questions say whose words they are
     for requirement in requirements:
         sid = str(requirement["source_requirement_id"])
