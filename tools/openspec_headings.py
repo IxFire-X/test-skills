@@ -41,6 +41,11 @@ _NORM = re.compile(r"\b(?:SHALL|MUST|SHOULD)\b|\b(?i:долж(?:ен|на|но|�
 _REASON = re.compile(r"\W*(?:reason|migration|причина|миграция)\b", re.IGNORECASE)  # the words the form puts under a removed requirement
 _WORDS = re.compile(r"[^\W_]+|/")
 _NOTHING = {"", "none", "n/a", "na", "nothing", "нет", "отсутствуют"}  # a section left empty in words
+_NOT = {"no", "none", "nothing", "not", "нет", "ничего", "не", "без", "отсутствуют"}
+# a sentence of these words alone, one of ``_NOT`` among them, says the section is empty: a name of a requirement has a word of its own
+_NOTHING_SAID = _NOT | set("""there are is were was in this change to the requirement requirements removed remove removals removal modified renamed renames changes applicable added
+требований требования удалённых удаленных удалённые удаленные удалений удаления удаляется удаляются удаляем удалено изменений изменённых измененных изменения изменилось
+переименований переименованных применимо в этом изменении""".split())
 _ENDS = ("section", "requirement", "other", "operation", "comment", "")  # what ends the block of a requirement
 _ODD_PAIR = re.compile(r"[\W_]*(?:FROM|TO)[\W_]*:", re.IGNORECASE)
 _SECTIONS = {name.casefold(): name for name in ("Requirements", "ADDED Requirements", "MODIFIED Requirements", "REMOVED Requirements", "RENAMED Requirements")}
@@ -225,6 +230,11 @@ def renames(text: str, found: list[Heading], index: int, legacy: bool | str = Fa
     return [(match[1], match[2].strip().removesuffix("`").strip()) for line, fenced in zip(lines, _masked(lines)[0]) if not fenced and (match := _PAIR.match(line))]
 
 
+def _says_nothing(line: str) -> bool:
+    words = {word.casefold() for word in _WORDS.findall(line)}
+    return "".join(_WORDS.findall(line)).casefold() in _NOTHING or bool(words & _NOT) and words <= _NOTHING_SAID
+
+
 def left_out(text: str, found: Sequence[Heading], delta: bool) -> list[tuple[int, str, str]]:
     """``(line, kind, words)`` of the text of a file that is of no requirement and is no heading, the first line of each place: "loose" — before the first requirement of a section of requirements,
     or a rule in any other section but «Purpose», whose sentence about the whole area is often a SHALL; "removed" — what a ``## REMOVED Requirements`` holds that names no requirement by the form; "renamed" — a FROM or TO not by the form."""
@@ -254,7 +264,7 @@ def left_out(text: str, found: Sequence[Heading], delta: bool) -> list[tuple[int
             if section == "REMOVED Requirements" and item.kind == "other" and not _REASON.match(item.name):
                 said.append((number, "removed", item.name))
             continue
-        if hidden[number - 1] or told or "".join(_WORDS.findall(line)).casefold() in _NOTHING:
+        if hidden[number - 1] or told or _says_nothing(line):
             continue
         if section == "RENAMED Requirements" and delta:
             if _ODD_PAIR.match(line) and not _PAIR.match(line):

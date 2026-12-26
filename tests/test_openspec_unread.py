@@ -75,13 +75,14 @@ def test_a_requirement_in_a_comment_is_named_and_not_taken() -> None:
     assert not any("Not agreed" in row["text"] for row in rows) and any("Draft» (требование в комментарии)" in line for line in warnings)
 
 
-@pytest.mark.parametrize("body", ["- Fax\n", "- Requirement: Fax\n", "### Fax\n", "### Requirement: Create\n### Fax\n"])
+@pytest.mark.parametrize("body", ["- Fax\n", "- No Fax\n", "- Нет Fax\n", "- Requirement: Fax\n", "### Fax\n", "### Requirement: Create\n### Fax\n"])
 def test_a_removal_that_is_not_read_stops(body: str) -> None:
     cause, said = _cause(delta=SEARCH + REMOVED + body)
     assert cause == "removed-unread" and "Fax" in said and ADD in said
 
 
-@pytest.mark.parametrize("body", ["", "None\n", "- Нет.\n", "---\n", "<!-- nothing -->\n", "### Requirement: Fax\n**Reason**: old\n### Migration\nMail.\n"])
+@pytest.mark.parametrize("body", ["", "None\n", "- Нет.\n", "---\n", "<!-- nothing -->\n", "### Requirement: Fax\n**Reason**: old\n### Migration\nMail.\n",
+                                  "Нет удалённых требований.\n", "Ничего не удаляется.\n", "- No requirements removed.\n", "Удалений нет.\n", "Не применимо\n", "No changes\n"])
 def test_a_removal_that_names_nothing_or_all_goes_on(body: str) -> None:
     assert not [line for line in _applied(delta=SEARCH + REMOVED + body) if "не прочитано" in line]
 
