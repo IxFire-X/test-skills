@@ -20,7 +20,6 @@ from tools.review_canaries import verify
 from tools.revision_selection import blocking_named
 from tools.run_store import read_run
 from tools.secret_rules import shown_words
-from tools.zephyr_template import files_to_load
 
 WRONG = "неверный"  # the one reason of ``selection_line.WHY`` that leaves the requirement to be checked anew
 NOT_ACCEPTED, CHANGED = "COMPLEMENT_SOURCE_NOT_ACCEPTED", "COMPLEMENT_SOURCE_CHANGED"
@@ -89,31 +88,6 @@ def how_reviewed(of: Mapping[str, Any]) -> str:
 def review_words(of: Mapping[str, Any], acceptance: Mapping[str, Any] | None, closed: bool, none: bool = False) -> str:
     """Who accepted what, for the report, ``status`` and the page: the base by the review of the source, what is added by the review of this run — once it has answered."""
     return f"Основа принята ревью прогона {str(of['run_id'])[:8]} ({how_reviewed(of)}), {run_outcome.added_said(acceptance, closed, none)}."
-
-
-def stands(project: Path, root: Path, acceptance: Mapping[str, Any] | None, document: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    """``{"from", "file"}`` of a complement that ended with nothing added: the set it began with stays in force, and where the file of it to load lies.  ``None`` for any other run and for a
-    complement whose review took a case or had none to judge."""
-    of = of_run(root)
-    base = (document or {}).get("base_cases") or ()
-    if of is None or acceptance and acceptance["outcome"] != "REWORK" and (acceptance["generated"] == len(base) or acceptance["accepted"] > len(base)):
-        return None
-    return {"from": str(of["run_id"]), "file": _base_file(Path(project), str(of["run_id"]))}
-
-
-def _base_file(project: Path, run_id: str) -> str | None:
-    """The file of the source run a person loads into Zephyr, by the words of its own ``status``; ``None`` where it does not read or does not lie there."""
-    from tools.run_journal import derive_state  # the journal of another run: read only for a complement that added nothing
-    from tools.zephyr_template_export import run_outcome_facts  # above this module: up the layers only inside a function
-
-    try:
-        source = project / ".pilot-runs" / run_id
-        state = derive_state(source)
-        found = run_outcome_facts(project, source, str(state["attempts"][-1]["attempt_id"]), read_run(source)["manifest"], state, True).get("zephyr_file")
-        path = files_to_load(found)[0] if found else None
-        return path if path and (project / path).is_file() else None
-    except (IndexError, KeyError, OSError, TypeError, ValueError):
-        return None
 
 
 def closes(document: Mapping[str, Any], base: set[str]) -> dict[str, list[list[str]]]:

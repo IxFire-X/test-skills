@@ -30,7 +30,7 @@ from tools.names import PROFILE_CASES_ONLY
 from tools.run_facts import accepted as _accepted, human_summary_read as _human_summary_read, new_only as _new_only, zephyr_import_made_from
 from tools.run_journal import check_kind, is_checked
 from tools.zephyr_csv import CUSTOM_KEYS as _CUSTOM_KEYS, HEADERS as _HEADERS
-from tools.zephyr_template import NEW_CHANGED, Template, ZephyrTemplateError, import_name, read_template, template_setting as _template_setting
+from tools.zephyr_template import NEW_CHANGED, Template, ZephyrTemplateError, files_to_load, import_name, read_template, template_setting as _template_setting
 
 CHOICE_END = ".zephyr-scale.выбор.csv"  # the file of a choice of cases (``case_selection.CHOSEN``)
 AUTOMATED = "Автоматизирован"
@@ -497,6 +497,32 @@ def _outcome_facts(project: Path, root: Path, attempt_id: str, manifest: Mapping
 
 
 run_outcome_facts = _outcome_facts
+
+
+def base_stands(project: Path, root: Path, acceptance: Mapping[str, Any] | None, document: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """``{"from", "file"}`` of a complement that ended with nothing added: the set it began with stays in force, and where the file of it to load lies.  ``None`` for any other run and for a
+    complement whose review took a case or had none to judge."""
+    from tools.model_records import of_run  # above the reading of the template: only inside a function
+
+    of = of_run(root)
+    base = (document or {}).get("base_cases") or ()
+    if of is None or acceptance and acceptance["outcome"] != "REWORK" and (acceptance["generated"] == len(base) or acceptance["accepted"] > len(base)):
+        return None
+    return {"from": str(of["run_id"]), "file": _base_file(Path(project), str(of["run_id"]))}
+
+
+def _base_file(project: Path, run_id: str) -> str | None:
+    """The file of the source run a person loads into Zephyr, by the words of its own ``status``; ``None`` where it does not read or does not lie there."""
+    from tools.run_journal import derive_state  # the journal of another run: read only for a complement that added nothing
+
+    try:
+        source = project / ".pilot-runs" / run_id
+        state = derive_state(source)
+        found = run_outcome_facts(project, source, str(state["attempts"][-1]["attempt_id"]), run_store.read_run(source)["manifest"], state, True).get("zephyr_file")
+        path = files_to_load(found)[0] if found else None
+        return path if path and (project / path).is_file() else None
+    except (IndexError, KeyError, OSError, TypeError, ValueError):
+        return None
 
 
 def _zephyr_state(project: Path, root: Path, csv: Path | None, second: Path | None = None) -> dict[str, Any] | None:

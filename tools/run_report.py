@@ -1872,6 +1872,11 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
                                           for row in status.get("quarantine") or []], execution, automation)
     moved = carry_facts(root, attempt_id, state, document if canon_basis is None else None, case_selection.taken_out)  # what the run carried: the warnings and the lines say it
     added = complement.report_facts(root, attempt_id, document if canon_basis is None else None, answer, acceptance, attempt["state"] == "TERMINAL") if attempt_id else None
+    stands = None
+    if added:
+        from tools.zephyr_template_export import base_stands  # where the file of a set lies is the export's: loaded by a run that complements another
+
+        stands = base_stands(project, root, acceptance, document if canon_basis is None else None)
     if added and review:  # the review of this run judged what was added; the base was accepted by another review
         review = f"основа — ревью прогона {added['from'][:8]} ({complement.how_reviewed(added)}); дописанное — {review}"
     retold = found if attempt_id and not moved and (found := paraphrase_counts(root, attempt_id, state)) and _paraphrase_line(found["verbatim"], found["total"]) else None  # the first report: a document the marking mostly retold
@@ -1909,7 +1914,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         **({"openspec_scope": found} if (found := openspec_scope_lines(model_steps.openspec_code_lines(root, attempt_id, state))) else {}),  # a run of the change only; none in any other run
         **({"carried_cases": moved} if moved else {}), **({"paraphrase": retold} if retold else {}),  # a run that carries only; a document that is carried badly
         **({"complement": added} if added else {}),  # «дополни набор» only
-        **({"base_stands": base} if added and (base := complement.stands(project, root, acceptance, document if canon_basis is None else None)) else {}),
+        **({"base_stands": stands} if stands else {}),
         **({"reused_set": taken} if not moved and canon_basis is None and (taken := _reused_set(project, root, attempt_id, document, calls)) else {}),  # a run that took the whole set of an earlier one
         **({"own_tests_of_earlier_runs": left["total"]} if run["manifest"]["policy_profile"] != execution_gate.CASES_ONLY and attempt_id and (left := own_tests_left(root, attempt_id)) else {}),  # a run of cases runs no tests
         **({"large_sources": large} if attempt_id and (large := large_sources(skipped_rows(root, attempt_id, state))) else {}),  # only a run that left one out

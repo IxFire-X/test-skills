@@ -1056,6 +1056,14 @@ def _continue_result(project: Path) -> dict[str, Any]:
 _OUTCOME = ("check", "policy_profile", "acceptance", "execution_stats", "automation_split", "stops", "counts", "moved_run", "run_record_unread", "zephyr_gone", "base_stands")  # what ``status`` reads of the outcome; ``report`` hands the same of the facts it wrote
 
 
+def _base_stands(project: Path, root: Path, acceptance: Mapping[str, Any] | None, document: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    if model_records.of_run(root) is None:
+        return None
+    from tools.zephyr_template_export import base_stands  # where the file of a set lies is the export's: loaded by a run that complements another
+
+    return base_stands(project, root, acceptance, document)
+
+
 def _outcome_of(project: Path, root: Path, manifest: Mapping[str, Any], state: Mapping[str, Any]) -> dict[str, Any]:
     """The facts of a closed run ``run_outcome`` tells its outcome by, in the shape of the report: from the journal, never from ``report.json`` (a file anybody edits)."""
     if check_kind(manifest):
@@ -1084,7 +1092,7 @@ def _outcome_of(project: Path, root: Path, manifest: Mapping[str, Any], state: M
         windowed = _window_closed(root, state, attempt_id, reason)
     evidence = terminal.get("evidence") or {}
     return {"policy_profile": manifest["policy_profile"], "acceptance": None if found is None else found[0], "zephyr_gone": None if found is None else gone_file(project, found[2]),
-            "base_stands": complement.stands(project, root, *(found or (None, None))[:2]), "execution_stats": execution.get("stats"), "automation_split": split,
+            "base_stands": _base_stands(project, root, *(found or (None, None))[:2]), "execution_stats": execution.get("stats"), "automation_split": split,
             "stops": {"reason_code": reason, "window_closed": windowed}, "moved_run": moved, "run_record_unread": ran and not execution and not (moved and moved["changed"] != 0),
             "counts": {"completion": terminal.get("completion"), "accepted": terminal.get("accepted"), "execution": execution.get("verdict") or terminal.get("verification"),
                        "automation": evidence.get("automation_accepted"), "review_verdict": evidence.get("authoritative_verdict")}}
