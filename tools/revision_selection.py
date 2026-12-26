@@ -419,6 +419,19 @@ def blocking_without_case(candidate: dict[str, Any], report: dict[str, Any], can
     return lone if len(lone) < len(found) else []
 
 
+def blocking_unknown_case(candidate: dict[str, Any], report: dict[str, Any], canaries: Sequence[Any] = ()) -> tuple[dict[str, Any], str] | None:
+    """The first blocking finding whose words lose a case to a slip in an ID, with that ID: a case the set does not hold (letters of another case, another dash, a letter more), or a step,
+    an expectation or a check of none where the finding names no case at all.  Asked about before the answer is written: read as it is, it rejects the whole set or leaves the case in."""
+    from tools.review_canaries import folded, is_case_part  # the one reading of an ID of a case
+
+    owners = case_owners(candidate)
+    for finding, named in blocking_named(candidate, report, canaries):
+        for item in finding.get("related_ids") or []:
+            if item not in owners and is_case_part(item) and (not named or folded(item).startswith("TC-")):
+                return finding, str(item)
+    return None
+
+
 def _rejection(candidate: dict[str, Any], report: dict[str, Any], canaries: Sequence[Any]) -> tuple[str | None, list[str], list[str], dict[str, list[Any]]]:
     """``(reason, rejected, with_group, said)`` without the share (``said``: the blocking findings of each rejected case): ``NO_BLOCKING`` - nothing blocks; ``NO_CASES`` - a blocking finding names no case (the whole set); else the cases the
     blocking findings name, canary findings excepted, and the cases of a group that is left with one variant."""

@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from tests.helpers_run import journal_bytes as _journal, put_json as _put
 from tests.journal_helpers import assert_refused_once
 from tests.helpers_review import review_cycle as _cycle, select_verdict as _select_verdict
@@ -114,3 +116,25 @@ def test_a_trial_is_asked_the_same_and_writes_nothing(tmp_path: Path) -> None:
     code, refused = _select_verdict(run, _mixed(run), "--dry-run")
     assert code == 2 and refused["code"] == "REVIEW_BLOCKING_NO_CASE" and _journal(run["run_root"]) == before, refused
     assert _cycle("submit", run, "--dry-run")[0] == 0  # the trial of the same answer again: the question was put once
+
+
+# --- a slip in the ID of a case ---
+
+@pytest.mark.parametrize("written", [str.lower, lambda item: item.replace("-", "\u2011"), lambda item: item + "x"], ids=["letters", "dash", "extra"])
+def test_a_slip_in_the_id_of_a_case_is_asked_about_and_rejects_no_set(tmp_path: Path, written) -> None:
+    run = _requested(tmp_path)
+    slip = written(journal_assembly(run["run_root"], run["attempt_id"])[0]["test_cases"][0]["case_id"])
+    code, refused = _select_verdict(run, _sent_back(run, _finding("BLOCKING", [slip], "Нет проверки.")))
+    assert code == 2 and refused["code"] == "REVIEW_BLOCKING_NO_CASE" and slip in refused["message"], refused
+
+
+def test_a_slip_beside_a_case_that_is_known_is_asked_about_too() -> None:
+    document = r1_document()
+    finding = _finding("BLOCKING", [document["test_cases"][0]["case_id"], "TC-B1-0O2"])
+    assert revision_selection.blocking_unknown_case(document, _report(document, finding)) == (finding, "TC-B1-0O2")
+
+
+def test_an_unknown_check_beside_a_known_case_is_not_asked_about() -> None:
+    document = r1_document()
+    finding = _finding("BLOCKING", [document["test_cases"][0]["case_id"], "ASSERT-B1-001-01-1-9"])
+    assert revision_selection.blocking_unknown_case(document, _report(document, finding)) is None

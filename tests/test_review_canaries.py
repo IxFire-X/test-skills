@@ -883,3 +883,60 @@ def test_other_names_of_the_outcome_are_not_removed_while_a_check_of_the_value_s
     for number in range(12):
         [(row, _apply)] = _options("state_check_removed", _outcome_and_value_case(number, outcome), f"sha256:{number:064x}")
         assert row["assertion_id"] == f"ASSERT-{number}-result" and row["mutated"] == f'{outcome} = "none"'
+
+
+# --- a fix of the reviewer is taken or said: the words of a finding on the place of an error, and the fix of a twin ---
+
+FORM = {"class": "outcome", "original": "Заявка сохраняется; форма закрывается", "mutated": "Заявка не сохраняется; форма закрывается", "markers": ["не сохраняется", "сохраняется"]}
+
+
+def _of_map(canary: dict, version: str) -> review_canaries.Seeded:
+    rows = review_canaries.Seeded([canary])
+    rows.map_version = version
+    return rows
+
+
+@pytest.mark.parametrize(("canary", "message"), [
+    (FORM, "Форма по требованию должна остаться открытой, а кейс ждёт, что она закроется."),
+    (REMOVED, "Форма по требованию должна остаться открытой, а кейс ждёт, что она закроется."),
+    ({"class": "state", "original": "Показана ошибка; заявка не сохраняется", "mutated": "Показана ошибка", "markers": []}, "Текст ошибки по требованию другой."),
+], ids=["outcome", "removed", "state"])
+def test_a_real_defect_on_the_place_of_a_control_error_is_not_taken_for_its_catch(canary: dict, message: str) -> None:
+    assert not _is_canary(_canary(**canary), _blocking(["EXP-S1"], message), {"TC-S"})
+
+
+@pytest.mark.parametrize(("canary", "message"), [
+    (FORM, "Заявка Не сохраняется — против требования."),
+    (REMOVED, "Шаг читает владельца и ни с чем его не сравнивает."),
+    ({"class": "state", "original": "Показана ошибка; заявка не сохраняется", "mutated": "Показана ошибка", "markers": []}, "Не сказано, что заявка не сохранена."),
+], ids=["outcome", "removed", "state"])
+def test_a_finding_that_says_the_control_error_is_its_catch(canary: dict, message: str) -> None:
+    assert _is_canary(_canary(**canary), _blocking(["EXP-S1"], message), {"TC-S"})
+
+
+def test_a_run_with_a_map_of_0_11_0_keeps_the_place_alone_as_a_catch() -> None:
+    finding = _blocking(["EXP-S1"], "Форма должна остаться открытой.")
+    assert [review_canaries.canary_finding(_of_map(_canary(**FORM), version), finding, {"TC-S"}) for version in ("1.2.0", "1.3.0")] == [True, False]
+
+
+TWIN_ROW = {"class": "twin", "field": "expectation", "original": "Заявка сохраняется; форма закрывается", "mutated": "Форма закрывается; заявка сохраняется", "markers": []}
+
+
+def _fix_of_twin(new: str, version: str = "1.3.0") -> dict | None:
+    row = _canary(**TWIN_ROW)
+    edit = {"correction_id": "FIX-1", "case_id": "TC-S", "field": "expectation", "step_id": "STEP-S1", "expectation_id": "EXP-S1", "old": row["mutated"], "new": new}
+    answer = {"artifacts": {"validation_report": {"verdict": "AUTO_FIX_APPLIED"}, "successor_edits": [edit]}}
+    return review_canaries.answer_over_canaries(_of_map(row, version), answer, {"document_id": "D", "revision": 1})
+
+
+def test_a_fix_of_a_twin_is_asked_for_over_the_text_of_the_case() -> None:
+    with pytest.raises(ValueError, match="REVIEW_DECISION_INVALID.*FIX-1.*«Заявка сохраняется; форма закрывается»"):
+        _fix_of_twin("Форма остаётся открытой; заявка сохраняется")
+
+
+def test_an_edit_that_only_puts_the_parts_of_a_twin_back_changes_nothing() -> None:
+    assert _fix_of_twin(TWIN_ROW["original"])["verdict"] == "ПРИНЯТО"
+
+
+def test_a_fix_of_a_twin_in_a_run_of_0_11_0_is_read_as_it_was() -> None:
+    assert _fix_of_twin("Форма остаётся открытой; заявка сохраняется", "1.2.0")["verdict"] == "ПРИНЯТО"

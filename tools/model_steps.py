@@ -17,7 +17,7 @@ from tools.confined_output import OutputConfinementError, create_confined_bytes_
 from tools import execution_gate
 from tools.command_text import abort_command, printed
 from tools.fixes import ABORT_LEAD, CODE_ANSWER_FIX, RETRY_SPENT, REVIEW_CHAIN, delete_field_fix, human_for, refused_answer, reviewer_stage, spent_abandon
-from tools.names import PROFILE_CASES_ONLY, new_session
+from tools.names import PROFILE_CASES_ONLY, new_session, shown
 from tools.schema_validation import StrictJsonError, loads_json_strict
 from tools.review_ledger import self_review_accepted_at as _self_review_accepted_at  # the names of the journal these bodies read
 from tools.run_journal import (  # the names of the journal these bodies read
@@ -500,10 +500,13 @@ def _validate_review_decision(root: Path, state: Mapping[str, Any], attempt_id: 
         raise ValueError(f"REVIEW_DECISION_INVALID: {rows}; fix: это ошибка ответа ревьюера — исправь решение и отдай его "
                          "единственным повтором стадии (--transport-attempts 2), ничего не записано") from None
     from tools.refusal_log import stage_refused  # the journal of the refusals: read here only, as the check that spends the retry
-    from tools.revision_selection import blocking_without_case  # the selection is above this module: up the layers only inside a function
+    from tools.revision_selection import blocking_unknown_case, blocking_without_case  # the selection is above this module: up the layers only inside a function
 
     report = value["artifacts"]["validation_report"]
     first = transport_attempts != 2 and not stage_refused(root, "tc-reviewer:canonical", attempt_id, events=state["events"])  # the one question: before the retry and before any refusal of the stage
+    if first and report.get("verdict") == "ТРЕБУЕТ ДОРАБОТКИ" and (slip := blocking_unknown_case(candidate, report, canaries)):
+        raise ValueError(f"REVIEW_BLOCKING_NO_CASE: замечание {slip[0].get('code')} называет {shown(slip[1])}, а в наборе такого номера нет — кейс не нашёлся; fix: проверь номер по виду кейсов "
+                         "(регистр, дефисы, лишняя буква), поправь related_ids и подай ответ единственным повтором стадии (--transport-attempts 2), ничего не записано")
     if first and report.get("verdict") == "ТРЕБУЕТ ДОРАБОТКИ" and (lone := blocking_without_case(candidate, report, canaries)):
         raise ValueError(f"REVIEW_BLOCKING_NO_CASE: замечание {lone[0].get('code')}{f' (и ещё {len(lone) - 1})' if len(lone) > 1 else ''} не называет кейсов — так пакет отклонит "
                          f"весь набор (кейсов: {len(candidate['test_cases'])}); fix: о части кейсов — назови их в related_ids; общее пожелание — severity WARNING; негоден весь набор — "

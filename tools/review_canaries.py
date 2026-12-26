@@ -44,8 +44,9 @@ TWIN = "twin"  # a harmless rewording (two parts around «; » swapped): a BLOCK
 CLASS_NAMES = {"assertion_removed": "убрана строка проверок", "boundary": "сдвинута граница", "status": "изменён статус", "state_check_removed": "убран пункт проверок",
                "outcome": "перевёрнут исход", "state": "убрана проверка состояния", "literal": "текст в кавычках из требования",
                "number": "число из требования", "data": "данные шага из требования"}
-MAP_VERSION = "1.2.0"  # 1.2.0 (fx21): the selection of the rejected cases decides by case (``canary_finding``); a run with a map of 1.0.0 / 1.1.0 is read by the old rule
+MAP_VERSION = "1.3.0"  # 1.2.0 (fx21): the selection of the rejected cases decides by case (``canary_finding``); a run with an older map is read by the rule it was accepted by
 BY_CASE_FROM = (1, 2, 0)
+BY_WORDS_FROM = (1, 3, 0)  # the place of an error is not enough: the finding says that very error (``_says_error``), and a fix of a twin is asked for again, not dropped
 # every number that sets how many errors are put and how many misses are tolerated is here: ⌈√n⌉ errors, from MIN to MAX (never all the cases);
 # a review is UNRELIABLE when fewer than 1/THIRD of them are caught and WEAK when more than (N−1)//THIRD are missed
 MIN_CANARIES, MAX_CANARIES, THIRD = 3, 15, 3
@@ -544,6 +545,11 @@ def folded(text: Any) -> str:
     return unicodedata.normalize("NFKC", str(text)).translate(_DASHES).upper()
 
 
+def is_case_part(identifier: Any) -> bool:
+    """Whether an ID, however it is written, is one of a case, a step, an expectation, a check or a setup."""
+    return folded(identifier).startswith(_CASE_IDS)
+
+
 def named_cases(finding: Mapping[str, Any], owners: Mapping[str, str], purpose: str, read: Collection[str] = ()) -> set[str]:
     """The cases a finding names; an ID that is no ID of *owners* comes back as itself, so that whoever asks sees «not of the set» — a doubt the purpose settles.
     ``FOR_REFUSAL``: the ``related_ids`` alone, whole items — the owner of an ID of *owners* (a case, a step, an expectation, an assertion, a setup), a ``TC-`` or ``SETUP-`` ID the
@@ -604,15 +610,29 @@ def _has_id_either(text: str, identifier: str) -> bool:
 
 
 _BY_PLACE = frozenset({"assertion_removed", TWIN, *TEXT_CLASSES})
+_ABSENT, _CHECK = r"(?:нет|без|отсутству\w*|не|ни|пуст\w*|no|not|without|missing|lacks?|empty)", r"\w*(?:провер|сравнив|сверя|подкрепл|assert|check|verif)\w*"
+_NO_CHECK = re.compile(rf"\b{_ABSENT}\b(?:\W+\w+){{0,6}}?\W+{_CHECK}|\b{_CHECK}(?:\W+\w+){{0,8}}?\W+{_ABSENT}\b", re.I)  # «нет ни одной проверки», «проверок у шага нет»: 336 of 336 recorded catches
 
 
-def finding_hits(canary: Mapping[str, Any], finding: Mapping[str, Any], *, strict: bool = False) -> bool:
+def _says_error(canary: Mapping[str, Any], text: str) -> bool:
+    """Whether the words of a finding on the place of an error say that error, not another defect of the same text: the wrong or the right value, for a removed check that there is
+    none, for a dropped clause the state it named."""
+    said = text.lower().replace("ё", "е")
+    if any(_names(str(marker).lower().replace("ё", "е"), said) for marker in canary.get("markers") or []):
+        return True
+    if canary["class"] == "assertion_removed":
+        return _NO_CHECK.search(text) is not None
+    return canary["class"] == "state" and any(_state_stem(hit) in said for hit in _STATE_WORDS.finditer(str(canary["original"])))
+
+
+def finding_hits(canary: Mapping[str, Any], finding: Mapping[str, Any], *, strict: bool = False, by_words: bool = False) -> bool:
     """A finding is about a canary when its ``related_ids`` or its text name the mutated step, expectation or assertion, or name
     the case and, in the text, a value of the canary.  A bare case ID in a general finding is not a hit.  *strict* — what a refusal
     may stand on: the ID of the step, expectation or assertion is in ``related_ids`` as a whole item **and** the text names the
     mutated or the original value (for ``assertion_removed``, whose view holds nothing to quote, the ID of the expectation or the
     assertion — the step only when there is no expectation — is enough); a looser hit is for the statistics only.  A ``data`` error
-    sits in the step's test data: its place is the step with its expectations (``place_ids``), an ID of another step is still not it."""
+    sits in the step's test data: its place is the step with its expectations (``place_ids``), an ID of another step is still not it.
+    *by_words* (a map of 1.3.0): where the place alone is enough, the words must say that error too (``_says_error``) — a real defect of the same expectation is no catch."""
     ids = {str(item) for item in finding.get("related_ids") or []}
     text = " ".join([str(finding.get("message", "")), *(str(item) for item in finding.get("evidence") or [])])
     specific = {str(canary[key]) for key in ("step_id", "expectation_id", "assertion_id") if canary.get(key)}
@@ -626,7 +646,8 @@ def finding_hits(canary: Mapping[str, Any], finding: Mapping[str, Any], *, stric
         if canary.get("class") in _BY_PLACE:  # nothing to quote (a removed line, a dropped clause) or a text error: the place is the hit
             place = {str(canary[key]) for key in ("expectation_id", "assertion_id") if canary.get(key)} or specific
             named_ids = set(re.findall(r"(?<![\w.:-])(?:STEP|EXP|ASSERT)-[\w.:-]*\w", text))  # a finding to the step is the canary's when it names the canary's expectation or assertion, and no other one
-            return bool(ids & place) or (str(canary["step_id"]) in ids and bool(named_ids & place) and named_ids <= specific)
+            stands = bool(ids & place) or (str(canary["step_id"]) in ids and bool(named_ids & place) and named_ids <= specific)
+            return stands and (not by_words or canary["class"] == TWIN or _says_error(canary, text))
         return bool(ids & specific) and named
     return _loose_hit(canary, ids, specific, text, named, _has_id)
 
@@ -674,8 +695,8 @@ def filter_edits(canaries: Sequence[Mapping[str, Any]], artifacts: Mapping[str, 
     return result, dropped
 
 
-def _blocking_on(row: Mapping[str, Any], findings: Sequence[Any]) -> bool:
-    return any(isinstance(item, Mapping) and item.get("severity") == "BLOCKING" and finding_hits(row, item, strict=True) for item in findings)
+def _blocking_on(row: Mapping[str, Any], findings: Sequence[Any], by_words: bool) -> bool:
+    return any(isinstance(item, Mapping) and item.get("severity") == "BLOCKING" and finding_hits(row, item, strict=True, by_words=by_words) for item in findings)
 
 
 def hit_ids(canaries: Sequence[Mapping[str, Any]], answer: Mapping[str, Any]) -> dict[str, str]:
@@ -689,16 +710,16 @@ def hit_ids(canaries: Sequence[Mapping[str, Any]], answer: Mapping[str, Any]) ->
             continue
         if any(isinstance(edit, Mapping) and edit_hits(canary, edit) for edit in artifacts.get("successor_edits") or []):
             found[str(canary["canary_id"])] = "edit"
-        elif _blocking_on(canary, findings) if canary["class"] in TEXT_CLASSES else \
+        elif _blocking_on(canary, findings, _since(canaries, BY_WORDS_FROM)) if canary["class"] in TEXT_CLASSES else \
                 any(finding_hits(canary, finding) for finding in findings if isinstance(finding, Mapping)):
             found[str(canary["canary_id"])] = "finding"
     return found
 
 
-def _by_case(canaries: Sequence[Mapping[str, Any]]) -> bool:
-    """The rule of the selection by case belongs to the map 1.2.0 and later; a list without a version is the current one."""
+def _since(canaries: Sequence[Mapping[str, Any]], version: tuple[int, int, int]) -> bool:
+    """Whether the map of *canaries* is of *version* or later, so that its rule is the one of this run; a list without a version is the current one."""
     try:
-        return tuple(int(part) for part in str(getattr(canaries, "map_version", MAP_VERSION)).split(".")) >= BY_CASE_FROM
+        return tuple(int(part) for part in str(getattr(canaries, "map_version", MAP_VERSION)).split(".")) >= version
     except ValueError:
         return False
 
@@ -722,9 +743,10 @@ def canary_finding(canaries: Sequence[Mapping[str, Any]], finding: Mapping[str, 
     place of its own canary by the same strict rule, read over the IDs of that case alone (an ID the canaries do not know is kept in
     every part, so an ID of a real step or expectation still refuses).  One part off its canary — a case with none, a marker not named —
     and the finding is no canary's: all the cases it names are rejected, as before.  An older map is read by the old rule."""
-    if any(row["class"] != TWIN and finding_hits(row, finding, strict=True) and cases <= {row["case_id"]} for row in canaries):
+    by_words = _since(canaries, BY_WORDS_FROM)
+    if any(row["class"] != TWIN and finding_hits(row, finding, strict=True, by_words=by_words) and cases <= {row["case_id"]} for row in canaries):
         return True
-    if not _by_case(canaries):
+    if not _since(canaries, BY_CASE_FROM):
         return False
     known = _canary_owners(canaries)
     ids = [str(item) for item in finding.get("related_ids") or []]
@@ -732,7 +754,7 @@ def canary_finding(canaries: Sequence[Mapping[str, Any]], finding: Mapping[str, 
     if len(named) < 2:
         return False
     rows = [row for row in canaries if row["class"] != TWIN]
-    return all(any(row["case_id"] == case and finding_hits(row, {**finding, "related_ids": [item for item in ids if known.get(item, case) == case]}, strict=True) for row in rows)
+    return all(any(row["case_id"] == case and finding_hits(row, {**finding, "related_ids": [item for item in ids if known.get(item, case) == case]}, strict=True, by_words=by_words) for row in rows)
                for case in named)
 
 
@@ -744,6 +766,15 @@ def canary_only_fix(canaries: Sequence[Mapping[str, Any]], answer: Mapping[str, 
     return (bool(canaries) and (artifacts.get("validation_report") or {}).get("verdict") == "AUTO_FIX_APPLIED"
             and artifacts.get("successor_document") is None and bool(artifacts.get("successor_edits"))
             and "successor_edits" not in filter_edits(canaries, artifacts)[0])
+
+
+def _twin_edit(canaries: Sequence[Mapping[str, Any]], answer: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The first edit of a twin's text that says something else than the case does, with the text of the case (``original``): a twin is no error, so its fix is a real one and is not
+    dropped in silence.  An edit that only puts the parts back changes nothing.  An older map keeps the old reading: its recorded answer was accepted by it."""
+    if not _since(canaries, BY_WORDS_FROM):
+        return None
+    return next(({**edit, "original": row["original"]} for edit in (answer.get("artifacts") or {}).get("successor_edits") or [] if isinstance(edit, Mapping)
+                 for row in canaries if row["class"] == TWIN and edit_hits(row, edit) and edit.get("new") != row["original"]), None)
 
 
 def answer_over_canaries(canaries: Sequence[Mapping[str, Any]], answer: Mapping[str, Any], candidate: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -758,6 +789,10 @@ def answer_over_canaries(canaries: Sequence[Mapping[str, Any]], answer: Mapping[
         raise ValueError("REVIEW_SUCCESSOR_DOCUMENT: в этом ревью целый документ (successor_document) не принимается — только правки; "
                          "fix: дай исправления правками artifacts.successor_edits (SKILL tc-reviewer, AUTO_FIX), целый документ убери; "
                          "отдай ответ единственным повтором стадии (--transport-attempts 2), ничего не записано")
+    if (edit := _twin_edit(canaries, answer)) is not None:
+        raise ValueError(f"REVIEW_DECISION_INVALID: правка {edit['correction_id']}: в кейсе {edit['case_id']} этот текст другой, old не совпадает, правка не легла бы; "
+                         f"fix: возьми old и смысл из файла кандидата — «{edit['original']}», исправь в нём ошибку, проверь правки командой python -m tools.review_edits и отдай ответ "
+                         "единственным повтором стадии (--transport-attempts 2), ничего не записано")
     if not canary_only_fix(canaries, answer):
         return None
     reference = {"document_id": candidate["document_id"], "revision": candidate["revision"], "document_sha256": document_sha256(dict(candidate))}
@@ -817,7 +852,7 @@ def outcome(canaries: Sequence[Mapping[str, Any]] | None, answer: Mapping[str, A
                    and not canary_finding(canaries, item, named_cases(item, {}, FOR_REFUSAL))
                    and any(finding_hits(row, item) for row in canaries))
     texts = sum(1 for row in canaries if row["class"] in TEXT_CLASSES)
-    alarms = sum(1 for row in twins if _blocking_on(row, findings))
+    alarms = sum(1 for row in twins if _blocking_on(row, findings, False))
     notes = [note]
     if texts:
         notes.append("текстовые контрольные ошибки (в ручных шагах) засчитываются только как BLOCKING: WARNING или INFO на них — пропуск")
