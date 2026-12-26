@@ -76,6 +76,18 @@ def test_an_id_of_a_module_that_is_a_secret_is_in_no_row_of_ready(tmp_path: Path
 
 
 @pytest.mark.parametrize("form", FORMS)
+@pytest.mark.parametrize("said, change", [
+    ("нет настроек автотестов модуля", lambda document, form: (document["modules"][0].update(id=form), document["modules"][0].pop("test"))),
+    ("замена уберёт", lambda document, form: document["modules"].append({**document["modules"][0], "id": form, "root": "left"}))], ids=["gets", "leaves"])
+def test_a_module_that_leaves_or_gets_its_tests_does_not_print_its_id_that_is_a_secret(tmp_path: Path, form: str, said: str, change: Callable[[dict[str, Any], str], Any]) -> None:
+    project = _project(tmp_path, lambda document: change(document, form))
+    if said == "замена уберёт":  # a replacement is offered where the build tells everything
+        (project / "pyproject.toml").write_text("[project]\nname = 'x'\ndependencies = ['pytest']\n", encoding="utf-8")
+    rows = _ready(project, "python-pytest" if said == "замена уберёт" else None)
+    assert said in rows and _clean(rows), rows
+
+
+@pytest.mark.parametrize("form", FORMS)
 def test_ids_that_are_secrets_are_not_listed_when_the_module_is_not_named(tmp_path: Path, form: str) -> None:
     def two(document: dict[str, Any]) -> None:
         document["modules"].append({**document["modules"][0], "id": form})

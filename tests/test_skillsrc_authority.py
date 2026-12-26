@@ -52,7 +52,7 @@ def _discovery() -> dict:
 
 
 def _patch_discovery(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(init_skillsrc, "discover_project", lambda _root: _discovery())
+    monkeypatch.setattr(init_skillsrc, "discover_project", lambda _root, **_look: _discovery())
 
 
 def test_discovered_java_wrapper_survives_compilation_for_the_current_host(tmp_path: Path, monkeypatch) -> None:

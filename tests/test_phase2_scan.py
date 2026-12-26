@@ -156,8 +156,8 @@ def test_cases_only_scan_needs_no_runtime_and_cannot_supply_local_execution_proo
     assert "EXECUTION_BASELINE_FROZEN" in [event["event_type"] for event in derive_state(root)["events"]]
     with pytest.raises(InventoryError, match="profile"):
         validate_execution_baseline_binding(baseline, inventory, module)
-    # FaT-R: a local-pilot request without build facts no longer fails the scan; it runs cases-only and says why.
-    assert run_pipeline.cmd_scan(_args(project)) == 0
-    lowered = payloads[-1]
-    assert lowered["policy_profile"] == "cases-only-v1" and lowered["requested_policy_profile"] == "local-pilot-v1"
-    assert lowered["execution_skipped"]["reason"]
+    # the first request for autotests asks for what a .skillsrc of cases only lacks and writes nothing before the answer
+    written = (project / ".skillsrc").read_bytes()
+    assert run_pipeline.cmd_scan(_args(project)) == 3
+    asked = payloads[-1]
+    assert asked["reason"] == "needs_input" and "--answers" in asked["fix"] and (project / ".skillsrc").read_bytes() == written, asked

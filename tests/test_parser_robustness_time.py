@@ -1096,3 +1096,26 @@ before, after = (f"class T {{ @Test void a() {{ {body}{more} }} }}".encode() for
 def run():
     assert [row.kind for row in new_surface("java", before, after)] == ["call", "literal"]
 """, 2.0)
+
+
+def test_a_build_file_of_a_first_run_is_read_in_a_pass() -> None:  # covers: discover_project._CONFIG_NAME, _CONFLICT, _GRADLE_WORD, _TESTNG_MARKERS, _why_unread; init_skillsrc._ensure_skillsrc (the key of an answer)
+    _time(r"""
+import re, tempfile
+from pathlib import Path
+from tools.discover_project import _CONFIG_NAME, _CONFLICT, _TESTNG_MARKERS, _gradle_projects, _why_unread
+n = 100_000
+path = Path(tempfile.mkdtemp()) / "package.json"
+path.write_text("<" * n + "\n" + "<<<<<<<\n" * (n // 8), encoding="utf-8")
+def run():
+    for text in ("a" * n, "." * n, "a.config" * (n // 8), "a.config." + "a" * n + "1"):
+        _CONFIG_NAME.fullmatch(text)
+    for text in ("<" * n, "\n" * n, "<<<<<<<\n" * (n // 8)):
+        _CONFLICT.search(text)
+    for text in ("include " * (n // 8), "include '" + "a" * n, "include " + "'" * n, "/" * n, "/*" * (n // 2), "include 'a'" + ", 'a:b'" * (n // 7), "include" + " " * n + "'a'"):
+        _gradle_projects(text)
+    for text in ("<artifactid>" * (n // 12), "<artifactid>" + " " * n, ("<artifactid>" + " " * 50) * (n // 62)):
+        _TESTNG_MARKERS.search(text)
+    _why_unread(path, ValueError("at line " * (n // 8)))
+    for key in ("module:" * (n // 7), "module:" + "a" * n + ":stack.languag"):
+        re.fullmatch(r"module:[^:]+:stack\.language", key)
+""", 2.0)

@@ -439,16 +439,19 @@ def _modules_on_disk(destination: Path) -> list[dict[str, Any]]:
         return []
 
 
-def _written_roots(destination: Path) -> tuple[str, ...]:
-    """The folders of the modules ``.skillsrc`` has: what the look at the project is about when the request names no module."""
-    if not destination.is_file():
-        return ()
-    return tuple(str(module["root"]) for module in _modules_on_disk(destination) if module.get("root"))
-
-
-def _written_languages(destination: Path) -> dict[str, str]:
-    """``{module id: its language}`` of the modules ``.skillsrc`` has."""
-    return {str(module.get("id")): str(module["stack"]["language"]) for module in _modules_on_disk(destination) if (module.get("stack") or {}).get("language")} if destination.is_file() else {}
+def _on_disk(destination: Path) -> tuple[bytes | None, dict[str, Any] | None, list[dict[str, Any]], Exception | None]:
+    """``.skillsrc`` read once for a command: its bytes, the document, its modules, and why it did not read (said after the look at the project, whose own error goes first)."""
+    original = None
+    try:
+        if not destination.exists():
+            return None, None, [], None
+        if not destination.is_file():
+            raise OSError(".skillsrc is not a regular file")
+        original = destination.read_bytes()
+        existing = load_skillsrc(destination)
+        return original, existing, normalize_skillsrc(existing)["modules"], None
+    except (SkillsrcError, OSError, TypeError, ValueError) as error:
+        return original, None, [], error
 
 
 def _resolve_explicit_target(root: Path, value: str | None) -> Path | None:
@@ -936,9 +939,10 @@ def ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool, 
 def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool, *, replacement_approval: Mapping[str, Any] | None, immutable_evidence_dir: Path | None, selected_module: str | None, notes: list[str],
                      autotests: bool, code: str | None, builds: list[tuple[str, list[tuple[str, str]]]], taken: list[tuple[str, str]], offered: list[tuple[str, list[str]]]) -> dict[str, Any]:
     root = project_dir.resolve(); destination = root / ".skillsrc"
+    original, existing, existing_modules, unreadable = _on_disk(destination)
     asked_languages = {str(key).split(":")[1]: value for key, value in answers.items() if re.fullmatch(r"module:[^:]+:stack\.language", str(key))}
-    look = {"named": (selected_module,) if selected_module is not None else _written_roots(destination), "cases_only": not autotests,
-            "languages": {**_written_languages(destination), **asked_languages}}  # one look at the project: for the document and for the check before it is written
+    look = {"named": (selected_module,) if selected_module is not None else tuple(str(module["root"]) for module in existing_modules if module.get("root")), "cases_only": not autotests,
+            "languages": {**{str(module.get("id")): str(module["stack"]["language"]) for module in existing_modules if (module.get("stack") or {}).get("language")}, **asked_languages}}  # one look at the project: for the document and for the check before it is written
     try:
         discovery = discover_project(root, **look)
     except (OSError, TypeError, ValueError, KeyError):
@@ -961,23 +965,11 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
             receipt["_message"], receipt["_fix"] = unread
             receipt["_unread"] = True
         return receipt
-    try:
-        if destination.exists():
-            if not destination.is_file():
-                raise OSError(".skillsrc is not a regular file")
-            original = destination.read_bytes()
-        else:
-            original = None
-    except OSError:
-        return _receipt("error", root, False, modules, [], ["read_error"], fingerprint, 2)
-    try:
-        existing = load_skillsrc(destination) if original is not None else None
-        existing_modules = normalize_skillsrc(existing)["modules"] if existing is not None else []
-    except (SkillsrcError, OSError, TypeError, ValueError) as error:
-        code = getattr(error, "code", "read_error")
+    if unreadable is not None:
+        code = getattr(unreadable, "code", "read_error")
         receipt = _receipt("error", root, False, modules, [], [code], fingerprint, _input_exit_code(code))
-        if getattr(error, "fix", None):  # an older YAML .skillsrc: what to do goes beside the code (the receipt schema stays as it is)
-            receipt.update(_message=str(error), _fix=str(error.fix))
+        if getattr(unreadable, "fix", None):  # an older YAML .skillsrc: what to do goes beside the code (the receipt schema stays as it is)
+            receipt.update(_message=str(unreadable), _fix=str(getattr(unreadable, "fix")))
         return receipt
     if autotests and (written := _without_tests(existing, selected_module)) is not None:  # cases first, then autotests: what was not asked then is asked now and added, the rest stays
         completed = {"_completed": str(written["id"])}
