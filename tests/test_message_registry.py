@@ -147,6 +147,8 @@ ROWS = (
     ("id", "named_docs:_local_input,expand_docs,openspec_dir_files", "", (), "a path or a flag the person typed (--docs, --cases, --reference), said back (debt: file names); counts and sizes; the folder of OpenSpec joined into the paths to look for, no message; the path of --docs cut at an openspec/ that is not at the root", 13),
     ("id", "named_docs:_name_fix", "", (), "a closed word of the rule of a file name, a folder of the closed list SECRET_DIRS", 2),
     ("id", "scan_plan:check_openspec_base,_docs_id,_doc_rows,_each_document,early_document_verdicts,check_scan,check_context,left_out_words", "", (), "paths of --docs, names of OpenSpec folders (debt: file names), rule ids, counts, sizes, the closed list of suffixes", 32),
+    ("closed", "pause_text:answers_said,some", "shown_words", ("test_answers_read::test_a_line_that_looks_like_a_secret_is_not_shown",),
+     "the words of an answer of the person; the rest: the path of the file, marks and numbers of lines, counts, the closed words of why", 8),
     ("closed", "pause_text:differences,_places_word", "shown_words", ("test_differences_shown::test_ids_and_secrets_do_not_leave", "test_differences_shown::test_differences_are_one_visible_line_each"),
      "the words of the document and of the marking about a disagreement with the code, each one visible line under the rule of the secrets before it is cut; the rest: numbers of the causes and of the places", 10),
     ("id", "run_scan:_answers_left", "", ("test_answers_file::test_a_forgotten_one_is_said_by_scan", "test_answers_file::test_a_linked_one_is_named_and_not_followed"),

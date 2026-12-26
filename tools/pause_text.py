@@ -38,6 +38,7 @@ NOT_AS_IN_CODE = ("Ответ «как в коде» не принимаем: к
 OR_EXCLUDE = "Если хотите не отвечать, а исключить требования или продолжить как есть — так и скажите."
 ANSWERS_OFFER = "Не хотите править документ — запишу ответы в {path} рядом с ним, пакет прочитает их вместе с документом."
 ANSWERS_LINKED = "Файл ответов рядом с документом не предлагаю: на его месте или на пути к нему ссылка — ответы внесём в сам документ."
+ANSWERS_AGAIN = "Если понято не так, поправьте файл — разберу требования заново (новый прогон)."
 SECRET_LINE = "(строка не показана: в ней похоже на секрет)"
 NO_PLACE = "Место в документе не названо"
 GROUPS = (("gap", "Нет результата, который можно проверить"), ("tbd", "Помечено как неясное"), ("статус", "Каким статусом отвечать"), ("текст", "Каким текстом отвечать"), ("другое", "Другое"))
@@ -283,9 +284,10 @@ def _block_end(lines: Sequence[str], first: int, last: int) -> int | None:
 
 
 def render(items: Sequence[Mapping[str, Any]], reasons: Sequence[str], requirements_file: str | None, more: int, *, show_all: bool = False, in_file: bool = True,
-           named: Sequence[str] = (), answers: str | None = None) -> str:
-    """The text for the human: what stopped the run, how to answer, the items by group (each is two lines), the rest.  *in_file*: ``questions-for-analyst.md`` holds the rest."""
-    lines = [FIRST if items else FIRST_NONE, *([f"Остановка: {'; '.join(reasons)}."] if reasons else [])]
+           named: Sequence[str] = (), answers: str | None = None, heard: str | None = None) -> str:
+    """The text for the human: what stopped the run, how to answer, the items by group (each is two lines), the rest.  *in_file*: ``questions-for-analyst.md`` holds the rest; *heard*: how
+    the file of answers was read (``answers_said``)."""
+    lines = [FIRST if items else FIRST_NONE, *([heard] if heard else []), *([f"Остановка: {'; '.join(reasons)}."] if reasons else [])]
     if requirements_file is not None:
         lines.append(f"Что взято в требования — {requirements_file}.")
     if named:  # the sections the human named and nothing was taken from: a line each, and what to do about it
@@ -307,6 +309,26 @@ def render(items: Sequence[Mapping[str, Any]], reasons: Sequence[str], requireme
                   else (f"{rest}: скажите «покажи все» или откройте {FILE}." if in_file else f"{rest}: скажите «покажи все».")]
     offered = [ANSWERS_OFFER.format(path=answers)] if answers else [ANSWERS_LINKED] if answers == "" else []  # "" a link stands where the file would
     return "\n".join([*lines, "", NOT_AS_IN_CODE, *offered, OR_EXCLUDE])
+
+
+def answers_said(path: str, heard: Sequence[tuple[str, str]], skipped: Sequence[str], refused: Sequence[tuple[int, str, str]]) -> str:
+    """How the file of answers *path* was read, before the plan: ``(the requirement, the words)`` of each answer taken, the requirements the person left without one, ``(line, the words, why)`` of each
+    line not taken.  An answer only the person can tell for no answer («спрошу у Ивана») is seen here by its words."""
+    def words(text: str) -> str:
+        return _start(shown_words(one_line(text)))
+
+    def some(rows: Sequence[str], limit: int) -> str:
+        return "; ".join(rows[:limit]) + (f"; ещё {len(rows) - limit}" if len(rows) > limit else "")
+
+    lines = [f"Ваши ответы из {path}:"]
+    if heard:
+        lines.append(f"Засчитано: {some([f'{whose} — «{words(said)}»' for whose, said in heard], AT_ONCE)}.")
+    if skipped:
+        lines.append(f"Без ответа: {some(skipped, ALL)}.")
+    lines += [f"Не засчитано: строка {line} «{words(said)}» — {why}." for line, said, why in refused[:ALL]]
+    if len(refused) > ALL:
+        lines.append(f"Не засчитано ещё строк: {len(refused) - ALL}.")
+    return "\n".join([*lines, ANSWERS_AGAIN])
 
 
 def no_stop(drafted: bool) -> str:

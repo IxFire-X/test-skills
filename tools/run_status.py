@@ -44,7 +44,7 @@ def _durable_status(project: Path, run_root: Path, *, stage: str, status: str = 
         if result.get("after_marker"):
             state = _state_of(Path(run_root))  # one read for the stop and for the words of the disagreements
             scope = _scope_pause(Path(run_root), str(result["attempt_id"]), state)
-            apart = _differences(Path(run_root), str(result["attempt_id"]), state) if state is not None else None
+            apart = _differences(Path(run_root), str(result["attempt_id"]), state, stopped=scope is not None) if state is not None else None
             if state is not None and isinstance(request, Mapping) and request.get("defect") and (said := _understood(Path(run_root), str(result["attempt_id"]), state)):
                 result["defect_text"] = said
         if cut is not None and not left:  # nothing goes on from half a context
@@ -160,12 +160,14 @@ def _state_of(run_root: Path) -> Mapping[str, Any] | None:
         return None
 
 
-def _differences(run_root: Path, attempt_id: str, state: Mapping[str, Any]) -> str | None:
-    """The words of the places where the code does one thing and the document says another (``scope_pause.differences_of``).  Only reads; a run that does not read says nothing here."""
+def _differences(run_root: Path, attempt_id: str, state: Mapping[str, Any], *, stopped: bool = False) -> str | None:
+    """The words said once before the plan: how the file of answers was read (``scope_pause.answers_read``; a run that *stopped* says it in the words of the stop), then the places where the code does
+    one thing and the document says another (``scope_pause.differences_of``).  Only reads; a run that does not read says nothing here."""
     from tools import scope_pause  # the words read the documents of the run through the journal: only for a run that has a marking
 
     try:
-        return scope_pause.differences_of(run_root, attempt_id, state)
+        heard = None if stopped else scope_pause.answers_read(run_root, attempt_id, state)
+        return "\n".join(filter(None, (heard, scope_pause.differences_of(run_root, attempt_id, state)))) or None
     except (OSError, KeyError, TypeError, ValueError, IndexError, StopIteration):
         return None
 

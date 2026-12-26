@@ -1,0 +1,100 @@
+"""Every line of the file of answers has an outcome the person sees before the plan: taken, left without an answer, or not taken and why.  A run without the file says not a word more."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from tests.test_answers_file import ANSWERS, _scan
+from tests.test_c12_pause import DOC, STATUS_1, TEXT, TEXT_3, _mark, _scope
+from tools import pause_text, scope_pause
+
+LINES = "FR-1. Срок — TBD.\nFR-2. Лимит — TBD.\nFR-3. Отмена заказа.\n"
+HEAD = "Ответ к FR-1 (docs/a.md, строка 1): "
+
+
+def _rows(*cites: tuple[int, int]) -> list[dict]:
+    """The requirements of the three lines; *cites*: (requirement, the line of the file of answers its marking cites)."""
+    return [{"source_requirement_id": f"SREQ-{n}", "text": f"Требование {n}", "provenance": [f"docs/a.md:{n}", *(f"{ANSWERS}:{at}" for sid, at in cites if sid == n)]} for n in (1, 2, 3)]
+
+
+def _said(answers: str, *cites: tuple[int, int], document: str = LINES) -> str:
+    return scope_pause.answers_text(_rows(*cites), {"docs/a.md": document, ANSWERS: answers}) or ""
+
+
+def test_the_lines_taken_left_and_refused_are_told_apart() -> None:
+    assert _said(f"# Ответы\n\n{HEAD}30 дней.\nFR-2: не знаю\nспасибо!\n", (1, 3), (2, 4)).split("\n") == [
+        f"Ваши ответы из {ANSWERS}:", "Засчитано: FR-1 — «30 дней».", "Без ответа: FR-2.", f"Не засчитано: строка 5 «спасибо!» — {scope_pause.WHOSE}.", pause_text.ANSWERS_AGAIN]
+
+
+@pytest.mark.parametrize(("answer", "why"), [
+    ("TBD → 30 дней", scope_pause.MARKED.format("TBD")), ("TBD, спросим завтра", scope_pause.MARKED.format("TBD")), ("как в коде", scope_pause.AS_CODE), ("Как в коде, 409", scope_pause.AS_CODE),
+    ("", scope_pause.NO_WORDS), ("не знаю точно, наверное 30 дней", scope_pause.DOUBT)])
+def test_an_answer_that_is_none_is_refused_with_its_reason(answer: str, why: str) -> None:
+    said = _said(f"{HEAD}{answer}\n", (1, 1))
+    assert "Засчитано" not in said.replace("Не засчитано", "") and why in said
+    assert "SREQ-1" in scope_pause.unset_marks(_rows((1, 1)), {"docs/a.md": LINES, ANSWERS: f"{HEAD}{answer}\n"})
+
+
+@pytest.mark.parametrize("answer", ["пропуск", "Пропуск.", "не знаю", "неизвестно"])
+def test_the_words_of_a_skip_are_no_answer(answer: str) -> None:
+    assert "Без ответа: FR-1." in _said(f"{HEAD}{answer}\n", (1, 1))
+
+
+@pytest.mark.parametrize("answer", ["спрошу у Ивана", "показываем «Неизвестно»", "пропуск оформляет охрана", "нет", "30"])
+def test_any_other_words_are_taken_and_shown(answer: str) -> None:
+    assert f"Засчитано: FR-1 — «{answer}»." in _said(f"{HEAD}{answer}\n", (1, 1))
+
+
+def test_the_question_written_again_does_not_hide_the_answer() -> None:
+    assert "Засчитано: FR-1 — «30 дней»." in _said(f"{HEAD}Сколько дней хранится заказ после того, как покупатель его оплатил и получил письмо? 30 дней\n", (1, 1))
+
+
+def test_a_bare_number_may_be_of_an_item_and_is_asked_about() -> None:
+    document = "1. Срок — TBD.\n2. Лимит — TBD.\n3. Отмена.\n"
+    assert scope_pause.BARE_NUMBER in _said("1. да, можно\n", (1, 1), document=document)
+    assert set(scope_pause.unset_marks(_rows((1, 1)), {"docs/a.md": document, ANSWERS: "1. да, можно\n"})) == {"SREQ-1", "SREQ-2"}
+
+
+def test_a_number_beside_the_words_of_the_requirement_is_its_number() -> None:
+    assert "Засчитано: 1 — «30 дней»." in _said("1. Срок хранения заказа — TBD.\n30 дней\n", (1, 1), document="1. Срок хранения заказа — TBD.\n2. Лимит.\n3. Отмена.\n")
+
+
+@pytest.mark.parametrize("line", ["FR-1 и FR-2: 30 дней", f"{HEAD}30 дней. FR-2: 5 попыток"])
+def test_two_answers_in_a_line_are_the_first_and_a_word_about_the_second(line: str) -> None:
+    said = _said(line, (1, 1), (2, 1))
+    assert "Засчитано: FR-1 — «30 дней»." in said and scope_pause.BESIDE.format("FR-2") in said
+    assert scope_pause.unheard_answers(_rows((1, 1), (2, 1)), {"docs/a.md": LINES, ANSWERS: line})["SREQ-2"][2] == scope_pause.BESIDE.format("FR-2")
+
+
+def test_two_different_answers_are_none_and_the_same_twice_is_one() -> None:
+    assert _said(f"{HEAD}30 дней\n{HEAD}60 дней\n", (1, 1), (1, 2)).count(scope_pause.TWO_ANSWERS.format("1, 2")) == 2
+    assert scope_pause.TWO_ANSWERS.split("{")[0] not in _said(f"{HEAD}30 дней\n{HEAD}30 дней.\n", (1, 1), (1, 2))
+
+
+def test_an_answer_the_marking_did_not_take_is_said_where_the_document_has_no_mark() -> None:
+    assert f"строка 1 «через поддержку» — {scope_pause.NOT_TAKEN}." in _said("FR-3: через поддержку\n")
+
+
+def test_a_line_that_looks_like_a_secret_is_not_shown() -> None:
+    said = _said(f"{HEAD}password=Qwerty123!\n", (1, 1))
+    assert "Qwerty123" not in said and pause_text.SECRET_LINE in said
+
+
+def test_a_run_without_the_file_says_nothing() -> None:
+    assert scope_pause.answers_text(_rows(), {"docs/a.md": LINES}) is None
+
+
+@pytest.mark.parametrize("warnings", [[], [STATUS_1, TEXT_3]], ids=["no stop", "a stop"])
+@pytest.mark.parametrize("named", [True, False], ids=["with the file", "without it"])
+def test_the_person_reads_it_once_before_the_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], warnings: list[str], named: bool) -> None:
+    from tools.run_status import durable_status
+    from tests.test_c12_pause_text import _prepare
+
+    files = {DOC: TEXT, **({ANSWERS: "спасибо!\n"} if named else {})}
+    root = Path(_scan(tmp_path, monkeypatch, capsys, tuple(files), files)[1]["run_root"])
+    _mark(capsys, root, TEXT, warnings)
+    apart = durable_status(tmp_path, root, stage="status").get("differences_text") or ""
+    stop = _prepare(capsys, root)["pause_text"] if _scope(root)["pending"] else ""
+    assert _scope(root)["pending"] is bool(warnings)
+    assert (apart + stop).count(f"Ваши ответы из {ANSWERS}:") == int(named) and (f"Ваши ответы из {ANSWERS}:" in stop) is (named and bool(warnings))

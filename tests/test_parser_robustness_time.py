@@ -1076,6 +1076,18 @@ def run():
 """, 2.0)
 
 
+def test_the_outcome_of_a_line_of_answers_over_long_runs() -> None:  # covers: _AS_IN_CODE, _QUOTED_UNKNOWN, _how, _apart, _answer_lines, _marks_of, _answer_alone, answers_text, _answers_read, _reading
+    _time(r"""
+from tools.scope_pause import _AS_IN_CODE, _QUOTED_UNKNOWN, answers_text
+lines = ["FR-1: " + "FR-2: " * 10_000, "FR-1: " + "FR-2 — " * 10_000, "FR-1: " + "«" * 50_000, "FR-1: " + "« " * 25_000 + "неизвестно", "FR-1: " + "а? " * 25_000 + "30", "_" * 50_000 + "а"]
+rows = [{"source_requirement_id": f"S{n}", "provenance": [f"docs/a.md:{n}", "docs/otvety.md:1"]} for n in (1, 2)]
+def run():
+    for line in lines:
+        _AS_IN_CODE.match(line), _QUOTED_UNKNOWN.search(line)
+        answers_text(rows, {"docs/a.md": "FR-1. TBD\nFR-2. TBD\n", "docs/otvety.md": line})
+""", 2.0)
+
+
 def test_the_shown_change_of_a_method_on_one_long_line_is_found_in_a_pass() -> None:  # the line was built anew for each of its tokens: 12 s
     _time(r"""
 from tools.autotest_guard import new_surface
