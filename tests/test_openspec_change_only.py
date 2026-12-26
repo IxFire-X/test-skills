@@ -18,7 +18,8 @@ from tools.build_context import RequirementConflict, build_context, openspec_app
 from tools.model_records import openspec_snapshots
 from tools.fixes import human_for
 from tools.openspec_scope import GONE, SAME_AREA, THRESHOLD, Weights, impact_areas, lines, neighbours, question, summary_tail
-from tools.run_report import _acceptance_lines, _scope_lines, analyst_questions, build_report, openspec_scope_lines
+from tools.run_report import _acceptance_lines, _scope_lines, analyst_questions, build_report
+from tools.trust_facts import openspec_scope_lines
 from tools.step_size import CHANGE_DIFF_VIEW, _change_diff
 
 pytestmark = pytest.mark.contract

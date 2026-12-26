@@ -125,6 +125,16 @@ def test_a_whole_run_has_no_record_that_does_not_read(pack: Path, tmp_path: Path
     assert unread_record(run["run_root"], run["attempt_id"], derive_state(run["run_root"])) is None
 
 
+def test_a_file_that_lost_its_cases_is_not_said_to_be_loaded(tmp_path: Path) -> None:
+    pack, run, _coordinates = _finished(tmp_path)  # noqa: F811 — a pack of its own
+    [csv] = (run["run_root"] / "published").glob("*.zephyr-scale.csv")
+    csv.write_bytes(b"".join(csv.read_bytes().splitlines(keepends=True)[:1]))
+    _ask, status, _again = _said(pack, run["project"], run["run_root"].name)
+    held = f"{HOLD}файл {csv.relative_to(run['project']).as_posix()} изменён после записи."
+    assert held in "\n".join(_markdown(run)) and all(_data(page)["says"]["line"] == held for page in _pages(run))
+    assert "не грузите его" in status["human_summary"] and "Перед загрузкой" not in status["human_summary"]
+
+
 def test_an_accepted_verdict_is_never_a_refusal() -> None:
     report = {"counts": {"completion": "COMPLETE", "review_verdict": "ACCEPTED"}, "stops": {}, "unread_record": "receipts/x.json"}
     assert run_outcome.no_set(report) == "unread" and run_outcome.no_set({**report, "counts": {"completion": "PARTIAL", "review_verdict": "REJECTED"}}) == "rejected"

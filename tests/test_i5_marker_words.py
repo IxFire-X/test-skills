@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from tests.test_requirements_file import DOC, ROWS, _file, _marked, _table
-from tools import requirement_lines, requirements_file, run_report, scope_pause
+from tools import requirement_lines, requirements_file, run_report, scope_pause, trust_facts
 
 LINE = "FR-01. Размер страницы не задан окончательно.\n"
 MARKER = "FR-01. Размер страницы — требует уточнения."
@@ -89,7 +89,7 @@ def test_the_report_names_the_origin_of_a_mark_the_document_lacks(monkeypatch: p
     monkeypatch.setattr(scope_pause, "unclear_rows", lambda *_args: [{"source_requirement_id": "SREQ-1", "no_case": True}])
     monkeypatch.setattr(scope_pause, "cut_marks", lambda *_args: {"SREQ-1": "требует уточнения"})
     monkeypatch.setattr(scope_pause, "cut_origins", lambda *_args: {"SREQ-1": "marker"})
-    assert run_report._unconfirmed(Path("."), "a", {})["unconfirmed"]["cut_origin"] == {"SREQ-1": "marker"}
+    assert trust_facts._unconfirmed(Path("."), "a", {})["unconfirmed"]["cut_origin"] == {"SREQ-1": "marker"}
 
 
 def test_the_file_of_requirements_names_the_marker_as_the_one_who_marked_and_shows_its_words(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

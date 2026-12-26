@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 from typing import Any, Collection, Mapping, Sequence
 
-from tools import output_guard, run_store
+from tools import output_guard, run_store, set_trust, trust_facts
 from tools.command_text import HostStop, printed
 from tools.confined_output import is_reparse, read_confined_bytes
 from tools.fixes import fix_for
@@ -28,10 +28,10 @@ from tools.case_projections import formula_safe as _formula_safe
 from tools.cases_import import parse_zephyr_csv
 from tools.names import PROFILE_CASES_ONLY
 from tools.load_advice import closing, rows_of_run
-from tools.run_facts import accepted as _accepted, human_summary_read as _human_summary_read, new_only as _new_only, zephyr_import_made_from
+from tools.run_facts import accepted as _accepted, gone_file, human_summary_read as _human_summary_read, new_only as _new_only, zephyr_import_made_from
 from tools.run_journal import check_kind, is_checked
 from tools.zephyr_csv import CUSTOM_KEYS as _CUSTOM_KEYS, detect_delimiter, HEADERS as _HEADERS
-from tools.zephyr_template import NEW_CHANGED, files_to_load, import_name, read_template, Template, template_setting as _template_setting, ZephyrTemplateError
+from tools.zephyr_template import NEW_CHANGED, changed_files, files_to_load, import_name, read_template, Template, template_setting as _template_setting, ZephyrTemplateError
 
 CHOICE_END = ".zephyr-scale.выбор.csv"  # the file of a choice of cases (``case_selection.CHOSEN``)
 AUTOMATED = "Автоматизирован"
@@ -506,6 +506,21 @@ def _after_build(project: Path, root: Path, bundle_csv: Path, manifest: Mapping[
     return {"zephyr_file": found, "human_summary": line or f"Файл для загрузки в Zephyr: {found['file']} ({named})."}
 
 
+def _reasons(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any] | None, found: tuple[Mapping[str, Any], Mapping[str, Any], Path | None], zephyr: Mapping[str, Any] | None) -> list[dict[str, Any]]:
+    """Why the accepted set is not ready to load (``set_trust.reasons``): the list the report and the page say, for the line of ``status`` and ``finish``."""
+    from tools.case_selection import read_record  # the choice of the person is above this module: up the layers only inside a function
+    from tools.run_journal import derive_state  # the journal (its owner, not the facade): read where the caller has not
+
+    acceptance, document, csv = found
+    if not document or acceptance["outcome"] == "REWORK":
+        return []
+    state = derive_state(root) if state is None else state
+    attempt = next(row for row in state["attempts"] if str(row["attempt_id"]) == attempt_id)
+    choice = read_record(Path(project), root)[0] if ((zephyr or {}).get("choice") or {}).get("state") == "applied" else None
+    facts = {**trust_facts.collect(root, attempt, state, acceptance, document), "zephyr_gone": gone_file(project, csv), "changed_files": changed_files(zephyr)}
+    return set_trust.reasons(facts, document, {row["case_id"]: row.get("why") for row in choice["dropped"]} if choice else None)
+
+
 def _outcome_facts(project: Path, root: Path, attempt_id: str, manifest: Mapping[str, Any], state: Mapping[str, Any] | None = None, closed: bool | None = None) -> dict[str, Any]:
     """What ``finish`` and ``status`` say of the outcome of the review, from one reading of it: ``human_summary`` (a run of cases only, from the same outcome the report draws) and ``zephyr_file``
     (either mode: where the template of Zephyr stands for the file of the set); nothing before the verdict of the review.  *closed* — the attempt is closed (``finish`` has just closed it, ``status`` reads
@@ -534,7 +549,7 @@ def _outcome_facts(project: Path, root: Path, attempt_id: str, manifest: Mapping
         zephyr = _zephyr_state(project, root, csv, None if not new_only or new_only[0] is None else Path(project).resolve() / new_only[0]) if shown else None
         rows = rows_of_run(project, root, attempt_id, carried, document, acceptance, zephyr, new_only) if zephyr is not None else []
         if manifest.get("policy_profile") == PROFILE_CASES_ONLY:
-            return {**_human_summary_read(project, root, attempt_id, carried, found, zephyr, rows), **({"zephyr_file": zephyr} if zephyr is not None else {})}
+            return {**_human_summary_read(project, root, attempt_id, carried, found, zephyr, rows, _reasons(project, root, attempt_id, carried, found, zephyr)), **({"zephyr_file": zephyr} if zephyr is not None else {})}
         return {} if zephyr is None else {"zephyr_file": {**zephyr, **({"load": [*(row.text for row in rows), *closing(rows)]} if len(rows) > 1 else {})}}  # with autotests no line is said: the rows stand in the key
 
     facts = read()

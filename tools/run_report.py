@@ -18,12 +18,12 @@ from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
-from tools import call_trace, carry, case_selection, check_page, check_run, collection_file, complement, doc_pictures, execution_gate, fixes, output_guard, pult, pult_page, run_outcome, set_trust
+from tools import call_trace, carry, case_selection, check_page, check_run, collection_file, complement, doc_pictures, execution_gate, fixes, output_guard, pult, pult_page, run_outcome, set_trust, trust_facts
 from tools.clock import parse_z
 from tools.marker_notes import marker_notes, parse_note
 from tools.model_records import automation_artifact
 from tools.secret_rules import shown_words
-from tools.fixes import MODE_WORDS, fix_for
+from tools.fixes import MODE_WORDS
 from tools.names import GAP_WORDS, TITLED, VERDICT_ACCEPTED, VERDICT_REJECTED, one_line, plural, shown, with_titles
 from tools.openspec_scope import GONE, NEIGHBOURS, PARTIAL, QUESTIONS, SCOPE_HEADS, question as openspec_question
 from tools.report_canon import canon_lines, canon_numbers
@@ -32,10 +32,11 @@ from tools.requirement_lines import changed_document_lines, changed_documents, d
 from tools.project_inventory import LARGE_ADVICE, frozen_digests, large_sources, large_sources_words
 from tools.scope_pause import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE, named_report_lines
 from tools.run_receipts import read_attempt_receipt
-from tools.run_facts import count as _count, gone_file, unread_record, zephyr_import as _zephyr_import
+from tools.run_facts import count as _count, gone_file, zephyr_import as _zephyr_import
 from tools.run_store import bound_bytes, moved_recorded
 from tools.stages import ROLES, breaks
-from tools.zephyr_template import NEW_CHANGED, NO_FIELDS, THREE_STEPS, files_to_load, not_built_words
+from tools.trust_facts import (closing as _closing, identifier as _identifier, marked_requirements as _marked_requirements, measured as _measured, plain_path as _plain_path)
+from tools.zephyr_template import NEW_CHANGED, NO_FIELDS, THREE_STEPS, changed_files, files_to_load, not_built_words
 
 GUARANTEE = ("без кода проекта, документа и ответов модели целиком; бывают короткие слова моделей, в них — слова документа, и правка автотеста; из кейсов — только строка предусловия, если её подготовка не удалась; "
              "у прогона по дефекту — начало текста падения теста, в нём бывает ответ приложения; "
@@ -113,13 +114,6 @@ def _merged_doubts(rows: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]
         if line not in same[2]:  # the same line of two doubts of one requirement is one line
             same[2].append(line)
     return [{**row, "source": f"{key[0]} ({key[1]}:{', '.join(map(str, sorted(lines)))})"} if key and len(lines) > 1 else row for row, key, lines in kept]
-
-
-def openspec_scope_lines(warnings: Iterable[Any]) -> list[str]:
-    """The lines of the scope of a run of the change only among the marker warnings, in the order of their heads (scope, neighbours,
-    incomplete, each not applied)."""
-    found = [str(line) for line in warnings if str(line).startswith(SCOPE_HEADS)]
-    return sorted(found, key=lambda line: next(index for index, head in enumerate(SCOPE_HEADS) if line.startswith(head)))
 
 
 def scope_only(line: Any) -> bool:
@@ -795,7 +789,6 @@ def _phase_spans(events: Sequence[Mapping[str, Any]]) -> list[tuple[str, Mapping
     return rows
 
 
-_IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$")
 
 
 _BY_NOTE = {"code": " (кодом)", "reuse": " (из прошлого прогона)"}  # a row of the table of calls the model did not make
@@ -805,16 +798,6 @@ def _os_name() -> str:
     """``Windows 11`` where ``platform.release()`` says «10» (it does on Windows 11 too): the build 22000 and over is 11."""
     release = platform.release()
     return f"{platform.system()} {'11' if platform.system() == 'Windows' and release == '10' and sys.getwindowsversion().build >= 22000 else release}"  # type: ignore[attr-defined]
-
-
-def _identifier(value: Any) -> str | None:
-    """A command, code, stage or batch name; anything else (a path, a message) is dropped — the report never copies text."""
-    return value if isinstance(value, str) and _IDENTIFIER.fullmatch(value) else None
-
-
-def _plain_path(value: Any) -> str | None:
-    """The path of a file of the project as the inventory has it; one with a control character (a line break in a file name) is dropped."""
-    return value if isinstance(value, str) and re.fullmatch(r"[^\x00-\x1f\x7f-\x9f]+", value) else None
 
 
 _STEP_FILTERS = {"step": _identifier, "role": _identifier, "warning": _identifier, "fits": lambda value: value if type(value) is bool else None,
@@ -1533,59 +1516,6 @@ def _split(root: Path, attempt_id: str | None) -> dict[str, Any] | None:
         return None
 
 
-def _plan_lost_with_receipts(root: Path, state: Mapping[str, Any], attempt_id: str) -> bool:
-    """The plan file is not there while the journal bound a receipt of the attempt that no file carries (the plan is one of them: the
-    lost digests are listed without their kinds, so this is the closest it says)."""
-    from tools import run_receipts
-
-    return not run_receipts.receipt_target(root, attempt_id, "batch-plan").is_file() and bool(run_receipts.lost_attempt_receipts(root, state, attempt_id))
-
-
-def _scope(root: Path, attempt_id: str | None, state: Mapping[str, Any]) -> dict[str, Any] | None:
-    """What the human decided on the gaps of the marker — the requirements left out of the batches, each with the
-    reason the human gave; None for a run whose marker has no gaps and whose human excluded nothing (nothing was asked, nothing left out)."""
-    if not attempt_id:
-        return None
-    from tools.scope_pause import ROUND_LINE, UNASKED, ScopeRefused, asked, published_scope, scope_state
-
-    # once the plan is published its out_of_scope is the scope; the decision file (no journal event) is only compared with it
-    try:
-        published = published_scope(root, attempt_id, state)
-    except (KeyError, OSError, TypeError, ValueError):
-        published = None
-    if published is None and _plan_lost_with_receipts(root, state, attempt_id):
-        # the journal binds a plan (the generator was asked with it) that cannot be read now: the decision file has no event — it is not the scope
-        return {"refused": {"code": "SCOPE_PLAN_UNREADABLE", "fix": fix_for("SCOPE_PLAN_UNREADABLE")}}
-    try:
-        scope = scope_state(root, attempt_id, state, round_after_plan=True)
-    except ScopeRefused as error:  # a decision file that is not the human's answer: the report says so (a ScopeRefused is a ValueError, below)
-        if published is None:
-            fix = str(error).split("fix: ", 1)[1] if "fix: " in str(error) else fix_for(error.code)  # the text the status prints; the table when it has none
-            return {"refused": {"code": error.code, "fix": fix}}
-        scope = {"gaps": [], "decision": None, "pending": False}
-    except (KeyError, OSError, TypeError, ValueError):
-        return None
-    decision = scope["decision"]
-    excluded = published["out_of_scope"] if published is not None else [dict(row) for row in (decision or {}).get("excluded") or []]
-    if not scope["gaps"] and not excluded and not (decision and decision.get("keep")) and not (published and published["mismatch"]):  # an exclusion needs no gap: the human may leave a requirement out of a marker without any
-        return None
-    answer = "пауза не снималась: ответа человека нет" if scope["pending"] and published is None else (
-        "решение не подтверждено журналом (файл без событий)" if published is not None and published.get("unbound") and decision is None and not excluded else (
-            ("без остановки (scan --no-pause)" if scope.get("no_pause") else ROUND_LINE.format(run=str(scope["round"])[:8]) if scope.get("round")
-             else "пауза не ставилась: план опубликован до обновления пакета") if decision is None and not excluded
-            else ("исключены" if excluded else "продолжить как есть" + (f"; слово продукта, кейс нужен: {', '.join(decision['keep'])}" if decision and decision.get("keep") else ""))))
-    result = {"gaps": len(scope["gaps"]), "answer": answer, "out_of_scope": excluded}
-    try:
-        unasked = bool(excluded) and not asked(root, attempt_id, state)
-    except (KeyError, OSError, TypeError, ValueError):  # records that do not read tell nothing of a stop: the words stay
-        unasked = False
-    if unasked:
-        result.update(answer=f"нет{' (scan --no-pause)' if scope.get('no_pause') else ''} — {UNASKED}", unasked=True)
-    if published is not None and published["mismatch"]:
-        result["mismatch"] = published["note"]
-    return result
-
-
 def _generator_questions(root: Path, attempt_id: str | None) -> list[dict[str, Any]]:
     """The ``analyst_questions`` of the generator's fragments of the attempt, in plan order (the journal's, the same fragments the candidate is built from); none before them."""
     from tools.orchestrate_test_case_revision import journal_assembly
@@ -1594,21 +1524,6 @@ def _generator_questions(root: Path, attempt_id: str | None) -> list[dict[str, A
         return [dict(row) for fragment in journal_assembly(root, str(attempt_id))[2] for row in fragment.get("analyst_questions") or []] if attempt_id else []
     except (KeyError, OSError, TypeError, ValueError):
         return []
-
-
-def _unconfirmed(root: Path, attempt_id: str | None, state: Mapping[str, Any]) -> dict[str, Any]:
-    """``{"unconfirmed": {"count", "requirements"}}`` of the requirements the marker asks about (``scope_pause.unclear_rows``); nothing when none."""
-    from tools.scope_pause import cut_marks, cut_origins, unclear_rows
-
-    rows = unclear_rows(root, attempt_id, state) if attempt_id else []
-    ids = sorted({row["source_requirement_id"] for row in rows})
-    cut = sorted({row["source_requirement_id"] for row in rows if row.get("no_case")})  # the requirements left without a case: no expected result
-    marks = cut_marks(root, str(attempt_id), state) if cut else {}  # the words of the text that left each out: the first line of the report says them
-    origins = {item: origin for sid, origin in (cut_origins(root, str(attempt_id), state) if cut else {}).items() if origin != "document" and (item := _identifier(sid))}  # whose words they are: the document's own is no key
-    return {"unconfirmed": {"count": len(ids), "requirements": [item for item in map(_identifier, ids) if item],
-                            **({"without_case": [item for item in map(_identifier, cut) if item],
-                                "cut_marks": {item: marks.get(sid, "") for sid in cut if (item := _identifier(sid))},
-                                **({"cut_origin": origins} if origins else {})} if cut else {})}} if ids else {}
 
 
 def _boundary_fresh(pilot: Any, root: Path, attempt_id: str, revision: int) -> bool | None:
@@ -1719,77 +1634,6 @@ def _record_lines(report: Mapping[str, Any]) -> list[str]:
         return [f"**{said}.** {same} здесь те же" + (" — числа запуска показаны по записи прогона." if moved["ran"] else ".")]
     found = "файлы прогона здесь сверить нельзя" if changed is None else f"здесь файлы другие (изменено {changed})"
     return [f"**{said}, {found}" + (" — его результат к ним не относится.**" if moved["ran"] else ".**")]
-
-
-def _closing(root: Path, attempt: Mapping[str, Any] | None) -> tuple[Mapping[str, Any], Mapping[str, Any]]:
-    """``(the terminal result, its evidence with the word of the ledger about the reviewer's session)`` of the attempt."""
-    from tools import accepted_set, run_closure
-
-    terminal: Mapping[str, Any] = {}
-    if attempt and attempt["state"] == "TERMINAL":
-        try:
-            terminal = run_closure.read_terminal_result(root, attempt["attempt_id"])
-        except (OSError, KeyError, TypeError, ValueError):
-            terminal = {"completion": "FATAL"}  # as ``status`` reads it: a closed run is never said to go on
-    evidence = terminal.get("evidence") or {}
-    if attempt and "reviewer_isolation_state" not in evidence:  # a run with no finish (an ingest that refused) has no terminal result: its ledger says
-        try:
-            evidence = {**evidence, "reviewer_isolation_state": accepted_set.terminal_reviewer_evidence(root, attempt["attempt_id"]).get("isolation")}
-        except (OSError, KeyError, TypeError, ValueError):
-            pass
-    return terminal, evidence
-
-
-def _marked_requirements(root: Path, events: Sequence[Mapping[str, Any]]) -> tuple[int | None, dict[str, Any] | None]:
-    """``(the requirements of the marking, the numbers of the documents it has fewer of)``: the second as the warning of the submit of the marker counts them, None where there are none."""
-    from tools import model_records, model_steps
-
-    marker = next((event for event in events if event["event_type"] == "MODEL_RESPONSE_RECEIVED" and event.get("stage_instance_id") == "context-marker:baseline"), None)
-    if marker is None:
-        return None, None
-    try:
-        rows = model_records.read_model_stage_artifact(root, marker["attempt_id"], "context-marker:baseline", marker["artifact_digest"])["artifact"]["artifacts"]["analytics_documentation"]["requirements"]
-        count = len(rows)
-    except (KeyError, OSError, TypeError, ValueError):
-        return None, None
-    try:
-        labels = model_steps.requirement_label_counts(root, marker["attempt_id"], count, rows)
-        return count, labels and {**labels, **{key: [{**row, "path": _plain_path(row["path"])} for row in labels[key]] for key in ("documents", "missing") if key in labels}}  # the name of a file is no text for the report unless it is one plain line
-    except (KeyError, OSError, TypeError, ValueError):
-        return count, None
-
-
-def _measured(root: Path, attempt_id: str) -> tuple[Mapping[str, Any] | None, dict[str, Any] | None]:
-    """``(the answer of the review, what the planted errors say of it)``."""
-    from tools import review_canaries
-
-    try:
-        answer = review_canaries.recorded_answer(root, attempt_id)
-    except (OSError, KeyError, TypeError, ValueError):
-        answer = None
-    canaries = review_canaries.summary(root, attempt_id, answer)
-    return answer, None if answer is None and canaries["status"] != "MISMATCH" else canaries  # before the answer only a map that does not match is news
-
-
-def trust_facts(project: Path, root: Path, attempt: Mapping[str, Any] | None, state: Mapping[str, Any], acceptance: Mapping[str, Any] | None, document: Mapping[str, Any] | None,
-                read: tuple[Any, ...] | None = None) -> dict[str, Any]:
-    """The facts ``set_trust.reasons`` judges a set by, under the keys of the report: the one reading of them for the report, ``status`` and ``finish``.  *document*: the accepted set, None for a
-    candidate; *read* — ``(evidence, labels, answer, canaries, terminal)`` where the caller has read them already."""
-    from tools import model_steps
-
-    if attempt is None:
-        return {"scope": None, "openspec_scope": []}
-    attempt_id = str(attempt["attempt_id"])
-    if read is None:
-        terminal, evidence = _closing(root, attempt)
-        read = (evidence, _marked_requirements(root, state["events"])[1], *_measured(root, attempt_id), terminal)
-    evidence, labels, answer, canaries, terminal = read
-    added = complement.report_facts(root, attempt_id, document, answer, acceptance, attempt["state"] == "TERMINAL")
-    unread = unread_record(root, attempt_id, state) if acceptance is None and evidence.get("authoritative_verdict") == VERDICT_ACCEPTED and terminal.get("reason_code") != "INDEPENDENCE_UNVERIFIED" else None
-    return {"acceptance": acceptance, "reviewer_isolation_state": evidence.get("reviewer_isolation_state"), "review_canaries": canaries, "scope": _scope(root, attempt_id, state),
-            "openspec_scope": openspec_scope_lines(model_steps.openspec_code_lines(root, attempt_id, state)), **_unconfirmed(root, attempt_id, state),
-            "counts": {"completion": terminal.get("completion"), "review_verdict": evidence.get("authoritative_verdict")}, "stops": {"reason_code": terminal.get("reason_code")},
-            **({"requirement_labels": labels} if labels else {}), **({"complement": added} if added else {}), **({"unread_record": unread} if unread else {})}
 
 
 def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None, handed: dict[str, Any] | None = None) -> tuple[dict[str, Any], list[Any]]:
@@ -1925,7 +1769,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
     classed_rows, kinds = _failure_kinds([{key: row[key] for key in ("file", "method", "ref", "kind", "failed_rows", "disabled_passed_rows") if key in row}
                                           for row in status.get("quarantine") or []], execution, automation)
     moved = carry_facts(root, attempt_id, state, document if canon_basis is None else None, case_selection.taken_out)  # what the run carried: the warnings and the lines say it
-    trust = trust_facts(project, root, attempt, state, acceptance, document if canon_basis is None else None, (evidence, labels, answer, canaries, terminal))
+    trust = trust_facts.collect(root, attempt, state, acceptance, document if canon_basis is None else None, (evidence, labels, answer, canaries, terminal))
     scope, added = trust["scope"], trust.get("complement")
     stands = None
     if added:
@@ -1968,7 +1812,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         "scope": scope,  # the answer on the gaps and the excluded requirements with reasons
         **({"openspec_scope": trust["openspec_scope"]} if trust["openspec_scope"] else {}),  # a run of the change only; none in any other run
         **({"carried_cases": moved} if moved else {}), **({"paraphrase": retold} if retold else {}),  # a run that carries only; a document that is carried badly
-        **{key: trust[key] for key in ("complement", "changed_files", "unread_record") if key in trust},  # «дополни набор» only; a file or a record that is not as the package wrote it
+        **{key: trust[key] for key in ("complement", "unread_record") if key in trust},  # «дополни набор» only; a record that does not read
         **({"base_stands": stands} if stands else {}),
         **({"own_tests_of_earlier_runs": left["total"]} if run["manifest"]["policy_profile"] != execution_gate.CASES_ONLY and attempt_id and (left := own_tests_left(root, attempt_id)) else {}),  # a run of cases runs no tests
         **({"large_sources": large} if attempt_id and (large := large_sources(skipped_rows(root, attempt_id, state))) else {}),  # only a run that left one out
@@ -2017,6 +1861,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         "quarantine_unresolved": status["quarantine_unresolved"].partition(": ")[2] if status.get("quarantine_unresolved") else None,
         "zephyr_import": _zephyr_import(root),
         **(zephyr := _zephyr_file_key(project, root, document, acceptance, moved)),
+        **({"changed_files": changed} if (changed := changed_files(zephyr.get("zephyr_file"))) else {}),  # a file to load that lost its cases since it was written
         **_load_key(project, root, attempt_id, state, document, acceptance, zephyr.get("zephyr_file"), moved),
         **_collection_key(project, root, document, acceptance, attempt_id, state),
         "test_design": test_design_summary(document) if isinstance(document, Mapping) else None,

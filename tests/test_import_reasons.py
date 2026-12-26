@@ -66,7 +66,7 @@ KNOWN = {
     "run_lock.py": 4,
     "run_pipeline.py": 32,
     "run_receipts.py": 2,
-    "run_report.py": 62,
+    "run_report.py": 59,
     "run_scan.py": 27,
     "run_status.py": 17,
     "run_store.py": 1,

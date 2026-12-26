@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
-from tools import check_run, execution_gate, output_guard, stages
+from tools import check_run, execution_gate, output_guard, set_trust, stages
 from tools.change_check import of_run as change_of_run
 from tools.check_run import ANSWER_FILE, OUTCOME, RESULT_FILE, SECOND_FILE, second_pending
 from tools.confined_output import is_reparse
@@ -276,33 +276,23 @@ def gone_file(project: Path, csv: Path | None) -> dict[str, Any] | None:
     return {"csv": Path(os.path.relpath(csv, base)).as_posix(), "read": Path(os.path.relpath(read, base)).as_posix() if read.is_file() else None}
 
 
-def _with_reasons(said: str, project: Path, root: Path, attempt_id: str, state: Mapping[str, Any] | None, acceptance: Mapping[str, Any], document: Mapping[str, Any],
-                  zephyr: Mapping[str, Any] | None, gone: Mapping[str, Any] | None) -> str:
-    """The line with why the set is not ready to load, by the one list the report and the page read (``set_trust``)."""
-    from tools import set_trust  # the words of the reasons are above this module: up the layers only inside a function
-    from tools.case_selection import read_record
-    from tools.run_report import trust_facts
-
-    state = state if state is not None and "attempts" in state else _journal(root)
-    attempt = next(row for row in state["attempts"] if str(row["attempt_id"]) == attempt_id)
-    choice = ((zephyr or {}).get("choice") or {}).get("state") == "applied" and read_record(Path(project), root)[0]
-    found = set_trust.reasons({**trust_facts(project, root, attempt, state, acceptance, document), "zephyr_gone": gone}, document, {row["case_id"]: row.get("why") for row in choice["dropped"]} if choice else None)
-    if gone or not found:
+def _with_reasons(said: str, found: Sequence[Mapping[str, Any]]) -> str:
+    """The line with why the set is not ready to load, by the one list the report and the page read (``set_trust.reasons``)."""
+    if not found:
         return said
-    head, why = set_trust.said(found, {})
-    return f"{head}: {why}." if head == set_trust.HOLD else said + reasons_tail(found)
+    if found[0]["code"] == "CLOSING_INVALID":
+        return "{}: {}.".format(*set_trust.said(found, {}))
+    return said if found[0]["code"] in set_trust.HOLDS else said + reasons_tail(found)  # a file that is gone or was changed the line has said
 
 
 def reasons_tail(found: Sequence[Mapping[str, Any]]) -> str:
     """What the line of the outcome adds of the reasons: that a part of the set was not taken it has said itself."""
-    from tools import set_trust  # above this module, as in ``_with_reasons``
-
     why = set_trust.said(found, {}, without=("NOT_WHOLE",))[1]
     return f" Перед загрузкой просмотрите кейсы: {why}." if why else ""
 
 
 def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any] | None, found: tuple[Mapping[str, Any], Mapping[str, Any], Path | None],
-                        zephyr: Mapping[str, Any] | None, rows: Sequence[Row]) -> dict[str, str]:
+                        zephyr: Mapping[str, Any] | None, rows: Sequence[Row], found_reasons: Sequence[Mapping[str, Any]] = ()) -> dict[str, str]:
     from tools.canonical_document import awaiting_said  # the words of a requirement without a case: the canon's
     from tools.openspec_scope import summary_tail
     from tools.model_steps import openspec_code_lines
@@ -322,8 +312,7 @@ def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mappi
         if disputed := [row for row in waiting if row.get("disputed")]:  # the reviewer's words are in report.md: here only that there is a dispute
             said += (f" Ревьюер спорит: по {awaiting_said(disputed)} исход, по его мнению, в документе задан (его слова — в report.md). "
                      "Ответьте на вопрос в документе или в файле ответов otvety.md и повторите прогон: требование снова получит генератор. Из-за файла ответов все кейсы напишутся заново.")
-    if document and acceptance["outcome"] != "REWORK":
-        said = _with_reasons(said, project, root, attempt_id, state, acceptance, document, zephyr, gone)
+    said = _with_reasons(said, found_reasons)
     if (choice := (zephyr or {}).get("choice")) and choice["state"] == "ignored":  # a record of a choice that is not applied: said after the line of the whole set
         said = f"{said} {choice['words']}"
     elif choice and choice["state"] == "lost":  # the choice of an earlier run did not carry: said first
@@ -640,7 +629,7 @@ _WARNED_KINDS = ("effective-canonical", "execution-receipt", "disposition-receip
 
 def unread_record(root: Path, attempt_id: str, state: Mapping[str, Any]) -> str | None:
     """The name from the folder of the run of the first record of the attempt that does not read as the journal bound it: a receipt, else an answer of a model."""
-    from tools import model_records, run_receipts
+    from tools import model_records, run_receipts  # as in ``receipts_warning``: read only where a record is lost
 
     events = [event for event in state["events"] if event.get("attempt_id") == attempt_id]
     for kind in dict.fromkeys(str(event["kind"]) for event in events if event["event_type"] == "ARTIFACT_PUBLISHED" and event.get("kind")):
