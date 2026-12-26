@@ -11,7 +11,7 @@ from typing import Iterator, Mapping, Sequence
 from urllib.parse import unquote
 
 from tools.confined_output import is_reparse
-from tools.doc_sections import closes_fence, opens_fence
+from tools.doc_sections import code_blocks
 from tools.output_guard import OutputRefused, project_path
 from tools.secret_rules import shown_word
 
@@ -48,11 +48,10 @@ def not_text(data: bytes) -> bool:
 
 def _visible(text: str) -> Iterator[tuple[int, str]]:
     """The lines outside fenced code, with the code in backticks taken out."""
-    fence = ""
-    for number, line in enumerate(text.split("\n"), 1):
-        if fence:
-            fence = "" if closes_fence(line, fence) else fence
-        elif not (fence := opens_fence(line)):
+    lines = text.split("\n")
+    code = {number for first, last in code_blocks(lines)[0] for number in range(first, last + 1)}
+    for number, line in enumerate(lines, 1):
+        if number not in code:
             yield number, _CODE.sub(" ", line.rstrip("\r"))
 
 

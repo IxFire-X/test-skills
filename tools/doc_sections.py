@@ -73,8 +73,8 @@ def text_lines(text: str) -> list[str]:
 
 
 def opens_fence(line: str) -> str:
-    """The signs of the fence *line* opens a block of code with, else "": three or more backticks or tildes; backticks with another backtick after them (```a```) are code in a line.  The one
-    rule of a fence, CommonMark's, but for the indent, which is the caller's."""
+    """The signs of the fence *line* opens a block of code with, else "": three or more backticks or tildes; backticks with another backtick after them (```a```) are code in a line.  The
+    rule of CommonMark, but for the indent: a block in a list stands deeper."""
     found = _FENCE.match(line)
     return found[1] if found and not (found[1][0] == "`" and "`" in found[2]) else ""
 
@@ -84,20 +84,36 @@ def closes_fence(line: str, fence: str) -> bool:
     return (found := _CLOSING.match(line)) is not None and found[1].startswith(fence)
 
 
+def code_blocks(lines: Sequence[str]) -> tuple[list[tuple[int, int]], list[int]]:
+    """``([(the line of the opening fence, the line of the closing one)], [the lines that open a fence no line closes])``, 1-based.  Such a fence opens no block: the lines after it are read as text,
+    since a requirement in excess is seen by the person and one that is gone is not.  The one reading of the blocks of code: of a document, of OpenSpec, of the pictures and of the pause."""
+    longest, closed_by = {"`": 0, "~": 0}, []  # per line: the longest closing fence of each kind after it — one pass back, so no opening is searched for in vain
+    for line in reversed(lines):
+        closed_by.append((longest["`"], longest["~"]))
+        if (signs := opens_fence(line)) and closes_fence(line, signs):
+            longest[signs[0]] = max(longest[signs[0]], len(signs))
+    blocks, unclosed, fence, since = [], [], "", 0
+    for number, (line, after) in enumerate(zip(lines, reversed(closed_by)), start=1):
+        if fence:
+            if closes_fence(line, fence):
+                blocks.append((since, number))
+                fence = ""
+        elif signs := opens_fence(line):
+            if after["`~".index(signs[0])] >= len(signs):
+                fence, since = signs, number
+            else:
+                unclosed.append(number)
+    return blocks, unclosed
+
+
 def headings(text: str, former: bool = False) -> list[tuple[int, int, str]]:
-    """``(line, level, title)`` of every ATX heading outside code fences, in file order.  *former*: as up to 0.12, for a run begun then (``model_records.run_sections``)."""
+    """``(line, level, title)`` of every ATX heading outside the blocks of code, in file order.  *former*: as up to 0.12, for a run begun then (``model_records.run_sections``)."""
     if former:
         return _former_headings(text)
-    found: list[tuple[int, int, str]] = []
-    fence = ""
     # Notepad saves with a BOM; a heading on the first line is still a heading (the digests stay those of the bytes)
-    for number, line in enumerate(text_lines(text.removeprefix("\ufeff")), start=1):
-        flush = len(line) - len(line.lstrip(" ")) <= 3  # deeper is code by its indent
-        if fence:
-            fence = "" if flush and closes_fence(line, fence) else fence
-        elif not (fence := opens_fence(line) if flush else "") and (match := _HEADING.match(line)):
-            found.append((number, len(match.group(1)), _title_of(line[match.end():])))
-    return found
+    lines = text_lines(text.removeprefix("\ufeff"))
+    code = {number for first, last in code_blocks(lines)[0] for number in range(first, last + 1)}
+    return [(number, len(match.group(1)), _title_of(line[match.end():])) for number, line in enumerate(lines, start=1) if number not in code and (match := _HEADING.match(line))]
 
 
 def _former_headings(text: str) -> list[tuple[int, int, str]]:

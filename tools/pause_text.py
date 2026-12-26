@@ -7,6 +7,7 @@ its answer in the document: it is no item; a question of the environment — an 
 status, a text, the rest), a status the code answers with 5xx first, then the order of the document; seven items at once and twenty for «покажи все».  Code only: nothing is written, no model is called."""
 from __future__ import annotations
 
+import functools
 import os
 import re
 import stat
@@ -14,7 +15,7 @@ from pathlib import Path
 from typing import Any, Callable, Collection, Mapping, Sequence
 
 from tools.confined_output import is_reparse
-from tools.doc_sections import ANSWERS_NAME, closes_fence, is_answers_file, opens_fence
+from tools.doc_sections import ANSWERS_NAME, code_blocks, is_answers_file
 from tools.marker_notes import marker_notes, question_theme, says_5xx
 from tools.names import one_line
 from tools.requirement_lines import document_lines, quoted_place, requirement_source
@@ -258,21 +259,16 @@ def _item(at: int, row: Mapping[str, Any], documents: Mapping[str, bytes], unrea
     return item
 
 
+@functools.lru_cache(maxsize=8)
+def _blocks(lines: tuple[str, ...]) -> list[tuple[int, int]]:
+    """``code_blocks`` of a document, read once for all the questions about it."""
+    return code_blocks(lines)[0]
+
+
 def _block_end(lines: Sequence[str], first: int, last: int) -> int | None:
-    """The last line of the block of code (between two fences) or of the table (rows that begin with ``|``) that the lines *first*–*last* touch; None for a line of plain text.  One pass
-    over the lines up to *last*; a block of code that is not closed goes to the end of the document."""
-    fence = ""
-    for number, line in enumerate(lines, start=1):
-        if not fence and number > last:
-            break
-        if not fence:
-            fence = opens_fence(line)
-        elif closes_fence(line, fence):
-            if number >= first:  # the fence was opened at *last* or before: the block is touched
-                return number
-            fence = ""
-    if fence:
-        return len(lines)
+    """The last line of the block of code (between two fences) or of the table (rows that begin with ``|``) that the lines *first*–*last* touch; None for a line of plain text."""
+    if (touched := next((closing for opening, closing in _blocks(tuple(lines)) if opening <= last and closing >= first), None)) is not None:
+        return touched
     end = last
     if lines[end - 1].lstrip().startswith("|"):
         while end < len(lines) and lines[end].lstrip().startswith("|"):

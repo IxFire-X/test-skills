@@ -321,7 +321,7 @@ def cmd_scan(args: Any) -> int:
     args.plan_inventory, args.plan_inventory_key = plan.get("inventory"), plan.get("inventory_key")  # the first build of the scan, when nothing it writes before it changes the tree
     args.plan_skillsrc = _skillsrc_stamp(project)
     args.plan_warnings = [f"{row['message'].rstrip('.')}; {row['fix']}" if row["id"] != "docs:size" else row["message"]  # the size line holds its advice; the others have their fix beside them
-                          for row in plan["verdicts"] if row["id"] in {"docs:size", "docs:section", "docs:pictures", "build:samples"} and row["level"] == "WARN"]
+                          for row in plan["verdicts"] if row["id"] in {"docs:size", "docs:section", "docs:fence", "docs:pictures", "build:samples"} and row["level"] == "WARN"]
     if plan.get("module_by_path"):
         args.plan_warnings += [row["message"] for row in plan["verdicts"] if row["id"] == "module" and row["level"] == "OK"]
     code = _scan(args)

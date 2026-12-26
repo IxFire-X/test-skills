@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from typing import Iterable, NamedTuple, Sequence
 
-from tools.doc_sections import closes_fence, opens_fence
+from tools.doc_sections import closes_fence, code_blocks, opens_fence
 from tools.secret_rules import quoted_line_rule
 
 BOM = "\ufeff"
@@ -65,26 +65,12 @@ class Heading(NamedTuple):
 
 
 def _masked(lines: list[str]) -> tuple[list[bool], set[int]]:
-    """Which of ``lines`` belong to a fenced block, its fences too, and the numbers (from 0) of the lines that open a fence no line closes: those open no block."""
-    longest, closed_by = {"`": 0, "~": 0}, []  # per line: the longest closing fence of each kind after it — one pass back, so no opening is searched for in vain
-    for line in reversed(lines):
-        closed_by.append(dict(longest))
-        if (signs := opens_fence(line)) and closes_fence(line, signs):
-            longest[signs[0]] = max(longest[signs[0]], len(signs))
-    mask, fence, unclosed = [], "", set()
-    for number, (line, after) in enumerate(zip(lines, reversed(closed_by))):
-        if fence:
-            mask.append(True)
-            if closes_fence(line, fence):
-                fence = ""
-            continue
-        if opening := opens_fence(line):
-            if after[opening[0]] >= len(opening):
-                fence = opening
-            else:
-                unclosed.add(number)
-        mask.append(bool(fence))
-    return mask, unclosed
+    """Which of ``lines`` belong to a fenced block, its fences too, and the numbers (from 0) of the lines that open a fence no line closes (``code_blocks``)."""
+    blocks, unclosed = code_blocks(lines)
+    mask = [False] * len(lines)
+    for first, last in blocks:
+        mask[first - 1:last] = [True] * (last - first + 1)
+    return mask, {number - 1 for number in unclosed}
 
 
 def _title(text: str) -> str:

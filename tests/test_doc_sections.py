@@ -128,9 +128,31 @@ CODE_IN_A_LINE = "# Документ\n\n## Вход\n\n```GET /login```\n\nREQ-1
     ("# А\n```\n```js\n# код\n```\n# Б\n", ["А", "Б"]),  # a fence with a word closes nothing
     ("# А\n````\n```\n# код\n````\n# Б\n", ["А", "Б"]),
     ("# А\n~~~ a`b\n# код\n~~~\n# Б\n", ["А", "Б"]),
-    ("# А\n```\n# код\n", ["А"])], ids=["code in a line", "a word after the fence", "a longer fence", "tildes", "never closed"])
+    ("# Doc\n## Sec1\n```json\n{}\n```python\n# Fake\nx = 1\n```\n## RealSec2\n", ["Doc", "Sec1", "RealSec2"]),
+    ("# А\n- пункт\n    ```\n# код\n    ```\n# Б\n", ["А", "Б"]),
+    ("# А\n```\nкод\n# Б\n", ["А", "Б"])], ids=["code in a line", "a word after the fence", "a longer fence", "tildes", "another block inside", "in a list", "never closed"])
 def test_the_headings_outside_the_blocks_of_code(text: str, found: list[str]) -> None:
     assert [title for _line, _level, title in doc_sections.headings(text)] == found
+
+
+def test_a_block_of_code_ends_at_one_place_for_a_document_and_for_openspec() -> None:
+    from tools import openspec_headings
+
+    text = "## Requirements\n```json\n### Requirement: А\n```js\n### Requirement: Б\n```\n### Requirement: В\n```\n### Requirement: Г\n"
+    plain = [line for line, _level, title in doc_sections.headings(text) if title.startswith("Requirement:")]
+    assert plain == [item.line for item in openspec_headings.headings(text) if item.kind == "requirement"] == [7, 9]
+
+
+@pytest.mark.parametrize(("text", "said"), [("# А\n\nREQ-1 Один.\n\n```\nкод\n\n# Б\n\nREQ-2 Два.\n", True), (CODE_IN_A_LINE, False)], ids=["never closed", "closed"])
+def test_ready_and_scan_say_a_block_of_code_that_is_not_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str, said: bool) -> None:
+    from tools.ready import check
+
+    project = _project_with_sections(tmp_path)
+    (project / DOCS).write_text(text, encoding="utf-8")
+    rows = [row for row in check(project, [DOCS], "cases-only-v1")["checks"] if row["id"] == "docs:fence"]
+    assert [(row["level"], row["message"]) for row in rows] == ([("WARN", f"В документе {DOCS}, строка 5, блок кода не закрыт: строки после него прочитаны как текст")] if said else [])
+    code, payload = _scan(project, monkeypatch, docs=[DOCS])
+    assert code == 0 and sum("блок кода не закрыт" in line for line in payload.get("warnings", [])) == said, payload.get("warnings")
 
 
 def test_code_in_a_line_opens_no_block_for_the_other_readers() -> None:
