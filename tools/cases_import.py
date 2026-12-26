@@ -38,7 +38,7 @@ from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
 from tools.fixes import FIXES, fix_for
 from tools.zephyr_csv import CUSTOM_KEYS as _CUSTOM_KEYS, HEADERS as _HEADERS, PRIORITIES as _PRIORITIES, REQUEST_HEAD, STEP_COLUMNS, ZephyrCsvError, detect_delimiter, require_human_csv, unformula
 from tools.run_store import bound_bytes, project_of
-from tools.secret_rules import TITLE_WORD, assigned_spans, quoted_line_rule, secret_rule, secret_value, text_word, signature_rule
+from tools.secret_rules import SECRET_WORDS, TITLE_WORD, assigned_spans, quoted_line_rule, secret_rule, secret_value, text_word, signature_rule
 
 _FIXES = {code: FIXES[code] for code in (
     "IMPORT_CASE_LINKS",
@@ -270,10 +270,18 @@ def hide_document(text: str) -> tuple[str, int]:
     return _replaced(text, merged), len(lines)
 
 
+def shown_text(text: str) -> str:
+    """A finished text a person reads with the passwords in it hidden: only in a line the rule of the documents (``quoted_line_rule``) itself reads as a secret.  ``hide_document`` alone is stricter:
+    of «login/access-token`: 400» it hides the code of the answer, of «`password` | endpoints.md:28» the place."""
+    if "PRIVATE KEY-----" in text:  # of many lines, the rule reads its first alone
+        return hide_document(text)[0]
+    return "\n".join(line if quoted_line_rule(".md", line) is None else hidden if (hidden := hide_document(line)[0]) != line else SECRET_WORDS for line in text.split("\n"))
+
+
 def hide_values(value: Any) -> Any:
-    """The words of an answer (its ``warnings``) with ``hide_document`` asked of every text in it, whatever its field: a field added later is under the rule too.  The names of the fields stay."""
+    """The words of an answer (its ``warnings``) with ``shown_text`` asked of every text in it, whatever its field: a field added later is under the rule too.  The names of the fields stay."""
     if isinstance(value, str):
-        return hide_document(value)[0]
+        return shown_text(value)
     if isinstance(value, Mapping):
         return {key: hide_values(item) for key, item in value.items()}
     return [hide_values(item) for item in value] if isinstance(value, (list, tuple)) else value

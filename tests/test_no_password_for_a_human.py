@@ -13,7 +13,7 @@ import pytest
 from tests import helpers_review, test_profile_flows as flows
 from tests.helpers_canon import refresh_digest
 from tests.test_asked_without_case import _batch
-from tools import run_pipeline, run_report
+from tools import cases_import, run_pipeline, run_report
 
 WORD = "Qwerty" + "123!x"
 SAID = f"password={WORD}"
@@ -89,3 +89,12 @@ def test_the_page_shows_the_cases_as_the_file_for_zephyr_holds_them(seen: dict[s
         held = (row["Name"], row["Objective"], row["Precondition"], row["Test Script (Step-by-Step) - Step"])
         assert all(SAID in text for text in shown) and all(text in whole for text, whole in zip(shown, held)), (shown, held)
     assert WORD not in json.dumps({key: value for key, value in data.items() if key != "cases"}, ensure_ascii=False)  # the questions and the notes of the review stay hidden
+
+
+@pytest.mark.parametrize("line", [
+    "- SREQ-0029: «`POST /api/v1/login/access-token`: 400 `Inactive user` — пароль верный, но пользователь отключён.»",
+    "| SREQ-0003 | Required fields: `email`, `password` | docs/endpoints.md:28 | в кейсы, есть вопрос аналитику |",
+    "ТК-4 «Вход без username или без password: 422» (к сведению)",
+    '**Вход:** `{"token": "...", "new_password": "..."}`. Пароль — от 8 до 128 символов.'])
+def test_a_line_about_a_password_without_one_is_shown_as_it_is(line: str) -> None:
+    assert cases_import.shown_text(line) == line

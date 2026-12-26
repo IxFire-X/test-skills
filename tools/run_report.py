@@ -130,9 +130,9 @@ def scope_only(line: Any) -> bool:
 
 def analyst_questions(*args: Any, **kwargs: Any) -> str:
     """The text of ``_questions_text`` with what reads as a password hidden: asked of the finished text, so a word is under the rule whatever field it came by, a new one too."""
-    from tools.cases_import import hide_document  # as every name of the import this module takes
+    from tools.cases_import import shown_text  # as every name of the import this module takes
 
-    return hide_document(_questions_text(*args, **kwargs))[0]
+    return shown_text(_questions_text(*args, **kwargs))
 
 
 def _questions_text(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]] = (),
@@ -3091,7 +3091,7 @@ def _own_page(name: str, data: bytes) -> bool:
 def _outputs(project: Path, run_id: str, added_to: bool = False) -> tuple[dict[str, bytes], str | None, bytes | None]:
     """``(the three files by name, the name of the page, its bytes)`` of the report of the run; none of them is written here.  The one file that may be written is the collection of the accepted set, where nothing lies under its name."""
     from tools import model_steps, run_journal
-    from tools.cases_import import hide_document  # as every name of the import this module takes
+    from tools.cases_import import shown_text  # as every name of the import this module takes
 
     root = project / ".pilot-runs" / run_id
     kept: dict[int, Any] = {}
@@ -3126,7 +3126,7 @@ def _outputs(project: Path, run_id: str, added_to: bool = False) -> tuple[dict[s
                                       "analyst_file": questions != NO_QUESTIONS, "analyst_pairs": PAIRS_HEADING + "\n" in questions, "page": page, "said": said, "pictures": doc_pictures.report_line(pictures), "disputed_words": handed.get("disputed_words"), "edits_left": handed.get("edits_left"), "uncovered_words": handed.get("uncovered_words")}).encode("utf-8"),  # the count is for the text only
         "questions-for-analyst.md": questions.encode("utf-8"),
     }
-    outputs["report.md"] = hide_document(outputs["report.md"].decode("utf-8"))[0].encode("utf-8")  # as ``analyst_questions``
+    outputs["report.md"] = shown_text(outputs["report.md"].decode("utf-8")).encode("utf-8")  # as ``analyst_questions``
     return outputs, page_name, page_data
 
 

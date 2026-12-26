@@ -71,7 +71,7 @@ def write_requirements_file(run_root: Path, stopped: bool = False, *, draft: boo
             return {}
         drafted = write_draft(root, attempt_id, state, marker=marker) if draft and not (root / "questions-for-analyst.md").is_file() else None
         target = root / FILE_NAME
-        atomic_write_confined_bytes_at_root(project_of(root), root, target, cases_import.hide_document(_render(root, state, attempt, marker, stopped))[0].encode("utf-8"))
+        atomic_write_confined_bytes_at_root(project_of(root), root, target, cases_import.shown_text(_render(root, state, attempt, marker, stopped)).encode("utf-8"))
     except Exception as error:  # noqa: BLE001 — a view of an accepted answer: nothing here may fail the call that accepted it
         return {"requirements_file_error": f"{type(error).__name__}: {error}"[:300]}
     return {"requirements_file": str(target), **({"questions_draft": str(drafted)} if drafted else {})}
