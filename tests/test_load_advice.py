@@ -1,0 +1,145 @@
+"""v1.0: what to load into Zephyr (``load_advice``) — the twelve histories of a set.
+
+The package does not know what lies in Zephyr, so it gives a row for each case.  A row is right when a person who does what it says has exactly the set of this run
+there: no case twice, none lost.  ``_after`` plays that: Zephyr is a count of names."""
+from __future__ import annotations
+
+import json
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tools.load_advice import BASE, NEVER, OTHER, SAME, about, earlier_sets, load_advice
+
+A = "aaaaaaaa, 17.12.2026"
+
+
+def _after(there: Counter[str], now: set[str], new: set[str], row: Any, archive: set[str] = frozenset()) -> Counter[str]:
+    left = Counter() if row.archive == "all" else Counter({name: count for name, count in there.items() if name not in archive or not row.archive})
+    return left + Counter({"whole": now, "new": new, None: set()}[row.load])
+
+
+# name: (the arguments, the set of this run, its new cases, {the case of a person → what lay in Zephyr, what the row takes to the archive})
+F, N = "F.csv", "N.csv"
+HISTORIES: dict[str, tuple[dict[str, Any], set[str], set[str], dict[str, tuple[set[str], set[str]]]]] = {
+    "1 first run": ({}, {"a", "b"}, set(), {NEVER: (set(), set())}),
+    "2 a repeat that carries": ({"base": A, "new": (N, 1)}, {"a", "c"}, {"c"}, {NEVER: (set(), set()), BASE: ({"a"}, set())}),
+    "3 a repeat that carried nothing": ({"others": True}, {"a", "c"}, set(), {NEVER: (set(), set()), OTHER: ({"a", "b"}, set())}),
+    "4 a choice before the load": ({"taken_out": ["ТК-2 «b»"]}, {"a"}, set(), {NEVER: (set(), set())}),
+    "5 a choice after the load": ({"taken_out": ["ТК-2 «b»"]}, {"a"}, set(), {SAME: ({"a", "b"}, {"b"})}),
+    "5a every case back after the load": ({"returned": True}, {"a", "b"}, set(), {NEVER: (set(), set()), OTHER: ({"a"}, set())}),
+    "6 a choice carried in part": ({"base": A, "new": (N, 1)}, {"a", "c"}, {"c"}, {BASE: ({"a"}, set())}),
+    "7 a carried case taken out here": ({"base": A, "new": (N, 1), "taken_out": ["ТК-2 «b»"], "to_archive": ["ТК-2 «b»"]}, {"a", "c"}, {"c"},
+                                        {NEVER: (set(), set()), BASE: ({"a", "b"}, {"b"}), SAME: ({"a", "b", "c"}, {"b"})}),
+    "8 the document is back": ({"base": A, "others": True}, {"a", "b"}, set(), {BASE: ({"a", "b"}, set()), OTHER: ({"a", "c"}, set())}),
+    "9 the run before was not loaded": ({"base": A, "new": (N, 1), "others": True}, {"b", "c", "d"}, {"d"}, {BASE: ({"b", "c"}, set()), OTHER: ({"a"}, set())}),
+    "10 a third run with nothing new": ({"base": A, "others": True}, {"b", "c"}, set(), {NEVER: (set(), set()), BASE: ({"b", "c"}, set()), OTHER: ({"a"}, set())}),
+    "11 a set added to": ({"base": A, "new": (N, 1)}, {"a", "b", "c"}, {"c"}, {NEVER: (set(), set()), BASE: ({"a", "b"}, set())}),
+}
+
+
+@pytest.mark.parametrize("name", HISTORIES)
+def test_who_does_as_the_row_says_has_the_set_of_this_run(name: str) -> None:
+    given, now, new, cases = HISTORIES[name]
+    rows = {row.when: row for row in load_advice(F, **given)}
+    for when, (there, archive) in cases.items():
+        assert _after(Counter(there), now, new, rows[when], archive) == Counter(now), when
+
+
+def _said(**given: Any) -> list[str]:
+    return [row.text for row in load_advice(F, **given)]
+
+
+def test_a_first_run_has_one_row() -> None:
+    assert _said() == ["Грузите весь набор: F.csv."]
+
+
+def test_a_repeat_names_the_run_the_new_file_goes_after() -> None:
+    assert _said(base=A, new=(N, 3)) == [
+        "Последний раз грузили по прогону aaaaaaaa от 17.12.2026 — грузите только новое: N.csv (3 кейса).",
+        "Кейсы по этому документу в Zephyr ещё не грузили — грузите весь набор: F.csv."]
+
+
+def test_nothing_new_is_nothing_to_load() -> None:
+    assert _said(base=A)[0] == "Последний раз грузили по прогону aaaaaaaa от 17.12.2026 — загружать нечего."
+
+
+def test_what_is_new_and_not_known_is_in_the_report() -> None:
+    first = load_advice(F, base=A, new=(None, None))[0]
+    assert first.load == "report" and "report.md" in first.text
+
+
+def test_another_run_is_the_whole_set_and_the_archive() -> None:
+    assert _said(others=True)[1] == ("Грузили по другому прогону или не помните — грузите весь набор: F.csv, "
+                                     "а прежние кейсы Камертона по этому документу уберите в архив.")
+
+
+def test_a_choice_after_the_load_loads_nothing() -> None:
+    assert _said(taken_out=["ТК-5 «Вход»"])[1] == ("Файл этого прогона уже загрузили, а потом сняли кейсы — ничего не грузите, "
+                                                   "уберите в архив: ТК-5 «Вход».")
+
+
+# --- a run by the export of the person ----------------------------------------------------------------------------------------
+
+def test_the_cases_of_the_person_never_go_to_the_archive() -> None:
+    rows = load_advice(F, by_export=3, others=True, taken_out=["ТК-2 «b»"])
+    assert not any(row.archive for row in rows) and "архив" not in " ".join(row.text for row in rows)
+    assert rows[0].text == "Грузите весь набор: F.csv. Ваши кейсы с Key обновятся, без Key (3) создадутся новыми."
+
+
+def test_an_ordinary_run_after_one_by_the_export_archives_nothing() -> None:
+    other = next(row for row in load_advice(F, base=A, others=True, after_export=True) if row.when == OTHER)
+    assert other.load is None and not other.archive and "свежую выгрузку" in other.text
+
+
+# --- the earlier sets of the project ------------------------------------------------------------------------------------------
+
+def _run(project: Path, name: str, docs: list[str], *, csv: bool = True, cases: str | None = None) -> Path:
+    root = project / ".pilot-runs" / (name * 32)
+    (root / "published").mkdir(parents=True)
+    (root / "events.jsonl").write_bytes(b"not a journal\n")  # the journal of an earlier run is not read
+    (root / "run-manifest.json").write_text(json.dumps({"scan_request": {"docs": docs, **({"cases": cases} if cases else {})}}), encoding="utf-8")
+    if csv:
+        (root / "published" / "TCDOC-a.r1.zephyr-scale.csv").write_bytes(b"x")
+    return root
+
+
+@pytest.mark.parametrize(("docs", "found"), [(["docs/a.md"], True), (["docs/a.md#Вход"], True), (["docs/b.md", "docs/a.md"], True), (["docs/b.md"], False)],
+                         ids=["the same", "its section", "one of two", "another"])
+def test_a_set_of_the_same_document_is_found(tmp_path: Path, docs: list[str], found: bool) -> None:
+    root = _run(tmp_path, "a", ["docs/a.md"])
+    _run(tmp_path, "b", docs)
+    assert [row.run_id for row in earlier_sets(tmp_path, root)] == (["b" * 32] if found else [])
+
+
+def test_two_sections_are_two_documents(tmp_path: Path) -> None:
+    root = _run(tmp_path, "a", ["docs/a.md#Вход"])
+    _run(tmp_path, "b", ["docs/a.md#Выход"])
+    assert earlier_sets(tmp_path, root) == []
+
+
+def test_a_run_with_no_file_is_no_set(tmp_path: Path) -> None:
+    root = _run(tmp_path, "a", ["docs/a.md"])
+    _run(tmp_path, "b", ["docs/a.md"], csv=False)
+    assert earlier_sets(tmp_path, root) == []
+
+
+def test_a_run_by_the_export_is_told_apart(tmp_path: Path) -> None:
+    root = _run(tmp_path, "a", ["docs/a.md"])
+    _run(tmp_path, "b", ["docs/a.md"], cases="export.csv")
+    assert [row.by_export for row in earlier_sets(tmp_path, root)] == [True]
+
+
+def test_a_run_that_does_not_read_is_passed_by(tmp_path: Path) -> None:
+    root = _run(tmp_path, "a", ["docs/a.md"])
+    (_run(tmp_path, "b", ["docs/a.md"]) / "run-manifest.json").write_bytes(b"[")
+    assert earlier_sets(tmp_path, root) == []
+
+
+@pytest.mark.parametrize(("docs", "words"), [(["docs/a.md"], "по этому документу"), (["docs/a.md#Вход"], "по разделу «Вход»"),
+                                             (["docs/a.md#Вход", "docs/a.md#Выход"], "по этим разделам"), (["docs/a.md", "docs/b.md"], "по этим документам")])
+def test_the_archive_is_of_what_this_run_covers(docs: list[str], words: str) -> None:
+    """A set of the whole document may lie there: only the cases of this section make way for the new ones."""
+    assert about(docs) == words
