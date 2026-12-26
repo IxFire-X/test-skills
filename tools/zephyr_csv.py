@@ -23,6 +23,9 @@ _HEADERS = (
 )
 CUSTOM_KEYS = _CUSTOM_KEYS
 HEADERS = _HEADERS
+# The company's Zephyr accepts only High/Normal/Low: CRITICAL goes out as High.
+_PRIORITIES = {"CRITICAL": "High", "HIGH": "High", "MEDIUM": "Normal", "LOW": "Low"}
+PRIORITIES = _PRIORITIES
 # The request block of an HTTP step in the v6 CSV and preview (texts approved by the user on 26.11, v09/postman-curl-plan.md §1):
 # built by the code from the machine layer — `http`, or a project action of the strict form — never written by the model.
 REQUEST_HEAD = "Запрос curl (Postman: Import → Raw text):"

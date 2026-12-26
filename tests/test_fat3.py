@@ -26,7 +26,7 @@ NUMBERED = """# Спецификация
 
 
 def test_zephyr_critical_is_high() -> None:
-    from tools.case_projections import _PRIORITIES
+    from tools.zephyr_csv import _PRIORITIES
 
     assert _PRIORITIES == {"CRITICAL": "High", "HIGH": "High", "MEDIUM": "Normal", "LOW": "Low"}
 

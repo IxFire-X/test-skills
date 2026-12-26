@@ -14,13 +14,17 @@ import re
 from typing import Any, Mapping, Sequence
 
 from tools import call_trace, change_check, check_run, complement, execution_gate, open_runs
+from tools.case_selection import (
+    Published, applied, asked_first, cases_word as _cases, csv_path, derive, in_order, keep_every as _keep_all, listed, not_accepted as _not_accepted, of_cases_word as _of_cases, page_numbers,
+    previous_choice as _previous, published_set, refuse_moved as _refuse_moved, resolve, restored_words as _restored_words, write_choice,
+)
 from tools.fixes import COMPLEMENT_ASK, REPORT_ASK, SECTIONS_ASK, envelope_human, family_of, fix_for, named_human, SECOND_PASS as _SECOND_PASS
 from tools.digests import digest_bytes
 from tools.json_cli import JsonArgumentParser, emit_json
 from tools.refusal_log import one_closure
 from tools.named_docs import scan_skill_pack_root as _scan_skill_pack_root
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT, profile_named
-from tools.open_runs import moved_project_note as _moved_project_note, read_run_coordinate as _read_run_coordinate
+from tools.open_runs import closed_cases, moved_project_note as _moved_project_note, read_run_coordinate, read_run_coordinate as _read_run_coordinate
 from tools.run_journal import check_kind, derive_state, is_checked
 from tools.run_receipts import read_attempt_receipt
 from tools.run_facts import (
@@ -32,6 +36,7 @@ from tools.run_facts import (
     style_notes as _style_notes,
 )
 from tools.run_lock import JournalRefusal
+from tools.selection_line import Choice, SelectionRefused, parse_drop, parse_line
 from tools.stages import RULES_UPDATED, stops_on_drift
 from tools.project_inventory import (
     ContextSelectionError,
@@ -40,9 +45,10 @@ from tools.project_inventory import (
     build_inventory,
     taken_digest,
 )
+from tools.zephyr_template import ZephyrTemplateError, files_to_load, not_built_words, template_is_set
 from tools.run_status import durable_status as _durable_status, next_command, init_skillsrc_run as _init_skillsrc_run, run_in_progress as _run_in_progress, scan_payload as _scan_payload
 from tools.command_text import HostStop, printed
-from tools.run_store import scan_command as _scan_command
+from tools.run_store import run_roots, scan_command as _scan_command
 from tools.run_scan import (  # what scan computes (C2); the command scan below prints it
     RUNTIME_GONE,
     baseline_check as _baseline_check,
@@ -808,7 +814,6 @@ def cmd_report(args: Any) -> int:
 def cmd_select(args: Any) -> int:
     """v0.11 В1: take cases out of the accepted set of a closed run of cases (``case_selection``); no model, no journal."""
     _refuse_run_of_full_delivery(args)
-    from tools.case_selection import select  # above this module: up the layers only inside a function
     from tools.run_journal import closure_cache  # the journal is read where a run has a choice
 
     project = Path(args.project).resolve()
@@ -1118,6 +1123,126 @@ def argparse_parent():
     shared.add_argument("--module", help="Exact module ID from inventory/.skillsrc, not its filesystem path")
     shared.add_argument("--docs", action="append", default=None)
     return shared
+
+
+def _edited_words(published: Published, path: str) -> str:
+    """What is said where the file to load is the one a person saved anew: the package does not touch it, and the review has not seen what was changed."""
+    same = published.resaved and path == published.full.relative_to(published.project).as_posix()
+    return " Этот файл изменён после записи: ваши правки в нём ревью не видело." if same else ""
+
+
+def _file_to_load(published: Published) -> tuple[str, str]:
+    """``(the file the person loads now, the words of a file by the template that is not there)`` — where the project has a template, the file by it is built
+    here, so the person need not ask for it; the decision of the file is ``zephyr_file``'s, as in every place."""
+    from tools.zephyr_template_export import export_import_csv, zephyr_file  # the export is loaded only where a file by the template is built or named
+
+    project, root = published.project, published.root
+    if template_is_set(project):
+        chosen = csv_path(published) if csv_path(published).is_file() else published.full
+        try:
+            export_import_csv(project, root.name, chosen)
+        except (ZephyrTemplateError, KeyError, OSError, TypeError, ValueError):
+            pass  # the state below says it is not built and how to build it
+    found = zephyr_file(project, root, published.full)
+    if found is None:
+        return published.full.relative_to(project).as_posix(), ""
+    return files_to_load(found)[0], f" {not_built_words(found, str, found.get('command'))}" if found["state"] == "set" else ""
+
+
+def _said_of_a_repeat(published: Published, manifest: Mapping[str, Any]) -> str | None:
+    """The line of ``finish`` and ``status`` for a run that took cases of an earlier one: which of its two files to load depends on whether the earlier set is in Zephyr; None for any other run."""
+    from tools.carry import carries, whole_set_source  # the module of the carry: loaded by the command
+    from tools.zephyr_template_export import run_outcome_facts  # the outcome with the file by the template, as ``finish`` says it
+
+    if not carries(published.root, published.attempt_id, published.state) and not whole_set_source(published.root, published.attempt_id, published.state):
+        return None
+    return run_outcome_facts(published.project, published.root, published.attempt_id, manifest, published.state, True).get("human_summary")
+
+
+def _unnamed_run(project: Path, choice: Choice | None) -> str:
+    """The run of a choice given without one: the run the line of the page names, else the newest closed run of cases with an accepted set."""
+    from tools.model_records import as_recorded  # the journal is read where a run has a choice
+
+    if choice is not None and choice.run is not None:  # the person's own words name the run: nothing is guessed beside them
+        named = [root.name for root in run_roots(project) if len(root.name) == 32 and root.name.startswith(choice.run)]
+        if len(named) != 1:
+            raise SelectionRefused("SELECTION_OTHER_RUN", "прогона из этой строки в проекте нет")
+        return named[0]
+    for run_id in closed_cases(project):
+        _refuse_moved(project, run_id)
+        root, _run, state = read_run_coordinate(project, run_id)
+        try:
+            with as_recorded(root):
+                published_set(project, root, state, csv=False)
+        except SelectionRefused:
+            continue
+        return run_id
+    raise SelectionRefused("SELECTION_NO_RUN", "в проекте нет закрытого прогона «Только кейсы» с принятым набором")
+
+
+def select(project: Path, run_id: str | None, *, line: str | None = None, drop: str | None = None, keep_all: bool = False, yes: bool = False) -> dict[str, Any]:
+    """``select`` of the pipeline: read the choice (the line of the page, the numbers of a phrase or «keep all»), say what it does and, with ``yes``, write it."""
+    from tools.model_records import as_recorded  # the journal is read where a run has a choice
+
+    choice = None if keep_all else parse_line(line) if line is not None else parse_drop(drop or "")
+    run_id = run_id or _unnamed_run(project, choice)
+    _refuse_moved(project, run_id)
+    root, run, state = read_run_coordinate(project, run_id)
+    if check_kind(run["manifest"]):
+        raise _not_accepted()  # a check run accepts nothing: it has no set to choose from
+    if run["manifest"]["policy_profile"] != PROFILE_CASES_ONLY:
+        raise SelectionRefused("SELECTION_MODE", "выбор кейсов пока только для «Только кейсы»")
+    if not state["attempts"] or state["attempts"][-1]["state"] != "TERMINAL":
+        raise SelectionRefused("SELECTION_NOT_CLOSED", "прогон ещё не закрыт: сначала finish")
+    with as_recorded(root):  # a closed run is read as it was recorded, as its export reads it
+        published = published_set(project, root, state)
+        if choice is None:
+            answer = _keep_all(published, yes)
+        else:
+            labels, mark = page_numbers(published)
+            total = len(published.document["test_cases"])
+            if choice.run is not None:
+                if choice.run != root.name[:8]:
+                    raise SelectionRefused("SELECTION_OTHER_RUN", "это строка другого прогона")
+                if choice.mark != mark or choice.total != total - len(choice.drop):
+                    raise SelectionRefused("SELECTION_OTHER_SET", "набор изменился после того, как открыта страница")
+            if choice.run is not None and not choice.drop:  # «весь основной набор» of the page: every case back, as «keep all»
+                choice, answer = None, _keep_all(published, yes)
+            else:
+                dropped = resolve(published.document, labels, choice)
+                removed = in_order(published.document, list(dropped))
+                answer = {"dropped": [labels[case_id] for case_id in removed], "written": yes}
+                if not yes:
+                    _record, before, _derived = _previous(published)
+                    rows = derive(published, removed)[2]
+                    run_said = "" if choice.run is not None else f"Прогон {root.name[:8]}, в наборе {total} {_cases(total)}. "  # a phrase carries no mark of the page: the human sees which run it is
+                    return {**answer, "run_id": run_id, "waiting_for": "human", "human_summary": run_said + asked_first(published, labels, dropped, before, rows)}
+                write_choice(published, dropped, removed)
+    if not answer["written"] and not answer.get("already"):
+        if not yes and choice is None and line is None and "Записать?" in answer["human_summary"]:  # «keep all» of a phrase: it asks, and names its run
+            answer = {**answer, "waiting_for": "human", "human_summary": f"Прогон {root.name[:8]}. {answer['human_summary']}"}
+        return {**answer, "run_id": run_id}
+    path, not_built = _file_to_load(published)
+    beside = ""
+    if published.resaved and path != published.full.relative_to(project).as_posix():
+        from tools.zephyr_template_export import resaved_words  # as ``_file_to_load``
+
+        beside = f" {resaved_words([published.full.name])}"
+    beside += _edited_words(published, path)
+    with as_recorded(root):
+        repeat = _said_of_a_repeat(published, run["manifest"])
+        found = applied(project, root, state)
+    if choice is None:
+        left, head = answer.pop("left", None), "Все кейсы и так в файле" if answer.pop("already", False) else "Все кейсы снова в файле"
+        kept = f" Изменённые руками файлы не трогаю: {', '.join(left)}." if left else ""
+        return {**answer, "run_id": run_id, "file": path,
+                "human_summary": f"{head}. {repeat}{beside}{kept}" if repeat else f"{head} — грузите {path}.{not_built}{beside}{kept}"}
+    if not found or "csv" not in found:
+        raise SelectionRefused("SELECTION_FILE_FOREIGN", "файл выбора не записался тем, что собрал пакет")
+    if repeat:
+        return {**answer, "run_id": run_id, "file": path, "human_summary": f"Готово. {repeat}{beside}"}
+    return {**answer, "run_id": run_id, "file": path, "human_summary": (f"Готово: сняты {listed(found['dropped'])}, в файле {found['kept']} из {found['total']} {_of_cases(found['total'])} — грузите {path}."
+                                                      f"{not_built}{beside} Набор, принятый ревью, не изменён. Вернуть — «верни все кейсы».{_restored_words(found['restored'])}")}
 
 
 def main(argv: list[str] | None = None) -> int:
