@@ -268,7 +268,29 @@ def test_a_delta_of_a_second_area_of_the_selected_change_stops_the_scan_before_t
     _write(project, VISITS, SPEC)
     _write(project, "openspec/changes/add-search/specs/visits/spec.md", REMOVED)
     stop = _scan(project, monkeypatch, [BASE, ADD], expect=2)  # one delta named, the change touches visits too
-    assert stop["reason"] == "OPENSPEC_SOURCE_CONFLICT" and VISITS in stop["fix"]
+    assert stop["reason"] == "OPENSPEC_SOURCE_CONFLICT" and "openspec/changes/add-search\"; " in stop["fix"] and VISITS not in stop["fix"]
+
+
+SECOND = "openspec/changes/add-search/specs/visits/spec.md"
+
+
+@pytest.mark.parametrize("base", [True, False], ids=["an area of the specification", "a new area"])
+@pytest.mark.parametrize("more", [[], [VISITS]], ids=["the delta alone", "with the spec.md of the other area"])
+def test_a_part_of_the_deltas_of_a_change_stops_and_names_the_rest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, base: bool, more: list[str]) -> None:
+    project = _project(tmp_path)
+    if base or more:
+        _write(project, VISITS, SPEC)
+    _write(project, SECOND, REMOVED if base else ADDED)
+    stop = _scan(project, monkeypatch, [ADD, *more], expect=2)
+    assert stop["reason"] == "OPENSPEC_SOURCE_CONFLICT" and SECOND in stop["message"] and "--docs \"openspec/changes/add-search\"" in stop["fix"]
+    assert not (project / ".pilot-runs").exists()
+
+
+def test_a_proposal_named_without_its_deltas_says_they_are_not_taken(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    scan = _scan(_project(tmp_path), monkeypatch, [BASE, PROPOSAL])
+    assert any("требования изменения не взяты" in line and ADD in line for line in scan["warnings"])
+
+
 
 
 def test_the_folders_of_docs_are_over_the_limit_together(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

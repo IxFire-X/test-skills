@@ -530,6 +530,12 @@ def openspec_unnamed_baseline(path: str, docs: list[str]) -> bool:
     return (match := _OPENSPEC_PATH.fullmatch(path)) is not None and match.group(1) == "specs" and path not in docs
 
 
+def openspec_unnamed_deltas(docs: list[str], paths: list[str]) -> list[str]:
+    """The deltas (of ``paths``) of the live change ``docs`` selects that ``docs`` does not name."""
+    selected = openspec_selected_changes(docs)
+    return sorted(path for path in paths if (match := _OPENSPEC_PATH.fullmatch(path)) and match.group(3) in selected and path not in docs)
+
+
 def openspec_unnamed_areas(docs: list[str], paths: list[str]) -> list[str]:
     """The baseline ``spec.md`` (of ``paths``, the inventory) of the areas any delta of the selected change (named or not) changes, that ``--docs`` does not name."""
     selected = openspec_selected_changes(docs)

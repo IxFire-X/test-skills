@@ -1159,7 +1159,7 @@ def _task_document_scope(inventory: Mapping[str, Any], project: Path, docs: list
     to_do = [item for item in files if _under_to_do(str(item["project_path"]))]
     from tools.build_context import (OPENSPEC_PATH, RequirementConflict, openspec_applied, openspec_change_only, openspec_unmarked_areas, openspec_context_only, openspec_gone_names, openspec_live_changes,
                                      openspec_partial_archives, openspec_selected_changes, openspec_unnamed_archive_areas, openspec_unnamed_areas, openspec_unnamed_baseline,
-                                     openspec_unselected)
+                                     openspec_unnamed_deltas, openspec_unselected)
     from tools.scan_rules import include_mode
 
     if not docs:
@@ -1186,6 +1186,11 @@ def _task_document_scope(inventory: Mapping[str, Any], project: Path, docs: list
     if deltas := [path for path in sectioned if not path.startswith("openspec/specs/")]:
         raise HostStop("OPENSPEC_SOURCE_CONFLICT", "дельта OpenSpec названа разделом (путь#Раздел): " + ", ".join(deltas), cause="delta-section")
     base = openspec_change_only(task_paths, list(by_path), bool(cases))
+    untaken = openspec_unnamed_deltas(task_paths, list(by_path))
+    if untaken and any(path.startswith("openspec/changes/") and OPENSPEC_PATH.fullmatch(path) for path in task_paths):  # a part of a change: with the spec.md of the other area its old text would give the cases
+        folder = "/".join(untaken[0].split("/")[:3])
+        raise HostStop("OPENSPEC_SOURCE_CONFLICT", f"названы не все дельты изменения {folder.split('/')[2]}, нет: " + ", ".join(untaken),
+                       fix=f"назовите изменение папкой вместо его файлов: --docs {printed(folder)}; остальные --docs оставьте", cause="partial-change")
     if unnamed := [path for path in openspec_unnamed_areas(task_paths, list(by_path)) if path not in base]:  # a change of an area whose spec.md is no requirements of the run
         raise HostStop("OPENSPEC_SOURCE_CONFLICT", "изменение OpenSpec меняет область, чей spec.md не назван в --docs: " + ", ".join(unnamed),
                        fix="назовите spec.md области изменения: " + " ".join(f"--docs {printed(path)}" for path in unnamed))
@@ -1220,6 +1225,8 @@ def _task_document_scope(inventory: Mapping[str, Any], project: Path, docs: list
     skipped = openspec_unselected(list(by_path), task_paths)  # the other live changes and the archive: not selected by --docs, no context
     others |= {str(by_path[path]["opaque_id"]) for path in skipped}
     warnings = [f"{path} — OpenSpec контекст (proposal/design/tasks), не требования: строк требований из него нет" for path in task_paths if openspec_context_only(path)]
+    if untaken:
+        warnings.append(f"требования изменения не взяты: {', '.join(untaken)}; чтобы взять их, назовите папку: --docs {printed('/'.join(untaken[0].split('/')[:3]))}")
     warnings += [f"имена дельты не найдены среди нынешних требований, их кейсы не судятся: {', '.join(gone[:5])}"] * bool(gone)
     warnings += [f"изменение {name}: уже вписано в спецификацию, требований: {count}; они берутся из изменения, как обычно" for name, count in sorted(applied.items())]
     warnings += removed  # a REMOVED whose name the specification lacks: gone already, or a name that does not match

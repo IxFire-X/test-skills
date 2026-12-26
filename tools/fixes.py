@@ -619,6 +619,7 @@ OPENSPEC_REASONS: tuple[tuple[str, str | None, str | None], ...] = (
     ("no-delta-operation", "в дельте требование лежит вне разделов `## ADDED Requirements`, `## MODIFIED Requirements`, `## REMOVED Requirements`; исправляет автор "
                                            "изменения: назови человеку файл и строку из сообщения, после правки повтори scan", _WRITTEN_WRONG),
     ("unread-headings", "в дельте нет ни одного «### Requirement: <имя>»: заголовки названы в сообщении; правит автор изменения: назови человеку файл и строки, после правки повтори scan", _WRITTEN_WRONG),
+    ("partial-change", None, "Названа только часть изменения, остальные его требования в кейсы не попали бы. Скажите агенту взять папку изменения целиком."),
     ("delta-section", "дельту называют целиком: --docs openspec/changes/<имя> или её spec.md без #Раздел; разделом (путь#Раздел) называют только spec.md области", None),
     ("several-changes", _ONE_CHANGE, _TWO_CHANGES),
     ("archive-without-cases", "добавьте --cases <CSV кейсов этого изменения>, остальные --docs оставьте, или уберите архив из --docs",
