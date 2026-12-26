@@ -104,8 +104,20 @@ def test_the_answers_to_the_status_and_to_the_text_of_one_requirement_do_not_sto
     assert "На FR-01 два ответа (строки 1 и 2)" in durable_status(tmp_path, second, stage="status")["differences_text"]
 
 
-def test_an_answer_the_marking_did_not_take_is_said_where_the_document_has_no_mark() -> None:
-    assert f"строка 1 «через поддержку» — {scope_pause.NOT_TAKEN}." in _said("FR-3: через поддержку\n")
+@pytest.mark.parametrize(("cites", "why"), [((), "агент не взял его ни в одно требование"), (((2, 1),), "агент отнёс его к другому требованию")], ids=["of nobody", "of another"])
+def test_an_answer_the_marking_did_not_take_says_where_it_went(cites: tuple[tuple[int, int], ...], why: str) -> None:
+    answers = "FR-1: через поддержку\n"
+    assert f"Не засчитано: строка 1 «через поддержку» — {why}." in _said(answers, *cites)
+    assert scope_pause.unheard_answers(_rows(*cites), {"docs/a.md": LINES, ANSWERS: answers})["SREQ-1"] == (ANSWERS, 1, why, "")
+
+
+def test_the_second_of_two_answers_the_marking_left_out_is_of_nobody() -> None:
+    said = _said(f"{HEAD}409\n{HEAD}Занято\n", (1, 1))
+    assert "Засчитано: FR-1 — «409»." in said and "Не засчитано: строка 2 «Занято» — агент не взял его ни в одно требование." in said
+
+
+def test_an_answer_under_its_head_is_cited_by_either_line() -> None:
+    assert "агент отнёс его к другому требованию" in _said(f"{HEAD}\nчерез поддержку\n", (2, 2))
 
 
 def test_a_line_that_looks_like_a_secret_is_not_shown() -> None:

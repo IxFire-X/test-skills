@@ -160,7 +160,7 @@ _NEXT = 3  # the answer may stand under its head: so many lines are looked at
 _ASKED = re.compile(r"(?:[^.;!?]|\.(?=\S|\s[а-яёa-z]))*\?(?!\w)")  # the question written again before the answer: «какой срок? 30 дней»
 _MARKUP = {ord(sign): None for sign in "*`|~«»\"'"}  # the signs of a table or an emphasis round the words of an answer
 HEARD, NOT_GIVEN = "heard", "not given"  # how a line of the file of answers reads; any other word is why it was not understood
-NOT_TAKEN = "агент отнёс его к другому требованию"  # the answer is there and says whose it is, the marking did not cite it for that requirement
+NOT_TAKEN, OF_NOBODY = "агент отнёс его к другому требованию", "агент не взял его ни в одно требование"  # the answer says whose it is, the marking cites it for another requirement, or for none
 AS_CODE = "«как в коде» не принимаем: код мог быть неправ"
 BARE_NUMBER = "не видно, номер это требования или пункта вопросов; начните строку с «Ответ к …»"
 MARKED = "в ответе осталось «{}», напишите одно значение"
@@ -335,6 +335,11 @@ def _marks_of(requirements: Sequence[Mapping[str, Any]], split: Mapping[str, Seq
     return marks
 
 
+def _left_out(key: tuple[str, int], read: _Read, cited: Collection[tuple[str, str]]) -> str:
+    """Why the answer on the line *key*, not cited for its own requirement, is not taken: another one cites it (its head or the words under it), or none does; *cited*: every ``(path, line)`` the requirements cite."""
+    return NOT_TAKEN if (key[0], str(key[1])) in cited or (key[0], str(read.stands)) in cited else OF_NOBODY
+
+
 def _answers_read(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str]) -> tuple[list[tuple[re.Match[str], str | None] | None], dict[str, tuple[str, int, str, str]]]:
     """``(the place each requirement rests on, with the words of its answer, {requirement: (file of answers, line, why, how to write it)})``: a requirement the person answered in the file of
     answers rests on the line of the answer, any other on the first line of a document it was taken from (no words of an answer: None); the second — those with an answer the code did not
@@ -345,6 +350,7 @@ def _answers_read(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str,
     words = lambda match: split[match.group(1)][int(match.group(2)) - 1]  # noqa: E731 — a name for one expression
     cited = [[match for item in row.get("provenance") or [""] if (match := re.match(r"(.+?):(\d+)", str(item)))] for row in requirements]
     documents = [[match for match in found if not is_answers_file(match.group(1))] for found in cited]
+    everywhere = {match.groups() for found in cited for match in found}
     marks = _marks_of(requirements, split)
     table = _answer_lines(split, marks)
     under = {(path, read.stands): read for (path, _at), read in table.items()}  # the marking may cite the head or the words under it
@@ -380,7 +386,7 @@ def _answers_read(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str,
         elif missed is not None:
             told = (*missed, form)
         elif lost is not None:
-            told = (*lost, NOT_TAKEN, "")
+            told = (*lost, _left_out(lost, table[lost], everywhere), "")
         elif bad is not None:  # the marking did not cite it, and it was no good either
             told = (*bad, table[bad].how, form)
         else:
@@ -424,8 +430,10 @@ def answers_text(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, 
     marks = _marks_of(requirements, split)
     table = _answer_lines(split, marks)
     taken: dict[tuple[str, str], set[tuple[str, int]]] = {}  # the place of a requirement → the lines of the answers its marking cites
+    everywhere: set[tuple[str, str]] = set()
     for row in requirements:
         cited = [match.groups() for item in row.get("provenance") or [] if (match := re.match(r"(.+?):(\d+)", str(item)))]
+        everywhere.update(cited)
         for place in cited:
             if not is_answers_file(place[0]):
                 taken.setdefault(place, set()).update((path, int(number)) for path, number in cited if is_answers_file(path))
@@ -449,7 +457,7 @@ def answers_text(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, 
             elif read.how == NOT_GIVEN and read.whose is not None:
                 skipped.append(read.whose)
             else:
-                refused.append((at, said, NOT_TAKEN if read.how == HEARD else WHOSE if read.how == NOT_GIVEN else read.how))
+                refused.append((at, said, _left_out((path, at), read, everywhere) if read.how == HEARD else WHOSE if read.how == NOT_GIVEN else read.how))
             refused += [(at, line[line.rfind(label):] if said != SECRET_LINE else said, BESIDE.format(label)) for label in read.beside]
         answered = {place for place, _said in heard}
         several_said = [(name(place), list(lines)) for place, lines in given.items() if len(set(lines.values())) > 1]  # the status and the text, or 30 days and 60: only the person can tell
