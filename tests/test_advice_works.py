@@ -285,7 +285,7 @@ def test_broken_rework_is_given_again(tmp_path: Path, monkeypatch: pytest.Monkey
     assert code == 0, done
 
 
-def test_wrong_reports_go_after_a_new_command(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_wrong_reports_go_after_the_full_command(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     project, run_root, _attempt_id = _build_project(tmp_path)
     printed = _materialize(project, run_root, capsys)
     report = project / REPORT
@@ -296,9 +296,8 @@ def test_wrong_reports_go_after_a_new_command(tmp_path: Path, capsys: pytest.Cap
     code, refused = _cli(run_pipeline, *ingest)
 
     assert (code, refused["code"]) == (2, "INGEST_REPORT_MISMATCH"), refused
-    assert "напечатайте новую команду" in refused["fix"] and "--again" in refused["fix"], refused["fix"]
-    code, new = _cli(run_pipeline, "materialize", "--project", project, "--run", run_root.name, "--again")
-    assert code == 0 and _human_run(project, new).returncode == 0  # it writes its own report over the other one
+    assert "запустите команду из materialize" in refused["fix"], refused["fix"]
+    assert _human_run(project, printed).returncode == 0  # «целиком»: it writes its own report over the other one
     code, taken = _cli(run_pipeline, *ingest)
     assert taken["status"] == "ok", taken
 

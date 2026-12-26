@@ -18,7 +18,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
-from typing import AbstractSet, Any, Iterable, Literal, Mapping, NamedTuple, Sequence
+from typing import AbstractSet, Any, Callable, Iterable, Literal, Mapping, NamedTuple, Sequence
 
 from tools.clock import utc_now_z
 from tools.names import PROFILE_LOCAL_PILOT
@@ -1362,6 +1362,7 @@ def report_word(text: str, limit: int = 200) -> str:
     return f"«{line[:limit]}{'…' if len(line) > limit else ''}»"
 
 
+MISSING_PAIR = "missing required pair"
 COLLECTION = "a generated file does not import: "  # followed by path → «the line of the error»
 
 
@@ -1495,7 +1496,7 @@ def match_junit_cases(
     if strict:
         missing = [pair for pair, values in observed.items() if not values]
         if missing:
-            errors.append("missing required pair")
+            errors.append(MISSING_PAIR)
     rows = []
     for pair, values in observed.items():
         if values:
@@ -1513,14 +1514,16 @@ def match_junit_cases(
     return rows, errors
 
 
-def _report_snapshots(paths: Sequence[Path]) -> dict[Path, bytes]:
-    """Read each fresh framework report once; all parsing and digests use these bytes."""
+def _report_snapshots(paths: Sequence[Path], keep: Callable[[bytes], bool] | None = None) -> dict[Path, bytes]:
+    """Read each fresh framework report once; all parsing and digests use these bytes.  One *keep* turns down is left out before the limits: its size says nothing of the others."""
     snapshots: dict[Path, bytes] = {}
     total = 0
     for path in paths:
         try:
             with path.open("rb") as stream:
                 content = stream.read(NATIVE_REPORT_MAX_BYTES + 1)
+            if keep is not None and not keep(content):
+                continue
             total += len(content)
             if len(content) > NATIVE_REPORT_MAX_BYTES or total > NATIVE_REPORT_SET_MAX_BYTES:
                 # An invalid sentinel rejects the whole report set, never a partial PASS.

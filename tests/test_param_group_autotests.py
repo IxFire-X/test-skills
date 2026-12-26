@@ -289,7 +289,7 @@ def test_a_report_named_by_text_gets_no_advice_to_run_the_same_command_again() -
     named = ["unmatched JUnit testcase", "testcase of a reviewed class is named by text, not by a method: «p.GroupTest» → «lists them»"]
     words = _mismatch_way_out(named, {"p.GroupTest": ['@DisplayName("lists them")']}, "запустите ещё раз", "mvn test", str)
     assert words.startswith("отчёты не те тесты, что рецензированы: тесты после materialize не правят") and "mvn test" not in words, words
-    assert ": запустите ещё раз. Если повтор даст то же" in _mismatch_way_out(["unmatched JUnit testcase"], {}, "запустите ещё раз", "mvn test", str)
+    assert ": запустите ещё раз. Команда: mvn test. " in _mismatch_way_out(["unmatched JUnit testcase"], {}, "запустите ещё раз", "mvn test", str)
 
 
 def test_a_display_name_says_the_attempt_can_be_closed_without_a_result() -> None:

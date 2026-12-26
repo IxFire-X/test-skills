@@ -1102,37 +1102,38 @@ def cmd_materialize(args: Any) -> int:
     return _materialize_answer(project, coordinates, published["record"], repeated=False)
 
 
-def _challenge_problem(challenge: Mapping[str, Any], snapshots: Mapping[Path, bytes]) -> str | None:
-    """INGEST_CHALLENGE_MISSING / _MISMATCH when a report does not carry the word of the printed command (on the bytes as written, before
-    the durable copy drops everything but names and counts)."""
-    kind = challenge["kind"]
-    if kind == "not_available":
+def _tree(content: bytes) -> ET.Element | None:
+    """The root of a report, or None where it does not read: cut, empty, over the limit (``b""``)."""
+    try:
+        return ET.fromstring(content)
+    except (ET.ParseError, LookupError, ValueError):  # an unknown encoding is no report either
         return None
-    for content in snapshots.values():
-        try:
-            tree = ET.fromstring(content)
-        except ET.ParseError:
-            return None  # a malformed report is the mismatch check's refusal
-        if kind == "system-property":
-            seen = [item.get("value") for item in tree.iter("property") if item.get("name") == challenge["name"]]
-            other = bool(seen)
-        else:
-            seen = [item.get("name") for item in tree.iter("testsuite")]
-            other = any(str(name).startswith("PILOT-") for name in seen)
-        if challenge["value"] in seen:
-            continue
-        return "INGEST_CHALLENGE_MISMATCH" if other else "INGEST_CHALLENGE_MISSING"
-    return None
 
 
-def _reports_to_judge(project: Path, printed: Mapping[str, Any], entries: Sequence[tuple[Path, os.stat_result]]) -> tuple[list[tuple[Path, os.stat_result]], Mapping[Path, bytes]]:
-    """The fresh reports that carry the word of the printed command, where one does, and their bytes: those beside them are of another run of the person — of all the tests of the
-    project — and are not judged.  Chosen once, before any time is compared: a report that is not judged says nothing of when the tests ran."""
-    challenge, fresh = printed["challenge"], _fresh_reports(project, printed, entries)
-    snapshots = _report_snapshots(tuple(path for path, _info in fresh))
-    if challenge["kind"] != "not_available":
-        snapshots = {path: content for path, content in snapshots.items() if _challenge_problem(challenge, {path: content}) is None} or snapshots
-    return [row for row in fresh if row[0] in snapshots], snapshots
+def _word_in(challenge: Mapping[str, Any], content: bytes) -> str:
+    """Whose report it is by the word in it: ``ours`` — of the last printed command, ``other`` — of another one, ``none`` — no word.  A report that does not read is ours where its bytes hold the word."""
+    tree = _tree(content)
+    if tree is None:
+        return "ours" if str(challenge["value"]).encode("utf-8") in content else "none"
+    if challenge["kind"] == "system-property":
+        seen = [str(item.get("value")) for item in tree.iter("property") if item.get("name") == challenge["name"]]
+    else:
+        seen = [name for item in tree.iter("testsuite") if (name := str(item.get("name"))).startswith("PILOT-")]
+    return "ours" if challenge["value"] in seen else "other" if seen else "none"
+
+
+def _reports_to_judge(project: Path, printed: Mapping[str, Any], entries: Sequence[tuple[Path, os.stat_result]]) -> tuple[list[tuple[Path, os.stat_result]], Mapping[Path, bytes], str | None]:
+    """The one choice of the reports: the fresh ones with the word of the last printed command (Gradle has no word: all the fresh ones), and their bytes.  Any other lies beside them — of an earlier command, of all
+    the tests of the project, unreadable — and is not judged.  The third is the refusal where fresh reports lie and none is of this command."""
+    challenge, fresh, seen = printed["challenge"], _fresh_reports(project, printed, entries), set()
+
+    def ours(content: bytes) -> bool:
+        seen.add(whose := _word_in(challenge, content))
+        return whose == "ours"
+
+    snapshots = _report_snapshots(tuple(path for path, _info in fresh), None if challenge["kind"] == "not_available" else ours)
+    problem = None if snapshots or not seen else "INGEST_CHALLENGE_MISMATCH" if "other" in seen else "INGEST_CHALLENGE_MISSING"
+    return [row for row in fresh if row[0] in snapshots], snapshots, problem
 
 
 def _ran_at_and_duration(snapshots: Mapping[Path, bytes], entries: Sequence[tuple[Path, os.stat_result]]) -> tuple[str, float]:
@@ -1506,10 +1507,10 @@ def _tests_did_run(project: Path, coordinates: Mapping[str, Any], carriers: Mapp
     location = Path(coordinates["module_root"]) / printed["report_location"]
     try:
         execution_root, language, _module = _attempt_module(project, coordinates, args)
-        fresh, snapshots = _reports_to_judge(project, printed, _report_files(location, [location]))
+        fresh, snapshots, _problem = _reports_to_judge(project, printed, _report_files(location, [location]))
         if not fresh or _code_written_after(project, coordinates, printed, fresh):  # the last build may be the one after that edit: it may have stopped before the tests
             return False
-        if all(is_zero_test_report(content) for content in snapshots.values()) or _challenge_problem(printed["challenge"], snapshots) is not None:  # none with a test in it
+        if all(is_zero_test_report(content) for content in snapshots.values()):  # none with a test in it
             return False
         compatibility = validate_artifact_runner_compatibility(execution_root.resolve(), language, carriers["document"], carriers["automation"], project_root=project)
         return not report_set_problems(snapshots, compatibility, carriers["automation"]["artifacts"]["source"], language)
@@ -1592,7 +1593,7 @@ def cmd_ingest(args: Any) -> int:
         entries = _report_files(location, [module_root / printed["report_location"]])
     except HostStop as error:
         return _ingest_refusal(attempt_id, error.code, str(error), "перенесите отчёты туда, куда их пишет команда из materialize (report_location), и повторите ingest без --reports")
-    fresh, snapshots = _reports_to_judge(project, printed, entries)
+    fresh, snapshots, problem = _reports_to_judge(project, printed, entries)
     if existing is not None:
         if existing["payload"].get("execution_source", {}).get("statement") == "reports" and fresh:
             recorded = {row["digest"] for row in existing["payload"]["execution"]["report_evidence"]}
@@ -1611,18 +1612,21 @@ def cmd_ingest(args: Any) -> int:
         return _ingest_refusal(attempt_id, "INGEST_REPORT_MISSING", f"в {location} нет XML-отчётов",
                                f"{again}; отчёты ищутся там, где напечатал materialize, — --reports не нужен, а с ним путь абсолютный (относительный считается от текущей папки команды); "
                                f"если сборка не дошла до тестов — ingest --no-reports --reason BUILD_FAILED|TESTS_NOT_STARTED. Команда: {command_text}")
-    if not fresh:
-        return _ingest_refusal(attempt_id, "INGEST_REPORT_STALE", "все отчёты лежали здесь до materialize, не менялись или старше его (время изменения файла раньше materialize)",
+    if problem is not None:
+        return _ingest_refusal(attempt_id, problem, "в отчётах нет слова последней команды: тесты запускали не ею" if problem.endswith("MISSING") else "отчёты прежней команды или другого прогона, а не последней команды",
                                f"{again}. Команда: {command_text}")
+    if not fresh:
+        return _ingest_refusal(attempt_id, "INGEST_REPORT_STALE", "все отчёты старые: они лежали здесь до последней напечатанной команды или старше её по времени файла",
+                               f"{again}. Команда: {command_text}")
+    if unread := [path.relative_to(project).as_posix() for path, content in snapshots.items() if _tree(content) is None]:
+        return _ingest_refusal(attempt_id, "INGEST_REPORT_MISMATCH", f"отчёт не читается: {', '.join(unread[:5])} (обрезан, пуст или слишком большой)",
+                               f"удалите этот файл и повторите ingest: если в нём были проверяемые тесты, пакет назовёт, каких не хватает, — тогда {renew}. Не хотите запускать снова — закройте попытку "
+                               f"без результата (тесты останутся в проекте): {_pipeline_line('ingest', project, root.name, '--no-reports', '--reason', 'RESULT_UNAVAILABLE')}", reports=unread[:10])
     if edited := _code_written_after(project, coordinates, printed, fresh):
         return _ingest_refusal(attempt_id, "INGEST_REPORT_STALE", f"после этого запуска тестов записывали файлы: {', '.join(edited[:5])}{f' и ещё {len(edited) - 5}' if len(edited) > 5 else ''}; "
                                "отчёт мог быть о других тестах или о другом коде",
                                f"{renew}. Если эти файлы при каждом запуске переписывает сама сборка, повтор даст то же: оставьте их переписанными и начните новый прогон "
                                f"или закройте попытку без результата: {_pipeline_line('ingest', project, root.name, '--no-reports', '--reason', 'RESULT_UNAVAILABLE')}")
-    problem = _challenge_problem(printed["challenge"], snapshots)
-    if problem is not None:
-        return _ingest_refusal(attempt_id, problem, "в отчёте нет слова напечатанной команды" if problem.endswith("MISSING") else "в отчёте слово другого запуска",
-                               f"отчёт получен не командой из materialize этой попытки; {again}. Команда: {command_text}")
     compatibility = validate_artifact_runner_compatibility(execution_root.resolve(), language, carriers["document"], carriers["automation"], project_root=project)
     source = carriers["automation"]["artifacts"]["source"]
     problems = report_set_problems(snapshots, compatibility, source, language)

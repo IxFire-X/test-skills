@@ -9,6 +9,7 @@ from typing import AbstractSet, Any, Callable, Mapping
 
 from tools.run_tests import (
     DurableNativeReportError,
+    MISSING_PAIR,
     ProcessOutcome,
     classify_evidence,
     validate_artifact_runner_compatibility,
@@ -79,13 +80,17 @@ def report_set_problems(snapshots: Mapping[Any, bytes], compatibility: Any, sour
     """What is wrong with a set of reports a human brought, against the tests of the attempt — extra, missing, duplicate,
     malformed; empty when the set is exactly the reviewed tests (or a report that proves zero collected tests)."""
     from tools.execution_adapters import is_zero_test_report
+    from tools.quarantine import method_name  # loaded where a report is judged
 
     if snapshots and all(is_zero_test_report(content) for content in snapshots.values()):
         return []
     evidence, errors = _records_from_snapshots(dict(snapshots), compatibility, "RUN-check", source, java=language == "java")
-    problems = list(errors)
+    problems = [error for error in errors if error != MISSING_PAIR]  # said below with the names of the tests
     if len(evidence) != len(compatibility.required_pairs):
-        problems.append(f"reports carry {len(evidence)} of the {len(compatibility.required_pairs)} reviewed tests")
+        found = {(row["file_id"], row["symbol_id"]) for row in evidence}
+        absent = [compatibility.bindings[pair] for pair in compatibility.required_pairs if pair not in found]
+        missing = [("" if language == "java" else f"{row['relative_path']}::") + method_name(row["locator"]) for row in absent]
+        problems.append(f"в отчётах последней команды {len(evidence)} из {len(compatibility.required_pairs)} проверяемых тестов, нет: {', '.join(missing[:5])}{' и других' if len(missing) > 5 else ''}")
     return problems
 
 
