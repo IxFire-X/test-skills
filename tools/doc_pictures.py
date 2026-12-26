@@ -21,6 +21,9 @@ FIX_LOST = "добавьте картинку или впишите то, что
 NOT_TEXT_FIX = "сохраните содержимое как Markdown или обычный текст и назовите в --docs этот файл"
 _BINARY = (b"PK\x03\x04", b"%PDF", b"\x89PNG", b"\xff\xd8\xff", b"GIF8", b"\xd0\xcf\x11\xe0")  # Word, PDF, a picture
 _MARKDOWN = re.compile(r"!\[([^\]\n]{0,500})\]([(\[])")
+_SHORT = re.compile(r"!\[([^\]\[\n]{1,500})\](?![(\[:\]])")  # ``![name]`` with its address in a line ``[name]: …``
+_EMBED = re.compile(r"!\[\[([^\]\[\n|#]{1,300}\.(?:png|jpe?g|gif|svg|webp|bmp|tiff?))(?:[|#][^\]\[\n]{0,300})?\]\]", re.IGNORECASE)  # of Obsidian: the file lies anywhere
+_OPEN_TAG = re.compile(r"<img\b[^<>]*$", re.IGNORECASE)
 _TAG = re.compile(r"<img\b([^<>]*)>", re.IGNORECASE)
 _ATTRIBUTE = re.compile(r"""(?<![-\w])(src|alt)\s{0,5}=\s{0,5}(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))""", re.IGNORECASE)
 _LINK_BEFORE = re.compile(r"<a\b[^<>]*>\s{0,20}$", re.IGNORECASE)
@@ -53,6 +56,27 @@ def _visible(text: str) -> Iterator[tuple[int, str]]:
     for number, line in enumerate(lines, 1):
         if number not in code:
             yield number, _CODE.sub(" ", line.rstrip("\r"))
+
+
+def _whole_tags(lines: Sequence[tuple[int, str]]) -> Iterator[tuple[int, str]]:
+    """*lines* with a tag ``<img`` that goes on below as one line, the one it begins on; what follows the tag stays on its own.  A tag nothing closes before a blank line is none."""
+    held: list[tuple[int, str]] = []
+    for number, line in lines:
+        if held and (not line.strip() or number != held[-1][0] + 1 or line.find("<") >= 0 and not 0 <= line.find(">") < line.find("<")):
+            yield from held
+            held = []
+        if held:
+            head, closed, rest = line.partition(">")
+            held.append((number, line))
+            if not closed:
+                continue
+            yield held[0][0], " ".join([*(text for _at, text in held[:-1]), head + closed])
+            number, line, held = number, rest, []
+        if _OPEN_TAG.search(line):
+            held = [(number, line)]
+        else:
+            yield number, line
+    yield from held
 
 
 def _closed(line: str, start: int, end: str, last: int) -> int:
@@ -92,6 +116,12 @@ def _pictures(line: str, definitions: Mapping[str, str]) -> Iterator[tuple[int, 
         else:
             target = target[1:target.find(">")] if target.startswith("<") else target.split(" ", 1)[0]
         yield found.start(), stop + 1, alt, target
+    for found in _SHORT.finditer(line):
+        badge = line[found.start() - 1:found.start()] == "[" and line.startswith(("](", "]["), found.end())
+        if found.start() >= done and not badge and (target := definitions.get(found.group(1).casefold())):
+            yield found.start(), found.end(), found.group(1), target
+    for found in _EMBED.finditer(line):
+        yield found.start(), found.end(), "", ""
     for found in _TAG.finditer(line):
         attributes = {name.lower(): first or second or third for name, first, second, third in _ATTRIBUTE.findall(found.group(1))}
         if "src" in attributes and not _LINK_BEFORE.search(line[max(0, found.start() - 500):found.start()]):
@@ -120,7 +150,7 @@ def _gone(project: Path, folder: str, target: str) -> bool:
 
 def look(path: str, text: str, project: Path | None = None) -> Document:
     """What one document says of pictures; the files of its links are looked at only where *project* is given."""
-    lines = list(_visible(text))
+    lines = list(_whole_tags(list(_visible(text))))
     definitions = {found.group(1).casefold(): found.group(2) for _number, line in lines if (found := _DEFINITION.match(line))}
     result, numbers, mentions = Document(path), set(), []
     for number, line in lines:

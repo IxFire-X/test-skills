@@ -30,6 +30,10 @@ def _found(text: str):
     ("[![build](https://ci/badge.svg)](https://ci)\n[![a][i]][l]\n<a href=\"u\"><img src=\"b.png\"></a>", []),
     ("[текст](x.png) и <image>", []),
     ("```x``` — пример\n![a](x.png)", [2]),
+    ('текст\n<img src="x.png"\nstyle="width:6in" />\n<IMG\nsrc="y.png">', [2, 4]),
+    ('<img src="x.png"\n\nконец абзаца > и ещё', []),
+    ("![[форма.png]] и ![[схема.svg|300]], ![[Заметка]]", [1, 1]),
+    ("![форма]\n![нет такой]\n[![знак]](https://ci)\n\n[форма]: x.png\n[знак]: b.svg", [1]),
 ])
 def test_what_counts_as_a_picture(text: str, lines: list[int]) -> None:
     assert _found(text).lines == lines
@@ -40,6 +44,7 @@ def test_what_counts_as_a_picture(text: str, lines: list[int]) -> None:
     ("![](x.png)\n**Рис. 1.** Форма\nсм. рис. 1 и на рисунке 2", ["2"]),
     ("см. рисунок 4", ["4"]),
     ("![](x.png)\nсм. рис. 3", []),  # no picture has a number: the numbers are not judged
+    ('<img alt="Рис. 1"\nsrc="x.png"> см. рис. 2', ["2"]),
     ("![Рис. 1](x.png)\nКрис. 3 порции, `рис. 9`, рис. 1.", []),
 ])
 def test_a_figure_named_without_its_picture(text: str, lost: list[str]) -> None:

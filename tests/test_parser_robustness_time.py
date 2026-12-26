@@ -710,10 +710,11 @@ def run():
 """, 2.0)
 
 
-def test_a_document_of_picture_markup_left_open() -> None:  # covers: doc_pictures: _MARKDOWN, _TAG, _ATTRIBUTE, _LINK_BEFORE, _DEFINITION, _CODE, _MENTION, _CAPTION, _closed
+def test_a_document_of_picture_markup_left_open() -> None:  # covers: doc_pictures: _MARKDOWN, _SHORT, _EMBED, _OPEN_TAG, _whole_tags, _TAG, _ATTRIBUTE, _LINK_BEFORE, _DEFINITION, _CODE, _MENTION, _CAPTION, _closed
     _time(r"""
 from tools.doc_pictures import look
-lines = ["![" * 100_000, "![a](" * 40_000, "![a][" * 40_000, "![a](data:" * 20_000, "<img " * 40_000, "<a " * 40_000 + "<img src=" + chr(34), "![a](data:" * 20_000 + ")", "`" * 190_000, "рис." * 40_000, "[" * 100_000 + "]: "]
+lines = ["![" * 100_000, "![a](" * 40_000, "![a][" * 40_000, "![a](data:" * 20_000, "<img " * 40_000, "<a " * 40_000 + "<img src=" + chr(34), "![a](data:" * 20_000 + ")", "`" * 190_000, "рис." * 40_000, "[" * 100_000 + "]: ",
+         "<img a\n" * 30_000, "<img " + "a\n" * 60_000, "<img a\nb>" * 20_000, "![a]" * 40_000 + "\n[a]: x", "![[a.png" * 20_000, "![[a.png|" * 20_000 + "]]", "![[" + "a" * 200_000 + ".png]]"]
 def run():
     for line in lines:
         look("r.md", line)
