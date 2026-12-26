@@ -13,6 +13,7 @@ from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from tools import run_outcome
 from tools.build_context import counted_labels
 from tools.case_projections import step_texts
 from tools.doc_sections import headings
@@ -26,9 +27,7 @@ NO_PART = "Требования документа"
 HIDDEN = "не показано"  # the word of a line of somebody's text that the rule of requirements.md reads as a password or a token
 TOP = 5  # the main questions of the summary; where all weigh the same, only the first TOP_FLAT
 TOP_FLAT = 3
-NO_SET_LINE = "Набор не принят ревью: загружать в Zephyr нечего."  # the first words of a run with no accepted set: the report only, there is no page
-NOT_REVIEWED_LINE = "Набор ещё не проверен ревью: загружать в Zephyr пока нечего."
-OWN_CHECK = "Это проверка самого ревьюера: ошибки были только в его копии, в ваш файл они не попали."  # beside the first words of the planted errors, in the report and on the page  # the same where the review did not give a verdict: it did not reach the set, nothing was rejected
+OWN_CHECK = "Это проверка самого ревьюера: ошибки были только в его копии, в ваш файл они не попали."  # beside the first words of the planted errors, in the report and on the page
 _WORD = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")
 _SCENE_WORDS = {"WHEN": "Когда", "THEN": "Тогда", "AND": "И", "GIVEN": "Дано"}
 _TRUSTED_CANARIES = ("ALL_CAUGHT", "MOSTLY_CAUGHT")
@@ -584,9 +583,9 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     the texts of the steps are those of its files."""
     acceptance, canaries = report.get("acceptance") or {}, report.get("review_canaries") or {}
     if document is None:
-        reviewed = (report.get("counts") or {}).get("review_verdict") is not None  # no verdict: the review did not reach the set (or is still open)
-        return {"data": None, "reason": "NO_SET", "summary": {"trust": {"ok": False, "reasons": [{"code": "NOT_ACCEPTED" if reviewed else "NOT_REVIEWED"}], "line": NO_SET_LINE if reviewed else NOT_REVIEWED_LINE},
-                                                              "tests_state": _tests_state(report)}}
+        line, page = run_outcome.no_set_lines(report)
+        code = "NOT_ACCEPTED" if run_outcome.no_set(report) in ("rejected", "independence") else "NOT_REVIEWED"
+        return {"data": None, "reason": "NO_SET", "summary": {"trust": {"ok": False, "reasons": [{"code": code}], "line": line}, "no_page": page, "tests_state": _tests_state(report)}}
     rows = _requirements(document, sources, left_out, views)
     code_of = {sid: row["code"] for row in rows for sid in row["sids"]}
     by_canon: dict[str, list[str]] = {}

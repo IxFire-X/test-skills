@@ -1914,7 +1914,8 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         "stops": {"stop_reason": status.get("stop_reason"), "reason_code": terminal.get("reason_code"),
                   "left": _left(root),
                   "evidence_errors": sorted({row["code"] for row in status.get("evidence_errors") or []}),
-                  **({"window_closed": True} if _window_closed(root, state, attempt_id, terminal.get("reason_code")) else {})},
+                  **({"window_closed": True} if _window_closed(root, state, attempt_id, terminal.get("reason_code")) else {}),
+                  **({"rework": True} if acceptance is None and attempt and attempt["state"] != "TERMINAL" and _rework_begun(events, attempt_id) else {})},
         "counts": {
             "requirements": requirements,
             "source_requirements": source_count if source_count is not None else requirements,  # the document's: the marker's number counts the excluded too
@@ -2130,6 +2131,11 @@ def _canary_lines(report: Mapping[str, Any]) -> list[str]:
     if codeword:
         lines.append(f"- кодовое слово: {codeword['state']} — {codeword['note']}")
     return lines + [""]
+
+
+def _rework_begun(events: Sequence[Mapping[str, Any]], attempt_id: Any) -> bool:
+    """Whether the first review of the attempt sent cases back for a rework: the review has answered, the set is not accepted yet."""
+    return any(event["event_type"] == "ARTIFACT_PUBLISHED" and event.get("kind") == "rework-round" and event.get("attempt_id") == attempt_id for event in events)
 
 
 def _window_closed(root: Path, state: Mapping[str, Any], attempt_id: Any, reason_code: Any) -> bool:
@@ -2716,8 +2722,8 @@ def _page_lines(report: Mapping[str, Any]) -> list[str]:
         return [f"Страница приёмки не собрана: {page['error']}."]
     if "none" not in page:
         return []
-    reasons = (((page.get("facts") or {}).get("summary") or {}).get("trust") or {}).get("reasons") or []
-    return ["Страницы приёмки нет: набор ещё не проверен." if any(row.get("code") == "NOT_REVIEWED" for row in reasons) else "Страницы приёмки нет: набор не принят."]  # the words of ``pult.build``: the review gave no verdict
+    said = ((page.get("facts") or {}).get("summary") or {}).get("no_page")
+    return [said] if said else []
 
 
 ORDER_NUMBERS = "Номера «№» здесь — счёт пакета по порядку, а не номера пунктов документа."
@@ -2923,7 +2929,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         *_notes_section("Замечания ревью автотестов", "автотесты", report.get("autotest_review_notes")),
         *_step_size_lines(report),
         *_phase_lines(report), *_composition_lines(report), *_refusal_lines(report), *canon_lines(report),
-        "## Остановки и ошибки", "", *(f"- {key}: {_dash(value) if not isinstance(value, list) else (', '.join(value) or '—')}" for key, value in report["stops"].items() if key != "window_closed"), "",  # the flag is the first line's: report.json keeps it
+        "## Остановки и ошибки", "", *(f"- {key}: {_dash(value) if not isinstance(value, list) else (', '.join(value) or '—')}" for key, value in report["stops"].items() if key not in ("window_closed", "rework")), "",  # the flag is the first line's: report.json keeps it
     ]
     lines += _scope_lines(report)
     if report.get("unconfirmed"):

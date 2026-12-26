@@ -132,7 +132,7 @@ def _closed_said(report: Mapping[str, Any]) -> str | None:
     if _invalid(report):
         return f"Прогон не принят{INVALID}"
     if not acc:
-        return _NO_SET_ASK[no_set(report)]
+        return _NO_SET[no_set(report)][2]
     if acc["outcome"] not in ("ACCEPTED_WHOLE", "PARTIAL"):
         return "Набор не принят ревью"
     part = acc["outcome"] == "PARTIAL"
@@ -157,18 +157,35 @@ def ask(report: Mapping[str, Any], path: str) -> str:
     return DONE.format(path=path) if said is None else CLOSED.format(said=said, path=path)
 
 
-# a run without an accepted set, by why it has none
-_NO_SET_ASK = {
-    "rejected": "Набор не принят ревью", "independence": "Набор не принят: не подтверждено ревью в свежей сессии",
-    "window": "Прогон закрыт, набор не проверен", "unreviewed": "Прогон закрыт, набор не проверен",
+_NOTHING, _ANEW = "Загружать в Zephyr нечего.", "Скажите агенту начать новый прогон"
+_NO_PAGE = "Страницы приёмки нет: "
+# a run without an accepted set, by why it has none (``no_set``): the first words of the report, the line about the page, the phrase of ``ask`` of a closed run
+_NO_SET = {
+    "rejected": ("Набор не принят ревью: загружать в Zephyr нечего.", "набор не принят.", "Набор не принят ревью"),
+    "independence": (f"**Набор не принят: ревьюер его одобрил, но не подтверждено, что он работал в свежей сессии.** {_NOTHING} {_ANEW}; если согласны на ревью в той же сессии, скажите и это.",
+                     "набор не принят.", "Набор не принят: не подтверждено ревью в свежей сессии"),
+    "window": (f"**Прогон закрыт: ревью не поместилось в окно модели, набор не проверен.** {_NOTHING} Начните новый прогон по разделам документа.", "набор не проверен.",
+               "Прогон закрыт, набор не проверен"),
+    "unreviewed": (f"**Прогон закрыт, а ревью не закончилось: набор не проверен.** {_NOTHING} {_ANEW}.", "набор не проверен.", "Прогон закрыт, набор не проверен"),
+    "left": (f"**Прогон оставлен до ревью: набор не проверен.** {_NOTHING} {_ANEW}.", "набор не проверен.", ""),
+    "rework": ("Ревью вернуло часть кейсов, идёт доработка: загружать в Zephyr пока нечего.", "идёт доработка.", ""),
+    "open": ("Набор ещё не проверен ревью: загружать в Zephyr пока нечего.", "набор ещё не проверен.", ""),
 }
 
 
 def no_set(report: Mapping[str, Any]) -> str:
-    """Why a closed run has no accepted set: a key of ``_NO_SET_ASK``."""
-    stops = report.get("stops") or {}
+    """Why a run has no accepted set, a key of ``_NO_SET``: «ещё» and «пока» are said only of a run that goes on."""
+    stops, counts = report.get("stops") or {}, report.get("counts") or {}
     if stops.get("reason_code") == "INDEPENDENCE_UNVERIFIED":
         return "independence"
-    if (report.get("counts") or {}).get("review_verdict") is not None:
+    if counts.get("review_verdict") is not None:
         return "rejected"
-    return "window" if stops.get("window_closed") else "unreviewed"
+    if counts.get("completion") is not None:
+        return "window" if stops.get("window_closed") else "unreviewed"
+    return "left" if stops.get("left") else "rework" if stops.get("rework") else "open"
+
+
+def no_set_lines(report: Mapping[str, Any]) -> tuple[str, str]:
+    """``(the first words of the report, the line about the page)`` of a run with no accepted set."""
+    said, page, _ask = _NO_SET[no_set(report)]
+    return said, _NO_PAGE + page
