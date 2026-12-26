@@ -16,11 +16,13 @@ from tests.helpers_mode_b import automation, has_receipt, prepared_project
 from tests.helpers_project import CSV, csv_project
 from tests.helpers_review import reviewer_protocol_inputs
 from tests.helpers_run import csv_scan, self_review_run
+from tests.helpers_short import shaped_document
 from tests.p4_flow import flow_args
 from tests.snapshots import tree
 from tests.test_sections import _closed_run
 from tools import exec_commands, execution_adapters, pilot_state, run_tests
 from tools.assemble_sections import assemble
+from tools.canonical_document import shown_setup_handles
 from tools.orchestrate_test_case_revision import OrchestrationError
 from tools.review_steps import orchestrate_revision
 from tools.publish_test_case_bundle import publish_bundle
@@ -43,6 +45,24 @@ def test_a_secret_handle_in_a_text_a_human_reads_is_refused(path: str, holder: C
     assert document_codes(document) == []  # in the source of an input the handle is where it belongs
     holder(document)[path.rsplit("/", 1)[1]] += f" {HANDLE}"
     assert document_codes(document) == [(path, "SEMANTIC_SECRET_HANDLE_IN_HUMAN_FIELD")]
+
+
+def _with_a_setup_of_a_secret() -> dict:
+    document = shaped_document({"steps": [1], "setups": 1}, {"steps": [1], "setups": 0})
+    document["test_cases"][0]["setup"][0]["inputs"] = [{
+        "input_id": "INPUT-setup-secret", "display_order": 1, "target": {"location": "header", "name": "X-Token", "sensitive": True},
+        "source": {"kind": "secret_handle", "handle": HANDLE, "safe_label": "токен каталога"},
+        "semantic_type": {"kind": "json", "type": "string"}, "type_provenance": ["test"]}]
+    return document
+
+
+def test_a_secret_handle_of_a_setup_in_a_text_of_a_new_case_is_refused_and_a_set_accepted_before_is_read() -> None:
+    cases = _with_a_setup_of_a_secret()["test_cases"]
+    written = [case["case_id"] for case in cases]
+    assert shown_setup_handles(cases, written) == []
+    cases[1]["steps"][0]["action"] += f" {HANDLE}"  # the handle of the setup of one case in the text of another
+    assert [path for path, _message in shown_setup_handles(cases, written)] == ["/test_cases/1/steps/0/action"]
+    assert shown_setup_handles(cases, written[:1]) == []  # a case taken over is no answer of the model
 
 
 def test_a_report_with_a_token_in_a_test_name_is_not_published(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

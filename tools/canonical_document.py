@@ -403,6 +403,17 @@ def unheld_root_literals(cases: list[dict[str, Any]], written: Collection[str]) 
     return rows
 
 
+def shown_setup_handles(cases: list[dict[str, Any]], written: Collection[str]) -> list[tuple[str, str]]:
+    """``(path, message)`` of each text of the cases *written* that shows the handle of a secret only a setup uses (that of a step is refused by ``validate_canonical_document``).
+    For a new answer of the model alone, as ``unheld_root_literals``."""
+    handles = frozenset(item["source"]["handle"] for case in cases for setup in case.get("setup", []) for item in setup["inputs"] if item["source"]["kind"] == "secret_handle")
+    rows: list[dict[str, str]] = []
+    for case_index, case in enumerate(cases):
+        if case.get("case_id") in written:
+            _secret_handle_hygiene(case, case_index, handles - _secret_handles({"test_cases": cases}), rows)
+    return [(row["path"], row["message"]) for row in rows]
+
+
 _BLOCKER_PATHS = MappingProxyType({
     "UNRESOLVED_OPERATION": frozenset({"/operation"}),
     "UNSUPPORTED_AUTOMATION_CAPABILITY": frozenset({"/operation"}),

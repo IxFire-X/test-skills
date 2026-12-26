@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Collection, Mapping, Sequence
 
 from tools.answer_normalizer import is_imported, lay_out_http_step, quote_case_templates, with_management, with_stand_name
-from tools.canonical_document import canonical_bytes, document_sha256 as _digest, json_type, unheld_root_literals, validate_canonical_document_all, with_digest
+from tools.canonical_document import canonical_bytes, document_sha256 as _digest, json_type, shown_setup_handles, unheld_root_literals, validate_canonical_document_all, with_digest
 from tools.carry_records import batch_row, in_requirement_order, volume_note
 from tools.fixes import delete_field_fix, fix_for
 from tools.model_records import generator_receipts
@@ -1186,6 +1186,8 @@ def validate_fragment(fragment: dict[str, Any], plan: dict[str, Any], header: di
                 f"canonical pre-review audit failed: {row['code']} at {row['path']} (of this fragment) — {row['message']}")
     for path, message in unheld_root_literals(fragment["test_cases"], written):
         add("BATCH_SEMANTIC_CONFLICT", "SEMANTIC_HUMAN_EXPECTATION_LITERAL_MISMATCH", path, message)
+    for path, message in shown_setup_handles(fragment["test_cases"], written):
+        add("BATCH_SEMANTIC_CONFLICT", "SEMANTIC_SECRET_HANDLE_IN_HUMAN_FIELD", path, message)
     for path, message in _taken_groups(fragment, earlier, carried_cases or ()):
         add("BATCH_SEMANTIC_CONFLICT", "SEMANTIC_PARAM_GROUP_MISMATCH", path, message,
             "дай группе этой пачки своё имя PG-…, которого нет в других пачках (прошлые и `param_groups_elsewhere` файла готовых кейсов): группа живёт в одной пачке")

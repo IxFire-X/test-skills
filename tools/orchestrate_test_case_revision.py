@@ -714,7 +714,7 @@ def check_rework_answer(run_root: Path, attempt_id: str, value: Mapping[str, Any
     if imported and (human := _imported_refusal(basis, value, imported)):  # a rejected imported case keeps its human fields byte for byte in the rework too; a new case is free
         raise human
     from tools.answer_normalizer import is_imported  # read where a new answer of the rework is judged
-    from tools.canonical_document import unheld_root_literals  # the same
+    from tools.canonical_document import shown_setup_handles, unheld_root_literals  # the same
     from tools.model_records import read_model_request  # the request as its owner reads it
     from tools.run_journal import derive_state  # the journal, taken where it is read
 
@@ -722,10 +722,10 @@ def check_rework_answer(run_root: Path, attempt_id: str, value: Mapping[str, Any
     asked = [str(row["artifact_digest"]) for row in events if row["event_type"] == "MODEL_REQUESTED"]
     new = not any(row["event_type"] == "MODEL_RESPONSE_RECEIVED" for row in events) and not (asked and read_model_request(Path(run_root), attempt_id, REWORK_STAGE, asked[0]).get("reuse"))
     cases = _plain(value)["test_cases"]
-    if new and (unheld := unheld_root_literals(cases, [case["case_id"] for case in cases if not is_imported(case)])):
-        code = "SEMANTIC_HUMAN_EXPECTATION_LITERAL_MISMATCH"
-        rows = [{"path": path, "code": code, "message": message, "fix": REWORK_FIX} for path, message in unheld]
-        raise BatchAssemblyError(code, rows[0]["message"], rows, REWORK_FIX)
+    written = [case["case_id"] for case in cases if not is_imported(case)] if new else []
+    for code, found in (("SEMANTIC_HUMAN_EXPECTATION_LITERAL_MISMATCH", unheld_root_literals), ("SEMANTIC_SECRET_HANDLE_IN_HUMAN_FIELD", shown_setup_handles)):
+        if rows := [{"path": path, "code": code, "message": message, "fix": REWORK_FIX} for path, message in found(cases, written)]:
+            raise BatchAssemblyError(code, rows[0]["message"], rows, REWORK_FIX)
     return {"rework": {"cases": len(value["test_cases"]), "set": len(r3["test_cases"])}}
 
 
