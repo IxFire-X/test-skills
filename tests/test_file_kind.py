@@ -67,7 +67,10 @@ def test_a_run_begun_by_the_earlier_rule_goes_on_with_no_changed_file(tmp_path: 
 
 def test_the_same_files_by_the_earlier_rule_are_the_same_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _run_of_before(tmp_path, monkeypatch)["project"]
-    build = lambda: project_inventory.build_inventory(project, project, generated_roots=(project / ".pilot-runs",))  # noqa: E731
+
+    def build() -> dict:
+        return project_inventory.build_inventory(project, project, generated_roots=(project / ".pilot-runs",))
+
     now = build()
     monkeypatch.setattr(project_inventory, "_kind", _before)
     before = build()
