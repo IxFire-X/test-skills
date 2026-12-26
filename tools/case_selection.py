@@ -15,7 +15,7 @@ from tools import confined_output
 from tools.canonical_document import document_sha256
 from tools.clock import parse_z, utc_now_z
 from tools.digests import digest_bytes
-from tools.model_records import as_recorded
+from tools.model_records import as_recorded, generator_input
 from tools.names import PROFILE_CASES_ONLY, TITLED, shown, plural, with_titles
 from tools.revision_selection import subtract
 from tools.run_store import run_project_move, project_of
@@ -35,6 +35,7 @@ IGNORED_FOREIGN = "Запись выбора не от этого набора �
 LOST = "Выбор прошлого прогона ({run}) в этот набор не перенесён: в файле все кейсы. Чтобы убрать их снова, назовите кейсы."
 ONLY_CASES = "Снимать кейсы можно только в прогоне «Только кейсы»."  # of a run with autotests: the command of a choice refuses it
 LATER = " Выбор в прогоне {run} сделан позже и здесь не применён."  # beside a choice that did carry: a later one was made in an older run
+AGAIN = " {cases} вы снимали. {why}: {what} снова в файле. Не {need} — снимите ещё раз."  # beside a choice that carried in part: its other cases were written anew
 BROKEN = "Файл с выбором не тот, что записал пакет: не грузите его. Удалите или переименуйте его и выберите кейсы заново."
 MOVED = "Выбор меняется только в той папке, где сделан прогон, или в новом прогоне."  # of a moved project: no command of a choice works there
 
@@ -241,6 +242,12 @@ def _of_cases(count: int) -> str:
     return "кейса" if count % 10 == 1 and count % 100 != 11 else "кейсов"
 
 
+def _again_said(cases: Sequence[str]) -> str:
+    many = len(cases) > 1
+    return AGAIN.format(cases=f"{'Кейсы' if many else 'Кейс'} {', '.join(cases[:LISTED])}" + (f" и ещё {len(cases) - LISTED}" if len(cases) > LISTED else ""),
+                        why="Их требования изменились" if many else "Его требование изменилось", what="они написаны заново и" if many else "он написан заново и", need="нужны" if many else "нужен")
+
+
 def words(found: Mapping[str, Any]) -> str:
     """What a place that offers the file of a choice says of it: every case taken out, how many are in the file, the way back — none in a moved project."""
     if "ignored" in found or "broken" in found or "lost" in found:
@@ -250,7 +257,7 @@ def words(found: Mapping[str, Any]) -> str:
         return f"Возвращены все кейсы, снятые в прошлый раз. В файле {found['kept']} из {found['total']} {_of_cases(found['total'])}.{_restored_words(found['restored'])}"
     head = f"Как в прошлый раз (прогон {found['source'][:8]}{', ' + found['day'] if found.get('day') else ''}), сняты" if found["source"] else "Сняты вами"
     back = MOVED if found.get("moved") else "Вернуть — «верни все кейсы»."
-    return f"{head}: {listed(found['dropped'], found.get('titles'))}. В файле {found['kept']} из {found['total']} {_of_cases(found['total'])}. {back}{_restored_words(found['restored'])}{found.get('later', '')}"
+    return f"{head}: {listed(found['dropped'], found.get('titles'))}. В файле {found['kept']} из {found['total']} {_of_cases(found['total'])}. {back}{_restored_words(found['restored'])}{found.get('again', '')}{found.get('later', '')}"
 
 
 def choice_key(found: Mapping[str, Any]) -> dict[str, Any]:
@@ -278,7 +285,7 @@ def _once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return found
 
 
-_MAY_HOLD = frozenset({"written", "later", "back"})  # the fields a record may lack: one of before v1.0 has none of them, and is read as it was
+_MAY_HOLD = frozenset({"written", "later", "back", "again"})  # the fields a record may lack: one of before v1.0 has none of them, and is read as it was
 
 
 def _run_id(value: Any) -> bool:
@@ -295,7 +302,8 @@ def _moment(value: Any) -> bool:
 def _closed_record(record: Any) -> bool:
     """Whether *record* holds exactly the fields of the package, each of its kind; those of ``_MAY_HOLD`` where they are there."""
     return (isinstance(record, dict) and set(record) - _MAY_HOLD == {"schema_version", "run", "document_sha256", "dropped", "unloaded", "source", "files"}
-            and ("later" not in record or _run_id(record["later"])) and record.get("back", True) is True and ("written" not in record or _moment(record["written"]))
+            and ("later" not in record or _run_id(record["later"])) and record.get("back", True) is True
+            and isinstance(record.get("again", []), list) and all(isinstance(item, str) for item in record.get("again", [])) and ("written" not in record or _moment(record["written"]))
             and record["schema_version"] == "1.0.0" and isinstance(record["unloaded"], list) and all(isinstance(item, str) for item in record["unloaded"]) and isinstance(record["run"], str) and isinstance(record["document_sha256"], str)
             and (record["source"] is None or _run_id(record["source"]))
             and isinstance(record["files"], dict) and all(isinstance(value, list) and all(isinstance(item, str) for item in value) for value in record["files"].values())
@@ -418,7 +426,8 @@ def _offered(project: Path, published: Published, record: Mapping[str, Any], dro
             "attempt_id": published.attempt_id, "total": total, "kept": total - len(removed) + len({case_id for case_id, _row in rows}),
             "removed": removed, "named": dict(dropped), "dropped": [[labels[case_id], dropped.get(case_id)] for case_id in removed],
             "titles": {labels[case["case_id"]]: case["title"] for case in published.document["test_cases"] if case["case_id"] in removed}, "restored": [[row["key"], row["row"]] for _case, row in rows], "source": record["source"], "day": day,
-            **({"later": LATER.format(run=_called(project, record["later"]))} if record.get("later") else {})}
+            **({"later": LATER.format(run=_called(project, record["later"]))} if record.get("later") else {}),
+            **({"again": _again_said(record["again"])} if record.get("again") else {})}
 
 
 def made_here(project: Path, root: Path, state: Mapping[str, Any]) -> tuple[list[str], list[str], bool]:
@@ -529,6 +538,25 @@ def _record_lost(project: Path, root: Path, ours: Published, source: str) -> Non
         return
 
 
+def _written_again(root: Path, attempt_id: str, state: Mapping[str, Any], theirs: Published, dropped: Collection[str], mine: Mapping[str, str]) -> list[str]:
+    """Of the cases the choice of *theirs* took out and that did not carry here, those written anew: «ТК-n «название»» of the earlier set.  A word: nothing where a record does not read."""
+    from tools.carry import earlier_split  # the carry is above this module: loaded where a choice is built
+    from tools.carry_records import recorded_carry  # the same
+
+    if not dropped:
+        return []
+    try:
+        plan = generator_input(project_of(root), root, state, attempt_id, "plan")["digest"]
+        recorded = recorded_carry(root, attempt_id, state, plan)
+        listed_there = {(case["case_id"], case["digest"]) for row in (recorded or {"batches": ()})["batches"] for case in row["cases"]}
+        replaced = set() if recorded is None else set(earlier_split(theirs.document, recorded, {case_id for case_id, digest in mine.items() if (case_id, digest) in listed_there})["replaced"])
+        with as_recorded(theirs.root):
+            labels, _mark = page_numbers(theirs)
+        return [f"{labels[case['case_id']]} «{shown(case['title'])}»" for case in theirs.document["test_cases"] if case["case_id"] in replaced & set(dropped)]
+    except (KeyError, OSError, TypeError, ValueError):
+        return []
+
+
 def carry_over(run_root: Path, attempt_id: str) -> None:
     """The choice of the earlier run whose cases this run carried — or whose whole set it took — applies here without a new «да», and only to the cases carried
     unchanged; a case written anew is a new decision.  A choice that does not carry is recorded as such, so that the places of this run say it — so is the choice of
@@ -564,7 +592,7 @@ def carry_over(run_root: Path, attempt_id: str) -> None:
             removed = in_order(ours.document, list(inherited))
             if inherited and len(removed) < len(mine):
                 write_choice(ours._replace(unloaded=tuple(case_id for case_id in unloaded if case_id in inherited)), inherited, removed, source=str(source),
-                             later=_choice_left_behind(project, root, str(source)))
+                             later=_choice_left_behind(project, root, str(source)), again=_written_again(root, attempt_id, state, theirs, set(there[0]) - set(inherited), mine))
                 return
     except (KeyError, OSError, TypeError, ValueError, IndexError):
         pass  # said below as a choice that did not carry
@@ -613,9 +641,10 @@ def owns(root: Path, path: Path) -> bool:
     return record is not None and lies is not None and _known(record, {}, path.name, lies)
 
 
-def _record(published: Published, dropped: Mapping[str, str | None], source: str | None, files: Mapping[str, list[str]], later: str | None = None, back: bool = False) -> dict[str, Any]:
-    """The record of a choice; ``written`` — when the person made it (none of a choice carried over: nobody decided anything then), ``later`` — an older run whose choice is newer, ``back`` — a case an earlier choice of this run took out is in the file again."""
-    return {**({} if source else {"written": utc_now_z()}), **({"later": later} if later else {}), **({"back": True} if back else {}),
+def _record(published: Published, dropped: Mapping[str, str | None], source: str | None, files: Mapping[str, list[str]], later: str | None = None, back: bool = False, again: Sequence[str] = ()) -> dict[str, Any]:
+    """The record of a choice; ``written`` — when the person made it (none of a choice carried over: nobody decided anything then), ``later`` — an older run whose choice is newer, ``back`` — a case an earlier choice of this run took out is in the file again,
+    ``again`` — the cases an earlier run took out whose requirements changed: they are written anew and stand in the file, by their numbers and titles there."""
+    return {**({} if source else {"written": utc_now_z()}), **({"later": later} if later else {}), **({"back": True} if back else {}), **({"again": list(again)} if again else {}),
             "schema_version": "1.0.0", "run": published.root.name, "document_sha256": document_sha256(published.document),
             "dropped": [{"case_id": case_id, "why": dropped[case_id]} for case_id in in_order(published.document, list(dropped))], "unloaded": list(published.unloaded), "source": source,
             "files": dict(files)}
@@ -694,7 +723,7 @@ def _some_back(record: Mapping[str, Any] | None, dropped: Collection[str]) -> bo
     return bool(record.get("back") or before - set(dropped) or not before and not record["source"])
 
 
-def write_choice(published: Published, dropped: Mapping[str, str | None], removed: Sequence[str], source: str | None = None, later: str | None = None) -> None:
+def write_choice(published: Published, dropped: Mapping[str, str | None], removed: Sequence[str], source: str | None = None, later: str | None = None, again: Sequence[str] = ()) -> None:
     """Write the files of the choice and, last, its record (the record is what makes it a choice).  Before a file is written its digest is recorded under its
     name, so a write cut short is finished by the next one; only the package's own files are replaced or removed."""
     record, _before, derived = _previous(published)
@@ -713,7 +742,7 @@ def write_choice(published: Published, dropped: Mapping[str, str | None], remove
         for name, value in files.items():
             confined_output.atomic_write_confined_bytes_at_root(published.project, published.root, paths[name], value)
         name = RECORD
-        _store(published.project, published.root, _record(published, dropped, source, {other: [digest_bytes(value)] for other, value in files.items()}, later, back=_some_back(record, dropped)))
+        _store(published.project, published.root, _record(published, dropped, source, {other: [digest_bytes(value)] for other, value in files.items()}, later, back=_some_back(record, dropped), again=again))
     except SelectionRefused:
         raise
     except (OSError, ValueError) as error:

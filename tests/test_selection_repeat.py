@@ -238,3 +238,12 @@ def test_a_case_an_earlier_file_held_is_to_archive_and_not_in_force_out_of_the_s
     _root, lines = _scoped_repeat(pack, {"project": first["project"], "run_root": second}, 3)
     [said] = [line for line in lines if line.startswith("- Вы сняли в прошлом прогоне: ")]
     assert "ТК-3 «" in said and "уберите в архив" in said and not any("остаются в силе" in line for line in lines), lines
+
+
+def test_a_case_taken_out_before_and_written_anew_is_said_to_be_back(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
+    source = _source(pack, tmp_path_factory.mktemp("sel-again"), "1, 2")
+    root, attempt_id = _answered(pack, source)  # requirement 2 is edited: of the two cases taken out one carries, the other is written anew
+    _accepted_by_review(pack, root, attempt_id)
+    said, _report = _finished(source["project"], root)
+    first = said.splitlines()[0]
+    assert "сняты: ТК-1" in first and "Кейс ТК-2 «" in first and "вы снимали. Его требование изменилось: он написан заново и снова в файле. Не нужен — снимите ещё раз." in first, said
