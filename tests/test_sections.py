@@ -166,7 +166,8 @@ def test_the_plan_of_an_import_without_documents_of_70_cases_is_not_warned_any_m
 
 def test_the_plan_of_an_import_over_the_step_budget_warns_with_the_advice_for_a_csv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     from tools.build_context import IMPORT_PER_CASE
-    from tools.step_size import MODES, role_files, step_budget
+    from tools.step_limits import MODES
+    from tools.step_size import role_files, step_budget
 
     room = step_budget(tmp_path / "project") - sum(item.stat().st_size for item in role_files("tc-reviewer", MODES))
     notes = _import_plan_notes(tmp_path, monkeypatch, capsys, room // IMPORT_PER_CASE + 4)

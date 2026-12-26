@@ -17,7 +17,7 @@ from tools.carry import BLOCKS_KIND, changed_by_the_template, earlier_of, leanin
 from tools.effective_canonical import read_effective_canonical_if_present
 from tools.fixes import COMPLEMENT_SETTINGS_HUMAN as SETTINGS
 from tools.fixes import COMPLEMENT_UPDATED_HUMAN as UPDATED
-from tools.model_records import as_recorded
+from tools.model_records import as_recorded, of_run
 from tools.names import PROFILE_CASES_ONLY
 from tools.orchestrate_test_case_revision import journal_assembly, shown_numbers
 from tools.pult import case_kinds
@@ -41,15 +41,6 @@ class ComplementRefused(ValueError):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(f"{code}: {message}")
         self.code, self.said = code, message
-
-
-def of_run(root: Path) -> Mapping[str, Any] | None:
-    """``{run_id, base_digest}`` of a run that complements another, from its manifest; None for any other run (and where the manifest does not read)."""
-    try:
-        found = read_run(Path(root))["manifest"].get("scan_request", {}).get("complement")
-    except (OSError, KeyError, TypeError, ValueError, AttributeError):
-        return None
-    return found if isinstance(found, Mapping) else None
 
 
 def kind_refused(run: Mapping[str, Any]) -> str | None:

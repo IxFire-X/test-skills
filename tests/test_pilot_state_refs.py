@@ -28,7 +28,7 @@ KNOWN: dict[str, int] = {
     "finalize_attempt.py": 70,
     "generated_delta.py": 20,
     "init_skillsrc.py": 1,
-    "model_inputs.py": 20,
+    "model_inputs.py": 22,
     "model_records.py": 20,
     "model_steps.py": 22,
     "orchestrate_test_case_revision.py": 86,
@@ -46,7 +46,7 @@ KNOWN: dict[str, int] = {
     "scope_pause.py": 26,
     "stage_steps.py": 75,
     "stand.py": 2,
-    "step_size.py": 32,
+    "step_size.py": 29,
     "zephyr_template_export.py": 7,
 }
 

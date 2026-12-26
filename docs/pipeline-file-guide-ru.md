@@ -660,7 +660,7 @@ pytest-xdist и execnet с контрольными суммами: с ними 
 <details>
 <summary>Технические подробности</summary>
 
-**Основные определения в коде:** `extract_inventory`, `extract_handles`, `RequirementConflict`, `build_context`, `main`.
+**Основные определения в коде:** `extract_inventory`, `extract_handles`, `RequirementConflict`, `build_context`, `measure`, `main`.
 
 </details>
 
@@ -1300,7 +1300,7 @@ Markdown сверяется при публикации, но не входит 
 <details>
 <summary>Технические подробности</summary>
 
-**Основные определения в коде:** `measure`, `stage_inputs`, `request_files`, `record`.
+**Основные определения в коде:** `stage_inputs`, `request_files`, `window_refusal`, `record`.
 
 </details>
 

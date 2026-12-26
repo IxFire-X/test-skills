@@ -21,7 +21,7 @@ from tools.output_guard import project_file, project_relative_text
 from tools.collection_file import collection
 from tools.publish_test_case_bundle import LINES_COUNTED, MARKS_KEPT, NUMBERS_FOLDED, Receipt, partial_context, planned_receipt, publish_bundle, rejected_cases, status_payloads, verify_bundle
 from tools.revision_selection import (DEFAULT_REJECT_SHARE, DEFAULT_REWORK_ROUNDS, REWORK_REVIEW_STAGE, REWORK_STAGE, SelectionError, candidate_rows, check_rework,
-                                      disputes, finding_code, review_outcome, reviewer_verdict_is_bound, rework_final, select_effective_document, validate_review_decision)
+                                      disputes, finding_code, review_outcome, reviewer_verdict_is_bound, rework_final, rework_review_view_path, select_effective_document, validate_review_decision)
 from tools.review_edits import reviewer_successor
 from tools.schema_validation import classify_version, schema_diagnostics
 from tools.secret_rules import secret_rule
@@ -853,7 +853,6 @@ def open_rework_review(run_root: Path, attempt_id: str, *, model_id: str | None,
     label is SELF, refused where the run does not admit it.  The review of the answer is requested here; the request of the model follows (``prepare``)."""
     from tools.pilot_state import IndependenceUnverified, request_review, self_review_accepted
     from tools.stage_steps import slot
-    from tools.step_size import rework_review_view_path
 
     with _closure_ctx():
         _require_open_attempt(run_root, attempt_id)

@@ -14,6 +14,7 @@ from tools.answer_normalizer import is_imported, lay_out_http_step, quote_case_t
 from tools.canonical_document import canonical_bytes, document_sha256 as _digest, json_type, unheld_root_literals, validate_canonical_document_all
 from tools.carry import batch_row, in_requirement_order, volume_note
 from tools.fixes import delete_field_fix, fix_for
+from tools.model_records import generator_receipts
 from tools.requirement_lines import placed
 from tools.schema_validation import CATEGORY_PRECEDENCE, schema_diagnostics
 from tools.pilot_state import closure_cached as _closure_cached
@@ -431,7 +432,7 @@ def plan_batches_for_project(source_requirements: list[dict[str, Any]], grouping
     stop reads them, a view is the file it is a part of; the rows of the plan stay as the marker answered."""
     from tools.existing_tests import for_context, view_bytes
     from tools.step_limits import step_window  # at the call: a test replaces the limits there
-    from tools.step_size import measure
+    from tools.build_context import measure  # at the call, as the other reader of it here
 
     project = Path(project).resolve()
     receipts = list(context_receipt) if isinstance(context_receipt, list) else [context_receipt]
@@ -521,11 +522,6 @@ def pick_context(project: Path, receipts: Sequence[Mapping[str, Any]], taken: in
         return None
     skeleton = len(view_bytes(project, skeleton_files(receipts, chosen)))  # the view prepare writes for this plan (step_size._skeleton)
     return chosen, [path for path in cited if path not in chosen], len(cited), skeleton if used + skeleton <= room else None
-
-
-def generator_receipts(receipts: Sequence[Mapping[str, Any]], named: Sequence[str] | None) -> list[dict[str, Any]]:
-    """The receipts as the generator reads them: only the ``context_files`` of its plan, all the files where the plan names none."""
-    return [dict(item) if named is None else {**item, "files": [row for row in item["files"] if row["project_path"] in named]} for item in receipts]
 
 
 def missed_note(missed: Sequence[str], total: int) -> str:

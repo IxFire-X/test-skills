@@ -14,7 +14,7 @@ from tests.test_automation_revision_budget import automated_document, automation
 from tests.test_autotest_cycle import GENERATOR, REVIEWER, next_of, run_generator, run_reviewer
 from tests.test_self_consent import FLAG, SAME_SESSION
 from tests.helpers_mode_b import shared_autotest_run
-from tools import pilot_state, step_size
+from tools import pilot_state, step_limits, step_size
 from tools.automation_validation import automation_sha256, autotest_review_sha256, validate_automation_revision_chain
 from tools.exec_commands import _not_prepared_fix
 
@@ -96,7 +96,8 @@ def test_a_repeated_prepare_of_the_second_revision_writes_nothing(tmp_path: Path
 
 def test_the_second_revision_over_the_budget_of_the_step_is_a_measurement_not_a_stop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run = _sent_back(tmp_path)
-    monkeypatch.setattr(step_size, "step_budget", lambda *_: 1000)
+    for module in (step_limits, step_size):  # the measure and the one that hands the budget on
+        monkeypatch.setattr(module, "step_budget", lambda *_: 1000)
     code, out = prepare_stage(run["root"], "tc-to-autotest:r2")
     budget = out["result"]["budget"]
     assert code == 0 and budget["fits"] is False and budget["bytes"] > 1000 and {"код", "таблицы", "вид кейсов", "ревью r1"} <= set(out["result"]["read"]["by_basis"])

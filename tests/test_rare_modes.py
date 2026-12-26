@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 
 from tests.test_param_groups import EXAMPLE, grouped
-from tools import cases_import, pilot_state, stage_steps, stand, step_size
+from tools import cases_import, model_inputs, pilot_state, stage_steps, stand, step_size
 
-REAL_GROUPED = step_size._grouped
+REAL_GROUPED = model_inputs._grouped
 STATE = {"attempts": [{"attempt_id": "a" * 32, "baseline_digest": "sha256:" + "0" * 64}]}
 PACK = Path(__file__).resolve().parents[1]
 ROOT = PACK / ".pilot-runs" / ("a" * 32)  # a run root by its shape; the journal is the STATE of the test
@@ -25,7 +25,7 @@ def plain(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
     monkeypatch.setattr(stand, "module_stand", lambda *_args: None)
     monkeypatch.setattr(stand, "_frozen_module", lambda *_args: {"shared_data": False})  # the data insert off: the other modes alone
     monkeypatch.setattr(cases_import, "cases_path", lambda _root: None)
-    monkeypatch.setattr(step_size, "_grouped", lambda *_args: False)
+    monkeypatch.setattr(model_inputs, "_grouped", lambda *_args: False)
     return monkeypatch
 
 
@@ -40,16 +40,16 @@ def test_a_document_with_a_group_is_read_and_gives_the_group_insert(monkeypatch:
     import json
 
     monkeypatch.setattr(pilot_state, "read_effective_canonical_if_present", lambda *_args: {"document": grouped()})
-    assert step_size._grouped(PACK, "a" * 32, "tc-to-autotest") is True
+    assert model_inputs._grouped(PACK, "a" * 32, "tc-to-autotest") is True
     monkeypatch.setattr(pilot_state, "read_effective_canonical_if_present", lambda *_args: {"document": json.loads(EXAMPLE.read_text(encoding="utf-8"))})
-    assert step_size._grouped(PACK, "a" * 32, "autotest-reviewer") is False
+    assert model_inputs._grouped(PACK, "a" * 32, "autotest-reviewer") is False
 
 
 def test_the_review_reads_the_groups_of_the_candidate_of_the_journal(monkeypatch: pytest.MonkeyPatch) -> None:
     from tools import orchestrate_test_case_revision
 
     monkeypatch.setattr(orchestrate_test_case_revision, "journal_assembly", lambda *_args: (grouped(), {}, []))
-    assert step_size._grouped(PACK, "a" * 32, "tc-reviewer") is True
+    assert model_inputs._grouped(PACK, "a" * 32, "tc-reviewer") is True
 
 
 def test_a_document_that_cannot_be_read_has_no_group(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -57,18 +57,18 @@ def test_a_document_that_cannot_be_read_has_no_group(monkeypatch: pytest.MonkeyP
         raise ValueError("no effective document")
 
     monkeypatch.setattr(pilot_state, "read_effective_canonical_if_present", broken)
-    assert step_size._grouped(PACK, "a" * 32, "tc-to-autotest") is False
+    assert model_inputs._grouped(PACK, "a" * 32, "tc-to-autotest") is False
 
 
 def test_the_generator_never_gets_the_group_insert(plain) -> None:
-    plain.setattr(step_size, "_grouped", lambda *_args: True)
+    plain.setattr(model_inputs, "_grouped", lambda *_args: True)
     assert _modes("tc-generator:BATCH-a") == () and _modes("tc-to-autotest:r1") == ("param-groups",)
 
 
 def test_the_modes_go_in_one_order(plain) -> None:
     plain.setattr(stand, "module_stand", lambda *_args: {"service_url_env": "URL"})
     plain.setattr(cases_import, "cases_path", lambda _root: "cases/zephyr.csv")
-    plain.setattr(step_size, "_grouped", lambda *_args: True)
+    plain.setattr(model_inputs, "_grouped", lambda *_args: True)
     assert _modes("tc-reviewer:canonical") == ("stand", "import", "param-groups")
 
 
@@ -164,7 +164,7 @@ def test_the_modes_of_a_call_are_those_of_its_own_attempt(plain) -> None:
 
     first, last = "b" * 32, "c" * 32
     plain.setattr(pilot_state, "derive_state", lambda _root: {"attempts": [{"attempt_id": first}, {"attempt_id": last}]})
-    plain.setattr(step_size, "_grouped", REAL_GROUPED)  # the real reading of the document, per attempt
+    plain.setattr(model_inputs, "_grouped", REAL_GROUPED)  # the real reading of the document, per attempt
     documents = {first: grouped(), last: json.loads(EXAMPLE.read_text(encoding="utf-8"))}
     plain.setattr(pilot_state, "read_effective_canonical_if_present", lambda _root, attempt_id: {"document": documents[attempt_id]})
     assert step_size.step_modes(ROOT, "tc-to-autotest:r1", first) == ("param-groups",)

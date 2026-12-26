@@ -271,7 +271,7 @@ def run_requirement_groups(root: Path, attempt_id: str, document: Mapping[str, A
 def run_existing_tests(root: Path, attempt_id: str) -> dict[str, Any]:
     """The map of existing project tests for the context the generator's plan was built from (the one of
     the list of reading of ``prepare``); empty when the project has none."""
-    from tools.batch_assembly import generator_receipts
+    from tools.model_records import generator_receipts
     from tools.existing_tests import for_context
     from tools.pilot_state import read_context_selection
 

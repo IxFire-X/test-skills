@@ -24,9 +24,9 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
+from typing import Any, Collection, Iterable, Mapping, Sequence
 
-# by the attribute: a test that replaces stand.module_stand reaches step_modes and with_test_env
+# by the attribute: a test that replaces stand.module_stand reaches with_test_env
 from tools import stand as stand_rules
 from tools.clock import utc_now_z
 from tools.names import DEFECT_COPY
@@ -34,12 +34,13 @@ from tools.json_cli import JsonArgumentParser, cli_error
 from tools.refusal_log import one_closure
 from tools.output_guard import OutputRefused, project_path, run_name
 from tools.requirement_lines import mark_place
-from tools.revision_selection import REWORK_REVIEW_STAGE, REWORK_STAGE, REWORK_VIEW
+from tools.revision_selection import REWORK_REVIEW_STAGE, REWORK_STAGE, REWORK_VIEW, rework_review_view_path
 from tools.run_journal import REPAIR_GENERATOR, REPAIR_REVIEWER  # the two stages of the repair circle
-from tools import complement
-from tools.run_store import input_file, project_of, read_run
-from tools.step_limits import (AUTOTEST_ROLES, FEWER_REQUIREMENT_ROLES, MODES, OVER_BUDGET, PACK, REVIEW_ANSWER_BYTES, TOKENS_PER_BYTE, WINDOW_SHARE, live_limits,
-                               live_limits as _live_limits, role_files, run_limits, step_budget, step_window, whole_limit)
+from tools.run_store import input_file, project_of
+from tools.build_context import measure
+from tools.model_inputs import step_modes
+from tools.step_limits import (AUTOTEST_ROLES, OVER_BUDGET, PACK, REVIEW_ANSWER_BYTES, TOKENS_PER_BYTE, WINDOW_SHARE, live_limits as _live_limits, role_files, run_limits,
+                               step_budget, step_window, whole_limit)
 
 SESSION_ADVICE_BYTES = 750_000  # the advice of a new session: the answered steps of one session have read this much, three quarters of the window.  One batch of a big project is 400 KB and the next adds 6–11: at a quarter of the window the person was sent to a new chat after every batch, and the chat read the 400 KB again.  A history shortened once or twice costs less than a step of the person
 RECORD = "step-sizes.jsonl"
@@ -579,10 +580,6 @@ def inventory_view_path(root: Path, inventory_digest: str) -> Path:
     return Path(root) / "review-views" / (str(inventory_digest).removeprefix("sha256:") + ".inventory-view.json")
 
 
-def rework_review_view_path(root: Path, answer_digest: str) -> Path:
-    return Path(root) / "review-views" / (str(answer_digest).removeprefix("sha256:") + ".rework-review-view.json")
-
-
 def rework_view_path(root: Path, answer_digest: str) -> Path:
     return Path(root) / "review-views" / (str(answer_digest).removeprefix("sha256:") + ".rework-view.json")
 
@@ -983,69 +980,6 @@ def build_file_rows(project: Path, inventory: Mapping[str, Any], module_root: Pa
             for row, path in found if row and (raw := held_bytes(project, row)) is not None]
 
 
-_STAND_STAGES = ("tc-generator:BATCH-", "tc-generator:rework-", "tc-reviewer:rework-", "tc-to-autotest:", "autotest-reviewer:")  # the steps whose read carries ``stand`` (compact_inputs), and the review of the cases
-
-
-def _grouped(root: Path, attempt_id: str, family: str) -> bool:
-    """A case of the step's document has a ``param_group``: the candidate of the journal for the review of the cases, the effective
-    document for the automation and its review.  A document that cannot be read has no group: such a step does not pass without it anyway."""
-    from tools import pilot_state
-
-    try:
-        if family == "tc-reviewer":
-            from tools.orchestrate_test_case_revision import journal_assembly  # up the layers, inside the function: the candidate the view is built from
-
-            document = journal_assembly(root, attempt_id)[0]
-        else:
-            effective = pilot_state.read_effective_canonical_if_present(root, attempt_id)
-            document = effective["document"] if effective is not None else {}
-        return any(case.get("param_group") for case in document.get("test_cases") or [])
-    except (OSError, KeyError, TypeError, ValueError):
-        return False
-
-
-def step_modes(root: Path, stage: str, attempt_id: str | None = None, state: Mapping[str, Any] | None = None) -> tuple[str, ...]:
-    """The inserts of rare modes a step reads (W3.2), in the order of ``MODES`` — the one source of prepare's ``read.role_files``, the budget of the
-    step, the record of its size and the report: ``stand`` when the module tests against a stand (a batch with a baseline, the automation, its review
-    and the review of the cases); ``shared-data`` for the generator and the review of the cases when the module's data are shared (``shared_data``);
-    ``import`` for the generator and the review of the cases of a run with ``--cases``; ``defect`` for the marker, the generator and the review of the cases of a run with ``--defect``; ``repair`` for the two steps of the repair (``tc-to-autotest:repair``, ``autotest-reviewer:repair``); ``param-groups`` when the document
-    of the review or of the automation has a parameter group — never for the generator (it decides on a group itself).  Everything is read from the
-    run and does not change after the step: the report rebuilds the modes of a call made earlier.  *state*: the journal the caller holds (no second read)."""
-    from tools.cases_import import cases_path
-    from tools.pilot_state import derive_state
-
-    root = Path(root)
-    attempts = (state if state is not None else derive_state(root))["attempts"]
-    attempt = attempts[-1] if attempts and attempt_id is None else next((row for row in attempts if row["attempt_id"] == attempt_id), None)
-    if attempt is None:  # no attempt, or not the one asked for: no insert
-        return ()
-    family, found = stage.split(":", 1)[0], set()
-    stands = stage.startswith(_STAND_STAGES) or stage == "tc-reviewer:canonical"
-    if stands and not (stage.startswith("tc-generator:BATCH-") and not attempt.get("baseline_digest")):
-        try:
-            if stand_rules.module_stand(project_of(root), root, attempt) is not None:
-                found.add("stand")
-        except (OSError, KeyError, TypeError, ValueError):
-            pass
-    if family in ("tc-generator", "tc-reviewer") and stand_rules.shared_data(project_of(root), root, attempt):
-        found.add("shared-data")
-    if family in ("tc-generator", "tc-reviewer") and cases_path(root) is not None:
-        found.add("import")
-    if family in ("context-marker", "tc-generator", "tc-reviewer"):
-        try:
-            if (read_run(root)["manifest"].get("scan_request") or {}).get("defect"):
-                found.add("defect")
-        except (OSError, KeyError, TypeError, ValueError):
-            pass
-    if family == "tc-generator" and complement.of_run(root):
-        found.add("complement")
-    if family in ("tc-reviewer", "tc-to-autotest", "autotest-reviewer") and _grouped(root, str(attempt["attempt_id"]), family):
-        found.add("param-groups")
-    if stage in (REPAIR_GENERATOR, REPAIR_REVIEWER):  # the repair of the tests after a failed run: the rules of what it may change and of how it is judged
-        found.add("repair")
-    return tuple(mode for mode in MODES if mode in found)
-
-
 def with_test_env(root: Path, found: dict[str, Any], *, write: bool = True, state: Any = None) -> dict[str, Any]:
     """*found* of a generator batch plus the ``adapter`` the run froze (when it froze one); *found* of an automation stage plus it, the build files of the module and the imports of the project's tests
     (``basis: файл сборки`` / ``окружение тестов``); the frozen baseline and inventory are read strictly — a bad receipt is a refusal."""
@@ -1158,37 +1092,6 @@ def session_crossed(rows: Sequence[tuple[str, str | None, int]], limit: int) -> 
     label, last = rows[-1][1], rows[-1][2]
     total = sum(size for _stage, name, size in rows if name == label)
     return total if total // limit > (total - last) // limit else None
-
-
-def measure(project: Path, files: Iterable[Path], role: str | None = None, *, tokens_per_byte: float = TOKENS_PER_BYTE,
-            budget: int | None = None, extra_bytes: int = 0, modes: tuple[str, ...] = (),
-            language_of: Callable[[], str | None] | None = None, limits: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """``extra_bytes``: what a step reads beyond the listed files — bindings inside a carrier, the map of existing
-    project tests before its file is written; ``modes``: the inserts of the step's rare modes (``step_modes``), part of the role it reads;
-    ``language_of``: the language of the run's autotests, asked only for the number of the hint of an autotest step that does not fit."""
-    paths = [Path(path) for path in files]
-    missing = [str(path) for path in paths if not path.is_file()]
-    if missing:
-        raise ValueError(f"files are missing: {missing[:5]}")
-    input_bytes = sum(path.stat().st_size for path in paths) + extra_bytes
-    instructions = role_files(role, modes) if role else []
-    role_bytes = sum(path.stat().st_size for path in instructions)
-    total = input_bytes + role_bytes
-    limits = live_limits(project) if limits is None and budget is None else limits  # one read of the .skillsrc for the budget and the number of the hint
-    budget_bytes = step_budget(project, limits) if budget is None else budget
-    fits = total <= budget_bytes
-    hint = None if fits else (f"вход шага {total} Б больше бюджета {budget_bytes} Б: сузьте контекст — --target <путь> модуля, "
-                              "paths/include модуля в .skillsrc, файлы, которые модели не нужны, — в .skillsrc paths.exclude (только контекст; опись их держит) "
-                              "или меньше файлов шага; бюджет — .skillsrc limits.step_input_bytes")
-    if not fits and role in FEWER_REQUIREMENT_ROLES:  # the input of these steps grows with the requirements of a run, not with the code: the advice is the number of them, from the budget
-        from tools.build_context import review_cap  # a cycle at the top, as in over_budget_human
-
-        language = language_of() if language_of is not None and role in AUTOTEST_ROLES else None
-        hint = (f"вход шага {total} Б больше бюджета {budget_bytes} Б: в следующий раз меньше требований за прогон (не больше {review_cap(project, role in AUTOTEST_ROLES, language, budget=budget_bytes, limits=limits)}) — "
-                "документ по разделам (--docs путь#раздел); бюджет — .skillsrc limits.step_input_bytes")
-    return {"bytes": total, "input_bytes": input_bytes, "role_bytes": role_bytes, "role": role, "files": len(paths),
-            "tokens_est": round(total * tokens_per_byte), "tokens_per_byte": tokens_per_byte, "budget_bytes": budget_bytes,
-            "fits": fits, "warning": None if fits else OVER_BUDGET, "hint": hint}
 
 
 _NAMED = re.compile(r"SREQ-[A-Za-z0-9_.:-]*[A-Za-z0-9]")  # a requirement a line of «код» of the markup names

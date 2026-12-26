@@ -607,6 +607,20 @@ def as_recorded(run_root: Path) -> Iterator[None]:
 _read_as_recorded = read_mode
 
 
+def of_run(root: Path) -> Mapping[str, Any] | None:
+    """``{run_id, base_digest}`` of a run that complements another, from its manifest; None for any other run (and where the manifest does not read)."""
+    try:
+        found = read_run(Path(root))["manifest"].get("scan_request", {}).get("complement")
+    except (OSError, KeyError, TypeError, ValueError, AttributeError):
+        return None
+    return found if isinstance(found, Mapping) else None
+
+
+def generator_receipts(receipts: Sequence[Mapping[str, Any]], named: Sequence[str] | None) -> list[dict[str, Any]]:
+    """The receipts as the generator reads them: only the ``context_files`` of its plan, all the files where the plan names none."""
+    return [dict(item) if named is None else {**item, "files": [row for row in item["files"] if row["project_path"] in named]} for item in receipts]
+
+
 def read_context_selection(run_root: Path, attempt_id: str, receipt_digest: str, *, live: bool = True) -> Mapping[str, Any]:
     """Read a C-lite receipt only when immutable bytes and attempt event both bind it. Once per closure — the receipt is
     content-addressed and its event is in the journal for good.  ``live=False`` (the receipt of a reuse source, compared as it was recorded) does not

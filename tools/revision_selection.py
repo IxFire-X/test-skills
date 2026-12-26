@@ -7,6 +7,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Mapping, Sequence
 
@@ -671,3 +672,7 @@ def rework_review_request(candidate: dict[str, Any], outcome: dict[str, Any], an
             "cases": cases, "reviewed_case_ids": [case["case_id"] for case in cases], "first_round": rework_request(candidate, outcome)["findings"],
             "requirements": [row for row in candidate["requirements"] if row["requirement_id"] in wanted],
             "capabilities": [row for row in candidate["operation_capabilities"] if row["capability_id"] in names]}
+
+
+def rework_review_view_path(root: Path, answer_digest: str) -> Path:
+    return Path(root) / "review-views" / (str(answer_digest).removeprefix("sha256:") + ".rework-review-view.json")

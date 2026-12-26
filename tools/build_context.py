@@ -12,7 +12,7 @@ import sys
 import unicodedata
 from collections import Counter
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from tools import doc_pictures
 from tools.doc_sections import is_answers_file
@@ -22,6 +22,7 @@ from tools.openspec_headings import headings as read_headings
 from tools.openspec_scope import SCOPE_HEADS, SHOWN, gone_line
 from tools.openspec_scope import lines as scope_lines
 from tools.schema_validation import diagnostic, schema_diagnostics
+from tools.step_limits import AUTOTEST_ROLES, FEWER_REQUIREMENT_ROLES, OVER_BUDGET, TOKENS_PER_BYTE
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SCHEMA = _ROOT / "schemas" / "context-marker-output.schema.json"
@@ -1114,6 +1115,37 @@ def _refuse_unreadable_inputs(project: Path, docs: Sequence[Path], sources: Sequ
         found = _confined(project, Path(item) if Path(item).is_absolute() else project / item)
         if found is None or not found.is_file():
             raise ValueError(f"INVALID_ARGUMENT: файл {item} из --source вне проекта или не найден; fix: назови файл внутри проекта или не давай флаг")
+
+
+def measure(project: Path, files: Iterable[Path], role: str | None = None, *, tokens_per_byte: float = TOKENS_PER_BYTE,
+            budget: int | None = None, extra_bytes: int = 0, modes: tuple[str, ...] = (),
+            language_of: Callable[[], str | None] | None = None, limits: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """``extra_bytes``: what a step reads beyond the listed files — bindings inside a carrier, the map of existing
+    project tests before its file is written; ``modes``: the inserts of the step's rare modes (``step_modes``), part of the role it reads;
+    ``language_of``: the language of the run's autotests, asked only for the number of the hint of an autotest step that does not fit."""
+    from tools.step_limits import live_limits, role_files, step_budget  # at the call: a test replaces the limits there
+
+    paths = [Path(path) for path in files]
+    missing = [str(path) for path in paths if not path.is_file()]
+    if missing:
+        raise ValueError(f"files are missing: {missing[:5]}")
+    input_bytes = sum(path.stat().st_size for path in paths) + extra_bytes
+    instructions = role_files(role, modes) if role else []
+    role_bytes = sum(path.stat().st_size for path in instructions)
+    total = input_bytes + role_bytes
+    limits = live_limits(project) if limits is None and budget is None else limits  # one read of the .skillsrc for the budget and the number of the hint
+    budget_bytes = step_budget(project, limits) if budget is None else budget
+    fits = total <= budget_bytes
+    hint = None if fits else (f"вход шага {total} Б больше бюджета {budget_bytes} Б: сузьте контекст — --target <путь> модуля, "
+                              "paths/include модуля в .skillsrc, файлы, которые модели не нужны, — в .skillsrc paths.exclude (только контекст; опись их держит) "
+                              "или меньше файлов шага; бюджет — .skillsrc limits.step_input_bytes")
+    if not fits and role in FEWER_REQUIREMENT_ROLES:  # the input of these steps grows with the requirements of a run, not with the code: the advice is the number of them, from the budget
+        language = language_of() if language_of is not None and role in AUTOTEST_ROLES else None
+        hint = (f"вход шага {total} Б больше бюджета {budget_bytes} Б: в следующий раз меньше требований за прогон (не больше {review_cap(project, role in AUTOTEST_ROLES, language, budget=budget_bytes, limits=limits)}) — "
+                "документ по разделам (--docs путь#раздел); бюджет — .skillsrc limits.step_input_bytes")
+    return {"bytes": total, "input_bytes": input_bytes, "role_bytes": role_bytes, "role": role, "files": len(paths),
+            "tokens_est": round(total * tokens_per_byte), "tokens_per_byte": tokens_per_byte, "budget_bytes": budget_bytes,
+            "fits": fits, "warning": None if fits else OVER_BUDGET, "hint": hint}
 
 
 def main() -> int:

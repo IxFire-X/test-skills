@@ -16,13 +16,15 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Callable, Collection, Mapping, Sequence
 
 from tools import execution_gate, openspec_scope, reuse_evidence, run_lock
+from tools import stand as stand_rules  # by the attribute: a test that replaces stand.module_stand reaches step_modes
 from tools.confined_output import OutputConfinementError, read_confined_bytes
 from tools.fixes import REVIEW_CHAIN
 from tools.names import PROFILE_LOCAL_PILOT
 from tools.output_guard import OutputRefused
 from tools.schema_validation import StrictJsonError, loads_json_strict
 from tools.stack_catalog import DOCUMENT_SUFFIXES
-from tools.run_journal import check_kind, is_checked, is_left
+from tools.run_journal import REPAIR_GENERATOR, REPAIR_REVIEWER, check_kind, is_checked, is_left
+from tools.step_limits import MODES
 from tools.pilot_state import (  # the names of the journal these bodies read (П1 of the cut of v0.8)
     DIGEST as _DIGEST,
     PRIOR_KIND as _PRIOR_KIND,
@@ -52,6 +54,7 @@ from tools.model_records import (  # the names of the records of a step these bo
     model_stage_artifact_digest as _model_stage_artifact_digest,
     named_docs as _named_docs,
     named_sections as _named_sections,
+    of_run,
     read_context_selection,
     read_model_request_with_state as _read_model_request_with_state,
     read_model_stage_artifact_with_state as _read_model_stage_artifact_with_state,
@@ -452,6 +455,68 @@ def _prior_capabilities_value(project: Path, root: Path, state: Mapping[str, Any
         return prior_capabilities(dict(plan), batch_id, fragments, composition)
     except BatchAssemblyError as error:
         raise ModelInputsMismatch(f"MODEL_INPUTS_MISMATCH: {error}") from error
+
+
+_STAND_STAGES = ("tc-generator:BATCH-", "tc-generator:rework-", "tc-reviewer:rework-", "tc-to-autotest:", "autotest-reviewer:")  # the steps whose read carries ``stand`` (compact_inputs), and the review of the cases
+
+
+def _grouped(root: Path, attempt_id: str, family: str) -> bool:
+    """A case of the step's document has a ``param_group``: the candidate of the journal for the review of the cases, the effective
+    document for the automation and its review.  A document that cannot be read has no group: such a step does not pass without it anyway."""
+    from tools import pilot_state  # at the call: a test replaces the reader of the effective set there
+
+    try:
+        if family == "tc-reviewer":
+            from tools.orchestrate_test_case_revision import journal_assembly  # up the layers, inside the function: the candidate the view is built from
+
+            document = journal_assembly(root, attempt_id)[0]
+        else:
+            effective = pilot_state.read_effective_canonical_if_present(root, attempt_id)
+            document = effective["document"] if effective is not None else {}
+        return any(case.get("param_group") for case in document.get("test_cases") or [])
+    except (OSError, KeyError, TypeError, ValueError):
+        return False
+
+
+def step_modes(root: Path, stage: str, attempt_id: str | None = None, state: Mapping[str, Any] | None = None) -> tuple[str, ...]:
+    """The inserts of rare modes a step reads (W3.2), in the order of ``MODES`` — the one source of prepare's ``read.role_files``, the budget of the
+    step, the record of its size and the report: ``stand`` when the module tests against a stand (a batch with a baseline, the automation, its review
+    and the review of the cases); ``shared-data`` for the generator and the review of the cases when the module's data are shared (``shared_data``);
+    ``import`` for the generator and the review of the cases of a run with ``--cases``; ``defect`` for the marker, the generator and the review of the cases of a run with ``--defect``; ``repair`` for the two steps of the repair (``tc-to-autotest:repair``, ``autotest-reviewer:repair``); ``param-groups`` when the document
+    of the review or of the automation has a parameter group — never for the generator (it decides on a group itself).  Everything is read from the
+    run and does not change after the step: the report rebuilds the modes of a call made earlier.  *state*: the journal the caller holds (no second read)."""
+    from tools.cases_import import cases_path  # the import of cases stands above the inputs
+
+    root = Path(root)
+    attempts = (state if state is not None else derive_state(root))["attempts"]
+    attempt = attempts[-1] if attempts and attempt_id is None else next((row for row in attempts if row["attempt_id"] == attempt_id), None)
+    if attempt is None:  # no attempt, or not the one asked for: no insert
+        return ()
+    family, found = stage.split(":", 1)[0], set()
+    stands = stage.startswith(_STAND_STAGES) or stage == "tc-reviewer:canonical"
+    if stands and not (stage.startswith("tc-generator:BATCH-") and not attempt.get("baseline_digest")):
+        try:
+            if stand_rules.module_stand(project_of(root), root, attempt) is not None:
+                found.add("stand")
+        except (OSError, KeyError, TypeError, ValueError):
+            pass
+    if family in ("tc-generator", "tc-reviewer") and stand_rules.shared_data(project_of(root), root, attempt):
+        found.add("shared-data")
+    if family in ("tc-generator", "tc-reviewer") and cases_path(root) is not None:
+        found.add("import")
+    if family in ("context-marker", "tc-generator", "tc-reviewer"):
+        try:
+            if (read_run(root)["manifest"].get("scan_request") or {}).get("defect"):
+                found.add("defect")
+        except (OSError, KeyError, TypeError, ValueError):
+            pass
+    if family == "tc-generator" and of_run(root):
+        found.add("complement")
+    if family in ("tc-reviewer", "tc-to-autotest", "autotest-reviewer") and _grouped(root, str(attempt["attempt_id"]), family):
+        found.add("param-groups")
+    if stage in (REPAIR_GENERATOR, REPAIR_REVIEWER):  # the repair of the tests after a failed run: the rules of what it may change and of how it is judged
+        found.add("repair")
+    return tuple(mode for mode in MODES if mode in found)
 
 
 def _composition_of(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, batch: Mapping[str, Any]) -> str | None:
@@ -1376,7 +1441,6 @@ def publish_plan(run_root: Path, attempt_id: str, answer: Any, dry_run: bool = F
     from tools.run_scan import relative_to_project
     from tools.scope_pause import check_plan
     from tools.step_limits import require_generator_context_all  # at the call: a test replaces the limits there
-    from tools.step_size import step_modes
 
     subject = answer.get("subject") if isinstance(answer, Mapping) and set(answer) == {"subject"} else None
     if not (isinstance(subject, str) and subject.strip() and len(subject) <= 200 and not re.search(r"[\x00-\x1f\x7f-\x9f]", subject)):
