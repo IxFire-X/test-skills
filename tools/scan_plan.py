@@ -34,6 +34,7 @@ from tools import (
     init_skillsrc,
     json_cli,
     module_ids,
+    named_docs,
     openspec_scope,
     output_guard,
     project_inventory,
@@ -462,7 +463,7 @@ def check_openspec_base(project: Path, docs: Sequence[str], paths: Sequence[str]
     A run of the change only (``paths`` — the inventory, ``excludes`` — paths.exclude of .skillsrc): the lines of its scope, its neighbours and what does not apply, as scan says them."""
     root = Path(project).resolve()
     try:
-        files = list((state or {}).get("docs") or run_scan.expand_docs(root, list(docs)))
+        files = list((state or {}).get("docs") or named_docs.expand_docs(root, list(docs)))
     except (run_scan.HostStop, OSError, ValueError):  # the docs rows and the context row say what does not read
         return []
     named = _docs_rels(root, files)
@@ -649,7 +650,7 @@ def request_verdicts(project: Path, typed: Sequence[str], cases: str | None, ref
         rows.append(verdict("docs", "STOP", "DOCS_REQUIRED", "не указан ни один документ требований", "добавьте --docs <путь внутри проекта>"))
     try:
         run_scan.scan_command(project, run_scan.scan_request(request))  # a value no shell takes as it is is no request: said before anything else
-        state["docs"] = run_scan.expand_docs(project, list(typed))  # a folder is the files under it, as scan takes them
+        state["docs"] = named_docs.expand_docs(project, list(typed))  # a folder is the files under it, as scan takes them
     except run_scan.HostStop as stop:
         state["halt"] = True
         return [*rows, stop_of(stop, "command")]
@@ -687,7 +688,7 @@ def _each_document(project: Path, typed: Sequence[str], state: dict[str, Any]) -
     failed = False
     for raw in typed:
         try:
-            entries, _digests, texts = run_scan.docs_full(project, run_scan.expand_docs(project, [raw]))
+            entries, _digests, texts = run_scan.docs_full(project, named_docs.expand_docs(project, [raw]))
             rows.extend(_doc_rows(project, [raw], entries))
             state.setdefault("each_texts", {}).update(texts)
             state.setdefault("each_docs", []).append(raw)
@@ -732,7 +733,7 @@ def early_document_verdicts(project: Path, state: Mapping[str, Any]) -> list[dic
         if problem is None or any(f"правилом {rule}:" in problem for rule in ("output-directory-v1", "dependency-directory-v1")):
             continue
         rows.append(_outside_row(relative, run_scan.HostStop("TASK_DOC_OUTSIDE_CONTEXT", f"документ задачи {relative} не может войти в inventory: {problem} — модель его не получит",
-                                                              run_scan.task_doc_fix(relative, problem), cause=run_scan.task_doc_cause(problem))))
+                                                              named_docs.task_doc_fix(relative, problem), cause=named_docs.task_doc_cause(problem))))
     cases = (state.get("cases") or (None,))[0]  # the CSV of --cases is judged by the place and the name the same way: the inventory binds it as it binds a document
     reason = run_scan.csv_place_reason(root, cases) if cases else None
     if reason is not None and not any(f"правилом {rule}:" in reason for rule in ("output-directory-v1", "dependency-directory-v1")):
@@ -755,7 +756,7 @@ def check_scan(project: Path, module: Mapping[str, Any], docs: Sequence[str] = (
         if left_out:
             return [_outside_row(path, stop) for path, stop in left_out], None
         state["inventory_key"] = (str(module_root), tuple(sorted(map(str, task_files))))  # what ``scan`` compares before it takes this inventory as its own
-        inventory = project_inventory.build_inventory(root, module_root, skill_pack_root=run_scan.scan_skill_pack_root(root), generated_roots=(root / ".pilot-runs",), proved_dependency_files=task_files)
+        inventory = project_inventory.build_inventory(root, module_root, skill_pack_root=named_docs.scan_skill_pack_root(root), generated_roots=(root / ".pilot-runs",), proved_dependency_files=task_files)
     except run_scan.HostStop as stop:
         return [stop_of(stop, "scan")], None
     except (project_inventory.InventoryError, ValueError, OSError) as error:  # the stop scan makes on the same error
@@ -952,7 +953,7 @@ def _stages(plan: dict[str, Any], state: dict[str, Any], project: Path, docs: Se
         return
     cases_rel = plan["cases"][0] if plan["cases"] else None
     # the documents the inventory judges: those of the request; where they do not read as a set, those that read each alone (ready only: scan has refused by then)
-    state["inventory_docs"] = (run_scan.expand_docs(project, state["each_docs"]) if state.get("each_docs") else []) if state.get("docs_stop") else state["docs"]
+    state["inventory_docs"] = (named_docs.expand_docs(project, state["each_docs"]) if state.get("each_docs") else []) if state.get("docs_stop") else state["docs"]
     state["inventory_entries"] = state.get("entries") or state.get("each_entries") or []
     out.extend(preflight_verdicts(project, state, cases_rel, reference))
     if module is None and state.get("check") == "doc" and not state.get("docs_stop"):

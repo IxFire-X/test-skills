@@ -28,8 +28,9 @@ from tools.command_text import HostStop, printed, printed_or
 from tools.carry import own_tests_from
 from tools.change_check import START
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT
-from tools.scan_rules import CONTENT_RULES, SECRET_DIRS
-from tools.secret_rules import header_lines, secret_lines, secret_rule, shown_word
+from tools.named_docs import ROOT, confined as _confined, local_input as _local_input, scan_skill_pack_root as _scan_skill_pack_root, task_doc_cause, task_doc_fix
+from tools.scan_rules import CONTENT_RULES
+from tools.secret_rules import header_lines, secret_lines, shown_word
 from tools.run_facts import durable_status_facts as _durable_status_facts
 from tools.step_limits import scan_context_budget as _scan_context_budget
 from tools.run_store import CLOSURE_CACHE, earlier_run_note, read_run, run_roots, scan_command as _scan_command
@@ -51,8 +52,6 @@ from tools.project_inventory import (
     template_refs,
 )
 
-ROOT = Path(__file__).resolve().parents[1]
-
 
 def project_not_found(project: Path) -> "HostStop | None":
     """``PROJECT_NOT_FOUND`` when ``--project`` is no folder — said first, before any reader of the request names a file of the project."""
@@ -66,14 +65,6 @@ def _slug(target: str | None, docs: list[str] | None) -> str:
     if docs and len(docs) == 1:
         return re.sub(r"[^A-Za-z0-9._-]+", "-", Path(docs[0]).stem).strip("-") or "project"
     return "project"
-
-
-def _confined(project: Path, candidate: Path) -> Path:
-    if through_link(project, candidate) or through_link(project.resolve(), candidate):  # before anything follows it: a link to a share asks to sign in there
-        raise ValueError("a link on the way")
-    resolved = candidate.resolve()
-    resolved.relative_to(project.resolve())
-    return resolved
 
 
 def _durable_status(project: Path, run_root: Path, *, stage: str, status: str = "ok", **extra: Any) -> dict[str, Any]:
@@ -255,15 +246,6 @@ def _read_skillsrc_binding(path: Path) -> tuple[dict[str, Any], str]:
     return parse_skillsrc_bytes(data, project=path.parent), _digest_bytes(data)
 
 
-def _local_input(raw: str, flag: str) -> None:
-    """A path of a scan flag on a share or a device is refused by its text, before anything resolves or opens it."""
-    from tools.output_guard import local_path_text
-
-    if not local_path_text(str(raw)):
-        raise HostStop("SNAPSHOT_DOCS", f"{raw}: не локальный путь (UNC или устройство)" if flag == "--docs" else f"{flag.removeprefix('--')} path is not a local path: {raw}",
-                       fix=f"укажите {flag} путём внутри проекта, не UNC и не путём устройства")
-
-
 def _missing_path_fix(project: Path, missing: Path, flag: str) -> str:
     """The way out for a path that is not there: the names of its nearest existing folder that are close to it (at most three)."""
     root, parent = project.resolve(), missing.parent
@@ -339,47 +321,6 @@ def _is_zephyr_csv(data: bytes) -> bool:
 
 
 UNMARKED_BASELINE = 'в базе области {area} нет размеченных требований: кейсы будут только по изменению, регресс области не построится'  # the warning of scan and the row of ready
-
-
-def expand_docs(project: Path, docs: list[str] | None) -> list[str]:
-    """``--docs`` with each folder replaced by the files it stands for (``build_context.openspec_dir_files``), once at the start of a scan;
-    every reader of the request then sees files.  The walk is of the one named folder: no link, no reparse point (checked before it is
-    entered or listed), inside the project; the bytes are read later by ``_input_files`` and every file must be of the inventory."""
-    from tools.build_context import docs_over_limit, openspec_dir_files
-
-    root, expanded, sized, named = project.resolve(), [], {}, []
-    for raw in docs or []:
-        _local_input(raw, "--docs")  # a share or a device is never looked at
-        candidate = Path(raw)
-        path = candidate if candidate.is_absolute() else project / candidate
-        try:
-            confined = _confined(project, path)  # first: a path outside the project is not looked at (no type, no size), _input_files refuses it
-        except ValueError:
-            expanded.append(raw)
-            continue
-        if not path.is_dir():  # a file (maybe path#Section): _docs_entries reads it
-            expanded.append(raw)
-            if "#" not in raw and path.is_file() and not _is_reparse(path):  # a section is counted later, by what it holds; a link is refused by _input_files
-                named.append(confined)
-            continue
-        found: list[str] = []
-        files = None
-        folder = confined.relative_to(root).as_posix()
-        if openspec_dir_files(folder, []) is not None and not _is_reparse(path):  # the rule of the folder and the link first: no walk of what is no folder of OpenSpec
-            for current, dirs, names, _links in walk_confined(confined):
-                dirs[:] = sorted(dirs)
-                found += [(current / name).relative_to(root).as_posix() for name in sorted(names)]
-            files = openspec_dir_files(folder, found)
-        if not files:
-            raise HostStop("SNAPSHOT_DOCS", f"в папке {raw} нет файлов OpenSpec для прогона (или это не папка, которую код раскрывает)",
-                           fix="папкой в --docs можно назвать openspec/specs, openspec/specs/<область>, openspec/changes/<имя> или openspec/changes/archive/<имя>; остальное — файлами")
-        sized.update((str(root / name), (root / name).stat().st_size) for name in files)
-        expanded += files
-    if sized:  # the total is for the files a folder brings, with the files named beside it: a large document without a folder has its own stop (CONTEXT_TASK_DOCUMENT_TOO_LARGE)
-        rest = [item.stat().st_size for item in dict.fromkeys(named) if str(item) not in sized]
-        if docs_over_limit(list(sized.values()), rest):
-            raise HostStop("NEED_DOCS_LIMIT", f"документы --docs: {len(sized) + len(rest)} файл(ов), {sum(sized.values()) + sum(rest)} байт — предел 256 КиБ на файл папки и 1 МиБ на все")
-    return list(dict.fromkeys(expanded))
 
 
 def _docs_entries(project: Path, docs: list[str] | None) -> list[dict[str, str]]:
@@ -678,14 +619,6 @@ def _resolve_scan_module(project: Path, module_id: str | None, skillsrc_document
         detail, fix = module_unknown(normalized["modules"], module_id)
         raise HostStop("MODULE_UNKNOWN", detail, fix) from error
     return resolve_module_root(project, module), module
-
-
-def _scan_skill_pack_root(project: Path) -> Path | None:
-    try:
-        ROOT.resolve().relative_to(project.resolve())
-    except ValueError:
-        return None
-    return ROOT
 
 
 def _context_scope_ids(inventory: Mapping[str, Any], project: Path, module_root: Path, target: str | None) -> list[str]:
@@ -1381,52 +1314,6 @@ def _skillsrc_defaults(project: Path, module: Mapping[str, Any]) -> dict[str, An
         f"фреймворка; проверьте, что тесты модуля на {shown_word(framework, '.skillsrc: test.framework')}, иначе исправьте .skillsrc"]}
 
 
-TASK_DOC_FIX = ("документ задачи должен лежать внутри проекта, вне исключённых папок (.git, build, node_modules и т. п.), "
-                "быть текстом без секретов и не лежать в самом пакете: перенесите его или уберите названную причину")
-
-
-_NAME_RULES = {"secret-filename-v1": "secret-filename", "secret-directory-v1": "secret-directory", "filename-dotenv-v1": "dotenv-name", "private-extension-v1": "private-extension"}
-
-
-def _secret_word(stem: str) -> str:
-    """The word of a file name the rule ``secret-filename-v1`` takes for a secret, as it stands in the name: one part, else two joined by their own separator
-    (cut at «. _ -»), that the rule alone refuses — asked of the rule itself, so the words are never listed here twice."""
-    parts = list(re.finditer(r"[^._-]+", stem))
-    for size in (1, 2):  # a single part first: «auth-credentials» is «credentials», «api_key» only as two
-        for start in range(len(parts) - size + 1):
-            word = stem[parts[start].start():parts[start + size - 1].end()]
-            if (found := secret_rule(Path(word + ".md"), b"")) and found[0] == "secret-filename-v1":
-                return word
-    return "secret"
-
-
-def _name_fix(cause: str, path: str) -> str:
-    """The way out for a document the inventory leaves out by the name or the place of its file (the rule is the inventory's, the words are the same rule's)."""
-    if cause == "secret-filename":
-        word = _secret_word(Path(path).stem)
-        return (f"в имени файла слово «{word}»: оно похоже на файл с секретами, и такие файлы пакет модели не отдаёт; переименуйте документ без этого слова, "
-                "содержимое пакет проверяет отдельно")
-    if cause == "secret-directory":
-        folder = next((part for part in path.split("/")[:-1] if part.casefold() in SECRET_DIRS), "")
-        return f"документ лежит в папке «{folder}», которую пакет считает хранилищем секретов и модели не отдаёт: перенесите документ из этой папки"
-    if cause == "dotenv-name":
-        return "имя файла начинается или кончается на .env, как у файла настроек, и пакет модели такие файлы не отдаёт: переименуйте документ (например, requirements.md)"
-    return "расширение файла такое же, как у ключей и сертификатов, и пакет модели такие файлы не отдаёт: сохраните документ как .md или .txt"
-
-
-def task_doc_cause(note: str) -> str:
-    """The cause of a refusal by the name or the place of the file (the key of ``fixes.TASK_DOC_REASONS``) out of the text that names the rule, or ""."""
-    found = re.search(r"правилом ([a-z0-9-]+)", note)
-    return _NAME_RULES.get(found.group(1), "") if found else ""
-
-
-def task_doc_fix(path: str, note: str = "") -> str:
-    """The fix of TASK_DOC_OUTSIDE_CONTEXT; ``note`` is the text of the refusal, that names the rule the inventory left the document out by."""
-    cause = task_doc_cause(note)
-    fix = _name_fix(cause, path) if cause else TASK_DOC_FIX
-    return fix + ("; файл взят из папки в --docs? назовите области файлами, без этого" if path.startswith("openspec/") else "")
-
-
 def _under_to_do(project_path: str) -> bool:
     return "to_do" in project_path.split("/")[:-1]
 
@@ -1764,7 +1651,6 @@ docs_entries = _docs_entries
 docs_full = _docs_full
 init_skillsrc_run = _init_skillsrc_run
 resolve_scan_module = _resolve_scan_module
-scan_skill_pack_root = _scan_skill_pack_root
 scan_execution_baseline = _scan_execution_baseline
 scan_request = _scan_request
 open_run_of = _open_run_of

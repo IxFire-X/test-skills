@@ -18,6 +18,7 @@ from tools.fixes import COMPLEMENT_ASK, REPORT_ASK, SECTIONS_ASK, envelope_human
 from tools.digests import digest_bytes
 from tools.json_cli import JsonArgumentParser, emit_json
 from tools.refusal_log import one_closure
+from tools.named_docs import scan_skill_pack_root as _scan_skill_pack_root
 from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT, profile_named
 from tools.run_journal import check_kind, derive_state, is_checked
 from tools.run_receipts import read_attempt_receipt
@@ -45,7 +46,6 @@ from tools.run_scan import (  # what scan computes (C2); the command scan below 
     docs_entries as _docs_entries,  # noqa: F401  # the tests of the documents take it from here
     durable_status as _durable_status,
     next_command,
-    expand_docs,  # noqa: F401  # the tests of the documents take it from here
     HostStop,
     init_skillsrc_run as _init_skillsrc_run,
     refuse_long_root as _refuse_long_root,
@@ -64,7 +64,6 @@ from tools.run_scan import (  # what scan computes (C2); the command scan below 
     scan_execution_baseline as _scan_execution_baseline,
     scan_payload as _scan_payload,
     scan_request as _scan_request,
-    scan_skill_pack_root as _scan_skill_pack_root,
     task_document_scope as _task_document_scope,
 )
 

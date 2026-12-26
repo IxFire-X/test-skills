@@ -24,7 +24,7 @@ from tools.cases_scope import Scope
 from tools.existing_tests import held_bytes, own_files
 from tools.ready import check
 from tools.review_view import _short
-from tools.run_pipeline import expand_docs
+from tools.named_docs import expand_docs
 from tools.run_report import analyst_questions, write_report
 
 

@@ -31,7 +31,7 @@
 шаги агента    stage_steps, next_step (что дальше — в ответе), scope_pause, step_size (бюджет входа)
                requirements_file  review_steps (шаги ревью, которые пишут)
 предметные     canonical_document  answer_normalizer  batch_assembly  carry  orchestrate_test_case_revision  revision_selection  review_view  review_canaries
-               case_projections  publish_test_case_bundle  cases_import  requirement_lines  build_context  existing_tests  collection_postman  collection_file …
+               case_projections  publish_test_case_bundle  cases_import  requirement_lines  build_context  named_docs  existing_tests  collection_postman  collection_file …
                шаги модели: stages (следующий шаг по фактам)  step_limits (пределы шага)  model_records  accepted_set  effective_canonical  run_closure  model_inputs  model_steps  execution_journal (только автотесты)
 журнал прогона project_inventory < run_store < run_journal < run_receipts < review_ledger < pilot_state (фасад)
 основа         confined_output  output_guard  schema_validation → schema_engine  digests  clock  run_lock  json_cli  fixes  command_text  secret_rules …
@@ -149,6 +149,7 @@
 | `drift_scan` | обе | отпечаток сканера в baseline: `status` не судит по содержимому байты, уже прошедшие этот сканер |
 | `stack_catalog` | обе | каталог признаков стека сборки |
 | `build_context` | обе | конверт маркера контекста из разрешённых документов и исходников |
+| `named_docs` | обе | документы, названные в `--docs`: путь внутри проекта, папка OpenSpec раскрыта в файлы, пределы размера, что сделать с документом, который опись не взяла |
 | `context_marker_parts` | обе | маркер по частям: план частей |
 | `context_marker_merge` | обе | слияние частей маркера кодом |
 | `code_skeleton` | обе | скелет кодовых файлов, которые генератор не читает целиком: строки объявлений с номерами, без тел |

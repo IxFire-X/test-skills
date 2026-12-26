@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from tests.test_p6a_multimodule import DOC, FIXTURE
-from tools import project_inventory, run_journal, run_pipeline, run_scan, scan_plan
+from tools import named_docs, project_inventory, run_journal, run_pipeline, run_scan, scan_plan
 
 MODULE = "api"
 SOURCE = "api/src/main/java/demo/api/Greeter.java"
@@ -92,7 +92,8 @@ def test_a_scan_builds_the_inventory_at_most_twice_with_the_package_inside_the_p
     pack = project / "pack"
     (pack / "tools").mkdir(parents=True)
     (pack / "tools" / "x.py").write_text("X = 1\n", encoding="utf-8")
-    monkeypatch.setattr(run_scan, "ROOT", pack)
+    for owner in (run_scan, named_docs):  # the plan and the baseline of the scan, and the root named_docs answers with
+        monkeypatch.setattr(owner, "ROOT", pack)
     monkeypatch.setattr(run_journal, "_PACK_ROOT", pack)
     seen = _digests(monkeypatch)
     _scan(project, monkeypatch)
@@ -235,7 +236,8 @@ def test_the_values_of_the_scan_and_of_the_drift_check_give_one_digest_with_the_
     pack = project / "pack"
     (pack / "tools").mkdir(parents=True)
     (pack / "tools" / "x.py").write_text("X = 1\n", encoding="utf-8")
-    monkeypatch.setattr(run_scan, "ROOT", pack)
+    for owner in (run_scan, named_docs):  # the plan and the baseline of the scan, and the root named_docs answers with
+        monkeypatch.setattr(owner, "ROOT", pack)
     monkeypatch.setattr(run_journal, "_PACK_ROOT", pack)
     seen = _digests(monkeypatch)
     scan = _scan(project, monkeypatch)
@@ -246,7 +248,7 @@ def test_the_values_of_the_scan_and_of_the_drift_check_give_one_digest_with_the_
     project = _project(tmp_path)
     seen = _digests(monkeypatch)
     scan = _scan(project, monkeypatch)
-    assert run_scan._scan_skill_pack_root(project) is None and _rebuilt_with_the_values_of_the_drift_check(project, scan) == seen[0]
+    assert named_docs.scan_skill_pack_root(project) is None and _rebuilt_with_the_values_of_the_drift_check(project, scan) == seen[0]
 
 
 @pytest.mark.parametrize(("path", "how"), [

@@ -681,6 +681,22 @@ pytest-xdist и execnet с контрольными суммами: с ними 
 </details>
 
 
+### `tools/named_docs.py`
+
+**Документы, которые человек назвал в `--docs`.**
+
+Проверяет, что путь лежит внутри проекта, раскрывает папку OpenSpec в её файлы и следит за пределами размера. Если документ не взят в опись из-за имени или места, говорит, что с ним сделать.
+
+[Открыть файл](../tools/named_docs.py)
+
+<details>
+<summary>Технические подробности</summary>
+
+**Основные определения в коде:** `expand_docs`, `openspec_dir_files`, `docs_over_limit`, `task_doc_cause`, `task_doc_fix`.
+
+</details>
+
+
 ### `tools/build_trace_document.py`
 
 **Связь требований с результатами.**

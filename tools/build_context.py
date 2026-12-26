@@ -15,8 +15,10 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from tools import doc_pictures
+from tools.command_text import HostStop, printed_or
 from tools.doc_sections import is_answers_file
 from tools.json_cli import JsonArgumentParser, emit_error
+from tools.named_docs import DOCS_MAX_FILE as _DOCS_MAX_FILE, DOCS_MAX_TOTAL as _DOCS_MAX_TOTAL, OPENSPEC_PATH, expand_docs, scan_skill_pack_root, task_doc_cause, task_doc_fix
 from tools.openspec_headings import UNCLOSED, UNREAD, Heading, renames, shown_heading, unread_line
 from tools.openspec_headings import headings as read_headings
 from tools.openspec_scope import SCOPE_HEADS, SHOWN, gone_line
@@ -26,8 +28,6 @@ from tools.step_limits import AUTOTEST_ROLES, FEWER_REQUIREMENT_ROLES, OVER_BUDG
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SCHEMA = _ROOT / "schemas" / "context-marker-output.schema.json"
-_DOCS_MAX_FILE = 256 * 1024
-_DOCS_MAX_TOTAL = 1024 * 1024
 
 REQ_ID_RE = re.compile(r"\b(?:REQ|AC|US|FR|BR|TR|ТР|ПС)[-_]\d+\b", re.I)
 HEADING_RE = re.compile(r"^(?:#{1,6}\s+[^\n]+|(?:[-*]\s+)?(?:REQ|AC|US|FR|BR|TR|ТР|ПС)[-_]\d+\b[^\n]*)", re.M | re.I)
@@ -339,7 +339,6 @@ def large_document(project: Path, documents: Mapping[str, str], named: Mapping[s
             "шаги автотестов могут не уместиться в окно модели; прогон идёт дальше")
     if len(runs) < 2:
         return False, head, OPENSPEC_ADVICE if openspec else AUTOTEST_CAMPAIGN_ADVICE.format(cap=cap) if tight else NOT_DIVISIBLE_ADVICE.format(cap=cap) + ("" if window else AS_IS)
-    from tools.run_scan import printed_or
 
     def argument(path: str, title: str | None) -> str:  # a heading the shell would read otherwise (a quote…) is not printed: the advice says so
         return "--docs " + printed_or(f"{path}#{title}" if title else path, f'"{path}#…" (заголовок «{title}» с символом, который оболочка читает иначе: набери аргумент сам)')
@@ -507,8 +506,7 @@ class RequirementConflict(ValueError):
         self.code, self.cause = code, cause  # cause: the key of its row in ``fixes.OPENSPEC_REASONS``, where the code has several causes
 
 
-_OPENSPEC_PATH = re.compile(r"^openspec/(?:(specs)/(.+)|changes/([^/]+)/specs/(.+))/spec\.md$")
-OPENSPEC_PATH = _OPENSPEC_PATH  # a spec or a delta of OpenSpec (public: the other modules of the package do not take the private name)
+_OPENSPEC_PATH = OPENSPEC_PATH
 _OPENSPEC_CHANGE = re.compile(r"^openspec/changes/(?!archive/)([^/]+)/")
 
 
@@ -526,29 +524,12 @@ def openspec_unselected(paths: list[str], docs: list[str]) -> list[str]:
 
 
 _OPENSPEC_CONTEXT = re.compile(r"^openspec/(?:changes/(?!archive/)[^/]+/)?[^/]+$")
-_OPENSPEC_FOLDER = re.compile(r"^openspec/(?:specs(?:/.+)?|changes/(?!archive$)([^/]+)|changes/archive/[^/]+)$")
 
 
 def openspec_context_only(path: str) -> bool:
     """A file of the first level of a live change (proposal, design, tasks) or of ``openspec/`` (project): context, never requirement rows.
     Any other file under ``openspec/`` is an ordinary document."""
     return bool(_OPENSPEC_CONTEXT.fullmatch(path))
-
-
-def openspec_dir_files(folder: str, found: list[str]) -> list[str] | None:
-    """The ``found`` files a folder of ``--docs`` stands for: the ``spec.md`` of ``openspec/specs[/<area>]``, the deltas (and the
-    proposal, design, tasks as context) of ``openspec/changes/<name>``, all the deltas of ``openspec/changes/archive/<name>``.
-    ``None``: the folder is none of these."""
-    match = _OPENSPEC_FOLDER.fullmatch(folder)
-    if not match:
-        return None
-    context = {f"{folder}/{name}.md" for name in ("proposal", "design", "tasks")} if match.group(1) else set()
-    return [path for path in found if path in context or path.endswith("/spec.md") and (_OPENSPEC_PATH.fullmatch(path) or path.startswith(folder + "/specs/"))]
-
-
-def docs_over_limit(sizes: list[int], named: tuple[int, ...] | list[int] = ()) -> bool:
-    """The ``sizes`` of the files of folders beyond the limit of a file (256 KiB), with the ``named`` files beyond that of all (1 MiB)."""
-    return max(sizes, default=0) > _DOCS_MAX_FILE or sum(sizes) + sum(named) > _DOCS_MAX_TOTAL
 
 
 def openspec_live_changes(paths: list[str]) -> set[str]:
@@ -1086,7 +1067,6 @@ def build_context(
 
 def _skillsrc_preflight(project: Path) -> None:
     """``.skillsrc`` is read as ``scan`` reads it before a run: a directory, a link, an unreadable or a foreign file is ``SKILLSRC_UNREADABLE``, a broken one is its own refusal."""
-    from tools.run_pipeline import HostStop  # up the layers: run_pipeline imports this module
     from tools.skillsrc_manifest import load_skillsrc, skillsrc_file_problem  # only the command of this module reads the file
 
     path = project / ".skillsrc"
@@ -1099,9 +1079,7 @@ def _skillsrc_preflight(project: Path) -> None:
 def _refuse_unreadable_inputs(project: Path, docs: Sequence[Path], sources: Sequence[str]) -> None:
     """The envelope takes what ``scan`` takes (C5): a document the inventory leaves out (a secret file, a folder of output) is ``TASK_DOC_OUTSIDE_CONTEXT`` with ``scan``'s own
     words — the value of the file is never read into the answer; a ``--source`` that lies outside the project or is no file is ``INVALID_ARGUMENT`` (it was left out in silence)."""
-    from tools.run_pipeline import HostStop  # up the layers: run_pipeline imports this module
     from tools.project_inventory import task_document_problem  # only the command of this module asks the inventory
-    from tools.run_scan import scan_skill_pack_root, task_doc_cause, task_doc_fix  # up the layers: the heavy module of scan
 
     pack = scan_skill_pack_root(project)
     for doc in docs:
@@ -1160,8 +1138,6 @@ def main() -> int:
     if not project.is_dir():
         emit_error(f"project not found: {project}")
         return 2
-    from tools.run_pipeline import HostStop, expand_docs  # a folder of OpenSpec is the files it stands for, by the one function of ``scan``
-
     try:
         _skillsrc_preflight(project)  # a broken ``.skillsrc`` is refused here as ``scan`` refuses it: its limits and id_pattern shape the envelope
         docs = [Path(item) for item in expand_docs(project, args.docs)]

@@ -25,7 +25,7 @@ TOKEN, VALUE = "gh" + "p_" + "A1b2C3d4E5f6G7h8J9k0L1m2", "Qw" + "erty" + "-9137x
 ROOT = Path(__file__).resolve().parent.parent
 OWNERS = {"hide_text", "quoted_line_rule", "hide_passwords"}
 SCOPE = ("cases_import zephyr_csv doc_sections requirements_file zephyr_template zephyr_template_export cases_scope openspec_scope style_samples "
-         "reference_match requirement_lines command_text").split()
+         "reference_match requirement_lines command_text named_docs").split()
 RENDERS = {"case_projections"}  # renders the accepted document: an f-string there is the document itself; a message about an input is what it raises
 B, S, R, T = "test_secret_bypasses::", "test_secret_replace_third::", "test_cases_import::", "test_message_registry::"
 Q = "test_c10_quoted::"
@@ -132,10 +132,12 @@ ROWS = (
     ("id", "scan_plan:foreign_stack_rows", "", (), "the names of the stacks and their signs: closed words of the catalogue, no name of a file of the project", 3),
     ("pattern", "scan_plan:module_by_path", "", (), "the folder of a module and --target joined into a path to look at, no message", 2),
     ("carrier", "scan_plan:verdict", "", (), "the detail and the fix of a stop are judged where the stop is raised", 3),
-    ("id", "run_scan:project_not_found,_next_command,_local_input,_missing_path_fix,_archived,_input_files,expand_docs,_read_docs,_context_scope_ids,_scan_execution_baseline,_run_in_progress,_scan_payload,outside_task_problems,cases_csv_stop,left_out_documents,_exclusion_note", "", (),
-     "a path or an option the person typed (--project, --docs, --target, --cases, --reference), a path of the project, a run id: said back in the command a person runs (debt: file names); counts, rule ids, the names of the large files a run of cases left out; the run id of a complement, the documents and the number of the cases of a check, the folder of the OpenSpec change it is asked of, the path of --defect", 63),
+    ("id", "run_scan:project_not_found,_next_command,_missing_path_fix,_archived,_input_files,_read_docs,_context_scope_ids,_scan_execution_baseline,_run_in_progress,_scan_payload,outside_task_problems,cases_csv_stop,left_out_documents,_exclusion_note", "", (),
+     "a path or an option the person typed (--project, --docs, --target, --cases, --reference), a path of the project, a run id: said back in the command a person runs (debt: file names); counts, rule ids, the names of the large files a run of cases left out; the run id of a complement, the documents and the number of the cases of a check, the folder of the OpenSpec change it is asked of, the path of --defect", 57),
     ("id", "run_scan:refuse_long_root", "", (), "the length of the path of the project and the most there is room for: two numbers, never the path", 4),
-    ("id", "run_scan:_durable_status,_section_entry,_init_skillsrc_run,_open_run_of,_scan_cut,_name_fix", "", (), "a count, a run id, a number of lines, a closed word of the rule of a file name, a folder of the closed list SECRET_DIRS", 11),
+    ("id", "run_scan:_durable_status,_section_entry,_init_skillsrc_run,_open_run_of,_scan_cut", "", (), "a count, a run id, a number of lines", 9),
+    ("id", "named_docs:_local_input,expand_docs,openspec_dir_files", "", (), "a path or a flag the person typed (--docs, --cases, --reference), said back (debt: file names); counts and sizes; the folder of OpenSpec joined into the paths to look for, no message", 8),
+    ("id", "named_docs:_name_fix", "", (), "a closed word of the rule of a file name, a folder of the closed list SECRET_DIRS", 2),
     ("id", "scan_plan:check_openspec_base,_docs_id,_doc_rows,_each_document,early_document_verdicts,check_scan,check_context,left_out_words", "", (), "paths of --docs, names of OpenSpec folders (debt: file names), rule ids, counts, sizes, the closed list of suffixes", 32),
     ("closed", "pause_text:differences,_places_word", "shown_words", ("test_differences_shown::test_ids_and_secrets_do_not_leave", "test_differences_shown::test_differences_are_one_visible_line_each"),
      "the words of the document and of the marking about a disagreement with the code, each one visible line under the rule of the secrets before it is cut; the rest: numbers of the causes and of the places", 10),

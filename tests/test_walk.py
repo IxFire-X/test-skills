@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from tests.helpers_project import junction, write
-from tools import run_scan, stack_catalog
+from tools import named_docs, stack_catalog
 from tools.init_skillsrc import _resolve_explicit_target
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
@@ -146,5 +146,5 @@ def test_a_path_of_a_flag_through_a_link_is_refused_before_anything_follows_it(t
 
     monkeypatch.setattr(Path, "resolve", resolve)
     with pytest.raises(ValueError):
-        run_scan._confined(project, project / path)
+        named_docs.confined(project, project / path)
     assert _resolve_explicit_target(project, path) is None
