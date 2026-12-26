@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from tools import model_inputs, run_lock
+from tools import model_inputs, run_lock, run_outcome
 from tools.accepted_set import read_effective_canonical_if_present
 from tools.model_records import as_recorded, of_run
 from tools.names import PROFILE_CASES_ONLY, one_line
@@ -71,9 +71,9 @@ def how_reviewed(of: Mapping[str, Any]) -> str:
     return "в свежем контексте" if of.get("base_review") == "fresh" else "в той же сессии (SELF)"
 
 
-def review_words(of: Mapping[str, Any]) -> str:
-    """Who accepted what, for the report, ``status`` and the page: the base by the review of the source, what is added by the review of this run."""
-    return f"Основа принята ревью прогона {str(of['run_id'])[:8]} ({how_reviewed(of)}), дописанное — ревью этого прогона."
+def review_words(of: Mapping[str, Any], acceptance: Mapping[str, Any] | None, closed: bool) -> str:
+    """Who accepted what, for the report, ``status`` and the page: the base by the review of the source, what is added by the review of this run — once it has answered."""
+    return f"Основа принята ревью прогона {str(of['run_id'])[:8]} ({how_reviewed(of)}), {run_outcome.added_said(acceptance, closed)}."
 
 
 def closes(document: Mapping[str, Any], base: set[str]) -> dict[str, list[list[str]]]:
@@ -113,13 +113,13 @@ def _base_notes(root: Path, attempt_id: str, answer: Mapping[str, Any] | None, b
     return notes[:NOTES_SHOWN]
 
 
-def report_facts(root: Path, attempt_id: str, document: Mapping[str, Any] | None, answer: Mapping[str, Any] | None) -> dict[str, Any] | None:
+def report_facts(root: Path, attempt_id: str, document: Mapping[str, Any] | None, answer: Mapping[str, Any] | None, acceptance: Mapping[str, Any] | None = None, closed: bool = True) -> dict[str, Any] | None:
     """``complement`` of the report: the source, who reviewed what and — for an accepted set — what was added, what gaps it closes and the notes to the base."""
 
     of = of_run(root)
     if of is None:
         return None
-    facts: dict[str, Any] = {"from": of["run_id"], "base_review": of.get("base_review") or "self", "review": review_words(of)}
+    facts: dict[str, Any] = {"from": of["run_id"], "base_review": of.get("base_review") or "self", "review": review_words(of, acceptance, closed)}
     base = set((document or {}).get("base_cases") or ())
     if not base:
         return facts

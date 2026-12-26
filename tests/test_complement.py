@@ -441,6 +441,19 @@ def test_status_names_the_source_of_a_complement(complemented: dict) -> None:
     assert said["complement"]["from"][:8] == complemented["from"] and said["complement"]["review"].startswith("Основа принята ревью"), said
 
 
+def test_the_words_about_the_added_cases_follow_their_review() -> None:
+    said = [complement.review_words({"run_id": "a" * 32, "base_review": "fresh"}, acceptance, closed).partition(", ")[2] for acceptance, closed in
+            ((None, False), (None, True), ({"outcome": "ACCEPTED_WHOLE"}, True), ({"outcome": "PARTIAL"}, True), ({"outcome": "REWORK"}, True))]
+    assert said == ["дописанное ещё не проверено.", "дописанное не проверено.", "дописанное — ревью этого прогона.", "дописанное принято частично.", "дописанное ревью не приняло."]
+
+
+def test_status_of_a_complement_before_its_review_does_not_say_the_added_is_accepted(pack: Path, tmp_path: Path) -> None:  # noqa: F811 — the fixture
+    run = _source(pack, tmp_path)
+    root, _attempt_id = _begin(pack, run)
+    said = _command("status", "--project", str(run["project"]), "--run", root.name)
+    assert said["complement"]["review"].endswith("дописанное ещё не проверено."), said
+
+
 def test_the_page_marks_the_added(complemented: dict) -> None:
     data = _page(complemented)
     [added] = [case for case in data["cases"] if case.get("added")]

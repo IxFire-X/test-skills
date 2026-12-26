@@ -31,6 +31,7 @@ from tools.open_runs import closed_cases, moved_project_note as _moved_project_n
 from tools.run_journal import check_kind, closure_cache, derive_state, is_checked
 from tools.run_receipts import read_attempt_receipt
 from tools.run_facts import (
+    accepted as _accepted,
     human_summary,  # noqa: F401  # the tests of the summary take it from here
     quarantine_summary as _quarantine_summary,
     receipts_warning,
@@ -963,7 +964,10 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
     if result["state"] == "closure" and result.get("recovery") and "drift" in result:  # the circle answers the drift with the closing: no second way out (a new scan ends the run) beside it
         result["drift"] = {"changed": result["drift"].get("changed", [])}
     if added := model_records.of_run(root):  # «дополни набор»: who accepted what
-        result["complement"] = {"from": added["run_id"], "review": complement.review_words(added)}
+        closed = attempt is not None and attempt.get("state") == "TERMINAL"
+        with as_recorded(root) if closed else contextlib.nullcontext():  # a file edited after the closing is no part of the outcome
+            judged = _accepted(root, str(attempt["attempt_id"])) if attempt is not None else None
+        result["complement"] = {"from": added["run_id"], "review": complement.review_words(added, judged and judged[0], closed)}
     if attempt is not None:
         from tools.run_report import review_notes_summary as _review_notes_summary  # the report is loaded only where a command says its words
         from tools.zephyr_template_export import run_outcome_facts as _outcome_facts  # the outcome with the file by the template, as ``finish`` says it
@@ -1045,7 +1049,6 @@ def _outcome_of(root: Path, manifest: Mapping[str, Any], state: Mapping[str, Any
         return {"check": True}
     from tools.finalize_attempt import automation_split  # the closing is read only where a run is closed, as in ``status`` above
     from tools.run_closure import read_terminal_result
-    from tools.run_facts import accepted
 
     attempt_id = str(state["attempts"][-1]["attempt_id"])
     with as_recorded(root):  # a file of the project edited since is no part of the outcome
@@ -1057,7 +1060,7 @@ def _outcome_of(root: Path, manifest: Mapping[str, Any], state: Mapping[str, Any
             execution = read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]
         except (KeyError, OSError, TypeError, ValueError):
             execution = {}
-        found, reason, split = accepted(root, attempt_id), terminal.get("reason_code"), None
+        found, reason, split = _accepted(root, attempt_id), terminal.get("reason_code"), None
         if reason == "AUTOMATION_PARTIAL":
             with contextlib.suppress(KeyError, OSError, TypeError, ValueError):
                 split = automation_split(root, attempt_id)

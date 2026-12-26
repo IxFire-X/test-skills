@@ -189,3 +189,10 @@ def no_set_lines(report: Mapping[str, Any]) -> tuple[str, str]:
     """``(the first words of the report, the line about the page)`` of a run with no accepted set."""
     said, page, _ask = _NO_SET[no_set(report)]
     return said, _NO_PAGE + page
+
+
+def added_said(acceptance: Mapping[str, Any] | None, closed: bool) -> str:
+    """What became of the cases a complement («дополни набор») wrote: the review of this run judges them alone, the base was accepted by another."""
+    if not acceptance:
+        return "дописанное не проверено" if closed else "дописанное ещё не проверено"
+    return {"ACCEPTED_WHOLE": "дописанное — ревью этого прогона", "PARTIAL": "дописанное принято частично"}.get(acceptance["outcome"], "дописанное ревью не приняло")

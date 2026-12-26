@@ -1867,7 +1867,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
     classed_rows, kinds = _failure_kinds([{key: row[key] for key in ("file", "method", "ref", "kind", "failed_rows", "disabled_passed_rows") if key in row}
                                           for row in status.get("quarantine") or []], execution, automation)
     moved = carry_facts(root, attempt_id, state, document if canon_basis is None else None)  # what the run carried: the warnings and the lines say it
-    added = complement.report_facts(root, attempt_id, document if canon_basis is None else None, answer) if attempt_id else None
+    added = complement.report_facts(root, attempt_id, document if canon_basis is None else None, answer, acceptance, attempt["state"] == "TERMINAL") if attempt_id else None
     if added and review:  # the review of this run judged what was added; the base was accepted by another review
         review = f"основа — ревью прогона {added['from'][:8]} ({complement.how_reviewed(added)}); дописанное — {review}"
     retold = found if attempt_id and not moved and (found := paraphrase_counts(root, attempt_id, state)) and _paraphrase_line(found["verbatim"], found["total"]) else None  # the first report: a document the marking mostly retold
