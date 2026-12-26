@@ -509,9 +509,9 @@ def _with_arrays() -> dict:
     """A case whose preparation and second step send an array; a member of the second is an output of the first."""
     setup = [{"setup_id": "SETUP-1", "display_order": 1, "precondition_index": 0, "operation": _http("POST", "/tags"), "inputs": [_at(1, "body", "/names/0", _lit("a")), _at(2, "body", "/names/1", _lit("b"))],
               "outputs": []}]
-    first = _step(1, "POST", "/users", _at(1, "body", "/name", _lit("Анна")), outputs=[_out("userName", "/name")])
+    first = _step(1, "POST", "/users", _at(1, "body", "/name", _lit("Анна")), outputs=[_out("userName", "/name")], expect=[_check({"kind": "http_status"}, "equals", 200)])
     second = _step(2, "POST", "/articles", _at(1, "body", "/title", _lit("Т")), _at(2, "body", "/tagList/0", _lit("{{x}}")), _at(3, "body", "/tagList/1", _from("STEP-1", "userName")),
-                   expect=[_check({"kind": "http_status"}, "equals", 201)])
+                   expect=[_check({"kind": "http_status"}, "equals", 200)])
     return _case(1, first, second, setup=setup, preconditions=["Есть метки"])
 
 
