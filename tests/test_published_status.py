@@ -197,3 +197,21 @@ def test_the_notes_of_a_rejected_set_hold_no_control_error_and_name_the_case_by_
     monkeypatch.setattr(review_canaries, "canary_finding", lambda _canaries, row, named: row["code"] == "PLANTED" and named == {case})  # asked of the cases the finding names, not of the whole set
     [note] = orchestrate._blocking_notes(report, root, attempt_id, document)
     assert note.startswith("REAL (ТК-1 «Проверка»)")
+
+
+def test_a_file_of_the_project_edited_after_the_scan_takes_no_case_from_the_person(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = _generated_run(tmp_path)
+    assert _open(run)[0] == 0 and _cycle("submit", run, "--abort", "REVIEW_UNUSABLE")[0] == 0
+    read = {row["project_path"] for path in Path(run["run_root"]).rglob("*.json") for row in _context_rows(path)}
+    assert read
+    for name in read:
+        (Path(run["project"]) / name).write_bytes((Path(run["project"]) / name).read_bytes() + b"\n")
+    capsys.readouterr()
+    _code, closed = _run(capsys, "finish", run["project"], run["run_root"])
+    assert len(closed.get("unreviewed_files") or []) == 2, closed
+
+
+def _context_rows(path: Path) -> list[dict]:
+    value = json.loads(path.read_text(encoding="utf-8"))
+    rows = value.get("files") if isinstance(value, dict) else None
+    return [row for row in rows if isinstance(row, dict) and "project_path" in row] if isinstance(rows, list) else []

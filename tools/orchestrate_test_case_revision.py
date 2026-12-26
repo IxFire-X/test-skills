@@ -1189,7 +1189,16 @@ def write_status_files(run_root: Path, document: Mapping[str, Any], output_dir: 
 def close_without_verdict(run_root: Path, attempt_id: str) -> list[str]:
     """A run closed before the reviewer's verdict (``submit --abort``, an answer that could not be used): the status file UNREVIEWED
     in ``<run>/published``, unless the review ended in an effective document or a REJECTED set.  Called by ``finish``; a file an earlier ``finish`` left
-    (maybe of another version of the package, whose words differ) stays as it is."""
+    (maybe of another version of the package, whose words differ) stays as it is.  The run is read as it was recorded, like its report: the cases are the journal's, and a file of the
+    project edited since takes none of them from the person."""
+    from tools.model_records import as_recorded  # read where the run is
+
+    with as_recorded(Path(run_root)):
+        return _status_files_of(run_root, attempt_id)
+
+
+def _status_files_of(run_root: Path, attempt_id: str) -> list[str]:
+    """The files of ``close_without_verdict``."""
     from tools.accepted_set import read_effective_canonical_if_present, terminal_reviewer_evidence
 
     published = published_dir(run_root)
