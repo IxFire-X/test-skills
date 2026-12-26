@@ -23,6 +23,7 @@ NONE_WORDS = ("Если ваш Zephyr требует при создании к�
               "обязательными полями, выгрузите его в CSV, положите в проект и скажите агенту: «возьми поля Zephyr из файла <путь>».")
 WHOLE = {"outcome": "ACCEPTED_WHOLE", "generated": 12, "accepted": 12, "removed": 0}
 PARTIAL = {"outcome": "PARTIAL", "generated": 12, "accepted": 9, "removed": 3}
+LOOK_FIRST = "Перед загрузкой просмотрите кейсы: ревьюер не нашёл ни одной из 2 нарочно подложенных ошибок."  # what the reviewer of ``_reviewed`` leaves
 CSV = "p/x.zephyr-scale.csv"
 IMPORT = "p/x.zephyr-import.csv"
 NONE = {"state": "none", "file": CSV}
@@ -255,7 +256,7 @@ def test_finish_without_a_template_gives_the_state_and_the_words(tmp_path: Path,
     project, root, where = _reviewed(tmp_path, capsys, monkeypatch)
     finish = _command(capsys, "finish", *where)
     assert finish["zephyr_file"] == {"state": "none", "file": f".pilot-runs/{root.name}/published/TCDOC-pilot.r1.zephyr-scale.csv"}
-    assert finish["human_summary"].endswith(f"zephyr-scale.csv. {NONE_WORDS}")
+    assert finish["human_summary"].endswith(f"zephyr-scale.csv. {NONE_WORDS} {LOOK_FIRST}")
 
 
 def test_a_template_put_in_after_finish_gives_the_command_in_the_key_and_not_in_the_words(tmp_path: Path, capsys: pytest.CaptureFixture[str],
@@ -291,7 +292,7 @@ def test_a_template_put_in_after_finish_is_said_by_status_and_the_export_says_th
     result = export_import_csv(project, root.name, bundle)
     built = f".pilot-runs/{root.name}/published/TCDOC-pilot.r1.zephyr-import.csv"
     assert result["zephyr_file"] == {"state": "built", "template": "zephyr/stubs.csv", "file": built}
-    assert result["human_summary"] == f"Кейсы приняты (2 из 2), файл для Zephyr готов: {built} (поля — из шаблона zephyr/stubs.csv)."
+    assert result["human_summary"] == f"Кейсы приняты (2 из 2), файл для Zephyr готов: {built} (поля — из шаблона zephyr/stubs.csv). {LOOK_FIRST}"
     assert _command(capsys, "status", *where)["human_summary"] == result["human_summary"]
 
 

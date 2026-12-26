@@ -126,7 +126,9 @@ def words(reason: Mapping[str, Any]) -> str:
         return f"принята только часть набора, {plural(left, 'не вошёл', 'не вошло', 'не вошло')} {left} {plural(left, 'кейс', 'кейса', 'кейсов')}" if left else "принята только часть набора"
     if code in ("CANARIES", "BASE_CANARIES"):
         who, caught, seeded = "ревьюер прежних кейсов" if code == "BASE_CANARIES" else "ревьюер", reason.get("caught"), reason.get("seeded")
-        return f"{who} нашёл только {caught} из {seeded} нарочно подложенных ошибок" if isinstance(caught, int) and isinstance(seeded, int) else f"{who} нашёл не все нарочно подложенные ошибки"
+        if not (isinstance(caught, int) and isinstance(seeded, int)):
+            return f"{who} нашёл не все нарочно подложенные ошибки"
+        return f"{who} {f'нашёл только {caught}' if caught else 'не нашёл ни одной'} из {seeded} нарочно подложенных ошибок"
     if code == "LABELS":
         return f"номеров в документе {reason['labels']}, а требований взято {reason['requirements']}"
     if code == "TAKEN_OUT":

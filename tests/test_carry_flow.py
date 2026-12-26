@@ -389,7 +389,8 @@ def test_the_second_file_holds_what_was_written_anew_and_finish_names_it(pack: P
     rows = finished["human_summary"].splitlines()
     assert rows[2:4] == [f"- Последний раз грузили по прогону {_earlier(source).replace(', ', ' от ')} — грузите только новое: {new_path} (1 кейс). Какие прежние кейсы убрать в архив, сказано в report.md, раздел «Что делать в Zephyr».",
                          f"- Кейсы по этому документу в Zephyr ещё не грузили — грузите весь набор: {full_path}."], finished
-    assert rows[0] == "Кейсы приняты (3 из 3)." and rows[-1].endswith(f"{NO_FIELDS} {THREE_STEPS}"), finished  # no template: the fields of both files are empty
+    assert rows[0] == "Кейсы приняты (3 из 3)." and rows[-1].endswith(
+        f"{NO_FIELDS} {THREE_STEPS} Перед загрузкой просмотрите кейсы: ревьюер не проверялся нарочно подложенными ошибками."), finished  # no template: the fields of both files are empty
 
 
 def test_a_repeat_that_drops_a_requirement_says_what_changed_and_how_to_load_the_csv(pack: Path, source: dict) -> None:
