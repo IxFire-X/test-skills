@@ -307,6 +307,15 @@ def test_a_requirement_edited_in_one_section_is_not_taken_for_the_same_words_in_
     assert found["complete"] is not whole and ("не вошёл 1 кейс из 3" in found.get("left_out", "")) is whole, found  # the text a run of the whole file read is not kept: in doubt the case is named
 
 
+@pytest.mark.parametrize(("first", "second", "said"), [("", "#1. Глава 1", "раздел «1. Глава 1»"), ("#1. Глава 1", "#Раздел 1.1", "раздел «Раздел 1.1»"), ("#1. Глава 1", "#2. Глава 2", None)],
+                         ids=["the file and a section", "a chapter and its part", "two chapters"])
+def test_two_runs_that_overlap_are_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, first: str, second: str, said: str | None) -> None:
+    project = _project(tmp_path, _doc((20, 20), (20, 20)))
+    runs = [_run(project, monkeypatch, DOC + part) for part in (first, second)]
+    _with_cases(monkeypatch, project, {run: {f"Кейс {number}": ["1.1.1"]} for number, run in enumerate(runs)})
+    assert assemble(project, runs).get("both") == (said and f"В файле кейсы обоих прогонов: {said} — прогоны {runs[0][:8]}, {runs[1][:8]}. Чтобы у раздела был один прогон, самый новый, соберите файл по документу (--doc).")
+
+
 def test_two_runs_named_one_by_one_that_took_one_section_are_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _project(tmp_path, _chapters(43, 43, 42))
     runs = [_run(project, monkeypatch, f"{DOC}#1. Глава 1") for _ in range(2)]

@@ -701,17 +701,34 @@ def _kept_rows(table: list[list[str]], fact: Mapping[str, Any]) -> list[list[str
 
 
 def _both(project: Path, facts: Sequence[Mapping[str, Any]]) -> str:
-    """Of runs named one by one: the sections two of them took, both of whose cases the file holds; "" where there is none."""
-    from tools.doc_sections import resolve_spec  # as ``_covers``
+    """Of runs named one by one: what two of them took — the file, a section, a section of the one the other took —, both of whose cases the file holds; "" where there is none."""
+    from tools.doc_sections import SectionMissing, find_section, resolve_spec, text_lines  # as ``_covers``
 
-    taken: dict[tuple[str, str | None], list[str]] = {}
+    taken: dict[tuple[str, str | None], tuple[int, int] | None] = {}  # what the runs named → its lines in the document as it is now; None where they are not found
+    runs: dict[str, set[tuple[str, str | None]]] = {}
     for fact in facts:
-        for doc in dict.fromkeys(fact["docs"]):
+        for doc in fact["docs"]:
             with contextlib.suppress(OSError, ValueError):
                 path, heading = resolve_spec(project, doc)
-                taken.setdefault((relative_to_project(project.resolve(), path), heading), []).append(fact["run_id"][:8])
-    twice = [f"{'раздел «' + heading + '»' if heading else path} — прогоны {', '.join(runs)}" for (path, heading), runs in taken.items() if len(runs) > 1]
-    return f"В файле кейсы обоих прогонов: {'; '.join(twice)}. Чтобы у раздела был один прогон, самый новый, соберите файл по документу (--doc)." if twice else ""
+                spec = (relative_to_project(project.resolve(), path), heading)
+                runs.setdefault(fact["run_id"][:8], set()).add(spec)
+                if spec not in taken:
+                    taken[spec] = None
+                    text = run_store.input_file(spec[0], project, base=project).read_bytes().decode("utf-8")
+                    with contextlib.suppress(SectionMissing):
+                        taken[spec] = (1, len(text_lines(text))) if heading is None else find_section(text, heading)[2:]
+
+    def holds(outer: tuple[str, str | None], inner: tuple[str, str | None]) -> bool:
+        if outer == inner or outer[0] == inner[0] and outer[1] is None:
+            return True
+        over, under = taken[outer], taken[inner]
+        return outer[0] == inner[0] and None not in (over, under) and over[0] <= under[0] and under[1] <= over[1]
+
+    twice = {spec: [run for run, named in runs.items() if any(holds(other, spec) for other in named)] for spec in taken}
+    twice = {spec: found for spec, found in twice.items() if len(found) > 1}
+    said = [f"{'раздел «' + spec[1] + '»' if spec[1] else spec[0]} — прогоны {', '.join(found)}" for spec, found in twice.items()
+            if not any(other != spec and holds(other, spec) and not holds(spec, other) and twice[other] == found for other in twice)]  # said once, of the larger one
+    return f"В файле кейсы обоих прогонов: {'; '.join(said)}. Чтобы у раздела был один прогон, самый новый, соберите файл по документу (--doc)." if said else ""
 
 
 def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> dict[str, Any]:
