@@ -408,6 +408,8 @@ def _failed(failure_class: str | None = "check", message: str = "expected: <a:b>
     ({"stats": {"total": 0, "passed": 0, "failed": 0, "errors": 0, "skipped": 0}, "failed_methods": None}, [], "Не проверено:"),
     ({"stats": {"total": 1, "passed": 0, "failed": 0, "errors": 0, "skipped": 0, "flaky": 1}, "failed_methods": None}, [], "Не проверено: тест упал и прошёл на повторе"),
     ({"stats": {"total": 2, "passed": 1, "failed": 0, "errors": 0, "skipped": 0, "flaky": 1}, "failed_methods": None}, [], "Не проверено: тест упал и прошёл на повторе"),
+    ({"verdict": "UNKNOWN", "stats": {"total": 2, "passed": 1, "failed": 0, "errors": 0, "skipped": 0}, "failed_methods": None}, [], "Не проверено: результата теста нет"),
+    ({"verdict": "PASS", "stats": {"total": 1, "passed": 1, "failed": 0, "errors": 0, "skipped": 0}, "failed_methods": None}, [], "Не воспроизведён"),
     ({"stats": {"total": 2, "passed": 1, "failed": 0, "errors": 0, "skipped": 1}, "failed_methods": None}, [], "Не проверено:"),
     (_payload(_failed()), ["stand"], "Не проверено: разбор падений винит стенд"),
     (_payload(_failed()), ["unclear"], "Не проверено: разбор падений не смог определить, кто виноват"),

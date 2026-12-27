@@ -242,7 +242,7 @@ def verdict_lines(payload: Mapping[str, Any], sides: Sequence[str]) -> list[str]
     if not rows:
         if stats.get("failed") or stats.get("errors"):
             return [NOT_CHECKED]
-        return [FLAKY if stats.get("flaky") else SKIPPED if stats.get("passed") and stats.get("skipped") else NOT_REPRODUCED if stats.get("passed") else NOT_RUN]
+        return [FLAKY if stats.get("flaky") else SKIPPED if stats.get("passed") and stats.get("skipped") else NOT_REPRODUCED if stats.get("passed") and payload.get("verdict") != "UNKNOWN" else NOT_RUN]
     if any(_silent(row) for row in rows):
         return [NO_ANSWER]
     of_application = "application" in sides
