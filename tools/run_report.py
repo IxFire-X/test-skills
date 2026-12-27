@@ -2780,7 +2780,7 @@ def _large_sources_line(rows: Sequence[Mapping[str, Any]]) -> str:
 
 
 def render_markdown(report: Mapping[str, Any]) -> str:
-    from tools.case_projections import escape_inline
+    from tools.case_projections import escape_inline  # the line about the style check goes into the report as plain text
 
     counts = report["counts"]
     totals = report.get("model_totals") or model_totals(report["model_calls"])
