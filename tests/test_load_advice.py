@@ -707,7 +707,7 @@ def _why_not(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reason: str | None
     """The lines after the rows of a run beside the set of run ``b``; *reason* is what the search of the plan says."""
     root = _run(tmp_path, "a", ["docs/a.md"])
     if earlier:
-        _run(tmp_path, "b", ["docs/a.md"])
+        os.utime(_run(tmp_path, "b", ["docs/a.md"]) / "run-manifest.json", (1_000_000, 1_000_000))  # made before run ``a``
     monkeypatch.setattr("tools.load_advice.derive_state", lambda _run_root: {"attempts": [{"attempt_id": "x"}]})
     monkeypatch.setattr("tools.load_advice.carried_from", lambda *_given: ("b" * 32, {}) if carried else None)
     monkeypatch.setattr("tools.load_advice.whole_set_source", lambda *_given: whole)

@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 from typing import Any, NamedTuple
 
-from tools.carry import NEW_ONLY, NEW_ONLY_BEFORE, carried_from, earlier_said, ended_on, new_case_ids, requirement_labels, said_list, whole_set_source
+from tools.carry import NEW_ONLY, NEW_ONLY_BEFORE, carried_from, earlier_said, ended_on, new_case_ids, plan_source, requirement_labels, said_list, whole_set_source
 from tools.carry_records import CARRIED_KIND, earlier_runs, requested_documents
 from tools.case_selection import LISTED, held_out, made_here
 from tools.confined_output import read_confined_bytes
@@ -37,13 +37,13 @@ _REVISION = re.compile(r"\.r([0-9]{1,9})\.json$")  # the document of a published
 
 class Row(NamedTuple):
     """What to do in one case: *load* — ``whole``, ``new``, None (nothing) or ``report`` (what is new is told there); *archive* — ``all`` the earlier cases of the package, ``named`` in the text;
-    *note* — a condition every row is read with, said once after them (:func:`closing`)."""
+    *notes* — what every row is read with, said once after them (:func:`closing`)."""
 
     when: str
     load: str | None
     text: str
     archive: str | None = None
-    note: str = ""
+    notes: tuple[str, ...] = ()
 
 
 def keep_earlier(acceptance: Mapping[str, Any] | None, rows: Sequence[str], carried: bool = False, escape: Callable[[str], str] = str) -> list[str]:
@@ -61,8 +61,23 @@ def keep_earlier(acceptance: Mapping[str, Any] | None, rows: Sequence[str], carr
 
 
 def closing(rows: Sequence[Row]) -> list[str]:
-    """The lines after the rows: their conditions (``Row.note``), and «load once» where one of them loads a file."""
-    return [*(row.note for row in rows if row.note), *([ONCE] if any(row.load for row in rows) else [])]
+    """The lines after the rows: what they are read with (``Row.notes``), and «load once» where one of them loads a file."""
+    return [*(line for row in rows for line in row.notes), *([ONCE] if any(row.load for row in rows) else [])]
+
+
+def _why_not_carried(project: Path, root: Path) -> str:
+    """Why nothing of an earlier run is in this set, in the words ``next`` gave the agent (``carry.plan_source``), of the runs made before this one; «» where the search says nothing
+    (№ 257: the earlier cases go to the archive, and the person is told no reason)."""
+    try:
+        made = (Path(root) / "run-manifest.json").stat().st_mtime
+        older = [run for run in earlier_runs(project, root) if (run / "run-manifest.json").stat().st_mtime < made]
+        said = plan_source(root, runs=older)[1] if older else None
+    except (IndexError, KeyError, OSError, TypeError, ValueError):
+        return ""
+    if not said:
+        return ""
+    of, reason = re.fullmatch(r"(?:прогон ([0-9a-f]{32}): )?(.*)", said, re.DOTALL).groups()
+    return f"Из {f'прогона {of[:8]}' if of else 'прошлых прогонов'} ничего не перенесено, все кейсы написаны заново: {reason.partition('; fix: ')[0].rstrip('.')}."
 
 
 def _old_stays(project: Path, runs: Sequence[str], documents: Sequence[str]) -> str:
@@ -355,7 +370,9 @@ def rows_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str, 
     rows = load_advice(str(whole), taken_out=taken_out, to_archive=to_archive, returned=returned, base=base and earlier_said(base, ended_on(project, Path(project) / ".pilot-runs" / base)), new=new, among=among or "", others=bool(others or renamed) or unread, doubles=doubles, total=total,
                        after_export=any(found.by_export for found in (*others, *(found for found, _names in renamed))), left_over=not report and bool(carried) and _left_over(project, carried),
                        put_back=put_back(project, str(base), [found.run_id for found in others if not found.by_export], document, anew, whole=report) if anew and others else "", scope=scope, elsewhere=elsewhere, stale=stale, stale_cases=stale_cases, reasons=reasons, back=back, back_held=back_held, removed=removed)
-    return [rows[0]._replace(note=old), *rows[1:]] if old and rows else rows
+    why = _why_not_carried(project, root) if not (carried or base or unread) and (others or renamed) else ""
+    notes = tuple(line for line in (why, old) if line)
+    return [rows[0]._replace(notes=notes), *rows[1:]] if notes and rows else rows
 
 
 def _may_hold_cases_of_another(project: Path, run: Path) -> bool:
