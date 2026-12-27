@@ -1264,3 +1264,13 @@ def run():
     _REVISION.search(".r" + "1" * 200_000 + ".json"); _REVISION.search(".r1" * 60_000)
     _for_javascript("\\w" * 50_000); _for_javascript("\\" * 100_001)
 """, 1.0)
+
+
+def test_a_long_row_of_names_is_read_in_a_pass() -> None:  # covers: _FIELD_LIST
+    _time(r"""
+from tools.cases_import import _FIELD_LIST, _as_names
+def run():
+    for text in ("a_token, " * 5_000 + "x", "a_" * 100_000 + "b", "a_b " * 30_000, "a_b, " * 3_000 + "a_b-", "a_b" + " " * 100_000 + ", c_d"):
+        _FIELD_LIST.sub(_as_names, text)
+""", 1.0)
+

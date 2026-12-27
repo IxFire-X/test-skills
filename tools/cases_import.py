@@ -270,6 +270,15 @@ def hide_document(text: str) -> tuple[str, int]:
     return _replaced(text, merged), len(lines)
 
 
+_FIELD_LIST = re.compile(r"(?<![\w`-])`?[a-z]+(?:_[a-z]+)+`?(?:(?:[ \t]*[,/][ \t]*|[ \t]+и[ \t]+)`?[a-z]+(?:_[a-z]+)+`?)+(?![\w-])")  # names in a row: ``access_token, refresh_token``
+_SECRET_PARTS = {"token", "password", "passwd", "secret", "key"}
+
+
+def _as_names(found: re.Match[str]) -> str:
+    """Words in place of a list of fields named for what they keep: two names or more, each with a part «token», «password», «secret» or «key» — no value of a secret is such a row."""
+    return "имена полей" if all(_SECRET_PARTS & set(name.split("_")) for name in re.findall(r"[a-z]+(?:_[a-z]+)+", found.group())) else found.group()
+
+
 def shown_text(text: str) -> str:
     """A finished text a person reads with the passwords in it hidden: only where the rule of the documents (``quoted_line_rule``) itself reads a secret, in a line or in a key and the line of
     its value below.  ``hide_document`` alone is stricter: of «login/access-token`: 400» it hides the code of the answer, of «`password` | endpoints.md:28» the place."""
@@ -283,7 +292,7 @@ def shown_text(text: str) -> str:
         if line.rstrip(" *_`\r").endswith((":", "=")):  # the value may stand on the next line that has words
             end = next((number + 1 for number, below in enumerate(lines[end:end + 3], start=end) if (below or "").strip()), end)
         part = "\n".join(below or "" for below in lines[at:end])
-        if quoted_line_rule(".md", part) is not None:
+        if quoted_line_rule(".md", _FIELD_LIST.sub(_as_names, part)) is not None:  # after «token:» a list of the names of fields is no value
             hidden = hide_document(part)[0]
             lines[at:end] = [hidden if hidden != part else SECRET_WORDS, *[None] * (end - at - 1)]
     return "\n".join(line for line in lines if line is not None)
