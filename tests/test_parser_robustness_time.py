@@ -1240,8 +1240,9 @@ def test_the_numbers_of_a_report_are_held_against_its_rows_in_a_pass() -> None: 
 from tools.exec_runner import _denies_itself
 flat = b"<testsuites>" + b'<testsuite tests="1"><testcase/></testsuite>' * 60_000 + b"</testsuites>"
 deep = b'<testsuite tests="1">' * 900 + b"<testcase/>" * 100_000 + b"</testsuite>" * 900
+named = b'<testsuite tests="60000">' * 900 + b"".join(b'<testcase name="%d"/>' % i for i in range(60_000)) + b"</testsuite>" * 900
 def run():
-    assert _denies_itself(flat) is None and _denies_itself(deep) is None
+    assert _denies_itself(flat) is None and _denies_itself(deep) is None and _denies_itself(named) is None
 """, 4.0)
 
 

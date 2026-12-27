@@ -151,3 +151,31 @@ def test_a_setting_of_the_tests_put_back_is_seen_by_its_time_and_their_data_is_n
     monkeypatch.setattr(run_journal, "frozen_baseline", lambda *_args: {"inputs": [{"project_path": path}], "secret_inputs": []})
     found = exec_commands._code_written_after(tmp_path, {"run_root": tmp_path, "attempt": {}, "module_root": tmp_path}, {"files": []}, [(report, report.stat())])
     assert found == ([path] if judged else [])
+
+
+def _row(name: str, *marks: str) -> str:
+    return f'<testcase classname="a" name="{name}">{"".join(f"<{mark}/>" for mark in marks)}</testcase>'
+
+
+@pytest.mark.parametrize(("numbers", "rows"), [
+    ('tests="1"', _row("t") + _row("u")),
+    ('tests="2" failures="2"', _row("t", "failure") + _row("u")),
+    ('tests="1" failures="1" errors="1"', _row("t", "failure")),
+], ids=["two tests of one declared", "two failures of one found", "a failure and an error of one found"])
+def test_a_suite_that_declares_less_than_it_holds_or_more_failures_is_refused(numbers: str, rows: str) -> None:
+    from tools.exec_runner import _denies_itself
+
+    assert _denies_itself(f"<testsuite {numbers}>{rows}</testsuite>".encode()) is not None
+
+
+@pytest.mark.parametrize(("numbers", "rows"), [
+    ('tests="4" failures="3"', _row("t", "failure", "failure", "failure")),
+    ('tests="1" failures="1" errors="1"', _row("t", "failure") + _row("t", "error")),
+    ('tests="1" failures="1"', _row("t", "failure", "rerunFailure")),
+    ('tests="1"', _row("t", "flakyFailure")),
+    ('tests="3" failures="0" errors="0" skipped="1"', _row("t") + _row("u", "skipped")),
+], ids=["subtests of pytest", "a check and a tear-down of pytest", "a rerun that fails", "a flaky test", "more declared than written"])
+def test_the_numbers_a_build_writes_are_taken(numbers: str, rows: str) -> None:
+    from tools.exec_runner import _denies_itself
+
+    assert _denies_itself(f"<testsuite {numbers}>{rows}</testsuite>".encode()) is None

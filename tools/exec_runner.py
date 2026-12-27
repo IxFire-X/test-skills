@@ -79,28 +79,37 @@ def generated_sources(compatibility: Any, automation: Mapping[str, Any]) -> dict
 
 
 def _denies_itself(content: bytes) -> str | None:
-    """Why the numbers a report declares deny its own rows, else None: no test declared and a test in it, a failure declared and none in it.  No build writes so (1 819 suites of Maven, Gradle and pytest looked
-    at); the full count is not compared — pytest writes two rows for a test whose check and tear-down both failed."""
+    """Why the numbers a report declares deny its own rows, else None: no test declared and a test in it, fewer declared than it names, more failures declared than it
+    holds.  No build writes so (2 798 suites of Maven, Gradle and pytest of past runs): pytest writes two rows for a test whose check and tear-down both failed, and one
+    row with several failures for its subtests."""
     try:
         nodes = [(ET.fromstring(content), 0)]  # a node and the place of its parent, a parent before its children
     except ET.ParseError:
         return None
     for place, (node, _parent) in enumerate(nodes):  # grows as it goes
         nodes += [(child, place) for child in node if child.tag in ("testsuite", "testsuites", "testcase")]
-    held = [[0, 0] for _node in nodes]  # the rows of a node with all that is inside it, and the failed of them
-    for place in range(len(nodes) - 1, 0, -1):
+    held: list[list[Any]] = [[0, 0, set()] for _node in nodes]  # of a node with all inside it: its rows, their failures and errors, the tests by name
+    denied = None
+    for place in range(len(nodes) - 1, -1, -1):  # the children first; the denial of the first suite of the file is said
         node, parent = nodes[place]
+        rows, broken, names = held[place]
         if node.tag == "testcase":
-            held[place] = [1, int(node.find("failure") is not None or node.find("error") is not None)]
-        held[parent] = [held[parent][0] + held[place][0], held[parent][1] + held[place][1]]
-    for (suite, _parent), (rows, broken) in zip(nodes, held):
-        tests, failures, errors = (int(value) if re.fullmatch(r"[0-9]{1,9}", value := str(suite.get(key) or "")) else None for key in ("tests", "failures", "errors"))
-        if tests == 0 and rows:
-            return f"заявлено тестов 0, а в нём {rows}"
-        failed = (failures or 0) + (errors or 0)
-        if failed and not broken and suite.tag != "testcase":
-            return f"заявлено падений {failed}, а в нём ни одного"
-    return None
+            rows, broken = 1, len(node.findall("failure")) + len(node.findall("error"))
+            names.add((node.get("classname"), node.get("name")))
+        else:
+            tests, failures, errors = (int(value) if re.fullmatch(r"[0-9]{1,9}", value := str(node.get(key) or "")) else None for key in ("tests", "failures", "errors"))
+            failed = (failures or 0) + (errors or 0)
+            if tests is not None and tests < (rows if tests == 0 else len(names)):
+                denied = f"заявлено тестов {tests}, а в нём {rows if tests == 0 else len(names)}"
+            elif failed > broken:
+                denied = f"заявлено падений {failed}, а в нём {broken or 'ни одного'}"
+        if place:
+            up = held[parent]
+            if len(up[2]) < len(names):
+                up[2], names = names, up[2]  # the smaller set goes into the larger
+            up[0], up[1] = up[0] + rows, up[1] + broken
+            up[2] |= names
+    return denied
 
 
 def report_set_problems(snapshots: Mapping[Any, bytes], compatibility: Any, source: Mapping[str, Any], language: str) -> list[str]:
