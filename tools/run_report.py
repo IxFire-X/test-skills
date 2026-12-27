@@ -2328,7 +2328,7 @@ def _acceptance_lines(report: Mapping[str, Any], under: Sequence[str] = (), revi
               f"- Не принятые кейсы — не импортировать: {files['rejected']}", "- Вопросы аналитику: questions-for-analyst.md", ""]
     if gaps:
         lines += ["## Пробелы покрытия", "", "| Требование | Почему нет кейса | Что сказал ревьюер |", "|---|---|---|",
-                  *(f"| {escape_inline(_gap_name(report, row['requirement']))} | Его покрывали только отклонённые кейсы: {', '.join(with_titles([f'ТК-{label}' for label in row['labels']], row.get('titles')))} | "
+                  *(f"| {escape_inline(_gap_name(report, row['requirement']))} | Его покрывали только отклонённые кейсы: {', '.join(map(escape_inline, with_titles([f'ТК-{label}' for label in row['labels']], row.get('titles'))))} | "
                     + (escape_inline(", ".join(row["codes"])) + " (текст — в файле набора)" if row["codes"] else "—") + " |" for row in gaps), ""]
     return lines
 
