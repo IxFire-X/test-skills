@@ -310,16 +310,14 @@ def style_notes(adapter_id: str, executable: str, checks: Sequence[str], kept_fi
     # only spotless (Maven) takes a file filter; every other command formats the whole module.
     spotless_files = ",".join(".*" + r"[\\/]".join(re.escape(part) for part in path.split("/")) for path in kept_files)
     if adapter_id == GRADLE:
-        commands = [f'"{executable}" {row[4]}' for row in rows if row[4]]
+        commands = [f'`"{executable}" {row[4]}`' for row in rows if row[4]]
         whole = bool(commands)
         check = None
     else:
-        commands = [f'"{executable}" {row[3]}' + (f' -DspotlessFiles="{spotless_files}"' if row[0] == "spotless" else "")
+        commands = [f'`"{executable}" {row[3]}' + (f' -DspotlessFiles="{spotless_files}"' if row[0] == "spotless" else "") + "`"
                     for row in rows if row[3]]
         whole = any(row[3] and row[0] != "spotless" for row in rows)
-        check = f'"{executable}" -B validate'
-    if not commands and check is None:
-        return notes
+        check = f'`"{executable}" -B validate`'
     scope = ("команда форматирует весь модуль, не только эти файлы — проверьте дифф чужих файлов перед коммитом"
              if whole else "команда форматирует только эти файлы")
     # a license goal rewrites the header of every file of the module, say it in so many words
@@ -329,8 +327,8 @@ def style_notes(adapter_id: str, executable: str, checks: Sequence[str], kept_fi
     action = "; ".join(filter(None, [(f"отформатируйте ({scope}): " + "; ".join(commands)) if commands else
                                      "команды автоформатирования для этих проверок нет — поправьте файлы по отчёту проверки",
                                      f"затем проверьте: {check}" if check else None]))
-    notes["format_hint"] = (f"оставленные в проекте файлы ({', '.join(kept_files)}) проект проверяет на стиль "
-                            f"({', '.join(checks)}): {action}")
+    notes["format_hint"] = (f"Обычная сборка проекта может остановиться на проверке стиля из-за оставленных файлов ({', '.join(kept_files)}); "
+                            f"проверки проекта ({', '.join(checks)}): {action}")
     return notes
 
 

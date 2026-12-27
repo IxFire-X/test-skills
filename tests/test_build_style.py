@@ -224,12 +224,12 @@ MAY_STOP = "Обычная сборка проекта может останов
 
 def test_the_hint_says_the_ordinary_build_may_stop_and_gives_the_command() -> None:
     hint = style_notes(MAVEN, "/p/mvnw", ("spring-javaformat",), ("T.java",))["format_hint"]
-    assert hint.startswith(f"{MAY_STOP} (spring-javaformat)") and '`"/p/mvnw" spring-javaformat:apply`' in hint and "\n" not in hint, hint
+    assert hint.startswith(MAY_STOP) and "(spring-javaformat)" in hint and '`"/p/mvnw" spring-javaformat:apply`' in hint and "\n" not in hint, hint
 
 
 def test_a_gradle_check_with_no_format_command_still_says_the_build_may_stop() -> None:
     hint = style_notes(GRADLE, "/p/gradlew", ("checkstyle",), ("T.java",))["format_hint"]
-    assert hint.startswith(f"{MAY_STOP} (checkstyle)") and "поправьте файлы" in hint, hint
+    assert hint.startswith(MAY_STOP) and "(checkstyle)" in hint and "поправьте файлы" in hint, hint
 
 
 @pytest.mark.parametrize("checks", [("spring-javaformat",), ()])

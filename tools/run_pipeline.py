@@ -1067,7 +1067,7 @@ def _continue_result(project: Path) -> dict[str, Any]:
     return open_runs.with_unreadable(open_runs.no_open(request, command), unreadable)
 
 
-_OUTCOME = ("check", "policy_profile", "acceptance", "execution_stats", "automation_split", "stops", "counts", "moved_run", "run_record_unread", "zephyr_gone", "base_stands", "unread_record")  # what ``status`` reads of the outcome; ``report`` hands the same of the facts it wrote
+_OUTCOME = ("check", "policy_profile", "acceptance", "execution_stats", "automation_split", "stops", "counts", "moved_run", "run_record_unread", "zephyr_gone", "base_stands", "unread_record", "format_hint")  # what ``status`` reads of the outcome; ``report`` hands the same of the facts it wrote
 
 
 def _base_stands(project: Path, root: Path, acceptance: Mapping[str, Any] | None, document: Mapping[str, Any] | None) -> dict[str, Any] | None:
@@ -1109,6 +1109,7 @@ def _outcome_of(project: Path, root: Path, manifest: Mapping[str, Any], state: M
     return {"policy_profile": manifest["policy_profile"], "acceptance": None if found is None else found[0], "zephyr_gone": None if found is None else gone_file(project, found[2]),
             "unread_record": unread, "base_stands": _base_stands(project, root, *(found or (None, None))[:2]), "execution_stats": execution.get("stats"), "automation_split": split,
             "stops": {"reason_code": reason, "window_closed": windowed}, "moved_run": moved, "run_record_unread": ran and not execution and not (moved and moved["changed"] != 0),
+            "format_hint": None if moved and moved["changed"] != 0 else _style_notes(project, root, attempt_id).get("format_hint"),
             "counts": {"completion": terminal.get("completion"), "accepted": terminal.get("accepted"), "execution": execution.get("verdict") or terminal.get("verification"),
                        "automation": evidence.get("automation_accepted"), "review_verdict": evidence.get("authoritative_verdict")}}
 
@@ -1117,7 +1118,8 @@ def _asked(project: Path, manifest: Mapping[str, Any], outcome: Mapping[str, Any
     """The one ask at the end of a finished run: what it came to and where the report is (``run_outcome.ask``), and — where requirements of an accepted set have no case — how many, with the word that writes them
     where it would be taken (*lacks*: ``lacking``); where another section of its document has a run — the word that makes one file of them."""
     count, taken = lacks
-    return run_outcome.ask(outcome, report) + (LACKING_ASK.format(count=count) if count else "") + (COMPLEMENT_ASK if taken else "") + (SECTIONS_ASK if open_runs.sections_beside(project, manifest) else "")
+    hint = outcome.get("format_hint")  # autotests left in a project that checks the style: its ordinary build may stop on them
+    return run_outcome.ask(outcome, report) + (f" {hint}." if hint else "") + (LACKING_ASK.format(count=count) if count else "") + (COMPLEMENT_ASK if taken else "") + (SECTIONS_ASK if open_runs.sections_beside(project, manifest) else "")
 
 
 def _current_report(root: Path) -> str | None:

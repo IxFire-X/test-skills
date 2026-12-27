@@ -33,7 +33,7 @@ from tools.requirement_lines import changed_document_lines, changed_documents, d
 from tools.project_inventory import LARGE_ADVICE, frozen_digests, large_sources, large_sources_words
 from tools.scope_pause import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE, named_report_lines
 from tools.run_receipts import read_attempt_receipt
-from tools.run_facts import PACK_REPLACED, count as _count, gone_file, numbers_said, pack_replaced, zephyr_import as _zephyr_import
+from tools.run_facts import PACK_REPLACED, count as _count, gone_file, numbers_said, pack_replaced, style_notes as _style_notes, zephyr_import as _zephyr_import
 from tools.run_store import bound_bytes, moved_recorded
 from tools.stages import ROLES, breaks
 from tools.trust_facts import (closing as _closing, identifier as _identifier, marked_requirements as _marked_requirements, measured as _measured, plain_path as _plain_path)
@@ -1856,6 +1856,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         **({"defect": said} if attempt and attempt["state"] == "TERMINAL" and not other_files and (said := _defect_facts(project, root, run["manifest"], execution, tested)) else {}),
         **({"moved_run": elsewhere} if elsewhere else {}), **({"run_record_unread": True} if unread else {}),  # a moved project; a record of the run that does not read back
         **({"pack_replaced": True} if pack_replaced(root, attempt_id, state) else {}),  # the package was replaced after the run began: said in one line
+        **({"format_hint": hint} if automation and not other_files and (hint := _style_notes(project, root, attempt_id).get("format_hint")) else {}),  # autotests left in a project that checks the style
         "quarantine": classed_rows,
         **kinds,
         **_flaky(execution, automation, root),
@@ -2779,11 +2780,14 @@ def _large_sources_line(rows: Sequence[Mapping[str, Any]]) -> str:
 
 
 def render_markdown(report: Mapping[str, Any]) -> str:
+    from tools.case_projections import escape_inline
+
     counts = report["counts"]
     totals = report.get("model_totals") or model_totals(report["model_calls"])
     review = _review_line(report)
     lines = [
         f"# Отчёт прогона {report['run_id']}", "", *_carried_choice(report), *_acceptance_lines(report, _first_lines(report), review=False),
+        *([escape_inline(hint), ""] if (hint := report.get("format_hint")) else []),  # autotests left in a project that checks the style
         *_zephyr_lines(report), *(_repeat_lines(report) if report.get("carried_cases") else []),  # what to do in Zephyr, what the package did
         "## О прогоне", "", f"Гарантия: {report['guarantee']}.", f"Время: {report['clock']}.", *([review] if review else []),
         f"- Профиль: {MODE_WORDS['cases' if report['policy_profile'] == execution_gate.CASES_ONLY else 'autotests']}", *([f"- {PACK_REPLACED}"] if report.get("pack_replaced") else []), *([f"- {_test_level_line(report['test_level'])}"] if report.get("test_level") else []),
