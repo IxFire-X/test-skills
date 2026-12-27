@@ -413,6 +413,20 @@ def _marks_of(requirements: Sequence[Mapping[str, Any]], split: Mapping[str, Seq
     return marks
 
 
+def answers_of(requirements: Sequence[Mapping[str, Any]], split: Mapping[str, Sequence[str]]) -> list[tuple[str, int, int, set[tuple[str, int]]]]:
+    """``(file of answers, first line, last line, the places of the documents it is said of)`` of every answer of the files of answers among *split* (path → its lines), as the pause reads them,
+    whether the marking cites it or not; no place where which requirement it is to is not known.  The marks of *requirements* name their files (``placed``)."""
+    marks = _marks_of(requirements, split)
+    found = []
+    for (path, at), read in _answer_lines(split, marks).items():
+        whose = {read.whose} if read.whose else set()
+        for label in read.beside:  # another one answered in the same line: said of it too, where its number is one place
+            places = {(mark.path, mark.line) for mark in marks if mark.label == label}
+            whose |= places if len(places) == 1 else set()
+        found.append((path, at, max(read.lines(at)), {(document, int(line)) for document, line in whose}))
+    return found
+
+
 def _left_out(key: tuple[str, int], read: _Read, cited: Collection[tuple[str, str]]) -> str:
     """Why the answer on the line *key*, not cited for its own requirement, is not taken: another one cites it (its head or the words under it), or none does; *cited*: every ``(path, line)`` the requirements cite."""
     return NOT_TAKEN if any((key[0], str(line)) in cited for line in read.lines(key[1])) else OF_NOBODY

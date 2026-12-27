@@ -34,7 +34,7 @@ from tools.doc_sections import headings, is_answers_file
 from tools.model_records import as_recorded, read_model_request_with_state, of_run
 from tools.names import PROFILE_CASES_ONLY, TITLED, shown as one_title, titles_by_number, with_titles
 from tools.refusal_log import stage_refused
-from tools.requirement_lines import document_lines, mark_place, recorded_from_line, requirement_marks, run_documents, run_views, text_before_rename
+from tools.requirement_lines import document_lines, mark_place, placed, recorded_from_line, requirement_marks, run_documents, run_views, text_before_rename
 from tools.revision_selection import coverage_gaps
 from tools.schema_validation import schema_diagnostics
 from tools.zephyr_template import read_template
@@ -113,20 +113,23 @@ def _lines_at(lines: Sequence[str], numbers: Sequence[int]) -> list[str]:
     return [lines[at - 1].rstrip() for at in numbers if lines[at - 1].strip()]
 
 
-def _divided(lines: Sequence[str], cited: Collection[int], former: bool = False) -> tuple[dict[int, str], str]:
+def _divided(lines: Sequence[str], cited: Collection[int], former: bool = False, answers: Sequence[tuple[int, int]] | None = None) -> tuple[dict[int, str], str]:
     """``({cited line: the print of its block}, the print of the rest)`` of one document.  A block starts on a cited line and ends before the next cited
     one or the next heading of levels 1–3; its print takes its lines and the headings it stands under.  The rest is every line outside every block;
-    blank lines and trailing blanks count nowhere.  *former*: the headings as up to 0.12 (``doc_sections.headings``)."""
+    blank lines and trailing blanks count nowhere.  *former*: the headings as up to 0.12 (``doc_sections.headings``).  *answers* — of a file of answers, ``(first, last)`` line of each: the block of a
+    cited line is the answer it stands in, else that line alone — what follows it is another answer and no part of this one."""
     levels = {at: level for at, level, _title in headings("\n".join(lines), former)}
     stops = sorted({*cited, *(at for at, level in levels.items() if level <= _BLOCK_ENDS)})
     blocks, inside = {}, set()
-    for start in cited:
-        end = next((at for at in stops if at > start), len(lines) + 1)
+    for line in cited:
+        start, end = line, next((at for at in stops if at > line), len(lines) + 1)
+        if answers is not None:
+            start, end = next(((first, last + 1) for first, last in answers if first <= line <= last), (line, line + 1))
         under: list[int] = []  # the headings the block stands under, the outermost first
         for at in sorted(at for at in levels if at < start):
             under = [above for above in under if levels[above] < levels[at]] + [at]
         under = [above for above in under if levels[above] < levels.get(start, 7)]  # a cited heading stands under the higher ones only
-        blocks[start] = json_digest({"under": _lines_at(lines, under), "lines": _lines_at(lines, range(start, end))})
+        blocks[line] = json_digest({"under": _lines_at(lines, under), "lines": _lines_at(lines, range(start, end))})
         inside.update(range(start, end))
     return blocks, json_digest(_lines_at(lines, [at for at in range(1, len(lines) + 1) if at not in inside]))
 
@@ -137,10 +140,19 @@ def requirement_blocks(requirements: Sequence[Mapping[str, Any]], documents: Map
 
     ``documents``    — by path: the print of the ``rest`` and the ``order`` the requirements stand in it;
     ``requirements`` — in their order: the print of the record, whether it stands word for word on a line it cites (``verbatim``) and the ``blocks``
-                       of its lines (``_divided``); a mark that names no line of a document has none."""
+                       of its lines (``_divided``); a mark that names no line of a document has none.  A file of answers is divided by its answers, and an answer no line of which the requirement it is
+                       said of is taken from stands among the blocks of that one; one said of nobody is of the ``rest``.  *former*: as a receipt of an earlier version divides."""
+    from tools.scope_pause import answers_of  # the one reader of a file of answers; the pause is above this module: loaded where the files are read
+
     texts = {path: document_lines(documents[path]) for path in sorted(documents)}
     places = [(row, [(path, line) for path, line in requirement_marks(row, texts, views) if 0 < line <= len(texts[path])]) for row in requirements]
-    divided = {path: _divided(lines, {line for _row, found in places for at, line in found if at == path}, former) for path, lines in texts.items()}
+    answers = [] if former else answers_of(placed(requirements, views), texts)
+    for path, first_line, last_line, whose in answers:
+        for _row, found in places:
+            if whose.intersection(found) and not any(at == path and first_line <= line <= last_line for at, line in found):
+                found.append((path, first_line))
+    spans = {path: None if former or not is_answers_file(path) else [(first_line, last_line) for at, first_line, last_line, _whose in answers if at == path] for path in texts}
+    divided = {path: _divided(lines, {line for _row, found in places for at, line in found if at == path}, former, spans[path]) for path, lines in texts.items()}
     first = {path: [(min(line for at, line in found if at == path), index, row["source_requirement_id"])
                     for index, (row, found) in enumerate(places) if any(at == path for at, _line in found)] for path in texts}
     return {
