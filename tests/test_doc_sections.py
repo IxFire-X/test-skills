@@ -174,6 +174,19 @@ def test_the_headings_an_unclosed_block_took_are_named(tmp_path: Path, text: str
     assert [row["message"] for row in check(project, [DOCS], "cases-only-v1")["checks"] if row["id"] == "docs:fence"] == said
 
 
+@pytest.mark.parametrize("name", ["docs/blueprints.rst", "docs/BLUEPRINTS.RST"])
+def test_a_title_underlined_with_backticks_in_restructuredtext_opens_no_block(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    """Live (№ 257, story 7): the document of Flask is right, and every scan asked the person to close a block of code in it."""
+    from tools.ready import check
+
+    project = _project_with_sections(tmp_path)
+    (project / "docs").mkdir(exist_ok=True)
+    (project / name).write_text("Blueprints\n==========\n\nREQ-1 One.\n\nStatic Files\n````````````\n\nREQ-2 Two.\n\nFolder\n``````\n\nREQ-3 Three.\n", encoding="utf-8")
+    assert [row["message"] for row in check(project, [name], "cases-only-v1")["checks"] if row["id"] == "docs:fence"] == []
+    code, payload = _scan(project, monkeypatch, docs=[name])
+    assert code == 0 and not [line for line in payload.get("warnings", []) if "блок кода" in line], payload.get("warnings")
+
+
 def test_code_in_a_line_opens_no_block_for_the_other_readers() -> None:
     from tools import doc_pictures, pause_text
 
