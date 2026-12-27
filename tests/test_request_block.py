@@ -294,3 +294,65 @@ def test_a_variable_in_an_array_is_bare_for_a_number_and_quoted_for_a_string() -
 def test_a_set_built_earlier_has_no_request_with_an_array() -> None:
     assert _sent(_post(("/a/0", "x")), LINES_COUNTED) is None
     assert _sent(_post(("/a", ["x"])), LINES_COUNTED) == _sent(_post(("/a", ["x"]))) == '{"a":["x"]}'
+
+
+def _listing_with_a_key() -> tuple[dict[str, Any], dict[str, Any]]:
+    """A set whose one HTTP case has a Key of Zephyr: the document and the step of that case."""
+    from tests.test_http_mechanics import _laid, _step
+
+    document, _summary = _laid(_step("/owners"))
+    [case] = [case for case in document["test_cases"] if case["steps"][0]["operation"]["kind"] == "http"]
+    case["management"]["external_keys"] = {"zephyr_scale": "PC-T1"}
+    [step] = case["steps"]
+    step["action"] = "Открыть список владельцев"
+    return document, step
+
+
+KEPT = f"\n\n{REQUEST_HEAD}\ncurl -X GET '{{{{BASE_URL}}}}/owners' -H 'X-By: hand'\n{{{{BASE_URL}}}} — адрес стенда."
+
+
+@pytest.mark.parametrize(("of_the_csv", "said"), [
+    (lambda step: {(step["action"], step["test_data"]): KEPT}, "kept"),  # the step is as the CSV had it: so is its block
+    (lambda step: {("Открыть старый список", step["test_data"]): KEPT}, "built"),  # written anew: the block of the new request
+    (lambda step: {(step["action"], step["test_data"]): ""}, "none"),  # the CSV had no block: none is added
+    (lambda step: {("Открыть старый список", "—"): ""}, "none"),
+], ids=["unchanged", "written anew", "had none", "had none, written anew"])
+def test_the_block_of_curl_of_a_case_with_a_key_follows_the_csv(of_the_csv: Any, said: str) -> None:
+    from tools.cases_import import parse_zephyr_csv
+    from tools.publish_test_case_bundle import build_bundle
+    from tools.zephyr_csv import InZephyr
+
+    document, step = _listing_with_a_key()
+    built = build_bundle(document, setup_shown=5).csv_bytes.decode("utf-8-sig")
+    payload = build_bundle(document, setup_shown=5, stays=InZephyr((), {"PC-T1": of_the_csv(step)})).csv_bytes
+    [read] = [found["steps"][0] for found in parse_zephyr_csv(payload, blocks=True) if found["key"] == "PC-T1"]
+    [new] = [found["steps"][0] for found in parse_zephyr_csv(built.encode("utf-8-sig"), blocks=True) if found["key"] == "PC-T1"]
+    assert read["test_data"] == {"kept": step["test_data"] + KEPT, "built": new["test_data"], "none": step["test_data"]}[said]
+
+
+def test_the_import_keeps_the_block_of_a_case_with_a_key_with_its_password_hidden() -> None:
+    from tools.cases_import import imported_value
+    from tools.publish_test_case_bundle import build_bundle
+
+    document, _step = _listing_with_a_key()
+    payload = build_bundle(document, setup_shown=5).csv_bytes.decode("utf-8-sig")
+    [line] = [line for line in payload.splitlines() if line.startswith("curl -X GET")]
+    payload = payload.replace(line, line + """ --data-raw '{""password"":""Zx9-secret-1""}'""")
+    value = imported_value("cases.csv", payload.encode("utf-8-sig"))
+    [block] = value["blocks"]
+    assert "--data-raw" in block["block"] and "<пароль>" in block["block"] and "Zx9-secret-1" not in json.dumps(value, ensure_ascii=False)
+
+
+def test_a_run_that_recorded_its_skeleton_without_the_blocks_goes_on_with_it(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import cases_import, model_records
+    from tools.publish_test_case_bundle import build_bundle
+
+    document, _step = _listing_with_a_key()
+    data = build_bundle(document, setup_shown=5).csv_bytes
+    before = cases_import.imported_value("cases.csv", data, blocks=False)
+    assert "blocks" not in before and "blocks" in cases_import.imported_value("cases.csv", data)
+    monkeypatch.setattr(cases_import, "run_csv", lambda root, attempt: ("cases.csv", data))
+    monkeypatch.setattr(model_records, "run_csv", lambda root, attempt: ("cases.csv", data), raising=False)
+    monkeypatch.setattr(model_records, "docs_run", lambda root: False)
+    monkeypatch.setattr(model_records, "_recorded_skeleton", lambda root, attempt_id: before)
+    assert model_records.run_skeleton(tmp_path, {"attempt_id": "A"}) == before
