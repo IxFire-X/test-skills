@@ -1,0 +1,152 @@
+"""The words of «Что делать в Zephyr» are printed from the advice alone, one table of cases for the three forms."""
+from tools.zephyr_fates import (AFTER_EXPORT, ARCHIVE, CHECK, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, NEW_DROPPED, NOTHING, NOTHING_NEW, OLD_FILE, OTHER, OUTSIDE, REPLACED, REWRITTEN, SAME, SAME_TITLE,
+                                SOURCE, STAYS, Advice, Case, Column, Export, Load, NotCarried, Prior, Question)
+from tools.zephyr_words import CHAT, FULL, PAGE, render
+
+WHOLE = Load("a/published/set.zephyr-scale.csv", 4)
+NEW = Load("a/published/set.zephyr-scale.новые-2.csv", 2, new_only=True)
+CHOSEN = Load("a/published/set.zephyr-scale.выбор.csv", 1)
+FIRST, SECOND = "1" * 32, "2" * 32
+
+
+def prior(title, fate=ARCHIVE, why=SAME_TITLE, run=FIRST, number="ТК-1", **more):
+    return Prior(Case(number, title), run, "27.12.2026", fate, why, **more)
+
+
+def full(*columns, **more):
+    return "\n".join(render(Advice(columns, ("docs/a.md",), **more), FULL))
+
+
+def chat(*columns, **more):
+    return "\n".join(render(Advice(columns, ("docs/a.md",), **more), CHAT))
+
+
+def never(load=WHOLE):
+    return Column(NOTHING, load)
+
+
+def test_no_column_says_nothing():
+    assert render(Advice(()), FULL) == []
+
+
+def test_one_column_is_the_load_alone_without_a_table():
+    said = full(never())
+    assert "`a/published/set.zephyr-scale.csv` — весь набор, 4 кейса" in said and "|" not in said and "в прошлый раз" not in said
+
+
+def test_the_table_has_a_row_and_a_heading_for_each_column():
+    said = full(Column(SOURCE, NEW, (prior("Вход"),), run_id=FIRST, day="27.12.2026"), never())
+    assert "| А. По прогону 11111111 от 27.12.2026" in said and "| Б. Ничего не грузили" in said and "### А." in said and "### Б." in said
+
+
+def test_a_listed_case_is_named_by_its_title_with_the_earlier_number():
+    assert "- «Вход» (прежний ТК-7)" in full(Column(SOURCE, NEW, (prior("Вход", number="ТК-7"), prior("Выход", STAYS, "carried")), run_id=FIRST), never())
+
+
+def test_the_cases_that_stay_are_counted_not_listed():
+    said = full(Column(SOURCE, NEW, (prior("Вход"), prior("Выход", STAYS, "carried")), run_id=FIRST), never())
+    assert "Остальные 1 прежний кейс не трогайте." in said and "«Выход»" not in said
+
+
+def test_the_archive_goes_before_the_load():
+    said = full(Column(SOURCE, NEW, (prior("Вход"),), run_id=FIRST), never())
+    assert said.index("1. Уберите в архив") < said.index("2. Загрузите")
+
+
+def test_every_earlier_case_of_one_run_with_the_whole_file_is_one_phrase():
+    said = full(Column(OTHER, WHOLE, (prior("Вход", why=REPLACED), prior("Выход", why=REPLACED))), never())
+    assert "все 2 кейса прогона 11111111" in said and "«Вход»" not in said
+
+
+def test_every_earlier_case_of_two_runs_names_the_runs():
+    said = full(Column(OTHER, WHOLE, (prior("Вход", why=REPLACED), prior("Выход", why=REPLACED, run=SECOND))), never())
+    assert "из прогонов 11111111 и 22222222" in said and "«Вход»" not in said
+
+
+def test_a_file_that_is_not_the_whole_set_never_archives_all_in_one_phrase():
+    said = full(Column(OTHER, CHOSEN, (prior("Вход"), prior("Выход"))), never(CHOSEN))
+    assert "все 2" not in said and "- «Вход»" in said
+
+
+def test_a_check_says_what_changed_which_cases_are_new_and_both_outcomes():
+    said = full(Column(OTHER, CHOSEN, (prior("Вход", CHECK, REWRITTEN, changed=("A01",), new=(Case("ТК-2", "Вход по коду"),)),)), never(CHOSEN))
+    assert "Изменилось требование A01" in said and "Новые по нему в файле: «Вход по коду»." in said and "в архив; то, что осталось в силе, — оставьте." in said
+
+
+def test_a_new_case_that_was_taken_out_is_not_called_a_case_of_the_file():
+    said = full(Column(OTHER, CHOSEN, (prior("Вход", CHECK, NEW_DROPPED, new=(Case("ТК-2", "Вход по коду"),)),)), never(CHOSEN))
+    assert "замены в файле нет" in said and "в файле: «Вход по коду»" not in said
+
+
+def test_beside_a_chosen_file_the_whole_set_is_the_second_way():
+    said = full(Column(OTHER, CHOSEN, (prior("Вход", CHECK, REWRITTEN),)), never(CHOSEN))
+    assert "Хотите заменить набор целиком" in said and "ваш выбор, 1 кейс" in said
+
+
+def test_the_whole_file_needs_no_second_way():
+    assert "Хотите заменить набор целиком" not in full(Column(OTHER, WHOLE, (prior("Вход"),)), never())
+
+
+def test_the_cases_taken_out_before_are_one_phrase_beside_the_whole_file():
+    said = full(Column(OTHER, WHOLE, (prior("Вход", why=DROPPED_BEFORE), prior("Выход"))), never())
+    assert said.count("Среди них 1, которые вы снимали в прошлом прогоне; не нужны — скажите агенту снять.") == 2
+
+
+def test_the_doubles_taken_out_here_keep_one_copy():
+    said = full(Column(SAME, None, (prior("Вход", STAYS, DROPPED_HERE, said="дубль"),), nothing="own_file"), never())
+    assert "уберите в архив только лишнюю копию" in said and "- «Вход»" in said
+
+
+def test_a_case_taken_out_without_a_reason_is_checked():
+    said = full(Column(SAME, None, (prior("Вход", CHECK, DROPPED_HERE),), nothing="own_file"), never())
+    assert "Вы сняли без причины" in said and "Сняли как повтор — оставьте" in said
+
+
+def test_the_returned_cases_are_listed():
+    said = full(Column(SAME, None, restore=(Case("ТК-3", "Выход"),), nothing="own_file"), never())
+    assert "Верните из архива Zephyr" in said and "- «Выход»" in said
+
+
+def test_the_cases_outside_the_run_are_left_alone():
+    said = full(Column(OTHER, WHOLE, (prior("Вход"), prior("Выход", OUTSIDE, "out_of_scope"))), never())
+    assert "1 прежний кейс вне охвата этого прогона не трогайте." in said
+
+
+def test_the_question_stands_above_and_its_cases_stand_apart():
+    said = full(Column(OTHER, WHOLE, (prior("Вход"), prior("Чужой", why=REPLACED, asked=True))), never(), question=Question(OLD_FILE, ("docs/old.md",)))
+    assert said.index("`docs/old.md`") < said.index("### А.") and said.index("Если да") < said.index("- «Чужой»")
+
+
+def test_nothing_new_loads_nothing():
+    assert "ничего: новых кейсов нет" in full(Column(SOURCE, None, run_id=FIRST, nothing=NOTHING_NEW), never())
+
+
+def test_after_an_export_the_file_is_not_loaded():
+    assert "не грузите" in full(Column(OTHER, None, nothing=AFTER_EXPORT), never())
+
+
+def test_a_run_by_the_export_keeps_its_two_rows():
+    said = full(never(), Column(OTHER, None, nothing=EXPORT_USED), export=Export(False, 2, 0))
+    assert "После этой выгрузки ничего не грузили" in said and "без Key (2)" in said and "Сделайте свежую выгрузку" in said
+
+
+def test_why_nothing_was_carried_is_said_once_above():
+    said = full(Column(OTHER, WHOLE, (prior("Вход"),)), never(), not_carried=NotCarried(FIRST, "изменены требования; fix: повторите"))
+    assert said.count("Из прогона 11111111 ничего не перенесено, все кейсы написаны заново: изменены требования.") == 1
+
+
+def test_the_report_escapes_a_title_and_the_chat_does_not_name_it():
+    advice = Advice((Column(SOURCE, NEW, (prior("a|b"),), run_id=FIRST), never()))
+    assert "a\\|b" in "\n".join(render(advice, FULL, escape=lambda text: text.replace("|", "\\|")))
+    assert "a|b" not in "\n".join(render(advice, CHAT))
+
+
+def test_the_chat_says_the_numbers_of_each_column_and_points_to_the_report():
+    said = chat(Column(SOURCE, NEW, (prior("Вход"), prior("Выход", CHECK, REWRITTEN)), run_id=FIRST), never())
+    assert "по прогону 11111111: убрать в архив 1, загрузить новые 2, проверить 1;" in said and "ничего не грузили: загрузить весь файл (4)." in said and "раздел «Что делать в Zephyr»" in said
+
+
+def test_the_page_has_the_lists_of_the_report_and_no_markup():
+    page = render(Advice((Column(SOURCE, NEW, (prior("Вход"),), run_id=FIRST), never())), PAGE)
+    assert [row["title"][:2] for row in page["rows"]] == ["А.", "Б."] and ["item", "«Вход» (прежний ТК-1)"] in page["rows"][0]["parts"]
+    assert not any("**" in text or "`" in text for row in page["rows"] for _kind, text in row["parts"])
