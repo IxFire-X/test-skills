@@ -114,3 +114,26 @@ def test_a_run_of_cases_only_looks_at_the_project_once(tmp_path: Path, monkeypat
         monkeypatch.setattr(f"{module}.discover_project", counted)
     ready.check(_two_java(tmp_path), ["core/docs/req.md"], "cases-only-v1")
     assert len(looks) == 1, len(looks)
+
+
+JAVA = "class A {}\n"
+TOOLS_OF_THE_ROOT = {"package.json": '{"devDependencies": {"husky": "1"}}', "deploy/k6/load.js": "export default 1\n"}
+AGGREGATOR = {"pom.xml": POM.format("a", "<packaging>pom</packaging><modules><module>api</module></modules>"), "api/pom.xml": POM.format("api", ""), "api/src/main/java/A.java": JAVA}
+GRADLE = {"settings.gradle": "include 'api', 'core'", "build.gradle": "", "api/build.gradle": "", "api/src/main/java/A.java": JAVA, "core/build.gradle": "", "core/src/main/java/A.java": JAVA}
+
+
+@pytest.mark.parametrize(("files", "modules"), [
+    ({**AGGREGATOR, **TOOLS_OF_THE_ROOT}, [("api", "java")]),
+    ({**GRADLE, **TOOLS_OF_THE_ROOT}, [("api", "java"), ("core", "java")]),
+    (AGGREGATOR, [("api", "java")]),
+    (GRADLE, [("api", "java"), ("core", "java")]),
+    ({**GRADLE, "src/main/java/A.java": JAVA}, [(".", "java"), ("api", "java"), ("core", "java")]),
+    ({"pom.xml": POM.format("a", ""), "src/main/java/A.java": JAVA, "package.json": TOOLS_OF_THE_ROOT["package.json"]}, [(".", "java")]),
+    ({"package.json": '{"name": "a"}', "src/index.js": "1\n"}, [(".", "typescript")]),
+    ({"package.json": '{"workspaces": ["packages/*"]}', "packages/a/package.json": "{}", "packages/a/src/i.js": "1\n"}, [("packages/a", "typescript")]),
+], ids=["Maven of modules with tools in the root", "Gradle of modules with tools in the root", "Maven of modules", "Gradle of modules", "Gradle with code in the root",
+        "one Maven module with tools", "one Node package", "a workspace of Node"])
+def test_a_build_that_lists_modules_is_no_module_for_the_tools_beside_it(tmp_path: Path, files: dict[str, str], modules: list[tuple[str, str]]) -> None:
+    found = discovery.discover_project(_files(tmp_path, **files))["modules"]
+    assert [(module["root"], module["stack"].get("language")) for module in found] == modules
+
