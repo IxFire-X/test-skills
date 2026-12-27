@@ -442,7 +442,7 @@ def test_the_batch_a_removed_requirements_case_leaves_is_asked_for_nothing(monke
 
 
 def _found(**choice: Any) -> dict[str, Any]:
-    return {"source": {"run_id": "a" * 32, "attempt": {"attempt_id": "b" * 32}},
+    return {"other_version": False, "source": {"run_id": "a" * 32, "attempt": {"attempt_id": "b" * 32}},
             "effective": {"digest": "sha256:" + "1" * 64, "document_digest": "sha256:" + "2" * 64, "reviewer_session_digest": "sha256:" + "3" * 64},
             "blocks_digest": "sha256:" + "4" * 64, "choice": {"affected": ["SREQ-0002", "SREQ-0003"], "share": 0.4, **choice}}
 
