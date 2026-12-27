@@ -112,7 +112,14 @@ class _Printer:
         copies = [case for case in cases if case.fate == STAYS and case.why == DROPPED_HERE and case.said == "дубль"]
         steps: list[tuple[str, list[tuple[str, str]]]] = []  # the head of a numbered step and what stands under it
         cells, short = {}, []
-        if archive:
+        advice = self.advice
+        unnamed = advice.lost and column.loaded == OTHER and column.load is not None  # a set that does not read: its cases have no names here
+        if unnamed and column.load.whole:
+            cell = f"все прежние {about(advice.documents)}"
+            steps.append((f"**Уберите в архив все кейсы Камертона {about(advice.documents)}**, какие есть в Zephyr: набор одного из прошлых прогонов не прочитался, по названиям его кейсы пакет не назовёт.", []))
+            cells[STEPS[0]] = cell
+            short.append(f"убрать в архив {cell}")
+        elif archive:
             head, lines, cell = self.archive(column, cases, archive)
             steps.append((head, lines))
             cells[STEPS[0]] = cell
@@ -121,7 +128,6 @@ class _Printer:
             steps.append(("**Вы сняли повторы** — уберите в архив только лишнюю копию, одну оставьте:", [("item", self.named(case)) for case in copies]))
             cells[STEPS[0]] = ", ".join([*([cells[STEPS[0]]] if STEPS[0] in cells else []), f"лишние копии: {len(copies)}"])
             short.append(f"убрать в архив лишние копии: {len(copies)}")
-        advice = self.advice
         doubled = column.loaded == NOTHING and column.load is not None and advice.export is None and advice.doubles > 0
         parts: list[tuple[str, str]] = []
         if doubled and advice.doubles * 2 > advice.total:  # taken for doubles of the earlier cases: they lie nowhere else
@@ -143,6 +149,10 @@ class _Printer:
             parts.append(("step", f"{number}. {head}" if len(steps) > 1 else head))
             parts += lines
         parts += self.rest(column, cases, archive, check, copies)
+        if unnamed and not column.load.whole:
+            parts.append(("text", "Набор одного из прошлых прогонов не прочитался, его кейсы пакет не назовёт: проверьте прежние кейсы по этому документу сами."))
+        if column.restore:
+            short.append(f"вернуть из архива, если убирали: {len(column.restore)}")
         if _offers_whole(column):
             short.append("или заменить набор целиком («верни все кейсы»)")
         if asked:
@@ -308,7 +318,7 @@ def _data(advice: Advice) -> dict[str, Any]:
 
     return {"columns": [{**column._asdict(), "load": load(column.load), "cases": [prior(case) for case in column.cases], "restore": numbers(column.restore)} for column in advice.columns],
             "documents": list(advice.documents), "question": advice.question and {"code": advice.question.code, "files": list(advice.question.files)},
-            "export": advice.export and advice.export._asdict(), "not_carried": advice.not_carried and advice.not_carried._asdict(), "doubles": advice.doubles, "total": advice.total}
+            "export": advice.export and advice.export._asdict(), "not_carried": advice.not_carried and advice.not_carried._asdict(), "doubles": advice.doubles, "total": advice.total, "lost": advice.lost}
 
 
 def render(advice: Advice, view: str, escape: Callable[[str], str] = str) -> Any:

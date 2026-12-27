@@ -12,7 +12,7 @@ from typing import Any, NamedTuple
 from tools.carry import carried_from, case_digest, ended_on, naming_along, new_case_ids, whole_set_source
 from tools.carry_records import earlier_runs, recorded_carry, requested_documents
 from tools.case_selection import choice_ids, read_record
-from tools.load_advice import (by_export, cases_without_key, checked_cases, documents_overlap, earlier_sets, loaded_from, named_requirements, not_carried_said, published_document, renamed_sets,
+from tools.load_advice import (by_export, cases_without_key, documents_overlap, earlier_sets, loaded_from, named_requirements, not_carried_said, published_document, renamed_sets,
                                run_documents)
 from tools.names import shown
 from tools.run_journal import derive_state
@@ -133,6 +133,7 @@ class Advice(NamedTuple):
     not_carried: NotCarried | None = None
     doubles: int = 0  # cases the choice of this run took out as doubles, of ``total`` cases of the set: where nothing was loaded they may lie nowhere else
     total: int = 0
+    lost: bool = False  # a set of an earlier run does not read: the row of another run cannot name its cases
 
 
 # ---- the facts of a run, as the rule takes them ------------------------------------------------------------------------------------------------
@@ -189,6 +190,7 @@ class Facts(NamedTuple):
     part: bool = False  # an earlier set covers more of the document than this run
     wrong: frozenset[str] = frozenset()  # of ``before``: taken out as wrong
     whole_set: str | None = None  # the file of the set as it was written, where only a choice carried from an earlier run cut ``whole``
+    lost: bool = False  # a set of an earlier run of these documents does not read: its cases cannot be named
 
 
 # ---- the rule ----------------------------------------------------------------------------------------------------------------------------------
@@ -200,7 +202,7 @@ def of_facts(facts: Facts) -> Advice:
     kept = [item for item in facts.now if item.key not in out]
     count = len(kept) if facts.in_file is None else facts.in_file
     doubles = sum(why == DOUBLE for why in facts.dropped.values())
-    told = {"documents": facts.documents, "doubles": doubles, "total": len(facts.now), "not_carried": facts.not_carried}
+    told = {"documents": facts.documents, "doubles": doubles, "total": len(facts.now), "not_carried": facts.not_carried, "lost": facts.lost}
     chosen = facts.chosen or bool(facts.dropped or facts.before)
     whole = not (chosen or facts.partial or facts.refused or facts.part or facts.export and facts.export.stayed)
     nothing = Column(NOTHING, Load(facts.whole, count, chosen=chosen, whole=whole))
@@ -217,8 +219,12 @@ def of_facts(facts: Facts) -> Advice:
     columns.append(nothing)
     if facts.after_export:
         columns.append(Column(OTHER, None, nothing=AFTER_EXPORT))
-    elif facts.source or facts.older or facts.unread:
-        columns.append(Column(OTHER, full, _priors(facts, _sets(facts), OTHER, comes, whole)))
+    elif facts.source or facts.older or facts.unread or facts.lost or facts.back:
+        sets, seen = _sets(facts), facts
+        if facts.back:  # who loaded this very set without a case returned since loads the whole of it: the rest of the set makes way too
+            own = tuple(item for item in facts.now if item.key not in facts.back and item.key not in facts.before)  # one taken out now was in that file: its reason says it
+            sets, seen = (*sets, Earlier(facts.run_id, None, own)), facts._replace(standing=facts.standing | {item.key for item in own})
+        columns.append(Column(OTHER, full, _priors(seen, sets, OTHER, comes, whole)))
     if facts.dropped or facts.back:
         columns.append(_of_same(facts))
     return Advice(tuple(_paired(column) for column in columns), question=facts.question, **told)
@@ -339,12 +345,12 @@ def _of_requirement(facts: Facts, item: Held) -> tuple[str, str, tuple[Held, ...
     of, title = item.requirements, item.case.title
     if of and of <= facts.gone:
         return ARCHIVE, REQUIREMENT_GONE, ()
-    if not (of & facts.changed or any(name in facts.by_link for name in of)):
-        return STAYS, UNCHANGED, ()
     anew = [one for one in facts.now if one.key in facts.new]
     pair = tuple(one for one in anew if one.case.title == title)
-    if there := tuple(one for one in pair if one.key not in facts.dropped):
+    if there := tuple(one for one in pair if one.key not in facts.dropped and one.key not in facts.before):  # the file brings its namesake, changed or not: left there, it would stand twice
         return ARCHIVE, SAME_TITLE, there[:1]
+    if not (of & facts.changed or any(name in facts.by_link for name in of)):
+        return STAYS, UNCHANGED, ()
     if pair:
         return CHECK, NEW_DROPPED, pair[:1]
     if refused := tuple(one for one in facts.refused if one.case.title == title):
@@ -410,7 +416,7 @@ def facts_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str,
     refused_by_text = _refused(document, acceptance)
     return Facts(**told, new=frozenset(anew), source=source, older=tuple(one for one in sets.found if one is not source), standing=frozenset(sets.standing), mended=frozenset(mended),
                  dropped=dropped, before=frozenset(before), back=frozenset(back), refused=refused_by_text, gone=frozenset(sets.gone | _removed_of(project, root, attempt_id, state, carried, direct)),
-                 changed=frozenset(sets.changed), by_link=_links(ours, sets.changed), part=sets.more, outside=frozenset(sets.outside - sets.inside), unread=unread or bool(loaded) and source is None,
+                 lost=sets.lost, changed=frozenset(sets.changed), by_link=_links(ours, sets.changed), part=sets.more, outside=frozenset(sets.outside - sets.inside), unread=unread or bool(loaded) and source is None,
                  after_export=any(found.by_export for found in (*same, *(found for found, _names in renamed.values()))),
                  question=Question(OLD_FILE if old_files else RENAMED, tuple(files)) if files else None, not_carried=NotCarried(*why) if why else None)
 
@@ -426,11 +432,13 @@ class _Sets:
         self.outside: set[Requirement] = set()
         self.inside: set[Requirement] = set()  # held by a set of the same documents: it is not outside
         self.more = False  # some set covers more than this run
+        self.lost = False  # some set does not read
 
     def read(self, project: Path, run_id: str, states: Mapping[str, Any], now: Mapping[str, str], mended: Collection[str], ours: Mapping[str, tuple[Requirement, str]],
              documents: Sequence[str], asked: str | None) -> None:
         document = published_document(project, run_id)
         if document is None:
+            self.lost = True
             return
         run = project / ".pilot-runs" / run_id
         try:
@@ -452,6 +460,7 @@ class _Sets:
             taken = {row["case_id"]: row.get("why") for row in (record or {}).get("dropped") or ()}
             held = _held(document, _numbers(run, None, document, attempt), case_keys, keys, taken)
         except (AttributeError, KeyError, OSError, RecursionError, TypeError, ValueError):  # the files of earlier sets are the person's to spoil: a set is lost, the answer is not
+            self.lost = True
             return
         self.changed.update(key for key, text in theirs.items() if key in here and here[key] != text)
         if covered:
