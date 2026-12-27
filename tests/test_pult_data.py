@@ -427,6 +427,12 @@ def test_a_requirement_without_a_case_is_no_trust_and_is_named_by_the_document()
     assert [(row["code"], row["codes"]) for row in reasons] == [("NO_CASE", ["U02"])]
 
 
+def test_a_requirement_out_of_the_scope_with_no_row_on_the_page_is_still_no_trust() -> None:
+    facts = _facts(report=_report(scope={"out_of_scope": [{"source_requirement_id": "SREQ-99"}]}))
+    assert [(row["code"], row["codes"]) for row in facts["summary"]["trust"]["reasons"]] == [("NO_CASE", [])]
+    assert "каких нет — в report.md" in facts["summary"]["trust"]["line"], facts["summary"]["trust"]["line"]
+
+
 def test_a_set_not_accepted_whole_is_no_trust() -> None:
     report = _report(acceptance={"outcome": "PARTIAL", "generated": 6, "accepted": 4, "removed": 2, "coverage_gaps": [], "rework": None})
     assert _reasons(report=report) == ["NOT_WHOLE"]

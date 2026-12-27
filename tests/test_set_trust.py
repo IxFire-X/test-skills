@@ -148,6 +148,13 @@ def test_the_report_names_a_part_of_a_line_the_review_left_without_a_case() -> N
     assert line == "Кейсы есть у 3 из 3 требований документа. Без кейса: часть U01 — кейсы не прошли ревью."
 
 
+def test_a_file_gone_does_not_hide_the_file_changed_beside_it() -> None:
+    gone = {"code": "FILE_GONE", "gone": {"csv": "p/x.csv", "read": True}}
+    head, why = set_trust.said([gone, {"code": "FILE_CHANGED", "files": ["p/y.csv"]}], {})
+    assert head == set_trust.HOLD and "p/y.csv изменён после записи" in why and set_trust.GONE[1:] in why, (head, why)
+    assert set_trust.said([gone], {})[0] == set_trust.GONE  # alone it is said as before
+
+
 def test_where_the_requirements_are_not_named_the_whole_and_the_part_are_one_phrase() -> None:
     found = [{"code": "NO_CASE", "sids": ["SREQ-1"]}, {"code": "PART_CUT", "sids": ["SREQ-2"]}]
     assert set_trust.said(found, {})[1] == "не у всех требований есть кейсы (каких нет — в report.md)"
