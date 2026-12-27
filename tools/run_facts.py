@@ -351,13 +351,14 @@ def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mappi
     sent_back = (Path(root).resolve() / sent_back).relative_to(Path(project).resolve()).as_posix() if sent_back else None
     gone = None if present else gone_file(project, csv)
     numbers: list[int] = []
-    if document and acceptance["outcome"] != "REWORK" and _shares_numbers(document):
+    if document and acceptance["outcome"] != "REWORK":
         from tools.orchestrate_test_case_revision import shown_numbers  # the review is above this module: up the layers only inside a function
         from tools.review_canaries import recorded_answer  # the answer of the review, read with the journal at hand
 
         try:
-            numbers = list(shown_numbers(root, attempt_id, document, recorded_answer(root, attempt_id, state)).values())
-        except (IndexError, KeyError, OSError, TypeError, ValueError):  # a word about the numbers never fails the command
+            if _shares_numbers(document):
+                numbers = list(shown_numbers(root, attempt_id, document, recorded_answer(root, attempt_id, state)).values())
+        except (AttributeError, IndexError, KeyError, OSError, TypeError, ValueError):  # a word about the numbers never fails the command
             pass
     said = human_summary(acceptance, shown, present, zephyr, rows, sent_back, gone and gone["read"], numbers)
     if waiting := acceptance.get("awaiting"):  # no case and no word of being covered: they wait for the analyst

@@ -96,6 +96,22 @@ def test_finish_says_the_numbers_of_the_cases_where_variants_share_them(tmp_path
     assert said.startswith("Кейсы приняты (3 из 3; на странице приёмки это ТК-1…ТК-2: у части кейсов — варианты)"), said
 
 
+def test_a_set_the_numbers_cannot_be_read_from_costs_their_word_alone(tmp_path: Path, capsys, monkeypatch) -> None:
+    from tests import test_profile_flows as flows
+    from tests.test_pack_profile import copy_profile
+    from tools import run_facts
+
+    def broken(document) -> bool:
+        raise AttributeError("an odd set")
+
+    pack = copy_profile(tmp_path / "pack", "cases-only")
+    run = flows._front(pack, tmp_path, "cases-only-v1", requirements=3)
+    flows._cases_to_effective(pack, run)
+    monkeypatch.setattr(run_facts, "_shares_numbers", broken)
+    said = _command(capsys, "finish", "--project", str(run["project"]), "--run", run["run_root"].name)["human_summary"]
+    assert said.startswith("Кейсы приняты (3 из 3)"), said
+
+
 REPLACED = "После начала этого прогона пакет заменили: прогон начинала другая его версия."
 OTHER_PACK = "sha256:" + "0" * 64
 
