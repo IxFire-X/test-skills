@@ -5,6 +5,7 @@ there: no case twice, none lost.  ``_after`` plays that: Zephyr is a count of na
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections import Counter
 from pathlib import Path
@@ -696,3 +697,45 @@ def test_the_journal_of_a_run_that_took_no_case_of_another_is_not_read(tmp_path:
     (run / "model-requests" / "x" / "y.json").write_bytes(b'{"stage": "tc-reviewer"}')  # asked of a model
     monkeypatch.setattr("tools.load_advice.derive_state", lambda _run_root: pytest.fail("the journal is read"))
     assert _loaded_from(tmp_path, "b" * 32) == "b" * 32
+
+
+WHY_NOT = "Из прогона bbbbbbbb ничего не перенесено, все кейсы написаны заново: код не тот, что у источника: zametka.txt."
+
+
+def _why_not(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reason: str | None = "прогон " + "b" * 32 + ": код не тот, что у источника: zametka.txt", *, earlier: bool = True,
+             carried: bool = False, whole: str | None = None) -> list[str]:
+    """The lines after the rows of a run beside the set of run ``b``; *reason* is what the search of the plan says."""
+    root = _run(tmp_path, "a", ["docs/a.md"])
+    if earlier:
+        _run(tmp_path, "b", ["docs/a.md"])
+    monkeypatch.setattr("tools.load_advice.derive_state", lambda _run_root: {"attempts": [{"attempt_id": "x"}]})
+    monkeypatch.setattr("tools.load_advice.carried_from", lambda *_given: ("b" * 32, {}) if carried else None)
+    monkeypatch.setattr("tools.load_advice.whole_set_source", lambda *_given: whole)
+    monkeypatch.setattr("tools.load_advice.plan_source", lambda *_given, **_kwargs: (None, reason))
+    return closing(rows_of_run(tmp_path, root, "attempt", {}, _requirements_of(LIMIT), {}, {"state": "none", "file": F}, ("published/n.csv", 1) if carried else None))
+
+
+def test_a_run_that_carried_nothing_says_why_beside_the_earlier_set(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """№ 257 (7.2): a folder renamed or a stray file put in the project — every case was written anew and sent the earlier ones to the archive, and no word said why."""
+    assert WHY_NOT in _why_not(tmp_path, monkeypatch)
+
+
+def test_a_reason_that_names_no_run_is_said_of_the_earlier_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert "Из прошлых прогонов ничего не перенесено, все кейсы написаны заново: в запуске указан код другой папки." in _why_not(tmp_path, monkeypatch, "в запуске указан код другой папки")
+
+
+@pytest.mark.parametrize("given", [{"reason": None}, {"earlier": False}, {"carried": True}, {"whole": "b" * 32}], ids=["nothing to say", "no earlier set", "cases carried", "set taken whole"])
+def test_nothing_is_said_of_why_where_there_is_nothing_to_explain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, given: dict[str, Any]) -> None:
+    assert not [line for line in _why_not(tmp_path, monkeypatch, **given) if "не перенесено" in line]
+
+
+def test_why_is_asked_of_the_runs_made_before_this_one_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root, older, newer = (_run(tmp_path, name, ["docs/a.md"]) for name in "abc")
+    for run, made in ((older, 1_000_000), (root, 2_000_000), (newer, 3_000_000)):
+        os.utime(run / "run-manifest.json", (made, made))
+    asked: list[list[str]] = []
+    monkeypatch.setattr("tools.load_advice.derive_state", lambda _run_root: {"attempts": [{"attempt_id": "x"}]})
+    monkeypatch.setattr("tools.load_advice.whole_set_source", lambda *_given: None)
+    monkeypatch.setattr("tools.load_advice.plan_source", lambda _run_root, **kwargs: asked.append([run.name[0] for run in kwargs["runs"]]) or (None, None))
+    rows_of_run(tmp_path, root, "attempt", {}, _requirements_of(LIMIT), {}, {"state": "none", "file": F}, None)
+    assert asked == [["b"]]
