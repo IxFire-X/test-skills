@@ -405,8 +405,13 @@ def _held(document: Mapping[str, Any], numbers: Mapping[str, int], case_keys: Ma
             for case in document["test_cases"]:
                 if names.intersection(case["requirement_ids"]):
                     checked.setdefault(case["case_id"], set()).add(found[0])
-    return tuple(Held(case_keys[case["case_id"]], Case(f"ТК-{numbers[case['case_id']]}" if case["case_id"] in numbers else "", shown(case["title"])), frozenset(checked.get(case["case_id"], ())))
+    return tuple(Held(case_keys[case["case_id"]], Case(f"ТК-{numbers[case['case_id']]}" if case["case_id"] in numbers else "", _title(case["title"])), frozenset(checked.get(case["case_id"], ())))
                  for case in sorted(document["test_cases"], key=lambda case: numbers.get(case["case_id"], 0)))
+
+
+def _title(text: object) -> str:
+    """The title of a case in one line with no mark that hides in it, and whole: cases are paired by it and the person searches Zephyr by it; a printer cuts it."""
+    return shown(text, len(str(text)) + 1)
 
 
 def _numbers(run: Path, attempt_id: str | None, document: Mapping[str, Any], state: Mapping[str, Any] | None = None) -> dict[str, int]:
@@ -465,4 +470,4 @@ def _refused(document: Mapping[str, Any], acceptance: Mapping[str, Any]) -> tupl
             _title, names = found.setdefault(label, (title, set()))
             names.update(owners.get(gap["requirement"], ()))
     rows = {f"ТК-{row['label']}": row["case_id"] for row in acceptance.get("rejected_cases") or ()}
-    return tuple(Held(rows.get(label, label), Case(label, shown(title)), frozenset(names)) for label, (title, names) in found.items())
+    return tuple(Held(rows.get(label, label), Case(label, _title(title)), frozenset(names)) for label, (title, names) in found.items())
