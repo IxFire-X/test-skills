@@ -310,3 +310,29 @@ def test_a_long_name_gives_way_to_an_import() -> None:
     long = "        String at = java.time.Instant.now().toString();\n" + SEND + CHECK
     before = _file(long, header=ALL_OF)
     assert _rules(before, _file(long.replace("java.time.Instant", "Instant"), header="import java.time.Instant;\n" + ALL_OF)) == set()
+
+
+# ---- a check whose answer is put away -------------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("step", [
+    "boolean ok = client.validateResponse(r, 200);", "var result = validator.validate(r);", "Object seen = checks.run(r.body());",
+])
+def test_a_call_whose_result_nothing_reads_is_not_taken_away(step: str) -> None:
+    before = _file(SEND + f"        {step}\n" + CHECK)
+    assert _rules(before, _file(SEND + CHECK))
+
+
+def test_a_call_whose_result_nothing_reads_is_not_swapped_for_a_value() -> None:
+    step = "        boolean ok = false;\n        ok = client.validateResponse(r, 200);\n"
+    before = _file(SEND + step + CHECK)
+    assert _rules(before, _file(SEND + step.replace("client.validateResponse(r, 200)", "true") + CHECK))
+
+
+@pytest.mark.parametrize("step", [
+    'String id = r.jsonPath().getString("id");', "int n = ids.size();", "Item item = new Item();", "String seen = String.valueOf(r);", "String key = token();",
+    "Resp extra = client.post(r);",
+])
+def test_an_unread_value_that_is_no_check_may_be_taken_away(step: str) -> None:
+    members = '    private String token() {\n        return "t";\n    }\n'
+    before = _file("        List<String> ids = new ArrayList<>();\n" + SEND + f"        {step}\n" + CHECK, members)
+    assert _rules(before, before.replace(f"        {step}\n", "", 1)) == set()

@@ -1376,7 +1376,7 @@ def _test_rules(key: str, fb: _File, fa: _File, cone: _Cone, add: Add, ret: bool
             elif _feeds(s, fb, key, read):
                 add("П12", key, s.line, s.text)
             elif not _checks_nothing(s, fb, key):
-                if (mate := next((a for a in inserted if a not in standing and not sa[a].chain and _same_calls(s, sa[a])), None)) is None:
+                if (mate := next((a for a in inserted if a not in standing and not sa[a].chain and _same_calls(_judged(s, fb, key), _judged(sa[a], fa, key))), None)) is None:
                     add("П15", key, s.line, s.text)
                 else:
                     standing.add(mate)  # not in *paired*: it is judged below as any statement that came
@@ -1482,10 +1482,26 @@ def _feeds(s: St, f: _File, key: str, read: set[str]) -> bool:
     return any(_type_of(f, key, name) in COLLECTIONS for name in _first(s.text) & read)
 
 
+def _judged(s: St, f: _File, key: str) -> list[str]:
+    """The tokens by which it is seen whether a statement may check: of ``boolean ok = client.validateResponse(r, 200);``, whose ``ok`` nothing reads, the call, as
+    if it stood alone — it is given a variable of the test and may be what checks it."""
+    toks = s.text.split(" ")
+    at = toks.index("=") if "=" in toks else 0
+    name, rhs, body = toks[at - 1] if at else "", toks[at + 1:], list(f.ms[key].body)
+    if not _name(name) or "." in name or rhs[:1] == ["="]:  # no ``name = …``: of a primitive type too, which ``_target`` does not read
+        return toks
+    if any(x.split(".")[0] == name and (x != name or body[i + 1:i + 2] != ["="] or body[i + 2:i + 3] == ["="]) for i, x in enumerate(body)):
+        return toks  # the value is read
+    if _call_tail(rhs) is None or (chain := _chain(rhs)) is None or chain[0].split(".")[0] in LANGUAGE:
+        return toks
+    given = rhs[rhs.index("(") + 1:]
+    return rhs if any(_name(x) and _type_of(f, key, x.split(".")[0]) for x in given) else toks
+
+
 def _checks_nothing(s: St, f: _File, key: str) -> bool:
     """It is seen in the file that the statement checks nothing: it sets a variable, calls nothing, is a chain of methods of the file with no check in them and of calls that send a
     request, or calls a method of an object whose class is seen: one of this file, the method with no check in it, or a collection of the language."""
-    toks = s.text.split(" ")
+    toks = _judged(s, f, key)
     if _assigned(toks) or "(" not in toks:
         return True
     chain = _chain(toks)
@@ -1499,9 +1515,9 @@ def _checks_nothing(s: St, f: _File, key: str) -> bool:
     return kind in COLLECTIONS
 
 
-def _same_calls(old: St, new: St) -> bool:
+def _same_calls(old: Sequence[str], new: Sequence[str]) -> bool:
     """The same calls on the same receiver, the arguments free; a call that sends a request may be another that sends it."""
-    a, b = _chain(old.text.split(" ")), _chain(new.text.split(" "))
+    a, b = _chain(old), _chain(new)
     return a is not None and b is not None and a[0] == b[0] and len(a[1]) == len(b[1]) and all(x == y or {x, y} <= REQUESTS for x, y in zip(a[1], b[1]))
 
 
