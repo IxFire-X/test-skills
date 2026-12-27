@@ -515,6 +515,8 @@ def _helpers(ms: dict[str, M], holds: Callable[[Sequence[str]], bool]) -> frozen
         for i, x in enumerate(m.body[:-1]):
             if m.body[i + 1] == "(":
                 callers.setdefault(_last(x), set()).add(m.name)
+            elif x == "::":  # ``all.forEach(this::checkOk)`` calls it as surely
+                callers.setdefault(m.body[i + 1], set()).add(m.name)
     todo = list(found)
     while todo:
         for name in callers.get(todo.pop(), ()):
@@ -535,6 +537,10 @@ def _check_in(toks: Sequence[str], hs: set[str] | frozenset[str]) -> bool:
     rest = False
     should = max((j for j, y in enumerate(toks) if y.startswith("should")), default=-1)  # once: a ``then(`` is looked at for it again and again
     for i, x in enumerate(toks[:-1]):
+        if x == "::" and i:  # a method handed on by a reference is called as surely as one written out
+            w = toks[i + 1]
+            if _is_check_word(w) or w in hs or CHECK_TYPE.search(f"{toks[i - 1]}.{w}"):
+                return True
         if toks[i + 1] != "(":
             continue
         w = _last(x)

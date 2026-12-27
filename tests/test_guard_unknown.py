@@ -232,3 +232,32 @@ def test_an_overload_no_call_of_the_file_can_mean_is_added() -> None:
     more = "    private String seed(String name, int age) {\n        return client.post(name, age);\n    }\n"
     before = '        String id = seed("a");\n        Resp r = send(id);\n' + CHECK
     assert "Б2" not in _rules(_file(before, seed), _file(before, seed + more))
+
+
+# ---- a check handed on by a reference -------------------------------------------------------------------------------------------------------
+
+BY_REF = ('    private void checkOk(String id) {\n        assertEquals(200, send(id).status());\n    }\n'
+          '    private void verifyRow(String k, String v) {\n        assertEquals(v, k);\n    }\n'
+          '    private void checkAll(List<String> all) {\n        all.forEach(this::checkOk);\n    }\n'
+          '    private void log(String id) {\n        System.out.println(id);\n    }\n')
+IDS = '        List<String> ids = new ArrayList<>();\n        ids.add("1");\n        Map<String, String> want = new HashMap<>();\n'
+
+
+@pytest.mark.parametrize("step", [
+    "ids.forEach(this::checkOk);", "ids.forEach(Assertions::assertNotNull);", "want.forEach(this::verifyRow);", "ids.forEach(checks::status);", "checkAll(ids);",
+])
+def test_a_check_handed_on_by_a_reference_is_not_taken_away(step: str) -> None:
+    for body in (IDS + f"        {step}\n" + SEND + CHECK, IDS + SEND + f"        {step}\n" + CHECK):
+        before = _file(body, BY_REF)
+        assert _rules(before, before.replace(f"        {step}\n", "", 1))
+
+
+def test_a_check_handed_on_by_a_reference_is_not_swapped_for_a_method_that_checks_nothing() -> None:
+    before = _file(IDS + "        ids.forEach(this::checkOk);\n" + SEND + CHECK, BY_REF)
+    assert _rules(before, before.replace("        ids.forEach(this::checkOk);\n", "        ids.forEach(this::log);\n", 1))
+
+
+@pytest.mark.parametrize("step", ["ids.forEach(this::log);", "ids.forEach(System.out::println);", "ids.removeIf(Objects::isNull);", "ids.forEach(want::remove);"])
+def test_a_reference_that_checks_nothing_may_be_taken_away(step: str) -> None:
+    before = _file(IDS + f"        {step}\n" + SEND + CHECK, BY_REF)
+    assert _rules(before, before.replace(f"        {step}\n", "", 1)) == set()
