@@ -1,13 +1,14 @@
 """C20 step 3a: ``ingest`` of a run whose failures a repair may touch — the circle is on; switched off it closes as before, and when it is on the attempt stays open and the input is a receipt of it."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 
 from tests.p4_flow import ingest, junit, materialize, word, write_report
 from tests.test_exec_prepares import _project
-from tools import exec_runner, pilot_state, repair_circle
+from tools import exec_runner, pilot_state, repair_circle, run_pipeline
 
 REPORT = "test-results/pytest.xml"
 
@@ -176,3 +177,18 @@ def test_the_question_carries_what_the_agent_shows_runs_and_leaves_alone(tmp_pat
     how = output["repair"]["how"]
     assert [line.partition(":")[0] for line in how] == ["Показать человеку", "Запускать", "Не делать"]
     assert "`text`" in how[0] and "`repair`" in how[1] and "`close`" in how[1] and "не править тесты и проект самому" in how[2]
+
+
+def test_status_of_a_run_that_waits_for_the_answer_asks_the_question_again(tmp_path: Path, capsys, monkeypatch: pytest.MonkeyPatch) -> None:
+    _as_setup(monkeypatch)
+    project, run_root, attempt_id = _failed_run(tmp_path, capsys)
+    _code, asked = ingest(project, run_root, capsys)
+    capsys.readouterr()
+
+    assert run_pipeline.main(["status", "--project", str(project), "--run", run_root.name]) == 0
+    told = json.loads(capsys.readouterr().out)
+
+    assert told["waiting_for"] == "human" and told["repair"]["text"] == asked["repair"]["text"], told
+    assert told["human_summary"] == asked["repair"]["text"] and "за него не отвечать" in told["repair"]["how"][0], told
+    assert "next_command" not in told and told["next"] == {"verb": None, "stage": None}, told
+    assert (told["repair"]["repair"], told["repair"]["close"]) == (asked["repair"]["repair"], asked["repair"]["close"]), told
