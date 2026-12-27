@@ -991,3 +991,61 @@ def test_a_check_that_is_a_wrong_one_is_no_catch_of_a_removed_check(message: str
                                      "Строка «Проверки:» отсутствует", "status не проверяется", "The step has no assertions"])
 def test_a_check_that_is_not_there_is_the_catch_of_a_removed_check(message: str) -> None:
     assert _is_canary(_canary(**REMOVED), _blocking(["EXP-S1"], message), {"TC-S"})
+
+
+# --------------------------------------------------------------------------------------
+# a finding on the place of an error in words the code does not know is asked about once
+# --------------------------------------------------------------------------------------
+
+def _on_removed(run: dict, words: str) -> dict:
+    """An answer whose one BLOCKING stands on the place of the removed check (CAN-2 of the fixture seed)."""
+    _one, two = _ids(run)
+    return _answer(run, "ТРЕБУЕТ ДОРАБОТКИ", findings=[_finding("BLOCKING", [two["case_id"], two["steps"][0]["expectations"][0]["expectation_id"]], words)])
+
+
+def _asked_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
+    run = _generated_run(tmp_path)
+    _open(run, monkeypatch)
+    with pytest.raises(ValueError, match="REVIEW_DECISION_INVALID: замечание REVIEW_NOTE") as refused:
+        _select(run, _on_removed(run, "Пропущена проверка кода ответа."))
+    assert "нет проверки" in str(refused.value) and "дело в другом" in str(refused.value)
+    return run
+
+
+def test_a_removed_check_confirmed_in_the_known_words_rejects_no_case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run = _asked_run(tmp_path, monkeypatch)
+    assert _select(run, _on_removed(run, "Нет проверки кода ответа."), transport_attempts=2)["status"] == "EFFECTIVE_SELECTED"
+    acceptance = _acceptance(run)
+    assert (acceptance["outcome"], acceptance["accepted"]) == ("ACCEPTED_WHOLE", 2), acceptance
+
+
+def test_the_same_words_again_are_another_defect_and_the_case_is_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(orchestrate, "reject_share", lambda *_args: 50)  # one case of the two of the fixture
+    monkeypatch.setattr(review_steps, "reject_share", lambda *_args: 50)
+    run = _asked_run(tmp_path, monkeypatch)
+    _select(run, _on_removed(run, "Пропущена проверка кода ответа."), transport_attempts=2)
+    assert _acceptance(run)["rejected_by_findings"] == 1
+
+
+def _unsaid(canary: dict, ids: list[str], message: str, version: str = "1.3.0") -> int:
+    return len(review_canaries.unsaid_findings(_of_map(_canary(**canary), version), [_blocking(ids, message)]))
+
+
+@pytest.mark.parametrize(("canary", "message"), [
+    (REMOVED, "Пропущена проверка кода ответа."), (REMOVED, "Проверка результата потеряна."), (REMOVED, "Нужна проверка кода ответа, её здесь не видно."),
+    (FORM, "Ожидаемый результат противоречит требованию."), (FORM, "Исход перевёрнут относительно требования."), ({}, "Значение в ожидаемом результате не то."),
+])
+def test_a_finding_on_the_place_in_unknown_words_is_to_ask_about(canary: dict, message: str) -> None:
+    assert _unsaid(canary, ["EXP-S1"], message) == 1
+
+
+@pytest.mark.parametrize(("canary", "ids", "message"), [
+    (REMOVED, ["EXP-S1"], "Нет проверки кода ответа."), (FORM, ["EXP-S1"], "Заявка не сохраняется — против требования."), ({}, ["EXP-S1"], "Называется 6, а не 5."),
+    (REMOVED, ["EXP-S2"], "Пропущена проверка кода ответа."), (REMOVED, ["TC-S"], "Пропущена проверка кода ответа."), (REMOVED, ["EXP-S1", "TC-OTHER"], "Пропущена проверка."),
+], ids=["said-removed", "said-outcome", "said-value", "another-place", "case-only", "another-case"])
+def test_a_finding_that_says_the_error_or_stands_elsewhere_is_not_asked_about(canary: dict, ids: list[str], message: str) -> None:
+    assert _unsaid(canary, ids, message) == 0
+
+
+def test_a_run_with_a_map_of_0_11_0_is_asked_nothing() -> None:
+    assert _unsaid(REMOVED, ["EXP-S1"], "Пропущена проверка кода ответа.", "1.2.0") == 0
