@@ -17,6 +17,8 @@
           "path": {"type": "string", "minLength": 1},
           "rest": {"$ref": "#/$defs/digest"},
           "order": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+          "said": {"description": "of a file of answers: the print of its rest but the lines that answer nothing; absent in a receipt of before", "$ref": "#/$defs/digest"},
+          "asked": {"description": "of a file of answers: the prints of the questions repeated in it, in their order; with said", "type": "array", "items": {"$ref": "#/$defs/digest"}},
           "sections": {
             "description": "the sections of the document: the headings each stands under (their prints), the print of its lines outside every block and the requirements whose block starts in it; absent for a file of answers and in a receipt of before",
             "type": "array",

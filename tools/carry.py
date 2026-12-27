@@ -131,11 +131,12 @@ def _spans(lines: Sequence[str], cited: Collection[int], levels: Mapping[int, in
     return spans
 
 
-def _divided(lines: Sequence[str], cited: Collection[int], former: bool = False, answers: Sequence[tuple[int, int]] | None = None) -> tuple[dict[int, str], str]:
+def _divided(lines: Sequence[str], cited: Collection[int], former: bool = False, answers: Sequence[tuple[int, int]] | None = None,
+             aside: Collection[int] = ()) -> tuple[dict[int, str], str]:
     """``({cited line: the print of its block}, the print of the rest)`` of one document.  A block starts on a cited line and ends before the next cited
     one or the next heading of levels 1–3; its print takes its lines and the headings it stands under.  The rest is every line outside every block;
     blank lines and trailing blanks count nowhere.  *former*: the headings as up to 0.12 (``doc_sections.headings``).  *answers* — of a file of answers, ``(first, last)`` line of each: the block of a
-    cited line is the answer it stands in, else that line alone — what follows it is another answer and no part of this one."""
+    cited line is the answer it stands in, else that line alone — what follows it is another answer and no part of this one; *aside* — lines left out of the rest."""
     levels = {at: level for at, level, _title in headings("\n".join(lines), former)}
     blocks, inside = {}, set()
     for line, span in _spans(lines, cited, levels, answers).items():
@@ -145,7 +146,7 @@ def _divided(lines: Sequence[str], cited: Collection[int], former: bool = False,
         under = [above for above in under if levels[above] < levels.get(span.start, 7)]  # a cited heading stands under the higher ones only
         blocks[line] = json_digest({"under": _lines_at(lines, under), "lines": _lines_at(lines, span)})
         inside.update(span)
-    return blocks, json_digest(_lines_at(lines, [at for at in range(1, len(lines) + 1) if at not in inside]))
+    return blocks, json_digest(_lines_at(lines, [at for at in range(1, len(lines) + 1) if at not in inside and at not in aside]))
 
 
 def _sections(lines: Sequence[str]) -> list[tuple[list[str], str, range]]:
@@ -170,7 +171,7 @@ def requirement_blocks(requirements: Sequence[Mapping[str, Any]], documents: Map
                        views: Mapping[str, str] | None = None, former: bool = False) -> dict[str, list[dict[str, Any]]]:
     """The prints of the places of *requirements* in *documents* (project path → bytes), nothing of their texts; *views* — those of the run of the requirements (``run_views``):
 
-    ``documents``    — by path: the print of the ``rest`` and the ``order`` the requirements stand in it, and — but of a file of answers, not *former* — its ``sections``: the headings each stands
+    ``documents``    — by path: the print of the ``rest`` and the ``order`` the requirements stand in it, of a file of answers — not *former* — what :func:`_said_rest` says of it, of any other its ``sections``: the headings each stands
                        under (``at``, their prints), the print of its lines outside every block (``rest``) and the requirements whose block starts in it (``holds``);
     ``requirements`` — in their order: the print of the record, whether it stands word for word on a line it cites (``verbatim``) and the ``blocks``
                        of its lines (``_divided``); a mark that names no line of a document has none.  A file of answers is divided by its answers, and an answer no line of which the requirement it is
@@ -181,13 +182,33 @@ def requirement_blocks(requirements: Sequence[Mapping[str, Any]], documents: Map
                     for index, (row, found) in enumerate(places) if any(at == path for at, _line in found)] for path in texts}
     return {
         "documents": [{"path": path, "rest": divided[path][1], "order": [item for _line, _index, item in sorted(first[path])],
-                       **({} if former or is_answers_file(path) else {"sections": _sectioned(texts[path], sorted((line, index, row["source_requirement_id"]) for index, (row, found) in enumerate(places)
+                       **({} if former else _said_rest(texts[path], places, path, spans[path]) if is_answers_file(path) else {"sections": _sectioned(texts[path], sorted((line, index, row["source_requirement_id"]) for index, (row, found) in enumerate(places)
                                                                                                 for at, line in found if at == path))})} for path in texts],
         "requirements": [{"source_requirement_id": row["source_requirement_id"], "print": requirement_print(row, views),
                           "verbatim": any(_word_for_word(text, texts, found, former) for text in (row["text"], text_before_rename(row, texts)) if text is not None),
                           "blocks": sorted(({"path": path, "digest": divided[path][0][line]} for path, line in found), key=lambda block: (block["path"], block["digest"]))}
                          for row, found in places],
     }
+
+
+def _said_rest(lines: Sequence[str], places: Sequence[tuple[Mapping[str, Any], list[tuple[str, int]]]], path: str,
+               answers: Sequence[tuple[int, int]] | None) -> dict[str, Any]:
+    """``{said, asked}`` of a file of answers: the print of its rest but the lines that answer nothing (``scope_pause._no_answers``) — a greeting and the date under a name are new at every
+    round —, and the prints of the questions among those, in their order: a bare «да» means what the question above it asks."""
+    from tools.scope_pause import _no_answers  # as ``answers_of``
+
+    aside = _no_answers(lines)
+    cited = {line for _row, found in places for at, line in found if at == path}
+    return {"said": _divided(lines, cited, False, answers, aside)[1], "asked": [json_digest(lines[at - 1].strip()) for at in sorted(aside) if "?" in lines[at - 1]]}
+
+
+def _same_rest(before: Mapping[str, Any], after: Mapping[str, Any]) -> bool:
+    """Whether the lines of a document outside its blocks say the same in two receipts; of a file of answers also where only lines that answer nothing differ, no question of before gone,
+    worded anew or moved past another.  A receipt of before says the whole rest alone."""
+    if before.get("rest") == after.get("rest"):
+        return True
+    now = iter(after.get("asked") or ())
+    return "said" in before and before["said"] == after.get("said") and all(question in now for question in before["asked"])
 
 
 def _word_for_word(text: str, texts: Mapping[str, Sequence[str]], found: Sequence[tuple[str, int]], former: bool) -> bool:
@@ -895,7 +916,7 @@ def _outside_differs(source: Mapping[str, Any], blocks: Mapping[str, Any], cases
         unplaced = [(path, line) for path, line, _last, whose in answers_of(placed(read[0], read[2]), texts) if not whose]
         heard = {path for path in after.keys() - before.keys() if is_answers_file(path)} - {path for path, _line in unplaced}
         after = {path: row for path, row in after.items() if path not in heard}
-    differing = [path for path in {*before, *after} if (before.get(path) or {}).get("rest") != (after.get(path) or {}).get("rest")]
+    differing = [path for path in {*before, *after} if not _same_rest(before.get(path) or {}, after.get(path) or {})]
     if differing and before.keys() <= after.keys() and all(is_answers_file(path) for path in differing):
         named = next((f". Строка {line} файла {path} не отнесена ни к одному требованию: укажите в ней, к какому требованию ответ" for path, line in unplaced if path in differing), "")
         return reason_for("ANSWERS_CHANGED", count="" if cases is None else f" (в прошлом наборе их {cases})", unplaced=named)
