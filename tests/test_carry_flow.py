@@ -271,7 +271,7 @@ def test_an_edit_beside_an_answered_requirement_writes_anew_only_the_edited_one(
     """Live run 84 (27.12): the marking worded the same answer anew, and the whole set was written again."""
     first = flows._front(pack, tmp_path, "cases-only-v1", requirements=3, told=_told("В списке до 20 значений."))
     flows._cases_to_effective(pack, first)
-    root, attempt_id = _repeat(pack, first, _lines(3), told=_told("Значений в списке — до 20."))
+    root, attempt_id = _repeat(pack, first, _lines(3), told=_told("Значений — до 20."))
     code, planned = _plan_from(pack, root, first)
     assert code == 0, planned
     recorded = read_attempt_receipt(root, attempt_id, "carried-cases", "ARTIFACT_PUBLISHED")["record"]["carried"]
