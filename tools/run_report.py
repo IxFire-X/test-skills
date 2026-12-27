@@ -2486,10 +2486,26 @@ def _in_order(labels: Sequence[str]) -> list[str]:
 ZEPHYR_HEAD = "## Что делать в Zephyr"
 
 
-# the new case that repeats an earlier one was taken out as its double: the earlier one is then the only one left
-REPLACED_DOUBLES = ("вместо них написаны новые, а часть новых вы сняли как повторы. Прежний кейс уберите в архив, только если новый на его место есть в файле.",
-                    "вместо него написаны новые, а часть новых вы сняли как повторы. Прежний кейс уберите в архив, только если новый на его место есть в файле.")
 ABSENT_DOUBLES = ("в новом файле их нет. Если их повтор вы здесь сняли, прежние кейсы оставьте.", "в новом файле его нет. Если его повтор вы здесь сняли, прежний кейс оставьте.")
+
+
+def _replaced_words(one: bool, doubles: bool, refused: bool) -> str:
+    """What is said of the earlier cases whose requirements are written again.  Where the person took new cases out as *doubles* or the review *refused* some, an earlier case may be the only one left."""
+    written = f"вместо {'него' if one else 'них'} написаны новые"
+    if not (doubles or refused):
+        return f"{written}. {'Лишний' if one else 'Лишние'} уберите в архив."
+    out = " и ".join([*(["часть новых вы сняли как повторы"] if doubles else []), *(["часть новых не приняло ревью"] if refused else [])])
+    return f"{written}, а {out}. Прежний кейс уберите в архив, только если новый на его место есть в файле."
+
+
+def _refused_new(report: Mapping[str, Any]) -> list[str]:
+    """The new cases the review did not accept, «ТК-n» with the title where the report has it: nothing in the file stands in place of an earlier case about the same.  Not of a run of the CSV of a person:
+    its refused cases stay in the file as the person wrote them."""
+    acceptance = report.get("acceptance") or {}
+    if acceptance.get("outcome") != "PARTIAL" or acceptance.get("restored"):
+        return []
+    titles = {name: title for gap in acceptance.get("coverage_gaps") or () for name, title in (gap.get("titles") or {}).items()}
+    return with_titles([f"ТК-{row['label']}" for row in acceptance.get("rejected_cases") or ()], titles)
 
 
 def _zephyr_lines(report: Mapping[str, Any]) -> list[str]:
@@ -2497,6 +2513,7 @@ def _zephyr_lines(report: Mapping[str, Any]) -> list[str]:
     their number in its document of cases — to archive where their requirements are gone, to check where new ones stand in their place, where they checked a removed requirement too, or where
     they are not in the new set; nothing is deleted for the person, and no id of the package is in the text.  A line says only what the code counted: a path only where the file lies,
     «written anew» only where something was."""
+    from tools.case_projections import escape_inline  # a title of a case goes into the report as plain text
     from tools.load_advice import WHAT_TO_LOAD  # as in ``_load_key``
 
     found, load = report.get("zephyr_file"), report.get("load")
@@ -2519,10 +2536,13 @@ def _zephyr_lines(report: Mapping[str, Any]) -> list[str]:
 
     gone, with_removed = carried.get("gone") or [], carried.get("with_removed") or []
     replaced, absent = (carried.get("replaced") or [], carried.get("absent") or []) if new_cases else ([], _in_order([*(carried.get("replaced") or []), *(carried.get("absent") or [])]))  # nothing written anew: a case that does not stand is not in the new set, and that is all the code knows
-    doubles = bool((choice or {}).get("doubles"))
+    doubles, refused = bool((choice or {}).get("doubles")), _refused_new(report)
+    if refused and (carried or any("архив" in str(row) for row in load["rows"])):  # an earlier set is spoken of: what has no new case in its place stays
+        lines.append(f"- Ревью не приняло {'новый кейс' if len(refused) == 1 else 'новые кейсы'}: {carry.said_list([escape_inline(case) for case in refused], case_selection.LISTED)}. "
+                     "Прежние кейсы о том же в архив не убирайте: замены им в файле нет.")
     for head, numbers, many, one in (
             ("Уберите в архив", gone, "их требований в документе больше нет.", "его требования в документе больше нет."),
-            ("Проверьте", replaced, *(REPLACED_DOUBLES if doubles else ("вместо них написаны новые. Лишние уберите в архив.", "вместо него написаны новые. Лишний уберите в архив."))),
+            ("Проверьте", replaced, _replaced_words(False, doubles, bool(refused)), _replaced_words(True, doubles, bool(refused))),
             ("Проверьте", with_removed, "в новом наборе их нет: они проверяли и удалённое требование. Не нужны — уберите в архив.", "в новом наборе его нет: он проверял и удалённое требование. Не нужен — уберите в архив."),
             ("Проверьте", absent, *(ABSENT_DOUBLES if doubles else ("в новом наборе их нет. Лишние уберите в архив.", "в новом наборе его нет. Лишний уберите в архив.")))):
         if numbers:

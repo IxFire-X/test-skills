@@ -183,7 +183,7 @@ def _refused(facts: dict[str, Any] | None, rows: list[str], outcome: str = "PART
 def test_an_old_case_with_no_new_one_in_its_place_is_not_sent_to_the_archive() -> None:
     """Live (№ 144, r20): the report sent ТК-12 to the archive, «new ones are written in their place», and the review had taken the new one out."""
     said = _text(_refused(_facts(replaced=["ТК-11", "ТК-12"]), ["Грузите только новое."]))
-    assert "- Ревью не приняло новые кейсы: ТК-14 «Интерактивный init». Прежние кейсы о том же в архив не убирайте: замены им в файле нет." in said, said
+    assert "- Ревью не приняло новый кейс: ТК-14 «Интерактивный init». Прежние кейсы о том же в архив не убирайте: замены им в файле нет." in said, said
     assert "ТК-11, ТК-12 прошлого набора — вместо них написаны новые, а часть новых не приняло ревью. Прежний кейс уберите в архив, только если новый на его место есть в файле." in said, said
     assert "Лишние уберите в архив" not in said
 
