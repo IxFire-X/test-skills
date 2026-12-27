@@ -246,4 +246,4 @@ def test_a_case_taken_out_before_and_written_anew_is_said_to_be_back(pack: Path,
     _accepted_by_review(pack, root, attempt_id)
     said, _report = _finished(source["project"], root)
     first = said["human_summary"].splitlines()[0]
-    assert "сняты: ТК-1" in first and "Кейс ТК-2 «" in first and "вы снимали. Его требование изменилось: он написан заново и снова в файле. Не нужен — снимите ещё раз." in first, said
+    assert "сняты: ТК-1" in first and "Кейс ТК-2 «" in first and "вы снимали. Его требование изменилось, кейсы по нему написаны заново. Если такой же снова в файле и не нужен, снимите его ещё раз." in first, said

@@ -36,7 +36,7 @@ IGNORED_FOREIGN = "Запись выбора не от этого набора �
 LOST = "Выбор прошлого прогона ({run}) в этот набор не перенесён: в файле все кейсы. Чтобы убрать их снова, назовите кейсы."
 ONLY_CASES = "Снимать кейсы можно только в прогоне «Только кейсы»."  # of a run with autotests: the command of a choice refuses it
 LATER = " Выбор в прогоне {run} сделан позже и здесь не применён."  # beside a choice that did carry: a later one was made in an older run
-AGAIN = " {cases} вы снимали. {why}: {what} снова в файле. Не {need} — снимите ещё раз."  # beside a choice that carried in part: its other cases were written anew
+AGAIN = " {cases} вы снимали. {why}, кейсы по {them} написаны заново. Если такой же снова в файле и не нужен, снимите его ещё раз."  # beside a choice that carried in part: its other cases were written anew
 BROKEN = "Файл с выбором не тот, что записал пакет: не грузите его. Удалите или переименуйте его и выберите кейсы заново."
 MOVED = "Выбор меняется только в той папке, где сделан прогон, или в новом прогоне."  # of a moved project: no command of a choice works there
 
@@ -247,7 +247,7 @@ def _of_cases(count: int) -> str:
 def _again_said(cases: Sequence[str]) -> str:
     many = len(cases) > 1
     return AGAIN.format(cases=f"{'Кейсы' if many else 'Кейс'} {', '.join(cases[:LISTED])}" + (f" и ещё {len(cases) - LISTED}" if len(cases) > LISTED else ""),
-                        why="Их требования изменились" if many else "Его требование изменилось", what="они написаны заново и" if many else "он написан заново и", need="нужны" if many else "нужен")
+                        why="Их требования изменились" if many else "Его требование изменилось", them="ним" if many else "нему")
 
 
 def words(found: Mapping[str, Any]) -> str:
