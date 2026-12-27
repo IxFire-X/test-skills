@@ -191,8 +191,8 @@ def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, i
     """The rows, the likeliest first; one row is a run with nothing to choose.  *whole*, *new* — the file of the set and of its new cases (``(None, None)``: what is new is not known), as
     ``files_to_load`` gives them, *among* — the numbers of the new cases where no one file holds them; *base* — the run the cases were taken from (``carry.earlier_said``); *others* — a set of one more run stands in the project (``earlier_sets``), *after_export* —
     one of them by the export of the person; *by_export* — of a run by the export, how many of its cases have no Key; *taken_out* — the cases a choice made in this run took out, *to_archive* —
-    those of them the set of *base* holds, *left_over* — that set holds cases this one has not: the report names them, *put_back* — the words of :func:`put_back`, *returned* — cases taken out in this run are back: «ТК-n «название»»; *doubles* of *total* — the cases taken out as doubles: of what, the package does not know, and only where they are most
-    of the set are they taken for doubles of the earlier cases; *scope* — ``about`` of the documents of the run; *elsewhere* — a set of a run by another document stands in the project:
+    those of them the set of *base* holds, *left_over* — that set holds cases this one has not: the report names them, *put_back* — the words of :func:`put_back`, *returned* — cases taken out in this run are back: «ТК-n «название»»; *doubles* of *total* — the cases taken out as doubles: of what, the package does not know; where they are most of the set
+    they are taken for doubles of the earlier cases, where they are a few the row of a set never loaded asks the person which they were; *scope* — ``about`` of the documents of the run; *elsewhere* — a set of a run by another document stands in the project:
     the same requirements may have lain under another name; *stale* — the requirements whose cases of an earlier set may be out of date (:func:`_stale`): none, their labels, or None where the
     package did not compare — the earlier cases are said to stay only where none is; *reasons* — why each case of *taken_out* was taken out (``None``: no reason said), a case it does not hold
     counts as not needed.  Only a case taken out as wrong or not needed goes to the archive: a double may be the only copy that is loaded.  *back* — the cases taken out in this run once
@@ -228,9 +228,11 @@ def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, i
                 rows.append(Row(BASE, None, f"{loaded} — загружать нечего.{gone}", archive))
         several = bool(base or others or returned or taken_out)
         most = _most(doubles, total)
-        again = _again(removed or {case: reasons.get(case, WHY[0]) for case in taken_out}) if most else ""  # what to take out again after the return of the doubles
+        again = _again(removed or {case: reasons.get(case, WHY[0]) for case in taken_out}) if doubles else ""  # what to take out again after the return of the doubles
         rows.append(Row(NEVER, "whole", f"Кейсы {scope} в Zephyr ещё не грузили — сначала скажите агенту «верни все кейсы»: снятые как повторы больше нигде не лежат.{again} Потом грузите весь набор. "
                                         "Загруженное раньше он не заменяет." if most else
+                        f"Кейсы {scope} в Zephyr ещё не грузили. Сняли только лишние копии внутри набора — загрузите этот файл целиком: {whole}. "  # a few: of what, the person alone knows
+                        f"Сняли повторы прежних кейсов — сначала скажите агенту «верни все кейсы»: они больше нигде не лежат.{again} Потом грузите весь набор. Загруженное раньше он не заменяет." if doubles else
                         f"Кейсы {scope} в Zephyr ещё не грузили — загрузите этот файл целиком: {whole}. Загруженное раньше он не заменяет." if several else f"Грузите весь набор: {whole}."))
         if most and (others or elsewhere) and not base and not after_export:
             there = f"Прежние кейсы {scope} лежат в Zephyr, а здесь вы сняли их повторы" if others else "Прежний набор уже в Zephyr, а здесь вы сняли повторы его кейсов"
@@ -367,7 +369,7 @@ def rows_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str, 
         new = None, None
     taken_out, to_archive, returned, reasons, back, back_held = made_here(project, root, state)
     doubles, total = (choice.get("doubles") or 0, choice.get("total") or 0) if chosen else (0, 0)
-    removed = held_out(project, root, state) if chosen and _most(doubles, total) else {}  # only the row that returns the doubles names them
+    removed = held_out(project, root, state) if chosen and doubles else {}  # only a row that returns the doubles names them
     repeats = _most(doubles, total) and not base  # the row that keeps the earlier cases may be shown: only then are the other sets looked at
     elsewhere = repeats and not others and not renamed and bool(earlier_sets(project, root, any_document=True))
     stale, stale_cases = _stale(project, others, document, documents, whole=report) if repeats and not renamed and not any(found.by_export for found in others) else (None, "")
