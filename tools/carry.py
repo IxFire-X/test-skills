@@ -1023,9 +1023,10 @@ def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], re
         refused = reason_for("MOSTLY_PARAPHRASED", verbatim=verbatim)
         return {**plan, "reason": say(refused), "code": refused.code}
     leaning = sorted({item for group in plan["left"] for item in re.findall(r"SREQ-\d+", group.get("reason", ""))})
-    if reason is None and anew and (not confirmed or 2 * len(anew & whole) > len(whole)):  # the lines outside the requirements are why nothing goes: said in the words a person can act on
-        rest = {row["path"]: row["rest"] for row in source_blocks["documents"]}
-        reason = reason_for("DOCS_OUTSIDE", path=next(row["path"] for row in blocks["documents"] if row["rest"] != rest[row["path"]]))
+    rest = {row["path"]: row["rest"] for row in source_blocks["documents"]}
+    edited = [row["path"] for row in blocks["documents"] if not is_answers_file(row["path"]) and rest.get(row["path"]) != row["rest"]]  # their lines outside the requirements
+    if reason is None and edited and (not confirmed or 2 * len(anew & whole) > len(whole)):  # they are why nothing goes: said in the words a person can act on
+        reason = reason_for("DOCS_OUTSIDE", path=edited[0])
     refused = reason or (reason_for("NO_GROUP_CONFIRMED", leaning=leaning) if not confirmed else
                          reason_for("OVER_HALF_CHANGED", changed=changed, total=len(whole) + (removed if changed > len(whole) else 0), cases=plan["cases"]["total"], kept=plan["cases"]["kept"], leaning=leaning))
     return {**plan, "reason": say(refused), "code": refused.code}  # nothing is carried: the documents, the groups or the limit
