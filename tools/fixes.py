@@ -328,7 +328,8 @@ FIXES: dict[str, str] = {
                              "(scan --new-run): путь входит в напечатанную команду, а в cmd.exe, PowerShell и sh они меняют её смысл",
     "INGEST_WITHOUT_MATERIALIZE": "сначала `run_pipeline materialize --project <project> --run <run_id>`: он кладёт тесты в проект и печатает команду для человека",
     "INGEST_REPORT_MISSING": "запустите команду из materialize (`materialize --run <run_id>` напечатает её снова) и повторите ingest; отчёты ищутся там, где напечатал "
-                             "materialize, — `--reports` не нужен, а с ним путь абсолютный; сборка не дошла до тестов — `ingest --no-reports --reason BUILD_FAILED|TESTS_NOT_STARTED`",
+                             "materialize, — `--reports` не нужен, а с ним путь абсолютный; сборка не дошла до тестов — `ingest --no-reports --reason BUILD_FAILED|TESTS_NOT_STARTED`; "
+                             "тест завис и человек остановил команду — `ingest --no-reports --reason RESULT_UNAVAILABLE`: тесты останутся в проекте",
     "INGEST_REPORT_STALE": "в каталоге отчёты, лежавшие до materialize, или после запуска тестов меняли код: напечатайте новую команду — `materialize --run <run_id> --again`, — запустите её и повторите ingest",
     "INGEST_REPORT_OUTSIDE_MODULE": "отчёты читаются только там, куда их пишет команда из materialize (report_location, без ссылок): перенесите XML туда "
                                     "и повторите ingest без --reports",
@@ -532,7 +533,7 @@ HUMAN: dict[str, str] = {
     "CASES_CSV_NOT_IN_INVENTORY": "Файл с кейсами лежит там, куда пакет не заглядывает. Переложите его в другую папку проекта и скажите агенту новый путь.",
     "SCAN_RUN_IN_PROGRESS": "Для этих документов уже есть незаконченный прогон, новый не начат. Скажите агенту продолжить прежний — или начать новый, если прежний не нужен.",
     "FINISH_FACT_UNDETERMINED": "Прогон нельзя закрыть сейчас: не все его шаги закончены. Скажите агенту продолжить прогон — следующий шаг ему назовёт пакет.",
-    "INGEST_REPORT_MISSING": "Отчёта о запуске тестов не нашлось. Запустите команду сборки, которую напечатал пакет, и скажите агенту, когда она закончится.",
+    "INGEST_REPORT_MISSING": "Отчёта о запуске тестов не нашлось. Запустите команду сборки, которую напечатал пакет, и скажите агенту, когда она закончится. Если тест завис и вы остановили команду, так и скажите: тесты останутся в проекте.",
     "MODE_B_NOT_IN_PACKAGE": _NO_AUTOTESTS,
     "PROFILE_NOT_IN_PACKAGE": _NO_AUTOTESTS,
     "SCOPE_DECISION_CONFLICT": "Решение о границах в этом прогоне уже не меняется, прогон идёт. Нужно другое — скажите, начнём новый.",

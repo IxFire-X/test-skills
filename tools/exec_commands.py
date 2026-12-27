@@ -1656,7 +1656,8 @@ def cmd_ingest(args: Any) -> int:
     if not entries:
         return _ingest_refusal(attempt_id, "INGEST_REPORT_MISSING", f"в {location} нет XML-отчётов",
                                f"{again}; отчёты ищутся там, где напечатал materialize, — --reports не нужен, а с ним путь абсолютный (относительный считается от текущей папки команды); "
-                               f"если сборка не дошла до тестов — ingest --no-reports --reason BUILD_FAILED|TESTS_NOT_STARTED. Команда: {command_text}")
+                               f"если сборка не дошла до тестов — ingest --no-reports --reason BUILD_FAILED|TESTS_NOT_STARTED; тест завис и человек остановил команду — "
+                               f"ingest --no-reports --reason RESULT_UNAVAILABLE: результата не будет, тесты останутся в проекте. Команда: {command_text}")
     if problem is not None:
         no_word = (f"{again}. Если запускали именно её, запись свойств в отчёт выключена в pom.xml (enablePropertiesElement=false у surefire), и повтор не поможет: закройте попытку без результата "
                    f"(тесты останутся в проекте) — {no_result}")
