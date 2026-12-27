@@ -81,6 +81,20 @@ def test_status_and_finish_of_a_reviewed_cases_only_run_say_the_outcome(tmp_path
     assert status["human_summary"].startswith("Кейсы приняты (") and finish["human_summary"] == status["human_summary"] and finish["accepted"] is False
 
 
+def test_finish_says_the_numbers_of_the_cases_where_variants_share_them(tmp_path: Path, capsys, monkeypatch) -> None:
+    from tests import test_profile_flows as flows
+    from tests.test_pack_profile import copy_profile
+    from tools import orchestrate_test_case_revision
+
+    pack = copy_profile(tmp_path / "pack", "cases-only")
+    run = flows._front(pack, tmp_path, "cases-only-v1", requirements=3)
+    flows._cases_to_effective(pack, run)
+    monkeypatch.setattr(orchestrate_test_case_revision, "shown_numbers",  # two variants of one case share a number of the document of cases
+                        lambda root, attempt_id, effective, answer=None: {case["case_id"]: 1 + at // 2 for at, case in enumerate(effective["test_cases"])})
+    said = _command(capsys, "finish", "--project", str(run["project"]), "--run", run["run_root"].name)["human_summary"]
+    assert said.startswith("Кейсы приняты (3 из 3; на странице приёмки это ТК-1…ТК-2: у части кейсов — варианты)"), said
+
+
 def test_status_of_a_closed_run_still_says_the_outcome_after_the_settings_were_edited(tmp_path: Path, capsys, monkeypatch) -> None:
     from tests.test_zephyr_template import _template_bytes
 

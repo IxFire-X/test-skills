@@ -212,12 +212,21 @@ def _last_refusal(root: Path, events: Sequence[Mapping[str, Any]]) -> Mapping[st
     return None
 
 
+def numbers_said(numbers: Sequence[int], accepted: int) -> str:
+    """Where the variants of a group share a number «ТК-n», the count of the cases and the last number differ: both are said, inside the brackets of the count.  *numbers* — of each accepted case."""
+    found = sorted(set(numbers))
+    if len(numbers) != accepted or not found or len(found) == accepted:
+        return ""
+    return f"; на странице приёмки это ТК-{found[0]}…ТК-{found[-1]}: у части кейсов — варианты"
+
+
 def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool, zephyr: Mapping[str, Any] | None = None, rows: Sequence[Row] = (), sent_back: str | None = None,
-                  readable: str | None = None) -> str:
+                  readable: str | None = None, numbers: Sequence[int] = ()) -> str:
     """The outcome of the review of a set of cases for a person (``human_summary`` of finish and status).  *zephyr* — ``zephyr_template_export.zephyr_file`` of the set: the file to load is the
     one it decides (``files_to_load``) — the file by the template where the template is set, said to be still to build where it is not built — and where the template is not set the file is said to
     have empty fields and the steps to fill them; *rows* — ``load_advice.rows_of_run``: where there is more than one, what to load depends on what was loaded before, and each row is a line;
-    *sent_back* — of a set rejected whole, the file of its cases with the words of the reviewer; *readable* — of a set whose CSV is gone, the file to read it in."""
+    *sent_back* — of a set rejected whole, the file of its cases with the words of the reviewer; *readable* — of a set whose CSV is gone, the file to read it in;
+    *numbers* — «ТК-n» of each accepted case, said beside the count where variants share one (a choice of the person gives its own counts)."""
     total, accepted = acceptance["generated"], acceptance["accepted"]
     if acceptance["outcome"] == "REWORK":
         why = (f"ревью отклонило {acceptance['removed']} из {total} (больше допустимой доли)" if acceptance.get("reason") == "OVER_SHARE"
@@ -227,7 +236,8 @@ def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool,
     whole = acceptance["outcome"] == "ACCEPTED_WHOLE"
     left = total - accepted
     out = f"{left} {plural(left, 'не вошёл в файл (отклонён ревью или снят', 'не вошли в файл (отклонены ревью или сняты', 'не вошли в файл (отклонены ревью или сняты')} вместе со своей группой)"
-    head = f"Кейсы приняты ({accepted} из {total})" if whole else f"Кейсы приняты частично ({accepted} из {total}): {out}"
+    count = f"{accepted} из {total}" + ("" if ((zephyr or {}).get("choice") or {}).get("state") == "applied" else numbers_said(numbers, accepted))
+    head = f"Кейсы приняты ({count})" if whole else f"Кейсы приняты частично ({count}): {out}"
     if not present:
         return f"{head}. {GONE}: {gone_why({'csv': csv, 'read': readable})}." if csv else f"{head}. {GONE}."
     rejected = "" if whole else f", отклонённые — {str(csv).removesuffix('.zephyr-scale.csv')}.REJECTED-CASES.html"
@@ -308,7 +318,15 @@ def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mappi
     sent_back = ((acceptance.get("files") or {}).get("rejected") or "").partition(",")[0] if acceptance["outcome"] == "REWORK" else ""
     sent_back = (Path(root).resolve() / sent_back).relative_to(Path(project).resolve()).as_posix() if sent_back else None
     gone = None if present else gone_file(project, csv)
-    said = human_summary(acceptance, shown, present, zephyr, rows, sent_back, gone and gone["read"])
+    numbers: list[int] = []
+    if document and acceptance["outcome"] != "REWORK":
+        from tools.orchestrate_test_case_revision import shown_numbers  # the review is above this module: up the layers only inside a function
+
+        try:
+            numbers = list(shown_numbers(root, attempt_id, document).values())
+        except (IndexError, KeyError, OSError, TypeError, ValueError):  # a word about the numbers never fails the command
+            pass
+    said = human_summary(acceptance, shown, present, zephyr, rows, sent_back, gone and gone["read"], numbers)
     if waiting := acceptance.get("awaiting"):  # no case and no word of being covered: they wait for the analyst
         said += f" Без кейса, ждут ответа аналитика: {awaiting_said(waiting)} — вопросы в questions-for-analyst.md."
         if disputed := [row for row in waiting if row.get("disputed")]:  # the reviewer's words are in report.md: here only that there is a dispute

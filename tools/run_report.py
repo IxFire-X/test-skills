@@ -33,7 +33,7 @@ from tools.requirement_lines import changed_document_lines, changed_documents, d
 from tools.project_inventory import LARGE_ADVICE, frozen_digests, large_sources, large_sources_words
 from tools.scope_pause import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE, named_report_lines
 from tools.run_receipts import read_attempt_receipt
-from tools.run_facts import count as _count, gone_file, zephyr_import as _zephyr_import
+from tools.run_facts import count as _count, gone_file, numbers_said, zephyr_import as _zephyr_import
 from tools.run_store import bound_bytes, moved_recorded
 from tools.stages import ROLES, breaks
 from tools.trust_facts import (closing as _closing, identifier as _identifier, marked_requirements as _marked_requirements, measured as _measured, plain_path as _plain_path)
@@ -1382,10 +1382,7 @@ def _collection_bullets(report: Mapping[str, Any]) -> list[str]:
 def _numbers_said(said: Mapping[str, Any] | None, accepted: int) -> str:
     """Where the variants of a group share a number, the count of the cases and the last number differ: both are said."""
     labels = [str(label).partition(" ")[0] for label in ((said or {}).get("TC-") or {}).values()]
-    numbers = sorted({int(label[3:]) for label in labels if label.startswith("ТК-") and label[3:].isdigit()})
-    if len(labels) != accepted or not numbers or len(numbers) == accepted:
-        return ""
-    return f"; на странице приёмки это ТК-{numbers[0]}…ТК-{numbers[-1]}: у части кейсов — варианты"
+    return numbers_said([int(label[3:]) for label in labels if label.startswith("ТК-") and label[3:].isdigit()], accepted)
 
 
 def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], kept: Sequence[Any] = (), page: bool = False) -> list[str]:
