@@ -145,7 +145,7 @@ def words(reason: Mapping[str, Any]) -> str:
 def said(found: Sequence[Mapping[str, Any]], canaries: Mapping[str, Any], every: bool = True, without: Collection[str] = ()) -> tuple[str, str]:
     """``(head, why)`` of the line about the loading.  *every*: the words «every requirement has a case» may stand beside a set with no reason; *without* — the codes another line of the place names."""
     if holds := [reason for reason in found if reason["code"] in HOLDS]:
-        if holds[0]["code"] == "FILE_GONE":
+        if len(holds) == 1 and holds[0]["code"] == "FILE_GONE":
             return GONE, gone_why(holds[0]["gone"])
         return HOLD, "; ".join(words(reason) for reason in holds)
     if found:

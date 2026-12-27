@@ -379,7 +379,8 @@ def _code_line(rows: int, red: Sequence[str], divergent: Sequence[str], fell: Se
     ``SURE`` of the page: a flaky or a skipped test fails nothing and is no pass (verdict UNKNOWN).  *unread*: the failed tests of an open attempt, counted by the receipt and not classed yet —
     the classes come with the closing, and until then no line denies the falls or says they cannot be placed."""
     kinds = "; ".join(words for kind, words in NOT_CODE_LINE.items() if silent.get(kind))
-    fallen = ("автотесты не упали." if not (tests or {}).get("failed") else f"автотесты о коде ничего не сказали: {kinds}." if kinds and not check else
+    none_fell = "автотесты не упали." if (tests or {}).get("passed") else "результат запуска автотестов не принят."  # none passed and none failed: every one was skipped
+    fallen = (none_fell if not (tests or {}).get("failed") else f"автотесты о коде ничего не сказали: {kinds}." if kinds and not check else
               f"упали автотесты ({check or tests['failed']}), но к требованиям их отнести не удалось.")
     later = f"упали автотесты ({unread}), разбор по требованиям появится после завершения прогона."
     if red:
@@ -687,7 +688,8 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
             row.setdefault("cut_part", "для части строки кейсов нет")
     shown_codes = {"NO_CASE": (without, []), "PART_CUT": (parted, []), "TAKEN_OUT": (wrong, wrong_part)}
     reasons = [reason for reason in found if reason["code"] not in set_trust.COVERAGE]
-    reasons += [{"code": code} for code in set_trust.COVERAGE if shown_codes[code][0]]
+    unrowed = lost.get("NO_CASE", set()) - {sid for row in rows for sid in on_row[row["code"]]}  # out of the scope with no line on the page: the reason stays, report.md names it
+    reasons += [{"code": code} for code in set_trust.COVERAGE if shown_codes[code][0] or code == "NO_CASE" and unrowed]
     reasons = [{key: value for key, value in reason.items() if key != "sids"} | ({"codes": shown_codes[reason["code"]][0], **({"part": part} if (part := shown_codes[reason["code"]][1]) else {})}
                                                                             if reason["code"] in shown_codes else {}) for reason in reasons]
     said_reasons = [{**reason, **{key: [name(code) for code in reason[key]] for key in ("codes", "part") if key in reason}} for reason in reasons]
