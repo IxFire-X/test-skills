@@ -133,3 +133,52 @@ def test_the_orchestrate_skill_describes_the_documents_mode_as_the_code_does() -
     scan = (root / "tools" / "scan_plan.py").read_text(encoding="utf-8")  # the refusal of local-pilot-v1 for a project of documents is a verdict of the plan of scan
     assert '"id": "root", "root": ".", "stack": {"language": "documents"}' in discover
     assert 'return "NO_BUILD_MODULE", NO_BUILD_MODULE_TEXT' in scan
+
+
+def _built_later(tmp_path: Path, capsys: pytest.CaptureFixture[str], written_by_hand: bool = False) -> Path:
+    """A project of documents whose ``.skillsrc`` says so — written by the package on the first run, or by the person — that got code, a build and a test after."""
+    from tools import run_pipeline
+
+    project = _documents_project(tmp_path)
+    assert _run(run_pipeline, capsys, "scan", "--project", str(project), "--profile", "cases-only-v1", "--docs", DOC)[0] == 0
+    if written_by_hand:
+        settings = json.loads((project / ".skillsrc").read_text(encoding="utf-8"))
+        settings["modules"] = [{"id": "root", "root": ".", "stack": {"language": "documents"}}]
+        (project / ".skillsrc").write_text(json.dumps(settings), encoding="utf-8")
+    (project / "tests").mkdir()
+    (project / "app.py").write_text("def pay(x):\n    return x\n", encoding="utf-8")
+    (project / "tests" / "test_a.py").write_text("def test_a():\n    pass\n", encoding="utf-8")
+    (project / "pyproject.toml").write_text('[project]\nname = "x"\ndependencies = ["pytest"]\n', encoding="utf-8")
+    return project
+
+
+@pytest.mark.parametrize(("by_hand", "said"), [(False, "пакет записал это, когда сборки в проекте не было"), (True, "записано не пакетом")], ids=["the package", "the person"])
+def test_a_build_that_came_later_is_not_a_dead_end(tmp_path: Path, capsys: pytest.CaptureFixture[str], by_hand: bool, said: str) -> None:
+    from tools import ready, run_pipeline
+
+    project = _built_later(tmp_path, capsys, by_hand)
+    written = (project / ".skillsrc").read_bytes()
+    code, scanned = _run(run_pipeline, capsys, "scan", "--project", str(project), "--profile", "local-pilot-v1", "--docs", DOC, "--new-run")
+    assert code == 2 and scanned["reason"] == "NO_BUILD_MODULE" and said in scanned["detail"] and "tools.init_skillsrc --project" in scanned["fix"], scanned
+    assert "Скажите агенту сделать только кейсы" not in scanned["human"] and (project / ".skillsrc").read_bytes() == written, scanned
+    report = _run(ready, capsys, "--project", str(project), "--profile", "local-pilot-v1", "--docs", DOC)[1]
+    [row] = [row for row in report["checks"] if row["id"] == "execution:build"]
+    assert said in row["message"] and "tools.init_skillsrc --project" in row["fix"], row
+
+
+def test_the_command_of_the_refusal_offers_the_new_skillsrc(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from tools.init_skillsrc import ensure_skillsrc
+
+    project = _built_later(tmp_path, capsys)
+    receipt = ensure_skillsrc(project, {"module:root:service_url_env": "no-stand"}, write=False)
+    assert receipt["status"] == "needs_input" and [row["id"] for row in receipt["questions"]] == ["skillsrc:replace"], receipt
+    assert any(row["path"] == "/modules/0/stack/language" for row in receipt["proposal"]["structural_diff"]), receipt
+
+
+def test_no_module_of_a_supported_stack_says_cases_only_goes(tmp_path: Path) -> None:
+    from tools.stack_catalog import no_module_text
+
+    project = _documents_project(tmp_path)
+    (project / "app.py").write_text("def pay(x):\n    return x\n", encoding="utf-8")
+    _message, fix = no_module_text(project)
+    assert "--profile cases-only" in fix and "без исходных файлов" not in fix, fix
