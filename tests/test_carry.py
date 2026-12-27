@@ -17,11 +17,13 @@ from tests.test_review_canaries import _answer, _select
 from tests.test_reuse_cases import REVIEW, _follow, _new, _own_context, _source
 from tools import carry, carry_records, model_inputs, model_records, stage_steps
 from tools.canonical_document import with_digest
+from tests.helpers_short import shaped_document
 from tools.carry import carry_choice, carry_plan, code_differences, cut_fragment, requirement_blocks, requirement_print, tied_groups
 from tools.fixes import CLOSE_RUN_FIX
 from tools.refusal_log import spent_stages
 from tools.model_records import ModelReuseMismatch
 from tools.orchestrate_test_case_revision import journal_assembly
+from tools.run_report import _repeat_lines
 from tools.pilot_state import derive_state, publish_bound, publish_context_selection, read_attempt_receipt, read_effective_canonical
 
 
@@ -363,6 +365,39 @@ def test_a_receipt_of_before_has_a_requirement_that_waits_in_part_written_anew()
 
 def test_a_part_that_lost_its_case_has_its_requirement_written_anew() -> None:
     assert "SREQ-0001" in _two_parts(left=())["affected"]
+
+
+HIDDEN = "vault://catalog/api-token"
+
+
+def _refused_now(**flags: bool) -> dict[str, Any]:
+    """An accepted set whose second case shows the handle of a secret its setup uses — a check of this version refuses it, a release before took it — and what a run of the same page carries of it."""
+    rows, blocks = _read(TEXT_OF_PAGE)
+    cases = shaped_document(*({"steps": [1], "setups": int(number == 2)} for number in (1, 2, 3)))["test_cases"]
+    for number, case in enumerate(cases, start=1):
+        case.update(case_id=f"TC-{number}", requirement_ids=[f"CREQ-{number:04}"])
+    cases[1]["setup"][0]["inputs"] = [{"input_id": "INPUT-S", "display_order": 1, "target": {"location": "header", "name": "X-Token", "sensitive": True},
+                                       "source": {"kind": "secret_handle", "handle": HIDDEN, "safe_label": "токен каталога"},
+                                       "semantic_type": {"kind": "json", "type": "string"}, "type_provenance": ["test"]}]
+    cases[1]["title"] += f" {HIDDEN}"
+    source = {**_document(["", "", ""], [(1,), (2,), (3,)]), "source_requirements": rows, "test_cases": cases}
+    return carry_choice(source, blocks, *_read(TEXT_OF_PAGE), **flags)
+
+
+def test_a_case_a_check_of_this_version_refuses_is_not_carried_and_its_requirement_is_written_anew() -> None:
+    chosen = _refused_now()
+    assert chosen["affected"] == chosen["new_checks"] == ["SREQ-0002"] and _carried(chosen) == ["TC-1", "TC-3"]
+    assert [row["code"] for row in chosen["items"] if not row["taken"]] == ["CASE_NEW_CHECKS"]
+
+
+def test_a_receipt_of_before_carries_such_a_case_as_it_did() -> None:
+    before = _refused_now(rechecked=False)
+    assert before["affected"] == [] and "new_checks" not in before
+
+
+def test_the_report_names_the_requirements_written_anew_for_the_checks_of_this_version() -> None:
+    lines = _repeat_lines({"model_calls": [], "carried_cases": {"run_id": "a" * 32, "cases": 3, "carried": 2, "models": "m", "anew": [], "new_checks": ["FR-2"]}})
+    assert "- Прежние кейсы по требованиям FR-2 не проходят проверки этой версии пакета: эти требования написаны заново." in lines
 
 
 def test_a_line_of_a_block_outside_the_record_affects_its_requirement() -> None:
