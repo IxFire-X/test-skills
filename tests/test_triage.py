@@ -138,16 +138,16 @@ def test_an_answer_of_another_form_is_refused(broken: dict) -> None:
 
 # --- the command over a closed run -----------------------------------------------------------------------------------------------------------
 
-def _closed(tmp_path: Path, capsys) -> tuple[Path, Path]:
+def _closed(tmp_path: Path, capsys, message: str = "expected 201 but was 403") -> tuple[Path, Path]:
     """A closed run of the fixture project whose one test failed on its check."""
     def build(home: Path) -> Path:
         home.rmdir()  # ``_failed_run`` copies the fixture project to this very folder
-        project, run_root, _attempt = _failed_run(home.parent, capsys)
+        project, run_root, _attempt = _failed_run(home.parent, capsys, message=message)
         code, _output = ingest(project, run_root, capsys)
         assert code == 1
         return run_root
 
-    return restored(tmp_path, "triage-closed-run", build)
+    return restored(tmp_path, f"triage-closed-run-{len(message)}", build)
 
 
 def _triage(project: Path, run_root: Path, capsys, *flags: str) -> tuple[int, dict]:

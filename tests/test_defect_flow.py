@@ -444,7 +444,8 @@ def test_a_value_with_no_name_in_the_message_is_not_repeated_too() -> None:
 
 
 def test_the_closing_of_a_defect_run_says_the_result(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
-    project, run_root = _closed(tmp_path, capsys)  # a closed run of the fixture project whose one test failed on its check
+    traced = "assert 201 == 403\ntests/test_generated.py:3: AssertionError"  # the report as pytest writes it: a fall with no trace is no failed check
+    project, run_root = _closed(tmp_path, capsys, traced)  # a closed run of the fixture project whose one test failed on its check
     attempt_id = derive_state(run_root)["attempts"][-1]["attempt_id"]
 
     assert run_pipeline.defect_summary(project, run_root, attempt_id, {"scan_request": {}}) == {}
