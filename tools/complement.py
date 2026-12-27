@@ -13,7 +13,7 @@ from typing import Any
 from tools import model_inputs, run_lock, run_outcome
 from tools.accepted_set import read_effective_canonical_if_present
 from tools.model_records import as_recorded, of_run
-from tools.names import PROFILE_CASES_ONLY, one_line, titles_by_number, with_titles
+from tools.names import NO_CASE_NAMED, PROFILE_CASES_ONLY, one_line, titles_by_number, with_titles
 from tools.orchestrate_test_case_revision import journal_assembly, shown_numbers
 from tools.pult import case_kinds
 from tools.review_canaries import verify
@@ -135,7 +135,7 @@ def _base_notes(root: Path, attempt_id: str, answer: Mapping[str, Any] | None, b
     for finding, named in blocking_named(candidate, dict(report), verify(Path(root), attempt_id) or ()):
         if named <= base and (named or not added):
             who = ", ".join(with_titles([f"ТК-{numbers[item]}" for item in sorted(named) if item in numbers], titles))
-            notes.append(f"{who or ('—' if named else 'номер кейса не назван')}: {shown_words(one_line(finding.get('message') or ''))[:NOTE_CHARS]}")  # the secrets rule reads the whole line, the cut comes after it
+            notes.append((f"{who or '—'}: " if named else NO_CASE_NAMED) + shown_words(one_line(finding.get('message') or ''))[:NOTE_CHARS])  # the secrets rule reads the whole line, the cut comes after it
     return notes[:NOTES_SHOWN]
 
 

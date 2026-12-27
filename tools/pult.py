@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -18,10 +18,10 @@ from tools.build_context import counted_labels
 from tools.case_projections import listed_preconditions, step_texts
 from tools.doc_sections import headings
 from tools.marker_notes import unread_pair
-from tools.zephyr_csv import rejected_apart
-from tools.names import OWN_ERRORS, PROFILE_CASES_ONLY
+from tools.names import NO_CASE_NAMED, OWN_ERRORS, PROFILE_CASES_ONLY
 from tools.requirement_lines import document_lines, placed, requirement_marks, requirement_source
 from tools.secret_rules import quoted_line_rule
+from tools.zephyr_csv import rejected_apart
 
 WIDE = 6  # a case that touches this many requirements or more is a through one: it proves no requirement alone
 THROUGH = "E2E"
@@ -747,7 +747,13 @@ def gap_words(gaps: list[list[str]], names: Mapping[str, str]) -> list[str]:
     return [f"у {names.get(item, '—')} не было {KIND_WORDS[kind]}" for item, kind in gaps]
 
 
-def nothing_added(facts: Mapping[str, Any]) -> str:
-    """The words of a complement that left the set as it was: nothing was lacking, or the review took none of what was written."""
+def nothing_added(facts: Mapping[str, Any], escape: Callable[[str], str] = str) -> str:
+    """The words of a complement that left the set as it was: nothing was lacking, the review took none of what was written, or the review named a lacking check that was not written
+    (a note that names no case).  *escape* — of the reviewer's words, for the report."""
     same = f"набор тот же, что в прогоне {str(facts['from'])[:8]}."
-    return f"Дописано кейсов: {facts['refused']}, ревью их не приняло — {same}" if facts.get("refused") else f"Недостающих проверок не нашлось: {same}"
+    if facts.get("refused"):
+        return f"Дописано кейсов: {facts['refused']}, ревью их не приняло — {same}"
+    if lacking := [note.removeprefix(NO_CASE_NAMED).rstrip(".") for note in facts.get("base_notes") or () if note.startswith(NO_CASE_NAMED)]:
+        quoted = "; ".join(f"«{escape(text)}»" for text in lacking)
+        return f"Ревью назвало недостающую проверку, пакет её не дописал: {quoted}. Добавьте её в документ или попросите новый прогон: {same}"
+    return f"Недостающих проверок не нашлось: {same}"

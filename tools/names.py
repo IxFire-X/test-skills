@@ -86,6 +86,9 @@ def with_titles(labels: Sequence[str], titles: Mapping[str, str] | None) -> list
     return [f"{label} «{shown(titles[label])}»" if titles and at < TITLED and titles.get(label) else label for at, label in enumerate(labels)]
 
 
+NO_CASE_NAMED = "номер кейса не назван: "  # a note of the review on a set that names no case: it is about a requirement, or about what the set lacks
+
+
 def one_line(text: Any) -> str:
     """*text* as it may stand in a line: no mark that turns the text over or hides in it, no control sign, the blanks folded."""
     return shown(text, len(str(text)) + 1)
