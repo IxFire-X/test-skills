@@ -1,4 +1,8 @@
 """The words of «Что делать в Zephyr» are printed from the advice alone, one table of cases for the three forms."""
+import ast
+import re
+from pathlib import Path
+
 from tools.zephyr_fates import (AFTER_EXPORT, ARCHIVE, CHECK, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, NEW_DROPPED, NOTHING, NOTHING_NEW, OLD_FILE, OTHER, OUTSIDE, REPLACED, REWRITTEN, SAME, SAME_TITLE,
                                 SOURCE, STAYS, Advice, Case, Column, Export, Load, NotCarried, Prior, Question)
 from tools.zephyr_words import CHAT, FULL, PAGE, render
@@ -215,3 +219,29 @@ def test_a_file_is_called_by_its_name():
     said = full(never())
     assert "`set.zephyr-scale.csv`" in said and "published" not in said
 
+
+# the words that send the person to load or to archive are the printer's alone; elsewhere each is named here with why it is no advice on the earlier cases
+ELSEWHERE = {
+    "Общий файл не грузите": "a file that holds nothing to load",
+    "не тот, что записал пакет: не грузите его": "a file changed by hand",
+    "не грузите: поля в": "a file by the template with empty fields",
+    "— не грузите ": "a file by the template that is not there",
+    "не грузите его. Скажите агенту повторить прогон": "a file changed by hand",
+    "CSV без слова «выбор» в имени не грузите": "the files of the set beside those of the choice",
+    "после переноса изменения в архив": "the archive of an OpenSpec change, not of Zephyr",
+    "изменение уже в архиве": "the archive of an OpenSpec change, not of Zephyr",
+    "Это изменение уже в архиве": "the archive of an OpenSpec change, not of Zephyr",
+    "load_advice.py": "the old calculation, to be removed with its callers gone",
+}
+
+
+def test_only_the_printer_says_to_load_or_to_archive() -> None:
+    said, found = re.compile(r"(?<![а-яё])(?:за)?грузите(?![а-яё])|в архив", re.I), []
+    for path in sorted((Path(__file__).resolve().parents[1] / "tools").glob("*.py")):
+        if path.name in ("zephyr_words.py", "load_advice.py"):
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        docs = {id(node.body[0].value) for node in ast.walk(tree) if isinstance(node, (ast.Module, ast.FunctionDef, ast.ClassDef)) and node.body and isinstance(node.body[0], ast.Expr)}
+        found += [f"{path.name}:{node.lineno} {node.value}" for node in ast.walk(tree)
+                  if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docs and said.search(node.value) and not any(part in node.value for part in ELSEWHERE)]
+    assert found == []
