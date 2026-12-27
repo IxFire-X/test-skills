@@ -510,3 +510,10 @@ def test_the_unreadable_decision_patch_does_not_leak_into_the_modules_imported_w
          "tests/test_step_inputs.py::test_the_automation_inputs_come_from_the_published_requests"],
         cwd=root, capture_output=True, text=True, timeout=600, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
     assert done.returncode == 0, done.stdout[-1500:] + done.stderr[-500:]
+
+
+def test_a_decision_after_the_plan_is_refused_with_no_word_of_an_earlier_one(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _paused_run(tmp_path, [])[0]
+    assert _submit_plan(capsys, root)[0] == 0
+    code, payload = _submit_scope(capsys, root, {"decision": "continue"})
+    assert code == 2 and payload["code"] == "SCOPE_DECISION_CONFLICT" and "прогон идёт" in payload["human"] and "Прежнее" not in payload["human"], payload

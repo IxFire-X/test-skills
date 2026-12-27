@@ -390,3 +390,17 @@ def test_the_report_says_where_the_round_was(tmp_path: Path, monkeypatch: pytest
     assert code == 0, out
     write_report(tmp_path, root.name)
     assert f"без остановки: круг вопросов уже был в прогоне {first.name[:8]}, с тех пор правили документ или добавили файл ответов" in (root / "report.md").read_text(encoding="utf-8")
+
+
+def test_the_draft_names_a_mark_the_marking_left_out_of_the_words(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _scan(tmp_path, monkeypatch, capsys, TBD)
+    code, out = api_with_capsys(capsys, ["prepare", "--run-root", str(root), "--stage", "context-marker:baseline"])
+    assert code == 0, out
+    rows = _rows(TBD)
+    rows[1]["text"] = "FR-02. Поиск по фамилии."
+    Path(out["result"]["answer_slot"]).write_text(json.dumps({"schema_version": "5.0.0", "stage": "context-marker", "warnings": [], "artifacts": {
+        "analytics_documentation": {"requirements": rows}, "source_code_and_diff": {"sources": ["(none) — no authorized source files"]}}}, ensure_ascii=False), encoding="utf-8")
+    assert api_with_capsys(capsys, ["submit", "--run-root", str(root), "--stage", "context-marker:baseline"])[0] == 0
+    code, out = api_with_capsys(capsys, ["prepare", "--run-root", str(root), "--stage", "scope"])
+    assert code == 0 and "«TBD»" in out["result"]["pause_text"], out
+    assert "TBD" in Path(out["result"]["questions_draft"]).read_text(encoding="utf-8")

@@ -34,6 +34,9 @@ def _found(text: str):
     ('<img src="x.png"\n\nконец абзаца > и ещё', []),
     ("![[форма.png]] и ![[схема.svg|300]], ![[Заметка]]", [1, 1]),
     ("![форма]\n![нет такой]\n[![знак]](https://ci)\n\n[форма]: x.png\n[знак]: b.svg", [1]),
+    ("[![Экран](img/pay-small.png)](img/pay.png)", [1]),  # a thumbnail that leads to the picture is one; a badge leads to a page
+    ('<a href="media/full.PNG?raw=true"><img src="media/small.png"></a>', [1]),
+    ("[![a][s]][f]\n\n[s]: s.png\n[f]: full.jpg", [1]),
 ])
 def test_what_counts_as_a_picture(text: str, lines: list[int]) -> None:
     assert _found(text).lines == lines

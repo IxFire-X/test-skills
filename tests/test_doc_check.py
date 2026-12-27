@@ -280,3 +280,10 @@ def test_an_accepted_run_is_taken_over_a_newer_check(tmp_path: Path, monkeypatch
     offers["left"] = {"run_id": "left", "source": {"left": True}, "refusal": None, "rows": [], "flag": {}}  # a run left before its review gives its batches too
     assert carry.repeat_verdict(root, runs=[Path("checked"), Path("left")])["run_id"] == "left"
     assert carry.repeat_verdict(root, runs=[Path("left"), Path("checked")])["run_id"] == "left"
+
+
+def test_a_mark_of_a_requirement_asked_about_something_else_is_shown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    question = "SREQ-0005 вопрос (docs/spec.md:7) — не сказано, кому видна скидка — кому?"
+    _said, page = _finished(_marked(tmp_path, monkeypatch, capsys, warnings=(question,)), capsys)
+    groups = _items(page)
+    assert [row["label"].split()[0] for row in groups["Нечем проверить"]] == ["R-5"] and "кому?" in groups["Остальные вопросы"][0]["text"], page

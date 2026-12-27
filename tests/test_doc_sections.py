@@ -328,3 +328,14 @@ def test_ready_checks_the_section_of_a_doc(tmp_path: Path) -> None:
 ], ids=["all sections inside", "closed inside the other sign", "a closed example", "a sign as content", "an example of a block"])
 def test_a_heading_taken_by_a_doubted_block_is_named(text: str, named: list[str]) -> None:
     assert [title for _first, inside in doc_sections.hidden_headings(text) for _line, title in inside] == named
+
+
+@pytest.mark.parametrize(("text", "found"), [
+    ("# А\n<!--\n## Б\n-->\n## В\n", ["А", "В"]),  # a heading in a comment is none
+    ("# А\n<!-- прим. -->\n## В\n", ["А", "В"]),  # as before
+    ("# А\n<!-- черновик\n## Б\n", ["А", "Б"]),  # a comment no line closes is none
+    ("# А\n```\n<!--\n```\n## Б\n-->\n", ["А", "Б"]),
+    ("# А\nЗнак `<!--` открывает комментарий.\n## Б\n-->\n", ["А", "Б"]),
+], ids=["in a comment", "below a comment", "never closed", "a sign in code", "a sign in the words"])
+def test_a_heading_in_a_comment_is_no_section(text: str, found: list[str]) -> None:
+    assert [title for _line, _level, title in doc_sections.headings(text)] == found
