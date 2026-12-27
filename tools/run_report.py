@@ -1143,6 +1143,11 @@ def _triage_facts(project: Path, root: Path, digest: str | None) -> list[str]:
     return execution_gate.from_mode_b("failure_triage", "report_lines")[0](project, root, digest)
 
 
+def _triage_sides(project: Path, root: Path, digest: str) -> list[str]:
+    """Whom the causes of the recorded triage blame, one side a cause: asked only where its block is there."""
+    return execution_gate.from_mode_b("failure_triage", "recorded_sides")[0](project, root, digest)
+
+
 def _defect_facts(project: Path, root: Path, manifest: Mapping[str, Any], execution: Mapping[str, Any], digest: str | None) -> list[str]:
     """What the closed run of a test from a description of a defect says of the defect (mode B, ``defect_source.report_lines``); ``[]`` for every other run."""
     if not (manifest.get("scan_request") or {}).get("defect"):
@@ -1248,7 +1253,8 @@ def _repair_lines(report: Mapping[str, Any]) -> list[str]:
         review = (f"ревью: {state['verdict']}" if state.get("verdict") else {"не просили": "ревью не запрашивали", "спросили": "ревью запрошено, ответа нет"}.get(str(state.get("reviewer")), "ревью: ответ без решения"))
         lines.append(f"> Починка: правка предложена в файлах — {len(found['files'])}; в проект она не записана; {review}.")
     if change.get("why"):
-        lines.append(f"> Правку не показываю: {change['why']}.")
+        where = f": {change['file']} (новый текст — в поле content)" if change.get("file") else ""
+        lines.append(f"> Правку не показываю: {change['why']}{where}.")
     for row in (found.get("shared") or [])[:3]:
         lines.append(f"> Починка: изменённый помощник подготовки {escape_inline(str(row['helper']))} готовит данные и кейсам, которые чинить не просили ({escape_inline(', '.join(row['cases'][:5]))}): они его тоже получат.")
     for row in (found.get("closed") or [])[:3]:
@@ -1893,7 +1899,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         "autotest_review_notes": {"count": autotest_notes["count"], "items": autotest_notes["items"]},
         "execution_stats": execution.get("stats"),
         **({"repair": found} if (found := _repair_facts(project, root, attempt_id, events)) and not other_files else {}),  # only a run that had a repair: the reports of the others keep their bytes
-        **({"triage": said} if (said := _triage_facts(project, root, tested)) and not other_files else {}),  # only a run that has a record of its triage
+        **({"triage": said, "triage_sides": _triage_sides(project, root, tested)} if (said := _triage_facts(project, root, tested)) and not other_files else {}),  # only a run that has a record of its triage
         **({"defect": said} if attempt and attempt["state"] == "TERMINAL" and not other_files and (said := _defect_facts(project, root, run["manifest"], execution, tested)) else {}),
         **({"moved_run": elsewhere} if elsewhere else {}), **({"run_record_unread": True} if unread else {}),  # a moved project; a record of the run that does not read back
         **({"pack_replaced": True} if pack_replaced(root, attempt_id, state) else {}),  # the package was replaced after the run began: said in one line

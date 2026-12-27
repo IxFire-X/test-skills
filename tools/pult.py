@@ -360,6 +360,19 @@ def _fell(rows: Sequence[Mapping[str, Any]], own: Mapping[str, Sequence[str]], f
     return [row["code"] for row in rows if any(case in cases for case in held.get(row["code"], []))]
 
 
+_BLAMED = {"test": "сам тест", "stand": "стенд"}  # the sides of the triage that say the fall is not of the code
+
+
+def _blamed_note(report: Mapping[str, Any], fell: Sequence[str]) -> str:
+    """What is said beside the line of the code where a test fell and the recorded triage blames the code in no cause of it: the two places of the report say one thing of the test.  The
+    verdict of the line stays: it is of the run of the tests, the triage is the word of a model."""
+    sides = set(report.get("triage_sides") or ())
+    if not fell or not sides or not sides <= set(_BLAMED):
+        return ""
+    who = " и ".join(said for side, said in _BLAMED.items() if side in sides)
+    return f"Но разбор упавших тестов винит не код, а {who}: прежде чем заводить дефект, проверьте это по разбору."
+
+
 def _proven(rows: Sequence[Mapping[str, Any]], own: Mapping[str, Sequence[str]], checks: Mapping[str, str] | None, unsure: Collection[str]) -> dict[str, str]:
     """The mark of every requirement by its tests: ``passed`` (every test of its cases passed), ``bad`` (one did not), ``unsure`` (a fall that could not be tied to a case may be of its case: no
     mark) or empty (no test: the cases are the human's).  A case of many requirements counts only for the requirements that have no other case.  ``own``: case → the numbers of its requirements."""
@@ -726,12 +739,15 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     asks = sum(len(row["ask"]) for row in rows)
     names = ", ".join(name(code) for code in top) + (f" и ещё {len(asked_codes) - len(top)}" if len(asked_codes) > len(top) else "")
     tail = f"(всего вопросов {asks} по {len(asked_codes)} {_plural(len(asked_codes), 'требованию', 'требованиям', 'требованиям')})"  # the questions and the requirements are told apart: «и ещё 5» counts the requirements
+    blamed = _blamed_note(report, fell)
+    if blamed:
+        data["blamed"] = blamed  # the page says it under its head
     summary = {"trust": {"ok": not reasons, "reasons": reasons, "line": line, "short": short, "taken_out": _taken_lines([name(code) for code in wrong], [name(code) for code in bare[0]], added_to)}, "tests_state": state,
                "scope": {"requirements": len(rows), "without": [name(code) for code in without], "part": [name(code) for code in parted]},  # the count of the requirements of the document, the unit of the person
                "code": {"divergent": [row["code"] for row in rows if row["div"]], "fell": fell, "red": red, "divergences": told, "setup": sum(1 for row in fallen if row["setup"]), "check": sum(1 for row in fallen if not row["kind"]), "silent": silent,
                         "tests": tests, "proven": {"x": sum(1 for mark in marks.values() if mark == "passed"), "y": len(rows)} if checks is not None else None,
                         "line": code_line_shown(_code_line(len(rows), red, [row["code"] for row in rows if row["div"]], fell, state, tests, silent, sum(1 for row in fallen if not row["kind"]),
-                                           given["state"] == "accepted", [name(code) for code in red], tests["failed"] if tests and given["state"] == "open" and not fallen else 0), report, red),
+                                           given["state"] == "accepted", [name(code) for code in red], tests["failed"] if tests and given["state"] == "open" and not fallen else 0), report, red) + (f" {blamed}" if blamed else ""),
                         "by_hand": _by_hand_line(document, cases) if checks is not None and state == "ran" else ""},
                "questions": {"top": top, "requirements": len(asked_codes), "total": asks, "names": names, "tail": tail,
                              "line": f"Главные вопросы аналитику — по требованиям {names} {tail}." if asked_codes else

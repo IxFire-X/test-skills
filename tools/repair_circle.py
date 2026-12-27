@@ -803,7 +803,10 @@ def shown_change(root: Path, attempt_id: str, before: Mapping[str, tuple[str, st
     asked, given = digests("REVIEW_REQUESTED", REVIEWER_STAGE), digests("MODEL_RESPONSE_RECEIVED", GENERATOR_STAGE)
     if not asked or not given or asked[-1] != given[-1]:
         return {"why": "ответ правщика не тот, что смотрела вторая модель"}
-    return shown_files(before, answer.get("files") or [], module)
+    found = shown_files(before, answer.get("files") or [], module)
+    if found.pop("read", False):  # the words send the person to a file of the run: it is named
+        found["file"] = f".pilot-runs/{Path(root).name}/model-stage-artifacts/{attempt_id}/{str(given[-1]).removeprefix('sha256:')}.json"
+    return found
 
 
 def report_facts(project: Path, root: Path, attempt_id: str) -> dict[str, Any] | None:

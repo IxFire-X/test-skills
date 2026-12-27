@@ -645,7 +645,7 @@ recount();
 const SUB = N.div && N.only ? N.div + " видно при чтении кода, ещё по " + N.only + " упал автотест." : "";  // под заголовком: из чего сложено его число
 const HEAD = (() => {
   const off = D.norun ? "автотесты написаны, но не запустились" : D.tests_state === "hidden" ? "запуск тестов был, но его результат здесь не показан" : D.tests_state === "pending" ? "автотесты написаны, ещё не запускались" : "автотесты в этом прогоне не писались";
-  const asks = N.ask ? " Аналитику стоит задать вопросы по " + N.ask + " " + plural(N.ask, "требованию", "требованиям", "требованиям") + "." : "", loose = D.loose ? " " + D.loose : "", unread = D.unread_pairs ? " " + D.unread_pairs : "", ask = unread + asks + loose;
+  const asks = N.ask ? " Аналитику стоит задать вопросы по " + N.ask + " " + plural(N.ask, "требованию", "требованиям", "требованиям") + "." : "", loose = D.loose ? " " + D.loose : "", unread = D.unread_pairs ? " " + D.unread_pairs : "", ask = (D.blamed ? " " + D.blamed : "") + unread + asks + loose;
   if (N.div) return {h: "Код расходится с\u00a0документом в\u00a0" + num(N.red, ...REQ_IN) + " из\u00a0" + N.req,
     p: !T ? "Это названо по чтению кода; " + off + "." + ask
       : N.only ? SUB + (N.both ? " На " + (N.both === 1 ? "одном" : N.both) + " из первых упал и автотест." : "") + ask
