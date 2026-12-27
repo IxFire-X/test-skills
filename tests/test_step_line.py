@@ -100,7 +100,7 @@ def test_continue_adds_how_long_a_run_takes_here(tmp_path: Path, monkeypatch: py
 def test_the_usual_time_is_the_median_of_the_newest_finished_runs_of_the_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     timed = {"1": (False, 1800), "2": (True, 99999), "3": (False, 2100), "4": None, "5": (False, 2400), "6": (False, 60), "7": (False, 2700), "8": (False, 9000)}  # by age, newest first
     monkeypatch.setattr(open_runs, "run_roots", lambda _project: [Path(name) for name in timed])
-    monkeypatch.setattr(open_runs, "_written", lambda root: -int(root.name))
+    monkeypatch.setattr(open_runs, "made_at", lambda root: -int(root.name))
     monkeypatch.setattr(open_runs, "_timed", lambda _project, root: timed[root.name])
 
     assert open_runs.usual_minutes(Path("."), False, "") == 35  # of 1800, 2100, 2400, 60, 2700: the finished ones of the mode, five of them
