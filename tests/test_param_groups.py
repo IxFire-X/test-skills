@@ -255,6 +255,16 @@ def test_an_expected_result_equal_to_the_value_sent_stands_in_the_table_of_the_v
     assert all(f"<td>{name}</td><td>{name}</td>" in table[:table.index("</table>")] for name in NAMES), table[:1500]
 
 
+def test_an_expected_result_one_for_all_the_variants_takes_no_column() -> None:
+    document = grouped()
+    for case in document["test_cases"][1:len(NAMES)]:
+        for step, first in zip(case["steps"], document["test_cases"][0]["steps"]):
+            for expectation, same in zip(step["expectations"], first["expectations"]):
+                expectation["text"] = same["text"]
+    text = render_markdown_validated(document, PROFILE, {"setup_shown": PRINTED_NOW}).payload.decode("utf-8")
+    assert "| Ожидаемый результат |" not in text.split("**Варианты данных**")[1].split("\n---\n")[0]
+
+
 def test_a_set_built_before_that_keeps_its_table_of_variants() -> None:
     text = render_markdown_validated(_expecting_the_value_sent(), PROFILE, {"setup_shown": LINES_COUNTED}).payload.decode("utf-8")
     assert "| Ожидаемый результат |" not in text.split("**Варианты данных**")[1].split("\n---\n")[0]
