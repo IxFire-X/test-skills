@@ -767,4 +767,4 @@ def test_after_the_project_folder_moved_the_check_does_not_say_there_are_no_acce
     shutil.copytree(project, moved)
     shutil.rmtree(project)
     said, _page = _finished(_started(moved, monkeypatch), capsys, _answer((_against(),)))
-    assert "папку проекта переносили" in said and NO_CASES not in said, said
+    assert "Папку проекта переносили" in said and NO_CASES not in said, said

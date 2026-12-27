@@ -23,7 +23,7 @@ from tools.openspec_headings import block_end, headings as read_headings, rename
 from tools.model_records import named_docs
 from tools.openspec_scope import DISPUTED
 from tools.run_journal import CHECK_ANSWER_KIND
-from tools.run_store import project_of, read_run, relative_to_project
+from tools.run_store import project_of, read_run, relative_to_project, run_project_move
 
 STEP = "check:change"
 ROLE_FILE = Path(__file__).resolve().parents[1] / "skills" / "orchestrate" / "references" / "check-change.md"
@@ -40,6 +40,7 @@ HEAD = "Ниже — ответ модели на проверку измене�
 AGAINST, STALE_CASES, DOUBT_CASES = "Противоречит действующему", "Устареют кейсы", "Под вопросом, пока противоречие не решено"
 NOT_SAID, FOLDED, CLEAN = "Не сказано", "Не подтвердились по тексту требований", "Пункты без замечаний"
 NO_CASES = "Принятых кейсов по этим требованиям в проекте нет — какие устареют, не считаю."
+MOVED_RUNS = "Папку проекта переносили: прогоны, сделанные до переноса, здесь не читаются — какие принятые кейсы устареют, не считаю."
 NEW_ONLY = "Действующие требования изменение не меняет и не удаляет — кейсы по связям не устаревают."
 NO_BASE = "Действующих требований по областям изменения нет: противоречия с ними не искал."
 NOTHING = "Это не значит, что в изменении нет дыр: проверка видит только то, что можно заметить по тексту."
@@ -273,6 +274,11 @@ def _linked(links: Mapping[str, Any], names: Collection[tuple[str, str]], skip: 
     return numbers, said, len(rows)
 
 
+def _moved_runs(project: Path) -> bool:
+    """Whether a run of the project was made before its folder moved: such a run is not read, so «no accepted cases» would not be known to be so."""
+    return any(run_project_move(project, run.parent) is not None for run in (project / ".pilot-runs").glob("*/run-manifest.json"))
+
+
 def _as_loaded(project: Path, links: Mapping[str, Any]) -> dict[str, Any]:
     """*links* of an accepted set as its file is: a case the person took out by ``select`` is none of it — nothing of it goes stale (a group stays while a variant of it does)."""
     from tools.case_selection import held_out  # the choice is above this module: loaded where a set is linked
@@ -290,7 +296,7 @@ def _stale(project: Path, root: Path, wanted: set[tuple[str, str]], contradicted
     contradicted = contradicted - wanted
     sets = [_as_loaded(project, links) for links in carry.accepted_links(project, root, wanted | contradicted)]
     if not sets:
-        none = NO_CASES if wanted or missing else NEW_ONLY  # one line: a change that edits nothing stales nothing, whatever it contradicts
+        none = (MOVED_RUNS if _moved_runs(project) else NO_CASES) if wanted or missing else NEW_ONLY  # one line: a change that edits nothing stales nothing, whatever it contradicts
         return {"words": none, "short": none, "stale": "", "doubt": ""}
     total, several, taken = sum(links["total"] for links in sets), len(sets) > 1, set()
     stale, doubt, stale_count, doubt_count = [], [], 0, 0  # a part for each set: (the set as the page names it, its run for the words, the numbers)
