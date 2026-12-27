@@ -11,7 +11,7 @@ from tools.load_advice import about
 from tools.names import plural
 from tools.zephyr_csv import nothing_to_load
 from tools.zephyr_fates import (AFTER_EXPORT, ALL_STAY, ARCHIVE, CHECK, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOTHING, NOTHING_NEW, OTHER, OUTSIDE, OWN_FILE,
-                                REQUIREMENT_GONE, REWRITTEN, SOURCE, STAYS, Advice, Column, Load, Prior)
+                                REQUIREMENT_GONE, REWRITTEN, SAME, SOURCE, STAYS, Advice, Column, Load, Prior)
 
 FULL, CHAT, PAGE = "full", "chat", "page"  # the report, the chat (the answer of ``select`` and the rows of ``zephyr_file.load``), the page
 HEAD = "Что делать в Zephyr"
@@ -20,6 +20,7 @@ ONCE = "Файл загружайте один раз: повторная заг
 WHOLE_SET = "Хотите заменить набор целиком — скажите агенту «верни все кейсы», уберите в архив все прежние и загрузите весь файл."
 LETTERS = "АБВГ"
 STEPS = ("Убрать в архив", "Загрузить", "Проверить")  # the columns of the table, in the order they are done
+ORDER = {SOURCE: 0, OTHER: 1, NOTHING: 2, SAME: 3}  # the rows as a person looks for theirs; a run by the export keeps the order of its advice
 _NO_PLACE = "Нужен и верен — оставьте; устарел — в архив."
 _ADDED = {MENDED: "исправлен доработкой", REQUIREMENT_GONE: "его требования в документе больше нет", REWRITTEN: "вместо него написаны новые"}
 
@@ -114,6 +115,8 @@ class _Printer:
             short.append(f"убрать в архив {cell if cell.startswith('все') else len(archive)}")
         if copies:
             steps.append(("**Вы сняли повторы** — уберите в архив только лишнюю копию, одну оставьте:", [("item", self.named(case)) for case in copies]))
+            cells[STEPS[0]] = ", ".join([*([cells[STEPS[0]]] if STEPS[0] in cells else []), f"лишние копии: {len(copies)}"])
+            short.append(f"убрать в архив лишние копии: {len(copies)}")
         head, lines, cells[STEPS[1]], brief = self.load(column)
         steps.append((head, lines))
         short.append(brief)
@@ -152,7 +155,8 @@ class _Printer:
     def load(self, column: Column) -> tuple[str, list[tuple[str, str]], str, str]:
         if column.load is None:
             said = _nothing(column, self.advice)
-            return said, [], "ничего: новых кейсов нет" if column.nothing == NOTHING_NEW else "не грузить", said[0].lower() + said[1:].rstrip(".")
+            brief = "ничего не грузить" if column.nothing == OWN_FILE else said[0].lower() + said[1:].rstrip(".")
+            return said, [], "ничего: новых кейсов нет" if column.nothing == NOTHING_NEW else "не грузить", brief
         head, cell, brief = _file(column.load)
         lines = [("item", f"«{self.escape(case.title)}»") for case in column.load.only]
         export, advice = self.advice.export, self.advice
@@ -273,6 +277,8 @@ def render(advice: Advice, view: str, escape: Callable[[str], str] = str) -> Any
     """The advice as lines of the report (``FULL``, titles through *escape*) or of the chat (``CHAT``), or as the data of the page (``PAGE``: the same lines without the markup of Markdown)."""
     if not advice.columns:
         return {} if view == PAGE else []
+    if advice.export is None:
+        advice = advice._replace(columns=tuple(sorted(advice.columns, key=lambda column: ORDER[column.loaded])))
     printer = _Printer(advice, escape if view == FULL else str)
     blocks = [printer.block(column) for column in advice.columns]
     if view == CHAT:
