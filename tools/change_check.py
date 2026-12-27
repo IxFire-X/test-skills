@@ -273,12 +273,22 @@ def _linked(links: Mapping[str, Any], names: Collection[tuple[str, str]], skip: 
     return numbers, said, len(rows)
 
 
+def _as_loaded(project: Path, links: Mapping[str, Any]) -> dict[str, Any]:
+    """*links* of an accepted set as its file is: a case the person took out by ``select`` is none of it — nothing of it goes stale (a group stays while a variant of it does)."""
+    from tools.case_selection import held_out  # the choice is above this module: loaded where a set is linked
+
+    run = project / ".pilot-runs" / str(links["run_id"])
+    gone = {label.split(" ", 1)[0] for label in held_out(project, run, None)}
+    rows = [row for row in links["rows"] if row[0] not in gone]
+    return {**links, "rows": rows, "total": links["total"] - len(links["rows"]) + len(rows)}
+
+
 def _stale(project: Path, root: Path, wanted: set[tuple[str, str]], contradicted: set[tuple[str, str]], missing: int = 0) -> dict[str, str]:
     """``{words, short, stale, doubt}`` of the cases: *words* for the person and *short* (their counts alone, where the words would not fit the chat), the two texts of the
     page (``""`` where there is none).  *wanted*: the requirements that stand and that the change changes or removes; *contradicted*: those a confirmed contradiction
     stands against.  *missing*: the points that edit a requirement that is not there — such a change is never said to edit nothing."""
     contradicted = contradicted - wanted
-    sets = carry.accepted_links(project, root, wanted | contradicted)
+    sets = [_as_loaded(project, links) for links in carry.accepted_links(project, root, wanted | contradicted)]
     if not sets:
         none = NO_CASES if wanted or missing else NEW_ONLY  # one line: a change that edits nothing stales nothing, whatever it contradicts
         return {"words": none, "short": none, "stale": "", "doubt": ""}

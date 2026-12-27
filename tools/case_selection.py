@@ -475,7 +475,7 @@ def _by_name(cases: Sequence[Mapping[str, Any]], labels: Mapping[str, str]) -> l
     return with_titles([labels[case["case_id"]] for case in cases], {labels[case["case_id"]]: case["title"] for case in cases})
 
 
-def held_out(project: Path, root: Path, state: Mapping[str, Any]) -> dict[str, str | None]:
+def held_out(project: Path, root: Path, state: Mapping[str, Any] | None) -> dict[str, str | None]:
     """Every case the applied choice holds out of the set, as «ТК-n «название»» → why — one carried from an earlier run too; nothing where no choice applies."""
     found = applied(project, root, state) or {}
     rows = found.get("dropped") or ()
