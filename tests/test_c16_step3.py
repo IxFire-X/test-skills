@@ -439,3 +439,27 @@ def test_a_few_cases_are_named_with_their_titles_and_many_by_ranges() -> None:
     many = [f"ТК-{number}" for number in range(1, 14)]
     assert carry.case_numbers_said(many, titles=dict.fromkeys(many, "Вход")) == "ТК-1…13"
     assert "ТК-2 «Вход» (1)" in run_report._anew_line(_facts(titles={"ТК-2": "Вход"}))
+
+
+_ONE_REFUSED = {"outcome": "PARTIAL", "generated": 3, "accepted": 2, "removed": 1, "rejected_cases": [{"case_id": "TC-9", "label": 14, "with_group": False, "codes": ["X"]}],
+                "coverage_gaps": [{"requirement": "CREQ-1", "labels": [14], "titles": {"ТК-14": "Интерактивный init"}, "codes": ["X"]}]}
+_KEEP = "Ревью не приняло новый кейс: ТК-14 «Интерактивный init». Прежние кейсы о том же в архив не убирайте: замены им в файле нет."
+
+
+def _said_in_chat_and_on_the_page(acceptance: dict[str, Any], others: bool = True) -> tuple[str, str]:
+    """The line of finish and status and the head of the acceptance page, of a repeat that may have an earlier set of another run."""
+    rows = load_advice(FILE, base=f"{'a' * 8}, 17.12.2026", new=(NEW_FILE, 1), others=others)
+    chat = run_facts.human_summary(acceptance, f"published/{FILE}", True, rows=rows)
+    report = {"load": {"rows": [row.text for row in rows], "after": closing(rows)}}
+    return chat, run_report._zephyr_bullets(report, acceptance, page=True)[0]
+
+
+def test_the_chat_and_the_page_keep_the_old_case_where_they_advise_the_archive() -> None:
+    chat, page = _said_in_chat_and_on_the_page(_ONE_REFUSED)
+    assert _KEEP in chat.splitlines()[-1] and _KEEP in page
+
+
+@pytest.mark.parametrize("acceptance, others", [({"outcome": "ACCEPTED_WHOLE", "generated": 3, "accepted": 3, "removed": 0}, True), (_ONE_REFUSED, False)],
+                         ids=["nothing refused", "no row speaks of the archive"])
+def test_the_chat_and_the_page_say_nothing_of_old_cases_with_no_cause(acceptance: dict[str, Any], others: bool) -> None:
+    assert not [text for text in _said_in_chat_and_on_the_page(acceptance, others) if "Прежние кейсы о том же" in text]
