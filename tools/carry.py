@@ -907,6 +907,41 @@ def _room_for_waiting(source: Mapping[str, Any], plan: Mapping[str, Any], requir
                            and all(len(waiting.intersection(row["requirement_id"] for row in part["requirements"])) + spare <= 2 for part in answers))
 
 
+def _change_file(path: str) -> tuple[str, str] | None:
+    """``(the change, the file in it)`` of a file of a change of OpenSpec, live or in the archive; None of any other."""
+    from tools.openspec_scope import change_name  # the one reader of the name of a change
+
+    name = change_name(path)
+    return None if name is None else (name, path.split(f"{name}/", 1)[-1])
+
+
+def moved_documents(source: Mapping[str, Any], blocks: Mapping[str, Any]) -> dict[str, str]:
+    """``{path in the source run → path now}`` where two runs (``requirement-blocks``) stand on the same paper under other names: one document gone and one come, or every file of a change of
+    OpenSpec gone into the archive — each pair with the same lines outside the requirements —, and over half of the requirements of the source word for word here.  {} otherwise."""
+    before, after = ({row["path"]: row["rest"] for row in held["documents"] if not is_answers_file(row["path"])} for held in (source, blocks))
+    gone, came = sorted(before.keys() - after.keys()), sorted(after.keys() - before.keys())
+    if not gone or len(gone) != len(came):
+        return {}
+    archived = {_change_file(path): path for path in came}
+    pairs = {gone[0]: came[0]} if len(gone) == 1 else {path: archived[key] for path in gone if (key := _change_file(path)) and key in archived}
+    if len(set(pairs.values())) != len(came) or any(before[old] != after[new] for old, new in pairs.items()):
+        return {}
+    stand, here = (Counter(tuple(sorted(block["digest"] for block in row["blocks"])) for row in held["requirements"] if row["verbatim"] and row["blocks"]) for held in (source, blocks))
+    return pairs if 2 * sum((stand & here).values()) > len(source["requirements"]) else {}
+
+
+def _repathed(value: Any, moved: Mapping[str, str]) -> Any:
+    """*value* with the documents under their names of now (:func:`moved_documents`) in every text that names one; a longer path that only holds such a name is left."""
+    if isinstance(value, str):
+        for old, new in moved.items():
+            if old in value:
+                value = re.sub(rf"(?<![\w./-]){re.escape(old)}(?![\w/-])", lambda _found: new, value)
+        return value
+    if isinstance(value, Mapping):
+        return {key: _repathed(item, moved) for key, item in value.items()}
+    return [_repathed(item, moved) for item in value] if isinstance(value, list) else value
+
+
 def _documents_differ(source: Mapping[str, Any], blocks: Mapping[str, Any], matched: Mapping[str, str], cases: int | None = None,
                       pages: Pages | None = None) -> Refusal | Anew:
     """Why the documents of the two runs (``requirement-blocks``) let nothing be carried, or what their sections ask to write again (:func:`_outside_differs`)."""
@@ -1432,7 +1467,9 @@ def cheap_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt: 
     held = None
     if refused is None and documents:
         held = model_inputs.strict_read(run_id, BLOCKS_KIND, lambda: run_receipts.read_attempt_receipt(source["root"], satt, BLOCKS_KIND, "ARTIFACT_PUBLISHED"))
-        if (mine := own.blocks()) is not None and isinstance(outside := _outside_differs(held["record"]["blocks"], mine, pages=own.pages), Refusal):
+        if (mine := own.blocks()) is not None and (moved := moved_documents(held["record"]["blocks"], mine)):  # the same paper under another name: read by its names of now
+            held = {**held, "moved": moved, "record": {**held["record"], "blocks": _repathed(held["record"]["blocks"], moved)}}
+        if mine is not None and isinstance(outside := _outside_differs(held["record"]["blocks"], mine, pages=own.pages), Refusal):
             if outside.code == "ANSWERS_CHANGED":
                 outside = _outside_differs(held["record"]["blocks"], mine, _case_count(source["root"], satt))
             return outside, held  # as the choice would say after the source was read whole
@@ -1474,14 +1511,20 @@ def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Ma
             return _said(run_id, refused, decided=True)
         if refused is None:
             source = model_inputs.run_source(project, run_id, wait=wait)  # the whole journal and every answer, strictly — after the refusals that need none
-            source["aside"] = {row["path"] for row in held["record"]["blocks"]["documents"]} if own.blocks() is not None else set()  # the blocks of these are proved above
+            source["aside"] = {row["path"] for row in held["record"]["blocks"]["documents"]} | set(held.get("moved", ())) if own.blocks() is not None else set()  # the blocks of these are proved above
             refused = model_inputs.cases_refusal(project, root, state, str(attempt["attempt_id"]), source, "plan")
         if refused is not None:
             return _said(run_id, refused)  # the fingerprints are for the log (``details``), not for the human
         satt = str(source["attempt"]["attempt_id"])
         effective = model_inputs.strict_read(run_id, "effective-canonical", lambda: accepted_set.read_effective_canonical(source["root"], satt))
         answers = model_inputs.strict_read(run_id, "tc-generator answers", lambda: journal_assembly(source["root"], satt)[2])
-        return {"source": source, "effective": effective, "blocks": held["record"]["blocks"], "blocks_digest": held["digest"], "answers": answers}
+        blocks, views = held["record"]["blocks"], run_views(source["root"])
+        if moved := held.get("moved"):
+            document, views = _repathed(effective["document"], moved), _repathed(views, moved)
+            again = {requirement_print(old, run_views(source["root"])): requirement_print(new, views) for old, new in zip(effective["document"]["source_requirements"], document["source_requirements"])}
+            blocks = {**blocks, "requirements": [{**row, "print": again.get(row["print"], row["print"])} for row in blocks["requirements"]]}  # a print holds the names of its documents
+            effective, answers = {**effective, "document": document}, _repathed(answers, moved)
+        return {"source": source, "effective": effective, "blocks": blocks, "blocks_digest": held["digest"], "answers": answers, "source_views": views}
 
 
 def carry_from(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], run_id: str,
@@ -1498,7 +1541,7 @@ def carry_from(project: Path, root: Path, state: Mapping[str, Any], attempt: Map
     if blocks is None:
         return _said(run_id, reason_for("DOC_GONE"))
     earlier = _earlier(project, found["source"])
-    views = (run_views(found["source"]["root"]), run_views(root))  # a requirement cited in the view of a section stands in the file the section is of, in each of the two runs
+    views = (found["source_views"], run_views(root))  # a requirement cited in the view of a section stands in the file the section is of, in each of the two runs
     choice = carry_choice(found["effective"]["document"], found["blocks"], requirements, blocks, found["answers"], earlier, views, pages=own.pages, **former)
     return {**found, "choice": choice, "earlier": earlier, "views": views} if choice["carried"] else {"reason": choice["reason"], "code": choice["code"], "decided": True}  # decided: a source that reads, the choice refused
 
