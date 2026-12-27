@@ -341,12 +341,16 @@ def _legacy_yaml_row(project: Path | None) -> dict[str, Any] | None:
         return None
     import sys  # only where the file is refused, as in ``_fix_text``
 
-    from tools.command_text import printed  # the same
+    from tools.command_text import HostStop, printed  # the same
     from tools.fixes import fix_for  # the same
 
     if (problem := skillsrc_file_problem(Path(project) / ".skillsrc")) is not None:  # a link or a file that does not open is said first, as the plan does
         return {"message": f"SKILLSRC_UNREADABLE: {problem}", "fix": fix_for("SKILLSRC_UNREADABLE")}
-    message, fix, _details = older_yaml_stop(lines, f"{printed(sys.executable)} -m tools.init_skillsrc --project {printed(project)}")
+    try:
+        python, where = printed(sys.executable), printed(project)
+    except HostStop:  # a value no shell takes as it is: the template, as in ``_fix_text``
+        python, where = "python", "<проект>"
+    message, fix, _details = older_yaml_stop(lines, f"{python} -m tools.init_skillsrc --project {where}")
     return {"message": message, "fix": fix}
 
 
