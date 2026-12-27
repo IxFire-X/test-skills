@@ -341,3 +341,10 @@ def test_a_set_whose_file_for_zephyr_is_gone_says_so_everywhere(tmp_path: Path) 
     assert gone in report and gone in status["human_summary"] and data["says"]["line"] == gone and data["pick"] is False
     assert "можно загружать" not in report and "Набор для импорта" not in report
     assert said["ask"] == status["ask"] and said["ask"].startswith("Кейсы приняты, но файла для Zephyr в прогоне нет. Отчёт: ")
+
+
+def test_the_report_says_the_version_of_the_package(tmp_path: Path) -> None:
+    pack, run, coordinates = _finished(tmp_path)
+    _report(pack, coordinates)
+    version = json.loads((pack / "contracts" / "pipeline.json").read_text(encoding="utf-8"))["release_qualification"]["package_version"]
+    assert f"- Версия пакета: {version}" in _markdown(run)
