@@ -127,7 +127,9 @@ def sort_out(page: str, cases: list[Mapping[str, Any]], documents: list[str]) ->
 
 def pack(found: Mapping[str, Any], cases: list[Mapping[str, Any]], documents: list[str]) -> dict[str, Any]:
     """What the second look reads: each remark with the text of the cases it names, the requirements, and the names of every case (for «no case»)."""
-    texts = {_name(case): _case_text(case) for case in cases}
+    texts: dict[str, str] = {}
+    for case in cases:  # two cases of one title and no Key: the second look reads both, a remark does not say which it means
+        texts[_name(case)] = "\n".join(filter(None, (texts.get(_name(case)), _case_text(case))))
     return {"requirements": "\n\n".join(documents), "all_case_names": [f"{case['key']}: {case['title']}" if case.get("key") else str(case.get("title", "")) for case in cases],
             "items": [{"id": item["id"], "finding": item["text"], "cases": {name: texts[name] for name in item["keys"]}} for item in found["items"]]}
 
