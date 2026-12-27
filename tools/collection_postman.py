@@ -312,7 +312,9 @@ def _case(names: _Names, index: int, case: Mapping[str, Any], label: str, totals
             prepared.append((setup, f"Подготовка к предусловию {setup['precondition_index'] + 1}", request))
             done.add(setup["precondition_index"])
         except _Unbuildable as error:
-            manual.append(f"Подготовить вручную: предусловие {setup['precondition_index'] + 1} ({error}) — {text}")
+            line = f"Подготовить вручную: предусловие {setup['precondition_index'] + 1} ({error}) — {text}"
+            if line not in manual:  # two preparations of one precondition left for one reason: the person prepares it once
+                manual.append(line)
     manual += [f"Подготовить вручную: {_said(line)}" for number, line in enumerate(case.get("preconditions") or []) if number not in done and number not in setups.values()]
     for step in sorted(case["steps"], key=lambda item: item["display_order"]):
         totals["steps"] += 1
