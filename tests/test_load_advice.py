@@ -14,7 +14,7 @@ import pytest
 
 from tests.test_reuse_cases import _all, _follow, _source
 from tools import run_report
-from tools.load_advice import ADDED, BASE, NEVER, OTHER, SAME, about, earlier_sets, load_advice, put_back, rows_of_run
+from tools.load_advice import ADDED, BASE, NEVER, OTHER, SAME, about, earlier_sets, load_advice, put_back, renamed_sets, rows_of_run
 
 A = "aaaaaaaa, 17.12.2026"
 
@@ -446,6 +446,38 @@ def test_a_set_of_the_same_document_is_found(tmp_path: Path, docs: list[str], fo
     assert [row.run_id for row in earlier_sets(tmp_path, root)] == (["b" * 32] if found else [])
 
 
+_TEXTS = ("FR-01. Имя клиники не длиннее 50 знаков.", "FR-02. Телефон — ровно 10 цифр.", "FR-03. Список владельцев по пять на странице.")
+
+
+def _set_of(project: Path, name: str, docs: list[str], texts: tuple[str, ...]) -> Path:
+    root = _run(project, name, docs)
+    (root / "published" / "TCDOC-a.r1.json").write_text(json.dumps(_texts(texts)), encoding="utf-8")
+    return root
+
+
+def _texts(texts: tuple[str, ...]) -> dict[str, Any]:
+    return {"test_cases": [], "source_to_canonical_mappings": [], "source_requirements": [{"source_requirement_id": f"SREQ-{n}", "text": text, "provenance": [f"x.md:{n}"]} for n, text in enumerate(texts)]}
+
+
+@pytest.mark.parametrize("ours, theirs, name", [
+    (_TEXTS, _TEXTS, "docs/requirements.md"),
+    ((*_TEXTS, "FR-04. Новое правило о визитах."), (_TEXTS[0], "Телефон состоит из ровно 10 цифр (FR-02).", "FR-09. Совсем другое правило прежнего документа."), "docs/requirements.md"),
+    (_TEXTS, ("FR-01. Визит создаётся по дате.", "FR-02. Описание визита обязательно.", "FR-03. Дату визита менять нельзя."), None),
+    (_TEXTS, (_TEXTS[0], "FR-08. Описание визита обязательно.", "FR-09. Дату визита менять нельзя."), None),
+], ids=["renamed", "a new version told otherwise", "another document with the same numbers", "one common rule"])
+def test_a_set_of_the_document_under_another_name_is_told_by_its_requirements(tmp_path: Path, ours: tuple[str, ...], theirs: tuple[str, ...], name: str | None) -> None:
+    root = _run(tmp_path, "a", ["docs/trebovaniya.md"])
+    _set_of(tmp_path, "b", ["docs/requirements.md"], theirs)
+    assert [names for _set, names in renamed_sets(tmp_path, root, _texts(ours))] == ([[name]] if name else [])
+
+
+def test_a_set_of_the_same_document_or_one_that_does_not_read_is_no_renamed_one(tmp_path: Path) -> None:
+    root = _run(tmp_path, "a", ["docs/a.md"])
+    _set_of(tmp_path, "b", ["docs/a.md"], _TEXTS)  # ``earlier_sets`` has it
+    _run(tmp_path, "c", ["docs/b.md"])  # no document of the set
+    assert renamed_sets(tmp_path, root, _texts(_TEXTS)) == []
+
+
 def test_two_sections_are_two_documents(tmp_path: Path) -> None:
     root = _run(tmp_path, "a", ["docs/a.md#Вход"])
     _run(tmp_path, "b", ["docs/a.md#Выход"])
@@ -538,6 +570,17 @@ def test_the_report_of_a_run_that_took_nothing_has_the_section_too(tmp_path: Pat
     _run(alone["project"], "b", ["docs/a.md"])
     text = run_report.render_markdown(run_report.build_report(alone["project"], alone["run_root"].name)[0])
     assert "- Грузили по другому прогону или не помните — " in text.split("## Что делать в Zephyr")[1].split("## О прогоне")[0]
+
+
+def test_the_renamed_document_does_not_double_the_set_in_zephyr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Live (№ 258, story 7): the file of the document was renamed, the run said nothing of the set by the old name, and every case would have been loaded twice."""
+    run = _source(tmp_path)
+    texts = tuple(row["text"] for row in json.loads(next((run["run_root"] / "published").glob("*.json")).read_text(encoding="utf-8"))["source_requirements"])
+    _set_of(run["project"], "b", ["docs/old-name.md"], texts)
+    monkeypatch.setattr("tools.load_advice.requested_documents", lambda _project, root: ["docs/old-name.md" if root.name == "b" * 32 else "docs/a.md"])  # the run of the fixture is made without a scan
+    text = run_report.render_markdown(run_report.build_report(run["project"], run["run_root"].name)[0]).split("## Что делать в Zephyr")[1].split("## О прогоне")[0]
+    assert "по этому документу и по docs/old-name.md (большинство требований там те же) в Zephyr ещё не грузили" in text, text
+    assert "а прежние кейсы Камертона по этому документу и по docs/old-name.md (большинство требований там те же) уберите в архив" in text, text
 
 
 def test_the_report_keeps_the_set_of_a_document_of_another_name_where_most_were_taken_out_as_its_doubles(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:

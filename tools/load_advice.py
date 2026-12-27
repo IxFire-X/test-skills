@@ -87,6 +87,32 @@ def earlier_sets(project: Path, root: Path, any_document: bool = False) -> list[
     return found
 
 
+_WORDS = re.compile(r"\w{3,}")
+
+
+def _alike(one: frozenset[str], other: frozenset[str]) -> bool:
+    """Whether two wordings are of one requirement: half of all their words are common."""
+    return bool(one and other) and 2 * len(one & other) >= len(one | other)
+
+
+def renamed_sets(project: Path, root: Path, document: Mapping[str, Any]) -> list[tuple[Earlier, list[str]]]:
+    """The sets of the project by a document of another name that holds, for the most part, the requirements of *document*, each with the names of its files: the document was renamed or is a new
+    version beside the old one, and its cases would lie in Zephyr twice.  Told by the requirements alone: a file that is gone may have been another part of the task."""
+    ours, found = _documents(project, root), []
+    texts = [frozenset(_WORDS.findall(row["text"].casefold())) for row in document.get("source_requirements") or ()]
+    for run in earlier_runs(project, root) if ours and texts else []:
+        try:
+            theirs = requested_documents(project, run)
+            if not theirs or any(_overlap(project, mine, other) for mine in ours for other in theirs) or not any(path.name.endswith(".zephyr-scale.csv") for path in (run / "published").iterdir()):
+                continue
+            there = [frozenset(_WORDS.findall(row["text"].casefold())) for row in (_published(project, run.name) or {"source_requirements": ()})["source_requirements"]]
+            if there and 2 * sum(any(_alike(old, new) for new in texts) for old in there) >= len(there):
+                found.append((Earlier(run.name, by_export(project, run)), sorted({name.partition("#")[0] for name in theirs})))
+        except (AttributeError, KeyError, OSError, TypeError, ValueError):
+            continue
+    return found
+
+
 def by_export(project: Path, run: Path) -> bool:
     manifest = json.loads(read_confined_bytes(Path(project), run, run / "run-manifest.json") or b"{}")
     return bool((manifest.get("scan_request") or {}).get("cases"))
@@ -250,6 +276,9 @@ def rows_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str, 
     except (KeyError, OSError, TypeError, ValueError):  # from which run the cases came is not known: the row of another run is right for any
         carried, base, unread = None, None, True
     others = [found for found in earlier_sets(project, root) if found.run_id != base]
+    renamed = [(found, names) for found, names in renamed_sets(project, root, document) if found.run_id != base]
+    if renamed:  # the same document by another name: its cases are the earlier ones too, and the rows name it
+        scope += f" и по {named(sorted({name for _found, names in renamed for name in names}))} (большинство требований там те же)"
     anew = new_case_ids(document, set(carried[1].items())) if carried else []
     new: tuple[str | None, int | None] = (None, 0)
     if new_file:
@@ -260,10 +289,10 @@ def rows_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str, 
     doubles, total = (choice.get("doubles") or 0, choice.get("total") or 0) if chosen else (0, 0)
     removed = held_out(project, root, state) if chosen and _most(doubles, total) else {}  # only the row that returns the doubles names them
     repeats = _most(doubles, total) and not base  # the row that keeps the earlier cases may be shown: only then are the other sets looked at
-    elsewhere = repeats and not others and bool(earlier_sets(project, root, any_document=True))
-    stale = _stale(project, others, document, documents) if repeats and not any(found.by_export for found in others) else None
-    return load_advice(str(whole), taken_out=taken_out, to_archive=to_archive, returned=returned, base=base and earlier_said(base, ended_on(project, Path(project) / ".pilot-runs" / base)), new=new, among=among or "", others=bool(others) or unread, doubles=doubles, total=total,
-                       after_export=any(found.by_export for found in others), left_over=not report and bool(carried) and _left_over(project, carried),
+    elsewhere = repeats and not others and not renamed and bool(earlier_sets(project, root, any_document=True))
+    stale = _stale(project, others, document, documents) if repeats and not renamed and not any(found.by_export for found in others) else None
+    return load_advice(str(whole), taken_out=taken_out, to_archive=to_archive, returned=returned, base=base and earlier_said(base, ended_on(project, Path(project) / ".pilot-runs" / base)), new=new, among=among or "", others=bool(others or renamed) or unread, doubles=doubles, total=total,
+                       after_export=any(found.by_export for found in (*others, *(found for found, _names in renamed))), left_over=not report and bool(carried) and _left_over(project, carried),
                        put_back=put_back(project, str(base), [found.run_id for found in others if not found.by_export], document, anew, whole=report) if anew and others else "", scope=scope, elsewhere=elsewhere, stale=stale, reasons=reasons, back=back, back_held=back_held, removed=removed)
 
 
