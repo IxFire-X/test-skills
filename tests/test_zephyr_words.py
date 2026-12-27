@@ -3,9 +3,10 @@ from tools.zephyr_fates import (AFTER_EXPORT, ARCHIVE, CHECK, DROPPED_BEFORE, DR
                                 SOURCE, STAYS, Advice, Case, Column, Export, Load, NotCarried, Prior, Question)
 from tools.zephyr_words import CHAT, FULL, PAGE, render
 
-WHOLE = Load("a/published/set.zephyr-scale.csv", 4)
+WHOLE = Load("a/published/set.zephyr-scale.csv", 4, whole=True)
 NEW = Load("a/published/set.zephyr-scale.новые-2.csv", 2, new_only=True)
-CHOSEN = Load("a/published/set.zephyr-scale.выбор.csv", 1)
+CHOSEN = Load("a/published/b.csv", 1, chosen=True)  # no word is read from the name of a file
+PART = Load("a/published/c.csv", 4)
 FIRST, SECOND = "1" * 32, "2" * 32
 
 
@@ -161,4 +162,16 @@ def test_a_group_opens_with_what_changed_and_what_to_look_for_once():
 def test_the_second_way_stands_right_under_the_table():
     said = full(Column(OTHER, CHOSEN, (prior("Вход", CHECK, REWRITTEN),)), never(CHOSEN))
     assert said.count("Хотите заменить набор целиком") == 1 and said.index("| Б. ") < said.index("Хотите заменить набор целиком") < said.index("### А.")
+
+
+def test_a_file_that_is_not_called_whole_archives_by_name_and_is_not_called_the_set():
+    said = full(Column(OTHER, PART, (prior("Вход"), prior("Выход"))), never(PART))
+    assert "все 2" not in said and "- «Вход»" in said and "весь набор" not in said
+
+
+def test_a_group_changed_by_link_alone_stands_last_and_says_so():
+    linked = prior("Правка", CHECK, REWRITTEN, by_link=(("A04", "A01"),))
+    said = full(Column(OTHER, CHOSEN, (linked, prior("Вход", CHECK, REWRITTEN, changed=("A01",)))), never(CHOSEN))
+    assert said.index("Изменилось требование A01") < said.index("A04 ссылается на A01, а оно изменилось")
+    assert said.count("Проверяет то, что в A01 изменилось, — в архив; остальное оставьте.") == 2
 
