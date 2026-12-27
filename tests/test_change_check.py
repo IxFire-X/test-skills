@@ -742,3 +742,9 @@ def test_a_document_not_edited_names_no_stale_cases(source: dict, monkeypatch: p
 def test_the_same_document_marked_otherwise_is_no_edit(source: dict, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:  # noqa: F811 — the fixture
     said, _page = _document_checked(source, monkeypatch, capsys, _lines(), marked=2)
     assert "Устареют" not in said, said
+
+
+def test_a_check_of_a_change_stopped_before_its_answer_is_left_by_abandon(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _started(_change_project(tmp_path), monkeypatch)
+    code, done = _command(capsys, "finish", root, "--abandon", "LEFT_BEFORE_REVIEW")
+    assert code == 0 and done["human_summary"].startswith("Проверки не было: "), done
