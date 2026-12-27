@@ -213,6 +213,45 @@ def test_a_hand_changed_choice_file_is_not_offered_and_not_overwritten(run: dict
     assert chosen.read_bytes().endswith(b"mine\r\n")
 
 
+def _lose_the_record(run: dict, how: str) -> None:
+    record = run["run_root"] / "selection.json"
+    if how == "gone":
+        record.unlink()
+    else:
+        record.write_text(json.dumps({**json.loads(record.read_bytes()), "note": "x"}), encoding="utf-8")
+
+
+@pytest.mark.parametrize("how", ["gone", "spoiled"])
+def test_a_new_choice_replaces_the_files_of_a_choice_whose_record_is_lost(run: dict, how: str) -> None:
+    """``status`` said «choose anew», and the new choice refused the file the package had written itself (live review 27.12)."""
+    _select(run, "--drop", "1", "--yes")
+    _lose_the_record(run, how)
+    assert "Вернутся в файл: ТК-1" in _select(run, "--drop", "2")[1]["human_summary"]
+    code, said = _select(run, "--drop", "2", "--yes")
+    assert code == 0 and "csv" in case_selection.applied(run["project"], run["run_root"]), said
+
+
+@pytest.mark.parametrize("how", ["gone", "spoiled"])
+def test_keep_all_ends_the_advice_where_the_record_of_the_choice_is_lost(run: dict, how: str) -> None:
+    _select(run, "--drop", "1", "--yes")
+    _lose_the_record(run, how)
+    code, said = _select(run, "--keep-all", "--yes")
+    assert code == 0 and not list((run["run_root"] / "published").glob("*.выбор*")), said
+    assert case_selection.applied(run["project"], run["run_root"]) is None
+
+
+def test_a_hand_changed_file_of_a_lost_record_is_left_and_named(run: dict) -> None:
+    _select(run, "--drop", "1", "--yes")
+    chosen = _csv(run, ".zephyr-scale.выбор.csv")
+    chosen.write_bytes(chosen.read_bytes() + b"mine\r\n")
+    _lose_the_record(run, "gone")
+    code, said = _select(run, "--drop", "2", "--yes")
+    assert (code, said["code"]) == (2, "SELECTION_FILE_FOREIGN") and chosen.name in said["message"], said
+    code, said = _select(run, "--keep-all", "--yes")
+    assert code == 0 and chosen.name in said["human_summary"] and chosen.read_bytes().endswith(b"mine\r\n"), said
+    assert case_selection.applied(run["project"], run["run_root"]) is None
+
+
 def _record(run: dict) -> dict:
     _select(run, "--drop", "1", "--yes")
     return json.loads((run["run_root"] / "selection.json").read_text(encoding="utf-8"))

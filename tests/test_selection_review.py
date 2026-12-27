@@ -172,6 +172,14 @@ def test_a_file_by_the_template_held_open_refuses_the_new_choice_and_changes_not
     assert {path.name: path.read_bytes() for path in _chosen(templated)} == {name: data for name, data in before.items() if name != "selection.json"}
 
 
+def test_keep_all_removes_the_files_by_the_template_of_a_choice_whose_record_is_lost(templated: dict) -> None:
+    _select(templated, "--drop", "1", "--yes")
+    assert _twin(templated).is_file()
+    (templated["run_root"] / "selection.json").unlink()
+    code, said = _select(templated, "--keep-all", "--yes")
+    assert code == 0 and not _chosen(templated), said
+
+
 def _cut_before_the_record(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
     """The write of a choice ends after its CSV and before its record."""
     real = confined_output.atomic_write_confined_bytes_at_root
