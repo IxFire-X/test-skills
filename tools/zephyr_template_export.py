@@ -271,7 +271,8 @@ def zephyr_file(project: Path, root: Path, bundle_csv: Path, second: Path | None
         data = read_confined_bytes(project, bundle_csv.parent, bundle_csv)
     except (OSError, ValueError):
         data = None
-    if data is not None and second is None and holds_no_case(data):
+    of_the_set = found is None or "csv" not in found
+    if data is not None and second is None and holds_no_case(data) and not (of_the_set and _as_written(project, Path(root), bundle_csv).get("broken")):  # empty as the package wrote it, not cut by a hand
         return {"state": "none", "file": _shown(project, bundle_csv), "filled": True, "stayed": 0, **extra, "in_file": 0}
     try:
         setting = _template_setting(project)
@@ -281,7 +282,7 @@ def zephyr_file(project: Path, root: Path, bundle_csv: Path, second: Path | None
         setting = None  # the settings do not read: the file of a choice is still the one to name, never the whole set in silence
     if setting is None:
         filled = {"filled": True} if _fields_filled(project, Path(root), bundle_csv) else {}
-        filled.update(_as_written(project, Path(root), bundle_csv) if found is None or "csv" not in found else {})  # the files of a choice are derived again and compared
+        filled.update(_as_written(project, Path(root), bundle_csv) if of_the_set else {})  # the files of a choice are derived again and compared
         return {"state": "none", "file": _shown(project, bundle_csv), **filled, **({"new_file": _shown(project, second)} if second else {}), **extra}
     target = bundle_csv.with_name(import_name(bundle_csv.name))
     new_target = None if second is None else second.with_name(import_name(second.name))
