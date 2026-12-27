@@ -356,3 +356,37 @@ def test_a_set_up_may_fail_in_one_more_place() -> None:
     now = was.replace("if (bad())", 'if (worse()) throw new SetupFailed("worse");\n        if (bad())')
     body = "        prep();\n" + SEND + CHECK
     assert _rules(_file(body, was), _file(body, now), frozenset({"prep"})) == set()
+
+
+# ---- the settings of the request are no data of the check ---------------------------------------------------------------------------------
+
+ASKED = "        assertEquals(200, response.status());\n"
+
+
+@pytest.mark.parametrize(("body", "was", "now"), [
+    ('        RequestSpecification request = given();\n        request.header("Accept", "text/xml");\n        Response response = request.get("/x");\n',
+     '"text/xml"', '"application/json"'),
+    ('        ApiClient client = new ApiClient();\n        client.setToken("a");\n        Response response = client.post("/x");\n', 'setToken("a")', 'setToken("b")'),
+    ('        client.setToken("a");\n        Response response = client.post("/x");\n', 'setToken("a")', 'setToken("b")'),
+    ('        HttpHeaders headers = new HttpHeaders();\n        headers.set("Accept", "text/xml");\n        ResponseEntity<String> response = rest.exchange("/x", headers);\n',
+     '"text/xml"', '"application/json"'),
+    ('        Map<String, Object> body = new HashMap<>();\n        body.put("name", "a");\n        Response response = client.post("/x", body);\n', '"a"', '"b"'),
+], ids=["a header of the request", "a setting of the client", "a client of the parent", "the headers", "the body"])
+def test_a_setting_of_the_request_may_be_mended(body: str, was: str, now: str) -> None:
+    before = _file(body + ASKED)
+    assert _rules(before, before.replace(was, now)) == set()
+
+
+@pytest.mark.parametrize(("body", "was", "now"), [
+    ('        Map<String, String> want = new HashMap<>();\n        want.put("a", "b");\n        String v = want.get("a");\n        Resp r = send("/x");\n'
+     '        assertEquals(v, r.body());\n', '"a", "b"', '"a", "c"'),
+    ('        List<String> want = new ArrayList<>();\n        want.add("b");\n        String v = want.get(0);\n        Resp r = send("/x");\n'
+     '        assertEquals(v, r.body());\n', 'add("b")', 'add("c")'),
+    ('        Store store = new Store();\n        store.fill("b");\n        String v = store.first();\n        Resp r = send("/x");\n'
+     '        assertEquals(v, r.body());\n', 'fill("b")', 'fill("c")'),
+    ('        Item item = new Item();\n        item.setName("a");\n        Response response = api.create(item);\n        assertEquals(item.getName(), response.name());\n',
+     '"a"', '"b"'),
+], ids=["a map the value is got from", "a list the value is got from", "an object the value comes from", "the object a check reads"])
+def test_what_the_value_of_a_check_is_taken_from_stays(body: str, was: str, now: str) -> None:
+    before = _file(body)
+    assert "П12" in _rules(before, before.replace(was, now))

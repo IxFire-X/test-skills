@@ -1462,13 +1462,20 @@ def _read_by_checks(stmts: Sequence[St], f: _File, key: str) -> set[str]:
             if (found := _target(toks)) is None or found[0] not in read:
                 continue
             rhs = toks[found[1] + 1:]
-            out = {x.split(".")[0] for x in rhs if "." in x and _name(x)}
+            out = {x.split(".")[0] for x in rhs if "." in x and _name(x) and not _sends(x, f, key)}
             if len(rhs) == 2 or rhs[0].split(".")[0] in LANGUAGE or rhs[0] == "new" and _last(rhs[1]) in COLLECTIONS:  # another name, or a value the language makes of it
                 out |= _first(" ".join(rhs))
             if new := {x for x in out if x not in KEYWORDS and (not x[:1].isupper() or x.isupper())} - read:
                 read |= new
                 grew = True
     return read
+
+
+def _sends(call: str, f: _File, key: str) -> bool:
+    """*call* sends a request (``client.post``, ``request.get``): its receiver is how the value is asked for, not what it is read out of, and a repair may set it
+    up otherwise.  ``want.get("a")`` of a map or a list sends nothing: what it holds is what the check reads."""
+    receiver, _dot, name = call.rpartition(".")
+    return name in REQUESTS and receiver.split(".")[0] not in LANGUAGE and _type_of(f, key, receiver) not in COLLECTIONS
 
 
 def _feeds(s: St, f: _File, key: str, read: set[str]) -> bool:
