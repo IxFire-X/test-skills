@@ -434,7 +434,7 @@ def test_where_no_case_has_its_lines_confirmed_the_reason_says_so() -> None:
 def test_with_over_half_of_the_requirements_affected_the_reason_says_so() -> None:
     changed = TEXT_OF_PAGE.replace("юрлиц — 12", "юрлиц — 11").replace("по фамилии", "по имени")
     assert _chosen(changed)["reason"] == ("изменено или удалено требований: 2 из 3; кейсов прошлого прогона 3, могло бы перенестись 1 — "
-                                          "меньше половины, и требований затронуто больше половины: все кейсы будут написаны заново. Если прошлый набор уже в Zephyr, загрузите новый, а прошлый перенесите в архив: иначе останутся две версии одних проверок")
+                                          "меньше половины, и требований затронуто больше половины: все кейсы будут написаны заново")
 
 
 def test_the_reason_counts_the_cases_a_changed_requirement_takes_with_it() -> None:
@@ -442,7 +442,7 @@ def test_the_reason_counts_the_cases_a_changed_requirement_takes_with_it() -> No
     source = {**_document(["", "", ""], [(1, 2, 3)]), "source_requirements": rows}  # one case checks all three
     chosen = carry_choice(source, blocks, *_read(TEXT_OF_PAGE.replace("юрлиц — 12", "юрлиц — 11")))
     assert chosen["reason"] == ("изменено или удалено требований: 1 из 3; кейсов прошлого прогона 1, могло бы перенестись 0 — "
-                                "меньше половины, и требований затронуто больше половины: все кейсы будут написаны заново. Если прошлый набор уже в Zephyr, загрузите новый, а прошлый перенесите в архив: иначе останутся две версии одних проверок")
+                                "меньше половины, и требований затронуто больше половины: все кейсы будут написаны заново")
 
 
 def _wide(changed: str = "") -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -467,7 +467,7 @@ def test_the_reason_of_a_document_with_common_rules_says_how_many_cases_stay() -
     source = {**_document([""] * 10, [tuple(range(1, 9)), (9,), (10,)]), "source_requirements": rows}
     text = "# Документ\n\n" + "".join(f"FR-{n}. Правило {n}{' и ещё' if n in (1, 9, 10) else ''}.\n\n" for n in range(1, 11))
     assert carry_choice(source, blocks, *_read(text))["reason"] == ("изменено или удалено требований: 3 из 10; кейсов прошлого прогона 3, могло бы перенестись 0 — "
-                                                                    "меньше половины, и требований затронуто больше половины: все кейсы будут написаны заново. Если прошлый набор уже в Zephyr, загрузите новый, а прошлый перенесите в архив: иначе останутся две версии одних проверок")
+                                                                    "меньше половины, и требований затронуто больше половины: все кейсы будут написаны заново")
 
 
 def _planned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Path:
