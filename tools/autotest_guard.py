@@ -69,7 +69,7 @@ MOCKS = {"mock", "spy", "when", "doReturn", "doNothing", "doThrow", "doAnswer", 
 REFLECTION = {"setField", "setAccessible", "forName", "getDeclaredField", "getDeclaredMethod", "newInstance", "invoke", "ReflectionTestUtils", "ReflectionUtils", "Whitebox",
               "mockStatic", "mockConstruction", "MockedStatic"}  # a field or a class replaced behind the back of the test
 EXITS = {"return", "throw", "continue", "break", "yield"}
-SKIP_THROWS = ("Skip", "TestAborted", "AssumptionViolated", "Assum")  # an exception that skips a test is no failure of the set-up
+SKIP_THROWS = ("Skip", "TestSkipped", "TestAborted", "IncompleteExecution", "AssumptionViolated", "Assum")  # an exception that skips a test is no failure of the set-up
 CONSTRUCTS = {"try", "catch", "finally", "if", "else", "for", "while", "do", "switch", "->"}
 NOT_METHOD = {"if", "for", "while", "switch", "catch", "synchronized", "return", "new", "throw", "else", "try", "do"}
 BEFORE_NAME = {".", "new", "=", "(", ",", "return", "->", ":", "?", "!", "+", "&&", "||", "record"}

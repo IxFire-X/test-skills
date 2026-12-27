@@ -336,3 +336,23 @@ def test_an_unread_value_that_is_no_check_may_be_taken_away(step: str) -> None:
     members = '    private String token() {\n        return "t";\n    }\n'
     before = _file("        List<String> ids = new ArrayList<>();\n" + SEND + f"        {step}\n" + CHECK, members)
     assert _rules(before, before.replace(f"        {step}\n", "", 1)) == set()
+
+
+# ---- a set-up that skips the test -----------------------------------------------------------------------------------------------------------
+
+PREP = '    private void prep() {\n        if (bad()) throw new %s("x");\n    }\n'
+
+
+@pytest.mark.parametrize("name", ["IncompleteExecutionException", "TestSkippedException", "TestAbortedException"])
+def test_a_set_up_gets_no_new_throw_that_skips_the_test(name: str) -> None:
+    was = PREP % name
+    now = was.replace("if (bad())", f'if (true) throw new {name}("skip");\n        if (bad())')
+    body = "        prep();\n" + SEND + CHECK
+    assert "П6" in _rules(_file(body, was), _file(body, now), frozenset({"prep"}))
+
+
+def test_a_set_up_may_fail_in_one_more_place() -> None:
+    was = PREP % "SetupFailed"
+    now = was.replace("if (bad())", 'if (worse()) throw new SetupFailed("worse");\n        if (bad())')
+    body = "        prep();\n" + SEND + CHECK
+    assert _rules(_file(body, was), _file(body, now), frozenset({"prep"})) == set()
