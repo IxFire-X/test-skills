@@ -1312,13 +1312,13 @@ def plan_inputs(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[s
     """What the plan is built from — the journal's: the requirements of the answered marker (and the file of that answer, measured for the batch
     window), the context receipts, the exclusions the human recorded."""
     from tools.requirement_lines import placed, run_views  # up the layers (the requirements of the subject): only inside a function
-    from tools.scope_pause import cut_rows, document_texts as scope_texts, kept_of, out_of_scope, scope_state
+    from tools.scope_pause import cut_rows, document_texts as scope_texts, kept_of, out_of_scope, read_decision
 
     receipts = context_receipts(root, attempt_id, state)  # first: a changed file of the context makes the answer of the marker unreadable too
     answer = next(event for event in reversed(state["events"]) if event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_RESPONSE_RECEIVED"
                   and event.get("stage_instance_id") == "context-marker:baseline")
     read = read_model_stage_artifact(root, attempt_id, "context-marker:baseline", str(answer["artifact_digest"]))
-    decision = scope_state(root, attempt_id, state)["decision"]
+    decision = read_decision(root, attempt_id, state)  # the answer alone: the whole of the pause would look for the earlier runs, which no input of a plan asks
     requirements, human = read["artifact"]["artifacts"]["analytics_documentation"]["requirements"], out_of_scope(decision)
     views = run_views(root)  # a cite of the view of a section is the place of its file: what the plan decides of a requirement reads it so, its rows (``requirements``) stay as the marker answered
     seen = placed(requirements, views)
