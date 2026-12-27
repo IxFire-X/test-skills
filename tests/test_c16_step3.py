@@ -160,7 +160,7 @@ def test_the_cases_of_requirements_that_are_gone_are_for_the_archive() -> None:
 
 @pytest.mark.parametrize(("facts", "line"), [
     ({"gone": ["ТК-36"]}, "- Уберите в архив: ТК-36 прошлого набора — его требования в документе больше нет."),
-    ({"replaced": ["ТК-36"]}, "- Проверьте: ТК-36 прошлого набора — вместо него написаны новые. Лишний уберите в архив."),
+    ({"replaced": ["ТК-36"]}, "- Проверьте: ТК-36 прошлого набора — вместо него написаны новые. Прежний кейс уберите в архив, только если новый на его место есть в файле."),
     ({"with_removed": ["ТК-36"]}, "- Проверьте: ТК-36 прошлого набора — в новом наборе его нет: он проверял и удалённое требование. Не нужен — уберите в архив."),
     ({"absent": ["ТК-36"]}, "- Проверьте: ТК-36 прошлого набора — в новом наборе его нет. Лишний уберите в архив."),
 ], ids=["gone", "replaced", "with_removed", "absent"])
@@ -170,7 +170,7 @@ def test_one_case_is_said_in_the_singular(facts: dict[str, Any], line: str) -> N
 
 def test_the_cases_that_were_replaced_are_for_the_human_to_check() -> None:
     lines = _section(_facts(replaced=["ТК-1", "ТК-3"]))
-    assert "- Проверьте: ТК-1, ТК-3 прошлого набора — вместо них написаны новые. Лишние уберите в архив." in lines
+    assert "- Проверьте: ТК-1, ТК-3 прошлого набора — вместо них написаны новые. Прежний кейс уберите в архив, только если новый на его место есть в файле." in lines
 
 
 def _refused(facts: dict[str, Any] | None, rows: list[str], outcome: str = "PARTIAL") -> list[str]:
@@ -198,7 +198,7 @@ def test_the_advice_to_archive_an_earlier_set_is_held_by_the_new_cases_the_revie
 def test_cases_that_checked_a_removed_requirement_too_are_not_said_to_be_replaced() -> None:
     """Live (the removal of T02): ТК-33…35 checked it together with a requirement that stays, nothing was written in their place; ТК-53 and ТК-64 were written again."""
     lines = _section(_facts(replaced=["ТК-53", "ТК-64"], with_removed=["ТК-33", "ТК-34", "ТК-35"]))
-    assert "- Проверьте: ТК-53, ТК-64 прошлого набора — вместо них написаны новые. Лишние уберите в архив." in lines
+    assert "- Проверьте: ТК-53, ТК-64 прошлого набора — вместо них написаны новые. Прежний кейс уберите в архив, только если новый на его место есть в файле." in lines
     assert "- Проверьте: ТК-33…35 прошлого набора — в новом наборе их нет: они проверяли и удалённое требование. Не нужны — уберите в архив." in lines
 
 

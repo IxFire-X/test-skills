@@ -363,7 +363,7 @@ def test_the_report_of_a_repeat_says_what_was_carried(source: dict, repeated: di
     before = next((source["run_root"] / "published").glob("*.zephyr-scale.csv")).name  # the CSV of the earlier run is named as the new one: the sets are told apart by their runs
     assert before == full and f"- Последний раз грузили по прогону {_earlier(source).replace(', ', ' от ')} — грузите только новое: {new} (1 кейс)." in lines
     assert f"- Кейсы по этому документу в Zephyr ещё не грузили — загрузите этот файл целиком: {full}. Загруженное раньше он не заменяет." in lines
-    assert "- Проверьте: ТК-2 «Проверка» прошлого набора — вместо него написаны новые. Лишний уберите в архив." in lines
+    assert "- Проверьте: ТК-2 «Проверка» прошлого набора — вместо него написаны новые. Прежний кейс уберите в архив, только если новый на его место есть в файле." in lines
     assert f"Номера прошлого набора — по документу кейсов прогона {source['run_root'].name[:8]}: .pilot-runs/{source['run_root'].name}/published/{earlier}. Не удаляйте кейсы: вместе с ними пропадёт история запусков." in lines
     assert "- Написано заново: ТК-2 «Проверка» (1). Изменены требования: REQ-2." in lines  # the number of the document of cases, the number of the requirement in its document
     assert lines[lines.index("## Что делать в Zephyr"):].index("- Нужно сохранить прежние ключи Zephyr — повторяйте по выгрузке (--cases).") < lines.index("## Подробнее о повторе")

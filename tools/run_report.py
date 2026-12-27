@@ -2523,13 +2523,11 @@ TAKEN_ABSENT = ("в новом файле их нет, а часть новых 
 
 
 def _replaced_words(one: bool, doubles: bool, refused: bool, taken: bool) -> str:
-    """What is said of the earlier cases whose requirements are written again.  Where the person took new cases out (*taken*, as *doubles* or not) or the review *refused* some, an earlier case may
-    be the only one left."""
-    written = f"вместо {'него' if one else 'них'} написаны новые"
-    if not (doubles or refused or taken):
-        return f"{written}. {'Лишний' if one else 'Лишние'} уберите в архив."
+    """What is said of the earlier cases whose requirements are written again.  A requirement written again is not yet each of its checks (live, 28.12: «лишние уберите» took the one case of
+    a check no new one makes): an earlier case goes where a new one stands in its place in the file, and nowhere else.  *taken* — the person took new cases out, as *doubles* or not,
+    *refused* — the review did."""
     out = " и ".join([*(["часть новых вы сняли" + (" как повторы" if doubles else "")] if doubles or taken else []), *(["часть новых не приняло ревью"] if refused else [])])
-    return f"{written}, а {out}. Прежний кейс уберите в архив, только если новый на его место есть в файле."
+    return f"вместо {'него' if one else 'них'} написаны новые{', а ' + out if out else ''}. Прежний кейс уберите в архив, только если новый на его место есть в файле."
 
 
 def _zephyr_lines(report: Mapping[str, Any]) -> list[str]:
