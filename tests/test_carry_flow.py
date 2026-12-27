@@ -551,7 +551,7 @@ def test_a_repeat_of_the_same_package_says_no_word_of_a_version(repeated: dict) 
 RENAMED = "docs/requirements-v2.md"
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def renamed(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:
     """A project of its own, its accepted set, and then the document under a new name."""
     run = flows._front(pack, tmp_path_factory.mktemp("carry-renamed"), "cases-only-v1", requirements=3)
@@ -575,3 +575,12 @@ def test_a_document_under_a_new_name_is_offered_and_every_case_is_carried(pack: 
     written = [root / "report.md", *(root / "published").glob("*.zephyr-scale*.csv"), *(root / "published").glob("*.md"), *(root / "published").glob("*.json")]
     assert not [path.name for path in written if DOCUMENT in path.read_text(encoding="utf-8-sig")]
     assert all(RENAMED in path.read_text(encoding="utf-8") for path in (root / "published").glob("*.json"))  # the cases name the file of now
+
+
+def test_the_code_is_compared_under_a_new_name_of_the_document_too(pack: Path, renamed: dict) -> None:
+    sample = renamed["project"] / "src" / "sample.py"
+    sample.write_text(sample.read_text(encoding="utf-8") + "\nLIMIT = 20\n", encoding="utf-8")
+    root = _repeat(pack, renamed, _lines(), document=RENAMED)[0]
+    status = flows._status(pack, renamed["project"], root.name, "generator", "prepare")
+    said = status["carry_reason"]
+    assert "--reuse-from" not in status["next_command"] and "src/sample.py" in said and RENAMED not in said and DOCUMENT not in said, status
