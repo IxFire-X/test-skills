@@ -1,0 +1,94 @@
+"""A requirement the human left out of an earlier run is asked about again: it never comes back with a case in silence, and it is never left out without a word."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from tests.helpers_run import api_with_capsys, submit_plan, submit_scope
+from tests.test_answers_file import ANSWERS, _scan as _scan_docs
+from tests.test_c12_pause import DOC, EDITED, GAP, TEXT, _mark, _run, _scope
+from tools import scope_pause
+from tools.run_journal import derive_state
+
+LIST_LINE = "FR-03. Список визитов — по 5 на странице."
+QUESTION = "вы исключили: FR-03. «Список визитов — по 5 на странице.» — «это не делаем». Исключить снова?"
+EXCLUDE = {"decision": "exclude", "excluded": ["SREQ-0003"], "reason": "это не делаем"}
+
+
+def _first(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], answer: dict = EXCLUDE) -> Path:
+    root = _run(tmp_path, monkeypatch, capsys, [GAP])
+    code, said = submit_scope(capsys, root, answer)
+    assert code == 0, said
+    return root
+
+
+def _asked(capsys: pytest.CaptureFixture[str], root: Path) -> dict:
+    code, said = api_with_capsys(capsys, ["prepare", "--run-root", str(root), "--stage", "scope"])
+    assert code == 0, said
+    return said["result"]
+
+
+@pytest.mark.parametrize("text", [TEXT, EDITED, TEXT.replace("Список визитов — по 5", "Список визитов клиента — по 10")],
+                         ids=["the same document", "a line beside it edited", "its own words edited"])
+def test_what_was_left_out_is_asked_about_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], text: str) -> None:
+    first = _first(tmp_path, monkeypatch, capsys)
+    root = _run(tmp_path, monkeypatch, capsys, [], text)
+    assert _scope(root)["pending"] is True
+    said = _asked(capsys, root)
+    line = next(row for row in text.splitlines() if row.startswith("FR-03."))
+    assert QUESTION.replace(LIST_LINE, line) in said["pause_text"] and f"прогон {first.name[:8]}" in said["pause_text"], said["pause_text"]
+    assert said["excluded_before"]["if_yes"] == EXCLUDE and said["excluded_before"]["if_no"] == {"decision": "continue"}
+
+
+def test_the_file_of_answers_alone_asks_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _first(tmp_path, monkeypatch, capsys)
+    root = Path(_scan_docs(tmp_path, monkeypatch, capsys, (DOC, ANSWERS), {DOC: TEXT, ANSWERS: "FR-02: 400.\n"})[1]["run_root"])
+    _mark(capsys, root, TEXT, [])
+    assert QUESTION in _asked(capsys, root)["pause_text"]
+
+
+def test_the_plan_waits_and_leaves_it_out_when_said_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _first(tmp_path, monkeypatch, capsys)
+    root = _run(tmp_path, monkeypatch, capsys, [])
+    code, said = submit_plan(capsys, root)
+    assert code != 0 and "SCOPE_PENDING" in str(said), said
+    assert submit_scope(capsys, root, EXCLUDE)[0] == 0
+    code, said = submit_plan(capsys, root)
+    assert code == 0, said
+    state = derive_state(root)
+    plan = scope_pause.plan_of(root, str(state["attempts"][-1]["attempt_id"]), state)
+    assert [row["source_requirement_id"] for row in plan["out_of_scope"]] == ["SREQ-0003"]
+
+
+def test_taken_once_it_is_not_asked_about_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _first(tmp_path, monkeypatch, capsys)
+    second = _run(tmp_path, monkeypatch, capsys, [], EDITED)
+    assert submit_scope(capsys, second, {"decision": "continue"})[0] == 0
+    assert _scope(_run(tmp_path, monkeypatch, capsys, [], EDITED))["pending"] is False
+
+
+def test_a_requirement_gone_from_the_document_is_not_asked_about(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _first(tmp_path, monkeypatch, capsys)
+    root = _run(tmp_path, monkeypatch, capsys, [], TEXT.replace(LIST_LINE, "FR-07. Выгрузка отчёта бухгалтеру."))
+    assert _scope(root)["pending"] is False
+
+
+def test_two_left_out_are_one_question(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    both = {**EXCLUDE, "excluded": ["SREQ-0002", "SREQ-0003"]}
+    _first(tmp_path, monkeypatch, capsys, both)
+    said = _asked(capsys, _run(tmp_path, monkeypatch, capsys, []))
+    assert said["pause_text"].count("Исключить снова?") == 1 and "FR-02. «Поиск по фамилии.»" in said["pause_text"] and "FR-03." in said["pause_text"], said["pause_text"]
+    assert said["excluded_before"]["if_yes"] == both
+
+
+@pytest.mark.parametrize(("answer", "no_pause"), [({"decision": "continue"}, False), (None, False), (EXCLUDE, True)],
+                         ids=["went on before", "no answer before", "the run asked not to stop"])
+def test_nothing_new_stops_where_nothing_was_left_out_or_the_run_may_not_stop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], answer: dict | None,
+                                                                             no_pause: bool) -> None:
+    first = _run(tmp_path, monkeypatch, capsys, [GAP])
+    if answer is not None:
+        assert submit_scope(capsys, first, answer)[0] == 0
+    root = _run(tmp_path, monkeypatch, capsys, [], no_pause=no_pause)
+    assert _scope(root)["pending"] is False
