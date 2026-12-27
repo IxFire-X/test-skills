@@ -5,6 +5,7 @@ there: no case twice, none lost.  ``_after`` plays that: Zephyr is a count of na
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -19,7 +20,8 @@ A = "aaaaaaaa, 17.12.2026"
 
 def _after(there: Counter[str], now: set[str], new: set[str], row: Any, archive: set[str] = frozenset()) -> Counter[str]:
     left = Counter() if row.archive == "all" else Counter({name: count for name, count in there.items() if name not in archive or not row.archive})
-    return left + Counter({"whole": now, "new": new, None: set()}[row.load])
+    restored = re.findall(r"«(\w)»", row.text.partition("из архива")[2])  # the cases the row says to bring back from the archive, as «b»
+    return left + Counter({"whole": now, "new": new, None: set()}[row.load]) + Counter(restored)
 
 
 # name: (the arguments, the set of this run, its new cases, {the case of a person → what lay in Zephyr, what the row takes to the archive})
@@ -38,6 +40,9 @@ HISTORIES: dict[str, tuple[dict[str, Any], set[str], set[str], dict[str, tuple[s
     "9 the run before was not loaded": ({"base": A, "new": (N, 1), "others": True}, {"b", "c", "d"}, {"d"}, {BASE: ({"b", "c"}, set()), OTHER: ({"a"}, set())}),
     "10 a third run with nothing new": ({"base": A, "others": True}, {"b", "c"}, set(), {NEVER: (set(), set()), BASE: ({"b", "c"}, set()), OTHER: ({"a"}, set())}),
     "11 a set added to": ({"base": A, "new": (N, 1)}, {"a", "b", "c"}, {"c"}, {NEVER: (set(), set()), BASE: ({"a", "b"}, set())}),
+    "12 a case back after it went to the archive": ({"returned": True, "back": ["ТК-2 «b»"]}, {"a", "b"}, set(), {NEVER: (set(), set()), SAME: ({"a"}, set()), OTHER: ({"a"}, set())}),
+    "13 a carried case back after it went to the archive": ({"base": A, "new": (N, 1), "returned": True, "back": ["ТК-2 «b»"], "back_held": ["ТК-2 «b»"]}, {"a", "b", "c"}, {"c"},
+                                                          {NEVER: (set(), set()), BASE: ({"a"}, set()), SAME: ({"a", "c"}, set())}),
 }
 
 
@@ -47,6 +52,31 @@ def test_who_does_as_the_row_says_has_the_set_of_this_run(name: str) -> None:
     rows = {row.when: row for row in load_advice(F, **given)}
     for when, (there, archive) in cases.items():
         assert _after(Counter(there), now, new, rows[when], archive) == Counter(now), when
+
+
+@pytest.mark.parametrize("name", [name for name, history in HISTORIES.items() if "back" not in history[0]])
+def test_nothing_is_brought_back_from_the_archive_where_no_case_is_back(name: str) -> None:
+    assert not any("из архива" in row.text for row in load_advice(F, **HISTORIES[name][0]))
+
+
+@pytest.mark.parametrize("returns", ["no case back", "some back", "every case back"])
+@pytest.mark.parametrize("when", [BASE, NEVER, SAME])
+@pytest.mark.parametrize("why", ["неверный", "дубль", None], ids=["wrong", "a double", "no reason"])
+def test_a_case_taken_out_or_back_is_neither_lost_nor_archived_by_mistake(why: str | None, when: str, returns: str) -> None:
+    """The nine cells of the reasons and the loads, and the third side of them: a return (live review 27.12)."""
+    b, c = "ТК-2 «b»", "ТК-3 «c»"
+    out, back = {"no case back": ([b], []), "some back": ([b], [c]), "every case back": ([], [b])}[returns]
+    rows = {row.when: row for row in load_advice(F, base=A, taken_out=out, to_archive=out, reasons={b: why} if out else {}, returned=bool(back), back=back, back_held=back)}
+    if when == SAME and not (out or back):
+        return
+    text = rows[when].text
+    before, restore, after = text.partition("из архива")
+    assert bool(restore) == (bool(back) and when != NEVER), text
+    assert not restore or all(name in after for name in back) and not any(name in before for name in back), text
+    if out and when == BASE:
+        assert {"неверный": "уберите в архив", "дубль": "их не трогайте", None: "пока не проверите"}[why] in before + after, text
+    if when == NEVER:
+        assert "в архив" not in text, text
 
 
 def _said(**given: Any) -> list[str]:
@@ -207,6 +237,17 @@ def test_a_carried_case_taken_out_as_a_double_is_not_sent_to_the_archive(tmp_pat
     _finish(second, capsys)
     said = _select(second, capsys, "--drop", "1:дубль")
     assert "Снятые как повторы уже лежат в Zephyr с прошлой загрузки, их не трогайте: ТК-1 «" in said and "Снятые кейсы уберите в архив" not in said, said
+
+
+def test_a_carried_case_brought_back_is_named_to_be_taken_out_of_the_archive(tmp_path: Path, capsys: pytest.CaptureFixture[str], one_document: None) -> None:
+    """The reviewer's story C2 (27.12): archived by the advice, then «верни все кейсы» — the row said only «загружать нечего»."""
+    second = _follow(_source(tmp_path))
+    _all(second)
+    _finish(second, capsys)
+    _select(second, capsys, "--drop", "1:неверный")
+    said = _select(second, capsys, "--keep-all")
+    assert "загружать нечего. Возвращённые кейсы верните из архива Zephyr, если убирали их туда: ТК-1 «" in said, said
+    assert "верните из архива Zephyr" in said.partition("Файл этого прогона")[2], said
 
 
 def test_a_case_of_this_run_alone_goes_to_the_archive_only_where_this_run_was_loaded() -> None:
@@ -436,4 +477,8 @@ def test_a_case_brought_back_is_not_lost_where_the_file_without_it_was_loaded(tm
     run = _source(tmp_path)
     _finish(run, capsys)
     _select(run, capsys, "--drop", "1")
-    assert "- Грузили этот набор без возвращённых кейсов, по другому прогону или не помните — грузите весь набор" in _select(run, capsys, *asked)
+    said = _select(run, capsys, *asked)
+    assert "- Грузили этот набор без возвращённых кейсов, по другому прогону или не помните — грузите весь набор" in said
+    head = "- Файл этого прогона уже загрузили, а потом "
+    [row] = [line for line in said.splitlines() if line.startswith(head)]
+    assert "ТК-1 «" in row.partition("из архива")[2], row
