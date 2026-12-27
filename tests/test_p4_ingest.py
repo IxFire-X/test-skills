@@ -229,6 +229,38 @@ def test_story_materialize_refusals_then_a_real_run_cut_planted_and_repeated(tmp
     assert code == 0 and repeated["verdict"] == "PASS" and repeated["finalization"] == "complete"
 
 
+def _closed_by_a_report(tmp_path: Path, capsys) -> tuple[Path, Path, str]:
+    project, run_root, _attempt = _project(tmp_path)
+    printed = _materialize(project, run_root, capsys)
+    report = _junit([("tests.test_generated", "test_selected")], suite=_word(printed))
+    _write(project / REPORT, report)
+    code, output = _ingest(project, run_root, capsys)
+    assert code == 0 and output["verdict"] == "PASS" and "closed_note" not in output, output
+    return project, run_root, report
+
+
+def test_the_same_reports_on_a_closed_attempt_need_no_note(tmp_path: Path, capsys) -> None:
+    project, run_root, _report = _closed_by_a_report(tmp_path, capsys)
+    code, again = _ingest(project, run_root, capsys)
+    assert code == 0 and again["verdict"] == "PASS" and "closed_note" not in again, again
+
+
+def test_reports_of_a_later_run_on_a_closed_attempt_are_said_to_be_unread(tmp_path: Path, capsys) -> None:
+    """Live run 83 (27.12): the tests were run again after the closing, and ``ingest`` gave the old numbers without a word about it."""
+    project, run_root, report = _closed_by_a_report(tmp_path, capsys)
+    _write(project / REPORT, report.replace('time="0.01"/>', 'time="0.01"><failure message="boom"/></testcase>').replace('failures="0"', 'failures="1"'))
+    code, again = _ingest(project, run_root, capsys)
+    assert code == 0 and again["verdict"] == "PASS", again  # the result of a closed attempt is not changed
+    assert "не прочитаны" in again["closed_note"] and "--new-run" in again["closed_note"], again
+
+
+def test_a_new_command_asked_on_a_closed_attempt_is_said_to_be_not_printed(tmp_path: Path, capsys) -> None:
+    project, run_root, _report = _closed_by_a_report(tmp_path, capsys)
+    exec_commands.cmd_materialize(_args(project, run_root, again=True))
+    output = _out(capsys)
+    assert "command" not in output and "новой команды нет" in output["closed_note"] and "--new-run" in output["closed_note"], output
+
+
 def test_story_an_old_report_a_stale_one_beside_a_fresh_one_the_flags_and_a_build_that_failed(tmp_path: Path, capsys) -> None:
     project, run_root, attempt_id = _project(tmp_path)
     # row: ingest without materialize — materialize is named, nothing is written

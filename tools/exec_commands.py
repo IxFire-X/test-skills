@@ -365,8 +365,35 @@ class _NotBuilt(Exception):
         self.code, self.message, self.request, self.fix = code, message, request, fix
 
 
-def _terminal_answer(coordinates: Mapping[str, Any], stage: str) -> int | None:
-    """The answer of a command run again on an attempt that is closed: its result, exit code of the result."""
+def _closed_note(coordinates: Mapping[str, Any], stage: str, again: bool) -> dict[str, str]:
+    """What a command asked on a closed attempt did not do, where the person expects it: the reports of a later run lie there and were not read, or a new command was asked for.
+    Nothing where the reports are the recorded ones, none lies there, or what lies there cannot be read: a line never fails the step."""
+    root, attempt_id = Path(coordinates["run_root"]), str(coordinates["attempt"]["attempt_id"])
+    if stage == "ingest":
+        try:
+            printed = _read_printed(root, attempt_id)
+            if printed is None:
+                return {}
+            module_root = Path(coordinates["module_root"])
+            location = module_root / printed["report_location"]
+            _fresh, snapshots, _problem = _reports_to_judge(Path(coordinates["manifest"]["project"]), printed, _report_files(location, [location]))
+            recorded = {row["digest"] for row in _execution_payload(root, attempt_id)["execution"].get("report_evidence") or []}
+            if not {row["digest"] for row in _report_digest_evidence(snapshots, module_root)} - recorded:
+                return {}
+        except (AttributeError, HostStop, KeyError, OSError, TypeError, ValueError):
+            return {}
+        said = "Прогон уже закрыт, его результат не меняется. В папке отчётов лежат отчёты более позднего запуска тестов: они не прочитаны, все числа здесь — прежние. Чтобы учесть этот запуск, нужен "
+    elif again:
+        said = "Прогон уже закрыт, его результат не меняется: новой команды нет. Чтобы запустить тесты и принять новый результат, нужен "
+    else:
+        return {}
+    from tools.model_inputs import new_run_fix  # the one phrase of the new run of this package; loaded when the line is built
+
+    return {"closed_note": said + new_run_fix(root)}
+
+
+def _terminal_answer(coordinates: Mapping[str, Any], stage: str, again: bool = False) -> int | None:
+    """The answer of a command run again on an attempt that is closed: its result, exit code of the result.  ``again``: a new command was asked for (``--again``, ``--restore``)."""
     from tools.run_closure import read_terminal_result
     from tools.run_store import exit_code  # the owner, taken where it is read
 
@@ -378,6 +405,7 @@ def _terminal_answer(coordinates: Mapping[str, Any], stage: str) -> int | None:
     _print({
         "status": "ok", "stage": stage, "run_id": coordinates["manifest"]["run_id"], "attempt_id": attempt_id,
         "verdict": terminal.get("verification"), "accepted": terminal.get("accepted"), "finalization": "complete",
+        **_closed_note(coordinates, stage, again),
         **_quarantine_summary(root, attempt_id),
         **_style_notes(Path(coordinates["manifest"]["project"]), root, attempt_id),
         **_report_mismatch(root, attempt_id), **_run_numbers(root, attempt_id),
@@ -1027,7 +1055,7 @@ def cmd_materialize(args: Any) -> int:
     except HostStop as error:
         _print({"status": "error", "stage": "materialize", "reason": error.code, "message": str(error)})
         return 2
-    answered = _terminal_answer(coordinates, "materialize")
+    answered = _terminal_answer(coordinates, "materialize", bool(getattr(args, "again", False) or getattr(args, "restore", False)))
     if answered is not None:
         return answered
     root, attempt = Path(coordinates["run_root"]), coordinates["attempt"]
