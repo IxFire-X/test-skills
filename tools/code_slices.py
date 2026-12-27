@@ -346,10 +346,9 @@ def _python_members(tree: ast.Module) -> list[Member]:
 def _locate(members: Sequence[Member], locator: Mapping[str, Any]) -> Member:
     kind = locator.get("kind")
     if kind == "java_class_method":
-        owner = str(locator["class_fqn"]).rsplit(".", 1)[-1]
+        owner = str(locator["class_fqn"]).rsplit(".", 1)[-1].replace("$", ".")  # «a.T$Create» is the class «Create» inside «T»
         found = [member for member in members if member.kind == "method" and member.name == locator["method_name"]
-                 and (member.owner == owner or member.owner.endswith("." + owner) or member.owner.split(".")[0] == owner)
-                 and member.owner.rsplit(".", 1)[-1] == owner]
+                 and (member.owner == owner or member.owner.endswith("." + owner))]
     elif kind == "python_module_function":
         found = [member for member in members if member.kind == "function" and member.owner == "" and member.name == locator["function_name"]]
     elif kind == "python_class_method":

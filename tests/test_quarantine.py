@@ -544,3 +544,56 @@ def test_the_note_is_read_by_a_compiler_told_windows_1251() -> None:
     from tools.quarantine import failure_note
 
     assert failure_note("Идентификатор Ирины не найден")[1].encode("utf-8").decode("windows-1251")
+
+
+NESTED = """package a;
+
+import org.junit.jupiter.api.*;
+
+class T {
+    @Test
+    void ok() {}
+
+    @Nested
+    class Create {
+        @Test
+        void ok() {}
+
+        @Nested
+        class Twice {
+            @Test
+            void ok() {}
+        }
+    }
+
+    @Nested
+    class Delete {
+        @Test
+        void ok() {}
+    }
+}
+"""
+
+
+@pytest.mark.parametrize(("class_fqn", "line"), [
+    ("a.T", 7),                   # a method of the top class is found among the methods of the same name of the nested ones
+    ("a.T$Create", 12),           # the binary name of a nested class, as the symbol of a generated test has it
+    ("a.T$Create$Twice", 17),
+    ("a.T$Delete", 24),
+    ("a.T.Create", 12),           # the dotted name of a nested class
+])
+def test_the_mark_stands_over_the_method_of_the_named_class(class_fqn: str, line: int) -> None:
+    from tools.quarantine import is_marked, quarantine
+
+    locator = {"kind": "java_class_method", "class_fqn": class_fqn, "method_name": "ok"}
+    marked = quarantine("src/test/java/a/T.java", NESTED, [(locator, "assert", "ASSERT-1")]).split("\n")
+    assert [number for number, text in enumerate(marked, 1) if is_marked(text)] == [line - 1], marked  # over «@Test», one above «void ok»
+
+
+@pytest.mark.parametrize("class_fqn", ["a.T$Missing", "a.Twice$Create", "a.Other"])
+def test_a_class_the_file_does_not_hold_marks_nothing(class_fqn: str) -> None:
+    from tools.code_slices import SliceError
+    from tools.quarantine import quarantine
+
+    with pytest.raises(SliceError):
+        quarantine("src/test/java/a/T.java", NESTED, [({"kind": "java_class_method", "class_fqn": class_fqn, "method_name": "ok"}, "assert", "ASSERT-1")])
