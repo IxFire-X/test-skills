@@ -151,8 +151,8 @@ def _alike(one: frozenset[str], other: frozenset[str]) -> bool:
 
 
 def _former(theirs: Sequence[str], ours: Sequence[str]) -> bool:
-    """Whether a document of *theirs* requirements is a former version of the one of *ours*: more than half of them and two at least are among ours, each of ours taken once.  A document of one
-    requirement: ours is that one alone too, or holds it word for word."""
+    """Whether a document of *theirs* requirements is a former version of the one of *ours*: half of them at least are among ours and two at least; a document of one requirement only where
+    ours holds it word for word.  The share is of *theirs* alone: a document that grew is still the same one."""
     def words(text: str) -> frozenset[str]:
         return frozenset(_WORDS.findall(text.casefold()))
 
@@ -160,14 +160,10 @@ def _former(theirs: Sequence[str], ours: Sequence[str]) -> bool:
         return " ".join(text.casefold().split()).rstrip(".;")
 
     if len(theirs) == 1:
-        return line(theirs[0]) in map(line, ours) or len(ours) == 1 and _alike(words(theirs[0]), words(ours[0]))
-    free, told = [words(text) for text in ours], 0
-    for old in map(words, theirs):
-        alike = [at for at, new in enumerate(free) if _alike(old, new)]
-        if alike:
-            free.pop(max(alike, key=lambda at: len(old & free[at]) / len(old | free[at])))
-            told += 1
-    return told >= 2 and 2 * told > len(theirs)
+        return line(theirs[0]) in map(line, ours)
+    known = [words(text) for text in ours]
+    told = sum(any(_alike(old, new) for new in known) for old in map(words, theirs))
+    return told >= 2 and 2 * told >= len(theirs)
 
 
 def renamed_sets(project: Path, root: Path, document: Mapping[str, Any]) -> list[tuple[Earlier, list[str]]]:
@@ -212,7 +208,7 @@ def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, i
     ``files_to_load`` gives them, *among* — the numbers of the new cases where no one file holds them; *base* — the run the cases were taken from (``carry.earlier_said``); *others* — a set of one more run stands in the project (``earlier_sets``), *after_export* —
     one of them by the export of the person; *by_export* — of a run by the export, how many of its cases have no Key; *taken_out* — the cases a choice made in this run took out, *to_archive* —
     those of them the set of *base* holds, *left_over* — that set holds cases this one has not: the report names them, *put_back* — the words of :func:`put_back`, *returned* — cases taken out in this run are back: «ТК-n «название»»; *doubles* of *total* — the cases taken out as doubles: of what, the package does not know; where they are most of the set
-    they are taken for doubles of the earlier cases, where they are a few the row of a set never loaded asks the person which they were; *scope* — ``about`` of the documents of the run; *elsewhere* — a set of a run by another document stands in the project:
+    they are taken for doubles of the earlier cases, where they are a few and the project has an earlier set of the document, the row of a set never loaded asks the person which they were; *scope* — ``about`` of the documents of the run; *elsewhere* — a set of a run by another document stands in the project:
     the same requirements may have lain under another name; *stale* — the requirements whose cases of an earlier set may be out of date (:func:`_stale`): none, their labels, or None where the
     package did not compare — the earlier cases are said to stay only where none is; *reasons* — why each case of *taken_out* was taken out (``None``: no reason said), a case it does not hold
     counts as not needed.  Only a case taken out as wrong or not needed goes to the archive: a double may be the only copy that is loaded.  *back* — the cases taken out in this run once
@@ -252,7 +248,7 @@ def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, i
         rows.append(Row(NEVER, "whole", f"Кейсы {scope} в Zephyr ещё не грузили — сначала скажите агенту «верни все кейсы»: снятые как повторы больше нигде не лежат.{again} Потом грузите весь набор. "
                                         "Загруженное раньше он не заменяет." if most else
                         f"Кейсы {scope} в Zephyr ещё не грузили. Сняли только лишние копии внутри набора — загрузите этот файл целиком: {whole}. "  # a few: of what, the person alone knows
-                        f"Сняли повторы прежних кейсов — сначала скажите агенту «верни все кейсы»: они больше нигде не лежат.{again} Потом грузите весь набор. Загруженное раньше он не заменяет." if doubles else
+                        f"Сняли повторы прежних кейсов — сначала скажите агенту «верни все кейсы»: они больше нигде не лежат.{again} Потом грузите весь набор. Загруженное раньше он не заменяет." if doubles and (base or others) else
                         f"Кейсы {scope} в Zephyr ещё не грузили — загрузите этот файл целиком: {whole}. Загруженное раньше он не заменяет." if several else f"Грузите весь набор: {whole}."))
         if most and (others or elsewhere) and not base and not after_export:
             there = f"Прежние кейсы {scope} лежат в Zephyr, а здесь вы сняли их повторы" if others else "Прежний набор уже в Zephyr, а здесь вы сняли повторы его кейсов"
