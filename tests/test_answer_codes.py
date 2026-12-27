@@ -42,6 +42,19 @@ TEXTS = {
     "two codes that came": ("ASSERT-1: got unexpected 200; ASSERT-2: expected 200, got 500", None, "200"),
     "a port and a time": ("SETUP-1 POST https://stand:443/visits: timeout=300", None, None),
     "no code": ("Multiple Failures (2 failures)", None, None),
+    # the code of the server stands before the body of its answer, whose own «code» is the application's
+    "a body with its own code": ('SETUP-1 failed: 403 Forbidden: {"code":120,"message":"no rights"}', "403", None),
+    "RestTemplate": ('org.springframework.web.client.HttpClientErrorException$NotFound: 404 : "{"code":310,"error":"no order"}"', "404", None),
+    "Feign": ('feign.FeignException$BadRequest: [400 Bad Request] during [POST] to [http://x/orders] [Api#create()]: [{"code":211}]', "400", None),
+    "a status in the body too": ('404 Not Found: [{"status":404,"code":101}]', "404", None),
+    "HTTP before the body": ('SETUP-1 failed: HTTP 400, body: {"code":120}', "400", None),
+    "httpx": ("Client error '404 Not Found' for url 'http://localhost:8080/api/orders/250'", "404", None),
+    "a template in the path": ("SETUP-1: GET /orders/{id} ответил 404", "404", None),
+    "a code in the body alone": ('SETUP-1 failed: {"id":250,"status":503}', "503", None),
+    "a pair quoted in the body": ('SETUP-1 failed: 400 Bad Request: {"message":"expected 200 but was 201"}', "400", None),
+    "a number of the data": ("SETUP-1: заказ 150 не создан: статус 500", "500", None),
+    "a number of the path": ("SETUP-1 DELETE /orders/250: 403", "403", None),
+    "a number of the query": ("SETUP-1 GET /orders?id=250: 403", "403", None),
 }
 
 
