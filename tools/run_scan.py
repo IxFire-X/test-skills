@@ -775,7 +775,7 @@ def _frozen_inventory(project: Path, run_root: Path, baseline: Mapping[str, Any]
     return read_inventory_receipt(project, run_root, run_root / "inventories" / (str(baseline["inventory_digest"]).removeprefix("sha256:") + ".json"))
 
 
-_FORMER_RULES = frozenset({"token-assignment-v1", "secret-filename-v1", "filename-dotenv-v1"})  # what ``secret_rule`` reads otherwise since 1.0
+_FORMER_RULES = frozenset({"token-assignment-v1", "secret-filename-v1", "filename-dotenv-v1", "private-extension-v1"})  # what ``secret_rule`` reads otherwise since 1.0
 
 
 def _keep_the_former_list(project: Path, run_root: Path, baseline: Mapping[str, Any], current: dict[str, Any]) -> None:

@@ -20,8 +20,9 @@ _PRIVATE_SUFFIXES = frozenset({".cer", ".crt", ".der", ".kdbx", ".key", ".p12", 
 _PRIVATE_NAMES = frozenset({".netrc", ".pgpass", "_netrc", "id_dsa", "id_ecdsa", "id_ed25519", "id_rsa", "pgpass.conf"})  # «machine … password», «host:port:db:user:password»
 # the plural too (secrets.json, passwords.txt, api_keys.yaml) — but not «tokens»: tokens.json is the common name of design tokens.
 _SECRET_NAME = re.compile(r"(?:^|[._-])(credentials?|passwords?|passwd|private|secrets?|token|api[_-]?keys?)(?:$|[._-])", re.I)
-# the same words with a blank or a bracket for a border («my passwords.txt»), for a file that is no prose: «Password reset.md» is the name of requirements
-_SECRET_WORDS_NAME = re.compile(r"(?:^|[ ()._-])(credentials?|passwords?|passwd|private|secrets?|token|api[_ -]?keys?)(?:$|[ ()._-])", re.I)
+# a list of them with a blank or a bracket for a border («my passwords.txt»), for a file that is no prose.  The plural alone: «Reset password.txt», «Get token.bru», «Client credentials.bru» are
+# names of requirements and of requests, read as v0.11 read them; what they hold is judged by the rules of the content
+_SECRET_WORDS_NAME = re.compile(r"(?:^|[ ()._-])(passwords|secrets)(?:$|[ ()._-])", re.I)
 _PROSE_SUFFIXES = frozenset({".md", ".markdown", ".mdx", ".adoc", ".rst"})
 _COPY_MARK = re.compile(r"(?: ?\(\d{1,3}\)| - (?:копия|copy))++$", re.I)  # what a file manager writes to the name of a copy: the copy is what the file is
 # the form of «scheme://user:password@» for text (str), where the old ``[A-Za-z][A-Za-z0-9+.-]*://…`` was still written: one attempt per
@@ -512,8 +513,9 @@ def secret_rule(path: Path, contents: bytes, project_path: str | None = None, *,
     """``(rule, label)`` of the secret of a file, or None.  ``former``: as the package before 1.0 read it, where «password: required» of a document was a secret, and «passwords (1).txt» and
     «.envrc» were names like any other."""
     name = path.name.casefold()
-    if not former:  # the mark of a copy stands before the suffix, or at the end of a name with none
-        name, path = _COPY_MARK.sub("", name), path.with_name((_COPY_MARK.sub("", path.stem) or path.stem) + path.suffix)
+    if not former:  # the mark of a copy stands after the whole name («server.key (1)») or before the suffix («server (1).key»)
+        name, path = _COPY_MARK.sub("", name), path.with_name(_COPY_MARK.sub("", path.name) or path.name)
+        path = path.with_name((_COPY_MARK.sub("", path.stem) or path.stem) + path.suffix)
     if project_path is not None and not is_source(path.name) and any(
             part.casefold() in SECRET_DIRS for part in project_path.split("/")[:-1]):
         return "secret-directory-v1", "credential-material"
