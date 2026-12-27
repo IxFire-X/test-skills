@@ -9,7 +9,7 @@ import pytest
 
 from tests import test_change_check as change
 from tests.test_case_audit import CASES, DOCUMENT, NAMES, _page
-from tests.test_pult_data import _data
+from tests.test_pult_data import _facts
 from tools import case_audit, defect_source, doc_check
 from tools.marker_notes import parse_note
 
@@ -135,14 +135,13 @@ def test_a_point_of_a_change_is_asked_of_the_model_or_said_to_be_unread(tmp_path
         assert any(heading.lstrip("# ") in row["text"] for group in page["groups"] for row in group.get("items", [])), page["groups"]
 
 
-# ---- the differences of the code and the document: of another worker (№ 264, № 265) -----------------------------------------------------------------------------------------
+# ---- the differences of the code and the document ------------------------------------------------------------------------------------------------------------------------
 
-@pytest.mark.xfail(reason="№ 265: the pair of a difference written almost by the form is not read yet", strict=False)
 @pytest.mark.parametrize("warning", [
-    f"SREQ-0003: {MARK} — по документу: 400, по коду: 201", f"SREQ-0003: {MARK} - по документу: 400; по коду: 201",
-    f"SREQ-0003 (docs/a.md:5): {MARK} — по документу: 400; по коду: 201", f"SREQ-0003: {MARK} — в документе 400, а код отвечает 201",
-    f"SREQ-0003: {MARK} — По документу: 400; По коду: 201",
-], ids=["a comma", "a hyphen", "a place before the colon", "own words", "capitals"])
+    f"SREQ-3: {MARK} — по документу: 400; по коду: 201", f"SREQ-3: {MARK} — по документу: 400, по коду: 201", f"SREQ-3: {MARK} - по документу: 400; по коду: 201",
+    f"SREQ-3 (docs/a.md:5): {MARK} — по документу: 400; по коду: 201", f"SREQ-3: {MARK} — По документу: 400; По коду: 201",
+    pytest.param(f"SREQ-3: {MARK} — в документе 400, а код отвечает 201", marks=pytest.mark.xfail(reason="№ 265: a difference in words of its own is a remark like any other: no label to know it by", strict=True)),
+], ids=["by the form", "a comma", "a hyphen", "a place before the colon", "capitals", "own words"])
 def test_a_difference_with_the_code_is_read_or_said_to_be_unread(warning: str) -> None:
-    line = _data(notes=[parse_note(warning, {"SREQ-0003"})], result={"state": "accepted", "tests": ""})["result"]["line"]
-    assert "не найдено" not in line and "Расхождения" in line, line
+    line = _facts(notes=[parse_note(warning, {"SREQ-3"})])["summary"]["code"]["line"]
+    assert "не найдено" not in line and ("расходится" in line or "не разобрал" in line), line
