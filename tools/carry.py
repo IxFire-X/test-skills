@@ -261,6 +261,24 @@ def _numbers(rows: Sequence[Mapping[str, Any]], views: Mapping[str, str] | None)
     return {item: label for item, label in requirement_labels(rows, views).items() if not label.startswith(("строка ", "—"))}
 
 
+# a Latin letter and the Cyrillic one that looks like it, both small
+_CYRILLIC_TWIN = dict(zip("abcehkmoptxy", "\u0430\u0432\u0441\u0435\u043d\u043a\u043c\u043e\u0440\u0442\u0445\u0443"))
+_TO_LATIN = str.maketrans({cyrillic: latin for latin, cyrillic in _CYRILLIC_TWIN.items()})
+
+
+def _spelled(number: str) -> str:
+    """*number* whatever its case and whichever of two letters that look alike it is written with."""
+    return number.casefold().translate(_TO_LATIN)
+
+
+def _any_spelling(number: str) -> str:
+    """The pattern of *number* as a hand may write it (``_spelled``); one of one or two characters only as it is, or ``/api/v1/`` would name «V1»."""
+    if len(number) < 3:
+        return re.escape(number)
+    letters = (f"[{letter}{_CYRILLIC_TWIN[letter]}]" if letter in _CYRILLIC_TWIN else re.escape(letter) for letter in _spelled(number))
+    return f"(?i:{''.join(letters)})"
+
+
 def _referring(source: Sequence[Mapping[str, Any]], stands: Collection[str], requirements: Sequence[Mapping[str, Any]], found: Mapping[str, str],
                views: Views | None, pages: Pages | None) -> set[str]:
     """The requirements of the new run that stand as they were and name the number of a requirement of the *source* that does not (*stands*: its ids that do), along the chain: A04 that
@@ -274,8 +292,8 @@ def _referring(source: Sequence[Mapping[str, Any]], stands: Collection[str], req
     mine = _numbers(requirements, (views or (None, None))[1])
     referring: set[str] = set()
     while True:
-        named = re.compile(_naming(gone))
-        more = {item for item in held if item not in referring and set(named.findall(texts[item])) - {mine.get(item)}}
+        named = re.compile(_naming(gone, _any_spelling))
+        more = {item for item in held if item not in referring and {_spelled(found) for found in named.findall(texts[item])} - {_spelled(mine.get(item) or "")}}
         if not more:
             return referring
         referring |= more
@@ -1110,9 +1128,9 @@ def _taken(canon: Mapping[str, Any], answered: Mapping[str, Any], carried: Mappi
             "operations": [row for row in canon["operation_capabilities"] if row["capability_id"] in called]}
 
 
-def _naming(ids: Collection[str]) -> str:
+def _naming(ids: Collection[str], written: Callable[[str], str] = re.escape) -> str:
     """The pattern of one of *ids* where a text names it: no part of a longer word, and not the name of a file."""
-    either = "|".join(map(re.escape, sorted(ids, key=len, reverse=True)))
+    either = "|".join(map(written, sorted(ids, key=len, reverse=True)))
     return rf"(?<![\w-])(?:{either})(?![\w-]|[.:]\w)"
 
 
