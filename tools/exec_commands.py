@@ -1364,7 +1364,20 @@ def _circle_open(root: Path, attempt_id: str) -> bool:
     return publication_in(state, attempt_id, "repair-input") is not None and next((row["state"] for row in state["attempts"] if row["attempt_id"] == attempt_id), "TERMINAL") != "TERMINAL"
 
 
-def _repair_offer(coordinates: Mapping[str, Any], report: Mapping[str, Any]) -> dict[str, Any] | None:
+def repair_asked_again(project: Path, run_id: str) -> dict[str, Any] | None:
+    """The question of ``ingest`` as it was asked, for ``status`` of a run that still waits for the person's answer: the repair was offered and not begun.  Nothing is written."""
+    from tools import repair_circle  # a module of the mode-B delivery
+    from tools.run_journal import derive_state  # the journal is read for the offer
+    from tools.run_receipts import publication_in, read_attempt_receipt
+
+    coordinates = _validated_execution_coordinates(project, run_id)
+    root, attempt_id = Path(coordinates["run_root"]), str(coordinates["attempt"]["attempt_id"])
+    if publication_in(derive_state(root), attempt_id, "repair-input") is None or repair_circle.repair_state(root, attempt_id) is not None:
+        return None
+    return _repair_offer(coordinates, read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"], publish=False)
+
+
+def _repair_offer(coordinates: Mapping[str, Any], report: Mapping[str, Any], publish: bool = True) -> dict[str, Any] | None:
     """Step 3a: the question that stands in the place of the closing of an attempt whose first run failed where a repair may touch (``repair_circle.selected_rows``) — the input of
     the repairing model is published as a receipt of the attempt, from the failures the receipt of the run already holds (no report is read again), and the attempt stays open.
     ``None``: the circle is off, the run did not fail so, the module's stand is the first suspect (``_stand_fail_note``), the attempt is closed, or the automation is not the executed one."""
@@ -1415,7 +1428,8 @@ def _repair_offer(coordinates: Mapping[str, Any], report: Mapping[str, Any]) -> 
     document = repair_circle.repair_input(failed, names=tables["names"], cases=tables["cases"], clean=clean, warnings=warnings, execution_receipt_digest=executed)
     if not document["groups"]:  # not one group fits the input: nothing the model could answer — the attempt is closed as before
         return None
-    publish_repair_input(root, attempt_id, document)
+    if publish:
+        publish_repair_input(root, attempt_id, document)
     return repair_circle.question(document, failed=len(failed), total=int((report.get("stats") or {}).get("total") or len(failed)),
                                   repair=_api_line("prepare", root, "--stage", repair_circle.GENERATOR_STAGE), close=_pipeline_line("finish", project, run),
                                   rest=repair_circle.rest_kinds(failed), nested=nested)

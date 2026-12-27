@@ -28,7 +28,7 @@ from tools.refusal_log import one_closure
 from tools.named_docs import scan_skill_pack_root as _scan_skill_pack_root
 from tools.names import VERDICT_ACCEPTED, PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT, profile_named, typed_path
 from tools.open_runs import closed_cases, moved_project_note as _moved_project_note, read_run_coordinate, read_run_coordinate as _read_run_coordinate
-from tools.run_journal import check_kind, closure_cache, derive_state, is_checked, is_closed
+from tools.run_journal import REPAIR_STAGES, check_kind, closure_cache, derive_state, is_checked, is_closed
 from tools.run_receipts import read_attempt_receipt
 from tools.run_facts import (
     accepted as _accepted,
@@ -1030,6 +1030,14 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
         result.pop("next_command", None)
     if attempt is not None and (line := step_line_of(root, result.get("policy_profile"), result["state"], (result.get("next") or {}).get("stage"), state)):
         result["step_line"] = line
+    if open_run and result.get("waiting_for") == "human" and (result.get("next") or {}).get("stage") in REPAIR_STAGES and "repair_files" not in result:
+        try:  # the question of the repair, not the command of its «да»: an agent that came back by status would start the repair without the person
+            asked = execution_gate.load("exec_commands").repair_asked_again(project, run_id)
+        except (HostStop, KeyError, OSError, RuntimeError, TypeError, ValueError):
+            asked = None  # status never fails on it
+        if asked is not None and "how" in asked:
+            result.update(repair=asked, human_summary=asked["text"], next={"verb": None, "stage": None})
+            result.pop("next_command", None)
     if attempt is not None:
         with as_recorded(root) if is_closed(state) else contextlib.nullcontext():  # a file edited after the run was closed is no fault of its receipts: as its report reads it
             code = receipts_warning(project, root, str(attempt["attempt_id"]), state)
