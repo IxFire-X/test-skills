@@ -12,7 +12,7 @@ WHY = ("лишний", DOUBLE, "неверный")  # the order of the page: the
 MAX_LINE = 20_000  # characters; the page of 300 cases writes about 9 000
 
 _HEAD = re.compile(r"Выбор кейсов ([0-9a-f]{8})-([0-9a-f]{4}): ")
-_TAIL = re.compile(r"; всего ([1-9][0-9]{0,5}); код ([0-9A-F]{4})\Z")
+_TAIL = re.compile(r"; всего (0|[1-9][0-9]{0,5}); код ([0-9A-F]{4})\Z")  # 0: the page with every case taken off
 _ITEM = re.compile(r"ТК-([1-9][0-9]{0,5})(?: \(вариант ([1-9][0-9]{0,2})\))?(?: \((" + "|".join(WHY) + r")\))?")  # one card the page takes off
 _DROP = re.compile(r"(?:ТК-)?([1-9][0-9]{0,5})(?:\.([1-9][0-9]{0,2}))?(?::\s*(.*))?")  # one number of a phrase; its reason is judged by the list
 

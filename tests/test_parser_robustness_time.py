@@ -697,7 +697,7 @@ def test_a_line_of_the_selection_and_the_numbers_of_a_phrase() -> None:  # cover
 from tools.selection_line import SelectionRefused, parse_drop, parse_line
 head = "Выбор кейсов be081fec-d2b2: снять "
 def run():
-    for text in (head + "ТК-1 (" * 3_000, head + "; всего 1; " * 1_500, head + "x" * 19_000 + "; всего 1; код 0000", "ТК-1:" + " " * 18_000, "1," * 9_000 + "x"):
+    for text in (head + "ТК-1 (" * 3_000, head + "; всего 1; " * 1_500, head + "; всего 0; " * 1_500, head + "x" * 19_000 + "; всего 1; код 0000", "ТК-1:" + " " * 18_000, "1," * 9_000 + "x"):
         for read in (parse_line, parse_drop):
             try:
                 read(text)
