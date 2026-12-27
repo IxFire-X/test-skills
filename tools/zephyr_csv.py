@@ -32,6 +32,7 @@ PRIORITIES = _PRIORITIES
 # The request block of an HTTP step in the v6 CSV and preview:
 # built by the code from the machine layer — `http`, or a project action of the strict form — never written by the model.
 REQUEST_HEAD = "Запрос curl (Postman: Import → Raw text):"
+REQUEST_BLOCK = re.compile(r"\r?\n\r?\n" + re.escape(REQUEST_HEAD) + r"(?:\r?\ncurl [^\r\n]*)?(?:\r?\n(?:\{\{|\.)[^\r\n]*)?")  # as ``case_projections.request_block`` writes it: the head, one line of curl, the names of its variables
 
 
 _BOM = b"\xef\xbb\xbf"
@@ -99,14 +100,39 @@ class InZephyr(frozenset):
         return found
 
 
+def said(text: str) -> str:
+    """A cell of a step as two files compare it."""
+    return text.replace("\r\n", "\n").strip() or "—"
+
+
+def with_their_blocks(data: bytes, blocks: Mapping[str, Mapping[tuple[str, str], str]]) -> bytes:
+    """The CSV of the package with the block «Запрос curl» of the steps of the cases of *blocks*: a step said as the CSV said it keeps the block it had, or has none; a step written
+    anew has the block of its new request, and none where no step of the case had one."""
+    head, cases = records(data)
+    header = next(csv.reader([head]))
+    key_at, action_at, data_at = header.index("Key"), header.index(_STEP), header.index(_DATA)
+    out = [head]
+    for _name, text in cases:
+        rows = list(csv.reader(io.StringIO(text, newline="")))
+        theirs = blocks.get(rows[0][key_at])
+        written = theirs is not None and [list(row) for row in rows]
+        for row in written or ():
+            bare = REQUEST_BLOCK.sub("", row[data_at])
+            block = theirs.get((said(unformula(row[action_at])), said(unformula(bare))))
+            if block is not None or not any(theirs.values()):
+                row[data_at] = bare + (block or "")
+        if written and written != rows:
+            output = io.StringIO(newline="")
+            csv.writer(output, delimiter=",", quotechar='"', lineterminator="\r\n").writerows(written)
+            text = output.getvalue()
+        out.append(text)
+    return (b"\xef\xbb\xbf" if data.startswith(b"\xef\xbb\xbf") else b"") + "".join(out).encode("utf-8")
+
+
 def for_zephyr(data: bytes, stays: Collection[str]) -> bytes:
     """The CSV of the package as the file for Zephyr: without the cases that stay there, the blocks of the cases it holds as the CSV of the person has them."""
     data = without_keys(data, stays)
-    if not getattr(stays, "blocks", None):
-        return data
-    from tools.cases_import import with_their_blocks  # the CSV of the person: read by an import run only; that module reads this one
-
-    return with_their_blocks(data, stays.blocks)
+    return with_their_blocks(data, stays.blocks) if getattr(stays, "blocks", None) else data
 
 
 class ZephyrCsvError(ValueError):

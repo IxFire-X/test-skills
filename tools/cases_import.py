@@ -36,7 +36,7 @@ from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 from tools.canonical_document import service_expected, with_digest
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
 from tools.fixes import FIXES, fix_for
-from tools.zephyr_csv import CUSTOM_KEYS as _CUSTOM_KEYS, HEADERS as _HEADERS, PRIORITIES as _PRIORITIES, REQUEST_HEAD, STEP_COLUMNS, ZephyrCsvError, detect_delimiter, records as _case_records, require_human_csv, unformula
+from tools.zephyr_csv import CUSTOM_KEYS as _CUSTOM_KEYS, REQUEST_BLOCK as _REQUEST_BLOCK, HEADERS as _HEADERS, PRIORITIES as _PRIORITIES, REQUEST_HEAD, STEP_COLUMNS, ZephyrCsvError, detect_delimiter, require_human_csv, said, unformula
 from tools.run_store import bound_bytes, project_of
 from tools.secret_rules import SECRET_WORDS, TITLE_WORD, assigned_spans, quoted_line_rule, secret_rule, secret_value, text_word, signature_rule
 
@@ -956,40 +956,12 @@ def _kept_blocks(data: bytes, headers: bool) -> list[dict[str, Any]]:
     return [{"row": row, "block": block.replace("\r\n", "\n")} for row, block in found if block]
 
 
-def _said(text: str) -> str:
-    return text.replace("\r\n", "\n").strip() or "—"
-
-
 def their_blocks(imported: Mapping[str, Any]) -> dict[str, dict[tuple[str, str], str]]:
     """{Key: {(action, data) of a step: its block, "" where the CSV had none}} of the skeleton; ``{}`` for one that did not record the blocks."""
     if "blocks" not in imported:
         return {}
     by_row = {entry["row"]: entry["block"] for entry in imported["blocks"]}
-    return {case["key"]: {(_said(step["action"]), _said(step["test_data"])): by_row.get(step["row"], "") for step in case["steps"]} for case in imported["cases"] if case["key"]}
-
-
-def with_their_blocks(data: bytes, blocks: Mapping[str, Mapping[tuple[str, str], str]]) -> bytes:
-    """The CSV of the package with the block «Запрос curl» of the steps of the cases of *blocks*: a step said as the CSV said it keeps the block it had, or has none; a step written
-    anew has the block of its new request, and none where no step of the case had one."""
-    head, cases = _case_records(data)
-    header = next(csv.reader([head]))
-    key_at, action_at, data_at = header.index("Key"), header.index(_STEP), header.index(_DATA)
-    out = [head]
-    for _name, text in cases:
-        rows = list(csv.reader(io.StringIO(text, newline="")))
-        theirs = blocks.get(rows[0][key_at])
-        written = theirs is not None and [list(row) for row in rows]
-        for row in written or ():
-            bare = _REQUEST_BLOCK.sub("", row[data_at])
-            block = theirs.get((_said(unformula(row[action_at])), _said(unformula(bare))))
-            if block is not None or not any(theirs.values()):
-                row[data_at] = bare + (block or "")
-        if written and written != rows:
-            output = io.StringIO(newline="")
-            csv.writer(output, delimiter=",", quotechar='"', lineterminator="\r\n").writerows(written)
-            text = output.getvalue()
-        out.append(text)
-    return (b"\xef\xbb\xbf" if data.startswith(b"\xef\xbb\xbf") else b"") + "".join(out).encode("utf-8")
+    return {case["key"]: {(said(step["action"]), said(step["test_data"])): by_row.get(step["row"], "") for step in case["steps"]} for case in imported["cases"] if case["key"]}
 
 
 def slice_value(imported: Mapping[str, Any], plan: Mapping[str, Any], batch_id: str) -> dict[str, Any]:
@@ -1200,9 +1172,6 @@ assert set(_PRIORITY) == set(_PRIORITIES.values())
 
 def _split(value: str) -> list[str]:
     return [item.strip() for item in value.split(",") if item.strip()]
-
-
-_REQUEST_BLOCK = re.compile(r"\r?\n\r?\n" + re.escape(REQUEST_HEAD) + r"(?:\r?\ncurl [^\r\n]*)?(?:\r?\n(?:\{\{|\.)[^\r\n]*)?")  # as ``case_projections.request_block`` writes it: the head, one line of curl, the names of its variables
 
 
 def parse_zephyr_csv(data: bytes, notes: list[str] | None = None, blocks: bool = False) -> list[dict[str, Any]]:

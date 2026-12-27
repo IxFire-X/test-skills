@@ -244,15 +244,19 @@ def listed(rows: Sequence[Sequence[str | None]], titles: Mapping[str, str] | Non
     return ", ".join(names[:LISTED]) + (f" и ещё {len(names) - LISTED}" if len(names) > LISTED else "")
 
 
+def _rows_named(found: Sequence[Sequence[Any]]) -> str:
+    """``(Key, row)`` pairs of the CSV as the person finds them."""
+    return ", ".join(f"Key {shown(key)} (строка {number})" if key else f"строка {number}" for key, number in found)
+
+
 def _restored_words(rows: Sequence[Sequence[Any]], stay: str = "остались", keyed_stay: bool = False) -> str:
     """The cases of the person a choice leaves as their CSV had them: in the file, or — *keyed_stay*, with a Key — not in it and as they were in Zephyr."""
     if not rows:
         return ""
-    named = lambda found: ", ".join(f"Key {shown(key)} (строка {number})" if key else f"строка {number}" for key, number in found)  # noqa: E731
     out = [row for row in rows if keyed_stay and row[0]]
-    said = f" Кейсы из вашего CSV с Key в файл не положены и {stay} в Zephyr как были: {named(out)}." if out else ""
+    said = f" Кейсы из вашего CSV с Key в файл не положены и {stay} в Zephyr как были: {_rows_named(out)}." if out else ""
     if held := [row for row in rows if not (keyed_stay and row[0])]:
-        said += f" Кейсы из вашего CSV {stay} в файле прежним текстом: {named(held)}."
+        said += f" Кейсы из вашего CSV {stay} в файле прежним текстом: {_rows_named(held)}."
     return said + " Пакет ваши кейсы не убирает: лишний удалите в самом Zephyr."
 
 
