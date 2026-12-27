@@ -378,3 +378,27 @@ def test_a_run_with_no_code_says_the_document_was_not_compared_with_it() -> None
     facts = _facts(report=_report(no_code=True))
     assert (facts["summary"]["code"]["line"], facts["data"]["nocode"]) == ("Кода в прогоне не было: с кодом документ не сверялся.", True)
     assert "nocode" not in _facts()["data"]
+
+
+UNREAD_PAIRS = "Записей разметки о расхождении кода с документом, которые пакет не разобрал: 1 — см. «Прочее» в questions-for-analyst.md."
+
+
+def _free(text: str) -> dict:
+    from tools.marker_notes import parse_note
+
+    return parse_note(text)
+
+
+def test_a_disagreement_the_package_did_not_read_is_not_said_to_be_none() -> None:
+    facts = _facts(notes=[_free("U01: по документу список из десяти, а по коду выводятся все")])
+    assert (facts["summary"]["code"]["line"], facts["data"]["unread_pairs"]) == (UNREAD_PAIRS, UNREAD_PAIRS)
+
+
+def test_a_disagreement_the_package_did_not_read_stands_beside_the_ones_it_read() -> None:
+    line = _line(notes=[_pair(), _free("U01: по документу список из десяти, а по коду выводятся все")])
+    assert line == f"Код расходится с документом в 1 требовании из 4 (U01) — по чтению кода, автотесты не запускались. {UNREAD_PAIRS}"
+
+
+def test_a_question_that_speaks_of_both_is_no_disagreement() -> None:
+    facts = _facts(notes=[_free("SREQ-1 вопрос (docs/r.md:3) — по документу код не появится, а по коду его нет — что считать ожидаемым?")])
+    assert "не разобрал" not in facts["summary"]["code"]["line"] and "unread_pairs" not in facts["data"]

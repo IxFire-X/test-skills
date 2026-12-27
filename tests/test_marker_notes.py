@@ -2,6 +2,8 @@
 any other sentence — and the places that read the notes (``scope_pause``, ``run_report.analyst_questions``) take it from there."""
 from __future__ import annotations
 
+import pytest
+
 from tools import scope_pause
 from tools.marker_notes import marker_notes, parse_note
 from tools.run_report import analyst_questions
@@ -211,3 +213,23 @@ def test_more_numbers_than_the_limit_are_no_list_of_requirements() -> None:
 def test_the_questions_file_names_every_requirement_of_a_pair() -> None:
     text = analyst_questions([MANY])
     assert "- SREQ-0013, SREQ-0021, SREQ-0030: вход с неверным паролем" in text
+
+
+@pytest.mark.parametrize("line", [
+    "SREQ-0001: показ списка — по документу: список значений, по коду: пустой список (почему: не читает; src/a.py:1)",
+    "SREQ-0001: показ списка - по документу: список значений; по коду: пустой список (почему: не читает; src/a.py:1)",
+    "SREQ-0001: показ списка – по документу: список значений; по коду: пустой список (почему: не читает; src/a.py:1)",
+    "SREQ-0001 (docs/r.md:3): показ списка — по документу: список значений; по коду: пустой список (почему: не читает; src/a.py:1)",
+], ids=["a comma before the code", "a hyphen", "a short dash", "the place of the requirement before the colon"])
+def test_a_pair_written_a_little_off_the_form_is_read(line: str) -> None:
+    note = parse_note(line)
+    assert (note["kind"], note["number"], note["topic"], note["doc"], note["code"], note["why"]) == ("pair", "SREQ-0001", "показ списка", "список значений", "пустой список", "не читает"), note
+
+
+@pytest.mark.parametrize("line, doc, code", [
+    ("SREQ-0001: вход — по документу: отказ, по коду: так в регламенте; по коду: вход открыт", "отказ, по коду: так в регламенте", "вход открыт"),
+    ("SREQ-0001: вход - быстрый — по документу: отказ; по коду: вход открыт", "отказ", "вход открыт"),
+], ids=["the labels of the form come first", "a hyphen in the topic"])
+def test_a_pair_of_the_form_is_split_as_before(line: str, doc: str, code: str) -> None:
+    note = parse_note(line)
+    assert (note["kind"], note["doc"], note["code"]) == ("pair", doc, code), note
