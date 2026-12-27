@@ -111,3 +111,23 @@ def test_the_partial_block_does_not_say_every_requirement_kept_a_case_while_the_
 def test_a_row_that_cites_a_heading_does_not_silence_the_list(document: str, places: list, cited: list[int], missing: list[str]) -> None:
     rows = [{"text": "Система делает дело.", "provenance": [f"a.md:{line}"]} for line in cited]
     assert [row["label"] for row in missing_numbers(rows, {"a.md": places}, {"a.md": document})] == missing
+
+
+ORDERS = "# Д\n## Заказы\nREQ-1 Создаёт.\nREQ-2 Отменяет.\nREQ-3 Показывает.\n## REQ-4 Отчёт\nСистема строит отчёт.\n"
+
+
+@pytest.mark.parametrize("rows, missing", [
+    pytest.param([("Делает.", [3]), ("Делает.", [5]), ("Делает.", [7])], ["REQ-2"], id="by the words"),
+    pytest.param([("Делает.", [3, 4, 5, 7])], [], id="every number cited"),
+    pytest.param([("REQ-1, REQ-3 и REQ-4.", [])], ["REQ-2"], id="by the written numbers"),
+    pytest.param([("Делает.", [3]), ("Делает.", [])], [], id="a row that names nothing guesses nothing"),
+    pytest.param([("Делает.", [3]), ("Делает.", [5]), ("Заказы.", [2]), ("Делает.", [7])], [], id="a row of a heading alone stands for its section"),
+    pytest.param([("Делает.", [3]), ("Делает.", [6])], ["REQ-2", "REQ-3"], id="a heading that is a number, cited alone"),
+    pytest.param([("Делает.", [3, 6])], ["REQ-2", "REQ-3"], id="a heading that is a number, cited with other words"),
+    pytest.param([("Делает.", [2, 3]), ("Делает.", [5]), ("Делает.", [7])], ["REQ-2"], id="words and the heading"),
+    pytest.param([("REQ-1 Создаёт.", [2]), ("Делает.", [7])], ["REQ-2", "REQ-3"], id="a written number and the heading"),
+])
+def test_a_number_is_taken_by_its_own_line(rows: list, missing: list[str]) -> None:
+    marked = [{"text": said, "provenance": [f"a.md:{line}" for line in lines]} for said, lines in rows]
+    places = {"a.md": [(3, "REQ-1"), (4, "REQ-2"), (5, "REQ-3"), (6, "REQ-4")]}
+    assert [row["label"] for row in missing_numbers(marked, places, {"a.md": ORDERS})] == missing
