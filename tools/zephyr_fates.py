@@ -64,6 +64,7 @@ class Prior(NamedTuple):
     new: tuple[Case, ...] = ()  # cases of this set that stand in its place: one (SAME_TITLE, MENDED, NEW_DROPPED, NEW_REFUSED) or those of its requirement (REWRITTEN); numbers of this set
     changed: tuple[str, ...] = ()  # the labels of its requirements that are written otherwise or gone, where the package knows
     asked: bool = False  # the fate holds only if the answer to ``Advice.question`` is «yes»; else the case is left alone (OUT_OF_SCOPE)
+    by_link: tuple[tuple[str, str], ...] = ()  # (a requirement of the case, a changed one it refers to) where its own text stands; ``changed`` then holds only those whose own text is otherwise
 
 
 class Load(NamedTuple):
@@ -73,6 +74,8 @@ class Load(NamedTuple):
     count: int  # how many cases to load: of the file, or of ``only``
     new_only: bool = False  # the file holds the new cases alone
     only: tuple[Case, ...] = ()  # where no file holds the new cases alone: of ``file`` load these
+    chosen: bool = False  # the file holds the choice of the person
+    whole: bool = False  # the file is the whole set of the document: only with it all the earlier cases go to the archive
 
 
 class Column(NamedTuple):
