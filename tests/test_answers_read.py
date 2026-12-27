@@ -24,8 +24,8 @@ def _said(answers: str, *cites: tuple[int, int], document: str = LINES) -> str:
 
 
 def test_the_lines_taken_left_and_refused_are_told_apart() -> None:
-    assert _said(f"# Ответы\n\n{HEAD}30 дней.\nFR-2: не знаю\nспасибо!\n", (1, 3), (2, 4)).split("\n") == [
-        f"Ваши ответы из {ANSWERS}:", "Засчитано: FR-1 — «30 дней».", "Без ответа: FR-2.", f"Не засчитано: строка 5 «спасибо!» — {scope_pause.WHOSE}.", pause_text.ANSWERS_AGAIN]
+    assert _said(f"# Ответы\n\n{HEAD}30 дней.\nFR-2: не знаю\nвезде код 400\nспасибо!\n", (1, 3), (2, 4)).split("\n") == [
+        f"Ваши ответы из {ANSWERS}:", "Засчитано: FR-1 — «30 дней».", "Без ответа: FR-2.", f"Не засчитано: строка 5 «везде код 400» — {scope_pause.WHOSE}.", pause_text.ANSWERS_AGAIN]
 
 
 @pytest.mark.parametrize(("answer", "why"), [
@@ -136,7 +136,7 @@ def test_the_person_reads_it_once_before_the_plan(tmp_path: Path, monkeypatch: p
     from tools.run_status import durable_status
     from tests.test_c12_pause_text import _prepare
 
-    files = {DOC: TEXT, **({ANSWERS: "спасибо!\n"} if named else {})}
+    files = {DOC: TEXT, **({ANSWERS: "везде код 400\n"} if named else {})}
     root = Path(_scan(tmp_path, monkeypatch, capsys, tuple(files), files)[1]["run_root"])
     _mark(capsys, root, TEXT, warnings)
     apart = durable_status(tmp_path, root, stage="status").get("differences_text") or ""
@@ -163,8 +163,8 @@ def test_a_head_that_names_no_requirement_is_still_asked_about(line: str) -> Non
 
 @pytest.mark.parametrize("cites", [((1, 1),), ((1, 2),), ((1, 1), (1, 2))], ids=["the first line", "the second", "both"])
 def test_an_answer_of_several_lines_is_one(cites: tuple[tuple[int, int], ...]) -> None:
-    said = _said(f"{HEAD}30 дней для частных лиц,\n- 60 для юридических\n\nСпасибо!\n", *cites)
-    assert "Засчитано: FR-1 — «30 дней для частных лиц, 60 для юридических»." in said and "строка 2" not in said and "строка 4 «Спасибо!»" in said, said
+    said = _said(f"{HEAD}30 дней для частных лиц,\n- 60 для юридических\n\nВезде код 400\nСпасибо!\n", *cites)
+    assert "Засчитано: FR-1 — «30 дней для частных лиц, 60 для юридических»." in said and "строка 2" not in said and "строка 4 «Везде код 400»" in said and "Спасибо" not in said, said
 
 
 @pytest.mark.parametrize("line", ["Лимит попыток — 5", "По FR-2: 5"])
