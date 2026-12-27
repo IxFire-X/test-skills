@@ -1360,7 +1360,11 @@ def excluded_before(root: Path, attempt_id: str, state: Mapping[str, Any], marke
         return None
 
 
-def pending_fix() -> str:
+def pending_fix(reasons: Sequence[Mapping[str, Any]] = ()) -> str:
+    """*reasons*: those of the stop. Where the one reason is what the human left out last time, the question is that one and its answers stand ready in the slot."""
+    if [str(row.get("code")) for row in reasons] == ["again"]:
+        return ("задай человеку вопрос из паузы (`prepare --stage scope`): на «да» пошли ответ `excluded_before.if_yes`, на «нет» — `excluded_before.if_no`, затем `submit --stage scope`; "
+                "прогон без остановки — начни его с `scan --no-pause`")
     return ("покажи человеку требования ниже (полный текст вопросов — questions-for-analyst.md в каталоге прогона) и спроси: "
             "«исключить какие-то из них или продолжать как есть?» (слово в тексте требования, которое код вынес из плана, может быть словом продукта — тогда ответ "
             '{"decision": "continue", "keep": ["SREQ-…"]} оставит его в кейсах); ответ человека принимает стадия scope: `prepare --stage scope`, затем `submit --stage scope`; '
@@ -1415,7 +1419,7 @@ def pending_message(root: Path, attempt_id: str, gaps: Sequence[Mapping[str, Any
             *([f"разметка спросила о статусе или тексте ответа у {theme} требований"] if theme else [])]
     why = f"остановка: {'; '.join(str(row['text']) for row in reasons)}. " if reasons else ""
     ask = f"человек ещё не решил, исключать ли их — {'; '.join(named)}{more}" if named else "человек ещё не ответил, продолжать ли как есть или исключить требования"
-    return f"SCOPE_PENDING: {why}{' и '.join(said)}{'; ' if said else ''}{ask}{unbound}; fix: {pending_fix()}"
+    return f"SCOPE_PENDING: {why}{' и '.join(said)}{'; ' if said else ''}{ask}{unbound}; fix: {pending_fix(reasons)}"
 
 
 def prepare_decision(run_root: Path, attempt_id: str, answer: Any) -> dict[str, Any]:
