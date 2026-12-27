@@ -40,7 +40,7 @@ from tools.stages import ROLES, breaks
 from tools.trust_facts import (closing as _closing, identifier as _identifier, marked_requirements as _marked_requirements, measured as _measured, plain_path as _plain_path)
 from tools.zephyr_csv import MARK_BY_HAND, STAYED, nothing_to_load, rejected_apart
 from tools.zephyr_template import NEW_CHANGED, NO_FIELDS, THREE_STEPS, changed_files, empty_fields_words, files_to_load, not_built_words
-from tools.zephyr_words import FULL, PAGE, render
+from tools.zephyr_words import DATA, FULL, PAGE, render
 
 GUARANTEE = ("без кода проекта, документа и ответов модели целиком; бывают короткие слова моделей, в них — слова документа, и правка автотеста; из кейсов — названия, где о кейсе надо что-то решить (только в report.md: в report.json одни номера), и строка предусловия, если её подготовка не удалась; "
              "у прогона по дефекту — начало текста падения теста, в нём бывает ответ приложения; "
@@ -1463,9 +1463,9 @@ def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], ke
 
 
 def _load_key(project: Path, root: Path, attempt_id: Any, state: Mapping[str, Any], document: Mapping[str, Any] | None, acceptance: Mapping[str, Any] | None,
-              zephyr: Mapping[str, Any] | None) -> dict[str, Any]:
-    """``load`` of the report, where there is more than one thing a person may have loaded: the section «Что делать в Zephyr» and the same for the page, both printed from one advice
-    (``zephyr_words.render``); ``numbered`` — whether an earlier case is named by its number."""
+              zephyr: Mapping[str, Any] | None, handed: dict[str, Any] | None = None) -> dict[str, Any]:
+    """``load`` of the report, where there is more than one thing a person may have loaded: the advice as data (``zephyr_words.render``), with no title of a case.  Into *handed* goes the section
+    «Что делать в Zephyr» and the same for the page, printed from that advice, and whether an earlier case is named by its number: for ``report.md`` and the page, not ``report.json``."""
     if not zephyr or not document or not acceptance:
         return {}
     from tools.case_projections import escape_inline  # a title of a case goes into the report as plain text
@@ -1473,8 +1473,10 @@ def _load_key(project: Path, root: Path, attempt_id: Any, state: Mapping[str, An
     advised = zephyr_advice(project, root, str(attempt_id), state, document, acceptance, zephyr)
     if advised is None:
         return {}
-    numbered = any(case.case.number for column in advised.columns for case in column.cases)
-    return {"load": {"full": render(advised, FULL, escape_inline), "page": render(advised, PAGE), "numbered": numbered}}
+    if handed is not None:
+        numbered = any(case.case.number for column in advised.columns for case in column.cases)
+        handed["zephyr_said"] = {"full": render(advised, FULL, escape_inline), "page": render(advised, PAGE), "numbered": numbered}
+    return {"load": render(advised, DATA)}
 
 
 def zephyr_lines(report: Mapping[str, Any]) -> list[str]:
@@ -1912,7 +1914,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         "zephyr_import": _zephyr_import(root),
         **(zephyr := _zephyr_file_key(project, root, document, acceptance, moved)),
         **({"changed_files": changed} if (changed := changed_files(zephyr.get("zephyr_file"))) else {}),  # a file to load that lost its cases since it was written
-        **_load_key(project, root, attempt_id, state, document, acceptance, zephyr.get("zephyr_file")),
+        **_load_key(project, root, attempt_id, state, document, acceptance, zephyr.get("zephyr_file"), handed),
         **_collection_key(project, root, document, acceptance, attempt_id, state),
         "test_design": test_design_summary(document) if isinstance(document, Mapping) else None,
         "expectations": expectation_summary(document) if isinstance(document, Mapping) else None,
@@ -2516,7 +2518,7 @@ ZEPHYR_HEAD = "## Что делать в Zephyr"
 def _zephyr_lines(report: Mapping[str, Any]) -> list[str]:
     """What to do in Zephyr, first of all, where that depends on what was loaded before: the section ``_load_key`` had printed, with what stands beside it — the files by the template that are not
     there yet, the words of the choice and the document the numbers of the earlier cases are of."""
-    found, load = report.get("zephyr_file"), report.get("load")
+    found, load = report.get("zephyr_file"), report.get("zephyr_said")
     choice = (found or {}).get("choice")
     if choice and choice["state"] == "broken":
         return [ZEPHYR_HEAD, "", f"- {choice['words']}", ""] if report.get("carried_cases") else []
@@ -3030,7 +3032,7 @@ def _outputs(project: Path, run_id: str, added_to: bool = False) -> tuple[dict[s
     outputs = {
         "report.json": json.dumps({**report, **({"calls": calls} if (calls := call_trace.summary(project, run_id)) else {})}, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8") + b"\n",  # calls: TRASSA_TRACE=1
         "report.md": render_markdown({**report, "requirements_file": (root / REQUIREMENTS_FILE).is_file(), "named_empty": named_report_lines(root, state), "analyst_other": other_questions(questions),
-                                      "analyst_file": questions != NO_QUESTIONS, "analyst_pairs": PAIRS_HEADING + "\n" in questions, "page": page, "said": said, "pictures": doc_pictures.report_line(pictures), "disputed_words": handed.get("disputed_words"), "edits_left": handed.get("edits_left"), "uncovered_words": handed.get("uncovered_words")}).encode("utf-8"),  # the count is for the text only
+                                      "analyst_file": questions != NO_QUESTIONS, "analyst_pairs": PAIRS_HEADING + "\n" in questions, "page": page, "said": said, "zephyr_said": handed.get("zephyr_said"), "pictures": doc_pictures.report_line(pictures), "disputed_words": handed.get("disputed_words"), "edits_left": handed.get("edits_left"), "uncovered_words": handed.get("uncovered_words")}).encode("utf-8"),  # the count is for the text only
         "questions-for-analyst.md": questions.encode("utf-8"),
     }
     outputs["report.md"] = shown_text(outputs["report.md"].decode("utf-8")).encode("utf-8")  # as ``analyst_questions``
@@ -3143,7 +3145,7 @@ def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attemp
         from tools.model_steps import openspec_code_lines  # the lines of the scope the code wrote: a question of the model that begins with the same words is a question
 
         code_lines = set(openspec_code_lines(root, str(attempt_id), state))
-        facts = pult.build(report, paged, receipt_documents(root, str(attempt_id), state), shown_numbers(root, str(attempt_id), document, handed.get("answer")),
+        facts = pult.build({**report, "zephyr_said": handed.get("zephyr_said")}, paged, receipt_documents(root, str(attempt_id), state), shown_numbers(root, str(attempt_id), document, handed.get("answer")),
                            marker_notes([line for line in warnings if line not in code_lines or not scope_only(line)], known | {str(row["source_requirement_id"]) for row in out}), asked, execution, automation, tied,
                            {"state": run_outcome.run_state(report), "tests": words, "manual": run_outcome.manual_words(report), "why": run_outcome.why_not(report), "because": run_outcome.fell_words(report), "record": run_outcome.record_said(report)}, [*out, *asked_rows], run_views(root), zephyr_lines(report), case_selection.page_choice(root.parent.parent, root, state), _print_rule(root, attempt_id, state), added_to)
         if facts["data"] is None:

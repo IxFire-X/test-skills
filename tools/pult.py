@@ -587,7 +587,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     check; ``result``: ``{"state", "tests"}`` — the state of the run (``run_outcome.run_state``) and the words of the first line of the report about its tests: the page says them and counts none;
     ``left_out``: the requirements of the marker that the plan does not have, each with the words ``why`` (``run_report.left_out``); ``views``: the views of the sections of the run
     (``requirement_lines.run_views``), by which a requirement cited in a view stands in its file;
-    ``zephyr``: the lines of the report about the file to load into Zephyr and the fields of it (``run_report.zephyr_lines``), as they are: the page names the file in its header; what to do with the earlier cases the report printed for the page stands in ``advice``; ``mark``: ``setup_shown`` of the set, by which
+    ``zephyr``: the lines of the report about the file to load into Zephyr and the fields of it (``run_report.zephyr_lines``), as they are: the page names the file in its header; what to do with the earlier cases the report printed for the page (``zephyr_said``) stands in ``advice``; ``mark``: ``setup_shown`` of the set, by which
     the texts of the steps are those of its files; ``added_to``: «дополни набор» would take the run (``run_pipeline.lacking``) — only then the word is offered."""
     acceptance, canaries = report.get("acceptance") or {}, report.get("review_canaries") or {}
     if document is None:
@@ -695,7 +695,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     data = {"mode": "review", "run": str(report["run_id"])[:8], "set": set_mark(document, labels), "date": _date(document, report), "title": (metadata.get("subject") or {}).get("name") or "",
             "docs": docs, "written": generated, "accepted": accepted, "left": left, "verdict": acceptance.get("outcome") == "ACCEPTED_WHOLE", "gaps": gaps, "sown": canaries.get("seeded"),
             "caught": canaries.get("caught"), "norun": state == "norun", "tests_state": state, "tests": tests, "fallen": fallen, "unsure": unsure, "red": red, "requirements": rows, "cases": cases,
-            "result": {"state": given["state"], "line": _result_line(given, state, shown)}, "zephyr": list(zephyr), "advice": (report.get("load") or {}).get("page"), "pick": pickable(report), "restored": len(rejected_apart(report)[0]), "chosen": chosen, **extra,
+            "result": {"state": given["state"], "line": _result_line(given, state, shown)}, "zephyr": list(zephyr), "advice": (report.get("zephyr_said") or {}).get("page"), "pick": pickable(report), "restored": len(rejected_apart(report)[0]), "chosen": chosen, **extra,
             **({"nocode": True} if report.get("no_code") and not red else {}), **({"nodoc": True} if report.get("no_document") and not red else {})}
 
     named_out = set_trust.lost_of((chosen or {}).get("named") or {}, (chosen or {}).get("held") or ())  # the file to load is the one of the choice: what is said of it counts its cases

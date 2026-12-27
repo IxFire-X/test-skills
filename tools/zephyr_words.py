@@ -12,9 +12,9 @@ from tools.load_advice import about
 from tools.names import plural
 from tools.zephyr_csv import nothing_to_load
 from tools.zephyr_fates import (AFTER_EXPORT, ALL_STAY, ARCHIVE, CHECK, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOTHING, NOTHING_NEW, OTHER, OUTSIDE, OWN_FILE,
-                                REQUIREMENT_GONE, REWRITTEN, SAME, SOURCE, STAYS, Advice, Column, Load, Prior)
+                                REQUIREMENT_GONE, REWRITTEN, SAME, SOURCE, STAYS, WRONG, Advice, Case, Column, Load, Prior)
 
-FULL, CHAT, PAGE = "full", "chat", "page"  # the report, the chat (the answer of ``select`` and the rows of ``zephyr_file.load``), the page
+FULL, CHAT, PAGE, DATA = "full", "chat", "page", "data"  # the report, the chat (the answer of ``select`` and the rows of ``zephyr_file.load``), the page, ``report.json``
 HEAD = "Что делать в Zephyr"
 ARCHIVED = "Кейсы в Zephyr ищите по названию. Не удаляйте, а убирайте в архив: с удалённым пропадёт история запусков."
 ONCE = "Файл загружайте один раз: повторная загрузка создаёт дубли."
@@ -47,6 +47,8 @@ def _whole(load: Load | None) -> bool:
 def _file(load: Load) -> tuple[str, str, str]:
     """The words of the file: in the step, in the cell of the table, in the chat.  It is called by its name: where it lies the report says among its files."""
     name = PurePosixPath(load.file).name
+    if load.only and load.whole:  # the whole set, and the file holds what was taken out as wrong too
+        return f"**Загрузите** `{name}` — весь набор без неверных, {_cases(load.count)}. Не загружайте эти:", f"весь набор без неверных: {load.count}", f"весь файл без неверных ({load.count})"
     if load.only:
         return f"**Загрузите** из `{name}` только эти {_cases(load.count)}:", f"только {load.count} из файла", f"из файла только {load.count}"
     if load.new_only:
@@ -172,7 +174,10 @@ class _Printer:
             brief = "ничего не грузить" if column.nothing == OWN_FILE else said[0].lower() + said[1:].rstrip(".")
             return said, [], "ничего: новых кейсов нет" if column.nothing == NOTHING_NEW else "не грузить", brief
         head, cell, brief = _file(column.load)
-        lines = [("item", f"«{self.escape(case.title)}»") for case in column.load.only]
+        named = column.load.only
+        if named and column.load.whole:
+            named = tuple(dict.fromkeys(case.case for case in column.cases if case.why == DROPPED_HERE and case.said == WRONG))
+        lines = [("item", f"«{self.escape(case.title)}»") for case in named]
         export = self.advice.export
         before = self.before if _whole(column.load) and export is None else 0  # taken out before and in the whole file again
         if export is not None:
@@ -288,8 +293,29 @@ def _talk(advice: Advice, blocks: Sequence[Block]) -> list[str]:
     return lines
 
 
+def _data(advice: Advice) -> dict[str, Any]:
+    """The advice for a program: the fates, the reasons and the counts as they are, and every case by its number — no title is in it."""
+
+    def numbers(cases: Sequence[Case]) -> list[str]:
+        return [case.number for case in cases]
+
+    def load(found: Load | None) -> dict[str, Any] | None:
+        return None if found is None else {**found._asdict(), "only": numbers(found.only)}
+
+    def prior(found: Prior) -> dict[str, Any]:
+        told = {key: value for key, value in found._asdict().items() if key != "case"}
+        return {**told, "number": found.case.number, "new": numbers(found.new), "changed": list(found.changed), "by_link": [list(pair) for pair in found.by_link]}
+
+    return {"columns": [{**column._asdict(), "load": load(column.load), "cases": [prior(case) for case in column.cases], "restore": numbers(column.restore)} for column in advice.columns],
+            "documents": list(advice.documents), "question": advice.question and {"code": advice.question.code, "files": list(advice.question.files)},
+            "export": advice.export and advice.export._asdict(), "not_carried": advice.not_carried and advice.not_carried._asdict(), "doubles": advice.doubles, "total": advice.total}
+
+
 def render(advice: Advice, view: str, escape: Callable[[str], str] = str) -> Any:
-    """The advice as lines of the report (``FULL``, titles through *escape*) or of the chat (``CHAT``), or as the data of the page (``PAGE``: the same lines without the markup of Markdown)."""
+    """The advice as lines of the report (``FULL``, titles through *escape*) or of the chat (``CHAT``), as what the page lays out (``PAGE``: the same lines without the markup of Markdown) or as the
+    data of ``report.json`` (``DATA``)."""
+    if view == DATA:
+        return _data(advice)
     if not advice.columns:
         return {} if view == PAGE else []
     if advice.export is None:
