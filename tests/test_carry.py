@@ -990,6 +990,36 @@ def test_a_number_on_a_line_under_the_requirement_is_read_too() -> None:
     assert "SREQ-0005" in chosen["affected"]
 
 
+@pytest.mark.parametrize("written", ["a01", "\N{CYRILLIC CAPITAL LETTER A}01", "\N{CYRILLIC SMALL LETTER A}01"], ids=["another case", "a Cyrillic letter", "both"])
+def test_a_number_written_a_little_otherwise_names_the_requirement_too(written: str) -> None:
+    page = ARTICLES.replace("подчиняется A01", f"подчиняется {written}")
+    chosen = _edited_page(page, page.replace("длиннее 120", "длиннее 150"), marks=("A0",))
+    assert chosen["referring"] == ["SREQ-0003", "SREQ-0004"]
+
+
+def test_a_latin_letter_names_a_requirement_numbered_in_cyrillic() -> None:
+    page = ARTICLES.replace("A0", "\N{CYRILLIC CAPITAL LETTER A}0").replace("подчиняется \N{CYRILLIC CAPITAL LETTER A}01", "подчиняется a01")
+    chosen = _edited_page(page, page.replace("длиннее 120", "длиннее 150"), marks=("\N{CYRILLIC CAPITAL LETTER A}0",))
+    assert chosen["referring"] == ["SREQ-0003", "SREQ-0004"]
+
+
+def test_the_own_number_written_otherwise_is_no_reference() -> None:
+    before = ARTICLES.replace("Список по дате.", "Список по дате, поле a02.")
+    after = before.replace("A02. Слаг из заголовка.\n\n", "").replace("A06.", "A02.")
+    assert "referring" not in _edited_page(before, after, marks=("A0",))
+
+
+def test_a_number_of_two_characters_is_named_only_as_it_is_written() -> None:
+    page = ARTICLES.replace("A0", "V").replace("Список по дате.", "Список отдаёт /api/v1/orders.")
+    chosen = _edited_page(page, page.replace("длиннее 120", "длиннее 150"), marks=("V",))
+    assert chosen["referring"] == ["SREQ-0003", "SREQ-0004"]
+
+
+def test_an_id_written_otherwise_is_left_as_it_is_by_the_renumbering() -> None:
+    cyrillic = "SR\N{CYRILLIC CAPITAL LETTER IE}Q-0001"
+    assert carry._renumbered(f"SREQ-0001, sreq-0001, {cyrillic}", {"SREQ-0001": "SREQ-0004"}) == f"SREQ-0004, sreq-0001, {cyrillic}"
+
+
 LIMIT = ("Комментарий не длиннее 500 символов, пустой отклоняется с кодом 400.", "Комментарий не длиннее 1000 символов, пустой отклоняется с кодом 400.")
 
 
