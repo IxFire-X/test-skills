@@ -9,6 +9,7 @@ from typing import Any
 
 from tools import carry, check_page, pult
 from tools.marker_notes import marker_notes
+from tools.names import plural
 from tools.pause_text import differences
 from tools.requirement_lines import doubt_said, missing_said, run_documents, run_views
 from tools.run_store import project_of
@@ -20,14 +21,16 @@ NOTHING = "Вопросов не нашлось. Это не значит, чт�
 NOT_TAKEN = "В разметке {}: проверьте, что эти пункты документа не пропущены."
 OTHERWISE = "Код делает не так, как в документе"
 REMARKS, REMARKS_SAID = "Прочие пометки модели", "Прочих пометок модели, не вопросов: {} — внизу страницы."
+LEFT = "Готовых вопросов нет, но {} модели пакет не разобрал как вопрос: замечания могут быть там — прочитайте их внизу страницы."
 CONTRADICTS = "противоречит"  # the words the marker begins the question of a contradiction with (its SKILL.md)
 ASKED = "Какое поведение требуется?"
 _IDS = re.compile(r"SREQ-[A-Za-z0-9-]+")
 
 
-def view(marker: Mapping[str, Any], documents: Mapping[str, bytes | None], views: Mapping[str, str], missing: str) -> dict[str, Any]:
+def view(marker: Mapping[str, Any], documents: Mapping[str, bytes | None], views: Mapping[str, str], missing: str, *, own: frozenset[str] = frozenset()) -> dict[str, Any]:
     """``{summary, counted, notes, groups}`` of the marking: a group is ``{title, items}`` or ``{title, text}``, an item ``{label, quotes, text, said}``.  *documents*: path ->
-    bytes of the documents of the run, None for one that changed; *missing*: the numbers of the documents no requirement stands for, in the words of the report."""
+    bytes of the documents of the run, None for one that changed; *missing*: the numbers of the documents no requirement stands for, in the words of the report; *own*: the warnings
+    the code wrote, which are no note of the model."""
     requirements = requirements_of(marker)
     held = {path: data for path, data in documents.items() if data is not None}
     rows = pult.requirement_rows({"source_requirements": requirements}, held, (), views)
@@ -80,15 +83,18 @@ def view(marker: Mapping[str, Any], documents: Mapping[str, bytes | None], views
     counts = len(contradictions), len(cannot), len(other)
     pairs_said = differences(marker, held, [path for path in documents if path not in held], None)
     counted = any(counts) or bool(pairs_said)  # a place where the code does otherwise is no «nothing to ask»
-    summary = "Противоречий {}, нечем проверить {}, других вопросов {}.".format(*counts) if counted else NOTHING
+    theirs = marker_notes([line for line in marker.get("warnings") or [] if line not in own], set(by_id))
+    left = 0 if counted else sum(note["kind"] == "sentence" and not note["text"].endswith("?") for note in theirs)  # written and not read as a question
+    summary = ("Противоречий {}, нечем проверить {}, других вопросов {}.".format(*counts) if counted else
+               LEFT.format(f"{left} {plural(left, 'пометку', 'пометки', 'пометок')}") if left else NOTHING)
     groups: list[dict[str, Any]] = []
     if pairs_said:
         groups.append({"title": OTHERWISE, "text": pairs_said.split("\n", 1)[1]})  # the first line speaks of the stop of a generation: there is none here
     groups += [{"title": title, "items": [row for _at, row in sorted(found, key=lambda pair: pair[0])]}
                for title, found in ((CONTRADICTIONS, contradictions), ("Нечем проверить", cannot), ("Остальные вопросы", other)) if found]
     if remarks:
-        groups.append({"title": REMARKS, "items": [row for _at, row in sorted(remarks, key=lambda pair: pair[0])], "fold": True})
-    return {"summary": summary, "counted": counted, "notes": [*([NOT_TAKEN.format(missing)] if missing else []), *([REMARKS_SAID.format(len(remarks))] if remarks else [])], "groups": groups}
+        groups.append({"title": REMARKS, "items": [row for _at, row in sorted(remarks, key=lambda pair: pair[0])], "fold": not left})  # open where the first words send to it
+    return {"summary": summary, "counted": counted, "notes": [*([NOT_TAKEN.format(missing)] if missing else []), *([REMARKS_SAID.format(len(remarks))] if remarks and not left else [])], "groups": groups}
 
 
 def stale_said(found: Mapping[str, Any]) -> tuple[str, dict[str, str]]:
@@ -106,15 +112,16 @@ def stale_said(found: Mapping[str, Any]) -> tuple[str, dict[str, str]]:
 def of_run(root: Path, state: Mapping[str, Any], attempt_id: str) -> dict[str, Any]:
     """``view`` of the run in *root* by the marking its journal binds and the documents as it holds them."""
     from tools.model_records import as_recorded  # a document edited since is no reason to lose the marking: it was checked as it was written
-    from tools.model_steps import requirement_label_counts  # the steps of the model take the check run: up the layers only inside a function
+    from tools.model_steps import openspec_code_lines, requirement_label_counts  # the steps of the model take the check run: up the layers only inside a function
 
     with as_recorded(root):
         marker = marker_of(root, state, attempt_id)
         requirements = requirements_of(marker)
         taken = requirement_label_counts(root, attempt_id, len(requirements), requirements) or {}
         documents = run_documents(root, attempt_id, state)
+        own = frozenset(openspec_code_lines(root, attempt_id, state))
         found = carry.stale_by_edit(project_of(root), root, state, attempt_id, requirements)  # an edited document: what of the accepted cases it leaves stale
-    shown = view(marker, documents, run_views(root), missing_said(taken.get("missing") or [], len(taken.get("documents") or [])))
+    shown = view(marker, documents, run_views(root), missing_said(taken.get("missing") or [], len(taken.get("documents") or [])), own=own)
     if found is not None:
         said, group = stale_said(found)
         at = next((index + 1 for index, row in enumerate(shown["groups"]) if row["title"] == CONTRADICTIONS), 0)
