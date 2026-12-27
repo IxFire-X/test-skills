@@ -26,7 +26,7 @@ from tools.execution_adapters import GRADLE, MAVEN, MAVEN_STYLE_SKIPS, PYTEST, b
 from tools.execution_adapters import project_style_checks, style_notes
 from tools.init_skillsrc import _payload
 from tools.ready import style_rows
-from tools.run_pipeline import cmd_finish
+from tools.run_pipeline import cmd_finish, cmd_report, cmd_status
 from tools.run_tests import _request_report_path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -217,6 +217,29 @@ def test_ingest_and_finish_hint_to_format_the_files_left_in_the_project(tmp_path
     cmd_finish(SimpleNamespace(project=str(project), run=run_root.name))
     finished = json.loads(capsys.readouterr().out)
     assert finished["format_hint"] == output["format_hint"], finished
+
+
+MAY_STOP = "Обычная сборка проекта может остановиться на проверке стиля"
+
+
+def test_the_hint_says_the_ordinary_build_may_stop_and_gives_the_command() -> None:
+    hint = style_notes(MAVEN, "/p/mvnw", ("spring-javaformat",), ("T.java",))["format_hint"]
+    assert hint.startswith(f"{MAY_STOP} (spring-javaformat)") and '`"/p/mvnw" spring-javaformat:apply`' in hint and "\n" not in hint, hint
+
+
+@pytest.mark.parametrize("checks", [("spring-javaformat",), ()])
+def test_the_report_and_the_last_words_say_it_where_the_project_has_the_check(checks: tuple, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                              capsys: pytest.CaptureFixture[str]) -> None:
+    project, run_root, _attempt_id, _values = _project(tmp_path)
+    real = execution_adapters.style_notes  # the run of the fixture is pytest: the notes are those of the Maven wrapper for the files it left
+    monkeypatch.setattr(execution_adapters, "project_style_checks", lambda *_args: checks)
+    monkeypatch.setattr(execution_adapters, "style_notes", lambda _adapter, _executable, found, kept: real(MAVEN, "/p/mvnw", found, kept))
+    assert run_the_build(project, run_root, capsys)[0] == 0
+    for command in (cmd_report, cmd_status):
+        command(SimpleNamespace(project=str(project), run=run_root.name))
+        said = json.loads(capsys.readouterr().out)["ask"]
+        assert (MAY_STOP in said) is bool(checks), said
+    assert (MAY_STOP in (run_root / "report.md").read_text(encoding="utf-8")) is bool(checks)
 
 
 # --------------------------------------------------------------------------------------
