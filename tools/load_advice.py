@@ -150,18 +150,38 @@ def _alike(one: frozenset[str], other: frozenset[str]) -> bool:
     return bool(one and other) and 2 * len(one & other) >= len(one | other)
 
 
+def _former(theirs: Sequence[str], ours: Sequence[str]) -> bool:
+    """Whether a document of *theirs* requirements is a former version of the one of *ours*: more than half of them and two at least are among ours, each of ours taken once.  A document of one
+    requirement: ours is that one alone too, or holds it word for word."""
+    def words(text: str) -> frozenset[str]:
+        return frozenset(_WORDS.findall(text.casefold()))
+
+    def line(text: str) -> str:
+        return " ".join(text.casefold().split()).rstrip(".;")
+
+    if len(theirs) == 1:
+        return line(theirs[0]) in map(line, ours) or len(ours) == 1 and _alike(words(theirs[0]), words(ours[0]))
+    free, told = [words(text) for text in ours], 0
+    for old in map(words, theirs):
+        alike = [at for at, new in enumerate(free) if _alike(old, new)]
+        if alike:
+            free.pop(max(alike, key=lambda at: len(old & free[at]) / len(old | free[at])))
+            told += 1
+    return told >= 2 and 2 * told > len(theirs)
+
+
 def renamed_sets(project: Path, root: Path, document: Mapping[str, Any]) -> list[tuple[Earlier, list[str]]]:
-    """The sets of the project by a document of another name that holds, for the most part, the requirements of *document*, each with the names of its files: the document was renamed or is a new
+    """The sets of the project by a document of another name that is a former version of *document* (:func:`_former`), each with the names of its files: the document was renamed or is a new
     version beside the old one, and its cases would lie in Zephyr twice.  Told by the requirements alone: a file that is gone may have been another part of the task."""
     ours, found = _documents(project, root), []
-    texts = [frozenset(_WORDS.findall(row["text"].casefold())) for row in document.get("source_requirements") or ()]
+    texts = [str(row["text"]) for row in document.get("source_requirements") or ()]
     for run in earlier_runs(project, root) if ours and texts else []:
         try:
             theirs = requested_documents(project, run)
             if not theirs or any(_overlap(project, mine, other) for mine in ours for other in theirs) or not any(path.name.endswith(".zephyr-scale.csv") for path in (run / "published").iterdir()):
                 continue
-            there = [frozenset(_WORDS.findall(row["text"].casefold())) for row in (_published(project, run.name) or {"source_requirements": ()})["source_requirements"]]
-            if there and 2 * sum(any(_alike(old, new) for new in texts) for old in there) >= len(there):
+            there = [str(row["text"]) for row in (_published(project, run.name) or {"source_requirements": ()})["source_requirements"]]
+            if _former(there, texts):
                 found.append((Earlier(run.name, by_export(project, run)), sorted({name.partition("#")[0] for name in theirs})))
         except (AttributeError, KeyError, OSError, TypeError, ValueError):
             continue
