@@ -344,3 +344,15 @@ def test_the_report_names_the_cases_whose_mark_of_automation_is_set_by_hand(tmp_
     write_report(run["project"], run["root"].name)
     markdown = (run["root"] / "report.md").read_text(encoding="utf-8")
     assert "Признак «Автоматизирован» поставьте в Zephyr руками: ABC-T2 — " in markdown  # the one that fits is in no file
+
+
+@pytest.mark.parametrize(("before", "said"), [(False, "не положены неизменённые кейсы со скрытым значением"), (True, "из него не загружайте")], ids=["a set of today", "a set published before"])
+def test_the_report_says_the_truth_of_the_files_of_the_set_about_a_hidden_value(before: bool, said: str) -> None:
+    from tools.zephyr_csv import STEP_COLUMNS
+
+    table = io.StringIO(newline="")
+    csv.writer(table).writerows([["Name", "Key", *STEP_COLUMNS.values()], ["Вход", "ABC-T1", "Войти", "password: Zx9-secret-1", "Вход выполнен"]])
+    imported = imported_value("cases.csv", table.getvalue().encode("utf-8"))
+    lines = " ".join(cases_import.report_lines(imported, before=before))
+    assert said in lines and ("не положены неизменённые" in lines) is not before, lines
+
