@@ -490,7 +490,9 @@ def _result_line(result: Mapping[str, Any], state: str, shown: Mapping[str, Any]
     if tests and tests["failed"]:
         failed, loose, stuck = tests["failed"], sum(1 for row in fallen if not row["cases"]), Counter(row["kind"] for row in fallen if row["kind"])
         fell = len({case for row in fallen for case in row["cases"]})
-        text = f"Прогон не принят: {_plural(failed, 'упал', 'упали', 'упали')} {failed} {_plural(failed, 'автотест', 'автотеста', 'автотестов')} из {tests['total']}"
+        counted = f"{_plural(failed, 'упал', 'упали', 'упали')} {failed} {_plural(failed, 'автотест', 'автотеста', 'автотестов')} из {tests['total']}"
+        because = result.get("because")  # the report's words of an accepted set whose tests fell: the page says them first, then its numbers
+        text = f"Прогон не принят{because}. {counted[:1].upper()}{counted[1:]}" if because else f"Прогон не принят: {counted}"
         if stuck:  # what says nothing of the code, each kind with its number
             text += ", из них " + ", ".join(f"{stuck[kind]} — {'на подготовке: проверка кейса не выполнялась' if kind == 'setup' else words}" for kind, words in NOT_CODE_LINE.items() if stuck[kind])
         elif not loose and fell != failed:

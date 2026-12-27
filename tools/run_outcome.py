@@ -13,6 +13,7 @@ from tools.names import PROFILE_CASES_ONLY, VERDICT_ACCEPTED, plural
 DONE = "Готово, отчёт: {path}."  # the one thing left after ``report`` of a run whose whole set is accepted, and of a check
 CLOSED = "{said}. Отчёт: {path}."  # of any other closed run: what it came to, first
 INVALID = ": запись о его закрытии не сходится, начните новый прогон"  # after «Прогон не принят»
+FELL = " из-за упавших автотестов; на принятые кейсы это не влияет"  # the same place: the set is accepted and the tests fell
 CHANGED = ": файлы проекта или среда сборки изменились до его закрытия, начните новый прогон"  # the same place: the tests passed, then a file of the project changed before the closing
 _DRIFTS = {"BASELINE_DRIFT", "SKILLSRC_DRIFT", "BASELINE_INCOMPLETE"}  # the reasons of such a closing (``finalize_attempt.freeze_drift``): it keeps no test in the project
 
@@ -41,6 +42,14 @@ def why_not(report: Mapping[str, Any]) -> str:
         return INVALID
     passed = (report.get("counts") or {}).get("execution") == "PASS" and not _hidden(report)
     return CHANGED if passed and (report.get("stops") or {}).get("reason_code") in _DRIFTS else ""
+
+
+def fell_words(report: Mapping[str, Any]) -> str:
+    """What stands after «Прогон не принят» of a run whose set is accepted and whose tests fell, as the report and the page say it; "" where the words are others."""
+    counts, stats = report.get("counts") or {}, report.get("execution_stats") or {}
+    fell = counts.get("execution") == "FAIL" and stats.get("failed", 0) + stats.get("errors", 0) > 0
+    of_set = (report.get("acceptance") or {}).get("outcome") in ("ACCEPTED_WHOLE", "PARTIAL")
+    return FELL if fell and of_set and not why_not(report) and not _hidden(report) else ""
 
 
 def _in_part(report: Mapping[str, Any]) -> bool:
@@ -74,7 +83,7 @@ def tests_clause(report: Mapping[str, Any]) -> str:
     if _in_part(report):  # «принят частично» of the cases stands before this clause; the cases without a test are said here
         run = f"Прогон принят частично: {manual}." if (manual := manual_words(report)) else ""
     else:
-        run = "Прогон принят." if accepted else f"Прогон не принят{why_not(report)}."
+        run = "Прогон принят." if accepted else f"Прогон не принят{why_not(report) or fell_words(report)}."
     return " ".join(filter(None, (said, run)))
 
 

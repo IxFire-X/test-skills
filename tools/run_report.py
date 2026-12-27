@@ -3184,7 +3184,7 @@ def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attemp
         code_lines = set(openspec_code_lines(root, str(attempt_id), state))
         facts = pult.build(report, paged, receipt_documents(root, str(attempt_id), state), shown_numbers(root, str(attempt_id), document, handed.get("answer")),
                            marker_notes([line for line in warnings if line not in code_lines or not scope_only(line)], known | {str(row["source_requirement_id"]) for row in out}), asked, execution, automation, tied,
-                           {"state": run_outcome.run_state(report), "tests": words, "manual": run_outcome.manual_words(report), "why": run_outcome.why_not(report), "record": run_outcome.record_said(report)}, [*out, *asked_rows], run_views(root), zephyr_lines(report), case_selection.page_choice(root.parent.parent, root, state), _print_rule(root, attempt_id, state), added_to)
+                           {"state": run_outcome.run_state(report), "tests": words, "manual": run_outcome.manual_words(report), "why": run_outcome.why_not(report), "because": run_outcome.fell_words(report), "record": run_outcome.record_said(report)}, [*out, *asked_rows], run_views(root), zephyr_lines(report), case_selection.page_choice(root.parent.parent, root, state), _print_rule(root, attempt_id, state), added_to)
         if facts["data"] is None:
             return None, None, {"error": facts["reason"]}
         name = f"published/{document['document_id']}.r{document['revision']}.priemka.html"
