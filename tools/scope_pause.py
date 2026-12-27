@@ -1304,7 +1304,7 @@ def round_before(root: Path, attempt_id: str, state: Mapping[str, Any] | None = 
 def _decided(root: Path, attempt_id: str, state: Mapping[str, Any]) -> tuple[Path, Mapping[str, Any], Mapping[str, Any]] | None:
     """``(the run, its marking, the decision)`` of the newest earlier run of these documents and this module that holds a decision of the human — his last word on what is left out; None
     where no run holds one.  A run that does not read is passed over."""
-    from tools import requirement_lines
+    from tools import requirement_lines  # the receipts take the journal and this module: up the layers only inside a function
 
     module, mine = _module_of(state, attempt_id), None
     for path in _before(root):

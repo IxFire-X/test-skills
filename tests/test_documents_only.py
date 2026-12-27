@@ -182,3 +182,11 @@ def test_no_module_of_a_supported_stack_says_cases_only_goes(tmp_path: Path) -> 
     (project / "app.py").write_text("def pay(x):\n    return x\n", encoding="utf-8")
     _message, fix = no_module_text(project)
     assert "--profile cases-only" in fix and "без исходных файлов" not in fix, fix
+
+
+def test_the_refusal_of_an_older_record_does_not_print_an_id_that_is_a_secret(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from tools.scan_plan import mode_stop
+
+    token = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+    said = mode_stop({"id": token, "root": ".", "stack": {"language": "documents"}}, _built_later(tmp_path, capsys))
+    assert said is not None and said[3] == "written" and token not in said[1] + said[2], said

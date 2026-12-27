@@ -9,7 +9,7 @@ import pytest
 from tests.helpers_run import api_with_capsys, submit_plan, submit_scope
 from tests.test_answers_file import ANSWERS, _scan as _scan_docs
 from tests.test_c12_pause import DOC, EDITED, GAP, TEXT, _mark, _run, _scope
-from tools import scope_pause
+from tools import pause_text, scope_pause
 from tools.run_journal import derive_state
 
 LIST_LINE = "FR-03. Список визитов — по 5 на странице."
@@ -98,3 +98,8 @@ def test_a_gap_the_round_lifted_stays_lifted_and_only_the_exclusion_is_asked(tmp
     _first(tmp_path, monkeypatch, capsys)
     said = _asked(capsys, _run(tmp_path, monkeypatch, capsys, [GAP], EDITED))
     assert said["pause_items"] == [] and QUESTION in said["pause_text"] and "«да» — исключу" in said["pause_text"], said["pause_text"]
+
+
+def test_a_password_in_the_words_or_the_reason_is_not_quoted() -> None:
+    said = pause_text.again_said("0123456789abcdef", [("FR-03", 'password: "Qwerty123!"', 'password: "Qwerty123!"')])
+    assert "Qwerty123" not in said and "FR-03" in said, said
