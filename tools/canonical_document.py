@@ -611,6 +611,31 @@ def without_case_limit(source_requirements: int) -> int:
     return source_requirements // 5
 
 
+OWN_NUMBER = "\ue002"  # stands for the own number of a case where the cases of a group are compared and where their one section is built
+_WORD_BEFORE = re.compile(r"(?:[^\W\d_]\w*|>)[ _/-]?«?\Z")  # a number after a word or «<метка прогона>» is the tag of a case, after digits and signs — a value
+
+
+def own_number(case: Mapping[str, Any]) -> str | None:
+    """The number of a case by its ``case_id``, three digits or more; None where it has none."""
+    tail = case["case_id"].rsplit("-", 1)[-1]
+    return tail if tail.isdigit() and len(tail) >= 3 else None
+
+
+def own_marked(value: Any, number: str) -> Any:
+    """*value* with the own *number* of its case, where it is glued to a word, replaced by ``OWN_NUMBER``; strings at any depth."""
+    if isinstance(value, str):
+        return re.sub(rf"(?<!\d){number}(?!\d)", lambda found: OWN_NUMBER if _WORD_BEFORE.search(value[max(0, found.start() - 40):found.start()]) else number, value)
+    if isinstance(value, dict):
+        return {key: own_marked(item, number) for key, item in value.items()}
+    return [own_marked(item, number) for item in value] if isinstance(value, list) else value
+
+
+def _preconditions_without_own_number(case: Mapping[str, Any]) -> Any:
+    """The preconditions of a case with its own number marked; None where it has no number of its own."""
+    number = own_number(case)
+    return own_marked(case.get("preconditions"), number) if number else None
+
+
 _GROUP_FREE_CASE_FIELDS = frozenset({"case_id", "display_order", "title", "objective", "design_refs", "param_group"})
 _GROUP_IMPORTED_CASE_FIELDS = frozenset({"management", "priority", "preconditions"})  # an imported case has its own, as its CSV row has them: the Key, the folder, the labels, the priority
 
@@ -713,7 +738,7 @@ def _param_group_diagnostics(document: dict[str, Any], diagnostics: list[dict[st
     """Cases of one ``param_group`` are the variants of one design parameter and differ only in values.
 
     The generator declares the group; the code guesses nothing — it compares each case with the first one of the group
-    (all but literal values, human texts and ids) and checks through ``design_refs`` that exactly one declared design
+    (all but literal values, patterns, human texts, ids and the own number of a case in its preconditions) and checks through ``design_refs`` that exactly one declared design
     parameter varies, a different variant in every case. Each case still passes every other check on its own.
     """
     for group_id, members in _group_members(document).items():
@@ -722,9 +747,12 @@ def _param_group_diagnostics(document: dict[str, Any], diagnostics: list[dict[st
             diagnostics.append(_diagnostic(_pointer("test_cases", first_index, "param_group"), "SEMANTIC_PARAM_GROUP_SINGLE", f"{group_id}: a group needs at least two cases"))
             continue
         imported = any(((case.get("management") or {}).get("external_keys") or {}).get("zephyr_scale") for _, case in members)
-        shape = _group_shape(first, imported)
+        shape, unnumbered = _group_shape(first, imported), _preconditions_without_own_number(first)
         for case_index, case in members[1:]:
-            found = _first_difference(shape, _group_shape(case, imported))
+            other = _group_shape(case, imported)
+            if "preconditions" in other and unnumbered is not None and _preconditions_without_own_number(case) == unnumbered:
+                other["preconditions"] = shape["preconditions"]  # they differ by the own number of each case alone, which is no difference of a group
+            found = _first_difference(shape, other)
             if found is not None:
                 diagnostics.append(_diagnostic(_pointer("test_cases", case_index, *found), "SEMANTIC_PARAM_GROUP_MISMATCH",
                                                f"{group_id}: {case['case_id']} differs from {first['case_id']} beyond the values of its variant"))

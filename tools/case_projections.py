@@ -14,7 +14,7 @@ from itertools import takewhile
 from typing import Any, Iterable, Mapping, Sequence
 from urllib.parse import quote, quote_plus, urlencode
 
-from tools.canonical_document import param_groups, require_valid_canonical_document
+from tools.canonical_document import OWN_NUMBER as _OWN, own_marked, own_number, param_groups, require_valid_canonical_document
 from tools.skillsrc_manifest import NAME_FIELDS
 from tools.design_hints import technique_name, with_requirement_labels, with_technique_label
 from tools.doc_sections import visible
@@ -392,39 +392,28 @@ MARKS_KEPT = 3  # and by the next rule: a «<метка прогона>» in a c
 LINES_COUNTED = 4  # and by the next: a list of preconditions a step may name by number is whole and numbered; the legend of a curl line says what goes into a secret header
 PARTS_SHOWN = 5  # and by the next, of v1.0: a request with an array in its body is put together, two records of one name are numbered in every file, a secret header has one list of names
 PRINTED_NOW = PARTS_SHOWN  # the rule a set built today says in its receipt; the ones above are the rules of the sets already published
-_OWN = "\ue002"  # that number while the group is built; a file says ``_ROW_NUMBER``
 _ROW_NUMBER = "<номер строки>"
 _OWN_NOTE = f"{_OWN} — подставьте номер из столбца „Номер строки“ своей строки: так данные кейсов не совпадут."
-_WORD_BEFORE = re.compile(r"(?:[^\W\d_]\w*|>)[ _/-]?«?\Z")  # a number after a word or «<метка прогона>» is the tag of a case, after digits and signs — a value
-
-
-def _own_marked(value: Any, number: str) -> Any:
-    """*value* with the own *number* of its case, where it is glued to a word, replaced by ``_OWN``; strings at any depth."""
-    if isinstance(value, str):
-        return re.sub(rf"(?<!\d){number}(?!\d)", lambda found: _OWN if _WORD_BEFORE.search(value[max(0, found.start() - 40):found.start()]) else number, value)
-    if isinstance(value, dict):
-        return {key: _own_marked(item, number) for key, item in value.items()}
-    return [_own_marked(item, number) for item in value] if isinstance(value, list) else value
 
 
 def _own_numbered(group: dict[str, Any]) -> dict[str, Any] | None:
     """A copy of *group* with the own number of each case marked in what it says and sends, and the ``numbers``; None where a case has no number of its own."""
-    numbers = [case["case_id"].rsplit("-", 1)[-1] for case in group["cases"]]
-    if len(set(numbers)) != len(numbers) or not all(number.isdigit() and len(number) >= 3 for number in numbers):
+    numbers = [own_number(case) for case in group["cases"]]
+    if None in numbers or len(set(numbers)) != len(numbers):
         return None
     cases = []
     for case, number in zip(group["cases"], numbers):
         marked = json.loads(json.dumps(case))
         for key in ("title", "objective", "preconditions"):
-            marked[key] = _own_marked(marked[key], number)
+            marked[key] = own_marked(marked[key], number)
         for step in marked["steps"]:
-            step.update({key: _own_marked(step[key], number) for key in ("action", "test_data")})
+            step.update({key: own_marked(step[key], number) for key in ("action", "test_data")})
             for expectation in step["expectations"]:
-                expectation["text"] = _own_marked(expectation["text"], number)
+                expectation["text"] = own_marked(expectation["text"], number)
         for owner in [*marked["steps"], *marked.get("setup", [])]:
             for item in owner["inputs"]:
                 if item["source"]["kind"] == "literal":
-                    item["source"]["value"] = _own_marked(item["source"]["value"], number)
+                    item["source"]["value"] = own_marked(item["source"]["value"], number)
         cases.append(marked)
     return {**group, "cases": cases, "numbers": numbers}
 
