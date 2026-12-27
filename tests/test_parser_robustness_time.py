@@ -413,7 +413,7 @@ many = "class T { @Test void a() { assertEquals(1, h0()); } " + " ".join(f"int h
 def run():
     assert refuse(chain, chain.replace("m0(); }", "m0(); } int z;", 1))
     assert not refuse(many, many.replace("return 1;", "return 1; /* a comment */"))
-""", 2.0)
+""", 4.0)  # 0.013 s at a hundred methods, about 1 s here: the growth is nearly straight, the slow machine of GitHub took over two
 
 
 def test_the_guard_compares_two_long_bodies_without_aligning_them() -> None:  # covers: _new_indexes, _body_rules; 480 equal statements of a helper changed one by one took 14 s with an alignment of the tokens (300 here: the helper is read like a test, whose limit is 400)
