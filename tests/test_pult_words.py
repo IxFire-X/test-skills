@@ -402,3 +402,16 @@ def test_a_disagreement_the_package_did_not_read_stands_beside_the_ones_it_read(
 def test_a_question_that_speaks_of_both_is_no_disagreement() -> None:
     facts = _facts(notes=[_free("SREQ-1 вопрос (docs/r.md:3) — по документу код не появится, а по коду его нет — что считать ожидаемым?")])
     assert "не разобрал" not in facts["summary"]["code"]["line"] and "unread_pairs" not in facts["data"]
+
+
+def test_a_run_with_no_document_says_the_code_was_not_compared_with_one() -> None:
+    """History walk (27.12): a run of the export alone said «no divergence with the document», and there was none."""
+    facts = _facts(report=_report(no_document=True))
+    assert (facts["summary"]["code"]["line"], facts["data"]["nodoc"]) == ("Документа в прогоне не было: код с документом не сверялся.", True)
+    assert "nodoc" not in _facts()["data"]
+
+
+def test_an_empty_file_is_not_said_to_be_ready_to_load() -> None:
+    """History walk (27.12): every case of the export unchanged, the file for Zephyr its header alone, and the report said the cases may be loaded."""
+    facts = _facts(report=_report(zephyr_file={"state": "none", "in_file": 0, "stayed": 4}))
+    assert facts["summary"]["trust"]["line"] == "Загружать в Zephyr нечего: все кейсы без изменений." and facts["data"]["says"]["head"] == "Загружать в Zephyr нечего"

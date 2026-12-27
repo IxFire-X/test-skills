@@ -545,3 +545,9 @@ def test_a_value_beyond_the_columns_stops_the_csv_by_its_row(tmp_path: Path, mon
                          ids=["empty cells beyond the columns", "a line of empty cells", "a short row"])
 def test_what_a_spreadsheet_adds_or_leaves_out_is_read_as_before(csv_text: str) -> None:
     assert read_cases(csv_text.encode("utf-8"))
+
+
+def test_the_report_of_a_run_by_the_export_alone_knows_it_had_no_document(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path)
+    _code, scan = _scan(project, monkeypatch)
+    assert build_report(project, Path(scan["run_root"]).name)[0]["no_document"] is True

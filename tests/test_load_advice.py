@@ -108,7 +108,7 @@ def test_what_is_new_and_not_known_is_in_the_report() -> None:
 
 
 def test_another_run_is_the_whole_set_and_the_archive() -> None:
-    assert _said(others=True)[1] == ("Грузили по другому прогону или не помните — грузите весь набор (файл — строкой выше), "
+    assert _said(others=True)[1] == ("Грузили по другому прогону или не помните — грузите тот же файл, что строкой выше, "
                                      "а прежние кейсы Камертона по этому документу уберите в архив.")
 
 
@@ -541,7 +541,7 @@ def test_finish_of_a_third_run_tells_of_the_set_it_did_not_take(accepted: dict, 
     assert [line for line in _finish(second, capsys) if "загружать нечего" in line] and not [line for line in _finish(second, capsys) if "другому прогону" in line]
     third = _follow(second)
     _all(third)
-    assert [line for line in _finish(third, capsys) if line.startswith("- Грузили по другому прогону или не помните — грузите весь набор (файл — строкой выше), ")]
+    assert [line for line in _finish(third, capsys) if line.startswith("- Грузили по другому прогону или не помните — грузите тот же файл, что строкой выше, ")]
 
 
 def test_finish_of_a_run_that_took_nothing_names_the_way_without_duplicates(tmp_path: Path, capsys: pytest.CaptureFixture[str], one_document: None) -> None:
