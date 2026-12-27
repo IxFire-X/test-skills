@@ -730,11 +730,13 @@ COMPLEMENT_SETTINGS_HUMAN = ("Изменились настройки пакет
 COMPLEMENT_SETTINGS_FIX = ("верните .skillsrc как был: уберите добавленный шаблон Zephyr, а если его файл появился после прогона, то и файл; потом повторите «дополни набор» — ту же команду, "
                            "а шаблон подключите снова после прогона. Не вернуть — обычный повтор, `scan` без `--complement`: кейсы напишутся заново")
 BASELINE_DRIFT_REASONS = (("closed", None, DRIFT_CLOSED_HUMAN), ("updated", None, DRIFT_UPDATED_HUMAN), ("open", None, HUMAN["CONTEXT_DRIFTED"]))
+CSV_PLACE_REASONS = (("runs", "скопируйте этот CSV из .pilot-runs в папку проекта, например рядом с документом требований, и повторите команду с новым путём в --cases",
+                      "Файл с кейсами лежит в служебной папке прогонов .pilot-runs. Скопируйте его, например рядом с документом, и скажите агенту новый путь."),)
 
 # the codes with several causes, each with the table of its causes: a refusal of an OpenSpec change, a refused CSV, a document the inventory leaves out, a step over the budget
 # (by its role), a review over the window (by its role)
 REASONS = {"OPENSPEC_SOURCE_CONFLICT": OPENSPEC_REASONS, "ZEPHYR_CSV_ROWS": CSV_REASONS, "TASK_DOC_OUTSIDE_CONTEXT": TASK_DOC_REASONS, "STEP_OVER_BUDGET": OVER_BUDGET_REASONS,
-           "STEP_OVER_WINDOW": WINDOW_REASONS, "BASELINE_DRIFT": BASELINE_DRIFT_REASONS,
+           "STEP_OVER_WINDOW": WINDOW_REASONS, "BASELINE_DRIFT": BASELINE_DRIFT_REASONS, "CASES_CSV_NOT_IN_INVENTORY": CSV_PLACE_REASONS,
            "COMPLEMENT_SOURCE_CHANGED": (("updated", None, COMPLEMENT_UPDATED_HUMAN), ("settings", COMPLEMENT_SETTINGS_FIX, COMPLEMENT_SETTINGS_HUMAN))}
 
 

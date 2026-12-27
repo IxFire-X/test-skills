@@ -1024,10 +1024,21 @@ def build_plan(project: Path, docs: Sequence[str], *, profile: str | None = None
                 out.remove(row)
             elif row["level"] == "STOP" and row.get("code"):
                 said.add(key)
+        if _csv_not_promised(project, plan):  # one file, one answer: no «scan takes it» beside the refusal of the inventory
+            out[:] = [row for row in out if not (row["id"] == "cases" and row["level"] == "OK")]
     finally:
         if token is not None:
             run_store.CLOSURE_CACHE.reset(token)
     return plan
+
+
+def _csv_not_promised(project: Path, plan: Mapping[str, Any]) -> bool:
+    """Whether the row «scan --cases takes it» would say what the inventory does not: it has refused the CSV, or none is built and the rules of places leave the file out."""
+    if not plan["cases"]:
+        return False
+    if any(row["id"] == "cases:inventory" for row in plan["verdicts"]):
+        return True
+    return plan["inventory"] is None and run_scan.csv_place_reason(project, plan["cases"][0]) is not None
 
 
 def _stages(plan: dict[str, Any], state: dict[str, Any], project: Path, docs: Sequence[str], profiles: tuple[str, str, str | None], module: str | None, target: str | None,
