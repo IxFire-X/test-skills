@@ -528,7 +528,7 @@ def test_the_report_says_who_accepted_what(complemented: dict) -> None:
 def test_the_report_names_what_was_added_and_the_gap_it_closes(complemented: dict) -> None:
     _report_json, markdown = _report(complemented)
     part = markdown.split("## Дополнение", 1)[1].split("\n## ", 1)[0]
-    assert "Дописаны по вашей просьбе: 1 (" in part and "не было проверки отказа" in part, part
+    assert "Дописаны к прежнему набору: 1 (" in part and "не было проверки отказа" in part, part
 
 
 def test_a_blocking_note_to_the_base_is_in_the_report(complemented: dict) -> None:
@@ -585,7 +585,7 @@ def test_the_page_marks_the_added(complemented: dict) -> None:
     data = _page(complemented)
     [added] = [case for case in data["cases"] if case.get("added")]
     assert added["title"] == "Отказ без прав" and added["closes"][0].endswith("не было проверки отказа"), added
-    assert data["complement"]["words"] == "Дописаны по вашей просьбе: 1. Они отмечены; снимите лишние.", data["complement"]
+    assert data["complement"]["words"] == "Дописаны к прежнему набору: 1. Они отмечены; снимите лишние.", data["complement"]
 
 
 def _self_reviewed(pack: Path, folder: Path) -> dict:  # noqa: F811 — the fixture
@@ -853,3 +853,9 @@ def test_a_complement_that_added_nothing_says_the_set_it_began_with_stands(pack:
     assert any(line.startswith(f"**{why} {stands}**") for line in report[:6]), report[:6]
     assert said["ask"] == status["ask"] and said["ask"].startswith(f"{why} {stands} Отчёт: ")
     assert "Загружать в Zephyr нечего" not in "\n".join(report) and "принято частично" not in status["complement"]["review"]
+
+
+def test_no_words_of_the_package_say_who_asked_for_the_complement() -> None:
+    """A complement is started by the person or by the agent on its own, and the run does not tell which (live review 27.12)."""
+    tools = Path(__file__).resolve().parents[1] / "tools"
+    assert [path.name for path in sorted(tools.glob("*.py")) + sorted(tools.glob("*.html")) if "по вашей просьбе" in path.read_text(encoding="utf-8")] == []
