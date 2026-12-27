@@ -113,3 +113,11 @@ def test_the_report_knows_whether_the_run_was_given_code(tmp_path: Path, monkeyp
     code, answer = _scan(project, monkeypatch, docs=[DOC])
     assert code == 0, answer
     assert bool(build_report(project, answer["run_id"])[0].get("no_code")) is no_code
+
+
+def test_a_build_at_the_root_after_the_file_offers_the_new_skillsrc(tmp_path: Path) -> None:
+    project = _project(tmp_path, {})
+    assert ensure_skillsrc(project, {}, True)["status"] == "created"
+    _project(tmp_path, {"requirements.txt": "fastapi\n", "app/main.py": "x = 1\n"})
+    row = _rows(project)["module:foreign"]
+    assert "--module" not in row["fix"] and "tools.init_skillsrc --project" in row["fix"] and "без имени модуля" not in row["message"], row
