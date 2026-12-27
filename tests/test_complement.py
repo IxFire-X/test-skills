@@ -13,7 +13,7 @@ from tests import test_profile_flows as flows
 from tests.helpers_canon import batch_fragment, self_digest
 from tests.helpers_run import published_plan_of
 from tests.test_carry_flow import pack  # noqa: F401  (the fixture of the flow, taken by its name)
-from tools import carry, case_selection, complement, model_records, run_pipeline, run_report, scope_pause, step_size
+from tools import carry, case_selection, complement, model_records, pult, run_pipeline, run_report, scope_pause, step_size
 from tools.batch_assembly import canonical_bytes
 from tools.pilot_state import derive_state, read_attempt_receipt, read_context_selection, read_effective_canonical
 
@@ -859,3 +859,15 @@ def test_no_words_of_the_package_say_who_asked_for_the_complement() -> None:
     """A complement is started by the person or by the agent on its own, and the run does not tell which (live review 27.12)."""
     tools = Path(__file__).resolve().parents[1] / "tools"
     assert [path.name for path in sorted(tools.glob("*.py")) + sorted(tools.glob("*.html")) if "по вашей просьбе" in path.read_text(encoding="utf-8")] == []
+
+
+def test_a_complement_with_a_note_of_a_missing_check_does_not_say_none_was_found() -> None:
+    """History walk (27.12): «Недостающих проверок не нашлось» stood beside a blocking note of the review about a missing check."""
+    said = pult.nothing_added({"from": "a" * 32, "base_notes": ["номер кейса не назван: У требования REQ-2 нет проверки отказа."]})
+    assert said == ("Ревью назвало недостающую проверку, пакет её не дописал: «У требования REQ-2 нет проверки отказа». "
+                    "Добавьте её в документ или попросите новый прогон: набор тот же, что в прогоне aaaaaaaa.")
+
+
+@pytest.mark.parametrize("notes", [[], ["ТК-2 «Вход»: Нужна доработка."]], ids=["no note", "a note about a case"])
+def test_a_complement_says_none_was_lacking_where_the_review_named_no_missing_check(notes: list[str]) -> None:
+    assert pult.nothing_added({"from": "a" * 32, "base_notes": notes}) == "Недостающих проверок не нашлось: набор тот же, что в прогоне aaaaaaaa."
