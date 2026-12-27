@@ -315,3 +315,27 @@ def test_an_unknown_that_leads_to_nothing_is_no_answer(answer: str) -> None:
 @pytest.mark.parametrize(("answer", "word"), [("неизвестно — показываем прочерк", "неизвестно"), ("если срок не знаем, храним вечно", "не знаем"), ("не знаю точно, наверное 30 дней", "не знаю")])
 def test_the_refusal_names_the_word_the_answer_has(answer: str, word: str) -> None:
     assert f"— в нём есть «{word}», " in _said(f"{HEAD}{answer}\n", (1, 1))
+
+
+@pytest.mark.parametrize("answer", ["30 дней", "v1: вернуть 200", "UTF-8: разрешено", "TLS1.2: обязательно", "HTTP-404: не найдено", "Вернуть пустую строку, если время создания неизвестно",
+                                    "Вернуть «—», если время неизвестно", "Если время неизвестно — «—»", "Если время создания неизвестно — вернуть пустую строку"])
+def test_an_ordinary_answer_is_taken_in_the_line_and_under_the_head(answer: str) -> None:
+    for answers, at in ((f"{HEAD}{answer}\n", 1), (f"Ответ к FR-1 (docs/a.md, строка 1):\n{answer}\n", 2)):
+        said = _said(answers, (1, at))
+        assert "Засчитано: FR-1 — «" in said, said
+
+
+@pytest.mark.parametrize("answer", ["Статус «неизвестно» — пока не знаю", "30 дней, а что при возврате неизвестно", "не знаю, что будет, если время неизвестно", "Срок хранения, если честно, неизвестно"])
+def test_a_person_who_does_not_know_is_not_taken_for_a_rule(answer: str) -> None:
+    said = _said(f"{HEAD}{answer}\n", (1, 1))
+    assert "Засчитано" not in said, said
+
+
+@pytest.mark.parametrize(("answers", "taken"), [
+    (f"Ответ к FR-1 (docs/a.md, строка 1):\nv1: вернуть 200\nv2: вернуть 204\n", "v1: вернуть 200; v2: вернуть 204"),
+    (f"{HEAD}30 дней.\nv1: прежний срок.\n", "30 дней. v1: прежний срок."),
+    (f"{HEAD}30 дней.\nFR-9: 45 дней.\n", "30 дней"),  # a number of the shape of the document is another requirement
+], ids=["a list under the head", "a mark of its own under the words", "a number of the document under the words"])
+def test_a_word_with_a_digit_is_another_number_only_in_the_shape_of_the_document(answers: str, taken: str) -> None:
+    said = _said(answers, (1, 1))
+    assert f"Засчитано: FR-1 — «{taken}»" in said, said
