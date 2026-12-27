@@ -39,6 +39,7 @@ AS_BEFORE = {
     "thanks to all": ["A R01: 30 дней", "- Спасибо всем"],
     "a name with initials and a date": ["A R01: 30 дней", "- Иванов И. И., 27.12.2026", "A R02: только автор"],
     "a surname and a date at the end": ["A R01: 30 дней", ". ", "- Иванов, 27.12.2026"],
+    "a full name and a date right under the last answer": ["A R01: 30 дней", "- Анна Смирнова, 27 декабря 2026"],
     "a date that is a rule": ["A R01: 30 дней", "A Релиз, 15.01.2027", "A R02: только автор"],
     "no answer known": ["A R02: не знаю"],
     "a common rule apart": ["A R01: 30 дней", ". ", "? Везде при ошибке код 400."],

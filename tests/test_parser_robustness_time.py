@@ -1154,6 +1154,18 @@ def run():
 """, 4.0)
 
 
+def test_the_lines_that_answer_nothing_are_found_in_a_pass() -> None:  # covers: _SIGNED, _REGARDS, _NAMED, _DATED, _INITIAL, _STATED, _BLANK, _hailed, _posted, _titled, _wordless, no_answers
+    _time(r"""
+from tools.scope_pause import no_answers
+long = ["А" * 50_000, "Аб " * 20_000, "С уважением, " + "Аб " * 20_000, "Аб, " + "а " * 30_000, "1." * 30_000, "ааа." + " " * 50_000, "# " + "ответы " * 8_000, "- " * 30_000, "спасибо " * 8_000]
+many = ["А1: 30", "С уважением", "Анна Смирнова", "ведущий аналитик", "Кто?", ""] * 2_000
+def run():
+    for line in long:
+        no_answers(["С уважением", line, "А1: 30", line])
+    assert no_answers(many)
+""", 4.0)
+
+
 def test_the_shown_change_of_a_method_on_one_long_line_is_found_in_a_pass() -> None:  # the line was built anew for each of its tokens: 12 s
     _time(r"""
 from tools.autotest_guard import new_surface

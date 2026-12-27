@@ -277,7 +277,7 @@ def _another_number(text: str, shapes: Collection[str]) -> bool:
     return found is not None and _LETTERS.match(found[0])[0].casefold() in shapes
 
 
-def _reading(lines: Sequence[str], at: int, marks: Collection[_Mark], shapes: Collection[str]) -> _Read:
+def _reading(lines: Sequence[str], at: int, marks: Collection[_Mark], shapes: Collection[str], aside: Collection[int] = ()) -> _Read:
     """What the line *at* of the file of answers says (``_Read``): by the head the code writes, or a number at the start of the line
     («R05: 30 дней»); the words stand on the line or under it — always under a heading and a line that says the requirement again (``_again``), wherever it stands.  The words are told apart from the head: that may hold
     a «TBD» of the requirement it names."""
@@ -311,7 +311,7 @@ def _reading(lines: Sequence[str], at: int, marks: Collection[_Mark], shapes: Co
     if silent(said):
         said = ""
         for under, text in enumerate(lines[at:at + _NEXT], at + 1):
-            if text.startswith(("#", "Ответ")) or _head(text) or label_of(text) in known or head is None and _another_number(text, shapes):  # the next answer; under «Ответ к …» a number is a word of it
+            if under in aside or text.startswith(("#", "Ответ")) or _head(text) or label_of(text) in known or head is None and _another_number(text, shapes):  # the next answer; under «Ответ к …» a number is a word of it
                 break
             if not silent(text):
                 said, stands = text, under
@@ -377,7 +377,7 @@ def _apart(said: str, others: Collection[str]) -> tuple[str, tuple[str, ...]]:
 
 def _goes_on(line: str, whose: tuple[str, str] | None, marks: Collection[_Mark], shapes: Collection[str]) -> bool:
     """Whether *line*, right under the words of an answer to *whose*, is more of them: it names no other requirement by its number or its first two words."""
-    if _another_number(line, shapes):
+    if _another_number(line, shapes) or _asks_not(line).rstrip(" \t*_").endswith("?"):  # a question under an answer is for the person to read
         return False
     others = [mark for mark in marks if (mark.path, mark.line) != whose]
     begins = plain_words(line).casefold().split()[:2]
@@ -397,56 +397,101 @@ def _shapes_of(split: Mapping[str, Sequence[str]], marks: Collection[_Mark]) -> 
     return {_LETTERS.match(label)[0].casefold() for label in labels if label} - {""}
 
 
-_NAME, _POST = r"((?:[А-ЯЁA-Z][а-яёa-z-]*\.? ?){1,4})", r"(?:, ?[а-яё][а-яё -]{2,40})?"
+_NAME, _POST = r"((?:[А-ЯЁA-Z][а-яёa-z-]*\.? ?){1,4})", r"(?:, ?([а-яё][а-яё -]{2,40}))?"
 _DATE = r"(?:\d{1,2}\.\d{1,2}\.\d{2,4}|\d{1,2} [а-яё]{3,8} \d{4}|\d{4}-\d\d-\d\d)(?: ?г\.)?"
-_SIGNED = re.compile(rf"(?:с уважением,? )?{_NAME}{_POST}, ?{_DATE}")  # «Иванов И. И., 27.12.2026», «Анна Смирнова, аналитик, 27.12.2026»
+_SIGNED = re.compile(rf"((?i:с уважением,? |ответы ?[:—–] ?))?{_NAME}{_POST}, ?{_DATE}")  # «Иванов И. И., 27.12.2026», «Ответы: Анна Смирнова, аналитик, 27.12.2026»
 _REGARDS = re.compile(rf"(?i:с уважением)\b(?:,? ?{_NAME}{_POST}\.?)?(?:,? ?{_DATE})?[,.!]?")  # with nothing beside the name, the post and the date
-_UNDER_REGARDS = re.compile(rf"(?:{_NAME}{_POST}(?:, ?{_DATE})?|{_DATE})\.?")  # a line under them: the name, the post, the date
+_NAMED = re.compile(rf"{_NAME}{_POST}(?:, ?{_DATE})?\.?")  # the name under «С уважением»
+_DATED = re.compile(rf"{_DATE}\.?")
+_INITIAL = re.compile(r"\b[А-ЯЁA-Z]\.")
+_STATED = re.compile(r"[а-яё]{3}[.!;] +[А-ЯЁA-Z]")  # a sentence that states something before the question
+_POST_HEADS = frozenset("аналитик руководитель менеджер разработчик тестировщик инженер специалист директор архитектор владелец консультант".split())
+_POSTS = _POST_HEADS | frozenset("ведущий ведущая старший старшая главный главная младший младшая системный бизнес технический отдела группы команды проекта продукта продаж разработки анализа тестирования по".split())
+_TITLE = frozenset("ответы ответ ответов вопросы вопрос вопросам вопросов на по к и аналитика аналитик требование требованию требованиям требования требований номер пункт комментарий комментарии документ документу".split())
 _HAIL = frozenset("коллеги здравствуйте привет приветствую добрый доброе отвечаю отвечаем спасибо уважением".split())
 _GREETING = _HAIL | frozenset("день утро вечер всем уважаемые уважаемый на ваши вопросы вопрос вопросам вопросов по порядку ниже мои наши за с".split())  # a line of these alone says no rule
+_BLANK = re.compile(r"[\s\-*_=|:>#`~.]*")  # a line of the signs of markdown alone: an empty one
 
 
 def _hailed(line: str) -> bool:
-    """Whether a line is a greeting or thanks and no more."""
+    """Whether a line is a greeting or thanks and no more; a quoted one is a text of the product."""
     words = set(re.findall(r"[^\W_]+", line.casefold()))
-    return bool(words & _HAIL) and words <= _GREETING
+    return bool(words & _HAIL) and words <= _GREETING and not re.search(r"[«»“”„\"]", line)
+
+
+def _posted(words: str) -> bool:
+    found = set(re.findall(r"[^\W\d_]+", words.casefold()))
+    return bool(found & _POST_HEADS) and found <= _POSTS
+
+
+def _titled(line: str) -> bool:
+    """Whether a heading or the head of a table says words of the file of answers alone."""
+    found = set(re.findall(r"[^\W_]+", re.sub(_DATE, " ", line.casefold())))
+    return bool(found) and found <= _TITLE
+
+
+def _wordless(line: str) -> bool:
+    """Whether the head or the number a line begins with has no words of an answer on the line."""
+    if head := _head(line):
+        return not _spoken(head[5])
+    return line.lstrip().startswith("#") or not _spoken(line.lstrip(LABEL_SKIPS).partition(" ")[2])
 
 
 def no_answers(lines: Sequence[str]) -> set[int]:
-    """The lines of a file of answers that answer nothing and say nothing of a requirement: a greeting, regards with the name under them, a name with a date, a question repeated right above its answer.  A name without initials is
-    one only where the file ends with it («Петров, 27.12.2026»), here or below: «Релиз, 15.01.2027» among the answers is a rule."""
-    said = [(at, line.strip(" \t>*_—–-")) for at, line in enumerate(lines, 1) if re.search(r"[^\W_]", line)]
+    """The lines of a file of answers that answer nothing and say nothing of a requirement: a greeting, a signature, a title of service words, a question written again right above its answer.  Every
+    other line is of an answer or is told to the person (``_answer_lines``): **in doubt a line is not of these**.  A line right under the words of an answer goes on with it and is none of them, but
+    what cannot be a part of one: «С уважением», a name with initials or a post and a date, thanks of two words or with «!»."""
+    said = [(at, line.strip(" \t>*_—–-")) for at, line in enumerate(lines, 1) if not _BLANK.fullmatch(line)]
+    heads = {at for at, line in said if (_head(line) or label_of(line) and not re.fullmatch(_DATE, line) or line.casefold().startswith("ответ")) and not ((signed := _SIGNED.fullmatch(line)) and signed[1])}
+    ending = _SIGNED.fullmatch(next((line for _at, line in reversed(said) if not _hailed(line)), ""))
+    last_head = max(heads, default=0)
     found: set[int] = set()
-    regards = False  # the lines above, one after another, are «С уважением» and what stands under it
-    last = _SIGNED.fullmatch(next((line for _at, line in reversed(said) if not _hailed(line)), ""))
+    signs, answer, pending, above = "", False, False, 0  # «С уважением» above: without a name yet, or named; the line above is of an answer; its head has no words yet
     for (at, line), (_next, below) in zip(said, [*said[1:], (0, "")]):
-        if _head(line) or label_of(line) and not re.fullmatch(_DATE, line) or line.casefold().startswith("ответ"):
-            regards = False
+        if at in heads:
+            signs, answer, pending, above = "", True, _wordless(lines[at - 1]), at
             continue
-        regards = bool(_REGARDS.fullmatch(line) or regards and _UNDER_REGARDS.fullmatch(line))
-        asked = line.endswith("?") and (_head(below) or label_of(below) or below.casefold().startswith("ответ"))
-        signed = _SIGNED.fullmatch(line)
-        if asked or regards or _hailed(line) or signed and (re.search(r"\b[А-ЯЁA-Z]\.", signed[1]) or last and signed[1].casefold() == last[1].casefold()):
-            found.add(at)
+        under = answer and at == above + 1
+        if not (pending or under and lines[above - 1].rstrip().endswith((":", ",", "—", "–", "-"))):
+            regards, signed, named = _REGARDS.fullmatch(line), _SIGNED.fullmatch(line), _NAMED.fullmatch(line)
+            if regards:
+                signs = "named" if regards[1] else "bare"
+                found.add(at)
+            elif signs == "bare" and named and (_INITIAL.search(named[1]) or " " in named[1].strip() or at > last_head):
+                signs = "named"
+                found.add(at)
+            elif signs and (_DATED.fullmatch(line) or _posted(line)):
+                found.add(at)
+            elif (_hailed(line) and (not under or " " in line or line.endswith("!"))
+                  or (lines[at - 1].lstrip().startswith("#") or _table_head(lines, at)) and _titled(line)
+                  or signed and (_INITIAL.search(signed[2]) or signed[3] and _posted(signed[3]) or signed[1] and " " in signed[2].strip()
+                                 or ending and signed[2].casefold() == ending[2].casefold() and (not under or " " in signed[2].strip()))
+                  or line.endswith("?") and not under and _next in heads and not _STATED.search(line) and not line.casefold().startswith("но ")):
+                signs = ""
+                found.add(at)
+        if at not in found:
+            signs = ""
+        answer, pending, above = at not in found and (under or pending), False, at
     return found
 
 
 def _answer_lines(split: Mapping[str, Sequence[str]], marks: Collection[_Mark]) -> dict[tuple[str, int], _Read]:
-    """``{(file of answers, line): how it reads}`` of every line that says something: a head or a number with its words, wherever they stand, is one; a line that is of none is ``WHOSE``.  Only a
-    line with no letter and no digit, a heading that names no requirement and the head of a table are left out."""
+    """``{(file of answers, line): how it reads}`` of every line that says something: a head or a number with its words, wherever they stand, is one; a line that is of none is ``WHOSE``.  Only an
+    empty line and the lines of ``no_answers`` are left out."""
     known = {mark.label for mark in marks} - {""}
     shapes = _shapes_of(split, marks)
     found: dict[tuple[str, int], _Read] = {}
     for path in filter(is_answers_file, split):
         under, above, aside = 0, None, no_answers(split[path])  # the line the words of a head above stand on; the line of that head
         for at, line in enumerate(split[path], 1):
-            if at == under or at in aside or not re.search(r"[^\W_]", line):
+            if at == under or at in aside or _BLANK.fullmatch(line):
                 continue
             if _head(line) or label_of(line) in known:
-                found[path, at] = _reading(split[path], at, marks, shapes)
+                found[path, at] = _reading(split[path], at, marks, shapes, aside)
                 under, above = found[path, at].stands, (path, at)
-            elif not line.lstrip().startswith("#") and not _table_head(split[path], at):
-                if above is not None and at == under + 1 and (over := found[above]).how == HEARD and len(over.said) < 20_000 and _goes_on(line, over.whose, marks, shapes):
+            else:
+                if (above is not None and at == under + 1 and (over := found[above]).how == HEARD and len(over.said) < 20_000 and not line.lstrip().startswith("#")
+                        and not _table_head(split[path], at) and _goes_on(line, over.whose, marks, shapes)):
                     said = over.said.rstrip() + (" " if over.said.rstrip()[-1:] in ".,;:!?" else "; ") + line.strip(" \t-*+>")
                     found[above], under = over._replace(said=said, last=at), at
                 else:
