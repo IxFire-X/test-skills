@@ -228,7 +228,7 @@ def answered_again(source: Sequence[Mapping[str, Any]], source_blocks: Mapping[s
 
 _DENIALS = frozenset({"не", "нет", "ни", "без", "no", "not"})
 _WORD = re.compile(r"[^\W\d_]+")
-_SIGNS = re.compile(r"[<>≤≥≠]=?|=|(?<![\w)])[-−](?=\d)")  # what a record says besides its words and numbers: a comparison and a minus («HTTP-404» and «1-5» have none)
+_SIGNS = re.compile(r"!=|<>|[<>≤≥≠]=?|=|[%‰±≈~+×÷]|(?<![\w)])[-−](?=\d)")  # what a record says besides its words and numbers: a comparison, an operator, a percent, a minus («HTTP-404» and «1-5» have none)
 
 
 def _same_word(one: str, other: str) -> bool:
@@ -239,7 +239,7 @@ def _same_word(one: str, other: str) -> bool:
 
 def _says_more(before: str, now: str) -> bool:
     """Whether the record *now* may say another thing than *before*, two wordings of one answer: a word the earlier has not, or has fewer times (:func:`_same_word`), another count of denials,
-    other comparisons or minuses (``_SIGNS``), or the very same words in another order («администратор видит всё, пользователь своё»)."""
+    other operators, comparisons, percents or minuses (``_SIGNS``), or the very same words in another order («администратор видит всё, пользователь своё»)."""
     bare = [_A_MARK.sub("", text) for text in (before, now)]
     was, new = (_WORD.findall(text.casefold()) for text in bare)
     left = list(was)
@@ -888,7 +888,8 @@ def cut_fragment(canon: Mapping[str, Any], answered: Mapping[str, Any], carried:
     *carried* — the source requirements of the batch, id in the source → id in the new run; *answered* — the fragment the source batch recorded;
     *numbers* — the same pairs of every carried batch, *documents* — the documents of the task: what the ``provenance`` of a canonical requirement
     (``_placed``), the questions and the diagnostics name is written as the new run names it; *only* — the cases that go (``_taken``).  Taken: what ``_taken`` takes, the questions of
-    *answered* to the analyst about the requirements taken alone — one that names a requirement left out goes to the generator (``ready_view``) — and its diagnostics (``_diagnostics``).  Of a case only ``display_order`` changes.  Laid
+    *answered* to the analyst about the requirements taken alone — one that names a requirement left out goes to the generator (``ready_view``), and where the code alone answers the
+    batch it stays with the requirements taken — and its diagnostics (``_diagnostics``).  Of a case only ``display_order`` changes.  Laid
     out as ``submit`` lays out an answer: what is cut is what is recorded."""
     from tools.batch_assembly import fill_fragment_mechanics, normalize_fragment
 
@@ -900,7 +901,9 @@ def cut_fragment(canon: Mapping[str, Any], answered: Mapping[str, Any], carried:
                                   if item["source_requirement_id"] in carried and row["requirement_id"] in item["canonical_requirement_ids"]],
                             before, after, numbers, documents) for row in part["requirements"]]
     own = {item for row in mapped for item in row["canonical_requirement_ids"]}
-    questions = [{**row, "question": _renumbered(row["question"], numbers)} for row in answered.get("analyst_questions", ()) if all(item in own for item in row["requirement_ids"])]
+    alone = set(batch["owned_source_requirement_ids"]) <= set(carried.values())  # no generator writes in this batch: a question it is not given is asked by nobody
+    questions = [{**row, "question": _renumbered(row["question"], numbers), "requirement_ids": held} for row in answered.get("analyst_questions", ())
+                 if (held := [item for item in row["requirement_ids"] if item in own]) and (alone or held == row["requirement_ids"])]
     diagnostics = [{**row, "code": _renumbered(row["code"], numbers), "message": _renumbered(row["message"], numbers)}
                    for row in _diagnostics(answered, {*carried, *own, *(case["case_id"] for case in cases)})]
     body = {
