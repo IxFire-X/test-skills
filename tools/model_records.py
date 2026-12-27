@@ -751,8 +751,11 @@ def run_skeleton(root: Path, attempt: Mapping[str, Any]) -> dict[str, Any] | Non
     value, recorded = imported_value(*found, **given), _recorded_skeleton(root, str(attempt["attempt_id"]))
     if recorded is None or recorded == value:
         return value
-    former = imported_value(*found, **given, headers=False)  # code computes both: a file of the run only chooses between them
-    return former if recorded == former else value
+    for headers in (True, False):  # code computes each: a file of the run only chooses between them
+        former = imported_value(*found, **given, headers=headers, blocks=False)
+        if recorded == former:
+            return former
+    return value
 
 
 def _recorded_skeleton(root: Path, attempt_id: str) -> Any:

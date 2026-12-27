@@ -32,7 +32,7 @@ from tools.names import GAP_WORDS, shown
 from tools.run_lock import JournalRefusal
 from tools.run_store import relative_to_project, run_roots
 from tools.secret_rules import shown_words
-from tools.zephyr_csv import NOTHING_TO_LOAD, STAYED, records as _records, without_keys
+from tools.zephyr_csv import NOTHING_TO_LOAD, STAYED, for_zephyr, records as _records
 
 _BOM = b"\xef\xbb\xbf"
 _HINTS = {
@@ -637,7 +637,7 @@ def _to_load(fact: Mapping[str, Any]) -> Mapping[str, Any]:
     """The run as the joined file holds it: without the cases of the person that stay in Zephyr as they were."""
     if not fact.get("stays") or fact["csv"] is None:
         return fact
-    data = without_keys(fact["csv"], fact["stays"])
+    data = for_zephyr(fact["csv"], fact["stays"])
     held = len(_records(data)[1])
     return {**fact, "csv": data, "names": _names(data), "in_file": held, "stayed": len(_records(fact["csv"])[1]) - held}
 

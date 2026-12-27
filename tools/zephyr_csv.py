@@ -72,6 +72,26 @@ def without_keys(data: bytes, keys: Collection[str]) -> bytes:
     return (_BOM if data.startswith(_BOM) else b"") + (head + kept).encode("utf-8")
 
 
+class InZephyr(frozenset):
+    """What the files for Zephyr of a run of the CSV of a person take from that CSV: the set — the Keys of the cases they do not hold, which stay in Zephyr as they were —, and
+    ``blocks``, {Key: {(action, data) of a step: its block «Запрос curl», "" where it had none}} of the cases of the CSV."""
+
+    def __new__(cls, keys: Collection[str] = (), blocks: Mapping[str, Mapping[tuple[str, str], str]] | None = None) -> "InZephyr":
+        found = super().__new__(cls, keys)
+        found.blocks = dict(blocks or {})
+        return found
+
+
+def for_zephyr(data: bytes, stays: Collection[str]) -> bytes:
+    """The CSV of the package as the file for Zephyr: without the cases that stay there, the blocks of the cases it holds as the CSV of the person has them."""
+    data = without_keys(data, stays)
+    if not getattr(stays, "blocks", None):
+        return data
+    from tools.cases_import import with_their_blocks  # the CSV of the person: read by an import run only; that module reads this one
+
+    return with_their_blocks(data, stays.blocks)
+
+
 class ZephyrCsvError(ValueError):
     def __init__(self, code: str, detail: str) -> None:
         self.code = code

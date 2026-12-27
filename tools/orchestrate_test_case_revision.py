@@ -26,6 +26,7 @@ from tools.schema_validation import classify_version, schema_diagnostics
 from tools.secret_rules import secret_rule
 from tools.run_journal import closure_cached as _closure_cached
 from tools.run_store import CLOSURE_CACHE as _NAMING_CACHE, project_of, run_output_directory
+from tools.zephyr_csv import InZephyr
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -103,13 +104,14 @@ def _receipt_digest(receipt: Receipt) -> str:
 
 
 def stays_in_zephyr(run_root: Path, attempt_id: str | None, mark: Any) -> frozenset[str]:
-    """The Keys the files for Zephyr of the run do not hold (``cases_import.not_loaded``); none for a run that is no import and for a set published before today's rule."""
+    """What the files for Zephyr of the run take from the CSV of the person (``zephyr_csv.InZephyr``): the Keys they do not hold (``cases_import.not_loaded``) and the blocks of its
+    cases; nothing for a run that is no import and for a set published before today's rule."""
     imported = _run_imported(run_root, attempt_id) if (mark or 0) >= PARTS_SHOWN and attempt_id else None
     if imported is None:
         return frozenset()
-    from tools.cases_import import not_loaded  # the CSV of the person: read by an import run only
+    from tools.cases_import import not_loaded, their_blocks  # the CSV of the person: read by an import run only
 
-    return not_loaded(imported)
+    return InZephyr(not_loaded(imported), their_blocks(imported))
 
 
 def _run_setting(run_root: Path, candidate: Mapping[str, Any], output_dir: str | os.PathLike[str], bound: str | None, mode_b: bool,

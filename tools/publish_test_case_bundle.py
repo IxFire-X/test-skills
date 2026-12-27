@@ -16,7 +16,7 @@ from tools.canonical_document import CanonicalDocumentError, canonical_bytes, do
 from tools.digests import digest_bytes as _digest
 from tools.names import TITLED, VERDICT_REJECTED, plural, with_titles
 from tools.schema_validation import classify_version
-from tools.zephyr_csv import without_keys
+from tools.zephyr_csv import for_zephyr
 from tools.case_projections import (
     DEFAULT_PROFILE as _PROFILE,
     PUBLISHABLE_PROFILES as _CURRENT_PROFILES,
@@ -132,8 +132,8 @@ def build_bundle(document: dict[str, Any], csv_profile: str = _PROFILE, *, _allo
     if partial is not None:
         warnings, preview, markdown = preview.warnings, _partial_html(preview.payload, partial), _partial_markdown(markdown, partial)
         tail = restored_csv([item["row"] for item in partial.get("restored", []) if not item.get("stays")])  # the human's cases the set left out, as the CSV had them: after the accepted ones
-        return BundlePayloads(canonical_bytes(document), preview, without_keys(csv.payload + tail, stays), warnings + csv.warnings, markdown)
-    return BundlePayloads(canonical_bytes(document), preview.payload, without_keys(csv.payload, stays), preview.warnings + csv.warnings, markdown)
+        return BundlePayloads(canonical_bytes(document), preview, for_zephyr(csv.payload + tail, stays), warnings + csv.warnings, markdown)
+    return BundlePayloads(canonical_bytes(document), preview.payload, for_zephyr(csv.payload, stays), preview.warnings + csv.warnings, markdown)
 
 
 def _resolved_output_directory(output_dir: str | os.PathLike[str], create: bool) -> Path:

@@ -36,7 +36,7 @@ from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 from tools.canonical_document import service_expected, with_digest
 from tools.context_marker_merge import REQUIREMENTS_PLACEHOLDER
 from tools.fixes import FIXES, fix_for
-from tools.zephyr_csv import CUSTOM_KEYS as _CUSTOM_KEYS, HEADERS as _HEADERS, PRIORITIES as _PRIORITIES, REQUEST_HEAD, STEP_COLUMNS, ZephyrCsvError, detect_delimiter, require_human_csv, unformula
+from tools.zephyr_csv import CUSTOM_KEYS as _CUSTOM_KEYS, HEADERS as _HEADERS, PRIORITIES as _PRIORITIES, REQUEST_HEAD, STEP_COLUMNS, ZephyrCsvError, detect_delimiter, records as _case_records, require_human_csv, unformula
 from tools.run_store import bound_bytes, project_of
 from tools.secret_rules import SECRET_WORDS, TITLE_WORD, assigned_spans, quoted_line_rule, secret_rule, secret_value, text_word, signature_rule
 
@@ -639,7 +639,7 @@ def _cells(cases: list[dict[str, Any]], case_columns: tuple[str, ...]) -> list[t
     return sorted(cells, key=lambda cell: cell[0])
 
 
-def read_cases(data: bytes, hide: bool = True, headers: bool = True, notes: list[str] | None = None) -> list[dict[str, Any]]:
+def read_cases(data: bytes, hide: bool = True, headers: bool = True, notes: list[str] | None = None, blocks: bool = False) -> list[dict[str, Any]]:
     """The cases of the CSV with the passwords of their cells replaced (``hide_passwords``): the one reader of everything the package passes on;
     ``hide=False`` is for the check of the file alone (``refuse_secrets``).  A v4 export of the package is refused by the one check of the reference
     and import readers (``require_human_csv``).
@@ -648,7 +648,7 @@ def read_cases(data: bytes, hide: bool = True, headers: bool = True, notes: list
     as the expected result (the canonical rule ``service_expected``); a CSV with no case at all (only the header, or no row with a Name) is
     refused whole — with no case the run has no requirement, and scan and ready say so before a run, with ``--docs`` or without."""
     try:
-        cases = parse_zephyr_csv(data, notes)
+        cases = parse_zephyr_csv(data, notes, blocks)
         require_human_csv(cases)
     except ZephyrCsvError as error:
         raise CasesImportError(error.code, str(error).split(": ", 1)[1]) from None
@@ -902,7 +902,7 @@ def _labelled(management: Mapping[str, Any], link: Mapping[str, Any]) -> Mapping
 
 
 def imported_value(path: str, data: bytes, links: list[Mapping[str, Any]] | None = None,
-                   requirements: list[Mapping[str, Any]] | None = None, headers: bool = True) -> dict[str, Any]:
+                   requirements: list[Mapping[str, Any]] | None = None, headers: bool = True, blocks: bool = True) -> dict[str, Any]:
     """The skeleton of the import: the human fields of every case as the CSV has them (one exception: the label ``OBSOLETE_LABEL`` that code
     puts on a case with the verdict ``obsolete``), one source requirement per case.
 
@@ -934,7 +934,51 @@ def imported_value(path: str, data: bytes, links: list[Mapping[str, Any]] | None
     return with_digest({"schema_version": "1.0.0", "csv": path, "csv_digest": "sha256:" + hashlib.sha256(data).hexdigest(), "cases": rows,
                         **({"normalized": normalized} if normalized else {}),
                         **({"hidden": [{"row": row, "column": column} for row, column in places]} if places else {}),  # where, never what: for the report
-                        **({"gaps": gaps(requirements or [], links)} if links is not None else {})})
+                        **({"gaps": gaps(requirements or [], links)} if links is not None else {}),
+                        **({"blocks": _kept_blocks(data, headers)} if blocks and any(case["key"] for case in cases) else {})})
+
+
+def _kept_blocks(data: bytes, headers: bool) -> list[dict[str, Any]]:
+    """``[{row, block}]`` of the steps of the cases with a Key whose CSV holds a block «Запрос curl»: the block as the CSV has it, its passwords hidden as those of the text."""
+    cases = hide_passwords(read_cases(data, hide=False, blocks=True), headers)[0]
+    found = ((step["row"], "".join(match.group() for match in _REQUEST_BLOCK.finditer(step["test_data"]))) for case in cases if case["key"] for step in case["steps"])
+    return [{"row": row, "block": block.replace("\r\n", "\n")} for row, block in found if block]
+
+
+def _said(text: str) -> str:
+    return text.replace("\r\n", "\n").strip() or "—"
+
+
+def their_blocks(imported: Mapping[str, Any]) -> dict[str, dict[tuple[str, str], str]]:
+    """{Key: {(action, data) of a step: its block, "" where the CSV had none}} of the skeleton; ``{}`` for one that did not record the blocks."""
+    if "blocks" not in imported:
+        return {}
+    by_row = {entry["row"]: entry["block"] for entry in imported["blocks"]}
+    return {case["key"]: {(_said(step["action"]), _said(step["test_data"])): by_row.get(step["row"], "") for step in case["steps"]} for case in imported["cases"] if case["key"]}
+
+
+def with_their_blocks(data: bytes, blocks: Mapping[str, Mapping[tuple[str, str], str]]) -> bytes:
+    """The CSV of the package with the block «Запрос curl» of the steps of the cases of *blocks*: a step said as the CSV said it keeps the block it had, or has none; a step written
+    anew has the block of its new request, and none where no step of the case had one."""
+    head, cases = _case_records(data)
+    header = next(csv.reader([head]))
+    key_at, action_at, data_at = header.index("Key"), header.index(_STEP), header.index(_DATA)
+    out = [head]
+    for _name, text in cases:
+        rows = list(csv.reader(io.StringIO(text, newline="")))
+        theirs = blocks.get(rows[0][key_at])
+        written = theirs is not None and [list(row) for row in rows]
+        for row in written or ():
+            bare = _REQUEST_BLOCK.sub("", row[data_at])
+            block = theirs.get((_said(unformula(row[action_at])), _said(unformula(bare))))
+            if block is not None or not any(theirs.values()):
+                row[data_at] = bare + (block or "")
+        if written and written != rows:
+            output = io.StringIO(newline="")
+            csv.writer(output, delimiter=",", quotechar='"', lineterminator="\r\n").writerows(written)
+            text = output.getvalue()
+        out.append(text)
+    return (b"\xef\xbb\xbf" if data.startswith(b"\xef\xbb\xbf") else b"") + "".join(out).encode("utf-8")
 
 
 def slice_value(imported: Mapping[str, Any], plan: Mapping[str, Any], batch_id: str) -> dict[str, Any]:
@@ -1150,8 +1194,8 @@ def _split(value: str) -> list[str]:
 _REQUEST_BLOCK = re.compile(r"\r?\n\r?\n" + re.escape(REQUEST_HEAD) + r"(?:\r?\ncurl [^\r\n]*)?(?:\r?\n(?:\{\{|\.)[^\r\n]*)?")  # as ``case_projections.request_block`` writes it: the head, one line of curl, the names of its variables
 
 
-def parse_zephyr_csv(data: bytes, notes: list[str] | None = None) -> list[dict[str, Any]]:
-    """The cases of the CSV; *notes* gets the sentence about the values of rows without ``Name`` that no case takes."""
+def parse_zephyr_csv(data: bytes, notes: list[str] | None = None, blocks: bool = False) -> list[dict[str, Any]]:
+    """The cases of the CSV; *notes* gets the sentence about the values of rows without ``Name`` that no case takes.  *blocks*: a block «Запрос curl» stays in the data of its step."""
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -1212,7 +1256,7 @@ def parse_zephyr_csv(data: bytes, notes: list[str] | None = None) -> list[dict[s
             if not cases:
                 errors.append(f"строка {number}: шаг до первого кейса (строки с Name)")
                 continue
-            data = _REQUEST_BLOCK.sub("", row.get(_DATA, ""))  # v6: the block «Запрос curl …» goes, the human text above and below it stays
+            data = row.get(_DATA, "") if blocks else _REQUEST_BLOCK.sub("", row.get(_DATA, ""))  # v6: the block «Запрос curl …» goes, the human text above and below it stays
             cases[-1]["steps"].append({"row": number, "action": row[_STEP], "test_data": data, "expected": row.get(_EXPECTED, "")})
     if any(not case["steps"] for case in cases):
         from tools.cases_import import hide_passwords, hide_text  # a title is printed as every other thing the package passes on: a password of the CSV hidden, a token by its signature too
