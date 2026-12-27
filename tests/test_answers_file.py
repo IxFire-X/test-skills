@@ -493,3 +493,19 @@ def test_a_line_that_may_change_what_an_answer_says_stops_the_carry(first: str, 
 def test_a_receipt_of_before_compares_the_whole_rest_as_it_did() -> None:
     assert _next_run(FIRST_FILE, old=True)["affected"] == []
     assert _next_run(FIRST_FILE.replace("27.12", "28.12"), old=True)["carried"] == []
+
+
+RELEASE = "\nРелиз, 15.01.2027\n\n"  # a word with a date among the answers is a rule, not a name
+
+
+@pytest.mark.parametrize("second", [FIRST_FILE.replace(SIGNED, RELEASE.replace("15", "20") + SIGNED), FIRST_FILE], ids=["its date changed", "it left"])
+def test_a_word_with_a_date_among_the_answers_is_no_signature(second: str) -> None:
+    said = _next_run(second, FIRST_FILE.replace(SIGNED, RELEASE + SIGNED))
+    assert said["carried"] == [] and said["code"] == "ANSWERS_CHANGED", said
+
+
+@pytest.mark.parametrize("below", ["\nИванов, 28.12.2026\n", "\nИванов, 28.12.2026\nСпасибо!\n"], ids=["signed again", "and thanks"])
+def test_a_surname_alone_is_a_signature_where_the_file_ends_with_it(below: str) -> None:
+    first = FIRST_FILE.replace(SIGNED, "\nИванов, 27.12.2026\n")
+    said = _next_run(first + "\nОтвет к FR-2: только администратор.\n" + below, first)
+    assert said["affected"] == ["SREQ-0002"], said
