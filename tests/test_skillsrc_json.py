@@ -10,8 +10,9 @@ import pytest
 
 from tests.test_skillsrc_authority import _patch_discovery
 from tools import init_skillsrc
+from tools.build_context import _project_id_pattern
 from tools.scan_plan import check_skillsrc, legacy_yaml_keys
-from tools.skillsrc_manifest import SkillsrcError, load_skillsrc, normalize_skillsrc, parse_skillsrc_bytes
+from tools.skillsrc_manifest import SkillsrcError, load_skillsrc, normalize_skillsrc, parse_skillsrc_bytes, skillsrc_review_self
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests" / "fixtures" / "projects" / "python-pytest" / ".skillsrc"
@@ -134,6 +135,17 @@ def test_load_skillsrc_of_an_older_yaml_one_carries_the_russian_text_and_fix_of_
     assert str(caught.value) == row["message"] and "YAML" in str(caught.value)
     assert caught.value.fix == row["fix"] and "--write" in caught.value.fix and "service_url_env: SERVICE_URL" in caught.value.fix
     assert (project / ".skillsrc").read_text(encoding="utf-8") == YAML_SKILLSRC
+
+
+@pytest.mark.parametrize("name", ["demo", "proj_100%_qa"], ids=["an ordinary folder", "a sign no shell takes"])
+def test_an_older_yaml_file_is_a_refusal_and_no_crash_in_any_folder(tmp_path: Path, name: str) -> None:
+    project = tmp_path / name
+    project.mkdir()
+    (project / ".skillsrc").write_text(YAML_SKILLSRC, encoding="utf-8")
+    assert skillsrc_review_self(project) is False and _project_id_pattern(project) is None
+    with pytest.raises(SkillsrcError) as caught:
+        load_skillsrc(project / ".skillsrc")
+    assert "tools.init_skillsrc" in caught.value.fix and ("<проект>" in caught.value.fix) == ("%" in name)  # the folder is named where it can be typed
 
 
 def test_scan_of_an_older_yaml_skillsrc_says_what_to_do(tmp_path: Path) -> None:
