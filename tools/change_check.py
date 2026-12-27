@@ -283,19 +283,14 @@ def _moved_runs(project: Path) -> bool:
     return any(run_project_move(project, run.parent) is not None for run in (project / ".pilot-runs").glob("*/run-manifest.json"))
 
 
-def _taken_out(project: Path, run: Path) -> Collection[str]:
-    """The ids of the cases the person took out of the accepted set of *run* by ``select``: none of the set as its file is, nothing of them goes stale."""
-    from tools.case_selection import applied  # the choice is above this module: loaded where a set is linked
-
-    return (applied(project, run, None) or {}).get("removed") or ()
-
-
 def _stale(project: Path, root: Path, wanted: set[tuple[str, str]], contradicted: set[tuple[str, str]], missing: int = 0) -> dict[str, str]:
     """``{words, short, stale, doubt}`` of the cases: *words* for the person and *short* (their counts alone, where the words would not fit the chat), the two texts of the
     page (``""`` where there is none).  *wanted*: the requirements that stand and that the change changes or removes; *contradicted*: those a confirmed contradiction
     stands against.  *missing*: the points that edit a requirement that is not there — such a change is never said to edit nothing."""
+    from tools.case_selection import ids_held_out  # the choice is above this module: loaded where a set is linked
+
     contradicted = contradicted - wanted
-    sets = carry.accepted_links(project, root, wanted | contradicted, functools.partial(_taken_out, project))
+    sets = carry.accepted_links(project, root, wanted | contradicted, functools.partial(ids_held_out, project))
     if not sets:
         none = (MOVED_RUNS if _moved_runs(project) else NO_CASES) if wanted or missing else NEW_ONLY  # one line: a change that edits nothing stales nothing, whatever it contradicts
         return {"words": none, "short": none, "stale": "", "doubt": ""}

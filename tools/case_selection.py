@@ -486,6 +486,11 @@ def held_out(project: Path, root: Path, state: Mapping[str, Any] | None) -> dict
     return dict(zip(with_titles([str(label) for label, _why in rows], found.get("titles")), (why for _label, why in rows)))
 
 
+def ids_held_out(project: Path, root: Path) -> Collection[str]:
+    """The ids of the cases the applied choice holds out of the set of *root* — none of the set as its file is, so none of them goes stale; nothing where no choice applies."""
+    return (applied(project, root, None) or {}).get("removed") or ()
+
+
 def made_here(project: Path, root: Path, state: Mapping[str, Any]) -> tuple[list[str], list[str], bool, dict[str, str | None], list[str], list[str]]:
     """``(the cases a choice made in this run took out, those of them the files of an earlier run held, whether some case is back, why each was taken out, the cases that are back,
     those of them an earlier run held)`` for the advice on what to load, a case as «ТК-n «название»»; nothing for a choice carried from an earlier run: nobody took a case out after a file

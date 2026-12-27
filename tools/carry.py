@@ -2974,10 +2974,12 @@ def _standing(blocks: Mapping[str, Any]) -> tuple[list[Any], list[Any]]:
             sorted(tuple(block["digest"] for block in row["blocks"]) for row in blocks["requirements"]))
 
 
-def stale_by_edit(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, requirements: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
+def stale_by_edit(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, requirements: Sequence[Mapping[str, Any]],
+                  taken_out: Callable[[Path], Collection[str]]) -> dict[str, Any] | None:
     """What an edit of the documents leaves stale of the newest accepted run of the same documents, by the reading of a carry — the check of a plain document (v0.11 В18):
     ``{run_id, day, total, stale: [«ТК-n»], titles}``, with ``reason`` in place of ``stale`` where the cases cannot be told apart; None where no accepted run has these
-    documents, they have not changed since, or this run does not say where its requirements stand.  *requirements*: those of the marking of this run."""
+    documents, they have not changed since, or this run does not say where its requirements stand.  *requirements*: those of the marking of this run; *taken_out*: as of
+    :func:`accepted_links`."""
     from tools.model_inputs import strict_read  # as ``cheap_refusal``
     from tools.orchestrate_test_case_revision import journal_assembly  # the answers of the batches of the source, as ``read_source`` takes them
     from tools.run_journal import frozen_baseline  # the journal takes this module: the digest of the documents of a run
@@ -3002,11 +3004,13 @@ def stale_by_edit(project: Path, root: Path, state: Mapping[str, Any], attempt_i
                                       pages=functools.partial(run_pages, root, state["attempts"][-1]["attempt_id"], state))  # as ``carry_from`` reads it
         except (OSError, KeyError, TypeError, ValueError, IndexError, StopIteration):
             continue
-        found = {"run_id": run.name, "day": ended_on(project, run), "total": len({numbers[case["case_id"]] for case in document["test_cases"]})}
+        gone = set(taken_out(run))
+        stay = [case for case in document["test_cases"] if case["case_id"] not in gone]
+        found = {"run_id": run.name, "day": ended_on(project, run), "total": len({numbers[case["case_id"]] for case in stay})}
         if choice.get("code") in _EDIT_UNTOLD:
             return {**found, "reason": str(choice["reason"])}
-        stale = {numbers[row["case_id"]] for row in choice["items"] if not row["taken"]}
-        return {**found, "stale": [f"ТК-{number}" for number in sorted(stale)], "titles": titles_by_number(document, numbers)}
+        stale = {numbers[row["case_id"]] for row in choice["items"] if not row["taken"] and row["case_id"] not in gone}
+        return {**found, "stale": [f"ТК-{number}" for number in sorted(stale)], "titles": titles_by_number({"test_cases": stay}, numbers)}
     return None
 
 
