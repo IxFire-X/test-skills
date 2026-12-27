@@ -88,6 +88,34 @@ def test_a_group_whose_cases_differ_beyond_values_is_refused_at_the_first_differ
                for found, code in codes), codes
 
 
+PATTERNS = ("^owners/Anna", "^owners/(Boris|Borya)$", "^owners/Vera")
+
+
+def _with_patterns(document: dict) -> None:
+    """Every case of the group checks the name of the view at its second step by a pattern of its own."""
+    for case, pattern in zip(document["test_cases"], PATTERNS):
+        assertion = case["steps"][1]["expectations"][0]["assertions"][0]
+        assertion.update(operator="matches", expected={"kind": "regex", "dialect": "portable-regex-v1", "pattern": pattern})
+
+
+def test_the_patterns_of_a_group_are_values_of_its_variants() -> None:
+    document = grouped()
+    _with_patterns(document)
+    assert _codes(document) == []
+
+
+@pytest.mark.parametrize(("path", "value"), [
+    (("actual", "name"), "formFields"),
+    (("operator",), "contains"),
+])
+def test_a_group_with_patterns_is_still_refused_where_its_check_differs(path: tuple, value: str) -> None:
+    document = grouped()
+    _with_patterns(document)
+    where = ("steps", 1, "expectations", 0, "assertions", 0, *path)
+    _set(document, 1, where, value)
+    assert any(code == "SEMANTIC_PARAM_GROUP_MISMATCH" and found == "/test_cases/1/" + "/".join(map(str, where)) for found, code in _codes(document)), _codes(document)
+
+
 def _imported(document: dict, *, keys: tuple[str, ...] = ("PC-T1", "PC-T2")) -> None:
     for case, key in zip(document["test_cases"], keys):
         case["management"]["external_keys"] = {"zephyr_scale": key}
@@ -190,6 +218,24 @@ def test_a_variant_that_puts_nothing_in_the_slot_says_so() -> None:  # № 169, 
         assert f"| 2 | {empty} |" in rows[1] and '| 3 | "   " |' in rows[2]
         page = render_html_preview_validated(document, PROFILE, extras).payload.decode("utf-8")
         assert f"<td>{empty.replace(chr(34), '&quot;')}</td>" in page
+
+
+def test_patterns_that_differ_under_one_text_are_shown_in_the_table_of_the_variants() -> None:
+    document = grouped()
+    _with_patterns(document)
+    rows = _variant_rows(render_markdown(document).payload.decode("utf-8"))
+    assert [f"образец: {pattern.replace('|', chr(92) + '|')}" in row for row, pattern in zip(rows, PATTERNS)] == [True] * 3, rows
+    page = render_html_preview(document).payload.decode("utf-8")
+    table = page[page.index("Варианты данных"):]
+    assert all(f"<td>образец: {pattern}</td>" in table[:table.index("</table>")] for pattern in PATTERNS), table[:1500]
+
+
+def test_patterns_are_not_said_again_where_the_texts_already_tell_the_variants_apart() -> None:
+    document = grouped()
+    _with_patterns(document)
+    for case, name in zip(document["test_cases"], NAMES):
+        case["steps"][1]["expectations"][0]["text"] = f"Форма создания для {name}."
+    assert "образец:" not in render_markdown(document).payload.decode("utf-8").split("**Варианты данных**")[1].split("\n---\n")[0]
 
 
 def test_the_zephyr_csv_keeps_one_case_per_variant() -> None:
