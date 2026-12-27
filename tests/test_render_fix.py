@@ -139,6 +139,38 @@ def test_a_set_published_before_keeps_the_address_it_printed() -> None:
     assert _human_action(step) == "GET /owners?lastName=Smith пользователя}"
 
 
+# --- the preconditions of an imported case -----------------------------------------------------------------------------------------------
+
+_CELL = "Метка прогона — 6 букв.\nЗарегистрирован автор.\nАвтор создал статью A."  # the one cell of an imported case: its lines were numbered in the set it came from
+
+
+def _imported(named: str = "Открыть <slug из подготовки к предусловию 3>") -> dict:
+    document = _document(preconditions=[_CELL])
+    document["test_cases"][0]["steps"][0]["action"] = named
+    return document
+
+
+def _files_of(document: dict, mark: int) -> tuple[str, str]:
+    extras = {"setup_shown": mark}
+    return (_render_markdown_validated(document, "zephyr-scale-step-row-24-v7", extras).payload.decode("utf-8"),
+            _render_html_preview_validated(document, "zephyr-scale-step-row-24-v7", extras).payload.decode("utf-8"))
+
+
+def test_the_lines_of_one_cell_a_step_names_by_number_are_numbered() -> None:
+    """Live run r23 (27.12): the whole cell stood as item 1, and «к предусловию 3» led nowhere."""
+    md, page = _files_of(_imported(), PARTS_SHOWN)
+    assert "\n1. Метка прогона — 6 букв.\n2. Зарегистрирован автор.\n3. Автор создал статью A.\n" in md, md
+    assert "<ol><li>Метка прогона — 6 букв.</li><li>Зарегистрирован автор.</li><li>Автор создал статью A.</li></ol>" in page
+
+
+@pytest.mark.parametrize("named, mark", [("Открыть статью A.", PARTS_SHOWN), ("Открыть <slug из подготовки к предусловию 7>", PARTS_SHOWN),
+                                          ("Открыть <slug из подготовки к предусловию 3>", PARTS_SHOWN - 1)],
+                         ids=["no number is named", "the number is past the lines", "a set published before"])
+def test_one_cell_stays_one_item_where_its_lines_are_not_named(named: str, mark: int) -> None:
+    md, page = _files_of(_imported(named), mark)
+    assert "2. Зарегистрирован автор." not in md and "<li>Зарегистрирован автор.</li>" not in page
+
+
 # --- Markdown signs ---------------------------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("value", ["dump_default", "[1]", "<метка прогона>", "a > b", "C#", "x_y_z", "a | b"])
