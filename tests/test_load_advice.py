@@ -664,6 +664,7 @@ def test_the_last_load_is_of_a_run_that_had_a_file_to_load(tmp_path: Path, monke
 
 
 OLD_STAYS = "Прежний набор был по другому файлу — docs/old.md, он ещё в проекте. Старый документ больше не нужен — прежние кейсы по нему уберите в архив; ещё действует — не трогайте их."
+OLD_IN_FORCE = "Прежний набор был по другому файлу — docs/old.md, он ещё в проекте. Если он действует вместе с новым, не убирайте в архив ни одного прежнего кейса, даже если отчёт это советует."
 
 
 @pytest.mark.parametrize(("theirs", "lies", "said"), [("docs/old.md", True, True), ("docs/old.md#Вход", True, True), ("docs/old.md", False, False), ("docs/a.md", True, False),
@@ -679,7 +680,21 @@ def test_a_set_carried_from_another_file_says_when_its_cases_go_to_the_archive(t
     monkeypatch.setattr("tools.load_advice.derive_state", lambda _run_root: {"attempts": [{"attempt_id": "x"}]})
     monkeypatch.setattr("tools.load_advice.carried_from", lambda *_given: ("b" * 32, {}))
     rows = rows_of_run(tmp_path, root, "attempt", {}, _requirements_of(LIMIT), {}, {"state": "none", "file": F}, ("published/n.csv", 1))
-    assert (OLD_STAYS in closing(rows)) is said, closing(rows)
+    assert (OLD_IN_FORCE in closing(rows)) is said and OLD_STAYS not in closing(rows), closing(rows)  # the carried cases lie in Zephyr alone: the file holds the new ones
+
+
+def test_a_third_run_that_carries_does_not_send_the_first_set_of_the_old_file_to_the_archive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run b carried the cases of run c, made by the old file, and only its new ones were loaded: the rest of what this run carries are cases of run c."""
+    root = _run(tmp_path, "a", ["docs/a.md"])
+    _set_of(tmp_path, "c", ["docs/old.md"], _TEXTS)
+    _run(tmp_path, "b", ["docs/a.md"])
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "old.md").write_text("x", encoding="utf-8")
+    monkeypatch.setattr("tools.load_advice.derive_state", lambda _run_root: {"attempts": [{"attempt_id": "x"}]})
+    monkeypatch.setattr("tools.load_advice.carried_from", lambda run, *_given: ("b" * 32, {}) if run.name == root.name else None)
+    monkeypatch.setattr("tools.load_advice.whole_set_source", lambda *_given: None)
+    rows = rows_of_run(tmp_path, root, "attempt", {}, _texts(_TEXTS), {}, {"state": "none", "file": F}, ("published/n.csv", 1))
+    assert OLD_IN_FORCE in closing(rows) and OLD_STAYS not in closing(rows), closing(rows)
 
 
 def test_a_set_of_another_file_told_by_its_requirements_says_the_same_condition(tmp_path: Path) -> None:
