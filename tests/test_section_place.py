@@ -231,7 +231,7 @@ def test_a_carry_chooses_by_the_views_of_both_runs(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(carry, "read_source", lambda *_args, **_how: found)
     monkeypatch.setattr(carry, "_earlier", lambda *_args: None)
     monkeypatch.setattr(carry, "run_views", lambda root: {f"{Path(root).name}.md": DOC})
-    monkeypatch.setattr(carry, "carry_choice", lambda *args: seen.update(args=args) or {"carried": [1]})
+    monkeypatch.setattr(carry, "carry_choice", lambda *args, **_how: seen.update(args=args) or {"carried": [1]})
     got = carry.carry_from(Path("p"), Path("mine"), {}, {}, "earlier", [], own=SimpleNamespace(blocks=lambda: {}, pages=lambda: None))
     assert seen["args"][-1] == ({"theirs.md": DOC}, {"mine.md": DOC}) and got["views"] == seen["args"][-1]
 
