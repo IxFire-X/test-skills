@@ -1,6 +1,7 @@
 """Every line of the file of answers has an outcome the person sees before the plan: taken, left without an answer, or not taken and why.  A run without the file says not a word more."""
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
 
 import pytest
@@ -346,9 +347,13 @@ def test_a_citation_of_a_line_that_says_nothing_is_read_in_place() -> None:  # n
     assert scope_pause.OF_NOBODY in _said(f"# Ответы\n\n{HEAD}30 дней\n", (1, 1))  # the heading is cited, the answer stands under it
 
 
-@pytest.mark.parametrize(("answers", "named"), [("FR-02: как в коде.\n", True), ("Ответ к FR-02: статус 400.\n", False)], ids=["a line not taken", "every line taken"])
-def test_the_report_keeps_the_lines_of_answers_that_were_not_taken(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], answers: str, named: bool) -> None:
+@pytest.mark.parametrize(("answers", "named", "edited"), [("FR-02: как в коде.\n", True, False), ("Ответ к FR-02: статус 400.\n", False, False), ("Ответ к FR-02: статус 400.\n", False, True),
+                                                        ("FR-02: как в коде.\n", False, True)],
+                         ids=["a line not taken", "every line taken", "taken, the document edited since", "not taken, the document edited since"])
+def test_the_report_keeps_the_lines_of_answers_that_were_not_taken(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], answers: str, named: bool, edited: bool) -> None:
+    """A closed run is read as it was recorded, and its report built anew after an edit checks no answer anew: without the document every line would read as of nobody."""
     from tests.helpers_run import submit_plan
+    from tools.model_records import as_recorded
     from tools.run_report import build_report, render_markdown
 
     root = Path(_scan(tmp_path, monkeypatch, capsys, (DOC, ANSWERS), {DOC: TEXT, ANSWERS: answers})[1]["run_root"])
@@ -357,5 +362,8 @@ def test_the_report_keeps_the_lines_of_answers_that_were_not_taken(tmp_path: Pat
     _mark(capsys, root, TEXT, [])
     monkeypatch.undo()
     assert submit_plan(capsys, root)[0] == 0
-    said = render_markdown(build_report(tmp_path, root.name)[0])
+    if edited:
+        (tmp_path / DOC).write_text(TEXT + "\nЕщё одно правило.\n", encoding="utf-8")
+    with as_recorded(root) if edited else contextlib.nullcontext():  # as ``report`` reads a closed run
+        said = render_markdown(build_report(tmp_path, root.name)[0])
     assert ("docs/otvety.md: Не засчитано: строка 1 «как в коде»" in said) is named and ("## Ответы аналитика, которые не засчитаны" in said) is named, said
