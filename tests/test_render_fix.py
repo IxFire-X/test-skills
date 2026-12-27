@@ -134,6 +134,17 @@ def test_every_file_of_a_set_takes_the_value_in_brackets_by_its_mark(mark: int, 
         assert said in text and (rest or "пользователя}" not in text), text
 
 
+ORDINARY = ("Отправить GET /owners?lastName=Smith.", "Отправить GET /owners?lastName=Smith, затем GET /owners.", "«GET /owners?lastName=Smith»", "(GET /owners?lastName=Smith)",
+            'запрос "GET /owners?lastName=Smith" к стенду', "GET /owners?lastName=<фамилия владельца>.", "GET /owners?lastName=Smith&page=2 (вторая страница)", "Открыть GET /owners.",
+            "Открыть список: GET /owners?lastName=Smith [без входа]", "GET /owners?lastName={lastName}.", "Найти владельца по фамилии.")
+
+
+@pytest.mark.parametrize("sentence", ORDINARY)
+def test_an_ordinary_address_reads_as_it_did(sentence: str) -> None:
+    step = _http_step(sentence, "Smith")
+    assert _human_action(step, whole=True) == _human_action(step)
+
+
 def test_a_set_published_before_keeps_the_address_it_printed() -> None:
     step = _http_step("GET /owners?lastName={имя пользователя}", "Smith")
     assert _human_action(step) == "GET /owners?lastName=Smith пользователя}"
@@ -169,6 +180,15 @@ def test_the_lines_of_one_cell_a_step_names_by_number_are_numbered() -> None:
 def test_one_cell_stays_one_item_where_its_lines_are_not_named(named: str, mark: int) -> None:
     md, page = _files_of(_imported(named), mark)
     assert "2. Зарегистрирован автор." not in md and "<li>Зарегистрирован автор.</li>" not in page
+
+
+@pytest.mark.parametrize("lines", [[_CELL, "Есть второй предмет."], ["Зарегистрирован автор."], ["Шаг первый.", "Шаг второй.", "Шаг третий."]],
+                         ids=["two items", "one line", "a list of its own"])
+def test_preconditions_that_are_no_one_cell_read_as_they_did(lines: list[str]) -> None:
+    document = _imported()
+    document["test_cases"][0]["preconditions"] = lines
+    md, _page = _files_of(document, PARTS_SHOWN)
+    assert "\n2. Зарегистрирован автор." not in md and all(f"- {line.splitlines()[0]}" in md for line in lines), md
 
 
 # --- Markdown signs ---------------------------------------------------------------------------------------------------------------------

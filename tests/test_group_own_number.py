@@ -105,6 +105,13 @@ def test_the_number_after_the_run_mark_is_the_row_number_and_no_value_of_the_gro
     assert "Папка проекта" not in page.split("Варианты данных")[1].split("</table>")[0]
 
 
+@pytest.mark.parametrize("made", [grouped, _document, lambda: _document("{n}"), lambda: _document("<метка прогона>-7")],
+                         ids=["no number", "a number glued to a word", "a number that is a value", "another number after the mark"])
+def test_a_group_with_no_own_number_after_the_run_mark_is_shown_as_before(made) -> None:
+    document = made()
+    assert shown_groups(document, PRINTED_NOW) == shown_groups(document, LINES_COUNTED)
+
+
 def test_a_set_published_before_keeps_the_number_after_the_run_mark_in_its_table() -> None:
     rows = variant_rows(_md(_tagged(), {"setup_shown": LINES_COUNTED}))
     assert all("Папка проекта: osx-<метка прогона>-" in row for row in rows), rows
