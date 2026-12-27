@@ -834,11 +834,12 @@ def _how_line(head: str, items: list[str]) -> str:
     return f"{head} скрыто: похоже на пароль." if quoted_line_rule("", line) is not None or (line != said and _CODED.search(line)) else line
 
 
-def _how_to(case: dict[str, Any], capabilities: Mapping[str, Mapping[str, Any]]) -> tuple[dict[str, str], dict[str, str]]:
+def _how_to(case: dict[str, Any], capabilities: Mapping[str, Mapping[str, Any]], mark: Any) -> tuple[dict[str, str], dict[str, str]]:
     """``(precondition line -> how its setups are done, step -> how it is done)`` for the project actions of *case*: a setup in the order it runs, a step
-    where its own words name no request; an action is described once in a case."""
-    lines, described = case["preconditions"], set()
-    numbers = _record_numbers(case)
+    where its own words name no request; an action is described once in a case.  Its name in the package tells a person nothing and is not said (№ 187): a
+    second record points at the words by the number of the first, or of the precondition that has them.  A set built before (*mark*) keeps the name."""
+    lines, described = case["preconditions"], {}  # capability -> (the precondition that says how, the record it says it of)
+    numbers, named = _record_numbers(case), (mark or 0) < PARTS_SHOWN
     found: dict[str, list[str]] = {}
     for setup in sorted(case.get("setup") or [], key=lambda item: (item["precondition_index"], item["display_order"])):
         operation, index = setup["operation"], setup["precondition_index"]
@@ -846,15 +847,17 @@ def _how_to(case: dict[str, Any], capabilities: Mapping[str, Mapping[str, Any]])
             continue
         capability = capabilities[operation["capability_id"]]
         which = ", ".join(f"{name} {number} из {total}" for (setup_id, name), (number, total) in numbers.items() if setup_id == setup["setup_id"])
-        label = capability["action"] + (f" ({which})" if which else "")
+        label = capability["action"] + (f" ({which})" if which else "") if named else which
         if operation["capability_id"] in described:
             if which:  # the record is still named, the action is not said again
-                found.setdefault(lines[index], []).append(f"{label} — так же")
+                line, first = described[operation["capability_id"]]
+                same = "" if named or line == index and not first else f", как {first}" if line == index else f", как в предусловии {line + 1}"
+                found.setdefault(lines[index], []).append(f"{label} — так же{same}")
             continue
         words = _how(capability)
         if words:
-            described.add(operation["capability_id"])
-            found.setdefault(lines[index], []).append(f"{label}: {words}")
+            described[operation["capability_id"]] = (index, which)
+            found.setdefault(lines[index], []).append(f"{label}: {words}" if label else words)
     steps: dict[str, str] = {}
     for step in case["steps"]:
         operation = step["operation"]
@@ -863,8 +866,8 @@ def _how_to(case: dict[str, Any], capabilities: Mapping[str, Mapping[str, Any]])
         capability = capabilities[operation["capability_id"]]
         words = _how(capability)
         if words:
-            described.add(operation["capability_id"])
-            steps[step["step_id"]] = _how_line(_STEP_HOW_HEAD, [f"{capability['action']}: {words}"])
+            described[operation["capability_id"]] = (None, "")
+            steps[step["step_id"]] = _how_line(_STEP_HOW_HEAD, [f"{capability['action']}: {words}" if named else words])
     return {line: _how_line(_HOW_HEAD, items) for line, items in found.items()}, steps
 
 
@@ -1505,7 +1508,7 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
     added = [_data_tails(group["cases"] if group else [case], (extras or {}).get("setup_shown")) if current and (extras or {}).get("setup_shown") else {} for case, group, _rows in shown]
     by_hand = current and bool((extras or {}).get("setup_shown")) and not (extras or {}).get("setup_by_autotest")  # in mode B the autotest prepares
     capabilities = {item["capability_id"]: item for item in document["operation_capabilities"]}
-    how = [_how_to(case, capabilities) if by_hand else ({}, {}) for case, _group, _rows in shown]
+    how = [_how_to(case, capabilities, (extras or {}).get("setup_shown")) if by_hand else ({}, {}) for case, _group, _rows in shown]
     added = [{line: " ".join(filter(None, (own.get(line), words.get(line)))) for line in {*own, *words}} for own, (words, _steps) in zip(added, how)]
     counted, facts = current and _counted(shown, extras), _facts(shown, extras)
     common = _common_preconditions(shown) if current and not counted else []
@@ -1909,7 +1912,7 @@ def _render_zephyr_csv_validated(document: dict[str, Any], profile: str = _PROFI
         capabilities = {item["capability_id"]: item for item in document["operation_capabilities"]}
         ours = setup_shown and not case["management"]["external_keys"].get("zephyr_scale")  # a case with a Key is the person's
         by_hand = ours and not mode_b
-        preparing, doing = _how_to(case, capabilities) if by_hand else ({}, {})
+        preparing, doing = _how_to(case, capabilities, setup_shown) if by_hand else ({}, {})
         display_orders = _orders(case, numbered=by_hand or ours and _all_numbered(setup_shown))
         shown = _case_of_v7(case, naming, codes, warnings, numbers) if profile == _PROFILE_V7 else case
         metadata = _case_metadata(_with_data(shown, preparing, setup_shown) if setup_shown else shown, tidy=profile in _HUMAN_PROFILES)  # the older profiles keep their bytes: a receipt of theirs still has to verify
