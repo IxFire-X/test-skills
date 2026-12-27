@@ -141,6 +141,8 @@ def test_a_report_whose_numbers_deny_its_rows_is_refused(tmp_path: Path, numbers
 
 
 @pytest.mark.parametrize("path, judged", [("src/test/resources/application-test.yml", True), ("src/main/resources/application.properties", True), ("pytest.ini", True),
+                                          ("Pytest.ini", True), ("tox.ini", True), ("src/test/resources/junit-platform.properties", True), ("src/test/resources/Application.yml", True),
+                                          ("src/test/resources/data.ini", False), ("src/test/resources/messages.properties", False),
                                           ("src/test/resources/data.sql", False), ("src/test/resources/orders.yml", False)])
 def test_a_setting_of_the_tests_put_back_is_seen_by_its_time_and_their_data_is_not(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str, judged: bool) -> None:
     from tools import exec_commands, run_journal

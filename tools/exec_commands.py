@@ -840,7 +840,7 @@ def _fresh_reports(project: Path, printed: Mapping[str, Any], entries: Sequence[
             if before.get(path.relative_to(project).as_posix()) != _file_fingerprint(path, info)[1:] and info.st_mtime_ns >= int(printed["inventory_taken_ns"])]
 
 
-_SETTINGS = re.compile(r"pytest\.ini|application[\w.-]*\.(?:ya?ml|properties)")  # what the tests ran with and do not write themselves; their data they may
+_SETTINGS = re.compile(r"(?:pytest|tox)\.ini|junit-platform\.properties|application[\w.-]*\.(?:ya?ml|properties)", re.IGNORECASE)  # what the tests ran with and do not write themselves; their data they may
 
 
 def _code_written_after(project: Path, coordinates: Mapping[str, Any], printed: Mapping[str, Any], reports: Sequence[tuple[Path, os.stat_result]]) -> list[str]:
