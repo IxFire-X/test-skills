@@ -487,8 +487,10 @@ def held_out(project: Path, root: Path, state: Mapping[str, Any] | None) -> dict
 
 
 def ids_held_out(project: Path, root: Path) -> Collection[str]:
-    """The ids of the cases the applied choice holds out of the set of *root* — none of the set as its file is, so none of them goes stale; nothing where no choice applies."""
-    return (applied(project, root, None) or {}).get("removed") or ()
+    """The ids of the cases the applied choice leaves neither in a file of the set of *root* nor in Zephyr, so none of them goes stale.  A case of the person that stays — with a Key in
+    Zephyr as it was, without one in the file with its former text — is not among them.  Nothing where no choice applies."""
+    found = applied(project, root, None) or {}
+    return set(found.get("removed") or ()) - set(found.get("held") or ())
 
 
 def made_here(project: Path, root: Path, state: Mapping[str, Any]) -> tuple[list[str], list[str], bool, dict[str, str | None], list[str], list[str]]:

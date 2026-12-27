@@ -2936,7 +2936,8 @@ def _accepted_runs(project: Path, root: Path) -> Iterator[tuple[Path, Mapping[st
 def accepted_links(project: Path, root: Path, wanted: Collection[tuple[str, str]], taken_out: Callable[[Path], Collection[str]]) -> list[dict[str, Any]]:
     """The accepted runs (:func:`_accepted_runs`), the newest first, each of which is the newest that has a case for some requirement of *wanted* (``(capability, name)`` of OpenSpec): the
     sets of two areas are two runs.  A run is ``{run_id, day, total, rows, titles}``, a row ``(«ТК-n», the requirements the case stands for)`` in the order of the set.
-    *taken_out*: the ids of the cases the person took out of the set of a run — none of them is in its rows, so a group stays while a variant of it does."""
+    *taken_out*: the ids of the cases of a run the choice of the person left nowhere (``case_selection.ids_held_out``) — none of them is in its rows, so a group stays while a
+    variant of it does."""
     from tools.cases_scope import identities  # it takes the composition of OpenSpec: asked only for the cases a change makes stale
 
     sets, left = [], set(wanted)
