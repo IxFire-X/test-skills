@@ -306,17 +306,24 @@ def reasons_tail(found: Sequence[Mapping[str, Any]]) -> str:
 PACK_REPLACED = "После начала этого прогона пакет заменили: прогон начинала другая его версия."
 
 
-def pack_replaced(root: Path, attempt_id: str | None) -> bool:
+def _shares_numbers(document: Mapping[str, Any]) -> bool:
+    """Whether variants of the set can share a number «ТК-n»: only a set with groups can; without them the numbers are all distinct, and nothing is read for them."""
+    from tools.canonical_document import param_groups  # the canon: taken where it is asked, as the other words of this module
+
+    return bool(param_groups(dict(document)))
+
+
+def pack_replaced(root: Path, attempt_id: str | None, state: Mapping[str, Any] | None = None) -> bool:
     """Whether the package was replaced after the run began, by the requests of its models that record it (``skill_pack_digest``: the marking and the reused answers): two of them differ,
     or — while the run goes on — the package that runs now is not that of the last one.  A closed run is judged by its records alone: the package of today is no part of it.  Said, the run is
-    refused for nothing of it.  Nothing where the attempt, the journal or a request does not read, or none records a package."""
+    refused for nothing of it.  Nothing where the attempt, the journal or a request does not read, or none records a package.  *state*: the journal the caller has derived."""
     from tools import model_inputs, model_records, run_journal  # the fingerprint of this package is the requests' of the model: up the layers only inside a function
 
     if not attempt_id:
         return False
     try:
-        state = run_journal.derive_state(root)
-        recorded = [model_records.read_model_request(root, str(attempt_id), str(event["stage_instance_id"]), str(event["artifact_digest"])).get("skill_pack_digest")
+        state = run_journal.derive_state(root) if state is None else state
+        recorded = [model_records.read_model_request(root, str(attempt_id), str(event["stage_instance_id"]), str(event["artifact_digest"]), state).get("skill_pack_digest")
                     for event in state["events"] if event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_REQUESTED"]
         over = run_journal.is_closed(state) or run_journal.is_left(state["events"], str(attempt_id))
     except (KeyError, OSError, TypeError, ValueError):
@@ -344,11 +351,12 @@ def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mappi
     sent_back = (Path(root).resolve() / sent_back).relative_to(Path(project).resolve()).as_posix() if sent_back else None
     gone = None if present else gone_file(project, csv)
     numbers: list[int] = []
-    if document and acceptance["outcome"] != "REWORK":
+    if document and acceptance["outcome"] != "REWORK" and _shares_numbers(document):
         from tools.orchestrate_test_case_revision import shown_numbers  # the review is above this module: up the layers only inside a function
+        from tools.review_canaries import recorded_answer  # the answer of the review, read with the journal at hand
 
         try:
-            numbers = list(shown_numbers(root, attempt_id, document).values())
+            numbers = list(shown_numbers(root, attempt_id, document, recorded_answer(root, attempt_id, state)).values())
         except (IndexError, KeyError, OSError, TypeError, ValueError):  # a word about the numbers never fails the command
             pass
     said = human_summary(acceptance, shown, present, zephyr, rows, sent_back, gone and gone["read"], numbers)
@@ -363,7 +371,7 @@ def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mappi
     elif choice and choice["state"] == "lost":  # the choice of an earlier run did not carry: said first
         said = f"{choice['words']} {said}"
     said = summary_tail(said, openspec_code_lines(root, attempt_id, state))  # the tail of a change only
-    return {"human_summary": f"{said} {PACK_REPLACED}" if pack_replaced(root, attempt_id) else said}
+    return {"human_summary": f"{said} {PACK_REPLACED}" if pack_replaced(root, attempt_id, state) else said}
 
 
 def _journal(root: Path) -> Mapping[str, Any]:

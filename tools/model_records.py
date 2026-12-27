@@ -933,11 +933,12 @@ def read_model_request(
     attempt_id: str,
     stage_instance_id: str,
     request_digest: str,
+    state: Mapping[str, Any] | None = None,
 ) -> Mapping[str, Any]:
-    """Read one exact request envelope and verify its journal binding."""
+    """Read one exact request envelope and verify its journal binding; *state*: the journal the caller has derived."""
     project, root = _run_root(run_root)
     return _read_model_request_with_state(
-        project, root, derive_state(root), attempt_id, stage_instance_id, request_digest,
+        project, root, derive_state(root) if state is None else state, attempt_id, stage_instance_id, request_digest,
     )
 
 

@@ -727,7 +727,7 @@ def cmd_finish(args: Any) -> int:
     from tools.review_steps import close_pending_rework  # the review is loaded only where an attempt is closed
 
     published_dir(root)  # a published directory that leads out of the run: refused before the attempt is closed
-    replaced = attempt.get("state") != "TERMINAL" and pack_replaced(root, attempt_id)  # asked while the run goes on: once it is closed only its own records are judged
+    replaced = attempt.get("state") != "TERMINAL" and pack_replaced(root, attempt_id, state)  # asked while the run goes on: once it is closed only its own records are judged
     if not executed:
         from tools.finalize_attempt import NEW_RUN_FIX, finish_refusal
 

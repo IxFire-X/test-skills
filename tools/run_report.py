@@ -1855,7 +1855,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         **({"triage": said} if (said := _triage_facts(project, root, tested)) and not other_files else {}),  # only a run that has a record of its triage
         **({"defect": said} if attempt and attempt["state"] == "TERMINAL" and not other_files and (said := _defect_facts(project, root, run["manifest"], execution, tested)) else {}),
         **({"moved_run": elsewhere} if elsewhere else {}), **({"run_record_unread": True} if unread else {}),  # a moved project; a record of the run that does not read back
-        **({"pack_replaced": True} if pack_replaced(root, attempt_id) else {}),  # the package was replaced after the run began: said in one line
+        **({"pack_replaced": True} if pack_replaced(root, attempt_id, state) else {}),  # the package was replaced after the run began: said in one line
         "quarantine": classed_rows,
         **kinds,
         **_flaky(execution, automation, root),
