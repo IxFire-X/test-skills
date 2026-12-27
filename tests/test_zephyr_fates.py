@@ -13,7 +13,7 @@ import pytest
 
 from tests.test_reuse_cases import _all, _follow, _source
 from tools.zephyr_fates import (AFTER_EXPORT, ARCHIVE, CARRIED, CHECK, COMES_AGAIN, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOTHING,
-                                NOTHING_NEW, OLD_FILE, OTHER, OUT_OF_SCOPE, OUTSIDE, OWN_FILE, REPLACED, REQUIREMENT_GONE, REWRITTEN, SAME, SAME_TITLE, SOURCE, STAYS, Advice, Case, Column, Earlier,
+                                NOTHING_NEW, OLD_FILE, OTHER, OUT_OF_SCOPE, OUTSIDE, OWN_FILE, REPLACED, REQUIREMENT_GONE, REWRITTEN, SAME, SAME_TITLE, SOURCE, STAYS, UNCHANGED, Advice, Case, Column, Earlier,
                                 Export, Facts, Held, Question, advice, of_facts)
 
 WHOLE, NEW = "F.csv", "N.csv"
@@ -57,7 +57,7 @@ TABLE: dict[str, tuple[Facts, tuple[str, str] | None, tuple[str, str]]] = {
     "2 put right by the rework": (facts(held("a2", key="a"), K, mended=frozenset({"a"}), new=frozenset({"a"})), (ARCHIVE, MENDED), (ARCHIVE, MENDED)),
     "3 new cases of its requirement": (facts(held("b"), K, new=frozenset({"b"})), (CHECK, REWRITTEN), (ARCHIVE, REWRITTEN)),
     "4 its requirement is gone": (facts(K, gone=reqs("P01")), (ARCHIVE, REQUIREMENT_GONE), (ARCHIVE, REQUIREMENT_GONE)),
-    "5 neither carried nor written": (facts(K), (CHECK, NOT_CARRIED), (CHECK, NOT_CARRIED)),
+    "5 neither carried nor written": (facts(K), (CHECK, NOT_CARRIED), (ARCHIVE, NOT_CARRIED)),  # the whole set and every earlier case to the archive go only together
     "6 the new one taken out": (facts(held("b"), K, new=frozenset({"b"}), dropped={"b": "неверный"}), (CHECK, NEW_DROPPED), (CHECK, NEW_DROPPED)),
     "6 the new one of its title taken out": (facts(held("a'", key="n"), K, new=frozenset({"n"}), dropped={"n": "лишний"}), (CHECK, NEW_DROPPED), (CHECK, NEW_DROPPED)),
     "6 the put right one taken out": (facts(held("a2", key="a"), K, mended=frozenset({"a"}), new=frozenset({"a"}), dropped={"a": "неверный"}), (CHECK, NEW_DROPPED), (CHECK, NEW_DROPPED)),
@@ -70,8 +70,17 @@ TABLE: dict[str, tuple[Facts, tuple[str, str] | None, tuple[str, str]]] = {
     "9 of another section": (facts(held("b", "P02"), K, new=frozenset({"b"}), outside=reqs("P01")), (OUTSIDE, OUT_OF_SCOPE), (OUTSIDE, OUT_OF_SCOPE)),
     "10 nothing carried": (facts(held("b"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"b"})), None, (ARCHIVE, REPLACED)),
     "10 nothing carried, its title again": (facts(held("a'", key="n"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"n"})), None, (ARCHIVE, REPLACED)),
-    "10 nothing carried, the new one taken out": (facts(held("a'", key="n"), held("b"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"n", "b"}), dropped={"n": "неверный"}),
-                                                  None, (CHECK, NEW_DROPPED)),
+    # 10a: nothing carried and the file is not the whole set — the requirement of the earlier case says it
+    "10a the new one taken out, the requirement changed": (facts(held("a'", key="n"), held("b"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"n", "b"}), dropped={"n": "неверный"},
+                                                                 changed=reqs("P01")), None, (CHECK, NEW_DROPPED)),
+    "10a the new one taken out, the requirement stands": (facts(held("a'", key="n"), held("b"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"n", "b"}), dropped={"n": "неверный"}),
+                                                          None, (STAYS, UNCHANGED)),
+    "10a changed, its title is in the file": (facts(held("a'", key="n"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"n"}), changed=reqs("P01"), chosen=True),
+                                              None, (ARCHIVE, SAME_TITLE)),
+    "10a changed by a link, another title": (facts(held("b"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"b"}), by_link={("docs/a.md", "P01"): (("P01", "P02"),)}, partial=True),
+                                             None, (CHECK, REWRITTEN)),
+    "10a the requirement stands": (facts(held("b", "P02"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"b"}), chosen=True), None, (STAYS, UNCHANGED)),
+    "10a the requirement is gone": (facts(held("b", "P02"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"b"}), gone=reqs("P01"), part=True), None, (ARCHIVE, REQUIREMENT_GONE)),
     "10 nothing carried, another section": (facts(held("b", "P02"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"b"}), outside=reqs("P01")), None, (OUTSIDE, OUT_OF_SCOPE)),
 }
 
@@ -108,7 +117,7 @@ def test_of_a_set_older_than_the_source_the_source_column_takes_the_titles_that_
     given = facts(held("a'", key="n"), K, source=old(K), older=(old(held("a"), held("z", "P07"), run="b" * 32),), new=frozenset({"n"}))
     found = columns(of_facts(given))
     assert fates(found[SOURCE]) == {"a": (ARCHIVE, SAME_TITLE), "k": (STAYS, CARRIED)}
-    assert fates(found[OTHER]) == {"a": (ARCHIVE, SAME_TITLE), "z": (CHECK, NOT_CARRIED), "k": (ARCHIVE, COMES_AGAIN)}
+    assert fates(found[OTHER]) == {"a": (ARCHIVE, SAME_TITLE), "z": (ARCHIVE, NOT_CARRIED), "k": (ARCHIVE, COMES_AGAIN)}
 
 
 def test_a_title_two_sets_hold_is_named_once_by_the_newest() -> None:
@@ -125,16 +134,16 @@ def test_a_set_of_another_file_is_asked_about_and_its_cases_hold_on_the_answer()
 
 def test_the_file_of_the_new_cases_or_nothing() -> None:
     column = columns(of_facts(facts(held("b"), K, new=frozenset({"b"}), new_file=NEW)))[SOURCE]
-    assert column.load == (NEW, 1, True, ()) and column.run_id == RUN and column.day == DAY and column.nothing is None
+    assert column.load[:4] == (NEW, 1, True, ()) and column.run_id == RUN and column.day == DAY and column.nothing is None
     whole = columns(of_facts(facts(held("b"), K, new=frozenset({"b"}))))[SOURCE]  # no file holds the new ones alone
-    assert whole.load == (WHOLE, 1, False, (Case("ТК-b", "b"),))
+    assert whole.load[:4] == (WHOLE, 1, False, (Case("ТК-b", "b"),)) and not whole.load.whole
     same = columns(of_facts(facts(A, K, standing=frozenset({"a", "k"}))))[SOURCE]
     assert (same.load, same.nothing) == (None, NOTHING_NEW)
 
 
 def test_a_first_run_has_one_column() -> None:
     [only] = of_facts(Facts(now=(held("a"),), whole=WHOLE)).columns
-    assert (only.loaded, only.load) == (NOTHING, (WHOLE, 1, False, ()))
+    assert (only.loaded, only.load) == (NOTHING, (WHOLE, 1, False, (), False, True))
 
 
 def test_a_source_that_does_not_read_leaves_the_column_that_is_always_right() -> None:
@@ -161,7 +170,7 @@ def test_a_case_back_after_the_load_of_this_file_is_brought_back_from_the_archiv
 def test_a_run_by_the_export_loads_once() -> None:
     export = Export(keyless=False, without_key=1, stayed=0)
     found = columns(of_facts(Facts(now=(held("a"), held("b")), whole=WHOLE, export=export)))
-    assert list(found) == [NOTHING, OTHER] and found[NOTHING].load == (WHOLE, 2, False, ()) and (found[OTHER].load, found[OTHER].nothing) == (None, EXPORT_USED)
+    assert list(found) == [NOTHING, OTHER] and found[NOTHING].load[:4] == (WHOLE, 2, False, ()) and (found[OTHER].load, found[OTHER].nothing) == (None, EXPORT_USED)
 
 
 def test_a_run_after_one_by_the_export_archives_nothing() -> None:
@@ -298,3 +307,51 @@ def test_a_case_the_review_refused_is_told_with_the_requirement_of_the_document(
     acceptance = {"outcome": "PARTIAL", "coverage_gaps": [{"requirement": "C1", "titles": {"ТК-2": "b"}}], "rejected_cases": [{"label": "2", "case_id": "TC-2"}]}
     [refused] = _refused(document, acceptance)
     assert (refused.key, refused.case, [label for _path, label in refused.requirements]) == ("TC-2", Case("ТК-2", "b"), ["P01"])
+
+
+# ---- the pair: the whole set goes with every earlier case to the archive, and nothing else does -------------------------------------------------
+
+
+@pytest.mark.parametrize("given", [*(row[0] for row in TABLE.values()), *(history[0] for history in HISTORIES.values())], ids=[*TABLE, *HISTORIES])
+def test_every_earlier_case_leaves_only_with_the_whole_set_or_for_what_stands_in_its_place(given: Facts) -> None:
+    for column in of_facts(given).columns:
+        if column.load and column.load.whole:
+            assert {prior.fate for prior in column.cases} <= {ARCHIVE, OUTSIDE}, column
+        else:
+            assert all(prior.why in (COMES_AGAIN, SAME_TITLE, MENDED, REWRITTEN, REQUIREMENT_GONE, DROPPED_HERE) for prior in column.cases if prior.fate == ARCHIVE), column
+
+
+@pytest.mark.parametrize(("given", "chosen", "whole"), [({}, False, True), ({"dropped": {"k": "лишний"}}, True, False), ({"chosen": True}, True, False), ({"partial": True}, False, False),
+                                                        ({"part": True}, False, False)], ids=["the set", "a choice", "a choice carried", "a part accepted", "a part of the document"])
+def test_the_load_says_what_its_file_is(given: dict[str, Any], chosen: bool, whole: bool) -> None:
+    load = columns(of_facts(facts(held("b"), K, new=frozenset({"b"}), **given)))[OTHER].load
+    assert (load.chosen, load.whole) == (chosen, whole)
+
+
+def test_a_choice_carried_from_the_run_before_gives_way_to_the_whole_set_where_the_earlier_cases_do() -> None:
+    """The earlier cases all go to the archive, so each needs its replacement in the file: the file of the set as it was written, not the one the carried choice cut."""
+    given = facts(A, K, standing=frozenset({"a", "k"}), before=frozenset({"a"}), whole_set="S.csv")
+    found = columns(of_facts(given))
+    assert found[OTHER].load[:2] == ("S.csv", 2) and found[OTHER].load.whole and not found[OTHER].load.chosen and found[NOTHING].load == found[OTHER].load
+    assert fates(found[OTHER])["a"] == (ARCHIVE, DROPPED_BEFORE)
+    assert fates(found[SOURCE])["a"] == (STAYS, DROPPED_BEFORE)  # the file of the new cases: it stays as it was
+    wrong = columns(of_facts(given._replace(wrong=frozenset({"a"}))))[OTHER]
+    assert (wrong.load.count, [case.title for case in wrong.load.only], wrong.load.whole) == (1, ["k"], True)
+
+
+def test_the_new_ones_of_a_rewritten_case_are_of_what_changed_and_of_no_other_earlier_title() -> None:
+    now = (held("b"), held("c"), held("k2", "P09", key="x"), K)
+    given = facts(*now, source=old(A, held("c"), K), new=frozenset({"b", "c", "x"}))
+    [a] = [prior for prior in columns(of_facts(given))[SOURCE].cases if prior.case.title == "a"]
+    assert (a.why, a.new) == (REWRITTEN, (Case("ТК-b", "b"),))
+
+
+def test_the_requirement_that_refers_to_a_changed_one_is_told_apart_from_the_changed() -> None:
+    from tools.zephyr_fates import _links
+
+    ours = {"S1": (("d.md", "A01"), "A01. Поле не длиннее 120 знаков."), "S4": (("d.md", "A04"), "A04. Правка по правилам A01."), "S5": (("d.md", "A05"), "A05. Удаление.")}
+    links = _links(ours, {("d.md", "A01")})
+    assert links == {("d.md", "A04"): (("A04", "A01"),)}
+    four = Held("a", Case("ТК-a", "a"), frozenset({("d.md", "A04")}))
+    [prior] = [prior for prior in columns(of_facts(facts(K, source=old(four, K), by_link=links)))[SOURCE].cases if prior.case.title == "a"]
+    assert (prior.changed, prior.by_link) == ((), (("A04", "A01"),))
