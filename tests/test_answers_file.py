@@ -261,6 +261,15 @@ def test_an_answered_requirement_is_changed_where_its_ground_is_or_a_doubt_stand
     assert "SREQ-0002" in _chosen_again(*_answered(**read))["changed"]
 
 
+@pytest.mark.parametrize(("was", "now"), [
+    ("Не больше 20 строк, пробелы запрещены.", "Не меньше 20 строк, пробелы разрешены."), ("Поиск: 5 попыток за 10 минут.", "Поиск: 10 попыток за 5 минут."),
+    ("Поиск без имени: отказ HTTP-404.", "Поиск без имени: отказ HTTP-409."),
+], ids=["another-sense", "the-numbers-changed-places", "a-number-beside-letters"])
+def test_two_records_that_say_different_things_are_two_requirements(was: str, now: str) -> None:
+    """Found by k1 (27.12): one of the two markings is wrong, and the package cannot tell which."""
+    assert carry.answered_again(*_answered(told=was), *_answered(told=now)) == {} and carry.answered_again(*_answered(told=was), *_answered(told=was)) == {"SREQ-0002": "SREQ-0002"}
+
+
 def test_a_line_that_was_two_requirements_and_is_one_now_is_not_told() -> None:
     """Found by k1 (27.12): the line itself and the line with its answer became one requirement, and the case of the line was sent to the archive though the line stood in the document."""
     rows, blocks = _answered()

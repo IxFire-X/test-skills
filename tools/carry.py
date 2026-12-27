@@ -185,14 +185,14 @@ def tied_groups(document: Mapping[str, Any]) -> list[tuple[list[str], list[str]]
 Views = tuple[Mapping[str, str] | None, Mapping[str, str] | None]  # the views of the sections of the source run and of the new run (``run_views``)
 
 
-_A_MARK = re.compile(r"[^\W\d_]+-?\d+")  # «FR-2», «P03»: the mark of a requirement or a name, no number of a rule
+_A_MARK = re.compile(r"\A\W*[^\W\d_]{1,8}-?\d[\d.]*")  # «FR-2», «P03» at the head of a record: the mark of the requirement, no number of a rule
 
 
 def answered_again(source: Sequence[Mapping[str, Any]], source_blocks: Mapping[str, Any], requirements: Sequence[Mapping[str, Any]], blocks: Mapping[str, Any]) -> dict[str, str]:
     """``{id in the source → id in the new run}`` of the requirements an answer of the file of answers is written into, where neither the line of the document nor the answer changed.  The marking
     writes the answer into the text of the requirement, so its record is never the line of the document, and two runs word it differently: such a requirement is told by its places alone.  Taken where
     both records are the marking's own words, both stand on the same blocks, a line of a document and an answer among them, no other requirement of its run stands on any of these (a line may have been
-    two requirements and be one now), the two records name the same numbers, and the new one says no word the earlier did not (:func:`_word_set`): what the earlier marking left out of the answer has no
+    two requirements and be one now), the two records name the same numbers in the same order, and the new one says no word the earlier did not (:func:`_word_set`): what the earlier marking left out of the answer has no
     case.  A doubt is no carry."""
     def told(rows: Sequence[Mapping[str, Any]], held: Mapping[str, Any]) -> dict[tuple[Any, ...], tuple[str, str]]:
         texts = {row["source_requirement_id"]: str(row["text"]) for row in rows}
@@ -201,8 +201,8 @@ def answered_again(source: Sequence[Mapping[str, Any]], source_blocks: Mapping[s
         worded = [row["source_requirement_id"] for row in held["requirements"] if not row["verbatim"] and row["source_requirement_id"] in texts]
         return {places[item]: (item, texts[item]) for item in worded if len({is_answers_file(path) for path, _digest in places[item]}) == 2 and all(stood[place] == 1 for place in places[item])}
 
-    def numbers(text: str) -> set[str]:
-        return set(re.findall(r"\d+", _A_MARK.sub("", text)))
+    def numbers(text: str) -> list[str]:  # in their order: «5 попыток за 10 минут» is not «10 попыток за 5 минут»
+        return re.findall(r"\d+", _A_MARK.sub("", text))
 
     theirs, mine = told(source, source_blocks), told(requirements, blocks)
     return {old: mine[places][0] for places, (old, text) in theirs.items() if places in mine and numbers(text) == numbers(mine[places][1]) and _word_set(mine[places][1]) <= _word_set(text)}
