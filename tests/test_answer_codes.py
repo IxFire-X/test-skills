@@ -52,6 +52,11 @@ TEXTS = {
     "a template in the path": ("SETUP-1: GET /orders/{id} ответил 404", "404", None),
     "a code in the body alone": ('SETUP-1 failed: {"id":250,"status":503}', "503", None),
     "a pair quoted in the body": ('SETUP-1 failed: 400 Bad Request: {"message":"expected 200 but was 201"}', "400", None),
+    # the words around a body are the words of the failure: AssertJ puts the pair after the description, which holds the body
+    "a pair after the body": ('[ASSERT-1-1: 500 {"detail":"An unexpected error occurred","status":500,"title":"NoResourceFoundException"}] expected: 400 but was: 500', "500", "400"),
+    "a pair after a reply with its body": ('[ASSERT-1-2 Reply[status=200, body={"articles":[],"articlesCount":0}]] expected: 422 but was: 200', "200", "422"),
+    "a pair after a body cut in its middle": ('[ASSERT-1-3: 500 {"a":{"detail":"An unexpected … "status":500}] expected: 400 but was: 500', "500", "400"),
+    "a pair after a page": ("[ASSERT-1-4: 500 <html><body>Error 1001</body></html>] expected: 201 but was: 500", "500", "201"),
     "a number of the data": ("SETUP-1: заказ 150 не создан: статус 500", "500", None),
     "a number of the path": ("SETUP-1 DELETE /orders/250: 403", "403", None),
     "a number of the query": ("SETUP-1 GET /orders?id=250: 403", "403", None),
