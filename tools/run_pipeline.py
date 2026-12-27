@@ -35,6 +35,8 @@ from tools.run_facts import (
     gone_file,
     unread_record,
     human_summary,  # noqa: F401  # the tests of the summary take it from here
+    PACK_REPLACED,
+    pack_replaced,
     quarantine_summary as _quarantine_summary,
     receipts_warning,
     report_mismatch as _report_mismatch,
@@ -725,6 +727,7 @@ def cmd_finish(args: Any) -> int:
     from tools.review_steps import close_pending_rework  # the review is loaded only where an attempt is closed
 
     published_dir(root)  # a published directory that leads out of the run: refused before the attempt is closed
+    replaced = attempt.get("state") != "TERMINAL" and pack_replaced(root, attempt_id)  # asked while the run goes on: once it is closed only its own records are judged
     if not executed:
         from tools.finalize_attempt import NEW_RUN_FIX, finish_refusal
 
@@ -774,7 +777,7 @@ def cmd_finish(args: Any) -> int:
 
     unreviewed = close_without_verdict(root, attempt_id)  # a run closed before the verdict leaves the UNREVIEWED file, never a CSV
     said = built_at_finish(project, root, _outcome_facts(project, root, attempt_id, manifest, state, True))  # the journal as ``finish`` read it before the closing
-    _print({
+    answer = {
         "status": "ok", "stage": "finish", "run_id": manifest["run_id"], "attempt_id": attempt_id,
         "branch": "execution" if executed else "no-execution", "idempotent": bool(closed.get("idempotent")),
         **{key: result.get(key) for key in ("completion", "verification", "coverage", "accepted", "reason_code")},
@@ -799,7 +802,10 @@ def cmd_finish(args: Any) -> int:
                       else "scan с теми же --module, --docs и --profile, что у этого прогона, и --accept-self-review")}
            if result.get("reason_code") == "INDEPENDENCE_UNVERIFIED" else {}),
         **_next_run(project, manifest, result.get("reason_code"), _window_closed(root, state, attempt_id, result.get("reason_code"))), **report_next(project, root), **drift,
-    })
+    }
+    if replaced and PACK_REPLACED not in (line := answer.get("human_summary") or ""):  # the last moment it is known: the report of the closed run has no record of it
+        answer["human_summary"] = f"{line} {PACK_REPLACED}".strip()
+    _print(answer)
     return int(closed["exit_code"])
 
 

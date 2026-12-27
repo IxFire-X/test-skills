@@ -141,6 +141,28 @@ def test_a_finished_run_says_nothing_of_the_package_of_today(tmp_path: Path, cap
     assert status["human_summary"].startswith("Кейсы приняты") and REPLACED not in status["human_summary"] and _report_says(run["run_root"]) == 0, status
 
 
+def test_finish_by_another_package_says_so_and_only_then(tmp_path: Path, capsys, monkeypatch) -> None:
+    from tools import model_inputs
+
+    _pack, _run_of, where = _reviewed(tmp_path)  # the marking was asked by the package that began the run
+    monkeypatch.setattr(model_inputs, "skill_pack_digest", lambda: OTHER_PACK)
+    finished = _command(capsys, "finish", *where)  # the run goes on as this command starts and is closed when it ends
+    again = _command(capsys, "finish", *where)
+    assert finished["human_summary"].count(REPLACED) == 1 and finished["human_summary"].endswith(REPLACED), finished
+    assert REPLACED not in again["human_summary"], again
+
+
+def test_one_package_from_the_start_to_the_report_is_said_nowhere(tmp_path: Path) -> None:
+    from tests import test_profile_flows as flows
+
+    pack, run, where = _reviewed(tmp_path)
+    code, finished = flows._cli(pack, "tools.run_pipeline", "finish", *where)
+    assert code in (0, 1), finished
+    code, reported = flows._cli(pack, "tools.run_pipeline", "report", *where)
+    report = (run["run_root"] / "report.md").read_text(encoding="utf-8")
+    assert code == 0 and finished["human_summary"].startswith("Кейсы приняты") and REPLACED not in finished["human_summary"] + report, (finished, reported)
+
+
 def test_two_packages_inside_a_run_are_said_after_it_is_closed_too(tmp_path: Path, capsys, monkeypatch) -> None:
     from tests.helpers_run import links_answer, request_requirements, scanned_docs
     from tools import model_inputs, model_steps, pilot_state, step_size
