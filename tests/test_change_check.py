@@ -768,3 +768,14 @@ def test_after_the_project_folder_moved_the_check_does_not_say_there_are_no_acce
     shutil.rmtree(project)
     said, _page = _finished(_started(moved, monkeypatch), capsys, _answer((_against(),)))
     assert "Папку проекта переносили" in said and NO_CASES not in said, said
+
+
+def test_sets_accepted_after_the_move_do_not_hide_that_earlier_runs_are_not_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    project = _change_project(tmp_path / "a")
+    _accepted(project, capsys, monkeypatch)
+    moved = tmp_path / "b"
+    shutil.copytree(project, moved)
+    shutil.rmtree(project)
+    _accepted(moved, capsys, monkeypatch, cases=("Create", "Other"))
+    said, _page = _finished(_started(moved, monkeypatch), capsys, _answer((_against(),)))
+    assert "Устареют кейсы: ТК-1 «Проверка Create 1» (1 из 2)." in said and "Папку проекта переносили" in said, said
