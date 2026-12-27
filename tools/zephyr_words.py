@@ -5,6 +5,7 @@ case is named by its title with the number of its own set, a step with nothing t
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from pathlib import PurePosixPath
 from typing import Any, NamedTuple
 
 from tools.load_advice import about
@@ -44,15 +45,16 @@ def _whole(load: Load | None) -> bool:
 
 
 def _file(load: Load) -> tuple[str, str, str]:
-    """The words of the file: in the step, in the cell of the table, in the chat."""
+    """The words of the file: in the step, in the cell of the table, in the chat.  It is called by its name: where it lies the report says among its files."""
+    name = PurePosixPath(load.file).name
     if load.only:
-        return f"**Загрузите** из `{load.file}` только эти {_cases(load.count)}:", f"только {load.count} из файла", f"из файла только {load.count}"
+        return f"**Загрузите** из `{name}` только эти {_cases(load.count)}:", f"только {load.count} из файла", f"из файла только {load.count}"
     if load.new_only:
         kind, cell, brief = "новые из вашего выбора" if load.chosen else "только новые", "новые:", f"новые {load.count}"
     else:
         kind, cell = ("ваш выбор", "ваш выбор:") if load.chosen else ("весь набор", "весь файл:") if load.whole else ("файл этого прогона", "файл:")
         brief = f"{cell.rstrip(':')} ({load.count})"
-    return f"**Загрузите** `{load.file}` — {kind}, {_cases(load.count)}.", f"{cell} {load.count}", brief
+    return f"**Загрузите** `{name}` — {kind}, {_cases(load.count)}.", f"{cell} {load.count}", brief
 
 
 def _nothing(column: Column, advice: Advice) -> str:
@@ -117,18 +119,30 @@ class _Printer:
             steps.append(("**Вы сняли повторы** — уберите в архив только лишнюю копию, одну оставьте:", [("item", self.named(case)) for case in copies]))
             cells[STEPS[0]] = ", ".join([*([cells[STEPS[0]]] if STEPS[0] in cells else []), f"лишние копии: {len(copies)}"])
             short.append(f"убрать в архив лишние копии: {len(copies)}")
-        head, lines, cells[STEPS[1]], brief = self.load(column)
-        steps.append((head, lines))
-        short.append(brief)
+        advice = self.advice
+        doubled = column.loaded == NOTHING and column.load is not None and advice.export is None and advice.doubles > 0
+        parts: list[tuple[str, str]] = []
+        if doubled and advice.doubles * 2 > advice.total:  # taken for doubles of the earlier cases: they lie nowhere else
+            steps += [("Скажите агенту «верни все кейсы»: снятые как повторы больше нигде не лежат.", []), (f"**Загрузите** весь набор — {_cases(advice.total)}: после возврата агент назовёт файл.", [])]
+            cells[STEPS[1]] = f"весь набор: {advice.total}"
+            short.append(f"сначала скажите «верни все кейсы», потом загрузить весь набор ({advice.total})")
+        else:
+            head, lines, cells[STEPS[1]], brief = self.load(column)
+            steps.append((head, lines))
+            if doubled and len(advice.columns) > 1:  # a few: of what they are doubles the person alone knows
+                parts.append(("text", "Если сняли повторы прежних кейсов, сначала скажите агенту «верни все кейсы» и грузите весь набор: эти кейсы больше нигде не лежат."))
+                brief += " (если снимали повторы прежних — сначала «верни все кейсы»)"
+            short.append(brief)
         if check:
             steps.append((f"**Проверьте {_cases(len(check), 'прежн')}.**", self.check(check)))
             cells[STEPS[2]] = _cases(len(check))
             short.append(f"проверить {len(check)}")
-        parts: list[tuple[str, str]] = []
         for number, (head, lines) in enumerate(steps, 1):
             parts.append(("step", f"{number}. {head}" if len(steps) > 1 else head))
             parts += lines
         parts += self.rest(column, cases, archive, check, copies)
+        if _offers_whole(column):
+            short.append("или заменить набор целиком («верни все кейсы»)")
         if asked:
             parts.append(("step", "Если да:"))
             for fate, words in ((ARCHIVE, "Уберите в архив и эти:"), (CHECK, "Проверьте и эти:")):
@@ -164,10 +178,8 @@ class _Printer:
             lines.append(("text", "Все они создадутся как новые." if export.keyless else "Кейсы с Key обновятся" + (f", без Key ({export.without_key}) — новые." if export.without_key else ".")))
         if self.before and _whole(column.load) and export is None:
             lines.append(("text", f"Среди них {self.before}, которые вы снимали в прошлом прогоне; не нужны — скажите агенту снять."))
-        if column.loaded == NOTHING and advice.doubles and len(advice.columns) > 1:
-            lines.insert(0, ("text", "Сначала скажите агенту «верни все кейсы»: снятые как повторы больше нигде не лежат." if advice.doubles * 2 > advice.total else
-                             "Если сняли повторы прежних кейсов, сначала скажите агенту «верни все кейсы»: они больше нигде не лежат."))
-        return head, lines, cell, f"загрузить {brief}"
+        taken = f" — среди них {self.before} снятых вами раньше, не нужные скажите снять" if self.before and _whole(column.load) and export is None else ""
+        return head, lines, cell, f"загрузить {brief}{taken}"
 
     def check(self, check: Sequence[Prior]) -> list[tuple[str, str]]:
         groups: dict[tuple[tuple[str, ...], tuple[tuple[str, str], ...], str], list[Prior]] = {}
@@ -203,9 +215,13 @@ class _Printer:
 
 
 def _second_way(advice: Advice) -> list[str]:
-    """The whole set instead of the checks, where the file is not the whole set and earlier cases are left to the person."""
-    left = any(column.loaded == OTHER and column.load is not None and column.load.chosen and any(case.fate in (CHECK, STAYS) and not case.asked for case in column.cases) for column in advice.columns)
-    return [WHOLE_SET] if left else []
+    """The whole set instead of the checks, under the table: said where a column offers it."""
+    return [WHOLE_SET] if any(map(_offers_whole, advice.columns)) else []
+
+
+def _offers_whole(column: Column) -> bool:
+    """Whether the file is not the whole set and earlier cases are left to the person."""
+    return column.loaded == OTHER and column.load is not None and column.load.chosen and any(case.fate in (CHECK, STAYS) and not case.asked for case in column.cases)
 
 
 def _question(advice: Advice, escape: Callable[[str], str]) -> list[str]:
@@ -266,8 +282,6 @@ def _talk(advice: Advice, blocks: Sequence[Block]) -> list[str]:
         rows = [f"- {_title(column, advice)[1]}: {block.short}" for column, block in zip(advice.columns, blocks)]
         lines += [*(f"{row};" for row in rows[:-1]), f"{rows[-1]}."]
     lines += [text.replace("**", "").replace("`", "") for text in _question(advice, plain)]
-    lines += list(dict.fromkeys(text for block in blocks for kind, text in block.parts if kind == "text" and ("«верни все кейсы»" in text or text.startswith("Среди них"))))
-    lines += _second_way(advice)
     if any(kind in ("item", "head") for block in blocks for kind, _text in block.parts):
         lines.append(("Сначала архив, потом загрузка. " if any(STEPS[0] in block.cells for block in blocks) else "") + f"Названия кейсов и что проверить — в отчёте, раздел «{HEAD}».")
     return lines
