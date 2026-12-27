@@ -517,8 +517,12 @@ def foreign_stack_rows(module: Mapping[str, Any], paths: Sequence[str], project:
     if (Path(project) / ".skillsrc").is_file() and (known := _read_modules(project, paths)):
         holder = _deepest(known, target.replace("\\", "/")) if target else None
         names = [_id(item) for item in known]
+        name = holder or next((item["id"] for item in known if item["id"] != module.get("id")), None)
+        if name is None or name == module.get("id"):  # the name of the build leads back to this very record: --module would say the same again
+            return [_row("module:foreign", CASES, "WARN", f"в .skillsrc записано «только документы», а в проекте есть код, который пакет читает (модули: {', '.join(names)}): {goes}",
+                         NEW_FOR_CODE_FIX.format(command=_init_command(project)))]
         return [_row("module:foreign", CASES, "WARN", f"в .skillsrc записано «только документы», а в проекте есть код, который пакет читает (модули: {', '.join(names)}); "
-                     f"без имени модуля он не разбирается: {goes}", f"назовите агенту модуль задачи: --module {run_scan.printed_or(shown_word(holder or known[0]['id'], '--module'), '<id модуля>')}")]
+                     f"без имени модуля он не разбирается: {goes}", f"назовите агенту модуль задачи: --module {run_scan.printed_or(shown_word(name, '--module'), '<id модуля>')}")]
     found = stack_catalog.foreign_stacks(PurePosixPath(path).name for path in paths)
     if not found and not sources:
         return []
@@ -528,6 +532,7 @@ def foreign_stack_rows(module: Mapping[str, Any], paths: Sequence[str], project:
     return [_row("module:foreign", CASES, "WARN", f"{why}: {goes}", None if target else CODE_FOLDER_FIX)]
 
 
+NEW_FOR_CODE_FIX = "если код нужен, составьте новый .skillsrc: {command} — пакет покажет замену и спросит подтверждение"
 CODE_FOLDER_FIX = "если код для кейсов нужен, назовите агенту его папку (--target)"
 
 
