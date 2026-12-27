@@ -175,6 +175,34 @@ def test_the_command_of_the_refusal_offers_the_new_skillsrc(tmp_path: Path, caps
     assert any(row["path"] == "/modules/0/stack/language" for row in receipt["proposal"]["structural_diff"]), receipt
 
 
+def test_the_way_the_question_of_the_replacement_names_ends_with_the_new_skillsrc(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Live (№ 258, story 8): the fix asked for an answers file, the command took no such answer, and the person who wanted autotests after the cases had no way on."""
+    import re
+    import sys
+
+    from tools import init_skillsrc
+
+    def init(*argv: str) -> tuple[int, dict]:
+        monkeypatch.setattr(sys, "argv", ["init_skillsrc", *argv])
+        capsys.readouterr()
+        return init_skillsrc.main(), json.loads(capsys.readouterr().out)
+
+    project = _built_later(tmp_path, capsys)
+    before, answers = (project / ".skillsrc").read_bytes(), project / ".pilot-runs" / "init" / "answers.json"
+    answers.parent.mkdir(parents=True, exist_ok=True)
+    answers.write_text(json.dumps({"module:root:service_url_env": "no-stand"}), encoding="utf-8")
+    asked = ("--project", str(project), "--answers", str(answers))
+    code, receipt = init(*asked, "--write")
+    fix = receipt["fix"]
+    assert code == 3 and [row["id"] for row in receipt["questions"]] == ["skillsrc:replace"] and "файл ответов" not in fix and "--answers" in fix and "спроси" in fix, fix
+    place, approval = re.search(r"запиши в (\S+) ровно (\{.*?\})", fix).groups()  # done as it is told, nothing added
+    (project / place).write_text(approval, encoding="utf-8")
+    folder = re.search(r"--immutable-evidence-dir (\S+)", fix)[1].strip('"')
+    code, done = init(*asked, "--write", "--replacement-approval", str(project / place), "--immutable-evidence-dir", folder)
+    assert (code, done["status"]) == (0, "updated"), done
+    assert '"documents"' not in (project / ".skillsrc").read_text(encoding="utf-8") and before in [path.read_bytes() for path in Path(folder).iterdir()], "the former file is kept"
+
+
 def test_no_module_of_a_supported_stack_says_cases_only_goes(tmp_path: Path) -> None:
     from tools.stack_catalog import no_module_text
 

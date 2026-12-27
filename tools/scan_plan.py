@@ -233,10 +233,8 @@ def _skillsrc_rows(project: Path, module: str | None, autotests: bool, code: str
     proposal = receipt.get("proposal")
     if status == "needs_input" and isinstance(proposal, Mapping):
         diff = proposal.get("structural_diff")
-        approval = {"approval_id": "ready-" + str(proposal["proposed_digest"]).removeprefix("sha256:")[:12],
-                    "original_digest": proposal["original_digest"], "proposed_digest": proposal["proposed_digest"]}
-        fix = ("сохраните approval в файл и подтвердите замену: " + _init_command(project, module, autotests, code)
-               + ' --write --replacement-approval <файл approval> --immutable-evidence-dir <каталог для копии прежнего .skillsrc>')
+        approval = init_skillsrc.approval_of(proposal)
+        fix = init_skillsrc.replacement_hint(Path(project), proposal, module, autotests, code)
         changed = {str(row.get("path")) for row in diff or [] if isinstance(row, Mapping)}
         before, after = _test_change(project)
         switch = any(path.endswith("/test/adapter_id") for path in changed) and (after or {}).get("adapter_id") == "maven:selected-symbols-v1"

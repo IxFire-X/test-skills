@@ -540,7 +540,7 @@ def _authority_question() -> dict[str, Any]:
     return {
         "id": "skillsrc:replace",
         "field": ".skillsrc",
-        "impact": "Execution-significant .skillsrc drift requires explicit confirmation",
+        "impact": "Настройки по нынешнему проекту отличаются от записанных в .skillsrc; что изменится — в proposal.structural_diff. Замена — только с согласия человека",
         "operation": "replace",
         "options": [
             {"id": "keep-existing", "value": "keep-existing", "evidence": []},
@@ -800,6 +800,20 @@ def answers_hint(project: Path, questions: list[Any], module: str | None = None,
             f'(например .pilot-runs/init/answers.json) и повторите: {printed(sys.executable)} -m tools.init_skillsrc --project {printed(project)}'
             + (f" --module {printed(module)}" if module else "") + request_words(autotests, code) + " --answers <файл> --write"
             + (f"; JUnit 5 в модуле нет — файл ответов не нужен, повторите ready и scan в режиме «Только кейсы» (--profile {command_token(profile_word(PROFILE_CASES_ONLY))})" if example == "junit5" else ""))
+
+
+def approval_of(proposal: Mapping[str, Any]) -> dict[str, str]:
+    """The consent to *proposal* as ``--replacement-approval`` takes it: bound to the file that is there and to the one proposed."""
+    return {"approval_id": "ready-" + str(proposal["proposed_digest"]).removeprefix("sha256:")[:12], "original_digest": str(proposal["original_digest"]), "proposed_digest": str(proposal["proposed_digest"])}
+
+
+def replacement_hint(project: Path, proposal: Mapping[str, Any], module: str | None = None, autotests: bool = True, code: str | None = None, answers: str | None = None) -> str:
+    """What a stop that waits for the consent to a new ``.skillsrc`` prints: the consent is bound to both files by their digests, so its text is given whole; *answers* — the file of this command."""
+    folder = Path(".pilot-runs") / "init"
+    return (f"скажи человеку, что изменится в .skillsrc (proposal.structural_diff), и спроси согласия. Согласен — запиши в {folder.as_posix()}/approval.json ровно {json.dumps(approval_of(proposal))} "
+            f"и повтори: {printed(sys.executable)} -m tools.init_skillsrc --project {printed(project)}" + (f" --module {printed(module)}" if module else "") + request_words(autotests, code)
+            + (f" --answers {printed(answers)}" if answers else "") + f" --write --replacement-approval {printed(Path(project) / folder / 'approval.json')} --immutable-evidence-dir {printed(Path(project) / folder)}"
+            + " (прежний .skillsrc останется копией в этой папке; нет её — создай). Не согласен — .skillsrc остаётся прежним")
 
 
 def not_selected_defaults(discovery: Mapping[str, Any], selected_module: str | None) -> tuple[dict[str, str], list[str]]:
@@ -1219,7 +1233,9 @@ def main() -> int:
         finally:
             output_target.close()
     if public_report["status"] == "needs_input" and public_report.get("questions") and "fix" not in public_report:
-        public_report["fix"] = answers_hint(root, public_report["questions"], args.module, args.profile != PROFILE_CASES_ONLY, args.target)
+        to_replace = [question.get("id") for question in public_report["questions"]] == ["skillsrc:replace"] and report.get("proposal")
+        public_report["fix"] = (replacement_hint(root, report["proposal"], args.module, args.profile != PROFILE_CASES_ONLY, args.target, args.answers) if to_replace
+                                else answers_hint(root, public_report["questions"], args.module, args.profile != PROFILE_CASES_ONLY, args.target))
     print(json.dumps(public_report, ensure_ascii=False, indent=2))
     return 0 if public_report["status"] in {"preview", "created", "updated", "unchanged"} else 3 if public_report["status"] in {"needs_input", "conflict"} else int(report.get("_exit_code", 1))
 
