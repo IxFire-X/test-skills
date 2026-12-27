@@ -2545,7 +2545,7 @@ def _zephyr_lines(report: Mapping[str, Any]) -> list[str]:
     carried = case_selection.as_chosen(report.get("carried_cases"), choice) or {}
     new_cases = carried.get("new_cases", 0)
     unbuilt = [f"- {not_built_words(found, lambda path: PurePosixPath(path).name)}", ""] if found and found["state"] == "set" else []  # files that are not there yet are said before the rows that name them
-    lines = [ZEPHYR_HEAD, "", *unbuilt, WHAT_TO_LOAD, "", *(f"- {_as_text(row)}" for row in load["rows"]), "", *(f"- {line}" for line in load["after"])]
+    lines = [ZEPHYR_HEAD, "", *unbuilt, WHAT_TO_LOAD, "", *(f"- {_as_text(row)}" for row in load["rows"]), "", *(f"- {_as_text(line)}" for line in load["after"])]
     if new_cases and carried.get("new_changed"):
         lines.append(f"- {NEW_CHANGED.format(name=carried['new_changed'])}")
     if choice:

@@ -36,12 +36,14 @@ _REVISION = re.compile(r"\.r([0-9]{1,9})\.json$")  # the document of a published
 
 
 class Row(NamedTuple):
-    """What to do in one case: *load* — ``whole``, ``new``, None (nothing) or ``report`` (what is new is told there); *archive* — ``all`` the earlier cases of the package, ``named`` in the text."""
+    """What to do in one case: *load* — ``whole``, ``new``, None (nothing) or ``report`` (what is new is told there); *archive* — ``all`` the earlier cases of the package, ``named`` in the text;
+    *note* — a condition every row is read with, said once after them (:func:`closing`)."""
 
     when: str
     load: str | None
     text: str
     archive: str | None = None
+    note: str = ""
 
 
 def keep_earlier(acceptance: Mapping[str, Any] | None, rows: Sequence[str], carried: bool = False, escape: Callable[[str], str] = str) -> list[str]:
@@ -59,8 +61,27 @@ def keep_earlier(acceptance: Mapping[str, Any] | None, rows: Sequence[str], carr
 
 
 def closing(rows: Sequence[Row]) -> list[str]:
-    """The last line after the rows: only where one of them loads a file."""
-    return [ONCE] if any(row.load for row in rows) else []
+    """The lines after the rows: their conditions (``Row.note``), and «load once» where one of them loads a file."""
+    return [*(row.note for row in rows if row.note), *([ONCE] if any(row.load for row in rows) else [])]
+
+
+def _old_stays(project: Path, runs: Sequence[str], documents: Sequence[str]) -> str:
+    """The condition on the archive where an earlier set of *runs* was made by a file that is no part of *documents* of this run and still lies in the project: that document may be in force
+    beside the new one, and its cases with it (№ 257). «» where there is none."""
+    ours, found = [name.partition("#")[0] for name in documents], set()
+    for run in runs:
+        try:
+            for name in requested_documents(project, Path(project) / ".pilot-runs" / run):
+                path = name.partition("#")[0]
+                if not any(_overlap(project, mine, path) for mine in ours) and input_file(path, Path(project), base=Path(project)).is_file():
+                    found.add(path)
+        except (AttributeError, OSError, TypeError, ValueError):
+            continue
+    if not found:
+        return ""
+    head, it, holds, more = (("по другому файлу", "он ещё", "Старый документ больше не нужен — прежние кейсы по нему", "ещё действует") if len(found) == 1 else
+                             ("по другим файлам", "они ещё", "Старые документы больше не нужны — прежние кейсы по ним", "ещё действуют"))
+    return f"Прежний набор был {head} — {named(sorted(found))}, {it} в проекте. {holds} уберите в архив; {more} — не трогайте их."
 
 
 class Earlier(NamedTuple):
@@ -330,9 +351,11 @@ def rows_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str, 
     repeats = _most(doubles, total) and not base  # the row that keeps the earlier cases may be shown: only then are the other sets looked at
     elsewhere = repeats and not others and not renamed and bool(earlier_sets(project, root, any_document=True))
     stale, stale_cases = _stale(project, others, document, documents, whole=report) if repeats and not renamed and not any(found.by_export for found in others) else (None, "")
-    return load_advice(str(whole), taken_out=taken_out, to_archive=to_archive, returned=returned, base=base and earlier_said(base, ended_on(project, Path(project) / ".pilot-runs" / base)), new=new, among=among or "", others=bool(others or renamed) or unread, doubles=doubles, total=total,
+    old = _old_stays(project, [*([base] if base else []), *(found.run_id for found, _names in renamed)], documents)
+    rows = load_advice(str(whole), taken_out=taken_out, to_archive=to_archive, returned=returned, base=base and earlier_said(base, ended_on(project, Path(project) / ".pilot-runs" / base)), new=new, among=among or "", others=bool(others or renamed) or unread, doubles=doubles, total=total,
                        after_export=any(found.by_export for found in (*others, *(found for found, _names in renamed))), left_over=not report and bool(carried) and _left_over(project, carried),
                        put_back=put_back(project, str(base), [found.run_id for found in others if not found.by_export], document, anew, whole=report) if anew and others else "", scope=scope, elsewhere=elsewhere, stale=stale, stale_cases=stale_cases, reasons=reasons, back=back, back_held=back_held, removed=removed)
+    return [rows[0]._replace(note=old), *rows[1:]] if old and rows else rows
 
 
 def _loaded_from(project: Path, source: str) -> str:
