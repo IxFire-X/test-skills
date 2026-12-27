@@ -39,7 +39,7 @@ SENT = {
     "a client of the parent asked by a path": (TOKEN + '        Response response = client.post("/x");\n', "", "", 'setToken("a")', 'setToken("b")'),
     "a path added to a base": (TOKEN + '        Response response = client.post(base() + "/x");\n', "", "", 'setToken("a")', 'setToken("b")'),
     "a path held by a constant": (TOKEN + "        Response response = client.get(PATH);\n", '    private static final String PATH = "/x";\n', "", 'setToken("a")', 'setToken("b")'),
-    "a whole address": (TOKEN + '        Response response = client.get("http://localhost/x");\n', "", "", 'setToken("a")', 'setToken("b")'),
+    "a whole address": (TOKEN + '        Response response = client.get("https://localhost/x");\n', "", "", 'setToken("a")', 'setToken("b")'),
     "the headers of a call by a path": (HEADERS + '        var response = rest.exchange("/x", headers);\n', "", "", '"text/xml"', '"application/json"'),
     "the body sent": ('        Map<String, Object> body = new HashMap<>();\n        body.put("name", "a");\n        Response response = client.post("/x", body);\n', "", "", '"a"', '"b"'),
     "a chain from given()": ('        Response response = given().header("Accept", "text/xml").get("/x");\n', "", "", '"text/xml"', '"application/json"'),
