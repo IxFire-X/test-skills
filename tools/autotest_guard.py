@@ -80,6 +80,9 @@ COLLECTIONS = {"Map", "HashMap", "LinkedHashMap", "TreeMap", "List", "ArrayList"
 LANGUAGE = {"String", "List", "Set", "Map", "Collections", "Arrays", "Objects", "Optional", "Stream"}  # the classes of the language whose static calls make a value of what they are given
 COMPARES = {"equals", "equalsIgnoreCase", "contentEquals", "contains", "containsAll", "containsKey", "containsValue", "startsWith", "endsWith", "matches", "compare",
             "compareTo", "indexOf", "isEqual"}  # the calls that hold a value against another: what stands in one is demanded, it goes nowhere
+FAILURES = {"AssertionError", "AssertionFailedError", "ComparisonFailure", "ArrayComparisonFailure", "MultipleFailuresError", "MultipleAssertionsError", "SoftAssertionError",
+            "JUnitSoftAssertionError"}  # ``AssertionError`` and what the test libraries make of it
+PREPARATION_FAILED = "SetupFailed"  # what a preparation of a generated test throws, an ``AssertionError`` or not: it checks nothing
 KEYWORDS = {"return", "new", "throw", "if", "else", "for", "while", "do", "switch", "case", "try", "catch", "finally", "this", "super", "class", "static", "private", "public", "protected",
             "void", "instanceof", "yield", "true", "false", "null"}
 LIBS = ("org.junit.", "org.assertj.", "org.hamcrest.", "org.mockito.", "org.springframework.", "io.restassured.", "org.awaitility.", "org.testng.", "org.opentest4j.", "com.jayway.")
@@ -459,7 +462,8 @@ class _File:
             else:
                 self.ms = _methods(self.t, self.at, self.classes, self.pair)
         self.named = {m.name: key for key, m in reversed(list(self.ms.items())) if not m.test}  # a method by its name (the first of an overload)
-        self.helpers = _helpers(self.ms)
+        self.helpers = _helpers(self.ms, lambda body: _check_in(body, frozenset()))
+        self.throwers: frozenset[str] = frozenset()  # set by the guard: the methods that only throw a failure, a call of one checks by all it is given
         self.junit4 = "org.junit.Assert" in " ".join(self.t)
         if not self.bad:
             self.leaves = _cut(self)
@@ -481,14 +485,24 @@ class _File:
         return self._st[cache]
 
 
-def _helpers(ms: dict[str, M]) -> frozenset[str]:
-    """The names of the methods whose body holds a check, transitively (a queue over the callers: every method is looked at once)."""
+def _throwers(f: _File) -> frozenset[str]:
+    """The methods that fail by their own hand: their body makes an ``AssertionError`` or a class of the file that extends one, or calls a method that does."""
+    failures = set(FAILURES)
+    declared = [(f.t[i - 1], _last(f.t[i + 1])) for i in range(1, len(f.t) - 1) if f.t[i] == "extends"]
+    for _round in declared:
+        failures |= {name for name, parent in declared if parent in failures}
+    failures.discard(PREPARATION_FAILED)
+    return _helpers(f.ms, lambda body: any(a == "new" and _last(b) in failures for a, b in zip(body, body[1:])))
+
+
+def _helpers(ms: dict[str, M], holds: Callable[[Sequence[str]], bool]) -> frozenset[str]:
+    """The names of the methods whose body *holds* a check, transitively (a queue over the callers: every method is looked at once)."""
     callers: dict[str, set[str]] = {}
     found: set[str] = set()
     for m in ms.values():
         if m.test:
             continue
-        if _check_in(m.body, frozenset()):
+        if holds(m.body):
             found.add(m.name)
         for i, x in enumerate(m.body[:-1]):
             if m.body[i + 1] == "(":
@@ -618,7 +632,7 @@ def _split(toks: list[str], f: _File) -> tuple[list[str], list[str], str]:
             a, c = _call_args(toks, i + 1)
             return (a[0] if a else []), _flat(a[1:]) + toks[c + 1:], "exact"
         if w in f.helpers and w in f.named:
-            roles = _helper_roles(f, w)
+            roles = None if w in f.throwers else _helper_roles(f, w)
             a, c = _call_args(toks, i + 1)
             if roles is None or len(roles) != len(a):
                 return [], toks, ""
@@ -1074,7 +1088,9 @@ def _known(toks: list[str], f: _File) -> bool:
 
 
 def _guard(fb: _File, fa: _File, selected: frozenset[str], main_types: frozenset[str], stand_env: str | None, setup: frozenset[str]) -> list[Violation]:
-    fa.helpers = fa.helpers | fb.helpers  # a check that the file after the repair calls through a helper of the file before is still a check
+    checking = fb.helpers  # the methods with a word of a check: the body of one is judged as the body of a test
+    fb.throwers = fa.throwers = (_throwers(fb) | _throwers(fa)) - checking - setup
+    fb.helpers, fa.helpers = checking | fb.throwers, fa.helpers | checking | fa.throwers  # a check that the file after the repair calls through a helper of the file before is still a check
     out: list[Violation] = []
 
     def add(rule: str, key: str, line: int, text: str) -> None:
@@ -1083,7 +1099,7 @@ def _guard(fb: _File, fa: _File, selected: frozenset[str], main_types: frozenset
     keys, unknown = _keys_of(fb, selected)
     if unknown:
         return [Violation("П10", "", 0, "в файле нет теста с именем: " + ", ".join(unknown[:3]))]
-    mended = {k for k, m in fb.ms.items() if not m.test and m.name in fb.helpers and k in fa.ms and fa.ms[k].body != m.body}  # the helpers that check and were touched
+    mended = {k for k, m in fb.ms.items() if not m.test and m.name in checking and k in fa.ms and fa.ms[k].body != m.body}  # the helpers that check and were touched
     for key in sorted(keys | mended):
         if len(fb.stmts(key)) > MAX_STATEMENTS:
             return [Violation("П10", key.split("#")[0].rpartition(".")[2], fb.ms[key].line, "в методе слишком много операторов для сравнения")]
@@ -1113,7 +1129,7 @@ def _guard(fb: _File, fa: _File, selected: frozenset[str], main_types: frozenset
                 _test_rules(key, fb, fa, cone, add)
             _common_rules(key, mb, ma, fb, fa, main_types, stand_env, add)
             continue
-        if mb.name in fb.helpers:
+        if mb.name in checking:
             _test_rules(key, fb, fa, cone, add)
             _common_rules(key, mb, ma, fb, fa, main_types, stand_env, add)
         elif any(a.startswith(("@Before", "@After")) for a in mb.ann):
