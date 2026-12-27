@@ -109,3 +109,43 @@ def test_a_plan_sent_past_the_question_is_told_which_question_and_answers(tmp_pa
     _first(tmp_path, monkeypatch, capsys)
     code, said = submit_plan(capsys, _run(tmp_path, monkeypatch, capsys, []))
     assert code != 0 and "excluded_before.if_yes" in str(said) and "if_no" in str(said) and "продолжать как есть" not in str(said.get("fix", said)), said
+
+
+REWRITTEN = TEXT.replace(LIST_LINE, "FR-03. Выгрузка отчёта бухгалтеру.")
+LOST = "В прошлый раз вы исключали 1 требование, в документе оно не узнано: FR-03 «Список визитов — по 5 на странице.»; проверьте, не вернулось ли оно."
+
+
+def _report(tmp_path: Path, capsys: pytest.CaptureFixture[str], root: Path) -> str:
+    from tools.run_report import build_report, render_markdown
+
+    code, said = submit_plan(capsys, root)
+    assert code == 0, said
+    return render_markdown(build_report(tmp_path, root.name)[0])
+
+
+def test_what_is_not_recognised_is_named_in_the_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _first(tmp_path, monkeypatch, capsys)
+    assert LOST in _report(tmp_path, capsys, _run(tmp_path, monkeypatch, capsys, [], REWRITTEN))
+
+
+def test_a_run_told_not_to_stop_says_in_the_report_what_it_did_not_ask(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    first = _first(tmp_path, monkeypatch, capsys)
+    said = _report(tmp_path, capsys, _run(tmp_path, monkeypatch, capsys, [], no_pause=True))
+    assert f"(прогон {first.name[:8]}) вы исключили: FR-03 «Список визитов — по 5 на странице.»" in said and "вопрос не задан" in said, said
+
+
+def test_one_recognised_is_asked_about_and_the_other_is_named_in_the_pause(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _first(tmp_path, monkeypatch, capsys, {**EXCLUDE, "excluded": ["SREQ-0002", "SREQ-0003"]})
+    said = _asked(capsys, _run(tmp_path, monkeypatch, capsys, [], REWRITTEN))
+    assert "FR-02 «Поиск по фамилии.»" in said["pause_text"] and LOST.replace("исключали 1", "исключали ещё 1") in said["pause_text"], said["pause_text"]
+    assert said["excluded_before"]["if_yes"]["excluded"] == ["SREQ-0002"]
+
+
+@pytest.mark.parametrize("answer", [{"decision": "continue"}, EXCLUDE], ids=["went on", "left out and asked again"])
+def test_an_answered_run_says_nothing_of_the_time_before_in_the_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], answer: dict) -> None:
+    _first(tmp_path, monkeypatch, capsys, answer)
+    root = _run(tmp_path, monkeypatch, capsys, [])
+    if answer == EXCLUDE:
+        assert submit_scope(capsys, root, EXCLUDE)[0] == 0
+    said = _report(tmp_path, capsys, root)
+    assert "## Что вы исключали в прошлый раз" not in said, said
