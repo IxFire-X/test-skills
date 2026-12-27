@@ -108,8 +108,10 @@ def test_the_init_cli_prints_the_overlap_and_its_fix(tmp_path: Path) -> None:
 @pytest.mark.parametrize("name, rule", [
     *((name, "secret-filename-v1") for name in ("passwords (1).txt", "passwords - копия.txt", "passwords - Copy (2).txt", "credentials (1).json", "my passwords.txt", "secrets(1).json", "Password-reset (1).md")),
     *((name, "filename-dotenv-v1") for name in (".env - копия", ".env (1)", ".envrc", ".env-local", ".env_old", "prod.env - Copy", "prod.env (2)")),
-    ("id_rsa (1)", "private-extension-v1"),
+    *((name, "private-extension-v1") for name in ("id_rsa (1)", "server.key (1)", "server (1).key", "vault.kdbx (1)", "client.p12 - копия")),
     *((name, None) for name in ("Password reset.md", "Token refresh rules (1).md", "Правила (secret santa).md", "notes (1).txt", "passwordless login.txt", ".environment.md", "environment.txt", "my.envelope")),
+    *((name, None) for name in ("Reset password.txt", "Get token.bru", "Get token (1).bru", "Forgot password.bru", "Password reset.docx", "Change password.json", "Client credentials.bru",
+                                "API keys.postman_collection.json", "Password policy.html", "password reset.csv", "Сброс password.txt")),  # one word of a name of requirements, as v0.11 read them
 ])
 def test_a_copy_of_a_file_of_secrets_is_left_out_as_the_file_is(name: str, rule: str | None) -> None:
     found = _secret_rule(Path(name), b"x", name)

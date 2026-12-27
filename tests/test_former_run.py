@@ -90,7 +90,7 @@ def _before_the_words(former: pytest.MonkeyPatch) -> None:
     former.setattr(project_inventory, "_secret_rule", lambda *args: rule(*args, former=True))
 
 
-BESIDE = {"docs/login.md": "password: required\n", "docs/passwords (1).txt": "the list of the fields\n"}  # left out before and taken now; taken before and left out now
+BESIDE = {"docs/login.md": "password: required\n", "docs/passwords (1).txt": "the list of the fields\n", "docs/server.key (1)": "the list of the fields\n"}  # left out before and taken now; taken before and left out now
 
 
 def _former_run_beside_them(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
