@@ -5,7 +5,7 @@ reviews — source and canonical requirements, case title, requirements, objecti
 test data, automation blockers, expected text and its assertions in one line — and the machine part whose
 meaning only the reviewer judges: one line per step with its operation, inputs and outputs, and the list of
 capabilities with action, arguments, results and the first line of provenance (the test boundary).  The validator
-checks structure and references, not meaning.  A literal longer than ``LITERAL_LIMIT`` is cut with a mark; a sensitive
+checks structure and references, not meaning.  A literal longer than ``LITERAL_LIMIT`` is cut with a mark (the text of a capability — past ``BOUNDARY_LIMIT``); a sensitive
 input is ``***``. A parameter group is shown once at its first case — its lines with the IDs of the first
 case and ``<параметр>`` where the cases differ, then a table with a row per case ID.  ``CV_DATA_MISMATCH`` is a code hint, not a stop: a literal input value of a step is missing from the
 step's action and data — a number of any length as a whole token or a Russian numeral of the same value
@@ -59,16 +59,17 @@ CARRIED_OPERATIONS = 10  # the operations named, one line each: the count of the
 CHANGED_SHOWN = 20  # the requirements the line of a repeat names as changed, and as removed
 REMOVED_TEXT = 80  # the characters of the text of a removed requirement the line holds
 MIN_LITERAL = 3
-LITERAL_LIMIT = 200
+LITERAL_LIMIT = 400  # a limit of 200 cut something in 47 of the 193 views of the live runs and hid 0.3 % of their text (the median)
+BOUNDARY_LIMIT = 2000  # of what a capability does and returns: the reviewer judges every step by it and is given no other file that holds it
 _PLACEHOLDER = re.compile(r"\{[^{}]*\}")
 _NUMERIC = re.compile(r"^-?\d+(?:[.,]\d+)?$")
 HINT_LIMIT = 50
 _SHOWN = 3
 
 
-def _cut(text: str) -> str:
+def _cut(text: str, limit: int = LITERAL_LIMIT) -> str:
     """A long literal is cut with a mark; the full value stays in the candidate JSON at the same step."""
-    return text if len(text) <= LITERAL_LIMIT else f"{text[:LITERAL_LIMIT]}…(+{len(text) - LITERAL_LIMIT} симв.)"
+    return text if len(text) <= limit else f"{text[:limit]}…(+{len(text) - limit} симв.)"
 
 
 def _input(item: Mapping[str, Any]) -> str:
@@ -104,7 +105,7 @@ def _capability(capability: Mapping[str, Any]) -> str:
     results = ", ".join(f"{row['name']}:{_type(row)}" for row in capability.get("results") or []) or "—"
     line = f"- {capability['capability_id']}: {capability['action']}, adapter {capability['adapter']}; аргументы {arguments}; результаты {results}"
     first = next(iter(str((capability.get("provenance") or [""])[0]).splitlines()), "")
-    return line + (f"; граница: {_cut(first)}" if first else "")
+    return line + (f"; граница: {_cut(first, BOUNDARY_LIMIT)}" if first else "")
 
 
 def _soft_forms(word: str) -> tuple[str, ...]:

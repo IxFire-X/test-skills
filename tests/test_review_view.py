@@ -20,7 +20,7 @@ from tools.review_steps import orchestrate_revision
 from tools.pilot_state import derive_state, read_effective_canonical
 from tools.review_canaries import seed
 from tools.review_edits import apply_edits, edits_rebuild
-from tools.review_view import DATA_MISMATCH, LITERAL_LIMIT, VIEW_VERSION, _autotest_step, _input, data_mismatches
+from tools.review_view import BOUNDARY_LIMIT, DATA_MISMATCH, LITERAL_LIMIT, VIEW_VERSION, _autotest_step, _input, data_mismatches
 from tools.review_view import ensure_autotest_view, render
 from tools.revision_selection import validate_successor
 
@@ -361,8 +361,16 @@ def test_the_view_lists_every_capability_with_its_action_and_test_boundary() -> 
             assert f"{argument['name']}:{argument['semantic_type']['type']}{'*' if argument.get('required') else ''}" in line
         if capability.get("provenance"):
             first = str(capability["provenance"][0]).splitlines()[0]
-            assert f"граница: {first[:LITERAL_LIMIT]}" in line
-            assert len(first) <= LITERAL_LIMIT or f"…(+{len(first) - LITERAL_LIMIT} симв.)" in line
+            assert f"граница: {first[:BOUNDARY_LIMIT]}" in line
+            assert len(first) <= BOUNDARY_LIMIT or f"…(+{len(first) - BOUNDARY_LIMIT} симв.)" in line
+
+
+def test_the_words_of_what_a_capability_returns_are_shown_whole() -> None:
+    """Live run 82 (27.12): the reviewer could not tell what ``sorted_lines`` returns, its description was cut and no other file it may read holds it."""
+    document = _example()
+    words = "Возвращает строки файла. " * 40 + "Каждая строка — целиком."
+    document["operation_capabilities"][0]["provenance"][0] = words
+    assert f"граница: {words}" in render(document).decode("utf-8")
 
 
 def test_the_header_says_code_checked_structure_not_meaning() -> None:
