@@ -297,6 +297,23 @@ def test_the_cases_of_the_person_never_go_to_the_archive() -> None:
     assert rows[0].text == "После этой выгрузки ещё ничего не грузили — грузите весь набор: F.csv. Кейсы с Key обновятся, без Key (3) — новые."
 
 
+def test_a_file_without_one_key_is_no_export_and_its_cases_would_be_copies() -> None:
+    """Live run (28.12): the agent gave the CSV the package itself had made for the load; «грузите весь набор… без Key (45) — новые» would have put 37 copies into Zephyr."""
+    new, there = load_advice(F, by_export=3, keyless=True)
+    assert new.text == "Кейсов из вашего файла в Zephyr ещё нет — грузите весь набор: F.csv. Все они создадутся как новые."
+    assert there.load is None and "уже лежат в Zephyr — не грузите" in there.text and "копии" in there.text
+
+
+@pytest.mark.parametrize(("keys", "restored", "stayed", "keyless"), [((None, None), [], None, True), ((None, "T-1"), [], None, False), ((None,), [{"key": "T-1"}], None, False), ((None,), [{"key": ""}], None, True),
+                                                                   ((None,), [], 2, False)], ids=["no key", "one has it", "one that came back", "came back without", "some stay in Zephyr"])
+def test_a_run_by_a_file_without_a_key_is_told_so(tmp_path: Path, keys: tuple[str | None, ...], restored: list[dict[str, str]], stayed: int | None, keyless: bool) -> None:
+    root = _run(tmp_path, "a", ["docs/a.md"], cases="cases/z.csv")
+    cases = [{"case_id": f"TC-{n}", "management": {"external_keys": {"zephyr_scale": key} if key else {}}} for n, key in enumerate(keys)]
+    zephyr = {"state": "none", "file": F, **({"stayed": stayed, "in_file": 1} if stayed else {})}
+    text = " ".join(row.text for row in rows_of_run(tmp_path, root, "attempt", {}, {"test_cases": cases}, {"restored": restored}, zephyr, None))
+    assert ("создадутся как новые" in text) is keyless and ("Кейсы с Key обновятся" in text) is not keyless, text
+
+
 def test_an_ordinary_run_after_one_by_the_export_archives_nothing() -> None:
     other = next(row for row in load_advice(F, base=A, others=True, after_export=True) if row.when == OTHER)
     assert other.load is None and not other.archive and "свежую выгрузку" in other.text

@@ -10,10 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from tests.helpers_project import ADD, ARCHIVE, BASE, CSV, SPEC, ADDED, NESTED_DOC, csv_project, python_project, write, write_source
+from tests.helpers_project import ADD, ARCHIVE, BASE, CSV, SPEC, ADDED, NESTED_DOC, csv_project, csv_row, python_project, write, write_source
 from tests.test_scan_plan_table import FIXTURE_MULTI, _scan, _stops, agree
 from tests.test_unclear_questions import FIRST, _marked_run
-from tools import clock, discover_project, fixes, project_inventory, ready, requirements_file, scope_pause
+from tools import clock, discover_project, fixes, project_inventory, ready, requirements_file, run_scan, scope_pause
 
 CSV_BUILD = "build/cases.csv"
 CAUSE = "исключён правилом"
@@ -104,6 +104,15 @@ def test_a_csv_beside_the_document_is_promised_to_scan(tmp_path: Path) -> None:
     report = ready.check(project, ["docs/req.md"], "cases-only-v1", None, None, "docs/cases.csv", None)
     [row] = [row for row in report["checks"] if row["id"] in ("cases", "cases:inventory")]
     assert row["level"] == "OK" and "scan --cases возьмёт их" in row["message"], row
+
+
+@pytest.mark.parametrize("keyed", [False, True])
+def test_a_csv_without_one_key_is_said_to_be_no_export_before_the_run(tmp_path: Path, keyed: bool) -> None:
+    project = csv_project(tmp_path)
+    head, row = csv_row().split("\r\n", 1)
+    (project / "docs" / "cases.csv").write_text(f"Key,{head}\r\n{'T-1' if keyed else ''},{row}", encoding="utf-8")
+    _rel, count, said, _pinned = run_scan.check_cases(project, "docs/cases.csv")
+    assert count == 1 and ("это не выгрузка из Zephyr" in said) is not keyed, said
 
 
 def test_a_csv_of_the_runs_folder_is_told_to_be_copied(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

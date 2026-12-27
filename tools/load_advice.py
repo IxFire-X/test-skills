@@ -202,11 +202,11 @@ def named(cases: Sequence[str]) -> str:
 
 
 def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, int | None] | None = None, among: str = "", others: bool = False, after_export: bool = False,
-                by_export: int | None = None, taken_out: Sequence[str] = (), to_archive: Sequence[str] = (), left_over: bool = False, put_back: str = "", returned: bool = False, doubles: int = 0, total: int = 0,
+                by_export: int | None = None, keyless: bool = False, taken_out: Sequence[str] = (), to_archive: Sequence[str] = (), left_over: bool = False, put_back: str = "", returned: bool = False, doubles: int = 0, total: int = 0,
                 scope: str = "по этому документу", elsewhere: bool = False, stale: Sequence[str] | None = None, stale_cases: str = "", stale_along: Sequence[str] = (), reasons: Mapping[str, str | None] = MappingProxyType({}), back: Sequence[str] = (), back_held: Sequence[str] = (), stayed: tuple[int, int] | None = None, removed: Mapping[str, str | None] = MappingProxyType({})) -> list[Row]:
     """The rows, the likeliest first; one row is a run with nothing to choose.  *whole*, *new* — the file of the set and of its new cases (``(None, None)``: what is new is not known), as
     ``files_to_load`` gives them, *among* — the numbers of the new cases where no one file holds them; *base* — the run the cases were taken from (``carry.earlier_said``); *others* — a set of one more run stands in the project (``earlier_sets``), *after_export* —
-    one of them by the export of the person; *by_export* — of a run by the export, how many of its cases have no Key; *taken_out* — the cases a choice made in this run took out, *to_archive* —
+    one of them by the export of the person; *by_export* — of a run by the export, how many of its cases have no Key, *keyless* — none has one: the file is no export; *taken_out* — the cases a choice made in this run took out, *to_archive* —
     those of them the set of *base* holds, *left_over* — that set holds cases this one has not: the report names them, *put_back* — the words of :func:`put_back`, *returned* — cases taken out in this run are back: «ТК-n «название»»; *doubles* of *total* — the cases taken out as doubles: of what, the package does not know; where they are most of the set
     they are taken for doubles of the earlier cases, where they are a few and the project has an earlier set of the document, the row of a set never loaded asks the person which they were; *scope* — ``about`` of the documents of the run; *elsewhere* — a set of a run by another document stands in the project:
     the same requirements may have lain under another name; *stale* — the requirements whose cases of an earlier set may be out of date (:func:`_stale`): none, their labels, or None where the
@@ -220,6 +220,9 @@ def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, i
         if stayed and not stayed[1]:  # every case of the person stays in Zephyr as it was: there is no file to load
             return [Row(NEVER, None, nothing_to_load(stayed[0]))]
         what = "файл" if stayed else "весь набор"
+        if keyless:
+            return [Row(NEVER, "whole", f"Кейсов из вашего файла в Zephyr ещё нет — грузите {what}: {whole}. Все они создадутся как новые."),
+                    Row(OTHER, None, "Кейсы из вашего файла уже лежат в Zephyr — не грузите: в файле не было ни одного Key, и лягут копии. Сделайте выгрузку из Zephyr и повторите прогон по ней.")]
         rows = [Row(NEVER, "whole", f"После этой выгрузки ещё ничего не грузили — грузите {what}: {whole}. Кейсы с Key обновятся{fresh}."),
                 Row(OTHER, None, "После этой выгрузки уже что-то грузили — не грузите: новые кейсы задвоятся. Сделайте свежую выгрузку из Zephyr и повторите прогон по ней.")]
     else:
@@ -371,7 +374,8 @@ def rows_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str, 
     chosen, documents = choice.get("state") == "applied", _documents(project, root)
     scope = about(documents)
     if by_export(project, root):
-        return load_advice(str(whole), by_export=_without_key(document, acceptance), scope=scope,
+        keyless = not (zephyr.get("stayed") or any(case["management"]["external_keys"].get("zephyr_scale") for case in document["test_cases"]) or any(row["key"] for row in acceptance.get("restored") or []))
+        return load_advice(str(whole), by_export=_without_key(document, acceptance), keyless=keyless, scope=scope,
                            stayed=(zephyr["stayed"], zephyr["in_file"]) if zephyr.get("stayed") else None)
     state = state if state is not None else derive_state(root)
     unread = False

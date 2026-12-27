@@ -813,6 +813,11 @@ def _of_the_rules(project: Path, run_root: Path, baseline: Mapping[str, Any], cu
     return {**result, "rules_changed": True}
 
 
+# a file of cases with no Key: one written by hand, or — live, 28.12 — the CSV the package made for the load, given back to it as an export
+NO_KEY_AT_ALL = ("ВНИМАНИЕ: в файле нет ни одного Key — это не выгрузка из Zephyr. Если эти кейсы уже в Zephyr, новые лягут рядом с ними копиями: сделайте выгрузку из Zephyr и укажите её. "
+                 "Если изменился документ, файл не нужен: повторите прогон по документу, прежние кейсы пакет найдёт сам")
+
+
 def check_cases(project: Path, cases: str) -> tuple[str, int, str, str | None]:
     """``(path, number of cases, the sentence of the values hidden, the sha256 the manifest pins or None)`` of the CSV of ``--cases`` — only reads; a refusal is ``HostStop`` or ``CasesImportError``."""
     from tools.cases_import import refuse_secrets  # at the call: a test puts its own in the owner
@@ -823,6 +828,8 @@ def check_cases(project: Path, cases: str) -> tuple[str, int, str, str | None]:
     cases = read_cases(data, hide=False, notes=skipped)
     hidden, note = refuse_secrets(project, rel, data, cases)
     refuse_repeated_keys(cases)  # after the rule of secrets: a Key that is a secret is refused there, never quoted here
+    if cases and not any(case["key"] for case in cases):
+        skipped.append(NO_KEY_AT_ALL)
     return rel, len(hidden), " ".join(filter(None, [note, *skipped])), pinned_digest(project, rel, data)
 
 
