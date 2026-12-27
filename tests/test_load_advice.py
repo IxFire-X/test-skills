@@ -478,6 +478,12 @@ def test_a_set_of_the_document_under_another_name_is_told_by_its_requirements(tm
     assert [names for _set, names in renamed_sets(tmp_path, root, _texts(ours))] == ([[name]] if name else [])
 
 
+def test_two_former_rules_like_one_of_ours_make_no_former_version(tmp_path: Path) -> None:
+    root = _run(tmp_path, "a", ["docs/trebovaniya.md"])
+    _set_of(tmp_path, "b", ["docs/requirements.md"], ("Пароль не короче 8 символов.", "Логин не короче 3 символов."))
+    assert renamed_sets(tmp_path, root, _texts((*_TEXTS, "Пароль не короче 8 символов."))) == []
+
+
 def test_a_document_that_grew_under_another_name_is_still_the_former_one(tmp_path: Path) -> None:
     """The share is of the former requirements alone: fifteen new ones beside them take nothing away."""
     fields = ("имя", "телефон", "адрес", "город", "почта", "сайт", "логин", "фамилия", "отчество", "паспорт")

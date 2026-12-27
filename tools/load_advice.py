@@ -161,8 +161,8 @@ def _former(theirs: Sequence[str], ours: Sequence[str]) -> bool:
 
     if len(theirs) == 1:
         return line(theirs[0]) in map(line, ours)
-    known = [words(text) for text in ours]
-    told = sum(any(_alike(old, new) for new in known) for old in map(words, theirs))
+    alike = [{at for at, new in enumerate(map(words, ours)) if _alike(old, new)} for old in map(words, theirs)]
+    told = min(sum(map(bool, alike)), len(set().union(*alike)))  # two of theirs that are like one of ours are one
     return told >= 2 and 2 * told >= len(theirs)
 
 
