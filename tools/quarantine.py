@@ -129,7 +129,7 @@ _NOT_A_CAUSE = frozenset({"MultipleFailuresError", "AssertionFailedError", "Asse
 _HEAD = re.compile(r"[(_]\d+ failures?[)_]$")  # the head of several failures that names no check, as the report wrote it or as a note
 _LABEL = re.compile(r"^(?:\[[^\]]*\]|ASSERT-[A-Za-z0-9_.:-]+)\s*")  # the label of the check: the mark has it, the cause is what follows (brackets not paired)
 _PLACE = re.compile(r" at [\w.$<>]+\S*$")  # the place of the check, not its cause
-_CODE = re.compile(r"(?<![^\W_])(?<!\.)[1-5]\d\d(?![^\W_]|\.\d)")  # a code of an answer in the text of a failure — no digits of a word, of «0x…» or of a digest; two setups with another code are two causes
+_CODE = re.compile(r"(?:(?<![^\W_])|(?<=\bHTTP)|(?<=\bHttp)|(?<=\bhttp))(?<!\.)[1-5]\d\d(?![^\W_]|\.\d)")  # a code of an answer in the text of a failure — no digits of a word («HTTP404» apart), of «0x…» or of a digest; two setups with another code are two causes
 _DATE = re.compile(r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)")
 _LITERAL = re.compile(r""""[^"]*"|'[^']*'|<[^<>]*>""")  # a literal as AssertJ ("…"), pytest ('…') and JUnit (<…>) write it
 CAUSE_LIMIT = 80
