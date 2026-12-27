@@ -417,13 +417,13 @@ def leaning_whole(source: Mapping[str, Any], earlier: Mapping[str, Any] | None =
 
 def case_verdict(source: Mapping[str, Any], matched: Mapping[str, str], changed: Collection[str], answers: Sequence[Mapping[str, Any]] = (),
                  earlier: Mapping[str, Any] | None = None, removed: Collection[str] = (), new_texts: Mapping[str, str] | None = None,
-                 views: Mapping[str, str] | None = None) -> dict[str, Any]:
+                 views: Mapping[str, str] | None = None, waits: bool = True) -> dict[str, Any]:
     """Which cases and which source requirements of *source*, an accepted canonical document, are carried into a run that found *matched* again (id in the source →
     id in the new run) and holds *changed* — the requirements not found exactly once or not the same — changed.  A case goes when every requirement it
     checks goes, no check of it rests on a line a changed requirement owns (an operation does not count: ``operations``), no text of it names a requirement the
     carry leaves out or renumbers, and all the cases of its group of parameters go.  A requirement goes when it is not changed, no canonical requirement it maps to
     cites a line of a changed requirement or maps to one (its text goes with it, and a case is asked for it), each canonical requirement it maps to was checked by a case of
-    the source or left without one for a question to the analyst, some case of it goes, and no text taken along for it names a requirement of its group that does not go (what it lost of its cases — a kind, a canonical
+    the source or left without one for a question to the analyst (*waits* off: not enough, as before v1.0), some case of it goes, and no text taken along for it names a requirement of its group that does not go (what it lost of its cases — a kind, a canonical
     requirement none of whose cases goes — is ``needs``).  Both are asked until nothing moves: ``{requirements, cases, why, operations, leaning, needs, fewer, had, through,
     creq_leaning}`` — the sets that go, ``why`` the code of every case that does not (``CASE_REQ_REMOVED``: every requirement of it that does not go is one of *removed* — the
     generator has nothing to write for it), ``operations`` the operations of the carried cases whose description rests on a changed line, ``leaning`` the changed lines a case
@@ -442,7 +442,7 @@ def case_verdict(source: Mapping[str, Any], matched: Mapping[str, str], changed:
         for name in names:
             owners.setdefault(name, []).append(item)
     checked = {name for case in cases.values() for name in case["requirement_ids"]}
-    asked = set(source.get(WITHOUT_CASE) or ()) - checked  # asked about in the accepted set: no case is due, and the question goes along (``cut_fragment``)
+    asked = set(source.get(WITHOUT_CASE) or ()) - checked if waits else set()  # asked about in the accepted set: no case is due, and the question goes along (``cut_fragment``)
     of_case = {case_id: {item for name in case["requirement_ids"] for item in owners[name]} for case_id, case in cases.items()}
     of_item = {item: [case_id for case_id in cases if item in of_case[case_id]] for item in order}
     group_of = {item: set(sources) for sources, _cases in tied_groups(source) for item in sources}
@@ -544,7 +544,7 @@ def _replaced(order: Sequence[str], new_order: Sequence[str], matched: Mapping[s
 def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, Any]],
                same: Callable[[str, str], bool] = lambda _old, _new: True, answers: Sequence[Mapping[str, Any]] = (),
                earlier: Mapping[str, Any] | None = None, views: Views | None = None, orders: tuple[Sequence[str], Sequence[str]] | None = None,
-               outside: Collection[str] = (), answered: Mapping[str, str] | None = None) -> dict[str, Any]:
+               outside: Collection[str] = (), answered: Mapping[str, str] | None = None, waits: bool = True) -> dict[str, Any]:
     """Which cases of *source* — an accepted canonical document — are carried into a run whose marker names *requirements*, its source requirements (``case_verdict``):
 
     ``carried``  — ``{requirements: {id in the source → id in the new run}, case_ids}`` of each group the cases tie, of the requirements that go and the cases
@@ -565,6 +565,7 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
                    more old ones than new ones: not fewer than ``count`` of ``of`` are gone, which of them the package cannot tell (no count is made against the new ones);
     ``outside``  — ``{id, text}`` of those the document still holds and the new run leaves out of its scope (*outside*, :func:`_left_outside`): nothing is written for them, and they are not removed;
     ``operation_requirements`` — ``{operation id → the requirements of the new run whose lines the operation rested on}`` of the operations to check;
+    ``waiting``  — the requirements of the new run that stand and had a part left without a case for a question to the analyst (*waits*, :func:`case_verdict`);
     ``leaning``  — ``{cases, operations, requirements}``: the requirements of the new run each carried case, operation and canonical requirement rests on (the next repeat
                    reads it, not the marks);
     ``affected`` — the requirements of the new run the generator writes, in their order;
@@ -582,7 +583,10 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
     removed = {item for item in changed if item not in outside and not replaced.get(item)}  # nothing of the new run stands where it stood
     text = {row["source_requirement_id"]: row["text"] for row in requirements}
     new_texts = {item: "\n".join(text[new_id] for new_id in replaced[item] if new_id in text) for item in changed if replaced.get(item)}  # what stands in place of a changed line
-    verdict = case_verdict(source, matched, changed, answers, earlier, removed | outside, new_texts, theirs)
+    verdict = case_verdict(source, matched, changed, answers, earlier, removed | outside, new_texts, theirs, waits)
+    without = set(source.get(WITHOUT_CASE) or ()) if waits else set()
+    waiting = sorted(matched[row["source_requirement_id"]] for row in source["source_to_canonical_mappings"]
+                     if row["source_requirement_id"] not in changed and without.intersection(row["canonical_requirement_ids"]))
     if outside:  # nothing is written for a case of them either, and the reason is not that its requirement is gone
         owners = _owners(source)
         for case in source["test_cases"]:
@@ -630,7 +634,7 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
         carried, affected, operations, needs, fewer, for_operation, leaning, through_with = [], new, {}, {}, {}, {}, {"cases": {}, "operations": {}}, {}
     return {"carried": carried, "left": left, "affected": affected, "share": round(share, 3), "cases": {"total": total, "kept": kept}, "items": items,
             "operations_to_check": operations, "operation_requirements": for_operation, "needs": needs, "fewer": fewer, "leaning": leaning,
-            "through_with": through_with, "changed": now, "removed": gone, **({"removed_among": among} if among else {}), **({"outside": aside} if aside else {})}
+            "through_with": through_with, "changed": now, "removed": gone, **({"removed_among": among} if among else {}), **({"outside": aside} if aside else {}), **({"waiting": waiting} if waiting else {})}
 
 
 def _outside_differs(source: Mapping[str, Any], blocks: Mapping[str, Any], cases: int | None = None) -> Refusal | None:
@@ -686,12 +690,13 @@ def _left_outside(source: Sequence[Mapping[str, Any]], prints: Mapping[str, str]
 
 def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], requirements: Sequence[Mapping[str, Any]],
                  blocks: Mapping[str, Any], answers: Sequence[Mapping[str, Any]] = (), earlier: Mapping[str, Any] | None = None, views: Views | None = None,
-                 scoped: bool = True, answers_told: bool = True) -> dict[str, Any]:
+                 scoped: bool = True, answers_told: bool = True, waits: bool = True) -> dict[str, Any]:
     """:func:`carry_plan` held by the documents: *source_blocks* and *blocks* are the ``requirement-blocks`` of the source and of the new run.  Nothing is
     carried — ``reason`` says why — where the set of documents, a line outside every block or the order of the shared requirements differs, over half
     is affected or the canonical document of the source does not hang together; a requirement goes only when its record stands word for word on a
     line it cites, on both sides, with the same blocks, or is told by them (:func:`answered_again`; ``answered`` names those — the ids of the new run).  Nothing is carried, too, where over half of the requirements are affected and over half of the
-    cases of the source stay out.  *scoped* off: a requirement out of the scope of the new run counts as removed, *answers_told* off: one with an answer counts as changed — as a receipt of before v1.0 says it."""
+    cases of the source stay out.  *scoped* off: a requirement out of the scope of the new run counts as removed, *answers_told* off: one with an answer counts as changed, *waits* off: one
+    that waits for the analyst in part is written anew — as a receipt of before v1.0 says it."""
     try:
         answered = answered_again(source["source_requirements"], source_blocks, requirements, blocks) if answers_told else {}
         reason = _documents_differ(source_blocks, blocks, _found_again(source["source_requirements"], requirements, views, answered), len(source["test_cases"]))
@@ -706,7 +711,7 @@ def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], re
 
         orders = _in_document_order(source_blocks, source["source_requirements"]), _in_document_order(blocks, requirements)  # what stands in place of what
         aside = _left_outside(source["source_requirements"], prints, blocks, requirements, orders) if scoped else ()
-        plan = carry_plan(source, requirements, same, answers, earlier, views, orders, aside, answered)
+        plan = carry_plan(source, requirements, same, answers, earlier, views, orders, aside, answered, waits)
         found = _found_again(source["source_requirements"], requirements, views, answered)
         whole = {row["source_requirement_id"] for row in requirements}
         removed = max(0, len({row["source_requirement_id"] for row in source["source_requirements"]} - found.keys() - set(aside)) - len(whole - set(found.values())))  # named no more, and no edit of another
@@ -1168,7 +1173,7 @@ def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Ma
 def carry_from(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], run_id: str,
                requirements: Sequence[Mapping[str, Any]], wait: float | None = None, own: _Own | None = None, **former: bool) -> dict[str, Any]:
     """What a plan of this run that plans *requirements* — those of its marker left in the scope — carries from run *run_id*: the source
-    (:func:`read_source`) and ``choice`` (:func:`carry_choice`), or ``reason`` (and its ``code``) alone.  *own*: of a search that asks many runs; *former*: ``scoped`` and ``answers_told`` of :func:`carry_choice`, off for a receipt of before v1.0."""
+    (:func:`read_source`) and ``choice`` (:func:`carry_choice`), or ``reason`` (and its ``code``) alone.  *own*: of a search that asks many runs; *former*: ``scoped``, ``answers_told`` and ``waits`` of :func:`carry_choice`, off for a receipt of before v1.0."""
     if model_records.of_run(root):  # «дополни набор»: its one source is taken whole — the manifest names it
         return complement_found(project, root, run_id, wait)
     own = own or _own(project, root, state, attempt)
@@ -1622,7 +1627,7 @@ def carried_value(found: Mapping[str, Any], plan: Mapping[str, Any], rows: Seque
             "affected": choice["affected"], "share": choice["share"], **({"passed_over": dict(found["passed_over"])} if found.get("passed_over") else {}), **({"operations_to_check": to_check} if to_check else {}),
             **({"leaning": leaning} if leaning.get("cases") or leaning.get("operations") or leaning.get("requirements") else {}), **({"fewer": fewer} if fewer else {}),
             **({"changed": list(choice["changed"])} if "changed" in choice else {}), **({"removed": removed} if removed else {}), **({"removed_among": among} if among else {}),
-            **({"outside": outside} if outside else {}), **({"answered": list(choice["answered"])} if choice.get("answered") else {})}
+            **({"outside": outside} if outside else {}), **({name: list(choice[name]) for name in ("answered", "waiting") if choice.get(name)})}
 
 
 def proved_carry(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -1641,8 +1646,8 @@ def proved_carry(project: Path, root: Path, state: Mapping[str, Any], attempt: M
         if recorded is None:
             return None
         found = carry_from(project, root, state, attempt, recorded["source"]["run_id"], plan["source_requirements"])
-        if former := {flag: False for flag, name in (("scoped", "outside"), ("answers_told", "answered")) if name not in recorded and found.get("choice", {}).get(name)}:
-            # a receipt of before v1.0: the requirement out of the scope was counted as removed there, one with an answer as changed
+        if former := {flag: False for flag, name in (("scoped", "outside"), ("answers_told", "answered"), ("waits", "waiting")) if name not in recorded and found.get("choice", {}).get(name)}:
+            # a receipt of before v1.0: the requirement out of the scope was counted as removed there, one with an answer as changed, one that waits in part was written anew
             found = carry_from(project, root, state, attempt, recorded["source"]["run_id"], plan["source_requirements"], **former)
         if "reason" in found:
             raise ValueError(found["reason"])

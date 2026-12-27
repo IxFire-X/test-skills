@@ -343,6 +343,15 @@ def test_a_part_left_to_the_analyst_holds_back_no_case_of_its_requirement() -> N
     assert (chosen["affected"], _carried(chosen), chosen["needs"]) == (["SREQ-0003"], ["TC-1", "TC-2", "TC-3"], {})
 
 
+def test_a_receipt_of_before_has_a_requirement_that_waits_in_part_written_anew() -> None:
+    rows, blocks = _read(TEXT_OF_PAGE)
+    source = {**_document(["", "", ""], [(1,), (2,), (3,)]), "source_requirements": rows, "requirements_without_case": ["CREQ-0009"]}
+    source["source_to_canonical_mappings"][0]["canonical_requirement_ids"].append("CREQ-0009")
+    source["requirements"].append({"requirement_id": "CREQ-0009", "text": "", "provenance": []})
+    now, before = carry_choice(source, blocks, rows, blocks), carry_choice(source, blocks, rows, blocks, waits=False)
+    assert (now["affected"], now["waiting"]) == ([], ["SREQ-0001"]) and (before["affected"], "waiting" in before) == (["SREQ-0001"], False)
+
+
 def test_a_part_that_lost_its_case_has_its_requirement_written_anew() -> None:
     assert "SREQ-0001" in _two_parts()["affected"]
 
