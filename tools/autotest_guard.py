@@ -74,6 +74,8 @@ CONSTRUCTS = {"try", "catch", "finally", "if", "else", "for", "while", "do", "sw
 NOT_METHOD = {"if", "for", "while", "switch", "catch", "synchronized", "return", "new", "throw", "else", "try", "do"}
 BEFORE_NAME = {".", "new", "=", "(", ",", "return", "->", ":", "?", "!", "+", "&&", "||", "record"}
 REQUESTS = frozenset(("get", "post", "put", "patch", "delete", "head", "options", "exchange", "execute", "send", "request", "perform", "postForEntity", "postForObject", "getForEntity", "getForObject", "patchForObject"))  # the calls that send a request: one may become another
+HTTP = {"RestAssured", "given", "RequestSpecification", "RestTemplate", "TestRestTemplate", "RestClient", "WebClient", "WebTestClient", "MockMvc", "HttpClient", "CloseableHttpClient",
+        "OkHttpClient"}  # what sends a request by its class (``given()`` of RestAssured too)
 PLAIN = {"String", "int", "long", "short", "byte", "char", "boolean", "double", "float", "Integer", "Long", "Short", "Byte", "Character", "Boolean", "Double", "Float", "UUID",
          "BigDecimal", "BigInteger", "LocalDate", "LocalDateTime", "Instant", "Duration"}  # a value of these types cannot be changed by what it is passed to: reading it is harmless
 COLLECTIONS = {"Map", "HashMap", "LinkedHashMap", "TreeMap", "List", "ArrayList", "LinkedList", "Set", "HashSet", "LinkedHashSet", "TreeSet", "Deque", "ArrayDeque", "StringBuilder", "Properties"}  # the classes of java.util that hold the data of a test
@@ -1392,13 +1394,13 @@ def _test_rules(key: str, fb: _File, fa: _File, cone: _Cone, add: Add, ret: bool
                 _free_rules(key, s, cone, sb, own, add)
 
 
-def _type_of(f: _File, key: str, name: str) -> str | None:
+def _type_of(f: _File, key: str, name: str, ends: tuple[str, ...] = ("=", ";", ":")) -> str | None:
     """The class a variable of the method *key* (a local, else a field) is declared of: ``Map`` of ``Map<String, Object> body = …``, ``ArticleCleanup`` of ``var cleanup = new ArticleCleanup(…)``;
-    None where it is not declared in the file, or declared of two classes."""
+    None where it is not declared in the file, or declared of two classes.  *ends*: what stands after a declared name."""
     for toks in (f.ms[key].body, f.skeleton):
         found = set()
         for i, x in enumerate(toks[:-1]):
-            if x != name or toks[i + 1] not in ("=", ";", ":") or i == 0:
+            if x != name or toks[i + 1] not in ends or i == 0:
                 continue
             j = i - 1
             if toks[j] == ">":
@@ -1410,10 +1412,20 @@ def _type_of(f: _File, key: str, name: str) -> str | None:
                         break
             if j < 0 or not _name(toks[j]) or toks[j] in KEYWORDS:
                 continue  # a new value of a variable, no declaration
-            found.add(_last(toks[i + 3]) if toks[j] == "var" and toks[i + 1:i + 3] == ["=", "new"] else _last(toks[j]))
+            found.add(_made_by(list(toks[i + 1:i + 4])) if toks[j] == "var" else _last(toks[j]))
         if found:
             return found.pop() if len(found) == 1 else None
     return None
+
+
+def _made_by(toks: list[str]) -> str | None:
+    """What ``var name = …`` (*toks* from the ``=``) is made by: the class of ``new T(…)`` or of ``T.make(…)``, the word of ``given()``; None for anything else."""
+    if len(toks) < 3 or toks[0] != "=":
+        return None
+    if toks[1] == "new":
+        return _last(toks[2])
+    head = toks[1].partition(".")[0]
+    return head if head[:1].isupper() or head == "given" and toks[2] == "(" else None
 
 
 def _is_text(g: Sequence[str], f: _File, key: str) -> bool:
@@ -1462,7 +1474,7 @@ def _read_by_checks(stmts: Sequence[St], f: _File, key: str) -> set[str]:
             if (found := _target(toks)) is None or found[0] not in read:
                 continue
             rhs = toks[found[1] + 1:]
-            out = {x.split(".")[0] for x in rhs if "." in x and _name(x) and not _sends(x, f, key)}
+            out = {x.removeprefix("this.").split(".")[0] for i, x in enumerate(rhs) if "." in x[1:] and _name(x) and not _sends(rhs, i, f, key)}
             if len(rhs) == 2 or rhs[0].split(".")[0] in LANGUAGE or rhs[0] == "new" and _last(rhs[1]) in COLLECTIONS:  # another name, or a value the language makes of it
                 out |= _first(" ".join(rhs))
             if new := {x for x in out if x not in KEYWORDS and (not x[:1].isupper() or x.isupper())} - read:
@@ -1471,11 +1483,25 @@ def _read_by_checks(stmts: Sequence[St], f: _File, key: str) -> set[str]:
     return read
 
 
-def _sends(call: str, f: _File, key: str) -> bool:
-    """*call* sends a request (``client.post``, ``request.get``): its receiver is how the value is asked for, not what it is read out of, and a repair may set it
-    up otherwise.  ``want.get("a")`` of a map or a list sends nothing: what it holds is what the check reads."""
-    receiver, _dot, name = call.rpartition(".")
-    return name in REQUESTS and receiver.split(".")[0] not in LANGUAGE and _type_of(f, key, receiver) not in COLLECTIONS
+def _sends(rhs: Sequence[str], at: int, f: _File, key: str) -> bool:
+    """The call *rhs[at]* is proven to send a request: what it is called on is of a class of an HTTP library, or it asks by an address.  Its receiver is then how the value is asked for,
+    and a repair may set it up otherwise.  Not proven — it sends nothing: what the receiver holds is data of the check (``expected.get("name")``)."""
+    receiver, _dot, name = rhs[at].removeprefix("this.").rpartition(".")
+    if name not in REQUESTS:
+        return False
+    kind = _type_of(f, key, receiver, ("=", ";", ":", ",", ")")) or receiver  # a parameter of the test is declared too; ``RestAssured.get`` is the class itself
+    if kind in HTTP or kind in COLLECTIONS:
+        return kind in HTTP
+    return rhs[at + 1:at + 2] == ["("] and _by_address(_call_args(rhs, at + 1)[0], f, key)
+
+
+def _by_address(args: list[list[str]], f: _File, key: str) -> bool:
+    """The first argument of a call is an address: a literal in it begins with «/» or «http», or it is a name the file sets to such a literal."""
+    first = args[0] if args else []
+    if len(first) == 1 and _name(first[0]):
+        named = first[0].removeprefix("this.")
+        first = [toks[i + 2] for toks in (f.ms[key].body, f.skeleton) for i in range(len(toks) - 2) if toks[i] == named and toks[i + 1] == "="]
+    return any(x.startswith(('"/', '"http')) for x in first)
 
 
 def _feeds(s: St, f: _File, key: str, read: set[str]) -> bool:
