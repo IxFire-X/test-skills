@@ -548,3 +548,37 @@ def test_a_record_that_names_no_digest_of_the_file_proves_nothing_and_the_file_i
     with pytest.raises(ZephyrTemplateError) as refused:
         export_import_csv(project, root.name, bundle)
     assert refused.value.code == "ZEPHYR_EXPORT_CONFLICT"
+
+
+EMPTY_WORDS = ("В шаблоне Zephyr пусты поля: АС, Команда — в файле они тоже пустые, и Zephyr такой файл не примет. Заполните их в кейсе-образце, выгрузите его в CSV заново и скажите агенту: "
+               "«возьми поля Zephyr из файла <путь>».")
+
+
+def _with_empty_fields(project: Path) -> None:
+    (project / "zephyr" / "stubs.csv").write_bytes(_template_bytes(row=["", "Заглушка", "", "Да", "Функциональное", "", "High", "Черновик", "3"]))
+
+
+def test_a_template_with_empty_fields_is_told_with_the_names_of_the_fields(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """R&D No. 258 (p06): the stub of the template had no «АС» and no «Команда», the words said «the fields are from the template», and the import of Zephyr refused the file."""
+    project, run_root, bundle = _cases_only_run(tmp_path, capsys)
+    _with_empty_fields(project)
+    found = _state(project, run_root, bundle)
+    assert found["state"] == "set" and found["empty"] == ["АС", "Команда"]
+
+
+def test_ready_says_before_the_run_which_fields_of_the_template_are_empty(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from tools import ready
+
+    project, _run_root, _bundle = _cases_only_run(tmp_path, capsys)
+    assert ready.zephyr_rows(project) == []
+    _with_empty_fields(project)
+    [row] = ready.zephyr_rows(project)
+    assert (row["level"], row["message"]) == ("WARN", "В шаблоне Zephyr пусты поля: АС, Команда — в файле они тоже будут пустыми, и Zephyr такой файл не примет."), row
+
+
+@pytest.mark.parametrize("zephyr", [SET, BUILT], ids=["set", "built"])
+def test_the_empty_fields_of_the_template_are_said_in_the_chat_and_in_the_report(zephyr: dict) -> None:
+    found = {**zephyr, "empty": ["АС", "Команда"]}
+    assert EMPTY_WORDS in _said(WHOLE, found)
+    assert f"- {EMPTY_WORDS}" in run_report._zephyr_bullets({"zephyr_file": found}, WHOLE)
+    assert "пусты поля" not in _said(WHOLE, zephyr) + " ".join(run_report._zephyr_bullets({"zephyr_file": zephyr}, WHOLE))
