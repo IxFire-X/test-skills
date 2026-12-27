@@ -5,7 +5,7 @@ from pathlib import Path
 
 from tools.zephyr_fates import (AFTER_EXPORT, ARCHIVE, CHECK, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, NEW_DROPPED, NOTHING, NOTHING_NEW, OLD_FILE, OTHER, OUTSIDE, REPLACED, REWRITTEN, SAME, SAME_TITLE,
                                 SOURCE, STAYS, Advice, Case, Column, Export, Load, NotCarried, Prior, Question)
-from tools.zephyr_words import CHAT, FULL, PAGE, render
+from tools.zephyr_words import CHAT, DATA, FULL, PAGE, render
 
 WHOLE = Load("a/published/set.zephyr-scale.csv", 4, whole=True)
 NEW = Load("a/published/set.zephyr-scale.новые-2.csv", 2, new_only=True)
@@ -245,3 +245,21 @@ def test_only_the_printer_says_to_load_or_to_archive() -> None:
         found += [f"{path.name}:{node.lineno} {node.value}" for node in ast.walk(tree)
                   if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docs and said.search(node.value) and not any(part in node.value for part in ELSEWHERE)]
     assert found == []
+
+
+def test_the_data_of_the_advice_holds_numbers_and_no_title():
+    old = prior("Вход", CHECK, REWRITTEN, new=(Case("ТК-2", "Новый вход"),), changed=("A01",))
+    column = Column(OTHER, Load("a/b.csv", 1, only=(Case("ТК-2", "Новый вход"),)), (old,), restore=(Case("ТК-3", "Выход"),))
+    said = render(Advice((never(), column), ("docs/a.md",)), DATA)
+    assert said["columns"][1]["cases"][0]["number"] == "ТК-1" and said["columns"][1]["cases"][0]["new"] == ["ТК-2"]
+    assert said["columns"][1]["load"]["only"] == ["ТК-2"] and said["columns"][1]["restore"] == ["ТК-3"]
+    assert not any(title in repr(said) for title in ("Вход", "Выход"))
+
+
+def test_the_whole_set_without_the_wrong_ones_names_them():
+    wrong = prior("Выход", why=DROPPED_HERE, said="неверный")
+    column = Column(OTHER, Load("a/published/set.zephyr-scale.csv", 3, only=(Case("ТК-1", "Вход"),), whole=True), (prior("Вход"), wrong))
+    said = full(column, never())
+    own = said[said.index("### А."):said.index("### Б.")]
+    assert "весь набор без неверных, 3 кейса. Не загружайте эти:\n\n- «Выход»" in own and "только эти" not in own
+    assert "весь набор без неверных: 3" in said and "весь файл без неверных (3)" in chat(column, never())

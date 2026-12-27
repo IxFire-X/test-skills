@@ -268,3 +268,11 @@ def test_a_repeat_says_the_advice_of_the_one_calculation(walked: tuple, place: s
         assert words in json.dumps(data.get("advice"), ensure_ascii=False)
     else:
         assert words in places["built"][place]
+
+
+def test_report_json_holds_the_advice_as_data(walked: tuple) -> None:
+    kind, _project, root, _places_of = walked
+    if kind != "repeat":
+        return
+    load = json.loads((root / "report.json").read_text(encoding="utf-8"))["load"]
+    assert {column["loaded"] for column in load["columns"]} >= {"nothing", "source"} and "Что делать в Zephyr" not in json.dumps(load, ensure_ascii=False)
