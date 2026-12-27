@@ -742,9 +742,10 @@ Pages = Callable[[], tuple[Sequence[Mapping[str, Any]], Mapping[str, bytes], Map
 Anew = tuple[set[str], list[dict[str, str]]]  # the requirements of the new run to write again, and ``{section, why}`` for the report
 
 
-def _moved_into(rest: str, page: tuple[list[str], list[tuple[int, str]]], digests: Collection[str], within: Sequence[str] | None = None) -> tuple[list[str], str] | None:
-    """``(the requirements to write again, the title of their section)`` where the print *rest* of the source run is that of the lines outside every block now and of lines that are the blocks of
-    requirements of one section now — lines that stood outside the requirements and are requirements, nothing else; None where no section proves it.  *page*: the lines of the document of the new run
+def _moved_into(rest: str, page: tuple[list[str], list[tuple[int, str]]], digests: Collection[str], within: Sequence[str] | None = None) -> Anew | None:
+    """What the print *rest* of the source run proves of the lines outside every block now, or None where no section proves it: they and lines that are the blocks of requirements of one section
+    now — lines that stood outside the requirements and are requirements, nothing else: that section is written again —, or, of a whole document, they without the lines of a section every
+    requirement of which is new — a section added with requirements of its own: nothing is written again.  *page*: the lines of the document of the new run
     and ``(line, id)`` of what its requirements cite; *digests*: the blocks of the source run, which were requirements then.  *within*: *rest* is that of the lines of the section under it alone,
     not of the document."""
     lines, cited = page
@@ -756,27 +757,31 @@ def _moved_into(rest: str, page: tuple[list[str], list[tuple[int, str]]], digest
     for chain, title, span in sorted(sections, key=lambda row: sum(len(other[2]) for other in sections if _below(row[0], other[0]))):  # the smallest section that proves it
         if within is not None and chain != list(within):
             continue
-        holds = [at for other, _title, part in sections if _below(chain, other) for at in part]
-        new = [line for line in spans if line in (span if within is not None else holds) and blocks[line] not in digests]
-        if not new or len(new) > _MOVED_TRIED:
+        holds = {at for other, _title, part in sections if _below(chain, other) for at in part}
+        own = set(span) if within is not None else holds  # the lines the rest of the source is compared over
+        new = [line for line in spans if line in own and blocks[line] not in digests]
+        if not new:
             continue
-        outside = {at for at in (span if within is not None else range(1, len(lines) + 1)) if at not in inside}
+        outside = {at for at in (own if within is not None else range(1, len(lines) + 1)) if at not in inside}
+        if within is None and chain and len(new) == sum(line in holds for line in spans) and json_digest(_lines_at(lines, sorted(outside - holds))) == rest:
+            return set(), []
+        if len(new) > _MOVED_TRIED:
+            continue
         for size in range(1, len(new) + 1):
             for picked in itertools.combinations(new, size):
-                if json_digest(_lines_at(lines, sorted(outside.union(*(set(spans[line]) & set(span if within is not None else holds) for line in picked))))) == rest:
-                    return list(dict.fromkeys(item for line, item in cited if line in holds)), title
+                if json_digest(_lines_at(lines, sorted(outside.union(*(set(spans[line]) & own for line in picked))))) == rest:
+                    return {item for line, item in cited if line in holds}, [{"section": title or "начало документа", "why": _SECTION_MOVED}]
     return None
 
 
 def _anew_of(before: Mapping[str, Any], after: Mapping[str, Any], page: tuple[list[str], list[tuple[int, str]]] | None, digests: Collection[str]) -> Anew | None:
     """What a difference of one document outside the blocks asks to write again, or None where no section explains it: then nothing is carried.  *before*, *after*: its rows of the two receipts.
     A new section and one that is gone, each with requirements of its own, ask nothing; a section whose lines outside the requirements changed asks its requirements and those of the sections in it.
-    A receipt of before has no sections: only lines that moved into requirements are told (:func:`_moved_into`)."""
+    A receipt of before has no sections: only lines that moved into requirements and a section added with requirements of its own are told (:func:`_moved_into`)."""
     ids: set[str] = set()
     said: list[dict[str, str]] = []
     if "sections" not in before or "sections" not in after:
-        moved = _moved_into(before["rest"], page, digests) if page else None
-        return None if moved is None else (set(moved[0]), [{"section": moved[1] or "начало документа", "why": _SECTION_MOVED}])
+        return _moved_into(before["rest"], page, digests) if page else None
     theirs, mine = ({tuple(row["at"]): row for row in held["sections"]} for held in (before, after))
     if len(theirs) != len(before["sections"]) or len(mine) != len(after["sections"]):  # two sections of one name: which is which is not told
         return None
@@ -798,7 +803,7 @@ def _anew_of(before: Mapping[str, Any], after: Mapping[str, Any], page: tuple[li
         told = True
         moved = _moved_into(theirs[chain]["rest"], page, digests, chain) if page else None
         if moved is not None:
-            anew, why = set(moved[0]), _SECTION_MOVED
+            anew, why = moved[0], _SECTION_MOVED
         elif chain and holds(theirs, chain) and holds(mine, chain):
             anew, why = holds(mine, chain), _SECTION_CHANGED
         else:
