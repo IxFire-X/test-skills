@@ -960,3 +960,30 @@ def test_the_search_of_lines_that_became_requirements_ends_whatever_the_number_o
     assert _taken_cases(chosen) == [] and len(made) < 3 * carry._MOVED_SETS
 
 
+# ---- № 298: a requirement that names the number of another (live repeat r05b, 27.12) -----------------------------------------------------
+
+ARTICLES = ("# Документ\n\n## Статьи\n\nA01. Заголовок не длиннее 120.\n\nA02. Слаг из заголовка.\n\nA04. Правка заголовка подчиняется A01.\n\n"
+            "A05. Правка тела — по правилам A04.\n\nA06. Список по дате.\n\nA07. Метки по алфавиту.\n\nA08. Удаляет автор.\n\nA09. Читает любой.\n")
+
+
+def test_a_requirement_that_names_a_changed_one_is_written_anew_and_so_on_along_the_chain() -> None:
+    chosen = _edited_page(ARTICLES, ARTICLES.replace("длиннее 120", "длиннее 150"), marks=("A0",))
+    assert chosen["affected"] == ["SREQ-0001", "SREQ-0003", "SREQ-0004"] and chosen["referring"] == ["SREQ-0003", "SREQ-0004"]
+    assert _taken_cases(chosen) == ["TC-2", "TC-5", "TC-6", "TC-7", "TC-8"]
+
+
+def test_a_requirement_that_names_a_removed_one_is_written_anew() -> None:
+    chosen = _edited_page(ARTICLES, ARTICLES.replace("A01. Заголовок не длиннее 120.\n\n", ""), marks=("A0",))
+    assert chosen["referring"] == ["SREQ-0002", "SREQ-0003"] and _taken_cases(chosen) == ["TC-2", "TC-5", "TC-6", "TC-7", "TC-8"]
+
+
+def test_a_requirement_that_names_one_left_as_it_was_is_carried() -> None:
+    chosen = _edited_page(ARTICLES, ARTICLES.replace("Читает любой", "Читает вошедший"), marks=("A0",))
+    assert chosen["affected"] == ["SREQ-0008"] and "referring" not in chosen
+
+
+def test_a_number_on_a_line_under_the_requirement_is_read_too() -> None:
+    page = ARTICLES.replace("A06. Список по дате.\n", "A06. Список по дате.\nПорядок при равенстве — как в A01.\n")
+    chosen = _edited_page(page, page.replace("длиннее 120", "длиннее 150"), marks=("A0",))
+    assert "SREQ-0005" in chosen["affected"]
+
