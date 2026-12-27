@@ -3,6 +3,7 @@ closed attempt), 8.6 (the drift of a context file is named as drift).  Each test
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -222,3 +223,14 @@ def test_a_documents_only_scan_still_has_a_context_batch_and_is_not_abandoned(tm
     assert code == 0 and done["context_batch_count"] >= 1, done  # .skillsrc is a closed manifest: always in the context
     code, again = _pipeline(capsys, ["scan", "--project", str(project), "--docs", "docs/a.md#Spec", "--profile", "cases-only-v1"])
     assert code == 2 and again["reason"] == "SCAN_RUN_IN_PROGRESS", again  # the honest run is the live one, not abandoned
+
+
+def test_of_several_unfinished_runs_the_scan_offers_the_one_made_last(tmp_path: Path, capsys) -> None:
+    project = _two_batch_project(tmp_path)
+    for extra in ((), ("--new-run",)):
+        code, done = _pipeline(capsys, _scan_argv(project, *extra))
+        assert code == 0, done
+    first_by_name, other = _runs(project)
+    os.utime(first_by_name / "run-manifest.json", (1_700_000_000, 1_700_000_000))  # the name of a run is random: the one it puts first was made long before
+    code, again = _pipeline(capsys, _scan_argv(project))
+    assert code == 2 and again["run_id"] == other.name, (again, first_by_name.name, other.name)
