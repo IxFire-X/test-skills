@@ -234,6 +234,7 @@ def words_about(warnings: Sequence[Any], missing: Sequence[Mapping[str, Any]]) -
 
 _CITED = re.compile(r"(?P<path>.+?):(?P<line>\d+)(?=\s|$)")  # a place of one line, no range
 _NAMED_WORDS = 4  # the first words of a statement that tell its line, where the statement goes on under it
+_BESIDE = 2  # lines from an empty line or a heading to the statement the model meant
 
 
 def cited_right(requirements: Sequence[Mapping[str, Any]], lines: Mapping[str, Sequence[str]]) -> list[Mapping[str, Any]]:
@@ -265,10 +266,16 @@ def cited_right(requirements: Sequence[Mapping[str, Any]], lines: Mapping[str, S
         (at, found), document = cited[0], lines[cited[0][1]["path"]]
         number = int(found["line"])
         here = document[number - 1] if 0 < number <= len(document) else ""
-        said = words(here)
-        if not said.strip() or here.lstrip().startswith("#") or said in words(str(row["text"])) or lead in said or " ".join(lead.split(" ")[:_NAMED_WORDS + 1]) + " " in said:
+        said, heading = words(here), here.lstrip().startswith("#")
+        beside = heading or not said.strip()  # an empty line or a heading: no statement of its own, the model may have missed by a line
+        if beside:
+            if said.strip() and ("Requirement:" in here or lead in said):  # the heading of a requirement is its place, and so is one that says the words
+                return row
+        elif said in words(str(row["text"])) or lead in said or " ".join(lead.split(" ")[:_NAMED_WORDS + 1]) + " " in said:
             return row
         there = having(found["path"], lead)
+        if beside:
+            there = [at for at in there if abs(at - number) <= _BESIDE] if len(there) == 1 else []
         return {**row, "provenance": [*marks[:at], f"{found['path']}:{there[0]}{str(marks[at])[found.end():]}", *marks[at + 1:]]} if len(there) == 1 else row
 
     return [right(row) for row in requirements]

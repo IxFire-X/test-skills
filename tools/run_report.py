@@ -31,7 +31,7 @@ from tools.report_canon import canon_lines, canon_numbers
 from tools.run_journal import CHECK_ANSWER_KIND, CHECK_SECOND_KIND, check_kind
 from tools.requirement_lines import changed_document_lines, changed_documents, doubt_said, mark_said, receipt_documents, run_documents, run_views
 from tools.project_inventory import LARGE_ADVICE, frozen_digests, large_sources, large_sources_words
-from tools.scope_pause import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE, named_report_lines
+from tools.scope_pause import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE, answers_refused, named_report_lines
 from tools.run_receipts import read_attempt_receipt
 from tools.run_facts import PACK_REPLACED, count as _count, gone_file, numbers_said, pack_replaced, style_notes as _style_notes, zephyr_import as _zephyr_import
 from tools.publish_test_case_bundle import PARTS_SHOWN
@@ -1826,6 +1826,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         "import": _with_restored(_import_summary(root, events, before=bool(acceptance) and acceptance.get("outcome") != "REWORK" and (_print_rule(root, attempt_id, state) or 0) < PARTS_SHOWN), acceptance),
         "automation_split": _split(root, attempt_id),
         "scope": scope,  # the answer on the gaps and the excluded requirements with reasons
+        **({"answers_refused": refused_answers} if attempt_id and (refused_answers := answers_refused(root, attempt_id, state)) else {}),  # only a run that did not take an answer
         **({"openspec_scope": trust["openspec_scope"]} if trust["openspec_scope"] else {}),  # a run of the change only; none in any other run
         **({"carried_cases": moved} if moved else {}), **({"paraphrase": retold} if retold else {}),  # a run that carries only; a document that is carried badly
         **{key: trust[key] for key in ("complement", "unread_record") if key in trust},  # «дополни набор» only; a record that does not read
@@ -2859,6 +2860,8 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         "## Остановки и ошибки", "", *(f"- {key}: {_dash(value) if not isinstance(value, list) else (', '.join(value) or '—')}" for key, value in report["stops"].items() if key not in ("window_closed", "rework")), "",  # the flag is the first line's: report.json keeps it
     ]
     lines += _scope_lines(report)
+    if report.get("answers_refused"):
+        lines += ["## Ответы аналитика, которые не засчитаны", "", *(f"- {_one_line(row)}" for row in report["answers_refused"]), ""]
     if report.get("unconfirmed"):
         unconfirmed = report["unconfirmed"]
         cut = unconfirmed.get("without_case")

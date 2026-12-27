@@ -579,6 +579,22 @@ def answers_text(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, 
     return "\n".join(told) or None
 
 
+def answers_refused(root: Path, attempt_id: str, state: Mapping[str, Any]) -> list[str]:
+    """``<file>: <the line not taken and why>`` of every answer the run did not take, in the words the person saw before the plan; [] where all were taken, and where the run does not read."""
+    try:
+        marker = _marker(Path(root).resolve(), state, attempt_id)
+        said = None if marker is None else answers_text(requirements_of(marker), document_texts(Path(root).resolve(), attempt_id, state))
+    except (ScopeRefused, OSError, KeyError, IndexError, TypeError, ValueError):
+        return []
+    lines, path = [], ""
+    for line in (said or "").splitlines():
+        if line.startswith("Ваши ответы из "):
+            path = line.removeprefix("Ваши ответы из ").removesuffix(":")
+        elif line.startswith("Не засчитано"):
+            lines.append(f"{path}: {line}")
+    return lines
+
+
 def answers_read(root: Path, attempt_id: str, state: Mapping[str, Any]) -> str | None:
     """``answers_text`` of the run in *root* while its plan is not published; None before the marking."""
     marker = _marker(Path(root).resolve(), state, attempt_id)

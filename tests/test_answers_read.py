@@ -358,4 +358,4 @@ def test_the_report_keeps_the_lines_of_answers_that_were_not_taken(tmp_path: Pat
     monkeypatch.undo()
     assert submit_plan(capsys, root)[0] == 0
     said = render_markdown(build_report(tmp_path, root.name)[0])
-    assert ("Не засчитано: строка 1 «FR-02: как в коде»" in said) is named and ("## Ответы аналитика, которые не засчитаны" in said) is named, said
+    assert ("docs/otvety.md: Не засчитано: строка 1 «как в коде»" in said) is named and ("## Ответы аналитика, которые не засчитаны" in said) is named, said

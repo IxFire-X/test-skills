@@ -113,12 +113,13 @@ def _few(ids: Sequence[str]) -> str:
 
 def _written_as(settings: Mapping[str, Any], earlier: Any) -> bool:
     """Whether the digest *earlier* is that of a file with *settings* and nothing else.  The digest is all a run holds of its ``.skillsrc``, so the bytes are written again: as the package writes the file
-    (``init_skillsrc``: indent 2, a closing line break), and as an editor saves the same — indent 4, the line ends of Windows, no closing break.  A file laid out otherwise is proved nothing of."""
+    (``init_skillsrc``: indent 2, a closing line break), and as an editor saves the same — indent 4, the line ends of Windows, no closing break, the sign of UTF-8 at its start (Notepad).
+    A file laid out otherwise is proved nothing of."""
     for indent in (2, 4):
         text = json.dumps(settings, ensure_ascii=False, indent=indent)
         for end in ("\n", "\r\n"):
-            for last in (end, ""):
-                if "sha256:" + hashlib.sha256((text.replace("\n", end) + last).encode("utf-8")).hexdigest() == earlier:
+            for last, sign in ((end, ""), ("", ""), (end, "\ufeff"), ("", "\ufeff")):
+                if "sha256:" + hashlib.sha256((sign + text.replace("\n", end) + last).encode("utf-8")).hexdigest() == earlier:
                     return True
     return False
 

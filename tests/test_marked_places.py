@@ -73,9 +73,9 @@ LINES = {"docs/a.md": ["# Т", "FR-1. Срок хранения заказа —
 @pytest.mark.parametrize(("text", "cited", "right"), [
     ("Срок хранения заказа.", "docs/a.md:3", "docs/a.md:2"), ("Срок хранения заказа.", "docs/a.md:3 — слова", "docs/a.md:2 — слова"),
     ("Срок хранения заказа.", "docs/a.md:2", "docs/a.md:2"), ("Заказ хранится, срока нет.", "docs/a.md:3", "docs/a.md:3"), ("Лимит попыток входа.", "docs/a.md:2", "docs/a.md:2"),
-    ("Отмена заказа после оплаты запрещена.", "docs/a.md:4", "docs/a.md:4"), ("Срок хранения заказа.", "docs/a.md:3-4", "docs/a.md:3-4"), ("Срок хранения заказа.", "docs/a.md:1", "docs/a.md:1"),
+    ("Отмена заказа после оплаты запрещена.", "docs/a.md:4", "docs/a.md:4"), ("Срок хранения заказа.", "docs/a.md:3-4", "docs/a.md:3-4"), ("Срок хранения заказа.", "docs/a.md:1", "docs/a.md:2"),
     ("Срок хранения заказа.", "docs/b.md:3", "docs/b.md:3")],
-    ids=["one line has the words", "the words after the place stay", "right already", "said in other words", "two lines have the words", "a statement of two lines", "a range", "a heading over it", "another file"])
+    ids=["one line has the words", "the words after the place stay", "right already", "said in other words", "two lines have the words", "a statement of two lines", "a range", "a heading over the words", "another file"])
 def test_only_a_place_without_the_words_gives_way_to_the_one_line_that_has_them(text: str, cited: str, right: str) -> None:
     [row] = cited_right([{"text": text, "provenance": [cited]}], LINES)
     assert row["provenance"] == [right]
