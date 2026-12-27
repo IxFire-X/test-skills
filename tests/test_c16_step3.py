@@ -410,7 +410,7 @@ def test_the_warning_has_its_words_in_the_list_of_warnings() -> None:
 
 def test_the_reason_of_the_lines_outside_the_requirements_says_where_to_put_the_answer_of_the_analyst() -> None:
     assert carry.say(carry.reason_for("DOCS_OUTSIDE", path="docs/a.md")) == ("изменены строки вне требований: docs/a.md. Ответ на вопрос аналитика ставьте в строку требования "
-                                                                         "или сразу под ней: новый раздел заставляет писать все кейсы заново")
+                                                                         "или сразу под ней: новый раздел без требований заставляет писать все кейсы заново")
 
 
 def test_a_run_without_the_receipt_of_a_carry_reads_no_journal(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:

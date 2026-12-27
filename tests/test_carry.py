@@ -416,7 +416,7 @@ def test_a_requirement_moved_under_another_heading_is_affected() -> None:
 
 
 @pytest.mark.parametrize(("old", "new", "reason"), [
-    ("Вводная.", "Иная вводная.", "изменены строки вне требований: docs/spec.md. Ответ на вопрос аналитика ставьте в строку требования или сразу под ней: новый раздел заставляет писать все кейсы заново"),
+    ("Вводная.", "Иная вводная.", "изменены строки вне требований: docs/spec.md. Ответ на вопрос аналитика ставьте в строку требования или сразу под ней: новый раздел без требований заставляет писать все кейсы заново"),
     ("FR-2. Поиск по фамилии.\n\nFR-3. Список по 5.", "FR-3. Список по 5.\n\nFR-2. Поиск по фамилии.", "общие требования стоят в другом порядке: docs/spec.md"),
 ], ids=["a-line-outside-the-blocks", "requirements-changed-places"])
 def test_a_change_of_a_document_outside_its_requirements_carries_nothing(old: str, new: str, reason: str) -> None:
@@ -425,10 +425,8 @@ def test_a_change_of_a_document_outside_its_requirements_carries_nothing(old: st
 
 
 def test_where_no_case_has_its_lines_confirmed_the_reason_says_so() -> None:
-    rows = [{**row, "text": "Иными словами: " + row["text"]} for row in _read(TEXT_OF_PAGE)[0]]  # no record stands word for word on its line
-    blocks = requirement_blocks(rows, {PAGE: TEXT_OF_PAGE.encode("utf-8")})
-    source = {**_document(["", "", ""], [(1,), (2,), (3,)]), "source_requirements": rows}
-    assert carry_choice(source, blocks, rows, blocks)["reason"] == "ни у одного кейса прошлого прогона не подтверждены те же требования и строки документов"
+    changed = TEXT_OF_PAGE.replace("юрлиц — 12", "юрлиц — 11").replace("по фамилии", "по имени").replace("по 5", "по 6")  # every requirement line says another thing
+    assert _chosen(changed)["reason"] == "ни у одного кейса прошлого прогона не подтверждены те же требования и строки документов"
 
 
 def test_with_over_half_of_the_requirements_affected_the_reason_says_so() -> None:
@@ -621,7 +619,7 @@ def test_a_source_of_another_rest_of_a_document_is_dropped_by_its_receipt(tmp_pa
     monkeypatch.setattr(carry, "code_differences", lambda *_runs: pytest.fail("код сравнивают у источника, которого отсеяла квитанция"))
     read, how_whole = model_inputs.run_source, []
     monkeypatch.setattr(model_inputs, "run_source", lambda *asked, **how: how_whole.append(how.get("whole", True)) or read(*asked, **how))
-    assert _found(source, run_root) == {"reason": f"изменены строки вне требований: {PAGE}. Ответ на вопрос аналитика ставьте в строку требования или сразу под ней: новый раздел заставляет писать все кейсы заново", "code": "DOCS_OUTSIDE", "decided": True}
+    assert _found(source, run_root) == {"reason": f"изменены строки вне требований: {PAGE}. Ответ на вопрос аналитика ставьте в строку требования или сразу под ней: новый раздел без требований заставляет писать все кейсы заново", "code": "DOCS_OUTSIDE", "decided": True}
     assert how_whole == [False]  # the source is never read whole
 
 
@@ -960,3 +958,5 @@ def test_the_search_of_lines_that_became_requirements_ends_whatever_the_number_o
     monkeypatch.setattr(carry, "json_digest", lambda value: made.append(1) or real(value))
     chosen = _edited_page(page, page.replace("Вводная.", "Вводная изменена.", 1), marks=("FR-00",), more=("FR-",), sectioned=False)
     assert _taken_cases(chosen) == [] and len(made) < 3 * carry._MOVED_SETS
+
+

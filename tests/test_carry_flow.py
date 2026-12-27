@@ -287,7 +287,7 @@ def test_an_edit_beside_an_answered_requirement_writes_anew_only_the_edited_one(
 def test_a_repeat_that_carries_nothing_asks_for_the_ordinary_plan_and_says_why(pack: Path, source: dict) -> None:
     root, attempt_id = _repeat(pack, source, _lines(2), title="Требования, редакция 2")
     code, said = _plan_from(pack, root, source)
-    assert code == 0 and said["result"]["carry"] == {"carried": False, "reason": f"изменены строки вне требований: {DOCUMENT}. Ответ на вопрос аналитика ставьте в строку требования или сразу под ней: новый раздел заставляет писать все кейсы заново"}, said
+    assert code == 0 and said["result"]["carry"] == {"carried": False, "reason": f"изменены строки вне требований: {DOCUMENT}. Ответ на вопрос аналитика ставьте в строку требования или сразу под ней: новый раздел без требований заставляет писать все кейсы заново"}, said
     assert said["result"]["answer_slot"] == str(root / "incoming" / "plan.json") and not _carries(root, attempt_id), said
 
 
@@ -333,7 +333,7 @@ def test_next_says_nothing_of_the_carry_where_the_plan_carries(pack: Path, alone
 def test_next_gives_the_other_reason_of_the_source_in_the_same_field(pack: Path, alone: dict) -> None:
     root = _repeat(pack, alone, _lines(2), title="Требования, редакция 4")[0]
     status = flows._status(pack, alone["project"], root.name, "generator", "prepare")
-    assert status["carry_reason"] == f"изменены строки вне требований: {DOCUMENT}. Ответ на вопрос аналитика ставьте в строку требования или сразу под ней: новый раздел заставляет писать все кейсы заново", status
+    assert status["carry_reason"] == f"изменены строки вне требований: {DOCUMENT}. Ответ на вопрос аналитика ставьте в строку требования или сразу под ней: новый раздел без требований заставляет писать все кейсы заново", status
 
 
 def test_the_first_report_warns_where_the_marking_retold_the_document_and_the_report_of_a_repeat_does_not(source: dict, repeated: dict, monkeypatch: pytest.MonkeyPatch) -> None:
