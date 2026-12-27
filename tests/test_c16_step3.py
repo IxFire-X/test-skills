@@ -162,7 +162,7 @@ def test_the_cases_of_requirements_that_are_gone_are_for_the_archive() -> None:
     ({"gone": ["ТК-36"]}, "- Уберите в архив: ТК-36 прошлого набора — его требования в документе больше нет."),
     ({"replaced": ["ТК-36"]}, "- Проверьте: ТК-36 прошлого набора — вместо него написаны новые. Прежний кейс уберите в архив, только если новый на его место есть в файле."),
     ({"with_removed": ["ТК-36"]}, "- Проверьте: ТК-36 прошлого набора — в новом наборе его нет: он проверял и удалённое требование. Не нужен — уберите в архив."),
-    ({"absent": ["ТК-36"]}, "- Проверьте: ТК-36 прошлого набора — в новом наборе его нет. Лишний уберите в архив."),
+    ({"absent": ["ТК-36"]}, "- Проверьте: ТК-36 прошлого набора — в новый набор он не перенесён. Прежний кейс уберите в архив, только если новый на его место есть в файле."),
 ], ids=["gone", "replaced", "with_removed", "absent"])
 def test_one_case_is_said_in_the_singular(facts: dict[str, Any], line: str) -> None:
     assert line in _section(_facts(**facts))
@@ -202,18 +202,18 @@ def test_cases_that_checked_a_removed_requirement_too_are_not_said_to_be_replace
     assert "- Проверьте: ТК-33…35 прошлого набора — в новом наборе их нет: они проверяли и удалённое требование. Не нужны — уберите в архив." in lines
 
 
-def test_cases_that_do_not_stand_for_no_reason_the_code_counted_are_only_said_to_be_absent() -> None:
+def test_cases_that_do_not_stand_for_no_reason_the_code_counted_are_only_said_not_to_come_over() -> None:
+    """Live run r05 (28.12): of «Комментарии идут в порядке создания» the report said «в новом наборе его нет, лишний уберите», and a case of that name lay in the file."""
     lines = _section(_facts(absent=["ТК-7"]))
-    assert "- Проверьте: ТК-7 прошлого набора — в новом наборе его нет. Лишний уберите в архив." in lines and "вместо" not in _text(lines)
+    assert "- Проверьте: ТК-7 прошлого набора — в новый набор он не перенесён. Прежний кейс уберите в архив, только если новый на его место есть в файле." in lines and "вместо" not in _text(lines)
 
 
-@pytest.mark.parametrize(("facts", "said"), [({"replaced": ["ТК-1", "ТК-3"]}, "только если новый на его место есть в файле"), ({"absent": ["ТК-1", "ТК-3"]}, "прежние кейсы оставьте")],
-                         ids=["replaced", "absent"])
-def test_the_earlier_cases_stay_where_their_doubles_were_taken_out(facts: dict[str, Any], said: str) -> None:
+@pytest.mark.parametrize("facts", [{"replaced": ["ТК-1", "ТК-3"]}, {"absent": ["ТК-1", "ТК-3"]}], ids=["replaced", "absent"])
+def test_the_earlier_cases_stay_where_their_doubles_were_taken_out(facts: dict[str, Any]) -> None:
     """Live run 84 again (27.12): 24 new cases were taken out as doubles, and the report offered to archive the 26 earlier ones."""
     choice = {"state": "applied", "words": "Сняты вами: …", "kept": 5, "total": 29, "carried": False, "new": 5, "new_file": NEW_FILE, "doubles": 24}
     [line] = [row for row in _section(_facts(**facts), state="written", path=FILE, choice=choice) if row.startswith("- Проверьте")]
-    assert said in line and "Лишние уберите в архив" not in line
+    assert "часть новых вы сняли как повторы" in line and "Прежний кейс уберите в архив, только если новый на его место есть в файле." in line
 
 
 @pytest.mark.parametrize("new", [2, 0], ids=["two of the new are in the file", "none is"])
@@ -252,7 +252,7 @@ def test_a_carried_case_put_right_by_the_rework_is_told_by_its_new_number(monkey
 def test_where_nothing_is_new_the_cases_that_do_not_stand_are_not_said_to_be_replaced() -> None:
     """Nothing was written anew: «вместо них написаны новые» would say what the code did not count; what is true is that the cases are not in the new set."""
     text = _text(_section(_facts(replaced=["ТК-1", "ТК-3"], new_file=None, new_cases=0)))
-    assert "- Проверьте: ТК-1, ТК-3 прошлого набора — в новом наборе их нет. Лишние уберите в архив." in text and "вместо них" not in text
+    assert "- Проверьте: ТК-1, ТК-3 прошлого набора — в новый набор они не перенесены. Прежний кейс уберите в архив, только если новый на его место есть в файле." in text and "вместо них" not in text
 
 
 def test_where_the_file_of_the_earlier_set_is_not_there_the_numbers_are_of_its_document() -> None:

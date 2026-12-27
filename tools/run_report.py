@@ -1389,7 +1389,7 @@ def _collection_key(project: Path, root: Path, document: Mapping[str, Any] | Non
         return {}
     found = collection_file.collection(project, root, published, document, _print_rule(root, attempt_id, state))
     if "foreign" in found:
-        from tools import model_inputs, model_records
+        from tools import model_inputs, model_records  # lazy: read only where the file is not the one built now
 
         if (pack := model_records.run_pack(root, str(attempt_id))) and pack != model_inputs.skill_pack_digest():
             found["other_version"] = True
@@ -2520,19 +2520,13 @@ def _in_order(labels: Sequence[str]) -> list[str]:
 ZEPHYR_HEAD = "## Что делать в Zephyr"
 
 
-ABSENT_DOUBLES = ("в новом файле их нет. Если их повтор вы здесь сняли, прежние кейсы оставьте.", "в новом файле его нет. Если его повтор вы здесь сняли, прежний кейс оставьте.")
-
-
-TAKEN_ABSENT = ("в новом файле их нет, а часть новых вы сняли. Нет им замены в файле — прежние кейсы оставьте.",
-                "в новом файле его нет, а часть новых вы сняли. Нет ему замены в файле — прежний кейс оставьте.")
-
-
-def _replaced_words(one: bool, doubles: bool, refused: bool, taken: bool) -> str:
+def _replaced_words(one: bool, doubles: bool, refused: bool, taken: bool, absent: bool = False) -> str:
     """What is said of the earlier cases whose requirements are written again.  A requirement written again is not yet each of its checks (live, 28.12: «лишние уберите» took the one case of
     a check no new one makes): an earlier case goes where a new one stands in its place in the file, and nowhere else.  *taken* — the person took new cases out, as *doubles* or not,
-    *refused* — the review did."""
+    *refused* — the review did.  *absent* — the code knows only that the case itself did not come over: one of the same name may lie there (live, 28.12), so it is not said to be missing."""
     out = " и ".join([*(["часть новых вы сняли" + (" как повторы" if doubles else "")] if doubles or taken else []), *(["часть новых не приняло ревью"] if refused else [])])
-    return f"вместо {'него' if one else 'них'} написаны новые{', а ' + out if out else ''}. Прежний кейс уберите в архив, только если новый на его место есть в файле."
+    what = f"в новый набор {'он не перенесён' if one else 'они не перенесены'}" if absent else f"вместо {'него' if one else 'них'} написаны новые"
+    return f"{what}{', а ' + out if out else ''}. Прежний кейс уберите в архив, только если новый на его место есть в файле."
 
 
 def _zephyr_lines(report: Mapping[str, Any]) -> list[str]:
@@ -2571,7 +2565,7 @@ def _zephyr_lines(report: Mapping[str, Any]) -> list[str]:
             ("Уберите в архив", gone, "их требований в документе больше нет.", "его требования в документе больше нет."),
             ("Проверьте", replaced, _replaced_words(False, doubles, bool(refused), taken), _replaced_words(True, doubles, bool(refused), taken)),
             ("Проверьте", with_removed, "в новом наборе их нет: они проверяли и удалённое требование. Не нужны — уберите в архив.", "в новом наборе его нет: он проверял и удалённое требование. Не нужен — уберите в архив."),
-            ("Проверьте", absent, *(ABSENT_DOUBLES if doubles else TAKEN_ABSENT if taken else ("в новом наборе их нет. Лишние уберите в архив.", "в новом наборе его нет. Лишний уберите в архив.")))):
+            ("Проверьте", absent, _replaced_words(False, doubles, bool(refused), taken, absent=True), _replaced_words(True, doubles, bool(refused), taken, absent=True))):
         if numbers:
             lines.append(said(head, numbers, many, one))
     mended, mended_out = carried.get("mended") or [], carried.get("mended_out") or []
