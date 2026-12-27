@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import re
+
+import pytest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -104,3 +106,9 @@ def test_no_text_of_the_package_tells_to_put_the_file_into_the_project_while_the
 def test_after_the_fields_are_taken_the_agent_runs_the_report_again() -> None:
     for parts in (("skills", "orchestrate", "references", "requests.md"), ("skills", "orchestrate", "references", "import.md")):
         assert "`report` again" in _text(*parts), parts
+
+
+@pytest.mark.parametrize("name", ["HOW-TO-USE.md", "QUICKSTART.md"])
+def test_the_fingerprint_is_not_looked_for_in_the_readme_of_the_package(name: str) -> None:
+    """Run No. 185 (r02a, r08, r10, r16, r19, r24): the fingerprint was looked for in ``README.md`` inside the folder of the package, which has none."""
+    assert "там, откуда взяли папку (не в `README.md` внутри самой папки пакета: там его нет)" in _text(name)
