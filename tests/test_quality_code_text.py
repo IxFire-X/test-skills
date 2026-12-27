@@ -35,6 +35,31 @@ def test_a_quote_found_only_in_the_code_is_named() -> None:
     assert "цитат" in entry["fix"] and "1 из 1" in entry["human"]
 
 
+CODES = CODE + "INSERT INTO product VALUES ('FI-FW-02', 'Goldfish');\nstatus = 'USER_NOT_FOUND'; charset = 'UTF-8'; key = 'AB12'\n"
+
+
+def _codes(expected: str, documents: str = DOCUMENTS, **case: str) -> list[str]:
+    entry = _quoted(_fragment(expected, **case), lambda: (documents, CODES))
+    return [row["text"] for row in entry["cases"]] if entry else []
+
+
+@pytest.mark.parametrize(("expected", "code"), [("Указан код продукта FI-FW-02.", "FI-FW-02"), ("Ошибка USER_NOT_FOUND.", "USER_NOT_FOUND"),
+                                                ("Код «FI-FW-02» показан.", "FI-FW-02"), ("Присвоен ключ AB12.", "AB12")])
+def test_a_code_found_only_in_the_code_is_named(expected: str, code: str) -> None:
+    assert _codes(expected) == [code]
+
+
+@pytest.mark.parametrize("expected", ["Кодировка UTF-8.", "Кейс TC-12 выполнен.", "Указан код FI-FW-99.", "Слово USER и код ответа 404.",
+                                      "Ответ по адресу /api/FI-FW-02.", "Шаблон {FI-FW-02}."])
+def test_what_is_no_code_of_the_project_is_silent(expected: str) -> None:
+    assert not _codes(expected)
+
+
+def test_a_code_of_the_document_or_of_the_case_is_silent() -> None:
+    assert not _codes("Указан код FI-FW-02.", documents="Товар fi-fw-02 есть в каталоге.")
+    assert not _codes("Указан код FI-FW-02.", data="код — FI-FW-02")
+
+
 def test_a_quote_the_code_has_not_is_silent() -> None:
     assert not _found(_fragment("Показано «nothing of the kind»."))
 
