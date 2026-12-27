@@ -467,7 +467,7 @@ def _refused(document: Mapping[str, Any], acceptance: Mapping[str, Any]) -> tupl
     found: dict[str, tuple[str, set[Requirement]]] = {}
     for gap in acceptance.get("coverage_gaps") or ():
         for label, title in (gap.get("titles") or {}).items():
-            _title, names = found.setdefault(label, (title, set()))
+            names = found.setdefault(label, (title, set()))[1]
             names.update(owners.get(gap["requirement"], ()))
     rows = {f"ТК-{row['label']}": row["case_id"] for row in acceptance.get("rejected_cases") or ()}
     return tuple(Held(rows.get(label, label), Case(label, _title(title)), frozenset(names)) for label, (title, names) in found.items())
