@@ -141,6 +141,39 @@ def test_a_value_that_only_goes_into_a_request_of_a_check_is_still_mended(check:
     assert _rules(_file(before), _file(before.replace('"ok"', '"no"'))) == set()
 
 
+FAILING = {
+    "an AssertionError": '    void because(String s) {\n        if (!s.equals("ok")) throw new AssertionError();\n    }\n',
+    "a class of the file that is one": '    void because(String s) {\n        if (!s.equals("ok")) throw new Mismatch();\n    }\n    static class Mismatch extends AssertionError {}\n',
+    "made for orElseThrow": '    void because(String s) {\n        Optional.of(s).filter("ok"::equals).orElseThrow(() -> new AssertionFailedError(s));\n    }\n',
+    "through another method": '    void because(String s) {\n        told(s);\n    }\n    void told(String s) {\n        if (!s.equals("ok")) throw new AssertionError();\n    }\n',
+}
+BECAUSE = f'{SEND}        String label = "ok";\n        because(label);\n{CHECK}'
+
+
+@pytest.mark.parametrize("members", FAILING.values(), ids=FAILING)
+def test_what_a_method_that_only_throws_a_failure_is_given_is_not_changed(members: str) -> None:
+    assert _rules(_file(BECAUSE, members), _file(BECAUSE.replace('"ok"', '"no"'), members))
+
+
+def test_a_call_of_a_method_that_only_throws_a_failure_is_not_taken_away() -> None:
+    members = FAILING["an AssertionError"]
+    assert _rules(_file(BECAUSE, members), _file(BECAUSE.replace("        because(label);\n", ""), members))
+
+
+PREPARING = {
+    "SetupFailed, an AssertionError": "throw new SetupFailed(s);\n    }\n    static class SetupFailed extends AssertionError {}\n",
+    "an IllegalStateException": "throw new IllegalStateException(s);\n    }\n",
+    "an AssertionError": "throw new AssertionError(s);\n    }\n",
+}
+
+
+@pytest.mark.parametrize("failure", PREPARING.values(), ids=PREPARING)
+def test_the_data_of_a_preparation_that_throws_is_still_mended(failure: str) -> None:
+    members = f"    void given(String s) {{\n        if (send(s).status() != 201) {failure}"
+    before = f'        String body = "a";\n        given(body);\n{SEND}{CHECK}'
+    assert _rules(_file(before, members), _file(before.replace('"a"', '"b"'), members), frozenset({"given"})) == set()
+
+
 def test_the_data_of_a_request_no_check_reads_is_still_mended() -> None:
     before = '        Map<String, Object> body = new LinkedHashMap<>();\n        body.put("city", "x");\n        Resp r = send(body);\n' + CHECK
     assert _rules(_file(before), _file(before.replace('        body.put("city", "x");\n', ""))) == set()
