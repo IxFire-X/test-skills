@@ -332,9 +332,8 @@ def test_doubles_taken_out_of_a_set_never_loaded_are_returned_before_the_load(re
                    f"{after} Потом грузите весь набор. Загруженное раньше он не заменяет."), row
 
 
-@pytest.mark.parametrize("given", [{}, {"taken_out": ["ТК-1 «a»"], "reasons": {"ТК-1 «a»": "неверный"}}, {"doubles": 1, "total": 4, "taken_out": ["ТК-1 «a»"], "reasons": {"ТК-1 «a»": "дубль"}}],
-                         ids=["nothing taken out", "one wrong", "a double or two of many"])
-def test_the_row_of_a_set_never_loaded_stays_where_the_doubles_are_not_most_of_it(given: dict[str, Any]) -> None:
+@pytest.mark.parametrize("given", [{}, {"taken_out": ["ТК-1 «a»"], "reasons": {"ТК-1 «a»": "неверный"}}], ids=["nothing taken out", "one wrong"])
+def test_the_row_of_a_set_never_loaded_stays_where_no_case_is_a_double(given: dict[str, Any]) -> None:
     [row] = [row.text for row in load_advice(F, others=True, **given) if row.when == NEVER]
     assert row == FIRST, row
 
@@ -769,3 +768,27 @@ def test_why_is_asked_of_the_two_newest_runs_of_the_same_document_alone(tmp_path
     monkeypatch.setattr("tools.load_advice.plan_source", lambda _run_root, **kwargs: asked.append([run.name[0] for run in kwargs["runs"]]) or (None, None))
     rows_of_run(tmp_path, root, "attempt", {}, _requirements_of(LIMIT), {}, {"state": "none", "file": F}, None)
     assert asked == [["d", "c"]]
+
+
+FEW = ("Кейсы по этому документу в Zephyr ещё не грузили. Сняли только лишние копии внутри набора — загрузите этот файл целиком: F.csv. "
+       "Сняли повторы прежних кейсов — сначала скажите агенту «верни все кейсы»: они больше нигде не лежат.{} Потом грузите весь набор. Загруженное раньше он не заменяет.")
+
+
+@pytest.mark.parametrize(("reasons", "after"), [(("дубль",), ""), (("дубль", "неверный"), " Снятые не как повторы после этого снимите снова: ТК-2 «b».")], ids=["a double", "and one wrong"])
+def test_a_few_doubles_of_earlier_cases_are_returned_before_the_first_load(reasons: tuple[str, ...], after: str) -> None:
+    """External review 27.12: 11 cases of 56 were taken out as repeats, less than half, and «load this file» left a requirement without a case in Zephyr."""
+    cases = ["ТК-1 «a»", "ТК-2 «b»"][:len(reasons)]
+    given = dict(zip(cases, reasons))
+    for said in ({"taken_out": cases, "reasons": given}, {"taken_out": cases[:1], "reasons": given, "removed": given}):  # of this run's choice, and of one carried from an earlier run
+        [row] = [row.text for row in load_advice(F, others=True, doubles=1, total=4, **said) if row.when == NEVER]
+        assert row == FEW.format(after), row
+
+
+def test_a_few_doubles_name_what_a_carried_choice_holds_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = _run(tmp_path, "a", ["docs/a.md"])
+    monkeypatch.setattr("tools.load_advice.derive_state", lambda _run_root: {"attempts": [{"attempt_id": "x"}]})
+    monkeypatch.setattr("tools.load_advice.whole_set_source", lambda *_given: None)
+    monkeypatch.setattr("tools.load_advice.held_out", lambda *_given: {"ТК-2 «b»": "неверный"})
+    zephyr = {"state": "none", "file": F, "choice": {"state": "applied", "doubles": 1, "total": 4}}
+    [row, *_] = [row.text for row in rows_of_run(tmp_path, root, "attempt", {}, _requirements_of(LIMIT), {}, zephyr, None) if row.when == NEVER]
+    assert "снимите снова: ТК-2 «b»." in row, row
