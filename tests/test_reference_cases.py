@@ -71,7 +71,7 @@ def test_two_new_cases_on_one_reference_case_are_a_possible_duplicate() -> None:
 
 def test_render_without_reference_is_byte_identical_and_with_it_counts_only() -> None:
     document = _example()
-    assert hashlib.sha256(render(document)).hexdigest() == "df245643eca8b66e8cc49f2c7fb1756465d9f9000cf78c79b654bf5d4a2a2b82"
+    assert hashlib.sha256(render(document)).hexdigest() == "48afc406de3c6435c2db18eb3c3a05f0671b0fc775686a7cd162ffa0ecd689aa"
     reference = _reference(document)
     reference[0]["title"] = "Совсем другой кейс про печать"
     reference[0]["objective"] = "Проверить печать"

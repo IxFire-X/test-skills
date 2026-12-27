@@ -412,17 +412,17 @@ def test_the_start_of_a_removed_requirement_is_cut() -> None:
 
 def test_the_report_says_what_the_generator_was_asked_for_and_did_not_write() -> None:
     lines = run_report._repeat_lines(_repeat(unmet=[{"requirement": "SREQ-0001", "kind": "negative"}, {"creq": "CREQ-B1-0004"}], unmet_count=2))
-    line = next(row for row in lines if "не написал" in row)
+    line = next(row for row in lines if "этого нет" in row)
     assert "SREQ-0001" in line and "negative" in line and "CREQ-B1-0004" in line
 
 
 def test_the_report_says_nothing_of_what_was_not_asked() -> None:
-    assert not [row for row in run_report._repeat_lines(_repeat()) if "не написал" in row]
+    assert not [row for row in run_report._repeat_lines(_repeat()) if "этого нет" in row]
 
 
 def test_the_report_counts_the_rest_of_what_was_not_written() -> None:
     rows = [{"requirement": f"SREQ-{n:04}", "kind": "negative"} for n in range(1, 4)]
-    line = next(row for row in run_report._repeat_lines(_repeat(unmet=rows[:2], unmet_count=3)) if "не написал" in row)
+    line = next(row for row in run_report._repeat_lines(_repeat(unmet=rows[:2], unmet_count=3)) if "этого нет" in row)
     assert "и ещё 1" in line
 
 

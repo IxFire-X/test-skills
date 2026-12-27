@@ -113,7 +113,7 @@ def test_requirement_groups_by_the_skillsrc_id_pattern(tmp_path: Path, monkeypat
 
 def test_render_without_groups_is_byte_identical_and_with_them_shows_the_hint() -> None:
     document = _example()
-    assert hashlib.sha256(render(document)).hexdigest() == "df245643eca8b66e8cc49f2c7fb1756465d9f9000cf78c79b654bf5d4a2a2b82"  # de0f96a
+    assert hashlib.sha256(render(document)).hexdigest() == "48afc406de3c6435c2db18eb3c3a05f0671b0fc775686a7cd162ffa0ecd689aa"  # the texts of the operations whole, 27.12
     before = json.dumps(document, ensure_ascii=False, sort_keys=True)
     alone = {row["source_requirement_id"]: f"prefix:{index}" for index, row in enumerate(document["source_requirements"])}
     case_requirements = [set(case["requirement_ids"]) for case in document["test_cases"]]
