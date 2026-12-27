@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import pytest
-from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PLACE = "Ниже путь `.tools/test-skills`. Положили в другое место — подставьте свой"
