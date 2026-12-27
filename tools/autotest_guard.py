@@ -1279,7 +1279,9 @@ def _new_method_rules(key: str, m: M, fb: _File, fa: _File, cone: _Cone, add: Ad
     if "private" not in fa.t[m.hdr:m.at] or m.ann:
         add("П5", key, m.line, f"новый метод {m.name} не private или с аннотацией")
         return
-    if _is_check_word(m.name) or m.name in cone.calls or m.name in fb.helpers or _may_mean(fb, m, any(x.endswith("...") for x in fa.t[m.hdr:m.at])):
+    many = any(x.endswith("...") for x in fa.t[m.hdr:m.at])
+    moved = m.name in _own_calls(fb) and _may_mean(fa, m, many)  # a call of the file the repair sends over to a new overload
+    if _is_check_word(m.name) or m.name in cone.calls or m.name in fb.helpers or moved or _may_mean(fb, m, many):
         add("Б2", key, m.line, f"в файле появился метод с именем, которое читает проверка: {m.name}")
         return
     body = list(m.body)

@@ -261,3 +261,20 @@ def test_a_check_handed_on_by_a_reference_is_not_swapped_for_a_method_that_check
 def test_a_reference_that_checks_nothing_may_be_taken_away(step: str) -> None:
     before = _file(IDS + f"        {step}\n" + SEND + CHECK, BY_REF)
     assert _rules(before, before.replace(f"        {step}\n", "", 1)) == set()
+
+
+# ---- an overload the changed call goes to ---------------------------------------------------------------------------------------------------
+
+FAKE_TWO = "    private Resp send(String p, int code) {\n        return new Resp(code);\n    }\n"
+
+
+@pytest.mark.parametrize("was", ["", OLD], ids=["of the parent", "an overload"])
+def test_a_call_does_not_go_over_to_a_new_overload_with_more_arguments(was: str) -> None:
+    before = _file(SEND + CHECK, was)
+    assert "Б2" in _rules(before, _file(SEND.replace('"/x"', '"/x", 200') + CHECK, was + FAKE_TWO))
+
+
+def test_a_new_method_named_as_a_call_on_an_object_is_no_overload() -> None:
+    seen = "    private void reset(int code) {\n    }\n"
+    body = "        client.reset();\n" + SEND + CHECK
+    assert "Б2" not in _rules(_file(body), _file(body.replace("client.reset()", "client.reset(1)"), seen))
