@@ -15,16 +15,17 @@ import pytest
 from tests.test_pult_data import _facts, _ran
 from tests.test_pult_rules import FOUR_TESTS, TIED, _fail, _proof
 from tests.test_pytest_failure_kind import GEN, SOURCE, _compatibility, _silent
-from tools import run_tests
+from tools import defect_source, run_tests
 
 MODES = ("auto", "long", "short", "line", "native", "no")
 READ = ("auto", "long")  # the trace pytest writes by default: its last line is the place and the type
-NAMES = ("test_assert", "test_assert_message", "test_own_error", "test_stand", "test_project")
+NAMES = ("test_assert", "test_assert_message", "test_own_error", "test_stand", "test_project", "test_name_error", "test_setup", "test_url")
 FILES = {
     "src/__init__.py": "",
     "src/client.py": "def lookup(table, key):\n    return table[key]\n",
     GEN: textwrap.dedent("""\
         import socket
+        import urllib.request
 
         from src.client import lookup
 
@@ -51,6 +52,25 @@ FILES = {
 
         def test_project():
             lookup({}, "k")
+
+
+        def test_name_error():
+            client.get("/orders")
+
+
+        class SetupFailed(AssertionError):
+            pass
+
+
+        def test_setup():
+            raise SetupFailed("SETUP-1: POST /orders -> HTTP 403")
+
+
+        def test_url():
+            with socket.socket() as probe:
+                probe.bind(("127.0.0.1", 0))
+                port = probe.getsockname()[1]
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/orders", timeout=2)
         """),
 }
 
@@ -115,6 +135,32 @@ def test_the_requirement_of_an_error_nobody_could_read_stays_among_those_the_cod
     assert "failure_class" not in reports[mode]["test_own_error"]
     facts = _facts(report=_ran([_fail("test_tc_2")]), tied=TIED, **_proof(["S1", "S3", "S4"], ["S2"], FOUR_TESTS))
     assert "U02" in facts["summary"]["code"]["fell"]
+
+
+# ---- what a run of a defect says of each fall: only a failed check reproduces it -----------------------------------------------------------------------
+
+def _verdict(row: dict) -> str:
+    return defect_source.verdict_lines({"failed_methods": [row], "stats": {"failed": 1}}, [])[0]
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_failed_assert_reproduces_the_defect_in_every_trace_mode(reports: dict, mode: str) -> None:
+    for name in ("test_assert", "test_assert_message"):
+        assert _verdict(reports[mode][name]).startswith("Воспроизведён"), (name, reports[mode][name])
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("name", ["test_name_error", "test_own_error", "test_project", "test_setup", "test_stand", "test_url"])
+def test_a_fall_that_is_no_check_reproduces_nothing_in_every_trace_mode(reports: dict, mode: str, name: str) -> None:
+    row = reports[mode][name]
+    assert _verdict(row).startswith("Не проверено"), (row, _verdict(row))
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_the_report_does_not_call_a_fall_nobody_could_read_a_failed_check(reports: dict, mode: str) -> None:
+    for name in ("test_name_error", "test_own_error", "test_setup"):
+        row = reports[mode][name]
+        assert row.get("failure_class") or row["kind"] == "error", (name, row)
 
 
 # ---- the reading of a trace that has no last line, by the pieces ----------------------------------------------------------------------------------------

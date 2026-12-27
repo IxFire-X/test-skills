@@ -1769,6 +1769,8 @@ def _failed_methods(snapshots: Mapping[Path, bytes], compatibility: RunnerCompat
             kind = "assertion_failed" if is_check_type(case.failure_type) else "error"
         found = (max((classed(one) for one in group), key=lambda one: FAILURE_RANK[one["failure_class"]]) if classify and group else
                  python_group(group) if not java and group else {})
+        if not java and not found.get("failure_class"):
+            kind = "error"  # pytest writes ``failure`` for any exception of a test body: a fall nobody could read is no failed check, its type being unknown
         rows.append({"nodeid": f"{row['file_id']}::{row['symbol_id']}", "kind": kind, "message": case.message if case is not None else "", **found,
                      **({"failed_rows": [item["case_id"] for item in row["rows"] if item["status"] in {"FAILED", "ERROR"}]} if row.get("rows") else {})})
     return rows
