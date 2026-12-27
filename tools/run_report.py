@@ -22,7 +22,8 @@ from tools import call_trace, carry, case_selection, check_page, check_run, coll
 from tools.clock import parse_z
 from tools.doc_sections import is_answers_file
 from tools.marker_notes import marker_notes, parse_note
-from tools.model_records import automation_artifact
+from tools.scan_rules import is_source
+from tools.model_records import automation_artifact, read_context_selection
 from tools.secret_rules import shown_words
 from tools.fixes import MODE_WORDS
 from tools.names import GAP_WORDS, TITLED, VERDICT_ACCEPTED, VERDICT_REJECTED, one_line, plural, shown, with_titles
@@ -1659,6 +1660,19 @@ def _record_lines(report: Mapping[str, Any]) -> list[str]:
     return [f"**{said}, {found}" + (" — его результат к ним не относится.**" if moved["ran"] else ".**")]
 
 
+_OTHER_CODE = (".rs", ".vue", ".svelte", ".sql", ".dart")  # code the scan does not call a source
+
+
+def _no_code(root: Path, events: Sequence[Mapping[str, Any]], attempt_id: str) -> bool:
+    """Whether the run gave the model files and none of them is code: what it says of the code would then be said of nothing.  A selection that does not read claims nothing."""
+    digests = dict.fromkeys(str(event["artifact_digest"]) for event in events if event.get("attempt_id") == attempt_id and event["event_type"] == "CONTEXT_SELECTED")
+    try:
+        names = [Path(str(row["project_path"])).name.casefold() for digest in digests for row in read_context_selection(root, attempt_id, digest, live=False)["files"]]
+    except (KeyError, OSError, TypeError, ValueError):
+        return False
+    return bool(names) and not any(is_source(name) and not name.endswith(".gradle.kts") or name.endswith(_OTHER_CODE) for name in names)
+
+
 def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None, handed: dict[str, Any] | None = None) -> tuple[dict[str, Any], list[Any]]:
     """The report and the marker warnings of the run (the warnings feed only the analyst questions).  ``kept``: filled with the human's cases the export keeps
     (by CSV row) with their title and the reviewer's words — the one computation of the outcome serves the report and the analyst's file."""
@@ -1839,6 +1853,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         **{key: trust[key] for key in ("complement", "unread_record") if key in trust},  # «дополни набор» only; a record that does not read
         **({"base_stands": stands} if stands else {}),
         **({"own_tests_of_earlier_runs": left["total"]} if run["manifest"]["policy_profile"] != execution_gate.CASES_ONLY and attempt_id and (left := own_tests_left(root, attempt_id)) else {}),  # a run of cases runs no tests
+        **({"no_code": True} if attempt_id and _no_code(root, events, attempt_id) else {}),  # only a run that read no code
         **({"large_sources": large} if attempt_id and (large := large_sources(skipped_rows(root, attempt_id, state))) else {}),  # only a run that left one out
         **({"unconfirmed": trust["unconfirmed"]} if "unconfirmed" in trust else {}),  # the count and the numbers of the requirements asked about — no text
         **({"generator_questions": {"count": len(asked), "requirements": sorted({item for row in asked for item in map(_identifier, row["requirement_ids"]) if item})}}

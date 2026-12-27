@@ -416,9 +416,14 @@ def _by_hand_line(document: Mapping[str, Any], cases: Sequence[Mapping[str, Any]
     return f"Проверьте вручную {len(names)}: {', '.join(names[:TOP])}{more} — без автотеста или с ручными шагами." if names else ""
 
 
+NO_CODE = "Кода в прогоне не было: с кодом документ не сверялся."
+
+
 def code_line_shown(line: str, report: Mapping[str, Any], red: Sequence[str]) -> str:
     """A run of a test from a description of a defect may have no document: «no divergence» says nothing there, the lines of the defect speak."""
-    return "" if report.get("defect") and not red else line
+    if report.get("defect") and not red:
+        return ""
+    return NO_CODE if report.get("no_code") and not red else line
 
 
 def say_ids(text: str, said: Mapping[str, Any], kinds: Sequence[str] = ("SREQ-", "CREQ-", "TC-"), place: bool = True) -> str:
@@ -669,7 +674,8 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     data = {"mode": "review", "run": str(report["run_id"])[:8], "set": set_mark(document, labels), "date": _date(document, report), "title": (metadata.get("subject") or {}).get("name") or "",
             "docs": docs, "written": generated, "accepted": accepted, "left": left, "verdict": acceptance.get("outcome") == "ACCEPTED_WHOLE", "gaps": gaps, "sown": canaries.get("seeded"),
             "caught": canaries.get("caught"), "norun": state == "norun", "tests_state": state, "tests": tests, "fallen": fallen, "unsure": unsure, "red": red, "requirements": rows, "cases": cases,
-            "result": {"state": given["state"], "line": _result_line(given, state, shown)}, "zephyr": list(zephyr), "pick": pickable(report), "restored": shown["restored"], "chosen": chosen, **extra}
+            "result": {"state": given["state"], "line": _result_line(given, state, shown)}, "zephyr": list(zephyr), "pick": pickable(report), "restored": shown["restored"], "chosen": chosen, **extra,
+            **({"nocode": True} if report.get("no_code") and not red else {})}
 
     named_out = (chosen or {}).get("named") or {}  # the file to load is the one of the choice: what is said of it counts its cases
     found = set_trust.reasons(report, document, named_out, [str(row["source_requirement_id"]) for row in left_out])
