@@ -55,9 +55,9 @@ def test_an_interpreter_that_is_there_is_the_persons(tmp_path: Path) -> None:
     """GitHub, 27.12 (Linux): a repeated init offered its own guess, a ``.venv`` that was not there, in the place of the Python the person had named."""
     project = _configured(tmp_path)
     _stale(project)
-    assert ensure_skillsrc(project, {})["status"] == "needs_input"  # nothing lies at the path: the guess is offered
+    assert ensure_skillsrc(project, {}, write=False)["status"] == "needs_input"  # nothing lies at the path: the guess is offered
     _write(project, "tools/other/python.exe", "x")
-    receipt = ensure_skillsrc(project, {})
+    receipt = ensure_skillsrc(project, {}, write=False)
     assert receipt["status"] == "unchanged", receipt
 
 

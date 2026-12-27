@@ -19,13 +19,13 @@ if __package__:
     from .confined_output import ConfinedOutputTarget, OutputConfinementError, acquire_confined_output, atomic_write_confined_bytes_in_project, create_confined_bytes_exclusive, is_reparse as _is_reparse, read_confined_bytes
     from .discover_project import unread_build, NOT_LOOSE_CODE, NOT_THE_CODE, SOURCE_SUFFIXES, _ok, _parts, _source_dir_has_code, _usable_dir, discover_project, own_file
     from .schema_validation import StrictJsonError, load_json_strict
-    from .stack_catalog import NO_MODULE_ERRORS, is_ignored_dir, is_ignored_path, no_module_text, through_link
+    from .stack_catalog import NO_MODULE_ERRORS, is_ignored_dir, is_ignored_path, links_read, no_module_text, through_link
     from .skillsrc_manifest import SkillsrcError, load_skillsrc, normalize_skillsrc, parse_skillsrc_bytes
 else:
     from confined_output import ConfinedOutputTarget, OutputConfinementError, acquire_confined_output, atomic_write_confined_bytes_in_project, create_confined_bytes_exclusive, is_reparse as _is_reparse, read_confined_bytes
     from discover_project import unread_build, NOT_LOOSE_CODE, NOT_THE_CODE, SOURCE_SUFFIXES, _ok, _parts, _source_dir_has_code, _usable_dir, discover_project, own_file
     from schema_validation import StrictJsonError, load_json_strict
-    from stack_catalog import NO_MODULE_ERRORS, is_ignored_dir, is_ignored_path, no_module_text, through_link
+    from stack_catalog import NO_MODULE_ERRORS, is_ignored_dir, is_ignored_path, links_read, no_module_text, through_link
     from skillsrc_manifest import SkillsrcError, load_skillsrc, normalize_skillsrc, parse_skillsrc_bytes
 
 
@@ -205,7 +205,6 @@ def _keep_declared_test_keys(module: Any, declared: Mapping[str, Any], *, new_fi
     named = declared_test.get("interpreter")
     if isinstance(named, str) and named and test.get("interpreter"):
         from tools.output_guard import local_path_text  # as in stack_catalog: this module also runs as a script
-        from tools.stack_catalog import links_read
 
         there = None if not local_path_text(named) else links_read(root / str(module.get("root") or ".") / named)
         if there is not None and there.is_file():
