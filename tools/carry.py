@@ -2310,14 +2310,7 @@ def written_anew(root: Path, attempt_id: str, effective: Mapping[str, Any]) -> l
     recorded = _recorded_carry(root, attempt_id, state, model_records.generator_input(project_of(root), root, state, attempt_id, "plan")["digest"])
     if recorded is None:
         return None
-    ids = new_case_ids(effective, {(case["case_id"], case["digest"]) for row in recorded["batches"] for case in row["cases"]})
-    from tools.orchestrate_test_case_revision import run_imported, run_shown, stays_in_zephyr  # the review is above this module: the same
-    from tools.zephyr_csv import key_of
-
-    if ids and run_imported(root, attempt_id) is not None:  # a case of the person the package did not rewrite is in no file for Zephyr
-        stays = stays_in_zephyr(root, attempt_id, run_shown(root, attempt_id, effective))
-        ids = [case["case_id"] for case in effective["test_cases"] if case["case_id"] in set(ids) and key_of(case) not in stays]
-    return ids or None
+    return new_case_ids(effective, {(case["case_id"], case["digest"]) for row in recorded["batches"] for case in row["cases"]}) or None
 
 
 def write_new_only_bound(root: Path, attempt_id: str, effective: Mapping[str, Any], profile: str, naming: tuple[str, str] | None, setup_shown: bool = False) -> tuple[Path, str] | None:

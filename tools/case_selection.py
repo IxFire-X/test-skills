@@ -146,9 +146,7 @@ def _new_there(published: Published) -> list[str]:
     """The cases that are not in Zephyr where the files of the earlier runs are loaded, in the order of the set: those written anew and those no such file held (``unloaded``)."""
     from tools.carry import written_anew  # the carry is above this module: loaded where a choice is built
 
-    stays = _stays(published)
-    never = [case["case_id"] for case in published.document["test_cases"] if case["case_id"] in set(published.unloaded) and key_of(case) not in stays]
-    return in_order(published.document, [*(written_anew(published.root, published.attempt_id, published.document) or []), *never])
+    return in_order(published.document, [*(written_anew(published.root, published.attempt_id, published.document) or []), *published.unloaded])
 
 
 def _stays(published: Published) -> frozenset[str]:

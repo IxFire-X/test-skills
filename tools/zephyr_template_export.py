@@ -296,9 +296,13 @@ def _as_written(project: Path, root: Path, csv_file: Path) -> dict[str, str]:
         data = read_confined_bytes(project, csv_file.parent, csv_file)
         records = [json.loads(read_confined_bytes(project, root, path) or b"{}") for path in sorted((root / "receipts").glob("*.effective-canonical.json"))]
         [record] = [record for record in records if Path(record["effective_bundle_receipt"]["csv_path"].replace("\\", "/")).name == csv_file.name]
-        total, steps = len(record["document"]["test_cases"]), sum(len(case["steps"]) for case in record["document"]["test_cases"])
         if data is None or _digest(data) == record["effective_bundle_receipt"]["csv_sha256"]:
             return {}
+        from tools.orchestrate_test_case_revision import stays_in_zephyr  # the review is above this module: up the layers only inside a function
+
+        stays = stays_in_zephyr(root, record.get("attempt_id"), record["effective_bundle_receipt"].get("setup_shown"))
+        cases = [case for case in record["document"]["test_cases"] if key_of(case) not in stays]  # the file holds these
+        total, steps = len(cases), sum(len(case["steps"]) for case in cases)
     except (AttributeError, KeyError, OSError, RecursionError, TypeError, ValueError):
         return {}
     lies, rows = _counted(data)

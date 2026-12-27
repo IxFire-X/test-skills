@@ -1804,7 +1804,10 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
     if document is not None and acceptance and attempt_id:
         from tools.orchestrate_test_case_revision import stays_in_zephyr  # the module of the journal of the cases: the same
 
-        stays = stays_in_zephyr(root, attempt_id, _print_rule(root, attempt_id, state))
+        try:
+            stays = stays_in_zephyr(root, attempt_id, _print_rule(root, attempt_id, state))
+        except (KeyError, OSError, TypeError, ValueError):  # a lost receipt of the import: the report says what it can, as ``_import_summary`` does
+            stays = frozenset()
     imported = _with_stayed(_with_restored(_import_summary(root, events, stays), acceptance), document, acceptance, stays)
 
     report = {
