@@ -11,8 +11,8 @@ import time
 import pytest
 
 from tests.test_requirement_traceability import canonical_fixture
-from tools.case_projections import (BODY_PLACEHOLDER, _folder, _human_action, escape_human, readable_expectation, render_html_preview, render_markdown,
-                                         render_zephyr_csv)
+from tools.case_projections import (BODY_PLACEHOLDER, PARTS_SHOWN, _folder, _human_action, _render_html_preview_validated, _render_markdown_validated,
+                                     _render_zephyr_csv_validated, escape_human, readable_expectation, render_html_preview, render_markdown, render_zephyr_csv, step_texts)
 
 V5 = "zephyr-scale-step-row-24-v5"
 H = "http" + "://"  # kept split: the guard of test_build_style allows no plain address in the package
@@ -97,6 +97,46 @@ def test_the_address_keeps_letters_of_every_alphabet() -> None:
 @pytest.mark.parametrize("value, shown", [("a&b", "a%26b"), ("a#b", "a%23b"), ("a+b", "a%2Bb"), ("a=b", "a%3Db"), ("100%", "100%25"), ("a?b", "a%3Fb")])
 def test_the_address_codes_only_the_signs_that_break_it(value: str, shown: str) -> None:
     assert _human_action(_http_step("GET /owners", value)) == "GET /owners?lastName=" + shown
+
+
+BRACKETED = ("{имя пользователя «читатель»}", "{{имя пользователя}}", "{имя {читателя} поста}", "<имя <читателя> поста>", "«имя пользователя»", '"имя пользователя"',
+             "'имя пользователя'", "[имя пользователя]", "(имя пользователя)", "{a b}&page=<номер страницы>")
+
+
+@pytest.mark.parametrize("spelled", BRACKETED)
+def test_a_value_the_model_wrote_in_brackets_or_quotes_is_replaced_whole(spelled: str) -> None:
+    """Live run r24 (27.12): «…?lastName={имя пользователя «читатель»}» had its first word replaced, and the rest stayed in the cell of the CSV."""
+    step = _http_step(f"Отправить GET /owners?lastName={spelled}.", "Smith")
+    assert _human_action(step, whole=True) == "Отправить GET /owners?lastName=Smith."
+
+
+@pytest.mark.parametrize("sentence", ["(GET /owners?lastName={a b})", "«GET /owners?lastName=(a b)»", 'запрос "GET /owners?lastName=" и поле "имя"', "GET /owners?lastName=x), затем ещё"])
+def test_the_signs_of_the_sentence_around_the_address_stay(sentence: str) -> None:
+    said = _human_action(_http_step(sentence, "Smith"), whole=True)
+    left = sentence.partition("GET /owners?lastName=")[2]
+    assert said.startswith(sentence.partition("GET")[0] + "GET /owners?lastName=Smith"), said
+    assert said.endswith({"{a b})": ")", "(a b)»": "»", '" и поле "имя"': '" и поле "имя"', "x), затем ещё": "), затем ещё"}[left]), said
+
+
+@pytest.mark.parametrize("mark, rest", [(PARTS_SHOWN, ""), (PARTS_SHOWN - 1, " пользователя}")], ids=["a set of today", "a set published before"])
+def test_every_file_of_a_set_takes_the_value_in_brackets_by_its_mark(mark: int, rest: str) -> None:
+    document = _document()
+    step = document["test_cases"][0]["steps"][0]
+    step.update(_http_step("Отправить GET /owners?lastName={имя пользователя}", "Smith"))
+    step["operation"].update(binding_profile="http-binding-v1", base_url_source={"kind": "environment", "name": "BASE_URL", "provenance": ["README"]})
+    step["inputs"][0].update(input_id="INPUT-1", semantic_type={"kind": "json", "type": "string"})
+    said, extras = "GET /owners?lastName=Smith" + rest, {"setup_shown": mark}
+    csv_text = _render_zephyr_csv_validated(document, "zephyr-scale-step-row-24-v7", None, setup_shown=mark).payload.decode("utf-8-sig")
+    md = _render_markdown_validated(document, "zephyr-scale-step-row-24-v7", extras).payload.decode("utf-8")
+    html = _render_html_preview_validated(document, "zephyr-scale-step-row-24-v7", extras).payload.decode("utf-8")
+    page = step_texts(document["test_cases"][0], mark)[0][0]
+    for text in (csv_text, md, html, page):
+        assert said in text and (rest or "пользователя}" not in text), text
+
+
+def test_a_set_published_before_keeps_the_address_it_printed() -> None:
+    step = _http_step("GET /owners?lastName={имя пользователя}", "Smith")
+    assert _human_action(step) == "GET /owners?lastName=Smith пользователя}"
 
 
 # --- Markdown signs ---------------------------------------------------------------------------------------------------------------------
