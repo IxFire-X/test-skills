@@ -883,10 +883,12 @@ def _answers_price(root: Path, attempt_id: str, state: Mapping[str, Any], said: 
     if "zephyr_file" not in said or "human_summary" not in said:  # no set of cases: nothing to write anew
         return {}
     from tools.carry import paraphrase_counts  # lazy: the carry is loaded where the line is made
+    from tools.doc_sections import is_answers_file  # lazy: as the two beside it
+    from tools.requirement_lines import run_documents  # lazy: as the two beside it
     from tools.run_report import rewrite_words  # lazy: the report is loaded where the line is made
 
     found = paraphrase_counts(root, attempt_id, state)  # the journal as ``finish`` holds it: the receipt is the plan's
-    line = found and rewrite_words(found["verbatim"], found["total"])
+    line = found and rewrite_words(found["verbatim"], found["total"], any(is_answers_file(path) for path in run_documents(root, attempt_id, state)))
     return {"human_summary": f"{said['human_summary']} {line}"} if line else {}
 
 

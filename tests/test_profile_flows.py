@@ -108,8 +108,8 @@ def _skillsrc(project: Path, window: int | None) -> None:
 
 
 def _front(pack: Path, tmp_path: Path, profile: str, *, requirements: int = 1, gap: bool = False, heading: str = "# Требования", tail: str = "",
-           spec: str = "docs/requirements.md", answered: Callable[[list[dict]], list[str]] | None = None) -> dict:
-    """The path of a delivery up to the answers of the generator, by the commands of the profile copy ``pack`` alone.  *answered* writes the answers of ``docs/otvety.md`` into the
+           spec: str = "docs/requirements.md", told: Callable[[list[dict]], list[str]] | None = None) -> dict:
+    """The path of a delivery up to the answers of the generator, by the commands of the profile copy ``pack`` alone.  *told* writes the answers of ``docs/otvety.md`` into the
     requirements of the marking and gives the lines of that file, taken as a second document.
 
     A project of the fixtures, a requirements document of ``requirements`` long lines (the plan splits the batches by the size of the
@@ -131,10 +131,10 @@ def _front(pack: Path, tmp_path: Path, profile: str, *, requirements: int = 1, g
     before = _tree(pack), _tree(project)
     source = [{"source_requirement_id": f"SREQ-{number:04d}", "display_order": number, "text": line, "provenance": [f"docs/requirements.md:{number + 2}"],
                "digest": "sha256:" + hashlib.sha256(line.encode("utf-8")).hexdigest()} for number, line in enumerate(lines, start=1)]
-    if answered is not None:
-        (project / "docs" / "otvety.md").write_text("\n".join(answered(source)) + "\n", encoding="utf-8")
+    if told is not None:
+        (project / "docs" / "otvety.md").write_text("\n".join(told(source)) + "\n", encoding="utf-8")
         before = _tree(pack), _tree(project)
-    scope = ("--project", str(project), "--docs", spec, *(("--docs", "docs/otvety.md") if answered is not None else ()), "--profile", profile)
+    scope = ("--project", str(project), "--docs", spec, *(("--docs", "docs/otvety.md") if told is not None else ()), "--profile", profile)
     code, ready = _cli(pack, "tools.ready", *scope)
     assert code == 0 and ready["status"] == "READY", [row for row in ready["checks"] if row["level"] == "STOP"]
     code, scanned = _scan(pack, *scope, "--module", "python-pytest")
@@ -178,7 +178,7 @@ def _front(pack: Path, tmp_path: Path, profile: str, *, requirements: int = 1, g
 
     plan = read_attempt_receipt(run_root, attempt, "batch-plan", "ARTIFACT_PUBLISHED")["record"]["plan"]  # the scene: the library reads what the host does not
     header = read_attempt_receipt(run_root, attempt, "generator-header", "ARTIFACT_PUBLISHED")["record"]["header"]
-    assert header["metadata"]["subject"]["name"] == "Фикстура" and header["metadata"]["documentation"] == ["docs/requirements.md", *(["docs/otvety.md"] if answered is not None else [])], header
+    assert header["metadata"]["subject"]["name"] == "Фикстура" and header["metadata"]["documentation"] == ["docs/requirements.md", *(["docs/otvety.md"] if told is not None else [])], header
     assert len(plan["batches"]) == requirements, planned["result"]["notes"]
     make = _automated if profile == "local-pilot-v1" else (lambda fragment: fragment)
     fragments = [_put(tmp / f"fragment-{index}.json", make(_fragment(plan, context, index))) for index in range(len(plan["batches"]))]

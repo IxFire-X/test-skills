@@ -269,10 +269,8 @@ def _told(words: str) -> Any:
 
 def test_an_edit_beside_an_answered_requirement_writes_anew_only_the_edited_one(pack: Path, tmp_path: Path) -> None:
     """Live run 84 (27.12): the marking worded the same answer anew, and the whole set was written again."""
-    first = flows._front(pack, tmp_path, "cases-only-v1", requirements=3, answered=_told("В списке до 20 значений."))
+    first = flows._front(pack, tmp_path, "cases-only-v1", requirements=3, told=_told("В списке до 20 значений."))
     flows._cases_to_effective(pack, first)
-    questions = run_report.build_report(first["project"], first["run_root"].name)[1]
-    assert run_report.ANSWERS_GO_ON in questions and run_report.ANSWERS_ANEW not in questions, questions
     root, attempt_id = _repeat(pack, first, _lines(3), told=_told("Значений в списке — 20, не больше."))
     code, planned = _plan_from(pack, root, first)
     assert code == 0, planned

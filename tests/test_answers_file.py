@@ -14,7 +14,7 @@ from tests.helpers_project import junction
 from tests.helpers_run import api_with_capsys
 from tests.test_c12_pause import DOC, STATUS_1, TEXT, TEXT_3, _mark, _scope
 from tests.test_carry import PAGE, TEXT_OF_PAGE, _accepted, _document, _follow, _found, _read
-from tools import carry, pause_text, run_pipeline
+from tools import carry, pause_text, run_pipeline, run_report
 from tools.build_context import document_label_counts, numbering_view
 
 ANSWERS = "docs/otvety.md"
@@ -264,6 +264,14 @@ def test_two_requirements_on_the_same_places_are_not_told_apart() -> None:
     rows, blocks = _answered()
     twice = {**blocks, "requirements": [*blocks["requirements"], {**blocks["requirements"][1], "source_requirement_id": "SREQ-0004"}]}
     assert carry.answered_again(rows, blocks, [*rows, {**rows[1], "source_requirement_id": "SREQ-0004"}], twice) == {}
+
+
+@pytest.mark.parametrize(("retold", "documents", "said"), [
+    (None, [DOC], "тогда все кейсы напишутся заново"), (None, [DOC, ANSWERS], "кейсы только тех требований, где появился ответ"),
+    ({"verbatim": 1, "total": 4}, [DOC], "через файл ответов otvety.md — все"), ({"verbatim": 1, "total": 4}, [DOC, ANSWERS], "через тот же файл ответов — столько же"),
+], ids=["the-first-answer", "one-more-answer", "a-retold-document", "a-retold-document-with-answers"])
+def test_the_price_of_an_answer_is_said_as_it_is(retold: dict[str, int] | None, documents: list[str], said: str) -> None:
+    assert said in run_report.answer_price(retold, documents)
 
 
 def test_a_receipt_of_before_counts_an_answered_requirement_as_changed() -> None:

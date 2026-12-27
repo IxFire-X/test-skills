@@ -2612,12 +2612,18 @@ ANSWERS_ANEW = "Отвечайте прямо в документе, в стро
 ANSWERS_GO_ON = "Отвечайте в документе, в строке требования, или в том же файле ответов: новый прогон перепишет кейсы только тех требований, где появился ответ."  # the run has the file of answers already
 
 
-def rewrite_words(verbatim: int, total: int) -> str | None:
-    """Said where the person is offered to answer, of a document the marking mostly retold (``_paraphrase_line``): what an answer costs."""
+def rewrite_words(verbatim: int, total: int, again: bool = False) -> str | None:
+    """Said where the person is offered to answer, of a document the marking mostly retold (``_paraphrase_line``): what an answer costs.  *again*: the run has the file of answers already."""
     if not total or verbatim * 100 >= total * 80:
         return None
     part = "большую часть кейсов" if verbatim * 2 < total else "часть кейсов"
-    return f"Если впишете ответы в документ, {part} придётся писать заново, а через файл ответов otvety.md — все."
+    return f"Если впишете ответы в документ, {part} придётся писать заново, " + ("через тот же файл ответов — столько же." if again else "а через файл ответов otvety.md — все.")
+
+
+def answer_price(retold: Mapping[str, int] | None, documents: Iterable[str]) -> str:
+    """The first line of the questions of a run whose set stands: where to answer and what of the set is then written anew — one sentence, for two would argue."""
+    again = any(is_answers_file(path) for path in documents)
+    return retold and rewrite_words(retold["verbatim"], retold["total"], again) or (ANSWERS_GO_ON if again else ANSWERS_ANEW)
 
 
 MAIN_QUESTIONS = " Тексты — в начале questions-for-analyst.md."
@@ -2947,10 +2953,7 @@ def _outputs(project: Path, run_id: str, added_to: bool = False) -> tuple[dict[s
     questions = _with_main_questions(analyst_questions(warnings, *_attempt_notes(root), imported=imported, unclear=unclear, generated=generated, code=model_steps.openspec_code_lines(root, last, state), titles=titles), facts)
     title = "# Вопросы аналитику\n\n"
     if (report.get("acceptance") or {}).get("outcome") in ("ACCEPTED_WHOLE", "PARTIAL") and questions.startswith(title):  # a set of cases stands: an answer has a price
-        retold = report.get("paraphrase")
-        price = retold and rewrite_words(retold["verbatim"], retold["total"]) or (  # one of them: together they argue
-            ANSWERS_GO_ON if last and any(is_answers_file(path) for path in run_documents(root, last, state)) else ANSWERS_ANEW)
-        questions = title + price + "\n\n" + questions[len(title):]
+        questions = title + answer_price(report.get("paraphrase"), run_documents(root, last, state) if last else ()) + "\n\n" + questions[len(title):]
     if said and not facts.get("said"):
         questions = pult.say_ids(questions, said, kinds=("TC-",), place=False)
     if page.get("asked") and questions == NO_QUESTIONS:  # the questions of a check stand on its page: the file does not say there are none
