@@ -20,6 +20,7 @@ from tools.confined_output import atomic_write_confined_bytes_at_root, is_repars
 from tools.doc_sections import view_name
 from tools.fixes import fix_for, human_for
 from tools.model_records import named_docs
+from tools.openspec_headings import UNCLOSED, UNREAD
 from tools.openspec_scope import DISPUTED, PARTIAL
 from tools.pause_text import answers_slot
 from tools.requirement_lines import run_documents
@@ -352,9 +353,11 @@ def take_change(root: Path, value: Any, dry_run: bool) -> dict[str, Any]:
         found = _sorted(composed, rows)
         wanted = {(area, title) for area, title in composed["wanted"]}
         cases = _stale(project, root, wanted, {(area, title) for area, title in found.pop("contradicted")}, composed["missing"])
-        lines = [line for line in openspec_code_lines(root, attempt_id) if line.startswith((DISPUTED, PARTIAL))]
+        said = openspec_code_lines(root, attempt_id)
+        lines = [line for line in said if line.startswith((DISPUTED, PARTIAL))]
+        unread = [line for line in said if UNREAD in line or UNCLOSED in line]  # said in the first words: the model saw none of these lines
         record = {"attempt_id": attempt_id, "change": name, "areas": composed["areas"], "requirements": len(composed["requirements"]), "lines": lines, "found": found,
-                  "points": composed["points"], "missing": composed["missing"], "cases": cases}
+                  "points": composed["points"], "missing": composed["missing"], "cases": cases, **({"unread": unread} if unread else {})}
         bind(root, attempt_id, ANSWER_FILE, record, CHECK_ANSWER_KIND, "check answer")
     return {"answered": True}
 

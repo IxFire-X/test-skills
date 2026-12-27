@@ -19,7 +19,7 @@ from tools.cases_import import hide_document
 from tools.confined_output import read_confined_bytes
 from tools.doc_sections import resolve_spec
 from tools.fixes import fix_for
-from tools.openspec_headings import block_end, headings as read_headings, renames
+from tools.openspec_headings import UNCLOSED, UNREAD, block_end, headings as read_headings, renames
 from tools.model_records import named_docs
 from tools.openspec_scope import DISPUTED
 from tools.run_journal import CHECK_ANSWER_KIND
@@ -46,6 +46,8 @@ NEW_ONLY = "Действующие требования изменение не 
 NO_BASE = "Действующих требований по областям изменения нет: противоречия с ними не искал."
 NOTHING = "Это не значит, что в изменении нет дыр: проверка видит только то, что можно заметить по тексту."
 NOT_APPLIED = "Не применено"  # the points of the change the composition of the requirements did not take
+NOT_READ = "Не прочитано"  # the lines of the files of OpenSpec that are no requirement the composition reads: the model saw none of them
+PLACES_SHOWN = 3  # the files of unread lines the first words name; the rest are counted
 
 
 def change_of(docs: Sequence[str]) -> str | None:
@@ -374,6 +376,16 @@ def unbound(name: str) -> ValueError:
     return ValueError(f"CHECK_ANSWER_UNBOUND: {name} в прогоне — не те байты, что записаны в журнале; fix: {fix_for('CHECK_ANSWER_UNBOUND')}")
 
 
+def _summary(found: Mapping[str, Any], unread: Sequence[str]) -> str:
+    """The first words of what the check came to: the counts — and where a part of the files is not read, that first where there is nothing to count: «0» of a part is no «0» of the change."""
+    counts = f"Противоречий действующим требованиям {len(found['against'])}, не сказано {len(found['not_said'])}."
+    if not unread:
+        return counts
+    places = ", ".join(_said(line.partition(" — ")[0]) for line in unread[:PLACES_SHOWN]) + (f" и ещё {len(unread) - PLACES_SHOWN}" if len(unread) > PLACES_SHOWN else "")
+    said = f"не всё прочитано — этих строк модель не видела: {places}; что это за строки — на странице."
+    return f"{counts} {said[:1].upper()}{said[1:]}" if found["against"] or found["not_said"] else f"Готовых замечаний нет, но {said}"
+
+
 def view(root: Path, state: Mapping[str, Any], attempt_id: str) -> dict[str, Any]:
     """What the person reads of the check of the change, from the record the journal binds: ``{title, said, lead, summary, notes, groups}`` of the page; ``compared_short``,
     ``left``, ``cases``, ``cases_short``, ``change`` and ``asked`` for the words of the chat."""
@@ -381,7 +393,8 @@ def view(root: Path, state: Mapping[str, Any], attempt_id: str) -> dict[str, Any
     if record is None:
         raise unbound(ANSWER_FILE)
     found, cases = record["found"], record["cases"]
-    summary = f"Противоречий действующим требованиям {len(found['against'])}, не сказано {len(found['not_said'])}."
+    unread = record.get("unread") or []  # an answer recorded by an earlier build has none
+    summary = _summary(found, unread)
     areas = ", ".join(map(_said, record["areas"]))
     compared = f"Сравнивал с действующими требованиями областей: {areas}." if record["requirements"] else NO_BASE
     compared_short = f"Сравнивал с действующими требованиями областей: {len(record['areas'])} — список на странице." if record["requirements"] else NO_BASE
@@ -390,6 +403,8 @@ def view(root: Path, state: Mapping[str, Any], attempt_id: str) -> dict[str, Any
              *([] if found["against"] or found["not_said"] else [NOTHING])]
     left = [{"label": "", "quotes": [], "text": _said(line.removeprefix(DISPUTED)), "said": ""} for line in record["lines"] if line.startswith(DISPUTED)]
     groups: list[dict[str, Any]] = [{"title": AGAINST, "items": _by_item(found["against"])}] if found["against"] else []
+    if unread:
+        groups.append({"title": NOT_READ, "items": [{"label": "", "quotes": [], "text": _said(line), "said": ""} for line in unread]})
     groups += [{"title": title, "text": text} for title, text in ((STALE_CASES, cases["stale"]), (DOUBT_CASES, cases["doubt"])) if text]
     groups += [{"title": title, "items": rows, "fold": True} for title, rows in ((NOT_SAID, found["not_said"]), (NOT_APPLIED, left), (FOLDED, found["folded"])) if rows]
     if found["clean"]:
