@@ -596,7 +596,8 @@ def analyze_module_roots(root:Path, manifests:Sequence[Path], named:Iterable[str
                 lang=manifest_language(p.name)
                 if p.name=="pyproject.toml" and "project" not in parsed[p] and "workspace" in parsed[p].get("tool",{}).get("uv",{}): return False  # the members of uv and no package of its own: the scripts beside it are no application
                 return lang!="java" and _application_code(root,base,SOURCE_SUFFIXES[lang],[other for other in by if other!=base])
-            beside=[p for p in owned if p not in workspaces and coded(p)]
+            of_scripts=all(p.name in {"package.json","go.work"} for p in workspaces)  # a pom.xml or a settings.gradle lists the modules of a build: a package.json of tools beside it is no second one
+            beside=[p for p in owned if p not in workspaces and coded(p)] if of_scripts else []
             asked=_asked_for({"root":rel,"id":declared.get(rel) or _id(rel)},named,())[0]
             if not beside and not asked:
                 left+=[f"{rel}: код в папке есть, но {_rel(root,p)} объявляет workspaces — модулем не считается; нужен — назовите его: --module" for p in owned if p in workspaces and coded(p)]
