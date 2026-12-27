@@ -298,3 +298,14 @@ def test_where_every_case_stays_in_zephyr_no_file_is_named() -> None:
 
     assert file_words(0, 3, 3) == NOTHING_TO_LOAD
     assert [row.text for row in load_advice("set.csv", by_export=0, stayed=(3, 0))] == [NOTHING_TO_LOAD]
+
+
+def test_the_file_saved_again_is_not_called_cut_for_the_cases_that_stay_in_zephyr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.zephyr_template_export import _as_written
+
+    _keyed(monkeypatch, ("ABC-T1", "ABC-T2"))
+    run = _plan(tmp_path, monkeypatch, TWO_ON_ONE)
+    assert _autofix(run, 1)[0] == 0
+    [*_earlier, path] = sorted((run["root"] / "published").glob("*.zephyr-scale.csv"))
+    path.write_bytes(path.read_bytes() + b"\r\n")  # as a person saves it again: every case of the file is there
+    assert list(_as_written(run["project"], run["root"], path)) == ["edited"]
