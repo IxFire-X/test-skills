@@ -743,7 +743,14 @@ BUILD_REASONS = (("outdated", None, "В настройках проекта за
 # a name of --docs that is no file of the project: said as it is, not «the document is outside the project»
 NAMED_REASONS = (("missing", None, "Такого файла в проекте нет. Проверьте имя и назовите агенту снова."),
                  ("folder", None, "Названа папка, а нужен файл документа. Назовите агенту файл."))
-REASONS = {"SNAPSHOT_DOCS": NAMED_REASONS, "NO_BUILD_MODULE": BUILD_REASONS, "OPENSPEC_SOURCE_CONFLICT": OPENSPEC_REASONS, "ZEPHYR_CSV_ROWS": CSV_REASONS, "TASK_DOC_OUTSIDE_CONTEXT": TASK_DOC_REASONS, "STEP_OVER_BUDGET": OVER_BUDGET_REASONS,
+# a file of the run itself that cannot be read: spoilt, gone or held by another program — no word of the agent mends it, and no other command does
+RUN_RECORD_FIX = ("запись прогона не читается (файл в папке прогона повреждён, пропал или занят): повтори команду один раз; если отказ тот же — "
+                  "начни новый прогон (`scan --new-run`), этот прогон не правь и не удаляй")
+RUN_RECORD_REASONS: tuple[tuple[str, str | None, str | None], ...] = (
+    ("run-record", RUN_RECORD_FIX, "Запись этого прогона не читается: файл в папке прогона повреждён, пропал или занят другой программой. "
+     "Агент повторит команду; если не поможет, начните прогон заново тем же запросом."),
+)
+REASONS = {"INPUT_INVALID": RUN_RECORD_REASONS, "EXECUTION_COORDINATES": RUN_RECORD_REASONS, "SNAPSHOT_DOCS": NAMED_REASONS, "NO_BUILD_MODULE": BUILD_REASONS, "OPENSPEC_SOURCE_CONFLICT": OPENSPEC_REASONS, "ZEPHYR_CSV_ROWS": CSV_REASONS, "TASK_DOC_OUTSIDE_CONTEXT": TASK_DOC_REASONS, "STEP_OVER_BUDGET": OVER_BUDGET_REASONS,
            "STEP_OVER_WINDOW": WINDOW_REASONS, "BASELINE_DRIFT": BASELINE_DRIFT_REASONS, "CASES_CSV_NOT_IN_INVENTORY": CSV_PLACE_REASONS,
            "COMPLEMENT_SOURCE_CHANGED": (("updated", None, COMPLEMENT_UPDATED_HUMAN), ("settings", COMPLEMENT_SETTINGS_FIX, COMPLEMENT_SETTINGS_HUMAN))}
 
@@ -1078,7 +1085,7 @@ def family_of(code: object, fix: str = "") -> str:
     name = str(code)
     if fix.startswith(REPAIR_SPENT):
         return "FOLLOW_NEXT"
-    if fix.startswith((RETRY_SPENT, DEAD_ATTEMPT)) or fix == CODE_ANSWER_FIX or (fix, name) == (CLOSE_RUN_FIX, "MODEL_REUSE_MISMATCH"):
+    if fix.startswith((RETRY_SPENT, DEAD_ATTEMPT)) or fix in (CODE_ANSWER_FIX, RUN_RECORD_FIX) or (fix, name) == (CLOSE_RUN_FIX, "MODEL_REUSE_MISMATCH"):
         return "STOP_NEW_RUN"
     if fix == INGEST_AGAIN_FIX and name == "FINALIZATION":  # of no other code: one that ends the run keeps its family
         return "RETRY_OR_WAIT"

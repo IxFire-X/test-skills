@@ -18,7 +18,7 @@ from tools.case_selection import (
     Published, applied, asked_first, cases_word as _cases, csv_path, derive, in_order, keep_every as _keep_all, listed, not_accepted as _not_accepted, of_cases_word as _of_cases, page_numbers,
     previous_choice as _previous, published_set, refuse_moved as _refuse_moved, resolve, restored_words as _restored_words, write_choice,
 )
-from tools.fixes import COMPLEMENT_ASK, COMPLEMENT_SETTINGS_HUMAN as SETTINGS, COMPLEMENT_UPDATED_HUMAN as UPDATED, LACKING_ASK, SECTIONS_ASK, envelope_human, family_of, fix_for, named_human, SECOND_PASS as _SECOND_PASS
+from tools.fixes import COMPLEMENT_ASK, COMPLEMENT_SETTINGS_HUMAN as SETTINGS, COMPLEMENT_UPDATED_HUMAN as UPDATED, LACKING_ASK, RUN_RECORD_FIX, SECTIONS_ASK, envelope_human, family_of, fix_for, named_human, SECOND_PASS as _SECOND_PASS
 from tools.carry import choice
 from tools.carry_records import changed_by_the_template
 from tools.digests import digest_bytes
@@ -1472,7 +1472,10 @@ def main(argv: list[str] | None = None) -> int:
 
             fields = error_fields(error)
             code = getattr(error, "code", None) or error_code_prefix(fields["message"]) or "INPUT_INVALID"
-            _print({"status": "error", "reason": code, **fields, "code": code, **_cause_of(error)})
+            cause = _cause_of(error)
+            if code == "INPUT_INVALID" and args.command in ("report", "status", "finish"):  # they take no file of their own: what cannot be read is the run's
+                fields, cause = {**fields, "fix": RUN_RECORD_FIX}, {"cause": "run-record"}
+            _print({"status": "error", "reason": code, **fields, "code": code, **cause})
             return 2
         if isinstance(error, (KeyError, TypeError, OSError)):
             # a JSON answer with the code instead of a traceback; an OSError names its file

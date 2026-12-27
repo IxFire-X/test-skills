@@ -255,7 +255,7 @@ def _read_run_coordinate(project: Path, run_id: str, *, allow_moved: bool = Fals
     except (OSError, ValueError, KeyError) as error:
         note = _moved_project_note(project, root)  # the run is there, but the project is not where it was made
         raise HostStop("EXECUTION_COORDINATES", "pilot run root is unreadable or outside this project",
-                       note["fix"] if note else None) from error
+                       note["fix"] if note else None, "run-record" if not note and root.is_dir() else "") from error
     manifest = run.get("manifest")
     if (
         root.parent != expected_parent
