@@ -3,7 +3,7 @@
 A value the package hides in one cell must not make the verdict for another secret softer (``handoff/rnd/43-zamena-ne-vliyaet-na-suzhdenie.md``): the outcomes are
 ordered «refused» < «hidden» < «seen» (the value is in the cases, the lines the package quotes, any file of the run), and the outcome for a secret S in a file that
 also has a hidden value H is never above the outcome for S alone.  S stands in each cell the reader takes and in each place it does not (Plain Text, BDD, the block of
-a request in Test Data, a cell of a row with no Name, a cell beyond the header): a secret beyond the reader is no secret of a cell — the file is refused as at c0a608df."""
+a request in Test Data, a cell of a row with no Name): a secret beyond the reader is no secret of a cell — the file is refused as at c0a608df."""
 from __future__ import annotations
 
 import csv
@@ -24,7 +24,7 @@ STEP, DATA, EXPECTED = (f"Test Script (Step-by-Step) - {name}" for name in ("Ste
 PLAIN, BDD = "Test Script (Plain Text)", "Test Script (BDD)"
 HEADER = ["Name", "Objective", "Precondition", STEP, DATA, EXPECTED, PLAIN, BDD]
 INSIDE = ["Name", "Objective", "Precondition", "Step", "Test Data", "below the request block", "Expected"]
-OUTSIDE = ["Plain Text", "BDD", "request block", "row without Name", "cell beyond the header"]
+OUTSIDE = ["Plain Text", "BDD", "request block", "row without Name"]  # a cell beyond the header stops the file before (below)
 FORMS = ["password={v}", "api_key: {v}", "token - {v}", '"secret": "{v}"', "пароль => {v}", "pwd={v}"]
 HIDDEN_VALUES = {  # H, each of a kind: a whole key, a part of a key, a separator, the head of S, a parameter, a quote
     "password": "password", "pass": "pass", "word": "word", "s": "s", "a": "a", "equal": "=", "colon": ":", "head": "Qwerty1", "parameter": "{x}", "quote": '"'}
@@ -128,7 +128,7 @@ def test_the_bytes_the_lines_are_quoted_from_read_as_the_hidden_cases(name: str,
 
 
 def test_a_short_record_and_a_long_one_keep_their_cells() -> None:
-    rows = [[_NAME, STEP, EXPECTED, DATA], ["Вход пароль: " + S, "Открыть", "Готово"], ["Выход", "Выйти", "Ок", "x", "лишнее"]]
+    rows = [[_NAME, STEP, EXPECTED, DATA], ["Вход пароль: " + S, "Открыть", "Готово"], ["Выход", "Выйти", "Ок", "x", "", " "]]  # the empty cells a spreadsheet adds
     data = _delimited(rows)
     cases = read_cases(data, hide=False)
     assert parse_zephyr_csv(cases_import.hidden_bytes(data)) == hide_passwords(cases)[0]
@@ -205,11 +205,10 @@ def test_the_refusal_of_a_secret_beyond_the_reader_names_its_row_and_column_and_
     assert refused.value.code == "IMPORT_CSV_SECRET" and f"строка {row}, колонка {column}" in str(refused.value) and S not in str(refused.value), str(refused.value)
 
 
-def test_the_refusal_of_a_secret_in_a_cell_beyond_the_header_names_the_number_of_the_column(tmp_path: Path) -> None:
-    data = _file("cell beyond the header", f"password={S}")
+def test_a_cell_beyond_the_header_stops_the_file_by_its_row_and_the_value_is_not_quoted() -> None:
     with pytest.raises(CasesImportError) as refused:
-        refuse_secrets(tmp_path, "cases.csv", data, read_cases(data, hide=False))
-    assert "строка 3, колонка №9" in str(refused.value) and S not in str(refused.value), str(refused.value)
+        read_cases(_file("cell beyond the header", f"password={S}"), hide=False)
+    assert refused.value.code == "ZEPHYR_CSV_ROWS" and "строка 3: ячеек больше, чем колонок" in str(refused.value) and S not in str(refused.value), str(refused.value)
 
 
 def test_of_two_columns_of_one_name_the_reader_takes_the_last_and_the_first_is_judged_as_written(tmp_path: Path) -> None:
