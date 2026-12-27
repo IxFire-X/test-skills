@@ -1164,6 +1164,16 @@ def run():
 """, 4.0)
 
 
+def test_the_number_of_a_heading_is_seen_in_a_pass() -> None:  # covers: _NUMBERING, _heading
+    _time(r"""
+from tools.scope_pause import _heading
+long = ["# " + "1." * 100_000, "# " + "круг " * 40_000, "# этап " + "a" * 200_000, "# раздел" + " " * 200_000 + "4", "# часть " + "1" * 200_000]
+def run():
+    for line in long:
+        _heading([line], 1)
+""", 4.0)
+
+
 def test_the_lines_that_answer_nothing_are_found_in_a_pass() -> None:  # covers: _SIGNED, _REGARDS, _NAMED, _DATED, _INITIAL, _STATED, _BLANK, _hailed, _posted, _titled, _wordless, no_answers
     _time(r"""
 from tools.scope_pause import no_answers

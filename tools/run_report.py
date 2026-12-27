@@ -31,7 +31,7 @@ from tools.report_canon import canon_lines, canon_numbers
 from tools.run_journal import CHECK_ANSWER_KIND, CHECK_SECOND_KIND, check_kind
 from tools.requirement_lines import changed_document_lines, changed_documents, doubt_said, mark_said, receipt_documents, run_documents, run_views
 from tools.project_inventory import LARGE_ADVICE, frozen_digests, large_sources, large_sources_words
-from tools.scope_pause import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE, answers_refused, left_out_said, named_report_lines
+from tools.scope_pause import FILE_NAME as REQUIREMENTS_FILE, MARK_ASK, REPORT_LINE as REQUIREMENTS_LINE, answers_refused, left_out_said, named_report_lines
 from tools.run_receipts import read_attempt_receipt
 from tools.run_facts import PACK_REPLACED, count as _count, gone_file, numbers_said, pack_replaced, style_notes as _style_notes, zephyr_import as _zephyr_import
 from tools.publish_test_case_bundle import PARTS_SHOWN
@@ -3179,7 +3179,7 @@ def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attemp
     if document is None:
         return None, None, {"error": "UNREADABLE"} if unreadable else {"none": "NO_SET", "facts": pult.build(report, None, {}, {})}
     try:
-        asked = [{"source_requirement_id": row["source_requirement_id"], "what": doubt_said(row), "ask": "Какое поведение требуется?"} if "mark" in row
+        asked = [{"source_requirement_id": row["source_requirement_id"], "what": doubt_said(row), "ask": MARK_ASK} if "mark" in row
                  else {"source_requirement_id": row["source_requirement_id"], "what": row["unclear"], "ask": row["question"]} for row in unclear]
         asked += [{"requirement_ids": row["requirement_ids"], "what": "", "ask": row["question"]} for row in generated]
         execution = automation = tied = None
