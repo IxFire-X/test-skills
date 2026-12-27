@@ -1393,7 +1393,7 @@ def repair_asked_again(project: Path, run_id: str) -> dict[str, Any] | None:
     """The question of ``ingest`` as it was asked, for ``status`` of a run that still waits for the person's answer: the repair was offered and not begun.  Nothing is written."""
     from tools import repair_circle  # a module of the mode-B delivery
     from tools.run_journal import derive_state  # the journal is read for the offer
-    from tools.run_receipts import publication_in, read_attempt_receipt
+    from tools.run_receipts import publication_in, read_attempt_receipt  # the receipts of the offer, read where the question is asked again
 
     coordinates = _validated_execution_coordinates(project, run_id)
     root, attempt_id = Path(coordinates["run_root"]), str(coordinates["attempt"]["attempt_id"])
