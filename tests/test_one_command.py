@@ -128,7 +128,7 @@ def test_materialize_asks_the_person_to_run_the_tests(tmp_path: Path, capsys: py
 
     code, laid = _pipeline(capsys, "materialize", "--project", project, "--run", run_root.name)
 
-    assert code == 0 and "Запустите тесты" in laid["ask"] and " ingest " in laid["next"], laid  # the person runs the tests first
+    assert code == 0 and laid["ask"].startswith("Запустите именно эту команду") and " ingest " in laid["next"], laid  # the person runs the tests first
 
 
 def _reported(tmp_path: Path, capsys: pytest.CaptureFixture[str], verdict: str = "ПРИНЯТО") -> tuple[Path, str, dict]:
