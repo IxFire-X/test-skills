@@ -1,5 +1,5 @@
 """В11-У6: a repeat does not count a requirement asked about as covered.  The first run asks about one of the two canonical requirements of its first line and writes no case
-for it; a repeat of the same document sends that line to the generator anew, and what it asks again is listed again; with the line edited the same."""
+for it; a repeat of the same document takes the question along and lists it again; with the line edited, or with no room for a question in the set, the line goes to the generator anew."""
 from __future__ import annotations
 
 import json
@@ -34,19 +34,14 @@ def asked(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:
     return run
 
 
-def test_a_repeat_writes_the_line_anew_and_lists_the_requirement_asked_again(pack: Path, asked: dict) -> None:
+def _affected(root: Path, attempt_id: str) -> list[str]:
+    return read_attempt_receipt(root, attempt_id, "carried-cases", "ARTIFACT_PUBLISHED")["record"]["carried"]["affected"]
+
+
+def test_a_repeat_takes_the_question_along_and_lists_the_requirement_again(pack: Path, asked: dict) -> None:
     root, attempt_id = _repeat(pack, asked, _five(), tail="\n")
-    assert _plan_from(pack, root, asked)[0] == 0
-    assert read_attempt_receipt(root, attempt_id, "carried-cases", "ARTIFACT_PUBLISHED")["record"]["carried"]["affected"] == ["SREQ-0001"]
-    first, *carried = _stages(root, attempt_id).values()  # the line with a requirement asked about is written anew, the rest is carried
-    code, opened = _prepare(pack, root, first, "--model-id", "model-generator", "--invocation-id", f"generator-of-{root.name[:8]}")
-    assert code == 0 and opened["result"]["nonce"], opened
-    plan = published_plan_of(root, attempt_id)
-    context = read_context_selection(root, attempt_id, plan["batches"][0]["context_receipt_digest"])
-    fragment = _batch(plan, context, 0, canon=2, cased=[1], asked=[(2,)])  # the model asks again, and writes no case for the same requirement
-    fragment["owned_source_requirement_ids"] = list(plan["batches"][0]["owned_source_requirement_ids"])
-    _submit(pack, root, first, opened["result"]["answer_slot"], json.dumps(with_digest({key: value for key, value in fragment.items() if key != "digest"}), ensure_ascii=False).encode("utf-8"))
-    for stage in carried:
+    assert _plan_from(pack, root, asked)[0] == 0 and _affected(root, attempt_id) == []
+    for stage in _stages(root, attempt_id).values():
         _by_code(pack, root, asked, stage)
     _accepted_by_review(pack, root, attempt_id)
     document = read_effective_canonical(root, attempt_id)["document"]
@@ -55,8 +50,16 @@ def test_a_repeat_writes_the_line_anew_and_lists_the_requirement_asked_again(pac
     assert "Без кейса, ждут ответа аналитика: " in said["human_summary"], said["human_summary"]
 
 
+@pytest.mark.parametrize(("lines", "affected"), [(_five()[:4], ["SREQ-0001"]), (_five(5), ["SREQ-0001", "SREQ-0005"])], ids=["a-line-removed", "another-line-edited"])
+def test_with_no_room_for_the_question_the_line_goes_to_the_model_and_the_run_goes_on(pack: Path, asked: dict, lines: list[str], affected: list[str]) -> None:
+    """Found by k1 (27.12): four requirements may leave none without a case, and the carried question stopped the run at its first ``prepare``."""
+    root, attempt_id = _repeat(pack, asked, lines)
+    assert _plan_from(pack, root, asked)[0] == 0 and _affected(root, attempt_id) == affected
+    code, opened = _prepare(pack, root, next(iter(_stages(root, attempt_id).values())), "--model-id", "model-generator", "--invocation-id", f"generator-of-{root.name[:8]}")
+    assert code == 0 and opened["result"]["nonce"], opened
+
+
 def test_with_its_line_edited_the_requirement_goes_to_the_generator_again(pack: Path, asked: dict) -> None:
     root, attempt_id = _repeat(pack, asked, _five(1))
     assert _plan_from(pack, root, asked)[0] == 0
-    carried = read_attempt_receipt(root, attempt_id, "carried-cases", "ARTIFACT_PUBLISHED")["record"]["carried"]
-    assert carried["affected"] == ["SREQ-0001"]
+    assert _affected(root, attempt_id) == ["SREQ-0001"]

@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from tools import model_records
-from tools.canonical_document import WITHOUT_CASE, asked_without_case, leaves, with_digest
+from tools.canonical_document import WITHOUT_CASE, asked_without_case, leaves, with_digest, without_case_limit
 from tools.carry_records import (CARRIED_KIND, REASONS, SAMPLES_INPUT, Refusal, batch_row, by_the_template_alone as _by_the_template_alone, by_the_tests_alone as _by_the_tests_alone, carried_rows as _listed, content_digest,
                                  earlier_runs, pasted_digest, reason_for, recorded_carry as _recorded_carry, requested_documents, say, volume_note)
 from tools.confined_output import read_confined_bytes
@@ -191,19 +191,26 @@ _A_MARK = re.compile(r"[^\W\d_]+-?\d+")  # «FR-2», «P03»: the mark of a requ
 def answered_again(source: Sequence[Mapping[str, Any]], source_blocks: Mapping[str, Any], requirements: Sequence[Mapping[str, Any]], blocks: Mapping[str, Any]) -> dict[str, str]:
     """``{id in the source → id in the new run}`` of the requirements an answer of the file of answers is written into, where neither the line of the document nor the answer changed.  The marking
     writes the answer into the text of the requirement, so its record is never the line of the document, and two runs word it differently: such a requirement is told by its places alone.  Taken where
-    both records are the marking's own words, both stand on the same blocks, a line of a document and an answer among them, no other requirement of the run stands on these, and the two records name the
-    same numbers (a doubt is no carry)."""
-    def told(rows: Sequence[Mapping[str, Any]], held: Mapping[str, Any]) -> dict[tuple[Any, ...], tuple[str, frozenset[str]] | None]:
+    both records are the marking's own words, both stand on the same blocks, a line of a document and an answer among them, no other requirement of its run stands on any of these (a line may have been
+    two requirements and be one now), the two records name the same numbers, and the new one says no word the earlier did not (:func:`_word_set`): what the earlier marking left out of the answer has no
+    case.  A doubt is no carry."""
+    def told(rows: Sequence[Mapping[str, Any]], held: Mapping[str, Any]) -> dict[tuple[Any, ...], tuple[str, str]]:
         texts = {row["source_requirement_id"]: str(row["text"]) for row in rows}
-        found: dict[tuple[Any, ...], tuple[str, frozenset[str]] | None] = {}
-        for row in held["requirements"]:
-            item, places = row["source_requirement_id"], tuple((block["path"], block["digest"]) for block in row["blocks"])
-            if item in texts and len({is_answers_file(path) for path, _digest in places}) == 2:
-                found[places] = None if row["verbatim"] or places in found else (item, frozenset(re.findall(r"\d+", _A_MARK.sub("", texts[item]))))
-        return found
+        places = {row["source_requirement_id"]: tuple((block["path"], block["digest"]) for block in row["blocks"]) for row in held["requirements"]}
+        stood = Counter(place for found in places.values() for place in set(found))
+        worded = [row["source_requirement_id"] for row in held["requirements"] if not row["verbatim"] and row["source_requirement_id"] in texts]
+        return {places[item]: (item, texts[item]) for item in worded if len({is_answers_file(path) for path, _digest in places[item]}) == 2 and all(stood[place] == 1 for place in places[item])}
+
+    def numbers(text: str) -> set[str]:
+        return set(re.findall(r"\d+", _A_MARK.sub("", text)))
 
     theirs, mine = told(source, source_blocks), told(requirements, blocks)
-    return {one[0]: other[0] for places, one in theirs.items() if one is not None and (other := mine.get(places)) is not None and one[1] == other[1]}
+    return {old: mine[places][0] for places, (old, text) in theirs.items() if places in mine and numbers(text) == numbers(mine[places][1]) and _word_set(mine[places][1]) <= _word_set(text)}
+
+
+def _word_set(text: str) -> set[str]:
+    """The words of a record by their beginning, whatever their ending, and its denials."""
+    return {word[:4] for word in re.findall(r"[^\W\d_]{4,}", text.casefold())} | set(re.findall(r"\b(?:не|нет|ни|без|no|not)\b", text.casefold()))
 
 
 def _found_again(source: Sequence[Mapping[str, Any]], requirements: Sequence[Mapping[str, Any]], views: Views | None = None, answered: Mapping[str, str] | None = None) -> dict[str, str]:
@@ -650,6 +657,16 @@ def _outside_differs(source: Mapping[str, Any], blocks: Mapping[str, Any], cases
     return next((reason_for("DOCS_OUTSIDE", path=path) for path, rest in after.items() if rest != before[path]), None)
 
 
+def _room_for_waiting(source: Mapping[str, Any], plan: Mapping[str, Any], requirements: Sequence[Mapping[str, Any]], answers: Sequence[Mapping[str, Any]]) -> bool:
+    """Whether the parts left to the analyst that *plan* carries fit what a set and a batch may leave without a case (``without_case_limit``, two of a batch), with one more to ask about where a model
+    writes something: a set over the limit is refused, and a model that finds no room for a question of its own can only make an outcome up."""
+    held = {item for group in plan["carried"] for item in group["requirements"]}
+    waiting = {name for row in source["source_to_canonical_mappings"] if row["source_requirement_id"] in held for name in row["canonical_requirement_ids"]} & set(source.get(WITHOUT_CASE) or ())
+    spare = 1 if plan["affected"] else 0
+    return not waiting or (len(waiting) + spare <= without_case_limit(len(requirements))
+                           and all(len(waiting.intersection(row["requirement_id"] for row in part["requirements"])) + spare <= 2 for part in answers))
+
+
 def _documents_differ(source: Mapping[str, Any], blocks: Mapping[str, Any], matched: Mapping[str, str], cases: int | None = None) -> Refusal | None:
     """Why the documents of the two runs (``requirement-blocks``) let nothing be carried, or None."""
     outside = _outside_differs(source, blocks, cases)
@@ -712,6 +729,8 @@ def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], re
         orders = _in_document_order(source_blocks, source["source_requirements"]), _in_document_order(blocks, requirements)  # what stands in place of what
         aside = _left_outside(source["source_requirements"], prints, blocks, requirements, orders) if scoped else ()
         plan = carry_plan(source, requirements, same, answers, earlier, views, orders, aside, answered, waits)
+        if waits and not _room_for_waiting(source, plan, requirements, answers):
+            plan = carry_plan(source, requirements, same, answers, earlier, views, orders, aside, answered, False)
         found = _found_again(source["source_requirements"], requirements, views, answered)
         whole = {row["source_requirement_id"] for row in requirements}
         removed = max(0, len({row["source_requirement_id"] for row in source["source_requirements"]} - found.keys() - set(aside)) - len(whole - set(found.values())))  # named no more, and no edit of another

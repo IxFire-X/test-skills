@@ -328,32 +328,41 @@ def _chosen(text: str) -> dict[str, Any]:
     return carry_choice(source, blocks, *_read(text))
 
 
-def _two_parts(**more: Any) -> dict[str, Any]:
-    """An accepted set where the first requirement has a second part without a case, and what a run with the third requirement edited carries of it."""
-    rows, blocks = _read(TEXT_OF_PAGE)
-    source = {**_document(["", "", ""], [(1,), (1, 2), (2,), (3,)]), "source_requirements": rows, **more}
-    source["source_to_canonical_mappings"][0]["canonical_requirement_ids"].append("CREQ-0009")
-    source["requirements"].append({"requirement_id": "CREQ-0009", "text": "", "provenance": []})
-    return carry_choice(source, blocks, *_read(TEXT_OF_PAGE.replace("Список по 5", "Список по 7")))
+LONG_PAGE = TEXT_OF_PAGE + "".join(f"\nFR-{number}. Поле {number} обязательно.\n" for number in range(4, 11))
+
+
+def _two_parts(page: str = LONG_PAGE, edited: str = "Список по 7", left: tuple[str, ...] = ("CREQ-0091",), **flags: bool) -> dict[str, Any]:
+    """An accepted set where the first requirement has a second part without a case (*left* — those a question to the analyst stands for), and what a run with an edited page carries of it."""
+    rows, blocks = _read(page)
+    source = {**_document([""] * len(rows), [(1,), (1, 2), *((number,) for number in range(2, len(rows) + 1))]), "source_requirements": rows, "requirements_without_case": list(left)}
+    for name in left or ("CREQ-0091",):
+        source["source_to_canonical_mappings"][0]["canonical_requirement_ids"].append(name)
+        source["requirements"].append({"requirement_id": name, "text": "", "provenance": []})
+    return carry_choice(source, blocks, *_read(page.replace("Список по 5", edited)), **flags)
 
 
 def test_a_part_left_to_the_analyst_holds_back_no_case_of_its_requirement() -> None:
     """Live run 84 again (27.12): «нарушение уникальности — 409» waited for the analyst, and twelve cases of refusals were written anew for it."""
-    chosen = _two_parts(requirements_without_case=["CREQ-0009"])
-    assert (chosen["affected"], _carried(chosen), chosen["needs"]) == (["SREQ-0003"], ["TC-1", "TC-2", "TC-3"], {})
+    chosen = _two_parts()
+    assert (chosen["affected"], chosen["cases"], chosen["needs"], chosen["waiting"]) == (["SREQ-0003"], {"total": 11, "kept": 10}, {}, ["SREQ-0001"])
+
+
+@pytest.mark.parametrize("given", [
+    {"page": TEXT_OF_PAGE, "edited": "Список по 5"}, {"page": LONG_PAGE.split("\nFR-9")[0]}, {"left": ("CREQ-0091", "CREQ-0092")},
+], ids=["a-set-too-small-for-a-question", "no-room-for-a-question-of-the-model", "two-that-wait-and-an-edit"])
+def test_with_no_room_for_questions_the_requirement_is_written_anew(given: dict[str, Any]) -> None:
+    """Found by k1 (27.12): a line removed from a document of five left the set over its limit, and the run could not go on."""
+    chosen = _two_parts(**given)
+    assert "SREQ-0001" in chosen["affected"] and "waiting" not in chosen
 
 
 def test_a_receipt_of_before_has_a_requirement_that_waits_in_part_written_anew() -> None:
-    rows, blocks = _read(TEXT_OF_PAGE)
-    source = {**_document(["", "", ""], [(1,), (2,), (3,)]), "source_requirements": rows, "requirements_without_case": ["CREQ-0009"]}
-    source["source_to_canonical_mappings"][0]["canonical_requirement_ids"].append("CREQ-0009")
-    source["requirements"].append({"requirement_id": "CREQ-0009", "text": "", "provenance": []})
-    now, before = carry_choice(source, blocks, rows, blocks), carry_choice(source, blocks, rows, blocks, waits=False)
-    assert (now["affected"], now["waiting"]) == ([], ["SREQ-0001"]) and (before["affected"], "waiting" in before) == (["SREQ-0001"], False)
+    before = _two_parts(waits=False)
+    assert "SREQ-0001" in before["affected"] and "waiting" not in before
 
 
 def test_a_part_that_lost_its_case_has_its_requirement_written_anew() -> None:
-    assert "SREQ-0001" in _two_parts()["affected"]
+    assert "SREQ-0001" in _two_parts(left=())["affected"]
 
 
 def test_a_line_of_a_block_outside_the_record_affects_its_requirement() -> None:

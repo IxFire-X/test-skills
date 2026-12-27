@@ -245,7 +245,7 @@ def _chosen_again(*read: Any, **more: Any) -> dict[str, Any]:
 def test_an_answered_requirement_worded_anew_is_the_same_one() -> None:
     """Live run 84 (27.12): two edited lines of a document, and the three answers of the file counted as changes too, so that all 58 cases were written anew."""
     edited = TEXT_OF_PAGE.replace("Список по 5", "Список по 7")
-    chosen = _chosen_again(*_answered(edited, told="FR-2: ищем по фамилии; в ответе 20 строк, не больше."))
+    chosen = _chosen_again(*_answered(edited, told="FR-2: строк не больше 20, поиск — по фамилии."))
     assert (chosen["affected"], chosen["changed"], chosen["answered"]) == (["SREQ-0003"], ["SREQ-0003"], ["SREQ-0002"])
     assert [case for group in chosen["carried"] for case in group["case_ids"]] == ["TC-1", "TC-2"]
 
@@ -255,9 +255,18 @@ def test_an_answered_requirement_worded_anew_is_the_same_one() -> None:
     {"said": "Ответ к FR-2: не больше 20 строк на странице.\n"},
     {"told": "Поиск по фамилии, не больше 25 строк."},
     {"told": "Поиск по фамилии."},
-], ids=["the-line-of-the-document", "the-answer", "another-number-in-the-record", "the-answer-left-out"])
+    {"told": "Поиск по фамилии, не больше 20 строк, пробелы запрещены."},
+], ids=["the-line-of-the-document", "the-answer", "another-number-in-the-record", "the-answer-left-out", "a-part-the-earlier-record-left-out"])
 def test_an_answered_requirement_is_changed_where_its_ground_is_or_a_doubt_stands(read: dict[str, str]) -> None:
     assert "SREQ-0002" in _chosen_again(*_answered(**read))["changed"]
+
+
+def test_a_line_that_was_two_requirements_and_is_one_now_is_not_told() -> None:
+    """Found by k1 (27.12): the line itself and the line with its answer became one requirement, and the case of the line was sent to the archive though the line stood in the document."""
+    rows, blocks = _answered()
+    line = {"source_requirement_id": "SREQ-0004", "text": "FR-2. Поиск по фамилии.", "provenance": rows[1]["provenance"][:1]}
+    twice = carry.requirement_blocks([*rows, line], {PAGE: TEXT_OF_PAGE.encode("utf-8"), ANSWERS: SAID.encode("utf-8")})
+    assert carry.answered_again([*rows, line], twice, rows, blocks) == {} == carry.answered_again(rows, blocks, [*rows, line], twice)
 
 
 def test_two_requirements_on_the_same_places_are_not_told_apart() -> None:
