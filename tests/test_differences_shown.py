@@ -15,7 +15,7 @@ from tools.run_status import durable_status
 
 PHONE = "SREQ-0001: телефон — по документу: 10 цифр; по коду: любое число цифр (почему: нет проверки длины; src/Owner.java:12)"
 SEARCH = "SREQ-0002: поиск — по документу: по фамилии; по коду: по имени (почему: сравнивается не то поле; src/Search.java:30-34)"
-HEAD = "Код расходится с документом: {} (по чтению кода, тесты не запускались). Из-за этого прогон не останавливается."
+HEAD = "Код расходится с документом в {} (по чтению кода, тесты не запускались). Из-за этого прогон не останавливается."
 TITLE = "# Вопросы аналитику\n\n## Расхождения кода и требований\n\n"
 VALUE = "Qw" + "erty" + "-9137x"
 
@@ -42,9 +42,18 @@ def _questions(root: Path) -> str:
 def test_said_once_the_marking_stands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     root, answer = _run(tmp_path, monkeypatch, capsys, [PHONE, SEARCH])
     said = answer["differences_text"]
-    assert said.startswith(HEAD.format("2 места") + "\n")
+    assert said.startswith(HEAD.format("2 требованиях") + "\n")
     assert "\n1. FR-01 (строка 3): телефон\n   по документу: 10 цифр\n   по коду: любое число цифр (Owner.java:12)\n2. FR-02 (строка 4): поиск\n" in said
     assert durable_status(tmp_path, root, stage="status")["differences_text"] == said
+
+
+def test_the_head_names_each_thing_it_counts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    pairs = ["SREQ-0001: телефон — по документу: a; по коду: b (почему: одна; src/A.java:1)", "SREQ-0001: код страны — по документу: a; по коду: b (почему: одна; src/A.java:1)",
+             "SREQ-0002: поиск — по документу: d; по коду: e (почему: f; src/B.java:1)"]
+    root, answer = _run(tmp_path, monkeypatch, capsys, pairs)
+    counted = "2 требованиях: расхождений — 3, пунктов ниже — 2, с общим местом кода или причиной они вместе"
+    assert answer["differences_text"].startswith(HEAD.format(counted) + "\n")
+    assert _questions(root).startswith(TITLE + "Расхождений — 3, требований с ними — 2.\n\n- "), _questions(root)
 
 
 def test_pairs_of_one_cause_are_one_line(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -53,7 +62,7 @@ def test_pairs_of_one_cause_are_one_line(tmp_path: Path, monkeypatch: pytest.Mon
              "SREQ-0003: список — по документу: d; по коду: e (почему: f; src/Owner.java:18)",      # the lines overlap
              "SREQ-0004: вход — по документу: g; по коду: h (почему: f; src/Other.java:3)"]          # the same cause in words: the chain goes on
     said = _run(tmp_path, monkeypatch, capsys, pairs)[1]["differences_text"]
-    assert said.startswith(HEAD.format("2 места"))
+    assert said.startswith(HEAD.format("4 требованиях, пунктов ниже — 2, с общим местом кода или причиной они вместе"))
     assert "\n1. FR-02 (строка 4), FR-03 (строка 5), FR-04 (строка 6): поиск\n" in said and "\n2. FR-01 (строка 3): телефон\n" in said  # the one with more requirements first
     assert "\n   по коду: j (Owner.java:12-20)\n   там же: список; вход\n2. " in said and said.count("там же") == 1  # a cause of one pair has no such line
 
@@ -79,13 +88,13 @@ def test_the_other_topics_stand_under_the_same_rules(tmp_path: Path, monkeypatch
 
 def test_the_places_of_other_files_are_not_one_cause(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     pairs = ["SREQ-0001: телефон — по документу: a; по коду: b (почему: c; src/A.java:12)", "SREQ-0002: поиск — по документу: d; по коду: e (почему: f; src/B.java:12)"]
-    assert _run(tmp_path, monkeypatch, capsys, pairs)[1]["differences_text"].startswith(HEAD.format("2 места"))
+    assert _run(tmp_path, monkeypatch, capsys, pairs)[1]["differences_text"].startswith(HEAD.format("2 требованиях"))
 
 
 def test_ten_causes_are_named_and_the_rest_counted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     pairs = [f"SREQ-{at % 4 + 1:04d}: дело {at} — по документу: a; по коду: b (почему: причина {at}; src/F{at}.java:1)" for at in range(12)]
     said = _run(tmp_path, monkeypatch, capsys, pairs)[1]["differences_text"]
-    assert said.startswith(HEAD.format("12 мест")) and "\n10. " in said and "\n11. " not in said
+    assert said.startswith(HEAD.format("4 требованиях: расхождений — 12")) and "\n10. " in said and "\n11. " not in said
     assert said.endswith("\nЕщё 2 — в начале questions-for-analyst.md.")
 
 

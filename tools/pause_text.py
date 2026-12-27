@@ -17,7 +17,7 @@ from typing import Any, Callable, Collection, Mapping, Sequence
 from tools.confined_output import is_reparse
 from tools.doc_sections import ANSWERS_NAME, code_blocks, is_answers_file
 from tools.marker_notes import marker_notes, question_theme, says_5xx
-from tools.names import one_line
+from tools.names import one_line, plural
 from tools.requirement_lines import document_lines, quoted_place, requirement_source
 from tools.secret_rules import quoted_line_rule, shown_words
 from tools.stack_catalog import through_link
@@ -57,7 +57,7 @@ CASES = "TC-B"
 MORE = "Ещё:"  # the line of the other questions of the requirement an item is
 CAUSES = 10  # causes named in ``differences``; the rest are in questions-for-analyst.md
 FIELD_LIMIT = 300  # characters of a field of a disagreement: a place, a topic, one half
-DIFFERENCES = "Код расходится с документом: {} (по чтению кода, тесты не запускались). Из-за этого прогон не останавливается."
+DIFFERENCES = "Код расходится с документом в {} (по чтению кода, тесты не запускались). Из-за этого прогон не останавливается."
 REST = "Ещё {} — в начале " + FILE + "."
 ALSO = 3  # topics of the other disagreements of a cause named in «там же»
 ALSO_LINE = "   там же: {}"
@@ -432,7 +432,7 @@ def differences(marker: Mapping[str, Any], documents: Mapping[str, bytes], unrea
     for at, group in enumerate(_causes(pairs)):
         numbers = sorted({str(code) for pair in group for code in pair["numbers"]}, key=number_of)
         causes.append((-len(numbers), number_of(numbers[0])[0], at, numbers, sorted(group, key=lambda pair: number_of(str(pair["number"])))))
-    lines = [DIFFERENCES.format(_places_word(len(causes)))]
+    lines = [DIFFERENCES.format(_counted(len({str(code) for pair in pairs for code in pair["numbers"]}), len(pairs), len(causes)))]
     def field(pair: Mapping[str, Any], key: str) -> str:  # a word of the marking: one visible line, the numbers of ours said, under the rule of the secrets, cut
         return _cut(_words(one_line(pair[key]), str(pair["number"]), lambda other: named(other, here)))
 
@@ -449,9 +449,13 @@ def differences(marker: Mapping[str, Any], documents: Mapping[str, bytes], unrea
     return "\n".join(lines)
 
 
-def _places_word(count: int) -> str:
-    last, tens = count % 10, count % 100
-    return f"{count} " + ("место" if last == 1 and tens != 11 else "места" if 2 <= last <= 4 and not 12 <= tens <= 14 else "мест")
+def _counted(requirements: int, pairs: int, causes: int) -> str:
+    """What the head of ``differences`` counts, each thing by its name: the requirements (the number of the report), the disagreements (the lines of the file of questions) where they are
+    another number, and the items listed below where a cause joins disagreements."""
+    said = f"{requirements} {plural(requirements, 'требовании', 'требованиях', 'требованиях')}"
+    if pairs != requirements:
+        said += f": расхождений — {pairs}"
+    return said + (f", пунктов ниже — {causes}, с общим местом кода или причиной они вместе" if causes != pairs else "")
 
 
 def requirements_of(marker: Mapping[str, Any]) -> list[Mapping[str, Any]]:
