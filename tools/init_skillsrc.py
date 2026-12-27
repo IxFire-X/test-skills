@@ -215,10 +215,13 @@ _DISCOVERED = {"": {"schema_version", "version", "project", "discovery", "module
                "module": {"id", "root", "stack", "detected_from", "paths", "test"}, "paths": {"source", "tests", "resources", "context"}}
 
 
-def _written(modules: Iterable[Any], module: Mapping[str, Any]) -> Mapping[str, Any]:
-    """The module of the file the *module* of a proposal is: by its id, else by its folder (a person may give a module an id of their own); empty where there is none."""
+def _written(modules: Iterable[Any], module: Mapping[str, Any], proposal: Iterable[Any]) -> Mapping[str, Any]:
+    """The module of the file the *module* of a proposal is: by its folder (a person may give a module an id of their own), else by its id where the folder of that row is no module
+    of *proposal*; empty where there is none."""
     rows = [row for row in modules if isinstance(row, Mapping)]
-    return next((row for key in ("id", "root") for row in rows if row.get(key) and row.get(key) == module.get(key)), {})
+    taken = {other.get("root") for other in proposal if isinstance(other, Mapping)}
+    return (next((row for row in rows if row.get("root") and row.get("root") == module.get("root")), None)
+            or next((row for row in rows if row.get("id") and row.get("id") == module.get("id") and row.get("root") not in taken), {}))
 
 
 def _keep_human_keys(proposed: dict[str, Any], existing: Mapping[str, Any], declared_modules: list[Any]) -> list[str]:
@@ -240,8 +243,8 @@ def _keep_human_keys(proposed: dict[str, Any], existing: Mapping[str, Any], decl
         carry(proposed, existing, _DISCOVERED[""], "")
         carry(proposed["project"], project, _DISCOVERED["/project"], "/project")
     for index, module in enumerate(proposed["modules"]):
-        declared = _written(declared_modules, module)
-        if v3 and declared:
+        declared = _written(declared_modules, module, proposed["modules"])
+        if v3 and declared and all(other is module or other.get("id") != declared["id"] for other in proposed["modules"]):  # a name another folder has now stays that folder's
             module["id"] = declared["id"]
         carry(module, declared, _DISCOVERED["module"] if v3 else set(declared) - {"service_url_env"}, f"/modules/{index}")
         stack, declared_stack = module.get("stack"), declared.get("stack")
@@ -1095,7 +1098,7 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
             if isinstance(module, dict) and module.get("id") in source_paths:
                 module.setdefault("paths", {})["source"] = list(source_paths[module["id"]])
             # discovery cannot see what the person declared; a repeated init keeps it instead of proposing its removal
-            declared = _written(existing_modules, module) if isinstance(module, dict) else {}
+            declared = _written(existing_modules, module, proposed.get("modules") or []) if isinstance(module, dict) else {}
             if (declared.get("paths") or {}).get("context") and module.get("id") not in context_paths:
                 module.setdefault("paths", {})["context"] = list(declared["paths"]["context"])
             if (declared.get("paths") or {}).get("source") and (not (module.get("paths") or {}).get("source") or (
