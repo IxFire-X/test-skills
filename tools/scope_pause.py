@@ -160,11 +160,13 @@ _NOT_KNOWN = r"(?:не\s{1,5}зна(?:ю|ем)|неизвестно)"
 _NO_ANSWER = re.compile(rf"(?:[^\W\d]{{1,30}}[\s—–:-]{{1,5}}){{0,3}}{_NOT_KNOWN}\b", re.IGNORECASE)  # of the first sentence: «не знаю», «срок — пока не знаю»; «30 дней; кто решил — не знаю» is an answer
 _SKIPPED = "пропуск"  # the word the pause itself gives to «не знаю» (``pause_text.HOW``): alone it is no answer
 _AS_IN_CODE = re.compile(r"как в коде\b", re.IGNORECASE)  # the answer the pause itself says it does not take (``pause_text.NOT_AS_IN_CODE``)
-_QUOTED_UNKNOWN = re.compile(r"[«\"“„]\s{0,3}неизвестно\b", re.IGNORECASE)  # a value the product shows, no word of the person about the answer
+_VALUE_IN_QUOTES = re.compile(r"[«\"“„]\s{0,3}(?:неизвестно\b[^«»“”\"„]{0,60}[»\"”“]?|[^\w«»“”\"„]{1,10}[»\"”“])", re.IGNORECASE)  # «неизвестно», «—»: a value the product shows, no word of the person about the answer
 _UNKNOWN_ALONE = re.compile(r"[\s—–:-]*(?:точно|пока|ещё|еще)?[\s)]*\Z", re.IGNORECASE)  # nothing is said after it
 _WHERE_UNKNOWN = re.compile(r"неизвестно\s{0,5}[—–:-]", re.IGNORECASE)  # «неизвестно — показываем прочерк»: what to do, not the word of a person who does not know
 _IN_A_CONDITION = re.compile(r"(?:если|когда|при)\s", re.IGNORECASE)  # «если время неизвестно — вернуть пустую строку» is a rule of the product, an answer like any other
 _WHAT_THEN = re.compile(r"(?:\s[—–-]\s|[—–:,])\s{0,5}\w")  # after the condition: what to do
+_ENDS_IN_A_CONDITION = re.compile(r"(?<=[\w)%])\s{0,3}[,—–]\s{0,3}(?:если|когда)\s[^,—–:]{0,80}?\bнеизвестно[\s)]{0,5}\Z", re.IGNORECASE)  # «вернуть пустую строку, если время неизвестно»
+_LETTERS = re.compile(r"[^\W\d_]{0,8}")  # the letters a number of a requirement begins with: «FR» of «FR-02», «R» of «R05»
 _OTHER_NUMBER = re.compile(r"[^\W\d_]{1,8}-?\d[\w.-]{0,8}\s{0,3}[:—–]")  # «R02: 45 дней»: the number of a requirement the marking has not
 _QUOTED = re.compile(r"«[^«»]*»|“[^“”]*”|\"[^\"]*\"")
 _JUST_UNKNOWN = re.compile(r"(?:(?:я|мы|пока|ещё|еще|точно)[\s—–:-]{1,5}){0,3}\Z", re.IGNORECASE)  # the words before a «не знаю» that is said of the answer itself: «пока не знаю, спрошу у Ивана»
@@ -268,7 +270,13 @@ def _again(text: str, marks: Collection[_Mark], headed: bool) -> bool:
     return any(mark.whole.startswith(said) or loose and (bare in (whole := mark.whole.replace("?", "")) or whole.startswith(bare.rstrip("|") + " ")) for mark in marks)
 
 
-def _reading(lines: Sequence[str], at: int, marks: Collection[_Mark]) -> _Read:
+def _another_number(text: str, shapes: Collection[str]) -> bool:
+    """Whether *text* begins with a number of a requirement, by the *shapes* the numbers of the documents have: «FR-9: …» beside «FR-1», and no «v1: …» or «UTF-8: …»."""
+    found = _OTHER_NUMBER.match(text.lstrip(LABEL_SKIPS))
+    return found is not None and _LETTERS.match(found[0])[0].casefold() in shapes
+
+
+def _reading(lines: Sequence[str], at: int, marks: Collection[_Mark], shapes: Collection[str]) -> _Read:
     """What the line *at* of the file of answers says (``_Read``): by the head the code writes, or a number at the start of the line
     («R05: 30 дней»); the words stand on the line or under it — always under a heading and a line that says the requirement again (``_again``), wherever it stands.  The words are told apart from the head: that may hold
     a «TBD» of the requirement it names."""
@@ -302,7 +310,7 @@ def _reading(lines: Sequence[str], at: int, marks: Collection[_Mark]) -> _Read:
     if silent(said):
         said = ""
         for under, text in enumerate(lines[at:at + _NEXT], at + 1):
-            if text.startswith(("#", "Ответ")) or _head(text) or label_of(text) in known or _OTHER_NUMBER.match(text.lstrip(LABEL_SKIPS)):  # the next answer, no words of this one
+            if text.startswith(("#", "Ответ")) or _head(text) or label_of(text) in known or head is None and _another_number(text, shapes):  # the next answer; under «Ответ к …» a number is a word of it
                 break
             if not silent(text):
                 said, stands = text, under
@@ -317,7 +325,10 @@ def _reading(lines: Sequence[str], at: int, marks: Collection[_Mark]) -> _Read:
 
 
 def _rule_for_unknown(sentence: str) -> bool:
-    """Whether *sentence* says what the product does where a value is not known: a condition with «неизвестно» and what to do after it, with no «не знаю» of the person there."""
+    """Whether *sentence* says what the product does where a value is not known: a condition with «неизвестно» and what to do after it, or what to do and the condition after it, with no
+    «не знаю» of the person there."""
+    if (at_end := _ENDS_IN_A_CONDITION.search(sentence)) and not re.search(_NOT_KNOWN, sentence[:at_end.start()], re.IGNORECASE):
+        return True
     unknown = re.search(r"неизвестно\b", sentence, re.IGNORECASE) if _IN_A_CONDITION.match(sentence) else None
     after = sentence[unknown.end():] if unknown else ""
     return bool(_WHAT_THEN.search(after)) and not re.search(_NOT_KNOWN, after, re.IGNORECASE)
@@ -328,14 +339,14 @@ def _how(said: str, whose: tuple[str, str] | None) -> str:
     sentence = re.split(r"[.;!?]", _spoken(said)[:200], maxsplit=1)[0]
     if sentence.strip(" ,)").casefold() == _SKIPPED:
         return NOT_GIVEN
-    if not _QUOTED_UNKNOWN.search(said):
-        if unknown := _NO_ANSWER.match(sentence):
+    plain = re.split(r"[.;!?]", _spoken(_VALUE_IN_QUOTES.sub(" значение ", said[:400]))[:200], maxsplit=1)[0]  # a quoted value is no word about the answer, and it stays in its place
+    if not _rule_for_unknown(plain):
+        if unknown := _NO_ANSWER.match(plain):
             start = re.search(rf"{_NOT_KNOWN}\Z", unknown[0], re.IGNORECASE).start()
-            before, after = sentence[:start], sentence[unknown.end():]
-            if _UNKNOWN_ALONE.match(after) or not re.search(r"\d", after) and _JUST_UNKNOWN.match(before) and not _YET.match(after) and not _WHERE_UNKNOWN.match(sentence, start):
+            before, after = plain[:start], plain[unknown.end():]
+            if _UNKNOWN_ALONE.match(after) or not re.search(r"\d", after) and _JUST_UNKNOWN.match(before) and not _YET.match(after) and not _WHERE_UNKNOWN.match(plain, start):
                 return NOT_GIVEN
-        doubt = unknown or _IN_DOUBT.search(sentence)
-        if doubt and not _rule_for_unknown(sentence):  # «не знаю точно, наверное 30 дней», «если срок не знаем, храним вечно»: something is said beside it
+        if doubt := unknown or _IN_DOUBT.search(plain):  # «не знаю точно, наверное 30 дней», «если срок не знаем, храним вечно»: something is said beside it
             return DOUBT.format(" ".join(re.search(_NOT_KNOWN, doubt[0], re.IGNORECASE)[0].casefold().split()))
     if whose is None:
         return WHOSE
@@ -363,9 +374,9 @@ def _apart(said: str, others: Collection[str]) -> tuple[str, tuple[str, ...]]:
     return (first if _spoken(first) and first.casefold() != "и" else rest), tuple(dict.fromkeys(core for _word, core in found))
 
 
-def _goes_on(line: str, whose: tuple[str, str] | None, marks: Collection[_Mark]) -> bool:
+def _goes_on(line: str, whose: tuple[str, str] | None, marks: Collection[_Mark], shapes: Collection[str]) -> bool:
     """Whether *line*, right under the words of an answer to *whose*, is more of them: it names no other requirement by its number or its first two words."""
-    if _OTHER_NUMBER.match(line.lstrip(LABEL_SKIPS)):
+    if _another_number(line, shapes):
         return False
     others = [mark for mark in marks if (mark.path, mark.line) != whose]
     begins = plain_words(line).casefold().split()[:2]
@@ -379,10 +390,17 @@ def _table_head(lines: Sequence[str], at: int) -> bool:
     return "|" in lines[at - 1] and "|" in under and "---" in under and set(under) <= set("|-: ")
 
 
+def _shapes_of(split: Mapping[str, Sequence[str]], marks: Collection[_Mark]) -> set[str]:
+    """The letters the numbers of requirements begin with, in the documents of the run (``_another_number``)."""
+    labels = {mark.label for mark in marks} | {label_of(line) for path, lines in split.items() if not is_answers_file(path) for line in lines}
+    return {_LETTERS.match(label)[0].casefold() for label in labels if label} - {""}
+
+
 def _answer_lines(split: Mapping[str, Sequence[str]], marks: Collection[_Mark]) -> dict[tuple[str, int], _Read]:
     """``{(file of answers, line): how it reads}`` of every line that says something: a head or a number with its words, wherever they stand, is one; a line that is of none is ``WHOSE``.  Only a
     line with no letter and no digit, a heading that names no requirement and the head of a table are left out."""
     known = {mark.label for mark in marks} - {""}
+    shapes = _shapes_of(split, marks)
     found: dict[tuple[str, int], _Read] = {}
     for path in filter(is_answers_file, split):
         under, above = 0, None  # the line the words of a head above stand on; the line of that head
@@ -390,10 +408,10 @@ def _answer_lines(split: Mapping[str, Sequence[str]], marks: Collection[_Mark]) 
             if at == under or not re.search(r"[^\W_]", line):
                 continue
             if _head(line) or label_of(line) in known:
-                found[path, at] = _reading(split[path], at, marks)
+                found[path, at] = _reading(split[path], at, marks, shapes)
                 under, above = found[path, at].stands, (path, at)
             elif not line.lstrip().startswith("#") and not _table_head(split[path], at):
-                if above is not None and at == under + 1 and (over := found[above]).how == HEARD and len(over.said) < 20_000 and _goes_on(line, over.whose, marks):
+                if above is not None and at == under + 1 and (over := found[above]).how == HEARD and len(over.said) < 20_000 and _goes_on(line, over.whose, marks, shapes):
                     said = over.said.rstrip() + (" " if over.said.rstrip()[-1:] in ".,;:!?" else "; ") + line.strip(" \t-*+>")
                     found[above], under = over._replace(said=said, last=at), at
                 else:
@@ -457,7 +475,7 @@ def _answers_read(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str,
 
     def read_at(match: re.Match[str]) -> _Read:
         key = (match.group(1), int(match.group(2)))
-        return table.get(key) or under.get(key) or _reading(split[key[0]], key[1], marks)
+        return table.get(key) or under.get(key) or _reading(split[key[0]], key[1], marks, _shapes_of(split, marks))
 
     places, unheard = [], {}
     for row, found, stands in zip(requirements, cited, documents):

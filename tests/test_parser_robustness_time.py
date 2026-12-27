@@ -1138,14 +1138,14 @@ def run():
 """, 2.0)
 
 
-def test_the_outcome_of_a_line_of_answers_over_long_runs() -> None:  # covers: _AS_IN_CODE, _QUOTED_UNKNOWN, _JUST_UNKNOWN, _YET, _UNKNOWN_ALONE, _WHERE_UNKNOWN, _IN_A_CONDITION, _WHAT_THEN, _rule_for_unknown, _OTHER_NUMBER, _QUOTED, _how, _apart, _answer_lines, _marks_of, _answer_alone, answers_text, _answers_read, _reading
+def test_the_outcome_of_a_line_of_answers_over_long_runs() -> None:  # covers: _AS_IN_CODE, _VALUE_IN_QUOTES, _ENDS_IN_A_CONDITION, _LETTERS, _another_number, _shapes_of, _JUST_UNKNOWN, _YET, _UNKNOWN_ALONE, _WHERE_UNKNOWN, _IN_A_CONDITION, _WHAT_THEN, _rule_for_unknown, _OTHER_NUMBER, _QUOTED, _how, _apart, _answer_lines, _marks_of, _answer_alone, answers_text, _answers_read, _reading
     _time(r"""
-from tools.scope_pause import _AS_IN_CODE, _QUOTED_UNKNOWN, answers_text
-lines = ["FR-1: " + "FR-2: " * 10_000, "FR-1: неизвестно" + " — " * 20_000, "FR-1: " + "\"" * 50_001, "FR-1:\n" + "a1" * 50_000, "FR-1: " + "FR-2 — " * 10_000, "FR-1: " + "«" * 50_000, "FR-1: " + "« " * 25_000 + "неизвестно", "FR-1: " + "а? " * 25_000 + "30", "_" * 50_000 + "а", "FR-1: 30\n" + "и ещё\n" * 4_000]
+from tools.scope_pause import _AS_IN_CODE, _ENDS_IN_A_CONDITION, _VALUE_IN_QUOTES, answers_text
+lines = ["FR-1: " + "а, если " * 8_000 + "неизвестно", "FR-1: а" + " " * 50_000 + ", если " + "б " * 20_000, "FR-1: " + "FR-2: " * 10_000, "FR-1: неизвестно" + " — " * 20_000, "FR-1: " + "\"" * 50_001, "FR-1:\n" + "a1" * 50_000, "FR-1: " + "FR-2 — " * 10_000, "FR-1: " + "«" * 50_000, "FR-1: " + "« " * 25_000 + "неизвестно", "FR-1: " + "а? " * 25_000 + "30", "_" * 50_000 + "а", "FR-1: 30\n" + "и ещё\n" * 4_000]
 rows = [{"source_requirement_id": f"S{n}", "provenance": [f"docs/a.md:{n}", "docs/otvety.md:1"]} for n in (1, 2)]
 def run():
     for line in lines:
-        _AS_IN_CODE.match(line), _QUOTED_UNKNOWN.search(line)
+        _AS_IN_CODE.match(line), _VALUE_IN_QUOTES.sub("", line), _ENDS_IN_A_CONDITION.search(line[:200])
         answers_text(rows, {"docs/a.md": "FR-1. TBD\nFR-2. TBD\n", "docs/otvety.md": line})
 """, 4.0)
 

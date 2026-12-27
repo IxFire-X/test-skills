@@ -333,9 +333,13 @@ def test_a_person_who_does_not_know_is_not_taken_for_a_rule(answer: str) -> None
 
 @pytest.mark.parametrize(("answers", "taken"), [
     (f"Ответ к FR-1 (docs/a.md, строка 1):\nv1: вернуть 200\nv2: вернуть 204\n", "v1: вернуть 200; v2: вернуть 204"),
-    (f"{HEAD}30 дней.\nv1: прежний срок.\n", "30 дней. v1: прежний срок."),
+    (f"{HEAD}30 дней.\nv1: прежний срок.\n", "30 дней. v1: прежний срок"),
     (f"{HEAD}30 дней.\nFR-9: 45 дней.\n", "30 дней"),  # a number of the shape of the document is another requirement
 ], ids=["a list under the head", "a mark of its own under the words", "a number of the document under the words"])
 def test_a_word_with_a_digit_is_another_number_only_in_the_shape_of_the_document(answers: str, taken: str) -> None:
     said = _said(answers, (1, 1))
     assert f"Засчитано: FR-1 — «{taken}»" in said, said
+
+
+def test_a_citation_of_a_line_that_says_nothing_is_read_in_place() -> None:  # no line of the table: it is read where it stands
+    assert scope_pause.OF_NOBODY in _said(f"# Ответы\n\n{HEAD}30 дней\n", (1, 1))  # the heading is cited, the answer stands under it
