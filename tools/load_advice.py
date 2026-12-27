@@ -67,18 +67,26 @@ def closing(rows: Sequence[Row]) -> list[str]:
 
 
 def _why_not_carried(project: Path, root: Path, among: Collection[str]) -> str:
-    """Why nothing of an earlier run is in this set, in the words ``next`` gave the agent (``carry.plan_source``), of the ``WHY_ASKED`` newest runs of *among* — those with a set of the same
-    document — made before this one; «» where the search says nothing (№ 257: the earlier cases go to the archive, and the person is told no reason)."""
+    """The sentence of :func:`not_carried_said`; «» where there is none."""
+    if not (found := not_carried_said(project, root, among)):
+        return ""
+    of, reason = found
+    return f"Из {f'прогона {of[:8]}' if of else 'прошлых прогонов'} ничего не перенесено, все кейсы написаны заново: {reason}."
+
+
+def not_carried_said(project: Path, root: Path, among: Collection[str]) -> tuple[str | None, str] | None:
+    """``(the run, why)`` nothing of an earlier run is in this set, in the words ``next`` gave the agent (``carry.plan_source``), of the ``WHY_ASKED`` newest runs of *among* — those with a set
+    of the same document — made before this one; None where the search says nothing (№ 257: the earlier cases go to the archive, and the person is told no reason)."""
     try:
         made = (Path(root) / "run-manifest.json").stat().st_mtime
         older = [run for run in earlier_runs(project, root) if run.name in among and (run / "run-manifest.json").stat().st_mtime < made][:WHY_ASKED]
         said = plan_source(root, runs=older)[1] if older else None
     except (IndexError, KeyError, OSError, TypeError, ValueError):
-        return ""
+        return None
     if not said:
-        return ""
+        return None
     of, reason = re.fullmatch(r"(?:прогон ([0-9a-f]{32}): )?(.*)", said, re.DOTALL).groups()
-    return f"Из {f'прогона {of[:8]}' if of else 'прошлых прогонов'} ничего не перенесено, все кейсы написаны заново: {reason.partition('; fix: ')[0].rstrip('.')}."
+    return of, reason.partition("; fix: ")[0].rstrip(".")
 
 
 def _old_stays(project: Path, runs: Sequence[str], documents: Sequence[str], carried: bool) -> str:
@@ -423,9 +431,9 @@ def _may_hold_cases_of_another(project: Path, run: Path) -> bool:
     return any(b'"reuse"' in (read_confined_bytes(Path(project), run, path) or b"") for path in run.glob("model-requests/*/*.json"))
 
 
-def _loaded_from(project: Path, source: str) -> str:
+def _loaded_from(project: Path, source: str, states: dict[str, Any] | None = None) -> str:
     """The run the person loaded last, of cases taken from *source*: *source*, or — where it had nothing to load, having carried cases and written none anew or taken a set whole — the run its own
-    cases came from, and so on.  Where the journal of a run does not read, that run."""
+    cases came from, and so on.  Where the journal of a run does not read, that run.  Into *states* goes the journal of every run read, for a caller that reads it too."""
     from tools.model_records import as_recorded  # its documents may have changed since
 
     seen: set[str] = set()
@@ -439,6 +447,8 @@ def _loaded_from(project: Path, source: str) -> str:
                 return source
             with as_recorded(run):
                 state = derive_state(run)
+                if states is not None:
+                    states[source] = state
                 attempt_id = str(state["attempts"][-1]["attempt_id"])
                 carried = carried_from(run, attempt_id, state)
                 earlier = carried[0] if carried else whole_set_source(run, attempt_id, state)

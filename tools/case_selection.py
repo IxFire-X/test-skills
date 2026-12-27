@@ -511,6 +511,25 @@ def made_here(project: Path, root: Path, state: Mapping[str, Any]) -> tuple[list
             list(again.values()), [name for case_id, name in again.items() if case_id not in new])
 
 
+def choice_ids(project: Path, root: Path, state: Mapping[str, Any]) -> tuple[dict[str, str | None], dict[str, str | None], list[str]]:
+    """``(taken out by the choice made in this run, taken out by a choice carried from an earlier one — each id → why —, the ids taken out here once that are in the file again)``; nothing where
+    no record of a choice reads or it is not of this set."""
+    record, _unreadable = read_record(project, root)
+    if record is None:
+        return {}, {}, []
+    with as_recorded(root):
+        try:
+            found = _removed(published_set(project, root, state, csv=False), record)
+        except (SelectionRefused, KeyError, OSError, TypeError, ValueError, IndexError):
+            return {}, {}, []
+    if found is None:
+        return {}, {}, []
+    dropped = {case_id: found[0].get(case_id) for case_id in found[1]}
+    if record["source"]:
+        return {}, dropped, []
+    return dropped, {}, [case_id for case_id in record.get("returned", ()) if case_id not in dropped]
+
+
 # ---- a repeat ------------------------------------------------------------------------------------------------------------------------------
 
 

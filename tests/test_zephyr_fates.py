@@ -4,14 +4,17 @@ A case of the tests is named by its title; «b'» is a new case of the title «b
 remember» (the whole file)."""
 from __future__ import annotations
 
+import json
 from collections import Counter
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+from tests.test_reuse_cases import _all, _follow, _source
 from tools.zephyr_fates import (AFTER_EXPORT, ARCHIVE, CARRIED, CHECK, COMES_AGAIN, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOTHING,
                                 NOTHING_NEW, OLD_FILE, OTHER, OUT_OF_SCOPE, OUTSIDE, OWN_FILE, REPLACED, REQUIREMENT_GONE, REWRITTEN, SAME, SAME_TITLE, SOURCE, STAYS, Advice, Case, Column, Earlier,
-                                Export, Facts, Held, Question, of_facts)
+                                Export, Facts, Held, Question, advice, of_facts)
 
 WHOLE, NEW = "F.csv", "N.csv"
 RUN, DAY = "a" * 32, "17.12.2026"
@@ -215,3 +218,83 @@ def test_who_does_as_the_column_says_has_the_set_of_this_run(name: str) -> None:
     found = columns(of_facts(given))
     for loaded, there in cases.items():
         assert _after(Counter(there), found[loaded], now, new) == now, (name, loaded, found[loaded])
+
+
+# ---- the facts of real runs ---------------------------------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def one_document(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The runs of the fixtures are made without a scan, so their manifest names no document: all are of one."""
+    for place in ("tools.load_advice.requested_documents", "tools.zephyr_fates.requested_documents"):
+        monkeypatch.setattr(place, lambda _project, _run: ["docs/a.md"])
+
+
+def _said(run: dict) -> Advice:
+    """The advice of a run as ``finish`` would gather it."""
+    from tools.carry import carry_state
+    from tools.run_facts import _new_only
+    from tools.run_journal import derive_state
+    from tools.zephyr_template_export import _accepted, _zephyr_state
+
+    project, root, attempt = run["project"], run["run_root"], run["attempt_id"]
+    acceptance, document, csv = _accepted(root, attempt)
+    new_only = _new_only(project, root, attempt, document, carry_state(root, attempt, derive_state(root)))
+    zephyr = _zephyr_state(project, root, csv, None if not new_only or new_only[0] is None else project.resolve() / new_only[0])
+    return advice(project, root, attempt, None, document, acceptance, zephyr)
+
+
+def _select(run: dict, capsys: pytest.CaptureFixture[str], *asked: str) -> None:
+    from tools import run_pipeline
+
+    named = ["--project", str(run["project"]), "--run", run["run_root"].name]
+    run_pipeline.main(["finish", *named])  # the choice is of a closed run
+    capsys.readouterr()
+    run_pipeline.main(["select", *named, *asked, "--yes"])
+    assert json.loads(capsys.readouterr().out).get("status") != "error"
+
+
+def test_the_facts_of_a_first_run(tmp_path: Path, one_document: None) -> None:
+    said = _said(_source(tmp_path))
+    [only] = said.columns
+    assert (only.loaded, only.load.file.endswith(".zephyr-scale.csv"), only.load.count, said.question) == (NOTHING, True, said.total, None)
+
+
+def test_the_facts_of_a_repeat_that_takes_the_whole_set(accepted: dict, one_document: None) -> None:
+    second = _follow(accepted)
+    _all(second)
+    found = columns(_said(second))
+    assert list(found) == [SOURCE, NOTHING, OTHER]
+    assert (found[SOURCE].load, found[SOURCE].nothing, found[SOURCE].run_id) == (None, NOTHING_NEW, accepted["run_root"].name)
+    assert {(prior.fate, prior.why) for prior in found[SOURCE].cases} == {(STAYS, CARRIED)} and {(prior.fate, prior.why) for prior in found[OTHER].cases} == {(ARCHIVE, COMES_AGAIN)}
+    assert all(prior.case.number.startswith("ТК-") and prior.case.title for prior in found[SOURCE].cases) and found[SOURCE].day
+
+
+def test_the_facts_of_a_case_taken_out_and_then_back(tmp_path: Path, capsys: pytest.CaptureFixture[str], one_document: None) -> None:
+    run = _source(tmp_path)
+    _select(run, capsys, "--drop", "1")
+    said = columns(_said(run))[SAME]
+    assert [(prior.case.number, prior.fate, prior.why, prior.said, prior.run_id) for prior in said.cases] == [("ТК-1", CHECK, DROPPED_HERE, None, run["run_root"].name)]
+    _select(run, capsys, "--keep-all")
+    back = columns(_said(run))[SAME]
+    assert ([case.number for case in back.restore], back.cases) == (["ТК-1"], ())
+
+
+def test_the_choice_of_the_run_before_stands_in_the_next_one(accepted: dict, capsys: pytest.CaptureFixture[str], one_document: None) -> None:
+    _select(accepted, capsys, "--drop", "1:неверный")
+    second = _follow(accepted)
+    _all(second)
+    found = columns(_said(second))
+    assert [(prior.case.number, prior.fate) for prior in found[SOURCE].cases if prior.why == DROPPED_BEFORE] == [("ТК-1", STAYS)]
+    assert SAME not in found and found[NOTHING].load.count == len(found[SOURCE].cases) - 1
+
+
+def test_a_case_the_review_refused_is_told_with_the_requirement_of_the_document() -> None:
+    """A gap of the review names a canonical requirement: the fate of an earlier case is asked by the requirement of the document."""
+    from tools.zephyr_fates import _refused
+
+    document = {"source_requirements": [{"source_requirement_id": "S1", "text": "P01. Текст.", "provenance": ["docs/a.md:1"]}],
+                "source_to_canonical_mappings": [{"source_requirement_id": "S1", "canonical_requirement_ids": ["C1"]}]}
+    acceptance = {"outcome": "PARTIAL", "coverage_gaps": [{"requirement": "C1", "titles": {"ТК-2": "b"}}], "rejected_cases": [{"label": "2", "case_id": "TC-2"}]}
+    [refused] = _refused(document, acceptance)
+    assert (refused.key, refused.case, [label for _path, label in refused.requirements]) == ("TC-2", Case("ТК-2", "b"), ["P01"])
