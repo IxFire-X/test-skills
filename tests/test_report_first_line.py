@@ -70,7 +70,7 @@ TABLE = [  # (profile, acceptance, counts, stops, stats, first line)
     pytest.param(MODE_B, WHOLE, {**GREEN, "execution": "PASS"}, None, None, "**Кейсы: принято 66 из 66. Автотесты: результаты запуска не получены. Прогон принят.**", id="mode-b/passed-without-numbers"),
     pytest.param(CASES_ONLY, WHOLE, CLOSED, "FINALIZATION_INVALID", None, "**Кейсы: принято 66 из 66. Прогон не принят: запись о его закрытии не сходится, начните новый прогон.**", id="cases-only/closing-invalid"),
     pytest.param(CASES_ONLY, WHOLE, {"completion": "FATAL"}, None, None, "**Кейсы: принято 66 из 66. Прогон не принят: запись о его закрытии не сходится, начните новый прогон.**", id="cases-only/closing-fatal"),
-    pytest.param(MODE_B, WHOLE, RED, None, FAILED, "**Кейсы: принято 66 из 66. Автотесты: упали 2 из 5 методов. Прогон не принят.**", id="mode-b/tests-failed"),
+    pytest.param(MODE_B, WHOLE, RED, None, FAILED, "**Кейсы: принято 66 из 66. Автотесты: упали 2 из 5 методов. Прогон не принят из-за упавших автотестов; на принятые кейсы это не влияет.**", id="mode-b/tests-failed"),
     pytest.param(MODE_B, WHOLE, {**RED, "execution": "NOT_RUNNABLE"}, None, None,
                  "**Кейсы: принято 66 из 66. Автотесты: тесты не запустились (сборка или окружение). Прогон не принят.**", id="mode-b/tests-not-runnable"),
     pytest.param(MODE_B, WHOLE, {**RED, "execution": "UNKNOWN"}, None, {**STATS, "total": 0, "passed": 0},
@@ -121,7 +121,7 @@ def test_the_report_without_a_review_has_no_first_line() -> None:
 def test_failed_tests_with_known_causes_say_how_many() -> None:
     report = {"acceptance": WHOLE, "review_canaries": None, "reviewer_isolation_state": "verified", "policy_profile": MODE_B, "counts": RED,
               "stops": {"reason_code": None}, "execution_stats": FAILED, "quarantine": [{}] * 2, "failure_groups": [{"rule": "assertion", "count": 1}, {"rule": "other", "count": 1}]}
-    assert _acceptance_lines(report)[2] == "**Кейсы: принято 66 из 66. Автотесты: упали 2 из 5 методов, групп похожих падений: 2. Прогон не принят.**"
+    assert _acceptance_lines(report)[2] == "**Кейсы: принято 66 из 66. Автотесты: упали 2 из 5 методов, групп похожих падений: 2. Прогон не принят из-за упавших автотестов; на принятые кейсы это не влияет.**"
 
 
 def _first(first: str) -> str:
@@ -165,3 +165,23 @@ def test_a_first_run_that_failed_on_an_attempt_still_open_is_said_and_the_run_st
     assert tests_said(report) == ("упали 2 из 3; попытка не закрыта", None)
     assert tests_clause(report) == "Автотесты: упали 2 из 3; попытка не закрыта."
     assert run_state(report) == "open"
+
+
+@pytest.mark.parametrize(("acceptance", "counts", "stops", "said"), [
+    (PARTIAL, RED, None, "Прогон не принят из-за упавших автотестов; на принятые кейсы это не влияет."),                                   # a set accepted in part is an accepted set
+    (WHOLE, RED, "FINALIZATION_INVALID", "Прогон не принят: запись о его закрытии не сходится, начните новый прогон."),
+    (WHOLE, {**RED, "execution": "NOT_RUNNABLE"}, None, "Прогон не принят."),   # nothing fell: the tests did not start
+    (WHOLE, {**RED, "execution": "UNKNOWN"}, None, "Прогон не принят."),
+], ids=["set-in-part", "closing-invalid", "not-runnable", "no-result"])
+def test_failed_tests_are_named_as_the_reason_only_where_they_are_it(acceptance: dict, counts: dict, stops: str | None, said: str) -> None:
+    from tools.run_outcome import tests_clause
+
+    report = {"acceptance": acceptance, "policy_profile": MODE_B, "counts": counts, "stops": {"reason_code": stops}, "execution_stats": FAILED, "quarantine": []}
+    assert tests_clause(report).endswith(said), tests_clause(report)
+
+
+def test_the_tests_of_another_folder_are_not_named_as_the_reason() -> None:
+    from tools.run_outcome import tests_clause
+
+    report = {"acceptance": WHOLE, "policy_profile": MODE_B, "counts": RED, "stops": {}, "execution_stats": FAILED, "quarantine": [], "moved_run": {"changed": 1, "ran": True}}
+    assert tests_clause(report).endswith("Прогон не принят."), tests_clause(report)

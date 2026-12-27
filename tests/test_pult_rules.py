@@ -345,3 +345,12 @@ def test_an_accepted_run_whose_result_is_not_shown_does_not_say_it_has_no_tests(
 def test_an_open_run_whose_result_is_not_shown_does_not_say_not_run_yet() -> None:
     report = _not_shown({"run_record_unread": True}, accepted=None, completion=None)
     assert _data(report=report, result={"state": "open", "tests": ""})["result"]["line"] == f"Прогон ещё не закончен: {NOT_SHOWN}"
+
+
+def test_failed_tests_of_an_accepted_set_say_on_the_page_what_the_report_says() -> None:
+    from tools.run_outcome import fell_words
+
+    report = _ran([_fail("test_tc_3"), _fail("test_tc_4")])
+    because = fell_words({**report, "acceptance": {"outcome": "ACCEPTED_WHOLE"}})
+    line = _data(report=report, tied=TIED, result={"state": "not_accepted", "tests": "", "because": because}, **_proof(["S1", "S2"], ["S3", "S4"], FOUR_TESTS))["result"]["line"]
+    assert line == "Прогон не принят из-за упавших автотестов; на принятые кейсы это не влияет. Упали 2 автотеста из 4"

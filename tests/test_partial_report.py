@@ -100,7 +100,7 @@ def _first_line(execution: str | None, accepted: bool | None, stats: dict | None
 
 def test_a_failed_run_of_the_tests_is_not_called_accepted_in_the_first_line() -> None:
     line = _first_line("FAIL", False, {"total": 75, "passed": 57, "failed": 18, "errors": 0}, quarantine=18)
-    assert line == "**Кейсы: принято 76 из 76. Автотесты: упали 18 из 75 методов. Прогон не принят.**"
+    assert line == "**Кейсы: принято 76 из 76. Автотесты: упали 18 из 75 методов. Прогон не принят из-за упавших автотестов; на принятые кейсы это не влияет.**"
 
 
 def test_a_run_with_findings_says_the_build_is_red_and_how_to_leave_them_out_and_where_the_list_is() -> None:
