@@ -616,9 +616,12 @@ _GROUP_IMPORTED_CASE_FIELDS = frozenset({"management", "priority", "precondition
 
 
 def _group_value(value: dict[str, Any], positions: dict[str, int]) -> dict[str, Any]:
-    """A value source or expected value as the group compares it: a literal without its value, a step by its position."""
+    """A value source or expected value as the group compares it: a literal without its value and a regex without its pattern (both are what the variant expects),
+    a step by its position."""
     if value["kind"] == "literal":
         return {"kind": "literal"}
+    if value["kind"] == "regex":
+        return {key: item for key, item in value.items() if key != "pattern"}
     if value["kind"] == "step_output":
         return {**value, "step_id": positions.get(value["step_id"], value["step_id"])}
     if value["kind"] == "setup_output":

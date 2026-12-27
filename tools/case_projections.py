@@ -293,7 +293,13 @@ def _group_view(group: dict[str, Any], mark: Any = False) -> tuple[dict[str, Any
         step["action"] = slot([item["action"] for item in steps], values)
         step["test_data"] = slot([item["test_data"] for item in steps], values)
         for expectation_index, expectation in enumerate(step["expectations"]):
-            expectation["text"] = slot([item["expectations"][expectation_index]["text"] for item in steps], expected)
+            variants = [item["expectations"][expectation_index] for item in steps]
+            expectation["text"] = slot([item["text"] for item in variants], expected)
+            if len({item["text"] for item in variants}) > 1:
+                continue
+            for position, check in enumerate(expectation["assertions"]):  # one text for all: a pattern that differs is said in the table, or nothing tells it
+                if (check.get("expected") or {}).get("kind") == "regex" and len(set(patterns := [item["assertions"][position]["expected"]["pattern"] for item in variants])) > 1:
+                    add_middles(expected, [f"образец: {pattern}" for pattern in patterns])
     parameter = group["parameter"]["id"]
     rows = []
     for index, case in enumerate(cases):
