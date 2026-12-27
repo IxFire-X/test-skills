@@ -158,10 +158,15 @@ def test_samples_all_too_long_are_said_in_one_line(tmp_path: Path, monkeypatch: 
 
     project = _python_project(tmp_path, runtime=False)
     _with_style(project)
-    path = project / SAMPLES_PATH
-    path.write_bytes(path.read_bytes().replace("Открыть".encode("utf-8"), ("Открыть " + "очень " * 600).encode("utf-8")))
+    from tests.test_reference_cases import _csv as csv, _example
+
+    cases = _example()
+    cases["test_cases"] = cases["test_cases"][:2]
+    for case in cases["test_cases"]:
+        case["objective"] += " очень" * 250
+    (project / SAMPLES_PATH).write_bytes(csv(cases))
     code, payload = _scan(project, monkeypatch)
-    said = [line for line in payload["warnings"] if "длиннее 2 КБ" in line]
-    assert code == 0 and said == [f"Образцы стиля из {SAMPLES_PATH} не взяты: все кейсы длиннее 2 КБ. Положите в этот файл до трёх коротких кейсов команды."], payload["warnings"]
+    said = [line for line in payload.get("warnings", ()) if "длиннее 2 КБ" in line]
+    assert code == 0 and said == [f"Образцы стиля из {SAMPLES_PATH} не взяты: все кейсы длиннее 2 КБ. Положите в этот файл до трёх коротких кейсов команды."], payload
     events = pilot_state.derive_state(project / ".pilot-runs" / payload["run_id"])["events"]
     assert not any("STYLE" in str(event["event_type"]) for event in events), events
