@@ -173,12 +173,13 @@ class _Printer:
             return said, [], "ничего: новых кейсов нет" if column.nothing == NOTHING_NEW else "не грузить", brief
         head, cell, brief = _file(column.load)
         lines = [("item", f"«{self.escape(case.title)}»") for case in column.load.only]
-        export, advice = self.advice.export, self.advice
+        export = self.advice.export
+        before = self.before if _whole(column.load) and export is None else 0  # taken out before and in the whole file again
         if export is not None:
             lines.append(("text", "Все они создадутся как новые." if export.keyless else "Кейсы с Key обновятся" + (f", без Key ({export.without_key}) — новые." if export.without_key else ".")))
-        if self.before and _whole(column.load) and export is None:
-            lines.append(("text", f"Среди них {self.before}, которые вы снимали в прошлом прогоне; не нужны — скажите агенту снять."))
-        taken = f" — среди них {self.before} снятых вами раньше, не нужные скажите снять" if self.before and _whole(column.load) and export is None else ""
+        if before:
+            lines.append(("text", f"Среди них {before}, которые вы снимали в прошлом прогоне; не нужны — скажите агенту снять."))
+        taken = f" — среди них {before} снятых вами раньше, не нужные скажите снять" if before else ""
         return head, lines, cell, f"загрузить {brief}{taken}"
 
     def check(self, check: Sequence[Prior]) -> list[tuple[str, str]]:
