@@ -227,6 +227,11 @@ def test_the_hint_says_the_ordinary_build_may_stop_and_gives_the_command() -> No
     assert hint.startswith(f"{MAY_STOP} (spring-javaformat)") and '`"/p/mvnw" spring-javaformat:apply`' in hint and "\n" not in hint, hint
 
 
+def test_a_gradle_check_with_no_format_command_still_says_the_build_may_stop() -> None:
+    hint = style_notes(GRADLE, "/p/gradlew", ("checkstyle",), ("T.java",))["format_hint"]
+    assert hint.startswith(f"{MAY_STOP} (checkstyle)") and "поправьте файлы" in hint, hint
+
+
 @pytest.mark.parametrize("checks", [("spring-javaformat",), ()])
 def test_the_report_and_the_last_words_say_it_where_the_project_has_the_check(checks: tuple, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                               capsys: pytest.CaptureFixture[str]) -> None:
