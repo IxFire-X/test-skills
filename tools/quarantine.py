@@ -251,8 +251,8 @@ def answer_codes(text: str) -> tuple[str | None, str | None, bool]:
     elif pair := _PYTEST_STATUS.search(text):
         first = (pair.group(2), pair.group(1)) if where and where.group(1) == pair.group(2) else (pair.group(1), pair.group(2))
     else:
-        one = [where.group(1)] if where else came or said or (plain if len(set(plain)) == 1 else [])
-        first = (one[0] if one else None, wanted[0] if wanted else None)
+        seen = [where.group(1)] if where else came or said[:1] or plain  # an answer is named first, its body after; two that came, or two bare numbers, say nothing
+        first = (seen[0] if len(set(seen)) == 1 else None, wanted[0] if wanted else None)
     return first[0], first[1], first[0] in named
 
 

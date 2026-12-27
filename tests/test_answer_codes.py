@@ -39,6 +39,7 @@ TEXTS = {
     "the wanted code alone": ("SETUP-1: ожидался ответ 201", None, "201"),
     "the line of the test alone": ("assert response.status_code == 201", None, "201"),
     "two codes and no word": ("SETUP-1 201 403", None, None),
+    "two codes that came": ("ASSERT-1: got unexpected 200; ASSERT-2: expected 200, got 500", None, "200"),
     "a port and a time": ("SETUP-1 POST https://stand:443/visits: timeout=300", None, None),
     "no code": ("Multiple Failures (2 failures)", None, None),
 }
