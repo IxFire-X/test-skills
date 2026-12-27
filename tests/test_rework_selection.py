@@ -292,6 +292,14 @@ def test_a_variant_that_left_and_was_rejected_again_takes_nobody_with_it() -> No
     assert (final["rejected"], final["with_group"]) == ([ids[0]], []) and _groups(final["effective"], ids) == [False]
 
 
+def test_the_last_variant_comes_back_where_no_reworked_case_passed() -> None:
+    document, ids = _pair()
+    outcome, answer = _outcome(document, [_finding("BLOCKING", [ids[0]])]), _left(document, ids, 0)
+    final = rework_final(document, outcome, answer, _review(document, "ТРЕБУЕТ ДОРАБОТКИ", _finding("BLOCKING", [ids[0]])))
+    assert (final["kind"], final["accepted_after"], final["rejected"], final["with_group"]) == ("NONE", [], [ids[0]], [])
+    assert _groups(final["effective"], ids) == [False] and len(final["effective"]["test_cases"]) == len(document["test_cases"]) - 1  # every case is in the set or named as rejected
+
+
 def test_a_reworked_variant_the_review_took_stays_though_the_one_that_left_was_rejected() -> None:
     document, ids = _pair()
     outcome, answer = _outcome(document, [_finding("BLOCKING", ids), *_real(document, 5)]), _left(document, ids, 0, 1)

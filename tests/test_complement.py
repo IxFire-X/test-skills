@@ -545,6 +545,18 @@ def test_a_note_to_the_base_is_cleaned_like_any_words_of_a_model(monkeypatch: py
     assert note.startswith("ТК-1 «Вход»: ") and hidden not in note, ascii(note)
 
 
+@pytest.mark.parametrize(("cases", "named", "said"), [
+    (["TC-1"], set(), ["номер кейса не назван: Нужна доработка."]),  # nothing was added: no case can be taken out for it, so it is said here
+    (["TC-1", "TC-2"], set(), []),  # it takes out what was added and is said with those cases
+    (["TC-1", "TC-2"], {"TC-1"}, ["ТК-1 «Вход»: Нужна доработка."]), (["TC-1", "TC-2"], {"TC-1", "TC-2"}, []), (["TC-1", "TC-2"], {"TC-2"}, [])],
+    ids=["no case, nothing added", "no case, something added", "the base", "both", "the added"])
+def test_a_blocking_note_is_said_of_the_base_where_it_takes_nothing_out(monkeypatch: pytest.MonkeyPatch, cases: list[str], named: set[str], said: list[str]) -> None:
+    monkeypatch.setattr(complement, "journal_assembly", lambda *_: ({"test_cases": [{"case_id": name, "title": "Вход"} for name in cases]}, None))
+    monkeypatch.setattr(complement, "verify", lambda *_: None)
+    monkeypatch.setattr(complement, "blocking_named", lambda *_: [({"message": "Нужна доработка."}, named)])
+    assert complement._base_notes(Path("."), "attempt-1", {"artifacts": {"validation_report": {}}}, {"TC-1"}, {"TC-1": 1}) == said
+
+
 def test_the_added_mark_takes_no_style_of_another_element() -> None:
     page = (flows.ROOT / "tools" / "pult_page.html").read_text(encoding="utf-8")
     [name] = re.findall(r'el\("em", \{cls: "(\w+)"\}, " дописан"\)', page)
