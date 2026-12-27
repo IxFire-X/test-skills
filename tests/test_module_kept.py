@@ -72,6 +72,37 @@ def test_a_module_under_the_id_of_a_person_keeps_its_settings(tmp_path: Path, mo
     assert ensure_skillsrc(project, {}, False)["status"] == "unchanged"
 
 
+@pytest.mark.parametrize(("change", "modules"), [
+    ("a folder of that name appears", [("api", "api", None), ("backend", "backend", ["docs/**"])]),  # one id of two modules would not be written
+    ("the folder is renamed to the id", [("api", "api", ["docs/**"])]),  # as before: the id finds the settings of a folder that moved
+    ("nothing", [("api", "backend", ["docs/**"])]),
+], ids=["a second folder of that name", "a moved folder", "as it was"])
+def test_the_id_of_a_person_goes_to_one_folder(tmp_path: Path, change: str, modules: list[tuple[str, str, list[str] | None]]) -> None:
+    jupiter = "<dependencies><dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId></dependency></dependencies>"
+    maven = {"pom.xml": POM.format("a", jupiter), "src/main/java/A.java": "class A {}\n", "mvnw": "", "mvnw.cmd": ""}
+    project = _files(tmp_path, **{f"backend/{name}": text for name, text in maven.items()}, **{"docs/a.md": "# a\n"})
+    assert ensure_skillsrc(project, {}, True)["status"] == "created"
+    path = project / ".skillsrc"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    [module] = document["modules"]
+    module["id"] = "api"
+    module["paths"]["exclude"] = ["docs/**"]
+    path.write_text(json.dumps(document, ensure_ascii=False, indent=2), encoding="utf-8")
+    if change == "a folder of that name appears":
+        _files(project, **{f"api/{name}": text for name, text in maven.items()})
+    elif change == "the folder is renamed to the id":
+        (project / "backend").rename(project / "api")
+    found = ensure_skillsrc(project, {}, False)
+    if found["status"] != "unchanged":
+        proposal = found["proposal"]
+        approval = {"approval_id": "a1", "original_digest": proposal["original_digest"], "proposed_digest": proposal["proposed_digest"]}
+        (project / "evidence").mkdir()
+        done = ensure_skillsrc(project, {}, True, replacement_approval=approval, immutable_evidence_dir=project / "evidence")
+        assert done["status"] == "updated", (done.get("errors"), done.get("_message"))
+    written = json.loads(path.read_text(encoding="utf-8"))["modules"]
+    assert sorted((module["id"], module["root"], module["paths"].get("exclude")) for module in written) == modules
+
+
 def _reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     seen: list[str] = []
     real = discovery.other_java_tests
