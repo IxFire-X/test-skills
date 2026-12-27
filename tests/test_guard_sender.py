@@ -43,6 +43,12 @@ SENT = {
     "the headers of a call by a path": (HEADERS + '        var response = rest.exchange("/x", headers);\n', "", "", '"text/xml"', '"application/json"'),
     "the body sent": ('        Map<String, Object> body = new HashMap<>();\n        body.put("name", "a");\n        Response response = client.post("/x", body);\n', "", "", '"a"', '"b"'),
     "a chain from given()": ('        Response response = given().header("Accept", "text/xml").get("/x");\n', "", "", '"text/xml"', '"application/json"'),
+    "an address held by a name, a base and a path": (TOKEN + '        String url = BASE + "/x";\n        Response response = client.post(url);\n', "", "", 'setToken("a")', 'setToken("b")'),
+    "an address held by a name, a method and a path": (TOKEN + '        String url = baseUrl() + "/x/" + id;\n        Response response = client.get(url);\n', "", "", 'setToken("a")', 'setToken("b")'),
+    "an address of a format": (TOKEN + '        Response response = client.get(String.format("%s/x/%d", base, id));\n', "", "", 'setToken("a")', 'setToken("b")'),
+    "an address of URI.create": (TOKEN + '        URI uri = URI.create(base + "/x");\n        Response response = client.get(uri);\n', "", "", 'setToken("a")', 'setToken("b")'),
+    "an address held by a constant of a base and a path": (TOKEN + "        Response response = client.get(PATH);\n", '    private static final String PATH = BASE + "/x";\n', "", 'setToken("a")', 'setToken("b")'),
+    "a client that puts by a path": (TOKEN + '        Response response = client.put("/x/1", body);\n', "", "", 'setToken("a")', 'setToken("b")'),
 }
 
 # the value a check is made of stays: (the body before the check that names it, the members of the class); the repair turns «Ann» into «Bob»
@@ -66,6 +72,29 @@ DATA = {
     "a request of an unknown class with no address": ('        Store expected = new Store();\n        expected.fill("Ann");\n        String name = expected.request();\n', ""),
 }
 
+# a value a check is made of is traced through the variables of the test to where it is set, and there it stays; the tracing ends only at a request that is proven to be sent
+RECORD = '        Owner expected = new Owner("Ann");\n'
+READ = "        String name = expected.name();\n"
+TRACED = {
+    "a record read by a method": (RECORD + READ, ""),
+    "a record held by var": ('        var expected = new Owner("Ann");\n        var name = expected.name();\n', ""),
+    "a chain of two variables": (RECORD + "        Person person = expected.person();\n        String name = person.name();\n", ""),
+    "a value made by a method that sends nothing": ('        Owner expected = make("Ann");\n' + READ, "    Owner make(String name) {\n        return new Owner(name);\n    }\n"),
+    "a value made by a method the file does not have": ('        Owner expected = fixtures("Ann");\n' + READ, ""),
+    "a fixture set anew": ('        JsonNode expected = fixtures.get("owner");\n        expected = withName(expected, "Ann");\n        String name = expected.get("name").asText();\n', ""),
+    "a key that begins like an address": ('        Expected expected = new Expected();\n        expected.put("httpStatus", "Ann");\n        String name = expected.get("httpStatus");\n', ""),
+    "a key of a node that is a path": ('        ObjectNode expected = mapper.createObjectNode();\n        expected.put("/name", "Ann");\n        String name = expected.get("/name").asText();\n', ""),
+    "a key that is a whole address": ('        Expected expected = new Expected();\n        expected.put("https://localhost/a", "Ann");\n        String name = expected.get("https://localhost/a");\n', ""),
+    "a key that is a path, of a field of the parent": ('        expected.put("/name", "Ann");\n        String name = expected.get("/name");\n', ""),
+    "a key that is a path, of a record of values": ('        Expected expected = new Expected("Ann");\n        String name = expected.get("/name");\n', ""),
+}
+# what a request answered may be asked for otherwise: the arguments of the call that issued the value are mended
+ISSUED = {
+    "a request by a path": '        Reply made = send("/x", "Ann");\n        String name = made.id();\n',
+    "a method of the file that sends": '        Reply made = createOwner("Ann");\n        String name = made.id();\n',
+}
+CREATE = '    Reply createOwner(String name) {\n        return client.post("/x", name);\n    }\n'
+
 
 @pytest.mark.parametrize(("body", "members", "params", "was", "now"), SENT.values(), ids=SENT)
 def test_a_setting_of_a_request_is_mended(body: str, members: str, params: str, was: str, now: str) -> None:
@@ -75,3 +104,13 @@ def test_a_setting_of_a_request_is_mended(body: str, members: str, params: str, 
 @pytest.mark.parametrize(("body", "members"), DATA.values(), ids=DATA)
 def test_the_value_a_check_is_made_of_stays(body: str, members: str) -> None:
     assert "П12" in _rules(_file(body + NAMED, members), '"Ann"', '"Bob"')
+
+
+@pytest.mark.parametrize(("body", "members"), TRACED.values(), ids=TRACED)
+def test_a_value_is_traced_to_where_it_is_set(body: str, members: str) -> None:
+    assert _rules(_file(body + NAMED, members), '"Ann"', '"Bob"')
+
+
+@pytest.mark.parametrize("body", ISSUED.values(), ids=ISSUED)
+def test_what_a_request_issued_may_be_asked_for_otherwise(body: str) -> None:
+    assert _rules(_file(body + NAMED, CREATE), '"Ann"', '"Bob"') == set()
