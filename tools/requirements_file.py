@@ -30,6 +30,7 @@ NEXT_PAUSE = "Что дальше: прогон ждёт вашего ответ
 NEXT_PAUSE_THEME = "Что дальше: прогон ждёт вашего ответа — документ не говорит, каким статусом или текстом отвечать. Ответьте, что знаете, или скажите «продолжай»: кейс проверит только то, что документ называет."
 NEXT_PAUSE_REQUEST = "Что дальше: прогон ждёт вашего ответа — вы просили сначала показать разметку. Скажите «продолжай» или назовите, какие требования исключить."
 NEXT_PAUSE_NAMED = "Что дальше: прогон ждёт вашего ответа — из названного раздела не взято ни одного требования. Добавьте требования в раздел и начните новым прогоном или скажите «продолжай»."
+NEXT_PAUSE_AGAIN = "Что дальше: прогон ждёт вашего ответа — в прошлый раз часть требований вы исключили. Скажите, исключить их снова или взять в кейсы."
 NEXT_PLANNED = "Что дальше: список зафиксирован, кейсы пишутся по нему; другой список — только новым прогоном. Что получилось по каждому требованию, скажет отчёт (report.md)."
 NEXT_STOPPED = "Что дальше: прогон остановлен, кейсы по этому списку дальше не пишутся; новый заход — новым прогоном."
 IN_CASES = "в кейсы"
@@ -141,7 +142,7 @@ def _scope(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], mar
         fresh = None if scope.get("fresh") is None else set(scope["fresh"])  # a round stops on what is new to the human only: the others do not wait
         reasons = {row["code"] for row in scope["reasons"]}
         head = (NEXT_GOING if not pending else NEXT_PAUSE if reasons & {"gap", "tbd"} else NEXT_PAUSE_THEME if "theme" in reasons else NEXT_PAUSE_NAMED if "named" in reasons
-                else NEXT_PAUSE_REQUEST)
+                else NEXT_PAUSE_AGAIN if "again" in reasons else NEXT_PAUSE_REQUEST)
         excluded = {str(row["source_requirement_id"]) for row in scope_pause.out_of_scope(scope["decision"])}
         cut = {str(row["source_requirement_id"]) for row in scope_pause.cut_rows(requirements, excluded, model_records.run_skeleton(root, attempt), texts, scope_pause.kept_of(scope["decision"]), marker.get("warnings") or [])}
     marks = scope_pause.unset_marks(requirements, texts, marker.get("warnings") or [])
@@ -229,7 +230,7 @@ def ask(root: Path, attempt_id: str, step: Mapping[str, Any], state: Mapping[str
     reasons = reason_texts(step["reasons"])
     fresh = step.get("fresh")  # a round shows what is new to the human: the rows and the questions of the requirements that stand on a new reason
     view = (build(Path(root).resolve(), attempt_id, state, marker, reasons, step["gaps"] if fresh is None else step["fresh_gaps"], draft is not None, step.get("named_new", step["named"]),
-                             only=None if fresh is None else set(fresh)) if marker is not None else {})
+                             only=None if fresh is None else set(fresh), again=step.get("again")) if marker is not None else {})
     return {"pause_reasons": reasons, **view, **({"questions_draft": str(draft)} if draft else {}), **gap_summary(step["gaps"]), "answers": FORMS}
 
 

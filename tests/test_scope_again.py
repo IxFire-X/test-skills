@@ -13,7 +13,7 @@ from tools import scope_pause
 from tools.run_journal import derive_state
 
 LIST_LINE = "FR-03. Список визитов — по 5 на странице."
-QUESTION = "вы исключили: FR-03. «Список визитов — по 5 на странице.» — «это не делаем». Исключить снова?"
+QUESTION = "вы исключили: FR-03 «Список визитов — по 5 на странице.» — «это не делаем». Исключить снова?"
 EXCLUDE = {"decision": "exclude", "excluded": ["SREQ-0003"], "reason": "это не делаем"}
 
 
@@ -38,7 +38,7 @@ def test_what_was_left_out_is_asked_about_again(tmp_path: Path, monkeypatch: pyt
     assert _scope(root)["pending"] is True
     said = _asked(capsys, root)
     line = next(row for row in text.splitlines() if row.startswith("FR-03."))
-    assert QUESTION.replace(LIST_LINE, line) in said["pause_text"] and f"прогон {first.name[:8]}" in said["pause_text"], said["pause_text"]
+    assert QUESTION.replace(LIST_LINE.removeprefix("FR-03. "), line.removeprefix("FR-03. ")) in said["pause_text"] and f"прогон {first.name[:8]}" in said["pause_text"], said["pause_text"]
     assert said["excluded_before"]["if_yes"] == EXCLUDE and said["excluded_before"]["if_no"] == {"decision": "continue"}
 
 
@@ -79,7 +79,7 @@ def test_two_left_out_are_one_question(tmp_path: Path, monkeypatch: pytest.Monke
     both = {**EXCLUDE, "excluded": ["SREQ-0002", "SREQ-0003"]}
     _first(tmp_path, monkeypatch, capsys, both)
     said = _asked(capsys, _run(tmp_path, monkeypatch, capsys, []))
-    assert said["pause_text"].count("Исключить снова?") == 1 and "FR-02. «Поиск по фамилии.»" in said["pause_text"] and "FR-03." in said["pause_text"], said["pause_text"]
+    assert said["pause_text"].count("Исключить снова?") == 1 and "FR-02 «Поиск по фамилии.»" in said["pause_text"] and "FR-03 «" in said["pause_text"], said["pause_text"]
     assert said["excluded_before"]["if_yes"] == both
 
 
@@ -92,3 +92,9 @@ def test_nothing_new_stops_where_nothing_was_left_out_or_the_run_may_not_stop(tm
         assert submit_scope(capsys, first, answer)[0] == 0
     root = _run(tmp_path, monkeypatch, capsys, [], no_pause=no_pause)
     assert _scope(root)["pending"] is False
+
+
+def test_a_gap_the_round_lifted_stays_lifted_and_only_the_exclusion_is_asked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _first(tmp_path, monkeypatch, capsys)
+    said = _asked(capsys, _run(tmp_path, monkeypatch, capsys, [GAP], EDITED))
+    assert said["pause_items"] == [] and QUESTION in said["pause_text"] and "«да» — исключу" in said["pause_text"], said["pause_text"]

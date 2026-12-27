@@ -45,7 +45,7 @@ ADDED_FOR_TESTS = (("stack", "build_tool"), ("paths", "context"), ("paths", "sou
 # why a run stops on its scope: the codes and their words, for the stop (``scope_pause``) and for the phrase of its refusal (``fixes``)
 SCOPE_REASONS = (("gap", "в требованиях есть пробел: нет наблюдаемого результата"), ("tbd", "часть требований помечена как неясные — в самом документе или моделью; чья пометка, сказано у каждого"),
            ("theme", "документ не говорит, каким статусом или текстом отвечать"), ("named", "из названного раздела не взято ни одного требования"),
-           ("request", "вы попросили сначала показать разметку"))  # the four reasons, in this order
+           ("again", "в прошлый раз вы исключали требования"), ("request", "вы попросили сначала показать разметку"))  # the four reasons, in this order
 
 
 TITLE = 80  # characters of a title or a number of a requirement in the words

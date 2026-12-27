@@ -34,6 +34,8 @@ HOW = "Ответьте на то, что знаете, — парой слов.
 BY_NUMBERS = "Можно по номерам: „1 — 409, 2 — не знаю“."
 FILE = "questions-for-analyst.md"
 NO_QUESTIONS = "Вопросов к документу нет: скажите «продолжай» или назовите требования, которые исключить."
+AGAIN_ASK = "В прошлый раз (прогон {run}) вы исключили: {what}. Исключить снова?"  # what the human left out before and the document still holds: one question for all
+AGAIN_ANSWER = "Вопросов к документу нет. Скажите «да» — исключу, «нет» — возьму в кейсы."
 NOT_AS_IN_CODE = ("Ответ «как в коде» не принимаем: код мог быть неправ. Правку в документ вносит ваш агент с вашего согласия; "
                   "если документ — копия из другой системы, внесите правку и там.")
 OR_EXCLUDE = "Если хотите не отвечать, а исключить требования или продолжить как есть — так и скажите."
@@ -278,17 +280,23 @@ def _block_end(lines: Sequence[str], first: int, last: int) -> int | None:
     return None
 
 
+def again_said(run: str, rows: Sequence[Sequence[str]]) -> str:
+    """The question of ``AGAIN_ASK``; *rows* — ``(the mark of the requirement, its words, the reason of the human)``, twenty at most."""
+    said = [" ".join(filter(None, (mark, f"«{_start(shown_words(one_line(words)))}»"))) + f" — «{shown_words(reason)}»" for mark, words, reason in rows]
+    return AGAIN_ASK.format(run=run[:8], what="; ".join(said[:ALL]) + (f"; ещё {len(said) - ALL}" if len(said) > ALL else ""))
+
+
 def render(items: Sequence[Mapping[str, Any]], reasons: Sequence[str], requirements_file: str | None, more: int, *, show_all: bool = False, in_file: bool = True,
-           named: Sequence[str] = (), answers: str | None = None, heard: str | None = None) -> str:
+           named: Sequence[str] = (), answers: str | None = None, heard: str | None = None, again: str = "") -> str:
     """The text for the human: what stopped the run, how to answer, the items by group (each is two lines), the rest.  *in_file*: ``questions-for-analyst.md`` holds the rest; *heard*: how
     the file of answers was read (``answers_said``)."""
-    lines = [FIRST if items else FIRST_NONE, *([heard] if heard else []), *([f"Остановка: {'; '.join(reasons)}."] if reasons else [])]
+    lines = [FIRST if items else FIRST_NONE, *([heard] if heard else []), *([f"Остановка: {'; '.join(reasons)}."] if reasons else []), *([again] if again else [])]
     if requirements_file is not None:
         lines.append(f"Что взято в требования — {requirements_file}.")
     if named:  # the sections the human named and nothing was taken from: a line each, and what to do about it
         lines += [*named, NAMED_DO]
     if not items:
-        return "\n".join(lines if named else [*lines, NO_QUESTIONS])
+        return "\n".join(lines if named else [*lines, AGAIN_ANSWER if again else NO_QUESTIONS])
     lines += [HOW, BY_NUMBERS]
     title = {code: name for code, name in GROUPS}
     shown = None
