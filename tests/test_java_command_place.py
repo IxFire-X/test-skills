@@ -11,11 +11,11 @@ from tools import exec_commands
 from tools.execution_adapters import MAVEN, ExecutionRequest, command_for
 
 
-def _command(project: Path, module: str) -> tuple[str, list[str]]:
+def _command(project: Path, module: str, profile: str = "default") -> tuple[str, list[str]]:
     (project / module).mkdir(parents=True, exist_ok=True)
     selectors, tool = ("org.demo.ApiTest#works",), str(project / module / "mvnw")
-    reports, argv = command_for(MAVEN, tool, "default", selectors)
-    request = ExecutionRequest(MAVEN, tool, argv, str(project / module), selectors, 600, reports, ("PROJECT_NATIVE_ENV",), "default", ())
+    reports, argv = command_for(MAVEN, tool, profile, selectors)
+    request = ExecutionRequest(MAVEN, tool, argv, str(project / module), selectors, 600, reports, ("PROJECT_NATIVE_ENV",), profile, ())
     return exec_commands._human_command(project, project / module, module, request, {"value": "0" * 16})
 
 
@@ -43,6 +43,30 @@ def test_poms_that_list_each_other_end(tmp_path: Path) -> None:
     _pom(tmp_path, "a")
     _pom(tmp_path / "a", "..", "../a")
     assert _command(tmp_path, "b")[0] == "b"
+
+
+def _profiles_named(command: list[str]) -> list[str]:
+    return [token for token in command if token.startswith("-P")]
+
+
+@pytest.mark.parametrize("pom", ["<project/>", "<project><build><plugins><plugin><executions><execution><id>default</id></execution></executions></plugin></plugins></build></project>",
+                                 "<project><!-- <profiles><profile><id>default</id></profile></profiles> --></project>"], ids=["no profiles", "an execution of that id", "commented out"])
+def test_the_profile_no_one_named_is_not_named_to_maven(tmp_path: Path, pom: str) -> None:
+    _write(tmp_path / "pom.xml", pom)
+    assert _profiles_named(_command(tmp_path, ".")[1]) == []
+
+
+@pytest.mark.parametrize("where", ["pom.xml", "services/pom.xml"], ids=["in the root pom", "in the pom of the module"])
+def test_a_declared_profile_called_default_is_still_named(tmp_path: Path, where: str) -> None:
+    _pom(tmp_path, "services")
+    _pom(tmp_path / "services")
+    _write(tmp_path / where, "<project><profiles><profile>\n  <id> default </id>\n</profile></profiles><modules><module>services</module></modules></project>")
+    assert _profiles_named(_command(tmp_path, "services")[1]) == ["-Pdefault"]
+
+
+def test_a_profile_of_another_name_is_named_as_it_is(tmp_path: Path) -> None:
+    _pom(tmp_path)
+    assert _profiles_named(_command(tmp_path, ".", "ci")[1]) == ["-Pci"]
 
 
 PARAMETERIZED = '''package sample;
