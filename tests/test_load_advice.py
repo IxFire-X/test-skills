@@ -14,7 +14,7 @@ import pytest
 
 from tests.test_reuse_cases import _all, _follow, _source
 from tools import run_report
-from tools.load_advice import ADDED, BASE, NEVER, OTHER, SAME, about, earlier_sets, load_advice, put_back, renamed_sets, rows_of_run
+from tools.load_advice import ADDED, BASE, NEVER, OTHER, SAME, about, closing, earlier_sets, load_advice, put_back, renamed_sets, rows_of_run
 
 A = "aaaaaaaa, 17.12.2026"
 
@@ -657,3 +657,31 @@ def test_the_last_load_is_of_a_run_that_had_a_file_to_load(tmp_path: Path, monke
     monkeypatch.setattr("tools.load_advice.whole_set_source", lambda *_given: None)
     rows = {row.when: row.text for row in rows_of_run(tmp_path, root, "attempt", {}, _requirements_of(LIMIT), {}, {"state": "none", "file": F}, ("published/n.csv", 1))}
     assert rows[BASE].startswith(f"Последний раз грузили по прогону {loaded}"), rows
+
+
+OLD_STAYS = "Прежний набор был по другому файлу — docs/old.md, он ещё в проекте. Старый документ больше не нужен — прежние кейсы по нему уберите в архив; ещё действует — не трогайте их."
+
+
+@pytest.mark.parametrize(("theirs", "lies", "said"), [("docs/old.md", True, True), ("docs/old.md#Вход", True, True), ("docs/old.md", False, False), ("docs/a.md", True, False),
+                                                      ("docs/a.md#Вход", True, False)], ids=["old file there", "its section", "old file gone", "the same document", "a section of it"])
+def test_a_set_carried_from_another_file_says_when_its_cases_go_to_the_archive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, theirs: str, lies: bool, said: bool) -> None:
+    """№ 257 (7.3): a new version was put beside the old one and the cases were carried — the report sent the replaced one to the archive, though the old document may still be in force."""
+    root = _run(tmp_path, "a", ["docs/a.md"])
+    _run(tmp_path, "b", [theirs])
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "a.md").write_text("# Вход\n", encoding="utf-8")
+    if lies:
+        (tmp_path / "docs" / "old.md").write_text("# Вход\n", encoding="utf-8")
+    monkeypatch.setattr("tools.load_advice.derive_state", lambda _run_root: {"attempts": [{"attempt_id": "x"}]})
+    monkeypatch.setattr("tools.load_advice.carried_from", lambda *_given: ("b" * 32, {}))
+    rows = rows_of_run(tmp_path, root, "attempt", {}, _requirements_of(LIMIT), {}, {"state": "none", "file": F}, ("published/n.csv", 1))
+    assert (OLD_STAYS in closing(rows)) is said, closing(rows)
+
+
+def test_a_set_of_another_file_told_by_its_requirements_says_the_same_condition(tmp_path: Path) -> None:
+    root = _run(tmp_path, "a", ["docs/a.md"])
+    _set_of(tmp_path, "b", ["docs/old.md"], _TEXTS)
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "old.md").write_text("x", encoding="utf-8")
+    rows = rows_of_run(tmp_path, root, "attempt", {}, _texts(_TEXTS), {}, {"state": "none", "file": F}, None)
+    assert closing(rows)[0] == OLD_STAYS, closing(rows)
