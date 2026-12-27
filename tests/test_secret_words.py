@@ -138,7 +138,8 @@ _CODE_LINES = ["token = s.dumps(data)", "token = s.dumps(data).", "secret = os.e
                "password = getpass.getpass()", "String password = config.getProperty(\"db.password\");", "`token = s.dumps(data)` — так подписан токен"]
 _KEPT_LINES = ["password = Qwerty12345!", "password = Pa(ss)w0rd", "password = Secret(word)", "password = my.hash(\"Qwerty12345\")", "password = my.hash('QwertySecret')", "token = s.dumps(data) Qwerty12345",
                "token = s.dumps(data) + 'Qwerty12345'", "secret = os.environ.get('SECRET', 'Qwerty12345')", "password = admin.Qwerty(abc)1", "password = admin.Qwerty2(abc)", "password = admin.QwertySecret",
-               "password = s.dumps(data), password = Qwerty12345!", "password = conf['Qwerty12345']"]
+               "password = s.dumps(data), password = Qwerty12345!", "password = settings['Qwerty12345']",
+               "password: Winter.Is(Coming)", "password = Winter.Is(Coming)", "password: s.dumps(data)", "| password | s.dumps(data) |", "password = winter.is(Coming)"]
 
 
 @pytest.mark.parametrize("suffix", [".md", ".rst", ".txt", ".adoc"])

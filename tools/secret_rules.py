@@ -24,6 +24,11 @@ _SECRET_NAME = re.compile(r"(?:^|[._-])(credentials?|passwords?|passwd|private|s
 # names of requirements and of requests, read as v0.11 read them; what they hold is judged by the rules of the content
 _SECRET_WORDS_NAME = re.compile(r"(?:^|[ ()._-])(passwords|secrets)(?:$|[ ()._-])", re.I)
 _PROSE_SUFFIXES = frozenset({".md", ".markdown", ".mdx", ".adoc", ".rst"})
+# a page, a request or a migration about a password («reset_password.html», «09-login-empty-password.bru»): «password» in the singular beside a word of what is done with it or of a wrong one, and no
+# other secret word.  «db-password.xml» and «password.html» say no such thing and stay closed; what an opened file holds is judged by the rules of the content
+_PASSWORD_PAGES = frozenset({".html", ".htm", ".mjml", ".xml", ".bru", ".http"})
+_PASSWORD_DEEDS = frozenset({"reset", "forgot", "forgotten", "change", "update", "recover", "recovery", "restore", "empty", "wrong", "invalid", "incorrect", "short", "weak", "expired", "validation", "policy", "reuse"})
+_NAME_PASSWORD = re.compile(r"(?:(?<=[._-])|^)password(?=$|[._-])", re.I)
 _COPY_MARK = re.compile(r"(?: ?\(\d{1,3}\)| - (?:копия|copy))++$", re.I)  # what a file manager writes to the name of a copy: the copy is what the file is
 # the form of «scheme://user:password@» for text (str), where the old ``[A-Za-z][A-Za-z0-9+.-]*://…`` was still written: one attempt per
 # run of scheme characters instead of one per letter of it (100 KB of letters — 8 s).  ``URL_CREDENTIALS_TEXT`` finds the credentials,
@@ -121,6 +126,15 @@ _WORDS = ("required", "optional", "mandatory", "undefined", "nullable", "charact
 _FIELD_NAMES = ("access_token", "refresh_token", "id_token", "token_type", "expires_in")
 _CLOSED_WORDS = frozenset(form for word in _WORDS for form in (word, word.capitalize(), word.upper())) | frozenset(_FIELD_NAMES)
 _WORD = re.compile(r"""(?<!['"\x01])(?:""" + "|".join(sorted(_CLOSED_WORDS)) + r""")(?=[.,;)\]}|`*'"\x01]*+(?:\s|$))""")
+# a line of code of the same documents that asks the program for the value: a call or an index behind a dot or a name, to its end.  Names of letters alone, a name in quotes only where the value is
+# looked up by it (an index, ``get``, ``getenv``, ``getProperty``), a method and its arguments as code writes them (from a small letter, or a constant in capitals), and behind «=» alone, not «:» or a
+# cell of a table: a value written beside the code, inside it or as a default keeps the document out (``_plain_tail`` reads what stands behind).
+_CODE_NAME = r"[A-Za-z_]{1,40}+"
+_CODE_KEY = r"""(?P<{0}>['"\x01])[A-Za-z_][A-Za-z_.-]{{0,60}}+(?P={0})"""
+_CODE_ARGUMENT = rf"(?:[a-z_][A-Za-z_]{{0,39}}+(?:\.{_CODE_NAME}){{0,4}}+|[A-Z][A-Z_]{{1,39}}+(?![a-z]))"
+_CODE_ARGUMENTS = rf"{_CODE_ARGUMENT}(?:,[ ]?{_CODE_ARGUMENT}){{0,5}}+"
+_CODE_VALUE = re.compile(rf"{_CODE_NAME}(?:\.{_CODE_NAME}){{0,4}}+\[{_CODE_KEY.format('index')}\]|(?:{_CODE_NAME}\.){{1,4}}(?:get|getenv|getProperty)\({_CODE_KEY.format('name')}\)"
+                         rf"|(?:{_CODE_NAME}\.){{1,4}}[a-z_][A-Za-z_]{{0,39}}+\((?:{_CODE_ARGUMENTS})?\)")
 _TAIL_SIGNS = " .,;:!?()[]{}|*_`'\"\x01«»…%/\\–—-"  # what stands around a word of a sentence, of a table or of Markdown
 _RUSSIAN_WORD = re.compile(r"[А-Яа-яЁё]+(?:-[А-Яа-яЁё]+)*")
 _TAIL_LIMIT = 400  # signs of a line read behind the word: a longer one keeps the document out (and the time of a line of many keys is bounded)
@@ -159,9 +173,14 @@ def _plain_tail(text: str, at: int) -> bool:
     return all(_RUSSIAN_WORD.fullmatch(word) for word in words) or _russian_phrase(" ".join(words))
 
 
+def _asked_by_code(text: str, start: int) -> re.Match[str] | None:
+    """The line of code behind «=» that asks the program for the value (``_CODE_VALUE``)."""
+    return _CODE_VALUE.match(text, start) if text[max(0, start - 8):start].rstrip(" \t").endswith("=") else None
+
+
 def _loosened_at(text: str, start: int, loose: frozenset[str]) -> bool:
-    """Is the value of a document that begins at ``start`` a field type, a route or a word that is never a value, to its end."""
-    return bool("type" in loose and _FIELD_TYPE.match(text, start) or "route" in loose and _ROUTE.match(text, start) or "word" in loose and (word := _WORD.match(text, start)) and _plain_tail(text, word.end()))
+    """Is the value of a document that begins at ``start`` a field type, a route, a word that is never a value or a line of code that asks for the value, to its end."""
+    return bool("type" in loose and _FIELD_TYPE.match(text, start) or "route" in loose and _ROUTE.match(text, start) or "word" in loose and (word := _WORD.match(text, start) or _asked_by_code(text, start)) and _plain_tail(text, word.end()))
 
 
 def _loosened_value(raw: bytes, loose: frozenset[str]) -> bool:
@@ -534,9 +553,16 @@ def shown_word(text: object, place: str) -> str:
     return word if quoted_line_rule("", word) is None else f"<{place}: значение скрыто>"
 
 
+def _password_page(path: Path) -> bool:
+    """Whether the name is of a page, a request or a migration about a password, not of a file that keeps one."""
+    rest = _NAME_PASSWORD.sub("", path.stem)
+    return (path.suffix.casefold() in _PASSWORD_PAGES and rest != path.stem and not _PASSWORD_DEEDS.isdisjoint(re.split(r"[ ._-]", rest.casefold()))
+            and not _SECRET_NAME.search(rest) and not _SECRET_WORDS_NAME.search(rest))
+
+
 def secret_rule(path: Path, contents: bytes, project_path: str | None = None, *, former: bool = False) -> tuple[str, str] | None:
-    """``(rule, label)`` of the secret of a file, or None.  ``former``: as the package before 1.0 read it, where «password: required» of a document was a secret, and «passwords (1).txt» and
-    «.envrc» were names like any other."""
+    """``(rule, label)`` of the secret of a file, or None.  ``former``: as the package before 1.0 read it, where «password: required» and «token = s.dumps(data)» of a document were secrets, as
+    was the name «reset_password.html», and «passwords (1).txt» and «.envrc» were names like any other."""
     name = path.name.casefold()
     if not former:  # the mark of a copy stands after the whole name («server.key (1)») or before the suffix («server (1).key»)
         name, path = _COPY_MARK.sub("", name), path.with_name(_COPY_MARK.sub("", path.name) or path.name)
@@ -550,7 +576,7 @@ def secret_rule(path: Path, contents: bytes, project_path: str | None = None, *,
         return "private-extension-v1", "private-material"
     # a secret-looking name is a rule for non-source files; a source file is judged by its content.
     # Secret directories are left out by place (scan_rules.directory_reason); inside src/ only their non-source files (above).
-    if not is_source(path.name) and (_SECRET_NAME.search(path.stem) or not former and path.suffix.casefold() not in _PROSE_SUFFIXES and _SECRET_WORDS_NAME.search(path.stem)):
+    if not is_source(path.name) and (_SECRET_NAME.search(path.stem) and (former or not _password_page(path)) or not former and path.suffix.casefold() not in _PROSE_SUFFIXES and _SECRET_WORDS_NAME.search(path.stem)):
         return "secret-filename-v1", "credential-material"
     reading = _reading(path, contents)
     rule_id = _content_rule(path, contents, **(reading if not former else {**reading, "loose": reading["loose"] - {"word", "told"}}))
