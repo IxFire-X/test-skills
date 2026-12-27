@@ -403,6 +403,32 @@ def test_the_page_names_the_file_for_zephyr_in_the_words_of_the_report_for_each_
     assert _page_data(root)["zephyr"] == ["Набор для импорта в Zephyr: published/TCDOC-pilot.r1.zephyr-import.csv (2 кейса; поля — из шаблона zephyr/stubs.csv)"]
 
 
+def test_the_page_says_that_the_file_by_the_template_is_not_there_before_the_rows_that_name_it() -> None:
+    """The header said «грузите <файл>» and only at its end that there is no such file yet (external review 27.12)."""
+    report = {"acceptance": {**WHOLE, "files": {"csv": CSV}}, "zephyr_file": SET, "load": {"rows": ["Первая строка.", "Вторая строка."], "after": []}}
+    [line] = run_report.zephyr_lines(report)
+    assert line.startswith("Набор для импорта в Zephyr: published/x.zephyr-import.csv (12 кейсов; поля — из шаблона zephyr/stubs.csv). Его ещё нет: "), line
+    assert line.index(" не грузите: поля в нём пустые. ") < line.index("Что грузить в Zephyr"), line
+
+
+@pytest.mark.parametrize("asked", [("--drop", "1"), ("--keep-all",)], ids=["a case taken out", "every case back"])
+def test_select_offers_no_file_by_the_template_that_is_not_built(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, asked: tuple[str, ...]) -> None:
+    project, root, where = _reviewed(tmp_path, capsys, monkeypatch)
+    _command(capsys, "finish", *where)
+    _put_template(project)
+
+    def refuse(*_given: object) -> None:
+        raise OSError("not built")
+
+    monkeypatch.setattr("tools.zephyr_template_export.export_import_csv", refuse)
+    monkeypatch.setattr("tools.run_pipeline._said_of_a_repeat", lambda *_given: None)  # the words of finish do not read: select says the file in its own
+    if asked == ("--keep-all",):
+        _command(capsys, "select", *where, "--drop", "1", "--yes")
+    said = _command(capsys, "select", *where, *asked, "--yes")["human_summary"]
+    assert "грузите published" not in said and "— грузите" not in said, said
+    assert "Набор для импорта в Zephyr: .pilot-runs/" in said and "ещё нет: " in said.partition("Набор для импорта в Zephyr: ")[2], said
+
+
 def test_the_page_shows_what_the_data_carries_in_its_header_and_in_its_print_view() -> None:
     html = (Path(__file__).resolve().parents[1] / "tools" / "pult_page.html").read_text(encoding="utf-8")
     assert "const ZEPHYR = D.zephyr || [];" in html
