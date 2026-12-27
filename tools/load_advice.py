@@ -9,17 +9,17 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 from typing import Any, NamedTuple
 
-from tools.carry import carried_from, earlier_said, ended_on, new_case_ids, requirement_labels, whole_set_source
+from tools.carry import carried_from, earlier_said, ended_on, new_case_ids, requirement_labels, said_list, whole_set_source
 from tools.carry_records import earlier_runs, requested_documents
-from tools.case_selection import held_out, made_here
+from tools.case_selection import LISTED, held_out, made_here
 from tools.confined_output import read_confined_bytes
 from tools.doc_sections import find_section
-from tools.names import TITLED, plural, shown
+from tools.names import TITLED, plural, shown, with_titles
 from tools.requirement_lines import mark_place
 from tools.run_journal import derive_state
 from tools.run_store import input_file
@@ -42,6 +42,20 @@ class Row(NamedTuple):
     load: str | None
     text: str
     archive: str | None = None
+
+
+def keep_earlier(acceptance: Mapping[str, Any] | None, rows: Sequence[str], carried: bool = False, escape: Callable[[str], str] = str) -> list[str]:
+    """The line beside an advice on the earlier cases — the texts *rows* speak of the archive, or the run *carried* cases — where the review did not accept a new one: nothing in the file
+    stands in place of an earlier case about the same, so that one stays.  The refused are named «ТК-n» with the title where the outcome has it.  Nothing where there is none, and not of a
+    run of the CSV of a person: its refused cases stay in the file as the person wrote them."""
+    acceptance = acceptance or {}
+    if acceptance.get("outcome") != "PARTIAL" or acceptance.get("restored") or not (carried or any("архив" in str(row) for row in rows)):
+        return []
+    titles = {name: title for gap in acceptance.get("coverage_gaps") or () for name, title in (gap.get("titles") or {}).items()}
+    refused = [escape(case) for case in with_titles([f"ТК-{row['label']}" for row in acceptance.get("rejected_cases") or ()], titles)]
+    if not refused:
+        return []
+    return [f"Ревью не приняло {'новый кейс' if len(refused) == 1 else 'новые кейсы'}: {said_list(refused, LISTED)}. Прежние кейсы о том же в архив не убирайте: замены им в файле нет."]
 
 
 def closing(rows: Sequence[Row]) -> list[str]:

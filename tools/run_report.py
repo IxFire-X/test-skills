@@ -1432,9 +1432,9 @@ def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], ke
     fields = f"; поля — {of}" if state in ("set", "built") else ""
     load = report.get("load")
     if page and load:  # one phrase: the page takes the first line for the file, the rest for its fields
-        from tools.load_advice import WHAT_TO_LOAD  # as in ``_load_key``
+        from tools.load_advice import WHAT_TO_LOAD, keep_earlier  # as in ``_load_key``
 
-        lead = " ".join([WHAT_TO_LOAD, *(f"{at}) {row}" for at, row in enumerate(load["rows"], 1)), *load["after"]])
+        lead = " ".join([WHAT_TO_LOAD, *(f"{at}) {row}" for at, row in enumerate(load["rows"], 1)), *keep_earlier(acceptance, load["rows"], bool(report.get("carried_cases"))), *load["after"]])
     elif load:
         lead = (f"Весь набор этого прогона — {choice['total']} {plural(choice['total'], 'кейс', 'кейса', 'кейсов')}, в файле после вашего выбора {accepted}: {csv}{f' ({fields[2:]})' if fields else ''}"
                 if choice and choice["state"] == "applied" else f"Весь набор этого прогона: {csv} ({count}{fields})") + ". Что из него грузить — ниже, в „Что делать в Zephyr“."
@@ -2515,23 +2515,13 @@ def _replaced_words(one: bool, doubles: bool, refused: bool) -> str:
     return f"{written}, а {out}. Прежний кейс уберите в архив, только если новый на его место есть в файле."
 
 
-def _refused_new(report: Mapping[str, Any]) -> list[str]:
-    """The new cases the review did not accept, «ТК-n» with the title where the report has it: nothing in the file stands in place of an earlier case about the same.  Not of a run of the CSV of a person:
-    its refused cases stay in the file as the person wrote them."""
-    acceptance = report.get("acceptance") or {}
-    if acceptance.get("outcome") != "PARTIAL" or acceptance.get("restored"):
-        return []
-    titles = {name: title for gap in acceptance.get("coverage_gaps") or () for name, title in (gap.get("titles") or {}).items()}
-    return with_titles([f"ТК-{row['label']}" for row in acceptance.get("rejected_cases") or ()], titles)
-
-
 def _zephyr_lines(report: Mapping[str, Any]) -> list[str]:
     """What to do in Zephyr, first of all, where that depends on what was loaded before: the rows of ``load_advice`` (``_load_key``).  After a repeat that carried cases, those of the earlier set by
     their number in its document of cases — to archive where their requirements are gone, to check where new ones stand in their place, where they checked a removed requirement too, or where
     they are not in the new set; nothing is deleted for the person, and no id of the package is in the text.  A line says only what the code counted: a path only where the file lies,
     «written anew» only where something was."""
     from tools.case_projections import escape_inline  # a title of a case goes into the report as plain text
-    from tools.load_advice import WHAT_TO_LOAD  # as in ``_load_key``
+    from tools.load_advice import WHAT_TO_LOAD, keep_earlier  # as in ``_load_key``
 
     found, load = report.get("zephyr_file"), report.get("load")
     choice = (found or {}).get("choice")
@@ -2553,10 +2543,9 @@ def _zephyr_lines(report: Mapping[str, Any]) -> list[str]:
 
     gone, with_removed = carried.get("gone") or [], carried.get("with_removed") or []
     replaced, absent = (carried.get("replaced") or [], carried.get("absent") or []) if new_cases else ([], _in_order([*(carried.get("replaced") or []), *(carried.get("absent") or [])]))  # nothing written anew: a case that does not stand is not in the new set, and that is all the code knows
-    doubles, refused = bool((choice or {}).get("doubles")), _refused_new(report)
-    if refused and (carried or any("архив" in str(row) for row in load["rows"])):  # an earlier set is spoken of: what has no new case in its place stays
-        lines.append(f"- Ревью не приняло {'новый кейс' if len(refused) == 1 else 'новые кейсы'}: {carry.said_list([escape_inline(case) for case in refused], case_selection.LISTED)}. "
-                     "Прежние кейсы о том же в архив не убирайте: замены им в файле нет.")
+    doubles = bool((choice or {}).get("doubles"))
+    refused = keep_earlier(report.get("acceptance"), load["rows"], bool(carried), escape_inline)  # said where the review did not accept a new case
+    lines += [f"- {line}" for line in refused]
     for head, numbers, many, one in (
             ("Уберите в архив", gone, "их требований в документе больше нет.", "его требования в документе больше нет."),
             ("Проверьте", replaced, _replaced_words(False, doubles, bool(refused)), _replaced_words(True, doubles, bool(refused))),
