@@ -737,6 +737,7 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
 _SECTION_CHANGED = "изменились строки вне требований"
 _SECTION_MOVED = "строки, которые были вне требований, стали требованиями"
 _MOVED_TRIED = 10  # the new requirements of one section whose lines are tried as moved out of the rest, every set of them
+_MOVED_SETS = 4000  # and of a whole document, whatever the number of its sections: a command answers in a second, a proof not found by then writes the cases anew
 
 Pages = Callable[[], tuple[Sequence[Mapping[str, Any]], Mapping[str, bytes], Mapping[str, str] | None] | None]  # ``run_pages``: what proves that lines only moved
 Anew = tuple[set[str], list[dict[str, str]]]  # the requirements of the new run to write again, and ``{section, why}`` for the report
@@ -754,6 +755,7 @@ def _moved_into(rest: str, page: tuple[list[str], list[tuple[int, str]]], digest
     blocks = _divided(lines, spans.keys())[0]
     inside = {at for span in spans.values() for at in span}
     sections = _sections(lines)
+    tried = 0
     for chain, title, span in sorted(sections, key=lambda row: sum(len(other[2]) for other in sections if _below(row[0], other[0]))):  # the smallest section that proves it
         if within is not None and chain != list(within):
             continue
@@ -767,10 +769,11 @@ def _moved_into(rest: str, page: tuple[list[str], list[tuple[int, str]]], digest
             return set(), []
         if len(new) > _MOVED_TRIED:
             continue
-        for size in range(1, len(new) + 1):
-            for picked in itertools.combinations(new, size):
-                if json_digest(_lines_at(lines, sorted(outside.union(*(set(spans[line]) & own for line in picked))))) == rest:
-                    return {item for line, item in cited if line in holds}, [{"section": title or "начало документа", "why": _SECTION_MOVED}]
+        sets = itertools.chain.from_iterable(itertools.combinations(new, size) for size in (len(new), *range(1, len(new))))  # all of them first: a section read as requirements for the first time
+        for picked in itertools.islice(sets, _MOVED_SETS - tried):
+            tried += 1
+            if json_digest(_lines_at(lines, sorted(outside.union(*(set(spans[line]) & own for line in picked))))) == rest:
+                return {item for line, item in cited if line in holds}, [{"section": title or "начало документа", "why": _SECTION_MOVED}]
     return None
 
 

@@ -952,3 +952,11 @@ def test_a_marking_all_in_its_own_words_says_so_and_names_no_changed_line() -> N
     chosen = carry_choice({**_document(["", "", ""], [(1,), (2,), (3,)]), "source_requirements": rows}, blocks, rows, blocks)
     assert chosen["carried"] == [] and chosen["reason"] == "модель записала требования этого документа своими словами, поэтому не видно, что изменилось: кейсы пишутся заново"
 
+
+def test_the_search_of_lines_that_became_requirements_ends_whatever_the_number_of_sections(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = "# Документ\n\n" + "".join(f"## Раздел {n}\n\nВводная.\n" + "".join(f"FR-{n}{m}. Правило {m}.\n" for m in range(8)) for n in range(30))
+    made: list[int] = []
+    real = carry.json_digest
+    monkeypatch.setattr(carry, "json_digest", lambda value: made.append(1) or real(value))
+    chosen = _edited_page(page, page.replace("Вводная.", "Вводная изменена.", 1), marks=("FR-00",), more=("FR-",), sectioned=False)
+    assert _taken_cases(chosen) == [] and len(made) < 3 * carry._MOVED_SETS
