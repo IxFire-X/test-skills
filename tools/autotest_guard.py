@@ -78,6 +78,8 @@ PLAIN = {"String", "int", "long", "short", "byte", "char", "boolean", "double", 
          "BigDecimal", "BigInteger", "LocalDate", "LocalDateTime", "Instant", "Duration"}  # a value of these types cannot be changed by what it is passed to: reading it is harmless
 COLLECTIONS = {"Map", "HashMap", "LinkedHashMap", "TreeMap", "List", "ArrayList", "LinkedList", "Set", "HashSet", "LinkedHashSet", "TreeSet", "Deque", "ArrayDeque", "StringBuilder", "Properties"}  # the classes of java.util that hold the data of a test
 LANGUAGE = {"String", "List", "Set", "Map", "Collections", "Arrays", "Objects", "Optional", "Stream"}  # the classes of the language whose static calls make a value of what they are given
+COMPARES = {"equals", "equalsIgnoreCase", "contentEquals", "contains", "containsAll", "containsKey", "containsValue", "startsWith", "endsWith", "matches", "compare",
+            "compareTo", "indexOf", "isEqual"}  # the calls that hold a value against another: what stands in one is demanded, it goes nowhere
 KEYWORDS = {"return", "new", "throw", "if", "else", "for", "while", "do", "switch", "case", "try", "catch", "finally", "this", "super", "class", "static", "private", "public", "protected",
             "void", "instanceof", "yield", "true", "false", "null"}
 LIBS = ("org.junit.", "org.assertj.", "org.hamcrest.", "org.mockito.", "org.springframework.", "io.restassured.", "org.awaitility.", "org.testng.", "org.opentest4j.", "com.jayway.")
@@ -840,12 +842,22 @@ def _roles_of_locals(stmts: list[St], f: _File) -> dict[str, str]:
 
 def _reads(a: Sequence[str]) -> tuple[set[str], set[str]]:
     """``(the variables the left part of a check is, the variables that only go into a call in it)``: ``reply`` of ``reply.status()``, ``status`` of ``assertThat(status)``;
-    ``s`` of ``g(s)``."""
+    ``s`` of ``g(s)``.  Brackets that only group a value, a call that compares it (``r.body().equals(label)``) and one of the language (``String.valueOf(label)``) give
+    nothing away: what stands there is read by the check itself."""
     whole: set[str] = set()
     inputs: set[str] = set()
-    depth = 0
+    given: list[bool] = []  # per open bracket: what stands in it only goes into a call
     for i, x in enumerate(a):
-        depth += (x == "(") - (x == ")")
+        if x == "(":
+            called, into = a[i - 1] if i else "", bool(given) and given[-1]
+            if called and _name(called) and called not in KEYWORDS:
+                if _last(called) in COMPARES:
+                    into = False
+                elif called.split(".")[0] not in LANGUAGE | PLAIN | {"Math"}:
+                    into = True
+            given.append(into)
+        elif x == ")" and given:
+            given.pop()
         head = x.split(".")[0]
         if not _name(head) or head in KEYWORDS:
             continue
@@ -853,7 +865,7 @@ def _reads(a: Sequence[str]) -> tuple[set[str], set[str]]:
             if not (head[:1].isupper() and not head.isupper()):
                 whole.add(head)
         elif a[i + 1:i + 2] != ["("]:
-            (whole if depth == 0 else inputs).add(head)
+            (inputs if given and given[-1] else whole).add(head)
     return whole, inputs
 
 
