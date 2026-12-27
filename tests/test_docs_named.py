@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -56,5 +57,5 @@ def test_a_folder_of_a_change_named_with_a_separator_is_the_change(tmp_path: Pat
     spec = project / "openspec" / "changes" / "add-x" / "specs" / "a"
     spec.mkdir(parents=True)
     (spec / "spec.md").write_text("## ADDED Requirements\n\n### Requirement: E\nThe system SHALL answer 201.\n\n#### Scenario: ok\n- **WHEN** a\n- **THEN** b\n", encoding="utf-8")
-    code, answer = _scan(capsys, project, "openspec\\changes\\add-x\\")
+    code, answer = _scan(capsys, project, os.sep.join(("openspec", "changes", "add-x", "")))
     assert code == 0, answer

@@ -400,9 +400,9 @@ def test_the_report_of_a_moved_project_is_written_by_a_delivery_of_cases_too(mov
     assert "Кейсы приняты" in _told(moved)
 
 
-def _anew(pack: Path, source: dict) -> tuple[str, str]:  # noqa: F811  (the fixture of the flow)
+def _anew(pack: Path, source: dict, document: str = carry_flow.DOCUMENT) -> tuple[str, str]:  # noqa: F811  (the fixture of the flow)
     """A new run on a document of the project of *source* that carries nothing: its plan is asked without --reuse-from, the model writes every batch; finished."""
-    root, attempt_id = carry_flow._repeat(pack, source, carry_flow._lines(2))
+    root, attempt_id = carry_flow._repeat(pack, source, carry_flow._lines(2), document=document)
     _code, asked = carry_flow._prepare(pack, root, "plan")
     flows._put(Path(asked["result"]["answer_slot"]), {"subject": "Фикстура"})
     _code, planned = flows._api(pack, "submit", "--run-root", str(root), "--stage", "plan")
@@ -471,10 +471,9 @@ def test_a_choice_left_behind_is_told_by_the_run_after_next(pack: Path, tmp_path
     assert said.startswith(f"Выбор прошлого прогона ({source['run_root'].name[:8]}, "), said
 
 
-def test_a_choice_made_for_a_document_of_another_name_is_told_where_its_requirement_stands(pack: Path, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811  (the fixture of the flow)
+def test_a_choice_made_for_a_document_of_another_name_is_told_where_its_requirement_stands(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
     source = _source(pack, tmp_path_factory.mktemp("renamed"), "1")
-    monkeypatch.setattr(carry_flow, "DOCUMENT", "docs/requirements-1.4.md")
-    said, _report = _anew(pack, source)
+    said, _report = _anew(pack, source, "docs/requirements-1.4.md")
     assert said.startswith(f"Выбор прошлого прогона ({source['run_root'].name[:8]}, "), said
 
 
@@ -512,9 +511,8 @@ def test_a_record_of_before_names_no_moment_and_is_read_as_it_was(pack: Path, tm
 
 def test_a_choice_of_another_document_is_not_told(pack: Path, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811  (the fixture of the flow)
     source = _source(pack, tmp_path_factory.mktemp("another"), "1")
-    monkeypatch.setattr(carry_flow, "DOCUMENT", "docs/other.md")
     monkeypatch.setattr(carry_flow, "_lines", lambda *_changed: [f"REQ-{number} " + "Пользователь видит другой экран. " * 60 for number in (1, 2, 3)])
-    said, report = _anew(pack, source)
+    said, report = _anew(pack, source, "docs/other.md")
     assert "Выбор прошлого прогона" not in said + report, said
 
 
