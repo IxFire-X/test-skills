@@ -427,7 +427,7 @@ def test_the_last_run_is_chosen_among_the_closed_runs_of_cases_only(monkeypatch:
 
 @pytest.mark.parametrize(("total", "words"), [(181, "В файле 179 из 181 кейса."), (182, "В файле 180 из 182 кейсов.")])
 def test_the_number_of_cases_is_declined(total: int, words: str) -> None:
-    found = {"source": None, "dropped": [("ТК-3", "дубль")], "kept": total - 2, "total": total, "restored": []}
+    found = {"source": None, "dropped": [("ТК-3", "дубль")], "kept": total - 2, "total": total, "restored": [], "stayed": 0, "keyed_stay": False}
 
     assert words in case_selection.words(found), case_selection.words(found)
 
