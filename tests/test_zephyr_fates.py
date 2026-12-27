@@ -80,6 +80,7 @@ TABLE: dict[str, tuple[Facts, tuple[str, str] | None, tuple[str, str]]] = {
     "10a changed by a link, another title": (facts(held("b"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"b"}), by_link={("docs/a.md", "P01"): (("P01", "P02"),)}, partial=True),
                                              None, (CHECK, REWRITTEN)),
     "10a the requirement stands": (facts(held("b", "P02"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"b"}), chosen=True), None, (STAYS, UNCHANGED)),
+    "10a the requirement stands, its title is in the file": (facts(held("a'", key="n"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"n"}), partial=True), None, (ARCHIVE, SAME_TITLE)),
     "10a the requirement is gone": (facts(held("b", "P02"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"b"}), gone=reqs("P01"), part=True), None, (ARCHIVE, REQUIREMENT_GONE)),
     "10 nothing carried, another section": (facts(held("b", "P02"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"b"}), outside=reqs("P01")), None, (OUTSIDE, OUT_OF_SCOPE)),
 }
@@ -307,6 +308,14 @@ def test_a_case_the_review_refused_is_told_with_the_requirement_of_the_document(
     acceptance = {"outcome": "PARTIAL", "coverage_gaps": [{"requirement": "C1", "titles": {"ТК-2": "b"}}], "rejected_cases": [{"label": "2", "case_id": "TC-2"}]}
     [refused] = _refused(document, acceptance)
     assert (refused.key, refused.case, [label for _path, label in refused.requirements]) == ("TC-2", Case("ТК-2", "b"), ["P01"])
+
+
+def test_who_loaded_this_set_without_the_returned_case_loads_the_whole_of_it_and_archives_the_rest() -> None:
+    """The first run of a project: a case was taken out, the file loaded, the case returned.  It never was in Zephyr — the row of another load brings it, and the cases of this very set make way."""
+    given = facts(held("a"), K, source=None, standing=frozenset(), new=frozenset({"a", "k"}), back=frozenset({"k"}), run_id=RUN)
+    found = columns(of_facts(given))
+    assert list(found) == [NOTHING, OTHER, SAME]
+    assert found[OTHER].load[:2] == (WHOLE, 2) and fates(found[OTHER]) == {"a": (ARCHIVE, COMES_AGAIN)}
 
 
 # ---- the pair: the whole set goes with every earlier case to the archive, and nothing else does -------------------------------------------------

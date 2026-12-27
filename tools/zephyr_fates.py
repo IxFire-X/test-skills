@@ -12,7 +12,7 @@ from typing import Any, NamedTuple
 from tools.carry import carried_from, case_digest, ended_on, naming_along, new_case_ids, whole_set_source
 from tools.carry_records import earlier_runs, recorded_carry, requested_documents
 from tools.case_selection import choice_ids, read_record
-from tools.load_advice import (by_export, cases_without_key, checked_cases, documents_overlap, earlier_sets, loaded_from, named_requirements, not_carried_said, published_document, renamed_sets,
+from tools.load_advice import (by_export, cases_without_key, documents_overlap, earlier_sets, loaded_from, named_requirements, not_carried_said, published_document, renamed_sets,
                                run_documents)
 from tools.names import shown
 from tools.run_journal import derive_state
@@ -217,8 +217,12 @@ def of_facts(facts: Facts) -> Advice:
     columns.append(nothing)
     if facts.after_export:
         columns.append(Column(OTHER, None, nothing=AFTER_EXPORT))
-    elif facts.source or facts.older or facts.unread:
-        columns.append(Column(OTHER, full, _priors(facts, _sets(facts), OTHER, comes, whole)))
+    elif facts.source or facts.older or facts.unread or facts.back:
+        sets, seen = _sets(facts), facts
+        if facts.back:  # who loaded this very set without a case returned since loads the whole of it: the rest of the set makes way too
+            own = tuple(item for item in kept if item.key not in facts.back)
+            sets, seen = (*sets, Earlier(facts.run_id, None, own)), facts._replace(standing=facts.standing | {item.key for item in own})
+        columns.append(Column(OTHER, full, _priors(seen, sets, OTHER, comes, whole)))
     if facts.dropped or facts.back:
         columns.append(_of_same(facts))
     return Advice(tuple(_paired(column) for column in columns), question=facts.question, **told)
@@ -339,12 +343,12 @@ def _of_requirement(facts: Facts, item: Held) -> tuple[str, str, tuple[Held, ...
     of, title = item.requirements, item.case.title
     if of and of <= facts.gone:
         return ARCHIVE, REQUIREMENT_GONE, ()
-    if not (of & facts.changed or any(name in facts.by_link for name in of)):
-        return STAYS, UNCHANGED, ()
     anew = [one for one in facts.now if one.key in facts.new]
     pair = tuple(one for one in anew if one.case.title == title)
-    if there := tuple(one for one in pair if one.key not in facts.dropped):
+    if there := tuple(one for one in pair if one.key not in facts.dropped and one.key not in facts.before):  # the file brings its namesake, changed or not: left there, it would stand twice
         return ARCHIVE, SAME_TITLE, there[:1]
+    if not (of & facts.changed or any(name in facts.by_link for name in of)):
+        return STAYS, UNCHANGED, ()
     if pair:
         return CHECK, NEW_DROPPED, pair[:1]
     if refused := tuple(one for one in facts.refused if one.case.title == title):
