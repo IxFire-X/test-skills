@@ -115,6 +115,43 @@ def test_what_is_written_and_not_read_is_never_called_no_remarks(written: str) -
     assert "не нашлось" not in said["summary"] and "разобрать не удалось" in said["summary"] and "check-answer.txt" in said["summary"] and said["counted"], said
 
 
+def _in_five(written: str) -> str:
+    return _page({}).replace(f"5. {NAMES[4]}\n- нет", f"5. {NAMES[4]}\n{written}")
+
+
+@pytest.mark.parametrize(("page", "lines"), [
+    (_in_five("### KEY-T1 ждёт успеха, а требование велит отклонить"), 1),
+    (_page({}).replace(f"6. {NAMES[5]}\n- нет", f"6. {NAMES[5]}\n#### KEY-T1: шаг 1 не проверяет ничего\n### Пароль не проверен"), 2),
+    (_in_five("### KEY-T1\n- ждёт успеха, а требование велит отклонить"), 1),
+    (_page({}).replace(f"## 5. {NAMES[4]}", f"## 5. {NAMES[4]}: KEY-T1 ждёт успеха"), 1),
+    ("## Противоречия\n- KEY-T1 противоречит требованию\n## Пробелы\n- нет проверки отказа", 4),
+    ("Кейс KEY-T1 противоречит требованию об отказе. Его надо переписать.", 1),
+], ids=["a remark as a heading", "two headings with nothing under them", "a key in the heading of a group", "a remark beside the name of a section", "own headings without numbers", "a paragraph only"])
+def test_every_line_of_the_answer_is_read_or_counted(page: str, lines: int) -> None:
+    """Remarks written as headings vanished and the check said «no remarks»; with no section read it said «remarks: 0» (live review 27.12)."""
+    found = case_audit.sort_out(page, CASES, [DOCUMENT])
+    said = case_audit.person(found, None)
+    assert found["other"] == lines, found
+    assert "не нашлось" not in said["summary"] and said["counted"] and (found["items"] or said["summary"].startswith("Готовых замечаний нет, но ")), said
+
+
+@pytest.mark.parametrize(("page", "items"), [
+    (_page({}), 0),
+    (_in_five("Замечаний нет."), 0),
+    (_in_five("- замечаний нет"), 0),
+    (_in_five("**Нет**"), 0),
+    (_in_five(""), 0),
+    ("# Проверка набора кейсов\n\n" + _page({}) + "\n\n---", 0),
+    (_in_five("### Вход\n- нет"), 0),
+    (_in_five("- KEY-T1 противоречит\n* KEY-T2 противоречит\n• ещё одно\n1. четвёртое\n2) пятое"), 5),
+], ids=["no in every section", "no remarks in words", "no remarks as an item", "a bold no", "an empty section", "a title of the page and a rule", "a group with nothing", "marks and numbers"])
+def test_an_ordinary_answer_is_read_whole(page: str, items: int) -> None:
+    found = case_audit.sort_out(page, CASES, [DOCUMENT])
+    said = case_audit.person(found, None)
+    assert (found["other"], len(found["items"])) == (0, items) and not any(note.startswith("Строк вне пунктов") for note in said["notes"]), (found, said)
+    assert said["summary"].startswith("Замечаний не нашлось" if not items else "Замечаний 5,"), said
+
+
 def test_an_empty_page_of_seven_sections_still_says_no_remarks() -> None:
     said = _person(_page({}))
     assert said["summary"].startswith("Замечаний не нашлось") and said["notes"] == [], said
