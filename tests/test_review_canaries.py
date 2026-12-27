@@ -1051,3 +1051,22 @@ def test_a_finding_that_says_the_error_or_stands_elsewhere_is_not_asked_about(ca
 
 def test_a_run_with_a_map_of_0_11_0_is_asked_nothing() -> None:
     assert _unsaid(REMOVED, ["EXP-S1"], "Пропущена проверка кода ответа.", "1.2.0") == 0
+
+
+DROPPED = {"class": "state_check_removed", "field": "assertions", "original": 'status = 403; body/detail = "Not enough permissions"', "mutated": "status = 403",
+           "markers": ['body/detail = "Not enough permissions"', "/detail"]}
+COUNTED = {**DROPPED, "original": "status = 200; body/articlesCount = 21", "mutated": "status = 200", "markers": ["body/articlesCount = 21", "/articlesCount"]}
+
+
+@pytest.mark.parametrize(("canary", "message"), [
+    (DROPPED, "Текст «Not enough permissions» не проверяется."), (DROPPED, "Нет проверки текста Not enough permissions."), (COUNTED, "articlesCount не проверяется."),
+], ids=["quoted", "plain", "field"])
+def test_a_dropped_check_said_missing_and_named_by_its_value_is_the_catch(canary: dict, message: str) -> None:
+    assert _is_canary(_canary(**canary), _blocking(["EXP-S1"], message), {"TC-S"})
+
+
+@pytest.mark.parametrize(("canary", "message"), [
+    (DROPPED, "Нет проверки заголовка."), (DROPPED, "Текст должен быть «Not enough permissions», а не другой."), (COUNTED, "Нет проверки заголовка, их 21."),
+], ids=["another-check", "another-defect", "number-alone"])
+def test_another_defect_beside_a_dropped_check_is_no_catch(canary: dict, message: str) -> None:
+    assert not _is_canary(_canary(**canary), _blocking(["EXP-S1"], message), {"TC-S"})
