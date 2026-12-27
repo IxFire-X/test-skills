@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from tools import model_records
-from tools.canonical_document import WITHOUT_CASE, asked_without_case, leaves, with_digest, without_case_limit
+from tools.canonical_document import WITHOUT_CASE, asked_without_case, leaves, shown_setup_handles, unheld_root_literals, with_digest, without_case_limit
 from tools.carry_records import (CARRIED_KIND, REASONS, SAMPLES_INPUT, Refusal, batch_row, by_the_template_alone as _by_the_template_alone, by_the_tests_alone as _by_the_tests_alone, carried_rows as _listed, content_digest,
                                  earlier_runs, pasted_digest, reason_for, recorded_carry as _recorded_carry, requested_documents, say, volume_note)
 from tools.confined_output import read_confined_bytes
@@ -445,9 +445,17 @@ def leaning_whole(source: Mapping[str, Any], earlier: Mapping[str, Any] | None =
             **({"requirements": resting} if resting else {})}
 
 
+def _refused_now(cases: Mapping[str, Mapping[str, Any]]) -> set[str]:
+    """The cases of an accepted set that this version refuses where it answers a batch by code: the two checks of a new answer. A case taken by an earlier release may fail them;
+    pasted into such a batch it would stop the run, so it is not carried."""
+    held = [case for case in cases.values() if "management" in case]  # a case whole, as an accepted document holds it
+    written = {case["case_id"] for case in held}
+    return {held[int(path.split("/")[2])]["case_id"] for check in (unheld_root_literals, shown_setup_handles) for path, _message in check(held, written)}
+
+
 def case_verdict(source: Mapping[str, Any], matched: Mapping[str, str], changed: Collection[str], answers: Sequence[Mapping[str, Any]] = (),
                  earlier: Mapping[str, Any] | None = None, removed: Collection[str] = (), new_texts: Mapping[str, str] | None = None,
-                 views: Mapping[str, str] | None = None, waits: bool = True) -> dict[str, Any]:
+                 views: Mapping[str, str] | None = None, waits: bool = True, rechecked: bool = True) -> dict[str, Any]:
     """Which cases and which source requirements of *source*, an accepted canonical document, are carried into a run that found *matched* again (id in the source →
     id in the new run) and holds *changed* — the requirements not found exactly once or not the same — changed.  A case goes when every requirement it
     checks goes, no check of it rests on a line a changed requirement owns (an operation does not count: ``operations``), no text of it names a requirement the
@@ -465,6 +473,7 @@ def case_verdict(source: Mapping[str, Any], matched: Mapping[str, str], changed:
     reviewer, as the operations are.  *views*: the views of the sections the run of *source* took (``_lean_places``)."""
     cases = {case["case_id"]: case for case in source["test_cases"]}
     touched = set(changed)
+    refused = _refused_now(cases) if rechecked else set()
     mapped = {row["source_requirement_id"]: list(row["canonical_requirement_ids"]) for row in source["source_to_canonical_mappings"]}
     order = [row["source_requirement_id"] for row in source["source_requirements"]]
     owners: dict[str, list[str]] = {}
@@ -490,6 +499,9 @@ def case_verdict(source: Mapping[str, Any], matched: Mapping[str, str], changed:
     out |= {item: "CASE_STALE_LINE" for item in order if item not in out and any(name in stale or touched.intersection(owners[name]) for name in mapped.get(item, ()))}
     why = {case_id: "CASE_REQ_CHANGED" if of_case[case_id] & touched else "CASE_LINES_UNKNOWN" if leaning[case_id] is None else "CASE_STALE_LINE" if leaning[case_id] & touched else "CASE_STALE_CHECK"
            for case_id in cases if of_case[case_id] & touched or leaning[case_id] is None or leaning[case_id] & touched or case_id in stale_check}
+    anew = {item for case_id in refused for item in of_case[case_id] if item not in out}  # written anew with all their cases
+    out |= dict.fromkeys(anew, "CASE_NEW_CHECKS")
+    why |= {case_id: "CASE_NEW_CHECKS" for case_id in refused if case_id not in why}
     variants: dict[str, list[str]] = {}
     for case_id, case in cases.items():
         if "param_group" in case:
@@ -538,7 +550,7 @@ def case_verdict(source: Mapping[str, Any], matched: Mapping[str, str], changed:
                 if (lean is None or lean & touched) and (callers := [case_id for case_id in cases if name in calls.get(case_id, ())])}  # None: in doubt, the reviewer reads it
     to_check |= {name: callers for name in sorted(rests) if (callers := [case_id for case_id in sent[name] if case_id in live])}  # a request the line names: told, as an operation is
     return {"requirements": alive, "cases": live, "why": why, "operations": to_check, "leaning": leaning, "op_leaning": {**operations, **rests}, "needs": needs, "fewer": fewer,
-            "had": {item: len(of_item[item]) for item in order if of_item[item]}, "through": through, "creq_leaning": creq_leaning}
+            "had": {item: len(of_item[item]) for item in order if of_item[item]}, "through": through, "creq_leaning": creq_leaning, "refused": anew}
 
 
 def _replaced(order: Sequence[str], new_order: Sequence[str], matched: Mapping[str, str], changed: Collection[str]) -> tuple[dict[str, list[str]], list[list[str]]]:
@@ -574,7 +586,7 @@ def _replaced(order: Sequence[str], new_order: Sequence[str], matched: Mapping[s
 def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, Any]],
                same: Callable[[str, str], bool] = lambda _old, _new: True, answers: Sequence[Mapping[str, Any]] = (),
                earlier: Mapping[str, Any] | None = None, views: Views | None = None, orders: tuple[Sequence[str], Sequence[str]] | None = None,
-               outside: Collection[str] = (), answered: Mapping[str, str] | None = None, waits: bool = True) -> dict[str, Any]:
+               outside: Collection[str] = (), answered: Mapping[str, str] | None = None, waits: bool = True, rechecked: bool = True) -> dict[str, Any]:
     """Which cases of *source* — an accepted canonical document — are carried into a run whose marker names *requirements*, its source requirements (``case_verdict``):
 
     ``carried``  — ``{requirements: {id in the source → id in the new run}, case_ids}`` of each group the cases tie, of the requirements that go and the cases
@@ -613,7 +625,7 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
     removed = {item for item in changed if item not in outside and not replaced.get(item)}  # nothing of the new run stands where it stood
     text = {row["source_requirement_id"]: row["text"] for row in requirements}
     new_texts = {item: "\n".join(text[new_id] for new_id in replaced[item] if new_id in text) for item in changed if replaced.get(item)}  # what stands in place of a changed line
-    verdict = case_verdict(source, matched, changed, answers, earlier, removed | outside, new_texts, theirs, waits)
+    verdict = case_verdict(source, matched, changed, answers, earlier, removed | outside, new_texts, theirs, waits, rechecked)
     without = set(source.get(WITHOUT_CASE) or ()) if waits else set()
     waiting = sorted(matched[row["source_requirement_id"]] for row in source["source_to_canonical_mappings"]
                      if row["source_requirement_id"] not in changed and without.intersection(row["canonical_requirement_ids"]))
@@ -645,6 +657,7 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
     for item, had in verdict["had"].items():  # a requirement written again counts what the one it stands in place of had: where one stands in place of it
         if item not in alive and len(replaced.get(item, ())) == 1 and item not in unsettled:
             fewer[replaced[item][0]] = fewer.get(replaced[item][0], 0) + had
+    new_checks = sorted(matched[item] for item in verdict["refused"] if item in matched)
     through_with = {matched[item]: sorted({new_id for other in others for new_id in replaced.get(other, ())}) for item, others in verdict["through"].items()}
     unchanged = {matched[item] for item in matched if item not in changed}
     for_operation = {name: sorted({new_id for item in (verdict["op_leaning"][name] or set()) & changed for new_id in replaced.get(item, ())}) for name in operations}
@@ -664,7 +677,7 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
         carried, affected, operations, needs, fewer, for_operation, leaning, through_with = [], new, {}, {}, {}, {}, {"cases": {}, "operations": {}}, {}
     return {"carried": carried, "left": left, "affected": affected, "share": round(share, 3), "cases": {"total": total, "kept": kept}, "items": items,
             "operations_to_check": operations, "operation_requirements": for_operation, "needs": needs, "fewer": fewer, "leaning": leaning,
-            "through_with": through_with, "changed": now, "removed": gone, **({"removed_among": among} if among else {}), **({"outside": aside} if aside else {}), **({"waiting": waiting} if waiting else {})}
+            "through_with": through_with, "changed": now, "removed": gone, **({"removed_among": among} if among else {}), **({"outside": aside} if aside else {}), **({"waiting": waiting} if waiting else {}), **({"new_checks": new_checks} if new_checks else {})}
 
 
 def _outside_differs(source: Mapping[str, Any], blocks: Mapping[str, Any], cases: int | None = None) -> Refusal | None:
@@ -730,13 +743,13 @@ def _left_outside(source: Sequence[Mapping[str, Any]], prints: Mapping[str, str]
 
 def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], requirements: Sequence[Mapping[str, Any]],
                  blocks: Mapping[str, Any], answers: Sequence[Mapping[str, Any]] = (), earlier: Mapping[str, Any] | None = None, views: Views | None = None,
-                 scoped: bool = True, answers_told: bool = True, waits: bool = True) -> dict[str, Any]:
+                 scoped: bool = True, answers_told: bool = True, waits: bool = True, rechecked: bool = True) -> dict[str, Any]:
     """:func:`carry_plan` held by the documents: *source_blocks* and *blocks* are the ``requirement-blocks`` of the source and of the new run.  Nothing is
     carried — ``reason`` says why — where the set of documents, a line outside every block or the order of the shared requirements differs, over half
     is affected or the canonical document of the source does not hang together; a requirement goes only when its record stands word for word on a
     line it cites, on both sides, with the same blocks, or is told by them (:func:`answered_again`; ``answered`` names those — the ids of the new run).  Nothing is carried, too, where over half of the requirements are affected and over half of the
     cases of the source stay out.  *scoped* off: a requirement out of the scope of the new run counts as removed, *answers_told* off: one with an answer counts as changed, *waits* off: one
-    that waits for the analyst in part is written anew — as a receipt of before v1.0 says it."""
+    that waits for the analyst in part is written anew, *rechecked* off: a case is taken whatever the checks of a new answer say of it — as a receipt of before v1.0 says it."""
     try:
         answered = answered_again(source["source_requirements"], source_blocks, requirements, blocks) if answers_told else {}
         reason = _documents_differ(source_blocks, blocks, _found_again(source["source_requirements"], requirements, views, answered), len(source["test_cases"]))
@@ -751,9 +764,9 @@ def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], re
 
         orders = _in_document_order(source_blocks, source["source_requirements"]), _in_document_order(blocks, requirements)  # what stands in place of what
         aside = _left_outside(source["source_requirements"], prints, blocks, requirements, orders) if scoped else ()
-        plan = carry_plan(source, requirements, same, answers, earlier, views, orders, aside, answered, waits)
+        plan = carry_plan(source, requirements, same, answers, earlier, views, orders, aside, answered, waits, rechecked)
         if waits and not _room_for_waiting(source, plan, requirements, answers):
-            plan = carry_plan(source, requirements, same, answers, earlier, views, orders, aside, answered, False)
+            plan = carry_plan(source, requirements, same, answers, earlier, views, orders, aside, answered, False, rechecked)
         found = _found_again(source["source_requirements"], requirements, views, answered)
         whole = {row["source_requirement_id"] for row in requirements}
         removed = max(0, len({row["source_requirement_id"] for row in source["source_requirements"]} - found.keys() - set(aside)) - len(whole - set(found.values())))  # named no more, and no edit of another
@@ -1653,6 +1666,9 @@ def carried_value(found: Mapping[str, Any], plan: Mapping[str, Any], rows: Seque
     removed = [dict(row) for row in choice.get("removed", ())]
     among = [{"count": row["count"], "of": [dict(item) for item in row["of"]]} for row in choice.get("removed_among", ())]
     outside = [dict(row) for row in choice.get("outside", ())]
+    from tools.model_inputs import skill_pack_digest  # the journal takes this module: up the layers only inside a function
+
+    other = found["other_version"] if "other_version" in found else source["pack"] != skill_pack_digest()  # said once, as the plan is published
     return {"source": {"run_id": source["run_id"], "attempt_id": str(source["attempt"]["attempt_id"]), "effective_digest": effective["digest"],
                        "document_digest": effective["document_digest"], "ledger_digest": effective["reviewer_session_digest"],
                        "blocks_digest": found["blocks_digest"]},
@@ -1660,7 +1676,7 @@ def carried_value(found: Mapping[str, Any], plan: Mapping[str, Any], rows: Seque
             "affected": choice["affected"], "share": choice["share"], **({"passed_over": dict(found["passed_over"])} if found.get("passed_over") else {}), **({"operations_to_check": to_check} if to_check else {}),
             **({"leaning": leaning} if leaning.get("cases") or leaning.get("operations") or leaning.get("requirements") else {}), **({"fewer": fewer} if fewer else {}),
             **({"changed": list(choice["changed"])} if "changed" in choice else {}), **({"removed": removed} if removed else {}), **({"removed_among": among} if among else {}),
-            **({"outside": outside} if outside else {}), **({name: list(choice[name]) for name in ("answered", "waiting") if choice.get(name)})}
+            **({"outside": outside} if outside else {}), **({name: list(choice[name]) for name in ("answered", "waiting", "new_checks") if choice.get(name)}), **({"other_version": True} if other else {})}
 
 
 def proved_carry(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -1680,12 +1696,13 @@ def proved_carry(project: Path, root: Path, state: Mapping[str, Any], attempt: M
             return None
         # a rule the receipt names nothing by was not there yet (before v1.0 the requirement out of the scope was counted as removed, one with an answer as changed, one that waits in part was written
         # anew) or had nothing to say: it is off from the start — a first look with it on may hide one rule behind another (k1, 27.12: 238 of 3875 receipts)
-        former = {flag: False for flag, name in (("scoped", "outside"), ("answers_told", "answered"), ("waits", "waiting")) if name not in recorded}
+        former = {flag: False for flag, name in (("scoped", "outside"), ("answers_told", "answered"), ("waits", "waiting"), ("rechecked", "new_checks")) if name not in recorded}
         found = carry_from(project, root, state, attempt, recorded["source"]["run_id"], plan["source_requirements"], **former)
         if "reason" in found:
             raise ValueError(found["reason"])
         if "passed_over" in recorded:  # what the search of that time said of a newer run: told to the person, proved by nothing of the source
             found["passed_over"] = recorded["passed_over"]
+        found["other_version"] = "other_version" in recorded  # as said then: the package may have been updated since
         rows = carried_batches(project, found)
         if carried_value(found, plan, rows) != recorded:
             raise ValueError(f"квитанция {CARRIED_KIND} не та, что строится по источнику")
@@ -2249,24 +2266,15 @@ def carried_from(root: Path, attempt_id: str, state: Mapping[str, Any]) -> tuple
     return str(recorded["source"]["run_id"]), {row["case_id"]: row["digest"] for batch in recorded["batches"] for row in batch["cases"]}
 
 
-def of_another_version(root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> bool:
-    """Whether the run this one carried cases from was made by another version of the package — by the fingerprints the requests of the two markings recorded; False where the
-    run carries nothing, or one of the two does not read."""
-    from tools.run_journal import derive_state  # the journal of a run is above this module: up the layers only inside a function
-    from tools.run_store import project_of  # the store of the runs: the same
+def of_another_version(root: Path, attempt_id: str) -> bool:
+    """Whether the receipt ``carried-cases`` of the run says its source was made by another version of the package. For a line a person reads, of an accepted set, whose carry is
+    proved where its cases are taken: the file is read as it lies, the journal is not — the commands of a repeat read it no more for this; False where there is no such file or it does not read."""
+    from tools.run_receipts import receipt_target  # the owner, taken where it is read
 
-    if not carries(root, attempt_id, state):
-        return False
     try:
-        state, project = state if state is not None else derive_state(root), Path(project_of(root))
-        source = _recorded_carry(root, attempt_id, state, model_records.generator_input(project, root, state, attempt_id, "plan")["digest"])["source"]
-        earlier = project / ".pilot-runs" / str(source["run_id"])
-        with as_recorded(earlier):
-            theirs = model_records.run_pack(earlier, str(source["attempt_id"]))
-        mine = model_records.run_pack(root, attempt_id)
-    except _UNREADABLE:  # a line for a person never fails a command
+        return "other_version" in json.loads(receipt_target(Path(root), attempt_id, CARRIED_KIND).read_bytes())["carried"]
+    except (IndexError, KeyError, OSError, TypeError, ValueError):
         return False
-    return theirs is not None and mine is not None and theirs != mine
 
 
 def whole_set_source(root: Path, attempt_id: str, state: Mapping[str, Any]) -> str | None:
@@ -2438,7 +2446,7 @@ def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted
             **({"operation_cases": called} if called else {}), **({"fewer": fewer[:UNMET_SHOWN], "fewer_count": len(fewer)} if fewer else {}),
             **({"unmet": unmet[:UNMET_SHOWN], "unmet_count": len(unmet)} if unmet else {}), "changed": asked, "changed_ids": changed,
             **({"passed_over": passed_over_said(Path(project_of(root)), recorded["passed_over"], str(recorded["source"]["run_id"]))} if recorded.get("passed_over") else {}),
-            **({"other_version": True} if of_another_version(root, attempt_id, state) else {}),
+            **({"other_version": True} if "other_version" in recorded else {}), **({"new_checks": [named[item] for item in recorded["new_checks"] if item in named]} if "new_checks" in recorded else {}),
             **_set_facts(root, accepted, numbers, len(anew), attempt_id, state), **_earlier_facts(root, recorded, standing, taken_out, mended)}
 
 

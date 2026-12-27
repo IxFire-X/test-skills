@@ -387,7 +387,7 @@ def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mappi
     said = _with_reasons(said, found_reasons)
     from tools.carry import OTHER_VERSION, of_another_version  # the carry is above this module: up the layers only inside a function
 
-    if of_another_version(root, attempt_id, state):
+    if of_another_version(root, attempt_id):
         said = f"{said} {OTHER_VERSION}"
     if (choice := (zephyr or {}).get("choice")) and choice["state"] == "ignored":  # a record of a choice that is not applied: said after the line of the whole set
         said = f"{said} {choice['words']}"

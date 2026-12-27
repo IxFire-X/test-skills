@@ -167,6 +167,12 @@
       "minItems": 1,
       "items": {"$ref": "#/$defs/name"}
     },
+    "new_checks": {
+      "description": "the requirements of the run written anew because a case the source had for them does not pass a check of this version; absent where there is none, and in a receipt of before",
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/name"}
+    },
     "waiting": {
       "description": "the requirements of the run that stand as they were and have a part without a case, for a question to the analyst: they are carried with it; absent where there is none, a receipt of before wrote them anew",
       "type": "array",
@@ -196,6 +202,7 @@
         }
       }
     },
+    "other_version": {"const": true, "description": "the source was made by another version of the package: the report and the chat say so; absent where by the same, and in a receipt of before"},
     "fewer": {
       "description": "the requirements that go with fewer cases than they had, or are written again in place of one that had more, with how many they had: the set is counted against it (CV_CARRIED_COUNT); absent where there are none",
       "type": "array",
