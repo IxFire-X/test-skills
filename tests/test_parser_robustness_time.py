@@ -388,6 +388,19 @@ def refuse(before, after, test="a", setup=frozenset()):
 """
 
 
+def test_the_guard_traces_values_through_long_chains_and_names_set_one_by_another() -> None:  # covers: _asked, _answers, _issues, _by_address, _set_to, _filled, ADDRESS
+    _time(_GUARD + r"""
+chain = "class T { @Test void a() { Reply v0 = send(\"/x\"); " + " ".join(f"Reply v{i} = v{i - 1}.next();" for i in range(1, 300)) + " assertEquals(v299.id(), r.id()); } }"
+sets = "class T { @Test void a() { " + "v = v.next(\"a\"); " * 300 + "assertEquals(v.id(), r.id()); } }"
+names = "class T { @Test void a() { String a0 = a1 + a1; " + " ".join(f"String a{i} = a{i + 1} + a{i + 1};" for i in range(1, 300)) + " Reply v = client.get(a0); assertEquals(v.id(), r.id()); } }"
+helpers = "class T { " + " ".join(f"Reply h{i}() {{ h{i + 1}(); h{i + 1}(); return h{i + 1}(); }}" for i in range(60)) + " @Test void a() { Reply v = h0(); assertEquals(v.id(), r.id()); } }"
+def run():
+    for text in (chain, sets, names, helpers):
+        refuse(text, text.replace("assertEquals(", "assertEquals( "))
+        refuse(text, text.replace("{ @Test", "{  @Test").replace("next(", "next(1"))
+""", 3.0)
+
+
 def test_the_guard_refuses_a_test_of_four_thousand_changed_checks_and_of_seven_thousand_variables_at_once() -> None:  # covers: _statements, _var_roles, _Cone; the bombs of the reader: 4 000 changed checks (36 s), 7 000 variables (more than a minute)
     _time(_GUARD + r"""
 checks = "class T { @Test void a() { " + " ".join(f"assertEquals({i}, f({i}));" for i in range(4_000)) + " } }"

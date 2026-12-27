@@ -76,6 +76,9 @@ BEFORE_NAME = {".", "new", "=", "(", ",", "return", "->", ":", "?", "!", "+", "&
 REQUESTS = frozenset(("get", "post", "put", "patch", "delete", "head", "options", "exchange", "execute", "send", "request", "perform", "postForEntity", "postForObject", "getForEntity", "getForObject", "patchForObject"))  # the calls that send a request: one may become another
 HTTP = {"RestAssured", "given", "RequestSpecification", "RestTemplate", "TestRestTemplate", "RestClient", "WebClient", "WebTestClient", "MockMvc", "HttpClient", "CloseableHttpClient",
         "OkHttpClient"}  # what sends a request by its class (``given()`` of RestAssured too)
+NODES = {"JsonNode", "ObjectNode", "ArrayNode", "JSONObject", "JSONArray", "JsonObject", "JsonArray"}  # the values of JSON a test fills and reads: they send nothing
+FILLS = {"put", "putAll", "putIfAbsent", "add", "addAll", "addProperty", "set", "replace"}  # the calls by which an object is filled with data
+ADDRESS = re.compile(r'"(?:https?://|/|%s/)')  # a literal of an address: a whole one, a path, a format that begins with its base
 PLAIN = {"String", "int", "long", "short", "byte", "char", "boolean", "double", "float", "Integer", "Long", "Short", "Byte", "Character", "Boolean", "Double", "Float", "UUID",
          "BigDecimal", "BigInteger", "LocalDate", "LocalDateTime", "Instant", "Duration"}  # a value of these types cannot be changed by what it is passed to: reading it is harmless
 COLLECTIONS = {"Map", "HashMap", "LinkedHashMap", "TreeMap", "List", "ArrayList", "LinkedList", "Set", "HashSet", "LinkedHashSet", "TreeSet", "Deque", "ArrayDeque", "StringBuilder", "Properties"}  # the classes of java.util that hold the data of a test
@@ -447,6 +450,7 @@ class _File:
         self.skeleton: list[str] = []
         self.fields: dict[str, str] = {}
         self.roles: dict[str, list[str] | None] = {}
+        self.filled: set[str] | None = None  # the names the file fills with data, read once (``_filled``)
         self._st: dict[tuple[str, frozenset[str], bool], list[St]] = {}
         self.obscured = java_obscured(text) is not None  # the text reads otherwise than javac reads it: the pieces are made, the guard does not judge such a file
         if not ok:
@@ -671,7 +675,7 @@ def _helper_roles(f: _File, name: str) -> list[str] | None:
     params = f.ms[key].params
     stmts = f.stmts(key)
     defs = _definitions(stmts)
-    local = _var_roles(stmts, f)
+    local = _var_roles(stmts, f, key)
     out = []
     for p in params:
         kinds: set[str] = set()
@@ -818,9 +822,10 @@ def _extraction(text: str, v: str) -> bool:
     return bool(rhs) and "." in rhs[0] and rhs[0].split(".")[0] == v
 
 
-def _var_roles(stmts: list[St], f: _File) -> dict[str, str | None]:
+def _var_roles(stmts: list[St], f: _File, key: str) -> dict[str, str | None]:
     """local → 'E' (frozen) | 'A' (the value a check looks at) | None.  A local that only gives a value out (``int x = v.member(..)``) passes 'A', not 'E', to the
-    variable it was taken from: the expectation is what the stand issued, the arguments of the set-up that issued it may be mended."""
+    variable it was taken from where every value of that variable is an answer to a request (``_asked``): the expectation is what the stand issued, the arguments of the set-up that
+    issued it may be mended.  Any other value a check is made of is traced to where it is set, and there it stays."""
     defs = _definitions(stmts)
     split = {i: _split(s.text.split(" "), f) for i, s in enumerate(stmts) if s.check}
     used_in: dict[str, list[int]] = {}
@@ -844,6 +849,12 @@ def _var_roles(stmts: list[St], f: _File) -> dict[str, str | None]:
         if pos:
             role[v] = pos
     out: dict[str, str | None] = {v: None for v in role}
+    sets: dict[str, list[list[str]]] = {}  # every value a variable is set to in the body
+    for s in stmts:
+        toks = s.text.split(" ")
+        if found := _target(toks):
+            sets.setdefault(found[0], []).append(toks[found[1] + 1:])
+    asked: dict[str, bool] = {}
     changed = True
     while changed:  # a fixed point: a definition that is itself frozen or the value a check looks at passes its role on
         changed = False
@@ -857,7 +868,7 @@ def _var_roles(stmts: list[St], f: _File) -> dict[str, str | None]:
                     if w is None or out.get(w) is None:
                         ok = False
                         break
-                    kinds.add("A" if out[w] == "E" and _extraction(stmts[p[1]].text, v) else out[w])
+                    kinds.add("A" if out[w] == "E" and _extraction(stmts[p[1]].text, v) and _asked(v, sets, asked, f, key) else out[w])
             new = None if not ok else ("E" if "E" in kinds else "A")
             if new != out[v]:
                 out[v] = new
@@ -865,9 +876,9 @@ def _var_roles(stmts: list[St], f: _File) -> dict[str, str | None]:
     return out
 
 
-def _roles_of_locals(stmts: list[St], f: _File) -> dict[str, str]:
+def _roles_of_locals(stmts: list[St], f: _File, key: str) -> dict[str, str]:
     """statement text → the role of the variable it sets (every statement that sets it, not only the first)."""
-    roles = _var_roles(stmts, f)
+    roles = _var_roles(stmts, f, key)
     return {s.text: roles[found[0]] for s in stmts if (found := _target(s.text.split(" "))) and roles.get(found[0])}
 
 
@@ -965,7 +976,7 @@ class _Cone:
         seeds: set[str] = set()
         for key in keys:
             st = f.stmts(key, ret)
-            self.roles[key] = _roles_of_locals(st, f)
+            self.roles[key] = _roles_of_locals(st, f, key)
             for s in st:
                 if s.check:
                     toks = s.text.split(" ")
@@ -1484,24 +1495,100 @@ def _read_by_checks(stmts: Sequence[St], f: _File, key: str) -> set[str]:
 
 
 def _sends(rhs: Sequence[str], at: int, f: _File, key: str) -> bool:
-    """The call *rhs[at]* is proven to send a request: what it is called on is of a class of an HTTP library, or it asks by an address.  Its receiver is then how the value is asked for,
-    and a repair may set it up otherwise.  Not proven — it sends nothing: what the receiver holds is data of the check (``expected.get("name")``)."""
+    """The call *rhs[at]* is proven to send a request: what it is called on is of a class of an HTTP library, or it asks by an address and is called on nothing the file fills with data.
+    Its receiver is then how the value is asked for, and a repair may set it up otherwise.  Not proven — it sends nothing: what the receiver holds is data of the check
+    (``expected.get("name")``, ``expected.get("/name")`` after ``expected.put("/name", "Ann")``)."""
     receiver, _dot, name = rhs[at].removeprefix("this.").rpartition(".")
     if name not in REQUESTS:
         return False
     kind = _type_of(f, key, receiver, ("=", ";", ":", ",", ")")) or receiver  # a parameter of the test is declared too; ``RestAssured.get`` is the class itself
-    if kind in HTTP or kind in COLLECTIONS:
+    if kind in HTTP or kind in COLLECTIONS | NODES:
         return kind in HTTP
-    return rhs[at + 1:at + 2] == ["("] and _by_address(_call_args(rhs, at + 1)[0], f, key)
+    if at + 1 >= len(rhs) or rhs[at + 1] != "(" or (receiver and _filled(f, receiver)):
+        return False
+    args = _call_args(rhs, at + 1)[0]
+    return bool(args) and _by_address(args[0], f, key, set())
 
 
-def _by_address(args: list[list[str]], f: _File, key: str) -> bool:
-    """The first argument of a call is an address: a literal in it begins with «/» or «http», or it is a name the file sets to such a literal."""
-    first = args[0] if args else []
-    if len(first) == 1 and _name(first[0]):
-        named = first[0].removeprefix("this.")
-        first = [toks[i + 2] for toks in (f.ms[key].body, f.skeleton) for i in range(len(toks) - 2) if toks[i] == named and toks[i + 1] == "="]
-    return any(x.startswith(('"/', '"http')) for x in first)
+def _set_to(f: _File, key: str, name: str) -> Iterable[Sequence[str]]:
+    """What the method *key* and the fields of the file set *name* to: the tokens after its ``=``, to the end of the statement."""
+    for toks in (f.ms[key].body, f.skeleton):
+        for i in range(len(toks) - 2):
+            if toks[i] == name and toks[i + 1] == "=" and toks[i + 2] != "=":
+                end, depth = i + 2, 0
+                while end < len(toks) and (depth or toks[end] != ";"):
+                    depth += (toks[end] in OPEN) - (toks[end] in OPEN.values())
+                    end += 1
+                yield toks[i + 2:end]
+
+
+def _by_address(toks: Sequence[str], f: _File, key: str, seen: set[str]) -> bool:
+    """An expression holds an address: a literal of one (``ADDRESS``) in it — in a sum, a ``String.format``, a ``URI.create`` — or in what a name of it is set to."""
+    for x in toks:
+        if ADDRESS.match(x):
+            return True
+        name = x.removeprefix("this.")
+        if _name(name) and "." not in name and name not in seen and len(seen) < 8:
+            seen.add(name)
+            if any(_by_address(value, f, key, seen) for value in _set_to(f, key, name)):
+                return True
+    return False
+
+
+def _filled(f: _File, receiver: str) -> bool:
+    """The file fills *receiver* with data: a ``put``, an ``add`` or a constructor on it is given a value that is no address.  Such an object sends nothing, whatever its keys look like."""
+    if f.filled is None:
+        f.filled = set()
+        for i, x in enumerate(f.t[:-1]):
+            owner, _dot, method = x.removeprefix("this.").rpartition(".")
+            if owner and method in FILLS and f.t[i + 1] == "(":
+                target, opened = owner, i + 1
+            elif x == "=" and f.t[i + 1] == "new" and "(" in f.t[i + 2:i + 12]:
+                target, opened = f.t[i - 1].removeprefix("this."), f.t.index("(", i + 2)
+            else:
+                continue
+            if any(len(g) == 1 and (g[0][:1] in "\"'0123456789" or g[0] in ("true", "false")) and not ADDRESS.match(g[0]) for g in _call_args(f.t, opened)[0]):
+                f.filled.add(target)
+    return receiver in f.filled
+
+
+def _issues(toks: Sequence[str], at: int, f: _File, key: str, seen: set[str]) -> bool:
+    """The call *toks[at]* is proven to issue a request: ``_sends`` proves it, it is ``given()``, or it is a method of the file in which such a call stands."""
+    name = toks[at].removeprefix("this.")
+    if name in HTTP or _sends(toks, at, f, key):
+        return True
+    if name not in f.named or name in seen or len(seen) > 8:
+        return False
+    seen.add(name)
+    inner = f.named[name]
+    body = f.ms[inner].body
+    return any(body[i + 1] == "(" and _issues(body, i, f, inner, seen) for i in range(len(body) - 1))
+
+
+def _asked(name: str, sets: dict[str, list[list[str]]], asked: dict[str, bool], f: _File, key: str, depth: int = 0) -> bool:
+    """Every value the variable *name* is set to is an answer to a request that is proven to be sent: one chain of calls with such a call in it (``send("/x").body()``), or taken from a
+    variable that is such an answer itself (``made.body()``).  A ``new``, a literal, a call the guard does not know — no: the value is the test's own."""
+    if name not in asked:
+        asked[name] = False  # against a circle; a chain longer than a test writes is not followed
+        values = sets.get(name) if depth < 32 else None
+        asked[name] = bool(values) and all(_answers(rhs, sets, asked, f, key, depth) for rhs in values or ())
+    return asked[name]
+
+
+def _answers(rhs: Sequence[str], sets: dict[str, list[list[str]]], asked: dict[str, bool], f: _File, key: str, depth: int) -> bool:
+    chain = _chain(rhs)
+    if chain is None:
+        return False
+    i = 0
+    while i < len(rhs) - 1:
+        if rhs[i] in OPEN:  # what stands in brackets is what the request is asked with
+            i = _match(rhs, i, rhs[i], OPEN[rhs[i]]) + 1
+            continue
+        if rhs[i + 1] == "(" and _name(rhs[i]) and _issues(rhs, i, f, key, set()):
+            return True
+        i += 1
+    root = chain[0].split(".")[0] if chain[1] else rhs[0].split(".")[0] if len(rhs) == 2 else ""
+    return bool(root) and _asked(root, sets, asked, f, key, depth + 1)
 
 
 def _feeds(s: St, f: _File, key: str, read: set[str]) -> bool:
