@@ -149,7 +149,7 @@ def fields_empty_in_template(project: Path) -> list[str]:
         template = None if setting is None else read_template(project, setting)
     except Exception:  # noqa: BLE001 - see template_is_set
         return []
-    return [] if template is None else [key for key in REQUIRED_FIELDS if key in template.header and not template.values.get(key)]
+    return [] if template is None else [key for key in REQUIRED_FIELDS if key in template.header and not template.values.get(key, "").strip()]
 
 
 def empty_fields_words(found: Mapping[str, Any]) -> str:

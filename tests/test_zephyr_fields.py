@@ -554,14 +554,15 @@ EMPTY_WORDS = ("В шаблоне Zephyr пусты поля: АС, Команд
                "«возьми поля Zephyr из файла <путь>».")
 
 
-def _with_empty_fields(project: Path) -> None:
-    (project / "zephyr" / "stubs.csv").write_bytes(_template_bytes(row=["", "Заглушка", "", "Да", "Функциональное", "", "High", "Черновик", "3"]))
+def _with_empty_fields(project: Path, empty: str = "") -> None:
+    (project / "zephyr" / "stubs.csv").write_bytes(_template_bytes(row=["", "Заглушка", empty, "Да", "Функциональное", "", "High", "Черновик", "3"]))
 
 
-def test_a_template_with_empty_fields_is_told_with_the_names_of_the_fields(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("empty", ["", "  "], ids=["empty", "spaces"])
+def test_a_template_with_empty_fields_is_told_with_the_names_of_the_fields(tmp_path: Path, capsys: pytest.CaptureFixture[str], empty: str) -> None:
     """R&D No. 258 (p06): the stub of the template had no «АС» and no «Команда», the words said «the fields are from the template», and the import of Zephyr refused the file."""
     project, run_root, bundle = _cases_only_run(tmp_path, capsys)
-    _with_empty_fields(project)
+    _with_empty_fields(project, empty)
     found = _state(project, run_root, bundle)
     assert found["state"] == "set" and found["empty"] == ["АС", "Команда"]
 
