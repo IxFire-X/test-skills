@@ -71,7 +71,7 @@ def view(marker: Mapping[str, Any], documents: Mapping[str, bytes | None], views
     answered = contradicted | {sid for row in gaps for sid in row["source_requirement_ids"]}  # their own question says more than the common one
     cannot = [item(row["source_requirement_ids"], f"{said(row['missing'])} — {said(row['question'])}", named=said(row["requirement"])) for row in gaps]
     texts = {path: data.decode("utf-8", "replace") for path, data in held.items()}
-    cannot += [item((row["source_requirement_id"],), ASKED, said(doubt_said(row))) for row in unclear_of(marker, texts) if "mark" in row and row["source_requirement_id"] not in answered]
+    cannot += [item((row["source_requirement_id"],), ASKED, said(doubt_said(row))) for row in unclear_of(marker, texts, every=True) if "mark" in row and row["source_requirement_id"] not in answered]
     other = [item((note["number"],), f"{said(note['topic'])} — {said(note['ask'])}") for note in questions if note not in against]
     free = [note for note in notes if note["kind"] == "sentence"]  # of no known form: a question among them is asked, the rest is shown as it is written
     other += [item(note["numbers"], said(note["text"])) for note in free if note["text"].endswith("?")]

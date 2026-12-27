@@ -675,14 +675,15 @@ def question_row(warning: Any, known: Sequence[str] | set[str]) -> dict[str, str
     return {"source_requirement_id": note["number"], "source": note["source"], "unclear": note["topic"], "question": note["ask"], "warning": note["text"]}
 
 
-def unclear_of(marker: Mapping[str, Any], texts: Mapping[str, str] | None = None) -> list[dict[str, str]]:
+def unclear_of(marker: Mapping[str, Any], texts: Mapping[str, str] | None = None, every: bool = False) -> list[dict[str, str]]:
     """The requirements the marker asks about, in the order of the document, one block each: the questions the model wrote, else the mark in the
-    text of the requirement (code, even when the model wrote nothing).  No answer of the human hides the question of the analyst: a requirement the human left out keeps it."""
+    text of the requirement (code, even when the model wrote nothing).  No answer of the human hides the question of the analyst: a requirement the human left out keeps it.
+    *every*: the marks alone, of the requirements asked about something else too (a check of a document shows both)."""
     requirements = requirements_of(marker)
     known = {str(row["source_requirement_id"]) for row in requirements}
     asked: dict[str, list[dict[str, str]]] = {}
     for warning in marker.get("warnings") or []:
-        row = question_row(warning, known)
+        row = None if every else question_row(warning, known)
         if row:
             asked.setdefault(row["source_requirement_id"], []).append(row)
     rows: list[dict[str, str]] = []

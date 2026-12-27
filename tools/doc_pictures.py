@@ -26,7 +26,9 @@ _EMBED = re.compile(r"!\[\[([^\]\[\n|#]{1,300}\.(?:png|jpe?g|gif|svg|webp|bmp|ti
 _OPEN_TAG = re.compile(r"<img\b[^<>]*$", re.IGNORECASE)
 _TAG = re.compile(r"<img\b([^<>]*)>", re.IGNORECASE)
 _ATTRIBUTE = re.compile(r"""(?<![-\w])(src|alt)\s{0,5}=\s{0,5}(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))""", re.IGNORECASE)
-_LINK_BEFORE = re.compile(r"<a\b[^<>]*>\s{0,20}$", re.IGNORECASE)
+_LINK_BEFORE = re.compile(r"<a\b([^<>]*)>\s{0,20}$", re.IGNORECASE)
+_HREF = re.compile(r"""(?<![-\w])href\s{0,5}=\s{0,5}(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))""", re.IGNORECASE)
+_PICTURE_FILE = re.compile(r"\.(?:png|jpe?g|gif|svg|webp|bmp|tiff?)(?:[?#]|\Z)", re.IGNORECASE)  # a link that leads to one: the picture before it is a thumbnail, no badge
 _DEFINITION = re.compile(r"\s{0,3}\[([^\]\n]{1,200})\]:[ \t]{0,20}<?([^\s>]+)")
 _CODE = re.compile(r"`[^`\n]*`")
 _NUMBER = r"(?:рис\.|рисун(?:ок|ка|ку|ком|ке))[ \t]{0,3}(?:№[ \t]{0,3})?(\d{1,3}(?:\.\d{1,3}){0,3})"
@@ -99,6 +101,16 @@ def _closed(line: str, start: int, end: str, last: int) -> int:
     return -1
 
 
+def _badge(line: str, at: int, definitions: Mapping[str, str]) -> bool:
+    """Whether the picture that ends at *at* stands in a link that leads elsewhere than to a picture: «[![build](…/badge.svg)](…)»."""
+    if not line.startswith(("](", "]["), at):
+        return False
+    close = line.find(")" if line[at + 1] == "(" else "]", at + 2, at + 2000)  # an address is short: a line of openings is no pass for each
+    address = line[at + 2:close] if close >= 0 else ""
+    address = definitions.get(address.casefold(), "") if line[at + 1] == "[" else address.strip().lstrip("<").split(" ", 1)[0].rstrip(">")
+    return _PICTURE_FILE.search(address) is None
+
+
 def _pictures(line: str, definitions: Mapping[str, str]) -> Iterator[tuple[int, int, str, str]]:
     """``(from, to, the words of the picture, its address)`` of each picture of a line."""
     last, done = {"(": line.rfind(")"), "[": line.rfind("]")}, 0
@@ -108,7 +120,7 @@ def _pictures(line: str, definitions: Mapping[str, str]) -> Iterator[tuple[int, 
             continue  # inside the address of the picture before
         stop = _closed(line, found.end(), ")" if opening == "(" else "]", last[opening])
         done = max(done, stop + 1)
-        if stop < 0 or (line[found.start() - 1:found.start()] == "[" and line.startswith(("](", "]["), stop + 1)):
+        if stop < 0 or (line[found.start() - 1:found.start()] == "[" and _badge(line, stop + 1, definitions)):
             continue  # no picture, or a badge: a picture that is a link
         target = line[found.end():stop].strip()
         if opening == "[":
@@ -117,14 +129,16 @@ def _pictures(line: str, definitions: Mapping[str, str]) -> Iterator[tuple[int, 
             target = target[1:target.find(">")] if target.startswith("<") else target.split(" ", 1)[0]
         yield found.start(), stop + 1, alt, target
     for found in _SHORT.finditer(line):
-        badge = line[found.start() - 1:found.start()] == "[" and line.startswith(("](", "]["), found.end())
+        badge = line[found.start() - 1:found.start()] == "[" and _badge(line, found.end(), definitions)
         if found.start() >= done and not badge and (target := definitions.get(found.group(1).casefold())):
             yield found.start(), found.end(), found.group(1), target
     for found in _EMBED.finditer(line):
         yield found.start(), found.end(), "", ""
     for found in _TAG.finditer(line):
         attributes = {name.lower(): first or second or third for name, first, second, third in _ATTRIBUTE.findall(found.group(1))}
-        if "src" in attributes and not _LINK_BEFORE.search(line[max(0, found.start() - 500):found.start()]):
+        link = _LINK_BEFORE.search(line[max(0, found.start() - 500):found.start()])
+        href = _HREF.search(link[1]) if link else None
+        if "src" in attributes and (not link or href and _PICTURE_FILE.search(next(filter(None, href.groups()), ""))):
             yield found.start(), found.end(), attributes.get("alt", ""), attributes["src"]
 
 

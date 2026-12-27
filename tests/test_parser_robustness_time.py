@@ -716,11 +716,12 @@ def run():
 """, 2.0)
 
 
-def test_a_document_of_picture_markup_left_open() -> None:  # covers: doc_pictures: _MARKDOWN, _SHORT, _EMBED, _OPEN_TAG, _whole_tags, _TAG, _ATTRIBUTE, _LINK_BEFORE, _DEFINITION, _CODE, _MENTION, _CAPTION, _closed
+def test_a_document_of_picture_markup_left_open() -> None:  # covers: doc_pictures: _MARKDOWN, _SHORT, _EMBED, _OPEN_TAG, _whole_tags, _TAG, _ATTRIBUTE, _LINK_BEFORE, _HREF, _PICTURE_FILE, _badge, _DEFINITION, _CODE, _MENTION, _CAPTION, _closed
     _time(r"""
 from tools.doc_pictures import look
 lines = ["![" * 100_000, "![a](" * 40_000, "![a][" * 40_000, "![a](data:" * 20_000, "<img " * 40_000, "<a " * 40_000 + "<img src=" + chr(34), "![a](data:" * 20_000 + ")", "`" * 190_000, "рис." * 40_000, "[" * 100_000 + "]: ",
-         "<img a\n" * 30_000, "<img " + "a\n" * 60_000, "<img a\nb>" * 20_000, "![a]" * 40_000 + "\n[a]: x", "![[a.png" * 20_000, "![[a.png|" * 20_000 + "]]", "![[" + "a" * 200_000 + ".png]]"]
+         "<img a\n" * 30_000, "<img " + "a\n" * 60_000, "<img a\nb>" * 20_000, "![a]" * 40_000 + "\n[a]: x", "![[a.png" * 20_000, "![[a.png|" * 20_000 + "]]", "![[" + "a" * 200_000 + ".png]]",
+         "[![a](x)](" * 20_000, "<a href=" + " " * 100_000 + "><img src=x>", ("<a href=x" + " href=" * 80 + "><img src=y>") * 2_000]
 def run():
     for line in lines:
         look("r.md", line)
@@ -877,12 +878,13 @@ def run():
 """, 0.5)
 
 
-def test_the_fences_and_the_headings_of_a_document_over_long_runs() -> None:  # covers: doc_sections._FENCE, _CLOSING, _FORMER_FENCE, opens_fence, closes_fence, code_blocks, doubted_blocks, hidden_headings, headings, twins; build_context._FLAGS_BEFORE, compile_id_pattern
+def test_the_fences_and_the_headings_of_a_document_over_long_runs() -> None:  # covers: doc_sections._FENCE, _CLOSING, _FORMER_FENCE, opens_fence, closes_fence, code_blocks, commented_lines, doubted_blocks, hidden_headings, headings, twins; build_context._FLAGS_BEFORE, compile_id_pattern
     _time(r"""
 from tools.build_context import _FLAGS_BEFORE, compile_id_pattern
 from tools.doc_sections import headings, hidden_headings, twins
 n = 100_000
 texts = ["- " * (n // 2) + "```", "1." + " " * n + "```", "```x\n# a\n" * (n // 9) + "```", "```\n" * (n // 4) + "```x\n" * 3, "`" * n, "`" * n + " x `", "```" + " " * n + "x", "```" + " " * n + "`", " " * n + "```", "~" * n + " " * n + "x", "```a```\n" * (n // 8), "```\n" * (n // 4), "```\n```x\n" * (n // 9), "```\n" + ("`" * n + " x\n") * 2]
+texts += ["<!--\n" * (n // 5), "<!-- a " * (n // 8) + "-->", "x <!--\n" * (n // 8) + "-->\n", "--> <!--\n" * (n // 10)]
 def run():
     for text in texts:
         headings(text), headings(text, True), hidden_headings(text)

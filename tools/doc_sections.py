@@ -107,6 +107,23 @@ def code_blocks(lines: Sequence[str]) -> tuple[list[tuple[int, int]], list[int]]
     return blocks, unclosed
 
 
+def commented_lines(lines: list[str], mask: list[bool]) -> list[bool]:
+    """Which of ``lines`` lie in a comment of several lines; one that no line outside the blocks of code closes is none.  A comment begun after other words of a line takes the lines after it: the line itself is read.
+    It begins there only where nothing follows its ``<!--``: with words after it the sign is a word of the text, and no arrow below closes it."""
+    last = max((number for number, (line, fenced) in enumerate(zip(lines, mask)) if not fenced and "-->" in line), default=-1)  # an arrow of a diagram closes nothing
+    found, inside = [], False
+    for number, (line, fenced) in enumerate(zip(lines, mask)):
+        held = inside or not fenced and line.lstrip().startswith("<!--") and number <= last
+        found.append(held)
+        rest = line.rpartition("-->")[2] if held else line  # what stands after the comment, where it ends on this line
+        if held and "-->" not in line:
+            inside = True
+        else:
+            at = -1 if fenced else rest.rfind("<!--")
+            inside = at >= 0 and not rest[at + 4:].strip() and number < last  # `<!--` between backticks is followed by one of them
+    return found
+
+
 def doubted_blocks(lines: Sequence[str]) -> list[tuple[int, int]]:
     """The blocks of ``code_blocks`` that were not closed in their place, by their trace: another block opens inside one (a closing fence has no word after it), one of the other sign opens inside
     and its end is left over below, or a fence of its own sign is left over below."""
@@ -129,13 +146,15 @@ def hidden_headings(text: str) -> list[tuple[int, list[tuple[int, str]]]]:
 
 
 def headings(text: str, former: bool = False) -> list[tuple[int, int, str]]:
-    """``(line, level, title)`` of every ATX heading outside the blocks of code, in file order.  *former*: as up to 0.12, for a run begun then (``model_records.run_sections``)."""
+    """``(line, level, title)`` of every ATX heading outside the blocks of code and the comments of several lines, in file order.  *former*: as up to 0.12, for a run begun then (``model_records.run_sections``)."""
     if former:
         return _former_headings(text)
     # Notepad saves with a BOM; a heading on the first line is still a heading (the digests stay those of the bytes)
     lines = text_lines(text.removeprefix("\ufeff"))
     code = {number for first, last in code_blocks(lines)[0] for number in range(first, last + 1)}
-    return [(number, len(match.group(1)), _title_of(line[match.end():])) for number, line in enumerate(lines, start=1) if number not in code and (match := _HEADING.match(line))]
+    hidden = commented_lines(lines, [number in code for number in range(1, len(lines) + 1)])
+    return [(number, len(match.group(1)), _title_of(line[match.end():])) for number, (line, commented) in enumerate(zip(lines, hidden), start=1)
+            if not commented and number not in code and (match := _HEADING.match(line))]
 
 
 def _former_headings(text: str) -> list[tuple[int, int, str]]:

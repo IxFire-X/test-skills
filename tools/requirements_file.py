@@ -206,11 +206,11 @@ def _where(source: Mapping[str, Any]) -> str:
     return f"{path}:{first}" + (f"–{last}" if last != first else "")
 
 
-def draft_questions(marker: Mapping[str, Any], code: Sequence[str] = ()) -> str:
+def draft_questions(marker: Mapping[str, Any], code: Sequence[str] = (), texts: Mapping[str, str] | None = None) -> str:
     """``questions-for-analyst.md`` of the marker's warnings alone — the same text the report builds from all of the run's."""
     from tools.run_report import analyst_questions
 
-    return analyst_questions(marker.get("warnings") or [], unclear=unclear_of(marker), code=code)
+    return analyst_questions(marker.get("warnings") or [], unclear=unclear_of(marker, texts), code=code)
 
 
 def ask(root: Path, attempt_id: str, step: Mapping[str, Any], state: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -242,11 +242,12 @@ def write_draft(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None
     root = Path(run_root).resolve()
     state = state if state is not None else run_journal.derive_state(root)
     marker = marker if marker is not None else _marker(root, state, attempt_id)
-    if marker is None or not ((scope_state(root, attempt_id, state, marker)["gaps"] if gaps is None else gaps) or questions and unclear_of(marker)
+    texts = None if marker is None else scope_pause.document_texts(root, attempt_id, state)  # a mark may stand on the line of the document and not in the words of the marking
+    if marker is None or not ((scope_state(root, attempt_id, state, marker)["gaps"] if gaps is None else gaps) or questions and unclear_of(marker, texts)
                               or any(parse_note(warning)["kind"] == "pair" for warning in marker.get("warnings") or [])):
         return None
     from tools.confined_output import atomic_write_confined_bytes_at_root
 
     target = root / "questions-for-analyst.md"  # the way the report writes it: confined, never through a link
-    atomic_write_confined_bytes_at_root(project_of(root), root, target, draft_questions(marker, model_steps.openspec_code_lines(root, attempt_id, state)).encode("utf-8"))
+    atomic_write_confined_bytes_at_root(project_of(root), root, target, draft_questions(marker, model_steps.openspec_code_lines(root, attempt_id, state), texts).encode("utf-8"))
     return target

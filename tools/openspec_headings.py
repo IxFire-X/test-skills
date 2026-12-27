@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from typing import Iterable, NamedTuple, Sequence
 
-from tools.doc_sections import code_blocks, doubted_blocks
+from tools.doc_sections import code_blocks, commented_lines as _commented, doubted_blocks
 from tools.secret_rules import quoted_line_rule
 
 BOM = "\ufeff"
@@ -96,23 +96,6 @@ def _legacy(text: str) -> list[Heading]:
         else:
             kind, name = "", title
         found.append(Heading(kind, name, item.start(), item.end(), number))
-    return found
-
-
-def _commented(lines: list[str], mask: list[bool]) -> list[bool]:
-    """Which of ``lines`` lie in a comment of several lines; one that no line outside the blocks of code closes is none.  A comment begun after other words of a line takes the lines after it: the line itself is read.
-    It begins there only where nothing follows its ``<!--``: with words after it the sign is a word of the text, and no arrow below closes it."""
-    last = max((number for number, (line, fenced) in enumerate(zip(lines, mask)) if not fenced and "-->" in line), default=-1)  # an arrow of a diagram closes nothing
-    found, inside = [], False
-    for number, (line, fenced) in enumerate(zip(lines, mask)):
-        held = inside or not fenced and line.lstrip().startswith("<!--") and number <= last
-        found.append(held)
-        rest = line.rpartition("-->")[2] if held else line  # what stands after the comment, where it ends on this line
-        if held and "-->" not in line:
-            inside = True
-        else:
-            at = -1 if fenced else rest.rfind("<!--")
-            inside = at >= 0 and not rest[at + 4:].strip() and number < last  # `<!--` between backticks is followed by one of them
     return found
 
 
