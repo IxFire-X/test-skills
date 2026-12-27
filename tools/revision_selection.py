@@ -644,7 +644,7 @@ def _second_round(report: dict[str, Any], r3: dict[str, Any], reworked: set[str]
 
 def rework_final(candidate: dict[str, Any], outcome: dict[str, Any], answer: Any, report: dict[str, Any], successor: Any = None) -> dict[str, Any]:
     """The set after the second round, a function of r1, the first outcome (``PARTIAL``), the generator's answer and the review of the reworked cases only:
-    r2 plus the reworked cases that passed and the variants of a group that came back with them (r1's bytes) — r3; r2 itself when none passed.
+    r2 plus the reworked cases that passed and the variants of a group that came back (r1's bytes) — r3; r2 itself when none passed and none came back.
     ``SelectionError`` for an answer or a review the code refuses; the set is validated again here, before anyone publishes it."""
     from tools.canonical_document import validate_canonical_document
 
@@ -660,7 +660,7 @@ def rework_final(candidate: dict[str, Any], outcome: dict[str, Any], answer: Any
     result = {"kind": "NONE" if not final else "ALL" if len(final) == len(reworked) and not out_with_group else "PARTIAL",
               "ignored": ignored, "said": said, "reworked": reworked, "accepted_after": final, "effective": r2, "disputed": disputes(r3, report),  # the second review may dispute too
               "rejected": [item for item in reworked if item not in passed], "with_group": [case["case_id"] for case in candidate["test_cases"] if case["case_id"] in out_with_group]}
-    if final:
+    if final or back:  # the last variant of a group another one left comes back also where no reworked case passed
         pick = {case["case_id"]: reworked.get(case["case_id"], case) for case in candidate["test_cases"] if case["case_id"] in [*final, *back]}
         effective = copy.deepcopy(r2)
         effective["revision"], effective["parent_sha256"] = r2["revision"] + 1, document_sha256(r2)

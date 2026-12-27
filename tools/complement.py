@@ -124,17 +124,18 @@ def closes(document: Mapping[str, Any], base: set[str]) -> dict[str, list[list[s
 
 
 def _base_notes(root: Path, attempt_id: str, answer: Mapping[str, Any] | None, base: set[str], numbers: Mapping[str, int]) -> list[str]:
-    """The blocking findings that name cases of the base and no other: they take nothing out, the person is told (the words of the reviewer: one line, cut)."""
+    """The blocking findings that take nothing out: those that name cases of the base and no other, and where nothing was added those that name no case (else such a one takes out all that
+    was added and is said with those cases).  The person is told: the words of the reviewer, one line, cut."""
     report = ((answer or {}).get("artifacts") or {}).get("validation_report")
     if not isinstance(report, Mapping):
         return []
     candidate = journal_assembly(Path(root), attempt_id)[0]
     titles = titles_by_number(candidate, numbers)
-    notes = []
+    added, notes = {case["case_id"] for case in candidate["test_cases"]} - base, []
     for finding, named in blocking_named(candidate, dict(report), verify(Path(root), attempt_id) or ()):
-        if named and named <= base:
+        if named <= base and (named or not added):
             who = ", ".join(with_titles([f"ТК-{numbers[item]}" for item in sorted(named) if item in numbers], titles))
-            notes.append(f"{who or '—'}: {shown_words(one_line(finding.get('message') or ''))[:NOTE_CHARS]}")  # the secrets rule reads the whole line, the cut comes after it
+            notes.append(f"{who or ('—' if named else 'номер кейса не назван')}: {shown_words(one_line(finding.get('message') or ''))[:NOTE_CHARS]}")  # the secrets rule reads the whole line, the cut comes after it
     return notes[:NOTES_SHOWN]
 
 
