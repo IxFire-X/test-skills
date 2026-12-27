@@ -11,7 +11,8 @@ from typing import Any
 import pytest
 
 from tests.helpers_canon import document_codes, grouped, variant_rows
-from tools.case_projections import render_html_preview_validated, render_markdown_validated, section_labels, shown_groups
+from tools.case_projections import (LINES_COUNTED, PRINTED_NOW, _render_html_preview_validated, _render_markdown_validated, _render_zephyr_csv_validated,
+                                    render_html_preview_validated, render_markdown_validated, section_labels, shown_groups)
 
 NEW = {"setup_shown": 2}  # the mark of a set built by the rule of this version
 PROFILE = "zephyr-scale-step-row-24-v7"
@@ -184,3 +185,42 @@ def test_another_number_in_a_precondition_is_still_a_difference_of_the_group() -
 
 def test_one_precondition_for_all_that_names_the_number_of_one_case_stays_one() -> None:
     assert document_codes(_with_preconditions(f"Есть пользователь user{NUMBERS[0]}.")) == []
+
+_SERVICE_MARK = re.compile(r"[\ue000-\uf8ff]|%EE%8[0-9A-F]%[0-9A-F]{2}|\\ue[0-9a-f]{3}", re.IGNORECASE)  # as it is, in an address, or escaped
+
+
+def _sent_in_the_address() -> dict[str, Any]:
+    """The group whose cases say their own number everywhere a case has words, and send it in the path and the query of a request."""
+    document = _document()
+    for case, number in zip(document["test_cases"], NUMBERS):
+        case["title"], case["objective"] = f"{case['title']} u{number}", f"{case['objective']} u{number}"
+        case["preconditions"] = [*case["preconditions"], f"Есть пользователь u{number}."]
+        step = case["steps"][1]
+        step["operation"] = {"kind": "http", "method": "GET", "path": "/owners/{owner}", "binding_profile": "http-binding-v1",
+                             "base_url_source": {"kind": "environment", "name": "BASE_URL", "provenance": ["README"]}}
+        step["action"] = "Отправить запрос."
+        step["inputs"] = [{"input_id": f"INPUT-{position}", "display_order": position, "semantic_type": {"kind": "json", "type": "string"},
+                           "target": {"location": location, "name": name, "sensitive": False}, "source": {"kind": "literal", "value": value}}
+                          for position, (location, name, value) in enumerate([("path", "owner", f"u{number}a"), ("query", "author", f"u{number} b")], 1)]
+        for expectation in step["expectations"]:
+            expectation["text"], expectation["assertions"] = f"{expectation['text']} u{number}", []
+    return document
+
+
+def _files(mark: int) -> dict[str, str]:
+    document, extras = _sent_in_the_address(), {"setup_shown": mark}  # the renderers alone: the fixture is no whole canonical document
+    return {"md": _render_markdown_validated(document, PROFILE, extras).payload.decode("utf-8"),
+            "html": _render_html_preview_validated(document, PROFILE, extras).payload.decode("utf-8"),
+            "csv": _render_zephyr_csv_validated(document, PROFILE, None, setup_shown=mark).payload.decode("utf-8-sig")}
+
+
+def test_no_service_mark_reaches_a_person_in_any_file() -> None:  # № 194: «author=u%EE%80%82a» in the address of a request
+    files = _files(PRINTED_NOW)
+    assert {name: _SERVICE_MARK.findall(text)[:3] for name, text in files.items()} == {name: [] for name in files}
+    assert "GET /owners/u<номер строки>a?author=u<номер строки>%20b" in files["md"]
+    assert "GET /owners/u&lt;номер строки&gt;a?author=u&lt;номер строки&gt;%20b" in files["html"]
+
+
+def test_the_page_of_a_set_published_before_keeps_its_bytes() -> None:
+    assert "/owners/u%EE%80%82a?author=u%EE%80%82%20b" in _files(LINES_COUNTED)["html"]  # the receipt of that set holds them
+
