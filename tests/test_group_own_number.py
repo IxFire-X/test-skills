@@ -159,3 +159,28 @@ def test_a_new_run_folds_and_numbers_its_files_by_the_new_rule(tmp_path: Path, m
     run, document, headings = _run(tmp_path, monkeypatch)
     assert run_shown(run["run_root"], run["attempt_id"], document) == PRINTED_NOW
     assert list(shown_numbers(run["run_root"], run["attempt_id"], document).values()) == [1, 1, 1, 2] and headings == ["1", "2"]
+
+
+def _with_preconditions(said: str) -> dict[str, Any]:
+    """The group whose cases each add a precondition: *said* with the number of the case (``{n}``) and its place (``{place}``)."""
+    document = _document()
+    for place, (case, number) in enumerate(zip(document["test_cases"], NUMBERS), 1):
+        case["preconditions"] = [*case["preconditions"], said.format(n=number, place=place)]
+    return document
+
+
+def test_the_own_number_of_a_case_in_a_precondition_is_no_difference_of_its_group() -> None:
+    document = _with_preconditions("Зарегистрирован пользователь user{n}.")
+    assert document_codes(document) == []
+    section = _md(document).split("## ТК-1.")[1].split("\n---\n")[0]
+    assert "user<номер строки>" in section and not re.search(r"user92\d", section)
+
+
+def test_another_number_in_a_precondition_is_still_a_difference_of_the_group() -> None:
+    document = _with_preconditions("Зарегистрирован пользователь user{n}, заказов у него: {place}.")
+    found = f"/test_cases/1/preconditions/{len(grouped()['test_cases'][1]['preconditions'])}"
+    assert (found, "SEMANTIC_PARAM_GROUP_MISMATCH") in document_codes(document)
+
+
+def test_one_precondition_for_all_that_names_the_number_of_one_case_stays_one() -> None:
+    assert document_codes(_with_preconditions(f"Есть пользователь user{NUMBERS[0]}.")) == []
