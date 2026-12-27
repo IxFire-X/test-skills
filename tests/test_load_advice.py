@@ -739,3 +739,18 @@ def test_why_is_asked_of_the_runs_made_before_this_one_alone(tmp_path: Path, mon
     monkeypatch.setattr("tools.load_advice.plan_source", lambda _run_root, **kwargs: asked.append([run.name[0] for run in kwargs["runs"]]) or (None, None))
     rows_of_run(tmp_path, root, "attempt", {}, _requirements_of(LIMIT), {}, {"state": "none", "file": F}, None)
     assert asked == [["b"]]
+
+
+def test_why_is_asked_of_the_two_newest_runs_of_the_same_document_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A month of a tester is thirty runs, and each one asked costs a reading of its journal (measured: 6 s more for every ``status``): the person needs the reason of the last."""
+    root = _run(tmp_path, "a", ["docs/a.md"])
+    for name, docs, ago in (("b", ["docs/a.md"], 400), ("c", ["docs/a.md"], 300), ("d", ["docs/a.md"], 200), ("e", ["docs/other.md"], 100)):
+        run = _run(tmp_path, name, docs)
+        for file in ("run-manifest.json", "events.jsonl"):
+            os.utime(run / file, (file_time := (root / "run-manifest.json").stat().st_mtime - ago, file_time))
+    asked: list[list[str]] = []
+    monkeypatch.setattr("tools.load_advice.derive_state", lambda _run_root: {"attempts": [{"attempt_id": "x"}]})
+    monkeypatch.setattr("tools.load_advice.whole_set_source", lambda *_given: None)
+    monkeypatch.setattr("tools.load_advice.plan_source", lambda _run_root, **kwargs: asked.append([run.name[0] for run in kwargs["runs"]]) or (None, None))
+    rows_of_run(tmp_path, root, "attempt", {}, _requirements_of(LIMIT), {}, {"state": "none", "file": F}, None)
+    assert asked == [["d", "c"]]
