@@ -537,7 +537,7 @@ def test_a_value_beyond_the_columns_stops_the_csv_by_its_row(tmp_path: Path, mon
     project = _project(tmp_path, _row(step="Открыть карточку, ввести имя", data="login = a"))  # a separator inside the step without quotes: the cells shift
     code, refused = _scan(project, monkeypatch)
     assert code == 2 and refused["reason"] == "ZEPHYR_CSV_ROWS" and "строка 2" in refused["detail"] and "кавычки" in refused["detail"], refused
-    assert "кавычки" in refused["human"] and "кавычки" in refused["fix"], refused
+    assert "кавычки" in refused["fix"], refused
     assert not (project / ".pilot-runs").exists() or not any((project / ".pilot-runs").iterdir())
 
 

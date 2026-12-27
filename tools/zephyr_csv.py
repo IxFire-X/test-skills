@@ -136,8 +136,8 @@ def for_zephyr(data: bytes, stays: Collection[str]) -> bytes:
 
 
 class ZephyrCsvError(ValueError):
-    def __init__(self, code: str, detail: str) -> None:
-        self.code = code
+    def __init__(self, code: str, detail: str, cause: str = "") -> None:
+        self.code, self.cause = code, cause
         super().__init__(f"{code}: {detail}")
 
 

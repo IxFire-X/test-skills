@@ -662,7 +662,7 @@ def read_cases(data: bytes, hide: bool = True, headers: bool = True, notes: list
         cases = parse_zephyr_csv(data, notes, blocks)
         require_human_csv(cases)
     except ZephyrCsvError as error:
-        raise CasesImportError(error.code, str(error).split(": ", 1)[1]) from None
+        raise CasesImportError(error.code, str(error).split(": ", 1)[1], error.cause) from None
     errors: list[str] = [] if cases else ["в CSV нет ни одного кейса: нет строки с заполненным Name"]  # no case, no requirement of the run: refused here, before any run
     for case in cases:
         for step in case["steps"]:
@@ -1205,11 +1205,14 @@ def parse_zephyr_csv(data: bytes, notes: list[str] | None = None, blocks: bool =
         raise ZephyrCsvError("ZEPHYR_CSV_COLUMNS", "нет колонок: " + ", ".join(missing))
     cases: list[dict[str, Any]] = []
     errors: list[str] = []
+    shifted: list[str] = []  # rows with a value beyond the columns
     skipped: list[tuple[int, list[str]]] = []
     opened: dict[str, str] = {}  # the row that opened the case: a value a spreadsheet copied down is not another case
     for number, record in enumerate(records[1:], start=2):
         if not any(cell.strip() for cell in record):
             continue
+        if any(cell.strip() for cell in record[len(header):]):  # the empty cells a spreadsheet adds hold nothing
+            shifted.append(f"строка {number}: ячеек больше, чем колонок, — проверьте кавычки: «,» или «;» внутри текста без кавычек делит ячейку и сдвигает колонки")
         row = {column: unformula(record[index]) if index < len(record) else "" for index, column in enumerate(header)}
         if row["Name"].strip():
             opened = row
@@ -1238,6 +1241,8 @@ def parse_zephyr_csv(data: bytes, notes: list[str] | None = None, blocks: bool =
                 continue
             data = row.get(_DATA, "") if blocks else _REQUEST_BLOCK.sub("", row.get(_DATA, ""))  # v6: the block «Запрос curl …» goes, the human text above and below it stays
             cases[-1]["steps"].append({"row": number, "action": row[_STEP], "test_data": data, "expected": row.get(_EXPECTED, "")})
+    if shifted:  # said alone: what else is wrong with such a row follows from the shift
+        raise ZephyrCsvError("ZEPHYR_CSV_ROWS", "; ".join(shifted), "extra-cell")
     if any(not case["steps"] for case in cases):
         from tools.cases_import import hide_passwords, hide_text  # a title is printed as every other thing the package passes on: a password of the CSV hidden, a token by its signature too
 
