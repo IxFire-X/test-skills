@@ -24,11 +24,11 @@ def _project(tmp_path: Path, csv_text: str = CSV, spec: str = SPEC) -> Path:
     return project
 
 
-def _scan(project: Path, monkeypatch: pytest.MonkeyPatch, *flags: str) -> Path:
+def _scan(project: Path, monkeypatch: pytest.MonkeyPatch, *flags: str, anew: tuple[str, ...] = ("--new-run",)) -> Path:
     printed: list[dict] = []
     with monkeypatch.context() as patch:
         patch.setattr(run_pipeline, "_print", printed.append)
-        args = run_pipeline.build_parser().parse_args(["scan", "--project", str(project), "--module", "python-pytest", "--new-run", *flags])
+        args = run_pipeline.build_parser().parse_args(["scan", "--project", str(project), "--module", "python-pytest", *anew, *flags])
         code = run_pipeline.cmd_scan(args)
     assert code == 0, printed[-1]
     return Path(printed[-1]["run_root"])
@@ -177,17 +177,16 @@ def test_an_abandon_of_an_answered_check_is_refused(tmp_path: Path, monkeypatch:
 NOT_CHECKED = "Проверки не было: ответа модели в этом прогоне нет, прогон закрыт. Чтобы проверить, попросите агента начать проверку заново."
 
 
-def _left(capsys: pytest.CaptureFixture[str], root: Path, flags: tuple[str, ...]) -> None:
+def _left(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, root: Path, flags: tuple[str, ...]) -> None:
     """``finish --abandon`` closes the unanswered check *root*, and a plain scan of the same request starts a new one."""
     code, done = _command(capsys, "finish", root, "--abandon", "LEFT_BEFORE_REVIEW")
     assert (code, done.get("human_summary")) == (0, NOT_CHECKED) and "--check" in done["next_run"]["command"], done
-    code, again = _main(capsys, ["scan", "--project", str(root.parents[1]), *flags])
-    assert code == 0 and again["run_id"] != root.name, again
+    assert _scan(root.parents[1], monkeypatch, *flags, anew=()) != root
 
 
 @pytest.mark.parametrize("flags", [CASES, DOC], ids=["cases", "doc"])
 def test_a_check_stopped_before_its_answer_is_left_by_abandon(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], flags: tuple[str, ...]) -> None:
-    _left(capsys, _checked(tmp_path, monkeypatch, flags), flags)
+    _left(capsys, monkeypatch, _checked(tmp_path, monkeypatch, flags), flags)
 
 
 def test_a_check_with_a_spent_retry_is_left_by_the_command_status_names(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -195,11 +194,11 @@ def test_a_check_with_a_spent_retry_is_left_by_the_command_status_names(tmp_path
     root = _checked(tmp_path, monkeypatch, DOC)
     stage = "context-marker:baseline"
     assert stage_call(capsys, "prepare", root, stage)[0] == 0
-    for extra in ((), ("--transport-attempts", "2")):
-        write_slot(root, stage, {"x": 1})
+    for attempt, extra in enumerate(((), ("--transport-attempts", "2"))):
+        write_slot(root, stage, {"x": attempt})  # another answer: the same bytes again are no second try
         assert stage_call(capsys, "submit", root, stage, *extra)[0] == 2
     assert "--abandon LEFT_BEFORE_REVIEW" in durable_status(root)["next_command"]
-    _left(capsys, root, DOC)
+    _left(capsys, monkeypatch, root, DOC)
 
 
 def test_a_check_answered_at_the_second_try_is_closed_without_abandon(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
