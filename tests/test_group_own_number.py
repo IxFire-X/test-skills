@@ -83,6 +83,32 @@ def test_a_number_glued_to_a_word_or_the_mark_of_the_run_is_the_case_number(said
     assert len(shown_groups(_document(said), 2)) == 1
 
 
+def _tagged(ids: tuple[str, ...] = ("012", "013", "014")) -> dict[str, Any]:
+    """The group whose data names the folder of each case by the run mark and the number of the case without its zeros, as the model writes it (live run r19, 27.12)."""
+    document = grouped()
+    for case, number in zip(document["test_cases"], ids):
+        case["case_id"] = f"TC-B1-{number}"
+        case["steps"][2]["test_data"] += f"\nПапка проекта: osx-<метка прогона>-{int(number)}"
+    return document
+
+
+def test_the_number_after_the_run_mark_is_the_row_number_and_no_value_of_the_group() -> None:
+    document, extras = _tagged(), {"setup_shown": PRINTED_NOW}
+    text = _md(document, extras)
+    section = text.split("## ТК-1.")[1].split("\n---\n")[0]
+    rows = variant_rows(text)
+    assert "Папка проекта: osx-<метка прогона>-<номер строки>" in section, section
+    assert not any("Папка проекта" in row for row in rows), rows
+    assert [row.split("|")[2].strip() for row in rows] == ["12", "13", "14"], rows
+    page = render_html_preview_validated(document, PROFILE, extras).payload.decode("utf-8")
+    assert "osx-&lt;метка прогона&gt;-&lt;номер строки&gt;" in page and "<td>1</td><td>12</td>" in page and page.count("Папка проекта") == 1
+
+
+def test_a_set_published_before_keeps_the_number_after_the_run_mark_in_its_table() -> None:
+    rows = variant_rows(_md(_tagged(), {"setup_shown": LINES_COUNTED}))
+    assert all("Папка проекта: osx-<метка прогона>-" in row for row in rows), rows
+
+
 def test_two_cases_of_one_number_are_not_folded() -> None:
     document = _document()
     document["test_cases"][1]["case_id"] = "TC-B2-921"
