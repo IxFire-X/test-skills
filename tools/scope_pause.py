@@ -397,21 +397,29 @@ def _shapes_of(split: Mapping[str, Sequence[str]], marks: Collection[_Mark]) -> 
     return {_LETTERS.match(label)[0].casefold() for label in labels if label} - {""}
 
 
-_SIGNED = re.compile(r"(?:с уважением,? )?(?:[А-ЯЁA-Z][а-яёa-z-]*\.? ?){1,4}, ?\d{1,2}\.\d{1,2}\.\d{2,4}(?: ?г\.)?")  # «Иванов И. И., 27.12.2026»
+_SIGNED = re.compile(r"(?:с уважением,? )?((?:[А-ЯЁA-Z][а-яёa-z-]*\.? ?){1,4}), ?\d{1,2}\.\d{1,2}\.\d{2,4}(?: ?г\.)?")  # «Иванов И. И., 27.12.2026»
 _HAIL = frozenset("коллеги здравствуйте привет приветствую добрый доброе отвечаю отвечаем спасибо уважением".split())
 _GREETING = _HAIL | frozenset("день утро вечер всем уважаемые уважаемый на ваши вопросы вопрос вопросам вопросов по порядку ниже мои наши за с".split())  # a line of these alone says no rule
 
 
+def _hailed(line: str) -> bool:
+    """Whether a line is a greeting or thanks and no more."""
+    words = set(re.findall(r"[^\W_]+", line.casefold()))
+    return bool(words & _HAIL) and words <= _GREETING
+
+
 def _no_answers(lines: Sequence[str]) -> set[int]:
-    """The lines of a file of answers that answer nothing and say nothing of a requirement: a greeting, a name with a date, a question repeated right above its answer."""
+    """The lines of a file of answers that answer nothing and say nothing of a requirement: a greeting, a name with a date, a question repeated right above its answer.  A name without initials is
+    one only where the file ends with it («Петров, 27.12.2026»), here or below: «Релиз, 15.01.2027» among the answers is a rule."""
     said = [(at, line.strip(" \t>*_—–-")) for at, line in enumerate(lines, 1) if re.search(r"[^\W_]", line)]
     found = set()
+    last = _SIGNED.fullmatch(next((line for _at, line in reversed(said) if not _hailed(line)), ""))
     for (at, line), (_next, below) in zip(said, [*said[1:], (0, "")]):
         if _head(line) or label_of(line) or line.casefold().startswith("ответ"):
             continue
-        words = set(re.findall(r"[^\W_]+", line.casefold()))
         asked = line.endswith("?") and (_head(below) or label_of(below) or below.casefold().startswith("ответ"))
-        if asked or _SIGNED.fullmatch(line) or words & _HAIL and words <= _GREETING:
+        signed = _SIGNED.fullmatch(line)
+        if asked or _hailed(line) or signed and (re.search(r"\b[А-ЯЁA-Z]\.", signed[1]) or last and signed[1].casefold() == last[1].casefold()):
             found.add(at)
     return found
 
