@@ -276,3 +276,9 @@ def test_where_a_set_does_not_read_the_row_of_another_run_sends_every_case_of_th
     said = render(advice, FULL, str)
     text = "\n".join(said)
     assert "Уберите в архив все кейсы Камертона по этому документу" in text and "не прочитался" in text, text
+
+
+def test_the_chat_sends_to_the_report_for_the_file_where_it_names_no_case() -> None:
+    """Story of the matrix (28.12): a repeat that carried every case — the chat counted «весь файл (3)» and said nowhere which file that is."""
+    said = chat(Column(SOURCE, None, (), "nothing_new", "a" * 32), never())
+    assert said.splitlines()[-1] == "Какой файл грузить — в отчёте, раздел «Что делать в Zephyr».", said
