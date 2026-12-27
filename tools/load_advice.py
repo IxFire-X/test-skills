@@ -81,9 +81,10 @@ def _why_not_carried(project: Path, root: Path, among: Collection[str]) -> str:
     return f"Из {f'прогона {of[:8]}' if of else 'прошлых прогонов'} ничего не перенесено, все кейсы написаны заново: {reason.partition('; fix: ')[0].rstrip('.')}."
 
 
-def _old_stays(project: Path, runs: Sequence[str], documents: Sequence[str]) -> str:
+def _old_stays(project: Path, runs: Sequence[str], documents: Sequence[str], carried: bool) -> str:
     """The condition on the archive where an earlier set of *runs* was made by a file that is no part of *documents* of this run and still lies in the project: that document may be in force
-    beside the new one, and its cases with it (№ 257). «» where there is none."""
+    beside the new one, and its cases with it (№ 257). «» where there is none.  Where cases were *carried* the file to load holds the new ones alone, and the rest lie in Zephyr as the earlier ones:
+    they are never sent to the archive all together."""
     ours, found = [name.partition("#")[0] for name in documents], set()
     for run in runs:
         try:
@@ -97,7 +98,10 @@ def _old_stays(project: Path, runs: Sequence[str], documents: Sequence[str]) -> 
         return ""
     head, it, holds, more = (("по другому файлу", "он ещё", "Старый документ больше не нужен — прежние кейсы по нему", "ещё действует") if len(found) == 1 else
                              ("по другим файлам", "они ещё", "Старые документы больше не нужны — прежние кейсы по ним", "ещё действуют"))
-    return f"Прежний набор был {head} — {named(sorted(found))}, {it} в проекте. {holds} уберите в архив; {more} — не трогайте их."
+    where = f"Прежний набор был {head} — {named(sorted(found))}, {it} в проекте."
+    if carried:
+        return f"{where} Если {'он действует' if len(found) == 1 else 'они действуют'} вместе с новым, не убирайте в архив ни одного прежнего кейса, даже если отчёт это советует."
+    return f"{where} {holds} уберите в архив; {more} — не трогайте их."
 
 
 class Earlier(NamedTuple):
@@ -367,7 +371,7 @@ def rows_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str, 
     repeats = _most(doubles, total) and not base  # the row that keeps the earlier cases may be shown: only then are the other sets looked at
     elsewhere = repeats and not others and not renamed and bool(earlier_sets(project, root, any_document=True))
     stale, stale_cases = _stale(project, others, document, documents, whole=report) if repeats and not renamed and not any(found.by_export for found in others) else (None, "")
-    old = _old_stays(project, [*([base] if base else []), *(found.run_id for found, _names in renamed)], documents)
+    old = _old_stays(project, [*([base] if base else []), *(found.run_id for found, _names in renamed)], documents, bool(base))
     rows = load_advice(str(whole), taken_out=taken_out, to_archive=to_archive, returned=returned, base=base and earlier_said(base, ended_on(project, Path(project) / ".pilot-runs" / base)), new=new, among=among or "", others=bool(others or renamed) or unread, doubles=doubles, total=total,
                        after_export=any(found.by_export for found in (*others, *(found for found, _names in renamed))), left_over=not report and bool(carried) and _left_over(project, carried),
                        put_back=put_back(project, str(base), [found.run_id for found in others if not found.by_export], document, anew, whole=report) if anew and others else "", scope=scope, elsewhere=elsewhere, stale=stale, stale_cases=stale_cases, reasons=reasons, back=back, back_held=back_held, removed=removed)
