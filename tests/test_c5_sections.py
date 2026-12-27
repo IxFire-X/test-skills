@@ -404,3 +404,26 @@ def test_a_run_of_the_whole_file_edited_since_is_said_as_changed(tmp_path: Path,
     _rewrite(project, "Вводный текст без номеров.", "Вводный текст переписан.")
     found = where(project, DOC)
     assert [row["state"] for row in found["sections"]] == ["changed"] and found["changed"].startswith("документ изменён после прогона")
+
+
+@pytest.mark.parametrize("stays_too", [False, True], ids=["one section unchanged", "both unchanged"])
+def test_the_one_file_holds_no_case_that_stays_in_zephyr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stays_too: bool) -> None:
+    project = _project(tmp_path, _chapters(43, 43))
+    first, second = _run(project, monkeypatch, f"{DOC}#1. Глава 1"), _run(project, monkeypatch, f"{DOC}#2. Глава 2")
+    _with_cases(monkeypatch, project, {first: {"Как было": ["1.1.1"]}, second: {"Другой": ["2.1.1"]}})
+    held, keys = assemble_sections._facts, {first: "ABC-T1", second: "ABC-T2"}
+
+    def facts(root: Path, run_id: str, **more: Any) -> dict[str, Any]:
+        fact = held(root, run_id, **more)
+        name = "Как было" if run_id == first else "Другой"
+        stays = frozenset({keys[run_id]}) if run_id == first or stays_too else frozenset()
+        return {**fact, "csv": f"﻿Name,Key,Step\r\n{name},{keys[run_id]},шаг\r\n,,второй\r\n".encode("utf-8"), "stays": stays}
+
+    monkeypatch.setattr(assemble_sections, "_facts", facts)
+    said = assemble(project, [], doc=DOC)
+    if stays_too:
+        assert "output" not in said and "Грузить нечего: все 2 кейса без изменений." in said["fields"], said
+    else:
+        rows = list(csv.reader(io.StringIO(Path(said["output"]).read_bytes().decode("utf-8-sig"), newline="")))[1:]
+        assert [row[0] for row in rows if row[0]] == ["Другой"] and "Без изменений — 1, в файл не положены" in said["fields"], said
+
