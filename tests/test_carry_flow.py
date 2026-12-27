@@ -362,7 +362,7 @@ def test_the_report_of_a_repeat_says_what_was_carried(source: dict, repeated: di
     assert lines.index("## Итог") < lines.index("## Что делать в Zephyr") < lines.index("## Подробнее о повторе") < lines.index("## О прогоне") < time < lines.index("- Профиль: Только кейсы")  # the thing to do first, the story after, the facts of the run last: «Гарантия» and «Время» are under «О прогоне»
     before = next((source["run_root"] / "published").glob("*.zephyr-scale.csv")).name  # the CSV of the earlier run is named as the new one: the sets are told apart by their runs
     assert before == full and f"- Последний раз грузили по прогону {_earlier(source).replace(', ', ' от ')} — грузите только новое: {new} (1 кейс)." in lines
-    assert f"- Кейсы по этому документу в Zephyr ещё не грузили — грузите весь набор: {full}." in lines
+    assert f"- Кейсы по этому документу в Zephyr ещё не грузили — загрузите этот файл целиком: {full}. Загруженное раньше он не заменяет." in lines
     assert "- Проверьте: ТК-2 «Проверка» прошлого набора — вместо него написаны новые. Лишний уберите в архив." in lines
     assert f"Номера прошлого набора — по документу кейсов прогона {source['run_root'].name[:8]}: .pilot-runs/{source['run_root'].name}/published/{earlier}. Не удаляйте кейсы: вместе с ними пропадёт история запусков." in lines
     assert "- Написано заново: ТК-2 «Проверка» (1). Изменены требования: REQ-2." in lines  # the number of the document of cases, the number of the requirement in its document
@@ -416,7 +416,7 @@ def test_the_second_file_holds_what_was_written_anew_and_finish_names_it(pack: P
     new_path, full_path = (path.relative_to(source["project"]).as_posix() for path in (new, full))
     rows = finished["human_summary"].splitlines()
     assert rows[2:4] == [f"- Последний раз грузили по прогону {_earlier(source).replace(', ', ' от ')} — грузите только новое: {new_path} (1 кейс). Какие прежние кейсы убрать в архив, сказано в report.md, раздел «Что делать в Zephyr».",
-                         f"- Кейсы по этому документу в Zephyr ещё не грузили — грузите весь набор: {full_path}."], finished
+                         f"- Кейсы по этому документу в Zephyr ещё не грузили — загрузите этот файл целиком: {full_path}. Загруженное раньше он не заменяет."], finished
     assert rows[0] == "Кейсы приняты (3 из 3)." and rows[-1].endswith(
         f"{NO_FIELDS} {THREE_STEPS} Перед загрузкой просмотрите кейсы: ревьюер не проверялся нарочно подложенными ошибками."), finished  # no template: the fields of both files are empty
 

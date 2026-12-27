@@ -149,7 +149,7 @@ def test_the_receipt_names_the_requirements_of_which_one_of_several_is_gone() ->
 def test_the_section_of_zephyr_has_the_rows_first_each_a_line() -> None:
     assert _section(_facts())[:8] == ["## Что делать в Zephyr", "", "Что грузить в Zephyr — выберите свой случай:", "",
                                       f"- Последний раз грузили по прогону aaaaaaaa от 17.12.2026 — грузите только новое: {NEW_FILE} (1 кейс).",
-                                      f"- Кейсы по этому документу в Zephyr ещё не грузили — грузите весь набор: {FILE}.", "",
+                                      f"- Кейсы по этому документу в Zephyr ещё не грузили — загрузите этот файл целиком: {FILE}. Загруженное раньше он не заменяет.", "",
                                       "- Загрузите один раз: повторная загрузка создаёт дубли."]
 
 

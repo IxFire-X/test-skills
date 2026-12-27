@@ -65,7 +65,7 @@ def test_a_built_file_is_the_file_to_load_and_the_scale_file_is_not_named() -> N
 SECOND = ("p/x.zephyr-scale.новые-3.csv", 3)
 NEW_SCALE, NEW_IMPORT = SECOND[0], "p/x.zephyr-import.новые-3.csv"
 TWO = ("Что грузить в Zephyr — выберите свой случай:\n- Последний раз грузили по прогону a от 17.12.2026 — грузите только новое: {new} (3 кейса).\n"
-       "- Кейсы по этому документу в Zephyr ещё не грузили — грузите весь набор: {whole}.\nЗагрузите один раз: повторная загрузка создаёт дубли.")
+       "- Кейсы по этому документу в Zephyr ещё не грузили — загрузите этот файл целиком: {whole}. Загруженное раньше он не заменяет.\nЗагрузите один раз: повторная загрузка создаёт дубли.")
 
 
 def test_the_two_files_of_a_repeat_are_the_files_by_the_template_where_it_is_set() -> None:

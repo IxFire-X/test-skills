@@ -60,7 +60,7 @@ def test_a_first_run_has_one_row() -> None:
 def test_a_repeat_names_the_run_the_new_file_goes_after() -> None:
     assert _said(base=A, new=(N, 3)) == [
         "Последний раз грузили по прогону aaaaaaaa от 17.12.2026 — грузите только новое: N.csv (3 кейса).",
-        "Кейсы по этому документу в Zephyr ещё не грузили — грузите весь набор: F.csv."]
+        "Кейсы по этому документу в Zephyr ещё не грузили — загрузите этот файл целиком: F.csv. Загруженное раньше он не заменяет."]
 
 
 def test_nothing_new_is_nothing_to_load() -> None:
@@ -83,7 +83,7 @@ def test_another_run_is_the_whole_set_and_the_archive() -> None:
 
 def test_where_doubles_were_taken_out_no_row_gives_the_earlier_cases_for_a_part_of_a_set() -> None:
     """Live run 84 (27.12): 61 cases of 68 were taken out as doubles of the loaded ones, and the report sent the 56 loaded to the archive in exchange for a file of 7."""
-    rows = {row.when: row for row in load_advice(F, others=True, doubles=61, total=68, taken_out=["ТК-1 «a»"])}
+    rows = {row.when: row for row in load_advice(F, others=True, doubles=61, total=68, taken_out=["ТК-1 «a»"], stale=())}
     assert (rows[ADDED].load, rows[ADDED].archive) == ("whole", None) and "Прежние кейсы не трогайте" in rows[ADDED].text
     assert "сначала скажите агенту «верни все кейсы»" in rows[OTHER].text
     after_a_carry = load_advice(F, base=A, new=(N, 4), others=True, doubles=61, total=72)
@@ -94,6 +94,54 @@ def test_a_double_inside_the_set_is_not_taken_for_one_of_an_earlier_case() -> No
     """Found by k1 (27.12): one case taken out as a double of its neighbour, and the advice was to load the file beside the earlier set, twice the cases."""
     rows = {row.when: row.text for row in load_advice(F, others=True, doubles=1, total=42)}
     assert ADDED not in rows and "верни все кейсы" not in rows[OTHER] and "этот прежний оставьте" in rows[OTHER]
+
+
+@pytest.mark.parametrize(("stale", "words"), [
+    ((), "Прежние кейсы не трогайте."),
+    (("P02",), "Документ с тех пор изменён: прежние кейсы требования P02 могли устареть — проверьте их."),
+    (("P02", "P07"), "Документ с тех пор изменён: прежние кейсы требований P02, P07 могли устареть — проверьте их."),
+    (None, "Пакет не сверял прежние кейсы с этим документом: если требования менялись, прежние кейсы по ним могли устареть — проверьте их."),
+], ids=["as it was", "one changed", "two changed", "not compared"])
+def test_the_earlier_cases_stay_only_where_no_requirement_of_theirs_changed(stale: tuple[str, ...] | None, words: str) -> None:
+    """Live run r05b (27.12): a limit of 120 became 150, and the row kept the earlier cases that check 121."""
+    rows = {row.when: row.text for row in load_advice(F, others=True, doubles=61, total=68, stale=stale)}
+    assert rows[ADDED].endswith(f"грузите только этот файл: F.csv. {words}")
+
+
+def _requirements_of(*texts: str) -> dict[str, Any]:
+    names = [text.partition(".")[0] for text in texts]
+    return {"source_requirements": [{"source_requirement_id": name, "text": text, "provenance": ["docs/a.md:1"]} for name, text in zip(names, texts)],
+            "source_to_canonical_mappings": [], "test_cases": []}
+
+
+LIMIT, NAME = "P01. Название — до 120 знаков.", "P02. Название обязательно."
+
+
+@pytest.mark.parametrize(("now", "there", "documents", "words"), [
+    ((LIMIT, NAME), (LIMIT, NAME), ["docs/a.md"], "Прежние кейсы не трогайте."),
+    ((LIMIT, NAME, "P03. Новое."), (LIMIT, NAME), ["docs/a.md"], "Прежние кейсы не трогайте."),
+    ((LIMIT.replace("120", "150"), NAME), (LIMIT, NAME), ["docs/a.md"], "Документ с тех пор изменён: прежние кейсы требования P01"),
+    ((NAME,), (LIMIT, NAME), ["docs/a.md"], "Документ с тех пор изменён: прежние кейсы требования P01"),
+    ((NAME,), (LIMIT, NAME), ["docs/a.md#Название"], "Прежние кейсы не трогайте."),
+    ((NAME, "P03. Новое."), (LIMIT, NAME), ["docs/a.md#Название"], "Пакет не сверял"),
+    ((LIMIT, NAME), None, ["docs/a.md"], "Пакет не сверял"),
+], ids=["as it was", "one added", "one changed", "one gone", "a section of it", "a section with one the set has not", "a set that does not read"])
+def test_the_rows_compare_the_requirements_with_the_earlier_set(tmp_path: Path, now: tuple[str, ...], there: tuple[str, ...] | None, documents: list[str], words: str) -> None:
+    root = _run(tmp_path, "a", documents)
+    earlier = _run(tmp_path, "b", ["docs/a.md"]) / "published" / "TCDOC-a.r1.json"
+    earlier.write_text("[" if there is None else json.dumps(_requirements_of(*there)), encoding="utf-8")
+    zephyr = {"state": "none", "file": F, "choice": {"state": "applied", "file": F, "doubles": 2, "total": 3, "kept": 1, "carried": False, "new": 0}}
+    rows = {row.when: row.text for row in rows_of_run(tmp_path, root, "attempt", {}, _requirements_of(*now), {}, zephyr, None)}
+    assert words in rows[ADDED], rows
+
+
+def test_doubles_of_a_set_by_another_document_keep_that_set() -> None:
+    """Live run r04b (27.12): the new version of the document lay under another name, 99 cases of 133 were taken out as doubles, and no row kept the earlier set."""
+    rows = {row.when: row for row in load_advice(F, elsewhere=True, doubles=99, total=133, taken_out=["ТК-1 «a»"])}
+    assert (rows[ADDED].load, rows[ADDED].archive, rows[ADDED].text) == ("whole", None, "Прежний набор уже в Zephyr, а здесь вы сняли повторы его кейсов — "
+                                                                       "грузите только этот файл: F.csv. Пакет не сверял прежние кейсы с этим документом: если требования менялись, "
+                                                                       "прежние кейсы по ним могли устареть — проверьте их.")
+    assert OTHER not in rows and ADDED not in {row.when for row in load_advice(F, elsewhere=True, doubles=1, total=133)}
 
 
 def test_a_choice_after_the_load_loads_nothing() -> None:
@@ -289,6 +337,20 @@ def test_the_report_of_a_run_that_took_nothing_has_the_section_too(tmp_path: Pat
     _run(alone["project"], "b", ["docs/a.md"])
     text = run_report.render_markdown(run_report.build_report(alone["project"], alone["run_root"].name)[0])
     assert "- Грузили по другому прогону или не помните — " in text.split("## Что делать в Zephyr")[1].split("## О прогоне")[0]
+
+
+def test_the_report_keeps_the_set_of_a_document_of_another_name_where_most_were_taken_out_as_its_doubles(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests import test_profile_flows as flows
+    from tests.test_pack_profile import copy_profile
+
+    pack = copy_profile(tmp_path / "pack", "cases-only")
+    run = flows._front(pack, tmp_path, "cases-only-v1", requirements=3)  # three cases: two of them are most of the set
+    flows._cases_to_effective(pack, run)
+    _run(run["project"], "b", ["docs/schema.md"])
+    monkeypatch.setattr("tools.load_advice.requested_documents", lambda _project, root: ["docs/schema.md" if root.name == "b" * 32 else "docs/schema-v2.md"])
+    _finish(run, capsys)
+    said = _select(run, capsys, "--drop", "1:дубль,2:дубль")
+    assert "- Прежний набор уже в Zephyr, а здесь вы сняли повторы его кейсов — грузите только этот файл: " in said, said
 
 
 # --- a choice, and the load before it ------------------------------------------------------------------------------------------

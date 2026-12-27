@@ -52,7 +52,7 @@ def test_a_repeat_of_the_whole_set_says_what_to_do_in_zephyr(accepted: dict) -> 
     text = run_report.render_markdown(report)
     day = carry.ended_on(run["project"], accepted["run_root"])
     assert f"- Последний раз грузили по прогону {accepted['run_root'].name[:8]} от {day} — загружать нечего.\n" in text
-    assert "- Кейсы по этому документу в Zephyr ещё не грузили — грузите весь набор: TCDOC-pilot.r1.zephyr-scale.csv.\n" in text
+    assert "- Кейсы по этому документу в Zephyr ещё не грузили — загрузите этот файл целиком: TCDOC-pilot.r1.zephyr-scale.csv. Загруженное раньше он не заменяет.\n" in text
     assert text.index(ZEPHYR) < text.index("## О прогоне")
     page = run_report.zephyr_lines(report)
     assert page[0].startswith("Что грузить в Zephyr — выберите свой случай: 1) ") and " 2) " in page[0], page
