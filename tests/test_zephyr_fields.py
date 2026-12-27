@@ -395,10 +395,10 @@ def test_the_page_names_the_file_for_zephyr_in_the_words_of_the_report_for_each_
 
 def test_the_page_says_that_the_file_by_the_template_is_not_there_before_the_rows_that_name_it() -> None:
     """The header said «грузите <файл>» and only at its end that there is no such file yet (external review 27.12)."""
-    report = {"acceptance": {**WHOLE, "files": {"csv": CSV}}, "zephyr_file": SET, "load": {"rows": ["Первая строка.", "Вторая строка."], "after": []}}
+    report = {"acceptance": {**WHOLE, "files": {"csv": CSV}}, "zephyr_file": SET, "load": {"columns": []}}
     [line] = run_report.zephyr_lines(report)
-    assert line.startswith("Набор для импорта в Zephyr: published/x.zephyr-import.csv (12 кейсов; поля — из шаблона zephyr/stubs.csv). Его ещё нет: "), line
-    assert line.index(" не грузите: поля в нём пустые. ") < line.index("Что грузить в Zephyr"), line
+    assert line.startswith("Весь набор этого прогона: published/x.zephyr-import.csv (12 кейсов; поля — из шаблона zephyr/stubs.csv). Что из него грузить — ниже"), line
+    assert "Его ещё нет: " in line and " не грузите: поля в нём пустые." in line, line  # the header says it, above the rows of the advice
 
 
 @pytest.mark.parametrize("asked", [("--drop", "1"), ("--keep-all",)], ids=["a case taken out", "every case back"])
@@ -424,7 +424,7 @@ def test_the_page_shows_what_the_data_carries_in_its_header_and_in_its_print_vie
     assert "const ZEPHYR = D.zephyr || [];" in html
     assert '.map(lines => lines.map(line => line.replace(/\\.$/, "")).join(". "))' in html  # the header of the page: a full stop between the lines
     assert 'fields.slice(0, cut)' in html and 'fields.slice(cut + 1) + "."' in html  # the warning in sight, what to do under «Что сделать»: both halves are on the page
-    assert '...ZEPHYR.map(line => el("p", {}, line)), el("p", {}, RUNSAY' in html  # the print view
+    assert '...ZEPHYR.map(line => el("p", {}, line)), advice(true), el("p", {}, RUNSAY' in html  # the print view
 
 
 # --- ready ----------------------------------------------------------------------------------------------------------------------------------------

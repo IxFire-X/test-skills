@@ -133,7 +133,7 @@ def test_each_place_names_the_files_to_load_and_loads_no_other(walked: tuple, st
     text, names = said[state][place], _expected(root, state)
     wanted = WANT[(kind, place)]
     assert (text != "") == (wanted != ""), (kind, state, place, text)
-    text = re.sub(r"`python [^`]*`", "", text)  # the command that builds the file has its own paths (the file of the export it reads): it advises nothing
+    text = re.sub(r"`[^`]*-m tools\.[^`]*`", "", text)  # the command that builds the file has its own paths (the file of the export it reads): it advises nothing
     found = set(FILE.findall(text))
     if place == "summary" and kind != "first":  # where the advice has rows, the chat counts and sends to the report: no file is named to load there
         assert "Что делать в Zephyr — по тому, что вы грузили" in said[state][place] and "раздел «Что делать в Zephyr»" in said[state][place], (kind, state, text)

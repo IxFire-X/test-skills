@@ -3,6 +3,8 @@ import ast
 import re
 from pathlib import Path
 
+import pytest
+
 from tools.zephyr_fates import (AFTER_EXPORT, ARCHIVE, CHECK, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, NEW_DROPPED, NOTHING, NOTHING_NEW, OLD_FILE, OTHER, OUTSIDE, REPLACED, REWRITTEN, SAME, SAME_TITLE,
                                 SOURCE, STAYS, Advice, Case, Column, Export, Load, NotCarried, Prior, Question)
 from tools.zephyr_words import CHAT, DATA, FULL, PAGE, render
@@ -282,3 +284,14 @@ def test_the_chat_sends_to_the_report_for_the_file_where_it_names_no_case() -> N
     """Story of the matrix (28.12): a repeat that carried every case — the chat counted «весь файл (3)» and said nowhere which file that is."""
     said = chat(Column(SOURCE, None, (), "nothing_new", "a" * 32), never())
     assert said.splitlines()[-1] == "Какой файл грузить — в отчёте, раздел «Что делать в Zephyr».", said
+
+
+@pytest.mark.parametrize(("source", "row", "talk"), ((True, "Грузили без возвращённых кейсов, по другому прогону или не помните", "грузили без возвращённых, по другому или не помните"),
+                                                     (False, "Грузили без возвращённых кейсов, прошлые прогоны или не помните", "грузили без возвращённых или прошлые кейсы")))
+def test_after_a_return_the_row_of_who_loaded_without_the_case_is_told_apart(source: bool, row: str, talk: str) -> None:
+    """Sweep № 267: loaded the file without a case, then returned it — by the old names the person took «this file is loaded already» and the case never reached Zephyr."""
+    columns = [Column(SOURCE, NEW, (), run_id="a" * 32)] if source else []
+    columns += [never(), Column(OTHER, WHOLE, (prior("Вход"),)), Column(SAME, None, (), "own_file", restore=(Case("ТК-3", "Выход"),))]
+    said, spoken = full(*columns), chat(*columns)
+    assert f". {row} |" in said and "Файл этого прогона вместе с возвращёнными, а потом меняли выбор" in said, said
+    assert f"- {talk}: " in spoken and "- этот файл уже грузили вместе с ними, потом меняли выбор: " in spoken, spoken
