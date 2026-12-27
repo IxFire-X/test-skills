@@ -6,6 +6,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -757,3 +758,13 @@ def test_a_case_the_person_took_out_of_the_set_does_not_go_stale(tmp_path: Path,
     assert code == 0, told
     said, _page = _finished(_started(project, monkeypatch), capsys, _answer((_against(),), ("что при пустом имени",)))
     assert "Устареют кейсы: ТК-1 «Проверка Create 1» (1 из 3)." in said and "ТК-2" not in said, said
+
+
+def test_after_the_project_folder_moved_the_check_does_not_say_there_are_no_accepted_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    project = _change_project(tmp_path / "a")
+    _accepted(project, capsys, monkeypatch)
+    moved = tmp_path / "b"
+    shutil.copytree(project, moved)
+    shutil.rmtree(project)
+    said, _page = _finished(_started(moved, monkeypatch), capsys, _answer((_against(),)))
+    assert "папку проекта переносили" in said and NO_CASES not in said, said
