@@ -268,8 +268,9 @@ def test_an_answered_requirement_is_changed_where_its_ground_is_or_a_doubt_stand
     ("Поиск по имени и почте.", "Поиск по имени или почте."), ("Администратор видит всё, пользователь своё.", "Пользователь видит всё, администратор своё."),
     ("Заказ можно отменить.", "Заказ можно отметить."), ("Ожидание < 10 секунд.", "Ожидание >= 10 секунд."), ("Сдвиг курса -1 за шаг.", "Сдвиг курса 1 за шаг."),
     ("Администратор видит всё, а пользователь только своё.", "Пользователь видит всё, администратор видит своё."),
+    ("Статус = 200.", "Статус != 200."), ("Сдвиг +1 за шаг.", "Сдвиг 1 за шаг."), ("Скидка 10% на заказ.", "Скидка 10 на заказ."), ("Погрешность ±2 секунды.", "Погрешность 2 секунды."),
 ], ids=["another-sense", "the-numbers-changed-places", "a-number-beside-letters", "a-short-word", "a-unit", "one-more-denial", "a-denial-less", "and-or", "the-same-words-in-another-order",
-        "a-word-that-begins-alike", "a-comparison-sign", "a-minus", "roles-swapped-and-a-word-said-twice"])
+        "a-word-that-begins-alike", "a-comparison-sign", "a-minus", "roles-swapped-and-a-word-said-twice", "not-equal", "a-plus", "a-percent", "plus-minus"])
 def test_two_records_that_say_different_things_are_two_requirements(was: str, now: str) -> None:
     """Found by k1 (27.12): one of the two markings is wrong, and the package cannot tell which."""
     assert carry.answered_again(*_answered(told=was), *_answered(told=now)) == {} and carry.answered_again(*_answered(told=was), *_answered(told=was)) == {"SREQ-0002": "SREQ-0002"}
@@ -280,7 +281,8 @@ def test_two_records_that_say_different_things_are_two_requirements(was: str, no
     ("Заказ можно отменить.", "Заказ можно отменять."), ("Система возвращает ошибку 404.", "Система возвращала ошибку 404."),
     ("Пользователь удаляет запись.", "Пользователи удаляют записи."), ("Отчёт за 1-5 дней, код HTTP-404.", "Отчёт — за 1-5 дней; код HTTP-404."),
     ("Ожидание < 10 секунд.", "Ожидание: < 10 секунд."), ("Сдвиг курса -1 за шаг.", "Сдвиг курса: -1 за шаг."), ("Пауза - 5 секунд.", "Пауза 5 секунд."),
-], ids=["words-moved", "another-ending", "another-aspect", "another-tense", "the-plural", "punctuation", "the-sign-kept", "the-minus-kept", "a-dash-that-is-no-minus"])
+    ("**Не** больше 20 строк!", "Не больше 20 строк."), ("Скидка 10% на заказ.", "Заказ: скидка 10%."),
+], ids=["words-moved", "another-ending", "another-aspect", "another-tense", "the-plural", "punctuation", "the-sign-kept", "the-minus-kept", "a-dash-that-is-no-minus", "bold-and-an-exclamation", "the-percent-kept"])
 def test_two_wordings_of_one_answer_are_one_requirement(was: str, now: str) -> None:
     assert carry.answered_again(*_answered(told=was), *_answered(told=now)) == {"SREQ-0002": "SREQ-0002"}
 

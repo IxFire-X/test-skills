@@ -251,9 +251,9 @@ def test_the_fragments_cut_from_the_effective_canon_are_taken_and_assembled_as_t
     assert journal_assembly(run["run_root"], run["attempt_id"])[0] == canon
 
 
-def _second_of_two(code: str = "src/app.py:3", **answered: Any) -> dict[str, Any]:
+def _second_of_two(code: str = "src/app.py:3", written: tuple[str, ...] = (), **answered: Any) -> dict[str, Any]:
     """The cut that carries the second requirement of a source batch of two (now ``SREQ-0007``, two lines lower); ``code`` — the place of the mark of
-    the code, ``answered`` — more of what the source batch recorded."""
+    the code, ``written`` — the requirements a generator writes in the same batch, ``answered`` — more of what the source batch recorded."""
     canon = _document(["а", "б"], [(1,), (2,)])
     canon["requirements"] = [{"requirement_id": f"CREQ-{n:04}", "display_order": n, "text": "условие",
                               "provenance": [f"{PAGE}:7 — раздел (SREQ-{n:04})", f"{code} — SREQ-{n:04}"]} for n in (1, 2)]
@@ -262,18 +262,23 @@ def _second_of_two(code: str = "src/app.py:3", **answered: Any) -> dict[str, Any
     canon["operation_capabilities"] = [{"capability_id": name} for name in ("CAP-a", "CAP-b", "CAP-idle")]
     recorded = {"owned_source_requirement_ids": ["SREQ-0001", "SREQ-0002"], "requirements": canon["requirements"], "test_cases": canon["test_cases"],
                 "operation_capabilities": canon["operation_capabilities"], **answered}
-    batch = {"batch_id": "BATCH-x", "namespace": "B1", "header_digest": "h", "context_receipt_digest": "c", "owned_source_requirement_ids": ["SREQ-0007"]}
+    batch = {"batch_id": "BATCH-x", "namespace": "B1", "header_digest": "h", "context_receipt_digest": "c", "owned_source_requirement_ids": ["SREQ-0007", *written]}
     plan = {"digest": "p", "source_requirements": [_requirement(7, "б", f"{PAGE}:9 — строка")]}
     return cut_fragment(canon, recorded, {"SREQ-0002": "SREQ-0007"}, plan, batch, {"digest": "c"}, documents={PAGE})
 
 
 def test_a_cut_takes_what_belongs_to_its_requirements_under_their_new_numbers() -> None:
-    cut = _second_of_two(analyst_questions=[{"question": "оба?", "requirement_ids": ["CREQ-0001", "CREQ-0002"]},
-                                            {"question": "первое?", "requirement_ids": ["CREQ-0001"]}])
+    cut = _second_of_two(written=("SREQ-0008",), analyst_questions=[{"question": "оба?", "requirement_ids": ["CREQ-0001", "CREQ-0002"]},
+                                                                    {"question": "первое?", "requirement_ids": ["CREQ-0001"]}])
     assert cut["source_to_canonical_mappings"] == [{"source_requirement_id": "SREQ-0007", "canonical_requirement_ids": ["CREQ-0002"]}]
     assert [(case["case_id"], case["display_order"]) for case in cut["test_cases"]] == [("TC-2", 1)]
     assert [row["capability_id"] for row in cut["operation_capabilities"]] == ["CAP-b", "CAP-idle"]  # «idle»: declared by the batch, called by no case
     assert "analyst_questions" not in cut  # a question that names a requirement left out is not carried, whole or cut: the generator of the batch is given it
+
+
+def test_a_question_no_generator_is_given_stays_with_the_requirement_carried() -> None:
+    cut = _second_of_two(analyst_questions=[{"question": "оба?", "requirement_ids": ["CREQ-0001", "CREQ-0002"]}, {"question": "первое?", "requirement_ids": ["CREQ-0001"]}])
+    assert cut["analyst_questions"] == [{"question": "оба?", "requirement_ids": ["CREQ-0002"]}]  # the code answers this batch alone: else nobody asks it again
 
 
 def test_a_diagnostic_of_the_source_goes_unless_it_names_only_what_is_left_out() -> None:
