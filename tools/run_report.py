@@ -1905,6 +1905,8 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         **({"pack_replaced": True} if pack_replaced(root, attempt_id, state) else {}),  # the package was replaced after the run began: said in one line
         **({"package_version": version} if (version := model_inputs.package_version()) else {}),  # of the package that writes the report
         **({"format_hint": hint} if automation and not other_files and (hint := _style_notes(project, root, attempt_id).get("format_hint")) else {}),  # autotests left in a project that checks the style
+        **({"rerun": command} if attempt and attempt["state"] == "TERMINAL" and not other_files and (classed_rows or (run["manifest"].get("scan_request") or {}).get("defect"))
+           and (command := execution_gate.load("exec_commands").rerun_line(project, root, attempt_id)) else {}),  # how to run the tests again after a fix
         "quarantine": classed_rows,
         **kinds,
         **_flaky(execution, automation, root),
@@ -2289,7 +2291,8 @@ def _acceptance_lines(report: Mapping[str, Any], under: Sequence[str] = (), revi
     *review*: whether the line about the review stands here (the report puts it under «О прогоне»)."""
     from tools.case_projections import escape_inline
 
-    under = [*report.get("defect", []), *_record_lines(report), *under]  # a run of a test from a defect says first what the test says of it
+    again = [report["rerun"]] if report.get("rerun") and any("ту же команду" in line for line in report.get("defect", [])) else []  # «the same command»: here it is
+    under = [*report.get("defect", []), *again, *_record_lines(report), *under]  # a run of a test from a defect says first what the test says of it
     acc = report.get("acceptance")
     if not acc and run_outcome.run_state(report) == "unread" and {"file", "error"} & set(report.get("page") or {}):  # the set is there, a record does not read: with a page or without
         under = [run_outcome.no_set_lines(report)[0], *under]
@@ -2941,7 +2944,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
     if report.get("autotest_assertions"):
         lines += [render_autotest_assertions(report["autotest_assertions"]), ""]
     if report["quarantine"] or report["quarantine_unresolved"]:
-        lines += ["## Находки", "", *(_cause_lines(report) if report.get("failure_groups") else []), *(_finding_line(row) for row in report["quarantine"])]
+        lines += ["## Находки", "", *([report["rerun"], ""] if report.get("rerun") else []), *(_cause_lines(report) if report.get("failure_groups") else []), *(_finding_line(row) for row in report["quarantine"])]
         lines += [f"- {report['quarantine_unresolved']}"] if report["quarantine_unresolved"] else []
         lines += ["", *_other_lines(report)] if report.get("analyst_other") else [""]
     lines += ["## Шаги", "", "| # | Событие | Стадия | Время |", "|---|---|---|---|",

@@ -916,6 +916,8 @@ def _defect_summary(project: Path, root: Path, attempt_id: str, manifest: Mappin
     except (KeyError, OSError, TypeError, ValueError):
         execution, digest = {}, None  # the tests did not run
     lines = execution_gate.from_mode_b("defect_source", "report_lines")[0](project, root, execution, digest)
+    if any("ту же команду" in line for line in lines) and (command := execution_gate.load("exec_commands").rerun_line(project, root, attempt_id)):
+        lines = [*lines, command]  # the person may have closed the chat by the time the fix is made
     return {"human_summary": "\n".join(lines)}
 
 

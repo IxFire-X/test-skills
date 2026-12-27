@@ -1364,6 +1364,31 @@ def _circle_open(root: Path, attempt_id: str) -> bool:
     return publication_in(state, attempt_id, "repair-input") is not None and next((row["state"] for row in state["attempts"] if row["attempt_id"] == attempt_id), "TERMINAL") != "TERMINAL"
 
 
+def rerun_line(project: Path, root: Path, attempt_id: str) -> str | None:
+    """The command of the tests as ``materialize`` printed it last, for the person who checks a fix after the run is closed: without the word of the run, which nothing reads any more,
+    and with no path of this machine — a program outside the project is named, not located (the report may leave the machine).  ``None`` where nothing was printed."""
+    printed = _read_printed(root, attempt_id)
+    if printed is None:
+        return None
+    word = str((printed.get("challenge") or {}).get("value") or "")
+    command = [str(token) for token in printed.get("command") or []]
+    if word:  # ``-Dpilot.run=<word>``; of pytest ``-o junit_suite_name=<word>``, the two tokens
+        command = [token for at, token in enumerate(command) if word not in token and not (token == "-o" and word in "".join(command[at + 1:at + 2]))]
+    if not command:
+        return None
+    working, program = str(printed.get("working_directory") or "."), command[0]
+    if os.path.isabs(program) or program.startswith(".."):
+        command[0] = Path(program).stem
+    elif (project / working / program).is_file():
+        command[0] = os.path.join(".", os.path.normpath(program))  # a wrapper of the module: PowerShell starts nothing of the folder by its bare name
+    try:
+        said, powershell = command_text(command), command_text_powershell(command)  # both, as ``materialize`` prints them
+    except HostStop:
+        return None
+    where = "из корня проекта" if working in ("", ".") else f"из папки `{working}` проекта"
+    return f"Команда, которой запускали тесты ({where}): `{said}` (в PowerShell: `{powershell}`)"
+
+
 def repair_asked_again(project: Path, run_id: str) -> dict[str, Any] | None:
     """The question of ``ingest`` as it was asked, for ``status`` of a run that still waits for the person's answer: the repair was offered and not begun.  Nothing is written."""
     from tools import repair_circle  # a module of the mode-B delivery
