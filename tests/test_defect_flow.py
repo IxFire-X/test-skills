@@ -674,3 +674,18 @@ def test_a_passed_test_with_a_manual_check_is_no_result(tmp_path: Path) -> None:
     assert ran["human_summary"] == "Не проверено: проверка по описанию осталась ручной.", ran
     _command("report", shared)
     assert "проверка по описанию осталась ручной" in (root / "report.md").read_text(encoding="utf-8")
+
+
+def test_the_report_of_a_closed_defect_run_gives_the_command_of_the_tests(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    traced = "assert 201 == 403\ntests/test_generated.py:3: AssertionError"
+    project, run_root = _closed(tmp_path, capsys, traced)
+    attempt_id = derive_state(run_root)["attempts"][-1]["attempt_id"]
+
+    report, _rows = run_report.build_report(project, run_root.name)
+    findings = run_report.render_markdown(report).partition("## Находки")[2].partition("## Шаги")[0]
+    said = run_pipeline.defect_summary(project, run_root, attempt_id, {"scan_request": {"defect": NAMED}})["human_summary"]
+
+    for text in (findings, said):
+        line = next(line for line in text.splitlines() if "Команда, которой запускали тесты" in line)
+        assert "tests/test_generated.py" in line and "junit_suite_name" not in line and "PILOT-" not in line, line
+        assert "(в PowerShell: `& " in line and str(project) not in line and str(Path(project).parent) not in line, line
