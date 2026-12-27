@@ -55,6 +55,7 @@ TEXTS = {
     "a number of the data": ("SETUP-1: заказ 150 не создан: статус 500", "500", None),
     "a number of the path": ("SETUP-1 DELETE /orders/250: 403", "403", None),
     "a number of the query": ("SETUP-1 GET /orders?id=250: 403", "403", None),
+    "the id of a case": ("rows TC-101+TC-102 not created: 403", "403", None),
 }
 
 

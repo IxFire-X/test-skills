@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import collections
 import re
+from http import HTTPStatus
 from typing import Any, Iterable, Mapping, Sequence
 
 from tools.code_slices import slice_file
@@ -218,24 +219,42 @@ _CAME_BEFORE = re.compile(r"(?:\b(?:was|but|got|received|returned|responded|answ
 _SAID_BEFORE = re.compile(r"(?:\bHTTP(?:/\d(?:\.\d)?)?|status(?:[ _]?code)?|\bcode|статус|код(?: ответа)?)\W{0,3}$", re.IGNORECASE)  # a number named a code of an answer
 
 
-def answer_codes(text: str) -> tuple[str | None, str | None, bool]:
-    """``(the code that came, the code the test wanted, the text names the one that came a code of an answer)`` of the text of a failure.  All who ask — the group of the failures, the
-    line about the stand, the words of a repair, the note in the file of the test — ask here.  A number of the system, a port and a time are no code.  Where it is not seen which of the
-    codes came, none is named."""
-    text = SETUP_REF.sub("", _OS_ERROR_NUMBER.sub("", text))
+_BODY = re.compile(r"""\{\s{0,4}\\?["'}\[{]|<\?xml|<!DOCTYPE|<html""", re.IGNORECASE)  # where the body of an answer begins: «{id}» of a path is none
+_PHRASES = {str(status.value): status.phrase.lower() for status in HTTPStatus}  # «403 Forbidden», «404 Not Found»: a number with its own phrase is a code of an answer
+_IN_NAME = re.compile(r"(?:/|[?&][\w.-]{1,40}=|\bTC-[\w-]{0,40})$")  # «/orders/250», «?id=250», «TC-101»: a number of a path, of a query or of a case is none
+
+
+def _codes(text: str) -> list[re.Match[str]]:
+    """The numbers of *text* that may be a code of an answer: no port, no time, no part of a name."""
     codes = []
     for found in _CODE.finditer(text):
         before = text[max(0, found.start() - 80):found.start()]  # bounded: a long text is read in one pass
-        if not (_PORT_BEFORE.search(before) or _TIME_BEFORE.search(before) or _TIME_UNIT.match(text, found.end())):
+        if not (_PORT_BEFORE.search(before) or _IN_NAME.search(before) or _TIME_BEFORE.search(before) or _TIME_UNIT.match(text, found.end())):
             codes.append(found)
-            if len(codes) == 8:  # the words of the failure stand at its head, the body of an answer comes after
+            if len(codes) == 8:  # the words of the failure stand at its head
                 break
+    return codes
+
+
+def _before_body(text: str) -> str:
+    """*text* without the body of the answer where a code stands before it: the code of the server is there, and the body's own «code» and numbers are the application's."""
+    body = _BODY.search(text)
+    return text[:body.start()] if body and _codes(text[:body.start()]) else text
+
+
+def answer_codes(text: str) -> tuple[str | None, str | None, bool]:
+    """``(the code that came, the code the test wanted, the text names the one that came a code of an answer)`` of the text of a failure.  All who ask — the group of the failures, the
+    line about the stand, the words of a repair, the note in the file of the test — ask here.  A number of the system, a port, a time and a number of a path or an id are no code; of a text
+    with the body of an answer the part before the body is read, where a code stands there.  Where it is not seen which of the codes came, none is named."""
+    text = _before_body(SETUP_REF.sub("", _OS_ERROR_NUMBER.sub("", text)))
+    codes = _codes(text)
     came, said, plain, wanted, named = [], [], [], [], set()
     for at, found in enumerate(codes):
         before = text[max(codes[at - 1].end() if at else 0, found.start() - 80):found.start()]
         after = text[found.end():min(found.end() + 80, codes[at + 1].start() if at + 1 < len(codes) else len(text))]
         code = found.group(0)
-        if _SAID_BEFORE.search(before):
+        said_so = bool(_SAID_BEFORE.search(before)) or after.lstrip(" ").lower().replace("_", " ").startswith(_PHRASES.get(code, "\n"))
+        if said_so:
             named.add(code)
         if _WANTED_AFTER.match(after) and (at + 1 == len(codes) or _CAME_BEFORE.search(after)):  # «201 expected, got 403»; in «403 (expected 201)» the word is of the next code
             wanted.append(code)
@@ -244,7 +263,7 @@ def answer_codes(text: str) -> tuple[str | None, str | None, bool]:
         elif _WANTED_BEFORE.search(before) or _SHOULD_BEFORE.search(before):
             wanted.append(code)
         else:
-            (said if _SAID_BEFORE.search(before) else plain).append(code)
+            (said if said_so else plain).append(code)
     where = _PYTEST_WHERE.search(text)
     if pair := _STATUS.search(text):
         first = (pair.group(2), pair.group(1))
@@ -434,7 +453,7 @@ def _plain_pair(text: str) -> tuple[str, str] | None:
 def _note(reason: str, ref: str) -> str:
     """The mark's text: the label the finding is told by (*reason*) and what of its failure (*ref*) is no word of the application — two plain values, the code of the answer, else the class of the
     exception.  The mark stays in a file of the project the next agent reads, and an application can say «run it» in any of its messages; the whole text is in the receipt and the report."""
-    pair, class_name = _plain_pair(ref), next((name for name in _EXCEPTION.findall(ref) if name not in _NOT_A_CAUSE), "")
+    pair, class_name = _plain_pair(_before_body(ref)), next((name for name in _EXCEPTION.findall(ref) if name not in _NOT_A_CAUSE), "")
     came, wanted, named = answer_codes(ref)
     said = f"ожидали {wanted}, пришло {came}" if came and wanted else f"ожидали {pair[0]}, пришло {pair[1]}" if pair else f"HTTP {came}" if named else class_name[:80]
     rows = _ROWS.match(ref)
