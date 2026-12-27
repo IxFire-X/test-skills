@@ -17,8 +17,30 @@ STAND_IN = r"""
 const fs = require("fs"), html = fs.readFileSync(process.argv[2], "utf8");
 const data = /<script type="application\/json" id="data">([\s\S]*?)<\/script>/.exec(html)[1];
 const js = html.slice(html.lastIndexOf("<script>") + 8, html.lastIndexOf("</script>"));
-const any = () => new Proxy(function () {}, {get: (o, k) => k === Symbol.toPrimitive ? () => 0 : k === "textContent" ? data : k === Symbol.iterator ? function* () {} : k === "length" ? 0 : any(),
-  apply: () => any(), construct: () => any(), set: () => true, has: () => true});
+// a call on what the screen gave is a method a browser has, and a selector names a class or an id the page has: else the script stops here as it stops in a browser
+const METHODS = new Set(("add addEventListener after animate append appendChild arc at before beginPath bezierCurveTo blur clear clearRect click clip cloneNode close closePath closest codePointAt "
+  + "concat contains createElement createElementNS createRange createTextNode createTreeWalker delete dispatchEvent entries every execCommand fill fillRect filter find "
+  + "findIndex flat flatMap focus forEach get getAttribute getBoundingClientRect getClientRects getContext getElementById getItem getPropertyValue has hasAttribute includes "
+  + "indexOf insertAdjacentElement insertBefore join keys lastIndexOf lineTo map match matches measureText moveTo nextNode observe open padStart pop preventDefault prepend "
+  + "push pushState querySelector querySelectorAll rect reduce remove removeAttribute removeEventListener removeProperty repeat replace replaceAll replaceChildren replaceState "
+  + "replaceWith requestAnimationFrame restore save scroll scrollBy scrollIntoView scrollTo search select selectNodeContents set setAttribute setItem setLineDash setProperty "
+  + "setSelectionRange setTransform showModal slice some sort split startsWith stopPropagation stroke test then toFixed toLowerCase toString toUpperCase toggle toggleAttribute "
+  + "translate trim trimEnd unobserve writeText").split(" "));
+const styled = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(got => got[1]).join(" ");
+const classes = new Set([...styled.matchAll(/\.([A-Za-z_][\w-]*)/g)].map(got => got[1]));
+for (const got of html.matchAll(/\b(?:class=|cls: )"([^"]*)"/g)) got[1].split(/\s+/).forEach(name => classes.add(name));
+const selects = selector => {
+  const bare = String(selector).replace(/\[[^\]]*\]/g, "");
+  if (/[\[\]]/.test(bare)) throw new Error("no selector: " + selector);
+  for (const [, sign, name] of bare.matchAll(/([.#])([\w-]+)/g)) if (!(sign === "." ? classes.has(name) : ids.has(name))) throw new Error("a selector of nothing on the page: " + selector);
+};
+const called = (name, given) => {
+  if (name === "querySelector" || name === "querySelectorAll" || name === "closest" || name === "matches") selects(given[0]);
+  else if (name && !METHODS.has(name)) throw new Error("no such method of the screen: " + name);
+  return any();
+};
+const any = key => new Proxy(function () {}, {get: (o, k) => k === Symbol.toPrimitive ? () => 0 : k === "textContent" ? data : k === Symbol.iterator ? function* () {} : k === "length" ? 0 : any(typeof k === "string" ? k : ""),
+  apply: (o, self, given) => called(key, given), construct: () => any(), set: () => true, has: () => true});
 const no = () => {}, store = () => ({getItem: () => null, setItem: no});
 // an element is there where the markup or the script gives something its id: a name of nothing is an error of the page, as null is in a browser
 const ids = new Set([...html.matchAll(/\bid(?:=|: )"([\w-]+)"(?! \+)/g)].map(got => got[1])), heads = [...html.matchAll(/\bid: "([\w-]+)" \+/g)].map(got => got[1]);  // «id: "r-" + code»
@@ -50,22 +72,33 @@ def test_a_gap_is_named_by_the_code_of_its_requirement() -> None:
     assert data["gaps"] == ["2"] and [row["code"] for row in data["requirements"] if row.get("gap")] == ["2"]  # the word «№» is put by the page
 
 
-def _script(folder: Path, data: dict, part: str, then: str) -> str:
+def _script(folder: Path, data: dict, part: str, then: str, swap: tuple[str, str] | None = None) -> str:
     """What the script of the page of *data* answers to *then*, run after it in the part *part*."""
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not on PATH: the script of the page is run only where it is")
     page, script = folder / "page.html", folder / "stand_in.js"
-    page.write_bytes(pult_page.page(data))
+    made = pult_page.page(data)
+    if swap:
+        assert made.count(swap[0].encode()) >= 1, swap
+        made = made.replace(swap[0].encode(), swap[1].encode())
+    page.write_bytes(made)
     script.write_text(STAND_IN, encoding="utf-8")
     done = subprocess.run([node, str(script), str(page), part, then], capture_output=True, timeout=60)
-    assert done.returncode == 0, done.stderr.decode("utf-8", errors="replace")[-900:]
+    said = done.stderr.decode("utf-8", errors="replace")
+    assert done.returncode == 0, said[max(said.find("Error:"), 0):][:900]  # from the error itself: the stack under it is long
     return done.stdout.decode("utf-8")
 
 
 @pytest.mark.parametrize("part, choice", [("", "false"), ("#vybor", "true")], ids=["acceptance", "choice"])
 def test_the_script_of_the_page_runs_to_its_end(tmp_path: Path, part: str, choice: str) -> None:
     assert _script(tmp_path, _page_with_a_gap(), part, PRESS) == choice
+
+
+@pytest.mark.parametrize("swap", [('querySelector(".', 'querySelector(".no-'), ('$("lead").replaceChildren(', '$("lead").replaceChildrn(')], ids=["a selector of nothing", "no such method"])
+def test_the_stand_in_stops_the_script_where_a_browser_does(tmp_path: Path, swap: tuple[str, str]) -> None:
+    with pytest.raises(AssertionError, match="nothing on the page|no such method"):
+        _script(tmp_path, _page_with_a_gap(), "", "return 1;", swap)
 
 
 def test_a_question_of_no_requirement_is_not_denied_by_the_page(tmp_path: Path) -> None:
