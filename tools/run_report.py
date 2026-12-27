@@ -34,6 +34,7 @@ from tools.project_inventory import LARGE_ADVICE, frozen_digests, large_sources,
 from tools.scope_pause import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE, named_report_lines
 from tools.run_receipts import read_attempt_receipt
 from tools.run_facts import PACK_REPLACED, count as _count, gone_file, numbers_said, pack_replaced, style_notes as _style_notes, zephyr_import as _zephyr_import
+from tools.publish_test_case_bundle import PARTS_SHOWN
 from tools.run_store import bound_bytes, moved_recorded
 from tools.stages import ROLES, breaks
 from tools.trust_facts import (closing as _closing, identifier as _identifier, marked_requirements as _marked_requirements, measured as _measured, plain_path as _plain_path)
@@ -1471,7 +1472,7 @@ def zephyr_lines(report: Mapping[str, Any]) -> list[str]:
     return [line.removeprefix("- ") for line in _zephyr_bullets(without_command, acceptance, acceptance.get("restored") or [] if acceptance["outcome"] == "PARTIAL" else (), page=True)]
 
 
-def _import_summary(root: Path, events: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
+def _import_summary(root: Path, events: Sequence[Mapping[str, Any]], before: bool = False) -> dict[str, Any] | None:
     """The CSV of an import run, its cases and how many cells code normalized; None for other runs."""
     from tools import run_receipts
     from tools.cases_import import cases_path
@@ -1489,7 +1490,7 @@ def _import_summary(root: Path, events: Sequence[Mapping[str, Any]]) -> dict[str
     keys = {case["row"]: _identifier(case["key"]) for case in imported["cases"]}  # rows and Keys only (a Key of a form no identifier has is null): the text of a case or of a verdict never goes into the report
     judged = [case for case in imported["cases"] if case.get("verdict")]
     left_out = left_out_rows(root, str(attempts[-1]), imported)
-    return {"csv": path, "cases": len(imported["cases"]), "normalized": len(imported.get("normalized") or []), **({"hidden": report_lines(imported)} if imported.get("hidden") else {}),
+    return {"csv": path, "cases": len(imported["cases"]), "normalized": len(imported.get("normalized") or []), **({"hidden": report_lines(imported, before)} if imported.get("hidden") else {}),
             **({"gaps": [{"source_requirement_id": _identifier(row["source_requirement_id"])} for row in imported["gaps"]], "outside": verdict_groups(imported, left_out)["outside"],
                 "new": [_identifier(item) for item in planned_gaps(root, str(attempts[-1]), imported)]} if "gaps" in imported else {}),  # new cases are written for the gaps the plan owns; an id that is no identifier is counted, not printed
             **({"judged": len(judged), "verdicts": {name: [{"row": row, "key": keys[row]} for row in rows] for name, rows in verdict_groups(imported, left_out).items()}} if judged else {}),
@@ -1818,7 +1819,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         **({"requirement_labels": labels} if labels else {}), **({"changed_documents": changed} if changed else {}),
         "data_mismatch": mismatched, "end_to_end": path_hint, "existing_tests": existing, "reference": compared,
         **({"existing_coverage": covered} if covered else {}),  # only with the section: the reports of other runs keep their bytes
-        "import": _with_restored(_import_summary(root, events), acceptance),
+        "import": _with_restored(_import_summary(root, events, before=bool(acceptance) and acceptance.get("outcome") != "REWORK" and (_print_rule(root, attempt_id, state) or 0) < PARTS_SHOWN), acceptance),
         "automation_split": _split(root, attempt_id),
         "scope": scope,  # the answer on the gaps and the excluded requirements with reasons
         **({"openspec_scope": trust["openspec_scope"]} if trust["openspec_scope"] else {}),  # a run of the change only; none in any other run
