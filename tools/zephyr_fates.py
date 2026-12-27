@@ -9,15 +9,16 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, NamedTuple
 
-from tools.carry import carried_from, case_digest, ended_on, new_case_ids, whole_set_source
+from tools.carry import carried_from, case_digest, ended_on, naming_along, new_case_ids, whole_set_source
 from tools.carry_records import earlier_runs, recorded_carry, requested_documents
-from tools.case_selection import choice_ids
-from tools.load_advice import (_checked, _documents, _loaded_from, _overlap, _published, _requirements, _without_key, by_export, earlier_sets, not_carried_said, renamed_sets)
+from tools.case_selection import choice_ids, read_record
+from tools.load_advice import (by_export, cases_without_key, checked_cases, documents_overlap, earlier_sets, loaded_from, named_requirements, not_carried_said, published_document, renamed_sets,
+                               run_documents)
 from tools.names import shown
 from tools.run_journal import derive_state
 from tools.run_store import input_file, project_of
-from tools.selection_line import DOUBLE
-from tools.zephyr_template import files_to_load
+from tools.selection_line import DOUBLE, WHY
+from tools.zephyr_template import files_to_load, import_name
 
 # ---- what the person loaded: a column of each (``Column.loaded``) -------------------------------------------------------------------------------
 NOTHING = "nothing"  # nothing of this document yet: the whole file, and no earlier case has a fate
@@ -44,7 +45,8 @@ NEW_REFUSED = "new_refused"  # the case written in its place the review did not 
 DROPPED_HERE = "dropped_here"  # it is in the set and the person took it out in this run; the fate by ``said``: wrong or not needed ARCHIVE, a double STAYS, no reason CHECK
 DROPPED_BEFORE = "dropped_before"  # taken out in an earlier run and unchanged: STAYS
 OUT_OF_SCOPE = "out_of_scope"  # a requirement of another part of the document: OUTSIDE
-REPLACED = "replaced"  # the code carried nothing: the earlier set is replaced whole, no pairs: ARCHIVE (column OTHER)
+REPLACED = "replaced"  # the code carried nothing and the file is the whole set: it replaces the earlier one, no pairs: ARCHIVE (column OTHER)
+UNCHANGED = "unchanged"  # the code carried nothing, the file is not the whole set and the requirement of the case stands as it was: STAYS
 
 # ---- why there is nothing to load (``Column.nothing``) -----------------------------------------------------------------------------------------
 NOTHING_NEW = "nothing_new"  # SOURCE: no case is new
@@ -144,6 +146,8 @@ class Held(NamedTuple):
     key: str  # of this set: its identifier here; of an earlier one: the identifier of the case of this set it is — carried, put right, taken out before —, else any string no case of this set has
     case: Case
     requirements: frozenset[Requirement] = frozenset()
+    out: bool = False  # of an earlier set: the choice of its own run took it out
+    said: str | None = None  # of ``out``: the reason said then
 
 
 class Earlier(NamedTuple):
@@ -179,6 +183,12 @@ class Facts(NamedTuple):
     documents: tuple[str, ...] = ()
     not_carried: NotCarried | None = None
     in_file: int | None = None  # the cases of the file where they are not the cases of the set (a run by the export)
+    by_link: Mapping[Requirement, tuple[tuple[str, str], ...]] = MappingProxyType({})  # requirements whose own text stands and that refer to a changed one
+    chosen: bool = False  # the file holds the choice of the person (also where ``dropped`` or ``before`` say so)
+    partial: bool = False  # the review did not accept every new case (also where ``refused`` says so)
+    part: bool = False  # an earlier set covers more of the document than this run
+    wrong: frozenset[str] = frozenset()  # of ``before``: taken out as wrong
+    whole_set: str | None = None  # the file of the set as it was written, where only a choice carried from an earlier run cut ``whole``
 
 
 # ---- the rule ----------------------------------------------------------------------------------------------------------------------------------
@@ -191,7 +201,15 @@ def of_facts(facts: Facts) -> Advice:
     count = len(kept) if facts.in_file is None else facts.in_file
     doubles = sum(why == DOUBLE for why in facts.dropped.values())
     told = {"documents": facts.documents, "doubles": doubles, "total": len(facts.now), "not_carried": facts.not_carried}
-    nothing = Column(NOTHING, Load(facts.whole, count))
+    chosen = facts.chosen or bool(facts.dropped or facts.before)
+    whole = not (chosen or facts.partial or facts.refused or facts.part or facts.export and facts.export.stayed)
+    nothing = Column(NOTHING, Load(facts.whole, count, chosen=chosen, whole=whole))
+    full, comes = nothing.load, {item.case.title for item in kept}  # what another run's cases make way for
+    if facts.whole_set and facts.before and not (facts.dropped or facts.partial or facts.refused or facts.part or facts.export):
+        # the earlier cases make way, so each has to be replaced: the whole set, with what was taken out before — but for what was taken out as wrong
+        there = [item for item in facts.now if item.key not in facts.wrong]
+        only = tuple(item.case for item in there) if facts.wrong else ()
+        whole, full, comes = True, Load(facts.whole_set, len(there), only=only, whole=True), {item.case.title for item in there}
     if facts.export is not None:
         return Advice(_of_export(facts, nothing), export=facts.export, **told)
     anew = tuple(item for item in kept if item.key in facts.new)
@@ -200,11 +218,17 @@ def of_facts(facts: Facts) -> Advice:
     if facts.after_export:
         columns.append(Column(OTHER, None, nothing=AFTER_EXPORT))
     elif facts.source or facts.older or facts.unread:
-        comes = {item.case.title for item in kept}
-        columns.append(Column(OTHER, Load(facts.whole, count), _priors(facts, _sets(facts), OTHER, comes)))
+        columns.append(Column(OTHER, full, _priors(facts, _sets(facts), OTHER, comes, whole)))
     if facts.dropped or facts.back:
         columns.append(_of_same(facts))
-    return Advice(tuple(columns), question=facts.question, **told)
+    return Advice(tuple(_paired(column) for column in columns), question=facts.question, **told)
+
+
+def _paired(column: Column) -> Column:
+    """«Load the whole set» and «every earlier case to the archive» are one act: held on what came out, whatever row of the table decided."""
+    if not (column.load and column.load.whole):
+        return column
+    return column._replace(cases=tuple(prior if prior.fate in (ARCHIVE, OUTSIDE) else prior._replace(fate=ARCHIVE) for prior in column.cases))
 
 
 def _of_export(facts: Facts, nothing: Column) -> tuple[Column, ...]:
@@ -222,10 +246,11 @@ def _of_source(facts: Facts, anew: tuple[Held, ...]) -> Column:
     titles = {item.case.title for item in anew}
     source = facts.source
     sets = (source, *(earlier._replace(cases=tuple(item for item in earlier.cases if item.case.title in titles)) for earlier in facts.older))
+    chosen = facts.chosen or bool(facts.dropped or facts.before)
     if facts.new_file and anew:
-        load = Load(facts.new_file, len(anew), True)
+        load = Load(facts.new_file, len(anew), True, chosen=chosen)
     else:
-        load = Load(facts.whole, len(anew), only=tuple(item.case for item in anew)) if anew else None
+        load = Load(facts.whole, len(anew), only=tuple(item.case for item in anew), chosen=chosen) if anew else None
     held = {item.key for item in source.cases}
     return Column(SOURCE, load, _priors(facts, sets, SOURCE, titles), None if load else NOTHING_NEW, source.run_id, source.day,
                   tuple(item.case for item in facts.now if item.key in facts.back and item.key in held))
@@ -237,27 +262,37 @@ def _of_same(facts: Facts) -> Column:
     return Column(SAME, None, priors, OWN_FILE, restore=tuple(item.case for item in facts.now if item.key in facts.back))
 
 
+WRONG = WHY[-1]  # «неверный»
 _BY_REASON = {DOUBLE: STAYS, None: CHECK}  # any other reason: the case is wrong or not needed, to the archive
 
 
-def _priors(facts: Facts, sets: tuple[Earlier, ...], column: str, comes: set[str]) -> tuple[Prior, ...]:
+def _priors(facts: Facts, sets: tuple[Earlier, ...], column: str, comes: set[str], whole: bool = False) -> tuple[Prior, ...]:
     """Every case of *sets*, the newest first, once: a case a newer set holds under its key or title is the newer one's."""
     found: list[Prior] = []
     keys: set[str] = set()
     titles: set[str] = set()
+    earlier_titles = {item.case.title for earlier in _sets(facts) for item in earlier.cases}
     for earlier in sets:
         fresh = [item for item in earlier.cases if item.key not in keys and item.case.title not in titles]
         keys.update(item.key for item in earlier.cases)
         titles.update(item.case.title for item in earlier.cases)
         for item in fresh:
-            fate, why, new = _fate(facts, item, column, comes)
+            fate, why, new = _fate(facts, item, column, comes, whole)
             said = facts.dropped.get(item.key) if why == DROPPED_HERE else None
-            changed = tuple(sorted(label for _path, label in item.requirements & facts.changed))
-            found.append(Prior(item.case, earlier.run_id, earlier.day, fate, why, said, tuple(one.case for one in new), changed, earlier.asked is not None))
+            if whole and item.key in facts.wrong:
+                why, said = DROPPED_HERE, WRONG
+            elif whole and item.out and item.key in facts.standing:  # taken out then, and the whole file brings that very case again
+                why, said = DROPPED_BEFORE, item.said
+            changed = item.requirements & facts.changed
+            links = tuple(sorted({pair for name in item.requirements - changed for pair in facts.by_link.get(name, ())}))
+            if why == REWRITTEN:  # the new ones of what changed, and none that is in the place of another earlier case by its title
+                touched = changed | {name for name in item.requirements if name in facts.by_link}
+                new = tuple(one for one in new if one.case.title not in earlier_titles and (not touched or one.requirements & touched))
+            found.append(Prior(item.case, earlier.run_id, earlier.day, fate, why, said, tuple(one.case for one in new), tuple(sorted(label for _path, label in changed)), earlier.asked is not None, links))
     return tuple(found)
 
 
-def _fate(facts: Facts, item: Held, column: str, comes: set[str]) -> tuple[str, str, tuple[Held, ...]]:
+def _fate(facts: Facts, item: Held, column: str, comes: set[str], whole: bool = False) -> tuple[str, str, tuple[Held, ...]]:
     """``(fate, why, the cases of this set that stand in its place)`` of an earlier case: the rows of the table, the first that fits."""
     key, title, of = item.key, item.case.title, item.requirements
     if key in facts.before:
@@ -271,6 +306,8 @@ def _fate(facts: Facts, item: Held, column: str, comes: set[str]) -> tuple[str, 
         return (CHECK, NEW_DROPPED, put) if key in facts.dropped else (ARCHIVE, MENDED, put)
     if of and of <= facts.outside:
         return OUTSIDE, OUT_OF_SCOPE, ()
+    if column != SOURCE and not whole and not facts.source:
+        return _of_requirement(facts, item)
     anew = [one for one in facts.now if one.key in facts.new]
     pair = tuple(one for one in anew if one.case.title == title)
     there = tuple(one for one in pair if one.key not in facts.dropped)
@@ -297,6 +334,31 @@ def _fate(facts: Facts, item: Held, column: str, comes: set[str]) -> tuple[str, 
     return CHECK, NOT_CARRIED, ()
 
 
+def _of_requirement(facts: Facts, item: Held) -> tuple[str, str, tuple[Held, ...]]:
+    """Nothing was carried and the file is not the whole set: an earlier case leaves only where something stands in its place, and what that is its requirement says."""
+    of, title = item.requirements, item.case.title
+    if of and of <= facts.gone:
+        return ARCHIVE, REQUIREMENT_GONE, ()
+    if not (of & facts.changed or any(name in facts.by_link for name in of)):
+        return STAYS, UNCHANGED, ()
+    anew = [one for one in facts.now if one.key in facts.new]
+    pair = tuple(one for one in anew if one.case.title == title)
+    if there := tuple(one for one in pair if one.key not in facts.dropped):
+        return ARCHIVE, SAME_TITLE, there[:1]
+    if pair:
+        return CHECK, NEW_DROPPED, pair[:1]
+    if refused := tuple(one for one in facts.refused if one.case.title == title):
+        return CHECK, NEW_REFUSED, refused[:1]
+    rivals = tuple(one for one in anew if one.requirements & of)
+    if left := tuple(one for one in rivals if one.key not in facts.dropped):
+        return CHECK, REWRITTEN, left
+    if rivals:
+        return CHECK, NEW_DROPPED, rivals
+    if refused := tuple(one for one in facts.refused if one.requirements & of):
+        return CHECK, NEW_REFUSED, refused
+    return CHECK, NOT_CARRIED, ()
+
+
 # ---- the facts of a run, gathered --------------------------------------------------------------------------------------------------------------
 
 
@@ -311,20 +373,23 @@ def advice(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any] 
 def facts_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any], document: Mapping[str, Any], acceptance: Mapping[str, Any], zephyr: Mapping[str, Any]) -> Facts:
     """The facts of :func:`of_facts`, each from the place that holds it; the journal of an earlier run is read once, and only of a run whose cases may be named."""
     whole, new_file = files_to_load(zephyr)
-    ours, documents = _keys(document), _documents(project, root)
+    ours, documents = _keys(document), run_documents(project, root)
     numbers = _numbers(root, attempt_id, document)
     told: dict[str, Any] = {"now": _held(document, numbers, {case["case_id"]: case["case_id"] for case in document["test_cases"]}, ours), "whole": whole or "", "new_file": new_file,
-                            "run_id": root.name, "documents": tuple(documents)}
+                            "run_id": root.name, "documents": tuple(documents), "chosen": (zephyr.get("choice") or {}).get("state") == "applied",
+                            "partial": acceptance.get("outcome") == "PARTIAL" and not acceptance.get("restored")}
     if by_export(project, root):
         keyless = not (zephyr.get("stayed") or any(case["management"]["external_keys"].get("zephyr_scale") for case in document["test_cases"]) or any(row["key"] for row in acceptance.get("restored") or []))
-        return Facts(**told, export=Export(keyless, _without_key(document, acceptance), zephyr.get("stayed") or 0), in_file=zephyr.get("in_file") if zephyr.get("stayed") else None)
+        return Facts(**told, export=Export(keyless, cases_without_key(document, acceptance), zephyr.get("stayed") or 0), in_file=zephyr.get("in_file") if zephyr.get("stayed") else None)
     dropped, before, back = choice_ids(project, root, state)
+    told["wrong"] = frozenset(key for key, why in before.items() if why == WRONG)
+    told["whole_set"] = _whole_set(project, root, document, zephyr) if before else None
     states: dict[str, Any] = {}
     unread = False
     try:
         carried = carried_from(root, attempt_id, state)
         direct = carried[0] if carried else whole_set_source(root, attempt_id, state)
-        loaded = direct and _loaded_from(project, direct, states)
+        loaded = direct and loaded_from(project, direct, states)
     except (KeyError, OSError, TypeError, ValueError):  # from which run the cases came is not known: the column of another run is right for any
         carried, direct, loaded, unread = None, None, None, True
     same = [found for found in earlier_sets(project, root) if found.run_id not in (loaded, direct)]
@@ -345,7 +410,7 @@ def facts_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str,
     refused_by_text = _refused(document, acceptance)
     return Facts(**told, new=frozenset(anew), source=source, older=tuple(one for one in sets.found if one is not source), standing=frozenset(sets.standing), mended=frozenset(mended),
                  dropped=dropped, before=frozenset(before), back=frozenset(back), refused=refused_by_text, gone=frozenset(sets.gone | _removed_of(project, root, attempt_id, state, carried, direct)),
-                 changed=frozenset(sets.changed), outside=frozenset(sets.outside - sets.inside), unread=unread or bool(loaded) and source is None,
+                 changed=frozenset(sets.changed), by_link=_links(ours, sets.changed), part=sets.more, outside=frozenset(sets.outside - sets.inside), unread=unread or bool(loaded) and source is None,
                  after_export=any(found.by_export for found in (*same, *(found for found, _names in renamed.values()))),
                  question=Question(OLD_FILE if old_files else RENAMED, tuple(files)) if files else None, not_carried=NotCarried(*why) if why else None)
 
@@ -360,10 +425,11 @@ class _Sets:
         self.gone: set[Requirement] = set()
         self.outside: set[Requirement] = set()
         self.inside: set[Requirement] = set()  # held by a set of the same documents: it is not outside
+        self.more = False  # some set covers more than this run
 
     def read(self, project: Path, run_id: str, states: Mapping[str, Any], now: Mapping[str, str], mended: Collection[str], ours: Mapping[str, tuple[Requirement, str]],
              documents: Sequence[str], asked: str | None) -> None:
-        document = _published(project, run_id)
+        document = published_document(project, run_id)
         if document is None:
             return
         run = project / ".pilot-runs" / run_id
@@ -375,14 +441,16 @@ class _Sets:
                 keys = {name: (by_label.get(key[1], key), text) for name, (key, text) in keys.items()}
             theirs = {key: text for key, text in keys.values()}
             names = sorted(requested_documents(project, run))
-            covered = asked or all(any(mine == name or "#" not in mine and _overlap(project, mine, name) for mine in documents) for name in names)
+            covered = asked or all(any(mine == name or "#" not in mine and documents_overlap(project, mine, name) for mine in documents) for name in names)
             case_keys = {}
             for case in document["test_cases"]:
                 same = now.get(case["case_id"]) == case_digest(case)
                 case_keys[case["case_id"]] = case["case_id"] if same or case["case_id"] in mended else f"{run_id}:{case['case_id']}"
                 self.standing.update([case["case_id"]] if same else [])
             attempt = states.get(run_id)
-            held = _held(document, _numbers(run, None, document, attempt), case_keys, keys)
+            record = read_record(project, run)[0]
+            taken = {row["case_id"]: row.get("why") for row in (record or {}).get("dropped") or ()}
+            held = _held(document, _numbers(run, None, document, attempt), case_keys, keys, taken)
         except (AttributeError, KeyError, OSError, RecursionError, TypeError, ValueError):  # the files of earlier sets are the person's to spoil: a set is lost, the answer is not
             return
         self.changed.update(key for key, text in theirs.items() if key in here and here[key] != text)
@@ -391,16 +459,18 @@ class _Sets:
             if not asked and sorted(documents) == names:
                 self.changed.update(key for key in theirs if key not in here)
         else:
+            self.more = True
             self.outside.update(key for key in theirs if key not in here)
         self.found.append(Earlier(run_id, ended_on(project, run), held, asked))
 
 
 def _keys(document: Mapping[str, Any]) -> dict[str, tuple[Requirement, str]]:
     """``{source requirement id → (its name between runs, its text)}`` of a set."""
-    return {row["source_requirement_id"]: (key, row["text"]) for key, _label, row in _requirements(document)}
+    return {row["source_requirement_id"]: (key, row["text"]) for key, _label, row in named_requirements(document)}
 
 
-def _held(document: Mapping[str, Any], numbers: Mapping[str, int], case_keys: Mapping[str, str], requirements: Mapping[str, tuple[Requirement, str]]) -> tuple[Held, ...]:
+def _held(document: Mapping[str, Any], numbers: Mapping[str, int], case_keys: Mapping[str, str], requirements: Mapping[str, tuple[Requirement, str]],
+          taken: Mapping[str, str | None] = MappingProxyType({})) -> tuple[Held, ...]:
     checked: dict[str, set[Requirement]] = {}
     for mapping in document.get("source_to_canonical_mappings") or ():
         if found := requirements.get(mapping["source_requirement_id"]):
@@ -408,8 +478,34 @@ def _held(document: Mapping[str, Any], numbers: Mapping[str, int], case_keys: Ma
             for case in document["test_cases"]:
                 if names.intersection(case["requirement_ids"]):
                     checked.setdefault(case["case_id"], set()).add(found[0])
-    return tuple(Held(case_keys[case["case_id"]], Case(f"ТК-{numbers[case['case_id']]}" if case["case_id"] in numbers else "", shown(case["title"])), frozenset(checked.get(case["case_id"], ())))
+    return tuple(Held(case_keys[case["case_id"]], Case(f"ТК-{numbers[case['case_id']]}" if case["case_id"] in numbers else "", _title(case["title"])), frozenset(checked.get(case["case_id"], ())),
+                      case["case_id"] in taken, taken.get(case["case_id"]))
                  for case in sorted(document["test_cases"], key=lambda case: numbers.get(case["case_id"], 0)))
+
+
+def _whole_set(project: Path, root: Path, document: Mapping[str, Any], zephyr: Mapping[str, Any]) -> str | None:
+    """The file of the whole set, from the project, beside the files of a choice; None where it is not there — by a template of Zephyr it is the file built of it, and that may never be built."""
+    from tools.orchestrate_test_case_revision import published_dir  # the review is above this module: up the layers only inside a function
+
+    name = f"{document['document_id']}.r{document['revision']}.zephyr-scale.csv"
+    path = published_dir(root) / (import_name(name) if zephyr.get("state") == "built" else name)
+    return path.relative_to(project.resolve()).as_posix() if path.is_file() and path.resolve().is_relative_to(project.resolve()) else None
+
+
+def _links(ours: Mapping[str, tuple[Requirement, str]], changed: Collection[Requirement]) -> dict[Requirement, tuple[tuple[str, str], ...]]:
+    """``{requirement whose own text stands → (its number, the number of a changed one it names), …}``, along the chain: A04 that says «по правилам A01»."""
+    texts = {key: text for key, text in ours.values() if key not in changed}
+    numbers = {key: key[1] for key, _text in ours.values() if not key[1].startswith(("строка ", "—")) and len(key[1].split()) == 1}
+    found: dict[Requirement, list[tuple[str, str]]] = {}
+    for cited in sorted({key[1] for key in changed if " " not in key[1]}):
+        for key in naming_along(texts, numbers, numbers, {cited}):
+            found.setdefault(key, []).append((key[1], cited))
+    return {key: tuple(pairs) for key, pairs in found.items()}
+
+
+def _title(text: object) -> str:
+    """The title of a case in one line with no mark that hides in it, and whole: cases are paired by it and the person searches Zephyr by it; a printer cuts it."""
+    return shown(text, len(str(text)) + 1)
 
 
 def _numbers(run: Path, attempt_id: str | None, document: Mapping[str, Any], state: Mapping[str, Any] | None = None) -> dict[str, int]:
@@ -431,7 +527,7 @@ def _old_files(project: Path, run_id: str, documents: Sequence[str]) -> list[str
     try:
         for name in requested_documents(project, project / ".pilot-runs" / run_id):
             path = name.partition("#")[0]
-            if not any(_overlap(project, mine, path) for mine in ours) and input_file(path, project, base=project).is_file():
+            if not any(documents_overlap(project, mine, path) for mine in ours) and input_file(path, project, base=project).is_file():
                 found.add(path)
     except (AttributeError, OSError, TypeError, ValueError):
         return []
@@ -447,7 +543,7 @@ def _removed_of(project: Path, root: Path, attempt_id: str, state: Mapping[str, 
     try:
         recorded = recorded_carry(root, attempt_id, state, generator_input(project_of(root), root, state, attempt_id, "plan")["digest"])
         removed = {row["id"] for row in (recorded or {}).get("removed") or ()}
-        theirs = _keys(_published(project, direct) or {"source_requirements": []})
+        theirs = _keys(published_document(project, direct) or {"source_requirements": []})
         return {theirs[name][0] for name in removed if name in theirs}
     except (AttributeError, KeyError, OSError, TypeError, ValueError):
         return set()
@@ -465,7 +561,7 @@ def _refused(document: Mapping[str, Any], acceptance: Mapping[str, Any]) -> tupl
     found: dict[str, tuple[str, set[Requirement]]] = {}
     for gap in acceptance.get("coverage_gaps") or ():
         for label, title in (gap.get("titles") or {}).items():
-            _title, names = found.setdefault(label, (title, set()))
+            names = found.setdefault(label, (title, set()))[1]
             names.update(owners.get(gap["requirement"], ()))
     rows = {f"ТК-{row['label']}": row["case_id"] for row in acceptance.get("rejected_cases") or ()}
-    return tuple(Held(rows.get(label, label), Case(label, shown(title)), frozenset(names)) for label, (title, names) in found.items())
+    return tuple(Held(rows.get(label, label), Case(label, _title(title)), frozenset(names)) for label, (title, names) in found.items())

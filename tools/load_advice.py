@@ -98,7 +98,7 @@ def _old_stays(project: Path, runs: Sequence[str], documents: Sequence[str], car
         try:
             for name in requested_documents(project, Path(project) / ".pilot-runs" / run):
                 path = name.partition("#")[0]
-                if not any(_overlap(project, mine, path) for mine in ours) and input_file(path, Path(project), base=Path(project)).is_file():
+                if not any(documents_overlap(project, mine, path) for mine in ours) and input_file(path, Path(project), base=Path(project)).is_file():
                     found.add(path)
         except (AttributeError, OSError, TypeError, ValueError):
             continue
@@ -117,7 +117,7 @@ class Earlier(NamedTuple):
     by_export: bool  # made by the export of the person: its cases have a Key
 
 
-def _overlap(project: Path, ours: str, theirs: str) -> bool:
+def documents_overlap(project: Path, ours: str, theirs: str) -> bool:
     """Whether two documents of a scan (``path`` or ``path#section``) have a common part: a section and its whole file do, a chapter and its part do, two other sections do not."""
     (path, _, section), (other, _, their) = ours.partition("#"), theirs.partition("#")
     if path != other:
@@ -138,12 +138,12 @@ def _common_lines(project: Path, path: str, ours: str, theirs: str) -> bool:
 def earlier_sets(project: Path, root: Path, any_document: bool = False) -> list[Earlier]:
     """The other runs of the project with a file for Zephyr by a document of this one — by any document where *any_document*.  Of a run only its manifest and the names in
     ``published`` are read, never its journal; a run of another version of the package counts too — its set may be the one that is loaded."""
-    ours, found = _documents(project, root), []
+    ours, found = run_documents(project, root), []
     for run in earlier_runs(project, root) if ours else []:
         try:
             if not any(path.name.endswith(".zephyr-scale.csv") for path in (run / "published").iterdir()):
                 continue
-            if any_document or any(_overlap(project, mine, other) for mine in ours for other in requested_documents(project, run)):
+            if any_document or any(documents_overlap(project, mine, other) for mine in ours for other in requested_documents(project, run)):
                 found.append(Earlier(run.name, by_export(project, run)))
         except (AttributeError, OSError, TypeError, ValueError):
             continue
@@ -177,14 +177,14 @@ def _former(theirs: Sequence[str], ours: Sequence[str]) -> bool:
 def renamed_sets(project: Path, root: Path, document: Mapping[str, Any]) -> list[tuple[Earlier, list[str]]]:
     """The sets of the project by a document of another name that is a former version of *document* (:func:`_former`), each with the names of its files: the document was renamed or is a new
     version beside the old one, and its cases would lie in Zephyr twice.  Told by the requirements alone: a file that is gone may have been another part of the task."""
-    ours, found = _documents(project, root), []
+    ours, found = run_documents(project, root), []
     texts = [str(row["text"]) for row in document.get("source_requirements") or ()]
     for run in earlier_runs(project, root) if ours and texts else []:
         try:
             theirs = requested_documents(project, run)
-            if not theirs or any(_overlap(project, mine, other) for mine in ours for other in theirs) or not any(path.name.endswith(".zephyr-scale.csv") for path in (run / "published").iterdir()):
+            if not theirs or any(documents_overlap(project, mine, other) for mine in ours for other in theirs) or not any(path.name.endswith(".zephyr-scale.csv") for path in (run / "published").iterdir()):
                 continue
-            there = [str(row["text"]) for row in (_published(project, run.name) or {"source_requirements": ()})["source_requirements"]]
+            there = [str(row["text"]) for row in (published_document(project, run.name) or {"source_requirements": ()})["source_requirements"]]
             if _former(there, texts):
                 found.append((Earlier(run.name, by_export(project, run)), sorted({name.partition("#")[0] for name in theirs})))
         except (AttributeError, KeyError, OSError, TypeError, ValueError):
@@ -335,12 +335,12 @@ def _stale(project: Path, others: Sequence[Earlier], document: Mapping[str, Any]
     sets: list[tuple[str, list[str]]] = []
     told = bool(others)
     try:
-        ours = {key: row["text"] for key, _label, row in _requirements(document)}
+        ours = {key: row["text"] for key, _label, row in named_requirements(document)}
         for earlier in others:
-            there = _published(project, earlier.run_id)
+            there = published_document(project, earlier.run_id)
             if there is None:
                 return None, "", ()
-            theirs = {key: (label, row["text"]) for key, label, row in _requirements(there)}
+            theirs = {key: (label, row["text"]) for key, label, row in named_requirements(there)}
             same = sorted(requested_documents(project, Path(project) / ".pilot-runs" / earlier.run_id)) == sorted(documents)
             written = {key: label for key, (label, text) in theirs.items() if (ours[key] != text if key in ours else same)}
             found += written.values()
@@ -358,12 +358,12 @@ def _stale(project: Path, others: Sequence[Earlier], document: Mapping[str, Any]
 
 
 def _case_names(run: Path, document: Mapping[str, Any], requirements: Collection[tuple[str, str]]) -> list[str]:
-    """The cases of *document*, the set of *run*, that check one of *requirements* (the names of :func:`_checked`): «ТК-n» with the title, in the order of the numbers, as that run shows them;
+    """The cases of *document*, the set of *run*, that check one of *requirements* (the names of :func:`checked_cases`): «ТК-n» with the title, in the order of the numbers, as that run shows them;
     the title alone where its journal does not read."""
     from tools.model_records import as_recorded  # its documents may have changed since
     from tools.orchestrate_test_case_revision import shown_numbers  # the review is above this module: up the layers only inside a function
 
-    checked = _checked(document)
+    checked = checked_cases(document)
     cases = [case for case in document["test_cases"] if any(case in checked.get(key, ("", []))[1] for key in requirements)]
     try:
         with as_recorded(run):
@@ -383,18 +383,18 @@ def rows_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str, 
         return []
     report = among is not None
     whole, new_file = (PurePosixPath(name).name if report and name else name for name in files_to_load(zephyr))
-    chosen, documents = choice.get("state") == "applied", _documents(project, root)
+    chosen, documents = choice.get("state") == "applied", run_documents(project, root)
     scope = about(documents)
     if by_export(project, root):
         keyless = not (zephyr.get("stayed") or any(case["management"]["external_keys"].get("zephyr_scale") for case in document["test_cases"]) or any(row["key"] for row in acceptance.get("restored") or []))
-        return load_advice(str(whole), by_export=_without_key(document, acceptance), keyless=keyless, scope=scope,
+        return load_advice(str(whole), by_export=cases_without_key(document, acceptance), keyless=keyless, scope=scope,
                            stayed=(zephyr["stayed"], zephyr["in_file"]) if zephyr.get("stayed") else None)
     state = state if state is not None else derive_state(root)
     unread = False
     try:
         carried = carried_from(root, attempt_id, state) if new_only is not None else None
         base = carried[0] if carried else whole_set_source(root, attempt_id, state)
-        base = base and _loaded_from(project, base)
+        base = base and loaded_from(project, base)
     except (KeyError, OSError, TypeError, ValueError):  # from which run the cases came is not known: the row of another run is right for any
         carried, base, unread = None, None, True
     others = [found for found in earlier_sets(project, root) if found.run_id != base]
@@ -431,7 +431,7 @@ def _may_hold_cases_of_another(project: Path, run: Path) -> bool:
     return any(b'"reuse"' in (read_confined_bytes(Path(project), run, path) or b"") for path in run.glob("model-requests/*/*.json"))
 
 
-def _loaded_from(project: Path, source: str, states: dict[str, Any] | None = None) -> str:
+def loaded_from(project: Path, source: str, states: dict[str, Any] | None = None) -> str:
     """The run the person loaded last, of cases taken from *source*: *source*, or — where it had nothing to load, having carried cases and written none anew or taken a set whole — the run its own
     cases came from, and so on.  Where the journal of a run does not read, that run.  Into *states* goes the journal of every run read, for a caller that reads it too."""
     from tools.model_records import as_recorded  # its documents may have changed since
@@ -462,10 +462,10 @@ def _loaded_from(project: Path, source: str, states: dict[str, Any] | None = Non
 
 def _left_over(project: Path, carried: tuple[str, Mapping[str, str]]) -> bool:
     """Whether the earlier set holds more cases than this one carried: by the count of its published document, no journal is read for it."""
-    return len((_published(project, carried[0]) or {"test_cases": ()})["test_cases"]) > len(carried[1])
+    return len((published_document(project, carried[0]) or {"test_cases": ()})["test_cases"]) > len(carried[1])
 
 
-def _published(project: Path, run_id: str) -> dict[str, Any] | None:
+def published_document(project: Path, run_id: str) -> dict[str, Any] | None:
     """The document of the published set of an earlier run as its file holds it — enough for words, nothing is taken from it; None where it does not read."""
     run = Path(project) / ".pilot-runs" / run_id
     try:
@@ -487,10 +487,10 @@ def put_back(project: Path, base: str, others: Sequence[str], document: Mapping[
 
 def _put_back(project: Path, base: str, others: Sequence[str], document: Mapping[str, Any], anew: Sequence[str], whole: bool) -> str:
     """One sentence for each run of *others* that holds old cases of a requirement taken back; a name said of one run is not said of the next."""
-    earlier = _published(project, base)
+    earlier = published_document(project, base)
     if earlier is None:
         return ""
-    ours, there = _checked(document), _checked(earlier)
+    ours, there = checked_cases(document), checked_cases(earlier)
     written = set(anew)
     back = {key: label for key, (label, cases) in ours.items() if key not in there and written.intersection(case["case_id"] for case in cases)}
     in_force = {(case["title"], _checks(ours, case)) for case in document["test_cases"] if case["case_id"] not in written}  # one title alone tells no case: it may be of another requirement
@@ -498,7 +498,7 @@ def _put_back(project: Path, base: str, others: Sequence[str], document: Mapping
     said: list[str] = []
     told: set[str] = set()
     for run_id in others if back else ():
-        checked = _checked(_published(project, run_id) or {})
+        checked = checked_cases(published_document(project, run_id) or {})
         labels = [label for key, label in back.items() if key in checked]
         names = list(dict.fromkeys(f"«{shown(case['title'])}»" + (f" ({', '.join(back[item] for item in back if item in _checks(checked, case))})" if case["title"] in taken else "")
                                    for key in back if key in checked for case in checked[key][1] if (case["title"], _checks(checked, case)) not in in_force))
@@ -517,16 +517,16 @@ def _titles(names: Sequence[str], whole: bool = False) -> str:
     return "; ".join(names[:TITLES]) + (f" и ещё {len(names) - TITLES} — в report.md, раздел «Что делать в Zephyr»" if len(names) > TITLES else "")
 
 
-def _requirements(document: Mapping[str, Any]) -> list[tuple[tuple[str, str], str, Mapping[str, Any]]]:
+def named_requirements(document: Mapping[str, Any]) -> list[tuple[tuple[str, str], str, Mapping[str, Any]]]:
     """``(key, label, row)`` of every requirement of a set.  Two runs mean the same one by its file and its number in it, or its text where the document gives no number."""
     rows = {row["source_requirement_id"]: row for row in document.get("source_requirements") or ()}
     labels = requirement_labels(list(rows.values()))
     return [((mark_place(next(iter(row["provenance"]), ""))[0], row["text"] if labels[name].startswith(("строка ", "—")) else labels[name]), labels[name], row) for name, row in rows.items()]
 
 
-def _checked(document: Mapping[str, Any]) -> dict[tuple[str, str], tuple[str, list[Mapping[str, Any]]]]:
-    """``{requirement → (its label, the cases that check it)}`` of a set; a requirement with no case is not there (:func:`_requirements` names it)."""
-    rows = {row["source_requirement_id"]: (key, label) for key, label, row in _requirements(document)}
+def checked_cases(document: Mapping[str, Any]) -> dict[tuple[str, str], tuple[str, list[Mapping[str, Any]]]]:
+    """``{requirement → (its label, the cases that check it)}`` of a set; a requirement with no case is not there (:func:`named_requirements` names it)."""
+    rows = {row["source_requirement_id"]: (key, label) for key, label, row in named_requirements(document)}
     found = {}
     for mapping in document.get("source_to_canonical_mappings") or ():
         name, canonical = mapping["source_requirement_id"], set(mapping["canonical_requirement_ids"])
@@ -536,18 +536,18 @@ def _checked(document: Mapping[str, Any]) -> dict[tuple[str, str], tuple[str, li
 
 
 def _checks(checked: Mapping[tuple[str, str], tuple[str, Sequence[Mapping[str, Any]]]], case: Mapping[str, Any]) -> frozenset[tuple[str, str]]:
-    """The requirements *case* checks, by the names of :func:`_checked`."""
+    """The requirements *case* checks, by the names of :func:`checked_cases`."""
     return frozenset(key for key, (_, cases) in checked.items() if case in cases)
 
 
-def _documents(project: Path, root: Path) -> list[str]:
+def run_documents(project: Path, root: Path) -> list[str]:
     try:
         return requested_documents(project, root)
     except (AttributeError, OSError, TypeError, ValueError):
         return []
 
 
-def _without_key(document: Mapping[str, Any], acceptance: Mapping[str, Any]) -> int:
+def cases_without_key(document: Mapping[str, Any], acceptance: Mapping[str, Any]) -> int:
     """How many cases of the file have no Key: Zephyr creates them.  The rows of the person's CSV that came back as they were count too."""
     return (sum(1 for case in document["test_cases"] if not case["management"]["external_keys"].get("zephyr_scale"))
             + sum(1 for row in acceptance.get("restored") or [] if not row["key"]))
