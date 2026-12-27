@@ -266,10 +266,23 @@ def test_an_answered_requirement_is_changed_where_its_ground_is_or_a_doubt_stand
     ("Поиск без имени: отказ HTTP-404.", "Поиск без имени: отказ HTTP-409."), ("Поиск: до 20 строк.", "Поиск: от 20 строк."), ("Поиск: ответ за 30 мин.", "Поиск: ответ за 30 сек."),
     ("Поиск не больше 20 строк, пробелы разрешены.", "Поиск не больше 20 строк, пробелы не разрешены."), ("Поиск: пробелы не разрешены.", "Поиск: пробелы разрешены."),
     ("Поиск по имени и почте.", "Поиск по имени или почте."), ("Администратор видит всё, пользователь своё.", "Пользователь видит всё, администратор своё."),
-], ids=["another-sense", "the-numbers-changed-places", "a-number-beside-letters", "a-short-word", "a-unit", "one-more-denial", "a-denial-less", "and-or", "the-same-words-in-another-order"])
+    ("Заказ можно отменить.", "Заказ можно отметить."), ("Ожидание < 10 секунд.", "Ожидание >= 10 секунд."), ("Сдвиг курса -1 за шаг.", "Сдвиг курса 1 за шаг."),
+    ("Администратор видит всё, а пользователь только своё.", "Пользователь видит всё, администратор видит своё."),
+], ids=["another-sense", "the-numbers-changed-places", "a-number-beside-letters", "a-short-word", "a-unit", "one-more-denial", "a-denial-less", "and-or", "the-same-words-in-another-order",
+        "a-word-that-begins-alike", "a-comparison-sign", "a-minus", "roles-swapped-and-a-word-said-twice"])
 def test_two_records_that_say_different_things_are_two_requirements(was: str, now: str) -> None:
     """Found by k1 (27.12): one of the two markings is wrong, and the package cannot tell which."""
     assert carry.answered_again(*_answered(told=was), *_answered(told=now)) == {} and carry.answered_again(*_answered(told=was), *_answered(told=was)) == {"SREQ-0002": "SREQ-0002"}
+
+
+@pytest.mark.parametrize(("was", "now"), [
+    ("Поиск по фамилии, не больше 20 строк.", "FR-2: поиск фамилии, строк — не больше 20."), ("Ответ: поиск идёт по фамилиям.", "Ответ: поиск идёт по фамилии."),
+    ("Заказ можно отменить.", "Заказ можно отменять."), ("Список отображается на экране.", "Список отобразится на экране."),
+    ("Пользователь удаляет запись.", "Пользователи удаляют записи."), ("Отчёт за 1-5 дней, код HTTP-404.", "Отчёт — за 1-5 дней; код HTTP-404."),
+    ("Ожидание < 10 секунд.", "Ожидание: < 10 секунд."), ("Сдвиг курса -1 за шаг.", "Сдвиг курса: -1 за шаг."), ("Пауза - 5 секунд.", "Пауза 5 секунд."),
+], ids=["words-moved", "another-ending", "another-aspect", "another-voice", "the-plural", "punctuation", "the-sign-kept", "the-minus-kept", "a-dash-that-is-no-minus"])
+def test_two_wordings_of_one_answer_are_one_requirement(was: str, now: str) -> None:
+    assert carry.answered_again(*_answered(told=was), *_answered(told=now)) == {"SREQ-0002": "SREQ-0002"}
 
 
 def test_a_line_that_was_two_requirements_and_is_one_now_is_not_told() -> None:
