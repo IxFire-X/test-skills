@@ -580,3 +580,14 @@ def test_a_list_of_files_cut_short_is_said_in_the_report(tmp_path: Path, capsys,
     text = "\n".join(_told(project, run_root))
 
     assert "Список файлов приложения неполный: 3 не вошли во вход модели" in text
+
+
+def test_the_report_keeps_whom_the_recorded_triage_blames(tmp_path: Path, capsys) -> None:
+    from tools.run_report import build_report
+
+    project, run_root = _closed(tmp_path, capsys)
+    assert "triage_sides" not in build_report(project, run_root.name)[0]
+    _code, asked = _triage(project, run_root, capsys)
+    _answer(asked)
+    assert _triage(project, run_root, capsys, "--submit")[0] == 0
+    assert build_report(project, run_root.name)[0]["triage_sides"] == ["application"]

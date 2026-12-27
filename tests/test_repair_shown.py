@@ -118,6 +118,7 @@ def test_invisible_signs_hide_the_diff(monkeypatch: pytest.MonkeyPatch, sign: st
 
 TOKEN = "eyJhbGciOiJIUzI1NiJ9" + ".eyJzdWIiOiJxIn0.c2lnbmF0dXJl"  # split: the repository keeps no token
 PASSWORD = "Adm1n" + "Secret99"
+WHERE = f": .pilot-runs/root/model-stage-artifacts/A/{ASKED.removeprefix('sha256:')}.json (новый текст — в поле content)."  # the file of the answer the change stands in
 
 
 @pytest.mark.parametrize("line, secret", [(f'header("Authorization", "Bearer {TOKEN}");', TOKEN), (f'String password = "{PASSWORD}";', PASSWORD),
@@ -128,13 +129,13 @@ def test_a_token_in_the_change_hides_it(monkeypatch: pytest.MonkeyPatch, line: s
     removed = _Circle(monkeypatch, before=BEFORE.replace("old();", line)).text()
 
     for text in (added, removed):
-        assert "Правку не показываю: в правке похожее на пароль или токен — смотрите файлы прогона." in text and secret not in text and "```" not in text
+        assert "Правку не показываю: в правке похожее на пароль или токен — смотрите файл прогона" + WHERE in text and secret not in text and "```" not in text
 
 
 def test_a_token_in_the_name_of_the_module_hides_the_change(monkeypatch: pytest.MonkeyPatch) -> None:
     text = _Circle(monkeypatch, module=TOKEN).text()
 
-    assert "Правку не показываю: в правке похожее на пароль или токен — смотрите файлы прогона." in text and TOKEN not in text and "```" not in text
+    assert "Правку не показываю: в правке похожее на пароль или токен — смотрите файл прогона" + WHERE in text and TOKEN not in text and "```" not in text
 
 
 def test_a_token_elsewhere_in_the_file_hides_it(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -142,7 +143,7 @@ def test_a_token_elsewhere_in_the_file_hides_it(monkeypatch: pytest.MonkeyPatch)
 
     text = _Circle(monkeypatch, before=before, after=before.replace("old();", "fresh();")).text()
 
-    assert "Правку не показываю: в правке похожее на пароль или токен — смотрите файлы прогона." in text and "```" not in text and PASSWORD not in text
+    assert "Правку не показываю: в правке похожее на пароль или токен — смотрите файл прогона" + WHERE in text and "```" not in text and PASSWORD not in text
 
 
 @pytest.mark.parametrize("line", ["assertThat(x).isEqualTo(1);", "with pytest.raises(ValueError):", "self.assertRaises(ValueError, f)", "pytest.skip('later')",
@@ -152,7 +153,7 @@ def test_a_change_of_a_check_is_not_shown(monkeypatch: pytest.MonkeyPatch, line:
     removed = _Circle(monkeypatch, before=BEFORE.replace("old();", line)).text()
 
     for text in (added, removed):
-        assert "Правку не показываю: она меняет строку с проверкой (assert, raises, skip, xfail, assume, abort) — сверьте её по файлам прогона." in text and "```" not in text
+        assert "Правку не показываю: она меняет строку с проверкой (assert, raises, skip, xfail, assume, abort) — сверьте её по файлу прогона" + WHERE in text and "```" not in text
 
 
 def test_an_unchanged_check_near_the_change_does_not_hide_it(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -415,3 +415,24 @@ def test_an_empty_file_is_not_said_to_be_ready_to_load() -> None:
     """History walk (27.12): every case of the export unchanged, the file for Zephyr its header alone, and the report said the cases may be loaded."""
     facts = _facts(report=_report(zephyr_file={"state": "none", "in_file": 0, "stayed": 4}))
     assert facts["summary"]["trust"]["line"] == "Загружать в Zephyr нечего: все кейсы без изменений." and facts["data"]["says"]["head"] == "Загружать в Zephyr нечего"
+
+
+TRIAGE_NOTE = " Но разбор упавших тестов винит не код, а {}: прежде чем заводить дефект, проверьте это по разбору."
+
+
+@pytest.mark.parametrize("sides, who", [(["test"], "сам тест"), (["stand"], "стенд"), (["test", "stand", "test"], "сам тест и стенд")], ids=["test", "stand", "both"])
+def test_a_fallen_test_the_triage_blames_is_not_left_as_a_divergence_alone(sides: list[str], who: str) -> None:
+    """History walk, story 9 (9.5): the triage said «the test is at fault», the same «Итог» said «the code diverges from the document: a test fell»."""
+    given = _fell("test_tc_3")
+    given["report"]["triage_sides"] = sides
+    facts = _facts(**given)
+    assert facts["summary"]["code"]["line"] == "Код расходится с документом в 1 требовании из 4 (T01): упал автотест." + TRIAGE_NOTE.format(who)
+    assert facts["data"]["blamed"] == TRIAGE_NOTE.format(who).strip()
+
+
+@pytest.mark.parametrize("sides", [[], ["application"], ["application", "test"], ["unclear", "test"]], ids=["no triage", "application", "mixed", "unclear"])
+def test_a_triage_that_does_not_clear_the_code_adds_nothing(sides: list[str]) -> None:
+    given = _fell("test_tc_3")
+    given["report"]["triage_sides"] = sides
+    facts = _facts(**given)
+    assert facts["summary"]["code"]["line"] == "Код расходится с документом в 1 требовании из 4 (T01): упал автотест." and "blamed" not in facts["data"]
