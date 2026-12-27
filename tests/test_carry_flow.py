@@ -567,10 +567,11 @@ def test_a_document_under_a_new_name_is_offered_and_every_case_is_carried(pack: 
     for stage in _stages(root, attempt_id).values():
         _by_code(pack, root, renamed, stage)
     _accepted_by_review(pack, root, attempt_id)
-    _code, finished = flows._cli(pack, "tools.run_pipeline", "finish", "--project", str(renamed["project"]), "--run", root.name)
-    said = finished["human_summary"].splitlines()
-    assert [row for row in said if "прогону" in row] == [row for row in said if row.startswith(f"- Последний раз грузили по прогону {renamed['run_root'].name[:8]}")], finished
-    assert not [row for row in said if "большинство требований там те же" in row], finished
-    written = [root / "report.md", *(root / "published").glob("*.zephyr-scale*.csv"), *(root / "published").glob("*.md")]
+    finished, _reported = (flows._cli(pack, "tools.run_pipeline", command, "--project", str(renamed["project"]), "--run", root.name)[1] for command in ("finish", "report"))
+    report = (root / "report.md").read_text(encoding="utf-8")
+    said = [row for row in report.splitlines() if "грузили по прогону" in row]
+    assert said == [f"- Последний раз грузили по прогону {_earlier(renamed).replace(', ', ' от ')} — загружать нечего."], said  # one advice about the earlier set
+    assert "большинство требований там те же" not in report + finished["human_summary"]
+    written = [root / "report.md", *(root / "published").glob("*.zephyr-scale*.csv"), *(root / "published").glob("*.md"), *(root / "published").glob("*.json")]
     assert not [path.name for path in written if DOCUMENT in path.read_text(encoding="utf-8-sig")]
-    assert RENAMED in (root / "report.md").read_text(encoding="utf-8")
+    assert all(RENAMED in path.read_text(encoding="utf-8") for path in (root / "published").glob("*.json"))  # the cases name the file of now

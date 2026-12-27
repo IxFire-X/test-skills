@@ -907,27 +907,15 @@ def _room_for_waiting(source: Mapping[str, Any], plan: Mapping[str, Any], requir
                            and all(len(waiting.intersection(row["requirement_id"] for row in part["requirements"])) + spare <= 2 for part in answers))
 
 
-def _change_file(path: str) -> tuple[str, str] | None:
-    """``(the change, the file in it)`` of a file of a change of OpenSpec, live or in the archive; None of any other."""
-    from tools.openspec_scope import change_name  # the one reader of the name of a change
-
-    name = change_name(path)
-    return None if name is None else (name, path.split(f"{name}/", 1)[-1])
-
-
 def moved_documents(source: Mapping[str, Any], blocks: Mapping[str, Any]) -> dict[str, str]:
-    """``{path in the source run → path now}`` where two runs (``requirement-blocks``) stand on the same paper under other names: one document gone and one come, or every file of a change of
-    OpenSpec gone into the archive — each pair with the same lines outside the requirements —, and over half of the requirements of the source word for word here.  {} otherwise."""
+    """``{path in the source run → path now}`` where two runs (``requirement-blocks``) stand on the same paper under another name: one document gone and one come, the same lines outside
+    the requirements in both, and over half of the requirements of the source word for word here.  {} otherwise."""
     before, after = ({row["path"]: row["rest"] for row in held["documents"] if not is_answers_file(row["path"])} for held in (source, blocks))
-    gone, came = sorted(before.keys() - after.keys()), sorted(after.keys() - before.keys())
-    if not gone or len(gone) != len(came):
-        return {}
-    archived = {_change_file(path): path for path in came}
-    pairs = {gone[0]: came[0]} if len(gone) == 1 else {path: archived[key] for path in gone if (key := _change_file(path)) and key in archived}
-    if len(set(pairs.values())) != len(came) or any(before[old] != after[new] for old, new in pairs.items()):
+    gone, came = list(before.keys() - after.keys()), list(after.keys() - before.keys())
+    if len(gone) != 1 or len(came) != 1 or before[gone[0]] != after[came[0]]:
         return {}
     stand, here = (Counter(tuple(sorted(block["digest"] for block in row["blocks"])) for row in held["requirements"] if row["verbatim"] and row["blocks"]) for held in (source, blocks))
-    return pairs if 2 * sum((stand & here).values()) > len(source["requirements"]) else {}
+    return {gone[0]: came[0]} if 2 * sum((stand & here).values()) > len(source["requirements"]) else {}
 
 
 def _repathed(value: Any, moved: Mapping[str, str]) -> Any:

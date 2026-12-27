@@ -1065,19 +1065,3 @@ def test_a_document_that_only_looks_like_the_old_one_is_no_new_name(after: dict[
 
 def test_two_documents_gone_and_one_come_are_no_new_name() -> None:
     assert _moved_pairs({"docs/a.md": PAPER, "docs/c.md": "# Иное\n"}, {"docs/b.md": PAPER}) == {}
-
-
-CHANGE = {"openspec/changes/search/proposal.md": "# Зачем\n", "openspec/changes/search/specs/owners/spec.md": PAPER, "openspec/changes/search/tasks.md": "# Задачи\n",
-          "openspec/specs/owners/spec.md": "# Владельцы\n"}
-
-
-def _archived(files: dict[str, str]) -> dict[str, str]:
-    return {path.replace("openspec/changes/search/", "openspec/changes/archive/2026-12-09-search/"): text for path, text in files.items()}
-
-
-def test_a_change_of_openspec_that_went_to_the_archive_is_the_same_files() -> None:
-    assert _moved_pairs(CHANGE, _archived(CHANGE)) == {path: path.replace("changes/search/", "changes/archive/2026-12-09-search/") for path in CHANGE if "/changes/" in path}
-
-
-def test_an_archived_change_named_by_a_part_of_its_files_is_no_new_name() -> None:
-    assert _moved_pairs(CHANGE, {path: text for path, text in _archived(CHANGE).items() if not path.endswith("tasks.md")}) == {}
