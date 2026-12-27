@@ -1004,9 +1004,10 @@ def test_a_latin_letter_names_a_requirement_numbered_in_cyrillic() -> None:
 
 
 def test_the_own_number_written_otherwise_is_no_reference() -> None:
-    before = ARTICLES.replace("Список по дате.", "Список по дате, поле a02.")
-    after = before.replace("A02. Слаг из заголовка.\n\n", "").replace("A06.", "A02.")
-    assert "referring" not in _edited_page(before, after, marks=("A0",))
+    """Two requirements numbered «A02», one taken out: the one that stays and names itself names no other."""
+    page = ARTICLES.replace("A06. Список по дате.", "A02. Список по дате, поле a02.")
+    chosen = _edited_page(page, page.replace("A02. Слаг из заголовка.\n\n", ""), marks=("A0",))
+    assert "referring" not in chosen and "TC-5" in _taken_cases(chosen)
 
 
 def test_a_number_of_two_characters_is_named_only_as_it_is_written() -> None:
