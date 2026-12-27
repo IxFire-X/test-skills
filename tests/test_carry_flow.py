@@ -602,3 +602,13 @@ def test_the_reason_the_report_gives_for_carrying_nothing_is_that_of_the_plan_or
     assert _why_not_carried(run["project"], root) == said
     (run["project"] / DOCUMENT).write_text("# Требования\n\nREQ-1 Другое.\n", encoding="utf-8")
     assert _why_not_carried(run["project"], root) == ""
+
+
+def test_the_first_file_of_answers_is_no_other_document(pack: Path, tmp_path: Path) -> None:
+    first = flows._front(pack, tmp_path, "cases-only-v1", requirements=3)
+    flows._cases_to_effective(pack, first)
+    (first["project"] / ANSWERS).write_text("Ответ к REQ-2: в списке не больше 20 значений.\n", encoding="utf-8")
+    root = _repeat(pack, first, _lines(), told=_told("В списке до 20 значений."))[0]
+    assert f"--reuse-from {first['run_root'].name}" in _next_command(pack, first, root)
+    said = _plan_from(pack, root, first)[1]["result"]["carry"]
+    assert said["carried"] is True, said

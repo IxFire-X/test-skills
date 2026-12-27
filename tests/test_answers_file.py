@@ -13,7 +13,7 @@ import pytest
 from tests.helpers_project import junction
 from tests.helpers_run import api_with_capsys
 from tests.test_c12_pause import DOC, STATUS_1, TEXT, TEXT_3, _mark, _scope
-from tests.test_carry import PAGE, TEXT_OF_PAGE, _accepted, _document, _follow, _found, _read
+from tests.test_carry import LONG_PAGE, PAGE, TEXT_OF_PAGE, _accepted, _document, _follow, _found, _read, _requirement
 from tools import carry, pause_text, run_pipeline, run_report
 from tools.build_context import document_label_counts, numbering_view
 
@@ -364,3 +364,53 @@ def test_other_files_beside_the_document_say_nothing_as_before(tmp_path: Path, m
 def test_beside_the_rightly_named_file_the_old_copy_says_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     code, said = _scan(tmp_path, monkeypatch, capsys, files={ANSWERS: ANSWER, "docs/otvety.md.txt": ANSWER})
     assert code == 0 and FORGOTTEN in said["warnings"] and not [line for line in said["warnings"] if "только под именем" in line], said["warnings"]
+
+
+# ---- the first file of answers is no other document (order of 27.12) ------------------------------------------------------------------------
+
+def _first_answers(said: str = SAID, was: str = LONG_PAGE, now: str = LONG_PAGE, item: int = 1, more: dict[str, str] | None = None,
+                   extra: str | None = None) -> dict[str, Any]:
+    """What a run of the page *now* with its first file of answers — *said*, its line 1 said of requirement *item* — carries from the run of *was* without one, a case a requirement.
+    *extra*: a last line of both pages with no number, the requirement the answer is of."""
+    pages = [text + (f"\n{extra}\n" if extra else "") for text in (was, now)]
+    read = [_read(text)[0] for text in pages]
+    if extra:
+        read = [[*rows, _requirement(len(rows) + 1, extra, f"{PAGE}:{len(text.splitlines())} — x")] for rows, text in zip(read, pages)]
+        item = len(read[1]) - 1
+    before, rows = read
+    rows[item] = {**rows[item], "text": f"{rows[item]['text']} Ответ: не больше 20 строк.", "provenance": [*rows[item]["provenance"], f"{ANSWERS}:1 — ответ"]}
+    documents = {PAGE: pages[1].encode("utf-8"), ANSWERS: said.encode("utf-8"), **{path: words.encode("utf-8") for path, words in (more or {}).items()}}
+    source = {**_document([""] * len(before), [(number,) for number in range(1, len(before) + 1)]), "source_requirements": before}
+    blocks = carry.requirement_blocks(before, {PAGE: pages[0].encode("utf-8")})
+    return carry.carry_choice(source, blocks, rows, carry.requirement_blocks(rows, documents), pages=lambda: (rows, documents, None))
+
+
+def test_the_first_file_of_answers_writes_anew_only_what_it_answers() -> None:
+    assert _first_answers()["affected"] == ["SREQ-0002"]
+
+
+def test_a_line_of_the_answers_no_requirement_is_recognised_in_writes_all_anew_and_is_named() -> None:
+    chosen = _first_answers(said=SAID + "\nСообщение о пустом списке: «Пусто».\n")
+    assert chosen["carried"] == [] and chosen["code"] == "ANSWERS_CHANGED" and f"Строка 3 файла {ANSWERS} не отнесена ни к одному требованию" in chosen["reason"], chosen["reason"]
+
+
+def test_the_file_of_answers_and_an_edit_of_the_document_write_anew_what_each_touches() -> None:
+    assert _first_answers(now=LONG_PAGE.replace("Список по 5", "Список по 7"))["affected"] == ["SREQ-0002", "SREQ-0003"]
+
+
+def test_a_second_document_beside_the_file_of_answers_is_another_set() -> None:
+    chosen = _first_answers(more={"docs/second.md": "# Второй\n"})
+    assert chosen["carried"] == [] and chosen["code"] == "DOCS_SET"
+
+
+def test_a_requirement_that_names_an_answered_one_by_its_number_is_written_anew_too() -> None:
+    page = LONG_PAGE.replace("Список по 5.", "Список по правилам FR-2.")
+    chosen = _first_answers(was=page, now=page)
+    assert (chosen["affected"], chosen["referring"]) == (["SREQ-0002", "SREQ-0003"], ["SREQ-0003"])
+
+
+def test_an_answer_said_by_the_line_of_the_document_is_recognised_without_a_number() -> None:
+    plain = "Пароль не короче 8 знаков."
+    number = len((LONG_PAGE + f"\n{plain}\n").splitlines())
+    chosen = _first_answers(said=f"Ответ ({PAGE}, строка {number}, «{plain[:-1]}»): заглавные не нужны.\n", extra=plain)
+    assert chosen["affected"] == [f"SREQ-{len(_read(LONG_PAGE)[0]) + 1:04}"], chosen
