@@ -748,3 +748,12 @@ def test_a_check_of_a_change_stopped_before_its_answer_is_left_by_abandon(tmp_pa
     root = _started(_change_project(tmp_path), monkeypatch)
     code, done = _command(capsys, "finish", root, "--abandon", "LEFT_BEFORE_REVIEW")
     assert code == 0 and done["human_summary"].startswith("Проверки не было: "), done
+
+
+def test_a_case_the_person_took_out_of_the_set_does_not_go_stale(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    project = _change_project(tmp_path)
+    accepted = _accepted(project, capsys, monkeypatch)
+    code, told = _command(capsys, "select", accepted, "--drop", "2", "--yes")
+    assert code == 0, told
+    said, _page = _finished(_started(project, monkeypatch), capsys, _answer((_against(),), ("что при пустом имени",)))
+    assert "Устареют кейсы: ТК-1 «Проверка Create 1» (1 из 3)." in said and "ТК-2" not in said, said
