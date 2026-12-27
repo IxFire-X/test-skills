@@ -117,7 +117,8 @@ def _input_files(project: Path, paths: Sequence[str] | None, flag: str, *, outsi
         if flag == "--docs" and not os.path.lexists(confined) and (archived := _archived(project, confined)):
             raise HostStop("OPENSPEC_SOURCE_CONFLICT", f"{raw}: изменение уже в архиве — {archived}", cause="archived")
         if not os.path.lexists(confined):  # no such path: a typo, or an area a change only adds — not the link the table's fix is about
-            raise HostStop("SNAPSHOT_DOCS", f"{raw} не найден" if flag == "--docs" else f"{flag.removeprefix('--')} path does not exist: {raw}", fix=_missing_path_fix(project, confined, flag))
+            raise HostStop("SNAPSHOT_DOCS", f"{raw} не найден" if flag == "--docs" else f"{flag.removeprefix('--')} path does not exist: {raw}", fix=_missing_path_fix(project, confined, flag),
+                           cause="missing")
         if _is_reparse(confined) or not confined.is_file():
             raise HostStop("SNAPSHOT_DOCS", f"{flag.removeprefix('--')} path is missing or a reparse point: {raw}")
         rel = confined.relative_to(project.resolve()).as_posix()

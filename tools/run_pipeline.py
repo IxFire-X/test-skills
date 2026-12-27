@@ -26,7 +26,7 @@ from tools.json_cli import JsonArgumentParser, emit_json
 from tools.model_records import as_recorded
 from tools.refusal_log import one_closure
 from tools.named_docs import scan_skill_pack_root as _scan_skill_pack_root
-from tools.names import VERDICT_ACCEPTED, PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT, profile_named
+from tools.names import VERDICT_ACCEPTED, PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT, profile_named, typed_path
 from tools.open_runs import closed_cases, moved_project_note as _moved_project_note, read_run_coordinate, read_run_coordinate as _read_run_coordinate
 from tools.run_journal import check_kind, closure_cache, derive_state, is_checked, is_closed
 from tools.run_receipts import read_attempt_receipt
@@ -1204,9 +1204,9 @@ def build_parser() -> JsonArgumentParser:
 def argparse_parent():
     shared = JsonArgumentParser(add_help=False)
     shared.add_argument("--project", required=True)
-    shared.add_argument("--target")
+    shared.add_argument("--target", type=typed_path)
     shared.add_argument("--module", help="Exact module ID from inventory/.skillsrc, not its filesystem path")
-    shared.add_argument("--docs", action="append", default=None)
+    shared.add_argument("--docs", type=typed_path, action="append", default=None)
     return shared
 
 

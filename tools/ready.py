@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from tools.json_cli import JsonArgumentParser
-from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT, profile_named
+from tools.names import PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT, profile_named, typed_path
 
 PACK = Path(__file__).resolve().parents[1]
 CASES, EXECUTION = "cases", "execution"
@@ -409,7 +409,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             stream.reconfigure(encoding="utf-8")
     parser = JsonArgumentParser(description="Readiness of a project for a run: every problem at once, with fixes.")
     parser.add_argument("--project", required=True)
-    parser.add_argument("--docs", action="append", default=[])
+    parser.add_argument("--docs", type=typed_path, action="append", default=[])
     parser.add_argument("--profile", type=profile_named, metavar="{cases-only,cases-and-autotests}", default=None,
                         help="P8a-1: default is what this package can do — cases-and-autotests with its execution files, else cases-only")
     parser.add_argument("--module")

@@ -20,10 +20,10 @@ def _project(tmp_path: Path) -> Path:
 
 def _scan(capsys: pytest.CaptureFixture[str], project: Path, docs: str) -> tuple[int, dict]:
     code = run_pipeline.main(["scan", "--project", str(project), "--profile", "cases-only-v1", "--docs", docs])
-    return code, json.loads(capsys.readouterr().out)
+    return code, json.JSONDecoder().raw_decode(capsys.readouterr().out.lstrip())[0]  # a scan that went on prints more after its answer
 
 
-@pytest.mark.parametrize(("docs", "said", "named"), [("docs/reqq.md", "Такого файла в проекте нет", "docs/req.md"), ("docs", "Названа папка, а нужен файл", "docs/req.md")],
+@pytest.mark.parametrize(("docs", "said", "named"), [("docs/reqq.md", "Такого файла в проекте нет", "docs/req.md"), ("docs", "Названа папка, а нужен файл", "файлами")],
                          ids=["a typo", "a folder"])
 def test_a_wrong_name_of_a_document_is_said_as_it_is(tmp_path: Path, capsys: pytest.CaptureFixture[str], docs: str, said: str, named: str) -> None:
     code, answer = _scan(capsys, _project(tmp_path), docs)

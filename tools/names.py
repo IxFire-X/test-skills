@@ -25,6 +25,11 @@ def profile_word(name: str) -> str:
     return PROFILE_WORDS.get(name, name)
 
 
+def typed_path(word: str) -> str:
+    """A path as it is typed: the separator a completion by Tab leaves at its end is no part of the name."""
+    return word.rstrip("/\\") or word
+
+
 def profile_named(word: str) -> str:
     """``type=`` of ``--profile``: the word of the person, new or old, as the name the files of a run keep."""
     for name, shown in PROFILE_WORDS.items():
