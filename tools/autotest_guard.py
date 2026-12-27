@@ -486,13 +486,15 @@ class _File:
 
 
 def _throwers(f: _File) -> frozenset[str]:
-    """The methods that fail by their own hand: their body makes an ``AssertionError`` or a class of the file that extends one, or calls a method that does."""
+    """The ``void`` methods that fail by their own hand: their body makes an ``AssertionError`` or a class of the file that extends one, or calls such a method.  A method
+    that brings a value is none: it sends, parses or prepares, and what it throws says nothing about what it is given."""
     failures = set(FAILURES)
     declared = [(f.t[i - 1], _last(f.t[i + 1])) for i in range(1, len(f.t) - 1) if f.t[i] == "extends"]
     for _round in declared:
         failures |= {name for name, parent in declared if parent in failures}
     failures.discard(PREPARATION_FAILED)
-    return _helpers(f.ms, lambda body: any(a == "new" and _last(b) in failures for a, b in zip(body, body[1:])))
+    silent = {key: m for key, m in f.ms.items() if "void" in f.t[m.hdr:m.at]}
+    return _helpers(silent, lambda body: any(a == "new" and _last(b) in failures for a, b in zip(body, body[1:])))
 
 
 def _helpers(ms: dict[str, M], holds: Callable[[Sequence[str]], bool]) -> frozenset[str]:
