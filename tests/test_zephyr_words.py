@@ -175,3 +175,14 @@ def test_a_group_changed_by_link_alone_stands_last_and_says_so():
     assert said.index("Изменилось требование A01") < said.index("A04 ссылается на A01, а оно изменилось")
     assert said.count("Проверяет то, что в A01 изменилось, — в архив; остальное оставьте.") == 2
 
+
+def test_never_loaded_stands_after_the_other_run():
+    said = full(never(), Column(OTHER, WHOLE, (prior("Вход"),)))
+    assert "| А. Кейсы прошлых прогонов" in said and "| Б. Ничего не грузили" in said
+
+
+def test_the_copies_of_the_doubles_are_in_the_table_and_the_chat():
+    column = Column(SAME, None, (prior("Вход", STAYS, DROPPED_HERE, said="дубль"),), nothing="own_file")
+    assert "| лишние копии: 1 |" in full(column, never())
+    assert "убрать в архив лишние копии: 1, ничего не грузить;" in chat(column, never()) or "убрать в архив лишние копии: 1, ничего не грузить." in chat(column, never())
+
