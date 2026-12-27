@@ -1,0 +1,277 @@
+"""The words of «Что делать в Zephyr», the one printer of the advice (``zephyr_fates.Advice``) for the report, the chat and the page (v1.0).
+
+A person finds the row of what they loaded the last time and does its steps: archive, load, check.  The advice says what each earlier case is to become, and these words add nothing to it: an earlier
+case is named by its title with the number of its own set, a step with nothing to do is not printed, and «every earlier case» is said only where the whole set is loaded and all of them go."""
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from typing import Any, NamedTuple
+
+from tools.load_advice import about
+from tools.names import plural
+from tools.zephyr_csv import nothing_to_load
+from tools.zephyr_fates import (AFTER_EXPORT, ALL_STAY, ARCHIVE, CHECK, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOTHING, NOTHING_NEW, OTHER, OUTSIDE, OWN_FILE,
+                                REQUIREMENT_GONE, REWRITTEN, SOURCE, STAYS, Advice, Column, Load, Prior)
+
+FULL, CHAT, PAGE = "full", "chat", "page"  # the report, the chat (the answer of ``select`` and the rows of ``zephyr_file.load``), the page
+HEAD = "Что делать в Zephyr"
+ARCHIVED = "Кейсы в Zephyr ищите по названию. Не удаляйте, а убирайте в архив: с удалённым пропадёт история запусков."
+ONCE = "Файл загружайте один раз: повторная загрузка создаёт дубли."
+WHOLE_SET = "Хотите заменить набор целиком — скажите агенту «верни все кейсы», уберите в архив все прежние и загрузите весь файл."
+LETTERS = "АБВГ"
+STEPS = ("Убрать в архив", "Загрузить", "Проверить")  # the columns of the table, in the order they are done
+_STALE = "Проверяет то, что изменилось, — в архив; то, что осталось в силе, — оставьте."
+_NO_PLACE = "Нужен и верен — оставьте; устарел — в архив."
+_ADDED = {MENDED: "исправлен доработкой", REQUIREMENT_GONE: "его требования в документе больше нет", REWRITTEN: "вместо него написаны новые"}
+
+
+class Block(NamedTuple):
+    """What one column says: its title, its cells of the table by step, and its lines, each with its kind (``step``, ``text``, ``head``, ``item``)."""
+
+    title: str
+    cells: dict[str, str]
+    short: str
+    parts: list[tuple[str, str]]
+
+
+def _cases(count: int, of: str = "") -> str:
+    return f"{count} {plural(count, of + 'ий кейс' if of else 'кейс', of + 'их кейса' if of else 'кейса', of + 'их кейсов' if of else 'кейсов')}"
+
+
+def _whole(load: Load | None) -> bool:
+    """Whether the file to load is the whole set: only then do all the earlier cases make way for it."""
+    return load is not None and not load.new_only and not load.only and ".выбор" not in load.file
+
+
+def _file(load: Load) -> tuple[str, str, str]:
+    """The words of the file: in the step, in the cell of the table, in the chat."""
+    if load.only:
+        return f"**Загрузите** из `{load.file}` только эти {_cases(load.count)}:", f"только {load.count} из файла", f"из файла только {load.count}"
+    chosen = ".выбор" in load.file
+    kind = ("новые из вашего выбора" if chosen else "только новые") if load.new_only else "ваш выбор" if chosen else "весь набор"
+    short = ("новые" if load.new_only else "ваш выбор" if chosen else "весь файл")
+    return f"**Загрузите** `{load.file}` — {kind}, {_cases(load.count)}.", f"{short}: {load.count}", f"новые {load.count}" if load.new_only else f"{short} ({load.count})"
+
+
+def _nothing(column: Column, advice: Advice) -> str:
+    """Why a column loads nothing."""
+    export = advice.export
+    if column.nothing == AFTER_EXPORT:
+        return "Этот файл не грузите: в Zephyr уже лежат ваши кейсы с Key. Сделайте свежую выгрузку из Zephyr и повторите прогон по ней."
+    if column.nothing == EXPORT_USED and export is not None and export.keyless:
+        return "Не грузите: в файле не было ни одного Key, и лягут копии. Сделайте выгрузку из Zephyr и повторите прогон по ней."
+    if column.nothing == EXPORT_USED:
+        return "Не грузите: новые кейсы задвоятся. Сделайте свежую выгрузку из Zephyr и повторите прогон по ней."
+    if column.nothing == ALL_STAY and export is not None:
+        return nothing_to_load(export.stayed)
+    return {NOTHING_NEW: "Загружать нечего: новых кейсов нет.", OWN_FILE: "Ничего не грузите: этот файл уже загружен."}.get(column.nothing or "", "Ничего не грузите.")
+
+
+def _title(column: Column, advice: Advice) -> tuple[str, str]:
+    """``(the row of the table, the row of the chat)``."""
+    export = advice.export
+    if export is not None and column.loaded in (NOTHING, OTHER):
+        if export.keyless:
+            said = "Кейсов из вашего файла в Zephyr ещё нет" if column.loaded == NOTHING else "Кейсы из вашего файла уже в Zephyr"
+        else:
+            said = "После этой выгрузки ничего не грузили" if column.loaded == NOTHING else "После этой выгрузки уже что-то грузили"
+        return said, said[0].lower() + said[1:]
+    if column.loaded == NOTHING:
+        return "Ничего не грузили", "ничего не грузили"
+    if column.loaded == SOURCE:
+        run = str(column.run_id or "")[:8]
+        return f"По прогону {run}{f' от {column.day}' if column.day else ''} (весь файл или только новые)", f"по прогону {run}"
+    if column.loaded == OTHER:
+        if any(other.loaded == SOURCE for other in advice.columns):
+            return "По другому прогону или не помните", "по другому или не помните"
+        return "Кейсы прошлых прогонов или не помните", "грузили прошлые кейсы"
+    done = "сняли кейсы" if any(case.why == DROPPED_HERE for case in column.cases) else "меняли выбор"
+    return f"Файл этого прогона, а потом {done}", f"этот файл уже грузили, потом {done}"
+
+
+class _Printer:
+    def __init__(self, advice: Advice, escape: Callable[[str], str]) -> None:
+        self.advice, self.escape = advice, escape
+        self.before = len({case.case.title for column in advice.columns for case in column.cases if case.why == DROPPED_BEFORE})
+
+    def named(self, case: Prior, more: str = "") -> str:
+        number = f" (прежний {case.case.number})" if case.case.number else ""
+        return f"«{self.escape(case.case.title)}»{number}{more}"
+
+    def block(self, column: Column) -> Block:
+        asked = [case for case in column.cases if case.asked]
+        cases = [case for case in column.cases if not case.asked]
+        archive = [case for case in cases if case.fate == ARCHIVE]
+        check = [case for case in cases if case.fate == CHECK]
+        copies = [case for case in cases if case.fate == STAYS and case.why == DROPPED_HERE and case.said == "дубль"]
+        steps: list[tuple[str, list[tuple[str, str]]]] = []  # the head of a numbered step and what stands under it
+        cells, short = {}, []
+        if archive:
+            head, lines, cell = self.archive(column, cases, archive)
+            steps.append((head, lines))
+            cells[STEPS[0]] = cell
+            short.append(f"убрать в архив {cell if cell.startswith('все') else len(archive)}")
+        if copies:
+            steps.append(("**Вы сняли повторы** — уберите в архив только лишнюю копию, одну оставьте:", [("item", self.named(case)) for case in copies]))
+        head, lines, cells[STEPS[1]], brief = self.load(column)
+        steps.append((head, lines))
+        short.append(brief)
+        if check:
+            steps.append((f"**Проверьте {_cases(len(check), 'прежн')}.**", self.check(check)))
+            cells[STEPS[2]] = _cases(len(check))
+            short.append(f"проверить {len(check)}")
+        parts: list[tuple[str, str]] = []
+        for number, (head, lines) in enumerate(steps, 1):
+            parts.append(("step", f"{number}. {head}" if len(steps) > 1 else head))
+            parts += lines
+        parts += self.rest(column, cases, archive, check, copies)
+        if asked:
+            parts.append(("step", "Если да:"))
+            for fate, words in ((ARCHIVE, "Уберите в архив и эти:"), (CHECK, "Проверьте и эти:")):
+                if of := [case for case in asked if case.fate == fate]:
+                    parts += [("text", words), *(("item", self.named(case)) for case in of)]
+        return Block(_title(column, self.advice)[0], cells, ", ".join(short), parts)
+
+    def archive(self, column: Column, cases: Sequence[Prior], archive: Sequence[Prior]) -> tuple[str, list[tuple[str, str]], str]:
+        runs = list(dict.fromkeys(case.run_id[:8] for case in archive))
+        if len(archive) == len(cases) and _whole(column.load) and len(cases) > 1:  # «all» goes with the whole set alone
+            if len(runs) == 1:
+                every = f"все {_cases(len(archive))} прогона {runs[0]}"
+                return f"**Уберите в архив {every}**, какие есть в Zephyr.", [], every
+            every = f"все прежние {about(self.advice.documents)}"
+            return f"**Уберите в архив все кейсы Камертона {about(self.advice.documents)}** — из прогонов {', '.join(runs[:-1])} и {runs[-1]}, какие из них есть в Zephyr.", [], every
+        lines = []
+        for case in archive:
+            why = f"вы сняли его как «{case.said}»" if case.why == DROPPED_HERE else _ADDED.get(case.why, "")
+            if case.why == MENDED and case.new:
+                why += f", в файле новый «{self.escape(case.new[0].title)}»"
+            lines.append(("item", self.named(case, f" — {why}" if why else "")))
+        return f"**Уберите в архив {_cases(len(archive), 'прежн')}:**", lines, _cases(len(archive))
+
+    def load(self, column: Column) -> tuple[str, list[tuple[str, str]], str, str]:
+        if column.load is None:
+            said = _nothing(column, self.advice)
+            return said, [], "ничего: новых кейсов нет" if column.nothing == NOTHING_NEW else "не грузить", said[0].lower() + said[1:].rstrip(".")
+        head, cell, brief = _file(column.load)
+        lines = [("item", f"«{self.escape(case.title)}»") for case in column.load.only]
+        export, advice = self.advice.export, self.advice
+        if export is not None:
+            lines.append(("text", "Все они создадутся как новые." if export.keyless else "Кейсы с Key обновятся" + (f", без Key ({export.without_key}) — новые." if export.without_key else ".")))
+        if self.before and _whole(column.load) and export is None:
+            lines.append(("text", f"Среди них {self.before}, которые вы снимали в прошлом прогоне; не нужны — скажите агенту снять."))
+        if column.loaded == NOTHING and advice.doubles and len(advice.columns) > 1:
+            lines.insert(0, ("text", "Сначала скажите агенту «верни все кейсы»: снятые как повторы больше нигде не лежат." if advice.doubles * 2 > advice.total else
+                             "Если сняли повторы прежних кейсов, сначала скажите агенту «верни все кейсы»: они больше нигде не лежат."))
+        return head, lines, cell, f"загрузить {brief}"
+
+    def check(self, check: Sequence[Prior]) -> list[tuple[str, str]]:
+        groups: dict[tuple[tuple[str, ...], str], list[Prior]] = {}
+        for case in check:
+            groups.setdefault((case.changed, case.why), []).append(case)
+        lines: list[tuple[str, str]] = []
+        for (changed, why), cases in groups.items():
+            said = [f"Изменил{'ось требование' if len(changed) == 1 else 'ись требования'} {', '.join(changed)}"] if changed else []
+            said += {NEW_DROPPED: ["Новый кейс на это место вы сняли: замены в файле нет"], NEW_REFUSED: ["Ревью не приняло новый кейс на это место: замены в файле нет"],
+                     DROPPED_HERE: ["Вы сняли без причины"], NOT_CARRIED: ["Не перенесён и не написан заново"]}.get(why) or ([] if changed else ["По требованию написаны новые кейсы"])
+            lines.append(("head", f"{'. '.join(said)} — {_cases(len(cases))}."))
+            lines += [("item", self.named(case)) for case in cases]
+            if why == REWRITTEN and (new := list(dict.fromkeys(found.title for case in cases for found in case.new))):
+                lines.append(("text", "Новые по нему в файле: " + ", ".join(f"«{self.escape(title)}»" for title in new) + "."))
+            lines.append(("text", "Сняли как повтор — оставьте; как неверный или лишний — в архив." if why == DROPPED_HERE else _NO_PLACE if why in (NEW_DROPPED, NEW_REFUSED) or not changed and why != REWRITTEN else _STALE))
+        return lines
+
+    def rest(self, column: Column, cases: Sequence[Prior], archive: Sequence[Prior], check: Sequence[Prior], copies: Sequence[Prior]) -> list[tuple[str, str]]:
+        """What is left alone, what to bring back, and the second way beside a file that is not the whole set."""
+        lines: list[tuple[str, str]] = []
+        stays = sum(case.fate == STAYS for case in cases) - len(copies)
+        if stays:
+            rest = ("Остальной " if stays % 10 == 1 and stays % 100 != 11 else "Остальные ") if archive or check or copies else ""
+            lines.append(("text", f"{rest}{_cases(stays, 'прежн')} не трогайте."))
+        if outside := sum(case.fate == OUTSIDE for case in cases):
+            lines.append(("text", f"{_cases(outside, 'прежн')} вне охвата этого прогона не трогайте."))
+        if column.restore:
+            lines += [("text", "Верните из архива Zephyr, если убирали их туда:"), *(("item", f"«{self.escape(case.title)}»") for case in column.restore)]
+        if column.loaded == OTHER and column.load is not None and ".выбор" in column.load.file and (check or stays):
+            lines.append(("text", WHOLE_SET))
+        return lines
+
+
+def _question(advice: Advice, escape: Callable[[str], str]) -> list[str]:
+    if advice.question is None:
+        return []
+    files = ", ".join(f"`{escape(name)}`" for name in advice.question.files)
+    return [f"**Сначала ответьте:** по файлу {files} в проекте есть набор. Это прежняя версия того же документа? Да — сделайте и то, что под «Если да». Нет — те кейсы не трогайте."]
+
+
+def _above(advice: Advice, escape: Callable[[str], str]) -> list[str]:
+    said = []
+    if advice.not_carried is not None:
+        run, reason = advice.not_carried
+        said.append(f"Из {f'прогона {run[:8]}' if run else 'прошлых прогонов'} ничего не перенесено, все кейсы написаны заново: {escape(reason.partition('; fix: ')[0].rstrip('.'))}.")
+    if len(advice.columns) > 1:
+        said.append(f"Пакет не видит ваш Zephyr. Найдите свою строку — что вы грузили {about(advice.documents)} в прошлый раз — и сделайте только её шаги.")
+    return [*said, *_question(advice, escape)]
+
+
+def _below(blocks: Sequence[Block]) -> str:
+    said = [ARCHIVED] if any(STEPS[0] in block.cells or STEPS[2] in block.cells for block in blocks) else []
+    return " ".join([*said, *([ONCE] if any(kind == "step" and "**Загрузите**" in text for block in blocks for kind, text in block.parts) else [])])
+
+
+def _markdown(advice: Advice, blocks: Sequence[Block], escape: Callable[[str], str]) -> list[str]:
+    lines = [f"## {HEAD}", ""]
+    for said in _above(advice, escape):
+        lines += [said, ""]
+    if len(blocks) > 1:
+        steps = [step for step in STEPS if any(step in block.cells for block in blocks)]
+        lines.append("| Что вы грузили в прошлый раз | " + " | ".join(f"{number}. {step}" for number, step in enumerate(steps, 1)) + " |")
+        lines.append("|---" * (len(steps) + 1) + "|")
+        lines += [f"| {LETTERS[place]}. {block.title} | " + " | ".join(block.cells.get(step, "—") for step in steps) + " |" for place, block in enumerate(blocks)]
+        lines.append("")
+    if below := _below(blocks):
+        lines += [below, ""]
+    for place, block in enumerate(blocks):
+        if len(blocks) > 1:
+            lines += [f"### {LETTERS[place]}. {block.title}", ""]
+        previous = ""
+        for kind, text in block.parts:
+            if previous == "item" and kind != "item" or previous == "text" == kind or previous and kind in ("step", "head"):
+                lines.append("")
+            lines.append(f"- {text}" if kind == "item" else f"**{text}**" if kind == "head" else text)
+            previous = kind
+        lines.append("")
+    return lines
+
+
+def _talk(advice: Advice, blocks: Sequence[Block]) -> list[str]:
+    plain = str
+    if len(blocks) == 1:
+        lines = [f"{HEAD}: {blocks[0].short}."]
+    else:
+        lines = [f"{HEAD} — по тому, что вы грузили {about(advice.documents)} в прошлый раз:"]
+        rows = [f"- {_title(column, advice)[1]}: {block.short}" for column, block in zip(advice.columns, blocks)]
+        lines += [*(f"{row};" for row in rows[:-1]), f"{rows[-1]}."]
+    lines += [text.replace("**", "").replace("`", "") for text in _question(advice, plain)]
+    lines += list(dict.fromkeys(text for block in blocks for kind, text in block.parts if kind == "text" and ("«верни все кейсы»" in text or text.startswith("Среди них"))))
+    if any(kind in ("item", "head") for block in blocks for kind, _text in block.parts):
+        lines.append(("Сначала архив, потом загрузка. " if any(STEPS[0] in block.cells for block in blocks) else "") + f"Названия кейсов и что проверить — в отчёте, раздел «{HEAD}».")
+    return lines
+
+
+def render(advice: Advice, view: str, escape: Callable[[str], str] = str) -> Any:
+    """The advice as lines of the report (``FULL``, titles through *escape*) or of the chat (``CHAT``), or as the data of the page (``PAGE``: the same lines without the markup of Markdown)."""
+    if not advice.columns:
+        return {} if view == PAGE else []
+    printer = _Printer(advice, escape if view == FULL else str)
+    blocks = [printer.block(column) for column in advice.columns]
+    if view == CHAT:
+        return _talk(advice, blocks)
+    if view == FULL:
+        return _markdown(advice, blocks, escape)
+
+    def plain(text: str) -> str:
+        return text.replace("**", "").replace("`", "")
+
+    return {"head": HEAD, "above": [plain(text) for text in _above(advice, str)], "below": _below(blocks),
+            "rows": [{"title": f"{LETTERS[place]}. {block.title}" if len(blocks) > 1 else block.title, "summary": block.short, "parts": [[kind, plain(text)] for kind, text in block.parts]}
+                     for place, block in enumerate(blocks)]}

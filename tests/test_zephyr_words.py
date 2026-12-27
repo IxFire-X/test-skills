@@ -45,12 +45,12 @@ def test_a_listed_case_is_named_by_its_title_with_the_earlier_number():
 
 def test_the_cases_that_stay_are_counted_not_listed():
     said = full(Column(SOURCE, NEW, (prior("Вход"), prior("Выход", STAYS, "carried")), run_id=FIRST), never())
-    assert "Остальные 1 прежний кейс не трогайте." in said and "«Выход»" not in said
+    assert "Остальной 1 прежний кейс не трогайте." in said and "«Выход»" not in said
 
 
 def test_the_archive_goes_before_the_load():
     said = full(Column(SOURCE, NEW, (prior("Вход"),), run_id=FIRST), never())
-    assert said.index("1. Уберите в архив") < said.index("2. Загрузите")
+    assert said.index("1. **Уберите в архив") < said.index("2. **Загрузите")
 
 
 def test_every_earlier_case_of_one_run_with_the_whole_file_is_one_phrase():
