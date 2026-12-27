@@ -141,9 +141,9 @@ def _built_later(tmp_path: Path, capsys: pytest.CaptureFixture[str], written_by_
 
     project = _documents_project(tmp_path)
     assert _run(run_pipeline, capsys, "scan", "--project", str(project), "--profile", "cases-only-v1", "--docs", DOC)[0] == 0
-    if written_by_hand:
+    if written_by_hand:  # a person who switched the record of a module to documents: it keeps the build file it was found by
         settings = json.loads((project / ".skillsrc").read_text(encoding="utf-8"))
-        settings["modules"] = [{"id": "root", "root": ".", "stack": {"language": "documents"}}]
+        settings["modules"] = [{"id": "root", "root": ".", "stack": {"language": "documents"}, "detected_from": ["pyproject.toml"]}]
         (project / ".skillsrc").write_text(json.dumps(settings), encoding="utf-8")
     (project / "tests").mkdir()
     (project / "app.py").write_text("def pay(x):\n    return x\n", encoding="utf-8")

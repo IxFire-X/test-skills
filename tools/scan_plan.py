@@ -57,6 +57,12 @@ CASES, EXECUTION = "cases", "execution"
 BUILD_FAILS_TO_CASES = "прогон пойдёт в режиме «Только кейсы»"
 NO_BUILD_MODULE_TEXT = "в проекте только документы, сборки и тестов нет: режим «Кейсы и автотесты» недоступен"
 NO_BUILD_MODULE_FIX = "повтори команду с --profile cases-only — кейсы по документам без автотестов"
+# the same refusal where ``.skillsrc`` says documents only and the project has got a build since: who wrote the record decides what is said of it
+OUTDATED_TEXT = ("в .skillsrc у модуля {module} записано «только документы»: пакет записал это, когда сборки в проекте не было, а теперь она есть (модули: {found}); "
+                 "режим «Кейсы и автотесты» ждёт новый .skillsrc")
+BY_HAND_TEXT = "в .skillsrc у модуля {module} записано «только документы» (записано не пакетом), а в проекте есть сборка (модули: {found}): пакет эту запись сам не меняет"
+NEW_SKILLSRC_FIX = ("составь новый .skillsrc: {command} — ответь на его вопросы, пакет покажет замену и спросит подтверждение; нужны только кейсы — повтори команду "
+                    "с --profile cases-only")
 
 
 def _row(check_id: str, block: str, level: str, message: str, fix: str | None = None, details: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -464,12 +470,39 @@ def execution_facts(project: Path, module: Mapping[str, Any]) -> dict[str, Any]:
     return {"ready": False, "reason": "; ".join(reason for reason, _fix in problems), "fix": "; ".join(fix for _reason, fix in problems)}
 
 
+def _built(project: Path) -> list[Mapping[str, Any]]:
+    """The modules of the project that are no documents, as the project stands now — whatever its ``.skillsrc`` says."""
+    found = discover_project.discover_project(Path(project).resolve(), cases_only=True).get("modules") or []
+    return [module for module in found if (module.get("stack") or {}).get("language") != "documents"]
+
+
 def _read_modules(project: Path, paths: Sequence[str]) -> list[Mapping[str, Any]]:
     """The modules with code the package reads in a project whose ``.skillsrc`` says documents only: the file is older than the code.  The project is looked at only when it has a build file."""
     if not any(PurePosixPath(path).name in stack_catalog.MANIFEST_LANGUAGES for path in paths):
         return []
-    found = discover_project.discover_project(Path(project).resolve(), cases_only=True).get("modules") or []
-    return [module for module in found if (module.get("stack") or {}).get("language") != "documents"]
+    return _built(project)
+
+
+def _written_by_package(project: Path, module: str) -> bool:
+    """Whether the record of *module* in ``.skillsrc`` is the one the package writes for a project of documents: those four keys, the root of the project, documents it was found by."""
+    record = next((row for row in skillsrc_manifest.load_skillsrc(Path(project) / ".skillsrc").get("modules") or [] if isinstance(row, Mapping) and row.get("id") == module), {})
+    return (set(record) == {"id", "root", "stack", "detected_from"} and record["root"] == "." and set(record["stack"]) == {"language"}
+            and all(PurePosixPath(str(path)).suffix.casefold() in stack_catalog.DOCUMENT_SUFFIXES for path in record["detected_from"]))
+
+
+def _outdated(project: Path, module: Mapping[str, Any]) -> tuple[str, str, str, str] | None:
+    """The refusal of a documents module of ``.skillsrc`` in a project that has a build: what the file says, who wrote it, the command that offers the new one; None for any other."""
+    if not (Path(project) / ".skillsrc").is_file():
+        return None
+    try:
+        found = _built(project)
+        by_package = bool(found) and _written_by_package(project, str(module.get("id")))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):  # a project or a file that does not read: the old refusal stands
+        return None
+    if not found:
+        return None
+    said = (OUTDATED_TEXT if by_package else BY_HAND_TEXT).format(module=_id(module), found=", ".join(_id(item) for item in found))
+    return "NO_BUILD_MODULE", said, NEW_SKILLSRC_FIX.format(command=_init_command(project)), "outdated" if by_package else "written"
 
 
 def foreign_stack_rows(module: Mapping[str, Any], paths: Sequence[str], project: Path, target: str | None = None) -> list[dict[str, Any]]:
@@ -937,12 +970,15 @@ def skipped_of(found: Sequence[Mapping[str, str]]) -> dict[str, str]:
     return {"reason": "; ".join(row["reason"] for row in first), "fix": "; ".join(row["fix"] for row in first)}
 
 
-def mode_stop(module: Mapping[str, Any]) -> tuple[str, str, str] | None:
-    """``(code, text, fix)`` of the request a module cannot be run in at all — documents only, a language with no autotests: refused, not lowered."""
+def mode_stop(module: Mapping[str, Any], project: Path | None = None) -> tuple[str, str, str, str] | None:
+    """``(code, text, fix, cause)`` of the request a module cannot be run in at all — documents only, a language with no autotests: refused, not lowered.  *project*: a documents module of
+    its ``.skillsrc`` is told apart where the project has a build (``_outdated``)."""
     if (module.get("stack") or {}).get("language") == "documents":
-        return "NO_BUILD_MODULE", NO_BUILD_MODULE_TEXT, NO_BUILD_MODULE_FIX
+        if project is not None and (outdated := _outdated(project, module)):
+            return outdated
+        return "NO_BUILD_MODULE", NO_BUILD_MODULE_TEXT, NO_BUILD_MODULE_FIX, ""
     said = _no_autotest_said(module)
-    return None if said is None else ("NO_AUTOTEST_LANGUAGE", said[0], said[1])
+    return None if said is None else ("NO_AUTOTEST_LANGUAGE", said[0], said[1], "")
 
 
 def mode_verdicts(project: Path, module: Mapping[str, Any], profile: str, requested: str, inventory: Mapping[str, Any] | None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -950,9 +986,9 @@ def mode_verdicts(project: Path, module: Mapping[str, Any], profile: str, reques
     mode: dict[str, Any] = {"profile": profile, "requested": requested, "skipped": None, "stopped": False}
     if profile != PROFILE_LOCAL_PILOT:
         return [], mode
-    if (stop := mode_stop(module)) is not None:
+    if (stop := mode_stop(module, project)) is not None:
         mode["stopped"] = True
-        return [verdict("execution:build", "STOP", *stop)], mode
+        return [verdict("execution:build", "STOP", *stop[:3], cause=stop[3])], mode
     found = lowering(project, module, inventory)
     if not found:
         return [_row("execution:build", EXECUTION, "OK", "сборка и тесты модуля готовы")], mode

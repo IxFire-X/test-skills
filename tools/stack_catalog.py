@@ -276,6 +276,6 @@ def no_module_text(root: Path) -> tuple[str, str]:
     if builds:
         message += "; файлы сборки есть (" + ", ".join(builds) + "), но модуля с исходным кодом рядом с ними нет"
     message += ". Пакет работает только с модулями стеков: " + "; ".join(f"{label} ({', '.join(files)})" for label, files in supported.items())
-    fix = ("кейсы только по документам пакет делает для папки без исходных файлов и без файлов сборки: положите документы (" + ", ".join(sorted(DOCUMENT_SUFFIXES)) + ") в такую папку "
-           "и запустите ready на ней; код этого проекта пакет не разбирает")
+    fix = ("кейсы по документам пакет делает и здесь: повтори команду с --profile cases-only (документы: " + ", ".join(sorted(DOCUMENT_SUFFIXES)) + "); "
+           "код этого проекта пакет не разбирает")
     return message, fix

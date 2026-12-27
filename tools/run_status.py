@@ -209,8 +209,8 @@ def _execution_skipped(project: Path, args: Any) -> dict[str, str] | None:
     module, _problem = select_module(modules, getattr(args, "module", None))
     if module is None:
         return None
-    if (stop := mode_stop(module)) is not None:  # a project of documents, a language with no autotests: refused, not lowered
-        raise HostStop(stop[0], stop[1], stop[2])
+    if (stop := mode_stop(module, project)) is not None:  # a project of documents, a language with no autotests: refused, not lowered
+        raise HostStop(*stop)
     found = lowering(project, module)
     return skipped_of(found) if found else None
 
