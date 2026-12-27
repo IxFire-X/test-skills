@@ -59,6 +59,8 @@ TEXTS = {
     "a pair after a page": ("[ASSERT-1-4: 500 <html><body>Error 1001</body></html>] expected: 201 but was: 500", "500", "201"),
     # the digits of an address of an object, of a digest or of another word are no code
     "an address of a python object": ("assert not []\n +  where [] = <tests.test_b1._Checks object at 0x0000023B4DF2D590>.failed", None, None),
+    "HTTP and the code in one word": ("SETUP-1 failed: HTTP404 on /orders", "404", None),
+    "HTTP inside the name of a test": ("OrderTest.shouldReturnHttp404 failed", None, None),
     "a digest and a hex number": ("SETUP-1: digest 9f404ab, id 7c201e, at 0x2D500", None, None),
     "AssertJ, the actual one on its own line": ('[ASSERT-1-5: status of DELETE /owners/17, body: {"status":404}] \nExpecting actual:\n  404\nto be less than:\n  300 ', "404", None),
     "a number of the data": ("SETUP-1: заказ 150 не создан: статус 500", "500", None),
