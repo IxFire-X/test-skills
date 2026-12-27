@@ -627,14 +627,15 @@ def _says_error(canary: Mapping[str, Any], text: str) -> bool:
     return canary["class"] == "state" and any(_state_stem(hit) in said for hit in _STATE_WORDS.finditer(str(canary["original"])))
 
 
-def finding_hits(canary: Mapping[str, Any], finding: Mapping[str, Any], *, strict: bool = False, by_words: bool = False) -> bool:
+def finding_hits(canary: Mapping[str, Any], finding: Mapping[str, Any], *, strict: bool = False, by_words: bool = False, placed: bool = False) -> bool:
     """A finding is about a canary when its ``related_ids`` or its text name the mutated step, expectation or assertion, or name
     the case and, in the text, a value of the canary.  A bare case ID in a general finding is not a hit.  *strict* — what a refusal
     may stand on: the ID of the step, expectation or assertion is in ``related_ids`` as a whole item **and** the text names the
     mutated or the original value (for ``assertion_removed``, whose view holds nothing to quote, the ID of the expectation or the
     assertion — the step only when there is no expectation — is enough); a looser hit is for the statistics only.  A ``data`` error
     sits in the step's test data: its place is the step with its expectations (``place_ids``), an ID of another step is still not it.
-    *by_words* (a map of 1.3.0): where the place alone is enough, the words must say that error too (``_says_error``) — a real defect of the same expectation is no catch."""
+    *by_words* (a map of 1.3.0): where the place alone is enough, the words must say that error too (``_says_error``) — a real defect of the same expectation is no catch.
+    *placed* (with *strict*): whether the finding stands on the place, whatever its words say — for any class (``unsaid_findings``)."""
     ids = {str(item) for item in finding.get("related_ids") or []}
     text = " ".join([str(finding.get("message", "")), *(str(item) for item in finding.get("evidence") or [])])
     specific = {str(canary[key]) for key in ("step_id", "expectation_id", "assertion_id") if canary.get(key)}
@@ -645,11 +646,11 @@ def finding_hits(canary: Mapping[str, Any], finding: Mapping[str, Any], *, stric
         # schemas/canonical-test-document.schema.json)
         if any(item.startswith(("STEP-", "EXP-", "ASSERT-")) and item not in specific for item in ids):
             return False
-        if canary.get("class") in _BY_PLACE:  # nothing to quote (a removed line, a dropped clause) or a text error: the place is the hit
+        if placed or canary.get("class") in _BY_PLACE:  # nothing to quote (a removed line, a dropped clause) or a text error: the place is the hit
             place = {str(canary[key]) for key in ("expectation_id", "assertion_id") if canary.get(key)} or specific
             named_ids = set(re.findall(r"(?<![\w.:-])(?:STEP|EXP|ASSERT)-[\w.:-]*\w", text))  # a finding to the step is the canary's when it names the canary's expectation or assertion, and no other one
             stands = bool(ids & place) or (str(canary["step_id"]) in ids and bool(named_ids & place) and named_ids <= specific)
-            return stands and (not by_words or canary["class"] == TWIN or _says_error(canary, text))
+            return stands and (placed or not by_words or canary["class"] == TWIN or _says_error(canary, text))
         return bool(ids & specific) and named
     return _loose_hit(canary, ids, specific, text, named, _has_id)
 
@@ -758,6 +759,23 @@ def canary_finding(canaries: Sequence[Mapping[str, Any]], finding: Mapping[str, 
     rows = [row for row in canaries if row["class"] != TWIN]
     return all(any(row["case_id"] == case and finding_hits(row, {**finding, "related_ids": [item for item in ids if known.get(item, case) == case]}, strict=True, by_words=by_words) for row in rows)
                for case in named)
+
+
+def unsaid_findings(canaries: Sequence[Mapping[str, Any]], findings: Sequence[Any]) -> list[Mapping[str, Any]]:
+    """The BLOCKING findings that are no control error's and yet stand, for every case they name, on the place of one: their words do not say it in a form the code knows,
+    so the reviewer is asked once which was meant (a map before 1.3.0 takes the place alone: none to ask about)."""
+    if not _since(canaries, BY_WORDS_FROM):
+        return []
+    owners, rows, found = _canary_owners(canaries), [row for row in canaries if row["class"] != TWIN], []
+    for item in findings:
+        if not isinstance(item, Mapping) or item.get("severity") != "BLOCKING":
+            continue
+        cases, ids = named_cases(item, owners, FOR_REFUSAL), [str(identifier) for identifier in item.get("related_ids") or []]
+        if cases and not canary_finding(canaries, item, cases) and all(
+                any(row["case_id"] == case and finding_hits(row, {**item, "related_ids": [one for one in ids if owners.get(one, case) == case]}, strict=True, placed=True) for row in rows)
+                for case in cases):
+            found.append(item)
+    return found
 
 
 def canary_only_fix(canaries: Sequence[Mapping[str, Any]], answer: Mapping[str, Any]) -> bool:

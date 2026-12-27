@@ -525,6 +525,11 @@ def _validate_review_decision(root: Path, state: Mapping[str, Any], attempt_id: 
         raise ValueError(f"REVIEW_BLOCKING_NO_CASE: замечание {lone[0].get('code')}{f' (и ещё {len(lone) - 1})' if len(lone) > 1 else ''} не называет кейсов — так пакет отклонит "
                          f"весь набор (кейсов: {len(candidate['test_cases'])}); fix: о части кейсов — назови их в related_ids; общее пожелание — severity WARNING; негоден весь набор — "
                          "подай тот же ответ ещё раз единственным повтором стадии (--transport-attempts 2), ничего не записано")
+    if first and report.get("verdict") == "ТРЕБУЕТ ДОРАБОТКИ" and (vague := review_canaries.unsaid_findings(canaries or (), report.get("findings") or [])):
+        said = "; ".join(f"{row.get('code')} ({shown(', '.join(str(item) for item in row.get('related_ids') or []))})" for row in vague)
+        raise ValueError(f"REVIEW_DECISION_INVALID: замечание {said}: по словам не видно, что именно неверно в этом ожидании; fix: допиши это в message: проверки у ожидания нет — так "
+                         "и напиши («нет проверки …»); неверно или потеряно значение или условие — назови его дословно; дело в другом — напиши, в чём. Подай ответ единственным "
+                         "повтором стадии (--transport-attempts 2), ничего не записано")
 
 
 def _spent_fix(run_root: Path, stage_instance_id: str) -> str:

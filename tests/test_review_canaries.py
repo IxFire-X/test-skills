@@ -476,7 +476,7 @@ def test_a_trial_run_does_not_tell_what_the_canaries_and_the_word_caught(tmp_pat
     run = _generated_run(tmp_path)
     _open(run, monkeypatch)
     one, _two = _ids(run)
-    answer = _answer(run, "ТРЕБУЕТ ДОРАБОТКИ", findings=[_finding("BLOCKING", [one["steps"][0]["expectations"][0]["expectation_id"]], "Нет проверки.")])
+    answer = _answer(run, "ТРЕБУЕТ ДОРАБОТКИ", findings=[_finding("BLOCKING", [one["case_id"]], "Нет проверки.")])  # not on the place of an error: nothing to ask about
     trial = _select(run, answer, dry_run=True)
     assert {"review_canaries", "codeword", "review_warnings", "independence"}.isdisjoint(trial) and trial["status"] == "REWORK_PENDING"
     assert {"review_canaries", "codeword"} <= set(_select(run, answer))  # the count and the word are for the real call
@@ -1022,6 +1022,8 @@ def test_a_removed_check_confirmed_in_the_known_words_rejects_no_case(tmp_path: 
 def test_the_same_words_again_are_another_defect_and_the_case_is_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(orchestrate, "reject_share", lambda *_args: 50)  # one case of the two of the fixture
     monkeypatch.setattr(review_steps, "reject_share", lambda *_args: 50)
+    monkeypatch.setattr(orchestrate, "rework_rounds", lambda *_args: 0)
+    monkeypatch.setattr(review_steps, "rework_rounds", lambda *_args: 0)
     run = _asked_run(tmp_path, monkeypatch)
     _select(run, _on_removed(run, "Пропущена проверка кода ответа."), transport_attempts=2)
     assert _acceptance(run)["rejected_by_findings"] == 1
