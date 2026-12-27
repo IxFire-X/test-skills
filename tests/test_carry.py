@@ -251,10 +251,10 @@ def test_the_fragments_cut_from_the_effective_canon_are_taken_and_assembled_as_t
     assert journal_assembly(run["run_root"], run["attempt_id"])[0] == canon
 
 
-def _second_of_two(code: str = "src/app.py:3", written: tuple[str, ...] = (), **answered: Any) -> dict[str, Any]:
+def _second_of_two(code: str = "src/app.py:3", written: tuple[str, ...] = (), first: tuple[str, str] = ("а", "а"), **answered: Any) -> dict[str, Any]:
     """The cut that carries the second requirement of a source batch of two (now ``SREQ-0007``, two lines lower); ``code`` — the place of the mark of
-    the code, ``written`` — the requirements a generator writes in the same batch, ``answered`` — more of what the source batch recorded."""
-    canon = _document(["а", "б"], [(1,), (2,)])
+    the code, ``first`` — the text of the first requirement in the source and in the new run, ``written`` — the requirements a generator writes in the same batch, ``answered`` — more of what the source batch recorded."""
+    canon = _document([first[0], "б"], [(1,), (2,)])
     canon["requirements"] = [{"requirement_id": f"CREQ-{n:04}", "display_order": n, "text": "условие",
                               "provenance": [f"{PAGE}:7 — раздел (SREQ-{n:04})", f"{code} — SREQ-{n:04}"]} for n in (1, 2)]
     for case, called in zip(canon["test_cases"], ["CAP-a", "CAP-b"]):
@@ -263,7 +263,7 @@ def _second_of_two(code: str = "src/app.py:3", written: tuple[str, ...] = (), **
     recorded = {"owned_source_requirement_ids": ["SREQ-0001", "SREQ-0002"], "requirements": canon["requirements"], "test_cases": canon["test_cases"],
                 "operation_capabilities": canon["operation_capabilities"], **answered}
     batch = {"batch_id": "BATCH-x", "namespace": "B1", "header_digest": "h", "context_receipt_digest": "c", "owned_source_requirement_ids": ["SREQ-0007", *written]}
-    plan = {"digest": "p", "source_requirements": [_requirement(7, "б", f"{PAGE}:9 — строка")]}
+    plan = {"digest": "p", "source_requirements": [_requirement(7, "б", f"{PAGE}:9 — строка"), _requirement(8, first[1])]}  # the first as the new run holds it
     return cut_fragment(canon, recorded, {"SREQ-0002": "SREQ-0007"}, plan, batch, {"digest": "c"}, documents={PAGE})
 
 
@@ -987,3 +987,19 @@ def test_a_number_on_a_line_under_the_requirement_is_read_too() -> None:
     chosen = _edited_page(page, page.replace("длиннее 120", "длиннее 150"), marks=("A0",))
     assert "SREQ-0005" in chosen["affected"]
 
+
+LIMIT = ("Комментарий не длиннее 500 символов, пустой отклоняется с кодом 400.", "Комментарий не длиннее 1000 символов, пустой отклоняется с кодом 400.")
+
+
+@pytest.mark.parametrize("question", ["Что ответить на комментарий длиннее 500 символов?", "Обрезаются ли пробелы до проверки «500 символов»?"], ids=["longer", "quoted"])
+def test_a_question_that_quotes_a_number_the_document_no_longer_says_is_not_carried(question: str) -> None:
+    """Run No. 181 (the second repeat of 84): 500 became 1000, and a question of a requirement carried went on asking about «до 500 символов»."""
+    cut = _second_of_two(first=LIMIT, analyst_questions=[{"question": question, "requirement_ids": ["CREQ-0002"]}])
+    assert "analyst_questions" not in cut
+
+
+@pytest.mark.parametrize("question", ["Какой код при пустом комментарии: 400 или 422?", "Считаются ли 2 пробела пустым комментарием?", "Что с комментарием из пробелов по SREQ-0001?",
+                                      "Отвечает ли сервис HTTP-500 на сбой?"], ids=["number-that-stays", "number-of-no-requirement", "id-of-a-requirement", "code-after-a-hyphen"])
+def test_a_question_that_quotes_no_number_the_document_lost_is_carried(question: str) -> None:
+    cut = _second_of_two(first=LIMIT, analyst_questions=[{"question": question, "requirement_ids": ["CREQ-0002"]}])
+    assert [row["question"] for row in cut["analyst_questions"]] == [question]
