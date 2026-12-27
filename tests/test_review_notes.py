@@ -711,3 +711,10 @@ def test_the_review_of_the_automation_asks_for_no_control_errors(first_only: tup
 
     monkeypatch.setattr(review_canaries, "verify", refused)
     assert review_notes(*first_only, "autotests")["count"] == 1
+
+
+def test_a_file_of_notes_of_the_review_alone_offers_no_answer_in_the_document(caught_with_notes: dict) -> None:
+    run_root = caught_with_notes["run_root"]
+    write_report(run_root.parents[1], run_root.name)
+    questions = (run_root / "questions-for-analyst.md").read_text(encoding="utf-8")
+    assert "## Замечания ревью" in questions and "Отвечайте" not in questions, questions
