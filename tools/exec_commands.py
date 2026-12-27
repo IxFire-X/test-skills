@@ -365,12 +365,18 @@ class _NotBuilt(Exception):
         self.code, self.message, self.request, self.fix = code, message, request, fix
 
 
-def _closed_note(coordinates: Mapping[str, Any], stage: str, again: bool, statement: bool = False) -> dict[str, str]:
+def _closed_note(coordinates: Mapping[str, Any], stage: str, again: bool, statement: str | None = None) -> dict[str, str]:
     """What a command asked on a closed attempt did not do, where the person expects it: the reports of a later run lie there and were not read — of the printed command or of another —, a statement
     that there are none was not recorded, or a new command was asked for.
-    Nothing where the reports are the recorded ones, none lies there, or what lies there cannot be read: a line never fails the step."""
+    Nothing where the reports are the recorded ones, none lies there, or what lies there cannot be read, and nothing for the recorded statement said again: a line
+    never fails the step."""
     root, attempt_id = Path(coordinates["run_root"]), str(coordinates["attempt"]["attempt_id"])
-    if stage == "ingest" and statement:
+    if stage == "ingest" and statement is not None:
+        try:
+            if statement == (_execution_payload(root, attempt_id).get("execution_source") or {}).get("statement"):
+                return {}
+        except (AttributeError, KeyError, OSError, TypeError, ValueError):
+            pass  # no record to hold the words against: they are said to be not recorded
         said = "Прогон уже закрыт, его результат не меняется: ваши слова о запуске без отчётов не записаны, все числа здесь — прежние. Чтобы учесть новый запуск, нужен "
     elif stage == "ingest":
         try:
@@ -396,9 +402,9 @@ def _closed_note(coordinates: Mapping[str, Any], stage: str, again: bool, statem
     return {"closed_note": said + new_run_fix(root)}
 
 
-def _terminal_answer(coordinates: Mapping[str, Any], stage: str, again: bool = False, statement: bool = False) -> int | None:
+def _terminal_answer(coordinates: Mapping[str, Any], stage: str, again: bool = False, statement: str | None = None) -> int | None:
     """The answer of a command run again on an attempt that is closed: its result, exit code of the result.  *again*: a new command was asked for (``--again``, ``--restore``), *statement*:
-    the person says there are no reports (``--no-reports``)."""
+    the reason the person gives for having no reports (``--no-reports --reason``)."""
     from tools.run_closure import read_terminal_result
     from tools.run_store import exit_code  # the owner, taken where it is read
 
@@ -1571,7 +1577,7 @@ def cmd_ingest(args: Any) -> int:
     except HostStop as error:
         _print({"status": "error", "stage": "ingest", "reason": error.code, "message": str(error)})
         return 2
-    answered = _terminal_answer(coordinates, "ingest", False, bool(getattr(args, "no_reports", False)))
+    answered = _terminal_answer(coordinates, "ingest", False, str(getattr(args, "reason", None) or "") if getattr(args, "no_reports", False) else None)
     if answered is not None:
         return answered
     root, attempt = Path(coordinates["run_root"]), coordinates["attempt"]

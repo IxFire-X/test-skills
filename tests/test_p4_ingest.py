@@ -268,6 +268,15 @@ def test_a_statement_on_a_closed_attempt_is_said_to_be_not_recorded(tmp_path: Pa
     assert code == 0 and "не записаны" in again["closed_note"] and again["verdict"] == "PASS", again
 
 
+@pytest.mark.parametrize(("reason", "noted"), [("BUILD_FAILED", False), ("TESTS_NOT_STARTED", True)], ids=["the same words again", "other words"])
+def test_a_statement_said_twice_is_the_recorded_one(tmp_path: Path, capsys, reason: str, noted: bool) -> None:
+    project, run_root, _attempt = _project(tmp_path)
+    _materialize(project, run_root, capsys)
+    _ingest(project, run_root, capsys, no_reports=True, reason="BUILD_FAILED")
+    _code, again = _ingest(project, run_root, capsys, no_reports=True, reason=reason)
+    assert ("не записаны" in again.get("closed_note", "")) is noted and again["verdict"] == "NOT_RUNNABLE", again
+
+
 def test_a_new_command_asked_on_a_closed_attempt_is_said_to_be_not_printed(tmp_path: Path, capsys) -> None:
     project, run_root, _report = _closed_by_a_report(tmp_path, capsys)
     exec_commands.cmd_materialize(_args(project, run_root, again=True))
