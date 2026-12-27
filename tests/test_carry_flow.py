@@ -584,3 +584,21 @@ def test_the_code_is_compared_under_a_new_name_of_the_document_too(pack: Path, r
     status = flows._status(pack, renamed["project"], root.name, "generator", "prepare")
     said = status["carry_reason"]
     assert "--reuse-from" not in status["next_command"] and "src/sample.py" in said and RENAMED not in said and DOCUMENT not in said, status
+
+
+def test_the_reason_the_report_gives_for_carrying_nothing_is_that_of_the_plan_or_none(pack: Path, tmp_path: Path) -> None:
+    """The report asks the search again after the plan. It reads what the two runs froze, so a file that came since changes nothing; a file the run froze that changed since
+    leaves it without a word, never with another reason."""
+    from tools.load_advice import _why_not_carried
+
+    run = flows._front(pack, tmp_path, "cases-only-v1", requirements=3)
+    flows._cases_to_effective(pack, run)
+    (run["project"] / "src" / "stray.py").write_text("STRAY = 1\n", encoding="utf-8")
+    root, _attempt = _repeat(pack, run, _lines())
+    reason = flows._cli(pack, "tools.run_pipeline", "status", "--project", str(run["project"]), "--run", root.name)[1]["carry_reason"].partition(": ")[2]  # as ``next`` said at the plan
+    said = _why_not_carried(run["project"], root)
+    assert "src/stray.py" in reason and said.endswith(f": {reason.rstrip('.')}."), (said, reason)
+    (run["project"] / "tests" / "test_written_by_the_run.py").write_text("def test_new() -> None:\n    pass\n", encoding="utf-8")
+    assert _why_not_carried(run["project"], root) == said
+    (run["project"] / DOCUMENT).write_text("# Требования\n\nREQ-1 Другое.\n", encoding="utf-8")
+    assert _why_not_carried(run["project"], root) == ""
