@@ -31,7 +31,7 @@ from tools.names import SCOPE_REASONS as REASONS
 from tools.run_journal import DECISION_KIND, derive_state, refuse_left
 from tools.run_store import CLOSURE_CACHE, project_of, relative_to_project
 from tools.secret_rules import shown_words
-from tools.pause_text import ALL, AT_ONCE, SECRET_LINE, shown_line, again_lost, again_said, again_unasked, answer_head, answers_said, answers_slot, differences, item_of as _item, namer as _namer, pool as _pool, render, requirements_of, LABEL_SKIPS, LABEL_STOPS, label_of, plain_words, first_words, shown_requirements
+from tools.pause_text import ALL, AT_ONCE, SECRET_LINE, shown_line, again_gaps, again_lost, again_said, again_unasked, answer_head, answers_said, answers_slot, differences, item_of as _item, namer as _namer, pool as _pool, render, requirements_of, LABEL_SKIPS, LABEL_STOPS, label_of, plain_words, first_words, shown_requirements
 from tools.requirement_lines import document_lines, named_line, run_documents, placed, mark_origins, mark_said, mark_lines, section_views, mark_place
 
 DECISION_NAME = "scope-decision.json"
@@ -1624,6 +1624,16 @@ def named_report_lines(root: Path, state: Mapping[str, Any]) -> list[str]:
         return []
 
 
+def _still_open(marker: Mapping[str, Any], rows: Sequence[Sequence[str]], gaps: Sequence[Mapping[str, Any]], only: Collection[str] | None) -> list[tuple[str, str, str, str]]:
+    """``(mark, words, missing, question)`` of the gaps the marking names on the requirements of *rows* (those of ``excluded_before``) which the pause shows nowhere else:
+    a round lifted them, and the question to leave the requirement out again would stand as if nothing were open on it."""
+    shown = {str(sid) for row in gaps for sid in row["source_requirement_ids"]}
+    shown |= {sid for row in unclear_of(marker) if only is None or (sid := str(row["source_requirement_id"])) in only}
+    asked = {row[0]: row for row in rows if row[0] not in shown}
+    return [(asked[sid][1], asked[sid][2], str(gap["missing"]), str(gap["question"]))
+            for gap in [*gap_rows(marker, every=True), *theme_rows(marker)] for sid in map(str, gap["source_requirement_ids"]) if sid in asked]
+
+
 def build(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Mapping[str, Any]], drafted: bool = False,
           empty: Sequence[Mapping[str, Any]] = (), only: Collection[str] | None = None, again: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """The words of the stop of the run in *root*: its documents as the receipts of the run hold them (``run_documents``), then ``compose``.  *drafted*: ``questions-for-analyst.md`` was
@@ -1641,7 +1651,8 @@ def build(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapping
     view = compose(marker, reasons, gaps, {path: data for path, data in found.items() if data is not None}, [path for path, data in found.items() if data is None], csv, shown, drafted, empty, only, answers,
                    answers_text(requirements_of(marker), document_texts(root, attempt_id, state)),
                    again=again_said(again["run"], [row[1:] for row in again["rows"]]) if again and again["rows"] else "",
-                   lost=again_lost(again["lost"], asked=bool(again["rows"])) if again and again["lost"] else "")
+                   lost=again_lost(again["lost"], asked=bool(again["rows"])) if again and again["lost"] else "",
+                   still=again_gaps(_still_open(marker, again["rows"], gaps, only)) if again and again["rows"] else "")
     if again and again["rows"]:
         reason = "; ".join(dict.fromkeys(row[3] for row in again["rows"]))
         view["excluded_before"] = {"run": again["run"], "if_yes": {"decision": "exclude", "excluded": [row[0] for row in again["rows"]], "reason": reason}, "if_no": {"decision": "continue"}}
@@ -1660,7 +1671,7 @@ def differences_of(root: Path, attempt_id: str, state: Mapping[str, Any]) -> str
 
 def compose(marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Mapping[str, Any]], documents: Mapping[str, bytes], unread: Sequence[str], csv: str | None, shown: str | None,
             drafted: bool = False, empty: Sequence[Mapping[str, Any]] = (), only: Collection[str] | None = None, answers: str | None = None, heard: str | None = None,
-            again: str = "", lost: str = "") -> dict[str, Any]:
+            again: str = "", lost: str = "", still: str = "") -> dict[str, Any]:
     """``pause_text`` (seven items at most), ``pause_text_all`` (twenty at most, only where there are more than seven) and ``pause_items`` (for the agent: each item with its requirement,
     its place and its phrase, as many as the longer text shows).  *documents*: path -> bytes of the documents of the run; *shown*: the path of the file of the requirements as the human sees it."""
     requirements, order, cited, by_code, named = _namer(marker, documents, unread, csv)
@@ -1677,8 +1688,8 @@ def compose(marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Ma
         return drafted and all(row["requirement"] in listed for row in left)
 
     lines = [named_line(row) for row in empty if row["section"]]  # the sections named and nothing taken from
-    view = {"pause_text": render(items[:AT_ONCE], reasons, shown, max(len(pool) - AT_ONCE, 0), in_file=in_file(pool[AT_ONCE:]), named=lines, answers=answers, heard=heard, again=again, lost=lost), "pause_items": items,
+    view = {"pause_text": render(items[:AT_ONCE], reasons, shown, max(len(pool) - AT_ONCE, 0), in_file=in_file(pool[AT_ONCE:]), named=lines, answers=answers, heard=heard, again=again, lost=lost, still=still), "pause_items": items,
             **({"answers_file": answers, "assumption_head": f"{ASSUMED}: "} if answers else {})}
     if len(pool) > AT_ONCE:
-        view["pause_text_all"] = render(items, reasons, shown, len(pool) - len(items), show_all=True, in_file=in_file(pool[ALL:]), named=lines, answers=answers, heard=heard, again=again, lost=lost)
+        view["pause_text_all"] = render(items, reasons, shown, len(pool) - len(items), show_all=True, in_file=in_file(pool[ALL:]), named=lines, answers=answers, heard=heard, again=again, lost=lost, still=still)
     return view

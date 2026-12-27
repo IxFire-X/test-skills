@@ -166,6 +166,8 @@ ROWS = (
      "the words of a requirement left out before; the mark of it", 1),
     ("id", "pause_text:again_lost,again_unasked", "", ("test_scope_again::test_a_password_in_the_lines_about_what_was_left_out_is_not_quoted",),
      "the requirements through _left_named; counts, the folder of a run", 4),
+    ("id", "pause_text:again_gaps", "", ("test_scope_again::test_a_password_in_the_gap_said_with_the_question_is_not_quoted",),
+     "the requirement through _left_named; what is missing and the question as gap_rows shows them, under the rule of the secrets", 2),
     ("closed", "pause_text:again_said", "shown_words", ("test_scope_again::test_a_password_in_the_words_or_the_reason_is_not_quoted",),
      "the words of a requirement and the reason of the person; the rest: the folder of a run, the count of those not named", 4),
     ("closed", "pause_text:answers_said,some", "shown_words", ("test_answers_read::test_a_line_that_looks_like_a_secret_is_not_shown",),

@@ -37,6 +37,8 @@ NO_QUESTIONS = "Вопросов к документу нет: скажите «
 AGAIN_ASK = "В прошлый раз (прогон {run}) вы исключили: {what}. Исключить снова?"  # what the human left out before and the document still holds: one question for all
 AGAIN_UNASKED = "В прошлый раз (прогон {run}) вы исключили: {what}. В этом прогоне вы просили не останавливаться, поэтому вопрос не задан и из кейсов это не убрано — проверьте."
 AGAIN_ANSWER = "Вопросов к документу нет. Скажите «да» — исключу, «нет» — возьму в кейсы."
+AGAIN_GAP = "Пробел у {who} разметка называет и сейчас. {what}"  # beside AGAIN_ASK: the question stands, the person decides knowing what is still open
+AGAIN_GAP_ANSWER = "Других вопросов к документу нет. Скажите «да» — исключу, «нет» — возьму в кейсы."
 NOT_AS_IN_CODE = ("Ответ «как в коде» не принимаем: код мог быть неправ. Правку в документ вносит ваш агент с вашего согласия; "
                   "если документ — копия из другой системы, внесите правку и там.")
 OR_EXCLUDE = "Если хотите не отвечать, а исключить требования или продолжить как есть — так и скажите."
@@ -307,17 +309,22 @@ def again_said(run: str, rows: Sequence[Sequence[str]]) -> str:
     return AGAIN_ASK.format(run=run[:8], what=_left_listed([f"{_left_named(mark, words)} — «{shown_words(reason)}»" for mark, words, reason in rows]))
 
 
+def again_gaps(rows: Sequence[Sequence[str]]) -> str:
+    """The lines ``AGAIN_GAP``; *rows* — ``(the mark of the requirement, its words, what is missing, the question)`` of the gaps the marking names on what is asked about, twenty at most."""
+    return "\n".join(AGAIN_GAP.format(who=mark or _left_named("", words), what=_said(missing, question)) for mark, words, missing, question in rows[:ALL])
+
+
 def render(items: Sequence[Mapping[str, Any]], reasons: Sequence[str], requirements_file: str | None, more: int, *, show_all: bool = False, in_file: bool = True,
-           named: Sequence[str] = (), answers: str | None = None, heard: str | None = None, again: str = "", lost: str = "") -> str:
+           named: Sequence[str] = (), answers: str | None = None, heard: str | None = None, again: str = "", lost: str = "", still: str = "") -> str:
     """The text for the human: what stopped the run, how to answer, the items by group (each is two lines), the rest.  *in_file*: ``questions-for-analyst.md`` holds the rest; *heard*: how
     the file of answers was read (``answers_said``)."""
-    lines = [FIRST if items else FIRST_NONE, *([heard] if heard else []), *([f"Остановка: {'; '.join(reasons)}."] if reasons else []), *([again] if again else []), *([lost] if lost else [])]
+    lines = [FIRST if items else FIRST_NONE, *([heard] if heard else []), *([f"Остановка: {'; '.join(reasons)}."] if reasons else []), *([again] if again else []), *([still] if still else []), *([lost] if lost else [])]
     if requirements_file is not None:
         lines.append(f"Что взято в требования — {requirements_file}.")
     if named:  # the sections the human named and nothing was taken from: a line each, and what to do about it
         lines += [*named, NAMED_DO]
     if not items:
-        return "\n".join(lines if named else [*lines, AGAIN_ANSWER if again else NO_QUESTIONS])
+        return "\n".join(lines if named else [*lines, (AGAIN_GAP_ANSWER if still else AGAIN_ANSWER) if again else NO_QUESTIONS])
     lines += [HOW, BY_NUMBERS]
     title = {code: name for code, name in GROUPS}
     shown = None

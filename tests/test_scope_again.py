@@ -177,3 +177,10 @@ def test_without_a_gap_the_question_says_as_before(tmp_path: Path, monkeypatch: 
     _first(tmp_path, monkeypatch, capsys)
     text = _asked(capsys, _run(tmp_path, monkeypatch, capsys, [], EDITED))["pause_text"]
     assert "\nВопросов к документу нет. Скажите «да» — исключу" in text and "разметка называет" not in text, text
+
+
+def test_a_password_in_the_gap_said_with_the_question_is_not_quoted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _first(tmp_path, monkeypatch, capsys)
+    value = "Qw" + "erty" + "-9137x"
+    text = _asked(capsys, _run(tmp_path, monkeypatch, capsys, [GAP.replace("как проверить?", f"пароль: {value} ещё действует?")], EDITED))["pause_text"]
+    assert "Пробел у FR-03" in text and value not in text, text
