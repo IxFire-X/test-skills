@@ -398,6 +398,18 @@ def _rederived(project: Path, root: Path, found: Mapping[str, Any], setting: str
         return False
 
 
+def files_by_template(project: Path, root: Path, found: Mapping[str, Any]) -> dict[str, bytes]:
+    """``{name: bytes}`` of the files by the template that the choice *found* gives now; ``{}`` where there is no template or it gives no file."""
+    try:
+        setting = _template_setting(project)
+        if setting is None or "data" not in found:
+            return {}
+        data, second = _choice_files(root, found, read_template(project, setting))
+    except Exception:  # noqa: BLE001 - see template_is_set
+        return {}
+    return {import_name(found["csv"].name): data, **({} if second is None else {second["target"].name: second["data"]})}
+
+
 def resaved_words(names: Sequence[str]) -> str:
     """What the person is told of the files of a set that are not as the package wrote them."""
     return (f"Файл набора {', '.join(names)} изменён после записи (так бывает, если пересохранить его в Excel): взяты кейсы, которые приняло ревью, правки из этого файла в них не попали.")

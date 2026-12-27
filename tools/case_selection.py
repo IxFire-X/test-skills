@@ -7,9 +7,11 @@ from __future__ import annotations
 
 import json
 import os
+import csv
+import io
 from collections import Counter
 from pathlib import Path
-from typing import Any, Collection, Mapping, NamedTuple, Sequence
+from typing import Any, Callable, Collection, Mapping, NamedTuple, Sequence
 
 from tools import confined_output
 from tools.canonical_document import document_sha256
@@ -54,6 +56,7 @@ class Published(NamedTuple):
     full: Path  # the CSV of the whole set
     resaved: bool = False  # a person saved that file again: what it holds beside the set of the journal gets nowhere
     unloaded: tuple[str, ...] = ()  # the cases taken from an earlier run that no file to load ever held: the record of the choice says which
+    by_template: Callable[[Mapping[str, Any]], Mapping[str, bytes]] | None = None  # the files by the template a choice gives now: of the export, which stands above this module
 
     @property
     def naming(self) -> tuple[str, str] | None:
@@ -751,14 +754,56 @@ def _remove(published: Published, names: Sequence[str], record: Mapping[str, Any
 
 
 def _previous(published: Published) -> tuple[dict[str, Any] | None, list[str], dict[str, bytes]]:
-    """``(the record of the choice before, the cases it takes out, the bytes its CSV files should hold)``."""
+    """``(the record of the choice before, the cases it takes out, the bytes its files should hold)``; where no record holds them — lost, spoiled, of another set — the choice
+    the files themselves show (``_read_back``)."""
     record, _unreadable = read_record(published.project, published.root)
     found = None if record is None or not record["dropped"] else _removed(published, record)
     if found is None:
-        return record, [], {}
+        return _read_back(published, record) if record is None or record["dropped"] else (record, [], {})
     data, new, _rows = derive(published, found[1])
     derived = {csv_path(published).name: data, **({} if new is None else {csv_path(published, CHOSEN_NEW).name: new})}
     return record, found[1], derived
+
+
+def _cases_of(data: bytes) -> list[tuple[tuple[str, ...], ...]]:
+    """The rows of a CSV of a set, case by case: a case starts at the row that has its name."""
+    rows = list(csv.reader(io.StringIO(data.decode("utf-8-sig"), newline="")))
+    name, found = rows[0].index("Name"), []
+    for row in rows[1:]:
+        if row[name] or not found:
+            found.append([])
+        found[-1].append(tuple(row))
+    return [tuple(case) for case in found]
+
+
+def _read_back(published: Published, record: Mapping[str, Any] | None) -> tuple[dict[str, Any] | None, list[str], dict[str, bytes]]:
+    """``_previous`` where no record holds the files of a choice: they are the package's only where the CSV of the choice is, byte for byte, what the package builds from
+    this set with some of its cases taken out.  Anything else — a file a person changed — stays nobody's of the package, and *record* comes back as it was."""
+    path, nothing = csv_path(published), (record, [], {})
+    lies = _read(published.project, published.root, path) if os.path.lexists(path) else None
+    if lies is None:
+        return nothing
+    try:
+        left, stays = Counter(_cases_of(lies)), _stays(published)
+        listed = [case["case_id"] for case in published.document["test_cases"] if key_of(case) not in stays]  # the file of the whole set holds these, in this order
+        removed = []
+        for case_id, rows in zip(listed, _cases_of(derive(published, [])[0])):
+            if left[rows]:
+                left[rows] -= 1
+            else:
+                removed.append(case_id)
+        if not removed or len(removed) >= len(published.document["test_cases"]):
+            return nothing
+        data, new, _rows = derive(published, removed)
+    except (csv.Error, IndexError, KeyError, TypeError, ValueError):
+        return nothing
+    if data != lies:
+        return nothing
+    files = {path.name: data, **({} if new is None else {csv_path(published, CHOSEN_NEW).name: new})}
+    read = _record(published, dict.fromkeys(removed), None, {name: [digest_bytes(value)] for name, value in files.items()})
+    if published.by_template is not None:
+        files |= published.by_template(_offered(published.project, published, read, dict.fromkeys(removed), removed))
+    return _claimed({**read, "files": {**((record or {}).get("files") or {}), **read["files"]}}, files), removed, files
 
 
 def _asked(published: Published, labels: Mapping[str, str], dropped: Mapping[str, str | None], before: Sequence[str], rows: Sequence[tuple[str, Mapping[str, Any]]]) -> str:
@@ -842,10 +887,10 @@ def _keep_all(published: Published, yes: bool) -> dict[str, Any]:
     foreign, held = _remove(published, order, record, derived, whole=True)
     if held:
         return {"written": False, "human_summary": f"Не убрал {', '.join(held)}: файл занят другой программой (например, открыт в Excel). Закройте его и повторите «верни все кейсы»."}
-    if record is not None:  # kept, with no case and no source: a later run that carries nothing must not tell of an older choice
+    lies = published.root / RECORD
+    if record is not None or not os.path.lexists(lies) or _read(published.project, published.root, lies) is not None:
+        # written with no case and no source: a later run that carries nothing must not tell of an older choice, and a lost record is not asked for again
         _store(published.project, published.root, _record(published, {}, None, {}, returned=_returned(record, ())))
-    elif (lies := _read(published.project, published.root, published.root / RECORD)) is not None:
-        confined_output.remove_confined_bytes_if_equal(published.project, published.root, published.root / RECORD, lies)
     return {"written": True, "left": foreign}
 
 

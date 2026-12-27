@@ -1275,8 +1275,9 @@ def select(project: Path, run_id: str | None, *, line: str | None = None, drop: 
         raise SelectionRefused("SELECTION_MODE", "выбор кейсов пока только для «Только кейсы»")
     if not state["attempts"] or state["attempts"][-1]["state"] != "TERMINAL":
         raise SelectionRefused("SELECTION_NOT_CLOSED", "прогон ещё не закрыт: сначала finish")
+    from tools.zephyr_template_export import files_by_template  # the export is loaded only where a file by the template is built or named
     with as_recorded(root):  # a closed run is read as it was recorded, as its export reads it
-        published = published_set(project, root, state)
+        published = published_set(project, root, state)._replace(by_template=functools.partial(files_by_template, project, root))
         if choice is None:
             answer = _keep_all(published, yes)
         else:
