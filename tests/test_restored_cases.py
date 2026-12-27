@@ -166,7 +166,7 @@ def test_the_report_and_the_analyst_name_the_rejected_case_of_the_csv(tmp_path: 
     assert row not in [item["row"] for item in report["import"]["verdicts"]["unchanged"]]
     assert f"Из CSV отклонено ревью и вошло в выгрузку прежним: {name} (строка {row}); коды замечаний: REVIEW_NOTE." in markdown
     assert "(2 кейса + 1 из CSV как были; поля — из шаблона zephyr/stubs.csv)" in markdown and "отклонены ревью, в выгрузке как в CSV: 1 (строки {row})".format(row=row) in markdown
-    assert FINDING not in markdown + json.dumps(report, ensure_ascii=False) and title not in markdown + json.dumps(report, ensure_ascii=False)  # the texts are the analyst's only
+    assert FINDING not in markdown + json.dumps(report, ensure_ascii=False) and title not in json.dumps(report, ensure_ascii=False)  # the words of the review are the analyst's only, a title is not for a program
     assert f"- строка {row}" + (", Key PC-T1" if number == 1 else "") + f" — отклонён ревью, в выгрузку вошёл прежним (как в CSV): «{title}»" in questions
     assert f"замечание ревьюера: {FINDING}" in questions and (number == 1) == ("Key нет: Zephyr создаст дубль" not in questions)
 
@@ -190,3 +190,13 @@ def test_the_tail_carries_the_label_of_an_obsolete_case() -> None:
     [row, _other] = imported_value("cases/zephyr.csv", CSV.encode("utf-8"), links=links, requirements=[])["cases"]
     [first, *_steps] = list(csv.reader(io.StringIO(restored_csv([row]).decode("utf-8"), newline="")))
     assert first[_HEADERS.index("Labels")] == "smoke, устарел" and first[_HEADERS.index("Key")] == "PC-T1"
+
+
+@pytest.mark.parametrize(("said", "kept"), [
+    ("Сняты вами: ТК-16 «Вход: 409» (лишний), ТК-54 «Тег «new» статьи» (неверный).", "Сняты вами: ТК-16 (лишний), ТК-54 (неверный)."),
+    ("ТК-3 «Очень длинный «заголовок…» → ТК-7", "ТК-3 → ТК-7"), ("ТК-4 (вариант 2) «Город 80»", "ТК-4 (вариант 2)"), ("Скажите «верни все кейсы».", "Скажите «верни все кейсы»."),
+], ids=["a-list", "a-cut-title", "a-variant", "words-of-a-person"])
+def test_the_report_for_programs_names_a_case_by_its_number(said: str, kept: str) -> None:
+    from tools.run_report import without_titles
+
+    assert without_titles({"rows": [said], "titles": {"ТК-16": "Вход: 409"}, "n": 1}) == {"rows": [kept], "n": 1}

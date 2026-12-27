@@ -39,7 +39,7 @@ from tools.stages import ROLES, breaks
 from tools.trust_facts import (closing as _closing, identifier as _identifier, marked_requirements as _marked_requirements, measured as _measured, plain_path as _plain_path)
 from tools.zephyr_template import NEW_CHANGED, NO_FIELDS, THREE_STEPS, changed_files, files_to_load, not_built_words
 
-GUARANTEE = ("без кода проекта, документа и ответов модели целиком; бывают короткие слова моделей, в них — слова документа, и правка автотеста; из кейсов — только строка предусловия, если её подготовка не удалась; "
+GUARANTEE = ("без кода проекта, документа и ответов модели целиком; бывают короткие слова моделей, в них — слова документа, и правка автотеста; из кейсов — названия, где о кейсе надо что-то решить (только в report.md: в report.json одни номера), и строка предусловия, если её подготовка не удалась; "
              "у прогона по дефекту — начало текста падения теста, в нём бывает ответ приложения; "
              "есть пути тестовых файлов (после разбора упавших тестов бывает файл и строка приложения), имена методов, коды "
              "и ID требований, кейсов, параметров и классов")
@@ -2906,6 +2906,32 @@ def _reading(project: Path, run_id: str, work: Callable[[Path, str], Any]) -> An
                 raise
 
 
+_CASE_AND_TITLE = re.compile(r"ТК-\d+(?: \(вариант \d+\))? (?=«)")
+
+
+def without_titles(value: Any) -> Any:
+    """The facts of the report without the titles of cases (the owner's word, 27.12.2026): ``report.json`` is for programs and names a case by its number, ``report.md`` is for a person, who finds a
+    case in Zephyr by its title alone.  A title goes with its quotes, inner ones too; one cut in its middle ends at «…»»."""
+    if isinstance(value, Mapping):
+        return {key: without_titles(item) for key, item in value.items() if key not in ("titles", "previous_titles")}
+    if isinstance(value, list):
+        return [without_titles(item) for item in value]
+    if not isinstance(value, str):
+        return value
+    kept, at = [], 0
+    for found in _CASE_AND_TITLE.finditer(value):
+        if found.start() < at:  # a number inside a title that is gone
+            continue
+        kept.append(value[at:found.end() - 1])
+        depth, at = 0, found.end()
+        while at < len(value):
+            depth += {"«": 1, "»": -1}.get(value[at], 0)
+            at += 1
+            if not depth or value[at - 2:at] == "…»":
+                break
+    return "".join(kept) + value[at:]
+
+
 def _write_report(project: Path, run_id: str, made: dict[str, Any] | None = None, added_to: bool = False) -> list[str]:
     from tools.confined_output import atomic_write_confined_bytes_at_root, read_confined_bytes, remove_confined_bytes_if_equal
 
@@ -2913,7 +2939,8 @@ def _write_report(project: Path, run_id: str, made: dict[str, Any] | None = None
     root = project / ".pilot-runs" / run_id
     outputs, page_name, page_data = _outputs(project, run_id, added_to)
     if made is not None:
-        made.update(json.loads(outputs["report.json"]))
+        made.update(json.loads(outputs["report.json"]))  # whole: the caller says it to the person
+    outputs["report.json"] = json.dumps(without_titles(json.loads(outputs["report.json"])), ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8") + b"\n"
     written = []
     for name, data in outputs.items():
         atomic_write_confined_bytes_at_root(project, root, root / name, data)
