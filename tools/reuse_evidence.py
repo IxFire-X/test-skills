@@ -29,7 +29,7 @@ def said(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, s
         try:
             files = read_context_selection(source["root"], str(source["attempt"]["attempt_id"]), digest, live=False)["files"]
         except (ValueError, OSError, KeyError, TypeError) as error:
-            raise ReuseSourceInvalid(f"REUSE_SOURCE_INVALID: context-selections (evidence) прогона {source['run_id']}: {str(error)[:200]}") from error
+            raise ReuseSourceInvalid.of("context-selections (evidence)", source["run_id"], error) from error
         for row in files:
             if row["project_path"] not in aside and (not row.get("content_digest") or here.get(str(row["project_path"])) != row["content_digest"]):
                 return f"ревью источника читало файл «{row['project_path']}», а в новом прогоне его нет или он иной — такой набор не берётся"

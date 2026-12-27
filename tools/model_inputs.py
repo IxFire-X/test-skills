@@ -704,7 +704,7 @@ def _strict(run_id: str, name: str, read: Callable[[], Any]) -> Any:
     except ModelReuseRefused:
         raise
     except (ValueError, OSError, KeyError, TypeError, StopIteration, OutputConfinementError) as error:
-        refused = ReuseSourceInvalid(f"REUSE_SOURCE_INVALID: {name} прогона {run_id}: {str(error)[:200]}")
+        refused = ReuseSourceInvalid.of(name, run_id, error)
         if str(error).startswith("PROJECT_MOVED: "):  # no file is spoilt: the run was made in another folder
             refused.cause = "moved"
         raise refused from error

@@ -882,6 +882,11 @@ class ReuseSourceInvalid(ValueError):
 
     code = "REUSE_SOURCE_INVALID"
 
+    @classmethod
+    def of(cls, name: str, run_id: str, error: BaseException) -> "ReuseSourceInvalid":
+        """The refusal over the *error* the file gave: its words without its fix — that one is for the command that reads the run itself, and cut short it was taken for this one's."""
+        return cls(f"REUSE_SOURCE_INVALID: {name} прогона {run_id}: {str(error).split('; fix: ', 1)[0][:200]}")
+
 
 def context_receipts(root: Path, attempt_id: str, state: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     """The context receipts of the attempt in batch_index order."""
