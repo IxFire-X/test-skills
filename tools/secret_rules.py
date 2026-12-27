@@ -307,6 +307,30 @@ _PASS_MEMBER = re.compile(rb"""(?<=")(?:(?i:pass)|(?>[\w.-]*?(?:[_.-](?i:pass)|(
 _NUMBER = re.compile(rb"[+-]?\d[\d_.,]*%?|null|~")
 
 
+# ordinary code and settings of the same form, read by the inventory (``told`` of ``loose``): each is a closed form, and what is not wholly of it stays a password.  The code of an error a
+# check of a password gives — every word of it from the first row, one at least from the second; the status PASS; an address under «proxy_pass» (a bare word there is the password of a proxy);
+# a step of a pipeline («last_pass» is a keeper of passwords, no step)
+_ERROR_JUDGES = frozenset(b"short long weak required missing invalid must mismatch match empty blank expired incorrect wrong min max reused common error exceeded different".split())
+_ERROR_WORDS = _ERROR_JUDGES | frozenset(b"too be is not no do does contain contains at least one same as old new password passwords username email digit digits letter letters number special character "
+                                         b"characters char chars symbol uppercase lowercase length size policy strength format confirm confirmation field value".split())
+_PASS_STATUS = frozenset({b"successful", b"succeeded", b"completed"})
+_ADDRESS_PASS = re.compile(rb"(?i)(?:proxy|fastcgi|uwsgi|scgi|grpc)_pass")
+_ADDRESS = re.compile(rb"(?i)(?:https?|grpcs?)://[^\s@]+|unix:[^\s@]+|[a-z][a-z0-9.-]*:\d{2,5}")
+_STEP_PASS = re.compile(rb"(?i)(?:first|second|third|single|multi|two)[_-]pass")
+_STEP_NAME = re.compile(rb"[a-z]+(?:[_-][a-z]+)*")
+
+
+def _error_code(value: bytes) -> bool:
+    """«too_short», «must_contain_digit», «required»: a value made of the words of an error alone."""
+    words = re.split(rb"[_.-]", value.lower())
+    return _ERROR_WORDS.issuperset(words) and not _ERROR_JUDGES.isdisjoint(words)
+
+
+def _told_setting(key: bytes, value: bytes) -> bool:
+    """An address under a key of a server, or the name of a step under a key of a pipeline."""
+    return bool(_ADDRESS_PASS.fullmatch(key) and _ADDRESS.fullmatch(value) or _STEP_PASS.fullmatch(key) and _STEP_NAME.fullmatch(value))
+
+
 def _no_value(value: bytes) -> bool:
     """A stub or a placeholder of a new form: «xxxxxxxx», «********», «<password>», «{{ x }}», «$NAME», a dotted name of a property."""
     text = value.decode("utf-8", "replace")
@@ -317,20 +341,21 @@ def _no_value(value: bytes) -> bool:
 def _set_places(contents: bytes, *, ticks: bool, loose: frozenset[str]) -> Iterator[int]:
     """Where a call sets a password, or a «pass» variable or backticks hold one — line by line: a call in a line of a comment is not read."""
     for at, line in _lines_with(_FORM_WORD, contents, b"\n"):
-        found = [] if _COMMENT_LINE.match(line) else [match for call in _PASSWORD_CALLS for match in call.finditer(line) if match["value"] not in _EXAMPLE_VALUES]
-        found += _PASS_VARIABLE.finditer(line)
+        found = [] if _COMMENT_LINE.match(line) else [match for call in _PASSWORD_CALLS for match in call.finditer(line) if match["value"] not in _EXAMPLE_VALUES
+                                                      and not ("told" in loose and call is _PASSWORD_CALLS[1] and _error_code(match["value"]))]
+        found += [match for match in _PASS_VARIABLE.finditer(line) if not ("told" in loose and match[0].startswith(b"PASS") and match["value"] in _PASS_STATUS)]
         found += [match for pattern in (_TICKS, _TYPED_TICKS) for match in pattern.finditer(line)] if ticks else []
         yield from (at + match.start("value") for match in found if not (_no_value(match["value"]) or _loosened_value(match["value"], loose)))
 
 
-def _pass_places(contents: bytes, suffix: str) -> Iterator[int]:
+def _pass_places(contents: bytes, suffix: str, loose: frozenset[str]) -> Iterator[int]:
     """Where «pass: v» of a setting or «"dbPass": "v"» of a JSON holds a string of 4 signs with no blank — not a flag, a number or a share of a report."""
     for match in (_PASS_MEMBER if suffix == ".json" else _PASS_SETTING).finditer(contents):
         value = match["value"].strip()
         quoted = len(value) > 1 and value[:1] == value[-1:] and value[:1] in (b"'", b'"')
         value = value[1:-1] if quoted else value.split(b" #")[0].strip()  # a comment of YAML stands after a blank
         if len(value) >= 4 and not any(byte in value for byte in b" \t") and secret_value(value) and not _no_value(value) \
-                and not _NUMBER.fullmatch(value):
+                and not _NUMBER.fullmatch(value) and not ("told" in loose and _told_setting(contents[match.start():match.start("value")].strip(b" \t\r\n:='\"-"), value)):
             yield match.start("value")
 
 
@@ -347,7 +372,7 @@ def _new_forms(path: Path, contents: bytes, place: str | None, loose: frozenset[
     yield from (("password-assignment-v1", match.start("value")) for form in built for match in form.finditer(contents)
                 if not _no_value(match["value"]) and secret_value(match["value"]))
     if place in ("settings", "shown") and (suffix in _CONFIG_SUFFIXES or suffix == ".json") and not _MESSAGE_BUNDLE.match(path.name):
-        yield from (("password-assignment-v1", at) for at in _pass_places(contents, suffix))
+        yield from (("password-assignment-v1", at) for at in _pass_places(contents, suffix, loose))
 
 
 def _new_form(path: Path, contents: bytes, place: str | None, loose: frozenset[str] = frozenset()) -> str | None:
@@ -528,7 +553,7 @@ def secret_rule(path: Path, contents: bytes, project_path: str | None = None, *,
     if not is_source(path.name) and (_SECRET_NAME.search(path.stem) or not former and path.suffix.casefold() not in _PROSE_SUFFIXES and _SECRET_WORDS_NAME.search(path.stem)):
         return "secret-filename-v1", "credential-material"
     reading = _reading(path, contents)
-    rule_id = _content_rule(path, contents, **(reading if not former else {**reading, "loose": reading["loose"] - {"word"}}))
+    rule_id = _content_rule(path, contents, **(reading if not former else {**reading, "loose": reading["loose"] - {"word", "told"}}))
     return None if rule_id is None else (rule_id, "token-signature")
 
 
@@ -539,7 +564,7 @@ def _reading(path: Path, contents: bytes) -> dict[str, Any]:
     place = "code" if source or suffix == ".gradle" else "settings" if suffix in _HEADER_SETTINGS and not spec else None
     loose = (_LOOSE_CODE if place == "code" else _LOOSE_SETTINGS if place == "settings"
              else _LOOSE_DOCUMENT if suffix in _DOCUMENT_SUFFIXES or spec else frozenset())
-    loose |= {"word"} if suffix in _WORD_SUFFIXES else frozenset()
+    loose |= {"word", "told"} if suffix in _WORD_SUFFIXES else {"told"}
     return {"source": source, "settings": suffix in _SETTINGS_SUFFIXES and not spec, "spec": spec, "place": place, "loose": loose}
 
 
