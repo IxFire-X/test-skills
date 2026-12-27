@@ -14,7 +14,7 @@ import pytest
 
 from tests.test_reuse_cases import _all, _follow, _source
 from tools import run_report
-from tools.load_advice import ADDED, BASE, NEVER, OTHER, SAME, about, closing, earlier_sets, load_advice, put_back, renamed_sets, rows_of_run
+from tools.load_advice import ADDED, BASE, NEVER, OTHER, SAME, _loaded_from, about, closing, earlier_sets, load_advice, put_back, renamed_sets, rows_of_run
 
 A = "aaaaaaaa, 17.12.2026"
 
@@ -688,3 +688,11 @@ def test_a_set_of_another_file_told_by_its_requirements_says_the_same_condition(
     (tmp_path / "docs" / "old.md").write_text("x", encoding="utf-8")
     rows = rows_of_run(tmp_path, root, "attempt", {}, _texts(_TEXTS), {}, {"state": "none", "file": F}, None)
     assert closing(rows)[0] == OLD_STAYS, closing(rows)
+
+
+def test_the_journal_of_a_run_that_took_no_case_of_another_is_not_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run = _run(tmp_path, "b", ["docs/a.md"])
+    (run / "model-requests" / "x").mkdir(parents=True)
+    (run / "model-requests" / "x" / "y.json").write_bytes(b'{"stage": "tc-reviewer"}')  # asked of a model
+    monkeypatch.setattr("tools.load_advice.derive_state", lambda _run_root: pytest.fail("the journal is read"))
+    assert _loaded_from(tmp_path, "b" * 32) == "b" * 32
