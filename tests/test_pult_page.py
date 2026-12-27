@@ -27,6 +27,13 @@ def test_the_template_has_one_place_for_the_data() -> None:
     assert TEMPLATE.read_text(encoding="utf-8").count("/*DATA*/") == 1
 
 
+@pytest.mark.parametrize("name", ["pult_page.html", "check_page.html"])
+def test_the_script_of_a_page_runs_in_strict_mode(name: str) -> None:
+    """A directive after a statement is a mere string: «"use strict"» must open the script (live review 27.12)."""
+    script = TEMPLATE.with_name(name).read_text(encoding="utf-8").split("\n<script>\n", 1)[1]
+    assert script.startswith('"use strict";\n')
+
+
 def test_the_template_reaches_no_address_and_starts_nothing() -> None:
     text = TEMPLATE.read_text(encoding="utf-8")
     found = [word for word in ("://", "src=", "href=", "url(", "@import", "<link", "<iframe", "<object", "<embed", "<form", "innerHTML", "outerHTML", "insertAdjacentHTML", "document.write",
