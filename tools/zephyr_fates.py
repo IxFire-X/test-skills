@@ -4,7 +4,11 @@ The unit is the earlier case, not the file.  Each has one of four fates, by what
 fates are one.  Nothing here is words for a person — codes, numbers, titles and names of files: the words are the printer's.  The file of the table of cases is ``tests/test_zephyr_fates.py``."""
 from __future__ import annotations
 
+from collections.abc import Mapping
+from types import MappingProxyType
 from typing import NamedTuple
+
+from tools.selection_line import DOUBLE
 
 # ---- what the person loaded: a column of each (``Column.loaded``) -------------------------------------------------------------------------------
 NOTHING = "nothing"  # nothing of this document yet: the whole file, and no earlier case has a fate
@@ -115,3 +119,167 @@ class Advice(NamedTuple):
     not_carried: NotCarried | None = None
     doubles: int = 0  # cases the choice of this run took out as doubles, of ``total`` cases of the set: where nothing was loaded they may lie nowhere else
     total: int = 0
+
+
+# ---- the facts of a run, as the rule takes them ------------------------------------------------------------------------------------------------
+
+Requirement = tuple[str, str]  # (the file of its document, its label or its text): two runs mean the same requirement by it
+
+
+class Held(NamedTuple):
+    """A case of a set."""
+
+    key: str  # of this set: its identifier here; of an earlier one: the identifier of the case of this set it is — carried, put right, taken out before —, else any string no case of this set has
+    case: Case
+    requirements: frozenset[Requirement] = frozenset()
+
+
+class Earlier(NamedTuple):
+    """A set of an earlier run that may lie in Zephyr."""
+
+    run_id: str
+    day: str | None
+    cases: tuple[Held, ...]
+    asked: str | None = None  # OLD_FILE or RENAMED: its cases are of this document only on the answer to the question
+
+
+class Facts(NamedTuple):
+    now: tuple[Held, ...]  # every case of this set before the choice, in its order
+    whole: str  # the file of the set, or of the choice in it
+    run_id: str = ""  # this run
+    new_file: str | None = None  # the file of the new cases alone
+    new: frozenset[str] = frozenset()  # keys of the cases written anew, the put right ones among them
+    source: Earlier | None = None  # the run the cases were taken from and the person loaded last; None — the code carried nothing
+    older: tuple[Earlier, ...] = ()  # the other sets of the document, the newest first
+    standing: frozenset[str] = frozenset()  # keys of the cases that are the earlier ones as they were
+    mended: frozenset[str] = frozenset()  # keys of the cases carried and then put right by the rework
+    dropped: Mapping[str, str | None] = MappingProxyType({})  # taken out by the choice made in this run, with the reason said
+    before: frozenset[str] = frozenset()  # taken out in an earlier run and unchanged: not in the file
+    back: frozenset[str] = frozenset()  # taken out in this run once and in the file again
+    refused: tuple[Held, ...] = ()  # cases written anew that the review did not accept: they are in no file
+    gone: frozenset[Requirement] = frozenset()  # requirements of the earlier sets the document holds no more
+    changed: frozenset[Requirement] = frozenset()  # written otherwise or gone
+    outside: frozenset[Requirement] = frozenset()  # of a part of the document this run does not cover
+    unread: bool = False  # from which run the cases came is not known: the journal does not read
+    export: Export | None = None  # a run by the export of Zephyr
+    after_export: bool = False  # an ordinary run, and a set made by the export is among the earlier ones
+    question: Question | None = None
+    documents: tuple[str, ...] = ()
+    not_carried: NotCarried | None = None
+    in_file: int | None = None  # the cases of the file where they are not the cases of the set (a run by the export)
+
+
+# ---- the rule ----------------------------------------------------------------------------------------------------------------------------------
+
+
+def of_facts(facts: Facts) -> Advice:
+    """The fates by the facts: no file, journal or clock is read here."""
+    out = set(facts.dropped) | facts.before
+    kept = [item for item in facts.now if item.key not in out]
+    count = len(kept) if facts.in_file is None else facts.in_file
+    doubles = sum(why == DOUBLE for why in facts.dropped.values())
+    told = {"documents": facts.documents, "doubles": doubles, "total": len(facts.now), "not_carried": facts.not_carried}
+    nothing = Column(NOTHING, Load(facts.whole, count))
+    if facts.export is not None:
+        return Advice(_of_export(facts, nothing), export=facts.export, **told)
+    anew = tuple(item for item in kept if item.key in facts.new)
+    columns = [_of_source(facts, anew)] if facts.source else []
+    columns.append(nothing)
+    if facts.after_export:
+        columns.append(Column(OTHER, None, nothing=AFTER_EXPORT))
+    elif facts.source or facts.older or facts.unread:
+        comes = {item.case.title for item in kept}
+        columns.append(Column(OTHER, Load(facts.whole, count), _priors(facts, _sets(facts), OTHER, comes)))
+    if facts.dropped or facts.back:
+        columns.append(_of_same(facts))
+    return Advice(tuple(columns), question=facts.question, **told)
+
+
+def _of_export(facts: Facts, nothing: Column) -> tuple[Column, ...]:
+    if facts.export and facts.export.stayed and not nothing.load.count:
+        return (Column(NOTHING, None, nothing=ALL_STAY),)
+    return nothing, Column(OTHER, None, nothing=EXPORT_USED)
+
+
+def _sets(facts: Facts) -> tuple[Earlier, ...]:
+    return (*((facts.source,) if facts.source else ()), *facts.older)
+
+
+def _of_source(facts: Facts, anew: tuple[Held, ...]) -> Column:
+    """The person loaded the run the cases came from: the file of the new cases.  Of an older set only the cases whose titles come with that file."""
+    titles = {item.case.title for item in anew}
+    source = facts.source
+    sets = (source, *(earlier._replace(cases=tuple(item for item in earlier.cases if item.case.title in titles)) for earlier in facts.older))
+    if facts.new_file and anew:
+        load = Load(facts.new_file, len(anew), True)
+    else:
+        load = Load(facts.whole, len(anew), only=tuple(item.case for item in anew)) if anew else None
+    held = {item.key for item in source.cases}
+    return Column(SOURCE, load, _priors(facts, sets, SOURCE, titles), None if load else NOTHING_NEW, source.run_id, source.day,
+                  tuple(item.case for item in facts.now if item.key in facts.back and item.key in held))
+
+
+def _of_same(facts: Facts) -> Column:
+    """The file of this run is loaded already, then its choice changed: nothing to load."""
+    priors = tuple(Prior(item.case, facts.run_id, None, _BY_REASON.get(facts.dropped[item.key], ARCHIVE), DROPPED_HERE, facts.dropped[item.key]) for item in facts.now if item.key in facts.dropped)
+    return Column(SAME, None, priors, OWN_FILE, restore=tuple(item.case for item in facts.now if item.key in facts.back))
+
+
+_BY_REASON = {DOUBLE: STAYS, None: CHECK}  # any other reason: the case is wrong or not needed, to the archive
+
+
+def _priors(facts: Facts, sets: tuple[Earlier, ...], column: str, comes: set[str]) -> tuple[Prior, ...]:
+    """Every case of *sets*, the newest first, once: a case a newer set holds under its key or title is the newer one's."""
+    found: list[Prior] = []
+    keys: set[str] = set()
+    titles: set[str] = set()
+    for earlier in sets:
+        fresh = [item for item in earlier.cases if item.key not in keys and item.case.title not in titles]
+        keys.update(item.key for item in earlier.cases)
+        titles.update(item.case.title for item in earlier.cases)
+        for item in fresh:
+            fate, why, new = _fate(facts, item, column, comes)
+            said = facts.dropped.get(item.key) if why == DROPPED_HERE else None
+            changed = tuple(sorted(label for _path, label in item.requirements & facts.changed))
+            found.append(Prior(item.case, earlier.run_id, earlier.day, fate, why, said, tuple(one.case for one in new), changed, earlier.asked is not None))
+    return tuple(found)
+
+
+def _fate(facts: Facts, item: Held, column: str, comes: set[str]) -> tuple[str, str, tuple[Held, ...]]:
+    """``(fate, why, the cases of this set that stand in its place)`` of an earlier case: the rows of the table, the first that fits."""
+    key, title, of = item.key, item.case.title, item.requirements
+    if key in facts.before:
+        return STAYS, DROPPED_BEFORE, ()
+    if key in facts.standing:
+        if key in facts.dropped:
+            return _BY_REASON.get(facts.dropped[key], ARCHIVE), DROPPED_HERE, ()
+        return (STAYS, CARRIED, ()) if column == SOURCE else (ARCHIVE, COMES_AGAIN, ())
+    if key in facts.mended:
+        put = tuple(one for one in facts.now if one.key == key)
+        return (CHECK, NEW_DROPPED, put) if key in facts.dropped else (ARCHIVE, MENDED, put)
+    if of and of <= facts.outside:
+        return OUTSIDE, OUT_OF_SCOPE, ()
+    anew = [one for one in facts.now if one.key in facts.new]
+    pair = tuple(one for one in anew if one.case.title == title)
+    there = tuple(one for one in pair if one.key not in facts.dropped)
+    if pair and not there:
+        return CHECK, NEW_DROPPED, pair[:1]
+    if there and facts.source:
+        return ARCHIVE, SAME_TITLE, there[:1]
+    if not there and (refused := tuple(one for one in facts.refused if one.case.title == title)):
+        return CHECK, NEW_REFUSED, refused[:1]
+    if of and of <= facts.gone:
+        return ARCHIVE, REQUIREMENT_GONE, ()
+    rivals = tuple(one for one in anew if one.requirements & of)
+    left = tuple(one for one in rivals if one.key not in facts.dropped)
+    if rivals and not left:
+        return CHECK, NEW_DROPPED, rivals
+    if not rivals and (refused := tuple(one for one in facts.refused if one.requirements & of)):
+        return CHECK, NEW_REFUSED, refused
+    if not facts.source and not facts.unread:
+        return ARCHIVE, REPLACED, ()
+    if column != SOURCE and title in comes:
+        return ARCHIVE, COMES_AGAIN, ()
+    if left:
+        return (CHECK if column == SOURCE else ARCHIVE), REWRITTEN, left
+    return CHECK, NOT_CARRIED, ()
