@@ -39,17 +39,19 @@ def _cases(count: int, of: str = "") -> str:
 
 def _whole(load: Load | None) -> bool:
     """Whether the file to load is the whole set: only then do all the earlier cases make way for it."""
-    return load is not None and not load.new_only and not load.only and ".выбор" not in load.file
+    return load is not None and load.whole
 
 
 def _file(load: Load) -> tuple[str, str, str]:
     """The words of the file: in the step, in the cell of the table, in the chat."""
     if load.only:
         return f"**Загрузите** из `{load.file}` только эти {_cases(load.count)}:", f"только {load.count} из файла", f"из файла только {load.count}"
-    chosen = ".выбор" in load.file
-    kind = ("новые из вашего выбора" if chosen else "только новые") if load.new_only else "ваш выбор" if chosen else "весь набор"
-    short = ("новые" if load.new_only else "ваш выбор" if chosen else "весь файл")
-    return f"**Загрузите** `{load.file}` — {kind}, {_cases(load.count)}.", f"{short}: {load.count}", f"новые {load.count}" if load.new_only else f"{short} ({load.count})"
+    if load.new_only:
+        kind, cell, brief = "новые из вашего выбора" if load.chosen else "только новые", "новые:", f"новые {load.count}"
+    else:
+        kind, cell = ("ваш выбор", "ваш выбор:") if load.chosen else ("весь набор", "весь файл:") if load.whole else ("файл этого прогона", "файл:")
+        brief = f"{cell.rstrip(':')} ({load.count})"
+    return f"**Загрузите** `{load.file}` — {kind}, {_cases(load.count)}.", f"{cell} {load.count}", brief
 
 
 def _nothing(column: Column, advice: Advice) -> str:
@@ -164,17 +166,19 @@ class _Printer:
         return head, lines, cell, f"загрузить {brief}"
 
     def check(self, check: Sequence[Prior]) -> list[tuple[str, str]]:
-        groups: dict[tuple[tuple[str, ...], str], list[Prior]] = {}
+        groups: dict[tuple[tuple[str, ...], tuple[tuple[str, str], ...], str], list[Prior]] = {}
         for case in check:
-            groups.setdefault((case.changed, case.why), []).append(case)
+            groups.setdefault((case.changed, case.by_link, case.why), []).append(case)
         lines: list[tuple[str, str]] = []
-        for (changed, why), cases in groups.items():
+        for (changed, links, why), cases in sorted(groups.items(), key=lambda group: not group[0][0] and bool(group[0][1])):  # changed by a link alone: fewer of them are out of date, they stand last
             said = [f"Изменил{'ось требование' if len(changed) == 1 else 'ись требования'} {', '.join(changed)}"] if changed else []
+            said += [f"{own} ссылается на {cited}, а оно изменилось" for own, cited in links]
             said += {NEW_DROPPED: ["Новый кейс на это место вы сняли: замены в файле нет"], NEW_REFUSED: ["Ревью не приняло новый кейс на это место: замены в файле нет"],
-                     DROPPED_HERE: ["Вы сняли без причины"], NOT_CARRIED: ["Не перенесён и не написан заново"]}.get(why) or ([] if changed else ["По требованию написаны новые кейсы"])
+                     DROPPED_HERE: ["Вы сняли без причины"], NOT_CARRIED: ["Не перенесён и не написан заново"]}.get(why) or ([] if changed or links else ["По требованию написаны новые кейсы"])
+            of = ", ".join(dict.fromkeys([*changed, *(cited for _own, cited in links)]))  # what a case is to be read against
             lines.append(("head", f"{'. '.join(said)} — {_cases(len(cases))}."))
             lines.append(("text", "Сняли как повтор — оставьте; как неверный или лишний — в архив." if why == DROPPED_HERE else
-                          f"Проверяет то, что в {', '.join(changed)} изменилось, — в архив; остальное оставьте." if changed else _NO_PLACE))
+                          f"Проверяет то, что в {of} изменилось, — в архив; остальное оставьте." if of else _NO_PLACE))
             if why == REWRITTEN and (new := list(dict.fromkeys(found.title for case in cases for found in case.new))):
                 lines.append(("text", "Новые по нему в файле: " + ", ".join(f"«{self.escape(title)}»" for title in new) + "."))
             lines += [("item", self.named(case)) for case in cases]
@@ -196,7 +200,7 @@ class _Printer:
 
 def _second_way(advice: Advice) -> list[str]:
     """The whole set instead of the checks, where the file is not the whole set and earlier cases are left to the person."""
-    left = any(column.loaded == OTHER and column.load is not None and ".выбор" in column.load.file and any(case.fate in (CHECK, STAYS) and not case.asked for case in column.cases) for column in advice.columns)
+    left = any(column.loaded == OTHER and column.load is not None and column.load.chosen and any(case.fate in (CHECK, STAYS) and not case.asked for case in column.cases) for column in advice.columns)
     return [WHOLE_SET] if left else []
 
 
