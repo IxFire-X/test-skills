@@ -103,3 +103,9 @@ def test_a_gap_the_round_lifted_stays_lifted_and_only_the_exclusion_is_asked(tmp
 def test_a_password_in_the_words_or_the_reason_is_not_quoted() -> None:
     said = pause_text.again_said("0123456789abcdef", [("FR-03", 'password: "Qwerty123!"', 'password: "Qwerty123!"')])
     assert "Qwerty123" not in said and "FR-03" in said, said
+
+
+def test_a_plan_sent_past_the_question_is_told_which_question_and_answers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _first(tmp_path, monkeypatch, capsys)
+    code, said = submit_plan(capsys, _run(tmp_path, monkeypatch, capsys, []))
+    assert code != 0 and "excluded_before.if_yes" in str(said) and "if_no" in str(said) and "продолжать как есть" not in str(said.get("fix", said)), said
