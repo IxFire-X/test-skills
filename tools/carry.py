@@ -1341,7 +1341,7 @@ def _other_folder(project: Path, root: Path, state: Mapping[str, Any], attempt: 
                   files: Callable[[], dict[str, list[Any]]] | None) -> dict[str, str | None]:
     """``{"was_target": …, "now_target": …}`` — the folder of «Код:» of the source and of this run — where they are two and nothing else differs: every name of *changed* is a file that stands in
     both inventories as it was, only what the runs read of it differs.  {} otherwise, and where a manifest does not read."""
-    from tools.model_inputs import strict_read  # the inputs take this module: up the layers only inside a function
+    from tools.model_inputs import strict_read  # up the layers only inside a function
 
     try:
         was, now = (json.loads(read_confined_bytes(Path(project), Path(run), Path(run) / "run-manifest.json") or b"{}").get("scan_request", {}).get("target") for run in (source["root"], root))
