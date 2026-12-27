@@ -365,24 +365,28 @@ class _NotBuilt(Exception):
         self.code, self.message, self.request, self.fix = code, message, request, fix
 
 
-def _closed_note(coordinates: Mapping[str, Any], stage: str, again: bool) -> dict[str, str]:
-    """What a command asked on a closed attempt did not do, where the person expects it: the reports of a later run lie there and were not read, or a new command was asked for.
+def _closed_note(coordinates: Mapping[str, Any], stage: str, again: bool, statement: bool = False) -> dict[str, str]:
+    """What a command asked on a closed attempt did not do, where the person expects it: the reports of a later run lie there and were not read — of the printed command or of another —, a statement
+    that there are none was not recorded, or a new command was asked for.
     Nothing where the reports are the recorded ones, none lies there, or what lies there cannot be read: a line never fails the step."""
     root, attempt_id = Path(coordinates["run_root"]), str(coordinates["attempt"]["attempt_id"])
-    if stage == "ingest":
+    if stage == "ingest" and statement:
+        said = "Прогон уже закрыт, его результат не меняется: ваши слова о запуске без отчётов не записаны, все числа здесь — прежние. Чтобы учесть новый запуск, нужен "
+    elif stage == "ingest":
         try:
             printed = _read_printed(root, attempt_id)
             if printed is None:
                 return {}
             module_root = Path(coordinates["module_root"])
             location = module_root / printed["report_location"]
-            _fresh, snapshots, _problem = _reports_to_judge(Path(coordinates["manifest"]["project"]), printed, _report_files(location, [location]))
+            _fresh, snapshots, foreign = _reports_to_judge(Path(coordinates["manifest"]["project"]), printed, _report_files(location, [location]))
             recorded = {row["digest"] for row in _execution_payload(root, attempt_id)["execution"].get("report_evidence") or []}
-            if not {row["digest"] for row in _report_digest_evidence(snapshots, module_root)} - recorded:
+            if foreign is None and not {row["digest"] for row in _report_digest_evidence(snapshots, module_root)} - recorded:
                 return {}
         except (AttributeError, HostStop, KeyError, OSError, TypeError, ValueError):
             return {}
-        said = "Прогон уже закрыт, его результат не меняется. В папке отчётов лежат отчёты более позднего запуска тестов: они не прочитаны, все числа здесь — прежние. Чтобы учесть этот запуск, нужен "
+        said = ("Прогон уже закрыт, его результат не меняется. В папке отчётов лежат отчёты " + ("более позднего запуска тестов" if foreign is None else "другого запуска тестов, не командой пакета")
+                + ": они не прочитаны, все числа здесь — прежние. Чтобы учесть новый запуск, нужен ")
     elif again:
         said = "Прогон уже закрыт, его результат не меняется: новой команды нет. Чтобы запустить тесты и принять новый результат, нужен "
     else:
@@ -392,8 +396,9 @@ def _closed_note(coordinates: Mapping[str, Any], stage: str, again: bool) -> dic
     return {"closed_note": said + new_run_fix(root)}
 
 
-def _terminal_answer(coordinates: Mapping[str, Any], stage: str, again: bool = False) -> int | None:
-    """The answer of a command run again on an attempt that is closed: its result, exit code of the result.  ``again``: a new command was asked for (``--again``, ``--restore``)."""
+def _terminal_answer(coordinates: Mapping[str, Any], stage: str, again: bool = False, statement: bool = False) -> int | None:
+    """The answer of a command run again on an attempt that is closed: its result, exit code of the result.  *again*: a new command was asked for (``--again``, ``--restore``), *statement*:
+    the person says there are no reports (``--no-reports``)."""
     from tools.run_closure import read_terminal_result
     from tools.run_store import exit_code  # the owner, taken where it is read
 
@@ -405,7 +410,7 @@ def _terminal_answer(coordinates: Mapping[str, Any], stage: str, again: bool = F
     _print({
         "status": "ok", "stage": stage, "run_id": coordinates["manifest"]["run_id"], "attempt_id": attempt_id,
         "verdict": terminal.get("verification"), "accepted": terminal.get("accepted"), "finalization": "complete",
-        **_closed_note(coordinates, stage, again),
+        **_closed_note(coordinates, stage, again, statement),
         **_quarantine_summary(root, attempt_id),
         **_style_notes(Path(coordinates["manifest"]["project"]), root, attempt_id),
         **_report_mismatch(root, attempt_id), **_run_numbers(root, attempt_id),
@@ -1562,7 +1567,7 @@ def cmd_ingest(args: Any) -> int:
     except HostStop as error:
         _print({"status": "error", "stage": "ingest", "reason": error.code, "message": str(error)})
         return 2
-    answered = _terminal_answer(coordinates, "ingest")
+    answered = _terminal_answer(coordinates, "ingest", False, bool(getattr(args, "no_reports", False)))
     if answered is not None:
         return answered
     root, attempt = Path(coordinates["run_root"]), coordinates["attempt"]

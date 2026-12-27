@@ -254,6 +254,20 @@ def test_reports_of_a_later_run_on_a_closed_attempt_are_said_to_be_unread(tmp_pa
     assert "не прочитаны" in again["closed_note"] and "--new-run" in again["closed_note"], again
 
 
+def test_reports_of_a_launch_of_another_command_on_a_closed_attempt_are_said_to_be_unread(tmp_path: Path, capsys) -> None:
+    """Found by k1 (27.12): the tests failed when run from the IDE after the closing, and ``ingest`` gave the earlier PASS without a word."""
+    project, run_root, _report = _closed_by_a_report(tmp_path, capsys)
+    _write(project / REPORT, _junit([("tests.test_generated", "test_selected")]).replace('time="0.01"/>', 'time="0.01"><failure message="boom"/></testcase>'))
+    code, again = _ingest(project, run_root, capsys)
+    assert code == 0 and "не командой пакета: они не прочитаны" in again["closed_note"], again
+
+
+def test_a_statement_on_a_closed_attempt_is_said_to_be_not_recorded(tmp_path: Path, capsys) -> None:
+    project, run_root, _report = _closed_by_a_report(tmp_path, capsys)
+    code, again = _ingest(project, run_root, capsys, no_reports=True, reason="BUILD_FAILED")
+    assert code == 0 and "не записаны" in again["closed_note"] and again["verdict"] == "PASS", again
+
+
 def test_a_new_command_asked_on_a_closed_attempt_is_said_to_be_not_printed(tmp_path: Path, capsys) -> None:
     project, run_root, _report = _closed_by_a_report(tmp_path, capsys)
     exec_commands.cmd_materialize(_args(project, run_root, again=True))
