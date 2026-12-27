@@ -21,6 +21,8 @@ from typing import Any, Collection, Iterable
 SEPARATOR = " — "
 DOC_LABEL = " — по документу: "
 CODE_LABEL = "; по коду: "
+DOC_LABELS = (DOC_LABEL, " - по документу: ", " – по документу: ")  # the form first: a line of it is split as before, one a little off it is read too (a model writes these)
+CODE_LABELS = (CODE_LABEL, ", по коду: ")
 WHY_LABEL = " (почему: "
 OLD_WAITS = "требование ждёт "
 OLD_CODE = "код "
@@ -65,16 +67,25 @@ def _place(token: str) -> bool:
     return bool(path) and not any(char.isspace() for char in token) and line.replace("-", "").isdigit()
 
 
+def _without_place(head: str) -> str:
+    """``SREQ-0001 (docs/r.md:3)`` without the place of the requirement the model put after its number."""
+    before, paren, inside = head[:-1].rpartition(" (") if head.endswith(")") else ("", "", "")
+    return before if paren and all(_place(token.strip()) for token in inside.split(",")) else head
+
+
 def _pair(text: str) -> Note | None:
-    at = text.find(DOC_LABEL)
-    if at < 1 or len(text) > LINE_LIMIT:
+    doc_label = next((label for label in DOC_LABELS if label in text), "")
+    at = text.find(doc_label)
+    if not doc_label or at < 1 or len(text) > LINE_LIMIT:
         return None
-    rest = text[at + len(DOC_LABEL):]
-    middle = rest.find(CODE_LABEL)
-    if middle < 1:
+    rest = text[at + len(doc_label):]
+    code_label = next((label for label in CODE_LABELS if label in rest), "")
+    middle = rest.find(code_label)
+    if not code_label or middle < 1:
         return None
-    doc, tail = rest[:middle].strip(), rest[middle + len(CODE_LABEL):]
+    doc, tail = rest[:middle].strip(), rest[middle + len(code_label):]
     head, colon, topic = text[:at].partition(": ")
+    head = _without_place(head)
     numbers = _numbers(head, sreq=False)
     code, why, places = tail, "", []
     cut = tail.rfind(WHY_LABEL)
@@ -126,6 +137,12 @@ def parse_note(line: Any, known: Collection[str] = ()) -> Note:
         note["code"] = said[len(OLD_CODE):] if said.startswith(OLD_CODE) else said
         note["doc"] = parts[1][len(OLD_WAITS):]
     return note
+
+
+def unread_pair(note: Note) -> bool:
+    """A line that speaks of the document and of the code and is not read as a disagreement: the report names it and does not say there is none.  A question is no such line."""
+    low = note.get("text", "").casefold()
+    return note.get("kind") == "sentence" and not (note.get("doc") and note.get("code")) and not low.endswith("?") and "по документу" in low and "по коду" in low
 
 
 def unread_questions(warnings: Iterable[Any], known: Collection[str]) -> list[str]:

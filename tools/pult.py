@@ -17,6 +17,7 @@ from tools import run_outcome, set_trust
 from tools.build_context import counted_labels
 from tools.case_projections import listed_preconditions, step_texts
 from tools.doc_sections import headings
+from tools.marker_notes import unread_pair
 from tools.names import OWN_ERRORS, PROFILE_CASES_ONLY
 from tools.requirement_lines import document_lines, placed, requirement_marks, requirement_source
 from tools.secret_rules import quoted_line_rule
@@ -417,6 +418,7 @@ def _by_hand_line(document: Mapping[str, Any], cases: Sequence[Mapping[str, Any]
 
 
 NO_CODE = "Кода в прогоне не было: с кодом документ не сверялся."
+UNREAD_PAIRS = "Записей разметки о расхождении кода с документом, которые пакет не разобрал: {} — см. «Прочее» в questions-for-analyst.md."
 
 
 def code_line_shown(line: str, report: Mapping[str, Any], red: Sequence[str]) -> str:
@@ -728,6 +730,10 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
                              "line": f"Главные вопросы аналитику — по требованиям {names} {tail}." if asked_codes else
                              loose_said or "Вопросов аналитику по требованиям нет."},
                "numbers": {"requirements": len(rows), "cases": len(cases), "written": generated, "accepted": accepted, "left": left, "without_case": len(without), "cut_part": len(parted)}, "loose": loose}
+    if unread := sum(1 for note in notes if unread_pair(note)):  # «не найдено» is not said over a disagreement the package did not read
+        data["unread_pairs"] = UNREAD_PAIRS.format(unread)
+        read = summary["code"]["line"]
+        summary["code"]["line"] = data["unread_pairs"] if not read or "не найдено" in read else f"{read} {data['unread_pairs']}"
     return {"data": None if missing else data, "summary": summary, "said": said, "reason": "NO_NUMBER" if missing else None, **({"missing": missing} if missing else {})}
 
 
