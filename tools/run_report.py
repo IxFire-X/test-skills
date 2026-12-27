@@ -2438,13 +2438,13 @@ def _fewer_lines(row: Mapping[str, Any], names: Mapping[str, str] | None = None)
 
 
 def _unmet_lines(row: Mapping[str, Any], names: Mapping[str, str] | None = None) -> list[str]:
-    """What the generator of a mixed batch was told the batch lacks and did not write (``unmet``): a kind of case of a requirement, a canonical requirement without a case —
+    """What the generator of a mixed batch was told the batch lacks and the accepted set still lacks (``unmet``: not written, or written and rejected by the review): a kind of case of a requirement, a canonical requirement without a case —
     the first of them, the rest counted.  The reviewer reads the same (``CV_CARRIED_KIND``)."""
     names = names or {}
     shown = [f"{names.get(item.get('id'), item['requirement'])} (нет кейса вида {item['kind']})" if "kind" in item
              else f"{'пункт требования ' + names[item['id']] if item.get('id') in names else item['creq']} (нет ни одного кейса)" for item in row.get("unmet") or []]
     more = row.get("unmet_count", len(shown)) - len(shown)
-    return [f"- Генератору сказали, чего не хватает пачке, и он это не написал: {', '.join(shown)}" + (f" и ещё {more}" if more > 0 else "") + "."] if shown else []
+    return [f"- Генератору сказали дописать, но в принятом наборе этого нет: {', '.join(shown)}" + (f" и ещё {more}" if more > 0 else "") + "."] if shown else []
 
 
 _REUSED_KINDS = (("context-marker:", "разметка"), ("tc-generator:", "пачки кейсов"), ("tc-reviewer:", "ревью кейсов"), ("tc-to-autotest:", "автотесты"))
