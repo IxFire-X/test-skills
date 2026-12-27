@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from tests.test_reuse_cases import _all, _follow, _source
-from tools.load_advice import BASE, NEVER, OTHER, SAME, about, earlier_sets, load_advice, put_back, rows_of_run
+from tools.load_advice import ADDED, BASE, NEVER, OTHER, SAME, about, earlier_sets, load_advice, put_back, rows_of_run
 
 A = "aaaaaaaa, 17.12.2026"
 
@@ -79,6 +79,15 @@ def test_what_is_new_and_not_known_is_in_the_report() -> None:
 def test_another_run_is_the_whole_set_and_the_archive() -> None:
     assert _said(others=True)[1] == ("Грузили по другому прогону или не помните — грузите весь набор (файл — строкой выше), "
                                      "а прежние кейсы Камертона по этому документу уберите в архив.")
+
+
+def test_where_doubles_were_taken_out_no_row_gives_the_earlier_cases_for_a_part_of_a_set() -> None:
+    """Live run 84 (27.12): 61 cases of 68 were taken out as doubles of the loaded ones, and the report sent the 56 loaded to the archive in exchange for a file of 7."""
+    rows = {row.when: row for row in load_advice(F, others=True, doubles=True, taken_out=["ТК-1 «a»"])}
+    assert (rows[ADDED].load, rows[ADDED].archive) == ("whole", None) and "Прежние кейсы не трогайте" in rows[ADDED].text
+    assert "сначала скажите агенту «верни все кейсы»" in rows[OTHER].text
+    after_a_carry = load_advice(F, base=A, new=(N, 4), others=True, doubles=True)
+    assert [row.when for row in after_a_carry] == [BASE, NEVER, OTHER] and "верни все кейсы" in after_a_carry[-1].text
 
 
 def test_a_choice_after_the_load_loads_nothing() -> None:

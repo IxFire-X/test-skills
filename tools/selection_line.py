@@ -7,7 +7,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-WHY = ("лишний", "дубль", "неверный")  # the order of the page: the code of a line names a reason by its place
+DOUBLE = "дубль"
+WHY = ("лишний", DOUBLE, "неверный")  # the order of the page: the code of a line names a reason by its place
 MAX_LINE = 20_000  # characters; the page of 300 cases writes about 9 000
 
 _HEAD = re.compile(r"Выбор кейсов ([0-9a-f]{8})-([0-9a-f]{4}): ")

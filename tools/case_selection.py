@@ -19,7 +19,7 @@ from tools.model_records import as_recorded, generator_input
 from tools.names import PROFILE_CASES_ONLY, TITLED, shown, plural, with_titles
 from tools.revision_selection import subtract
 from tools.run_store import run_project_move, project_of
-from tools.selection_line import WHY, Choice, SelectionRefused
+from tools.selection_line import DOUBLE, WHY, Choice, SelectionRefused
 from tools.zephyr_template import import_name
 
 RECORD = "selection.json"
@@ -265,7 +265,7 @@ def words(found: Mapping[str, Any]) -> str:
 def choice_key(found: Mapping[str, Any]) -> dict[str, Any]:
     """What ``zephyr_file`` says of the choice of a run: its state, the words every place says of it, and the numbers of the files."""
     state = next((name for name in ("ignored", "broken", "lost") if name in found), "applied")
-    numbers = {} if state != "applied" else {"kept": found["kept"], "total": found["total"], "carried": bool(found["source"]), "new": len(found["new_ids"]),
+    numbers = {} if state != "applied" else {"kept": found["kept"], "total": found["total"], "carried": bool(found["source"]), "new": len(found["new_ids"]), "doubles": sum(why == DOUBLE for _label, why in found["dropped"]),
                                              "new_file": None if found["new"] is None else found["new"].name}
     return {"state": state, "words": words(found), **numbers}
 

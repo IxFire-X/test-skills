@@ -1,7 +1,8 @@
 """What to load into Zephyr: the one place that says it (v1.0).
 
 The package does not know what lies in Zephyr, so it asks nothing and gives a row for each case: by which run the person loaded the last time — by none, by the run
-the cases of this one were taken from, by another, by this one before a choice.  Who does as the row of the case says has exactly the set of this run there.
+the cases of this one were taken from, by another, by this one before a choice.  Who does as the row of the case says has exactly the set of this run there — or, where the person took out
+the doubles of what already lies there, that and the file of this run: such a set is no whole one, and no row sends the earlier cases to the archive in exchange for it.
 «I do not remember» is «by another»: the whole set, and the earlier cases of the package to the archive — right whatever lay there.  But never the cases of the
 person: after a run by the export of Zephyr (``--cases``) they have a Key, and no row sends them to the archive."""
 from __future__ import annotations
@@ -22,6 +23,7 @@ from tools.run_journal import derive_state
 from tools.zephyr_template import files_to_load
 
 NEVER, BASE, OTHER, SAME = "never", "base", "other", "same"  # by which run the person loaded the last time
+ADDED = "added"  # the earlier cases lie there, and their doubles are taken out of this set
 WHAT_TO_LOAD = "Что грузить в Zephyr — выберите свой случай:"
 ONCE = "Загрузите один раз: повторная загрузка создаёт дубли."  # after the rows, where there is a choice between them
 TITLES = 5  # the names of cases of an earlier set in a row, the rest are in the report
@@ -88,11 +90,12 @@ def named(cases: Sequence[str]) -> str:
 
 
 def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, int | None] | None = None, among: str = "", others: bool = False, after_export: bool = False,
-                by_export: int | None = None, taken_out: Sequence[str] = (), to_archive: Sequence[str] = (), left_over: bool = False, put_back: str = "", returned: bool = False, scope: str = "по этому документу") -> list[Row]:
+                by_export: int | None = None, taken_out: Sequence[str] = (), to_archive: Sequence[str] = (), left_over: bool = False, put_back: str = "", returned: bool = False, doubles: bool = False,
+                scope: str = "по этому документу") -> list[Row]:
     """The rows, the likeliest first; one row is a run with nothing to choose.  *whole*, *new* — the file of the set and of its new cases (``(None, None)``: what is new is not known), as
     ``files_to_load`` gives them, *among* — the numbers of the new cases where no one file holds them; *base* — the run the cases were taken from (``carry.earlier_said``); *others* — a set of one more run stands in the project (``earlier_sets``), *after_export* —
     one of them by the export of the person; *by_export* — of a run by the export, how many of its cases have no Key; *taken_out* — the cases a choice made in this run took out, *to_archive* —
-    those of them the set of *base* holds, *left_over* — that set holds cases this one has not: the report names them, *put_back* — the words of :func:`put_back`, *returned* — cases taken out in this run are back: «ТК-n «название»»; *scope* — ``about`` of the documents of the run."""
+    those of them the set of *base* holds, *left_over* — that set holds cases this one has not: the report names them, *put_back* — the words of :func:`put_back`, *returned* — cases taken out in this run are back: «ТК-n «название»»; *doubles* — a case was taken out as a double; *scope* — ``about`` of the documents of the run."""
     rows = []
     if by_export is not None:
         fresh = f", без Key ({by_export}) — новые" if by_export else ""
@@ -116,9 +119,13 @@ def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, i
                 rows.append(Row(BASE, None, f"{loaded} — загружать нечего.{gone}", archive))
         several = bool(base or others or returned or taken_out)
         rows.append(Row(NEVER, "whole", f"Кейсы {scope} в Zephyr ещё не грузили — грузите весь набор: {whole}." if several else f"Грузите весь набор: {whole}."))
+        if doubles and others and not base and not after_export:
+            rows.append(Row(ADDED, "whole", f"Прежние кейсы {scope} лежат в Zephyr, а здесь вы сняли их повторы — грузите только этот файл: {whole}. Прежние кейсы не трогайте."))
         if others or returned:
             when = "Грузили этот набор без возвращённых кейсов, по другому прогону или не помните" if returned else "Грузили по другому прогону или не помните"
             rows.append(Row(OTHER, None, f"{when} — этот файл не грузите: в Zephyr уже лежат ваши кейсы с Key. Сделайте свежую выгрузку из Zephyr и повторите прогон по ней.") if after_export else
+                        Row(OTHER, "whole", f"{when} — сначала скажите агенту «верни все кейсы»: среди снятых есть повторы прежних. Потом грузите весь набор, а прежние кейсы Камертона {scope} уберите в архив.", "all")
+                        if doubles else
                         Row(OTHER, "whole", f"{when} — грузите весь набор (файл — строкой выше), а прежние кейсы Камертона {scope} уберите в архив.", "all"))
     if taken_out and by_export is None:  # in a run by the export a case taken out may be the person's own
         rows.append(Row(SAME, None, f"Файл этого прогона уже загрузили, а потом сняли кейсы — ничего не грузите, уберите в архив: {named(taken_out)}.", "named"))
@@ -152,7 +159,7 @@ def rows_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str, 
     elif anew and not chosen:  # cases are new and no one file holds them
         new = None, None
     taken_out, to_archive, returned = made_here(project, root, state)
-    return load_advice(str(whole), taken_out=taken_out, to_archive=to_archive, returned=returned, base=base and earlier_said(base, ended_on(project, Path(project) / ".pilot-runs" / base)), new=new, among=among or "", others=bool(others) or unread,
+    return load_advice(str(whole), taken_out=taken_out, to_archive=to_archive, returned=returned, base=base and earlier_said(base, ended_on(project, Path(project) / ".pilot-runs" / base)), new=new, among=among or "", others=bool(others) or unread, doubles=chosen and bool(choice.get("doubles")),
                        after_export=any(found.by_export for found in others), left_over=not report and bool(carried) and _left_over(project, carried),
                        put_back=put_back(project, str(base), [found.run_id for found in others if not found.by_export], document, anew, whole=report) if anew and others else "", scope=scope)
 

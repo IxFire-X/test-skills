@@ -64,7 +64,7 @@ def shown(text: object, limit: int = TITLE) -> str:
     return line if len(line) <= limit else line[:limit - 1] + "…"
 
 
-TITLED = 12  # so many cases are named with their titles: a number is another case in the next run
+TITLED = 12  # so many cases of a list are named with their titles: a number is another case in the next run, and the CSV and Zephyr know none
 
 
 def titles_by_number(document: Mapping[str, Any], numbers: Mapping[str, int]) -> dict[str, str]:
@@ -77,9 +77,8 @@ def titles_by_number(document: Mapping[str, Any], numbers: Mapping[str, int]) ->
 
 
 def with_titles(labels: Sequence[str], titles: Mapping[str, str] | None) -> list[str]:
-    """The numbers of cases («ТК-n»), each with the title of the case beside it where they are few enough to be named one by one."""
-    few = titles if len(labels) <= TITLED else None
-    return [f"{label} «{shown(few[label])}»" if few and few.get(label) else label for label in labels]
+    """The numbers of cases («ТК-n»), each of the first ``TITLED`` — those a line names one by one — with the title of the case beside it."""
+    return [f"{label} «{shown(titles[label])}»" if titles and at < TITLED and titles.get(label) else label for at, label in enumerate(labels)]
 
 
 def one_line(text: Any) -> str:
