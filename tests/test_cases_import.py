@@ -531,3 +531,17 @@ def test_the_scan_of_the_csv_for_a_run_refuses_a_repeated_key_too(tmp_path: Path
 
     with pytest.raises(CasesImportError, match="один Key «PC-T1» у двух кейсов"):
         scanned_cases(_project(tmp_path), "cases/zephyr.csv", _keyed("PC-T1", "PC-T1"))
+
+
+def test_a_value_beyond_the_columns_stops_the_csv_by_its_row(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path, _row(step="Открыть карточку, ввести имя", data="login = a"))  # a separator inside the step without quotes: the cells shift
+    code, refused = _scan(project, monkeypatch)
+    assert code == 2 and refused["reason"] == "ZEPHYR_CSV_ROWS" and "строка 2" in refused["detail"] and "кавычки" in refused["detail"], refused
+    assert "кавычки" in refused["human"] and "кавычки" in refused["fix"], refused
+    assert not (project / ".pilot-runs").exists() or not any((project / ".pilot-runs").iterdir())
+
+
+@pytest.mark.parametrize("csv_text", [_row().rstrip("\r\n") + ",,,\r\n", _row() + ",,,,,,,,,,\r\n", HEADER + "\r\nИмя,,,,Шаг,,Виден результат\r\n\r\nВторой,,,,Шаг,—,Виден\r\n"],
+                         ids=["empty cells beyond the columns", "a line of empty cells", "a short row"])
+def test_what_a_spreadsheet_adds_or_leaves_out_is_read_as_before(csv_text: str) -> None:
+    assert read_cases(csv_text.encode("utf-8"))
