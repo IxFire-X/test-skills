@@ -1473,7 +1473,7 @@ def _load_key(project: Path, root: Path, attempt_id: Any, state: Mapping[str, An
     """``load`` of the report: the rows of ``load_advice`` on what to load into Zephyr and the line after them, where there is more than one case; the report and the page say these alone."""
     if not zephyr or not document or not acceptance:
         return {}
-    from tools.load_advice import closing, rows_of_run  # loaded where a set is there to load
+    from tools.load_advice import OTHER, closing, rows_of_run  # loaded where a set is there to load
 
     labels = (carried or {}).get("anew_labels") or []
     try:
@@ -1481,7 +1481,8 @@ def _load_key(project: Path, root: Path, attempt_id: Any, state: Mapping[str, An
                            among=carry.case_numbers_said(labels, titles=(carried or {}).get("titles")) if labels else "")
     except (KeyError, OSError, TypeError, ValueError):  # a word about the file never fails the report
         return {}
-    return {"load": {"rows": [row.text for row in rows], "after": closing(rows)}} if len(rows) > 1 else {}
+    earlier = {"earlier": True} if any(row.when == OTHER for row in rows) else {}  # the cases of one more run may lie in Zephyr
+    return {"load": {"rows": [row.text for row in rows], "after": closing(rows), **earlier}} if len(rows) > 1 else {}
 
 
 def zephyr_lines(report: Mapping[str, Any]) -> list[str]:
@@ -2575,7 +2576,8 @@ def _zephyr_lines(report: Mapping[str, Any]) -> list[str]:
         lines.append(f"- Исправлено доработкой, но новый кейс вы сняли: {carry.said_list(mended_out, case_selection.LISTED)}. Прежние оставьте.")
     if aside := carried.get("outside_cases"):  # their requirements stand in the document, this run was not asked for them
         lines.append(f"- Вне охвата этого прогона: {carry.said_list(carried['outside'])}. Кейсы прошлого набора по ним ({carry.said_list(aside, case_selection.LISTED)}) остаются в силе, в архив их не убирайте.")
-    for key, rest in (("taken_out", "В файл с вашим выбором это не вошло: если грузили его, искать в Zephyr нечего."),
+    for key, rest in (("taken_out", "В файл с вашим выбором это не вошло, но копии могли лечь в Zephyr по более раннему прогону. Прежний кейс уберите в архив, только если новый на его место есть в файле."
+                       if load.get("earlier") else "В файл с вашим выбором это не вошло: если грузили его, искать в Zephyr нечего."),
                       ("taken_out_loaded", "Это могло попасть в Zephyr раньше: если так, уберите в архив. Снимали как повтор — оставьте одну копию.")):
         if out := carried.get(key):
             lines.append(f"- Вы сняли в прошлом прогоне: {carry.said_list(out, case_selection.LISTED)}. {rest}")

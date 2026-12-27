@@ -45,6 +45,8 @@ HISTORIES: dict[str, tuple[dict[str, Any], set[str], set[str], dict[str, tuple[s
     "12 a case back after it went to the archive": ({"returned": True, "back": ["ТК-2 «b»"]}, {"a", "b"}, set(), {NEVER: (set(), set()), SAME: ({"a"}, set()), OTHER: ({"a"}, set())}),
     "13 a carried case back after it went to the archive": ({"base": A, "new": (N, 1), "returned": True, "back": ["ТК-2 «b»"], "back_held": ["ТК-2 «b»"]}, {"a", "b", "c"}, {"c"},
                                                           {NEVER: (set(), set()), BASE: ({"a"}, set()), SAME: ({"a", "c"}, set())}),
+    "14 cases taken out last time are written anew, their copies lie there by an older run": ({"base": A, "new": (N, 2), "others": True, "written_again": "ТК-2 «b»"}, {"a", "b", "c"}, {"b", "c"},
+                                                                                              {BASE: ({"a", "b"}, {"b"}), NEVER: (set(), set())}),
 }
 
 
@@ -79,6 +81,21 @@ def test_a_case_taken_out_or_back_is_neither_lost_nor_archived_by_mistake(why: s
         assert {"неверный": "уберите в архив", "дубль": "их не трогайте", None: "пока не проверите"}[why] in before + after, text
     if when == NEVER:
         assert "в архив" not in text, text
+
+
+def test_the_cases_taken_out_last_time_and_written_anew_are_named_in_the_first_row() -> None:
+    """Live run r51 (28.12): 40 of 42 were taken out for the ones already in Zephyr, 21 of them were written anew, and «грузите только новое: 24 кейса» would have made 21 copies."""
+    again = "ТК-2 «b»"
+    row = load_advice(F, base=A, new=(N, 2), others=True, written_again=again)[0]
+    assert "которые вы снимали в прошлый раз" in row.text and "ТК-2 «b»" in row.text and row.text.endswith("уберите те копии в архив.") and row.archive == "named"
+    assert load_advice(F, base=A, new=(N, 2), written_again=again)[0].archive is None, "no older run: its copies are nowhere"
+
+
+def test_a_choice_carried_with_no_reason_holds_the_archive_of_the_earlier_cases() -> None:
+    held = {"ТК-1 «a»": None}
+    rows = {row.when: row.text for row in load_advice(F, base=A, new=(N, 2), others=True, removed=held)}
+    assert "снятых без причины, сначала проверьте" in rows[OTHER], rows[OTHER]
+    assert "снятых без причины" not in {row.when: row.text for row in load_advice(F, base=A, new=(N, 2), others=True, removed={"ТК-1 «a»": "неверный"})}[OTHER]
 
 
 def _said(**given: Any) -> list[str]:

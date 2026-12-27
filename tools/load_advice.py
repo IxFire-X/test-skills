@@ -16,7 +16,7 @@ from typing import Any, NamedTuple
 
 from tools.carry import NEW_ONLY, NEW_ONLY_BEFORE, carried_from, earlier_said, ended_on, naming_along, new_case_ids, plan_source, requirement_labels, said_list, whole_set_source
 from tools.carry_records import CARRIED_KIND, earlier_runs, requested_documents
-from tools.case_selection import LISTED, held_out, made_here
+from tools.case_selection import LISTED, held_out, made_here, read_record
 from tools.confined_output import read_confined_bytes
 from tools.doc_sections import find_section
 from tools.names import TITLED, plural, shown, with_titles
@@ -203,7 +203,8 @@ def named(cases: Sequence[str]) -> str:
 
 def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, int | None] | None = None, among: str = "", others: bool = False, after_export: bool = False,
                 by_export: int | None = None, keyless: bool = False, taken_out: Sequence[str] = (), to_archive: Sequence[str] = (), left_over: bool = False, put_back: str = "", returned: bool = False, doubles: int = 0, total: int = 0,
-                scope: str = "по этому документу", elsewhere: bool = False, stale: Sequence[str] | None = None, stale_cases: str = "", stale_along: Sequence[str] = (), reasons: Mapping[str, str | None] = MappingProxyType({}), back: Sequence[str] = (), back_held: Sequence[str] = (), stayed: tuple[int, int] | None = None, removed: Mapping[str, str | None] = MappingProxyType({})) -> list[Row]:
+                scope: str = "по этому документу", elsewhere: bool = False, stale: Sequence[str] | None = None, stale_cases: str = "", stale_along: Sequence[str] = (), reasons: Mapping[str, str | None] = MappingProxyType({}), back: Sequence[str] = (), back_held: Sequence[str] = (), stayed: tuple[int, int] | None = None, removed: Mapping[str, str | None] = MappingProxyType({}),
+                written_again: str = "") -> list[Row]:
     """The rows, the likeliest first; one row is a run with nothing to choose.  *whole*, *new* — the file of the set and of its new cases (``(None, None)``: what is new is not known), as
     ``files_to_load`` gives them, *among* — the numbers of the new cases where no one file holds them; *base* — the run the cases were taken from (``carry.earlier_said``); *others* — a set of one more run stands in the project (``earlier_sets``), *after_export* —
     one of them by the export of the person; *by_export* — of a run by the export, how many of its cases have no Key, *keyless* — none has one: the file is no export; *taken_out* — the cases a choice made in this run took out, *to_archive* —
@@ -213,7 +214,8 @@ def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, i
     package did not compare — the earlier cases are said to stay only where none is; *reasons* — why each case of *taken_out* was taken out (``None``: no reason said), a case it does not hold
     counts as not needed.  Only a case taken out as wrong or not needed goes to the archive: a double may be the only copy that is loaded.  *back* — the cases taken out in this run once
     that are in the set again, *back_held* — those of them the set of *base* holds: the person may have sent them to the archive by an earlier advice and is told to bring them back.
-    *removed* — every case the choice holds out of the set with why, one carried from an earlier run too: where the doubles are to be returned, the others are taken out again."""
+    *removed* — every case the choice holds out of the set with why, one carried from an earlier run too: where the doubles are to be returned, the others are taken out again.
+    *written_again* — the words of the cases an earlier choice took out that are written anew and stand in the file: where one more run is there, their copies may lie in Zephyr by it."""
     rows = []
     if by_export is not None:
         fresh = f", без Key ({by_export}) — новые" if by_export else ""
@@ -232,7 +234,8 @@ def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, i
             name, count = new or (None, 0)
             wrong, doubled, unsaid = _by_reason(to_archive, reasons)
             restore = f" Возвращённые кейсы верните из архива Zephyr, если убирали их туда: {named(back_held)}." if back_held else ""
-            told = ((" Какие прежние кейсы убрать в архив, сказано в report.md, раздел «Что делать в Zephyr»." if left_over else "") + (f" {put_back}" if put_back else ""))
+            copies = f" Среди новых есть кейсы, которые вы снимали в прошлый раз, они написаны заново: {written_again}. Если их прежние копии лежат в Zephyr по более раннему прогону, уберите те копии в архив." if written_again and others else ""
+            told = ((" Какие прежние кейсы убрать в архив, сказано в report.md, раздел «Что делать в Zephyr»." if left_over else "") + (f" {put_back}" if put_back else "") + copies)
             gone = ((f" Снятые кейсы уберите в архив: {named(wrong)}." if wrong else "")
                     + (f" Снятые как повторы уже лежат в Zephyr с прошлой загрузки, их не трогайте: {named(doubled)}." if doubled else "")
                     + (f" Снятые без причины тоже лежат в Zephyr с прошлой загрузки: в архив не убирайте, пока не проверите: {named(unsaid)}." if unsaid else "") + restore + told)
@@ -247,7 +250,8 @@ def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, i
                 rows.append(Row(BASE, None, f"{loaded} — загружать нечего.{gone}", archive))
         several = bool(base or others or returned or taken_out)
         most = _most(doubles, total)
-        again = _again(removed or {case: reasons.get(case, WHY[0]) for case in taken_out}) if doubles else ""  # what to take out again after the return of the doubles
+        held = removed or {case: reasons.get(case, WHY[0]) for case in taken_out}
+        again = _again(held) if doubles else ""  # what to take out again after the return of the doubles
         rows.append(Row(NEVER, "whole", f"Кейсы {scope} в Zephyr ещё не грузили — сначала скажите агенту «верни все кейсы»: снятые как повторы больше нигде не лежат.{again} Потом грузите весь набор. "
                                         "Загруженное раньше он не заменяет." if most else
                         f"Кейсы {scope} в Zephyr ещё не грузили. Сняли только лишние копии внутри набора — загрузите этот файл целиком: {whole}. "  # a few: of what, the person alone knows
@@ -264,7 +268,7 @@ def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, i
                         if most else
                         Row(OTHER, "whole", f"{when} — грузите тот же файл, что строкой выше, а прежние кейсы Камертона {scope} уберите в архив."
                                             + (" Если сняли здесь повтор прежнего кейса, этот прежний оставьте." if doubles else "")
-                                            + (" Прежние копии кейсов, снятых без причины, сначала проверьте: это могли быть повторы." if _by_reason(taken_out, reasons)[2] else ""), "all"))
+                                            + (" Прежние копии кейсов, снятых без причины, сначала проверьте: это могли быть повторы." if _by_reason(list(held), held)[2] else ""), "all"))
     if (taken_out or back) and by_export is None:  # in a run by the export a case taken out may be the person's own
         wrong, doubled, unsaid = _by_reason(taken_out, reasons)
         said = [words.format(named(cases)) for words, cases in (("уберите в архив: {}.", wrong), ("у снятых как повторы уберите в архив только лишнюю копию, одну оставьте: {}.", doubled),
@@ -397,14 +401,16 @@ def rows_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str, 
         new = None, None
     taken_out, to_archive, returned, reasons, back, back_held = made_here(project, root, state)
     doubles, total = (choice.get("doubles") or 0, choice.get("total") or 0) if chosen else (0, 0)
-    removed = held_out(project, root, state) if chosen and doubles else {}  # only a row that returns the doubles names them
+    removed = held_out(project, root, state) if chosen else {}
+    written = (read_record(project, root)[0] or {}).get("again") or [] if chosen else []  # the person looks for each of them in Zephyr: the report names them all
+    written_again = ", ".join(written) if report or len(written) <= TITLES else f"{named(written)} (все — в report.md, раздел «Что делать в Zephyr»)"
     repeats = _most(doubles, total) and not base  # the row that keeps the earlier cases may be shown: only then are the other sets looked at
     elsewhere = repeats and not others and not renamed and bool(earlier_sets(project, root, any_document=True))
     stale, stale_cases, stale_along = _stale(project, others, document, documents, whole=report) if repeats and not renamed and not any(found.by_export for found in others) else (None, "", ())
     old = _old_stays(project, [*([base] if base else []), *(found.run_id for found, _names in renamed)], documents, bool(base))
     rows = load_advice(str(whole), taken_out=taken_out, to_archive=to_archive, returned=returned, base=base and earlier_said(base, ended_on(project, Path(project) / ".pilot-runs" / base)), new=new, among=among or "", others=bool(others or renamed) or unread, doubles=doubles, total=total,
                        after_export=any(found.by_export for found in (*others, *(found for found, _names in renamed))), left_over=not report and bool(carried) and _left_over(project, carried),
-                       put_back=put_back(project, str(base), [found.run_id for found in others if not found.by_export], document, anew, whole=report) if anew and others else "", scope=scope, elsewhere=elsewhere, stale=stale, stale_cases=stale_cases, stale_along=stale_along, reasons=reasons, back=back, back_held=back_held, removed=removed)
+                       put_back=put_back(project, str(base), [found.run_id for found in others if not found.by_export], document, anew, whole=report) if anew and others else "", scope=scope, elsewhere=elsewhere, stale=stale, stale_cases=stale_cases, stale_along=stale_along, reasons=reasons, back=back, back_held=back_held, removed=removed, written_again=written_again)
     why = _why_not_carried(project, root, {found.run_id for found in (*others, *(found for found, _names in renamed))}) if not (carried or base or unread) and (others or renamed) else ""
     notes = tuple(line for line in (why, old) if line)
     return [rows[0]._replace(notes=notes), *rows[1:]] if notes and rows else rows

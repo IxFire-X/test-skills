@@ -202,6 +202,13 @@ def test_cases_that_checked_a_removed_requirement_too_are_not_said_to_be_replace
     assert "- Проверьте: ТК-33…35 прошлого набора — в новом наборе их нет: они проверяли и удалённое требование. Не нужны — уберите в архив." in lines
 
 
+@pytest.mark.parametrize("earlier", [True, False], ids=["an older run stands there", "none does"])
+def test_a_case_taken_out_last_time_may_lie_in_zephyr_by_an_older_run(earlier: bool) -> None:
+    """Live run r51 (28.12): «искать в Zephyr нечего», and the 41 cases of the run before that one lay there."""
+    [line] = [row for row in run_report._zephyr_lines({"carried_cases": _facts(taken_out=["ТК-1"]), "load": {"rows": ["Грузите."], "after": [], **({"earlier": True} if earlier else {})}}) if "Вы сняли" in row]
+    assert ("искать в Zephyr нечего" in line) is not earlier and ("только если новый на его место есть в файле" in line) is earlier, line
+
+
 def test_cases_that_do_not_stand_for_no_reason_the_code_counted_are_only_said_not_to_come_over() -> None:
     """Live run r05 (28.12): of «Комментарии идут в порядке создания» the report said «в новом наборе его нет, лишний уберите», and a case of that name lay in the file."""
     lines = _section(_facts(absent=["ТК-7"]))
