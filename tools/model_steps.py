@@ -278,7 +278,7 @@ def publish_model_request(
             known = _automation_inputs(project, root, state, attempt_id, stage_instance_id)
         inputs = [digest for digest, _source in known or ()]
     broken = next(((reason, fix) for failed, reason, fix in (
-        (attempt is None, f"no attempt {attempt_id} in this run", "--attempt — attempt_id этого прогона из run_pipeline status"),
+        (attempt is None, f"no attempt {attempt_id} in this run", "attempt_id этого прогона называет run_pipeline status"),
         (attempt is not None and attempt["state"] == "TERMINAL", "the attempt is closed (TERMINAL); a new request needs a new run",
          lambda: _new_run_fix(root)),  # only on this refusal: it reads the run manifest
         (_MODEL_STAGE_INSTANCE.fullmatch(stage_instance_id) is None, f"stage {stage_instance_id!r} is not <stage>:<instance>",
@@ -288,11 +288,11 @@ def publish_model_request(
         (model_id is not None and not _safe_model_label(model_id), "--model-id is not a safe label (letters, digits, . _ -, no secret-like value)",
          lambda: _model_label_fix(str(model_id))),  # only on this refusal: a host need not name its model
         (not (safe_session_label if reuse_from is None else _safe_model_label)(invocation_id), *BAD_INVOCATION),  # a repeat takes the label the earlier run recorded
-        (not inputs, f"MODEL_INPUTS_REQUIRED: the journal does not fix the inputs of {stage_instance_id}, no --input-digest given",
-         "--input-digest на каждый вход стадии, в её порядке (для context-marker — вход строит `prepare`; при неверном входе "
-         "отказ MODEL_INPUTS_MISMATCH называет верный digest и его источник)"),
-        (len(inputs) != len(set(inputs)), "an --input-digest is repeated", "каждый вход один раз, в порядке стадии"),
-        (any(not isinstance(item, str) or _DIGEST.fullmatch(item) is None for item in inputs), "an --input-digest is not sha256:<64 hex>",
+        (not inputs, f"MODEL_INPUTS_REQUIRED: the journal does not fix the inputs of {stage_instance_id}, and none were given",
+         "входы этой стадии берутся из журнала: сначала пройди стадии до неё (следующую называет run_pipeline status); "
+         "вход context-marker строит `prepare`"),
+        (len(inputs) != len(set(inputs)), "an input digest is repeated", "каждый вход один раз, в порядке стадии"),
+        (any(not isinstance(item, str) or _DIGEST.fullmatch(item) is None for item in inputs), "an input digest is not sha256:<64 hex>",
          "digest целиком, как его отдала команда публикации входа (sha256:<64 hex>, поле digest или content_digest её result)"),
     ) if failed), None)
     if broken is not None:  # the condition, not only «invalid model request»; and the way out

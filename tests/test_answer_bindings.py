@@ -42,7 +42,7 @@ def test_without_input_digest_an_unpublished_plan_is_the_refusal_of_before(tmp_p
 
 def test_a_stage_whose_inputs_the_journal_does_not_fix_still_needs_input_digest(tmp_path: Path) -> None:
     root, attempt_id, _baseline, _receipts = shared_parts_run(tmp_path, files=1)
-    with pytest.raises(pilot_state.ModelRequestInvalid, match="no --input-digest given; fix: --input-digest") as refused:
+    with pytest.raises(pilot_state.ModelRequestInvalid, match="none were given; fix: входы этой стадии берутся из журнала") as refused:
         pilot_state.publish_model_request(root, attempt_id, "context-marker:baseline", model_id="m", invocation_id="marker", input_digests=[])
     assert "MODEL_INPUTS_REQUIRED" in str(refused.value) and refused.value.code == "MODEL_REQUEST_INVALID"
 
