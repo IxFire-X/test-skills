@@ -77,6 +77,44 @@ def test_the_stop_of_the_csv_says_the_reason_the_document_stop_says_and_what_to_
     assert fixes.FAMILY["CASES_CSV_NOT_IN_INVENTORY"] == "ASK_HUMAN"
 
 
+CSV_OF_A_RUN = ".pilot-runs/0f1e2d3c/published/TCDOC-req.zephyr-scale.csv"
+
+
+def _csv_rows(report: dict) -> list[tuple[str, str]]:
+    return [(row["id"], row["level"]) for row in report["checks"] if row["id"] in ("cases", "cases:inventory")]
+
+
+@pytest.mark.parametrize("where", [CSV_OF_A_RUN, CSV_BUILD])
+def test_ready_says_one_thing_of_a_csv_the_inventory_leaves_out(tmp_path: Path, where: str) -> None:
+    project = csv_project(tmp_path)
+    _csv_in(project, where)
+    assert _csv_rows(ready.check(project, [], "cases-only-v1", None, None, where, None)) == [("cases:inventory", "STOP")]
+
+
+def test_ready_promises_nothing_of_such_a_csv_before_the_module_is_chosen(tmp_path: Path) -> None:
+    project = tmp_path / "multi"
+    shutil.copytree(FIXTURE_MULTI, project)
+    _csv_in(project, CSV_BUILD)
+    assert ("cases", "OK") not in _csv_rows(ready.check(project, [], "cases-only-v1", None, None, CSV_BUILD, None))
+
+
+def test_a_csv_beside_the_document_is_promised_to_scan(tmp_path: Path) -> None:
+    project = csv_project(tmp_path)
+    _csv_in(project, "docs/cases.csv")
+    report = ready.check(project, ["docs/req.md"], "cases-only-v1", None, None, "docs/cases.csv", None)
+    [row] = [row for row in report["checks"] if row["id"] in ("cases", "cases:inventory")]
+    assert row["level"] == "OK" and "scan --cases возьмёт их" in row["message"], row
+
+
+def test_a_csv_of_the_runs_folder_is_told_to_be_copied(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = csv_project(tmp_path)
+    _csv_in(project, CSV_OF_A_RUN)
+    agree(project, monkeypatch, "CASES_CSV_NOT_IN_INVENTORY", docs=["docs/req.md"], cases=CSV_OF_A_RUN, runs_left=True)
+    row = _stops(ready.check(project, ["docs/req.md"], "cases-only-v1", None, None, CSV_OF_A_RUN, None))[0]
+    assert "лежит в служебной папке прогонов .pilot-runs" in row["message"] and "Скопируйте его, например рядом с документом" in row["message"], row["message"]
+    assert row["fix"].startswith("скопируйте этот CSV из .pilot-runs") and "новым путём в --cases" in row["fix"], row["fix"]
+
+
 # ---- 2. an OpenSpec archive without the CSV of its cases -------------------------------------------------------------------------------------
 
 def _openspec_in(project: Path) -> None:
