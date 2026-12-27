@@ -603,3 +603,11 @@ def test_a_collection_of_an_earlier_rule_leaves_them_to_the_person() -> None:
     collection, _text, totals = _file(_with_arrays(), mark=LINES_COUNTED)
     said = collection["item"][0]["description"]["content"]
     assert totals["requests"] == 1 == len(_requests(collection)) and "Подготовить вручную: предусловие 1" in said and "Шаг 2 — сделайте вручную" in said
+
+
+def test_two_preparations_of_one_precondition_left_to_the_person_are_one_line() -> None:
+    setup = [{"setup_id": f"SETUP-{number}", "display_order": number, "precondition_index": 0, "operation": _http("DELETE", f"/tags/{number}"), "inputs": [], "outputs": []}
+             for number in (1, 2)]
+    collection, _text, _totals = _file(_case(1, _step(1, "GET", "/tags"), setup=setup, preconditions=["Меток нет"]))
+    said = collection["item"][0]["description"]["content"]
+    assert said.count("Подготовить вручную: предусловие 1") == 1 and "Меток нет" in said, said
