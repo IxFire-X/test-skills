@@ -29,7 +29,7 @@ from tools.marker_notes import marker_notes, parse_note, question_theme, says_5x
 from tools.model_records import run_sections, run_skeleton, as_recorded, named_docs
 from tools.names import SCOPE_REASONS as REASONS
 from tools.run_journal import DECISION_KIND, derive_state, refuse_left
-from tools.run_store import project_of, relative_to_project
+from tools.run_store import CLOSURE_CACHE, project_of, relative_to_project
 from tools.secret_rules import shown_words
 from tools.pause_text import ALL, AT_ONCE, SECRET_LINE, shown_line, again_lost, again_said, again_unasked, answer_head, answers_said, answers_slot, differences, item_of as _item, namer as _namer, pool as _pool, render, requirements_of, LABEL_SKIPS, LABEL_STOPS, label_of, plain_words, first_words, shown_requirements
 from tools.requirement_lines import document_lines, named_line, run_documents, placed, mark_origins, mark_said, mark_lines, section_views, mark_place
@@ -1348,7 +1348,10 @@ def excluded_before(root: Path, attempt_id: str, state: Mapping[str, Any], marke
     recognised in it, each ``(mark, words)``. None where nothing was left out.  A requirement is found by its words, else by the line of the document its words stand on (``_places``), else by
     its own mark where the words are mostly the same."""
     try:
-        found = _decided(root, attempt_id, state)
+        kept, key = CLOSURE_CACHE.get(), ("decided", str(root), attempt_id)  # the earlier runs are read once for a command, however often it asks
+        found = _decided(root, attempt_id, state) if kept is None or key not in kept else kept[key]
+        if kept is not None:
+            kept[key] = found
         if found is None or not found[2]["excluded"]:
             return None
         path, before, decision = found
