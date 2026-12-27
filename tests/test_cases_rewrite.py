@@ -14,7 +14,7 @@ from tests.test_cases_import_docs import LINKS, _changed, _fragment
 from tests.test_cases_import_new import _autofix, _receipt, _rework, _submit
 from tests.helpers_run import shared_docs_to_plan
 from tools import cases_import
-from tools.zephyr_csv import NOTHING_TO_LOAD
+from tools.zephyr_csv import nothing_to_load
 from tools.cases_import import OBSOLETE_LABEL, imported_value
 from tools.orchestrate_test_case_revision import _imported_human_changes
 from tools.run_report import row_ranges
@@ -296,11 +296,11 @@ def test_where_every_case_stays_in_zephyr_no_file_is_named() -> None:
     from tools.case_selection import file_words
     from tools.load_advice import load_advice
 
-    assert file_words(0, 3, 3) == NOTHING_TO_LOAD
-    assert [row.text for row in load_advice("set.csv", by_export=0, stayed=(3, 0))] == [NOTHING_TO_LOAD]
+    assert file_words(0, 3, 3) == nothing_to_load(3) == "Грузить нечего: все 3 кейса без изменений."
+    assert [row.text for row in load_advice("set.csv", by_export=0, stayed=(3, 0))] == [nothing_to_load(3)]
 
 
-@pytest.mark.parametrize(("in_file", "said"), [(2, "Без изменений — 3, в файл не положены: в Zephyr они остаются как были."), (0, NOTHING_TO_LOAD)])
+@pytest.mark.parametrize(("in_file", "said"), [(2, "Без изменений — 3, в файл не положены: в Zephyr они остаются как были."), (0, nothing_to_load(3))])
 def test_the_chat_says_what_stays_in_zephyr(in_file: int, said: str) -> None:
     from tools.run_facts import human_summary
 
@@ -318,3 +318,29 @@ def test_the_file_saved_again_is_not_called_cut_for_the_cases_that_stay_in_zephy
     [*_earlier, path] = sorted((run["root"] / "published").glob("*.zephyr-scale.csv"))
     path.write_bytes(path.read_bytes() + b"\r\n")  # as a person saves it again: every case of the file is there
     assert list(_as_written(run["project"], run["root"], path)) == ["edited"]
+
+
+def test_a_file_of_the_header_alone_is_no_file_to_load(tmp_path: Path) -> None:  # it stays for the receipt of the set
+    from tools.zephyr_template import files_to_load
+    from tools.zephyr_template_export import zephyr_file
+
+    bundle = tmp_path / ".pilot-runs" / "r" / "published" / "set.zephyr-scale.csv"
+    bundle.parent.mkdir(parents=True)
+    bundle.write_bytes("﻿Name,Key,Step,Test Data,Expected Result\r\n".encode("utf-8"))
+    found = zephyr_file(tmp_path, bundle.parent.parent, bundle)
+    assert found["in_file"] == 0 and files_to_load(found) == (None, None)
+
+
+def test_the_report_names_the_cases_whose_mark_of_automation_is_set_by_hand(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import zephyr_template_export
+    from tools.run_report import write_report
+
+    _keyed(monkeypatch, ("ABC-T1", "ABC-T2"))
+    run = _plan(tmp_path, monkeypatch, TWO_ON_ONE)
+    assert _autofix(run, 1)[0] == 0
+    [*_earlier, record] = sorted((run["root"] / "receipts").glob("*.effective-canonical.json"))
+    every = {case["case_id"] for case in json.loads(record.read_text(encoding="utf-8"))["document"]["test_cases"]}
+    monkeypatch.setattr(zephyr_template_export, "_automation_facts", lambda root: (True, every))  # every case of the set has an accepted autotest
+    write_report(run["project"], run["root"].name)
+    markdown = (run["root"] / "report.md").read_text(encoding="utf-8")
+    assert "Признак «Автоматизирован» поставьте в Zephyr руками: ABC-T2 — " in markdown  # the one that fits is in no file
