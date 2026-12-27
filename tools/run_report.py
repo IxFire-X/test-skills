@@ -20,6 +20,7 @@ from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
 from tools import call_trace, carry, case_selection, check_page, check_run, collection_file, complement, doc_pictures, execution_gate, fixes, output_guard, pult, pult_page, run_outcome, set_trust, trust_facts
 from tools.clock import parse_z
+from tools.doc_sections import is_answers_file
 from tools.marker_notes import marker_notes, parse_note
 from tools.model_records import automation_artifact
 from tools.secret_rules import shown_words
@@ -2608,6 +2609,7 @@ def _page_lines(report: Mapping[str, Any]) -> list[str]:
 
 ORDER_NUMBERS = "Номера «№» здесь — счёт пакета по порядку, а не номера пунктов документа."
 ANSWERS_ANEW = "Отвечайте прямо в документе, в строке требования. Файл ответов otvety.md тоже подойдёт, но тогда все кейсы напишутся заново."
+ANSWERS_GO_ON = "Отвечайте в документе, в строке требования, или в том же файле ответов: новый прогон перепишет кейсы только тех требований, где появился ответ."  # the run has the file of answers already
 
 
 def rewrite_words(verbatim: int, total: int) -> str | None:
@@ -2946,7 +2948,8 @@ def _outputs(project: Path, run_id: str, added_to: bool = False) -> tuple[dict[s
     title = "# Вопросы аналитику\n\n"
     if (report.get("acceptance") or {}).get("outcome") in ("ACCEPTED_WHOLE", "PARTIAL") and questions.startswith(title):  # a set of cases stands: an answer has a price
         retold = report.get("paraphrase")
-        price = retold and rewrite_words(retold["verbatim"], retold["total"]) or ANSWERS_ANEW  # one of the two: together they argue
+        price = retold and rewrite_words(retold["verbatim"], retold["total"]) or (  # one of them: together they argue
+            ANSWERS_GO_ON if last and any(is_answers_file(path) for path in run_documents(root, last, state)) else ANSWERS_ANEW)
         questions = title + price + "\n\n" + questions[len(title):]
     if said and not facts.get("said"):
         questions = pult.say_ids(questions, said, kinds=("TC-",), place=False)

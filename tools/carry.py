@@ -2326,7 +2326,7 @@ def paraphrase_counts(root: Path, attempt_id: str, state: Mapping[str, Any]) -> 
     try:
         project, run = run_root_of(root)
         rows = read_attempt_receipt_with_state(project, run, state, attempt_id, BLOCKS_KIND, "ARTIFACT_PUBLISHED")["record"]["blocks"]["requirements"]
-        return {"verbatim": sum(1 for row in rows if row["verbatim"]), "total": len(rows)}
+        return {"verbatim": sum(1 for row in rows if row["verbatim"] or any(is_answers_file(block["path"]) for block in row["blocks"])), "total": len(rows)}  # an answer written in is no retelling
     except (KeyError, OSError, TypeError, ValueError):
         return None
 
