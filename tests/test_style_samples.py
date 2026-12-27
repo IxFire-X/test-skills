@@ -149,3 +149,19 @@ def test_how_to_use_says_the_approved_words() -> None:
             "`\"style\": {\"samples\": \"cases/style.csv\"}`. Модель возьмёт из них форму: как вы называете кейсы, пишете шаги, данные и "
             "ожидания. Факты из образцов она не берёт; если значение из образца всё же попало в кейс, ревьюер увидит это подсказкой. "
             "Берите кейсы на другие требования, чем у прогона.") in text
+
+
+def test_samples_all_too_long_are_said_in_one_line(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.test_first_run import _python_project
+    from tests.test_scan_guard import _scan
+    from tools import pilot_state
+
+    project = _python_project(tmp_path, runtime=False)
+    _with_style(project)
+    path = project / SAMPLES_PATH
+    path.write_bytes(path.read_bytes().replace("Открыть".encode("utf-8"), ("Открыть " + "очень " * 600).encode("utf-8")))
+    code, payload = _scan(project, monkeypatch)
+    said = [line for line in payload["warnings"] if "длиннее 2 КБ" in line]
+    assert code == 0 and said == [f"Образцы стиля из {SAMPLES_PATH} не взяты: все кейсы длиннее 2 КБ. Положите в этот файл до трёх коротких кейсов команды."], payload["warnings"]
+    events = pilot_state.derive_state(project / ".pilot-runs" / payload["run_id"])["events"]
+    assert not any("STYLE" in str(event["event_type"]) for event in events), events
