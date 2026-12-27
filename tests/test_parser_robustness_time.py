@@ -1335,3 +1335,14 @@ def run():
         _HTTP_SIGN.search(text)
         _PY_HTTP_SIGN.search(text)
 """, 1.0)
+
+
+def test_a_test_file_full_of_near_requests() -> None:  # covers: existing_tests._SENDS, existing_tests._PY_SENDS
+    _time(r"""
+from tools.existing_tests import _PY_SENDS, _SENDS
+texts = ["given()" * 20_000, "given() " + "a" * 200_000, ".send(" * 20_000, ".exchange" + " " * 200_000, "client" * 20_000, "session" + " " * 200_000 + "(" + " " * 200_000, "new" + " " * 200_000, "RestAssured" + " " * 200_000]
+def run():
+    for text in texts:
+        _SENDS.search(text)
+        _PY_SENDS.search(text)
+""", 1.0)

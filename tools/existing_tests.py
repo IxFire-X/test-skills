@@ -40,6 +40,11 @@ _HTTP_SIGN = re.compile(r"\b(?:MockMvc|mockMvc|MockMvcTester|WebTestClient|TestR
                         r"|\.(?:exchange|uri|getForEntity|getForObject|postForEntity|postForObject)\s*\(")  # a JVM test file that speaks HTTP, whatever the map reads of it
 _PY_HTTP_SIGN = re.compile(r"\b(?:import|from)\s+(?:requests|httpx|aiohttp)\b|\b(?:requests|httpx)\s*\.\s*(?:get|post|put|delete|patch|request|Session|Client)\b"
                            r"|\b(?:TestClient|APIClient|AsyncClient|APITestCase)\b|\bclient\s*\.\s*(?:get|post|put|delete|patch)\s*\(")
+# a request that goes out, whatever the map reads of its address: a setting of a base class and a client made by a helper send nothing
+_SENDS = re.compile(r"\.(?:perform|exchange|uri|newCall|getForEntity|getForObject|postForEntity|postForObject|postForLocation|patchForObject)\s*\("
+                    r"|(?:\b(?:given|when|then)\(\)[^;{}]{0,400}?|\bRestAssured\s*)\.\s*(?:get|post|put|delete|patch|head|options|request)\s*\("
+                    r"|\.send(?:Async)?\s*\([^;]{0,200}?\bBodyHandlers?\b|\bnew\s+Http(?:Get|Post|Put|Delete|Patch)\b")
+_PY_SENDS = re.compile(r"(?:\b(?:requests|httpx)|(?:[Cc]lient|[Ss]ession)(?:\s*\(\s*\))?)\s*\.\s*(?:get|post|put|delete|patch|head|options|request|stream)\s*\(")
 _STATUS = re.compile(r"status\(\)\s*\.\s*(is\w+)\s*\(\s*(\d{3})?\s*\)|HttpStatus\s*\.\s*([A-Z_]+)|statusCode\s*\(\s*(\d{3})\s*\)"
                      r"|status_code\s*==\s*(\d{3})")
 _VIEW = re.compile(r"view\(\)\s*\.\s*name\s*\(\s*\"([^\"]+)\"\s*\)")
@@ -296,7 +301,7 @@ def _calls(body: str, python: bool = False) -> tuple[tuple[str, tuple[str, ...],
 
 def _parsed_tests(project: Path, inventory: Mapping[str, Any]) -> tuple[dict[str, str], list[tuple[str, str, bool, frozenset[str], tuple]], frozenset[str]]:
     """The test files of ``inventory`` whose bytes still match, read and parsed once: ``(own files, [(path, test class, jvm, names of the file,
-    ((method, outcomes, endpoints, names of the body), …)), …], the paths that speak HTTP and have no call read)`` — nothing of it depends on the context.  Inside one ``closure_cache`` (the
+    ((method, outcomes, endpoints, names of the body), …)), …], the paths that speak HTTP and have no call read — of a file with no test method, those that send a request)`` — nothing of it depends on the context.  Inside one ``closure_cache`` (the
     report: the map of the generator's context for ``CV_EXISTING_TEST`` and the map of the coverage) an inventory with its digest is read once."""
     from tools.run_store import CLOSURE_CACHE
 
@@ -323,7 +328,8 @@ def _parsed_tests(project: Path, inventory: Mapping[str, Any]) -> tuple[dict[str
         files.append((relative, Path(relative).stem, jvm, names, tuple(
             (name, tuple(_outcomes(body)), frozenset(f"{verb} {_normal_path(found)}" for _match, verb, found in _http_calls(body, not jvm)),
              frozenset(_CAPITALIZED.findall(body)) if jvm else frozenset(), _calls(body, not jvm)) for name, body in methods)))
-        if files[-1][-1] and not any(method[-1] for method in files[-1][-1]) and (_HTTP_SIGN.search(_without_comments(text)) if jvm else _PY_HTTP_SIGN.search(text)):
+        code, sign, sends = (_without_comments(text), _HTTP_SIGN, _SENDS) if jvm else (text, _PY_HTTP_SIGN, _PY_SENDS)
+        if not any(method[-1] for method in files[-1][-1]) and sign.search(code) and (files[-1][-1] or sends.search(code)):
             blind.add(relative)
     result = (own_files(project, inventory)[0], files, frozenset(blind))
     if kept is not None and key is not None:
@@ -590,7 +596,8 @@ def _documented(code: str, documented: Iterable[str]) -> bool:
 
 
 def unread_call_files(project: Path, inventory: Mapping[str, Any]) -> int:
-    """The test files of the project that speak HTTP and none of whose calls the map reads: an address without a test may have one there."""
+    """The test files of the project that speak HTTP and none of whose calls the map reads — a file with no test method where it sends a request: an address without a test may
+    have one there."""
     own, _files, blind = _parsed_tests(project, inventory)
     return len(blind - own.keys())
 
