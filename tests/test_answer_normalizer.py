@@ -243,3 +243,27 @@ def test_a_json_cut_after_a_byte_order_mark_is_still_named(tmp_path: Path) -> No
     path.write_text('{"a": [1, 2', encoding="utf-8-sig")
     with pytest.raises(ValueError, match="MODEL_OUTPUT_TRUNCATED"):
         api._load_answer(str(path), tmp_path)
+
+
+def _checked(operator: str, expected: dict) -> tuple[dict, list[str]]:
+    """The check of a step header as the code lays it out in a fragment, and what it says it changed."""
+    assertion = {"actual": {"kind": "http_header", "name": "Location"}, "operator": operator, "expected": dict(expected)}
+    step = {**_step("/owners"), "expectations": [{"text": "Адрес карточки.", "assertions": [assertion]}]}
+    filled, summary = fill_fragment_mechanics({"status": "COMPLETE", "requirements": [], "test_cases": [{"case_id": "TC-B1-001", "steps": [step]}]})
+    return filled["test_cases"][0]["steps"][0]["expectations"][0]["assertions"][0]["expected"], summary
+
+
+def test_a_string_given_to_matches_is_taken_as_its_pattern() -> None:
+    expected, summary = _checked("matches", {"kind": "literal", "value": "^/owners/\\d+$"})
+    assert expected == {"kind": "regex", "dialect": "portable-regex-v1", "pattern": "^/owners/\\d+$"} and "matches_pattern ×1" in summary
+
+
+@pytest.mark.parametrize(("operator", "expected"), [
+    ("matches", {"kind": "literal", "value": 7}),
+    ("matches", {"kind": "literal", "value": ""}),
+    ("matches", {"kind": "environment", "name": "LOCATION"}),
+    ("contains", {"kind": "literal", "value": "/owners/"}),
+], ids=["a number", "nothing", "no literal", "another operator"])
+def test_no_other_expected_value_is_made_a_pattern(operator: str, expected: dict) -> None:
+    taken, summary = _checked(operator, expected)
+    assert taken == expected and not [item for item in summary if item.startswith("matches_pattern")]
