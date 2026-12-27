@@ -204,11 +204,12 @@ def of_facts(facts: Facts) -> Advice:
     chosen = facts.chosen or bool(facts.dropped or facts.before)
     whole = not (chosen or facts.partial or facts.refused or facts.part or facts.export and facts.export.stayed)
     nothing = Column(NOTHING, Load(facts.whole, count, chosen=chosen, whole=whole))
+    full, comes = nothing.load, {item.case.title for item in kept}  # what another run's cases make way for
     if facts.whole_set and facts.before and not (facts.dropped or facts.partial or facts.refused or facts.part or facts.export):
         # the earlier cases make way, so each has to be replaced: the whole set, with what was taken out before — but for what was taken out as wrong
-        kept = [item for item in facts.now if item.key not in facts.wrong]
-        only = tuple(item.case for item in kept) if facts.wrong else ()
-        whole, nothing = True, Column(NOTHING, Load(facts.whole_set, len(kept), only=only, whole=True))
+        there = [item for item in facts.now if item.key not in facts.wrong]
+        only = tuple(item.case for item in there) if facts.wrong else ()
+        whole, full, comes = True, Load(facts.whole_set, len(there), only=only, whole=True), {item.case.title for item in there}
     if facts.export is not None:
         return Advice(_of_export(facts, nothing), export=facts.export, **told)
     anew = tuple(item for item in kept if item.key in facts.new)
@@ -217,8 +218,7 @@ def of_facts(facts: Facts) -> Advice:
     if facts.after_export:
         columns.append(Column(OTHER, None, nothing=AFTER_EXPORT))
     elif facts.source or facts.older or facts.unread:
-        comes = {item.case.title for item in kept}
-        columns.append(Column(OTHER, nothing.load, _priors(facts, _sets(facts), OTHER, comes, whole)))
+        columns.append(Column(OTHER, full, _priors(facts, _sets(facts), OTHER, comes, whole)))
     if facts.dropped or facts.back:
         columns.append(_of_same(facts))
     return Advice(tuple(_paired(column) for column in columns), question=facts.question, **told)
@@ -279,7 +279,9 @@ def _priors(facts: Facts, sets: tuple[Earlier, ...], column: str, comes: set[str
         for item in fresh:
             fate, why, new = _fate(facts, item, column, comes, whole)
             said = facts.dropped.get(item.key) if why == DROPPED_HERE else None
-            if whole and item.out and item.key in facts.standing:  # taken out then, and the whole file brings that very case again
+            if whole and item.key in facts.wrong:
+                why, said = DROPPED_HERE, WRONG
+            elif whole and item.out and item.key in facts.standing:  # taken out then, and the whole file brings that very case again
                 why, said = DROPPED_BEFORE, item.said
             changed = item.requirements & facts.changed
             links = tuple(sorted({pair for name in item.requirements - changed for pair in facts.by_link.get(name, ())}))

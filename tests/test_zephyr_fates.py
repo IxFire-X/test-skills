@@ -332,11 +332,13 @@ def test_a_choice_carried_from_the_run_before_gives_way_to_the_whole_set_where_t
     """The earlier cases all go to the archive, so each needs its replacement in the file: the file of the set as it was written, not the one the carried choice cut."""
     given = facts(A, K, standing=frozenset({"a", "k"}), before=frozenset({"a"}), whole_set="S.csv")
     found = columns(of_facts(given))
-    assert found[OTHER].load[:2] == ("S.csv", 2) and found[OTHER].load.whole and not found[OTHER].load.chosen and found[NOTHING].load == found[OTHER].load
+    assert found[OTHER].load[:2] == ("S.csv", 2) and found[OTHER].load.whole and not found[OTHER].load.chosen
+    assert found[NOTHING].load[:2] == (WHOLE, 1) and found[NOTHING].load.chosen  # nothing lies in Zephyr to make way: the choice of the person stands
     assert fates(found[OTHER])["a"] == (ARCHIVE, DROPPED_BEFORE)
     assert fates(found[SOURCE])["a"] == (STAYS, DROPPED_BEFORE)  # the file of the new cases: it stays as it was
     wrong = columns(of_facts(given._replace(wrong=frozenset({"a"}))))[OTHER]
     assert (wrong.load.count, [case.title for case in wrong.load.only], wrong.load.whole) == (1, ["k"], True)
+    assert [(prior.fate, prior.why, prior.said) for prior in wrong.cases if prior.case.title == "a"] == [(ARCHIVE, DROPPED_HERE, "неверный")]  # not in the file, so not one of «taken out and here again»
 
 
 def test_a_case_taken_out_in_its_own_run_and_in_the_whole_file_again_is_told() -> None:
