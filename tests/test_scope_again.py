@@ -149,3 +149,9 @@ def test_an_answered_run_says_nothing_of_the_time_before_in_the_report(tmp_path:
         assert submit_scope(capsys, root, EXCLUDE)[0] == 0
     said = _report(tmp_path, capsys, root)
     assert "## Что вы исключали в прошлый раз" not in said, said
+
+
+def test_a_password_in_the_lines_about_what_was_left_out_is_not_quoted() -> None:
+    row = ("FR-03", 'password: "Qwerty123!"')
+    for said in (pause_text.again_lost([row], asked=False), pause_text.again_unasked("0123456789abcdef", [row])):
+        assert "Qwerty123" not in said and "FR-03" in said, said

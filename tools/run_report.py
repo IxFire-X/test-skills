@@ -32,7 +32,7 @@ from tools.report_canon import canon_lines, canon_numbers
 from tools.run_journal import CHECK_ANSWER_KIND, CHECK_SECOND_KIND, check_kind
 from tools.requirement_lines import changed_document_lines, changed_documents, doubt_said, mark_said, receipt_documents, run_documents, run_views
 from tools.project_inventory import LARGE_ADVICE, frozen_digests, large_sources, large_sources_words
-from tools.scope_pause import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE, answers_refused, named_report_lines
+from tools.scope_pause import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE, answers_refused, left_out_said, named_report_lines
 from tools.run_receipts import read_attempt_receipt
 from tools.run_facts import PACK_REPLACED, count as _count, gone_file, numbers_said, pack_replaced, style_notes as _style_notes, zephyr_import as _zephyr_import
 from tools.publish_test_case_bundle import PARTS_SHOWN
@@ -1848,6 +1848,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         "automation_split": _split(root, attempt_id),
         "scope": scope,  # the answer on the gaps and the excluded requirements with reasons
         **({"answers_refused": refused_answers} if attempt_id and (refused_answers := answers_refused(root, attempt_id, state)) else {}),  # only a run that did not take an answer
+        **({"left_out_before": before} if attempt_id and (before := left_out_said(root, attempt_id, state)) else {}),  # only a run that was not asked about what was left out before
         **({"openspec_scope": trust["openspec_scope"]} if trust["openspec_scope"] else {}),  # a run of the change only; none in any other run
         **({"carried_cases": moved} if moved else {}), **({"paraphrase": retold} if retold else {}),  # a run that carries only; a document that is carried badly
         **{key: trust[key] for key in ("complement", "unread_record") if key in trust},  # «дополни набор» only; a record that does not read
@@ -2904,6 +2905,8 @@ def render_markdown(report: Mapping[str, Any]) -> str:
     lines += _scope_lines(report)
     if report.get("answers_refused"):
         lines += ["## Ответы аналитика, которые не засчитаны", "", *(f"- {_one_line(row)}" for row in report["answers_refused"]), ""]
+    if report.get("left_out_before"):
+        lines += ["## Что вы исключали в прошлый раз", "", *(f"- {_one_line(row)}" for row in report["left_out_before"]), ""]
     if report.get("unconfirmed"):
         unconfirmed = report["unconfirmed"]
         cut = unconfirmed.get("without_case")

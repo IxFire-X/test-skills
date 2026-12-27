@@ -31,7 +31,7 @@ from tools.names import SCOPE_REASONS as REASONS
 from tools.run_journal import DECISION_KIND, derive_state, refuse_left
 from tools.run_store import project_of, relative_to_project
 from tools.secret_rules import shown_words
-from tools.pause_text import ALL, AT_ONCE, SECRET_LINE, shown_line, again_said, answer_head, answers_said, answers_slot, differences, item_of as _item, namer as _namer, pool as _pool, render, requirements_of, LABEL_SKIPS, LABEL_STOPS, label_of, plain_words, first_words, shown_requirements
+from tools.pause_text import ALL, AT_ONCE, SECRET_LINE, shown_line, again_lost, again_said, again_unasked, answer_head, answers_said, answers_slot, differences, item_of as _item, namer as _namer, pool as _pool, render, requirements_of, LABEL_SKIPS, LABEL_STOPS, label_of, plain_words, first_words, shown_requirements
 from tools.requirement_lines import document_lines, named_line, run_documents, placed, mark_origins, mark_said, mark_lines, section_views, mark_place
 
 DECISION_NAME = "scope-decision.json"
@@ -1021,8 +1021,8 @@ def scope_state(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None
                     unseen = unseen_sections(sections, earlier, texts, root)
         except (ScopeRefused, OSError, KeyError, IndexError, TypeError, ValueError):  # a run that does not read: the stop stays
             lifted, fresh, unseen, earlier = None, None, sections, None
-    stops = open_ and ((marked and (lifted is None or bool(fresh))) or bool(unseen) or requested) or again is not None
-    reasons = reasons_of(fresh if stops and fresh is not None else gaps, requested, bool(unseen) if stops else bool(sections), later=stops and fresh is not None, again=again is not None)  # what stops; where nothing does, all that was lifted stays named: the report says what was left
+    stops = open_ and ((marked and (lifted is None or bool(fresh))) or bool(unseen) or requested) or bool(again and again["rows"])
+    reasons = reasons_of(fresh if stops and fresh is not None else gaps, requested, bool(unseen) if stops else bool(sections), later=stops and fresh is not None, again=bool(again and again["rows"]))  # what stops; where nothing does, all that was lifted stays named: the report says what was left
     ids = sorted({str(sid) for row in fresh for sid in (row.get("source_requirement_ids") or [row["requirement"]])}) if fresh is not None else None
     went_on = earlier is not None and (lifted is not None or (bool(sections) and not unseen))
     return {"pending": stops and published is None, "stops": stops, "gaps": gaps, "decision": decision, "no_pause": no_pause, "known": marker is not None, "reasons": reasons,
@@ -1344,8 +1344,9 @@ def _words_of(row: Mapping[str, Any]) -> str:
 
 
 def excluded_before(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapping[str, Any]) -> dict[str, Any] | None:
-    """What the last decision of an earlier run left out (``_decided``) and this marking holds again: ``{"run", "rows"}``, a row ``(id, mark, words, the reason)``; None where there is nothing
-    to ask about.  A requirement is found by its words, else by the line of the document its words stand on (``_places``), else by its own mark where the words are mostly the same."""
+    """What the last decision of an earlier run left out (``_decided``): ``{"run", "rows", "lost"}`` — *rows* this marking holds again, each ``(id, mark, words, the reason)``; *lost*, not
+    recognised in it, each ``(mark, words)``. None where nothing was left out.  A requirement is found by its words, else by the line of the document its words stand on (``_places``), else by
+    its own mark where the words are mostly the same."""
     try:
         found = _decided(root, attempt_id, state)
         if found is None or not found[2]["excluded"]:
@@ -1357,12 +1358,15 @@ def excluded_before(root: Path, attempt_id: str, state: Mapping[str, Any], marke
         texts = document_texts(root, attempt_id, state)
         moved, here = _places(old, texts, moved=True), _places(now, texts, moved=False)
         rows: dict[str, tuple[str, str, str, str]] = {}
+        lost: list[tuple[str, str]] = []
         for was in old:
             words, place = _words_of(was), moved[str(was["source_requirement_id"])]
             hits = [row for row in now if _words_of(row) == words] or [row for row in now if place is not None and here[str(row["source_requirement_id"])] == place]
             if not hits and (mark := label_of(words)):
                 hits = [row for row in now if label_of(_words_of(row)) == mark and SequenceMatcher(None, words, _words_of(row)).ratio() >= 0.6]
-            if len(hits) != 1:
+            if len(hits) != 1:  # rewritten beyond recognition, gone, or two that look alike: the person is told, nothing is asked
+                mark = label_of(words)
+                lost.append((mark, words[len(mark):].lstrip(" .:)—-") if mark and words.startswith(mark) else words))
                 continue
             code, said = str(hits[0]["source_requirement_id"]), _words_of(hits[0])
             line = here[code]
@@ -1371,9 +1375,26 @@ def excluded_before(root: Path, attempt_id: str, state: Mapping[str, Any], marke
             if mark and said.startswith(mark):
                 said = said[len(mark):].lstrip(" .:)—-")
             rows.setdefault(code, (code, mark, said, left[str(was["source_requirement_id"])]))
-        return {"run": path.name, "rows": [rows[code] for code in sorted(rows)]} if rows else None
+        return {"run": path.name, "rows": [rows[code] for code in sorted(rows)], "lost": lost} if rows or lost else None
     except (ScopeRefused, OSError, KeyError, IndexError, TypeError, ValueError):
         return None
+
+
+def left_out_said(root: Path, attempt_id: str, state: Mapping[str, Any]) -> list[str]:
+    """What a run that was never asked says of what the person left out before — the report has it; [] where the pause was answered (its text held it) and where there is nothing to say."""
+    root = Path(root).resolve()
+    try:
+        request = _request(root)
+        if request.get("defect") or read_decision(root, attempt_id, state) is not None:
+            return []
+        marker = _marker(root, state, attempt_id)
+        found = None if marker is None else excluded_before(root, attempt_id, state, marker)
+    except (ScopeRefused, OSError, KeyError, IndexError, TypeError, ValueError):
+        return []
+    if found is None:
+        return []
+    unasked = [again_unasked(found["run"], [row[1:3] for row in found["rows"]])] if found["rows"] and request.get("no_pause") else []
+    return [*unasked, *([again_lost(found["lost"], asked=bool(unasked))] if found["lost"] else [])]
 
 
 def pending_fix(reasons: Sequence[Mapping[str, Any]] = ()) -> str:
@@ -1617,8 +1638,9 @@ def build(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapping
     answers = answers_slot(project, named_docs(project, root))
     view = compose(marker, reasons, gaps, {path: data for path, data in found.items() if data is not None}, [path for path, data in found.items() if data is None], csv, shown, drafted, empty, only, answers,
                    answers_text(requirements_of(marker), document_texts(root, attempt_id, state)),
-                   again=again_said(again["run"], [row[1:] for row in again["rows"]]) if again else "")
-    if again:
+                   again=again_said(again["run"], [row[1:] for row in again["rows"]]) if again and again["rows"] else "",
+                   lost=again_lost(again["lost"], asked=bool(again["rows"])) if again and again["lost"] else "")
+    if again and again["rows"]:
         reason = "; ".join(dict.fromkeys(row[3] for row in again["rows"]))
         view["excluded_before"] = {"run": again["run"], "if_yes": {"decision": "exclude", "excluded": [row[0] for row in again["rows"]], "reason": reason}, "if_no": {"decision": "continue"}}
     return view
@@ -1636,7 +1658,7 @@ def differences_of(root: Path, attempt_id: str, state: Mapping[str, Any]) -> str
 
 def compose(marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Mapping[str, Any]], documents: Mapping[str, bytes], unread: Sequence[str], csv: str | None, shown: str | None,
             drafted: bool = False, empty: Sequence[Mapping[str, Any]] = (), only: Collection[str] | None = None, answers: str | None = None, heard: str | None = None,
-            again: str = "") -> dict[str, Any]:
+            again: str = "", lost: str = "") -> dict[str, Any]:
     """``pause_text`` (seven items at most), ``pause_text_all`` (twenty at most, only where there are more than seven) and ``pause_items`` (for the agent: each item with its requirement,
     its place and its phrase, as many as the longer text shows).  *documents*: path -> bytes of the documents of the run; *shown*: the path of the file of the requirements as the human sees it."""
     requirements, order, cited, by_code, named = _namer(marker, documents, unread, csv)
@@ -1653,8 +1675,8 @@ def compose(marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Ma
         return drafted and all(row["requirement"] in listed for row in left)
 
     lines = [named_line(row) for row in empty if row["section"]]  # the sections named and nothing taken from
-    view = {"pause_text": render(items[:AT_ONCE], reasons, shown, max(len(pool) - AT_ONCE, 0), in_file=in_file(pool[AT_ONCE:]), named=lines, answers=answers, heard=heard, again=again), "pause_items": items,
+    view = {"pause_text": render(items[:AT_ONCE], reasons, shown, max(len(pool) - AT_ONCE, 0), in_file=in_file(pool[AT_ONCE:]), named=lines, answers=answers, heard=heard, again=again, lost=lost), "pause_items": items,
             **({"answers_file": answers, "assumption_head": f"{ASSUMED}: "} if answers else {})}
     if len(pool) > AT_ONCE:
-        view["pause_text_all"] = render(items, reasons, shown, len(pool) - len(items), show_all=True, in_file=in_file(pool[ALL:]), named=lines, answers=answers, heard=heard, again=again)
+        view["pause_text_all"] = render(items, reasons, shown, len(pool) - len(items), show_all=True, in_file=in_file(pool[ALL:]), named=lines, answers=answers, heard=heard, again=again, lost=lost)
     return view

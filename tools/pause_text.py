@@ -35,6 +35,7 @@ BY_NUMBERS = "Можно по номерам: „1 — 409, 2 — не знаю�
 FILE = "questions-for-analyst.md"
 NO_QUESTIONS = "Вопросов к документу нет: скажите «продолжай» или назовите требования, которые исключить."
 AGAIN_ASK = "В прошлый раз (прогон {run}) вы исключили: {what}. Исключить снова?"  # what the human left out before and the document still holds: one question for all
+AGAIN_UNASKED = "В прошлый раз (прогон {run}) вы исключили: {what}. В этом прогоне вы просили не останавливаться, поэтому вопрос не задан и из кейсов это не убрано — проверьте."
 AGAIN_ANSWER = "Вопросов к документу нет. Скажите «да» — исключу, «нет» — возьму в кейсы."
 NOT_AS_IN_CODE = ("Ответ «как в коде» не принимаем: код мог быть неправ. Правку в документ вносит ваш агент с вашего согласия; "
                   "если документ — копия из другой системы, внесите правку и там.")
@@ -280,17 +281,37 @@ def _block_end(lines: Sequence[str], first: int, last: int) -> int | None:
     return None
 
 
+def _left_named(mark: str, words: str) -> str:
+    return " ".join(filter(None, (mark, f"«{_start(shown_words(one_line(words)))}»")))
+
+
+def _left_listed(said: Sequence[str]) -> str:
+    return "; ".join(said[:ALL]) + (f"; ещё {len(said) - ALL}" if len(said) > ALL else "")
+
+
+def again_lost(rows: Sequence[Sequence[str]], asked: bool) -> str:
+    """``AGAIN_LOST``: what was left out before and is not recognised in the documents now; *rows* — ``(the mark, the words)``; *asked* — others of them are asked about."""
+    many = len(rows) > 1
+    return (f"В прошлый раз вы исключали {'ещё ' if asked else ''}{len(rows)} {plural(len(rows), 'требование', 'требования', 'требований')}, в документе "
+            f"{'они не узнаны' if many else 'оно не узнано'}: {_left_listed([_left_named(mark, words) for mark, words in rows])}; "
+            f"проверьте, {'не вернулись ли они' if many else 'не вернулось ли оно'}.")
+
+
+def again_unasked(run: str, rows: Sequence[Sequence[str]]) -> str:
+    """What a run told not to stop says of what was left out before; *rows* — ``(the mark, the words)``."""
+    return AGAIN_UNASKED.format(run=run[:8], what=_left_listed([_left_named(mark, words) for mark, words in rows]))
+
+
 def again_said(run: str, rows: Sequence[Sequence[str]]) -> str:
     """The question of ``AGAIN_ASK``; *rows* — ``(the mark of the requirement, its words, the reason of the human)``, twenty at most."""
-    said = [" ".join(filter(None, (mark, f"«{_start(shown_words(one_line(words)))}»"))) + f" — «{shown_words(reason)}»" for mark, words, reason in rows]
-    return AGAIN_ASK.format(run=run[:8], what="; ".join(said[:ALL]) + (f"; ещё {len(said) - ALL}" if len(said) > ALL else ""))
+    return AGAIN_ASK.format(run=run[:8], what=_left_listed([f"{_left_named(mark, words)} — «{shown_words(reason)}»" for mark, words, reason in rows]))
 
 
 def render(items: Sequence[Mapping[str, Any]], reasons: Sequence[str], requirements_file: str | None, more: int, *, show_all: bool = False, in_file: bool = True,
-           named: Sequence[str] = (), answers: str | None = None, heard: str | None = None, again: str = "") -> str:
+           named: Sequence[str] = (), answers: str | None = None, heard: str | None = None, again: str = "", lost: str = "") -> str:
     """The text for the human: what stopped the run, how to answer, the items by group (each is two lines), the rest.  *in_file*: ``questions-for-analyst.md`` holds the rest; *heard*: how
     the file of answers was read (``answers_said``)."""
-    lines = [FIRST if items else FIRST_NONE, *([heard] if heard else []), *([f"Остановка: {'; '.join(reasons)}."] if reasons else []), *([again] if again else [])]
+    lines = [FIRST if items else FIRST_NONE, *([heard] if heard else []), *([f"Остановка: {'; '.join(reasons)}."] if reasons else []), *([again] if again else []), *([lost] if lost else [])]
     if requirements_file is not None:
         lines.append(f"Что взято в требования — {requirements_file}.")
     if named:  # the sections the human named and nothing was taken from: a line each, and what to do about it
