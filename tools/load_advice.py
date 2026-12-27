@@ -200,7 +200,7 @@ def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, i
                         Row(OTHER, "whole", f"{when} — сначала скажите агенту «верни все кейсы»: среди снятых есть повторы прежних.{again} "
                                             f"Потом грузите весь набор, а прежние кейсы Камертона {scope} уберите в архив.", "all")
                         if most else
-                        Row(OTHER, "whole", f"{when} — грузите весь набор (файл — строкой выше), а прежние кейсы Камертона {scope} уберите в архив."
+                        Row(OTHER, "whole", f"{when} — грузите тот же файл, что строкой выше, а прежние кейсы Камертона {scope} уберите в архив."
                                             + (" Если сняли здесь повтор прежнего кейса, этот прежний оставьте." if doubles else "")
                                             + (" Прежние копии кейсов, снятых без причины, сначала проверьте: это могли быть повторы." if _by_reason(taken_out, reasons)[2] else ""), "all"))
     if (taken_out or back) and by_export is None:  # in a run by the export a case taken out may be the person's own

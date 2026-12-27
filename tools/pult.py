@@ -419,6 +419,7 @@ def _by_hand_line(document: Mapping[str, Any], cases: Sequence[Mapping[str, Any]
 
 
 NO_CODE = "Кода в прогоне не было: с кодом документ не сверялся."
+NO_DOCUMENT = "Документа в прогоне не было: код с документом не сверялся."
 UNREAD_PAIRS = "Записей разметки о расхождении кода с документом, которые пакет не разобрал: {} — см. «Прочее» в questions-for-analyst.md."
 
 
@@ -426,6 +427,8 @@ def code_line_shown(line: str, report: Mapping[str, Any], red: Sequence[str]) ->
     """A run of a test from a description of a defect may have no document: «no divergence» says nothing there, the lines of the defect speak."""
     if report.get("defect") and not red:
         return ""
+    if report.get("no_document") and not red:
+        return NO_DOCUMENT
     return NO_CODE if report.get("no_code") and not red else line
 
 
@@ -680,7 +683,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
             "docs": docs, "written": generated, "accepted": accepted, "left": left, "verdict": acceptance.get("outcome") == "ACCEPTED_WHOLE", "gaps": gaps, "sown": canaries.get("seeded"),
             "caught": canaries.get("caught"), "norun": state == "norun", "tests_state": state, "tests": tests, "fallen": fallen, "unsure": unsure, "red": red, "requirements": rows, "cases": cases,
             "result": {"state": given["state"], "line": _result_line(given, state, shown)}, "zephyr": list(zephyr), "pick": pickable(report), "restored": len(rejected_apart(report)[0]), "chosen": chosen, **extra,
-            **({"nocode": True} if report.get("no_code") and not red else {})}
+            **({"nocode": True} if report.get("no_code") and not red else {}), **({"nodoc": True} if report.get("no_document") and not red else {})}
 
     named_out = set_trust.lost_of((chosen or {}).get("named") or {}, (chosen or {}).get("held") or ())  # the file to load is the one of the choice: what is said of it counts its cases
     found = set_trust.reasons(report, document, named_out, [str(row["source_requirement_id"]) for row in left_out])
@@ -704,9 +707,10 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     reasons = [{key: value for key, value in reason.items() if key != "sids"} | ({"codes": shown_codes[reason["code"]][0], **({"part": part} if (part := shown_codes[reason["code"]][1]) else {})}
                                                                             if reason["code"] in shown_codes else {}) for reason in reasons]
     said_reasons = [{**reason, **{key: [name(code) for code in reason[key]] for key in ("codes", "part") if key in reason}} for reason in reasons]
-    head, why = set_trust.said(said_reasons, canaries, every=not any(bare))
+    nothing = (report.get("zephyr_file") or {}).get("in_file") == 0  # every case stays in Zephyr as it was
+    head, why = set_trust.said(said_reasons, canaries, every=not any(bare), nothing=nothing)
     line = f"{head}: {why}."
-    others = set_trust.said(said_reasons, canaries, without=set_trust.COVERAGE)[1]  # the report names the requirements without a case once, in its scope line: its trust line has the rest
+    others = set_trust.said(said_reasons, canaries, without=set_trust.COVERAGE, nothing=nothing)[1]  # the report names the requirements without a case once, in its scope line: its trust line has the rest
     short = line if not reasons else f"{head}: {others}." if others else f"{head}."
     data["says"] = {"ok": not reasons, "head": head, "why": why, "line": line, "own": OWN_CHECK if canaries.get("seeded") else ""}
     weight = Counter(code for code in home.values() if code != THROUGH)

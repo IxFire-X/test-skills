@@ -1855,6 +1855,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         **({"base_stands": stands} if stands else {}),
         **({"own_tests_of_earlier_runs": left["total"]} if run["manifest"]["policy_profile"] != execution_gate.CASES_ONLY and attempt_id and (left := own_tests_left(root, attempt_id)) else {}),  # a run of cases runs no tests
         **({"no_code": True} if attempt_id and _no_code(root, events, attempt_id) else {}),  # only a run that read no code
+        **({"no_document": True} if (request := run["manifest"].get("scan_request") or {}).get("cases") and not request.get("docs") else {}),  # a run by the export of the person alone
         **({"large_sources": large} if attempt_id and (large := large_sources(skipped_rows(root, attempt_id, state))) else {}),  # only a run that left one out
         **({"unconfirmed": trust["unconfirmed"]} if "unconfirmed" in trust else {}),  # the count and the numbers of the requirements asked about — no text
         **({"generator_questions": {"count": len(asked), "requirements": sorted({item for row in asked for item in map(_identifier, row["requirement_ids"]) if item})}}
