@@ -664,13 +664,24 @@ def reuse_family(stage: str) -> str | None:
 ACCEPTED_REVIEW = frozenset({"ПРИНЯТО", "AUTO_FIX_APPLIED"})
 
 
-def skill_pack_digest() -> str | None:
-    """The skill_pack_digest of this package's release/manifest.json — the one fingerprint of the package (audit U9)."""
+def _of_manifest(field: str) -> Any:
+    """A field of this package's release/manifest.json; None where the file does not read."""
     try:
-        value = json.loads((Path(__file__).resolve().parents[1] / "release" / "manifest.json").read_text(encoding="utf-8")).get("skill_pack_digest")
+        return json.loads((Path(__file__).resolve().parents[1] / "release" / "manifest.json").read_text(encoding="utf-8")).get(field)
     except (OSError, ValueError, AttributeError):
         return None
+
+
+def skill_pack_digest() -> str | None:
+    """The skill_pack_digest of this package's release/manifest.json — the one fingerprint of the package (audit U9)."""
+    value = _of_manifest("skill_pack_digest")
     return value if isinstance(value, str) and _DIGEST.fullmatch(value) else None
+
+
+def package_version() -> str | None:
+    """The version of this package, as its manifest says it."""
+    value = _of_manifest("package_version")
+    return value if isinstance(value, str) else None
 
 
 def _review_verdict(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str) -> str | None:

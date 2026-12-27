@@ -1676,7 +1676,7 @@ def _no_code(root: Path, events: Sequence[Mapping[str, Any]], attempt_id: str) -
 def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None, handed: dict[str, Any] | None = None) -> tuple[dict[str, Any], list[Any]]:
     """The report and the marker warnings of the run (the warnings feed only the analyst questions).  ``kept``: filled with the human's cases the export keeps
     (by CSV row) with their title and the reviewer's words — the one computation of the outcome serves the report and the analyst's file."""
-    from tools import run_journal, run_receipts, run_store
+    from tools import model_inputs, run_journal, run_receipts, run_store
     from tools.run_facts import durable_status_facts as _durable_status_facts, receipts_warning
 
     project = Path(project).resolve()
@@ -1895,6 +1895,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         **({"defect": said} if attempt and attempt["state"] == "TERMINAL" and not other_files and (said := _defect_facts(project, root, run["manifest"], execution, tested)) else {}),
         **({"moved_run": elsewhere} if elsewhere else {}), **({"run_record_unread": True} if unread else {}),  # a moved project; a record of the run that does not read back
         **({"pack_replaced": True} if pack_replaced(root, attempt_id, state) else {}),  # the package was replaced after the run began: said in one line
+        **({"package_version": version} if (version := model_inputs.package_version()) else {}),  # of the package that writes the report
         **({"format_hint": hint} if automation and not other_files and (hint := _style_notes(project, root, attempt_id).get("format_hint")) else {}),  # autotests left in a project that checks the style
         "quarantine": classed_rows,
         **kinds,
@@ -2855,7 +2856,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         *([escape_inline(hint), ""] if (hint := report.get("format_hint")) else []),  # autotests left in a project that checks the style
         *_zephyr_lines(report), *(_repeat_lines(report) if report.get("carried_cases") else []),  # what to do in Zephyr, what the package did
         "## О прогоне", "", f"Гарантия: {report['guarantee']}.", f"Время: {report['clock']}.", *([review] if review else []),
-        f"- Профиль: {MODE_WORDS['cases' if report['policy_profile'] == execution_gate.CASES_ONLY else 'autotests']}", *([f"- {PACK_REPLACED}"] if report.get("pack_replaced") else []), *([f"- {_test_level_line(report['test_level'])}"] if report.get("test_level") else []),
+        f"- Профиль: {MODE_WORDS['cases' if report['policy_profile'] == execution_gate.CASES_ONLY else 'autotests']}", *([f"- Версия пакета: {report['package_version']}"] if report.get("package_version") else []), *([f"- {PACK_REPLACED}"] if report.get("pack_replaced") else []), *([f"- {_test_level_line(report['test_level'])}"] if report.get("test_level") else []),
         f"- Начало: {_dash(report['started_at'])}", f"- Конец: {_dash(report['finished_at'])}",
         f"- Длительность, с: {_dash(report['duration_sec'])}", f"- Ревью: {_dash(report['review'])}", *([f"- {report['reviewer_left_out']}"] if report.get("reviewer_left_out") else []), *([REQUIREMENTS_LINE] if report.get("requirements_file") else []),
         *([f"- {report['pictures']}"] if report.get("pictures") else []),
