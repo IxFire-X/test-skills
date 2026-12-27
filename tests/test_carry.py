@@ -1033,3 +1033,51 @@ def test_a_receipt_written_with_the_question_of_a_changed_line_is_still_proved(m
     monkeypatch.setattr(carry, "carried_value", lambda found, plan, rows: recorded if found.get("keep_quotes") else {"batches": ["cut without it"]})
 
     assert carry.proved_carry(Path("p"), Path("r"), {}, {"attempt_id": "A"})["found"]["keep_quotes"] is True
+
+
+# ---- a document under a new name: the same paper (order of 27.12) ----------------------------------------------------------------------------
+
+PAPER = "# Документ\n\n## Поиск\n\nFR-1. Поиск по фамилии.\n\nFR-2. Список по 5.\n\nFR-3. Телефон — 10 цифр.\n\n## Права\n\nFR-4. Удаляет автор.\n"
+
+
+def _files(files: dict[str, str]) -> dict[str, Any]:
+    """The blocks of a marking of ``files`` (path → text), one requirement a line that begins «FR-»."""
+    rows = [_requirement(n, line, f"{path}:{number} — x") for n, (path, number, line) in enumerate(
+        ((path, number, line) for path, text in files.items() for number, line in enumerate(text.splitlines(), start=1) if line.startswith("FR-")), start=1)]
+    return requirement_blocks(rows, {path: text.encode("utf-8") for path, text in files.items()})
+
+
+def _moved_pairs(before: dict[str, str], after: dict[str, str]) -> dict[str, str]:
+    return carry.moved_documents(_files(before), _files(after))
+
+
+def test_one_document_under_a_new_name_is_the_same_paper() -> None:
+    assert _moved_pairs({"docs/a.md": PAPER}, {"docs/b.md": PAPER.replace("по 5", "по 6")}) == {"docs/a.md": "docs/b.md"}
+
+
+@pytest.mark.parametrize("after", [
+    {"docs/b.md": PAPER.replace("## Права", "## Права\n\nАдминистратор видит всё.")},  # a document like it: a line outside the requirements differs
+    {"docs/b.md": PAPER.replace("по фамилии", "по имени").replace("по 5", "по 6")},  # half of the requirements word for word, no more
+], ids=["another-paper", "exactly-half"])
+def test_a_document_that_only_looks_like_the_old_one_is_no_new_name(after: dict[str, str]) -> None:
+    assert _moved_pairs({"docs/a.md": PAPER}, after) == {}
+
+
+def test_two_documents_gone_and_one_come_are_no_new_name() -> None:
+    assert _moved_pairs({"docs/a.md": PAPER, "docs/c.md": "# Иное\n"}, {"docs/b.md": PAPER}) == {}
+
+
+CHANGE = {"openspec/changes/search/proposal.md": "# Зачем\n", "openspec/changes/search/specs/owners/spec.md": PAPER, "openspec/changes/search/tasks.md": "# Задачи\n",
+          "openspec/specs/owners/spec.md": "# Владельцы\n"}
+
+
+def _archived(files: dict[str, str]) -> dict[str, str]:
+    return {path.replace("openspec/changes/search/", "openspec/changes/archive/2026-12-09-search/"): text for path, text in files.items()}
+
+
+def test_a_change_of_openspec_that_went_to_the_archive_is_the_same_files() -> None:
+    assert _moved_pairs(CHANGE, _archived(CHANGE)) == {path: path.replace("changes/search/", "changes/archive/2026-12-09-search/") for path in CHANGE if "/changes/" in path}
+
+
+def test_an_archived_change_named_by_a_part_of_its_files_is_no_new_name() -> None:
+    assert _moved_pairs(CHANGE, {path: text for path, text in _archived(CHANGE).items() if not path.endswith("tasks.md")}) == {}

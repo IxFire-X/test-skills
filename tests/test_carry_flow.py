@@ -61,18 +61,18 @@ def _lines(*changed: int) -> list[str]:
 
 
 def _repeat(pack: Path, source: dict, lines: list[str], *, title: str = "Требования", warnings: tuple[str, ...] = (), tail: str = "",
-            spec: str | None = None, said: list[dict] | None = None, told: Any = None) -> tuple[Path, str]:
+            spec: str | None = None, said: list[dict] | None = None, told: Any = None, document: str = DOCUMENT) -> tuple[Path, str]:
     """The document of the project of ``source`` says ``title`` and ``lines`` now (``tail``: blank lines, no part of any requirement); a new scan and its
     marker, one requirement a line: the new run waits for its plan."""
-    (source["project"] / DOCUMENT).write_text(f"# {title}\n\n" + "\n".join(lines) + "\n" + tail, encoding="utf-8")
-    code, scanned = flows._scan(pack, "--project", str(source["project"]), "--docs", spec or DOCUMENT, *(("--docs", ANSWERS) if told else ()), "--profile", "cases-only-v1", "--module", "python-pytest", "--new-run")
+    (source["project"] / document).write_text(f"# {title}\n\n" + "\n".join(lines) + "\n" + tail, encoding="utf-8")
+    code, scanned = flows._scan(pack, "--project", str(source["project"]), "--docs", spec or document, *(("--docs", ANSWERS) if told else ()), "--profile", "cases-only-v1", "--module", "python-pytest", "--new-run")
     assert code == 0, scanned
     if said is not None:
         said.append(scanned)  # the answer of the scan, for a test of its words
     root = Path(scanned["run_root"])
     code, prepared = flows._api(pack, "prepare", "--run-root", str(root), "--stage", "context-marker:baseline", "--model-id", "model-context")
     assert code == 0, prepared
-    requirements = [{"source_requirement_id": f"SREQ-{number:04d}", "display_order": number, "text": line, "provenance": [f"{DOCUMENT}:{number + 2}"],
+    requirements = [{"source_requirement_id": f"SREQ-{number:04d}", "display_order": number, "text": line, "provenance": [f"{document}:{number + 2}"],
                      "digest": "sha256:" + hashlib.sha256(line.encode("utf-8")).hexdigest()} for number, line in enumerate(lines, start=1)]
     if told:
         told(requirements)  # the marking writes the answers of the file of answers into the requirements
@@ -544,3 +544,33 @@ def test_after_an_update_of_the_package_the_report_and_finish_say_the_set_is_of_
 def test_a_repeat_of_the_same_package_says_no_word_of_a_version(repeated: dict) -> None:
     (repeated["project"] / DOCUMENT).write_text("\n".join(["# Требования", "", *_lines(2), ""]), encoding="utf-8")
     assert OTHER_VERSION not in run_report.render_markdown(run_report.build_report(repeated["project"], repeated["run_root"].name)[0])
+
+
+# ---- a document under a new name (order of 27.12) -------------------------------------------------------------------------------------------
+
+RENAMED = "docs/requirements-v2.md"
+
+
+@pytest.fixture(scope="module")
+def renamed(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:
+    """A project of its own, its accepted set, and then the document under a new name."""
+    run = flows._front(pack, tmp_path_factory.mktemp("carry-renamed"), "cases-only-v1", requirements=3)
+    flows._cases_to_effective(pack, run)
+    (run["project"] / DOCUMENT).unlink()
+    return run
+
+
+def test_a_document_under_a_new_name_is_offered_and_every_case_is_carried(pack: Path, renamed: dict) -> None:
+    root, attempt_id = _repeat(pack, renamed, _lines(), document=RENAMED)
+    assert f"--reuse-from {renamed['run_root'].name}" in _next_command(pack, renamed, root)
+    assert _plan_from(pack, root, renamed)[0] == 0
+    for stage in _stages(root, attempt_id).values():
+        _by_code(pack, root, renamed, stage)
+    _accepted_by_review(pack, root, attempt_id)
+    _code, finished = flows._cli(pack, "tools.run_pipeline", "finish", "--project", str(renamed["project"]), "--run", root.name)
+    said = finished["human_summary"].splitlines()
+    assert [row for row in said if "прогону" in row] == [row for row in said if row.startswith(f"- Последний раз грузили по прогону {renamed['run_root'].name[:8]}")], finished
+    assert not [row for row in said if "большинство требований там те же" in row], finished
+    written = [root / "report.md", *(root / "published").glob("*.zephyr-scale*.csv"), *(root / "published").glob("*.md")]
+    assert not [path.name for path in written if DOCUMENT in path.read_text(encoding="utf-8-sig")]
+    assert RENAMED in (root / "report.md").read_text(encoding="utf-8")
