@@ -1112,6 +1112,29 @@ def code_differences(project: Path, root: Path, state: Mapping[str, Any], attemp
     return list(dict.fromkeys([*other, *sorted(path for path in mine.keys() | theirs.keys() if path not in aside and mine.get(path) != theirs.get(path))]))  # a name once: ``.skillsrc`` is an input of the baseline and a file of the inventory
 
 
+def _other_folder(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], source: Mapping[str, Any], changed: list[str],
+                  files: Callable[[], dict[str, list[Any]]] | None) -> dict[str, str | None]:
+    """``{"was_target": …, "now_target": …}`` — the folder of «Код:» of the source and of this run — where they are two and nothing else differs: every name of *changed* is a file that stands in
+    both inventories as it was, only what the runs read of it differs.  {} otherwise, and where a manifest does not read."""
+    from tools.model_inputs import strict_read
+
+    try:
+        was, now = (json.loads(read_confined_bytes(Path(project), Path(run), Path(run) / "run-manifest.json") or b"{}").get("scan_request", {}).get("target") for run in (source["root"], root))
+    except (AttributeError, OSError, TypeError, ValueError):
+        return {}
+    if was == now:
+        return {}
+    mine = files() if files else _frozen_files(project, root, state, attempt, live=True)
+    theirs = strict_read(source["run_id"], "context-selections", lambda: _frozen_files(project, source["root"], source["state"], source["attempt"], live=False))
+
+    def held(found: Mapping[str, list[Any]], path: str) -> list[Any]:
+        return [row for row in found.get(path, ()) if isinstance(row, Mapping)]  # the rows of the inventory, not what a context says of them
+
+    if any((path not in mine and path not in theirs) or held(mine, path) != held(theirs, path) for path in changed):
+        return {}
+    return {"was_target": was, "now_target": now}
+
+
 def code_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], source: Mapping[str, Any],
                  files: Callable[[], dict[str, list[Any]]] | None = None) -> Refusal | None:
     """:func:`code_differences` as a reason: a file named by a section that was edited is its own reason — the person edited a document, not code —, any other file the code
@@ -1126,7 +1149,7 @@ def code_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt: M
         return reason_for("SECTION_DOC_EDITED", path=changed[0], paths=changed[:_PATHS], count=len(changed))
     if changed:
         return reason_for("CODE_DIFFERS", names=", ".join(changed[:_NAMED]) + (f" и ещё {len(changed) - _NAMED}" if len(changed) > _NAMED else ""),
-                          files={"count": len(changed), "paths": changed[:_PATHS]})
+                          files={"count": len(changed), "paths": changed[:_PATHS]}, **_other_folder(project, root, state, attempt, source, changed, files))
     return reason_for("SAMPLES_DIFFER") if samples else None
 
 

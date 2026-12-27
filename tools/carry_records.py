@@ -82,6 +82,8 @@ REASONS = {
     "CASES_OF_OTHER_RUN": "кейсы — из прогона {run}: какие перенесутся, скажет `next` после разметки",
 }
 _LEANING = "; кейсы опираются на строки изменённых требований ({ids})"
+_TARGET_WAS_NONE = "; прошлый прогон был без «Код:»: уберите «Код: {}» из запроса, и прежние кейсы перенесутся"  # ``carry._other_folder``
+_TARGET_WAS = "; прошлый прогон был с «Код: {}»: напишите эти слова в запросе, и прежние кейсы перенесутся"
 
 
 class Refusal(NamedTuple):
@@ -103,6 +105,9 @@ def reason_for(code: str, **details: Any) -> Refusal:
 def say(refused: Refusal) -> str:
     """The one text of a reason, from ``REASONS``."""
     text = REASONS[refused.code].format_map(_Blank(refused.details))
+    if "was_target" in refused.details:
+        was = refused.details["was_target"]
+        text += _TARGET_WAS.format(was) if was else _TARGET_WAS_NONE.format(refused.details["now_target"])
     return text + (_LEANING.format(ids=_few(refused.details["leaning"])) if refused.details.get("leaning") else "")
 
 
