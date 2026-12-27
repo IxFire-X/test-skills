@@ -538,7 +538,8 @@ def _human_command(project: Path, module_root: Path, module_relative: str, reque
 
     argv = list(request.argv)
     if request.adapter_id in {MAVEN, SYSTEM_MAVEN}:
-        from_reactor = module_relative not in {"", "."} and in_reactor(module_root, project)
+        named = [name for option in argv if option.startswith("-P") for name in option[2:].split(",")]
+        from_reactor = module_relative not in {"", "."} and in_reactor(module_root, project, named)
         base = project if from_reactor else module_root
         executable = request.executable if request.adapter_id == SYSTEM_MAVEN else _relative_executable(request.executable, base)
         extra = ["-pl", module_relative, "-am", "-Dsurefire.failIfNoSpecifiedTests=false", "-DfailIfNoTests=false"] if from_reactor else []

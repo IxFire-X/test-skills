@@ -1270,6 +1270,7 @@ def run():
 """, 1.0)
 
 
+<<<<<<< HEAD
 def test_a_long_row_of_names_is_read_in_a_pass() -> None:  # covers: _FIELD_LIST
     _time(r"""
 from tools.cases_import import _FIELD_LIST, _as_names
@@ -1278,3 +1279,13 @@ def run():
         _FIELD_LIST.sub(_as_names, text)
 """, 1.0)
 
+=======
+def test_a_name_of_a_module_full_of_unclosed_properties() -> None:  # covers: discover_project._PROPERTY
+    _time(r"""
+from tools.discover_project import _PROPERTY
+names = ["${" * 100_000, "${a}" * 50_000, "$" * 200_000]
+def run():
+    for name in names:
+        _PROPERTY.sub("x", name)
+""", 2.0)
+>>>>>>> 64cc16c4 (fix(materialize): a module a profile of the pom takes, or named by a property, is run from the root of the build)

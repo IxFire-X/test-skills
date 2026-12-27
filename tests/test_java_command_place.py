@@ -39,6 +39,27 @@ def test_a_module_of_the_reactor_runs_from_the_root(tmp_path: Path, listed: tupl
     assert working == "." and command[command.index("-pl") + 1] == "services/api"
 
 
+LISTS = "<modules><module>api</module></modules>"
+ALWAYS = "<activation><activeByDefault>true</activeByDefault></activation>"
+
+
+@pytest.mark.parametrize(("root", "profile", "from_root"), [
+    (f"<profiles><profile><id>all</id>{ALWAYS}{LISTS}</profile></profiles>", "default", True),
+    (f"<profiles><profile><id>ci</id>{LISTS}</profile></profiles>", "ci", True),
+    ("<properties><m>api</m></properties><modules><module>${m}</module></modules>", "default", True),
+    (f"<profiles><profile><id>ci</id><properties><m>api</m></properties><modules><module>${{m}}</module></modules></profile></profiles>", "ci", True),
+    (f"<profiles><profile><id>it</id>{LISTS}</profile></profiles>", "default", False),
+    (f"<profiles><profile><id>all</id>{ALWAYS}{LISTS}</profile><profile><id>ci</id></profile></profiles>", "ci", False),
+    ("<modules><module>${unknown}</module></modules>", "default", False),
+], ids=["a profile that is on by itself", "the named profile", "a name from a property", "a property of the named profile", "a profile nobody named",
+        "a profile the named one turns off", "a property nobody set"])
+def test_a_module_a_profile_of_the_root_takes_runs_from_the_root(tmp_path: Path, root: str, profile: str, from_root: bool) -> None:
+    _write(tmp_path / "pom.xml", f"<project>{root}</project>")
+    _pom(tmp_path / "api")
+    working, command = _command(tmp_path, "api", profile)
+    assert (working, "-pl" in command) == ((".", True) if from_root else ("api", False))
+
+
 def test_poms_that_list_each_other_end(tmp_path: Path) -> None:
     _pom(tmp_path, "a")
     _pom(tmp_path / "a", "..", "../a")

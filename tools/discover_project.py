@@ -3,7 +3,7 @@
 from __future__ import annotations
 import fnmatch, hashlib, json, posixpath, re, tomllib, xml.etree.ElementTree as ET
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Collection, Iterable, Mapping, Sequence
 
 if __package__:  # as ``init_skillsrc`` takes its neighbours: by package or by the folder of the tools
     from .clock import utc_now_z
@@ -164,6 +164,26 @@ def _task_folder(root: Path, folders: Iterable[str], named: Iterable[str], docs:
     return set(holders) if holders and None not in holders and len(set(holders))==1 else set()
 def _maven_refs(data: ET.Element) -> list[str]:
     return [module.text.strip() for modules in data if _xml_name(modules)=="modules" for module in modules if _xml_name(module)=="module"]
+_PROPERTY = re.compile(r"\$\{([^${}]*)\}")  # ``${name}`` in a pom
+
+
+def _taken(data: ET.Element, named: Collection[str]) -> list[str]:
+    """The modules a pom takes into a build run from the root: its own, and those of its profiles that are on — the ones the command names, else the ones on by
+    themselves (``activeByDefault``, which Maven turns off where the command names another profile of that pom); ``${…}`` in a name by the properties of the pom
+    and of those profiles."""
+    def of(node: ET.Element, *names: str) -> list[ET.Element]:
+        found = [node]
+        for name in names:
+            found = [child for parent in found for child in parent if _xml_name(child) == name]
+        return found
+
+    profiles = of(data, "profiles", "profile")
+    asked = [p for p in profiles if any((i.text or "").strip() in named for i in of(p, "id"))]
+    on = asked or [p for p in profiles if any((d.text or "").strip() == "true" for d in of(p, "activation", "activeByDefault"))]
+    values = {_xml_name(value): (value.text or "").strip() for source in (data, *on) for group in of(source, "properties") for value in group}
+    return [_PROPERTY.sub(lambda found: values.get(found.group(1), found.group(0)), ref) for source in (data, *on) for ref in _maven_refs(source)]
+
+
 def _validate_maven(data: ET.Element, depth: int = 0) -> None:
     if _xml_name(data)!="project": raise ValueError
     for modules in data:
@@ -436,7 +456,7 @@ def _reactor_chain(root: Path, project_root: Path | None = None) -> tuple[list[P
             break
         pom = candidate
     return chain, external
-def in_reactor(module_root: Path, project_root: Path) -> bool:
+def in_reactor(module_root: Path, project_root: Path, profiles: Collection[str] = ()) -> bool:
     """Whether the pom of the project root takes the module into its build: it, or a module it lists, names the folder.  A pom that only lies above the module does not."""
     project, wanted = Path(project_root).resolve(), Path(module_root).resolve()
     folders, seen = [project], set()
@@ -444,7 +464,7 @@ def in_reactor(module_root: Path, project_root: Path) -> bool:
         folder = folders.pop()
         if folder in seen or not own_file(folder / "pom.xml"): continue
         seen.add(folder)
-        try: refs = _maven_refs(ET.fromstring(_read(folder / "pom.xml")))
+        try: refs = _taken(ET.fromstring(_read(folder / "pom.xml")), profiles)
         except (ET.ParseError, OSError, ValueError): continue
         for ref in refs:
             if not _plain_relative_path(ref) or through_link(project, folder / ref): continue
