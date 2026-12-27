@@ -199,16 +199,18 @@ def _put_back(project: Path, base: str, others: Sequence[str], document: Mapping
     ours, there = _checked(document), _checked(earlier)
     written = set(anew)
     back = {key: label for key, (label, cases) in ours.items() if key not in there and written.intersection(case["case_id"] for case in cases)}
-    kept = {case["title"] for case in document["test_cases"] if case["case_id"] not in written}
+    in_force = {(case["title"], _checks(ours, case)) for case in document["test_cases"] if case["case_id"] not in written}  # one title alone tells no case: it may be of another requirement
+    taken = {title for title, _ in in_force}  # such a title is told apart by its requirement
     for run_id in others if back else ():
         checked = _checked(_published(project, run_id) or {})
         labels = [label for key, label in back.items() if key in checked]
-        titles = list(dict.fromkeys(case["title"] for key in back if key in checked for case in checked[key][1] if case["title"] not in kept))
-        if titles:
+        names = list(dict.fromkeys(f"«{shown(case['title'])}»" + (f" ({', '.join(back[item] for item in back if item in _checks(checked, case))})" if case["title"] in taken else "")
+                                   for key in back if key in checked for case in checked[key][1] if (case["title"], _checks(checked, case)) not in in_force))
+        if names:
             run = earlier_said(run_id, ended_on(project, Path(project) / ".pilot-runs" / run_id)).replace(", ", " от ")
             what, them = ("Требования", "ним") if len(labels) > 1 else ("Требование", "нему")
             return (f"{what} {', '.join(labels)} проверял и прогон {run}, теперь кейсы по {them} написаны заново. "
-                    f"Если прежние ещё в Zephyr, уберите их в архив: {_titles([f'«{shown(title)}»' for title in titles], whole)}.")
+                    f"Если прежние ещё в Zephyr, уберите их в архив: {_titles(names, whole)}.")
     return ""
 
 
@@ -229,6 +231,11 @@ def _checked(document: Mapping[str, Any]) -> dict[tuple[str, str], tuple[str, li
             numbered = not labels[name].startswith(("строка ", "—"))
             found[mark_place(next(iter(rows[name]["provenance"]), ""))[0], labels[name] if numbered else rows[name]["text"]] = labels[name], cases
     return found
+
+
+def _checks(checked: Mapping[tuple[str, str], tuple[str, Sequence[Mapping[str, Any]]]], case: Mapping[str, Any]) -> frozenset[tuple[str, str]]:
+    """The requirements *case* checks, by the names of :func:`_checked`."""
+    return frozenset(key for key, (_, cases) in checked.items() if case in cases)
 
 
 def _documents(project: Path, root: Path) -> list[str]:

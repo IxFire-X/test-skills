@@ -142,6 +142,15 @@ def test_the_old_cases_of_a_requirement_taken_back_are_named(tmp_path: Path) -> 
     assert said in _said(base=A, new=(N, 1), put_back=said)[0]
 
 
+def test_an_old_case_is_named_though_a_case_in_force_of_another_requirement_has_its_title(tmp_path: Path) -> None:
+    earlier, mine = _set("P01", "P02"), _set("P01", "P02")
+    for case in (*earlier["test_cases"], *mine["test_cases"]):
+        case["title"] = "Вход"
+    _published_sets(tmp_path, a=earlier, b=_set("P01"))
+    said = put_back(tmp_path, "b" * 32, ["a" * 32], mine, ["TC-P02"])
+    assert said.endswith("уберите их в архив: «Вход» (P02)."), said
+
+
 def test_five_names_stand_in_the_row_and_the_rest_in_the_report(tmp_path: Path) -> None:
     earlier = _set("P01", "P02")
     earlier["test_cases"] += [{"case_id": f"TC-{at}", "title": f"Ещё {at}", "requirement_ids": ["C-P02"]} for at in range(6)]
