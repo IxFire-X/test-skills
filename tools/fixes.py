@@ -1030,6 +1030,20 @@ NOT_A_STAGE_ANSWER = frozenset({
 })
 
 
+# a refusal of the check of ``submit --follow`` records nothing: the words of the refusals name the retry of a recorded one, and that command would spend it
+_OF_THE_RETRY = (("then submit --transport-attempts 2", "then run next"), (" (submit --transport-attempts 2)", ""), (" (--transport-attempts 2)", ""),
+                 ("тем же submit с --transport-attempts 2", "командой из next"), ("submit --transport-attempts 2", "next"), ("--transport-attempts 2", "next"),
+                 ("единственным повтором стадии", "командой из next"), ("повтори стадию один раз", "повтори стадию командой из next"))
+AFTER_A_CHECK = "Повтор не потрачен: исправь ответ в answer_slot и выполни next, а не другую команду."  # before the fix, whatever it said: a retry_prompt ends it and goes to the model as it is
+
+
+def after_a_check(text: str) -> str:
+    """The words of a refusal that recorded nothing, with no command of a retry in them."""
+    for old, new in _OF_THE_RETRY:
+        text = text.replace(old, new)
+    return text
+
+
 def refused_answer(code: object, fix: object = "") -> bool:
     """Whether a refusal of ``submit`` refused the answer of a model stage, so that it counts for the one retry of the stage (v0.9, strictness, item 6):
     its family says it — FIX_ANSWER, or a fix that already says the retry is spent — never the words of an advice."""

@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, Callable, Sequence
 
 from tools import canonical_document, next_step, output_guard, run_store, stage_steps, step_limits, step_size
-from tools.fixes import CHECKS_HUMAN, CHECKS_MOST, RETRY_SPENT, named_human, refused_answer
+from tools.fixes import AFTER_A_CHECK, CHECKS_HUMAN, CHECKS_MOST, RETRY_SPENT, after_a_check, named_human, refused_answer
 from tools.json_cli import JsonArgumentParser, emit_json, error_envelope
 from tools.refusal_log import checks_refused, record_refusal
 from tools.run_journal import closure_cache
@@ -323,6 +323,8 @@ def _refusal(args: argparse.Namespace, error: Exception, dry_run: bool) -> dict[
     if checked:  # the same call once more, after the answer is mended
         command = next_step.step_command(args.run_root, "submit", args.stage)
         envelope.update(next=command, **({"next_command_add": next_step.RETRY_ADD} if command else {}))
+        if command:
+            envelope.update(fix=f"{AFTER_A_CHECK} {after_a_check(str(envelope.get('fix') or ''))}", message=after_a_check(str(envelope.get("message") or "")))
         if checks_refused(args.run_root, args.stage) >= CHECKS_MOST:  # a word of the person before the next try: the code ends no run by itself
             envelope.update(waiting_for="human", human=CHECKS_HUMAN)
     elif _says_next(args):
