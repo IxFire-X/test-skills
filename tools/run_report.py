@@ -20,7 +20,6 @@ from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
 from tools import call_trace, carry, case_selection, check_page, check_run, collection_file, complement, doc_pictures, execution_gate, fixes, output_guard, pult, pult_page, run_outcome, set_trust, trust_facts
 from tools.clock import parse_z
-from tools.doc_sections import is_answers_file
 from tools.marker_notes import marker_notes, parse_note
 from tools.scan_rules import is_source
 from tools.model_records import automation_artifact, read_context_selection
