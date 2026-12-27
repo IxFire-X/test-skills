@@ -11,6 +11,7 @@ from tests.test_phase2_scan import _project
 from tests.test_scan_exclusions import _write
 from tests.test_task_docs_context import _scan
 from tools import run_pipeline, run_scan
+from tools.secret_rules import secret_rule
 
 V = "Qw3rty" + "Zx9"  # invented
 TOKEN = "Zk3q9" + "Lm2Xv" * 6
@@ -129,3 +130,30 @@ def test_a_refusal_with_a_rule_of_secrets_carries_it_into_the_answer() -> None:
     stop = run_scan.HostStop("TASK_DOC_OUTSIDE_CONTEXT", "документ не получен")
     stop.rule = "token-assignment-v1"
     assert run_pipeline._cause_of(stop) == {"rule": "token-assignment-v1"}
+
+
+# ---- a line of code of a document: the value is asked of the program, not written ------------------------------------------------------------
+
+_CODE_LINES = ["token = s.dumps(data)", "token = s.dumps(data).", "secret = os.environ['SECRET']", "password = request.form['password']", 'password = os.environ.get("DB_PASSWORD")', "token = jwt.encode(payload, key)",
+               "password = getpass.getpass()", "String password = config.getProperty(\"db.password\");", "`token = s.dumps(data)` — так подписан токен"]
+_KEPT_LINES = ["password = Qwerty12345!", "password = Pa(ss)w0rd", "password = Secret(word)", "password = my.hash(\"Qwerty12345\")", "password = my.hash('QwertySecret')", "token = s.dumps(data) Qwerty12345",
+               "token = s.dumps(data) + 'Qwerty12345'", "secret = os.environ.get('SECRET', 'Qwerty12345')", "password = admin.Qwerty(abc)1", "password = admin.Qwerty2(abc)", "password = admin.QwertySecret",
+               "password = s.dumps(data), password = Qwerty12345!", "password = conf['Qwerty12345']"]
+
+
+@pytest.mark.parametrize("suffix", [".md", ".rst", ".txt", ".adoc"])
+@pytest.mark.parametrize("line", _CODE_LINES)
+def test_a_line_of_code_that_asks_for_the_value_is_no_secret_of_a_document(line: str, suffix: str) -> None:
+    """Live (blueprints.rst, № 259): the document of a library stopped the run for «token = s.dumps(data)»."""
+    text = f"# Doc\n\n{line}\n".encode()
+    assert secret_rule(Path("doc" + suffix), text) is None
+    assert secret_rule(Path("doc" + suffix), text, former=True) is not None, "a run of an earlier version keeps its list"
+
+
+@pytest.mark.parametrize("line", _KEPT_LINES)
+def test_a_value_written_beside_or_inside_the_code_keeps_the_document_out(line: str) -> None:
+    assert secret_rule(Path("doc.md"), f"# Doc\n\n{line}\n".encode()) is not None
+
+
+def test_the_line_of_code_is_judged_so_in_a_document_alone() -> None:
+    assert secret_rule(Path("app.properties"), b"password=conf.get(name)\n") is not None

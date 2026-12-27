@@ -116,3 +116,25 @@ def test_the_init_cli_prints_the_overlap_and_its_fix(tmp_path: Path) -> None:
 def test_a_copy_of_a_file_of_secrets_is_left_out_as_the_file_is(name: str, rule: str | None) -> None:
     found = _secret_rule(Path(name), b"x", name)
     assert (found[0] if found else None) == rule
+
+
+# ---- «password» in the name of a page, a request or a migration ------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("name", ["09-login-empty-password.bru", "11-login-wrong-password.bru", "21-update-password-shorter-than-8-chars-should-reject.bru", "reset_password.html", "reset_password.mjml",
+                                  "0230_add_forgot_password.xml", "0212_add_force_password_reset_config.xml", "0152_update_password_validation_policy.xml", "change-password.http"])
+def test_a_page_a_request_or_a_migration_about_a_password_is_read(name: str) -> None:
+    """Live: 14 such files of three projects were kept from the model for the word in the name, the requests of a wrong login among them."""
+    assert _secret_rule(Path(name), b"x", name) is None
+    assert _secret_rule(Path(name), b"x", name, former=True) == ("secret-filename-v1", "credential-material"), "a run of an earlier version keeps its list"
+
+
+@pytest.mark.parametrize("name", ["db_password.txt", "db-password.xml", "password.xml", "password.html", "prod-password.http", "login-password.xml", "passwords.xlsx", "reset-passwords.html", "reset-password-token.xml",
+                                  "update-secret.http", "change-credentials.xml", "reset_password.json", "reset_password.yaml", "reset_password.txt", "reset_password.properties", "encrypt_existing_passwords.xml"])
+def test_a_name_that_may_be_of_a_file_with_a_password_stays_closed(name: str) -> None:
+    found = _secret_rule(Path(name), b"x", name)
+    assert found is not None and found[0] == "secret-filename-v1"
+
+
+def test_the_content_of_an_opened_name_is_judged_as_of_any_file() -> None:
+    assert _secret_rule(Path("reset_password.xml"), b"<user><password>Zq8!kd02Lm</password></user>", "reset_password.xml") is not None
+    assert _secret_rule(Path("login-wrong-password.bru"), b"auth:basic {\n  password: Zq8kd02LmQ\n}\n", "login-wrong-password.bru") is not None
