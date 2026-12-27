@@ -1176,25 +1176,46 @@ ANSWERS_BESIDE = "Рядом с документом лежит {path}, а в --
 ANSWERS_BESIDE_LINK = "Рядом с документом лежит ссылка {path}: пакет по ней не ходит, ответы из неё не учтены."
 
 
+ANSWERS_MISNAMED = ("Рядом с документом лежит {path} — ответы из него не учтены: пакет читает файл ответов только под именем {right}. "
+                    "Переименуйте его и повторите тот же scan с --docs {flag} и --new-run.")
+
+
+def _answers_meant(name: str) -> str:
+    """The name the package reads for a file of answers misnamed — a capital letter, «.txt» behind it (the Notepad hides it), the Russian word; "" for any other file."""
+    stem = name.lower().removesuffix(".txt").removesuffix(".md")
+    head, dot, word = stem.rpartition(".")
+    if stem == name.lower() or word not in ("otvety", "ответы"):
+        return ""
+    return name[:len(head)] + dot + ANSWERS_NAME
+
+
 def _answers_left(project: Path, task_paths: Sequence[str]) -> list[str]:
     """What ``scan`` says of a file of answers that stands beside a document of --docs and is not named: ``otvety.md``, and ``<name>.otvety.md`` only beside ``<name>.*`` of --docs —
-    the numbers of two documents often coincide.  Told by its record alone (``os.scandir``): a link is named and never followed."""
+    the numbers of two documents often coincide.  Told by its record alone (``os.scandir``): a link is named and never followed.  A misnamed one is told the right name."""
     found: dict[str, str] = {}
     own = {path.rsplit(".", 1)[0] + "." + ANSWERS_NAME for path in task_paths}  # the answers named after a document of --docs
     for folder in {path.rsplit("/", 1)[0] + "/" if "/" in path else "" for path in task_paths if not path.startswith("openspec/")}:
         if through_link(project, project / folder):
             continue
         try:
-            with os.scandir(project / folder) as entries:
-                for entry in entries:
-                    path = folder + entry.name
-                    if path in task_paths or not is_answers_file(path) or (entry.name != ANSWERS_NAME and path not in own):
-                        continue
-                    details = entry.stat(follow_symlinks=False)
-                    if entry.is_symlink() or getattr(details, "st_file_attributes", 0) & 0x400:
-                        found[path] = ANSWERS_BESIDE_LINK.format(path=shown(path, 200))
-                    elif stat.S_ISREG(details.st_mode):
-                        found[path] = ANSWERS_BESIDE.format(path=shown(path, 200), flag=printed_or(path, "<путь к файлу ответов>"))
+            with os.scandir(project / folder) as listed:
+                entries = list(listed)
+            names = {entry.name for entry in entries}  # by the names as written: Windows finds «Otvety.md» by «otvety.md» too
+            for entry in entries:
+                path = folder + entry.name
+                right = "" if is_answers_file(path) else _answers_meant(entry.name)
+                if right:
+                    meant = folder + right
+                    if path not in task_paths and meant not in task_paths and right not in names and (right == ANSWERS_NAME or meant in own) and entry.is_file(follow_symlinks=False):
+                        found[path] = ANSWERS_MISNAMED.format(path=shown(path, 200), right=shown(meant, 200), flag=printed_or(meant, "<путь к файлу ответов>"))
+                    continue
+                if path in task_paths or not is_answers_file(path) or (entry.name != ANSWERS_NAME and path not in own):
+                    continue
+                details = entry.stat(follow_symlinks=False)
+                if entry.is_symlink() or getattr(details, "st_file_attributes", 0) & 0x400:
+                    found[path] = ANSWERS_BESIDE_LINK.format(path=shown(path, 200))
+                elif stat.S_ISREG(details.st_mode):
+                    found[path] = ANSWERS_BESIDE.format(path=shown(path, 200), flag=printed_or(path, "<путь к файлу ответов>"))
         except OSError:
             continue
     return [found[path] for path in sorted(found)]
