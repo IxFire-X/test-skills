@@ -306,7 +306,9 @@ def _group_view(group: dict[str, Any], mark: Any = False) -> tuple[dict[str, Any
         if not values[index]:  # no text differs: the variant as the design names it
             ref = next(ref for ref in case["design_refs"] if ref["parameter"] == parameter)
             values[index] = [str(ref.get("value") or ref.get("bound") or ref.get("class"))]
-        own = [item for item in expected[index] if item not in values[index]]  # the value itself is no extra expectation
+        # what stands here fills a slot of an expected result, which the step leaves to this table: the value sent stands again where it is expected back (№ 189);
+        # a set built before keeps its bytes, without it
+        own = expected[index] if (mark or 0) >= PARTS_SHOWN else [item for item in expected[index] if item not in values[index]]
         rows.append({"values": "; ".join(values[index]), "expected": "; ".join(own) or "—", "title": case["title"]})
     return view, rows
 
@@ -390,7 +392,7 @@ def _leaf_shown(value: str | None) -> str:
 NUMBERS_FOLDED = 2  # ``setup_shown`` of a set built by the rule of v0.11: the own number of a case in its data is no difference of its group
 MARKS_KEPT = 3  # and by the next rule: a «<метка прогона>» in a curl line stays as written, a variant that puts nothing says «(пусто)»
 LINES_COUNTED = 4  # and by the next: a list of preconditions a step may name by number is whole and numbered; the legend of a curl line says what goes into a secret header
-PARTS_SHOWN = 5  # and by the next, of v1.0: a request with an array in its body is put together, two records of one name are numbered in every file, a secret header has one list of names
+PARTS_SHOWN = 5  # and by the next, of v1.0: a request with an array in its body is put together, two records of one name are numbered in every file, a secret header has one list of names, and an expected result that is the value sent stands in the table of its group
 PRINTED_NOW = PARTS_SHOWN  # the rule a set built today says in its receipt; the ones above are the rules of the sets already published
 _ROW_NUMBER = "<номер строки>"
 _OWN_NOTE = f"{_OWN} — подставьте номер из столбца „Номер строки“ своей строки: так данные кейсов не совпадут."
