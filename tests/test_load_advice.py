@@ -83,11 +83,17 @@ def test_another_run_is_the_whole_set_and_the_archive() -> None:
 
 def test_where_doubles_were_taken_out_no_row_gives_the_earlier_cases_for_a_part_of_a_set() -> None:
     """Live run 84 (27.12): 61 cases of 68 were taken out as doubles of the loaded ones, and the report sent the 56 loaded to the archive in exchange for a file of 7."""
-    rows = {row.when: row for row in load_advice(F, others=True, doubles=True, taken_out=["ТК-1 «a»"])}
+    rows = {row.when: row for row in load_advice(F, others=True, doubles=61, total=68, taken_out=["ТК-1 «a»"])}
     assert (rows[ADDED].load, rows[ADDED].archive) == ("whole", None) and "Прежние кейсы не трогайте" in rows[ADDED].text
     assert "сначала скажите агенту «верни все кейсы»" in rows[OTHER].text
-    after_a_carry = load_advice(F, base=A, new=(N, 4), others=True, doubles=True)
+    after_a_carry = load_advice(F, base=A, new=(N, 4), others=True, doubles=61, total=72)
     assert [row.when for row in after_a_carry] == [BASE, NEVER, OTHER] and "верни все кейсы" in after_a_carry[-1].text
+
+
+def test_a_double_inside_the_set_is_not_taken_for_one_of_an_earlier_case() -> None:
+    """Found by k1 (27.12): one case taken out as a double of its neighbour, and the advice was to load the file beside the earlier set, twice the cases."""
+    rows = {row.when: row.text for row in load_advice(F, others=True, doubles=1, total=42)}
+    assert ADDED not in rows and "верни все кейсы" not in rows[OTHER] and "этот прежний оставьте" in rows[OTHER]
 
 
 def test_a_choice_after_the_load_loads_nothing() -> None:
