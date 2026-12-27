@@ -256,7 +256,7 @@ def test_the_codes_of_the_items_are_the_codes_of_the_table() -> None:
 
 def _found(operations: dict[str, list[str]] | None) -> dict[str, Any]:
     digest = letter_digest("a")
-    return {"source": {"run_id": "a" * 32, "attempt": {"attempt_id": "b" * 32}}, "blocks_digest": digest,
+    return {"other_version": False, "source": {"run_id": "a" * 32, "attempt": {"attempt_id": "b" * 32}}, "blocks_digest": digest,
             "effective": {"digest": digest, "document_digest": digest, "reviewer_session_digest": digest},
             "choice": {"affected": [], "share": 0.0, **({"operations_to_check": operations} if operations is not None else {})}}
 

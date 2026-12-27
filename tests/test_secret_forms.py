@@ -195,6 +195,8 @@ def _readme_wants(part: str, token: str, line: str) -> list[tuple[str, bool]]:
     if token in ("password: VARCHAR(255)", "password: /auth/reset"):  # «кроме файлов .http»
         assert verdict("docs/a.http", line) is not None, token
         documents.remove("docs/a.http")
+    if token in ("token = s.dumps(data)", "password = request.form['password']"):  # a line of code in a document of words alone
+        documents = ["docs/a.md", "docs/a.txt"]
     if token == "Пароль: Секретик":  # «вне предусловия и шагов»
         columns = ["cell Name", "cell Objective"]
     return [(where, False) for where in {"documents": documents, "cells": columns, "both": [*documents, *columns]}[part]]

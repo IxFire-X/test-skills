@@ -260,7 +260,7 @@ def test_fewer_cases_than_before_reach_the_reviewer() -> None:
 # ---- 11: a question about two requirements --------------------------------------------------------------------------------------------------
 
 def test_a_question_about_two_requirements_of_which_one_is_left_out_is_not_carried() -> None:
-    cut = _second_of_two(analyst_questions=[{"question": "оба?", "requirement_ids": ["CREQ-0001", "CREQ-0002"]}, {"question": "второе?", "requirement_ids": ["CREQ-0002"]}])
+    cut = _second_of_two(written=("SREQ-0008",), analyst_questions=[{"question": "оба?", "requirement_ids": ["CREQ-0001", "CREQ-0002"]}, {"question": "второе?", "requirement_ids": ["CREQ-0002"]}])
     assert cut["analyst_questions"] == [{"question": "второе?", "requirement_ids": ["CREQ-0002"]}]
 
 

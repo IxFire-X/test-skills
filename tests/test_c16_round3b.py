@@ -158,7 +158,7 @@ def test_more_new_requirements_than_old_ones_are_not_counted() -> None:
 
 
 def _found(**choice: Any) -> dict[str, Any]:
-    return {"source": {"run_id": "a" * 32, "attempt": {"attempt_id": "b" * 32}},
+    return {"other_version": False, "source": {"run_id": "a" * 32, "attempt": {"attempt_id": "b" * 32}},
             "effective": {"digest": "sha256:" + "1" * 64, "document_digest": "sha256:" + "2" * 64, "reviewer_session_digest": "sha256:" + "3" * 64},
             "blocks_digest": "sha256:" + "4" * 64, "choice": {"affected": ["SREQ-0002"], "share": 0.4, **choice}}
 

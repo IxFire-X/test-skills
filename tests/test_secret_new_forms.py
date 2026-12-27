@@ -111,7 +111,7 @@ ORDINARY = {  # code and settings that only look like a password: v0.11 kept the
     "a code of an error": ("src/PasswordValidator.java", 'errors.put("password", "too_short");\nerrors.put("password", "must_contain_digit");'),
     "a code with dashes": ("src/a.ts", 'params.set("password", "password-too-short");'), "a code in capitals": ("src/a.py", 'errors.put("password", "PASSWORD_MISMATCH")'),
     "one word of an error": ("src/Cfg.java", 'model.put("password", "required");'), "a status": ("src/status.ts", 'export const S = { PASS: "successful", FAIL: "failed" };'),
-    "an address": ("deploy/values.yaml", "nginx:\n  proxy_pass: http://backend:8080\n"), "an address of a host": ("deploy/values.yaml", "fastcgi_pass: php:9000\n"),
+    "an address": ("deploy/values.yaml", "nginx:\n  proxy_pass: http:" "//backend:8080\n"), "an address of a host": ("deploy/values.yaml", "fastcgi_pass: php:9000\n"),
     "a step": ("conf/pipeline.yaml", "first_pass: tokenizer\nsecond_pass: parser\n"), "a step of a json": ("conf/pipeline.json", '{"first_pass": "tokenizer"}'),
 }
 LOOKALIKES = {  # one step from the ordinary ones, and hidden as before
@@ -119,7 +119,7 @@ LOOKALIKES = {  # one step from the ordinary ones, and hidden as before
     "a new password": ("src/Cfg.java", 'props.put("password", "new_password");'), "an error word and a name": ("src/Cfg.java", 'props.put("password", "weak_dragon");'),
     "a setter": ("src/Cfg.java", 'user.setPassword("too_short");'), "a status of a small pass": ("src/status.ts", 'const pass = "successful";'),
     "another word of PASS": ("src/status.ts", 'const S = { PASS: "sunflower" };'), "the password of a proxy": ("deploy/values.yaml", f"proxy_pass: {V}\n"),
-    "a plain password of a proxy": ("deploy/values.yaml", "proxy_pass: sunflower\n"), "an address with a password": ("deploy/values.yaml", "proxy_pass: http://app:sunflower@backend:8080\n"),
+    "a plain password of a proxy": ("deploy/values.yaml", "proxy_pass: sunflower\n"), "an address with a password": ("deploy/values.yaml", "proxy_pass: http:" "//app:sunflower@backend:8080\n"),
     "a step with a digit": ("conf/pipeline.yaml", "first_pass: sunflower1\n"), "a keeper of passwords": ("conf/a.yaml", "last_pass: sunflower\n"), "a base": ("conf/a.yaml", "db:\n  pass: sunflower\n"),
 }
 

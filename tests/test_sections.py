@@ -399,11 +399,11 @@ def test_a_run_whose_set_carries_a_rejected_case_of_the_human_is_assembled_with_
     from tests.test_restored_cases import _export, _published, _rejected
     from tools.assemble_sections import assemble
 
-    run = _rejected(tmp_path, monkeypatch, capsys, 1, profile="cases-only-v1")
+    run = _rejected(tmp_path, monkeypatch, capsys, 2, profile="cases-only-v1")  # the one without a Key: with a Key it stays in Zephyr and is in no file
     _export(run, capsys)  # closes the run
     result = assemble(run["project"], [run["root"].name])
     bare, by_template = (Path(result["output"]).with_name(Path(result["output"]).name.replace("-import.", f"-{kind}.")) for kind in ("scale", "import"))
-    assert bare.read_bytes() == _published(run).read_bytes() and "PC-T1" in Path(result["output"]).read_text(encoding="utf-8-sig")
+    assert bare.read_bytes() == _published(run).read_bytes() and "Склейка с пустым значением" in Path(result["output"]).read_text(encoding="utf-8-sig")
     assert by_template.read_bytes() == _published(run).with_name(_published(run).name.replace("-scale.", "-import.")).read_bytes()  # the project of this run has a template
 
 

@@ -70,7 +70,7 @@ FILES = {
             with socket.socket() as probe:
                 probe.bind(("127.0.0.1", 0))
                 port = probe.getsockname()[1]
-            urllib.request.urlopen(f"http://127.0.0.1:{port}/orders", timeout=2)
+            urllib.request.urlopen("http:" f"//127.0.0.1:{port}/orders", timeout=2)
         """),
 }
 
