@@ -867,18 +867,27 @@ def _anew_of(before: Mapping[str, Any], after: Mapping[str, Any], page: tuple[li
 
 def _outside_differs(source: Mapping[str, Any], blocks: Mapping[str, Any], cases: int | None = None, pages: Pages | None = None) -> Refusal | Anew:
     """Why the documents of two runs differ besides the blocks of the requirements — the set of them or a line outside every block that no section explains (:func:`_anew_of`) —, or what the
-    sections that do ask to write again, mostly nothing: the two receipts ``requirement-blocks`` say it, and *pages* of the new run where lines only moved into requirements.  Where only files of
-    answers differ, the words say so, with the count of the cases of the source (*cases*) where it is known."""
+    sections that do ask to write again, mostly nothing: the two receipts ``requirement-blocks`` say it, and *pages* of the new run where lines only moved into requirements and whose each
+    answer is.  A first file of answers every answer of which is said of a requirement is no other set of documents: the blocks say what it writes anew.  Where only files of answers
+    differ, the words say so, with the count of the cases of the source (*cases*) where it is known, and name the first answer said of no requirement."""
     before = {row["path"]: row for row in source["documents"]}
     after = {row["path"]: row for row in blocks["documents"]}
+    read, unplaced = pages() if pages else None, []
+    if read:
+        from tools.scope_pause import answers_of  # the one reader of a file of answers; loaded where the files are read, as in ``_places``
+
+        texts = {name: document_lines(data) for name, data in read[1].items()}
+        unplaced = [(path, line) for path, line, _last, whose in answers_of(placed(read[0], read[2]), texts) if not whose]
+        heard = {path for path in after.keys() - before.keys() if is_answers_file(path)} - {path for path, _line in unplaced}
+        after = {path: row for path, row in after.items() if path not in heard}
     differing = [path for path in {*before, *after} if (before.get(path) or {}).get("rest") != (after.get(path) or {}).get("rest")]
     if differing and before.keys() <= after.keys() and all(is_answers_file(path) for path in differing):
-        return reason_for("ANSWERS_CHANGED", count="" if cases is None else f" (в прошлом наборе их {cases})")
+        named = next((f". Строка {line} файла {path} не отнесена ни к одному требованию: укажите в ней, к какому требованию ответ" for path, line in unplaced if path in differing), "")
+        return reason_for("ANSWERS_CHANGED", count="" if cases is None else f" (в прошлом наборе их {cases})", unplaced=named)
     if before.keys() != after.keys():
         return reason_for("DOCS_SET")
     ids: set[str] = set()
     said: list[dict[str, str]] = []
-    read = pages() if pages and differing else None
     for path, row in after.items():
         if path not in differing:
             continue
@@ -938,7 +947,7 @@ def _documents_differ(source: Mapping[str, Any], blocks: Mapping[str, Any], matc
         return outside
     before = {row["path"]: row["order"] for row in source["documents"]}
     for row in blocks["documents"]:
-        order = [matched[item] for item in before[row["path"]] if item in matched and matched[item] in row["order"]]
+        order = [matched[item] for item in before.get(row["path"], ()) if item in matched and matched[item] in row["order"]]  # none of a first file of answers
         if order != [item for item in row["order"] if item in order]:
             return reason_for("DOCS_ORDER", path=row["path"])
     return outside
@@ -1463,7 +1472,7 @@ def cheap_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt: 
             held = {**held, "moved": moved, "record": {**held["record"], "blocks": _repathed(held["record"]["blocks"], moved)}}
         if mine is not None and isinstance(outside := _outside_differs(held["record"]["blocks"], mine, pages=own.pages), Refusal):
             if outside.code == "ANSWERS_CHANGED":
-                outside = _outside_differs(held["record"]["blocks"], mine, _case_count(source["root"], satt))
+                outside = _outside_differs(held["record"]["blocks"], mine, _case_count(source["root"], satt), own.pages)
             return outside, held  # as the choice would say after the source was read whole
     refused = refused or code_refusal(project, root, state, attempt, source, own.files) or _no_set(source)
     return refused, held

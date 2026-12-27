@@ -218,7 +218,7 @@ def test_a_run_with_the_answers_says_how_many_cases_are_written_anew(tmp_path: P
     source = _accepted(tmp_path, monkeypatch)
     run_root = _follow(source, reuse_marker=False)["run_root"]
     monkeypatch.setattr(carry, "run_documents", lambda *_run: {PAGE: "Оплата.\nВозврат.\n".encode(), ANSWERS: ANSWER.encode()})
-    assert _found(source, run_root)["reason"].endswith("изменён файл ответов: все кейсы пишутся заново (в прошлом наборе их 2); CSV того прогона остаётся на месте")
+    assert _found(source, run_root)["reason"].count("изменён файл ответов: все кейсы пишутся заново (в прошлом наборе их 2); CSV того прогона остаётся на месте") == 1
     rows, blocks = _read(TEXT_OF_PAGE)
     added = {**blocks, "documents": [*blocks["documents"], {"path": ANSWERS, "rest": "x", "order": []}]}
     chosen = carry.carry_choice({**_document(["", "", ""], [(1,), (2,), (3,)]), "source_requirements": rows}, blocks, rows, added)
@@ -323,12 +323,11 @@ def test_a_receipt_of_before_divides_the_file_of_answers_as_it_did() -> None:
     assert [first["blocks"] == second["blocks"] for first, second in zip(*former)] == [True, False, True]
 
 
-@pytest.mark.parametrize(("retold", "documents", "said"), [
-    (None, [DOC], "тогда все кейсы напишутся заново"), (None, [DOC, ANSWERS], "кейсы только тех требований, где появился ответ"),
-    ({"verbatim": 1, "total": 4}, [DOC], "через файл ответов otvety.md — все"), ({"verbatim": 1, "total": 4}, [DOC, ANSWERS], "через тот же файл ответов — столько же"),
-], ids=["the-first-answer", "one-more-answer", "a-retold-document", "a-retold-document-with-answers"])
-def test_the_price_of_an_answer_is_said_as_it_is(retold: dict[str, int] | None, documents: list[str], said: str) -> None:
-    assert said in run_report.answer_price(retold, documents)
+@pytest.mark.parametrize(("retold", "said"), [
+    (None, "кейсы только тех требований, где появился ответ"), ({"verbatim": 1, "total": 4}, "через файл ответов otvety.md — столько же"),
+], ids=["a-document-taken-word-for-word", "a-retold-document"])
+def test_the_price_of_an_answer_is_said_as_it_is(retold: dict[str, int] | None, said: str) -> None:
+    assert said in run_report.answer_price(retold)
 
 
 def test_a_receipt_of_before_counts_an_answered_requirement_as_changed() -> None:

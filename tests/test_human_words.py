@@ -58,7 +58,7 @@ def test_questions_say_that_their_numbers_are_not_the_document_points() -> None:
 
 def test_rewrite_words_of_a_retold_document() -> None:
     assert run_report.rewrite_words(1, 4) == ("Если впишете ответы в документ, большую часть кейсов придётся писать заново, "
-                                              "а через файл ответов otvety.md — все.")
+                                              "через файл ответов otvety.md — столько же.")
     assert run_report.rewrite_words(4, 4) is None
 
 
