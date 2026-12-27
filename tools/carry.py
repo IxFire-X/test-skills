@@ -227,13 +227,30 @@ def answered_again(source: Sequence[Mapping[str, Any]], source_blocks: Mapping[s
 
 
 _DENIALS = frozenset({"не", "нет", "ни", "без", "no", "not"})
+_WORD = re.compile(r"[^\W\d_]+")
+_SIGNS = re.compile(r"[<>≤≥≠]=?|=|(?<![\w)])[-−](?=\d)")  # what a record says besides its words and numbers: a comparison and a minus («HTTP-404» and «1-5» have none)
+
+
+def _same_word(one: str, other: str) -> bool:
+    """Whether two words are one word whatever its ending: they begin alike for all but three letters of the shorter, four at least («отменить» is not «отметить»); a shorter one whole («до» and «от», «мин» and «сек»)."""
+    short = min(len(one), len(other))
+    return one == other or short >= 4 and one[:max(4, short - 3)] == other[:max(4, short - 3)]
 
 
 def _says_more(before: str, now: str) -> bool:
-    """Whether the record *now* may say another thing than *before*, two wordings of one answer: a word the earlier has not (told by its first four letters, whatever its ending; a shorter one whole:
-    «до» and «от», «мин» and «сек»), another count of denials, or the very same words in another order («администратор видит всё, пользователь своё»)."""
-    was, new = ([word[:4] for word in re.findall(r"[^\W\d_]+", _A_MARK.sub("", text).casefold())] for text in (before, now))
-    return bool(set(new) - set(was)) or sum(word in _DENIALS for word in was) != sum(word in _DENIALS for word in new) or was != new and Counter(was) == Counter(new)
+    """Whether the record *now* may say another thing than *before*, two wordings of one answer: a word the earlier has not, or has fewer times (:func:`_same_word`), another count of denials,
+    other comparisons or minuses (``_SIGNS``), or the very same words in another order («администратор видит всё, пользователь своё»)."""
+    bare = [_A_MARK.sub("", text) for text in (before, now)]
+    was, new = (_WORD.findall(text.casefold()) for text in bare)
+    left = list(was)
+    for word in sorted(new, key=lambda word: word not in was):  # the words found whole take theirs first
+        found = word if word in left else next((other for other in left if _same_word(word, other)), None)
+        if found is None:
+            return True
+        left.remove(found)
+    was4, new4 = ([word[:4] for word in words] for words in (was, new))
+    return (sum(word in _DENIALS for word in was) != sum(word in _DENIALS for word in new) or _SIGNS.findall(bare[0]) != _SIGNS.findall(bare[1])
+            or was4 != new4 and Counter(was4) == Counter(new4))
 
 
 def _found_again(source: Sequence[Mapping[str, Any]], requirements: Sequence[Mapping[str, Any]], views: Views | None = None, answered: Mapping[str, str] | None = None) -> dict[str, str]:

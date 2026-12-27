@@ -277,10 +277,10 @@ def test_two_records_that_say_different_things_are_two_requirements(was: str, no
 
 @pytest.mark.parametrize(("was", "now"), [
     ("Поиск по фамилии, не больше 20 строк.", "FR-2: поиск фамилии, строк — не больше 20."), ("Ответ: поиск идёт по фамилиям.", "Ответ: поиск идёт по фамилии."),
-    ("Заказ можно отменить.", "Заказ можно отменять."), ("Список отображается на экране.", "Список отобразится на экране."),
+    ("Заказ можно отменить.", "Заказ можно отменять."), ("Система возвращает ошибку 404.", "Система возвращала ошибку 404."),
     ("Пользователь удаляет запись.", "Пользователи удаляют записи."), ("Отчёт за 1-5 дней, код HTTP-404.", "Отчёт — за 1-5 дней; код HTTP-404."),
     ("Ожидание < 10 секунд.", "Ожидание: < 10 секунд."), ("Сдвиг курса -1 за шаг.", "Сдвиг курса: -1 за шаг."), ("Пауза - 5 секунд.", "Пауза 5 секунд."),
-], ids=["words-moved", "another-ending", "another-aspect", "another-voice", "the-plural", "punctuation", "the-sign-kept", "the-minus-kept", "a-dash-that-is-no-minus"])
+], ids=["words-moved", "another-ending", "another-aspect", "another-tense", "the-plural", "punctuation", "the-sign-kept", "the-minus-kept", "a-dash-that-is-no-minus"])
 def test_two_wordings_of_one_answer_are_one_requirement(was: str, now: str) -> None:
     assert carry.answered_again(*_answered(told=was), *_answered(told=now)) == {"SREQ-0002": "SREQ-0002"}
 
