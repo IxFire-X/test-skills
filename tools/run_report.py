@@ -49,6 +49,7 @@ CLOCK_NOTE = "время по часам машины, не проверяетс
 HUMAN_RESULT_NOTE = "результат запуска предоставлен человеком, пакет его не воспроизводил"
 NO_QUESTIONS = "вопросов нет\n"
 PAIRS_HEADING = "## Расхождения кода и требований"  # the first section of the file of questions
+_CHECKED_SECTION, _NO_CASE_SECTION, _OUTSIDE_SECTION = "## Проверьте: кейсы после обновления", "## Требования без кейса в CSV", "## Кейсы CSV вне документов"
 # the review kind → its stage prefix, the report key inside the answer and the analyst-questions title
 _REVIEWS = {"cases": ("tc-reviewer:", "validation_report", "Замечания ревью", "Ревью приняло кейсы; это мелочи, кейсы код не менял."),
             "autotests": ("autotest-reviewer:", "autotest_review", "Замечания ревью автотестов",
@@ -185,7 +186,7 @@ def _questions_text(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]] 
     if changed:
         lines += [QUESTIONS, "", *changed, ""]
     if checks:  # no question: what the update did to the old cases, for the analyst to check
-        lines += ["## Проверьте: кейсы после обновления", ""]
+        lines += [_CHECKED_SECTION, ""]
         for row in checks:
             label = {"rewritten": "переписан", "obsolete": "устарел", "manual": "сомнение", "restored": "отклонён ревью, в выгрузку вошёл прежним (как в CSV)"}[row["group"]]
             key, was, now, reason = (shown_words(_one_line(row[name])) for name in ("key", "was", "now", "reason"))  # one line each, as the notes of the review
@@ -196,12 +197,12 @@ def _questions_text(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]] 
         kept = [row["row"] for row in ((imported or {}).get("verdicts") or {}).get("unchanged") or []]  # the rows left as they are: numbers only, no text of a case
         lines += [f"- без изменений: {len(kept)}" + (f" — строки {row_ranges(kept)}" if kept else "") + f"; вне документов: {len(outside)}" + (" — см. раздел ниже" if outside else ""), ""]
     if gap_rows:  # a requirement of the documents no imported case checks — new cases are written for it
-        lines += ["## Требования без кейса в CSV", "",
+        lines += [_NO_CASE_SECTION, "",
                   *(f"- {row['source_requirement_id']}: {shown_words(_one_line(row['text']))} — в CSV нет кейса; "
                     + ("генератор пишет под него новый кейс — проверьте его" if _identifier(row["source_requirement_id"]) in written else "исключено из охвата — кейс не пишется")
                     for row in gap_rows), ""]
     if outside:
-        lines += ["## Кейсы CSV вне документов", "",
+        lines += [_OUTSIDE_SECTION, "",
                   *(f"- строка {row} — кейс не проверяет ни одно требование документов; оставить его?" for row in outside), ""]
     for requirement, items in groups.items():
         lines += [f"## {requirement}", ""]
@@ -225,6 +226,12 @@ def _questions_text(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]] 
             for words, group in _note_groups(rows, *_GROUP_WORDS[kind][:2], _REVIEWS[kind][3]):  # the first review's notes, the rework's, the whole set's: each its words
                 lines += [words, "", *(f"- {_cases_named(row['related_ids'], titles or {}) or '—'}{' (к сведению)' if row['severity'] == 'INFO' else ''}: {shown_words(_one_line(row['message']))}" for row in group), ""]
     return "\n".join(lines)
+
+
+def _asks_the_document(questions: str) -> bool:
+    """Whether the file of questions holds a section a line of the document answers: the notes of a review and the rows of a CSV are only to be looked at."""
+    looked_at = {f"## {words}" for _stage, _field, words, _lead_words in _REVIEWS.values()} | {_CHECKED_SECTION, _NO_CASE_SECTION, _OUTSIDE_SECTION}
+    return any(line.startswith("## ") and line not in looked_at for line in questions.split("\n"))
 
 
 def _cases_named(ids: Sequence[str], titles: Mapping[str, str]) -> str:
@@ -3021,7 +3028,7 @@ def _outputs(project: Path, run_id: str, added_to: bool = False) -> tuple[dict[s
     titles = {case["key"]: case["title"] for case in (facts.get("data") or {}).get("cases") or ()}
     questions = _with_main_questions(analyst_questions(warnings, *_attempt_notes(root), imported=imported, unclear=unclear, generated=generated, code=model_steps.openspec_code_lines(root, last, state), titles=titles), facts)
     title = "# Вопросы аналитику\n\n"
-    if (report.get("acceptance") or {}).get("outcome") in ("ACCEPTED_WHOLE", "PARTIAL") and questions.startswith(title):  # a set of cases stands: an answer has a price
+    if (report.get("acceptance") or {}).get("outcome") in ("ACCEPTED_WHOLE", "PARTIAL") and questions.startswith(title) and _asks_the_document(questions):  # a set of cases stands: an answer has a price
         questions = title + answer_price(report.get("paraphrase"), run_documents(root, last, state) if last else ()) + "\n\n" + questions[len(title):]
     if said and not facts.get("said"):
         questions = pult.say_ids(questions, said, kinds=("TC-",), place=False)

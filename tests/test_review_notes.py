@@ -14,7 +14,7 @@ from tests.test_review_view import _edit
 from tools import model_records
 from tools.revision_selection import select_effective_document
 from tools.run_pipeline import cmd_finish, cmd_status
-from tools.run_report import review_notes, write_report
+from tools.run_report import _asks_the_document, review_notes, write_report
 from tools.schema_validation import schema_diagnostics
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -718,3 +718,8 @@ def test_a_file_of_notes_of_the_review_alone_offers_no_answer_in_the_document(ca
     write_report(run_root.parents[1], run_root.name)
     questions = (run_root / "questions-for-analyst.md").read_text(encoding="utf-8")
     assert "## Замечания ревью" in questions and "Отвечайте" not in questions, questions
+
+
+@pytest.mark.parametrize("section", ["## Расхождения кода и требований", "## Главные вопросы — по требованиям № 2", "## 4.1", "## Неясности в требованиях", "## Вопросы генератора", "## Прочее"])
+def test_a_section_with_questions_keeps_the_offer_to_answer_in_the_document(section: str) -> None:
+    assert _asks_the_document(f"# Вопросы аналитику\n\n{section}\n\n- вопрос\n\n## Замечания ревью\n\n- мелочь\n")
