@@ -164,7 +164,7 @@ def test_the_reader_drops_the_block_of_a_crlf_cell() -> None:
 
 
 @pytest.mark.parametrize(("mark", "whole"), [(4, False), (5, True)], ids=["a set built earlier", "now"])
-def test_a_step_of_a_case_with_a_key_goes_to_zephyr_as_the_person_wrote_it(mark: int, whole: bool) -> None:
+def test_a_step_of_a_case_with_a_key_keeps_the_action_of_the_person_and_its_block_of_curl(mark: int, whole: bool) -> None:  # № 198: a case in the file is a rewritten one
     from tests.test_http_mechanics import _laid, _step
     from tools.cases_import import parse_zephyr_csv
     from tools.publish_test_case_bundle import build_bundle
@@ -175,7 +175,7 @@ def test_a_step_of_a_case_with_a_key_goes_to_zephyr_as_the_person_wrote_it(mark:
     [step] = case["steps"]
     step["action"] = "Открыть список владельцев"
     payload = build_bundle(document, setup_shown=mark).csv_bytes
-    assert (REQUEST_HEAD.encode() not in payload) is whole
+    assert REQUEST_HEAD.encode() in payload  # the package wrote that block into the case itself; the import takes it out, the file gives it back
     [read] = [found["steps"][0] for found in parse_zephyr_csv(payload) if found["key"] == "PC-T1"]
     assert (read["action"] == step["action"]) is whole and read["test_data"] == step["test_data"]
 
