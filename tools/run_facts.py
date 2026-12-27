@@ -25,6 +25,7 @@ from tools.run_receipts import publication_in  # the receipts the journal publis
 from tools.run_store import project_of
 from tools.stages import (AUTOMATION, AUTOMATION_REVIEW, CHECK, CLOSURE, DRIFT, GENERATOR, HUMAN_RUN, MARKER, MATERIALIZE, REVIEW, REVIEW_ANSWER, SCAN,
                           answer_of)
+from tools.zephyr_csv import NOTHING_TO_LOAD, STAYED
 from tools.zephyr_template import GONE, NO_FIELDS, THREE_STEPS, files_to_load, gone_why, not_built_words, read_template
 
 if TYPE_CHECKING:
@@ -252,6 +253,10 @@ def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool,
         return f"{head}. {broken}"
     after += f" {zephyr['edited']}" if (zephyr or {}).get("edited") else ""
     applied = choice if choice and choice["state"] == "applied" else None  # the person took cases out: the words of a choice carried from an earlier run come first
+    if not applied and (stayed := (zephyr or {}).get("stayed")):
+        if not zephyr["in_file"]:
+            return f"{head}{rejected}. {NOTHING_TO_LOAD}"
+        after += " " + STAYED.format(count=stayed)
     before, beside = (f"{applied['words']} ", "") if applied and applied["carried"] else ("", f" {applied['words']}" if applied else "")
     if len(rows) > 1:
         from tools.load_advice import WHAT_TO_LOAD, closing  # the advice is above this module: up the layers only inside a function
@@ -263,9 +268,10 @@ def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool,
         return f"{before}{head}.{beside} {'Набор для импорта в Zephyr' if state == 'set' else 'Файл для Zephyr готов'}: {load}{fields_said}{rejected}.{after}"
     ready = f"{head}{',' if whole else ';'} файл для Zephyr готов: "
     if state == "built":
-        return f"{ready}{load} {fields}{rejected}."
+        return f"{ready}{load} {fields}{rejected}.{after}"
     if state == "set":
-        return f"{head}. Набор для импорта в Zephyr: {load} {fields}{rejected}. {_not_built(zephyr)}"
+        stayed_said = f" {STAYED.format(count=zephyr['stayed'])}" if zephyr.get("stayed") else ""
+        return f"{head}. Набор для импорта в Zephyr: {load} {fields}{rejected}. {_not_built(zephyr)}{stayed_said}"
     return f"{ready}{load}{rejected}.{after}"
 
 

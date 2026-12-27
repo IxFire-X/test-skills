@@ -265,6 +265,8 @@ def zephyr_file(project: Path, root: Path, bundle_csv: Path, second: Path | None
     if found is not None and "csv" in found:
         bundle_csv, second = found["csv"], found["new"]
     extra = {} if chosen is None else {"choice": chosen}
+    if found is None or "csv" not in found:  # of a choice its words say it
+        extra = {**extra, **_stayed(project, Path(root), bundle_csv)}
     try:
         setting = _template_setting(project)
     except Exception:  # noqa: BLE001 - see template_is_set
@@ -289,13 +291,42 @@ def zephyr_file(project: Path, root: Path, bundle_csv: Path, second: Path | None
             **({"stale": "replace" if all(_package_wrote(path, record) or _of_a_choice(Path(root), path) for path in lying) else "keep"} if lying else {}), **extra}
 
 
+def _record_of(project: Path, root: Path, csv_file: Path) -> Mapping[str, Any]:
+    """The record of the effective set whose CSV is *csv_file*."""
+    records = [json.loads(read_confined_bytes(project, root, path) or b"{}") for path in sorted((root / "receipts").glob("*.effective-canonical.json"))]
+    [record] = [record for record in records if Path(record["effective_bundle_receipt"]["csv_path"].replace("\\", "/")).name == csv_file.name]
+    return record
+
+
+def _stayed(project: Path, root: Path, csv_file: Path) -> dict[str, int]:
+    """``{"stayed": N, "in_file": M}`` where N cases of the CSV of the person stay in Zephyr as they were and the file of the set holds M; ``{}`` where all of them are in it."""
+    from tools.cases_import import cases_path, left_out_rows  # the CSV of the person: read by an import run only
+
+    try:
+        if cases_path(root) is None:
+            return {}
+        from tools.orchestrate_test_case_revision import run_imported, stays_in_zephyr  # the review is above this module: up the layers only inside a function
+
+        record = _record_of(project, root, csv_file)
+        attempt = record["attempt_id"]
+        if not stays_in_zephyr(root, attempt, record["effective_bundle_receipt"].get("setup_shown")):
+            return {}
+        data = read_confined_bytes(project, csv_file.parent, csv_file) or b""
+        imported = run_imported(root, attempt)
+        outside = set(left_out_rows(root, attempt, imported))  # no case of the set stands for these
+        held = {key for key in (row.get("Key") for row in csv.DictReader(io.StringIO(data.decode("utf-8-sig"), newline=""))) if key}
+        stayed = sum(bool(case["key"]) and case["key"] not in held and case["row"] not in outside for case in imported["cases"])
+        return {"stayed": stayed, "in_file": _counted(data)[0]} if stayed else {}
+    except (AttributeError, KeyError, OSError, RecursionError, TypeError, ValueError, csv.Error):
+        return {}
+
+
 def _as_written(project: Path, root: Path, csv_file: Path) -> dict[str, str]:
     """``{}`` where the CSV of the accepted set is byte for byte the one the package wrote (by the digest its receipt names); ``broken`` — words, where cases are missing in it or it does not read:
     it is not to load; ``edited`` — words, where every case is there: a person saved it again.  Nothing where the receipt does not read."""
     try:
         data = read_confined_bytes(project, csv_file.parent, csv_file)
-        records = [json.loads(read_confined_bytes(project, root, path) or b"{}") for path in sorted((root / "receipts").glob("*.effective-canonical.json"))]
-        [record] = [record for record in records if Path(record["effective_bundle_receipt"]["csv_path"].replace("\\", "/")).name == csv_file.name]
+        record = _record_of(project, root, csv_file)
         if data is None or _digest(data) == record["effective_bundle_receipt"]["csv_sha256"]:
             return {}
         from tools.orchestrate_test_case_revision import stays_in_zephyr  # the review is above this module: up the layers only inside a function

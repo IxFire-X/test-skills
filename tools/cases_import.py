@@ -405,13 +405,13 @@ def _named(cases: list[dict[str, Any]]) -> str:
     return ", ".join(f"{label} (строка {case['row']})" if (label := reference_label(case)) == case["key"] else label for case in cases)
 
 
-def report_lines(imported: Mapping[str, Any], stays: Collection[str] = ()) -> list[str]:
+def report_lines(imported: Mapping[str, Any]) -> list[str]:
     """The lines of the report about the values hidden in the CSV of the run (the skeleton's ``hidden``): ``hidden_note`` and what to do on a load into Zephyr, the cases
     the CSV of the import leaves out and those to check before the load, by Key and row (a Key not of the form of Zephyr is named by its row); empty when nothing was hidden."""
     note = hidden_note([(item["row"], item["column"]) for item in imported.get("hidden") or []])
     groups = hidden_cases(imported)
     return [f"{note} Если загружаете выпуск в Zephyr поверх старых кейсов, верните эти значения — иначе на их месте останется {HIDDEN}.",
-            *([f"В CSV для импорта по шаблону не положены неизменённые кейсы со скрытым значением (в Zephyr они остаются как были): {_named(same)}."] if (same := [case for case in groups["withheld"] if not case.get("obsolete") and case["key"] not in stays]) else []),  # those of ``stays`` are said with every case that stays
+            *([f"В CSV для импорта по шаблону не положены неизменённые кейсы со скрытым значением (в Zephyr они остаются как были): {_named(same)}."] if (same := [case for case in groups["withheld"] if not case.get("obsolete")]) else []),
             *([f"Устаревшим кейсам со скрытым значением метка «{OBSOLETE_LABEL}» в CSV для импорта не положена (загрузка записала бы {HIDDEN} поверх настоящего значения): {_named(old)} — поставьте метку в Zephyr вручную."] if (old := [case for case in groups["withheld"] if case.get("obsolete")]) else []),
             *([f"Проверьте перед загрузкой: переписанные кейсы и кейсы без Key со скрытым значением — {_named(groups['check'])}."] if groups["check"] else [])] if note else []
 

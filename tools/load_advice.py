@@ -202,7 +202,7 @@ def _stale(project: Path, others: Sequence[Earlier], document: Mapping[str, Any]
 
 
 def rows_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any] | None, document: Mapping[str, Any], acceptance: Mapping[str, Any], zephyr: Mapping[str, Any],
-                new_only: tuple[str | None, int] | None, among: str | None = None, stayed: tuple[int, int] | None = None) -> list[Row]:
+                new_only: tuple[str | None, int] | None, among: str | None = None) -> list[Row]:
     """:func:`load_advice` of the accepted set of a run.  *zephyr* — ``zephyr_file`` of it, *new_only* — ``run_facts.new_only`` of a run that carries cases, *state* — its journal where it is read;
     *among* — for the report alone, which is where the others send: the numbers of the new cases («» — none); its files are named without a folder, and it says every name itself."""
     choice = zephyr.get("choice") or {}
@@ -213,7 +213,8 @@ def rows_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str, 
     chosen, documents = choice.get("state") == "applied", _documents(project, root)
     scope = about(documents)
     if by_export(project, root):
-        return load_advice(str(whole), by_export=_without_key(document, acceptance), scope=scope, stayed=stayed)
+        return load_advice(str(whole), by_export=_without_key(document, acceptance), scope=scope,
+                           stayed=(zephyr["stayed"], zephyr["in_file"]) if zephyr.get("stayed") else None)
     state = state if state is not None else derive_state(root)
     unread = False
     try:

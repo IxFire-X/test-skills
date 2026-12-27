@@ -288,7 +288,7 @@ def test_the_report_says_how_many_unchanged_cases_are_not_in_the_file(tmp_path: 
     assert _autofix(run, 1)[0] == 0
     write_report(run["project"], run["root"].name)
     report, markdown = json.loads((run["root"] / "report.json").read_text(encoding="utf-8")), (run["root"] / "report.md").read_text(encoding="utf-8")
-    assert (report["import"]["stayed"], report["import"]["in_file"]) == (1, len(_file_keys(run)))
+    assert (report["zephyr_file"]["stayed"], report["zephyr_file"]["in_file"]) == (1, len(_file_keys(run)))
     assert "Без изменений — 1, в файл не положены: в Zephyr они остаются как были." in markdown
 
 
@@ -298,6 +298,15 @@ def test_where_every_case_stays_in_zephyr_no_file_is_named() -> None:
 
     assert file_words(0, 3, 3) == NOTHING_TO_LOAD
     assert [row.text for row in load_advice("set.csv", by_export=0, stayed=(3, 0))] == [NOTHING_TO_LOAD]
+
+
+@pytest.mark.parametrize(("in_file", "said"), [(2, "Без изменений — 3, в файл не положены: в Zephyr они остаются как были."), (0, NOTHING_TO_LOAD)])
+def test_the_chat_says_what_stays_in_zephyr(in_file: int, said: str) -> None:
+    from tools.run_facts import human_summary
+
+    found = {"state": "none", "file": "published/set.csv", "stayed": 3, "in_file": in_file}
+    line = human_summary({"outcome": "ACCEPTED_WHOLE", "generated": 3 + in_file, "accepted": 3 + in_file}, "published/set.csv", True, found)
+    assert said in line and ("файл для Zephyr готов" in line) is bool(in_file)
 
 
 def test_the_file_saved_again_is_not_called_cut_for_the_cases_that_stay_in_zephyr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
