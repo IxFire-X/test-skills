@@ -1041,18 +1041,20 @@ def _url_placeholder(source: dict[str, Any], display_orders: dict[str, int] | No
 _URL_UNSAFE = frozenset("%&#?+= ")  # the signs that would break the address a tester reads; a letter of any alphabet, «:» and «<метка прогона>» stay as they are
 
 
-def _readable_quote(value: str, *, slash: bool = False) -> str:
-    """*value* for the address in the text of a step: a sign that breaks the address (a control or a sign no one sees included) as ``%XX``, the rest as it is."""
+def _readable_quote(value: str, *, slash: bool = False, marked: bool = False) -> str:
+    """*value* for the address in the text of a step: a sign that breaks the address (a control or a sign no one sees included) as ``%XX``, the rest as it is.
+    *marked*: a mark of the code in it stays as it is, the file says it in words afterwards (№ 194)."""
     def coded(text: str) -> str:
         return "".join("".join(f"%{byte:02X}" for byte in char.encode("utf-8")) if char in _URL_UNSAFE or char == "/" and slash or not char.isprintable() else char for char in text)
 
-    return "".join(part if number % 2 else coded(part) for number, part in enumerate(_PLACEHOLDER.split(value)))  # a «<метка прогона>» is the model's word for what to put there: as it is
+    return "".join(part if number % 2 else coded(part) for number, part in enumerate((_PLACEHOLDER_OR_MARK if marked else _PLACEHOLDER).split(value)))  # a «<метка прогона>» is the model's word for what to put there: as it is
 
 
 _PLACEHOLDER = re.compile(r"(<[^<>\n]*>)")
+_PLACEHOLDER_OR_MARK = re.compile(rf"(<[^<>\n]*>|[{SLOT}{EXPECTED_SLOT}{_OWN}])")
 
 
-def _http_url(step: dict[str, Any], display_orders: dict[str, int] | None = None) -> str | None:
+def _http_url(step: dict[str, Any], display_orders: dict[str, int] | None = None, marked: bool = False) -> str | None:
     operation = step["operation"]
     if operation is None or operation["kind"] != "http":
         return None
@@ -1064,7 +1066,7 @@ def _http_url(step: dict[str, Any], display_orders: dict[str, int] | None = None
             continue
         if source["kind"] == "literal" and not target.get("sensitive"):
             value = _literal_url_value(source["value"])
-            path_value, query_value = _readable_quote(value, slash=True), _readable_quote(target["name"]) + "=" + _readable_quote(value)
+            path_value, query_value = _readable_quote(value, slash=True, marked=marked), _readable_quote(target["name"]) + "=" + _readable_quote(value, marked=marked)
         else:
             # A dynamic or sensitive value cannot be printed; a readable placeholder replaces
             # the bare ``{name}`` so the tester knows what to substitute.
@@ -1077,10 +1079,10 @@ def _http_url(step: dict[str, Any], display_orders: dict[str, int] | None = None
     return path + ("?" + "&".join(query) if query else "")
 
 
-def _human_action(step: dict[str, Any], display_orders: dict[str, int] | None = None) -> str:
+def _human_action(step: dict[str, Any], display_orders: dict[str, int] | None = None, marked: bool = False) -> str:
     action = step["action"]
     operation = step["operation"]
-    url = _http_url(step, display_orders)
+    url = _http_url(step, display_orders, marked)
     if url is None or operation is None:
         return action
     signature = f"{operation['method']} {operation['path']}"
@@ -1103,8 +1105,8 @@ def step_texts(case: dict[str, Any], mark: Any = False) -> list[tuple[str, str, 
     return [(_human_action(step, orders), step["test_data"], "\n\n".join(_expected_texts(step, case, mark))) for step in case["steps"]]
 
 
-def _html_action(step: dict[str, Any], display_orders: dict[str, int] | None = None) -> str:
-    return _html_text(_human_action(step, display_orders))
+def _html_action(step: dict[str, Any], display_orders: dict[str, int] | None = None, marked: bool = False) -> str:
+    return _html_text(_human_action(step, display_orders, marked))
 
 
 _VERBS = frozenset(("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"))
@@ -1456,7 +1458,7 @@ def _render_html_preview_validated(document: dict[str, Any], profile: str = _PRO
         for step_number, step in enumerate(case["steps"], 1):
             block = request_block(step, display_orders, case, (extras or {}).get("setup_shown") or 0) if profile in _REQUEST_PROFILES and group is None else None
             request = "" if block is None else f"<pre>{html.escape(block, quote=True)}</pre>"
-            rows.append(f"<tr><td><strong>Шаг {step_number}</strong><br>{_html_action(step, display_orders)}</td><td>{_html_test_data(step, _all_numbered((extras or {}).get('setup_shown')))}{request}</td><td>{_html_expected(step, case, shown_by)}</td></tr>")
+            rows.append(f"<tr><td><strong>Шаг {step_number}</strong><br>{_html_action(step, display_orders, ((extras or {}).get('setup_shown') or 0) >= PARTS_SHOWN)}</td><td>{_html_test_data(step, _all_numbered((extras or {}).get('setup_shown')))}{request}</td><td>{_html_expected(step, case, shown_by)}</td></tr>")
         rows.append("</tbody></table>" + (_html_variants(group, variants) if group else "") + "</section>")
         if group:
             rows[start:] = [row.replace(SLOT, f"<code>&lt;{_html_text(group['parameter']['name'])}&gt;</code>") for row in rows[start:]]
@@ -1566,7 +1568,7 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
                     lines.append(f"| {step_number} | {render(step['action'])} | {render(data)} | {render(expected)} |")
                 else:
                     lines.extend([
-                        "", f"### Шаг {step_number}", "", esc(_human_action(step, display_orders)) if current else step["action"], "",
+                        "", f"### Шаг {step_number}", "", esc(_human_action(step, display_orders, True)) if current else step["action"], "",
                         f"**{_data_label([step]) if current else 'Тестовые данные / запрос'}**", "", *_markdown_human_blocks(data, literal=current, escape=esc),
                         *(["", esc(how[case_number - 1][1][step["step_id"]])] if step["step_id"] in how[case_number - 1][1] else []), "",
                         "**Ожидаемый результат**", "", *_markdown_human_blocks(expected.replace(SLOT, EXPECTED_SLOT) if current and group else expected, literal=current, escape=esc),

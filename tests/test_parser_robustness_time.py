@@ -1065,6 +1065,16 @@ def run():
 """, 0.5)
 
 
+def test_a_value_of_an_address_full_of_brackets_and_marks_is_read_in_a_pass() -> None:  # covers: case_projections._PLACEHOLDER_OR_MARK
+    _time(r"""
+from tools.case_projections import _readable_quote
+texts = ["<" * 200_000, "<a" * 100_000, "\ue002" * 100_000, "u" * 100_000 + "<" + "u" * 100_000]
+def run():
+    for text in texts:
+        _readable_quote(text, marked=True)
+""", 1.0)
+
+
 def test_the_own_number_of_a_case_in_a_long_text() -> None:  # covers: canonical_document.own_marked, _WORD_BEFORE (read over the 40 signs before a number)
     _time(r"""
 from tools.canonical_document import own_marked
