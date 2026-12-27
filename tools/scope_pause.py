@@ -32,7 +32,7 @@ from tools.run_journal import DECISION_KIND, derive_state, refuse_left
 from tools.run_store import CLOSURE_CACHE, project_of, relative_to_project
 from tools.secret_rules import shown_words
 from tools.pause_text import ALL, AT_ONCE, SECRET_LINE, shown_line, again_gaps, again_lost, again_said, again_unasked, answer_head, answers_said, answers_slot, differences, item_of as _item, namer as _namer, pool as _pool, render, requirements_of, LABEL_SKIPS, LABEL_STOPS, label_of, plain_words, first_words, shown_requirements
-from tools.requirement_lines import document_lines, named_line, run_documents, placed, mark_origins, mark_said, mark_lines, section_views, mark_place
+from tools.requirement_lines import changed_documents, document_lines, named_line, run_documents, placed, mark_origins, mark_said, mark_lines, section_views, mark_place
 
 DECISION_NAME = "scope-decision.json"
 REASON_LIMIT = 200  # the reason is the human's text and goes into the report: a line, not a document
@@ -672,10 +672,11 @@ def answers_text(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, 
 
 
 def answers_refused(root: Path, attempt_id: str, state: Mapping[str, Any]) -> list[str]:
-    """``<file>: <the line not taken and why>`` of every answer the run did not take, in the words the person saw before the plan; [] where all were taken, and where the run does not read."""
+    """``<file>: <the line not taken and why>`` of every answer the run did not take, in the words the person saw before the plan; [] where all were taken, and where the run does not read — or a
+    document of it was edited since: no answer is checked anew without the lines it was said of."""
     try:
         marker = _marker(Path(root).resolve(), state, attempt_id)
-        said = None if marker is None else answers_text(requirements_of(marker), document_texts(Path(root).resolve(), attempt_id, state))
+        said = None if marker is None or changed_documents(root, attempt_id, state) else answers_text(requirements_of(marker), document_texts(Path(root).resolve(), attempt_id, state))
     except (ScopeRefused, OSError, KeyError, IndexError, TypeError, ValueError):
         return []
     lines, path = [], ""
