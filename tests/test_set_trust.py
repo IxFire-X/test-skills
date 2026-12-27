@@ -163,3 +163,14 @@ def test_where_the_requirements_are_not_named_the_whole_and_the_part_are_one_phr
 @pytest.mark.parametrize(("codes", "told"), [(["NOT_WHOLE"], ""), (["NOT_WHOLE", "SELF"], " Перед загрузкой просмотрите кейсы: их проверяла та же сессия, что писала.")], ids=["said-already", "another-reason"])
 def test_the_summary_does_not_say_twice_that_a_part_was_taken(codes: list[str], told: str) -> None:
     assert run_facts.reasons_tail([{"code": code} for code in codes]) == told
+
+
+@pytest.mark.parametrize("lost", ["receipts/*.effective-canonical.json", "model-stage-artifacts/*/*.json"])
+def test_the_summary_of_a_set_that_cannot_be_read_says_what_the_last_words_say(tmp_path: Path, lost: str) -> None:
+    pack, run, _coordinates = _finished(tmp_path)  # noqa: F811 — a pack of its own
+    for path in run["run_root"].glob(lost):
+        path.unlink()
+    ask, _status, _finished_again = _said(pack, run["project"], run["run_root"].name)
+    said, record = ask.partition(". Отчёт: ")[0], ask.partition("запись прогона ")[2].partition(". Отчёт: ")[0]
+    summary = "\n".join(_markdown(run)).partition("## Итог")[2].partition("\n## ")[0]
+    assert record and f"{said}." in summary and "Страницы приёмки нет: запись прогона не читается." in summary and "UNREADABLE" not in summary, (ask, summary)
