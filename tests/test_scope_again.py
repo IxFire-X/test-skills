@@ -164,3 +164,16 @@ def test_a_report_reads_the_earlier_decision_once(tmp_path: Path, monkeypatch: p
     monkeypatch.setattr(scope_pause, "_decided", lambda *args: reads.append(args) or real(*args))
     assert run_pipeline.main(["report", "--project", str(tmp_path), "--run", root.name]) == 0
     assert len(reads) == 1, len(reads)
+
+
+def test_a_gap_named_again_on_what_was_left_out_is_said_with_the_question(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _first(tmp_path, monkeypatch, capsys)
+    text = _asked(capsys, _run(tmp_path, monkeypatch, capsys, [GAP], EDITED))["pause_text"]
+    assert "Пробел у FR-03 разметка называет и сейчас. Нет наблюдаемого канала. Как проверить?" in text, text
+    assert "Других вопросов к документу нет. Скажите «да» — исключу" in text and "\nВопросов к документу нет" not in text, text
+
+
+def test_without_a_gap_the_question_says_as_before(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _first(tmp_path, monkeypatch, capsys)
+    text = _asked(capsys, _run(tmp_path, monkeypatch, capsys, [], EDITED))["pause_text"]
+    assert "\nВопросов к документу нет. Скажите «да» — исключу" in text and "разметка называет" not in text, text
