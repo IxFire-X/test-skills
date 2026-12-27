@@ -1223,6 +1223,13 @@ def _file_to_load(published: Published) -> tuple[str, str]:
     return files_to_load(found)[0], f" {not_built_words(found, str, found.get('command'))}" if found["state"] == "set" else ""
 
 
+def _to_load(path: str | None, not_built: str) -> str:
+    """The end of the first phrase of ``select``: the file to load; a file by the template that is not there is named and not offered to load; no *path* — nothing is to be loaded."""
+    if not path:
+        return f".{not_built}"
+    return f". Набор для импорта в Zephyr: {path}.{not_built}" if not_built else f" — грузите {path}."
+
+
 def _said_of_a_repeat(published: Published, manifest: Mapping[str, Any]) -> str | None:
     """The words of ``finish`` and ``status`` after the choice: what to load depends on what was loaded before it; None where they do not read."""
     from tools.zephyr_template_export import run_outcome_facts  # the outcome with the file by the template, as ``finish`` says it
@@ -1302,15 +1309,16 @@ def select(project: Path, run_id: str | None, *, line: str | None = None, drop: 
         left, head = answer.pop("left", None), "Все кейсы и так в файле" if answer.pop("already", False) else "Все кейсы снова в файле"
         kept = f" Изменённые руками файлы не трогаю: {', '.join(left)}." if left else ""
         return {**answer, "run_id": run_id, **({"file": path} if path else {}),
-                "human_summary": f"{head}. {repeat}{beside}{kept}" if repeat else f"{head}{f' — грузите {path}' if path else ''}.{not_built}{beside}{kept}"}
+                "human_summary": f"{head}. {repeat}{beside}{kept}" if repeat else f"{head}{_to_load(path, not_built)}{beside}{kept}"}
     if not found or "csv" not in found:
         raise SelectionRefused("SELECTION_FILE_FOREIGN", "файл выбора не записался тем, что собрал пакет")
     if repeat:
         return {**answer, "run_id": run_id, "file": path, "human_summary": f"Готово. {repeat}{beside}"}
     stayed = f" {STAYED.format(count=found['stayed'])}" if found["stayed"] and found["kept"] else ""
-    load = f", в файле {found['kept']} из {found['total']} {_of_cases(found['total'])} — грузите {path}.{stayed}" if found["kept"] or not found["stayed"] else f". {nothing_to_load(found['stayed'])}"
+    load = (f", в файле {found['kept']} из {found['total']} {_of_cases(found['total'])}{_to_load(path, not_built)}{stayed}" if found["kept"] or not found["stayed"]
+            else f". {nothing_to_load(found['stayed'])}")
     return {**answer, "run_id": run_id, "file": path, "human_summary": (f"Готово: сняты {listed(found['dropped'], found.get('titles'))}{load}"
-                                                      f"{not_built}{beside} Набор, принятый ревью, не изменён. Вернуть — «верни все кейсы».{_restored_words(found['restored'], keyed_stay=found['keyed_stay'])}")}
+                                                      f"{beside} Набор, принятый ревью, не изменён. Вернуть — «верни все кейсы».{_restored_words(found['restored'], keyed_stay=found['keyed_stay'])}")}
 
 
 MOVED_ON = "Документ или код изменились после того прогона. Сначала обычный повтор, потом «дополни набор»."

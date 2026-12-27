@@ -1442,7 +1442,10 @@ def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], ke
         return [f"- {lead}", *others, *edited, f"- {NO_FIELDS} {THREE_STEPS}", *by_hand]
     if state == "set":
         command = None if page or not found.get("command") else _code_span(found["command"])
-        return [f"- {lead if lead.endswith('.') else lead + '.'} {not_built_words(found, shown, command)}", *others, *by_hand]
+        unbuilt = not_built_words(found, shown, command)
+        if page and load:  # the rows name files that are not there yet: said before them, after the file it is about
+            return [f"- Набор для импорта в Zephyr: {csv} ({count}{fields}). {unbuilt} {lead}", *others, *by_hand]
+        return [f"- {lead if lead.endswith('.') else lead + '.'} {unbuilt}", *others, *by_hand]
     return [f"- {lead}", *others, *edited, *by_hand]
 
 
