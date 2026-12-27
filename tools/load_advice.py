@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 from typing import Any, NamedTuple
 
-from tools.carry import NEW_ONLY, NEW_ONLY_BEFORE, carried_from, earlier_said, ended_on, new_case_ids, plan_source, requirement_labels, said_list, whole_set_source
+from tools.carry import NEW_ONLY, NEW_ONLY_BEFORE, carried_from, earlier_said, ended_on, naming_along, new_case_ids, plan_source, requirement_labels, said_list, whole_set_source
 from tools.carry_records import CARRIED_KIND, earlier_runs, requested_documents
 from tools.case_selection import LISTED, held_out, made_here
 from tools.confined_output import read_confined_bytes
@@ -203,7 +203,7 @@ def named(cases: Sequence[str]) -> str:
 
 def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, int | None] | None = None, among: str = "", others: bool = False, after_export: bool = False,
                 by_export: int | None = None, taken_out: Sequence[str] = (), to_archive: Sequence[str] = (), left_over: bool = False, put_back: str = "", returned: bool = False, doubles: int = 0, total: int = 0,
-                scope: str = "по этому документу", elsewhere: bool = False, stale: Sequence[str] | None = None, stale_cases: str = "", reasons: Mapping[str, str | None] = MappingProxyType({}), back: Sequence[str] = (), back_held: Sequence[str] = (), stayed: tuple[int, int] | None = None, removed: Mapping[str, str | None] = MappingProxyType({})) -> list[Row]:
+                scope: str = "по этому документу", elsewhere: bool = False, stale: Sequence[str] | None = None, stale_cases: str = "", stale_along: Sequence[str] = (), reasons: Mapping[str, str | None] = MappingProxyType({}), back: Sequence[str] = (), back_held: Sequence[str] = (), stayed: tuple[int, int] | None = None, removed: Mapping[str, str | None] = MappingProxyType({})) -> list[Row]:
     """The rows, the likeliest first; one row is a run with nothing to choose.  *whole*, *new* — the file of the set and of its new cases (``(None, None)``: what is new is not known), as
     ``files_to_load`` gives them, *among* — the numbers of the new cases where no one file holds them; *base* — the run the cases were taken from (``carry.earlier_said``); *others* — a set of one more run stands in the project (``earlier_sets``), *after_export* —
     one of them by the export of the person; *by_export* — of a run by the export, how many of its cases have no Key; *taken_out* — the cases a choice made in this run took out, *to_archive* —
@@ -252,7 +252,7 @@ def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, i
                         f"Кейсы {scope} в Zephyr ещё не грузили — загрузите этот файл целиком: {whole}. Загруженное раньше он не заменяет." if several else f"Грузите весь набор: {whole}."))
         if most and (others or elsewhere) and not base and not after_export:
             there = f"Прежние кейсы {scope} лежат в Zephyr, а здесь вы сняли их повторы" if others else "Прежний набор уже в Zephyr, а здесь вы сняли повторы его кейсов"
-            rows.append(Row(ADDED, "whole", f"{there} — грузите только этот файл: {whole}. {_earlier_cases(stale if others else None, stale_cases)}"))
+            rows.append(Row(ADDED, "whole", f"{there} — грузите только этот файл: {whole}. {_earlier_cases(stale if others else None, stale_cases, stale_along)}"))
         if others or returned:
             when = "Грузили этот набор без возвращённых кейсов, по другому прогону или не помните" if returned else "Грузили по другому прогону или не помните"
             rows.append(Row(OTHER, None, f"{when} — этот файл не грузите: в Zephyr уже лежат ваши кейсы с Key. Сделайте свежую выгрузку из Zephyr и повторите прогон по ней.") if after_export else
@@ -295,7 +295,7 @@ def _most(doubles: int, total: int) -> bool:
     return doubles * 2 > total > 0
 
 
-def _earlier_cases(stale: Sequence[str] | None, cases: str = "") -> str:
+def _earlier_cases(stale: Sequence[str] | None, cases: str = "", along: Sequence[str] = ()) -> str:
     """What to do with the earlier cases beside a set whose doubles were taken out: they stay as they are only where no requirement of theirs is written otherwise.  The package compares what the
     markers of two runs wrote down, not the documents: whether the document changed only the person knows."""
     if stale is None:
@@ -303,15 +303,20 @@ def _earlier_cases(stale: Sequence[str] | None, cases: str = "") -> str:
     if not stale:
         return "Прежние кейсы не трогайте."
     named_, them, by = ("Требование {} записано", "его", "нему") if len(stale) == 1 else ("Требования {} записаны", "их", "ним")
-    return f"{named_.format(', '.join(stale))} иначе, чем в прежнем наборе. Если вы меняли {them} в документе, прежние кейсы по {by} могли устареть — проверьте их{f': {cases}' if cases else ''}."
+    if along:  # they stand as they were and name one that does not: «по правилам A01»
+        named_, by = f"{named_} иначе, чем в прежнем наборе, а {', '.join(along)} на {'него' if len(stale) == 1 else 'них'} {'ссылается' if len(along) == 1 else 'ссылаются'}", "этим требованиям"
+    else:
+        named_ += " иначе, чем в прежнем наборе"
+    return f"{named_.format(', '.join(stale))}. Если вы меняли {them} в документе, прежние кейсы по {by} могли устареть — проверьте их{f': {cases}' if cases else ''}."
 
 
-def _stale(project: Path, others: Sequence[Earlier], document: Mapping[str, Any], documents: Sequence[str], whole: bool = False) -> tuple[tuple[str, ...] | None, str]:
+def _stale(project: Path, others: Sequence[Earlier], document: Mapping[str, Any], documents: Sequence[str], whole: bool = False) -> tuple[tuple[str, ...] | None, str, tuple[str, ...]]:
     """The labels of the requirements a set of *others* holds with another text than *document*, or — a run of the same *documents* — holds and *document* does not.  Empty where every one stands as
     it was (a requirement added since touches no earlier case); None where it cannot be told: no set, one that does not read, or a requirement here that a set of another scope does not hold.
     Read only where the row that keeps the earlier cases is shown.  Beside the labels — the cases of those sets that check such a requirement (:func:`_case_names`), each set with its run
-    where there are two, all of them where *whole*; "" where none is."""
+    where there are two, all of them where *whole*; "" where none is —, and the labels of those that stand and name one of them by its number, their cases beside the others."""
     found: list[str] = []
+    along: list[str] = []
     sets: list[tuple[str, list[str]]] = []
     told = bool(others)
     try:
@@ -319,19 +324,22 @@ def _stale(project: Path, others: Sequence[Earlier], document: Mapping[str, Any]
         for earlier in others:
             there = _published(project, earlier.run_id)
             if there is None:
-                return None, ""
+                return None, "", ()
             theirs = {key: (label, row["text"]) for key, label, row in _requirements(there)}
             same = sorted(requested_documents(project, Path(project) / ".pilot-runs" / earlier.run_id)) == sorted(documents)
             written = {key: label for key, (label, text) in theirs.items() if (ours[key] != text if key in ours else same)}
             found += written.values()
+            numbers = {key: label for key, (label, _text) in theirs.items() if not label.startswith(("строка ", "—"))}
+            naming = naming_along({key: text for key, (_label, text) in theirs.items() if key in ours and key not in written}, numbers, numbers, {numbers[key] for key in written if key in numbers})
+            along += [theirs[key][0] for key in theirs if key in naming]
             told = told and (same or set(ours) <= set(theirs))
-            if written and (names := _case_names(Path(project) / ".pilot-runs" / earlier.run_id, there, written)):
+            if written and (names := _case_names(Path(project) / ".pilot-runs" / earlier.run_id, there, {*written, *naming})):
                 sets.append((earlier.run_id, names))
     except (AttributeError, KeyError, OSError, RecursionError, TypeError, ValueError):  # the files of earlier sets are the person's to spoil: a word is lost, the answer is not
-        return None, ""
+        return None, "", ()
     said = [_titles(names, whole) if len(sets) == 1 else
             f"прогон {earlier_said(run_id, ended_on(project, Path(project) / '.pilot-runs' / run_id)).replace(', ', ' от ')} — {_titles(names, whole)}" for run_id, names in sets]
-    return (tuple(dict.fromkeys(found)) or (() if told else None)), ". ".join(said)
+    return (tuple(dict.fromkeys(found)) or (() if told else None)), ". ".join(said), tuple(dict.fromkeys(along))
 
 
 def _case_names(run: Path, document: Mapping[str, Any], requirements: Collection[tuple[str, str]]) -> list[str]:
@@ -388,11 +396,11 @@ def rows_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str, 
     removed = held_out(project, root, state) if chosen and doubles else {}  # only a row that returns the doubles names them
     repeats = _most(doubles, total) and not base  # the row that keeps the earlier cases may be shown: only then are the other sets looked at
     elsewhere = repeats and not others and not renamed and bool(earlier_sets(project, root, any_document=True))
-    stale, stale_cases = _stale(project, others, document, documents, whole=report) if repeats and not renamed and not any(found.by_export for found in others) else (None, "")
+    stale, stale_cases, stale_along = _stale(project, others, document, documents, whole=report) if repeats and not renamed and not any(found.by_export for found in others) else (None, "", ())
     old = _old_stays(project, [*([base] if base else []), *(found.run_id for found, _names in renamed)], documents, bool(base))
     rows = load_advice(str(whole), taken_out=taken_out, to_archive=to_archive, returned=returned, base=base and earlier_said(base, ended_on(project, Path(project) / ".pilot-runs" / base)), new=new, among=among or "", others=bool(others or renamed) or unread, doubles=doubles, total=total,
                        after_export=any(found.by_export for found in (*others, *(found for found, _names in renamed))), left_over=not report and bool(carried) and _left_over(project, carried),
-                       put_back=put_back(project, str(base), [found.run_id for found in others if not found.by_export], document, anew, whole=report) if anew and others else "", scope=scope, elsewhere=elsewhere, stale=stale, stale_cases=stale_cases, reasons=reasons, back=back, back_held=back_held, removed=removed)
+                       put_back=put_back(project, str(base), [found.run_id for found in others if not found.by_export], document, anew, whole=report) if anew and others else "", scope=scope, elsewhere=elsewhere, stale=stale, stale_cases=stale_cases, stale_along=stale_along, reasons=reasons, back=back, back_held=back_held, removed=removed)
     why = _why_not_carried(project, root, {found.run_id for found in (*others, *(found for found, _names in renamed))}) if not (carried or base or unread) and (others or renamed) else ""
     notes = tuple(line for line in (why, old) if line)
     return [rows[0]._replace(notes=notes), *rows[1:]] if notes and rows else rows

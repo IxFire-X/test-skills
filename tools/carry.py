@@ -279,6 +279,17 @@ def _any_spelling(number: str) -> str:
     return f"(?i:{''.join(letters)})"
 
 
+def naming_along(texts: Mapping[Any, str], numbers: Mapping[Any, str | None], own: Mapping[Any, str], gone: Collection[str]) -> set[Any]:
+    """Which of *texts* name one of the numbers *gone*, or the number of one that does, along the chain; *numbers* — the number each is known by, *own* — the one that is no reference in it."""
+    naming, sought = set(), set(gone)
+    while sought:
+        named = re.compile(_naming(sought, _any_spelling))
+        more = {item for item, text in texts.items() if item not in naming and {_spelled(found) for found in named.findall(text)} - {_spelled(own.get(item) or "")}}
+        naming |= more
+        sought = sought | {number for item in more if (number := numbers.get(item))} if more else set()
+    return naming
+
+
 def _referring(source: Sequence[Mapping[str, Any]], stands: Collection[str], requirements: Sequence[Mapping[str, Any]], found: Mapping[str, str],
                views: Views | None, pages: Pages | None) -> set[str]:
     """The requirements of the new run that stand as they were and name the number of a requirement of the *source* that does not (*stands*: its ids that do), along the chain: A04 that
@@ -289,15 +300,7 @@ def _referring(source: Sequence[Mapping[str, Any]], stands: Collection[str], req
         return set()
     held = {found[item]: before.get(item) for item in stands if item in found}
     texts = _block_texts(requirements, pages)
-    mine = _numbers(requirements, (views or (None, None))[1])
-    referring: set[str] = set()
-    while True:
-        named = re.compile(_naming(gone, _any_spelling))
-        more = {item for item in held if item not in referring and {_spelled(found) for found in named.findall(texts[item])} - {_spelled(mine.get(item) or "")}}
-        if not more:
-            return referring
-        referring |= more
-        gone |= {label for item in more if (label := held[item])}
+    return naming_along({item: texts[item] for item in held}, held, _numbers(requirements, (views or (None, None))[1]), gone)
 
 
 def _sectioned(lines: Sequence[str], cited: Sequence[tuple[int, int, str]]) -> list[dict[str, Any]]:
