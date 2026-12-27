@@ -344,7 +344,7 @@ def _case(names: _Names, index: int, case: Mapping[str, Any], label: str, totals
         ready = sum(not any(mark in json.dumps(request, ensure_ascii=False) for mark in created) for request in deletes)
         totals["deletes"] += len(deletes)
         totals["ready_deletes"] += ready
-        totals["delete_cases"].append(label.split()[0] if label else f"№ {index}")
+        totals["delete_cases"].append(label or f"№ {index}")
         manual[:0] = [ONLY_STAND, *delete_lines(len(deletes), ready, [])]
     inner = [{"name": "Подготовка", "item": [items[id(op)] for op, _title, _request_ in prepared]}] if prepared else []
     name = f"{label} · {_one_line(case['title'], _NAME_LIMIT)}" if label else _one_line(case["title"], _NAME_LIMIT)

@@ -7,6 +7,7 @@ each quote against the requirement it names (what is not confirmed is folded), k
 makes stale (``carry.accepted_links``)."""
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 from collections.abc import Collection, Mapping, Sequence
@@ -282,14 +283,11 @@ def _moved_runs(project: Path) -> bool:
     return any(run_project_move(project, run.parent) is not None for run in (project / ".pilot-runs").glob("*/run-manifest.json"))
 
 
-def _as_loaded(project: Path, links: Mapping[str, Any]) -> dict[str, Any]:
-    """*links* of an accepted set as its file is: a case the person took out by ``select`` is none of it — nothing of it goes stale (a group stays while a variant of it does)."""
-    from tools.case_selection import held_out  # the choice is above this module: loaded where a set is linked
+def _taken_out(project: Path, run: Path) -> Collection[str]:
+    """The ids of the cases the person took out of the accepted set of *run* by ``select``: none of the set as its file is, nothing of them goes stale."""
+    from tools.case_selection import applied  # the choice is above this module: loaded where a set is linked
 
-    run = project / ".pilot-runs" / str(links["run_id"])
-    gone = {label.split(" ", 1)[0] for label in held_out(project, run, None)}
-    rows = [row for row in links["rows"] if row[0] not in gone]
-    return {**links, "rows": rows, "total": links["total"] - len(links["rows"]) + len(rows)}
+    return (applied(project, run, None) or {}).get("removed") or ()
 
 
 def _stale(project: Path, root: Path, wanted: set[tuple[str, str]], contradicted: set[tuple[str, str]], missing: int = 0) -> dict[str, str]:
@@ -297,7 +295,7 @@ def _stale(project: Path, root: Path, wanted: set[tuple[str, str]], contradicted
     page (``""`` where there is none).  *wanted*: the requirements that stand and that the change changes or removes; *contradicted*: those a confirmed contradiction
     stands against.  *missing*: the points that edit a requirement that is not there — such a change is never said to edit nothing."""
     contradicted = contradicted - wanted
-    sets = [_as_loaded(project, links) for links in carry.accepted_links(project, root, wanted | contradicted)]
+    sets = carry.accepted_links(project, root, wanted | contradicted, functools.partial(_taken_out, project))
     if not sets:
         none = (MOVED_RUNS if _moved_runs(project) else NO_CASES) if wanted or missing else NEW_ONLY  # one line: a change that edits nothing stales nothing, whatever it contradicts
         return {"words": none, "short": none, "stale": "", "doubt": ""}
