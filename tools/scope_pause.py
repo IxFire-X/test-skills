@@ -1324,7 +1324,7 @@ def _decided(root: Path, attempt_id: str, state: Mapping[str, Any]) -> tuple[Pat
 
     module, mine = _module_of(state, attempt_id), None
     for path in _before(root):
-        if _request(path).get("defect"):
+        if not any(path.glob("artifacts/*/" + DECISION_NAME)) or _request(path).get("defect"):  # a run nobody answered has nothing to read
             continue
         try:
             with as_recorded(path):
@@ -1380,12 +1380,11 @@ def excluded_before(root: Path, attempt_id: str, state: Mapping[str, Any], marke
         return None
 
 
-def left_out_said(root: Path, attempt_id: str, state: Mapping[str, Any]) -> list[str]:
+def left_out_said(root: Path, attempt_id: str, state: Mapping[str, Any], request: Mapping[str, Any]) -> list[str]:
     """What a run that was never asked says of what the person left out before — the report has it; [] where the pause was answered (its text held it) and where there is nothing to say."""
     root = Path(root).resolve()
     try:
-        request = _request(root)
-        if request.get("defect") or read_decision(root, attempt_id, state) is not None:
+        if request.get("defect") or read_decision(root, attempt_id, state) is not None:  # *request*: of the manifest the report has read
             return []
         marker = _marker(root, state, attempt_id)
         found = None if marker is None else excluded_before(root, attempt_id, state, marker)

@@ -1848,7 +1848,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         "automation_split": _split(root, attempt_id),
         "scope": scope,  # the answer on the gaps and the excluded requirements with reasons
         **({"answers_refused": refused_answers} if attempt_id and (refused_answers := answers_refused(root, attempt_id, state)) else {}),  # only a run that did not take an answer
-        **({"left_out_before": before} if attempt_id and (before := left_out_said(root, attempt_id, state)) else {}),  # only a run that was not asked about what was left out before
+        **({"left_out_before": before} if attempt_id and (before := left_out_said(root, attempt_id, state, run["manifest"].get("scan_request") or {})) else {}),  # only a run that was not asked about what was left out before
         **({"openspec_scope": trust["openspec_scope"]} if trust["openspec_scope"] else {}),  # a run of the change only; none in any other run
         **({"carried_cases": moved} if moved else {}), **({"paraphrase": retold} if retold else {}),  # a run that carries only; a document that is carried badly
         **{key: trust[key] for key in ("complement", "unread_record") if key in trust},  # «дополни набор» only; a record that does not read
