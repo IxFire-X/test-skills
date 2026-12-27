@@ -8,6 +8,7 @@ from pathlib import Path
 
 from tests.test_zephyr_template import _rows, _template_bytes
 from tools import cases_import
+from tools.zephyr_csv import without_keys
 from tools.zephyr_template_export import build_import_csv, read_template
 
 
@@ -68,3 +69,13 @@ def test_an_obsolete_case_with_a_hidden_value_is_kept_out_of_the_import_but_not_
     text = "\n".join(lines)
     assert not any("неизменённые" in line and "PRJ-T1" in line for line in lines)  # its label «устарел» is the change that does not reach Zephyr
     assert any("устарел" in line and "PRJ-T1 (строка 2)" in line and "вручную" in line for line in lines), text
+
+
+def test_a_case_that_stays_in_zephyr_has_no_rows_and_the_next_keeps_its_own_fields(tmp_path: Path) -> None:  # № 198
+    document, bundle = _two_cases()
+    document["test_cases"] = [{**case, "management": {"external_keys": {"zephyr_scale": key}}} for case, key in zip(document["test_cases"], ["PRJ-T1", "PRJ-T2"])]
+    (tmp_path / "stubs.csv").write_bytes(_template_bytes())
+    template = read_template(tmp_path, "stubs.csv")
+    whole = _rows(build_import_csv(bundle, document, template, automated_case_ids={"TC-2"}))[1]
+    made = _rows(build_import_csv(without_keys(bundle, {"PRJ-T1"}), document, template, automated_case_ids={"TC-2"}))[1]
+    assert made == [whole[0], whole[3]]  # the header and the row of the second case, its «Автоматизирован» its own

@@ -14,6 +14,7 @@ from tests.test_cases_import_docs import LINKS, _changed, _fragment
 from tests.test_cases_import_new import _autofix, _receipt, _rework, _submit
 from tests.helpers_run import shared_docs_to_plan
 from tools import cases_import
+from tools.zephyr_csv import NOTHING_TO_LOAD
 from tools.cases_import import OBSOLETE_LABEL, imported_value
 from tools.orchestrate_test_case_revision import _imported_human_changes
 from tools.run_report import row_ranges
@@ -278,3 +279,22 @@ def test_an_unchanged_case_with_a_key_is_not_in_the_file_for_zephyr(tmp_path: Pa
     keys = [key for key, _name in _file_keys(run)]
     assert "ABC-T1" in keys and "ABC-T2" not in keys and "" in keys  # the rewritten and the new case go, the one that fits stays in Zephyr as it was
 
+
+def test_the_report_says_how_many_unchanged_cases_are_not_in_the_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.run_report import write_report
+
+    _keyed(monkeypatch, ("ABC-T1", "ABC-T2"))
+    run = _plan(tmp_path, monkeypatch, TWO_ON_ONE)
+    assert _autofix(run, 1)[0] == 0
+    write_report(run["project"], run["root"].name)
+    report, markdown = json.loads((run["root"] / "report.json").read_text(encoding="utf-8")), (run["root"] / "report.md").read_text(encoding="utf-8")
+    assert (report["import"]["stayed"], report["import"]["in_file"]) == (1, len(_file_keys(run)))
+    assert "Без изменений — 1, в файл не положены: в Zephyr они остаются как были." in markdown
+
+
+def test_where_every_case_stays_in_zephyr_no_file_is_named() -> None:
+    from tools.case_selection import file_words
+    from tools.load_advice import load_advice
+
+    assert file_words(0, 3, 3) == NOTHING_TO_LOAD
+    assert [row.text for row in load_advice("set.csv", by_export=0, stayed=(3, 0))] == [NOTHING_TO_LOAD]
