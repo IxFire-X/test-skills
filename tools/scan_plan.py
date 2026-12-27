@@ -117,7 +117,7 @@ def _pack_root_in(root: Path) -> Path | None:
 
 def _init_command(project: Path, module: str | None = None, autotests: bool = True, code: str | None = None) -> str:
     """The command that writes ``.skillsrc``."""
-    return (f"{run_scan.printed(sys.executable)} -m tools.init_skillsrc --project {run_scan.printed(project)}" + init_skillsrc.module_words(module) + init_skillsrc.request_words(autotests, code))
+    return (f"{run_scan.printed(sys.executable)} -m tools.init_skillsrc --project {run_scan.printed(project)}" + module_ids.module_words(module) + init_skillsrc.request_words(autotests, code))
 
 
 def _question_text(questions: Any) -> str:

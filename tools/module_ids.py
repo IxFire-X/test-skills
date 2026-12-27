@@ -10,8 +10,8 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from tools.command_text import printed_or
-from tools.secret_rules import shown_word
+from tools.command_text import printed, printed_or
+from tools.secret_rules import quoted_line_rule, shown_word
 
 _PLAIN = re.compile(r"[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*")
 
@@ -90,3 +90,8 @@ def module_unknown(modules: Sequence[Mapping[str, Any]], module_id: str | None) 
 
 
 module_said = _id  # the public name: the rows of the plan of a scan name a module the same way
+
+
+def module_words(module: str | None) -> str:
+    """`` --module <id>`` of a printed command; a name the rules read as a secret is left out of it (the command then names no module: the person adds the one the file holds)."""
+    return f" --module {printed(module)}" if module and quoted_line_rule("", module) is None else ""

@@ -788,11 +788,10 @@ def request_words(autotests: bool, code: str | None) -> str:
     return words
 
 
-def module_words(module: str | None) -> str:
-    """`` --module <id>`` of a printed command; a name the rules read as a secret is left out of it (the command then names no module: the person adds the one the file holds)."""
-    from tools.secret_rules import quoted_line_rule
+def _module_words(module: str | None) -> str:
+    from tools.module_ids import module_words  # read only when a stop prints a command
 
-    return f" --module {printed(module)}" if module and quoted_line_rule("", module) is None else ""
+    return module_words(module)
 
 
 def answers_hint(project: Path, questions: list[Any], module: str | None = None, autotests: bool = True, code: str | None = None) -> str:
@@ -805,7 +804,7 @@ def answers_hint(project: Path, questions: list[Any], module: str | None = None,
         example = NO_CODE[0]  # an answer the module takes: never a folder of another module
     return (f'файл ответов — JSON-объект {{"<id вопроса>": "<id варианта или путь>"}}, например {{"{first["id"]}": "{example}"}}; сохраните его внутри проекта '
             f'(например .pilot-runs/init/answers.json) и повторите: {printed(sys.executable)} -m tools.init_skillsrc --project {printed(project)}'
-            + module_words(module) + request_words(autotests, code) + " --answers <файл> --write"
+            + _module_words(module) + request_words(autotests, code) + " --answers <файл> --write"
             + (f"; JUnit 5 в модуле нет — файл ответов не нужен, повторите ready и scan в режиме «Только кейсы» (--profile {command_token(profile_word(PROFILE_CASES_ONLY))})" if example == "junit5" else ""))
 
 
@@ -818,7 +817,7 @@ def replacement_hint(project: Path, proposal: Mapping[str, Any], module: str | N
     """What a stop that waits for the consent to a new ``.skillsrc`` prints: the consent is bound to both files by their digests, so its text is given whole; *answers* — the file of this command."""
     folder = Path(".pilot-runs") / "init"
     return (f"скажи человеку, что изменится в .skillsrc (proposal.structural_diff), и спроси согласия. Согласен — запиши в {folder.as_posix()}/approval.json ровно {json.dumps(approval_of(proposal))} "
-            f"и повтори: {printed(sys.executable)} -m tools.init_skillsrc --project {printed(project)}" + module_words(module) + request_words(autotests, code)
+            f"и повтори: {printed(sys.executable)} -m tools.init_skillsrc --project {printed(project)}" + _module_words(module) + request_words(autotests, code)
             + (f" --answers {printed(answers)}" if answers else "") + f" --write --replacement-approval {printed(Path(project) / folder / 'approval.json')} --immutable-evidence-dir {printed(Path(project) / folder)}"
             + " (прежний .skillsrc останется копией в этой папке; нет её — создай). Не согласен — .skillsrc остаётся прежним")
 

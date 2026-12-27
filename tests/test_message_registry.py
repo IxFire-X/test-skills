@@ -104,6 +104,8 @@ ROWS = (
     # c10, the plan of scan and its stops (scan_plan, run_scan): a text of the person's own files — a module id, an interpreter, a wrapper, a line of an older .skillsrc, the text of its error — passes ``shown_word``
     ("closed", "module_ids:_id,module_unknown", "shown_word",
      (Q + "test_ids_that_are_secrets_are_not_listed_when_the_module_is_unknown", Q + "test_a_module_named_on_the_command_line_that_is_a_secret_is_not_said_back"), "the id of a module and the value of --module, each through shown_word", 6),
+    ("closed", "module_ids:module_words", "quoted_line_rule", (Q + "test_a_module_named_on_the_command_line_that_is_a_secret_is_not_said_back",),
+     "the value of --module in a command that is printed: left out where the rules read it as a secret", 1),
     ("id", "module_ids:legacy_module_id,legacy_warning", "", (), "the hex of a folder name; the value of --module only where it is that hex, and the id made of the folder", 4),
     ("closed", "scan_plan:check_module,check_shared_data,check_test_level,lowering,module_choice", "shown_word",
      (Q + "test_an_id_of_a_module_that_is_a_secret_is_in_no_row_of_ready", Q + "test_ids_that_are_secrets_are_not_listed_when_the_module_is_not_named", Q + "test_ids_that_are_secrets_are_not_listed_when_the_module_is_unknown",
@@ -115,7 +117,7 @@ ROWS = (
       Q + "test_the_questions_of_a_file_that_is_not_there_are_not_said_when_they_hold_a_secret", Q + "test_an_error_of_the_file_that_scan_meets_is_not_said_when_it_holds_a_secret", 
       Q + "test_the_row_of_an_older_yaml_does_not_print_a_secret_of_it", Q + "test_an_interpreter_that_is_a_secret_is_not_in_the_row_of_the_build", Q + "test_a_wrapper_that_is_a_secret_is_not_in_the_facts_of_the_build",
       Q + "test_a_module_that_is_a_secret_is_left_out_of_the_command_that_writes_the_file", Q + "test_a_module_that_leaves_or_gets_its_tests_does_not_print_its_id_that_is_a_secret"),
-     "fields, ids, lines and error texts of .skillsrc, the interpreter, the wrapper; a secret module is left out of the command (quoted_line_rule); the rest: the project path, codes, digests, the tail of the questions in details (ids of folders: debt, file names)", 40),
+     "fields, ids, lines and error texts of .skillsrc, the interpreter, the wrapper; a secret module is left out of the command (module_ids.module_words); the rest: the project path, codes, digests, the tail of the questions in details (ids of folders: debt, file names)", 39),
     ("closed", "skillsrc_manifest:legacy_yaml_keys", "shown_word", (Q + "test_a_line_of_an_older_yaml_that_is_a_secret_is_named_by_its_place", Q + "test_the_row_of_an_older_yaml_does_not_print_a_secret_of_it"),
      "the lines of an older YAML .skillsrc the person is told to carry over, each judged as a line", 3),
     ("closed", "scan_plan:_module_folders_row", "shown_word", ("test_first_run_review::test_the_folders_of_the_module_are_offered_and_their_answer_is_taken",),
