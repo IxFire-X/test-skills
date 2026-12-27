@@ -7,7 +7,7 @@ from __future__ import annotations
 import csv
 import io
 import re
-from typing import Any, Collection, Iterable
+from typing import Any, Collection, Iterable, Mapping
 
 from tools.names import plural
 

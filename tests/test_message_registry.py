@@ -41,7 +41,7 @@ ROWS = (
     ("closed", "requirement_lines:named_line", "quoted_line_rule", ("test_c12_named::test_the_name_of_a_section_that_looks_like_a_secret_is_not_shown",), "the name of a section --docs named", 4),
     ("closed", "requirements_file:_cell", "quoted_line_rule", ("test_requirements_file::test_a_line_the_inventory_would_call_a_secret_is_not_shown",), "lines quoted in requirements.md", 0),
     ("closed", "cases_import:refuse_secrets,password_cells", "hide_passwords", (B + "test_a_key_that_is_a_value_hidden_in_another_cell_is_refused",), "row and column, never the value", 8),
-    ("closed", "cases_import:refuse_repeated_keys,report_lines,_named", "", (R + "test_a_repeated_key_that_is_a_secret_is_the_secret_refusal_and_never_quoted",), "Key, in its form of a Key, after refuse_secrets", 7),
+    ("closed", "cases_import:refuse_repeated_keys,report_lines,_named", "", (R + "test_a_repeated_key_that_is_a_secret_is_the_secret_refusal_and_never_quoted",), "Key, in its form of a Key, after refuse_secrets", 8),
     ("upstream", "style_samples:select,hint_lines,_within", "", (T + "test_a_long_sample_is_named_by_a_title_with_the_password_hidden",), "cases after refuse_secrets", 6),
     ("upstream", "openspec_scope:_regression,_regression_line,lines,gone_line,dropped_line,summary_tail,question", "", (T + "test_a_document_with_a_token_is_refused_by_its_name_alone", "test_openspec_unread::test_a_dropped_scenario_that_reads_as_a_secret_is_not_shown"),
      "names of a scanned document; the names of the dropped scenarios go through shown_heading; counts", 37),
@@ -96,6 +96,7 @@ ROWS = (
      "the path of the template is judged by quoted_line_rule in _template_words before it is in the key (None: the words go without it); the file is a path of the package", 3),
     ("carrier", "cases_import:__init__", "", (), "code and detail are judged where raised", 1),
     ("carrier", "zephyr_csv:__init__", "", (), "code and detail are judged where raised", 1),
+    ("id", "zephyr_csv:nothing_to_load", "", (), "a count of cases and its word", 2),
     ("carrier", "zephyr_template:__init__", "", (), "code and detail are judged where raised", 1),
     ("pattern", "cases_import:_alternation,_masked,_quoted,hide_passwords,tree", "", (), "builds a regex or a view, no message", 6),
     # c10, the plan of scan and its stops (scan_plan, run_scan): a text of the person's own files — a module id, an interpreter, a wrapper, a line of an older .skillsrc, the text of its error — passes ``shown_word``
