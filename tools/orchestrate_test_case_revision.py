@@ -603,6 +603,12 @@ def published_csv_of(run_root: Path, attempt_id: str, document: Mapping[str, Any
                          mode_b=_mode_b(run_root, attempt_id), everything=everything)
 
 
+def saved_again(data: bytes, built: bytes, receipt: Mapping[str, Any] | None) -> bool:
+    """Whether the CSV of a set as it lies (*data*) was changed by somebody: it is neither what the code builds now nor what the *receipt* names — a later version of the package may build the same
+    set in other bytes, and a file nobody touched is not «изменён» for that."""
+    return data != built and "sha256:" + hashlib.sha256(data).hexdigest() != (receipt or {}).get("csv_sha256")
+
+
 def acceptance_summary(run_root: Path, attempt_id: str, answer: Mapping[str, Any] | None, texts: bool = False) -> dict[str, Any] | None:
     """What the report says of the review's outcome — the verdict as the reviewer gave it, the outcome the code drew from it and the numbers; a function of
     the recorded answer, the candidate and the canaries of the journal (nothing is stored).  ``texts``: the cases of the human the export keeps carry their title and

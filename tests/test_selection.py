@@ -292,6 +292,19 @@ def test_a_published_csv_saved_anew_gives_the_accepted_cases_and_says_so(run: di
     assert "изменён после записи" in said["human_summary"] and "изменён после записи" not in clean["human_summary"], said
 
 
+def test_a_file_nobody_touched_is_not_changed_for_a_later_version_that_builds_it_otherwise(run: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Live (28.12): the package was replaced, and `select` said of a file whose sha256 is the recorded one that somebody had saved it again in Excel."""
+    from tools import assemble_sections, orchestrate_test_case_revision as orchestrate
+
+    built = orchestrate.published_csv_of
+    monkeypatch.setattr(orchestrate, "published_csv_of", lambda *given, **named: built(*given, **named).replace(b"\r\n", b" .\r\n", 1))
+    code, said = _select(run, "--drop", "1", "--yes")
+    assert code == 0 and "изменён после записи" not in said["human_summary"], said
+    (run["run_root"] / "selection.json").unlink()
+    fact = assemble_sections._facts(run["project"], run["run_root"].name)
+    assert fact.get("code") != "CSV_MISMATCH" and "resaved" not in fact, {key: fact[key] for key in fact if key != "csv"}
+
+
 def test_the_whole_set_saved_anew_is_offered_with_a_word_that_the_review_did_not_see_the_change(run: dict) -> None:
     _select(run, "--drop", "1", "--yes")
     full = _csv(run)

@@ -55,6 +55,9 @@ def lines(found: Mapping[str, Any] | None, *, chosen: bool = False) -> list[str]
     if "share" in found:
         requests, steps = found["share"]
         return [f"- Файл для Postman и Insomnia не создан: запрос есть у {requests} {plural(requests, 'шага', 'шагов', 'шагов')} из {steps}."]
+    if "foreign" in found and found.get("other_version"):  # a later version builds other bytes: nobody has to have touched the file
+        return [f"- Коллекция для Postman и Insomnia: published/{found['foreign']} — её записала другая версия пакета, нынешняя собрала бы её иначе. Если вы файл не меняли, им можно пользоваться.",
+                f"- {ONLY_STAND}", f"- {WARNING}."]
     if "foreign" in found:
         return [f"- Файл published/{found['foreign']} не тот, что строит пакет: не импортируйте его. Удалите или переименуйте."]
     if "failed" in found:

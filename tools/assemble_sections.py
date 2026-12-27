@@ -91,7 +91,7 @@ def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, An
     """What one run says by its journal: its ``--docs``, the CSV of its accepted set — read where the publication was and compared with what its receipt stands for — or why it has none;
     ``numbers``: those of its review too, for the summary."""
     from tools import accepted_set, run_closure
-    from tools.orchestrate_test_case_revision import published_csv_of, stays_in_zephyr
+    from tools.orchestrate_test_case_revision import published_csv_of, saved_again, stays_in_zephyr
     from tools.open_runs import read_run_coordinate as _read_run_coordinate
 
     try:
@@ -126,8 +126,8 @@ def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, An
         try:  # the set is the one the journal published; its CSV is the file of the publication, and what is taken is what the set and its tail of the human's cases build and the receipt names
             data = run_store.input_file(root / "published" / Path(str(receipt["csv_path"])).name, root).read_bytes()
             expected = published_csv_of(root, attempt, document, receipt)
-            valid = "sha256:" + hashlib.sha256(expected).hexdigest() == receipt["csv_sha256"]
-            if data != expected:  # saved anew by a person: the accepted set is the journal's, and what the file holds beside it gets nowhere
+            valid = receipt["csv_sha256"] in {"sha256:" + hashlib.sha256(one).hexdigest() for one in (expected, data)}  # an untouched file stands, whatever a later version builds
+            if saved_again(data, expected, receipt):  # saved anew by a person: the accepted set is the journal's, and what the file holds beside it gets nowhere
                 fact["resaved"] = Path(str(receipt["csv_path"])).name
             data = expected
             if stays := stays_in_zephyr(root, attempt, receipt.get("setup_shown")):  # joined by the places of the cases: from the whole file, the rule applied to what is written

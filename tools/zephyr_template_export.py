@@ -454,7 +454,7 @@ def export_import_csv(project: Path, run_id: str, bundle_csv: Path) -> dict[str,
         closed, automated = _automation_facts(root)
         if not closed:
             raise ZephyrTemplateError("ZEPHYR_EXPORT_NOT_CLOSED")
-        from tools.orchestrate_test_case_revision import published_csv, published_csv_of
+        from tools.orchestrate_test_case_revision import published_csv, published_csv_of, saved_again
 
         attempt_id = state["attempts"][-1]["attempt_id"]
         receipt = (read_effective_canonical_if_present(root, attempt_id) or {}).get("effective_bundle_receipt")  # how the file was built: its profile and the setting of the name it carries
@@ -462,7 +462,7 @@ def export_import_csv(project: Path, run_id: str, bundle_csv: Path) -> dict[str,
             expected = published_csv_of(root, attempt_id, document, receipt) if receipt and receipt.get("document_sha256") == document_sha256(document) else published_csv(root, attempt_id, document)
         except Exception:  # noqa: BLE001 - a document that cannot build its bundle is not a document to export
             raise ZephyrTemplateError("ZEPHYR_EXPORT_CASES", str(bundle_csv)) from None
-        resaved, cases_bytes = expected != cases_bytes, expected  # what the file holds beside the accepted set gets nowhere: the fields go into the cases of the journal, and the person is told
+        resaved, cases_bytes = saved_again(cases_bytes, expected, receipt), expected  # what the file holds beside the accepted set gets nowhere: the fields go into the cases of the journal, and the person is told
         from tools.cases_import import run_hidden_cases
 
         hidden = run_hidden_cases(root, state["attempts"][-1]["attempt_id"])

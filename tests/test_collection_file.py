@@ -11,7 +11,7 @@ from tests import test_rework_stage as rework
 from tests.helpers_project import junction
 from tests.test_collection_postman import _at, _case, _doc, _from, _out, _step
 from tests.test_pack_profile import copy_profile
-from tools import collection_file, confined_output, run_report
+from tools import collection_file, confined_output, model_inputs, model_records, run_report
 from tools import review_steps
 from tools.collection_file import collection, file_name, lines
 from tools.collection_postman import ONLY_STAND, WARNING, build, render
@@ -138,6 +138,20 @@ def test_the_lines_name_the_steps_without_a_request_and_the_scheme_of_the_token(
     said = "\n".join(lines(collection(*run, _doc(_case(1, login, reading, _manual(3))))))
     assert "запросы у 2 из 3 шагов; остальные" in said
     assert "в auth_scheme — слово перед токеном с пробелом, как в документе (бывает «Bearer » или «Token »)" in said
+
+
+@pytest.mark.parametrize(("pack", "other"), [("sha256:" + "a" * 64, True), (None, False), ("today", False)], ids=["another version", "not recorded", "the same version"])
+def test_a_collection_of_another_version_is_not_called_foreign(run, monkeypatch: pytest.MonkeyPatch, pack: str | None, other: bool) -> None:
+    """Live (28.12): after an update of the package its own untouched file was «не тот, что строит пакет: удалите»."""
+    project, root, published = run
+    document = _document(2, 0)
+    (published / file_name(document)).write_bytes(b'{"info": {}}\n')
+    (published / f"{document['document_id']}.r{document['revision']}.zephyr-scale.csv").write_bytes(b"x")
+    monkeypatch.setattr(model_inputs, "skill_pack_digest", lambda: "today")
+    monkeypatch.setattr(model_records, "run_pack", lambda _root, _attempt: pack)
+    monkeypatch.setattr(run_report, "_print_rule", lambda *_given: False)
+    said = " ".join(run_report._collection_bullets(run_report._collection_key(project, root, document, {"outcome": "ACCEPTED"}, "attempt", {})))
+    assert ("другая версия пакета" in said) is ("Запускайте только на тестовом стенде" in said) is other and ("Удалите" in said) is not other, said
 
 
 def test_a_choice_of_cases_does_not_touch_the_collection_and_the_line_says_so() -> None:

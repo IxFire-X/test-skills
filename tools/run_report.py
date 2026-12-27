@@ -1388,6 +1388,11 @@ def _collection_key(project: Path, root: Path, document: Mapping[str, Any] | Non
     if not (published / f"{document.get('document_id')}.r{document.get('revision')}.zephyr-scale.csv").is_file():
         return {}
     found = collection_file.collection(project, root, published, document, _print_rule(root, attempt_id, state))
+    if "foreign" in found:
+        from tools import model_inputs, model_records
+
+        if (pack := model_records.run_pack(root, str(attempt_id))) and pack != model_inputs.skill_pack_digest():
+            found["other_version"] = True
     return {"collection": found} if found else {}
 
 
