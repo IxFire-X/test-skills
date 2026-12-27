@@ -641,3 +641,19 @@ def test_the_row_names_the_earlier_cases_of_a_rewritten_requirement(tmp_path: Pa
     zephyr = {"state": "none", "file": F, "choice": {"state": "applied", "file": F, "doubles": 2, "total": 3, "kept": 1, "carried": False, "new": 0}}
     rows = {row.when: row.text for row in rows_of_run(tmp_path, root, "attempt", {}, _requirements_of(LIMIT.replace("120", "150"), NAME), {}, zephyr, None)}
     assert rows[ADDED].endswith(f"прежние кейсы по нему могли устареть — проверьте их: {named}."), rows[ADDED]
+
+
+@pytest.mark.parametrize(("added", "loaded"), [(False, "cccccccc"), (True, "bbbbbbbb")], ids=["a complement that added nothing", "one that added a case"])
+def test_the_last_load_is_of_a_run_that_had_a_file_to_load(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, added: bool, loaded: str) -> None:
+    """History walk (27.12): «дополни набор» twice — the first added nothing and said there is nothing to load, and the second named it as the last load: the person, who had loaded the
+    run before it, fell into «another run» and sent the unchanged cases to the archive."""
+    root, between = _run(tmp_path, "a", ["docs/a.md"]), _run(tmp_path, "b", ["docs/a.md"])
+    _run(tmp_path, "c", ["docs/a.md"])
+    if added:
+        (between / "published" / "TCDOC-a.r1.zephyr-scale.новые-1.csv").write_bytes(b"x")
+    sources = {"a" * 32: "b" * 32, "b" * 32: "c" * 32}
+    monkeypatch.setattr("tools.load_advice.derive_state", lambda _run_root: {"attempts": [{"attempt_id": "x"}]})
+    monkeypatch.setattr("tools.load_advice.carried_from", lambda run, *_given: (sources[run.name], {}) if run.name in sources else None)
+    monkeypatch.setattr("tools.load_advice.whole_set_source", lambda *_given: None)
+    rows = {row.when: row.text for row in rows_of_run(tmp_path, root, "attempt", {}, _requirements_of(LIMIT), {}, {"state": "none", "file": F}, ("published/n.csv", 1))}
+    assert rows[BASE].startswith(f"Последний раз грузили по прогону {loaded}"), rows
