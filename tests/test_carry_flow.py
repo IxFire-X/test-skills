@@ -25,6 +25,7 @@ from tools.review_canaries import nonce_digest
 from tools.zephyr_template import NO_FIELDS, THREE_STEPS
 
 DOCUMENT = "docs/requirements.md"
+ANSWERS = "docs/otvety.md"
 
 
 @pytest.fixture(scope="module")
@@ -60,11 +61,11 @@ def _lines(*changed: int) -> list[str]:
 
 
 def _repeat(pack: Path, source: dict, lines: list[str], *, title: str = "Требования", warnings: tuple[str, ...] = (), tail: str = "",
-            spec: str | None = None, said: list[dict] | None = None) -> tuple[Path, str]:
+            spec: str | None = None, said: list[dict] | None = None, told: Any = None) -> tuple[Path, str]:
     """The document of the project of ``source`` says ``title`` and ``lines`` now (``tail``: blank lines, no part of any requirement); a new scan and its
     marker, one requirement a line: the new run waits for its plan."""
     (source["project"] / DOCUMENT).write_text(f"# {title}\n\n" + "\n".join(lines) + "\n" + tail, encoding="utf-8")
-    code, scanned = flows._scan(pack, "--project", str(source["project"]), "--docs", spec or DOCUMENT, "--profile", "cases-only-v1", "--module", "python-pytest", "--new-run")
+    code, scanned = flows._scan(pack, "--project", str(source["project"]), "--docs", spec or DOCUMENT, *(("--docs", ANSWERS) if told else ()), "--profile", "cases-only-v1", "--module", "python-pytest", "--new-run")
     assert code == 0, scanned
     if said is not None:
         said.append(scanned)  # the answer of the scan, for a test of its words
@@ -73,6 +74,8 @@ def _repeat(pack: Path, source: dict, lines: list[str], *, title: str = "Тре�
     assert code == 0, prepared
     requirements = [{"source_requirement_id": f"SREQ-{number:04d}", "display_order": number, "text": line, "provenance": [f"{DOCUMENT}:{number + 2}"],
                      "digest": "sha256:" + hashlib.sha256(line.encode("utf-8")).hexdigest()} for number, line in enumerate(lines, start=1)]
+    if told:
+        told(requirements)  # the marking writes the answers of the file of answers into the requirements
     flows._put(Path(prepared["result"]["answer_slot"]), {
         "schema_version": "5.0.0", "stage": "context-marker", "warnings": list(warnings),
         "artifacts": {"analytics_documentation": {"requirements": requirements}, "source_code_and_diff": {"sources": ["src/sample.py — immutable test source"]}}})
@@ -254,6 +257,31 @@ def test_the_plan_of_a_repeat_writes_anew_only_what_changed(pack: Path, source: 
     carried = read_attempt_receipt(root, attempt_id, "carried-cases", "ARTIFACT_PUBLISHED")["record"]["carried"]
     assert (carried["plan_digest"], carried["affected"], [row["namespace"] for row in carried["batches"]]) == (plan["digest"], ["SREQ-0002"], ["B1", "B3"])
     assert planned["result"]["requirements_file"].endswith("requirements.md"), planned  # a plan published without a submit says its scope there too
+
+
+def _told(words: str) -> Any:
+    def write(rows: list[dict]) -> list[str]:
+        text = f"{words} {rows[1]['text']}"
+        rows[1].update(text=text, provenance=[*rows[1]["provenance"], f"{ANSWERS}:1"], digest="sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest())
+        return ["Ответ к REQ-2: в списке не больше 20 значений."]
+    return write
+
+
+def test_an_edit_beside_an_answered_requirement_writes_anew_only_the_edited_one(pack: Path, tmp_path: Path) -> None:
+    """Live run 84 (27.12): the marking worded the same answer anew, and the whole set was written again."""
+    first = flows._front(pack, tmp_path, "cases-only-v1", requirements=3, answered=_told("В списке до 20 значений."))
+    flows._cases_to_effective(pack, first)
+    root, attempt_id = _repeat(pack, first, _lines(3), told=_told("Значений в списке — 20, не больше."))
+    code, planned = _plan_from(pack, root, first)
+    assert code == 0, planned
+    recorded = read_attempt_receipt(root, attempt_id, "carried-cases", "ARTIFACT_PUBLISHED")["record"]["carried"]
+    assert (recorded["affected"], recorded["changed"], recorded["answered"]) == (["SREQ-0003"], ["SREQ-0003"], ["SREQ-0002"])
+    assert sorted(row["source_requirement_id"] for batch in recorded["batches"] for row in batch["requirements"]) == ["SREQ-0001", "SREQ-0002"]
+    whole = [batch["batch_id"] for batch in published_plan_of(root, attempt_id)["batches"] if "SREQ-0003" not in batch["owned_source_requirement_ids"]]
+    for batch in whole:  # the receipt is proved against the first run here
+        _by_code(pack, root, first, f"tc-generator:{batch}")
+    code, asked = _prepare(pack, root, *(stage for stage in _stages(root, attempt_id).values() if stage.removeprefix("tc-generator:") not in whole), "--model-id", "model-generator")
+    assert whole and code == 0 and asked["result"]["nonce"], asked  # the edited requirement alone is asked of the model
 
 
 def test_a_repeat_that_carries_nothing_asks_for_the_ordinary_plan_and_says_why(pack: Path, source: dict) -> None:
