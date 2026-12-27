@@ -233,6 +233,10 @@ _BODY_SCRIPT = [
     'const body = (() => { try { return pm.response.json(); } catch (error) { return undefined; } })();',
     'const at = (path) => path.reduce((o, k) => (o !== null && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined), body);',
 ]
+_BODY_OR_TEXT = [  # since ``PARTS_SHOWN``: an answer that is no JSON is checked as the text it is, an empty one is no body
+    'const body = (() => { try { return pm.response.json(); } catch (error) { return pm.response.text() || undefined; } })();',
+    _BODY_SCRIPT[1],
+]
 _SAVE_SCRIPT = [
     'const save = (name, value, forms) => {',
     '  ["", "_u", "_j"].forEach((form) => pm.collectionVariables.unset(name + form));',
@@ -321,7 +325,7 @@ def _case(names: _Names, index: int, case: Mapping[str, Any], label: str, totals
             expected = "; ".join(_said(labelled(item["text"], item, case, mark)) for item in step["expectations"])
             manual.append(f"Шаг {step['display_order']} — сделайте вручную{why}: {_said(step['action'])}" + (f" Ожидается: {expected}" if expected else ""))
     checks = {id(op): _checks(op, case, names, index, orders, setups, outputs, mark) for op, _title, _request_ in steps}
-    items = {id(op): _item(title, request, op, checks.get(id(op), ([], [])), outputs) for op, title, request in [*prepared, *steps]}
+    items = {id(op): _item(title, request, op, checks.get(id(op), ([], [])), outputs, mark) for op, title, request in [*prepared, *steps]}
     first = [*prepared, *steps]
     methods = {(str(op.get("step_id") or op.get("setup_id")), str(output["output_id"])): (request["method"], output["source"]["kind"])
                for op, _title, request in first for output in op.get("outputs") or []}
@@ -507,7 +511,7 @@ def _assertion(writer: _Collection, row: Mapping[str, Any]) -> list[tuple[str, s
     return [*((f"{read} !== undefined", "to.eql(true)") for read in needed), (value, chain)]
 
 
-def _item(title: str, request: Mapping[str, Any], op: Mapping[str, Any], checks: tuple[list[str], list[str]], outputs: dict[tuple[str, str], tuple[str, set[str]]]) -> dict[str, Any]:
+def _item(title: str, request: Mapping[str, Any], op: Mapping[str, Any], checks: tuple[list[str], list[str]], outputs: dict[tuple[str, str], tuple[str, set[str]]], mark: Any = False) -> dict[str, Any]:
     lines, by_eye = checks
     body = ({"mode": "raw", "raw": request["body"], "options": {"raw": {"language": "json"}}} if request["body"] is not None
             else {"mode": "urlencoded", "urlencoded": [{"key": key, "value": value} for key, value in request["form"]]} if request["form"] else None)
@@ -522,7 +526,8 @@ def _item(title: str, request: Mapping[str, Any], op: Mapping[str, Any], checks:
                      else f"at({literal([part.replace('~1', '/').replace('~0', '~') for part in source['pointer'].split('/')[1:]])})" if source["kind"] == "http_body" else None)
             if value is not None:
                 saves.append(f"save({literal(name)}, {value}, {literal(sorted(forms - {''}))});")
-    script = ([*_BODY_SCRIPT] if any("at(" in line for line in [*saves, *lines]) else []) + ([*_SAVE_SCRIPT] if saves else []) + saves + lines
+    reads = _BODY_OR_TEXT if (mark or 0) >= PARTS_SHOWN else _BODY_SCRIPT
+    script = ([*reads] if any("at(" in line for line in [*saves, *lines]) else []) + ([*_SAVE_SCRIPT] if saves else []) + saves + lines
     described = ["Проверить глазами: " + "; ".join(by_eye)] if by_eye else []
     return {"name": title, "request": {"method": request["method"], "header": request["header"], "url": request["url"], **({"body": body} if body else {}),
                                        **({"description": _description(described)} if described else {})}, "event": [_event("test", script)] if script else []}
