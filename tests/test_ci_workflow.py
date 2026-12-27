@@ -11,7 +11,8 @@ REQUIREMENTS = (ROOT / ".github" / "requirements-ci.txt").read_text(encoding="ut
 
 def test_a_push_has_a_group_of_its_own_and_only_a_pull_request_run_is_cancelled() -> None:
     group = re.search(r"^\s+group: (.+)$", WORKFLOW, re.MULTILINE).group(1)
-    assert "github.event.pull_request.number" in group and "github.sha" in group and "github.ref" not in group
+    assert "github.event.pull_request.number" in group and group.endswith("|| github.sha }}")  # a push to the branch of a version is told by its commit
+    assert group.count("github.ref ") == 0 and "(contains(github.ref_name, '-') && github.ref)" in group  # by its name only a working branch («v1-vhod»), nothing is released from it
     assert "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" in WORKFLOW
 
 

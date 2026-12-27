@@ -9,9 +9,10 @@ on:
   workflow_dispatch:
 
 # A newer push to a pull request cancels the run it replaces.  A push to a branch is never cancelled: the commit that was released must get
-# its own answer, so the group of a push is the commit.
+# its own answer, so the group of a push is the commit.  A working branch (a name with a dash, «v1-vhod») is pushed after every commit and
+# nothing is released from it: its pushes are one group, so the run under way ends and of those that wait only the newest is left.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || (contains(github.ref_name, '-') && github.ref) || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
