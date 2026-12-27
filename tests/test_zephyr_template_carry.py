@@ -78,8 +78,9 @@ def test_a_key_that_names_a_file_outside_the_project_is_code(tmp_path: Path, mon
     assert _differences(tmp_path, monkeypatch, out, OLD, files=("lib/util.py",), template=None) == [".skillsrc", "lib/util.py"]
 
 
-@pytest.mark.parametrize("save", [lambda text: text.replace("\n", "\r\n"), lambda text: text.rstrip("\n"), lambda text: json.dumps(json.loads(text), ensure_ascii=False, indent=4) + "\n"],
-                         ids=["the line ends of Windows", "no closing line break", "indent 4"])
+@pytest.mark.parametrize("save", [lambda text: text.replace("\n", "\r\n"), lambda text: text.rstrip("\n"), lambda text: json.dumps(json.loads(text), ensure_ascii=False, indent=4) + "\n",
+                                  lambda text: "\ufeff" + text.replace("\n", "\r\n")],
+                         ids=["the line ends of Windows", "no closing line break", "indent 4", "Notepad with its sign"])
 def test_settings_an_editor_saved_differ_by_the_template_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, save: Callable[[str], str]) -> None:
     before, now = (save(_bytes(item).decode("utf-8")).encode("utf-8") for item in (OLD, WITH))
     assert _differences(tmp_path, monkeypatch, now, before) == []

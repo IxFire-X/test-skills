@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from tests import test_c12_pause as pause
 from tests.test_answers_file import ANSWERS, _scan
 from tests.test_c12_pause import DOC, STATUS_1, TEXT, TEXT_3, _mark, _scope
 from tools import pause_text, scope_pause
@@ -343,3 +344,18 @@ def test_a_word_with_a_digit_is_another_number_only_in_the_shape_of_the_document
 
 def test_a_citation_of_a_line_that_says_nothing_is_read_in_place() -> None:  # no line of the table: it is read where it stands
     assert scope_pause.OF_NOBODY in _said(f"# Ответы\n\n{HEAD}30 дней\n", (1, 1))  # the heading is cited, the answer stands under it
+
+
+@pytest.mark.parametrize(("answers", "named"), [("FR-02: как в коде.\n", True), ("Ответ к FR-02: статус 400.\n", False)], ids=["a line not taken", "every line taken"])
+def test_the_report_keeps_the_lines_of_answers_that_were_not_taken(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], answers: str, named: bool) -> None:
+    from tests.helpers_run import submit_plan
+    from tools.run_report import build_report, render_markdown
+
+    root = Path(_scan(tmp_path, monkeypatch, capsys, (DOC, ANSWERS), {DOC: TEXT, ANSWERS: answers})[1]["run_root"])
+    cites = [] if named else [f"{ANSWERS}:1"]
+    monkeypatch.setattr(pause, "_rows", lambda text, rows=pause._rows: [dict(row, provenance=[*row["provenance"], *(cites if row["display_order"] == 2 else [])]) for row in rows(text)])
+    _mark(capsys, root, TEXT, [])
+    monkeypatch.undo()
+    assert submit_plan(capsys, root)[0] == 0
+    said = render_markdown(build_report(tmp_path, root.name)[0])
+    assert ("Не засчитано: строка 1 «FR-02: как в коде»" in said) is named and ("## Ответы аналитика, которые не засчитаны" in said) is named, said

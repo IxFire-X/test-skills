@@ -79,3 +79,19 @@ LINES = {"docs/a.md": ["# Т", "FR-1. Срок хранения заказа —
 def test_only_a_place_without_the_words_gives_way_to_the_one_line_that_has_them(text: str, cited: str, right: str) -> None:
     [row] = cited_right([{"text": text, "provenance": [cited]}], LINES)
     assert row["provenance"] == [right]
+
+
+NEAR = {"docs/a.md": ["# Т", "", "FR-1. Срок хранения заказа — TBD.", "## Раздел про заказы", "FR-2. Лимит попыток входа — TBD.", "### Requirement: Cancel", "The order may be cancelled.", "", "", "", ""]}
+
+
+@pytest.mark.parametrize(("text", "cited", "right"), [
+    ("Срок хранения заказа клиентом.", "docs/a.md:2", "docs/a.md:2"),  # as before: the words are nowhere
+    ("Срок хранения заказа.", "docs/a.md:2", "docs/a.md:3"),  # the empty line above the statement
+    ("Лимит попыток входа.", "docs/a.md:4", "docs/a.md:5"),  # the heading above it
+    ("Раздел про заказы и их отмену.", "docs/a.md:4", "docs/a.md:4"),  # as before
+    ("The order may be cancelled.", "docs/a.md:6", "docs/a.md:6"),  # as before: the heading of a requirement of OpenSpec is its place
+    ("Срок хранения заказа.", "docs/a.md:10", "docs/a.md:10"),  # as before: an empty line far from the words
+], ids=["no words", "an empty line beside", "a heading beside", "a heading of other words", "a heading of OpenSpec", "an empty line far off"])
+def test_an_empty_line_or_a_heading_beside_the_words_gives_way_to_them(text: str, cited: str, right: str) -> None:
+    [row] = cited_right([{"text": text, "provenance": [cited]}], NEAR)
+    assert row["provenance"] == [right]
