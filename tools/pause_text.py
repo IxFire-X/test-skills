@@ -57,7 +57,8 @@ CASES = "TC-B"
 MORE = "Ещё:"  # the line of the other questions of the requirement an item is
 CAUSES = 10  # causes named in ``differences``; the rest are in questions-for-analyst.md
 FIELD_LIMIT = 300  # characters of a field of a disagreement: a place, a topic, one half
-DIFFERENCES = "Код расходится с документом в {} (по чтению кода, тесты не запускались). Из-за этого прогон не останавливается."
+DIFFERENCES = "Код расходится с документом в {} (по чтению кода, тесты не запускались). Прогон из-за этого не останавливается."
+TOGETHER = " Расхождения с одной причиной стоят ниже вместе."  # said where a cause joins disagreements: the list is shorter than their count
 REST = "Ещё {} — в начале " + FILE + "."
 ALSO = 3  # topics of the other disagreements of a cause named in «там же»
 ALSO_LINE = "   там же: {}"
@@ -432,7 +433,8 @@ def differences(marker: Mapping[str, Any], documents: Mapping[str, bytes], unrea
     for at, group in enumerate(_causes(pairs)):
         numbers = sorted({str(code) for pair in group for code in pair["numbers"]}, key=number_of)
         causes.append((-len(numbers), number_of(numbers[0])[0], at, numbers, sorted(group, key=lambda pair: number_of(str(pair["number"])))))
-    lines = [DIFFERENCES.format(_counted(len({str(code) for pair in pairs for code in pair["numbers"]}), len(pairs), len(causes)))]
+    counted = _counted(len({str(code) for pair in pairs for code in pair["numbers"]}), len(pairs))
+    lines = [DIFFERENCES.format(counted) + (TOGETHER if len(causes) != len(pairs) else "")]
     def field(pair: Mapping[str, Any], key: str) -> str:  # a word of the marking: one visible line, the numbers of ours said, under the rule of the secrets, cut
         return _cut(_words(one_line(pair[key]), str(pair["number"]), lambda other: named(other, here)))
 
@@ -449,13 +451,11 @@ def differences(marker: Mapping[str, Any], documents: Mapping[str, bytes], unrea
     return "\n".join(lines)
 
 
-def _counted(requirements: int, pairs: int, causes: int) -> str:
-    """What the head of ``differences`` counts, each thing by its name: the requirements (the number of the report), the disagreements (the lines of the file of questions) where they are
-    another number, and the items listed below where a cause joins disagreements."""
+def _counted(requirements: int, pairs: int) -> str:
+    """What the head of ``differences`` counts, each thing by its name: the requirements (the number of the report) and, where they are another number, the disagreements (the lines of the
+    file of questions).  The items listed below are numbered themselves."""
     said = f"{requirements} {plural(requirements, 'требовании', 'требованиях', 'требованиях')}"
-    if pairs != requirements:
-        said += f": расхождений — {pairs}"
-    return said + (f", пунктов ниже — {causes}, с общим местом кода или причиной они вместе" if causes != pairs else "")
+    return said + (f", всего расхождений {pairs}" if pairs != requirements else "")
 
 
 def requirements_of(marker: Mapping[str, Any]) -> list[Mapping[str, Any]]:

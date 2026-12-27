@@ -175,7 +175,7 @@ def _questions_text(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]] 
     if pairs:  # the code does one thing, the document says another: both halves of one subject, apart from the cause; the first thing the analyst reads
         lines += [PAIRS_HEADING, ""]
         if len(pairs) != (held := len({number for note in pairs for number in note["numbers"]})):  # the lines below are disagreements, the report counts requirements: both are said
-            lines += [f"Расхождений — {len(pairs)}, требований с ними — {held}.", ""]
+            lines += [f"Расхождений {len(pairs)}, они в {held} {plural(held, 'требовании', 'требованиях', 'требованиях')}.", ""]
         for note in pairs:
             lines += [f"- {', '.join(said_of(number) for number in note['numbers'])}: {said_of(note['topic'])}", f"  - По документу: {said_of(note['doc'])}", f"  - По коду: {said_of(note['code'])}",
                       *([f"  - Почему: {said_of(note['why'])}"] if note["why"] else []), *([f"  - Места: {', '.join(said_of(place) for place in note['places'])}"] if note["places"] else [])]
