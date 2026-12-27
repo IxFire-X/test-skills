@@ -909,9 +909,15 @@ def test_a_line_that_changed_on_its_way_into_a_requirement_carries_nothing(secti
     assert _taken_cases(chosen) == [] and chosen["code"] == "DOCS_OUTSIDE"
 
 
-def test_a_new_section_with_its_own_requirements_touches_no_case_of_the_others() -> None:
-    chosen = _edited_page(SHEET, SHEET + "\n## Роли\n\nFR-4. Гость только читает.\n")
+@pytest.mark.parametrize("sectioned", [True, False], ids=["sections-in-the-receipt", "a-receipt-of-before"])
+def test_a_new_section_with_its_own_requirements_touches_no_case_of_the_others(sectioned: bool) -> None:
+    chosen = _edited_page(SHEET, SHEET + "\n## Роли\n\nFR-4. Гость только читает.\n", sectioned=sectioned)
     assert _taken_cases(chosen) == ["TC-1", "TC-2", "TC-3"] and chosen["affected"] == ["SREQ-0004"] and "anew_sections" not in chosen
+
+
+def test_a_new_section_beside_a_changed_line_outside_the_requirements_carries_nothing_by_a_receipt_of_before() -> None:
+    chosen = _edited_page(SHEET, SHEET.replace("— 422", "— 400") + "\n## Роли\n\nFR-4. Гость только читает.\n", sectioned=False)
+    assert _taken_cases(chosen) == [] and chosen["code"] == "DOCS_OUTSIDE"
 
 
 def test_a_section_with_requirements_that_is_gone_touches_no_case_of_the_others() -> None:
