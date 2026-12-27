@@ -43,7 +43,7 @@ def walked(cases_only_pack: Path, tmp_path_factory: pytest.TempPathFactory) -> d
     assembled = assemble_sections.assemble(project, [root.name])
     [page] = sorted((root / "published").glob("*.priemka.html"))
     data = json.loads(page.read_text(encoding="utf-8").split('<script type="application/json" id="data">', 1)[1].split("</script>", 1)[0])
-    return {"assembled": assembled["without_case"], "summary": said["human_summary"], "report": (root / "report.md").read_text(encoding="utf-8"), "raw": (root / "report.json").read_text(encoding="utf-8"), "page": data,
+    return {"project": project, "root": root, "assembled": assembled["without_case"], "summary": said["human_summary"], "report": (root / "report.md").read_text(encoding="utf-8"), "raw": (root / "report.json").read_text(encoding="utf-8"), "page": data,
             "questions": (root / "questions-for-analyst.md").read_text(encoding="utf-8")}
 
 
@@ -54,6 +54,17 @@ def test_the_set_is_accepted_whole(walked: dict) -> None:
 
 def test_finish_names_the_dispute(walked: dict) -> None:
     assert "Ревьюер спорит" in walked["summary"] and "otvety.md" in walked["summary"], walked["summary"]
+
+
+PRICE = "Из-за файла ответов все кейсы напишутся заново."
+
+
+@pytest.mark.parametrize("answers_file", [False, True], ids=["the run had none", "the run has the file of answers"])
+def test_the_dispute_says_that_every_case_is_written_anew_only_where_that_is_so(walked: dict, monkeypatch: pytest.MonkeyPatch, answers_file: bool) -> None:
+    """A run that already has the file of answers rewrites only the cases of the requirements with a new answer (live review 27.12)."""
+    monkeypatch.setattr("tools.doc_sections.is_answers_file", lambda _path: answers_file)
+    said = _json("finish", "--project", str(walked["project"]), "--run", walked["root"].name)["human_summary"]
+    assert "требование снова получит генератор." in said and (PRICE in said) is not answers_file, said
 
 
 def test_the_assembly_of_sections_says_the_reviewer_disputes_it(walked: dict) -> None:
