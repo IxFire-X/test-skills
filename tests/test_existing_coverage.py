@@ -190,3 +190,39 @@ def test_a_contract_path_with_a_backtick_stays_one_code_span() -> None:
     lines = _coverage_lines({"existing_coverage": {"unreadable_contracts": [{"path": "api/we`ird.yml", "reason": "табы в отступах"}]}})
     assert "### По контракту `` api/we`ird.yml ``" in lines
 
+
+# № 284: the tests the map could not read are said beside «without a test»: «there is none» is not said of what was not read
+
+_RESTASSURED = "import io.restassured.RestAssured;\nclass T {\n    @Test\n    void a() {\n        given().when().get(OWNERS_URL).then().statusCode(200);\n    }\n}\n"
+
+
+def _table(blind: int = 0, untested: int = 1) -> dict:
+    rows = [{"endpoint": "GET /oops", "codes": ["200"], "checked": [], "extra": [], "tests": 1 - untested}]
+    return {"path": "openapi.yml", "endpoints": 1, "untested": untested, "pairs": 1, "checked_pairs": 0, "extra": 0, "unread": 0, "rows": rows, **({"blind": blind} if blind else {})}
+
+
+@pytest.mark.parametrize(("blind", "said"), [(1, "в 1 файле тестов"), (2, "в 2 файлах тестов"), (21, "в 21 файле тестов")])
+def test_addresses_without_a_test_are_said_to_be_perhaps_fewer_where_tests_were_not_read(blind: int, said: str) -> None:
+    line = f"адресов без единого теста: 1 из 1; {said} вызовы не распознаны, поэтому адресов без теста может быть меньше"
+    assert line in _contract_lines(_table(blind))
+
+
+@pytest.mark.parametrize("table", [_table(), _table(3, untested=0)], ids=["every file read", "no address without a test"])
+def test_the_line_stays_where_there_is_nothing_to_lower(table: dict) -> None:
+    assert f"адресов без единого теста: {table['untested']} из 1" in _contract_lines(table)
+
+
+@pytest.mark.parametrize(("name", "body", "unread"), [
+    ("src/test/java/RestAssuredTest.java", _RESTASSURED, True),
+    ("src/test/java/ConstantTest.java", "class T {\n    @Test\n    void a() throws Exception {\n        mockMvc.perform(get(URL)).andExpect(status().isOk());\n    }\n}\n", True),
+    ("src/test/java/UriTest.java", "class T {\n    @Test\n    void a() {\n        webTestClient.get().uri(\"/owners\").exchange().expectStatus().isOk();\n    }\n}\n", True),
+    ("tests/test_base.py", "import requests\n\ndef test_a():\n    assert requests.get(BASE + \"/owners\").status_code == 200\n", True),
+    ("tests/test_fixture.py", "def test_a(client, url):\n    assert client.get(url).status_code == 200\n", True),
+    ("src/test/java/ReadTest.java", "class T {\n    @Test\n    void a() throws Exception {\n        mockMvc.perform(get(\"/owners\")).andExpect(status().isOk());\n    }\n}\n", False),
+    ("tests/test_read.py", "def test_a(client):\n    assert client.get(\"/owners\").status_code == 200\n", False),
+    ("src/test/java/UnitTest.java", "class T {\n    @Test\n    void a() {\n        given(repo.find(1)).willReturn(owner);  // no MockMvc here\n    }\n}\n", False),
+    ("tests/test_unit.py", "def test_list_requests():\n    assert service.requests == []\n", False),
+], ids=["RestAssured", "a constant address", "uri and exchange", "a base and a path", "an address in a variable", "a call read", "a call read, python", "BDD given", "«requests» as a word"])
+def test_a_test_file_with_calls_none_of_which_is_read_is_counted(tmp_path: Path, name: str, body: str, unread: bool) -> None:
+    inventory = {"files": [_write(tmp_path, name, body)]}
+    assert existing_tests.unread_call_files(tmp_path, inventory) == int(unread)
