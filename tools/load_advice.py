@@ -32,6 +32,7 @@ ADDED = "added"  # the earlier cases lie there, and their doubles are taken out 
 WHAT_TO_LOAD = "Что грузить в Zephyr — выберите свой случай:"
 ONCE = "Загрузите один раз: повторная загрузка создаёт дубли."  # after the rows, where there is a choice between them
 TITLES = 5  # the names of cases of an earlier set in a row, the rest are in the report
+WHY_ASKED = 2  # the newest earlier runs asked why nothing is carried: each costs a reading of its journal, and the person needs the reason of the last
 _REVISION = re.compile(r"\.r([0-9]{1,9})\.json$")  # the document of a published set
 
 
@@ -65,12 +66,12 @@ def closing(rows: Sequence[Row]) -> list[str]:
     return [*(line for row in rows for line in row.notes), *([ONCE] if any(row.load for row in rows) else [])]
 
 
-def _why_not_carried(project: Path, root: Path) -> str:
-    """Why nothing of an earlier run is in this set, in the words ``next`` gave the agent (``carry.plan_source``), of the runs made before this one; «» where the search says nothing
-    (№ 257: the earlier cases go to the archive, and the person is told no reason)."""
+def _why_not_carried(project: Path, root: Path, among: Collection[str]) -> str:
+    """Why nothing of an earlier run is in this set, in the words ``next`` gave the agent (``carry.plan_source``), of the ``WHY_ASKED`` newest runs of *among* — those with a set of the same
+    document — made before this one; «» where the search says nothing (№ 257: the earlier cases go to the archive, and the person is told no reason)."""
     try:
         made = (Path(root) / "run-manifest.json").stat().st_mtime
-        older = [run for run in earlier_runs(project, root) if (run / "run-manifest.json").stat().st_mtime < made]
+        older = [run for run in earlier_runs(project, root) if run.name in among and (run / "run-manifest.json").stat().st_mtime < made][:WHY_ASKED]
         said = plan_source(root, runs=older)[1] if older else None
     except (IndexError, KeyError, OSError, TypeError, ValueError):
         return ""
@@ -370,7 +371,7 @@ def rows_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str, 
     rows = load_advice(str(whole), taken_out=taken_out, to_archive=to_archive, returned=returned, base=base and earlier_said(base, ended_on(project, Path(project) / ".pilot-runs" / base)), new=new, among=among or "", others=bool(others or renamed) or unread, doubles=doubles, total=total,
                        after_export=any(found.by_export for found in (*others, *(found for found, _names in renamed))), left_over=not report and bool(carried) and _left_over(project, carried),
                        put_back=put_back(project, str(base), [found.run_id for found in others if not found.by_export], document, anew, whole=report) if anew and others else "", scope=scope, elsewhere=elsewhere, stale=stale, stale_cases=stale_cases, reasons=reasons, back=back, back_held=back_held, removed=removed)
-    why = _why_not_carried(project, root) if not (carried or base or unread) and (others or renamed) else ""
+    why = _why_not_carried(project, root, {found.run_id for found in (*others, *(found for found, _names in renamed))}) if not (carried or base or unread) and (others or renamed) else ""
     notes = tuple(line for line in (why, old) if line)
     return [rows[0]._replace(notes=notes), *rows[1:]] if notes and rows else rows
 

@@ -596,12 +596,13 @@ def test_the_reason_the_report_gives_for_carrying_nothing_is_that_of_the_plan_or
     (run["project"] / "src" / "stray.py").write_text("STRAY = 1\n", encoding="utf-8")
     root, _attempt = _repeat(pack, run, _lines())
     reason = flows._cli(pack, "tools.run_pipeline", "status", "--project", str(run["project"]), "--run", root.name)[1]["carry_reason"].partition(": ")[2]  # as ``next`` said at the plan
-    said = _why_not_carried(run["project"], root)
+    earlier = {run["run_root"].name}
+    said = _why_not_carried(run["project"], root, earlier)
     assert "src/stray.py" in reason and said.endswith(f": {reason.rstrip('.')}."), (said, reason)
     (run["project"] / "tests" / "test_written_by_the_run.py").write_text("def test_new() -> None:\n    pass\n", encoding="utf-8")
-    assert _why_not_carried(run["project"], root) == said
+    assert _why_not_carried(run["project"], root, earlier) == said
     (run["project"] / DOCUMENT).write_text("# Требования\n\nREQ-1 Другое.\n", encoding="utf-8")
-    assert _why_not_carried(run["project"], root) == ""
+    assert _why_not_carried(run["project"], root, earlier) == ""
 
 
 def test_the_first_file_of_answers_is_no_other_document(pack: Path, tmp_path: Path) -> None:
@@ -612,3 +613,17 @@ def test_the_first_file_of_answers_is_no_other_document(pack: Path, tmp_path: Pa
     assert f"--reuse-from {first['run_root'].name}" in _next_command(pack, first, root)
     said = _plan_from(pack, root, first)[1]["result"]["carry"]
     assert said["carried"] is True, said
+
+
+def test_the_reason_names_the_run_it_is_of_where_the_newest_does_not_read(pack: Path, tmp_path: Path) -> None:
+    from tools.load_advice import _why_not_carried
+
+    first = flows._front(pack, tmp_path, "cases-only-v1", requirements=3)
+    flows._cases_to_effective(pack, first)
+    newest, attempt = _all_carried(pack, first)
+    _accepted_by_review(pack, newest, attempt)
+    (newest / "events.jsonl").write_bytes(b"not a journal\n")
+    (first["project"] / "src" / "stray.py").write_text("STRAY = 1\n", encoding="utf-8")
+    root, _attempt = _repeat(pack, first, _lines())
+    said = _why_not_carried(first["project"], root, {first["run_root"].name, newest.name})
+    assert said.startswith(f"Из прогона {first['run_root'].name[:8]} ничего не перенесено") and "src/stray.py" in said, said
