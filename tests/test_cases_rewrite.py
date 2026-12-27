@@ -2,6 +2,8 @@
 trace stay the human's; any other imported case stays byte for byte.  The report names the six groups by rows, the texts go to the analyst."""
 from __future__ import annotations
 
+import csv
+import io
 import json
 from pathlib import Path
 
@@ -260,3 +262,19 @@ def test_the_texts_name_the_label_of_an_obsolete_case_as_the_constant_has_it() -
     how_to = " ".join((root / "HOW-TO-USE.md").read_text(encoding="utf-8").split())
     import_md = (root / "skills" / "orchestrate" / "references" / "import.md").read_text(encoding="utf-8")
     assert f"метка `{OBSOLETE_LABEL}` в колонке Labels; снять её — вручную" in how_to and f"the label `{OBSOLETE_LABEL}` into `labels`" in import_md
+
+
+def _file_keys(run: dict) -> list[tuple[str, str]]:
+    """(Key, Name) of each case of the file for Zephyr of the last published set of the run."""
+    [*_earlier, path] = sorted((run["root"] / "published").glob("*.zephyr-scale.csv"))
+    return [(row["Key"], row["Name"]) for row in csv.DictReader(io.StringIO(path.read_bytes().decode("utf-8-sig"), newline="")) if row["Name"]]
+
+
+def test_an_unchanged_case_with_a_key_is_not_in_the_file_for_zephyr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # № 198
+    _keyed(monkeypatch, ("ABC-T1", "ABC-T2"))
+    run = _plan(tmp_path, monkeypatch, TWO_ON_ONE)
+    code, answered = _autofix(run, 1)
+    assert code == 0, answered
+    keys = [key for key, _name in _file_keys(run)]
+    assert "ABC-T1" in keys and "ABC-T2" not in keys and "" in keys  # the rewritten and the new case go, the one that fits stays in Zephyr as it was
+
