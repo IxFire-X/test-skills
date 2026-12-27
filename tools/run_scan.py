@@ -1105,7 +1105,7 @@ def cases_csv_stop(path: str, reason: str) -> HostStop:
     if "правилом pipeline-state-root-v1:" in reason:
         return HostStop("CASES_CSV_NOT_IN_INVENTORY", f"CSV кейсов {path} лежит в служебной папке прогонов .pilot-runs и не войдёт в опись прогона: пакет не берёт входные файлы "
                         "из этой папки, и такой прогон не смог бы проверить, что CSV не менялся после scan", cause="runs")
-    return HostStop("CASES_CSV_NOT_IN_INVENTORY", f"CSV кейсов {path} не войдёт в опись прогона: {reason}; такой прогон не сможет проверить, что CSV не менялся после scan")
+    return HostStop("CASES_CSV_NOT_IN_INVENTORY", f"CSV кейсов {path} не войдёт в опись прогона: {reason}; такой прогон не сможет проверить, что CSV не менялся после scan", cause="rules")
 
 
 def cases_left_out(project: Path, inventory: Mapping[str, Any], cases: str | None) -> HostStop | None:
