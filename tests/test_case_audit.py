@@ -169,6 +169,13 @@ def test_a_deeper_heading_that_names_a_section_opens_it() -> None:
     assert [item["section"] for item in found["items"]] == [3]
 
 
+def test_the_second_look_reads_every_case_of_one_title() -> None:
+    cases = [{"title": "Вход по паролю", "steps": [{"action": "без пароля", "expected": "вход выполнен"}]}, {"title": "Вход по паролю", "steps": [{"action": "с паролем", "expected": "вход выполнен"}]}]
+    found = case_audit.sort_out(_page({5: ["«Вход по паролю» пускает без пароля"]}), cases, [DOCUMENT])
+    [text] = case_audit.pack(found, cases, [DOCUMENT])["items"][0]["cases"].values()
+    assert "шаг: без пароля" in text and "шаг: с паролем" in text, text
+
+
 def test_a_number_of_the_text_is_no_case_where_the_keys_are_bare_numbers() -> None:
     cases = [{**case, "key": str(number)} for number, case in enumerate(CASES, 1)]
     found = case_audit.sort_out(_page({1: ["Нет кейса на статус 404 при входе."], 5: ["Кейс 2 противоречит требованию"]}), cases, [DOCUMENT])
