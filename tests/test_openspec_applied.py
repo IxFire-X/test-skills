@@ -158,8 +158,9 @@ def test_every_cause_of_the_composition_has_a_fix_of_its_own() -> None:
 
 
 def test_a_raise_of_a_code_with_several_causes_names_its_cause_or_brings_its_own_fix() -> None:
-    """A site that forgets the cause answers the general fix of its code without a word: only the two listed here are meant to."""
-    cause_at, fix_at = {"RequirementConflict": 2, "CasesImportError": 2, "HostStop": 3}, {"HostStop": 2}  # their places among the arguments
+    """A site that forgets the cause answers the general fix of its code without a word: only the ones listed here are meant to.  The code of the coordinates and the one of an earlier run
+    have a cause for one thing alone, a file of the run that is spoilt and a project that was moved: the reader of the files names it, the other refusals say the general fix as before."""
+    cause_at, fix_at = {"RequirementConflict": 2, "CasesImportError": 2, "ZephyrCsvError": 2, "HostStop": 3}, {"HostStop": 2}  # their places among the arguments
     seen, general = 0, []
     for path in sorted((Path(__file__).resolve().parents[1] / "tools").glob("*.py")):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -174,7 +175,9 @@ def test_a_raise_of_a_code_with_several_causes_names_its_cause_or_brings_its_own
             own = "fix" in keywords or len(node.args) > fix_at.get(func, len(node.args)) or "; fix: " in ast.unparse(node)
             if not (named or own):
                 general.append((path.name, literal_start(node.args[1]) if len(node.args) > 1 else ""))
-    assert seen > 20 and general == [("build_context.py", "no requirement of the change applies: "), ("cases_import.py", "")], general
+    one_cause = [(name, start) for name, start in general if name in ("exec_commands.py", "open_runs.py", "model_inputs.py", "reuse_evidence.py")]
+    assert seen > 20 and [row for row in general if row not in one_cause] == [("build_context.py", "no requirement of the change applies: "), ("cases_import.py", ""), ("run_scan.py", "")], general
+    assert len(one_cause) == 10, one_cause  # a new one: does its refusal come from a file of the run?
 
 
 def test_a_nearest_name_carries_its_place_in_the_specification(tmp_path: Path) -> None:  # S3 of 27.11, the text of п. 16
