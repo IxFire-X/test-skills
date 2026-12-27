@@ -1080,16 +1080,24 @@ def _placed(requirement: Mapping[str, Any], olds: Sequence[str], before: Mapping
     return {**requirement, "text": _renumbered(requirement["text"], numbers), "provenance": list(dict.fromkeys(marks))}
 
 
+_VALUE = re.compile(r"(?<![\w.])(?<![^\W\d_]-)\d+(?:[.,]\d+)?")  # a number a text says: not the one of a mark («FR-2», «C04», «HTTP-404»)
+
+
+def _values(rows: Mapping[str, Mapping[str, Any]]) -> set[str]:
+    return {value for row in rows.values() for value in _VALUE.findall(_A_MARK.sub("", str(row.get("text") or "")))}
+
+
 def cut_fragment(canon: Mapping[str, Any], answered: Mapping[str, Any], carried: Mapping[str, str], plan: Mapping[str, Any],
                  batch: Mapping[str, Any], receipt: Mapping[str, Any], numbers: Mapping[str, str] | None = None,
-                 documents: Collection[str] = (), only: Collection[str] | None = None) -> dict[str, Any]:
+                 documents: Collection[str] = (), only: Collection[str] | None = None, keep_quotes: bool = False) -> dict[str, Any]:
     """The fragment of a carried batch, written by the code: cut from *canon*, the effective canonical document of the source run, and bound to *batch* of
     the new *plan* (it keeps the namespace of its source batch) with its context *receipt* — ``validate_fragment`` checks it whole, as an answer of a model.
     *carried* — the source requirements of the batch, id in the source → id in the new run; *answered* — the fragment the source batch recorded;
     *numbers* — the same pairs of every carried batch, *documents* — the documents of the task: what the ``provenance`` of a canonical requirement
     (``_placed``), the questions and the diagnostics name is written as the new run names it; *only* — the cases that go (``_taken``).  Taken: what ``_taken`` takes, the questions of
     *answered* to the analyst about the requirements taken alone — one that names a requirement left out goes to the generator (``ready_view``), and where the code alone answers the
-    batch it stays with the requirements taken — and its diagnostics (``_diagnostics``).  Of a case only ``display_order`` changes.  Laid
+    batch it stays with the requirements taken.  One that quotes a number the requirements of the source said and no requirement of the new run says is about a line the document no longer
+    has: it goes nowhere (*keep_quotes*: a receipt of before that rule).  And its diagnostics (``_diagnostics``).  Of a case only ``display_order`` changes.  Laid
     out as ``submit`` lays out an answer: what is cut is what is recorded."""
     from tools.batch_assembly import fill_fragment_mechanics, normalize_fragment
 
@@ -1102,8 +1110,9 @@ def cut_fragment(canon: Mapping[str, Any], answered: Mapping[str, Any], carried:
                             before, after, numbers, documents) for row in part["requirements"]]
     own = {item for row in mapped for item in row["canonical_requirement_ids"]}
     alone = set(batch["owned_source_requirement_ids"]) <= set(carried.values())  # no generator writes in this batch: a question it is not given is asked by nobody
+    lost = set() if keep_quotes else _values(before) - _values(after)
     questions = [{**row, "question": _renumbered(row["question"], numbers), "requirement_ids": held} for row in answered.get("analyst_questions", ())
-                 if (held := [item for item in row["requirement_ids"] if item in own]) and (alone or held == row["requirement_ids"])]
+                 if (held := [item for item in row["requirement_ids"] if item in own]) and (alone or held == row["requirement_ids"]) and not lost.intersection(_VALUE.findall(row["question"]))]
     diagnostics = [{**row, "code": _renumbered(row["code"], numbers), "message": _renumbered(row["message"], numbers)}
                    for row in _diagnostics(answered, {*carried, *own, *(case["case_id"] for case in cases)})]
     body = {
@@ -1878,7 +1887,7 @@ def _cut(found: Mapping[str, Any], plan: Mapping[str, Any], rows: Sequence[Mappi
     """The fragment of the carried batch *batch* of *plan*, cut from the source batch of *row*, one of *rows* (:func:`carried_batches` of *found*)."""
     numbers = {old: new for item in rows for old, new in item["pairs"].items()}
     return cut_fragment(found["effective"]["document"], row["fragment"], row["pairs"], plan, batch, receipt, numbers,
-                        [item["path"] for item in found["blocks"]["documents"]], row["case_ids"])
+                        [item["path"] for item in found["blocks"]["documents"]], row["case_ids"], found.get("keep_quotes", False))
 
 
 def _carried_entry(found: Mapping[str, Any], plan: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], row: Mapping[str, Any],
@@ -1961,6 +1970,8 @@ def proved_carry(project: Path, root: Path, state: Mapping[str, Any], attempt: M
         found["other_version"] = "other_version" in recorded  # as said then: the package may have been updated since
         rows = carried_batches(project, found)
         if carried_value(found, plan, rows) != recorded:
+            found["keep_quotes"] = True  # a receipt written before the questions of a changed line were left out (``cut_fragment``): built from the same source, with them
+        if found.get("keep_quotes") and carried_value(found, plan, rows) != recorded:
             raise ValueError(f"квитанция {CARRIED_KIND} не та, что строится по источнику")
     except run_lock.JournalRefusal:  # another command works with one of the two runs: to be repeated, nothing is wrong
         raise
