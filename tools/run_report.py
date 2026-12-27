@@ -1428,7 +1428,8 @@ def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], ke
 
         lead = " ".join([WHAT_TO_LOAD, *(f"{at}) {row}" for at, row in enumerate(load["rows"], 1)), *load["after"]])
     elif load:
-        lead = f"Весь набор этого прогона: {csv} ({count}{fields}). Что из него грузить — ниже, в „Что делать в Zephyr“."
+        lead = (f"Весь набор этого прогона — {choice['total']} {plural(choice['total'], 'кейс', 'кейса', 'кейсов')}, в файле после вашего выбора {accepted}: {csv}{f' ({fields[2:]})' if fields else ''}"
+                if choice and choice["state"] == "applied" else f"Весь набор этого прогона: {csv} ({count}{fields})") + ". Что из него грузить — ниже, в „Что делать в Zephyr“."
     else:
         lead = f"Набор для импорта в Zephyr: {csv} ({count}{fields})"
     if choice:

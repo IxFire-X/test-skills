@@ -475,6 +475,13 @@ def _by_name(cases: Sequence[Mapping[str, Any]], labels: Mapping[str, str]) -> l
     return with_titles([labels[case["case_id"]] for case in cases], {labels[case["case_id"]]: case["title"] for case in cases})
 
 
+def held_out(project: Path, root: Path, state: Mapping[str, Any]) -> dict[str, str | None]:
+    """Every case the applied choice holds out of the set, as «ТК-n «название»» → why — one carried from an earlier run too; nothing where no choice applies."""
+    found = applied(project, root, state) or {}
+    rows = found.get("dropped") or ()
+    return dict(zip(with_titles([str(label) for label, _why in rows], found.get("titles")), (why for _label, why in rows)))
+
+
 def made_here(project: Path, root: Path, state: Mapping[str, Any]) -> tuple[list[str], list[str], bool, dict[str, str | None], list[str], list[str]]:
     """``(the cases a choice made in this run took out, those of them the files of an earlier run held, whether some case is back, why each was taken out, the cases that are back,
     those of them an earlier run held)`` for the advice on what to load, a case as «ТК-n «название»»; nothing for a choice carried from an earlier run: nobody took a case out after a file
