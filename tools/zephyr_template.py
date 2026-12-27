@@ -137,6 +137,28 @@ def _template_setting(project: Path) -> str | None:
 template_setting = _template_setting  # the setting as the assembly of the sections reads it
 
 
+REQUIRED_FIELDS = ("АС", "Вид тестирования", "Команда", "Приоритет теста")  # the fields the words of ``NO_FIELDS`` and ``EMPTY_FIELDS`` are about
+EMPTY_FIELDS = "В шаблоне Zephyr пусты поля: {fields} — в файле они {state}, и Zephyr такой файл не примет."
+EMPTY_FIELDS_FIX = "заполните их в кейсе-образце, выгрузите его в CSV заново и скажите агенту: «возьми поля Zephyr из файла <путь>»"
+
+
+def fields_empty_in_template(project: Path) -> list[str]:
+    """The required fields the template has a column of and no value for; none where no template is set or it does not read (the export is the one to refuse it)."""
+    try:
+        setting = _template_setting(Path(project).resolve())
+        template = None if setting is None else read_template(project, setting)
+    except Exception:  # noqa: BLE001 - see template_is_set
+        return []
+    return [] if template is None else [key for key in REQUIRED_FIELDS if key in template.header and not template.values.get(key)]
+
+
+def empty_fields_words(found: Mapping[str, Any]) -> str:
+    """The words after a file by a template that has required fields empty (``empty`` of the key ``zephyr_file``); "" where it has none."""
+    if not found.get("empty"):
+        return ""
+    return f"{EMPTY_FIELDS.format(fields=', '.join(found['empty']), state='тоже пустые')} {EMPTY_FIELDS_FIX[0].upper()}{EMPTY_FIELDS_FIX[1:]}."
+
+
 def template_is_set(project: Path) -> bool | None:
     """Whether the settings of the project name a template of Zephyr; ``None`` where the settings do not read (nothing is said of the fields then)."""
     try:

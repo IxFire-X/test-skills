@@ -315,11 +315,15 @@ def xdist_rows(project: Path, module: Mapping[str, Any]) -> list[dict[str, Any]]
 
 
 def zephyr_rows(project: Path) -> list[dict[str, Any]]:
-    """The fields of Zephyr the file for import has empty where no template is set: a line before the run, so that a person has the export made while the model writes.  Never a stop, never a question;
-    nothing where a template is set or the settings do not read."""
-    from tools.zephyr_template import READY_NO_FIELDS, READY_NO_FIELDS_FIX, template_is_set  # the words are the template's: one place for them, loaded where the row is made
+    """The fields of Zephyr the file for import has empty — no template is set, or the template has them empty: a line before the run, so that a person has the export made while the model writes.
+    Never a stop, never a question; nothing where the template gives every field or the settings do not read."""
+    from tools import zephyr_template  # the words are the template's: one place for them, loaded where the row is made
 
-    return [_row("zephyr", CASES, "WARN", READY_NO_FIELDS, READY_NO_FIELDS_FIX)] if template_is_set(project) is False else []
+    if empty := zephyr_template.fields_empty_in_template(project):
+        said = zephyr_template.EMPTY_FIELDS.format(fields=", ".join(empty), state="тоже будут пустыми")
+        return [_row("zephyr", CASES, "WARN", said, zephyr_template.EMPTY_FIELDS_FIX)]
+    none = zephyr_template.template_is_set(project) is False
+    return [_row("zephyr", CASES, "WARN", zephyr_template.READY_NO_FIELDS, zephyr_template.READY_NO_FIELDS_FIX)] if none else []
 
 
 def copies_rows(project: Path) -> list[dict[str, Any]]:

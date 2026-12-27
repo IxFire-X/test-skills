@@ -26,7 +26,7 @@ from tools.run_store import project_of
 from tools.stages import (AUTOMATION, AUTOMATION_REVIEW, CHECK, CLOSURE, DRIFT, GENERATOR, HUMAN_RUN, MARKER, MATERIALIZE, REVIEW, REVIEW_ANSWER, SCAN,
                           answer_of)
 from tools.zephyr_csv import STAYED, nothing_to_load
-from tools.zephyr_template import GONE, NO_FIELDS, THREE_STEPS, files_to_load, gone_why, not_built_words, read_template
+from tools.zephyr_template import GONE, NO_FIELDS, THREE_STEPS, empty_fields_words, files_to_load, gone_why, not_built_words, read_template
 
 if TYPE_CHECKING:
     from tools.load_advice import Row
@@ -246,6 +246,7 @@ def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool,
     load = files_to_load(zephyr)[0] if zephyr else csv  # no state read: the file of the set, as it lies
     fields = f"(поля — из {'шаблона ' + template if template else 'вашего шаблона'})"
     after = _no_fields(zephyr) if state == "none" else " " + _not_built(zephyr) if state == "set" else ""
+    after += f" {empty}" if (empty := empty_fields_words(zephyr or {})) else ""
     choice = (zephyr or {}).get("choice")
     if choice and choice["state"] == "broken":  # the file of the choice is not the one the package wrote: no file is offered
         return f"{head}. {choice['words']}"
@@ -272,7 +273,8 @@ def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool,
         return f"{ready}{load} {fields}{rejected}.{after}"
     if state == "set":
         stayed_said = f" {STAYED.format(count=zephyr['stayed'])}" if zephyr.get("stayed") else ""
-        return f"{head}. Набор для импорта в Zephyr: {load} {fields}{rejected}. {_not_built(zephyr)}{stayed_said}"
+        empty_said = f" {empty}" if (empty := empty_fields_words(zephyr)) else ""
+        return f"{head}. Набор для импорта в Zephyr: {load} {fields}{rejected}. {_not_built(zephyr)}{stayed_said}{empty_said}"
     return f"{ready}{load}{rejected}.{after}"
 
 

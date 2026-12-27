@@ -40,7 +40,7 @@ from tools.run_store import bound_bytes, moved_recorded
 from tools.stages import ROLES, breaks
 from tools.trust_facts import (closing as _closing, identifier as _identifier, marked_requirements as _marked_requirements, measured as _measured, plain_path as _plain_path)
 from tools.zephyr_csv import MARK_BY_HAND, STAYED, nothing_to_load, rejected_apart
-from tools.zephyr_template import NEW_CHANGED, NO_FIELDS, THREE_STEPS, changed_files, files_to_load, not_built_words
+from tools.zephyr_template import NEW_CHANGED, NO_FIELDS, THREE_STEPS, changed_files, empty_fields_words, files_to_load, not_built_words
 
 GUARANTEE = ("без кода проекта, документа и ответов модели целиком; бывают короткие слова моделей, в них — слова документа, и правка автотеста; из кейсов — названия, где о кейсе надо что-то решить (только в report.md: в report.json одни номера), и строка предусловия, если её подготовка не удалась; "
              "у прогона по дефекту — начало текста падения теста, в нём бывает ответ приложения; "
@@ -1446,6 +1446,7 @@ def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], ke
     if stayed:
         lead = f"{lead if lead.endswith('.') else lead + '.'} {STAYED.format(count=stayed)}"
     edited = [f"- {found['edited']}"] if found and found.get("edited") else []
+    by_hand = [*([f"- {empty}"] if found and (empty := empty_fields_words(found)) else []), *by_hand]
     if state == "none" and not found.get("filled"):
         return [f"- {lead}", *others, *edited, f"- {NO_FIELDS} {THREE_STEPS}", *by_hand]
     if state == "set":

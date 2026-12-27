@@ -31,7 +31,7 @@ from tools.load_advice import closing, keep_earlier, rows_of_run
 from tools.run_facts import accepted as _accepted, gone_file, human_summary_read as _human_summary_read, new_only as _new_only, zephyr_import_made_from
 from tools.run_journal import check_kind, is_checked
 from tools.zephyr_csv import CUSTOM_KEYS as _CUSTOM_KEYS, detect_delimiter, HEADERS as _HEADERS, holds_no_case, key_of, nothing_to_load
-from tools.zephyr_template import NEW_CHANGED, changed_files, files_to_load, import_name, read_template, Template, template_setting as _template_setting, ZephyrTemplateError
+from tools.zephyr_template import NEW_CHANGED, changed_files, files_to_load, import_name, read_template, Template, template_setting as _template_setting, ZephyrTemplateError, REQUIRED_FIELDS, fields_empty_in_template
 
 CHOICE_END = ".zephyr-scale.выбор.csv"  # the file of a choice of cases (``case_selection.CHOSEN``)
 AUTOMATED = "Автоматизирован"
@@ -238,8 +238,6 @@ def _built(root: Path, target: Path, setting: str, second: Path | None = None) -
     return zephyr_import_made_from(root, setting)
 
 
-_REQUIRED_FIELDS = ("АС", "Вид тестирования", "Команда", "Приоритет теста")  # the fields the words of ``NO_FIELDS`` are about
-
 
 def _fields_filled(project: Path, root: Path, csv_file: Path) -> bool:
     """Whether every case of the file already has those fields — the cases of the person's own CSV keep theirs — so nothing is to be said of empty fields."""
@@ -251,7 +249,7 @@ def _fields_filled(project: Path, root: Path, csv_file: Path) -> bool:
         cases = parse_zephyr_csv(read_confined_bytes(project, csv_file.parent, csv_file) or b"")
     except (OSError, ValueError):
         return False
-    return bool(cases) and all(case["management"]["custom_fields"].get(key) for case in cases for key in _REQUIRED_FIELDS)
+    return bool(cases) and all(case["management"]["custom_fields"].get(key) for case in cases for key in REQUIRED_FIELDS)
 
 
 def zephyr_file(project: Path, root: Path, bundle_csv: Path, second: Path | None = None) -> dict[str, Any] | None:
@@ -287,6 +285,8 @@ def zephyr_file(project: Path, root: Path, bundle_csv: Path, second: Path | None
     target = bundle_csv.with_name(import_name(bundle_csv.name))
     new_target = None if second is None else second.with_name(import_name(second.name))
     template = _template_words(project, setting)
+    if (empty := fields_empty_in_template(project)) and not _fields_filled(project, Path(root), bundle_csv):  # cases of the person's own CSV keep theirs
+        extra["empty"] = empty
     of_choice = found is not None and "csv" in found  # its files are held to what the choice and the template give now: the record of the last export may be that of the whole set
     if _rederived(project, Path(root), found, setting, target, new_target) if of_choice else _built(Path(root), target, setting, new_target):
         return {"state": "built", "template": template, "file": _shown(project, target), **({"new_file": _shown(project, new_target)} if new_target else {}), **extra}
