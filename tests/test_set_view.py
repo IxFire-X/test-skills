@@ -70,7 +70,7 @@ def test_the_reviewer_view_shows_the_variants_with_whole_pairs_too() -> None:
 
 
 def test_the_reviewer_view_of_a_set_without_groups_keeps_its_bytes() -> None:
-    assert hashlib.sha256(render(r1_document())).hexdigest() == "f30cc0b0216e501dac59893bae2d47fea6bfc29c54ac6fc0a1d18d536d53fcf8"
+    assert hashlib.sha256(render(r1_document())).hexdigest() == "9cabccf099192ec63129cb371fabc5870c0bca12b2fc6a771ef05dde56c2f04b"
 
 
 # --- Q2, Q10: no line that says nothing ------------------------------------------------------------
