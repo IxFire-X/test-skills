@@ -745,7 +745,7 @@ def test_an_edited_document_names_no_case_the_person_took_out(source: dict, monk
     code, told = _command(capsys, "select", source["run_root"], "--drop", "2", "--yes")
     assert code == 0, told
     said, _page = _document_checked(source, monkeypatch, capsys, _lines(2))
-    assert "Устареют кейсы после правки: нет (0 из 2)." in said, said
+    assert "Устареют кейсы после правки: нет (0 из 2). Снятый вами ТК-2 «Проверка» не считаю; если он остался в Zephyr, правка касается и его." in said, said
 
 
 def test_a_document_not_edited_names_no_stale_cases(source: dict, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:  # noqa: F811 — the fixture
@@ -770,7 +770,7 @@ def test_a_case_the_person_took_out_of_the_set_does_not_go_stale(tmp_path: Path,
     code, told = _command(capsys, "select", accepted, "--drop", "2", "--yes")
     assert code == 0, told
     said, _page = _finished(_started(project, monkeypatch), capsys, _answer((_against(),), ("что при пустом имени",)))
-    assert "Устареют кейсы: ТК-1 «Проверка Create 1» (1 из 3)." in said and "ТК-2" not in said, said
+    assert "Устареют кейсы: ТК-1 «Проверка Create 1» (1 из 3). Снятый вами ТК-2 «Проверка Fax 2» не считаю; если он остался в Zephyr, правка касается и его." in said, said
 
 
 def test_a_variant_taken_out_does_not_take_its_group_from_the_stale_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -779,7 +779,7 @@ def test_a_variant_taken_out_does_not_take_its_group_from_the_stale_cases(tmp_pa
     code, told = _command(capsys, "select", accepted, "--drop", "1.1", "--yes")
     assert code == 0, told
     said, _page = _finished(_started(project, monkeypatch), capsys, _answer((_against(),)))
-    assert "Устареют кейсы: ТК-1 «Проверка Create 2», ТК-2 «Проверка Fax 3» (2 из 2)." in said, said
+    assert "Устареют кейсы: ТК-1 «Проверка Create 2», ТК-2 «Проверка Fax 3» (2 из 2). Снятый вами ТК-1 (вариант 1) «Проверка Create 1» не считаю;" in said, said
 
 
 def test_after_the_project_folder_moved_the_check_does_not_say_there_are_no_accepted_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

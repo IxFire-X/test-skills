@@ -31,10 +31,12 @@ def _chosen(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, choices: dict[str, 
 
     def applied(_project: Path, run: Path, _state: Any) -> dict[str, Any] | None:
         choice = choices.get(run.name)
-        if choice is None or isinstance(choice, dict):
-            return choice
-        titles = {case["case_id"]: case["title"] for case in document["test_cases"]}
-        return {"removed": list(choice), "dropped": [[labels[item], None] for item in choice], "titles": {labels[item]: titles[item] for item in choice}}
+        if choice is None:
+            return None
+        found = dict(choice) if isinstance(choice, dict) else {"removed": list(choice)}
+        if "removed" in found:  # as ``applied`` says it: the number of each beside its id
+            found["dropped"] = [[labels[item], None] for item in found["removed"]]
+        return found
 
     monkeypatch.setattr(case_selection, "applied", applied)
     source = {"root": tmp_path / "source", "state": {}, "attempt": {}}
@@ -69,27 +71,42 @@ CHECKS = [pytest.param(_change, change_check.STALE_CASES, id="a change"), pytest
 
 
 WHOLE = "ТК-1 «Проверка A1», ТК-2 «Проверка B» (2 из 3)"
+A1, A2, B = "ТК-1 (вариант 1) «Проверка A1»", "ТК-1 (вариант 2) «Проверка A2»", "ТК-2 «Проверка B»"
 
 
-@pytest.mark.parametrize("taken, expected", [
-    pytest.param((), WHOLE, id="nothing taken out"),
-    pytest.param(("B",), "ТК-1 «Проверка A1» (1 из 2)", id="a case taken out"),
-    pytest.param({"removed": ["B"], "held": []}, "ТК-1 «Проверка A1» (1 из 2)", id="a case with no Key taken out: in no file"),
-    pytest.param({"removed": ["B"], "held": ["B"]}, WHOLE, id="a case with a Key taken out: it stays in Zephyr"),
-    pytest.param(("F",), "ТК-1 «Проверка A1», ТК-2 «Проверка B» (2 из 2)", id="a case of another requirement"),
-    pytest.param(("A1", "A2"), "ТК-2 «Проверка B» (1 из 2)", id="every variant"),
-    pytest.param(("A1", "A2", "B"), "нет (0 из 1)", id="every case of the requirement"),
-    pytest.param({"broken": "файл выбора изменён"}, WHOLE, id="a choice that does not apply"),
-    pytest.param(("A1",), "ТК-1 «Проверка A2», ТК-2 «Проверка B» (2 из 3)", id="the first variant"),
-    pytest.param(("A2",), WHOLE, id="the second variant"),
-    pytest.param(("A1", "B"), "ТК-1 «Проверка A2» (1 из 2)", id="a variant and a case"),
+def _taken(*cases: str) -> str:
+    """What is said of the cases the person took out that the edit touches: they are not counted, yet may lie in Zephyr."""
+    if len(cases) == 1:
+        return f" Снятый вами {cases[0]} не считаю; если он остался в Zephyr, правка касается и его."
+    return f" Снятые вами {', '.join(cases)} не считаю; если они остались в Zephyr, правка касается и их." if cases else ""
+
+
+@pytest.mark.parametrize("taken, expected, said", [
+    pytest.param((), WHOLE, (), id="nothing taken out"),
+    pytest.param(("B",), "ТК-1 «Проверка A1» (1 из 2)", (B,), id="a case taken out"),
+    pytest.param({"removed": ["B"], "held": []}, "ТК-1 «Проверка A1» (1 из 2)", (B,), id="a case with no Key taken out: in no file"),
+    pytest.param({"removed": ["B"], "held": ["B"]}, WHOLE, (), id="a case with a Key taken out: it stays in Zephyr"),
+    pytest.param(("F",), "ТК-1 «Проверка A1», ТК-2 «Проверка B» (2 из 2)", (), id="a case of another requirement"),
+    pytest.param(("F", "B"), "ТК-1 «Проверка A1» (1 из 1)", (B,), id="of two cases taken out one is touched"),
+    pytest.param(("A1", "A2"), "ТК-2 «Проверка B» (1 из 2)", (A1, A2), id="every variant"),
+    pytest.param(("A1", "A2", "B"), "нет (0 из 1)", (A1, A2, B), id="every case of the requirement"),
+    pytest.param({"broken": "файл выбора изменён"}, WHOLE, (), id="a choice that does not apply"),
+    pytest.param(("A1",), "ТК-1 «Проверка A2», ТК-2 «Проверка B» (2 из 3)", (A1,), id="the first variant"),
+    pytest.param(("A2",), WHOLE, (A2,), id="the second variant"),
+    pytest.param(("A1", "B"), "ТК-1 «Проверка A2» (1 из 2)", (A1, B), id="a variant and a case"),
 ])
 @pytest.mark.parametrize("check, head", CHECKS)
-def test_the_case_taken_out_goes_and_no_other(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, check: Any, head: str, taken: Any, expected: str) -> None:
-    assert check(tmp_path, monkeypatch, {NEWEST: taken}) == f"{head}: {expected}."
+def test_the_case_taken_out_goes_and_no_other(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, check: Any, head: str, taken: Any, expected: str, said: tuple[str, ...]) -> None:
+    assert check(tmp_path, monkeypatch, {NEWEST: taken}) == f"{head}: {expected}.{_taken(*said)}"
 
 
 @pytest.mark.parametrize("check, head", CHECKS)
 def test_an_older_set_does_not_stand_in_for_cases_taken_out_of_a_newer_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, check: Any, head: str) -> None:
     said = check(tmp_path, monkeypatch, {NEWEST: ("A1", "A2", "B")}, runs=(NEWEST, OLDER))
-    assert said == f"{head}: нет (0 из 1)."
+    assert said == f"{head}: нет (0 из 1).{_taken(A1, A2, B)}"
+
+
+def test_the_page_and_the_short_words_of_a_change_say_the_cases_taken_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _chosen(tmp_path, monkeypatch, {NEWEST: ("B",)}, (NEWEST,))
+    found = change_check.stale_cases(tmp_path, tmp_path, {CREATE}, set())
+    assert found["short"].endswith(_taken("ТК-2")) and found["stale"].endswith("\n" + _taken(B).strip()), found
