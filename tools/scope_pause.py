@@ -377,7 +377,7 @@ def _apart(said: str, others: Collection[str]) -> tuple[str, tuple[str, ...]]:
 
 def _goes_on(line: str, whose: tuple[str, str] | None, marks: Collection[_Mark], shapes: Collection[str]) -> bool:
     """Whether *line*, right under the words of an answer to *whose*, is more of them: it names no other requirement by its number or its first two words."""
-    if _another_number(line, shapes) or _asks_not(line).rstrip(" \t*_").endswith("?"):  # a question under an answer is for the person to read
+    if _another_number(line, shapes):
         return False
     others = [mark for mark in marks if (mark.path, mark.line) != whose]
     begins = plain_words(line).casefold().split()[:2]
@@ -397,7 +397,7 @@ def _shapes_of(split: Mapping[str, Sequence[str]], marks: Collection[_Mark]) -> 
     return {_LETTERS.match(label)[0].casefold() for label in labels if label} - {""}
 
 
-_NAME, _POST = r"((?:[А-ЯЁA-Z][а-яёa-z-]*\.? ?){1,4})", r"(?:, ?([а-яё][а-яё -]{2,40}))?"
+_NAME, _POST = r"((?:[А-ЯЁA-Z][а-яёa-z-]*\.? ?){1,4})", r"(?:, ?[а-яё][а-яё -]{2,40})?"
 _DATE = r"(?:\d{1,2}\.\d{1,2}\.\d{2,4}|\d{1,2} [а-яё]{3,8} \d{4}|\d{4}-\d\d-\d\d)(?: ?г\.)?"
 _SIGNED = re.compile(rf"((?i:с уважением,? |ответы ?[:—–] ?))?{_NAME}{_POST}, ?{_DATE}")  # «Иванов И. И., 27.12.2026», «Ответы: Анна Смирнова, аналитик, 27.12.2026»
 _REGARDS = re.compile(rf"(?i:с уважением)\b(?:,? ?{_NAME}{_POST}\.?)?(?:,? ?{_DATE})?[,.!]?")  # with nothing beside the name, the post and the date
@@ -424,10 +424,19 @@ def _posted(words: str) -> bool:
     return bool(found & _POST_HEADS) and found <= _POSTS
 
 
-def _titled(line: str) -> bool:
-    """Whether a heading or the head of a table says words of the file of answers alone."""
-    found = set(re.findall(r"[^\W_]+", re.sub(_DATE, " ", line.casefold())))
-    return bool(found) and found <= _TITLE
+def _heading(lines: Sequence[str], at: int) -> str | None:
+    """The words of a heading or of the head of a table that says no value — how the file is laid out; None for any other line."""
+    line = lines[at - 1].lstrip()
+    if not (line.startswith("#") or _table_head(lines, at)):
+        return None
+    words = " ".join(line.replace("|", " ").strip("# \t").split())
+    return None if re.search(r"\d", re.sub(_DATE, " ", words)) else words
+
+
+def _titles(path: str, lines: Sequence[str]) -> list[str]:
+    """The headings of a file of answers the person is told of: those that say more than the words of such a file."""
+    found = [(at, words) for at in range(1, len(lines) + 1) if (words := _heading(lines, at))]
+    return [words if shown_line(path, lines[at - 1]) is not None else SECRET_LINE for at, words in found if not set(re.findall(r"[^\W_]+", re.sub(_DATE, " ", words.casefold()))) <= _TITLE]
 
 
 def _wordless(line: str) -> bool:
@@ -438,13 +447,16 @@ def _wordless(line: str) -> bool:
 
 
 def no_answers(lines: Sequence[str]) -> set[int]:
-    """The lines of a file of answers that answer nothing and say nothing of a requirement: a greeting, a signature, a title of service words, a question written again right above its answer.  Every
-    other line is of an answer or is told to the person (``_answer_lines``): **in doubt a line is not of these**.  A line right under the words of an answer goes on with it and is none of them, but
-    what cannot be a part of one: «С уважением», a name with initials or a post and a date, thanks of two words or with «!»."""
+    """The lines of a file of answers that answer nothing: a greeting, a signature, a question written again right above its answer, a heading or a head of a table with no value.  Every other line is
+    of an answer or is told to the person as not understood (``_answer_lines``): **in doubt a line is not of these**.  A line right under the words of an answer goes on with it, but what cannot be
+    a part of one: «С уважением», initials or two words of a name with a date, thanks of two words or with «!».  A file whose first answer has a question above it is written in pairs: there a
+    question right above an answer is written again though an answer stands right above it."""
     said = [(at, line.strip(" \t>*_—–-")) for at, line in enumerate(lines, 1) if not _BLANK.fullmatch(line)]
     heads = {at for at, line in said if (_head(line) or label_of(line) and not re.fullmatch(_DATE, line) or line.casefold().startswith("ответ")) and not ((signed := _SIGNED.fullmatch(line)) and signed[1])}
     ending = _SIGNED.fullmatch(next((line for _at, line in reversed(said) if not _hailed(line)), ""))
     last_head = max(heads, default=0)
+    first = next((index for index, (at, _line) in enumerate(said) if at in heads), 0)
+    pairs = first > 0 and said[first - 1][1].endswith("?")
     found: set[int] = set()
     signs, answer, pending, above = "", False, False, 0  # «С уважением» above: without a name yet, or named; the line above is of an answer; its head has no words yet
     for (at, line), (_next, below) in zip(said, [*said[1:], (0, "")]):
@@ -452,7 +464,9 @@ def no_answers(lines: Sequence[str]) -> set[int]:
             signs, answer, pending, above = "", True, _wordless(lines[at - 1]), at
             continue
         under = answer and at == above + 1
-        if not (pending or under and lines[above - 1].rstrip().endswith((":", ",", "—", "–", "-"))):
+        if _heading(lines, at) is not None:
+            found.add(at)
+        elif not (pending or under and lines[above - 1].rstrip().endswith((":", ",", "—", "–", "-"))):
             regards, signed, named = _REGARDS.fullmatch(line), _SIGNED.fullmatch(line), _NAMED.fullmatch(line)
             if regards:
                 signs = "named" if regards[1] else "bare"
@@ -463,10 +477,8 @@ def no_answers(lines: Sequence[str]) -> set[int]:
             elif signs and (_DATED.fullmatch(line) or _posted(line)):
                 found.add(at)
             elif (_hailed(line) and (not under or " " in line or line.endswith("!"))
-                  or (lines[at - 1].lstrip().startswith("#") or _table_head(lines, at)) and _titled(line)
-                  or signed and (_INITIAL.search(signed[2]) or signed[3] and _posted(signed[3]) or signed[1] and " " in signed[2].strip()
-                                 or ending and signed[2].casefold() == ending[2].casefold() and (not under or " " in signed[2].strip()))
-                  or line.endswith("?") and not under and _next in heads and not _STATED.search(line) and not line.casefold().startswith("но ")):
+                  or signed and (_INITIAL.search(signed[2]) or " " in signed[2].strip() or not under and ending and signed[2].casefold() == ending[2].casefold())
+                  or line.endswith("?") and _next in heads and (pairs or not under and not _STATED.search(line))):
                 signs = ""
                 found.add(at)
         if at not in found:
@@ -477,7 +489,7 @@ def no_answers(lines: Sequence[str]) -> set[int]:
 
 def _answer_lines(split: Mapping[str, Sequence[str]], marks: Collection[_Mark]) -> dict[tuple[str, int], _Read]:
     """``{(file of answers, line): how it reads}`` of every line that says something: a head or a number with its words, wherever they stand, is one; a line that is of none is ``WHOSE``.  Only an
-    empty line and the lines of ``no_answers`` are left out."""
+    empty line and the lines of ``no_answers`` are left out, of which the person is told of the headings (``_titles``)."""
     known = {mark.label for mark in marks} - {""}
     shapes = _shapes_of(split, marks)
     found: dict[tuple[str, int], _Read] = {}
@@ -653,8 +665,9 @@ def answers_text(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, 
             refused += [(at, line[line.rfind(label):] if said != SECRET_LINE else said, BESIDE.format(label)) for label in read.beside]
         answered = {place for place, _said in heard}
         several_said = [(name(place), list(lines)) for place, lines in given.items() if len(set(lines.values())) > 1]  # the status and the text, or 30 days and 60: only the person can tell
-        if rows:
-            told.append(answers_said(path, [(name(place), said) for place, said in heard], [name(place) for place in dict.fromkeys(skipped) if place not in answered], refused, several_said))
+        titles = _titles(path, split[path])
+        if rows or titles:
+            told.append(answers_said(path, [(name(place), said) for place, said in heard], [name(place) for place in dict.fromkeys(skipped) if place not in answered], refused, several_said, titles))
     return "\n".join(told) or None
 
 

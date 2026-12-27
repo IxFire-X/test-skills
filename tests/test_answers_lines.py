@@ -60,7 +60,7 @@ NOW_TOLD_OR_KEPT = {
     "thanks under a head with no words": ["A R01:", "A Спасибо всем"],
     "a quoted word of thanks": ["A R01: 30 дней", ". ", "? «Спасибо»"],
     "a heading of its own": ["- ## Скидки", ". ", "A R01: 30 дней"],
-    "a numbered heading": ["- ## 1. Оплата", "A R01: 30 дней"],
+    "a numbered heading": ["? ## 1. Оплата", "A R01: 30 дней"],
     "a heading with a value": ["? ## Везде код 400", ". ", "A R01: 30 дней"],
     "a head of a table of its own words": ["- | Тема | Решение |", ". |---|---|", "A | R01 | 30 дней |"],
     "a head of a table with a value": ["? | Срок | 30 дней |", ". |---|---|", "A | R01 | 30 дней |"],

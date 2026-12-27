@@ -343,9 +343,9 @@ def render(items: Sequence[Mapping[str, Any]], reasons: Sequence[str], requireme
 
 
 def answers_said(path: str, heard: Sequence[tuple[str, str]], skipped: Sequence[str], refused: Sequence[tuple[int, str, str]],
-                 several: Sequence[tuple[str, Sequence[int]]] = ()) -> str:
+                 several: Sequence[tuple[str, Sequence[int]]] = (), titles: Sequence[str] = ()) -> str:
     """How the file of answers *path* was read, before the plan: ``(the requirement, the words)`` of each answer taken, the requirements the person left without one, ``(line, the words, why)`` of each
-    line not taken, ``(the requirement, the lines)`` of the *several* answers taken for one.  An answer only the person can tell for no answer («спрошу у Ивана») is seen here by its words."""
+    line not taken, ``(the requirement, the lines)`` of the *several* answers taken for one, the *titles* of the file.  An answer only the person can tell for no answer («спрошу у Ивана») is seen here by its words."""
     def words(text: str) -> str:
         return _start(shown_words(one_line(text)))
 
@@ -364,6 +364,9 @@ def answers_said(path: str, heard: Sequence[tuple[str, str]], skipped: Sequence[
         lines.append(f"Требований с несколькими ответами ещё: {len(several) - ALL}.")
     if skipped:
         lines.append(f"Без ответа: {some(skipped, ALL)}.")
+    if titles:
+        named, more = ", ".join(f"«{words(title)}»" for title in titles[:ALL]), f", ещё {len(titles) - ALL}" if len(titles) > ALL else ""
+        lines.append(f"Заголовки ответами не считаю: {named}{more}.")
     lines += [f"Не засчитано: строка {line} «{words(said)}» — {why}." for line, said, why in refused[:ALL]]
     if len(refused) > ALL:
         lines.append(f"Не засчитано ещё строк: {len(refused) - ALL}.")

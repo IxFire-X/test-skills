@@ -484,11 +484,14 @@ def _next_run(second: str, first: str = FIRST_FILE, old: bool = False) -> dict[s
     FIRST_FILE.replace("27.12", "28.12"),
     FIRST_FILE + "Петров, 28.12.2026\n",
     FIRST_FILE.replace(GREETING, "Добрый день!\n\n"),
-    FIRST_FILE.replace(GREETING, "## Поиск\n\n"),
-], ids=["another date under the name", "a second signature below the first", "another greeting", "a heading for the greeting"])
+], ids=["another date under the name", "a second signature below the first", "another greeting"])
 def test_lines_that_answer_nothing_may_change_from_run_to_run(second: str) -> None:
     said = _next_run(second)
     assert not said.get("reason") and said["carried"] and said["affected"] == [], said
+
+
+def test_a_heading_put_over_an_answer_writes_anew_only_the_requirement_under_it() -> None:
+    assert _next_run(FIRST_FILE.replace(GREETING, "## Поиск\n\n"))["affected"] == ["SREQ-0003"]
 
 
 def test_an_answer_put_in_with_its_question_and_a_new_date_writes_anew_only_its_requirement() -> None:
