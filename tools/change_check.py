@@ -19,7 +19,7 @@ from tools.cases_import import hide_document
 from tools.confined_output import read_confined_bytes
 from tools.doc_sections import resolve_spec
 from tools.fixes import fix_for
-from tools.openspec_headings import UNCLOSED, UNREAD, block_end, headings as read_headings, renames
+from tools.openspec_headings import block_end, headings as read_headings, renames
 from tools.model_records import named_docs
 from tools.openspec_scope import DISPUTED
 from tools.run_journal import CHECK_ANSWER_KIND
