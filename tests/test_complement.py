@@ -871,3 +871,13 @@ def test_a_complement_with_a_note_of_a_missing_check_does_not_say_none_was_found
 @pytest.mark.parametrize("notes", [[], ["ТК-2 «Вход»: Нужна доработка."]], ids=["no note", "a note about a case"])
 def test_a_complement_says_none_was_lacking_where_the_review_named_no_missing_check(notes: list[str]) -> None:
     assert pult.nothing_added({"from": "a" * 32, "base_notes": notes}) == "Недостающих проверок не нашлось: набор тот же, что в прогоне aaaaaaaa."
+
+
+@pytest.mark.parametrize("note", ["Не хватает проверки пустого поля.", "Отсутствует кейс отказа.", "Отказ не проверяется."])
+def test_a_note_that_says_a_check_is_lacking_is_called_a_lacking_check(note: str) -> None:
+    assert pult.nothing_added({"from": "a" * 32, "base_notes": [f"номер кейса не назван: {note}"]}).startswith("Ревью назвало недостающую проверку, пакет её не дописал: «")
+
+
+def test_a_note_on_the_set_that_names_no_lacking_check_is_called_a_note() -> None:
+    said = pult.nothing_added({"from": "a" * 32, "base_notes": ["номер кейса не назван: Кейсы проверяют отсутствие записи разными словами, интернет-адрес задан дважды."]})
+    assert said == ("Ревью оставило замечание к набору: «Кейсы проверяют отсутствие записи разными словами, интернет-адрес задан дважды» — набор тот же, что в прогоне aaaaaaaa.")
