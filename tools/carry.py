@@ -1080,11 +1080,12 @@ def _placed(requirement: Mapping[str, Any], olds: Sequence[str], before: Mapping
     return {**requirement, "text": _renumbered(requirement["text"], numbers), "provenance": list(dict.fromkeys(marks))}
 
 
-_VALUE = re.compile(r"(?<![\w.])(?<![^\W\d_]-)\d+(?:[.,]\d+)?")  # a number a text says: not the one of a mark («FR-2», «C04», «HTTP-404»)
+_VALUE = re.compile(r"(?<![\w.])(?<![^\W\d_]-)(\d+(?:[.,]\d+)?)\s+([^\W\d_]{3,})")  # a number and what it counts («500 символов»): not the one of a mark («FR-2», «HTTP-404»), not a bare code
 
 
-def _values(rows: Mapping[str, Mapping[str, Any]]) -> set[str]:
-    return {value for row in rows.values() for value in _VALUE.findall(_A_MARK.sub("", str(row.get("text") or "")))}
+def _values(text: str) -> set[tuple[str, str]]:
+    """The limits a *text* says, each by its number and the first letters of the word after it: «400 или 403» of a question is no limit of another requirement."""
+    return {(value, word[:4].casefold()) for value, word in _VALUE.findall(text)}
 
 
 def cut_fragment(canon: Mapping[str, Any], answered: Mapping[str, Any], carried: Mapping[str, str], plan: Mapping[str, Any],
@@ -1096,8 +1097,8 @@ def cut_fragment(canon: Mapping[str, Any], answered: Mapping[str, Any], carried:
     *numbers* — the same pairs of every carried batch, *documents* — the documents of the task: what the ``provenance`` of a canonical requirement
     (``_placed``), the questions and the diagnostics name is written as the new run names it; *only* — the cases that go (``_taken``).  Taken: what ``_taken`` takes, the questions of
     *answered* to the analyst about the requirements taken alone — one that names a requirement left out goes to the generator (``ready_view``), and where the code alone answers the
-    batch it stays with the requirements taken.  One that quotes a number the requirements of the source said and no requirement of the new run says is about a line the document no longer
-    has: it goes nowhere (*keep_quotes*: a receipt of before that rule).  And its diagnostics (``_diagnostics``).  Of a case only ``display_order`` changes.  Laid
+    batch it stays with the requirements taken.  One that quotes a limit («500 символов») the requirements of the source said and no requirement of the new run says is about a line the
+    document no longer has: it goes nowhere, but for a requirement that has no case (*keep_quotes*: a receipt of before that rule).  And its diagnostics (``_diagnostics``).  Of a case only ``display_order`` changes.  Laid
     out as ``submit`` lays out an answer: what is cut is what is recorded."""
     from tools.batch_assembly import fill_fragment_mechanics, normalize_fragment
 
@@ -1110,9 +1111,11 @@ def cut_fragment(canon: Mapping[str, Any], answered: Mapping[str, Any], carried:
                             before, after, numbers, documents) for row in part["requirements"]]
     own = {item for row in mapped for item in row["canonical_requirement_ids"]}
     alone = set(batch["owned_source_requirement_ids"]) <= set(carried.values())  # no generator writes in this batch: a question it is not given is asked by nobody
-    lost = set() if keep_quotes else _values(before) - _values(after)
+    said, says = (set().union(*(_values(_A_MARK.sub("", str(row.get("text") or ""))) for row in held.values())) for held in (before, after))
+    lost = set() if keep_quotes else said - says
+    checked = {item for case in cases for item in case["requirement_ids"]}  # one without a case waits for the answer: its question stays, whatever it quotes
     questions = [{**row, "question": _renumbered(row["question"], numbers), "requirement_ids": held} for row in answered.get("analyst_questions", ())
-                 if (held := [item for item in row["requirement_ids"] if item in own]) and (alone or held == row["requirement_ids"]) and not lost.intersection(_VALUE.findall(row["question"]))]
+                 if (held := [item for item in row["requirement_ids"] if item in own]) and (alone or held == row["requirement_ids"]) and not (checked.issuperset(held) and lost & _values(row["question"]))]
     diagnostics = [{**row, "code": _renumbered(row["code"], numbers), "message": _renumbered(row["message"], numbers)}
                    for row in _diagnostics(answered, {*carried, *own, *(case["case_id"] for case in cases)})]
     body = {

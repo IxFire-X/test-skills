@@ -251,7 +251,7 @@ def test_the_fragments_cut_from_the_effective_canon_are_taken_and_assembled_as_t
     assert journal_assembly(run["run_root"], run["attempt_id"])[0] == canon
 
 
-def _second_of_two(code: str = "src/app.py:3", written: tuple[str, ...] = (), first: tuple[str, str] = ("а", "а"), **answered: Any) -> dict[str, Any]:
+def _second_of_two(code: str = "src/app.py:3", written: tuple[str, ...] = (), first: tuple[str, str] = ("а", "а"), bare: bool = False, **answered: Any) -> dict[str, Any]:
     """The cut that carries the second requirement of a source batch of two (now ``SREQ-0007``, two lines lower); ``code`` — the place of the mark of
     the code, ``first`` — the text of the first requirement in the source and in the new run, ``written`` — the requirements a generator writes in the same batch, ``answered`` — more of what the source batch recorded."""
     canon = _document([first[0], "б"], [(1,), (2,)])
@@ -260,6 +260,8 @@ def _second_of_two(code: str = "src/app.py:3", written: tuple[str, ...] = (), fi
     for case, called in zip(canon["test_cases"], ["CAP-a", "CAP-b"]):
         case["steps"] = [{"operation": {"kind": "project_action", "capability_id": called}}]
     canon["operation_capabilities"] = [{"capability_id": name} for name in ("CAP-a", "CAP-b", "CAP-idle")]
+    if bare:  # the second requirement waits for the answer to its question and has no case
+        del canon["test_cases"][1]
     recorded = {"owned_source_requirement_ids": ["SREQ-0001", "SREQ-0002"], "requirements": canon["requirements"], "test_cases": canon["test_cases"],
                 "operation_capabilities": canon["operation_capabilities"], **answered}
     batch = {"batch_id": "BATCH-x", "namespace": "B1", "header_digest": "h", "context_receipt_digest": "c", "owned_source_requirement_ids": ["SREQ-0007", *written]}
@@ -996,6 +998,19 @@ def test_a_question_that_quotes_a_number_the_document_no_longer_says_is_not_carr
     """Run No. 181 (the second repeat of 84): 500 became 1000, and a question of a requirement carried went on asking about «до 500 символов»."""
     cut = _second_of_two(first=LIMIT, analyst_questions=[{"question": question, "requirement_ids": ["CREQ-0002"]}])
     assert "analyst_questions" not in cut
+
+
+def test_a_question_of_a_requirement_without_a_case_stays_whatever_it_quotes() -> None:
+    """The requirement has no case because it is asked about: without its question it would have neither."""
+    question = "Обрезаются ли пробелы до проверки «500 символов»?"
+    cut = _second_of_two(first=LIMIT, bare=True, analyst_questions=[{"question": question, "requirement_ids": ["CREQ-0002"]}])
+    assert cut["test_cases"] == [] and [row["question"] for row in cut["analyst_questions"]] == [question]
+
+
+@pytest.mark.parametrize("question", ["Какой код при чужой статье: 400 или 403?", "Показывать по 500 строк или меньше?"], ids=["a code", "the same number of other things"])
+def test_a_question_of_its_own_is_carried_though_another_line_lost_the_same_number(question: str) -> None:
+    texts = ("Комментарий не длиннее 500 символов, иначе код 400.", "Комментарий не длиннее 1000 символов, иначе код 422.")
+    assert [row["question"] for row in _second_of_two(first=texts, analyst_questions=[{"question": question, "requirement_ids": ["CREQ-0002"]}])["analyst_questions"]] == [question]
 
 
 @pytest.mark.parametrize("question", ["Какой код при пустом комментарии: 400 или 422?", "Считаются ли 2 пробела пустым комментарием?", "Что с комментарием из пробелов по SREQ-0001?",
