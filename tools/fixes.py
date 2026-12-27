@@ -1098,7 +1098,7 @@ CONTINUE_NOTHING = "Назовите документ с требованиям�
 CONTINUE_UNREADABLE = "Не читаются, пропущены прогоны: {ids}."
 MODE_WORDS = {"cases": "Только кейсы", "autotests": "Кейсы и автотесты", "check": "Проверка"}
 # the one thing of the person after ``materialize``: ``next`` of its answer (``ingest``) is for afterwards
-MATERIALIZED_ASK = "Запустите тесты показанной командой и напишите, когда они отработают."
+MATERIALIZED_ASK = "Запустите именно эту команду и напишите, когда она отработает: отчёт другой команды пакет не примет."
 
 
 def named_human(human: str, next_command: object) -> str:

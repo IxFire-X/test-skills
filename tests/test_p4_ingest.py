@@ -471,3 +471,9 @@ def test_a_link_on_the_way_to_the_reports_is_never_read(tmp_path: Path) -> None:
     with pytest.raises(HostStop) as refused:
         _report_files(module / "test-results", [module])
     assert refused.value.code == "INGEST_REPORT_OUTSIDE_MODULE"
+
+
+def test_the_words_with_the_command_say_that_another_command_is_not_taken(tmp_path: Path, capsys) -> None:
+    project, run_root, _attempt = _project(tmp_path)
+    ask = _materialize(project, run_root, capsys)["ask"]
+    assert ask.startswith("Запустите именно эту команду") and "отчёт другой команды пакет не примет" in ask, ask
