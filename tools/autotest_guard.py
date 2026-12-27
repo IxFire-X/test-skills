@@ -86,6 +86,7 @@ PREPARATION_FAILED = "SetupFailed"  # what a preparation of a generated test thr
 KEYWORDS = {"return", "new", "throw", "if", "else", "for", "while", "do", "switch", "case", "try", "catch", "finally", "this", "super", "class", "static", "private", "public", "protected",
             "void", "instanceof", "yield", "true", "false", "null"}
 LIBS = ("org.junit.", "org.assertj.", "org.hamcrest.", "org.mockito.", "org.springframework.", "io.restassured.", "org.awaitility.", "org.testng.", "org.opentest4j.", "com.jayway.")
+JDK = ("java.", "javax.", "jakarta.")  # the classes of the language and of its platform
 CHECK_TYPE = re.compile(r"(?:^|\.)(?:(?:[A-Za-z_]\w*)?(?:Check|Checker|Assert|Assertion|Verify|Verifier|Validator|Verification)s?|(?:check|checker|assertion|verifier|validator)s?)\.\w+$")  # ``ApiCheck.status(r, 200)``, ``checks.status(r, 200)``: a call that is no word of a check
 CHECK_WORD = re.compile(r"assert|failBecause|(?:expect|should)(?:$|[A-Z])")  # the word a check begins with, of a library the guard knows or not: ``expectStatus``, ``shouldHave``; ``expected(…)`` is a value, ``verifyEmail(…)`` may be a word of the application
 LABEL = ("@", "Tag", "(", '"test-skills-finding"', ")")  # the label of the package itself: it may come and go
@@ -1174,6 +1175,30 @@ def _imports(f: _File) -> Counter:
     return Counter(" ".join(f.t[i + 1:f.t.index(";", i)]) for i, x in enumerate(f.t[:first]) if x == "import" and ";" in f.t[i:])
 
 
+def _taken_over(fb: _File, fa: _File) -> list[tuple[str, str]]:
+    """``(import, package)`` of each import a repair adds that takes a name over: the file used a class of that simple name, and it imports a package of the project
+    whole (``com.app.http.*``), so the name may have meant the class of that package.  No name is taken over by a class of the language or of a library, by one of that
+    very package, or where the file has the name as a variable."""
+    before = _imports(fb)
+    whole = {x.split(" ")[0].rstrip(".") for x in before if x.endswith("*") and not x.startswith("static ")}
+    project = sorted(w for w in whole if not f"{w}.".startswith(LIBS + JDK))
+    if not project:
+        return []
+    last = max(i for i, x in enumerate(fb.t) if x == "import")
+    rest = fb.t[fb.t.index(";", last) + 1:]
+    heads = {x.split(".")[0] for x in rest}
+    variables = {x for p, x, n in zip(rest, rest[1:], rest[2:])
+                 if n in ("=", ";", ",", ")", ":") and (p in (">", "]") or _name(p) and p not in KEYWORDS and p not in ("extends", "implements", "instanceof"))}
+    out = []
+    for text in sorted((_imports(fa) - before).elements()):
+        package, _, name = text.rpartition(".")
+        if text.startswith("static ") or text.endswith("*") or text.startswith(LIBS + JDK) or package in whole:
+            continue
+        if name in heads - variables:
+            out.append((text, project[0]))
+    return out
+
+
 def _imports_rules(fb: _File, fa: _File, cone: _Cone, add: Add) -> None:
     """An import goes through; a static one only if no check reads its name, and none is taken away that a check reads."""
     read = {_last(x) for s in (s for k in fb.ms for s in fb.stmts(k) if s.check) for x in s.text.split(" ")}
@@ -1186,6 +1211,8 @@ def _imports_rules(fb: _File, fa: _File, cone: _Cone, add: Add) -> None:
         name = _last(text.split(" ")[-1])
         if name in old_names and old_names[name] != text and not text.endswith("*"):
             add("Б2", "", 0, f"имя {name} теперь из другого пакета: {old_names[name]} → {text}")
+    for text, package in _taken_over(fb, fa):
+        add("Б2", "", 0, f"имя {_last(text)} могло значить класс пакета {package}, теперь: {text}")
     for text in sorted((_imports(fb) - _imports(fa)).elements()):
         name = _last(text.split(" ")[-1])
         if text.startswith("static ") and (name == "*" or name in read or _is_check_word(name)):

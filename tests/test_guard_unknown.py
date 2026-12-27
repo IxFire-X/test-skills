@@ -278,3 +278,35 @@ def test_a_new_method_named_as_a_call_on_an_object_is_no_overload() -> None:
     seen = "    private void reset(int code) {\n    }\n"
     body = "        client.reset();\n" + SEND + CHECK
     assert "Б2" not in _rules(_file(body), _file(body.replace("client.reset()", "client.reset(1)"), seen))
+
+
+# ---- an import that takes a name over -------------------------------------------------------------------------------------------------------
+
+ALL_OF = "import com.app.http.*;\nclass T extends Base"
+
+
+@pytest.mark.parametrize("body", [
+    '        Resp r = ApiClient.send("/x");\n', '        Resp r = new ApiClient().send("/x");\n', '        ApiClient api = make();\n        Resp r = api.send("/x");\n',
+], ids=["called on", "made", "declared"])
+def test_a_new_import_does_not_take_over_a_name_of_a_package_imported_whole(body: str) -> None:
+    before = _file(body + CHECK, header=ALL_OF)
+    assert "Б2" in _rules(before, _file(body + CHECK, header="import com.fake.ApiClient;\n" + ALL_OF))
+
+
+@pytest.mark.parametrize(("header", "line", "body"), [
+    ("import java.util.*;\nclass T extends Base", "import java.util.List;\n", "        List<String> ids = new ArrayList<>();\n" + SEND),
+    (ALL_OF, "import com.app.http.ApiClient;\n", '        Resp r = ApiClient.send("/x");\n'),
+    (ALL_OF, "import java.time.Instant;\n", "        Instant at = Instant.now();\n" + SEND),
+    ("class T extends Base", "import com.app.http.ApiClient;\n", '        Resp r = ApiClient.send("/x");\n'),
+    (ALL_OF, "import com.shop.Order;\n", '        String Order = "Order";\n' + SEND),
+    (ALL_OF, "import com.shop.Item;\n", '        String name = "Item";\n' + SEND),
+], ids=["of the same package", "named out of the package", "of the language", "a missing import", "a variable of the name", "a word in a string"])
+def test_an_import_that_takes_no_name_over_is_added(header: str, line: str, body: str) -> None:
+    before = _file(body + CHECK, header=header)
+    assert _rules(before, _file(body + CHECK, header=line + header)) == set()
+
+
+def test_a_long_name_gives_way_to_an_import() -> None:
+    long = "        String at = java.time.Instant.now().toString();\n" + SEND + CHECK
+    before = _file(long, header=ALL_OF)
+    assert _rules(before, _file(long.replace("java.time.Instant", "Instant"), header="import java.time.Instant;\n" + ALL_OF)) == set()
