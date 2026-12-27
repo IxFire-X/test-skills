@@ -101,12 +101,12 @@ def test_every_line_of_a_case_in_the_csv_is_in_the_md_and_the_html(make: Callabl
 def test_the_data_of_the_variants_of_a_group_are_on_the_page() -> None:
     _table, md, page = _files(_group_with_data())
     [line] = [line for line in md.splitlines() if "Данные подготовки по вариантам" in line]
-    assert "".join(_plain_md(line.lstrip("- ")).split()) in "".join(_plain_html(page).split())
+    assert "".join(_plain_md(re.sub(r"^(?:- |\d+\. )", "", line)).split()) in "".join(_plain_html(page).split())
 
 
 def _group_with_data() -> dict[str, Any]:
     document = rules.grouped(("Anna", "Boris", "Olga"), version="1.2.0")
-    for case, login in zip(document["test_cases"], ("anna-1", "boris-2", "olga-3")):
+    for case, login in zip(document["test_cases"], ("Anna", "Boris", "Olga")):  # the one value that varies: the variants stay one section
         [item] = _prepared_with_values(("username", login))["test_cases"][1]["setup"]
         own = case["case_id"].removeprefix("TC-")
         case["preconditions"] = [LINE]
