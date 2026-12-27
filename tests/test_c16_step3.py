@@ -173,6 +173,28 @@ def test_the_cases_that_were_replaced_are_for_the_human_to_check() -> None:
     assert "- Проверьте: ТК-1, ТК-3 прошлого набора — вместо них написаны новые. Лишние уберите в архив." in lines
 
 
+def _refused(facts: dict[str, Any] | None, rows: list[str], outcome: str = "PARTIAL") -> list[str]:
+    """The part of the report on Zephyr where the review took one of the new cases out, «ТК-14», and nothing covers its requirement now."""
+    acceptance = {"outcome": outcome, "files": {"rejected": "published/d.REJECTED-CASES.html, .md"}, "rejected_cases": [{"case_id": "TC-9", "label": 14, "with_group": False, "codes": ["X"]}],
+                  "coverage_gaps": [{"requirement": "CREQ-1", "labels": [14], "titles": {"ТК-14": "Интерактивный init"}, "codes": ["X"]}]}
+    return run_report._zephyr_lines({"acceptance": acceptance, "load": {"rows": rows, "after": []}, **({"carried_cases": facts} if facts else {})})
+
+
+def test_an_old_case_with_no_new_one_in_its_place_is_not_sent_to_the_archive() -> None:
+    """Live (№ 144, r20): the report sent ТК-12 to the archive, «new ones are written in their place», and the review had taken the new one out."""
+    said = _text(_refused(_facts(replaced=["ТК-11", "ТК-12"]), ["Грузите только новое."]))
+    assert "- Ревью не приняло новые кейсы: ТК-14 «Интерактивный init». Прежние кейсы о том же в архив не убирайте: замены им в файле нет." in said, said
+    assert "ТК-11, ТК-12 прошлого набора — вместо них написаны новые, а часть новых не приняло ревью. Прежний кейс уберите в архив, только если новый на его место есть в файле." in said, said
+    assert "Лишние уберите в архив" not in said
+
+
+def test_the_advice_to_archive_an_earlier_set_is_held_by_the_new_cases_the_review_refused() -> None:
+    advised = _text(_refused(None, ["Грузите весь набор, а прежние кейсы Камертона уберите в архив."]))
+    assert "Прежние кейсы о том же в архив не убирайте" in advised, advised
+    assert "Прежние кейсы" not in _text(_refused(None, ["Грузите весь набор."])), "nothing earlier is spoken of: a first run"
+    assert "Прежние кейсы" not in _text(_refused(_facts(replaced=["ТК-12"]), ["Грузите только новое."], outcome="ACCEPTED_WHOLE"))
+
+
 def test_cases_that_checked_a_removed_requirement_too_are_not_said_to_be_replaced() -> None:
     """Live (the removal of T02): ТК-33…35 checked it together with a requirement that stays, nothing was written in their place; ТК-53 and ТК-64 were written again."""
     lines = _section(_facts(replaced=["ТК-53", "ТК-64"], with_removed=["ТК-33", "ТК-34", "ТК-35"]))
