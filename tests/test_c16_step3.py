@@ -28,10 +28,10 @@ def _facts(**more: Any) -> dict[str, Any]:
             "csv_file": FILE, "csv_cases": 3, "new_file": NEW_FILE, "new_cases": 1, "changed": ["P03"], "previous_day": "17.12.2026", **more}
 
 
-def _section(facts: dict[str, Any]) -> list[str]:
-    """The part of the report after a repeat with the *facts* of its carry."""
+def _section(facts: dict[str, Any], **zephyr: Any) -> list[str]:
+    """The part of the report after a repeat with the *facts* of its carry and what ``zephyr_file`` says."""
     rows = load_advice(FILE, base=f"{'a' * 8}, 17.12.2026", new=(NEW_FILE, 1))
-    return run_report._zephyr_lines({"carried_cases": facts, "load": {"rows": [row.text for row in rows], "after": closing(rows)}})
+    return run_report._zephyr_lines({"carried_cases": facts, **({"zephyr_file": zephyr} if zephyr else {}), "load": {"rows": [row.text for row in rows], "after": closing(rows)}})
 
 
 def _text(lines: list[str]) -> str:
@@ -183,6 +183,15 @@ def test_cases_that_checked_a_removed_requirement_too_are_not_said_to_be_replace
 def test_cases_that_do_not_stand_for_no_reason_the_code_counted_are_only_said_to_be_absent() -> None:
     lines = _section(_facts(absent=["ТК-7"]))
     assert "- Проверьте: ТК-7 прошлого набора — в новом наборе его нет. Лишний уберите в архив." in lines and "вместо" not in _text(lines)
+
+
+@pytest.mark.parametrize(("facts", "said"), [({"replaced": ["ТК-1", "ТК-3"]}, "только если новый на его место есть в файле"), ({"absent": ["ТК-1", "ТК-3"]}, "прежние кейсы оставьте")],
+                         ids=["replaced", "absent"])
+def test_the_earlier_cases_stay_where_their_doubles_were_taken_out(facts: dict[str, Any], said: str) -> None:
+    """Live run 84 again (27.12): 24 new cases were taken out as doubles, and the report offered to archive the 26 earlier ones."""
+    choice = {"state": "applied", "words": "Сняты вами: …", "kept": 5, "total": 29, "carried": False, "new": 5, "new_file": NEW_FILE, "doubles": 24}
+    [line] = [row for row in _section(_facts(**facts), state="written", path=FILE, choice=choice) if row.startswith("- Проверьте")]
+    assert said in line and "Лишние уберите в архив" not in line
 
 
 def test_where_nothing_is_new_the_cases_that_do_not_stand_are_not_said_to_be_replaced() -> None:

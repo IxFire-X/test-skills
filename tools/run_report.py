@@ -2461,6 +2461,12 @@ def _in_order(labels: Sequence[str]) -> list[str]:
 ZEPHYR_HEAD = "## Что делать в Zephyr"
 
 
+# the new case that repeats an earlier one was taken out as its double: the earlier one is then the only one left
+REPLACED_DOUBLES = ("вместо них написаны новые, а часть новых вы сняли как повторы. Прежний кейс уберите в архив, только если новый на его место есть в файле.",
+                    "вместо него написаны новые, а часть новых вы сняли как повторы. Прежний кейс уберите в архив, только если новый на его место есть в файле.")
+ABSENT_DOUBLES = ("в новом файле их нет. Если их повтор вы здесь сняли, прежние кейсы оставьте.", "в новом файле его нет. Если его повтор вы здесь сняли, прежний кейс оставьте.")
+
+
 def _zephyr_lines(report: Mapping[str, Any]) -> list[str]:
     """What to do in Zephyr, first of all, where that depends on what was loaded before: the rows of ``load_advice`` (``_load_key``).  After a repeat that carried cases, those of the earlier set by
     their number in its document of cases — to archive where their requirements are gone, to check where new ones stand in their place, where they checked a removed requirement too, or where
@@ -2488,11 +2494,12 @@ def _zephyr_lines(report: Mapping[str, Any]) -> list[str]:
 
     gone, with_removed = carried.get("gone") or [], carried.get("with_removed") or []
     replaced, absent = (carried.get("replaced") or [], carried.get("absent") or []) if new_cases else ([], _in_order([*(carried.get("replaced") or []), *(carried.get("absent") or [])]))  # nothing written anew: a case that does not stand is not in the new set, and that is all the code knows
+    doubles = bool((choice or {}).get("doubles"))
     for head, numbers, many, one in (
             ("Уберите в архив", gone, "их требований в документе больше нет.", "его требования в документе больше нет."),
-            ("Проверьте", replaced, "вместо них написаны новые. Лишние уберите в архив.", "вместо него написаны новые. Лишний уберите в архив."),
+            ("Проверьте", replaced, *(REPLACED_DOUBLES if doubles else ("вместо них написаны новые. Лишние уберите в архив.", "вместо него написаны новые. Лишний уберите в архив."))),
             ("Проверьте", with_removed, "в новом наборе их нет: они проверяли и удалённое требование. Не нужны — уберите в архив.", "в новом наборе его нет: он проверял и удалённое требование. Не нужен — уберите в архив."),
-            ("Проверьте", absent, "в новом наборе их нет. Лишние уберите в архив.", "в новом наборе его нет. Лишний уберите в архив.")):
+            ("Проверьте", absent, *(ABSENT_DOUBLES if doubles else ("в новом наборе их нет. Лишние уберите в архив.", "в новом наборе его нет. Лишний уберите в архив.")))):
         if numbers:
             lines.append(said(head, numbers, many, one))
     if aside := carried.get("outside_cases"):  # their requirements stand in the document, this run was not asked for them
