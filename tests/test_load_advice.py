@@ -621,7 +621,7 @@ def test_a_case_brought_back_is_not_lost_where_the_file_without_it_was_loaded(tm
     _finish(run, capsys)
     _select(run, capsys, "--drop", "1")
     said = _select(run, capsys, *asked)
-    assert "- Грузили этот набор без возвращённых кейсов, по другому прогону или не помните — грузите весь набор" in said
+    assert "- Грузили этот набор без возвращённых кейсов, по другому прогону или не помните — грузите тот же файл, что строкой выше" in said
     head = "- Файл этого прогона уже загрузили, а потом "
     [row] = [line for line in said.splitlines() if line.startswith(head)]
     assert "ТК-1 «" in row.partition("из архива")[2], row
