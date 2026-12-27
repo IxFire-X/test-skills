@@ -200,3 +200,18 @@ def test_the_report_for_programs_names_a_case_by_its_number(said: str, kept: str
     from tools.run_report import without_titles
 
     assert without_titles({"rows": [said], "titles": {"ТК-16": "Вход: 409"}, "n": 1}) == {"rows": [kept], "n": 1}
+
+
+@pytest.mark.parametrize(("number", "lost"), [("2", False), ("3", True)], ids=["a case of the CSV that stays in the file", "a case of the package"])
+def test_a_case_the_choice_leaves_in_the_file_is_not_counted_as_lost(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], number: str, lost: bool) -> None:
+    from tools import run_pipeline, run_report
+
+    run = _rejected(tmp_path, monkeypatch, capsys, 1, profile="cases-only-v1")
+    project, run_id = run["project"], run["root"].name
+    run_pipeline.main(["finish", "--project", str(project), "--run", run_id])  # a set taken in part: the code is not 0, the run is closed
+    capsys.readouterr()
+    asked = run_pipeline.select(project, run_id, drop=number)["human_summary"]
+    run_pipeline.select(project, run_id, drop=number, yes=True)
+    run_report.write_report(project, run_id)
+    report = (run["root"] / "report.md").read_text(encoding="utf-8")
+    assert ("Без кейсов совсем" in asked) is lost and ("кейсов в файле нет: вы их сняли" in report) is lost, (asked, report[:1500])
