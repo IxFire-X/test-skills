@@ -220,10 +220,10 @@ def test_a_renaming_in_a_comment_renames_nothing(body: str, pairs: list[tuple[st
 
 @pytest.mark.parametrize(("body", "kind"), [
     ("<!-- черновик\n### Requirement: A\n```mermaid\nA --> B\n```\n", "requirement"),  # the arrow of a diagram closes no comment: the comment has no end
-    ("<!--\n```\n### Requirement: A\n```\n-->\n", None),  # as before: a comment around a block of code
+    ("<!--\n```\n### Requirement: A\n```\n-->\n", "comment"),  # as before: a comment around a block of code
     ("<!--\n```mermaid\nA\n```\n### Requirement: A\n-->\n", "comment"),
 ], ids=["an arrow of mermaid alone", "a block in a comment", "a requirement after a block in a comment"])
-def test_a_comment_is_closed_by_a_line_outside_the_blocks_of_code(body: str, kind: str | None) -> None:
+def test_a_comment_is_closed_by_a_line_outside_the_blocks_of_code(body: str, kind: str) -> None:
     text = "## ADDED Requirements\n" + body + "### Requirement: Z\n"
     found = [(item.kind, item.name) for item in openspec_headings.headings(text) if item.name in ("A", "Z")]
-    assert found == ([(kind, "A")] if kind else []) + [("requirement", "Z")]
+    assert found == [(kind, "A"), ("requirement", "Z")]

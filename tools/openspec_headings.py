@@ -100,9 +100,9 @@ def _legacy(text: str) -> list[Heading]:
 
 
 def _commented(lines: list[str], mask: list[bool]) -> list[bool]:
-    """Which of ``lines`` lie in a comment of several lines; one that no line closes is none.  A comment begun after other words of a line takes the lines after it: the line itself is read.
+    """Which of ``lines`` lie in a comment of several lines; one that no line outside the blocks of code closes is none.  A comment begun after other words of a line takes the lines after it: the line itself is read.
     It begins there only where nothing follows its ``<!--``: with words after it the sign is a word of the text, and no arrow below closes it."""
-    last = max((number for number, line in enumerate(lines) if "-->" in line), default=-1)
+    last = max((number for number, (line, fenced) in enumerate(zip(lines, mask)) if not fenced and "-->" in line), default=-1)  # an arrow of a diagram closes nothing
     found, inside = [], False
     for number, (line, fenced) in enumerate(zip(lines, mask)):
         held = inside or not fenced and line.lstrip().startswith("<!--") and number <= last
@@ -218,7 +218,9 @@ def renames(text: str, found: list[Heading], index: int, legacy: bool | str = Fa
     if legacy is True:
         return _LEGACY_PAIR.findall(body)
     lines = [line.rstrip("\r") for line in body.split("\n")]
-    return [(match[1], match[2].strip().removesuffix("`").strip()) for line, fenced in zip(lines, _masked(lines)[0]) if not fenced and (match := _PAIR.match(line))]
+    mask = _masked(lines)[0]
+    hidden = mask if legacy == LEGACY_0_11 else [one or two for one, two in zip(mask, _commented(lines, mask))]  # an example in a comment renames nothing
+    return [(match[1], match[2].strip().removesuffix("`").strip()) for line, unread in zip(lines, hidden) if not unread and (match := _PAIR.match(line))]
 
 
 def _says_nothing(line: str) -> bool:

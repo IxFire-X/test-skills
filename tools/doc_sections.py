@@ -108,18 +108,19 @@ def code_blocks(lines: Sequence[str]) -> tuple[list[tuple[int, int]], list[int]]
 
 
 def doubted_blocks(lines: Sequence[str]) -> list[tuple[int, int]]:
-    """The blocks of ``code_blocks`` that were not closed in their place, by their trace: another block opens inside one (a closing fence has no word after it), or a fence is left over below."""
+    """The blocks of ``code_blocks`` that were not closed in their place, by their trace: another block opens inside one (a closing fence has no word after it), one of the other sign opens inside
+    and its end is left over below, or a fence of its own sign is left over below."""
     blocks, unclosed = code_blocks(lines)
     left = {sign: max((number for number in unclosed if opens_fence(lines[number - 1])[0] == sign), default=0) for sign in "`~"}
     return [(first, last) for first, last in blocks if last < left[(fence := opens_fence(lines[first - 1]))[0]]
-            or any(opens_fence(line).startswith(fence) for line in lines[first:last - 1])]
+            or any(signs.startswith(fence) or signs and signs[0] != fence[0] and last < left[signs[0]] for signs in map(opens_fence, lines[first:last - 1]))]
 
 
 def hidden_headings(text: str) -> list[tuple[int, list[tuple[int, str]]]]:
     """``[(the line of a doubted block, [(line, title) of each heading in it])]``.  A heading in it is told from a comment of the code by its level: one the document has outside its blocks, the lone
-    title of the document aside."""
+    title of the document aside; where no heading is left outside them, the levels sections are written with."""
     lines, seen = text_lines(text.removeprefix("\ufeff")), headings(text)
-    levels = {level for _line, level, _title in seen} - ({1} if sum(level == 1 for _line, level, _title in seen) == 1 else set())
+    levels = {level for _line, level, _title in seen} - ({1} if sum(level == 1 for _line, level, _title in seen) == 1 else set()) or {2, 3}
     found = []
     for first, last in doubted_blocks(lines):
         inside = [(number, _title_of(line[match.end():])) for number, line in enumerate(lines[first:last - 1], start=first + 1) if (match := _HEADING.match(line)) and len(match[1]) in levels]
