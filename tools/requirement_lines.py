@@ -191,27 +191,37 @@ _WRITTEN = re.compile(r"\w+(?:[-_]\w+)*(?:\.\d+)*")  # a word as a number of a s
 def missing_numbers(rows: Sequence[Mapping[str, Any]], places: Mapping[str, Sequence[tuple[int, str]]], texts: Mapping[str, str],
                     views: Mapping[str, str] | None = None) -> list[dict[str, Any]]:
     """``{path, label, line}`` of the numbered statements of *places* (``build_context.label_places``) that no requirement of *rows* stands for: none cites a line of the statement
-    (from its label to the next label or heading) and none writes its number.  Empty where the rows cannot be matched with the numbers — a row that cites no line with words and
-    writes no number: a number is named only where the matching holds, never guessed."""
+    (from its label to the next label or heading) and none writes its number.  A row that cites a heading stands for every statement down to the next heading (which of them, it
+    does not say).  Empty where the rows cannot be matched with the numbers — a row that cites neither words nor a heading and writes no number: a number is named only where the
+    matching holds, never guessed."""
     lines = {path: text.split("\n") for path, text in texts.items()}
     words = {path: {number for number, line in enumerate(found, start=1) if line.strip() and not line.startswith("#")} for path, found in lines.items()}
+    heads = {path: [number for number, line in enumerate(found, start=1) if line.startswith("#")] for path, found in lines.items()}
+    titles = {(path, number) for path, found in heads.items() for number in found}
     first: dict[tuple[str, str], int] = {}  # (path, label) → its first line
     owners: dict[tuple[str, int], tuple[str, str]] = {}  # a line with words → the statement it is of
     for path, found in places.items():
-        heads = [number for number, line in enumerate(lines[path], start=1) if line.startswith("#")]
-        stops = sorted({*(line for line, _label in found), *heads, len(lines[path]) + 1})
+        stops = sorted({*(line for line, _label in found), *heads[path], len(lines[path]) + 1})
         for line, label in sorted(found):
             first.setdefault((path, label), line)
             owners.update({(path, number): (path, label) for number in range(line, stops[bisect.bisect_right(stops, line)]) if number in words[path]})
     known = {label for _path, label in first}
-    cited, named = set(), set()
+    cited, named, under = set(), set(), set()
     for row in rows:
-        places_cited = [(path, line) for path, line in (mark_place(mark, views) for mark in row.get("provenance") or ()) if line in words.get(path, ())]
+        marks = [mark_place(mark, views) for mark in row.get("provenance") or ()]
+        places_cited = [(path, line) for path, line in marks if line in words.get(path, ())]
+        headed = {place for place in marks if place in titles}
         written = known.intersection(_WRITTEN.findall(str(row.get("text") or "")))
-        if not places_cited and not written:
+        if not places_cited and not headed and not written:
             return []
         cited.update(owners[place] for place in places_cited if place in owners)
         named |= written
+        under |= headed
+    for path, found in places.items():  # one pass over the statements, however many rows cite a heading
+        for line, label in found:
+            at = bisect.bisect_right(heads[path], line)
+            if at and (path, heads[path][at - 1]) in under:
+                cited.add((path, label))
     if not cited and not named:
         return []
     return [{"path": path, "label": label, "line": line} for (path, label), line in first.items() if (path, label) not in cited and label not in named]
