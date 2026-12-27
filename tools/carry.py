@@ -1635,7 +1635,7 @@ def repeat_verdict(run_root: Path, *, only: str | None = None, attempt_id: str |
                 if offered is None or offered["source"].get("check") and read["source"].get("left"):  # a run left before the review, then a check of a document: offered only
                     offered = read  # where no run with a review is
         never = cases_never_carried(root) if found else None
-        own = _Own(functools.cache(lambda: _frozen_files(project, root, state, attempt, live=True)), lambda: None)  # no marking yet: its documents are told by ``next``
+        own = _Own(functools.cache(lambda: _frozen_files(project, root, state, attempt, live=True)), lambda: None, lambda: None)  # no marking yet: its documents are told by ``next``
 
         def carries(read: Mapping[str, Any]) -> Refusal | None:  # the conditions of a carry that need no marking: None — the groups are told after it
             if never is not None:
