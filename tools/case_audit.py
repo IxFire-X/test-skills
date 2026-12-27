@@ -21,6 +21,8 @@ _QUOTE = re.compile(r'«([^«»]*)»|["“„]([^"“”„]*)["“”]')
 _PLAIN = re.compile(r"[\s`*_#|«»\"'“”„‘’.,;:!?()\[\]{}<>—–-]+")
 _GAP = re.compile(r"\.{3}|…")
 _DIGITS = re.compile(r"(?<!\d)\d+\Z")  # from the start of the run of digits only: a long Key is read once
+_NO_REMARK = {"нет", "замечаний", "замечания", "замечание", "не", "найдено", "пунктов", "пункт", "шт"}  # what a heading may say beside its name: a count, «нет»
+SILENT = "Модель прислала одни заголовки разделов — ни замечаний, ни «нет»: набор не проверен. Прочитайте check-answer.txt или повторите проверку."
 
 
 def _plain(text: str) -> str:
@@ -38,12 +40,24 @@ def _case_text(case: Mapping[str, Any]) -> str:
     return "\n".join([" | ".join(head), *steps])
 
 
-def _sections(page: str, keyish: re.Pattern[str] | None) -> tuple[dict[int, list[str]], int]:
-    """``(the items of each section the model wrote, the lines that are not read)``: every line with words is read or counted.  Read are the heading of a section, an item, its indented line,
+def _beside(title: str, section: int) -> list[str]:
+    """The words the heading of *section* says beside a name of a section (*title* and the names are ``_plain``): all of them where it is no name."""
+    for name in map(_plain, (SECTIONS[section - 1], *SECTIONS)):
+        if name.startswith(title):
+            return []
+        if title.startswith(name):
+            return title[len(name):].split()
+    return title.split()
+
+
+def _sections(page: str, keyish: re.Pattern[str] | None) -> tuple[dict[int, list[str]], int, bool]:
+    """``(the items of each section the model wrote, the lines that are not read, whether the sections are headings alone)``: every line with words is read or counted.  Read are the heading of a section, an item, its indented line,
     «нет» in any form, the title of the page and the label of a group — a heading of no section with items right under it.  A heading with nothing under it may be a remark, and one with a Key
-    holds what no item has: both are counted.  A heading deeper than the one of its section stays in it, unless it names another section."""
+    holds what no item has: both are counted, as is a heading of a section that says more than its name and «нет».  A heading deeper than the one of its section stays in it, unless it names
+    another section."""
     found: dict[int, list[str]] = {}
     other, section, item, depth, label, first = 0, None, None, 0, False, True  # *label*: a heading that waits for a line under it
+    none_said = False  # «нет» stands somewhere: the model answered, and found nothing there
     for raw in page.split("\n"):
         line = raw.strip()
         if not line:
@@ -59,22 +73,27 @@ def _sections(page: str, keyish: re.Pattern[str] | None) -> tuple[dict[int, list
                 continue
             depth = len(heading.group(1))
             section = int(number) if number and 1 <= int(number) <= len(SECTIONS) else named[0] if len(named) == 1 else None
+            beside = _beside(title, section) if section else []
             if section:
                 found.setdefault(section, [])
-            other, label = other + keyed, bool(title) and not keyed and not section and not (top and depth == 1)
+            remark = any(not word.isdigit() and word not in _NO_REMARK for word in beside)  # written into the heading: no item holds it
+            none_said = none_said or bool(beside) and not remark
+            other, label = other + (keyed or remark), bool(title) and not keyed and not section and not (top and depth == 1)
         elif raw[0] in " \t" and item is not None:
             found[section][item] += f" {line.lstrip('-*• ')}"
         elif section and (bullet := _BULLET.fullmatch(line)):
             body = bullet.group(1).strip()
             item, label = None, False
-            if not _NOTHING.fullmatch(body.strip(" *_")):
+            if _NOTHING.fullmatch(body.strip(" *_")):
+                none_said = True
+            else:
                 found[section].append(body)
                 item = len(found[section]) - 1
         elif _NOTHING.fullmatch(line.strip(" *_")):
-            item, label = None, False
+            item, label, none_said = None, False, True
         elif _plain(line):  # a line of dashes alone says nothing
             other, item = other + 1, None
-    return found, other + label
+    return found, other + label, bool(found) and not (none_said or other or label or any(found.values()))
 
 
 def _doubt(section: int, text: str, documents: str, titles: str, cases: str) -> str:
@@ -104,7 +123,7 @@ def sort_out(page: str, cases: list[Mapping[str, Any]], documents: list[str]) ->
     keys = [str(case["key"]) for case in cases if case.get("key")]
     shapes = sorted({_DIGITS.sub("", key) for key in keys if _DIGITS.search(key)} | ({"[A-Z][A-Z0-9_]*-T"} if keys else set()))
     keyish = re.compile(r"(?<![\w-])(?:" + "|".join(shape if shape.startswith("[") else re.escape(shape) for shape in shapes) + r")\d+(?![\w-])") if shapes else None
-    sections, other = _sections(page, keyish)
+    sections, other, silent = _sections(page, keyish)
     text_of_documents = "\n".join(documents)
     hay = (_plain(text_of_documents), _plain("\n".join(str(case.get("title", "")) for case in cases)), _plain("\n".join(map(_case_text, cases))))
     items: list[dict[str, Any]] = []
@@ -122,7 +141,7 @@ def sort_out(page: str, cases: list[Mapping[str, Any]], documents: list[str]) ->
             items.append({"id": f"P{len(items) + 1:03d}", "section": section, "text": body, "keys": named, "doubt": _doubt(section, body, *hay)})
     asked = sections.get(7, [])
     return {"items": items, "questions": asked[:QUESTIONS], "more_questions": max(0, len(asked) - QUESTIONS), "unknown": unknown, "other": other,
-            "missing": [name for number, name in enumerate(SECTIONS, 1) if number not in sections]}
+            "missing": [name for number, name in enumerate(SECTIONS, 1) if number not in sections], "silent": silent}
 
 
 def pack(found: Mapping[str, Any], cases: list[Mapping[str, Any]], documents: list[str]) -> dict[str, Any]:
@@ -167,8 +186,10 @@ def person(found: Mapping[str, Any], second: Mapping[str, Mapping[str, str]] | N
     view = windows(found, second)
     unread = found["other"] + found["unknown"]
     nothing = not view["total"] and not view["removed"]
-    empty, removed = nothing and not unread and not found["missing"], view["removed"]
+    silent = bool(found.get("silent"))  # headings alone: neither a remark nor «нет»
+    empty, removed = nothing and not unread and not found["missing"] and not silent, view["removed"]
     summary = (f"Готовых замечаний нет, но {unread} {plural(unread, 'строку', 'строки', 'строк')} ответа модели разобрать не удалось: замечания могут быть там, прочитайте check-answer.txt." if nothing and unread else
+               SILENT if silent else
                "Замечаний не нашлось. Это не значит, что набор полон: проверка находит большинство дыр, не все." if empty else
                f"Замечаний {view['total']}, вопросов аналитику {len(found['questions'])}"
                + (f"; ещё {removed} {plural(removed, 'замечание', 'замечания', 'замечаний')} снял второй взгляд" if removed else "") + ".")
