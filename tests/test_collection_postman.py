@@ -289,6 +289,14 @@ def test_a_preparation_that_deletes_is_left_to_the_person() -> None:
     assert all(text in folder["description"]["content"] for text in ("Удалить старое", "Подменить метод", "Подменить формой"))
 
 
+def test_each_variant_that_deletes_is_named_by_its_own_number() -> None:
+    variants = [{**_case(order, _step(1, "DELETE", "/a/{id}", _at(1, "path", "id", _lit(order)))), "param_group": "PG-1", "design_refs": [{"parameter": "P-id", "class": f"C-{order}", "value": order}]} for order in (1, 2)]
+    document = {**_doc(*variants, valid=False), "schema_version": "1.1.0"}
+    document["requirements"][0]["design"] = {"parameters": [{"id": "P-id", "name": "номер", "valid": [{"id": "C-1"}, {"id": "C-2"}], "invalid": []}]}
+    _collection, totals = build(document, 0)
+    assert totals["delete_cases"] == ["ТК-1 (вариант 1)", "ТК-1 (вариант 2)"]
+
+
 def test_the_requests_that_delete_are_counted_with_their_cases() -> None:
     delete = lambda order, source: _step(order, "DELETE", "/a/{id}", _at(1, "path", "id", source))  # noqa: E731 (a short rule of this one test, named where it is used)
     own = _case(1, _step(1, "POST", "/a", outputs=[_out("id", "/id")]), delete(2, _from("STEP-1", "id")))

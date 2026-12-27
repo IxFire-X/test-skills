@@ -120,8 +120,9 @@ def _labels(group: dict) -> list[str]:
 
 
 def _accepted(project: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, cases: tuple[str, ...] = ("Create", "Fax", "List", "Other"),
-              *, close: bool = True) -> Path:
-    """A real cases-only run of the project: a case per name of ``cases``, each linked to the requirement of ``owners`` of that name; accepted and published when closed."""
+              *, close: bool = True, group: str = "") -> Path:
+    """A real cases-only run of the project: a case per name of ``cases``, each linked to the requirement of ``owners`` of that name; accepted and published when closed.
+    The cases of the name *group* are the variants of one parameter."""
     document = canonical_fixture()
     names = list(dict.fromkeys(cases))
     numbers = range(1, len(names) + 1)
@@ -135,7 +136,12 @@ def _accepted(project: Path, capsys: pytest.CaptureFixture[str], monkeypatch: py
         row.update(case_id=f"TC-batch-a-{at:03}", display_order=at, requirement_ids=[f"CREQ-batch-a-{names.index(name) + 1:03}"], title=f"Проверка {name} {at}")
         row["steps"][0]["step_id"] = f"STEP-batch-a-{at:03}"
         row["steps"][0]["expectations"][0]["expectation_id"] = f"EXP-batch-a-{at:03}"
+        if name == group:
+            row.update(param_group="PG-batch-a-owner", design_refs=[{"parameter": "P-name", "class": f"C-{at}", "value": f"Ann{at}"}])
         document["test_cases"].append(row)
+    if group:
+        document["schema_version"] = "1.1.0"  # the first that has ``param_group``
+        document["requirements"][names.index(group)]["design"] = {"parameters": [{"id": "P-name", "name": "имя", "valid": [{"id": f"C-{at}"} for at in range(1, len(cases) + 1)], "invalid": []}]}
     with monkeypatch.context() as patch:
         patch.setattr("tests.helpers_canon.automated_document", lambda: document)
         return _closed_run(project, capsys, close=close)
@@ -758,6 +764,15 @@ def test_a_case_the_person_took_out_of_the_set_does_not_go_stale(tmp_path: Path,
     assert code == 0, told
     said, _page = _finished(_started(project, monkeypatch), capsys, _answer((_against(),), ("что при пустом имени",)))
     assert "Устареют кейсы: ТК-1 «Проверка Create 1» (1 из 3)." in said and "ТК-2" not in said, said
+
+
+def test_a_variant_taken_out_does_not_take_its_group_from_the_stale_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    project = _change_project(tmp_path)
+    accepted = _accepted(project, capsys, monkeypatch, ("Create", "Create", "Fax"), group="Create")
+    code, told = _command(capsys, "select", accepted, "--drop", "1.1", "--yes")
+    assert code == 0, told
+    said, _page = _finished(_started(project, monkeypatch), capsys, _answer((_against(),)))
+    assert "Устареют кейсы: ТК-1 «Проверка Create 2», ТК-2 «Проверка Fax 3» (2 из 2)." in said, said
 
 
 def test_after_the_project_folder_moved_the_check_does_not_say_there_are_no_accepted_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
