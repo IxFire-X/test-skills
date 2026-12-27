@@ -341,3 +341,63 @@ def test_records_of_a_later_line_point_at_the_precondition_that_says_how() -> No
     cell, _text = _said_today(document)
     assert cell == (f"Первая. Как подготовить: {BOOK}.\nВторая. Как подготовить: appointment_id 1 из 2 — так же, как в предусловии 1; "
                     "appointment_id 2 из 2 — так же, как в предусловии 1."), (cell, step["inputs"])
+
+
+# --- the numbers in the cell of the preconditions (live review 27.12) ------------------------------------------------------------------
+
+BOOKED = ("Записи созданы.", "Есть второй предмет.")
+
+
+def _named(lines: tuple[str, ...] = BOOKED) -> dict[str, Any]:
+    """Case 2 whose first step takes two values of the setup of its precondition 1: the step names it by its number."""
+    document = _two_books()
+    document["test_cases"][1]["preconditions"] = list(lines)
+    return document
+
+
+def _numbers(cell: str) -> list[str]:
+    return [line.split(" ")[0] for line in cell.split("\n") if line[:1].isdigit()]
+
+
+def test_the_cell_numbers_the_preconditions_a_step_of_the_case_names() -> None:
+    """r24: every case names «предусловию N», and the person had to count the long lines of the cell."""
+    cell = _rows(_named(), setup_shown=PARTS_SHOWN)[0]["Precondition"]
+    assert cell.startswith("1. Записи созданы.") and "\n2. Есть второй предмет." in cell, cell
+
+
+def _unnamed() -> dict[str, Any]:
+    document = _named()
+    document["test_cases"][1]["steps"][0]["inputs"] = []
+    document["test_cases"][1]["steps"][0]["operation"] = {"kind": "manual"}
+    return document
+
+
+def _keyed() -> dict[str, Any]:
+    document = _named()
+    document["test_cases"][1]["management"]["external_keys"] = {"zephyr_scale": "APP-T7"}
+    return document
+
+
+@pytest.mark.parametrize("made, mark", [(_named, LINES_COUNTED), (_unnamed, PARTS_SHOWN), (_keyed, PARTS_SHOWN),
+                                        (lambda: _named(("1. Записи созданы.", "Есть второй предмет.")), PARTS_SHOWN),
+                                        (lambda: _named(("1) Записи созданы.", "2) Есть второй предмет.")), PARTS_SHOWN),
+                                        (lambda: _named(("Записи созданы.\nПо одной на врача.", "Есть второй предмет.")), PARTS_SHOWN)],
+                         ids=["a set published before", "no step names one", "a case with a Key", "one line has a number", "every line has one", "an item of two lines"])
+def test_the_other_cells_of_the_preconditions_are_as_before(made: Any, mark: int) -> None:
+    document = made()
+    cell = _rows(document, setup_shown=mark)[0]["Precondition"]
+    before = "\n".join(document["test_cases"][1]["preconditions"]).split("\n")
+    assert [line.split(" ")[0] for line in cell.split("\n")] == [line.split(" ")[0] for line in before], cell
+
+
+def test_the_cell_read_back_is_not_numbered_twice() -> None:
+    """The CSV given back through --cases: one item of several lines, its numbers already there."""
+    from tools.cases_import import read_cases
+
+    data = render_zephyr_csv_validated(_named(), PROFILE, None, setup_shown=PARTS_SHOWN).payload
+    second = read_cases(data)[1]
+    back = _named((second["preconditions"],))
+    assert _rows(back, setup_shown=PARTS_SHOWN)[0]["Precondition"].count("1. ") == 1
+    md = _md(back, {"setup_shown": PARTS_SHOWN})
+    assert "1. Записи созданы." in md and "1\\. " not in md and "1. 1." not in md, md
+
