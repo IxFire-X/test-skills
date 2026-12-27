@@ -80,8 +80,8 @@ def _pair(text: str) -> Note | None:
     cut = tail.rfind(WHY_LABEL)
     if cut > 0 and tail.endswith(")"):
         code, why = tail[:cut], tail[cut + len(WHY_LABEL):-1]
-        last = why.rfind("; ")
-        tokens = [token.strip() for token in why[last + 2:].split(",")] if last >= 0 else [token.strip() for token in why.split(",")]
+        last = why.rfind(";")  # with a blank after it or without: the model leaves it out now and then
+        tokens = [token.strip() for token in why[last + 1:].split(",")]
         if 0 < len(tokens) <= PLACES_LIMIT and all(_place(token) for token in tokens):
             places, why = tokens, why[:last] if last >= 0 else ""
     if not (colon and numbers and topic.strip() and doc and code.strip()):

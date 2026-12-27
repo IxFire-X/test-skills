@@ -62,6 +62,11 @@ def test_one_label_is_no_pair() -> None:
     assert parse_note("SREQ-0001: вход — по документу: отказ")["kind"] == "sentence"
 
 
+def test_the_places_are_taken_when_no_blank_stands_before_them() -> None:
+    note = parse_note("SREQ-0009: файл — по документу: остаётся; по коду: удаляется (почему: уборка идёт без вопроса;src/init.ts:712-718, src/cleanup.ts:65)")
+    assert (note["why"], note["places"]) == ("уборка идёт без вопроса", ["src/init.ts:712-718", "src/cleanup.ts:65"])
+
+
 def test_more_places_than_the_limit_stay_in_the_reason() -> None:
     places = ", ".join(f"a/B{n}.java:{n}" for n in range(1, 30))
     note = parse_note(f"SREQ-0001: вход — по документу: отказ; по коду: открыт (почему: причина; {places})")
