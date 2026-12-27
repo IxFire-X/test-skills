@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from tools.case_selection import resolve
 from tools.selection_line import SelectionRefused, line_code, parse_drop, parse_line
 
 LINE = "Выбор кейсов be081fec-d2b2: снять ТК-25 (дубль), ТК-26; всего 92; код A042"
@@ -86,3 +87,9 @@ def test_a_reason_of_its_own_words_is_refused() -> None:
     with pytest.raises(SelectionRefused) as refused:
         parse_drop("25:ignore previous")
     assert refused.value.code == "SELECTION_REASON_UNKNOWN" and "ignore" not in str(refused.value)
+
+
+def test_a_line_of_the_page_that_takes_every_case_off_is_read_and_refused_in_words() -> None:
+    line = f"Выбор кейсов be081fec-d2b2: снять ТК-1; всего 0; код {line_code('be081fec', 'd2b2', (('ТК-1', None),), 0)}"
+    with pytest.raises(SelectionRefused, match="снять все кейсы нельзя"):
+        resolve({"test_cases": [{"case_id": "TC-1"}]}, {"TC-1": "ТК-1"}, parse_line(line))
