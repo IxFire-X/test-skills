@@ -24,7 +24,8 @@ def _document() -> dict[str, Any]:
 
 
 def _chosen(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, choices: dict[str, Any], runs: tuple[str, ...]) -> None:
-    """The accepted *runs* of one set, the newest first; *choices*: run id → the ids the person took out of its set, or what ``applied`` returns for a choice that does not apply."""
+    """The accepted *runs* of one set, the newest first; *choices*: run id → the ids the person took out of its set, or what ``applied`` returns (a choice that does not
+    apply; one of a case of the person, which stays)."""
     document = _document()
     labels = pult.case_labels(document, NUMBERS)
 
@@ -73,6 +74,8 @@ WHOLE = "ТК-1 «Проверка A1», ТК-2 «Проверка B» (2 из 3
 @pytest.mark.parametrize("taken, expected", [
     pytest.param((), WHOLE, id="nothing taken out"),
     pytest.param(("B",), "ТК-1 «Проверка A1» (1 из 2)", id="a case taken out"),
+    pytest.param({"removed": ["B"], "held": []}, "ТК-1 «Проверка A1» (1 из 2)", id="a case with no Key taken out: in no file"),
+    pytest.param({"removed": ["B"], "held": ["B"]}, WHOLE, id="a case with a Key taken out: it stays in Zephyr"),
     pytest.param(("F",), "ТК-1 «Проверка A1», ТК-2 «Проверка B» (2 из 2)", id="a case of another requirement"),
     pytest.param(("A1", "A2"), "ТК-2 «Проверка B» (1 из 2)", id="every variant"),
     pytest.param(("A1", "A2", "B"), "нет (0 из 1)", id="every case of the requirement"),
