@@ -306,3 +306,38 @@ def test_a_step_that_says_how_already_gets_no_second() -> None:
     data = "user_id из шага. Как выполнить: count: подсчёт в хранилище."
     document["test_cases"][1]["steps"][0]["test_data"] = data
     assert _rows(document)[0]["Test Script (Step-by-Step) - Test Data"] == data
+
+
+TODAY = {"setup_shown": PARTS_SHOWN}
+
+
+def _said_today(document: dict[str, Any]) -> tuple[str, str]:
+    """The precondition of case 2 as a set built today gives it: the cell of the CSV and the case of the ``.md``."""
+    return _rows(document, setup_shown=PARTS_SHOWN)[0]["Precondition"], _md(document, TODAY)
+
+
+def test_how_to_prepare_names_no_project_action() -> None:  # № 187: «Как подготовить: make_reset_token: …» tells a person nothing
+    cell, text = _said_today(_document([_prepare(1, "book", "appointment_id")], _capability("book", BOOK)))
+    assert cell == LINE + f" Как подготовить: {BOOK}." and f"Как подготовить: {BOOK}." in text
+
+
+def test_how_to_do_a_step_names_no_project_action() -> None:
+    document = _counting("Подсчитать записи")
+    how = "Как выполнить: подсчёт в хранилище."
+    assert _rows(document, setup_shown=PARTS_SHOWN)[0]["Test Script (Step-by-Step) - Test Data"] == "user_id из шага\n\n" + how
+    assert how in _md(document, TODAY)
+
+
+def test_a_second_record_of_the_line_points_at_the_first_by_its_number() -> None:
+    cell, _text = _said_today(_two_books())
+    assert cell == LINE + f" Как подготовить: appointment_id 1 из 2: {BOOK}; appointment_id 2 из 2 — так же, как appointment_id 1 из 2."
+
+
+def test_records_of_a_later_line_point_at_the_precondition_that_says_how() -> None:
+    setups = [_prepare(1, "book"), _prepare(2, "book", "appointment_id", line=1), _prepare(3, "book", "appointment_id", line=1)]
+    document = _document(setups, _capability("book", BOOK), lines=("Первая.", "Вторая."))
+    step = document["test_cases"][1]["steps"][0]
+    _asks(document, 2, 3)
+    cell, _text = _said_today(document)
+    assert cell == (f"Первая. Как подготовить: {BOOK}.\nВторая. Как подготовить: appointment_id 1 из 2 — так же, как в предусловии 1; "
+                    "appointment_id 2 из 2 — так же, как в предусловии 1."), (cell, step["inputs"])
