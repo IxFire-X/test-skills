@@ -344,3 +344,23 @@ def test_the_instructions_name_the_file_and_the_write() -> None:
     assert "your own guess after `assumption_head`" in step
     role = Path("skills/context-marker/SKILL.md").read_text(encoding="utf-8")
     assert "Файл ответов — не список требований: каждый ответ впиши в текст названного требования, строку файла — вторым местом." in role
+
+
+@pytest.mark.parametrize(("lies", "right"), [("docs/Otvety.md", ANSWERS), ("docs/otvety.md.txt", ANSWERS), ("docs/ответы.md", ANSWERS),
+                                             ("docs/requirements.otvety.md.txt", "docs/requirements.otvety.md")],
+                         ids=["a capital letter", "a hidden txt", "in Russian", "named after the document"])
+def test_a_misnamed_answers_file_is_told_its_right_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], lies: str, right: str) -> None:
+    code, said = _scan(tmp_path, monkeypatch, capsys, files={lies: ANSWER})
+    hint = f"Рядом с документом лежит {lies} — ответы из него не учтены: пакет читает файл ответов только под именем {right}. Переименуйте его и повторите тот же scan с --docs {right} и --new-run."
+    assert code == 0 and hint in said["warnings"], said.get("warnings")
+
+
+def test_other_files_beside_the_document_say_nothing_as_before(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    others = {"docs/notes.txt": ANSWER, "docs/otvety_old.md": ANSWER, "docs/otvety.docx": ANSWER, "docs/other.otvety.md.txt": ANSWER}
+    code, said = _scan(tmp_path, monkeypatch, capsys, files=others)
+    assert code == 0 and not [line for line in said.get("warnings", []) if "ответ" in line.lower()], said.get("warnings")
+
+
+def test_beside_the_rightly_named_file_the_old_copy_says_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    code, said = _scan(tmp_path, monkeypatch, capsys, files={ANSWERS: ANSWER, "docs/otvety.md.txt": ANSWER})
+    assert code == 0 and FORGOTTEN in said["warnings"] and not [line for line in said["warnings"] if "только под именем" in line], said["warnings"]
