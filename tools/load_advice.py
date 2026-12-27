@@ -15,7 +15,7 @@ from types import MappingProxyType
 from typing import Any, NamedTuple
 
 from tools.carry import NEW_ONLY, NEW_ONLY_BEFORE, carried_from, earlier_said, ended_on, new_case_ids, requirement_labels, said_list, whole_set_source
-from tools.carry_records import earlier_runs, requested_documents
+from tools.carry_records import CARRIED_KIND, earlier_runs, requested_documents
 from tools.case_selection import LISTED, held_out, made_here
 from tools.confined_output import read_confined_bytes
 from tools.doc_sections import find_section
@@ -358,6 +358,13 @@ def rows_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str, 
     return [rows[0]._replace(note=old), *rows[1:]] if old and rows else rows
 
 
+def _may_hold_cases_of_another(project: Path, run: Path) -> bool:
+    """Whether the folder of the run can hold cases of another: the receipt ``carried-cases``, or a request that names a run to reuse.  Most runs hold neither."""
+    if any(run.glob(f"receipts/*.{CARRIED_KIND}.json")):
+        return True
+    return any(b'"reuse"' in (read_confined_bytes(Path(project), run, path) or b"") for path in run.glob("model-requests/*/*.json"))
+
+
 def _loaded_from(project: Path, source: str) -> str:
     """The run the person loaded last, of cases taken from *source*: *source*, or — where it had nothing to load, having carried cases and written none anew or taken a set whole — the run its own
     cases came from, and so on.  Where the journal of a run does not read, that run."""
@@ -369,6 +376,8 @@ def _loaded_from(project: Path, source: str) -> str:
         run = Path(project) / ".pilot-runs" / source
         try:
             if any(path for part in (NEW_ONLY, NEW_ONLY_BEFORE) for path in run.glob(f"published/*.zephyr-scale.{part}-*.csv")):
+                return source
+            if not _may_hold_cases_of_another(project, run):  # its journal would only say so
                 return source
             with as_recorded(run):
                 state = derive_state(run)

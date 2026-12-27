@@ -652,6 +652,9 @@ def test_the_last_load_is_of_a_run_that_had_a_file_to_load(tmp_path: Path, monke
     if added:
         (between / "published" / "TCDOC-a.r1.zephyr-scale.новые-1.csv").write_bytes(b"x")
     sources = {"a" * 32: "b" * 32, "b" * 32: "c" * 32}
+    for run in (root, between):
+        (run / "receipts").mkdir()
+        (run / "receipts" / "x.carried-cases.json").write_bytes(b"{}")
     monkeypatch.setattr("tools.load_advice.derive_state", lambda _run_root: {"attempts": [{"attempt_id": "x"}]})
     monkeypatch.setattr("tools.load_advice.carried_from", lambda run, *_given: (sources[run.name], {}) if run.name in sources else None)
     monkeypatch.setattr("tools.load_advice.whole_set_source", lambda *_given: None)
