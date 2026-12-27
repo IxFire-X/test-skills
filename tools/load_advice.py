@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 from typing import Any, NamedTuple
 
-from tools.carry import carried_from, earlier_said, ended_on, new_case_ids, requirement_labels, said_list, whole_set_source
+from tools.carry import NEW_ONLY, NEW_ONLY_BEFORE, carried_from, earlier_said, ended_on, new_case_ids, requirement_labels, said_list, whole_set_source
 from tools.carry_records import earlier_runs, requested_documents
 from tools.case_selection import LISTED, held_out, made_here
 from tools.confined_output import read_confined_bytes
@@ -311,6 +311,7 @@ def rows_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str, 
     try:
         carried = carried_from(root, attempt_id, state) if new_only is not None else None
         base = carried[0] if carried else whole_set_source(root, attempt_id, state)
+        base = base and _loaded_from(project, base)
     except (KeyError, OSError, TypeError, ValueError):  # from which run the cases came is not known: the row of another run is right for any
         carried, base, unread = None, None, True
     others = [found for found in earlier_sets(project, root) if found.run_id != base]
@@ -332,6 +333,31 @@ def rows_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str, 
     return load_advice(str(whole), taken_out=taken_out, to_archive=to_archive, returned=returned, base=base and earlier_said(base, ended_on(project, Path(project) / ".pilot-runs" / base)), new=new, among=among or "", others=bool(others or renamed) or unread, doubles=doubles, total=total,
                        after_export=any(found.by_export for found in (*others, *(found for found, _names in renamed))), left_over=not report and bool(carried) and _left_over(project, carried),
                        put_back=put_back(project, str(base), [found.run_id for found in others if not found.by_export], document, anew, whole=report) if anew and others else "", scope=scope, elsewhere=elsewhere, stale=stale, stale_cases=stale_cases, reasons=reasons, back=back, back_held=back_held, removed=removed)
+
+
+def _loaded_from(project: Path, source: str) -> str:
+    """The run the person loaded last, of cases taken from *source*: *source*, or — where it had nothing to load, having carried cases and written none anew or taken a set whole — the run its own
+    cases came from, and so on.  Where the journal of a run does not read, that run."""
+    from tools.model_records import as_recorded  # its documents may have changed since
+
+    seen: set[str] = set()
+    while source not in seen:
+        seen.add(source)
+        run = Path(project) / ".pilot-runs" / source
+        try:
+            if any(path for part in (NEW_ONLY, NEW_ONLY_BEFORE) for path in run.glob(f"published/*.zephyr-scale.{part}-*.csv")):
+                return source
+            with as_recorded(run):
+                state = derive_state(run)
+                attempt_id = str(state["attempts"][-1]["attempt_id"])
+                carried = carried_from(run, attempt_id, state)
+                earlier = carried[0] if carried else whole_set_source(run, attempt_id, state)
+        except (IndexError, KeyError, OSError, TypeError, ValueError):
+            return source
+        if earlier is None:
+            return source
+        source = earlier
+    return source
 
 
 def _left_over(project: Path, carried: tuple[str, Mapping[str, str]]) -> bool:
