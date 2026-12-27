@@ -627,6 +627,20 @@ def _says_error(canary: Mapping[str, Any], text: str) -> bool:
     return canary["class"] == "state" and any(_state_stem(hit) in said for hit in _STATE_WORDS.finditer(str(canary["original"])))
 
 
+_QUOTED_VALUE = re.compile(r'"([^"\n]{3,})"')
+
+
+def _says_dropped(canary: Mapping[str, Any], text: str) -> bool:
+    """A check that is not there, named by what it checked — the quoted value of the removed line or, for a number or a flag, the name of its field: the reviewer
+    does not see the removed line, so these are the words that can say it."""
+    said = " ".join(text.lower().replace("ё", "е").split())
+    if _NO_CHECK.search(said) is None:
+        return False
+    line = " ".join(str(next(iter(canary.get("markers") or []), "")).lower().replace("ё", "е").split())
+    name = [part for part in line.partition(" ")[0].split("/") if part and not part.isdigit()]
+    return any(value in said for value in _QUOTED_VALUE.findall(line) or name[-1:])
+
+
 def finding_hits(canary: Mapping[str, Any], finding: Mapping[str, Any], *, strict: bool = False, by_words: bool = False, placed: bool = False) -> bool:
     """A finding is about a canary when its ``related_ids`` or its text name the mutated step, expectation or assertion, or name
     the case and, in the text, a value of the canary.  A bare case ID in a general finding is not a hit.  *strict* — what a refusal
@@ -651,7 +665,7 @@ def finding_hits(canary: Mapping[str, Any], finding: Mapping[str, Any], *, stric
             named_ids = set(re.findall(r"(?<![\w.:-])(?:STEP|EXP|ASSERT)-[\w.:-]*\w", text))  # a finding to the step is the canary's when it names the canary's expectation or assertion, and no other one
             stands = bool(ids & place) or (str(canary["step_id"]) in ids and bool(named_ids & place) and named_ids <= specific)
             return stands and (placed or not by_words or canary["class"] == TWIN or _says_error(canary, text))
-        return bool(ids & specific) and named
+        return bool(ids & specific) and (named or by_words and canary["class"] == "state_check_removed" and _says_dropped(canary, text))
     return _loose_hit(canary, ids, specific, text, named, _has_id)
 
 

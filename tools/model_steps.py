@@ -528,7 +528,7 @@ def _validate_review_decision(root: Path, state: Mapping[str, Any], attempt_id: 
     if first and report.get("verdict") == "ТРЕБУЕТ ДОРАБОТКИ" and (vague := review_canaries.unsaid_findings(canaries or (), report.get("findings") or [])):
         said = "; ".join(f"{row.get('code')} ({shown(', '.join(str(item) for item in row.get('related_ids') or []))})" for row in vague)
         raise ValueError(f"REVIEW_DECISION_INVALID: замечание {said}: по словам не видно, что именно неверно в этом ожидании; fix: допиши это в message: проверки у ожидания нет — так "
-                         "и напиши («нет проверки …»); неверно или потеряно значение или условие — назови его дословно; дело в другом — напиши, в чём. Подай ответ единственным "
+                         "и напиши («нет проверки …») и назови дословно значение или поле, которое не проверяется; неверно или потеряно значение или условие — назови его дословно; дело в другом — напиши, в чём. Подай ответ единственным "
                          "повтором стадии (--transport-attempts 2), ничего не записано")
 
 
