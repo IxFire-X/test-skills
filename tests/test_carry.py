@@ -797,3 +797,35 @@ def test_a_requirement_the_document_lost_is_removed_beside_one_out_of_the_scope(
 def test_a_receipt_of_before_counts_what_the_scope_leaves_out_as_removed() -> None:
     chosen = _scoped(TEXT_OF_PAGE, 2, scoped=False)
     assert "outside" not in chosen and [row["id"] for row in chosen["removed"]] == ["SREQ-0002"]
+
+
+# ---- an update of the package: the accepted cases are carried, what the models answered is not taken ------------------------------------------
+
+
+def test_the_cases_are_carried_after_an_update_of_the_package(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = _accepted(tmp_path, monkeypatch)
+    monkeypatch.setattr(model_inputs, "skill_pack_digest", lambda: letter_digest("f"))
+    assert "reason" not in _found(source, _follow(source, reuse_marker=False)["run_root"])
+    assert _proved(source, _carrying(source))["carried"]["source"]["run_id"] == source["run_root"].name
+
+
+def test_a_set_of_a_release_before_0_11_is_written_anew(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = _accepted(tmp_path, monkeypatch)
+    run_root = _follow(source, reuse_marker=False)["run_root"]
+    monkeypatch.setattr(carry, "BEFORE_0_11", {model_inputs.run_source(source["project"], source["run_root"].name)["pack"]})
+    reason = _found(source, run_root)["reason"]
+    assert carry.REASONS["PACK_OLD"] in reason and "sha256" not in reason
+
+
+@pytest.mark.parametrize("old", ["a-line-less", "a-line-more", "a-line-outside"])
+def test_a_document_divided_another_way_carries_nothing_of_what_differs(old: str) -> None:
+    """The receipt of an older version may divide a document into blocks another way than this one: a difference only forbids."""
+    rows, blocks = _read(TEXT_OF_PAGE)
+    source = {**_document(["", "", ""], [(1,), (2,), (3,)]), "source_requirements": rows}
+    theirs = json.loads(json.dumps(blocks))
+    if old == "a-line-outside":
+        theirs["documents"][0]["rest"] = letter_digest("e")
+    else:
+        theirs["requirements"][1]["blocks"] = theirs["requirements"][1]["blocks"][:-1] if old == "a-line-less" else [*theirs["requirements"][1]["blocks"], theirs["requirements"][0]["blocks"][0]]
+    plan = carry_choice(source, theirs, *_read(TEXT_OF_PAGE))
+    assert "TC-2" not in _carried(plan)

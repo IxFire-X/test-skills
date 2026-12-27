@@ -510,3 +510,32 @@ def test_the_numbers_of_the_report_are_those_of_the_document_where_the_code_took
     document = next(path for path in (root / "published").glob("*.md") if "REJECTED-CASES" not in path.name).read_text(encoding="utf-8")  # beside the document lies the one of the rejected cases
     assert "## ТК-2. " in document and "## ТК-1. " not in document  # the document of the rest keeps ТК-2 and ТК-3
     assert "- Написано заново: ТК-2 «Проверка» (1)." in run_report.render_markdown(report)
+
+
+# ---- an update of the package between the two runs ------------------------------------------------------------------------------------------
+
+OTHER_VERSION = "Прежний набор сделан другой версией пакета; перенесённые из него кейсы ревьюер проверяет вместе с новыми."
+
+
+@pytest.fixture(scope="module")
+def updated(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The package after an update: the same files, another fingerprint of the package."""
+    found = copy_profile(tmp_path_factory.mktemp("carry-updated") / "pack", "cases-only")
+    manifest = found / "release" / "manifest.json"
+    value = json.loads(manifest.read_bytes())
+    manifest.write_bytes(manifest.read_bytes().replace(value["skill_pack_digest"].encode(), ("sha256:" + "f" * 64).encode()))
+    return found
+
+
+def test_after_an_update_of_the_package_the_report_and_finish_say_the_set_is_of_another_version(updated: Path, source: dict) -> None:
+    root, attempt_id = _answered(updated, source)
+    _accepted_by_review(updated, root, attempt_id)
+    _code, finished = flows._cli(updated, "tools.run_pipeline", "finish", "--project", str(source["project"]), "--run", root.name)
+    (source["project"] / DOCUMENT).write_text("\n".join(["# Требования", "", *_lines(2), ""]), encoding="utf-8")
+    report = run_report.render_markdown(run_report.build_report(source["project"], root.name)[0]).splitlines()
+    assert "- " + OTHER_VERSION in report and OTHER_VERSION in finished["human_summary"], finished
+
+
+def test_a_repeat_of_the_same_package_says_no_word_of_a_version(repeated: dict) -> None:
+    (repeated["project"] / DOCUMENT).write_text("\n".join(["# Требования", "", *_lines(2), ""]), encoding="utf-8")
+    assert OTHER_VERSION not in run_report.render_markdown(run_report.build_report(repeated["project"], repeated["run_root"].name)[0])
