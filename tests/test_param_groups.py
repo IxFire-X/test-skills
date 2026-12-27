@@ -10,7 +10,7 @@ from tests.helpers_canon import EXAMPLE, NAMES, grouped, document_codes as _code
 from tools.canonical_document import _design_variants, param_groups, validate_canonical_document
 from tools.fixes import FIXES, fix_for
 from tools.review_view import render
-from tools.case_projections import (DEFAULT_PROFILE as PROFILE, render_html_preview, render_html_preview_validated, render_markdown, render_markdown_validated,
+from tools.case_projections import (DEFAULT_PROFILE as PROFILE, LINES_COUNTED, PRINTED_NOW, render_html_preview, render_html_preview_validated, render_markdown, render_markdown_validated,
                                     render_zephyr_csv)
 
 
@@ -236,6 +236,28 @@ def test_patterns_are_not_said_again_where_the_texts_already_tell_the_variants_a
     for case, name in zip(document["test_cases"], NAMES):
         case["steps"][1]["expectations"][0]["text"] = f"Форма создания для {name}."
     assert "образец:" not in render_markdown(document).payload.decode("utf-8").split("**Варианты данных**")[1].split("\n---\n")[0]
+
+
+def _expecting_the_value_sent() -> dict:
+    """The group of the example whose expected result at its third step is the very value the case sends."""
+    document = grouped()
+    for case, name in zip(document["test_cases"], NAMES):
+        case["steps"][2]["expectations"][0]["text"] = f"Сохранено имя {name}."
+    return document
+
+
+def test_an_expected_result_equal_to_the_value_sent_stands_in_the_table_of_the_variants() -> None:  # № 189: the step said «see the table», the table said «—»
+    document, extras = _expecting_the_value_sent(), {"setup_shown": PRINTED_NOW}
+    text = render_markdown_validated(document, PROFILE, extras).payload.decode("utf-8")
+    assert "| Ожидаемый результат |" in text and [row.split("|")[3].strip() for row in _variant_rows(text)] == list(NAMES), _variant_rows(text)
+    page = render_html_preview_validated(document, PROFILE, extras).payload.decode("utf-8")
+    table = page[page.index("Варианты данных"):]
+    assert all(f"<td>{name}</td><td>{name}</td>" in table[:table.index("</table>")] for name in NAMES), table[:1500]
+
+
+def test_a_set_built_before_that_keeps_its_table_of_variants() -> None:
+    text = render_markdown_validated(_expecting_the_value_sent(), PROFILE, {"setup_shown": LINES_COUNTED}).payload.decode("utf-8")
+    assert "| Ожидаемый результат |" not in text.split("**Варианты данных**")[1].split("\n---\n")[0]
 
 
 def test_the_zephyr_csv_keeps_one_case_per_variant() -> None:
