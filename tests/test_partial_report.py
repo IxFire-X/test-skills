@@ -41,6 +41,14 @@ def test_a_gap_is_named_by_the_number_of_the_document_or_by_the_first_words_of_t
     assert max(map(len, text[text.index("## Пробелы покрытия"):].splitlines())) < 260
 
 
+@pytest.mark.parametrize("title, cell", [("Код 201 | 202", "Код 201 \\| 202"), ("Вывод <username>", "Вывод \\<username\\>"), ("Найти владельца по фамилии", "Найти владельца по фамилии"),
+                                         ("Ответ `a|b` при ошибке", "Ответ `a\\|b` при ошибке")], ids=["a bar", "a tag", "ordinary words", "code"])
+def test_the_title_of_a_case_stays_in_its_cell_of_the_gaps(title: str, cell: str) -> None:
+    gap = {"requirement": "CREQ-B1-001", "labels": [3], "titles": {"ТК-3": title}, "codes": []}
+    [row] = [line for line in _lines(_acceptance(coverage_gaps=[gap])).splitlines() if line.startswith("| CREQ-B1-001 |")]
+    assert row == f"| CREQ-B1-001 | Его покрывали только отклонённые кейсы: ТК-3 «{cell}» | — |"
+
+
 def test_the_number_of_cases_that_were_not_reworked_is_declined() -> None:
     assert "2 кейса не дорабатывались." in _lines(_acceptance(removed=2, accepted=64))
     assert "5 кейсов не дорабатывались." in _lines(_acceptance(removed=5, accepted=61))
