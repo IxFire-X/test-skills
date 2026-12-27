@@ -534,7 +534,7 @@ def _complement(facts: Mapping[str, Any], cases: Sequence[dict[str, Any]], names
             case["added"] = True
             if gaps := facts["closes"].get(case["key"]):
                 case["closes"] = gap_words(gaps, names)
-    words = f"Дописаны по вашей просьбе: {len(added)}. Они отмечены; снимите лишние." if added else nothing_added(facts)
+    words = f"Дописаны к прежнему набору: {len(added)}. Они отмечены; снимите лишние." if added else nothing_added(facts)
     return {"added": len(added), "words": words, "review": facts["review"]}
 
 

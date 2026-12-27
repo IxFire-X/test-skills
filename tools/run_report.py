@@ -2612,7 +2612,7 @@ def _added_lines(added: Mapping[str, Any], names: Mapping[str, str], unmet: Sequ
     from tools.case_projections import escape_inline  # lazy: of the section of a complement
 
     source, labels = added["from"][:8], added.get("labels") or []
-    lines = [f"- Дописаны по вашей просьбе: {len(labels)} ({carry.said_list(with_titles(labels, added.get('titles')), TITLED)}). Прежние кейсы прогона {source} ({added['kept']}) взяты как есть." if labels
+    lines = [f"- Дописаны к прежнему набору: {len(labels)} ({carry.said_list(with_titles(labels, added.get('titles')), TITLED)}). Прежние кейсы прогона {source} ({added['kept']}) взяты как есть." if labels
              else f"- {pult.nothing_added(added)}", f"- {added['review']}"]
     closed = [f"{label} — {', '.join(pult.gap_words(added['closes'][case_id], names))}" for case_id, label in zip(added["added"], labels) if case_id in added["closes"]]
     if closed:

@@ -1295,7 +1295,7 @@ if (PICK) {
   const [file, fields] = [ZEPHYR.slice(0, 1), ZEPHYR.slice(1)].map(lines => lines.map(line => line.replace(/\.$/, "")).join(". ")), cut = fields.search(/(?<=\.) (?=[А-ЯЁ])/);  // первая фраза о полях предупреждает, дальше — что сделать
   $("lead").replaceChildren(el("div", {}, el("h1", {}, hitNumber(HEAD.h)), el("div", {cls: "act"}, STORY && innerWidth > 860 ? el("button", {cls: "btn", type: "button", id: "b-show", on: {click: STORY.open}}, "Начать показ") : null, WALK.length ? walkButton() : null, el("span", {}, glue(RUNSAY + "." + (SUB ? " " + SUB : "") + (D.pick ? " Лишние кейсы можно снять на части «Выбор»." : "") + (HAS.ask.length ? " Пунктир и «?» — вопрос к документу, надо спросить аналитика." : ""))))),
     el("div", {cls: "two"}, more(fact(SETOK ? "ok" : "no", SETOK ? "✓" : "!", SETSAY, (good ? "" : SETWHY) + (seen ? seen + "." : "")), "Как проверяли", ((good ? SETWHY : "") + (sown.length ? said(sown) + "." : "") + OWN).trim()),
-      D.complement ? fact("", "+", "Дописанные по вашей просьбе: " + D.complement.added, D.complement.review) : null,
+      D.complement ? fact("", "+", "Дописанные к прежнему набору: " + D.complement.added, D.complement.review) : null,
       file ? more(fact("", "→", "Какой файл грузить в Zephyr", file + ". " + (fields && (cut < 0 ? fields + "." : fields.slice(0, cut)))), "Что сделать", cut < 0 ? "" : fields.slice(cut + 1) + ".") : null,
       N.ask ? fact("", "?", "По " + N.ask + " " + plural(N.ask, "требованию", "требованиям", "требованиям") + " есть вопросы к\u00a0документу", "Надо спросить аналитика. ", copyButton("Скопировать вопросы", askText, "link")) : null));
   $("facts").append($("lead").querySelector(".two"));
