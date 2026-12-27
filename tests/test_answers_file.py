@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -77,6 +78,8 @@ def test_an_unset_requirement_answered_in_the_file_does_not_stop_the_next_run(tm
     scope = _scope(root)
     keep()
     assert code == 0 and scope["pending"] is False and scope["reasons"] == [], scope
+    written = (root / "requirements.md").read_text(encoding="utf-8")
+    assert "В SREQ-0001 разметка вписала ответы из файла ответов." in written and "не теми словами" not in written, written
 
 
 @pytest.mark.parametrize(("answer", "stops"), [("Срок — 30 дней.\n", True), ("Ответ к FR-01 (docs/requirements.md, строка 3): не знаю.\n", False), ("FR-01: 30 дней.\n", False)])
@@ -220,6 +223,52 @@ def test_a_run_with_the_answers_says_how_many_cases_are_written_anew(tmp_path: P
     added = {**blocks, "documents": [*blocks["documents"], {"path": ANSWERS, "rest": "x", "order": []}]}
     chosen = carry.carry_choice({**_document(["", "", ""], [(1,), (2,), (3,)]), "source_requirements": rows}, blocks, rows, added)
     assert chosen["carried"] == [] and "(в прошлом наборе их 3)" in chosen["reason"]
+
+
+TOLD = "Поиск по фамилии, не больше 20 строк."
+SAID = "Ответ к FR-2: не больше 20 строк.\n"
+
+
+def _answered(text: str = TEXT_OF_PAGE, told: str = TOLD, said: str = SAID, item: int = 1) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """The markup of the page where the marking wrote the answer of the file into a requirement: its own words, the line of the file as a second place."""
+    rows, _blocks = _read(text)
+    rows[item] = {**rows[item], "text": told, "provenance": [*rows[item]["provenance"], f"{ANSWERS}:1 — ответ"]}
+    return rows, carry.requirement_blocks(rows, {PAGE: text.encode("utf-8"), ANSWERS: said.encode("utf-8")})
+
+
+def _chosen_again(*read: Any, **more: Any) -> dict[str, Any]:
+    rows, blocks = _answered()
+    source = {**_document(["", "", ""], [(1,), (2,), (3,)]), "source_requirements": rows}
+    return carry.carry_choice(source, blocks, *(read or _answered()), **more)
+
+
+def test_an_answered_requirement_worded_anew_is_the_same_one() -> None:
+    """Live run 84 (27.12): two edited lines of a document, and the three answers of the file counted as changes too, so that all 58 cases were written anew."""
+    edited = TEXT_OF_PAGE.replace("Список по 5", "Список по 7")
+    chosen = _chosen_again(*_answered(edited, told="FR-2: ищем по фамилии; в ответе 20 строк, не больше."))
+    assert (chosen["affected"], chosen["changed"], chosen["answered"]) == (["SREQ-0003"], ["SREQ-0003"], ["SREQ-0002"])
+    assert [case for group in chosen["carried"] for case in group["case_ids"]] == ["TC-1", "TC-2"]
+
+
+@pytest.mark.parametrize("read", [
+    {"text": TEXT_OF_PAGE.replace("по фамилии", "по имени"), "told": "Поиск по имени, не больше 20 строк."},
+    {"said": "Ответ к FR-2: не больше 20 строк на странице.\n"},
+    {"told": "Поиск по фамилии, не больше 25 строк."},
+    {"told": "Поиск по фамилии."},
+], ids=["the-line-of-the-document", "the-answer", "another-number-in-the-record", "the-answer-left-out"])
+def test_an_answered_requirement_is_changed_where_its_ground_is_or_a_doubt_stands(read: dict[str, str]) -> None:
+    assert "SREQ-0002" in _chosen_again(*_answered(**read))["changed"]
+
+
+def test_two_requirements_on_the_same_places_are_not_told_apart() -> None:
+    rows, blocks = _answered()
+    twice = {**blocks, "requirements": [*blocks["requirements"], {**blocks["requirements"][1], "source_requirement_id": "SREQ-0004"}]}
+    assert carry.answered_again(rows, blocks, [*rows, {**rows[1], "source_requirement_id": "SREQ-0004"}], twice) == {}
+
+
+def test_a_receipt_of_before_counts_an_answered_requirement_as_changed() -> None:
+    chosen = _chosen_again(*_answered(told="Не больше 20 строк по фамилии."), answers_told=False)
+    assert "SREQ-0002" in chosen["changed"] and "answered" not in chosen
 
 
 def test_the_instructions_name_the_file_and_the_write() -> None:

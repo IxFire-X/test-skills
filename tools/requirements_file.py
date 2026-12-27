@@ -8,8 +8,9 @@ from typing import Any, Mapping, Sequence
 
 from tools import cases_import, model_records, pause_text, scope_pause
 from tools.confined_output import atomic_write_confined_bytes_at_root
+from tools.doc_sections import is_answers_file
 from tools.marker_notes import parse_note
-from tools.requirement_lines import ORIGIN_MARKER, ORIGIN_UNSEEN, document_lines, mark_origins, mark_said, quoted_place, recorded_from_line, requirement_source, run_documents
+from tools.requirement_lines import ORIGIN_MARKER, ORIGIN_UNSEEN, document_lines, mark_origins, mark_place, mark_said, quoted_place, recorded_from_line, requirement_source, run_documents
 from tools.run_journal import derive_state, is_left
 from tools.run_store import project_of
 from tools.scope_pause import FILE_NAME, FORMS, build, gap_summary, marker_of as _marker, reason_texts, recorded, refuse_after_plan as _refuse_after_plan, scope_state, unclear_of
@@ -44,6 +45,7 @@ HIDDEN = "— (строка не показана: в ней есть похож
 MORE = "… (дальше — в документе)"
 RECORD_PLACE = "{path}, запись {number}"
 OTHER_WORDS = "Сверьте {codes}: разметка записала требование не теми словами, что в документе, а кейсы пишутся по записи разметки."
+ANSWER_WORDS = "В {codes} разметка вписала ответы из файла ответов. Сверьте, верно ли она их поняла: кейсы пишутся по её записи."
 OTHER_WORDS_TITLE = "Как записала разметка (это пересказ модели):"  # under the table: the words of the requirements the line above names, as the marking wrote them
 HIDDEN_WORDS = "(слова не показаны: в них есть похожее на секрет)"
 WORDS_LIMIT = 300  # characters of the marker's words of one requirement
@@ -90,7 +92,7 @@ def _render(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], ma
         if place is not None and place[1] is not None:
             cited.setdefault(place[0], set()).add(place[1])
     head, status = _scope(root, state, attempt, marker, requirements)
-    rows, other_words, renamed, said = [], [], [], {str(row["source_requirement_id"]): " ".join(str(row.get("text") or "").split()) for row in requirements}
+    rows, other_words, answered, renamed, said = [], [], set(), [], {str(row["source_requirement_id"]): " ".join(str(row.get("text") or "").split()) for row in requirements}
     for requirement in requirements:
         code = str(requirement["source_requirement_id"])
         source = requirement_source(requirement, documents, cited, unread, csv)
@@ -98,6 +100,8 @@ def _render(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], ma
             names = _renamed(requirement, source, documents)
             if names is None:
                 other_words.append(code)
+                if any(is_answers_file(mark_place(mark)[0]) for mark in requirement.get("provenance") or ()):  # the difference is the answer of the person, not a slip of the marking
+                    answered.add(code)
             else:
                 renamed.append((code, *names))
         rows.append(_row((escape_human(code, cell=True), _cell(source), _where(source), status[code])))
@@ -108,8 +112,10 @@ def _render(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], ma
         lines += ["", *(RENAMED_LINE.format(code=escape_human(code), old=word(old), new=word(new)) for code, old, new in renamed[:NAMED_CODES])]
         lines += [AND_MORE.format(count=len(renamed) - NAMED_CODES)] if len(renamed) > NAMED_CODES else []
     if other_words:
-        named = ", ".join(other_words[:NAMED_CODES]) + ("" if len(other_words) <= NAMED_CODES else " " + AND_MORE.format(count=len(other_words) - NAMED_CODES))
-        lines += ["", OTHER_WORDS.format(codes=escape_human(named)), "", OTHER_WORDS_TITLE,
+        for sentence, codes in ((OTHER_WORDS, [code for code in other_words if code not in answered]), (ANSWER_WORDS, [code for code in other_words if code in answered])):
+            named = ", ".join(codes[:NAMED_CODES]) + ("" if len(codes) <= NAMED_CODES else " " + AND_MORE.format(count=len(codes) - NAMED_CODES))
+            lines += ["", sentence.format(codes=escape_human(named))] if codes else []
+        lines += ["", OTHER_WORDS_TITLE,
                   *(f"- {escape_human(code)}: " + (HIDDEN_WORDS if quoted_line_rule("", said[code]) else f"«{escape_human(_clip(said[code]))}»") for code in other_words[:NAMED_CODES])]
     return "\n".join(lines) + "\n"
 
