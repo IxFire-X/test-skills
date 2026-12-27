@@ -175,16 +175,7 @@ def requirement_blocks(requirements: Sequence[Mapping[str, Any]], documents: Map
     ``requirements`` — in their order: the print of the record, whether it stands word for word on a line it cites (``verbatim``) and the ``blocks``
                        of its lines (``_divided``); a mark that names no line of a document has none.  A file of answers is divided by its answers, and an answer no line of which the requirement it is
                        said of is taken from stands among the blocks of that one; one said of nobody is of the ``rest``.  *former*: as a receipt of an earlier version divides."""
-    from tools.scope_pause import answers_of  # the one reader of a file of answers; the pause is above this module: loaded where the files are read
-
-    texts = {path: document_lines(documents[path]) for path in sorted(documents)}
-    places = [(row, [(path, line) for path, line in requirement_marks(row, texts, views) if 0 < line <= len(texts[path])]) for row in requirements]
-    answers = [] if former else answers_of(placed(requirements, views), texts)
-    for path, first_line, last_line, whose in answers:
-        for _row, found in places:
-            if whose.intersection(found) and not any(at == path and first_line <= line <= last_line for at, line in found):
-                found.append((path, first_line))
-    spans = {path: None if former or not is_answers_file(path) else [(first_line, last_line) for at, first_line, last_line, _whose in answers if at == path] for path in texts}
+    texts, places, spans = _places(requirements, documents, views, former)
     divided = {path: _divided(lines, {line for _row, found in places for at, line in found if at == path}, former, spans[path]) for path, lines in texts.items()}
     first = {path: [(min(line for at, line in found if at == path), index, row["source_requirement_id"])
                     for index, (row, found) in enumerate(places) if any(at == path for at, _line in found)] for path in texts}
@@ -197,6 +188,62 @@ def requirement_blocks(requirements: Sequence[Mapping[str, Any]], documents: Map
                           "blocks": sorted(({"path": path, "digest": divided[path][0][line]} for path, line in found), key=lambda block: (block["path"], block["digest"]))}
                          for row, found in places],
     }
+
+
+def _places(requirements: Sequence[Mapping[str, Any]], documents: Mapping[str, bytes], views: Mapping[str, str] | None, former: bool = False) -> tuple[
+        dict[str, list[str]], list[tuple[Mapping[str, Any], list[tuple[str, int]]]], dict[str, list[tuple[int, int]] | None]]:
+    """``(the lines of each document, (requirement, the ``(path, line)`` it stands on) in their order, the answers of each file of answers or None)`` — what :func:`requirement_blocks` divides."""
+    from tools.scope_pause import answers_of  # the one reader of a file of answers; the pause is above this module: loaded where the files are read
+
+    texts = {path: document_lines(documents[path]) for path in sorted(documents)}
+    places = [(row, [(path, line) for path, line in requirement_marks(row, texts, views) if 0 < line <= len(texts[path])]) for row in requirements]
+    answers = [] if former else answers_of(placed(requirements, views), texts)
+    for path, first_line, last_line, whose in answers:
+        for _row, found in places:
+            if whose.intersection(found) and not any(at == path and first_line <= line <= last_line for at, line in found):
+                found.append((path, first_line))
+    spans = {path: None if former or not is_answers_file(path) else [(first_line, last_line) for at, first_line, last_line, _whose in answers if at == path] for path in texts}
+    return texts, places, spans
+
+
+def _block_texts(requirements: Sequence[Mapping[str, Any]], pages: Pages | None) -> dict[str, str]:
+    """``{requirement of the new run: its text and the lines of its blocks}``; the text alone where *pages* of the run are not read."""
+    found_in = {row["source_requirement_id"]: [str(row.get("text") or "")] for row in requirements}
+    read = pages() if pages else None
+    if read:
+        texts, places, answers = _places(*read)
+        for path, lines in texts.items():
+            levels = {at: level for at, level, _title in headings("\n".join(lines))}
+            spans = _spans(lines, {line for _row, found in places for at, line in found if at == path}, levels, answers[path])
+            for row, found in places:
+                found_in.get(row["source_requirement_id"], []).extend(lines[number - 1] for at, line in found if at == path for number in spans[line])
+    return {item: "\n".join(parts) for item, parts in found_in.items()}
+
+
+def _numbers(rows: Sequence[Mapping[str, Any]], views: Mapping[str, str] | None) -> dict[str, str]:
+    """:func:`requirement_labels` of the *rows* a document numbers: a line number is no name another line would use."""
+    return {item: label for item, label in requirement_labels(rows, views).items() if not label.startswith(("строка ", "—"))}
+
+
+def _referring(source: Sequence[Mapping[str, Any]], stands: Collection[str], requirements: Sequence[Mapping[str, Any]], found: Mapping[str, str],
+               views: Views | None, pages: Pages | None) -> set[str]:
+    """The requirements of the new run that stand as they were and name the number of a requirement of the *source* that does not (*stands*: its ids that do), along the chain: A04 that
+    says «по правилам A01» is another requirement where A01 is changed or gone, and so is A05 that names A04.  *found*: ``{id in the source: id in the new run}``."""
+    before = _numbers(source, (views or (None, None))[0])
+    gone = {label for item, label in before.items() if item not in stands}
+    if not gone:
+        return set()
+    held = {found[item]: before.get(item) for item in stands if item in found}
+    texts = _block_texts(requirements, pages)
+    mine = _numbers(requirements, (views or (None, None))[1])
+    referring: set[str] = set()
+    while True:
+        named = re.compile(_naming(gone))
+        more = {item for item in held if item not in referring and set(named.findall(texts[item])) - {mine.get(item)}}
+        if not more:
+            return referring
+        referring |= more
+        gone |= {label for item in more if (label := held[item])}
 
 
 def _sectioned(lines: Sequence[str], cited: Sequence[tuple[int, int, str]]) -> list[dict[str, Any]]:
@@ -911,6 +958,7 @@ def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], re
     appeared, went or changed outside its requirements (:func:`_anew_of`), the requirements it asks are written again and ``anew_sections`` says which and why; *pages* of the new run prove that lines
     only moved."""
     try:
+        referring: set[str] = set()  # the ones that stand as they were and name one that does not
         answered = answered_again(source["source_requirements"], source_blocks, requirements, blocks) if answers_told else {}
         differs = _documents_differ(source_blocks, blocks, _found_again(source["source_requirements"], requirements, views, answered), len(source["test_cases"]), pages)
         reason, (anew, sections_anew) = (differs, (set(), [])) if isinstance(differs, Refusal) else (None, differs)
@@ -920,15 +968,19 @@ def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], re
 
         def same(old: str, new: str) -> bool:
             before, after = theirs.get(old), mine.get(new)
-            return (reason is None and new not in anew and before is not None and after is not None and before["print"] == prints[old]
+            return (reason is None and new not in anew and new not in referring and before is not None and after is not None and before["print"] == prints[old]
                     and (before["verbatim"] and after["verbatim"] or answered.get(old) == new) and bool(after["blocks"]) and before["blocks"] == after["blocks"])
 
         orders = _in_document_order(source_blocks, source["source_requirements"]), _in_document_order(blocks, requirements)  # what stands in place of what
         aside = _left_outside(source["source_requirements"], prints, blocks, requirements, orders) if scoped else ()
+        found = _found_again(source["source_requirements"], requirements, views, answered)
+        if reason is None:
+            stands = {old for old, new in found.items() if same(old, new)}
+            stands |= {old for old in aside if any(row["print"] == prints[old] and row["blocks"] == (theirs.get(old) or {}).get("blocks") for row in mine.values())}
+            referring = _referring(source["source_requirements"], stands, requirements, found, views, pages)
         plan = carry_plan(source, requirements, same, answers, earlier, views, orders, aside, answered, waits, rechecked)
         if waits and not _room_for_waiting(source, plan, requirements, answers):
             plan = carry_plan(source, requirements, same, answers, earlier, views, orders, aside, answered, False, rechecked)
-        found = _found_again(source["source_requirements"], requirements, views, answered)
         whole = {row["source_requirement_id"] for row in requirements}
         removed = max(0, len({row["source_requirement_id"] for row in source["source_requirements"]} - found.keys() - set(aside)) - len(whole - set(found.values())))  # named no more, and no edit of another
         confirmed = len({new for old, new in found.items() if same(old, new)})  # the requirements that stand as they were
@@ -938,7 +990,8 @@ def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], re
         broken = reason_for("CANON_BROKEN", error=f"{type(error).__name__}: {str(error)[:200]}")
         return {"carried": [], "left": [], "affected": [row["source_requirement_id"] for row in requirements], "share": 1.0, "reason": say(broken), "code": broken.code}
     if plan["carried"]:
-        return {**plan, **({"answered": sorted(answered.values())} if answered else {}), **({"anew_sections": sections_anew} if sections_anew else {})}
+        return {**plan, **({"answered": sorted(answered.values())} if answered else {}), **({"anew_sections": sections_anew} if sections_anew else {}),
+                **({"referring": sorted(referring)} if referring else {})}
     verbatim = f"{len(whole) - said} из {len(whole)} ({round(100 * (len(whole) - said) / len(whole))} %)" if whole else ""
     if whole and (said == len(whole) or not any(row["verbatim"] for row in theirs.values()) and not answered):  # no record to compare by, here or in the source: nothing else is true to say
         refused = reason_for("ALL_PARAPHRASED")
