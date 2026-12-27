@@ -1003,3 +1003,18 @@ def test_a_question_that_quotes_a_number_the_document_no_longer_says_is_not_carr
 def test_a_question_that_quotes_no_number_the_document_lost_is_carried(question: str) -> None:
     cut = _second_of_two(first=LIMIT, analyst_questions=[{"question": question, "requirement_ids": ["CREQ-0002"]}])
     assert [row["question"] for row in cut["analyst_questions"]] == [question]
+
+
+def test_a_receipt_written_with_the_question_of_a_changed_line_is_still_proved(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A carry begun by 0.11.0, which carried such a question, goes on after the update: its receipt is that of the cut with the question."""
+    from tools import model_records, run_receipts
+
+    recorded = {"source": {"run_id": "s"}, "batches": ["cut with the question"]}
+    monkeypatch.setattr(run_receipts, "publication_in", lambda *_: object())
+    monkeypatch.setattr(model_records, "generator_input", lambda *_: {"digest": "p", "source_requirements": []})
+    monkeypatch.setattr(carry, "_recorded_carry", lambda *_: recorded)
+    monkeypatch.setattr(carry, "carry_from", lambda *_, **__: {})
+    monkeypatch.setattr(carry, "carried_batches", lambda *_: [])
+    monkeypatch.setattr(carry, "carried_value", lambda found, plan, rows: recorded if found.get("keep_quotes") else {"batches": ["cut without it"]})
+
+    assert carry.proved_carry(Path("p"), Path("r"), {}, {"attempt_id": "A"})["found"]["keep_quotes"] is True
