@@ -9,6 +9,7 @@ from tests import test_requirement_labels as labels
 from tests.test_openspec_selection import _scan
 from tests.test_requirement_labels import DOC, _marker, _project
 from tools import review_canaries, set_trust
+from tools.requirement_lines import missing_numbers
 from tools.run_report import _acceptance_lines, _outputs, build_report, render_markdown
 
 TEXT = "# Требования\n\nВведение.\n\n" + "".join(f"O{n:02d}. Поле {n} обязательно.\n\n" for n in range(1, 15))  # O<n> stands on line 3 + 2n
@@ -101,3 +102,12 @@ def test_the_partial_block_does_not_say_every_requirement_kept_a_case_while_the_
     said = "У каждого требования остался принятый кейс"
     assert said in "\n".join(_acceptance_lines(report))
     assert said not in "\n".join(_acceptance_lines({**report, "requirement_labels": {"documents": [{"path": DOC, "labels": 12}], "requirements": 9}}))
+
+
+@pytest.mark.parametrize("document, places, cited, missing", [
+    ("# Требования\n\nO01 Раз.\nO02 Два.\n\n### O03 Удаление\n\nСистема удаляет.\n", [(3, "O01"), (4, "O02"), (6, "O03")], [3, 6], ["O02"]),
+    ("# Требования\n\nO01 Раз.\nO02 Два.\n\n## Отчёты\n\nO03 Три.\nO04 Четыре.\n", [(3, "O01"), (4, "O02"), (8, "O03"), (9, "O04")], [3, 6], ["O02"]),
+], ids=["the heading of a number", "a heading over numbers: none of them is guessed missing"])
+def test_a_row_that_cites_a_heading_does_not_silence_the_list(document: str, places: list, cited: list[int], missing: list[str]) -> None:
+    rows = [{"text": "Система делает дело.", "provenance": [f"a.md:{line}"]} for line in cited]
+    assert [row["label"] for row in missing_numbers(rows, {"a.md": places}, {"a.md": document})] == missing
