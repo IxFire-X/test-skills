@@ -741,6 +741,13 @@ def test_a_run_whose_review_did_not_accept_the_cases_gives_none(pack: Path, tmp_
     assert "Устареют" not in said and "Устареют кейсы" not in _groups(page), said
 
 
+def test_an_edited_document_names_no_case_the_person_took_out(source: dict, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:  # noqa: F811 — the fixture
+    code, told = _command(capsys, "select", source["run_root"], "--drop", "2", "--yes")
+    assert code == 0, told
+    said, _page = _document_checked(source, monkeypatch, capsys, _lines(2))
+    assert "Устареют кейсы после правки: нет (0 из 2)." in said, said
+
+
 def test_a_document_not_edited_names_no_stale_cases(source: dict, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:  # noqa: F811 — the fixture
     said, page = _document_checked(source, monkeypatch, capsys, _lines())
     assert "Устареют" not in said and "Устареют кейсы" not in _groups(page), said

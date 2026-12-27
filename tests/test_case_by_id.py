@@ -3,12 +3,13 @@ read out of such words is the whole group."""
 
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from tools import carry, case_selection, change_check, pult
+from tools import carry, case_selection, change_check, doc_check, model_inputs, model_records, model_steps, orchestrate_test_case_revision, pult, run_journal, run_receipts
 
 CREATE = ("owners", "Create")
 NUMBERS = {"A1": 1, "A2": 1, "B": 2, "F": 3}  # A1 and A2 are the variants of a group, «ТК-1»
@@ -22,8 +23,8 @@ def _document() -> dict[str, Any]:
             "test_cases": [{"case_id": case_id, "title": f"Проверка {case_id}", "requirement_ids": ["C-Fax" if case_id == "F" else "C-Create"]} for case_id in NUMBERS]}
 
 
-def _said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, choices: dict[str, Any], runs: tuple[str, ...] = (NEWEST,)) -> str:
-    """The words of the check of a change of «Create»; *choices*: run id → the ids the person took out of its set, or what ``applied`` returns for a choice that does not apply."""
+def _chosen(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, choices: dict[str, Any], runs: tuple[str, ...]) -> None:
+    """The accepted *runs* of one set, the newest first; *choices*: run id → the ids the person took out of its set, or what ``applied`` returns for a choice that does not apply."""
     document = _document()
     labels = pult.case_labels(document, NUMBERS)
 
@@ -35,8 +36,35 @@ def _said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, choices: dict[str, An
         return {"removed": list(choice), "dropped": [[labels[item], None] for item in choice], "titles": {labels[item]: titles[item] for item in choice}}
 
     monkeypatch.setattr(case_selection, "applied", applied)
-    monkeypatch.setattr(carry, "_accepted_runs", lambda *_args: ((tmp_path / ".pilot-runs" / run, {}, "attempt", document, NUMBERS) for run in runs))
+    source = {"root": tmp_path / "source", "state": {}, "attempt": {}}
+    monkeypatch.setattr(carry, "_accepted_runs", lambda *_args: ((tmp_path / ".pilot-runs" / run, source, "attempt", document, NUMBERS) for run in runs))
+
+
+def _change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, choices: dict[str, Any], runs: tuple[str, ...] = (NEWEST,)) -> str:
+    """The words of the check of a change of «Create» of OpenSpec."""
+    _chosen(tmp_path, monkeypatch, choices, runs)
     return change_check.stale_cases(tmp_path, tmp_path, {CREATE}, set())["words"]
+
+
+def _edited(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, choices: dict[str, Any], runs: tuple[str, ...] = (NEWEST,)) -> str:
+    """The words of the check of a plain document edited where «Create» stands: every case but «F» is not carried."""
+    _chosen(tmp_path, monkeypatch, choices, runs)
+    blocks = lambda digest: {"documents": [{"path": "a.md", "rest": ""}], "requirements": [{"blocks": [{"digest": digest}]}]}
+    for module, name, fake in (
+            (carry, "run_blocks", lambda *_args: blocks("new")), (carry, "_csv_given", lambda *_args: False), (carry, "_earlier", lambda *_args: None),
+            (carry, "run_views", lambda *_args: {}), (carry, "carry_choice", lambda *_args, **_kwargs: {"items": [{"case_id": case_id, "taken": case_id == "F"} for case_id in NUMBERS]}),
+            (run_journal, "frozen_baseline", lambda root, _attempt: {"requirements": {"digest": str(root)}}),
+            (run_receipts, "publication_in", lambda *_args: True), (run_receipts, "read_attempt_receipt", lambda *_args: {"record": {"blocks": blocks("old")}}),
+            (model_inputs, "strict_read", lambda _run, _what, read: read()), (orchestrate_test_case_revision, "journal_assembly", lambda *_args: (None, None, [])),
+            (model_records, "as_recorded", lambda _root: contextlib.nullcontext()), (model_steps, "openspec_code_lines", lambda *_args: ()),
+            (model_steps, "requirement_label_counts", lambda *_args: None), (doc_check, "marker_of", lambda *_args: {}), (doc_check, "requirements_of", lambda *_args: []),
+            (doc_check, "run_documents", lambda *_args: {}), (doc_check, "run_views", lambda *_args: {}), (doc_check, "project_of", lambda _root: tmp_path),
+            (doc_check, "view", lambda *_args, **_kwargs: {"groups": []})):
+        monkeypatch.setattr(module, name, fake)
+    return doc_check.of_run(tmp_path, {"attempts": [{"attempt_id": "attempt"}]}, "attempt")["cases"]
+
+
+CHECKS = [pytest.param(_change, change_check.STALE_CASES, id="a change"), pytest.param(_edited, "Устареют кейсы после правки", id="a document")]
 
 
 WHOLE = "ТК-1 «Проверка A1», ТК-2 «Проверка B» (2 из 3)"
@@ -53,10 +81,12 @@ WHOLE = "ТК-1 «Проверка A1», ТК-2 «Проверка B» (2 из 3
     pytest.param(("A2",), WHOLE, id="the second variant"),
     pytest.param(("A1", "B"), "ТК-1 «Проверка A2» (1 из 2)", id="a variant and a case"),
 ])
-def test_the_case_taken_out_goes_and_no_other(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, taken: Any, expected: str) -> None:
-    assert _said(tmp_path, monkeypatch, {NEWEST: taken}) == f"{change_check.STALE_CASES}: {expected}."
+@pytest.mark.parametrize("check, head", CHECKS)
+def test_the_case_taken_out_goes_and_no_other(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, check: Any, head: str, taken: Any, expected: str) -> None:
+    assert check(tmp_path, monkeypatch, {NEWEST: taken}) == f"{head}: {expected}."
 
 
-def test_an_older_set_does_not_stand_in_for_cases_taken_out_of_a_newer_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    said = _said(tmp_path, monkeypatch, {NEWEST: ("A1", "A2", "B")}, runs=(NEWEST, OLDER))
-    assert said == f"{change_check.STALE_CASES}: нет (0 из 1)."
+@pytest.mark.parametrize("check, head", CHECKS)
+def test_an_older_set_does_not_stand_in_for_cases_taken_out_of_a_newer_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, check: Any, head: str) -> None:
+    said = check(tmp_path, monkeypatch, {NEWEST: ("A1", "A2", "B")}, runs=(NEWEST, OLDER))
+    assert said == f"{head}: нет (0 из 1)."
