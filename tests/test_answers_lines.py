@@ -63,8 +63,12 @@ NOW_TOLD_OR_KEPT = {
     "thanks under a head with no words": ["A R01:", "A Спасибо всем"],
     "a quoted word of thanks": ["A R01: 30 дней", ". ", "? «Спасибо»"],
     "a heading of its own": ["- ## Скидки", ". ", "A R01: 30 дней"],
-    "a numbered heading": ["? ## 1. Оплата", "A R01: 30 дней"],
+    "a numbered heading": ["- ## 1. Оплата", "A R01: 30 дней"],
+    "numbers of sections": ["- ## 2.3 Оплата", "A R01: 30 дней", "- ## Раздел 4", "A R02: только автор"],
+    "a round with its date": ["- ## Круг 2, 28.12.2026", "A R02: только автор"],
+    "a title with the run": ["- # Ответы аналитика от 27.12.2026, прогон 3f2a91", ". ", "A R01: 30 дней"],
     "a heading with a value": ["? ## Везде код 400", ". ", "A R01: 30 дней"],
+    "a heading with days": ["? ## Срок 30 дней", ". ", "A R01: 30 дней"],
     "a head of a table of its own words": ["- | Тема | Решение |", ". |---|---|", "A | R01 | 30 дней |"],
     "a head of a table with a value": ["? | Срок | 30 дней |", ". |---|---|", "A | R01 | 30 дней |"],
     "a sign alone": ["A R01: 30 дней", ". ", "? +"],
@@ -107,3 +111,28 @@ def test_where_the_document_numbers_so_the_number_of_a_list_is_the_number_of_the
     rows = [{"source_requirement_id": f"SREQ-{n}", "text": text, "provenance": [f"docs/a.md:{n}"]} for n, text in enumerate(NUMBERED.splitlines(), 1)]
     split = {"docs/a.md": scope_pause.text_lines(NUMBERED), ANSWERS: scope_pause.text_lines(line + "\n")}
     assert [read.how for read in scope_pause._answer_lines(split, scope_pause._marks_of(rows, split)).values()] == [how]
+
+
+ASKED = ["SREQ-1 вопрос (docs/a.md:1) — срок не назван — Сколько дней хранить заказ?"]
+
+
+@pytest.mark.parametrize(("body", "named"), [
+    ("Сколько дней хранить заказ?\nR01: 30 дней.\n", None),
+    ("**Срок не назван.** Сколько дней хранить заказ?\nR01: 30 дней.\n", None),
+    ("> Сколько дней хранить заказ?\n\nR01: 30 дней.\n", None),
+    ("R01: 30 дней.\n\nА для юрлиц тоже 30?\nR02: только автор\n", "А для юрлиц тоже 30?"),
+    ("Сколько дней хранить заказ?\nR01: 30 дней.\nДля юрлиц срок 60 дней, это тоже учесть?\nR02: только автор\n", "Для юрлиц срок 60 дней, это тоже учесть?"),
+    ("R01: 30 дней.\n\nСколько дней хранить заказ?\nR02: только автор\n", "Сколько дней хранить заказ?"),
+    ("Сколько дней хранить заказ? И для кого?\nR01: 30 дней.\n", "Сколько дней хранить заказ? И для кого?"),
+], ids=["the question of the package", "with what is not named", "quoted", "a question back", "the second line of an answer", "the question of another requirement", "with words added"])
+def test_only_the_question_the_package_asked_of_the_requirement_is_passed_over(body: str, named: str | None) -> None:
+    rows = [{"source_requirement_id": f"SREQ-{n}", "text": line, "provenance": [f"docs/a.md:{n}"]} for n, line in enumerate(DOC.splitlines(), 1)]
+    said = scope_pause.answers_text(rows, {"docs/a.md": DOC, ANSWERS: body}, ASKED) or ""
+    assert [line for line in said.split("\n") if line.startswith("Вопросы ")] == ([f"Вопросы ответами не считаю: «{named}»."] if named else []), said
+
+
+def test_a_numbered_heading_that_is_the_number_of_a_requirement_stands_over_its_answer() -> None:
+    rows = [{"source_requirement_id": f"SREQ-{n}", "text": text, "provenance": [f"docs/a.md:{n}"]} for n, text in enumerate(NUMBERED.splitlines(), 1)]
+    split = {"docs/a.md": scope_pause.text_lines(NUMBERED), ANSWERS: scope_pause.text_lines("## 1. Срок хранения\n30 дней\n")}
+    reads = scope_pause._answer_lines(split, scope_pause._marks_of(rows, split))
+    assert [(read.whose, read.how) for read in reads.values()] == [(("docs/a.md", "1"), scope_pause.HEARD)]
