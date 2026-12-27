@@ -2259,7 +2259,7 @@ def _acceptance_lines(report: Mapping[str, Any], under: Sequence[str] = (), revi
 
     under = [*report.get("defect", []), *_record_lines(report), *under]  # a run of a test from a defect says first what the test says of it
     acc = report.get("acceptance")
-    if not acc and run_outcome.run_state(report) == "unread" and (report.get("page") or {}).get("file"):  # the set is there, a record beside it does not read
+    if not acc and run_outcome.run_state(report) == "unread" and {"file", "error"} & set(report.get("page") or {}):  # the set is there, a record does not read: with a page or without
         under = [run_outcome.no_set_lines(report)[0], *under]
     if not acc:
         scope = _scope_headline(report)
@@ -2635,8 +2635,8 @@ def _page_lines(report: Mapping[str, Any]) -> list[str]:
         return lines
     if "file" in page:
         return [f"Страница приёмки: {page['file']} — откройте в браузере. В ней тексты вашего документа: за пределы компании не отправляйте."]
-    if "error" in page:
-        return [f"Страница приёмки не собрана: {page['error']}."]
+    if "error" in page:  # of a set the review accepted and that cannot be read, in words: the code alone said nothing of it
+        return [run_outcome.no_set_lines(report)[1] if page["error"] == "UNREADABLE" and run_outcome.run_state(report) == "unread" else f"Страница приёмки не собрана: {page['error']}."]
     if "none" not in page:
         return []
     said = ((page.get("facts") or {}).get("summary") or {}).get("no_page")
