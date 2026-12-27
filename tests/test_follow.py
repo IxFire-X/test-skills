@@ -65,6 +65,18 @@ def test_a_refused_answer_under_follow_spends_no_retry(tmp_path: Path, capsys: p
     assert step_events(root) == before and not (root / "refusals.jsonl").exists() and (root / "dry-run-refusals.jsonl").is_file()
 
 
+@pytest.mark.parametrize("written", ['{"status": "COMPLETE"}', "{not json"], ids=["schema", "no json"])
+def test_a_refusal_under_follow_names_one_command_in_the_fix_and_in_next(tmp_path: Path, capsys: pytest.CaptureFixture[str], written: str) -> None:
+    """The fix said «submit --transport-attempts 2» beside another ``next``: an agent that took the fix spent the one retry (live review 27.12)."""
+    root, stage = _prepared(tmp_path, capsys)
+    stage_steps.slot(root, stage).write_text(written, encoding="utf-8")
+    code, out = call(capsys, "submit", root, stage, "--follow")
+    said = out["fix"] + out["message"]
+    assert code == 2 and "next" in out["fix"] and "--transport-attempts" not in said and "единственным повтором" not in said, out
+    code, plain = call(capsys, "submit", root, stage)  # without the flag the refusal is recorded and names the retry, as before
+    assert code == 2 and "--transport-attempts 2" in plain["fix"] + plain["next"], plain
+
+
 def test_the_fifth_refused_check_of_a_step_asks_the_person(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     root, stage = _prepared(tmp_path, capsys, {"status": "COMPLETE"})
     asked = []
