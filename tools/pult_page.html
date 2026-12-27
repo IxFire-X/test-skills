@@ -334,9 +334,9 @@ dialog::backdrop{background:color-mix(in oklab,var(--night,#15161a) 76%,transpar
 <dialog id="done" aria-labelledby="d-title"><div class="dl" id="d-body"></div></dialog>
 <script type="application/json" id="data">/*DATA*/</script>
 <script>
+"use strict";
 const KRK = {}, KR = new Proxy(KRK, {get: (o, k) => o[k] || (o[k] = (c => c[0] === "#" ? [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)).join(",") : +c)(getComputedStyle(document.documentElement).getPropertyValue("--" + k).trim()))});
 matchMedia("(prefers-color-scheme:dark)").addEventListener("change", () => { for (const k in KRK) delete KRK[k]; dispatchEvent(new Event("resize")); });
-"use strict";
 /* Данные, отметки, потеря проверок, строка выбора; вид — ниже.
    Любой текст проекта попадает на страницу как текст, разметкой не становится. */
 const D = JSON.parse(document.getElementById("data").textContent);
