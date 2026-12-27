@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from tests.test_reuse_cases import _all, _follow, _source
+from tools import run_report
 from tools.load_advice import ADDED, BASE, NEVER, OTHER, SAME, about, earlier_sets, load_advice, put_back, rows_of_run
 
 A = "aaaaaaaa, 17.12.2026"
@@ -174,6 +175,15 @@ def test_a_requirement_written_down_another_way_is_not_said_to_be_a_changed_docu
     assert "Документ с тех пор изменён" not in rows[ADDED] and "Если вы меняли его в документе" in rows[ADDED], rows
 
 
+def test_the_row_of_the_return_takes_the_cases_the_applied_choice_holds_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = _run(tmp_path, "a", ["docs/a.md"])
+    _run(tmp_path, "b", ["docs/a.md"])
+    monkeypatch.setattr("tools.load_advice.held_out", lambda *_given: {"ТК-1 «a»": "неверный", "ТК-2 «b»": "дубль", "ТК-3 «c»": "дубль"})
+    zephyr = {"state": "none", "file": F, "choice": {"state": "applied", "file": F, "doubles": 2, "total": 3, "kept": 0, "carried": True, "new": 0}}
+    rows = {row.when: row.text for row in rows_of_run(tmp_path, root, "attempt", {}, _requirements_of(LIMIT), {}, zephyr, None)}
+    assert "Снятые не как повторы после этого снимите снова: ТК-1 «a»." in rows[OTHER], rows
+
+
 def test_doubles_of_a_set_by_another_document_keep_that_set() -> None:
     """Live run r04b (27.12): the new version of the document lay under another name, 99 cases of 133 were taken out as doubles, and no row kept the earlier set."""
     rows = {row.when: row for row in load_advice(F, elsewhere=True, doubles=99, total=133, taken_out=["ТК-1 «a»"])}
@@ -250,6 +260,18 @@ def test_a_carried_case_brought_back_is_named_to_be_taken_out_of_the_archive(tmp
     assert "верните из архива Zephyr" in said.partition("Файл этого прогона")[2], said
 
 
+def test_every_case_the_choice_holds_out_is_named_with_why(tmp_path: Path, capsys: pytest.CaptureFixture[str], one_document: None) -> None:
+    from tools.case_selection import held_out
+    from tools.run_journal import derive_state
+
+    second = _follow(_source(tmp_path))
+    _all(second)
+    _finish(second, capsys)
+    _select(second, capsys, "--drop", "1:неверный")
+    [(name, why)] = held_out(second["project"], second["run_root"], derive_state(second["run_root"])).items()
+    assert name.startswith("ТК-1 «") and why == "неверный"
+
+
 def test_a_case_of_this_run_alone_goes_to_the_archive_only_where_this_run_was_loaded() -> None:
     """ТК-5 lay in the set of the earlier run, ТК-9 was written here and taken out at once: after the earlier set it was never there."""
     rows = {row.when: row.text for row in load_advice(F, base=A, new=(N, 1), taken_out=["ТК-5 «Вход»", "ТК-9 «Выход»"], to_archive=["ТК-5 «Вход»"])}
@@ -289,9 +311,39 @@ def test_the_return_of_the_doubles_takes_out_again_what_was_no_double(reasons: t
 
 
 def test_many_cases_to_take_out_again_are_all_named_by_their_numbers() -> None:
-    given = {f"ТК-{at} «название»": "неверный" for at in range(1, 8)}
+    given = {f"ТК-{at} «название»": "неверный" for at in range(1, 15)}
     [row] = [row.text for row in load_advice(F, others=True, doubles=20, total=27, removed=given) if row.when == OTHER]
-    assert "снимите снова: ТК-1, ТК-2, ТК-3, ТК-4, ТК-5, ТК-6, ТК-7." in row, row
+    assert "снимите снова: " + ", ".join(f"ТК-{at}" for at in range(1, 15)) + "." in row, row
+
+
+FIRST = "Кейсы по этому документу в Zephyr ещё не грузили — загрузите этот файл целиком: F.csv. Загруженное раньше он не заменяет."
+
+
+@pytest.mark.parametrize(("reasons", "after"), [
+    (("дубль", "дубль", "дубль"), ""),
+    (("неверный", "дубль", "дубль"), " Снятые не как повторы после этого снимите снова: ТК-1 «a»."),
+], ids=["all doubles", "one wrong"])
+def test_doubles_taken_out_of_a_set_never_loaded_are_returned_before_the_load(reasons: tuple[str, ...], after: str) -> None:
+    """«Load this file» gave 13 cases of 62: the doubles lie nowhere where nothing was loaded (live run 27.12)."""
+    cases = ["ТК-1 «a»", "ТК-2 «b»", "ТК-3 «c»"]
+    [row] = [row.text for row in load_advice(F, others=True, doubles=3, total=4, taken_out=cases, reasons=dict(zip(cases, reasons))) if row.when == NEVER]
+    assert row == ("Кейсы по этому документу в Zephyr ещё не грузили — сначала скажите агенту «верни все кейсы»: снятые как повторы больше нигде не лежат."
+                   f"{after} Потом грузите весь набор. Загруженное раньше он не заменяет."), row
+
+
+@pytest.mark.parametrize("given", [{}, {"taken_out": ["ТК-1 «a»"], "reasons": {"ТК-1 «a»": "неверный"}}, {"doubles": 1, "total": 4, "taken_out": ["ТК-1 «a»"], "reasons": {"ТК-1 «a»": "дубль"}}],
+                         ids=["nothing taken out", "one wrong", "a double or two of many"])
+def test_the_row_of_a_set_never_loaded_stays_where_the_doubles_are_not_most_of_it(given: dict[str, Any]) -> None:
+    [row] = [row.text for row in load_advice(F, others=True, **given) if row.when == NEVER]
+    assert row == FIRST, row
+
+
+def test_the_report_names_the_whole_set_and_what_of_it_is_in_the_file_of_the_choice() -> None:
+    """«The whole set of this run: … (13 cases)» of a set of 62 (live run 27.12)."""
+    choice = {"state": "applied", "carried": False, "kept": 13, "total": 62, "doubles": 49, "words": "Сняты 49 кейсов."}
+    report = {"zephyr_file": {"state": "none", "filled": True, "file": "p/x.zephyr-scale.csv", "choice": choice}, "load": {"rows": ["первая", "вторая"], "after": []}}
+    [line, *_] = run_report._zephyr_bullets(report, {"outcome": "ACCEPTED_WHOLE", "accepted": 62, "generated": 62, "files": {}}, ())
+    assert line.startswith("- Весь набор этого прогона — 62 кейса, в файле после вашего выбора 13: published/x.zephyr-scale.csv. Что из него грузить — ниже"), line
 
 
 # --- a requirement left out and taken back ------------------------------------------------------------------------------------
