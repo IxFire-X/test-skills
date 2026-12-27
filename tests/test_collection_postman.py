@@ -274,6 +274,7 @@ def test_a_literal_that_reads_as_a_secret_is_a_variable_and_a_token_of_a_step_is
     assert jwt not in text and re.fullmatch(r'\{"t":"\{\{sec\d+\}\}"\}', second["body"]["raw"])
     assert second["header"][0] == {"key": "Authorization", "value": "{{auth_scheme}}{{tk1_s1_1}}"}
     assert "auth_scheme" in [row["key"] for row in collection["variable"]]
+    assert "как в документе (бывает «Bearer » или «Token »)" in collection["info"]["description"]["content"]
 
 
 def test_a_preparation_that_deletes_is_left_to_the_person() -> None:

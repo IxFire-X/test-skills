@@ -1173,7 +1173,8 @@ class RequestWriter:
         """The variable of a header that may hold a secret: its line says where the value comes from, never the value."""
         line = "секрет, в файл не попадает"
         if self.said is not None and source["kind"] in ("step_output", "setup_output"):
-            before = " вместе со словом перед ним, если проект его ждёт (например «Bearer »)" if name.casefold() == "authorization" else ""
+            scheme = "как в документе (бывает «Bearer » или «Token »)" if self.parts else "если проект его ждёт (например «Bearer »)"  # a set built earlier keeps its words
+            before = f" вместе со словом перед ним, {scheme}" if name.casefold() == "authorization" else ""
             line = f"{value}{before}; значение в файл не попадает"
         elif self.said is not None and source["kind"] == "literal" and isinstance(value, str) and value.strip() and _said(value, self.said):
             line = "значение названо в шаге"

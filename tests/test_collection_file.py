@@ -136,7 +136,8 @@ def test_the_lines_name_the_steps_without_a_request_and_the_scheme_of_the_token(
     login = _step(1, "POST", "/login", outputs=[_out("token", "/token")])
     reading = _step(2, "GET", "/a", _at(1, "header", "Authorization", _from("STEP-1", "token")))
     said = "\n".join(lines(collection(*run, _doc(_case(1, login, reading, _manual(3))))))
-    assert "запросы у 2 из 3 шагов; остальные" in said and "auth_scheme" in said
+    assert "запросы у 2 из 3 шагов; остальные" in said
+    assert "в auth_scheme — слово перед токеном с пробелом, как в документе (бывает «Bearer » или «Token »)" in said
 
 
 def test_a_choice_of_cases_does_not_touch_the_collection_and_the_line_says_so() -> None:

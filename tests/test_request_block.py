@@ -96,6 +96,11 @@ def test_the_legend_says_what_goes_into_the_header_of_the_token() -> None:
     assert _legend(step, 3) == "секрет, в файл не попадает."  # a set built earlier keeps its words
 
 
+def test_the_legend_names_no_scheme_the_project_may_not_have() -> None:
+    step = _signed({"kind": "step_output", "step_id": "STEP-1", "output_id": "token"})
+    assert _legend(step, 5) == "{{token}} вместе со словом перед ним, как в документе (бывает «Bearer » или «Token »); значение в файл не попадает."
+
+
 def test_a_header_the_step_itself_names_is_no_secret_of_the_legend() -> None:
     assert _legend(_signed({"kind": "literal", "value": "Token broken"}, "GET /owners с заголовком Authorization: Token broken")) == "значение названо в шаге."
     kept = request_block(_signed({"kind": "literal", "value": "Token Zx81qP"}), {}, CASE, 4)

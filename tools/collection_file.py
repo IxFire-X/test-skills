@@ -61,7 +61,7 @@ def lines(found: Mapping[str, Any] | None, *, chosen: bool = False) -> list[str]
         return [f"- Файл для Postman и Insomnia не записан (код {found['code']}): остальные файлы набора на месте."]
     requests, steps = found["requests"], found["steps"]
     rest = "; остальные — в описании своей папки, сделайте их вручную" if requests < steps else ""
-    scheme = ", схему токена (например, Bearer) впишите в auth_scheme" if found["scheme"] else ""
+    scheme = ", а в auth_scheme — слово перед токеном с пробелом, как в документе (бывает «Bearer » или «Token »)" if found["scheme"] else ""
     said = [f"- Коллекция для Postman и Insomnia: published/{found['file']} — запросы у {requests} из {steps} шагов{rest}. Импортируйте файл и запускайте по папке кейса (Runner); "
             f"пакет его не запускает. Адрес стенда впишите в переменную base_url{scheme}.",
             f"- {' '.join([ONLY_STAND, *delete_lines(found['deletes'], found['ready_deletes'], found['delete_cases'])])}",

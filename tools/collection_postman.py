@@ -178,7 +178,7 @@ class _Collection(RequestWriter):
             value = "{{" + self.response(source, "") + "}}"
             if name.casefold() != "authorization":
                 return value
-            scheme = self.names.of(("scheme",), "auth_scheme", "начало заголовка Authorization вместе с пробелом, например «Bearer » — впишите один раз")
+            scheme = self.names.of(("scheme",), "auth_scheme", "начало заголовка Authorization вместе с пробелом, как в документе (бывает «Bearer » или «Token ») — впишите один раз")
             return "{{" + scheme + "}}" + value
         return "{{" + self.names.of(("sec", name.casefold()), "sec", f"значение заголовка {_said(name)} — впишите{self.unsaid}") + "}}"
 
