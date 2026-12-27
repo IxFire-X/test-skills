@@ -397,6 +397,25 @@ def _shapes_of(split: Mapping[str, Sequence[str]], marks: Collection[_Mark]) -> 
     return {_LETTERS.match(label)[0].casefold() for label in labels if label} - {""}
 
 
+_SIGNED = re.compile(r"(?:с уважением,? )?(?:[А-ЯЁA-Z][а-яёa-z-]*\.? ?){1,4}, ?\d{1,2}\.\d{1,2}\.\d{2,4}(?: ?г\.)?")  # «Иванов И. И., 27.12.2026»
+_HAIL = frozenset("коллеги здравствуйте привет приветствую добрый доброе отвечаю отвечаем спасибо уважением".split())
+_GREETING = _HAIL | frozenset("день утро вечер всем уважаемые уважаемый на ваши вопросы вопрос вопросам вопросов по порядку ниже мои наши за с".split())  # a line of these alone says no rule
+
+
+def _no_answers(lines: Sequence[str]) -> set[int]:
+    """The lines of a file of answers that answer nothing and say nothing of a requirement: a greeting, a name with a date, a question repeated right above its answer."""
+    said = [(at, line.strip(" \t>*_—–-")) for at, line in enumerate(lines, 1) if re.search(r"[^\W_]", line)]
+    found = set()
+    for (at, line), (_next, below) in zip(said, [*said[1:], (0, "")]):
+        if _head(line) or label_of(line) or line.casefold().startswith("ответ"):
+            continue
+        words = set(re.findall(r"[^\W_]+", line.casefold()))
+        asked = line.endswith("?") and (_head(below) or label_of(below) or below.casefold().startswith("ответ"))
+        if asked or _SIGNED.fullmatch(line) or words & _HAIL and words <= _GREETING:
+            found.add(at)
+    return found
+
+
 def _answer_lines(split: Mapping[str, Sequence[str]], marks: Collection[_Mark]) -> dict[tuple[str, int], _Read]:
     """``{(file of answers, line): how it reads}`` of every line that says something: a head or a number with its words, wherever they stand, is one; a line that is of none is ``WHOSE``.  Only a
     line with no letter and no digit, a heading that names no requirement and the head of a table are left out."""
@@ -404,9 +423,9 @@ def _answer_lines(split: Mapping[str, Sequence[str]], marks: Collection[_Mark]) 
     shapes = _shapes_of(split, marks)
     found: dict[tuple[str, int], _Read] = {}
     for path in filter(is_answers_file, split):
-        under, above = 0, None  # the line the words of a head above stand on; the line of that head
+        under, above, aside = 0, None, _no_answers(split[path])  # the line the words of a head above stand on; the line of that head
         for at, line in enumerate(split[path], 1):
-            if at == under or not re.search(r"[^\W_]", line):
+            if at == under or at in aside or not re.search(r"[^\W_]", line):
                 continue
             if _head(line) or label_of(line) in known:
                 found[path, at] = _reading(split[path], at, marks, shapes)

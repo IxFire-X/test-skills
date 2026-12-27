@@ -422,7 +422,7 @@ def test_an_answer_said_by_the_line_of_the_document_is_recognised_without_a_numb
 ], ids=["a greeting above the answers", "a signature with a date under them", "the question repeated above its answer"])
 def test_a_greeting_a_signature_and_a_repeated_question_are_no_answers(above: str, below: str) -> None:
     said = _first_answers(above + "Ответ к FR-3: в списке не больше 20.\n" + below)
-    assert said["reason"] is None and said["carried"], said
+    assert not said.get("reason") and said["carried"], said
 
 
 @pytest.mark.parametrize("line", [
