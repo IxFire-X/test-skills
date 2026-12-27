@@ -93,7 +93,7 @@ def named(cases: Sequence[str]) -> str:
 
 def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, int | None] | None = None, among: str = "", others: bool = False, after_export: bool = False,
                 by_export: int | None = None, taken_out: Sequence[str] = (), to_archive: Sequence[str] = (), left_over: bool = False, put_back: str = "", returned: bool = False, doubles: int = 0, total: int = 0,
-                scope: str = "по этому документу", elsewhere: bool = False, stale: Sequence[str] | None = None, reasons: Mapping[str, str | None] = MappingProxyType({})) -> list[Row]:
+                scope: str = "по этому документу", elsewhere: bool = False, stale: Sequence[str] | None = None, reasons: Mapping[str, str | None] = MappingProxyType({}), back: Sequence[str] = (), back_held: Sequence[str] = ()) -> list[Row]:
     """The rows, the likeliest first; one row is a run with nothing to choose.  *whole*, *new* — the file of the set and of its new cases (``(None, None)``: what is new is not known), as
     ``files_to_load`` gives them, *among* — the numbers of the new cases where no one file holds them; *base* — the run the cases were taken from (``carry.earlier_said``); *others* — a set of one more run stands in the project (``earlier_sets``), *after_export* —
     one of them by the export of the person; *by_export* — of a run by the export, how many of its cases have no Key; *taken_out* — the cases a choice made in this run took out, *to_archive* —
@@ -101,7 +101,8 @@ def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, i
     of the set are they taken for doubles of the earlier cases; *scope* — ``about`` of the documents of the run; *elsewhere* — a set of a run by another document stands in the project:
     the same requirements may have lain under another name; *stale* — the requirements whose cases of an earlier set may be out of date (:func:`_stale`): none, their labels, or None where the
     package did not compare — the earlier cases are said to stay only where none is; *reasons* — why each case of *taken_out* was taken out (``None``: no reason said), a case it does not hold
-    counts as not needed.  Only a case taken out as wrong or not needed goes to the archive: a double may be the only copy that is loaded."""
+    counts as not needed.  Only a case taken out as wrong or not needed goes to the archive: a double may be the only copy that is loaded.  *back* — the cases taken out in this run once
+    that are in the set again, *back_held* — those of them the set of *base* holds: the person may have sent them to the archive by an earlier advice and is told to bring them back."""
     rows = []
     if by_export is not None:
         fresh = f", без Key ({by_export}) — новые" if by_export else ""
@@ -113,10 +114,11 @@ def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, i
             loaded = f"Последний раз грузили по прогону {run}" + (f" от {day}" if day else "")
             name, count = new or (None, 0)
             wrong, doubled, unsaid = _by_reason(to_archive, reasons)
+            restore = f" Возвращённые кейсы верните из архива Zephyr, если убирали их туда: {named(back_held)}." if back_held else ""
             told = ((" Какие прежние кейсы убрать в архив, сказано в report.md, раздел «Что делать в Zephyr»." if left_over else "") + (f" {put_back}" if put_back else ""))
             gone = ((f" Снятые кейсы уберите в архив: {named(wrong)}." if wrong else "")
                     + (f" Снятые как повторы уже лежат в Zephyr с прошлой загрузки, их не трогайте: {named(doubled)}." if doubled else "")
-                    + (f" Снятые без причины тоже лежат в Zephyr с прошлой загрузки: в архив не убирайте, пока не проверите: {named(unsaid)}." if unsaid else "") + told)
+                    + (f" Снятые без причины тоже лежат в Zephyr с прошлой загрузки: в архив не убирайте, пока не проверите: {named(unsaid)}." if unsaid else "") + restore + told)
             archive = "named" if wrong or told else None
             if name:
                 rows.append(Row(BASE, "new", f"{loaded} — грузите только новое: {name} ({count} {plural(count or 0, 'кейс', 'кейса', 'кейсов')}).{gone}", archive))
@@ -141,12 +143,14 @@ def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, i
                         Row(OTHER, "whole", f"{when} — грузите весь набор (файл — строкой выше), а прежние кейсы Камертона {scope} уберите в архив."
                                             + (" Если сняли здесь повтор прежнего кейса, этот прежний оставьте." if doubles else "")
                                             + (" Прежние копии кейсов, снятых без причины, сначала проверьте: это могли быть повторы." if _by_reason(taken_out, reasons)[2] else ""), "all"))
-    if taken_out and by_export is None:  # in a run by the export a case taken out may be the person's own
+    if (taken_out or back) and by_export is None:  # in a run by the export a case taken out may be the person's own
         wrong, doubled, unsaid = _by_reason(taken_out, reasons)
         said = [words.format(named(cases)) for words, cases in (("уберите в архив: {}.", wrong), ("у снятых как повторы уберите в архив только лишнюю копию, одну оставьте: {}.", doubled),
-                                                                ("снятые без причины проверьте, прежде чем убирать в архив: {}.", unsaid)) if cases]
+                                                                ("снятые без причины проверьте, прежде чем убирать в архив: {}.", unsaid),
+                                                                ("возвращённые кейсы верните из архива Zephyr, если убирали их туда: {}.", back)) if cases]
         said = [said[0], *(part[0].upper() + part[1:] for part in said[1:])]
-        rows.append(Row(SAME, None, f"Файл этого прогона уже загрузили, а потом сняли кейсы — ничего не грузите, {' '.join(said)}", "named" if wrong or doubled else None))
+        done = "сняли кейсы" if taken_out else "снимали кейсы и вернули"
+        rows.append(Row(SAME, None, f"Файл этого прогона уже загрузили, а потом {done} — ничего не грузите, {' '.join(said)}", "named" if wrong or doubled else None))
     return rows
 
 
@@ -220,14 +224,14 @@ def rows_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str, 
         new = new_file, choice["new"] if chosen else (new_only or (None, 0))[1]
     elif anew and not chosen:  # cases are new and no one file holds them
         new = None, None
-    taken_out, to_archive, returned, reasons = made_here(project, root, state)
+    taken_out, to_archive, returned, reasons, back, back_held = made_here(project, root, state)
     doubles, total = (choice.get("doubles") or 0, choice.get("total") or 0) if chosen else (0, 0)
     repeats = _most(doubles, total) and not base  # the row that keeps the earlier cases may be shown: only then are the other sets looked at
     elsewhere = repeats and not others and bool(earlier_sets(project, root, any_document=True))
     stale = _stale(project, others, document, documents) if repeats and not any(found.by_export for found in others) else None
     return load_advice(str(whole), taken_out=taken_out, to_archive=to_archive, returned=returned, base=base and earlier_said(base, ended_on(project, Path(project) / ".pilot-runs" / base)), new=new, among=among or "", others=bool(others) or unread, doubles=doubles, total=total,
                        after_export=any(found.by_export for found in others), left_over=not report and bool(carried) and _left_over(project, carried),
-                       put_back=put_back(project, str(base), [found.run_id for found in others if not found.by_export], document, anew, whole=report) if anew and others else "", scope=scope, elsewhere=elsewhere, stale=stale, reasons=reasons)
+                       put_back=put_back(project, str(base), [found.run_id for found in others if not found.by_export], document, anew, whole=report) if anew and others else "", scope=scope, elsewhere=elsewhere, stale=stale, reasons=reasons, back=back, back_held=back_held)
 
 
 def _left_over(project: Path, carried: tuple[str, Mapping[str, str]]) -> bool:

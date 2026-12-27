@@ -287,7 +287,7 @@ def _once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return found
 
 
-_MAY_HOLD = frozenset({"written", "later", "back", "again"})  # the fields a record may lack: one of before v1.0 has none of them, and is read as it was
+_MAY_HOLD = frozenset({"written", "later", "back", "again", "returned"})  # the fields a record may lack: one of before v1.0 has none of them, and is read as it was
 
 
 def _run_id(value: Any) -> bool:
@@ -305,7 +305,7 @@ def _closed_record(record: Any) -> bool:
     """Whether *record* holds exactly the fields of the package, each of its kind; those of ``_MAY_HOLD`` where they are there."""
     return (isinstance(record, dict) and set(record) - _MAY_HOLD == {"schema_version", "run", "document_sha256", "dropped", "unloaded", "source", "files"}
             and ("later" not in record or _run_id(record["later"])) and record.get("back", True) is True
-            and isinstance(record.get("again", []), list) and all(isinstance(item, str) for item in record.get("again", [])) and ("written" not in record or _moment(record["written"]))
+            and all(isinstance(record.get(key, []), list) and all(isinstance(item, str) for item in record.get(key, [])) for key in ("again", "returned")) and ("written" not in record or _moment(record["written"]))
             and record["schema_version"] == "1.0.0" and isinstance(record["unloaded"], list) and all(isinstance(item, str) for item in record["unloaded"]) and isinstance(record["run"], str) and isinstance(record["document_sha256"], str)
             and (record["source"] is None or _run_id(record["source"]))
             and isinstance(record["files"], dict) and all(isinstance(value, list) and all(isinstance(item, str) for item in value) for value in record["files"].values())
@@ -441,25 +441,29 @@ def _by_name(cases: Sequence[Mapping[str, Any]], labels: Mapping[str, str]) -> l
     return with_titles([labels[case["case_id"]] for case in cases], {labels[case["case_id"]]: case["title"] for case in cases})
 
 
-def made_here(project: Path, root: Path, state: Mapping[str, Any]) -> tuple[list[str], list[str], bool, dict[str, str | None]]:
-    """``(the cases a choice made in this run took out, those of them the files of an earlier run held, whether some case is back, why each was taken out)`` for the advice on what to load,
-    a case as «ТК-n «название»»; nothing for a choice carried from an earlier run: nobody took a case out after a file of this run was there."""
+def made_here(project: Path, root: Path, state: Mapping[str, Any]) -> tuple[list[str], list[str], bool, dict[str, str | None], list[str], list[str]]:
+    """``(the cases a choice made in this run took out, those of them the files of an earlier run held, whether some case is back, why each was taken out, the cases that are back,
+    those of them an earlier run held)`` for the advice on what to load, a case as «ТК-n «название»»; nothing for a choice carried from an earlier run: nobody took a case out after a file
+    of this run was there."""
     record, _unreadable = read_record(project, root)
     if record is None or record["source"]:
-        return [], [], False, {}
+        return [], [], False, {}, [], []
     with as_recorded(root):
         try:
             published = published_set(project, root, state, csv=False)
             if (found := _removed(published, record)) is None:
-                return [], [], False, {}
+                return [], [], False, {}, [], []
             labels, _mark = page_numbers(published)
             new = set(_new_there(published))
         except (SelectionRefused, KeyError, OSError, TypeError, ValueError, IndexError):
-            return [], [], False, {}
+            return [], [], False, {}, [], []
     out = [case for case in published.document["test_cases"] if case["case_id"] in found[1]]
     named = dict(zip([case["case_id"] for case in out], _by_name(out, labels)))
     why = {name: found[0].get(case_id) for case_id, name in named.items()}
-    return list(named.values()), [name for case_id, name in named.items() if case_id not in new], not found[1] or bool(record.get("back")), why
+    in_again = [case for case in published.document["test_cases"] if case["case_id"] in set(record.get("returned", ())) - set(found[1])]
+    again = dict(zip([case["case_id"] for case in in_again], _by_name(in_again, labels)))
+    return (list(named.values()), [name for case_id, name in named.items() if case_id not in new], not found[1] or bool(record.get("back")), why,
+            list(again.values()), [name for case_id, name in again.items() if case_id not in new])
 
 
 # ---- a repeat ------------------------------------------------------------------------------------------------------------------------------
@@ -654,10 +658,12 @@ def owns(root: Path, path: Path) -> bool:
     return record is not None and lies is not None and _known(record, {}, path.name, lies)
 
 
-def _record(published: Published, dropped: Mapping[str, str | None], source: str | None, files: Mapping[str, list[str]], later: str | None = None, back: bool = False, again: Sequence[str] = ()) -> dict[str, Any]:
+def _record(published: Published, dropped: Mapping[str, str | None], source: str | None, files: Mapping[str, list[str]], later: str | None = None, back: bool = False, again: Sequence[str] = (),
+            returned: Sequence[str] = ()) -> dict[str, Any]:
     """The record of a choice; ``written`` — when the person made it (none of a choice carried over: nobody decided anything then), ``later`` — an older run whose choice is newer, ``back`` — a case an earlier choice of this run took out is in the file again,
-    ``again`` — the cases an earlier run took out whose requirements changed: they are written anew and stand in the file, by their numbers and titles there."""
-    return {**({} if source else {"written": utc_now_z()}), **({"later": later} if later else {}), **({"back": True} if back else {}), **({"again": list(again)} if again else {}),
+    ``again`` — the cases an earlier run took out whose requirements changed: they are written anew and stand in the file, by their numbers and titles there; ``returned`` — the cases a choice of this run
+    took out once that are in the file again, by their ids."""
+    return {**({} if source else {"written": utc_now_z()}), **({"later": later} if later else {}), **({"back": True} if back else {}), **({"again": list(again)} if again else {}), **({"returned": list(returned)} if returned else {}),
             "schema_version": "1.0.0", "run": published.root.name, "document_sha256": document_sha256(published.document),
             "dropped": [{"case_id": case_id, "why": dropped[case_id]} for case_id in in_order(published.document, list(dropped))], "unloaded": list(published.unloaded), "source": source,
             "files": dict(files)}
@@ -736,6 +742,13 @@ def _some_back(record: Mapping[str, Any] | None, dropped: Collection[str]) -> bo
     return bool(record.get("back") or before - set(dropped) or not before and not record["source"])
 
 
+def _returned(record: Mapping[str, Any] | None, dropped: Collection[str]) -> list[str]:
+    """The cases once taken out of the set in this run that are in the file again: the person may have sent them to the archive of Zephyr by the advice."""
+    if record is None:
+        return []
+    return sorted(({row["case_id"] for row in record["dropped"]} | set(record.get("returned", ()))) - set(dropped))
+
+
 def write_choice(published: Published, dropped: Mapping[str, str | None], removed: Sequence[str], source: str | None = None, later: str | None = None, again: Sequence[str] = ()) -> None:
     """Write the files of the choice and, last, its record (the record is what makes it a choice).  Before a file is written its digest is recorded under its
     name, so a write cut short is finished by the next one; only the package's own files are replaced or removed."""
@@ -755,7 +768,7 @@ def write_choice(published: Published, dropped: Mapping[str, str | None], remove
         for name, value in files.items():
             confined_output.atomic_write_confined_bytes_at_root(published.project, published.root, paths[name], value)
         name = RECORD
-        _store(published.project, published.root, _record(published, dropped, source, {other: [digest_bytes(value)] for other, value in files.items()}, later, back=_some_back(record, dropped), again=again))
+        _store(published.project, published.root, _record(published, dropped, source, {other: [digest_bytes(value)] for other, value in files.items()}, later, back=_some_back(record, dropped), again=again, returned=_returned(record, dropped)))
     except SelectionRefused:
         raise
     except (OSError, ValueError) as error:
@@ -787,7 +800,7 @@ def _keep_all(published: Published, yes: bool) -> dict[str, Any]:
     if held:
         return {"written": False, "human_summary": f"Не убрал {', '.join(held)}: файл занят другой программой (например, открыт в Excel). Закройте его и повторите «верни все кейсы»."}
     if record is not None:  # kept, with no case and no source: a later run that carries nothing must not tell of an older choice
-        _store(published.project, published.root, _record(published, {}, None, {}))
+        _store(published.project, published.root, _record(published, {}, None, {}, returned=_returned(record, ())))
     elif (lies := _read(published.project, published.root, published.root / RECORD)) is not None:
         confined_output.remove_confined_bytes_if_equal(published.project, published.root, published.root / RECORD, lies)
     return {"written": True, "left": foreign}
