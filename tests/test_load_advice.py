@@ -269,6 +269,31 @@ def test_an_ordinary_run_after_one_by_the_export_archives_nothing() -> None:
     assert other.load is None and not other.archive and "свежую выгрузку" in other.text
 
 
+RETURN = ("Грузили по другому прогону или не помните — сначала скажите агенту «верни все кейсы»: среди снятых есть повторы прежних.{} Потом грузите весь набор, "
+          "а прежние кейсы Камертона по этому документу уберите в архив.")
+
+
+@pytest.mark.parametrize("reasons, after", [
+    (("дубль", "дубль", "дубль"), ""),
+    (("неверный", "дубль", "дубль"), " Снятые не как повторы после этого снимите снова: ТК-1 «a»."),
+    (("лишний", "дубль", None), " Снятые не как повторы после этого снимите снова: ТК-1 «a». Снятые без причины проверьте и, если это не повторы, тоже снимите снова: ТК-3 «c»."),
+    ((None, "дубль", "дубль"), " Снятые без причины проверьте после возврата и, если это не повторы, снимите снова: ТК-1 «a»."),
+], ids=["all doubles", "one wrong", "a wrong one and one with no reason", "one with no reason"])
+def test_the_return_of_the_doubles_takes_out_again_what_was_no_double(reasons: tuple[str | None, ...], after: str) -> None:
+    """A case taken out as wrong came back with «верни все кейсы» and went to Zephyr with the whole set (external review 27.12)."""
+    cases = ["ТК-1 «a»", "ТК-2 «b»", "ТК-3 «c»"]
+    given = dict(zip(cases, reasons))
+    for said in ({"taken_out": cases, "reasons": given}, {"removed": given}):  # of a choice made in this run, and of one carried from an earlier run
+        rows = {row.when: row.text for row in load_advice(F, others=True, doubles=3, total=4, **said)}
+        assert rows[OTHER] == RETURN.format(after), rows[OTHER]
+
+
+def test_many_cases_to_take_out_again_are_all_named_by_their_numbers() -> None:
+    given = {f"ТК-{at} «название»": "неверный" for at in range(1, 8)}
+    [row] = [row.text for row in load_advice(F, others=True, doubles=20, total=27, removed=given) if row.when == OTHER]
+    assert "снимите снова: ТК-1, ТК-2, ТК-3, ТК-4, ТК-5, ТК-6, ТК-7." in row, row
+
+
 # --- a requirement left out and taken back ------------------------------------------------------------------------------------
 
 def _set(*requirements: str, title: str = "Проверка") -> dict[str, Any]:
@@ -326,6 +351,19 @@ def test_a_spoilt_file_of_an_earlier_set_costs_its_words_and_no_more(tmp_path: P
     assert isinstance(put_back(tmp_path, "b" * 32, ["a" * 32], _set("P01", "P02"), ["TC-P02"]), str)
 
 
+def test_every_earlier_run_that_checked_a_requirement_taken_back_is_named(tmp_path: Path) -> None:
+    """Two earlier runs hold their own cases of it: the words stopped at the first (external review 27.12)."""
+    _published_sets(tmp_path, a=_set("P01", "P02", title="Прежняя"), c=_set("P01", "P02", title="Старая"), b=_set("P01"))
+    said = put_back(tmp_path, "b" * 32, ["a" * 32, "c" * 32], _set("P01", "P02"), ["TC-P02"])
+    assert "прогон aaaaaaaa" in said and "«Прежняя P02»" in said and "прогон cccccccc" in said and "«Старая P02»" in said, said
+
+
+def test_one_name_in_two_earlier_runs_is_said_once(tmp_path: Path) -> None:
+    _published_sets(tmp_path, a=_set("P01", "P02", title="Прежняя"), c=_set("P01", "P02", title="Прежняя"), b=_set("P01"))
+    said = put_back(tmp_path, "b" * 32, ["a" * 32, "c" * 32], _set("P01", "P02"), ["TC-P02"])
+    assert said.count("«Прежняя P02»") == 1 and "cccccccc" not in said, said
+
+
 def test_a_requirement_the_run_before_checked_too_is_told_by_the_report(tmp_path: Path) -> None:
     _published_sets(tmp_path, a=_set("P01", "P02"), b=_set("P01", "P02"))
     assert put_back(tmp_path, "b" * 32, ["a" * 32], _set("P01", "P02"), ["TC-P02"]) == ""
@@ -360,6 +398,16 @@ def test_two_sections_are_two_documents(tmp_path: Path) -> None:
     root = _run(tmp_path, "a", ["docs/a.md#Вход"])
     _run(tmp_path, "b", ["docs/a.md#Выход"])
     assert earlier_sets(tmp_path, root) == []
+
+
+@pytest.mark.parametrize("ours, theirs, found", [("Глава", "Подраздел", True), ("Подраздел", "Глава", True), ("Подраздел", "Другая", False), ("Глава", "Нет такого", False)],
+                         ids=["a part of ours", "a chapter around ours", "another chapter", "a section the document has no more"])
+def test_a_chapter_and_its_part_have_a_common_part(tmp_path: Path, ours: str, theirs: str, found: bool) -> None:
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "a.md").write_text("\ufeff# Док\n\n## Глава\n\n### Подраздел\n\nТекст.\n\n## Другая\n\nТекст.\n", encoding="utf-8")
+    root = _run(tmp_path, "a", [f"docs/a.md#{ours}"])
+    _run(tmp_path, "b", [f"docs/a.md#{theirs}"])
+    assert [row.run_id for row in earlier_sets(tmp_path, root)] == (["b" * 32] if found else [])
 
 
 def test_a_run_with_no_file_is_no_set(tmp_path: Path) -> None:
