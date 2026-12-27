@@ -22,7 +22,7 @@ from tools.names import TITLED, plural, shown
 from tools.requirement_lines import mark_place
 from tools.run_journal import derive_state
 from tools.selection_line import DOUBLE, WHY
-from tools.zephyr_csv import NOTHING_TO_LOAD
+from tools.zephyr_csv import nothing_to_load
 from tools.zephyr_template import files_to_load
 
 NEVER, BASE, OTHER, SAME = "never", "base", "other", "same"  # by which run the person loaded the last time
@@ -108,7 +108,7 @@ def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, i
     if by_export is not None:
         fresh = f", без Key ({by_export}) — новые" if by_export else ""
         if stayed and not stayed[1]:  # every case of the person stays in Zephyr as it was: there is no file to load
-            return [Row(NEVER, None, NOTHING_TO_LOAD)]
+            return [Row(NEVER, None, nothing_to_load(stayed[0]))]
         what = "файл" if stayed else "весь набор"
         rows = [Row(NEVER, "whole", f"После этой выгрузки ещё ничего не грузили — грузите {what}: {whole}. Кейсы с Key обновятся{fresh}."),
                 Row(OTHER, None, "После этой выгрузки уже что-то грузили — не грузите: новые кейсы задвоятся. Сделайте свежую выгрузку из Zephyr и повторите прогон по ней.")]

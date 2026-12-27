@@ -37,7 +37,7 @@ from tools.run_facts import PACK_REPLACED, count as _count, gone_file, numbers_s
 from tools.run_store import bound_bytes, moved_recorded
 from tools.stages import ROLES, breaks
 from tools.trust_facts import (closing as _closing, identifier as _identifier, marked_requirements as _marked_requirements, measured as _measured, plain_path as _plain_path)
-from tools.zephyr_csv import NOTHING_TO_LOAD, STAYED
+from tools.zephyr_csv import MARK_BY_HAND, STAYED, nothing_to_load
 from tools.zephyr_template import NEW_CHANGED, NO_FIELDS, THREE_STEPS, changed_files, files_to_load, not_built_words
 
 GUARANTEE = ("без кода проекта, документа и ответов модели целиком; бывают короткие слова моделей, в них — слова документа, и правка автотеста; из кейсов — названия, где о кейсе надо что-то решить (только в report.md: в report.json одни номера), и строка предусловия, если её подготовка не удалась; "
@@ -1403,6 +1403,9 @@ def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], ke
         return [f"- {choice['words']}"]
     if found and found.get("broken"):
         return [f"- {found['broken']}"]
+    by_hand = [f"- {MARK_BY_HAND.format(keys=', '.join(found['by_hand']))}"] if found and found.get("by_hand") else []
+    if found and found.get("in_file") == 0:
+        return [f"- {choice['words'] if choice and choice['state'] == 'applied' else nothing_to_load(found['stayed'])}", *by_hand]
     if choice and choice["state"] == "applied":
         accepted, kept = choice["kept"], ()
 
@@ -1416,8 +1419,6 @@ def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], ke
     stayed = "" if choice else (found or {}).get("stayed")  # of a choice its words say it
     if stayed:
         held = found["in_file"]
-        if not held:
-            return [f"- {NOTHING_TO_LOAD}"]
         count = f"{held} {plural(held, 'кейс', 'кейса', 'кейсов')}"
     fields = f"; поля — {of}" if state in ("set", "built") else ""
     load = report.get("load")
@@ -1436,11 +1437,11 @@ def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], ke
         lead = f"{lead if lead.endswith('.') else lead + '.'} {STAYED.format(count=stayed)}"
     edited = [f"- {found['edited']}"] if found and found.get("edited") else []
     if state == "none" and not found.get("filled"):
-        return [f"- {lead}", *others, *edited, f"- {NO_FIELDS} {THREE_STEPS}"]
+        return [f"- {lead}", *others, *edited, f"- {NO_FIELDS} {THREE_STEPS}", *by_hand]
     if state == "set":
         command = None if page or not found.get("command") else _code_span(found["command"])
-        return [f"- {lead if lead.endswith('.') else lead + '.'} {not_built_words(found, shown, command)}", *others]
-    return [f"- {lead}", *others, *edited]
+        return [f"- {lead if lead.endswith('.') else lead + '.'} {not_built_words(found, shown, command)}", *others, *by_hand]
+    return [f"- {lead}", *others, *edited, *by_hand]
 
 
 def _load_key(project: Path, root: Path, attempt_id: Any, state: Mapping[str, Any], document: Mapping[str, Any] | None, acceptance: Mapping[str, Any] | None,

@@ -25,7 +25,7 @@ from tools.run_receipts import publication_in  # the receipts the journal publis
 from tools.run_store import project_of
 from tools.stages import (AUTOMATION, AUTOMATION_REVIEW, CHECK, CLOSURE, DRIFT, GENERATOR, HUMAN_RUN, MARKER, MATERIALIZE, REVIEW, REVIEW_ANSWER, SCAN,
                           answer_of)
-from tools.zephyr_csv import NOTHING_TO_LOAD, STAYED
+from tools.zephyr_csv import STAYED, nothing_to_load
 from tools.zephyr_template import GONE, NO_FIELDS, THREE_STEPS, files_to_load, gone_why, not_built_words, read_template
 
 if TYPE_CHECKING:
@@ -253,9 +253,9 @@ def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool,
         return f"{head}. {broken}"
     after += f" {zephyr['edited']}" if (zephyr or {}).get("edited") else ""
     applied = choice if choice and choice["state"] == "applied" else None  # the person took cases out: the words of a choice carried from an earlier run come first
+    if (zephyr or {}).get("in_file") == 0:
+        return f"{head}{rejected}. {applied['words'] if applied else nothing_to_load(zephyr['stayed'])}"
     if not applied and (stayed := (zephyr or {}).get("stayed")):
-        if not zephyr["in_file"]:
-            return f"{head}{rejected}. {NOTHING_TO_LOAD}"
         after += " " + STAYED.format(count=stayed)
     before, beside = (f"{applied['words']} ", "") if applied and applied["carried"] else ("", f" {applied['words']}" if applied else "")
     if len(rows) > 1:

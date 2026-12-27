@@ -30,7 +30,7 @@ from tools.names import PROFILE_CASES_ONLY
 from tools.load_advice import closing, rows_of_run
 from tools.run_facts import accepted as _accepted, gone_file, human_summary_read as _human_summary_read, new_only as _new_only, zephyr_import_made_from
 from tools.run_journal import check_kind, is_checked
-from tools.zephyr_csv import CUSTOM_KEYS as _CUSTOM_KEYS, detect_delimiter, HEADERS as _HEADERS, key_of
+from tools.zephyr_csv import CUSTOM_KEYS as _CUSTOM_KEYS, detect_delimiter, HEADERS as _HEADERS, holds_no_case, key_of, nothing_to_load
 from tools.zephyr_template import NEW_CHANGED, changed_files, files_to_load, import_name, read_template, Template, template_setting as _template_setting, ZephyrTemplateError
 
 CHOICE_END = ".zephyr-scale.выбор.csv"  # the file of a choice of cases (``case_selection.CHOSEN``)
@@ -262,11 +262,17 @@ def zephyr_file(project: Path, root: Path, bundle_csv: Path, second: Path | None
     Where the person took cases out of the set (``case_selection``), the files are those of the choice, derived again here; ``choice`` says what is said of it."""
     project = Path(project).resolve()
     found, chosen = _choice(project, Path(root))
+    stayed = _stayed(project, Path(root), bundle_csv)  # by the file of the whole set
     if found is not None and "csv" in found:
         bundle_csv, second = found["csv"], found["new"]
-    extra = {} if chosen is None else {"choice": chosen}
-    if found is None or "csv" not in found:  # of a choice its words say it
-        extra = {**extra, **_stayed(project, Path(root), bundle_csv)}
+        stayed = {**{key: value for key, value in stayed.items() if key == "by_hand"}, "stayed": chosen.get("stayed", 0)}  # of a choice its words count the cases
+    extra = {**({} if chosen is None else {"choice": chosen}), **stayed}
+    try:
+        data = read_confined_bytes(project, bundle_csv.parent, bundle_csv)
+    except (OSError, ValueError):
+        data = None
+    if data is not None and second is None and holds_no_case(data):
+        return {"state": "none", "file": _shown(project, bundle_csv), "filled": True, "stayed": 0, **extra, "in_file": 0}
     try:
         setting = _template_setting(project)
     except Exception:  # noqa: BLE001 - see template_is_set
@@ -309,14 +315,17 @@ def _stayed(project: Path, root: Path, csv_file: Path) -> dict[str, int]:
 
         record = _record_of(project, root, csv_file)
         attempt = record["attempt_id"]
-        if not stays_in_zephyr(root, attempt, record["effective_bundle_receipt"].get("setup_shown")):
+        stays = stays_in_zephyr(root, attempt, record["effective_bundle_receipt"].get("setup_shown"))
+        if not stays:
             return {}
+        _closed, automated = _automation_facts(root)
+        by_hand = [key for case in record["document"]["test_cases"] if (key := key_of(case)) in stays and case["case_id"] in automated and not case.get("automation_blockers")]
         data = read_confined_bytes(project, csv_file.parent, csv_file) or b""
         imported = run_imported(root, attempt)
         outside = set(left_out_rows(root, attempt, imported))  # no case of the set stands for these
         held = {key for key in (row.get("Key") for row in csv.DictReader(io.StringIO(data.decode("utf-8-sig"), newline=""))) if key}
         stayed = sum(bool(case["key"]) and case["key"] not in held and case["row"] not in outside for case in imported["cases"])
-        return {"stayed": stayed, "in_file": _counted(data)[0]} if stayed else {}
+        return {"stayed": stayed, "in_file": _counted(data)[0], **({"by_hand": by_hand} if by_hand else {})} if stayed else {}
     except (AttributeError, KeyError, OSError, RecursionError, TypeError, ValueError, csv.Error):
         return {}
 
@@ -456,6 +465,9 @@ def export_import_csv(project: Path, run_id: str, bundle_csv: Path) -> dict[str,
         else:
             data = build_import_csv(cases_bytes, document, template, automated_case_ids=automated, withheld=withheld)
             second = _second_import(root, attempt_id, bundle_csv, document, receipt, template, automated, withheld)  # a repeat that wrote cases anew: its second file, by the same template, in the same call
+        if (second is None or "data" not in second) and len(list(csv.reader(io.StringIO(data.decode("utf-8-sig"), newline=""), delimiter=template.delimiter))) == 1:
+            said = zephyr_file(project, root, bundle_csv) or {}
+            return {"status": "ok", "rows": 0, "human_summary": nothing_to_load(said.get("stayed", 0))}  # a file of the header alone is built for no one
         target = bundle_csv.with_name(import_name(bundle_csv.name))
         if chosen:  # the record of the choice knows the files by the template before they are written
             case_selection.claim(project, root, {target.name: data, **({} if second is None else {second["target"].name: second["data"]})})

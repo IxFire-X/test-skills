@@ -20,7 +20,7 @@ from tools.names import PROFILE_CASES_ONLY, TITLED, shown, plural, with_titles
 from tools.revision_selection import subtract
 from tools.run_store import run_project_move, project_of
 from tools.selection_line import DOUBLE, WHY, Choice, SelectionRefused
-from tools.zephyr_csv import NOTHING_TO_LOAD, STAYED, key_of
+from tools.zephyr_csv import STAYED, key_of, nothing_to_load
 from tools.zephyr_template import import_name
 
 RECORD = "selection.json"
@@ -259,7 +259,7 @@ def _restored_words(rows: Sequence[Sequence[Any]], stay: str = "остались
 def file_words(kept: int, total: int, stayed: int, verb: str = "В файле") -> str:
     """How many cases the file of a choice holds, and how many of the person's stay in Zephyr as they were."""
     if stayed and not kept:
-        return NOTHING_TO_LOAD
+        return nothing_to_load(stayed)
     return f"{verb} {kept} из {total} {_of_cases(total)}." + (f" {STAYED.format(count=stayed)}" if stayed else "")
 
 

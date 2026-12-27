@@ -32,7 +32,7 @@ from tools.names import GAP_WORDS, shown
 from tools.run_lock import JournalRefusal
 from tools.run_store import relative_to_project, run_roots
 from tools.secret_rules import shown_words
-from tools.zephyr_csv import NOTHING_TO_LOAD, STAYED, for_zephyr, records as _records
+from tools.zephyr_csv import STAYED, for_zephyr, nothing_to_load, records as _records
 
 _BOM = b"\xef\xbb\xbf"
 _HINTS = {
@@ -782,7 +782,7 @@ def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> di
 
         fields = f"{fields} {resaved_words(resaved)}".strip()
     if stayed := sum(fact.get("stayed", 0) for fact in included):
-        fields = f"{fields} {STAYED.format(count=stayed) if any(fact['names'] for fact in included) else NOTHING_TO_LOAD}".strip()
+        fields = f"{fields} {STAYED.format(count=stayed) if any(fact['names'] for fact in included) else nothing_to_load(stayed)}".strip()
     stem = "sections-" + hashlib.sha256("\n".join(f"{fact['run_id']}:{hashlib.sha256(bytes(fact['csv'])).hexdigest()}" for fact in included).encode("utf-8") + (hashlib.sha256(by_template).digest() if by_template else b"")).hexdigest()[:12]  # other fields are another file: the one assembled before stays
     summary = {"schema": "sections-assembly/1", "document": where_found and where_found["document"], "csv_sha256": "sha256:" + hashlib.sha256(data).hexdigest(), "cases": sum(row["cases"] for row in runs if row["csv"] == "included"),
                "title_repeats": sum(row["title_repeats"] for row in runs), "runs": runs, "template": "built" if by_template else None}
@@ -797,7 +797,7 @@ def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> di
     much = bool(lost) or any(part["stale"] * 10 > part["total"] for part in parted.values())  # over a tenth of a set: said before the name of the file
     lacking = {**({"complete": False} if lost or any(part["stale"] or part["outside_changed"] for part in parted.values()) else {}), "left_out": said} if said else {}
     both = _both(project, included) if where_found is None else ""
-    return {"status": "ok", **(lacking if much else {}), "output": str(root / "assembled" / f"{stem}.zephyr-{'import' if by_template else 'scale'}.csv"), **({"fields": fields} if fields else {}), "summary": str(root / "assembled" / f"{stem}.summary.json"), **{key: summary[key] for key in ("cases", "title_repeats")},
+    return {"status": "ok", **(lacking if much else {}), **({} if stayed and not any(fact["names"] for fact in included) else {"output": str(root / "assembled" / f"{stem}.zephyr-{'import' if by_template else 'scale'}.csv")}), **({"fields": fields} if fields else {}), "summary": str(root / "assembled" / f"{stem}.summary.json"), **{key: summary[key] for key in ("cases", "title_repeats")},
             "runs": [{key: row[key] for key in ("run_id", "csv", "code")} for row in runs], **_without_case([{**row, "without_words": fact.get("without_words")} for row, fact in zip(runs, facts)]),
             **({key: where_found[key] for key in ("changed", "not_led") if key in where_found} if where_found else {}), **lacking, **({"both": both} if both else {}),
             **({"chosen": "; ".join(f"прогон {row['run_id'][:8]}: {row['chosen']}" for row in runs if "chosen" in row)} if any("chosen" in row for row in runs) else {})}

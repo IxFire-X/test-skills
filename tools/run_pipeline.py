@@ -54,7 +54,7 @@ from tools.project_inventory import (
     build_inventory,
     taken_digest,
 )
-from tools.zephyr_csv import NOTHING_TO_LOAD, STAYED
+from tools.zephyr_csv import STAYED, nothing_to_load
 from tools.zephyr_template import ZephyrTemplateError, files_to_load, not_built_words, read_template, template_is_set
 from tools.run_status import durable_status as _durable_status, next_command, init_skillsrc_run as _init_skillsrc_run, run_in_progress as _run_in_progress, scan_payload as _scan_payload
 from tools.command_text import HostStop, printed
@@ -1218,6 +1218,8 @@ def _file_to_load(published: Published) -> tuple[str, str]:
     found = zephyr_file(project, root, published.full)
     if found is None:
         return published.full.relative_to(project).as_posix(), ""
+    if found.get("in_file") == 0:
+        return None, f" {nothing_to_load(found['stayed'])}"
     return files_to_load(found)[0], f" {not_built_words(found, str, found.get('command'))}" if found["state"] == "set" else ""
 
 
@@ -1299,14 +1301,14 @@ def select(project: Path, run_id: str | None, *, line: str | None = None, drop: 
     if choice is None:
         left, head = answer.pop("left", None), "Все кейсы и так в файле" if answer.pop("already", False) else "Все кейсы снова в файле"
         kept = f" Изменённые руками файлы не трогаю: {', '.join(left)}." if left else ""
-        return {**answer, "run_id": run_id, "file": path,
-                "human_summary": f"{head}. {repeat}{beside}{kept}" if repeat else f"{head} — грузите {path}.{not_built}{beside}{kept}"}
+        return {**answer, "run_id": run_id, **({"file": path} if path else {}),
+                "human_summary": f"{head}. {repeat}{beside}{kept}" if repeat else f"{head}{f' — грузите {path}' if path else ''}.{not_built}{beside}{kept}"}
     if not found or "csv" not in found:
         raise SelectionRefused("SELECTION_FILE_FOREIGN", "файл выбора не записался тем, что собрал пакет")
     if repeat:
         return {**answer, "run_id": run_id, "file": path, "human_summary": f"Готово. {repeat}{beside}"}
     stayed = f" {STAYED.format(count=found['stayed'])}" if found["stayed"] and found["kept"] else ""
-    load = f", в файле {found['kept']} из {found['total']} {_of_cases(found['total'])} — грузите {path}.{stayed}" if found["kept"] or not found["stayed"] else f". {NOTHING_TO_LOAD}"
+    load = f", в файле {found['kept']} из {found['total']} {_of_cases(found['total'])} — грузите {path}.{stayed}" if found["kept"] or not found["stayed"] else f". {nothing_to_load(found['stayed'])}"
     return {**answer, "run_id": run_id, "file": path, "human_summary": (f"Готово: сняты {listed(found['dropped'], found.get('titles'))}{load}"
                                                       f"{not_built}{beside} Набор, принятый ревью, не изменён. Вернуть — «верни все кейсы».{_restored_words(found['restored'], keyed_stay=found['keyed_stay'])}")}
 

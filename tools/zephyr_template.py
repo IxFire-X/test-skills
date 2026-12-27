@@ -147,7 +147,10 @@ def template_is_set(project: Path) -> bool | None:
 
 def files_to_load(found: Mapping[str, Any]) -> tuple[str, str | None]:
     """The one decision of which files a person loads into Zephyr: ``(the file of the whole set, the file of the cases written anew or None)`` of the key ``zephyr_file`` — the file by the template
-    where the template is set (built, or still to be built), the file of the export where it is not.  Every place that names a file to load takes it from here."""
+    where the template is set (built, or still to be built), the file of the export where it is not.  Every place that names a file to load takes it from here.  ``(None, None)`` where
+    every case stays in Zephyr as it was: there is no file to load."""
+    if found.get("in_file") == 0:
+        return None, None
     if found["state"] == "set":
         return found["import_file"], found.get("new_import_file")
     return found["file"], found.get("new_file")

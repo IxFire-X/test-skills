@@ -9,6 +9,8 @@ import io
 import re
 from typing import Any, Collection, Iterable
 
+from tools.names import plural
+
 _STEP, _DATA, _EXPECTED = (
     "Test Script (Step-by-Step) - Step", "Test Script (Step-by-Step) - Test Data", "Test Script (Step-by-Step) - Expected Result")
 STEP_COLUMNS = {"Step": _STEP, "Test Data": _DATA, "Expected Result": _EXPECTED}  # the names the cases give the cells of a step, and the columns they stand in
@@ -34,7 +36,14 @@ REQUEST_HEAD = "Запрос curl (Postman: Import → Raw text):"
 
 _BOM = b"\xef\xbb\xbf"
 STAYED = "Без изменений — {count}, в файл не положены: в Zephyr они остаются как были."  # the cases of the person the package did not rewrite
-NOTHING_TO_LOAD = "Файла для Zephyr нет: все кейсы без изменений, грузить нечего."
+MARK_BY_HAND = "Признак «Автоматизирован» поставьте в Zephyr руками: {keys} — автотесты приняты, а кейсы без изменений и в файл не положены."
+
+
+def nothing_to_load(count: int) -> str:
+    """What is said where every case stays in Zephyr as it was: no file is to be loaded."""
+    if count == 1:
+        return "Грузить нечего: единственный кейс без изменений."
+    return f"Грузить нечего: все {count} {plural(count, 'кейс', 'кейса', 'кейсов')} без изменений."
 
 
 def key_of(case: Any) -> str | None:
@@ -70,6 +79,14 @@ def without_keys(data: bytes, keys: Collection[str]) -> bytes:
     column = next(csv.reader([head])).index("Key")
     kept = "".join(text for _name, text in cases if next(csv.reader(io.StringIO(text, newline="")))[column] not in keys)
     return (_BOM if data.startswith(_BOM) else b"") + (head + kept).encode("utf-8")
+
+
+def holds_no_case(data: bytes) -> bool:
+    """The CSV of the package holds no case: the file of a set where every case stays in Zephyr — it stays for the receipt of the set, and no one is told to load it."""
+    try:
+        return not records(data)[1]
+    except (IndexError, UnicodeDecodeError, ValueError, csv.Error):
+        return False
 
 
 class InZephyr(frozenset):
