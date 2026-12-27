@@ -625,3 +625,19 @@ def test_a_case_brought_back_is_not_lost_where_the_file_without_it_was_loaded(tm
     head = "- Файл этого прогона уже загрузили, а потом "
     [row] = [line for line in said.splitlines() if line.startswith(head)]
     assert "ТК-1 «" in row.partition("из архива")[2], row
+
+
+@pytest.mark.parametrize(("numbers", "named"), [({"T1": 7, "T2": 8}, "ТК-7 «Название в 121 знак: отказ»"), (None, "«Название в 121 знак: отказ»")], ids=["by number and title", "the journal does not read"])
+def test_the_row_names_the_earlier_cases_of_a_rewritten_requirement(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, numbers: dict[str, int] | None, named: str) -> None:
+    """Live repeat (№ 144, r01): a limit of 100 became 120, two cases «101 знак → отказ» were wrong now, and the row named the requirements alone."""
+    root = _run(tmp_path, "a", ["docs/a.md"])
+    there = _requirements_of(LIMIT, NAME)
+    there["source_to_canonical_mappings"] = [{"source_requirement_id": name, "canonical_requirement_ids": [f"C-{name}"]} for name in ("P01", "P02")]
+    there["test_cases"] = [{"case_id": "T1", "title": "Название в 121 знак: отказ", "requirement_ids": ["C-P01"]}, {"case_id": "T2", "title": "Пустое название", "requirement_ids": ["C-P02"]}]
+    (_run(tmp_path, "b", ["docs/a.md"]) / "published" / "TCDOC-a.r1.json").write_text(json.dumps(there), encoding="utf-8")
+    if numbers:
+        monkeypatch.setattr("tools.load_advice.derive_state", lambda _run_root: {"attempts": [{"attempt_id": "x"}]})
+        monkeypatch.setattr("tools.orchestrate_test_case_revision.shown_numbers", lambda *_given: numbers)
+    zephyr = {"state": "none", "file": F, "choice": {"state": "applied", "file": F, "doubles": 2, "total": 3, "kept": 1, "carried": False, "new": 0}}
+    rows = {row.when: row.text for row in rows_of_run(tmp_path, root, "attempt", {}, _requirements_of(LIMIT.replace("120", "150"), NAME), {}, zephyr, None)}
+    assert rows[ADDED].endswith(f"прежние кейсы по нему могли устареть — проверьте их: {named}."), rows[ADDED]
