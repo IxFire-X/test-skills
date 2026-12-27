@@ -114,8 +114,9 @@ def test_ids_that_are_secrets_are_not_listed_when_the_module_is_unknown(tmp_path
 
 
 @pytest.mark.parametrize("form", FORMS)
-def test_a_module_named_on_the_command_line_that_is_a_secret_is_not_said_back(tmp_path: Path, form: str) -> None:
-    assert _clean(_ready(_project(tmp_path), module=form))
+@pytest.mark.parametrize("interpreter", [".venv/Scripts/python.exe", ".venv/bin/python"], ids=["windows", "linux"])  # of the other system: the file is offered anew, with a command
+def test_a_module_named_on_the_command_line_that_is_a_secret_is_not_said_back(tmp_path: Path, form: str, interpreter: str) -> None:
+    assert _clean(_ready(_project(tmp_path, lambda document: document["modules"][0]["test"].update(interpreter=interpreter)), module=form))
 
 
 @pytest.mark.parametrize("form", FORMS)

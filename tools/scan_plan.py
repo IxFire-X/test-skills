@@ -116,10 +116,8 @@ def _pack_root_in(root: Path) -> Path | None:
 
 
 def _init_command(project: Path, module: str | None = None, autotests: bool = True, code: str | None = None) -> str:
-    """The command that writes ``.skillsrc``; a module the rules read as a secret is left out of it (the command then names no module: the person adds the one the file holds)."""
-    named = module if module and quoted_line_rule("", module) is None else None
-    return (f"{run_scan.printed(sys.executable)} -m tools.init_skillsrc --project {run_scan.printed(project)}" + (f" --module {run_scan.printed(named)}" if named else "")
-            + init_skillsrc.request_words(autotests, code))
+    """The command that writes ``.skillsrc``."""
+    return (f"{run_scan.printed(sys.executable)} -m tools.init_skillsrc --project {run_scan.printed(project)}" + init_skillsrc.module_words(module) + init_skillsrc.request_words(autotests, code))
 
 
 def _question_text(questions: Any) -> str:
