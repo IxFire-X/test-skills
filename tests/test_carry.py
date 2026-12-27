@@ -1086,7 +1086,7 @@ def test_a_requirement_put_together_of_two_places_of_the_document_is_carried(ret
     assert [row["verbatim"] for row in blocks["requirements"]] == [True, True]
     blocks["requirements"][0]["verbatim"] = not retold  # up to this version such a record was held as written in other words
     source = {**_document(["", ""], [(1,), (2,)]), "source_requirements": rows}
-    assert carry_choice(source, blocks, *_two_places(TWO_PLACES + "\n"))["carried"] == ["TC-1", "TC-2"]
+    assert _carried(carry_choice(source, blocks, *_two_places(TWO_PLACES + "\n"))) == ["TC-1", "TC-2"]
 
 
 @pytest.mark.parametrize("text", [
@@ -1101,13 +1101,15 @@ def test_a_requirement_whose_parts_do_not_make_up_its_places_is_none_word_for_wo
 
 @pytest.mark.parametrize("edited", [False, True], ids=["as it was", "the shared line edited"])
 def test_two_requirements_with_one_shared_line_go_and_are_written_anew_together(edited: bool) -> None:
+    page = TWO_PLACES + "\n## Прочее\n\nFR-3. Список по 5.\n\nFR-4. Телефон — 10 цифр.\n"  # two more, so that the shared line touches less than half
+
     def shared(page: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         rows = [_requirement(1, JOINED, f"{PAGE}:5 — x"), _requirement(2, "Срабатывает не всякий чертёж.", f"{PAGE}:13 — x"),
-                _requirement(3, "FR-2. Поиск по фамилии.", f"{PAGE}:9 — x")]
+                *(_requirement(n, text, f"{PAGE}:{line} — x") for n, text, line in ((3, "FR-2. Поиск по фамилии.", 9), (4, "FR-3. Список по 5.", 17), (5, "FR-4. Телефон — 10 цифр.", 19)))]
         rows[0]["provenance"].append(f"{PAGE}:13 — x")
         return rows, requirement_blocks(rows, {PAGE: page.encode("utf-8")})
 
-    rows, blocks = shared(TWO_PLACES)
-    source = {**_document(["", "", ""], [(1,), (2,), (3,)]), "source_requirements": rows}
-    new = TWO_PLACES.replace("не всякий чертёж", "не всякий чертёж и не всегда") if edited else TWO_PLACES + "\n"
-    assert carry_choice(source, blocks, *shared(new))["carried"] == (["TC-3"] if edited else ["TC-1", "TC-2", "TC-3"])
+    rows, blocks = shared(page)
+    source = {**_document([""] * 5, [(number,) for number in range(1, 6)]), "source_requirements": rows}
+    new = page.replace("не всякий чертёж", "не всякий чертёж и не всегда") if edited else page + "\n"
+    assert _carried(carry_choice(source, blocks, *shared(new))) == (["TC-3", "TC-4", "TC-5"] if edited else ["TC-1", "TC-2", "TC-3", "TC-4", "TC-5"])

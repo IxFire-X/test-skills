@@ -184,10 +184,25 @@ def requirement_blocks(requirements: Sequence[Mapping[str, Any]], documents: Map
                        **({} if former or is_answers_file(path) else {"sections": _sectioned(texts[path], sorted((line, index, row["source_requirement_id"]) for index, (row, found) in enumerate(places)
                                                                                                 for at, line in found if at == path))})} for path in texts],
         "requirements": [{"source_requirement_id": row["source_requirement_id"], "print": requirement_print(row, views),
-                          "verbatim": any(recorded_from_line(text, texts[path], line) for text in (row["text"], text_before_rename(row, texts)) if text is not None for path, line in found),
+                          "verbatim": any(_word_for_word(text, texts, found, former) for text in (row["text"], text_before_rename(row, texts)) if text is not None),
                           "blocks": sorted(({"path": path, "digest": divided[path][0][line]} for path, line in found), key=lambda block: (block["path"], block["digest"]))}
                          for row, found in places],
     }
+
+
+def _word_for_word(text: str, texts: Mapping[str, Sequence[str]], found: Sequence[tuple[str, int]], former: bool) -> bool:
+    """Whether the wording of a requirement stands word for word on a line it cites, or — not *former* — is put together of whole lines of it, in parts that each stand so from one of the
+    places it cites, three words or more, in the order of the document and no place left out but an answer: a marking joins two paragraphs of a document into one requirement."""
+    if any(recorded_from_line(text, texts[path], line) for path, line in found):
+        return True
+    rest = [] if former else text.splitlines()
+    parts = len(rest)
+    for path, line in sorted(set(found)):
+        taken = next((count for count in range(len(rest), 0, -1) if recorded_from_line("\n".join(rest[:count]), texts[path], line)), 0)
+        if len(" ".join(rest[:taken]).split()) < 3 and not is_answers_file(path):  # a word or two stand anywhere
+            return False
+        rest = rest[taken:]
+    return parts > 0 and not rest
 
 
 def _places(requirements: Sequence[Mapping[str, Any]], documents: Mapping[str, bytes], views: Mapping[str, str] | None, former: bool = False) -> tuple[
@@ -1001,7 +1016,8 @@ def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], re
         def same(old: str, new: str) -> bool:
             before, after = theirs.get(old), mine.get(new)
             return (reason is None and new not in anew and new not in referring and before is not None and after is not None and before["print"] == prints[old]
-                    and (before["verbatim"] and after["verbatim"] or answered.get(old) == new) and bool(after["blocks"]) and before["blocks"] == after["blocks"])
+                    and (after["verbatim"] and (before["verbatim"] or after["print"] == before["print"]) or answered.get(old) == new)  # an earlier receipt held two places as other words
+                    and bool(after["blocks"]) and before["blocks"] == after["blocks"])
 
         orders = _in_document_order(source_blocks, source["source_requirements"]), _in_document_order(blocks, requirements)  # what stands in place of what
         aside = _left_outside(source["source_requirements"], prints, blocks, requirements, orders) if scoped else ()
