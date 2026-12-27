@@ -39,7 +39,7 @@ from tools.publish_test_case_bundle import PARTS_SHOWN
 from tools.run_store import bound_bytes, moved_recorded
 from tools.stages import ROLES, breaks
 from tools.trust_facts import (closing as _closing, identifier as _identifier, marked_requirements as _marked_requirements, measured as _measured, plain_path as _plain_path)
-from tools.zephyr_csv import MARK_BY_HAND, STAYED, nothing_to_load
+from tools.zephyr_csv import MARK_BY_HAND, STAYED, nothing_to_load, rejected_apart
 from tools.zephyr_template import NEW_CHANGED, NO_FIELDS, THREE_STEPS, changed_files, files_to_load, not_built_words
 
 GUARANTEE = ("без кода проекта, документа и ответов модели целиком; бывают короткие слова моделей, в них — слова документа, и правка автотеста; из кейсов — названия, где о кейсе надо что-то решить (только в report.md: в report.json одни номера), и строка предусловия, если её подготовка не удалась; "
@@ -189,7 +189,7 @@ def _questions_text(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]] 
     if checks:  # no question: what the update did to the old cases, for the analyst to check
         lines += [_CHECKED_SECTION, ""]
         for row in checks:
-            label = {"rewritten": "переписан", "obsolete": "устарел", "manual": "сомнение", "restored": "отклонён ревью, в выгрузку вошёл прежним (как в CSV)"}[row["group"]]
+            label = {"rewritten": "переписан", "obsolete": "устарел", "manual": "сомнение", "restored": "отклонён ревью, оставлен прежним (как в CSV)"}[row["group"]]
             key, was, now, reason = (shown_words(_one_line(row[name])) for name in ("key", "was", "now", "reason"))  # one line each, as the notes of the review
             lines += [f"- строка {row['row']}" + (f", Key {key}" if key else "") + f" — {label}: «{was}»"
                       + ("; название прежнее, изменились шаги или ожидание" if now == was and now else f" → «{now}»" if now else (" (Key нет: Zephyr создаст дубль)" if row["group"] in ("rewritten", "restored") and not key else ""))
@@ -2340,7 +2340,7 @@ def _acceptance_lines(report: Mapping[str, Any], under: Sequence[str] = (), revi
         lines += ["Находки: тесты упали при запуске, это расхождения кода с требованиями или ошибки самих тестов — разберите каждый (список — в разделе «Находки»; "
                   f"{kinds_said}). "
                   "Тесты остались в проекте активными, поэтому обычная сборка проекта красная, пока находки не разобраны. Исключить их из сборки одной строкой: "
-                  "Maven — `-DexcludedGroups=test-skills-finding` (не действует, если в `pom.xml` свой `excludedGroups`); pytest — `-m \"not test_skills_finding\"` (при `--strict-markers` зарегистрируйте метку строкой `markers = test_skills_finding` в pytest.ini или pyproject.toml); "
+                  "Maven — `-DexcludedGroups=test-skills-finding` (не действует, если в `pom.xml` свой `excludedGroups`); pytest — `--deselect` с именем теста, как его печатает pytest, по одному на тест, например `--deselect tests/test_orders.py::test_total`; "
                   "Gradle — только строкой `excludeTags 'test-skills-finding'` в `useJUnitPlatform` файла `build.gradle`: ключа командной строки нет.", ""]
     canaries = report.get("review_canaries") or {}
     if canaries.get("status") in {"WEAK", "UNRELIABLE"}:
@@ -2353,7 +2353,6 @@ def _acceptance_lines(report: Mapping[str, Any], under: Sequence[str] = (), revi
     if acc["outcome"] != "PARTIAL":
         return lines + ([said, ""] if said else []) + (["Файлы для работы:", *_zephyr_bullets(report, acc), *_collection_bullets(report), ""] if acc["outcome"] == "ACCEPTED_WHOLE" and report.get("zephyr_file") else [])
     gaps, files, kept = acc["coverage_gaps"], acc["files"], acc.get("restored") or []  # kept: the cases of the CSV the export has as the human wrote them
-    names = [f"{row['key'] or 'Key нет'} (строка {row['row']})" for row in kept]
     rework = rework if rework and rework["state"] != "not_started" else None  # nothing was sent back: the three rows of V6
     first = rework["accepted_first"] if rework else accepted
     lines += ["| | Кейсов |", "|---|---|", f"| Сгенерировано | {total} |", f"| Принято в первом круге ревью | {first} |",
@@ -2363,7 +2362,8 @@ def _acceptance_lines(report: Mapping[str, Any], under: Sequence[str] = (), revi
               (f"Пробелы покрытия: {len(gaps)} {plural(len(gaps), 'требование осталось', 'требования остались', 'требований остались')} без принятого кейса — см. «Пробелы покрытия»." if gaps
                else ("Из-за ревью ни одно требование без кейса не осталось" if not set_trust.covered(report) else "У каждого требования остался принятый кейс")
                + "; какие проверки ушли с отклонёнными — смотрите в файле не принятых кейсов."),
-              *([f"Из CSV отклонено ревью и вошло в выгрузку прежним: {', '.join(names)}; коды замечаний: {', '.join(sorted({code for row in kept for code in row['codes']})) or '—'}."] if kept else []), "",
+              *(f"Из CSV отклонено ревью и {where}: {', '.join((row['key'] or 'Key нет') + ' (строка ' + str(row['row']) + ')' for row in rows)}; коды замечаний: {', '.join(sorted({code for row in rows for code in row['codes']})) or '—'}."
+                for rows, where in zip(rejected_apart(report), ("вошло в выгрузку прежним", "осталось в Zephyr как было, в файле его нет")) if rows), "",
               "Файлы для работы:", *_zephyr_bullets(report, acc, kept), *_collection_bullets(report), f"- Набор для чтения: {files['set']}",
               f"- Не принятые кейсы — не импортировать: {files['rejected']}", "- Вопросы аналитику: questions-for-analyst.md", ""]
     if gaps:

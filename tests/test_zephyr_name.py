@@ -372,9 +372,9 @@ def test_a_run_of_a_project_with_the_setting_publishes_the_prefix_and_the_receip
     from tests.test_restored_cases import CSV, _cases, _published, _rejected
     from tools.accepted_set import read_effective_canonical
 
-    run = _rejected(tmp_path, monkeypatch, capsys, 1, rounds=rounds, zephyr=SETTING)  # PC-T1 is rejected and comes back as the person had it; the other two are accepted
+    run = _rejected(tmp_path, monkeypatch, capsys, 2, rounds=rounds, zephyr=SETTING)  # the case with no Key is rejected and comes back as the person had it; PC-T1 is unchanged and stays in Zephyr
     titles = [case["title"] for case in _cases(_published(run).read_bytes())]
-    assert len(titles) == 3 and titles[-1] == [case["title"] for case in _cases(CSV.encode("utf-8"))][0] and all(title.startswith("Заказы — ") for title in titles[:-1])
+    assert len(titles) == 2 and titles[-1] == [case["title"] for case in _cases(CSV.encode("utf-8"))][1] and all(title.startswith("Заказы — ") for title in titles[:-1])
     receipt = read_effective_canonical(run["root"], run["attempt_id"])["effective_bundle_receipt"]
     assert receipt["csv_profile"] == V7 and receipt["naming"] == {"template": SETTING["name_template"], "system": "Заказы"}
 

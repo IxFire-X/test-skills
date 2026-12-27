@@ -104,13 +104,15 @@ def test_a_rejected_imported_case_stays_in_the_export_cell_for_cell(tmp_path: Pa
     run = _rejected(tmp_path, monkeypatch, capsys, number)
     original = _cases(CSV.encode("utf-8"))
     exported = _cases(_published(run).read_bytes())
-    assert len(exported) == 3 and exported[-1] == original[number - 1]  # the accepted cases first, the human's case last, as it was
-    assert exported[0] != original[number - 1] and [case["key"] for case in exported].count("PC-T1") == 1
+    if number == 1:  # it has a Key: it lies in Zephyr as it was, and the file holds what is new there
+        assert "PC-T1" not in [case["key"] for case in exported] and len(exported) == 2
+        return
+    assert len(exported) == 2 and exported[-1] == original[1]  # no Key: nowhere but in the file; the accepted case first, the human's last, as it was
 
 
 def test_a_rejected_new_case_is_not_in_the_export(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     run = _rejected(tmp_path, monkeypatch, capsys, 3)
-    assert [case["title"] for case in _cases(_published(run).read_bytes())] == [case["title"] for case in _cases(CSV.encode("utf-8"))]
+    assert [case["title"] for case in _cases(_published(run).read_bytes())] == [_cases(CSV.encode("utf-8"))[1]["title"]]  # PC-T1 is unchanged: it stays in Zephyr
 
 
 def test_the_accepted_set_and_the_autotests_do_not_see_the_restored_case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -122,8 +124,8 @@ def test_the_accepted_set_and_the_autotests_do_not_see_the_restored_case(tmp_pat
 
 
 def test_without_a_round_of_rework_the_first_review_publishes_the_same_tail(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    run = _rejected(tmp_path, monkeypatch, capsys, 1, rounds=0)
-    assert _cases(_published(run).read_bytes())[-1] == _cases(CSV.encode("utf-8"))[0]
+    run = _rejected(tmp_path, monkeypatch, capsys, 2, rounds=0)
+    assert _cases(_published(run).read_bytes())[-1] == _cases(CSV.encode("utf-8"))[1]
 
 
 def _export(run: dict, capsys: pytest.CaptureFixture[str]) -> tuple[Path, dict]:
@@ -137,11 +139,12 @@ def _export(run: dict, capsys: pytest.CaptureFixture[str]) -> tuple[Path, dict]:
 
 
 def test_the_template_export_carries_the_tail_and_does_not_mark_it_automated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    run = _rejected(tmp_path, monkeypatch, capsys, 1, profile="cases-only-v1")
+    run = _rejected(tmp_path, monkeypatch, capsys, 2, profile="cases-only-v1")
     bundle, export = _export(run, capsys)
     result = export(run["project"], run["root"].name, bundle)
-    assert result["status"] == "ok" and result["rows"] == 4  # case two, the new case, the two steps of PC-T1
-    assert "PC-T1" in Path(result["output"]).read_text(encoding="utf-8-sig")
+    text = Path(result["output"]).read_text(encoding="utf-8-sig")
+    assert result["status"] == "ok" and result["rows"] == 2, text  # the new case and the one with no Key as the person wrote it; PC-T1 stays in Zephyr
+    assert "Склейка с пустым значением" in text and "PC-T1" not in text
 
 
 @pytest.mark.parametrize("spoil", [lambda data: data + "X-1,Допись агента,,,,,,Шаг,—,Результат\r\n", lambda data: data.replace("Склейка двух значений", "Подмена")], ids=["a row added", "the tail changed"])
@@ -164,10 +167,10 @@ def test_the_report_and_the_analyst_name_the_rejected_case_of_the_csv(tmp_path: 
     kept = {"row": row, "key": "PC-T1" if number == 1 else None, "codes": ["REVIEW_NOTE"]}
     assert report["acceptance"]["restored"] == [kept] and report["import"]["verdicts"]["restored"] == [{"row": row, "key": kept["key"]}]
     assert row not in [item["row"] for item in report["import"]["verdicts"]["unchanged"]]
-    assert f"Из CSV отклонено ревью и вошло в выгрузку прежним: {name} (строка {row}); коды замечаний: REVIEW_NOTE." in markdown
-    assert "(2 кейса + 1 из CSV как были; поля — из шаблона zephyr/stubs.csv)" in markdown and "отклонены ревью, в выгрузке как в CSV: 1 (строки {row})".format(row=row) in markdown
+    assert f"Из CSV отклонено ревью и {'осталось в Zephyr как было, в файле его нет' if number == 1 else 'вошло в выгрузку прежним'}: {name} (строка {row}); коды замечаний: REVIEW_NOTE." in markdown
+    assert "(2 кейса; поля — из шаблона zephyr/stubs.csv)" in markdown and "Без изменений — 1, в файл не положены" in markdown and f"отклонены ревью, остаются как в CSV: 1 (строки {row})" in markdown
     assert FINDING not in markdown + json.dumps(report, ensure_ascii=False) and title not in json.dumps(report, ensure_ascii=False)  # the words of the review are the analyst's only, a title is not for a program
-    assert f"- строка {row}" + (", Key PC-T1" if number == 1 else "") + f" — отклонён ревью, в выгрузку вошёл прежним (как в CSV): «{title}»" in questions
+    assert f"- строка {row}" + (", Key PC-T1" if number == 1 else "") + f" — отклонён ревью, оставлен прежним (как в CSV): «{title}»" in questions
     assert f"замечание ревьюера: {FINDING}" in questions and (number == 1) == ("Key нет: Zephyr создаст дубль" not in questions)
 
 
@@ -180,7 +183,7 @@ def test_a_run_without_an_import_has_no_tail_and_its_bytes_are_the_old_ones() ->
 
 def test_a_case_that_passed_the_rework_leaves_no_tail(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     run = _rejected(tmp_path, monkeypatch, capsys, 1, passes=True)
-    assert [case["key"] for case in _cases(_published(run).read_bytes())].count("PC-T1") == 1 and len(_cases(_published(run).read_bytes())) == 3
+    assert "PC-T1" not in [case["key"] for case in _cases(_published(run).read_bytes())] and len(_cases(_published(run).read_bytes())) == 2  # accepted as it was: it stays in Zephyr
     assert not list((run["root"] / "published").glob("*REJECTED-CASES*"))
 
 

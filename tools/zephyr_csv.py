@@ -36,6 +36,16 @@ REQUEST_BLOCK = re.compile(r"\r?\n\r?\n" + re.escape(REQUEST_HEAD) + r"(?:\r?\nc
 
 
 _BOM = b"\xef\xbb\xbf"
+
+
+def rejected_apart(report: Mapping[str, Any]) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]]]:
+    """``(those the file to load holds as the person wrote them, those that stay in Zephyr)`` — the cases of the CSV of the person the review did not accept: one with a Key lies there already and is
+    not put into the file, where the run leaves such cases out of it."""
+    rows = (report.get("acceptance") or {}).get("restored") or []
+    there = [row for row in rows if row.get("key")] if (report.get("zephyr_file") or {}).get("stayed") else []
+    return [row for row in rows if row not in there], there
+
+
 STAYED = "Без изменений — {count}, в файл не положены: в Zephyr они остаются как были."  # the cases of the person the package did not rewrite
 MARK_BY_HAND = "Признак «Автоматизирован» поставьте в Zephyr руками: {keys} — автотесты приняты, а кейсы без изменений и в файл не положены."
 

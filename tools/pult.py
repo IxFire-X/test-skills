@@ -18,6 +18,7 @@ from tools.build_context import counted_labels
 from tools.case_projections import listed_preconditions, step_texts
 from tools.doc_sections import headings
 from tools.marker_notes import unread_pair
+from tools.zephyr_csv import rejected_apart
 from tools.names import OWN_ERRORS, PROFILE_CASES_ONLY
 from tools.requirement_lines import document_lines, placed, requirement_marks, requirement_source
 from tools.secret_rules import quoted_line_rule
@@ -676,7 +677,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     data = {"mode": "review", "run": str(report["run_id"])[:8], "set": set_mark(document, labels), "date": _date(document, report), "title": (metadata.get("subject") or {}).get("name") or "",
             "docs": docs, "written": generated, "accepted": accepted, "left": left, "verdict": acceptance.get("outcome") == "ACCEPTED_WHOLE", "gaps": gaps, "sown": canaries.get("seeded"),
             "caught": canaries.get("caught"), "norun": state == "norun", "tests_state": state, "tests": tests, "fallen": fallen, "unsure": unsure, "red": red, "requirements": rows, "cases": cases,
-            "result": {"state": given["state"], "line": _result_line(given, state, shown)}, "zephyr": list(zephyr), "pick": pickable(report), "restored": shown["restored"], "chosen": chosen, **extra,
+            "result": {"state": given["state"], "line": _result_line(given, state, shown)}, "zephyr": list(zephyr), "pick": pickable(report), "restored": len(rejected_apart(report)[0]), "chosen": chosen, **extra,
             **({"nocode": True} if report.get("no_code") and not red else {})}
 
     named_out = set_trust.lost_of((chosen or {}).get("named") or {}, (chosen or {}).get("held") or ())  # the file to load is the one of the choice: what is said of it counts its cases
