@@ -335,6 +335,17 @@ def pack_replaced(root: Path, attempt_id: str | None, state: Mapping[str, Any] |
     return bool(packs) and not over and here is not None and packs[-1] != here
 
 
+def _answers_file_price(root: Path, attempt_id: str, state: Mapping[str, Any] | None) -> str:
+    """What an answer written in a new file of answers costs, said with a dispute.  Nothing of a run that has that file already: the next one rewrites only the cases of the
+    requirements with a new answer, and the first line of the questions says so (``run_report.answer_price``)."""
+    from tools import run_journal  # the journal as the caller holds it, or derived here
+    from tools.doc_sections import is_answers_file  # lazy: as the one beside it
+    from tools.requirement_lines import run_documents  # lazy: the documents are read only for a dispute
+
+    again = any(is_answers_file(path) for path in run_documents(root, attempt_id, run_journal.derive_state(root) if state is None else state))
+    return "" if again else " Из-за файла ответов все кейсы напишутся заново."
+
+
 def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any] | None, found: tuple[Mapping[str, Any], Mapping[str, Any], Path | None],
                         zephyr: Mapping[str, Any] | None, rows: Sequence[Row], found_reasons: Sequence[Mapping[str, Any]] = ()) -> dict[str, str]:
     from tools.canonical_document import awaiting_said  # the words of a requirement without a case: the canon's
@@ -365,7 +376,8 @@ def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mappi
         said += f" Без кейса, ждут ответа аналитика: {awaiting_said(waiting)} — вопросы в questions-for-analyst.md."
         if disputed := [row for row in waiting if row.get("disputed")]:  # the reviewer's words are in report.md: here only that there is a dispute
             said += (f" Ревьюер спорит: по {awaiting_said(disputed)} исход, по его мнению, в документе задан (его слова — в report.md). "
-                     "Ответьте на вопрос в документе или в файле ответов otvety.md и повторите прогон: требование снова получит генератор. Из-за файла ответов все кейсы напишутся заново.")
+                     "Ответьте на вопрос в документе или в файле ответов otvety.md и повторите прогон: требование снова получит генератор.")
+            said += _answers_file_price(root, attempt_id, state)
     said = _with_reasons(said, found_reasons)
     if (choice := (zephyr or {}).get("choice")) and choice["state"] == "ignored":  # a record of a choice that is not applied: said after the line of the whole set
         said = f"{said} {choice['words']}"
