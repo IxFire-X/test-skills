@@ -209,14 +209,33 @@ _TIME_BEFORE = re.compile(r"timeout\w{0,8}\s?=\s?$|(?<!gateway )(?<!gateway)(?<!
 _TIME_UNIT = re.compile(r"\s?(?:ms|msecs?|millis(?:econds?)?|s|secs?|seconds?|мс|сек(?:унд\w?)?)\b", re.IGNORECASE)
 
 
+# The words of a check: beside the code it wanted, and right before the code that came.  A failure names both in either order («ожидался ответ 201, пришёл 403», «код ответа 403 (ожидался 201)»).
+_WANTED_BEFORE = re.compile(r"expected|ожидал|ожидает|ожидаем|долж[а-яё]{1,4}|нуж[а-яё]{1,4}|вместо|instead of|\bwant(?:ed)?\b|should", re.IGNORECASE)
+_WANTED_AFTER = re.compile(r"\W{0,3}(?:(?:was|is|были?|был[ао])\s)?(?:expected|wanted|ожидал)", re.IGNORECASE)
+_CAME_BEFORE = re.compile(r"(?:\b(?:was|but|got|received|returned|responded|answered|actual)|приш(?:ёл|ел|ло|ла|ли)|получ(?:ен|или?)[а-яё]{0,3}|вернул[а-яё]{0,3}|ответил[а-яё]{0,2})\b[^\d\n]{0,24}$", re.IGNORECASE)
+
+
 def _answer_code(message: str) -> str | None:
-    """The first code of an answer in the text of a failure: not a number of the system, not a port, not a time."""
+    """The code of the answer in the text of a failure: not a number of the system, not a port, not a time, not the code the test wanted.  Of several — the one the text says came, else the first."""
     text = SETUP_REF.sub("", _OS_ERROR_NUMBER.sub("", message))
+    codes = []
     for found in _CODE.finditer(text):
         before = text[max(0, found.start() - 80):found.start()]  # bounded: a long text is read in one pass
-        if _PORT_BEFORE.search(before) is None and _TIME_BEFORE.search(before) is None and _TIME_UNIT.match(text, found.end()) is None:
+        if not (_PORT_BEFORE.search(before) or _TIME_BEFORE.search(before) or _TIME_UNIT.match(text, found.end())):
+            codes.append(found)
+            if len(codes) == 8:  # the words of the failure stand at its head, the body of an answer comes after
+                break
+    first = None
+    for at, found in enumerate(codes):
+        before = text[max(codes[at - 1].end() if at else 0, found.start() - 80):found.start()]
+        after = text[found.end():min(found.end() + 80, codes[at + 1].start() if at + 1 < len(codes) else len(text))]
+        if _WANTED_AFTER.match(after) and (at + 1 == len(codes) or _CAME_BEFORE.search(after)):  # «201 expected, got 403»; in «403 (expected 201)» the word is of the next code
+            continue
+        if _CAME_BEFORE.search(before):
             return found.group(0)
-    return None
+        if first is None and not _WANTED_BEFORE.search(before):
+            first = found.group(0)
+    return first
 
 
 def stand_is_silent(failure_type: str, message: str = "") -> bool:

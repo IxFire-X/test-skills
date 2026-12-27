@@ -42,5 +42,25 @@ def test_the_answer_of_the_application_is_read_as_before(message: str, code: str
     assert not quarantine.stand_is_silent(SETUP, message + body) and quarantine.stand_key(SETUP, message + body) == f"ответ {code}"
 
 
+@pytest.mark.parametrize("message", [
+    "SETUP-1: на запрос подготовки ожидался ответ 201, пришёл 403 Forbidden", "SETUP-1: ожидался статус 201, получен 403", "SETUP-1: должен быть 201, а пришёл 403", "SETUP-1: код ответа 403 (ожидался 201)",
+    "SETUP-1: ожидали 201, получили 403", "SETUP-1 expected 201 but was 403", "SETUP-1 expected: <201> but was: <403>", "SETUP-1 status 403, expected 201", "SETUP-1 got 403, want 201",
+    "SETUP-1 was 201 expected, got 403", "SETUP-1: вместо 201 вернулся 403", "SETUP-1: 403 вместо 201", "SETUP-1: ожидалось, что сервер вернёт 201, ответ 403", "SETUP-1: должен вернуть 201, вернул 403",
+    "SETUP-1 POST /owners returned 403 instead of 201", "SETUP-1: сервер ответил 403, ожидался ответ 201",
+    "SETUP-1: ответ 403, ожидалось, что сервер вернёт 201", "SETUP-1 201 expected but 403", "SETUP-1 HTTP 403 {\"error\": \"code 201 is not allowed\"}"])
+def test_the_code_the_test_wanted_is_not_told_as_the_answer(message: str) -> None:
+    """Live (№ 257, story 9): the person and the model that mends were told «сервер ответил 201» of a stand that answered 403."""
+    assert repair_circle.answer_of_stand(SETUP, message) == quarantine.stand_key(SETUP, message) == "ответ 403"
+
+
+@pytest.mark.parametrize("message", ["SETUP-1: ожидался ответ 201", "SETUP-1 expected status 201"])
+def test_a_text_that_names_the_wanted_code_alone_says_nothing_of_the_answer(message: str) -> None:
+    assert repair_circle.answer_of_stand(SETUP, message) is quarantine.stand_key(SETUP, message) is None
+
+
+def test_a_refused_connection_beside_the_wanted_code_is_a_silent_stand() -> None:
+    assert quarantine.stand_key(SETUP, "SETUP-1: ожидался ответ 201: java.net.ConnectException: Connection refused") == "нет соединения"
+
+
 def test_a_text_with_a_port_alone_says_nothing_of_the_answer() -> None:
     assert quarantine.stand_key(SETUP, "SETUP-S1 failed: https://stand:443/visits") is None

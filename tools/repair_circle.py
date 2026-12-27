@@ -53,15 +53,14 @@ STAND_DATA = "Данные стенда: тексты сообщений пад�
 _UUID = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
 _REF = re.compile(r"\b[A-Z][A-Z0-9]*(?:-[A-Z0-9]+){0,64}-\d+(?:-\d+)*\b")  # ``TC-12``, ``SETUP-3-1``, ``ASSERT-1-1``
 _NUMBER = re.compile(r"\d+")
-_EXPECTED = re.compile(r"(?:expected|ожидал\w{0,40})\W{0,3}(?:status\W{0,3})?(?:code\W{0,3})?[1-5]\d\d|[1-5]\d\d\W{0,3}(?:expected|ожидал\w{0,40})", re.IGNORECASE)  # the code that was wanted, not the answer
 _SPACE = re.compile(r"\s+")
 
 
 def answer_of_stand(failure_type: str, message: str) -> str | None:
     """What a failure says of the answer of the stand, as the quarantine reads it: «ответ 404», «нет соединения», or ``None`` — the actual code of a check that names its expected
-    one (``expected 201 but was 404``), else the code the text of a failure holds once the code that was wanted is taken out of it."""
+    one (``expected 201 but was 404``), else what ``quarantine.stand_key`` reads: the one reading of the code that came and of the one that was wanted."""
     rule, key, _ = quarantine.failure_cause("", message, False)
-    return f"ответ {key}" if rule == "status" else quarantine.stand_key(failure_type, _EXPECTED.sub(" ", message))
+    return f"ответ {key}" if rule == "status" else quarantine.stand_key(failure_type, message)
 
 
 def selected_rows(rows: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
