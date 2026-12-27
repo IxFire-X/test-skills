@@ -45,7 +45,7 @@ def test_ready_stops_once_and_names_the_found_stack(tmp_path: Path, capsys: pyte
 
 def test_ready_hint_is_not_the_init_command(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     [stop] = _stops(_run_ready(capsys, _dotnet(tmp_path)))
-    assert "init_skillsrc" not in stop["fix"] and "без исходных файлов" in stop["fix"]
+    assert "init_skillsrc" not in stop["fix"] and "--profile cases-only" in stop["fix"]
 
 
 def test_init_skillsrc_says_the_same_not_a_bare_error(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
@@ -93,7 +93,7 @@ def test_scan_says_the_same_words(tmp_path: Path, capsys: pytest.CaptureFixture[
     run_pipeline.main(["scan", "--project", str(_dotnet(tmp_path)), "--profile", "local-pilot-v1", "--docs", DOC])
     out = capsys.readouterr().out
     answer = json.loads(out[out.index("{"):out.rindex("}") + 1])
-    assert ".NET: *.csproj" in answer["message"] and "без исходных файлов" in answer["fix"]
+    assert ".NET: *.csproj" in answer["message"] and "--profile cases-only" in answer["fix"]
 
 
 def test_slnx_is_a_dotnet_sign(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
