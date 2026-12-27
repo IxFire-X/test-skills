@@ -413,3 +413,26 @@ def test_an_answer_said_by_the_line_of_the_document_is_recognised_without_a_numb
     number = len((LONG_PAGE + f"\n{plain}\n").splitlines())
     chosen = _first_answers(said=f"Ответ ({PAGE}, строка {number}, «{plain[:-1]}»): заглавные не нужны.\n", extra=plain)
     assert chosen["affected"] == [f"SREQ-{len(_read(LONG_PAGE)[0]) + 1:04}"], chosen
+
+
+@pytest.mark.parametrize("above, below", [
+    ("Коллеги, отвечаю на вопросы.\n\n", ""),
+    ("", "\nИванов, 27.12.2026\n"),
+    ("Сколько строк на странице?\n", ""),
+], ids=["a greeting above the answers", "a signature with a date under them", "the question repeated above its answer"])
+def test_a_greeting_a_signature_and_a_repeated_question_are_no_answers(above: str, below: str) -> None:
+    said = _first_answers(above + "Ответ к FR-3: в списке не больше 20.\n" + below)
+    assert said["reason"] is None and said["carried"], said
+
+
+@pytest.mark.parametrize("line", [
+    "Ответ: 90 дней.",
+    "Везде при ошибке отвечать кодом 400.",
+    "Коллеги, везде отвечаем кодом 400.",
+    "Весной, 1.05",
+    "Ответ: может быть, 90 дней?",
+    "За день.",
+], ids=["an answer without a number", "a common rule", "a rule after a greeting", "no signature without a year", "an answer that doubts", "words a greeting also has"])
+def test_a_line_that_may_say_something_of_a_requirement_stops_the_carry_and_is_named(line: str) -> None:
+    said = _first_answers("Ответ к FR-3: в списке не больше 20.\n\n" + line + "\n")
+    assert said["carried"] == [] and "Строка 3 файла docs/otvety.md" in said["reason"], said
