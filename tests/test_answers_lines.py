@@ -1,8 +1,6 @@
-"""Every line of a file of answers is one of three: of an answer to a requirement, told to the person as «не видно, на что отвечает», or a greeting, a signature, a title of service words or
-a question written again.  In doubt a line is told; none drops out without a word."""
+"""Every line of a file of answers is one of three: of an answer to a requirement, told to the person as «не видно, на что отвечает», or one that answers nothing — a greeting, a signature, a
+question written again, a heading or a head of a table with no value.  None drops out without a word: the headings are named in one line of their own."""
 from __future__ import annotations
-
-import re
 
 import pytest
 
@@ -39,6 +37,10 @@ AS_BEFORE = {
     "thanks to all": ["A R01: 30 дней", "- Спасибо всем"],
     "a name with initials and a date": ["A R01: 30 дней", "- Иванов И. И., 27.12.2026", "A R02: только автор"],
     "a surname and a date at the end": ["A R01: 30 дней", ". ", "- Иванов, 27.12.2026"],
+    "two words and a date right under an answer": ["A R01: 30 дней", "- Анна Смирнова, 27.12.2026", "A R02: только автор"],
+    "questions and answers with no line between": ["- Сколько дней?", "A R01: 30 дней", "- Кто отменяет?", "A R02: только автор"],
+    "a counter question in the second line": ["A R01: 30 дней.", "A Для юрлиц срок 60 дней, это тоже учесть?", "A R02: только автор"],
+    "the same under the head": ["A Ответ к R01: 30 дней.", "A Для юрлиц 60 дней, правильно понимаю?", "A Ответ к R02: только автор"],
     "a full name and a date right under the last answer": ["A R01: 30 дней", "- Анна Смирнова, 27 декабря 2026"],
     "a date that is a rule": ["A R01: 30 дней", "A Релиз, 15.01.2027", "A R02: только автор"],
     "no answer known": ["A R02: не знаю"],
@@ -46,24 +48,24 @@ AS_BEFORE = {
 }
 
 NOW_TOLD_OR_KEPT = {
-    "a counter question in the second line": ["A R01: 30 дней.", "? Для юрлиц срок 60 дней, это тоже учесть?", "A R02: только автор"],
-    "the same under the head": ["A Ответ к R01: 30 дней.", "? Для юрлиц 60 дней, правильно понимаю?", "A Ответ к R02: только автор"],
-    "questions and answers with no line between": ["- Сколько дней?", "A R01: 30 дней", "? Кто отменяет?", "A R02: только автор"],
-    "a statement before the question": ["? Для юрлиц срок шестьдесят дней. Это тоже учесть?", "A R01: 30 дней"],
+    "a statement before the question apart": ["A R01: 30 дней", ". ", "? Для юрлиц срок шестьдесят дней. Это тоже учесть?", "A R02: только автор"],
     "a signature of three lines": ["A R01: 30 дней", "- С уважением,", "- Анна Смирнова", "- Ведущий аналитик"],
     "who answered, right under the answer": ["A R01: 30 дней", "- Ответы: Анна Смирнова, аналитик, 27.12.2026"],
     "an answer after the regards": ["A R01: 30 дней", "- С уважением, Анна", "? Да", "A R02: только автор"],
     "one word under bare regards, answers below": ["A R01: 30 дней", "- С уважением,", "? Да", "A R02: только автор"],
     "a date that is a rule, the last line": ["A R01: 30 дней", "A Релиз, 15.01.2027"],
+    "a surname and a date right under the last answer": ["A R01: 30 дней", "A Иванов, 27.12.2026"],
     "one word of thanks under an answer": ["A R01: 30 дней", "A Спасибо"],
     "thanks as the words of the answer": ["A R01: после оплаты пишем:", "A Спасибо всем"],
     "thanks under a head with no words": ["A R01:", "A Спасибо всем"],
     "a quoted word of thanks": ["A R01: 30 дней", ". ", "? «Спасибо»"],
-    "a heading of its own": ["? ## Скидки", ". ", "A R01: 30 дней"],
+    "a heading of its own": ["- ## Скидки", ". ", "A R01: 30 дней"],
+    "a numbered heading": ["- ## 1. Оплата", "A R01: 30 дней"],
+    "a heading with a value": ["? ## Везде код 400", ". ", "A R01: 30 дней"],
+    "a head of a table of its own words": ["- | Тема | Решение |", ". |---|---|", "A | R01 | 30 дней |"],
     "a head of a table with a value": ["? | Срок | 30 дней |", ". |---|---|", "A | R01 | 30 дней |"],
     "a sign alone": ["A R01: 30 дней", ". ", "? +"],
 }
-
 
 @pytest.mark.parametrize("rows", [*AS_BEFORE.values(), *NOW_TOLD_OR_KEPT.values()], ids=[*AS_BEFORE, *NOW_TOLD_OR_KEPT])
 def test_every_line_falls_into_one_of_three(rows: list[str]) -> None:
@@ -75,8 +77,16 @@ def test_every_line_falls_into_one_of_three(rows: list[str]) -> None:
     assert {at: ANSWER if at in answered else TOLD if at in told else ASIDE for at in worded} == {at: rows[at - 1][0] for at in worded}
 
 
-def test_a_told_line_is_said_to_the_person() -> None:
-    body = "## Скидки\nR01: 30 дней.\nДля юрлиц срок 60 дней, это тоже учесть?\n"
-    rows = [{"source_requirement_id": "SREQ-1", "text": "Срок", "provenance": ["docs/a.md:1", f"{ANSWERS}:2"]}]
-    said = scope_pause.answers_text(rows, {"docs/a.md": DOC, ANSWERS: body}) or ""
-    assert [line for line in re.findall(r"строка (\d)", said)] == ["1", "3"] and said.count(scope_pause.WHOSE) == 2, said
+def _said(body: str) -> str:
+    rows = [{"source_requirement_id": "SREQ-1", "text": "Срок", "provenance": ["docs/a.md:1", f"{ANSWERS}:{body.splitlines().index('R01: 30 дней.') + 1}"]}]
+    return scope_pause.answers_text(rows, {"docs/a.md": DOC, ANSWERS: body}) or ""
+
+
+def test_the_headings_are_named_in_one_line_and_a_question_stays_in_its_answer() -> None:
+    said = _said("# Ответы аналитика\n## Скидки\nR01: 30 дней.\nДля юрлиц 60 дней?\n\n## Оплата\n")
+    assert said.split("\n")[1:-1] == ["Засчитано: R01 — «30 дней. Для юрлиц 60 дней?».", "Заголовки ответами не считаю: «Скидки», «Оплата»."], said
+
+
+def test_a_heading_with_a_value_is_told_as_a_line_of_its_own() -> None:
+    said = _said("## Везде код 400\n\nR01: 30 дней.\n")
+    assert f"Не засчитано: строка 1 «## Везде код 400» — {scope_pause.WHOSE}." in said and "Заголовки" not in said, said

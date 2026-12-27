@@ -419,7 +419,8 @@ def test_an_answer_said_by_the_line_of_the_document_is_recognised_without_a_numb
     ("Коллеги, отвечаю на вопросы.\n\n", ""),
     ("", "\nИванов, 27.12.2026\n"),
     ("Сколько строк на странице?\n", ""),
-], ids=["a greeting above the answers", "a signature with a date under them", "the question repeated above its answer"])
+    ("## Поиск\n\n", ""),
+], ids=["a greeting above the answers", "a signature with a date under them", "the question repeated above its answer", "a heading of its own"])
 def test_a_greeting_a_signature_and_a_repeated_question_are_no_answers(above: str, below: str) -> None:
     said = _first_answers(above + "Ответ к FR-3: в списке не больше 20.\n" + below)
     assert not said.get("reason") and said["carried"], said
@@ -453,7 +454,8 @@ def test_a_signature_is_no_part_of_the_answer_above_it(below: str, signature: in
     "Весной, 1.05",
     "Ответ: может быть, 90 дней?",
     "За день.",
-], ids=["an answer without a number", "a common rule", "a rule after a greeting", "no signature without a year", "an answer that doubts", "words a greeting also has"])
+    "## Везде код 400",
+], ids=["an answer without a number", "a common rule", "a rule after a greeting", "no signature without a year", "an answer that doubts", "words a greeting also has", "a heading with a value"])
 def test_a_line_that_may_say_something_of_a_requirement_stops_the_carry_and_is_named(line: str) -> None:
     said = _first_answers("Ответ к FR-3: в списке не больше 20.\n\n" + line + "\n")
     assert said["carried"] == [] and "Строка 3 файла docs/otvety.md" in said["reason"], said
@@ -482,7 +484,8 @@ def _next_run(second: str, first: str = FIRST_FILE, old: bool = False) -> dict[s
     FIRST_FILE.replace("27.12", "28.12"),
     FIRST_FILE + "Петров, 28.12.2026\n",
     FIRST_FILE.replace(GREETING, "Добрый день!\n\n"),
-], ids=["another date under the name", "a second signature below the first", "another greeting"])
+    FIRST_FILE.replace(GREETING, "## Поиск\n\n"),
+], ids=["another date under the name", "a second signature below the first", "another greeting", "a heading for the greeting"])
 def test_lines_that_answer_nothing_may_change_from_run_to_run(second: str) -> None:
     said = _next_run(second)
     assert not said.get("reason") and said["carried"] and said["affected"] == [], said
