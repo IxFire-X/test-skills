@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from tools import collection_file, doctor, pack_registry, pult, run_report, scan_plan
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,6 +30,13 @@ def test_files_line_says_the_numbers_when_variants_share_them() -> None:
     said = {"TC-": {"TC-1": "ТК-1 (вариант 1)", "TC-2": "ТК-1 (вариант 2)", "TC-3": "ТК-2"}}
     line = run_report._zephyr_bullets({"said": said}, {"accepted": 3, "files": {"csv": "published/a.csv"}})[0]
     assert "(3 кейса; на странице приёмки это ТК-1…ТК-2: у части кейсов — варианты)" in line
+
+
+@pytest.mark.parametrize(("state", "said"), [("applied", True), ("ignored", False), ("lost", False)])
+def test_other_csv_are_named_as_not_to_load_only_where_a_choice_is_applied(state: str, said: bool) -> None:
+    report = {"zephyr_file": {"state": "none", "filled": True, "file": "published/a.csv", "choice": {"state": state, "words": "Слова выбора.", "kept": 2}}}
+    lines = run_report._zephyr_bullets(report, {"accepted": 3})
+    assert ("- CSV без слова «выбор» в имени не грузите: в них набор без вашего выбора." in lines) is said, lines
 
 
 def test_review_note_names_up_to_three_cases_by_title() -> None:

@@ -1424,13 +1424,14 @@ def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], ke
         lead = f"Набор для импорта в Zephyr: {csv} ({count}{fields})"
     if choice:
         lead = f"{lead if lead.endswith('.') else lead + '.'} {_choice_words(choice, page)}"
+    others = ["- CSV без слова «выбор» в имени не грузите: в них набор без вашего выбора."] if choice and choice["state"] == "applied" and not page else []  # the files of the set as published lie beside those of the choice, one may hold the same rows
     edited = [f"- {found['edited']}"] if found and found.get("edited") else []
     if state == "none" and not found.get("filled"):
-        return [f"- {lead}", *edited, f"- {NO_FIELDS} {THREE_STEPS}"]
+        return [f"- {lead}", *others, *edited, f"- {NO_FIELDS} {THREE_STEPS}"]
     if state == "set":
         command = None if page or not found.get("command") else _code_span(found["command"])
-        return [f"- {lead if lead.endswith('.') else lead + '.'} {not_built_words(found, shown, command)}"]
-    return [f"- {lead}", *edited]
+        return [f"- {lead if lead.endswith('.') else lead + '.'} {not_built_words(found, shown, command)}", *others]
+    return [f"- {lead}", *others, *edited]
 
 
 def _load_key(project: Path, root: Path, attempt_id: Any, state: Mapping[str, Any], document: Mapping[str, Any] | None, acceptance: Mapping[str, Any] | None,

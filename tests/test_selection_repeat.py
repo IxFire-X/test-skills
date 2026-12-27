@@ -125,6 +125,16 @@ def test_a_case_brought_back_in_a_repeat_is_in_the_file_of_what_is_new(pack: Pat
     assert "выбор-нов.csv" in _finished(source["project"], root)[1]
 
 
+def test_after_a_choice_the_report_says_which_of_the_two_files_is_not_to_load(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
+    source = _source(pack, tmp_path_factory.mktemp("sel-twin"), "1")
+    root, attempt_id = _answered(pack, source)
+    _accepted_by_review(pack, root, attempt_id)
+    report = _finished(source["project"], root)[1]
+    [twin] = (root / "published").glob("*.zephyr-scale.новые-1.csv")
+    assert twin.read_text(encoding="utf-8-sig") == _new_file(root) and twin.name not in report
+    assert "- CSV без слова «выбор» в имени не грузите: в них набор без вашего выбора." in report.splitlines(), report  # a line of its own: the line of the file names every case taken out
+
+
 def test_a_repeat_with_nothing_taken_out_names_the_files_of_status_when_asked_for_every_case(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
     source = flows._front(pack, tmp_path_factory.mktemp("sel-already"), "cases-only-v1", requirements=3)
     flows._cases_to_effective(pack, source)
