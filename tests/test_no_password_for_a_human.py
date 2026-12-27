@@ -103,3 +103,23 @@ def test_a_line_about_a_password_without_one_is_shown_as_it_is(line: str) -> Non
 def test_a_password_is_hidden_and_the_lines_beside_it_stay(text: str) -> None:
     shown = cases_import.shown_text(text)
     assert WORD not in shown and shown.startswith("до\n") and shown.endswith("\nпосле")
+
+
+@pytest.mark.parametrize("line", [
+    "POST /auth/token — выдаёт token: access_token, refresh_token",
+    "token: `access_token`, `refresh_token`",
+    "token: access_token и refresh_token",
+    "password: old_password / new_password",
+    "- password: string, required",  # these were shown before too
+    "Token: JWT в заголовке Authorization",
+], ids=["two names", "between backticks", "joined by a word", "by a slash", "a type", "a word of the header"])
+def test_the_names_of_fields_after_a_key_are_shown(line: str) -> None:
+    assert cases_import.shown_text(line) == line
+
+
+@pytest.mark.parametrize(("line", "value"), [  # one name is a value as before, and a value beside the names is hidden with them
+    (f"password: {WORD}", WORD), ("password: test_password", "test_password"), ("token: access_token", "access_token"), ("token: Zx9kLm2Qw8, refresh_token", "Zx9kLm2Qw8"),
+    ("password: hunter_two, old_password", "hunter_two"), (f"token: access_token, refresh_token; password: {WORD}", WORD),
+], ids=["a password", "a name of a test", "one name", "a value before a name", "a value of two words before a name", "a password after the names"])
+def test_a_value_after_a_key_is_hidden_as_before(line: str, value: str) -> None:
+    assert value not in cases_import.shown_text(line)
