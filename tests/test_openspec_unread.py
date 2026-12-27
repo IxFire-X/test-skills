@@ -184,3 +184,21 @@ def test_a_scenario_that_only_changed_its_name_is_not_dropped(title: str, then: 
 def test_a_dropped_scenario_that_reads_as_a_secret_is_not_shown() -> None:
     line = openspec_scope.dropped_line([("password: gapsecret99", ["password: gapsecret98", "Five"])])
     assert "gapsecret" not in line and "«(строка скрыта)», «Five» (требование «(строка скрыта)»)" in line
+
+
+@pytest.mark.parametrize(("before", "between", "kind"), [
+    ("Убрать знак <!-- из имён.\n", "```mermaid\nA --> B\n```\n", "requirement"),  # a word of the text: an arrow below closes nothing
+    ("Убрать знак <!-- из имён.\n", "Ввод --> вывод.\n", "requirement"),
+    ("Убрать знак <!-- из имён.\n", "<!-- заметка -->\n", "requirement"),
+    # as before: the comment of a line it begins, and the one that a line ends with
+    ("<!-- черновик\n", "-->\n", "comment"),
+    ("<!--\n", "-->\n", "comment"),
+    ("Пример: <!--\n", "-->\n", "comment"),
+    ("Пример: <!--   \n", "-->\n", "comment"),
+    ("Знак `<!--`\n", "-->\n", "requirement"),
+], ids=["an arrow of mermaid", "an arrow of the text", "a comment below", "a comment with words", "a comment alone", "begun at the end of a line", "blanks after it", "between backticks"])
+def test_a_sign_of_a_comment_with_words_after_it_takes_no_requirement(before: str, between: str, kind: str) -> None:
+    text = "## ADDED Requirements\n" + before + "### Requirement: A\nThe system SHALL a.\n" + between + "### Requirement: Z\n"
+    found = [(item.kind, item.name) for item in openspec_headings.headings(text) if item.name in ("A", "Z")]
+    assert found == [(kind, "A"), ("requirement", "Z")]
+
