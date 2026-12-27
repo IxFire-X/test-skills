@@ -24,7 +24,7 @@ from tools.run_scan import (
     secret_warnings,
     twin_heading_warnings,
 )
-from tools.run_store import scan_command as _scan_command
+from tools.run_store import run_project_move, scan_command as _scan_command
 from tools.stages import next_action, model_id_advice, slot
 
 def _durable_status(project: Path, run_root: Path, *, stage: str, status: str = "ok", **extra: Any) -> dict[str, Any]:
@@ -99,6 +99,9 @@ def next_command(project: Path, run_root: Path, step: Mapping[str, Any], abandon
     return _next_command(project, run_root, step, abandon, reuse)[0]
 
 
+_MOVED_SOURCE = "папку проекта переносили, кейсы прежнего прогона не переносятся"
+
+
 def _next_command(project: Path, run_root: Path, step: Mapping[str, Any], abandon: str | None = None,
                   reuse: Mapping[str, Any] | None = None, again: bool = False, beside: bool | None = None,
                   searched: dict[str, Any] | None = None) -> tuple[str | None, str | None, str | None]:
@@ -109,6 +112,8 @@ def _next_command(project: Path, run_root: Path, step: Mapping[str, Any], abando
         from tools.carry import reuse_advice
 
         flag, reason, note = ("", None, None) if again else reuse_advice(run_root, verb, stage, reuse, searched)
+        if flag and run_project_move(project, run_root.parent / flag.split()[-1].strip('"')):  # prepare would refuse it: status reads such a run, prepare does not
+            flag, reason, note = "", _MOVED_SOURCE if stage == "plan" else None, None
         if verb == "submit" and not (_beside_others(project, run_root, str(stage)) if beside is None else beside):
             flag += " --follow"
         return f"{printed(sys.executable)} -m tools.api {verb} --run-root {printed(run_root)} --stage {printed(stage)}" + flag, reason, note

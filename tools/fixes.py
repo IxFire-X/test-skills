@@ -751,7 +751,12 @@ RUN_RECORD_REASONS: tuple[tuple[str, str | None, str | None], ...] = (
     ("run-record", RUN_RECORD_FIX, "Запись этого прогона не читается: файл в папке прогона повреждён, пропал или занят другой программой. "
      "Агент повторит команду; если не поможет, начните прогон заново тем же запросом."),
 )
-REASONS = {"INPUT_INVALID": RUN_RECORD_REASONS, "EXECUTION_COORDINATES": RUN_RECORD_REASONS, "SNAPSHOT_DOCS": NAMED_REASONS, "NO_BUILD_MODULE": BUILD_REASONS, "OPENSPEC_SOURCE_CONFLICT": OPENSPEC_REASONS, "ZEPHYR_CSV_ROWS": CSV_REASONS, "TASK_DOC_OUTSIDE_CONTEXT": TASK_DOC_REASONS, "STEP_OVER_BUDGET": OVER_BUDGET_REASONS,
+# a source of a reuse that was made in another folder of the project: its files are whole, the package takes none of them
+MOVED_SOURCE_REASONS: tuple[tuple[str, str | None, str | None], ...] = (
+    ("moved", "прошлый прогон сделан в другой папке проекта: кейсы из него не переносятся, в новый прогон ничего не записано; повтори prepare без --reuse-from и скажи это человеку",
+     "Папку проекта переносили, кейсы прежнего прогона не переносятся. Скажите агенту продолжать без них."),
+)
+REASONS = {"REUSE_SOURCE_INVALID": MOVED_SOURCE_REASONS, "INPUT_INVALID": RUN_RECORD_REASONS, "EXECUTION_COORDINATES": RUN_RECORD_REASONS, "SNAPSHOT_DOCS": NAMED_REASONS, "NO_BUILD_MODULE": BUILD_REASONS, "OPENSPEC_SOURCE_CONFLICT": OPENSPEC_REASONS, "ZEPHYR_CSV_ROWS": CSV_REASONS, "TASK_DOC_OUTSIDE_CONTEXT": TASK_DOC_REASONS, "STEP_OVER_BUDGET": OVER_BUDGET_REASONS,
            "STEP_OVER_WINDOW": WINDOW_REASONS, "BASELINE_DRIFT": BASELINE_DRIFT_REASONS, "CASES_CSV_NOT_IN_INVENTORY": CSV_PLACE_REASONS,
            "COMPLEMENT_SOURCE_CHANGED": (("updated", None, COMPLEMENT_UPDATED_HUMAN), ("settings", COMPLEMENT_SETTINGS_FIX, COMPLEMENT_SETTINGS_HUMAN))}
 
