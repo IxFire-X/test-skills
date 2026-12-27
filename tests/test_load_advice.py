@@ -98,8 +98,8 @@ def test_a_double_inside_the_set_is_not_taken_for_one_of_an_earlier_case() -> No
 
 @pytest.mark.parametrize(("stale", "words"), [
     ((), "Прежние кейсы не трогайте."),
-    (("P02",), "Документ с тех пор изменён: прежние кейсы требования P02 могли устареть — проверьте их."),
-    (("P02", "P07"), "Документ с тех пор изменён: прежние кейсы требований P02, P07 могли устареть — проверьте их."),
+    (("P02",), "Требование P02 записано иначе, чем в прежнем наборе. Если вы меняли его в документе, прежние кейсы по нему могли устареть — проверьте их."),
+    (("P02", "P07"), "Требования P02, P07 записаны иначе, чем в прежнем наборе. Если вы меняли их в документе, прежние кейсы по ним могли устареть — проверьте их."),
     (None, "Пакет не сверял прежние кейсы с этим документом: если требования менялись, прежние кейсы по ним могли устареть — проверьте их."),
 ], ids=["as it was", "one changed", "two changed", "not compared"])
 def test_the_earlier_cases_stay_only_where_no_requirement_of_theirs_changed(stale: tuple[str, ...] | None, words: str) -> None:
@@ -120,8 +120,8 @@ LIMIT, NAME = "P01. Название — до 120 знаков.", "P02. Назв
 @pytest.mark.parametrize(("now", "there", "documents", "words"), [
     ((LIMIT, NAME), (LIMIT, NAME), ["docs/a.md"], "Прежние кейсы не трогайте."),
     ((LIMIT, NAME, "P03. Новое."), (LIMIT, NAME), ["docs/a.md"], "Прежние кейсы не трогайте."),
-    ((LIMIT.replace("120", "150"), NAME), (LIMIT, NAME), ["docs/a.md"], "Документ с тех пор изменён: прежние кейсы требования P01"),
-    ((NAME,), (LIMIT, NAME), ["docs/a.md"], "Документ с тех пор изменён: прежние кейсы требования P01"),
+    ((LIMIT.replace("120", "150"), NAME), (LIMIT, NAME), ["docs/a.md"], "Требование P01 записано иначе, чем в прежнем наборе."),
+    ((NAME,), (LIMIT, NAME), ["docs/a.md"], "Требование P01 записано иначе, чем в прежнем наборе."),
     ((NAME,), (LIMIT, NAME), ["docs/a.md#Название"], "Прежние кейсы не трогайте."),
     ((NAME, "P03. Новое."), (LIMIT, NAME), ["docs/a.md#Название"], "Пакет не сверял"),
     ((LIMIT, NAME), None, ["docs/a.md"], "Пакет не сверял"),
@@ -133,6 +133,15 @@ def test_the_rows_compare_the_requirements_with_the_earlier_set(tmp_path: Path, 
     zephyr = {"state": "none", "file": F, "choice": {"state": "applied", "file": F, "doubles": 2, "total": 3, "kept": 1, "carried": False, "new": 0}}
     rows = {row.when: row.text for row in rows_of_run(tmp_path, root, "attempt", {}, _requirements_of(*now), {}, zephyr, None)}
     assert words in rows[ADDED], rows
+
+
+def test_a_requirement_written_down_another_way_is_not_said_to_be_a_changed_document(tmp_path: Path) -> None:
+    """One document to the byte, two runs (27.12): the marker wrote A01 another way, and the row said the document had changed."""
+    root = _run(tmp_path, "a", ["docs/a.md"])
+    (_run(tmp_path, "b", ["docs/a.md"]) / "published" / "TCDOC-a.r1.json").write_text(json.dumps(_requirements_of("P01. Длина названия — не больше 120.")), encoding="utf-8")
+    zephyr = {"state": "none", "file": F, "choice": {"state": "applied", "file": F, "doubles": 2, "total": 3, "kept": 1, "carried": False, "new": 0}}
+    rows = {row.when: row.text for row in rows_of_run(tmp_path, root, "attempt", {}, _requirements_of(LIMIT), {}, zephyr, None)}
+    assert "Документ с тех пор изменён" not in rows[ADDED] and "Если вы меняли его в документе" in rows[ADDED], rows
 
 
 def test_doubles_of_a_set_by_another_document_keep_that_set() -> None:

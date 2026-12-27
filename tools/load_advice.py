@@ -145,12 +145,14 @@ def _most(doubles: int, total: int) -> bool:
 
 
 def _earlier_cases(stale: Sequence[str] | None) -> str:
-    """What to do with the earlier cases beside a set whose doubles were taken out: they stay as they are only where no requirement of theirs was found changed."""
+    """What to do with the earlier cases beside a set whose doubles were taken out: they stay as they are only where no requirement of theirs is written otherwise.  The package compares what the
+    markers of two runs wrote down, not the documents: whether the document changed only the person knows."""
     if stale is None:
         return "Пакет не сверял прежние кейсы с этим документом: если требования менялись, прежние кейсы по ним могли устареть — проверьте их."
     if not stale:
         return "Прежние кейсы не трогайте."
-    return f"Документ с тех пор изменён: прежние кейсы {'требования' if len(stale) == 1 else 'требований'} {', '.join(stale)} могли устареть — проверьте их."
+    named_, them, by = ("Требование {} записано", "его", "нему") if len(stale) == 1 else ("Требования {} записаны", "их", "ним")
+    return f"{named_.format(', '.join(stale))} иначе, чем в прежнем наборе. Если вы меняли {them} в документе, прежние кейсы по {by} могли устареть — проверьте их."
 
 
 def _stale(project: Path, others: Sequence[Earlier], document: Mapping[str, Any], documents: Sequence[str]) -> tuple[str, ...] | None:
