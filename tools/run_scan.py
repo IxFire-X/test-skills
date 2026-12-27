@@ -26,7 +26,7 @@ from tools.model_inputs import own_tests
 from tools.command_text import HostStop, printed, printed_or
 from tools.carry import own_tests_from
 from tools.names import PROFILE_LOCAL_PILOT, shown
-from tools.open_runs import left_mark as _left_mark
+from tools.open_runs import left_mark as _left_mark, made_at
 from tools.named_docs import ROOT, confined as _confined, local_input as _local_input, scan_skill_pack_root as _scan_skill_pack_root, task_doc_cause, task_doc_fix
 from tools.scan_rules import CONTENT_RULES, is_source
 from tools.secret_rules import header_lines, secret_lines, secret_rule, shown_word
@@ -615,7 +615,7 @@ def _open_run_of(project: Path, request: Mapping[str, Any], skip: Sequence[Path]
     if not roots:
         return None, abandoned
     key = _request_key(project, request)
-    for root in roots:
+    for root in sorted(roots, key=made_at, reverse=True):  # the names are random: of several unfinished runs the one made last is the one to go on with
         if root in skip:  # a cut run the scan could not finish - the caller named it
             continue
         try:  # the manifest is never rewritten: its request is read without the lock, so only a run of the same request is taken (and waited for)

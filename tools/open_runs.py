@@ -70,7 +70,7 @@ def usual_minutes(project: Path, full: bool, skip: str) -> int | None:
     """How long a run of this mode takes here: the median working time of the newest ``USUAL_OF`` runs that reached their end, among the newest ``LOOKED_AT`` folders, in whole
     minutes; None where there is none of a minute.  ``skip``: the run that is answered for.  A look for a hint: a busy run is passed by, not waited for."""
     times: list[float] = []
-    for root in sorted(run_roots(project), key=_written, reverse=True)[:LOOKED_AT]:
+    for root in sorted(run_roots(project), key=made_at, reverse=True)[:LOOKED_AT]:
         if root.name != skip and (timed := _timed(project, root)) is not None and timed[0] == full:
             times.append(timed[1])
             if len(times) == USUAL_OF:
@@ -78,7 +78,7 @@ def usual_minutes(project: Path, full: bool, skip: str) -> int | None:
     return round(statistics.median(times) / 60) or None if times else None
 
 
-def _written(root: Path) -> float:
+def made_at(root: Path) -> float:
     """When the run was made, by its manifest — written once, at the scan."""
     try:
         return (root / "run-manifest.json").lstat().st_mtime
