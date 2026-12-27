@@ -10,12 +10,13 @@ import tempfile
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Collection, Sequence
 
 from tools.canonical_document import CanonicalDocumentError, canonical_bytes, document_sha256, require_valid_canonical_document
 from tools.digests import digest_bytes as _digest
 from tools.names import TITLED, VERDICT_REJECTED, plural, with_titles
 from tools.schema_validation import classify_version
+from tools.zephyr_csv import without_keys
 from tools.case_projections import (
     DEFAULT_PROFILE as _PROFILE,
     PUBLISHABLE_PROFILES as _CURRENT_PROFILES,
@@ -116,7 +117,7 @@ def _validate_once(document: dict[str, Any], csv_profile: str, *, allow_historic
 
 
 def build_bundle(document: dict[str, Any], csv_profile: str = _PROFILE, *, _allow_historical: bool = False, partial: dict[str, Any] | None = None,
-                 mode_b: bool = False, naming: tuple[str, str] | None = None, setup_shown: bool = False) -> BundlePayloads:
+                 mode_b: bool = False, naming: tuple[str, str] | None = None, setup_shown: bool = False, stays: Collection[str] = ()) -> BundlePayloads:
     """Build all exact bytes after one canonical validation pass.  *partial* (``partial_context``): the set is a subtraction of the reviewer's set —
     its cases keep the numbers they had there, its header and its last section say what was taken out and which requirements are left without a case."""
     _validate_once(document, csv_profile, allow_historical=_allow_historical)
@@ -130,9 +131,9 @@ def build_bundle(document: dict[str, Any], csv_profile: str = _PROFILE, *, _allo
     markdown = _render_markdown_validated(document, csv_profile, extras).payload if csv_profile in _CURRENT_PROFILES else b""
     if partial is not None:
         warnings, preview, markdown = preview.warnings, _partial_html(preview.payload, partial), _partial_markdown(markdown, partial)
-        tail = restored_csv([item["row"] for item in partial.get("restored", [])])  # the human's cases the set left out, as the CSV had them: after the accepted ones
-        return BundlePayloads(canonical_bytes(document), preview, csv.payload + tail, warnings + csv.warnings, markdown)
-    return BundlePayloads(canonical_bytes(document), preview.payload, csv.payload, preview.warnings + csv.warnings, markdown)
+        tail = restored_csv([item["row"] for item in partial.get("restored", []) if not item.get("stays")])  # the human's cases the set left out, as the CSV had them: after the accepted ones
+        return BundlePayloads(canonical_bytes(document), preview, without_keys(csv.payload + tail, stays), warnings + csv.warnings, markdown)
+    return BundlePayloads(canonical_bytes(document), preview.payload, without_keys(csv.payload, stays), preview.warnings + csv.warnings, markdown)
 
 
 def _resolved_output_directory(output_dir: str | os.PathLike[str], create: bool) -> Path:
@@ -256,9 +257,9 @@ def _receipt(document: dict[str, Any], csv_profile: str, targets: tuple[tuple[st
 
 
 def publish_bundle(document: dict[str, Any], output_dir: str | os.PathLike[str], csv_profile: str = _PROFILE, partial: dict[str, Any] | None = None,
-                   mode_b: bool = False, naming: tuple[str, str] | None = None, setup_shown: bool = False) -> Receipt:
+                   mode_b: bool = False, naming: tuple[str, str] | None = None, setup_shown: bool = False, stays: Collection[str] = ()) -> Receipt:
     """Recoverably publish a bundle by hard-linking complete local temporary files."""
-    bundle = build_bundle(document, csv_profile, partial=partial, mode_b=mode_b, naming=naming, setup_shown=setup_shown)
+    bundle = build_bundle(document, csv_profile, partial=partial, mode_b=mode_b, naming=naming, setup_shown=setup_shown, stays=stays)
     directory = _resolved_output_directory(output_dir, create=True)
     targets = _targets(document, directory, csv_profile)
     # Markdown is a derived companion; existing authoritative receipt fields stay unchanged.
@@ -299,9 +300,9 @@ def publish_bundle(document: dict[str, Any], output_dir: str | os.PathLike[str],
 
 
 def planned_receipt(document: dict[str, Any], output_dir: str | os.PathLike[str], csv_profile: str = _PROFILE, partial: dict[str, Any] | None = None,
-                    mode_b: bool = False, naming: tuple[str, str] | None = None, setup_shown: bool = False) -> Receipt:
+                    mode_b: bool = False, naming: tuple[str, str] | None = None, setup_shown: bool = False, stays: Collection[str] = ()) -> Receipt:
     """The receipt of the bundle ``publish_bundle`` writes once the set is accepted — computed, nothing read or written."""
-    bundle = build_bundle(document, csv_profile, _allow_historical=True, partial=partial, mode_b=mode_b, naming=naming, setup_shown=setup_shown)
+    bundle = build_bundle(document, csv_profile, _allow_historical=True, partial=partial, mode_b=mode_b, naming=naming, setup_shown=setup_shown, stays=stays)
     targets = _targets(document, _resolved_output_directory(output_dir, create=False), csv_profile)
     return _receipt(document, csv_profile, targets, tuple(payload for _label, payload in _payloads(bundle)[:3]), mode_b, naming, setup_shown)
 
@@ -336,9 +337,9 @@ def status_payloads(document: dict[str, Any], csv_profile: str, status: str, not
 
 
 def verify_bundle(document: dict[str, Any], output_dir: str | os.PathLike[str], csv_profile: str = _PROFILE, partial: dict[str, Any] | None = None,
-                  mode_b: bool = False, naming: tuple[str, str] | None = None, setup_shown: bool = False) -> Receipt:
+                  mode_b: bool = False, naming: tuple[str, str] | None = None, setup_shown: bool = False, stays: Collection[str] = ()) -> Receipt:
     """Read and verify the immutable bundle without creating or modifying anything."""
-    bundle = build_bundle(document, csv_profile, _allow_historical=True, partial=partial, mode_b=mode_b, naming=naming, setup_shown=setup_shown)
+    bundle = build_bundle(document, csv_profile, _allow_historical=True, partial=partial, mode_b=mode_b, naming=naming, setup_shown=setup_shown, stays=stays)
     directory = _resolved_output_directory(output_dir, create=False)
     targets = _targets(document, directory, csv_profile)
     expected = dict(_payloads(bundle))
@@ -394,7 +395,8 @@ def partial_context(candidate: dict[str, Any], outcome: dict[str, Any], rework: 
             labels.update(by_place(ids, kept))
     gaps = [{"requirement": item, "shown": requirement_label(candidate, item), "labels": [row["label"] for row in rejected if item in row["requirements"]],
              "said": list(dict.fromkeys(text for row in rejected if item in row["requirements"] for _code, text in row["said"]))} for item in coverage_gaps(outcome["effective"])]
-    restored = [{"case_id": case_id, "row": row} for case_id, row in restored_rows(candidate, out, imported)] if imported else []
+    keyed_stay = (mark or 0) >= PARTS_SHOWN  # the case of a Key as the CSV had it is no change: it stays in Zephyr, no file holds it (№ 198)
+    restored = [{"case_id": case_id, "row": row, **({"stays": True} if keyed_stay and row["key"] else {})} for case_id, row in restored_rows(candidate, out, imported)] if imported else []
     return {**({"titled": True} if (mark or 0) >= PARTS_SHOWN else {}), "total": len(candidate["test_cases"]), "kept": len(outcome["effective"]["test_cases"]), "labels": labels, "rejected": rejected, "gaps": gaps,
             **({"restored": restored} if restored else {}), "rework": (rework or {}).get("state"), "versions": final["reworked"] if final else {}, "revision": outcome["effective"]["revision"],
             "file": f"{candidate['document_id']}.r{outcome['effective']['revision']}.REJECTED-CASES.md"}

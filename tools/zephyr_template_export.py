@@ -30,7 +30,7 @@ from tools.names import PROFILE_CASES_ONLY
 from tools.load_advice import closing, rows_of_run
 from tools.run_facts import accepted as _accepted, gone_file, human_summary_read as _human_summary_read, new_only as _new_only, zephyr_import_made_from
 from tools.run_journal import check_kind, is_checked
-from tools.zephyr_csv import CUSTOM_KEYS as _CUSTOM_KEYS, detect_delimiter, HEADERS as _HEADERS
+from tools.zephyr_csv import CUSTOM_KEYS as _CUSTOM_KEYS, detect_delimiter, HEADERS as _HEADERS, key_of
 from tools.zephyr_template import NEW_CHANGED, changed_files, files_to_load, import_name, read_template, Template, template_setting as _template_setting, ZephyrTemplateError
 
 CHOICE_END = ".zephyr-scale.выбор.csv"  # the file of a choice of cases (``case_selection.CHOSEN``)
@@ -66,9 +66,10 @@ def build_import_csv(bundle_csv: bytes, document: Mapping[str, Any], template: T
     ours = rows[0]
     extra = [column for column in template.header if column not in ours]
     name = ours.index("Name")
-    cases = iter(document["test_cases"])
     output = [ours + extra]
     key, left_out = (ours.index("Key") if "Key" in ours else None), False
+    present = set() if key is None else {row[key] for row in rows[1:] if row[name]}
+    cases = iter([case for case in document["test_cases"] if key is None or key_of(case) is None or key_of(case) in present])  # one that stays in Zephyr has no rows here
     for row in rows[1:]:
         left_out = (key is not None and row[key] in withheld) if row[name] else left_out
         if not row[name]:

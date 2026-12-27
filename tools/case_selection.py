@@ -20,6 +20,7 @@ from tools.names import PROFILE_CASES_ONLY, TITLED, shown, plural, with_titles
 from tools.revision_selection import subtract
 from tools.run_store import run_project_move, project_of
 from tools.selection_line import DOUBLE, WHY, Choice, SelectionRefused
+from tools.zephyr_csv import NOTHING_TO_LOAD, STAYED, key_of
 from tools.zephyr_template import import_name
 
 RECORD = "selection.json"
@@ -145,7 +146,16 @@ def _new_there(published: Published) -> list[str]:
     """The cases that are not in Zephyr where the files of the earlier runs are loaded, in the order of the set: those written anew and those no such file held (``unloaded``)."""
     from tools.carry import written_anew  # the carry is above this module: loaded where a choice is built
 
-    return in_order(published.document, [*(written_anew(published.root, published.attempt_id, published.document) or []), *published.unloaded])
+    stays = _stays(published)
+    never = [case["case_id"] for case in published.document["test_cases"] if case["case_id"] in set(published.unloaded) and key_of(case) not in stays]
+    return in_order(published.document, [*(written_anew(published.root, published.attempt_id, published.document) or []), *never])
+
+
+def _stays(published: Published) -> frozenset[str]:
+    """The Keys of the cases of the person that stay in Zephyr as they were: no file of the choice holds them."""
+    from tools.orchestrate_test_case_revision import stays_in_zephyr  # the review is above this module: loaded where a choice is read or built
+
+    return stays_in_zephyr(published.root, published.attempt_id, published.setup_shown)
 
 
 def _never_loaded(theirs: Published, dropped: Collection[str]) -> list[str]:
@@ -167,19 +177,28 @@ def _of_choice(document: Mapping[str, Any], removed: Sequence[str]) -> dict[str,
     return reduced
 
 
-def derive(published: Published, removed: Sequence[str]) -> tuple[bytes, bytes | None, list[tuple[str, Mapping[str, Any]]]]:
+def _left(published: Published, reduced: Mapping[str, Any], rows: Sequence[tuple[str, Mapping[str, Any]]]) -> tuple[bool, int, int]:
+    """``(whether a case of a Key as the CSV had it stays in Zephyr, how many cases of the choice stay there, how many cases of the person the file holds as the CSV had them)``."""
+    from tools.publish_test_case_bundle import PARTS_SHOWN  # as in ``derive``
+
+    keyed, stays = (published.setup_shown or 0) >= PARTS_SHOWN, _stays(published)
+    return keyed, sum(key_of(case) in stays for case in reduced["test_cases"]), len({case_id for case_id, row in rows if not (keyed and row["key"])})
+
+
+def derive(published: Published, removed: Sequence[str], *, everything: bool = False) -> tuple[bytes, bytes | None, list[tuple[str, Mapping[str, Any]]]]:
     """``(the CSV of the choice, the CSV of its cases that are new to Zephyr or None, the rows of the person's cases that stay as their CSV had them)`` — from the
     published set and the numbers taken out, nothing else."""
     from tools.carry import new_only_csv  # the carry and the files of a set are above this module: loaded where a choice is built
     from tools.case_projections import restored_csv  # the files of a set: loaded where a choice is built
     from tools.orchestrate_test_case_revision import dropped_rows, restored_tail  # the review is above this module: loaded where a choice is read or built
-    from tools.publish_test_case_bundle import build_bundle  # the files of a set: loaded where a choice is built
+    from tools.publish_test_case_bundle import PARTS_SHOWN, build_bundle  # the files of a set: loaded where a choice is built
 
     profile = published.receipt["csv_profile"]
     rows = dropped_rows(published.root, published.attempt_id, published.document, removed)
+    in_file = [row for _case, row in rows if not (row["key"] and (published.setup_shown or 0) >= PARTS_SHOWN)]  # a case of a Key as the CSV had it stays in Zephyr
     data = (build_bundle(_of_choice(published.document, removed), profile, naming=published.naming, setup_shown=published.setup_shown,
-                         mode_b=published.mode_b).csv_bytes
-            + restored_tail(published.root, published.attempt_id) + restored_csv([row for _case, row in rows]))
+                         mode_b=published.mode_b, stays=() if everything else _stays(published)).csv_bytes
+            + restored_tail(published.root, published.attempt_id) + restored_csv(in_file))
     anew = [case_id for case_id in _new_there(published) if case_id not in set(removed)]
     new = new_only_csv(published.document, anew, profile, published.naming, published.setup_shown, mode_b=published.mode_b) if anew else None
     return data, new, rows
@@ -227,11 +246,23 @@ def listed(rows: Sequence[Sequence[str | None]], titles: Mapping[str, str] | Non
     return ", ".join(names[:LISTED]) + (f" и ещё {len(names) - LISTED}" if len(names) > LISTED else "")
 
 
-def _restored_words(rows: Sequence[Sequence[Any]], stay: str = "остались") -> str:
+def _restored_words(rows: Sequence[Sequence[Any]], stay: str = "остались", keyed_stay: bool = False) -> str:
+    """The cases of the person a choice leaves as their CSV had them: in the file, or — *keyed_stay*, with a Key — not in it and as they were in Zephyr."""
     if not rows:
         return ""
-    named = ", ".join(f"Key {shown(key)} (строка {number})" if key else f"строка {number}" for key, number in rows)
-    return f" Кейсы из вашего CSV {stay} в файле прежним текстом: {named}. Пакет ваши кейсы не убирает: лишний удалите в самом Zephyr."
+    named = lambda found: ", ".join(f"Key {shown(key)} (строка {number})" if key else f"строка {number}" for key, number in found)  # noqa: E731
+    out = [row for row in rows if keyed_stay and row[0]]
+    said = f" Кейсы из вашего CSV с Key в файл не положены и {stay} в Zephyr как были: {named(out)}." if out else ""
+    if held := [row for row in rows if not (keyed_stay and row[0])]:
+        said += f" Кейсы из вашего CSV {stay} в файле прежним текстом: {named(held)}."
+    return said + " Пакет ваши кейсы не убирает: лишний удалите в самом Zephyr."
+
+
+def file_words(kept: int, total: int, stayed: int, verb: str = "В файле") -> str:
+    """How many cases the file of a choice holds, and how many of the person's stay in Zephyr as they were."""
+    if stayed and not kept:
+        return NOTHING_TO_LOAD
+    return f"{verb} {kept} из {total} {_of_cases(total)}." + (f" {STAYED.format(count=stayed)}" if stayed else "")
 
 
 def _cases(count: int) -> str:
@@ -256,10 +287,10 @@ def words(found: Mapping[str, Any]) -> str:
         said = str(found.get("ignored") or found.get("broken") or found["lost"])
         return f"{said.split('. ')[0].removesuffix('.')}. {MOVED}" if found.get("moved") else said  # the first sentence is the fact, the rest the advice
     if not found["dropped"]:
-        return f"Возвращены все кейсы, снятые в прошлый раз. В файле {found['kept']} из {found['total']} {_of_cases(found['total'])}.{_restored_words(found['restored'])}"
+        return f"Возвращены все кейсы, снятые в прошлый раз. {file_words(found['kept'], found['total'], found['stayed'])}{_restored_words(found['restored'], keyed_stay=found['keyed_stay'])}"
     head = f"Как в прошлый раз (прогон {found['source'][:8]}{', ' + found['day'] if found.get('day') else ''}), сняты" if found["source"] else "Сняты вами"
     back = MOVED if found.get("moved") else "Вернуть — «верни все кейсы»."
-    return f"{head}: {listed(found['dropped'], found.get('titles'))}. В файле {found['kept']} из {found['total']} {_of_cases(found['total'])}. {back}{_restored_words(found['restored'])}{found.get('again', '')}{found.get('later', '')}"
+    return f"{head}: {listed(found['dropped'], found.get('titles'))}. {file_words(found['kept'], found['total'], found['stayed'])} {back}{_restored_words(found['restored'], keyed_stay=found['keyed_stay'])}{found.get('again', '')}{found.get('later', '')}"
 
 
 def choice_key(found: Mapping[str, Any]) -> dict[str, Any]:
@@ -428,9 +459,10 @@ def _offered(project: Path, published: Published, record: Mapping[str, Any], dro
         day = ended_on(project, project / ".pilot-runs" / record["source"])
     total = len(published.document["test_cases"])
     reduced = _of_choice(published.document, removed)
-    return {"csv": csv, "new": None if new is None else new_path, "data": data, "new_data": new, "document": reduced,
+    keyed, stayed, held = _left(published, reduced, rows)
+    return {"csv": csv, "new": None if new is None else new_path, "data": data, "whole": derive(published, removed, everything=True)[0] if stayed else data, "new_data": new, "document": reduced,
             "new_document": {**reduced, "test_cases": [case for case in reduced["test_cases"] if case["case_id"] in set(anew)]}, "new_ids": anew,
-            "attempt_id": published.attempt_id, "total": total, "kept": total - len(removed) + len({case_id for case_id, _row in rows}),
+            "attempt_id": published.attempt_id, "total": total, "kept": total - len(removed) - stayed + held, "stayed": stayed, "keyed_stay": keyed,
             "removed": removed, "named": dict(dropped), "dropped": [[labels[case_id], dropped.get(case_id)] for case_id in removed],
             "titles": {labels[case["case_id"]]: case["title"] for case in published.document["test_cases"] if case["case_id"] in removed}, "restored": [[row["key"], row["row"]] for _case, row in rows], "source": record["source"], "day": day,
             **({"later": LATER.format(run=_called(project, record["later"]))} if record.get("later") else {}),
@@ -729,7 +761,9 @@ def _asked(published: Published, labels: Mapping[str, str], dropped: Mapping[str
     said = ["Понял так: снять " + (", ".join(named[:LISTED]) + (f" и ещё {len(named) - LISTED}" if len(named) > LISTED else "")) + "."]
     if back := [case_id for case_id in before if case_id not in set(removed)]:
         said.append("Вернутся в файл: " + ", ".join(with_titles([labels[case_id] for case_id in back], {labels[case_id]: titles[case_id] for case_id in back})) + ".")
-    said.append(f"В файле останется {total - len(removed) + len({case_id for case_id, _row in rows})} из {total} кейсов." + _restored_words([[row["key"], row["row"]] for _case, row in rows], "останутся"))
+    keyed, stayed, held = _left(published, _of_choice(published.document, removed), rows)
+    said.append(file_words(total - len(removed) - stayed + held, total, stayed, "В файле останется")
+                + _restored_words([[row["key"], row["row"]] for _case, row in rows], "останутся", keyed))
     said += losses(requirement_rows(published), set(removed))
     return " ".join([*said, "Записать? Ответьте «да»."])
 
@@ -813,6 +847,6 @@ def _refuse_moved(project: Path, run_id: str) -> None:
 
 # Public names for the command ``select`` (``run_pipeline``): the same objects under names without an underscore.
 asked_first = _asked
-cases_word, of_cases_word, restored_words = _cases, _of_cases, _restored_words
+cases_word, of_cases_word, restored_words = _cases, _of_cases, _restored_words  # and ``file_words``
 keep_every, previous_choice = _keep_all, _previous
 not_accepted, refuse_moved = _not_accepted, _refuse_moved

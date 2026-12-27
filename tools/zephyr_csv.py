@@ -5,8 +5,9 @@ Not here: the reader of the cases (``cases_import.parse_zephyr_csv``) and the wr
 from __future__ import annotations
 
 import csv
+import io
 import re
-from typing import Any, Iterable
+from typing import Any, Collection, Iterable
 
 _STEP, _DATA, _EXPECTED = (
     "Test Script (Step-by-Step) - Step", "Test Script (Step-by-Step) - Test Data", "Test Script (Step-by-Step) - Expected Result")
@@ -29,6 +30,46 @@ PRIORITIES = _PRIORITIES
 # The request block of an HTTP step in the v6 CSV and preview:
 # built by the code from the machine layer — `http`, or a project action of the strict form — never written by the model.
 REQUEST_HEAD = "Запрос curl (Postman: Import → Raw text):"
+
+
+_BOM = b"\xef\xbb\xbf"
+STAYED = "Без изменений — {count}, в файл не положены: в Zephyr они остаются как были."  # the cases of the person the package did not rewrite
+NOTHING_TO_LOAD = "Файла для Zephyr нет: все кейсы без изменений, грузить нечего."
+
+
+def key_of(case: Any) -> str | None:
+    """The Key of Zephyr of a case of the document."""
+    return (((case.get("management") or {}).get("external_keys")) or {}).get("zephyr_scale") or None
+
+
+def records(data: bytes, delimiter: str = ",") -> tuple[str, list[tuple[str, str]]]:
+    """``(the header, [(the Name of a case, its records as they stand)])`` of a CSV of cases: a case is the record that has a name and those of its steps after it, not a sign of them changed."""
+    text, found, held = bytes(data).removeprefix(_BOM).decode("utf-8"), [], ""
+    for line in io.StringIO(text, newline=""):  # a line break inside a cell stands between quotes: a record ends where they are even
+        held += line
+        if held.count('"') % 2 == 0:
+            found.append(held)
+            held = ""
+    found += [held] if held else []
+    column = next(csv.reader([found[0]], delimiter=delimiter)).index("Name")
+    cases: list[tuple[str, str]] = []
+    for record in found[1:]:
+        name = next(csv.reader(io.StringIO(record, newline=""), delimiter=delimiter))[column]
+        if name or not cases:
+            cases.append((name, record))
+        else:
+            cases[-1] = (cases[-1][0], cases[-1][1] + record)
+    return found[0], cases
+
+
+def without_keys(data: bytes, keys: Collection[str]) -> bytes:
+    """The CSV of the package without the cases whose Key is one of *keys*, their steps with them; the rest as it stands."""
+    if not keys:
+        return data
+    head, cases = records(data)
+    column = next(csv.reader([head])).index("Key")
+    kept = "".join(text for _name, text in cases if next(csv.reader(io.StringIO(text, newline="")))[column] not in keys)
+    return (_BOM if data.startswith(_BOM) else b"") + (head + kept).encode("utf-8")
 
 
 class ZephyrCsvError(ValueError):

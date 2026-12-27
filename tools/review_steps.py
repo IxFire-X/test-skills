@@ -19,7 +19,7 @@ from tools.orchestrate_test_case_revision import (
     OrchestrationResult, plain as _plain, PROFILE as _PROFILE, PROFILES as _PROFILES, publish_command, published_dir, receipt_copy as _receipt_copy,
     receipt_rows as _receipt_rows, receipt_value as _receipt_value, reject_share, review_decision, review_inputs, review_package, REVIEW_STAGE, reviewer_session_start,
     ReviewRefused, rework_independent, rework_label, rework_round_data, rework_rounds, rework_state, run_imported as _run_imported, run_mode_b as _mode_b,
-    run_setting as _run_setting, safe_rows as _safe, select_output, validate_reviewer_session, write_status_files,
+    run_setting as _run_setting, safe_rows as _safe, select_output, stays_in_zephyr, validate_reviewer_session, write_status_files,
 )
 from tools.publish_test_case_bundle import Receipt, partial_context, planned_receipt, publish_bundle, rejected_cases, verify_bundle
 from tools.revision_selection import REWORK_REVIEW_STAGE, REWORK_STAGE, candidate_rows, review_outcome, rework_final, rework_review_view_path
@@ -112,10 +112,10 @@ def _publish_final(run_root: Path, attempt_id: str, data: Mapping[str, Any], fin
     candidate, outcome, published = data["candidate"], data["outcome"], published_dir(run_root)
     effective = final["effective"] if final else outcome["effective"]
     mode_b = _mode_b(run_root, attempt_id)
-    profile, naming, setup_shown = _run_setting(run_root, candidate, published, (ledger.get("package_binding") or {}).get("candidate_receipt_digest"), mode_b)  # the set the review was opened for, not the one of today
+    profile, naming, setup_shown = _run_setting(run_root, candidate, published, (ledger.get("package_binding") or {}).get("candidate_receipt_digest"), mode_b, attempt_id)  # the set the review was opened for, not the one of today
     partial = None if final and final["kind"] == "ALL" else partial_context(candidate, outcome, {"state": "reviewed", "final": final} if final else {"state": rework_state(run_root, attempt_id)},
                                                                               _run_imported(run_root, attempt_id), setup_shown)
-    built = {"partial": partial, "mode_b": mode_b, "naming": naming, "setup_shown": setup_shown}
+    built = {"partial": partial, "mode_b": mode_b, "naming": naming, "setup_shown": setup_shown, "stays": stays_in_zephyr(run_root, attempt_id, setup_shown)}
     receipt = publish_bundle(effective, published, profile, **built)
     if verify_bundle(effective, published, profile, **built) != receipt:
         raise OrchestrationError("ORCHESTRATION_RECEIPT", [_diag("/receipt", "ORCHESTRATION_VERIFY_RECEIPT")])
@@ -207,7 +207,8 @@ def orchestrate_revision(candidate: Mapping[str, Any], candidate_receipt: Receip
     if candidate_rows(candidate_value):
         raise OrchestrationError("ORCHESTRATION_INPUT", [_diag("/revision", "CANDIDATE_REVISION")])
     rows = _receipt_rows(candidate_receipt, candidate_value, output_dir, csv_profile)
-    built = {} if rows else {"mode_b": candidate_receipt.mode_b, "naming": candidate_receipt.naming, "setup_shown": candidate_receipt.setup_shown}  # how the files of this run are built
+    built = {} if rows else {"mode_b": candidate_receipt.mode_b, "naming": candidate_receipt.naming, "setup_shown": candidate_receipt.setup_shown,  # how the files of this run are built
+                             "stays": stays_in_zephyr(run_root, attempt_id, candidate_receipt.setup_shown)}
     if rows or planned_receipt(_plain(candidate_value), output_dir, csv_profile, **built) != candidate_receipt:  # no file before the verdict
         raise OrchestrationError("ORCHESTRATION_RECEIPT", rows or [_diag("/receipt", "ORCHESTRATION_VERIFY_RECEIPT")])
     candidate_receipt = _receipt_copy(candidate_receipt)

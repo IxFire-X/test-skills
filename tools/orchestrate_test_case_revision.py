@@ -18,7 +18,7 @@ from tools.digests import json_digest
 from tools.model_records import ContextDrifted
 from tools.names import TITLED, VERDICT_ACCEPTED, VERDICT_REJECTED, shown
 from tools.output_guard import project_file, project_relative_text
-from tools.publish_test_case_bundle import LINES_COUNTED, MARKS_KEPT, NUMBERS_FOLDED, PRINTED_NOW, Receipt, partial_context, planned_receipt, status_payloads
+from tools.publish_test_case_bundle import LINES_COUNTED, MARKS_KEPT, NUMBERS_FOLDED, PARTS_SHOWN, PRINTED_NOW, Receipt, partial_context, planned_receipt, status_payloads
 from tools.revision_selection import (DEFAULT_REJECT_SHARE, DEFAULT_REWORK_ROUNDS, REWORK_REVIEW_STAGE, REWORK_STAGE, SelectionError, candidate_rows, check_rework,
                                       disputes, finding_code, review_outcome, reviewer_verdict_is_bound, rework_final, select_effective_document, validate_review_decision)
 from tools.review_edits import reviewer_successor
@@ -102,7 +102,18 @@ def _receipt_digest(receipt: Receipt) -> str:
     return "sha256:" + hashlib.sha256(canonical_bytes(_receipt_value(receipt))).hexdigest()
 
 
-def _run_setting(run_root: Path, candidate: Mapping[str, Any], output_dir: str | os.PathLike[str], bound: str | None, mode_b: bool) -> tuple[str, tuple[str, str] | None, Any]:
+def stays_in_zephyr(run_root: Path, attempt_id: str | None, mark: Any) -> frozenset[str]:
+    """The Keys the files for Zephyr of the run do not hold (``cases_import.not_loaded``); none for a run that is no import and for a set published before today's rule."""
+    imported = _run_imported(run_root, attempt_id) if (mark or 0) >= PARTS_SHOWN and attempt_id else None
+    if imported is None:
+        return frozenset()
+    from tools.cases_import import not_loaded  # the CSV of the person: read by an import run only
+
+    return not_loaded(imported)
+
+
+def _run_setting(run_root: Path, candidate: Mapping[str, Any], output_dir: str | os.PathLike[str], bound: str | None, mode_b: bool,
+                 attempt_id: str | None = None) -> tuple[str, tuple[str, str] | None, Any]:
     """The profile, the setting of the name and whether the files show the data of a setup — what a run builds its sets by.  *bound* is the ``candidate_receipt_digest`` of the ledger of the run's review (None before the review is open): the profile
     and the setting are those whose receipt of the candidate is the one the package binds (a run begun by an older version has the profile of that version and no setting); a run before its
     review has those of today.  The set the review ends in is built by them."""
@@ -110,7 +121,8 @@ def _run_setting(run_root: Path, candidate: Mapping[str, Any], output_dir: str |
     if bound is not None:
         before = [(_PROFILE, today[1], shown) for shown in (LINES_COUNTED, MARKS_KEPT, NUMBERS_FOLDED, True, False)]  # a run begun before the arrays were put together, before the lists were numbered, before the run label was kept, before the numbers were folded, before the data of a setup was shown
         for profile, naming, shown in (today, *before, *((older, None, False) for older in sorted(_PROFILES - {_PROFILE}))):  # the digest names them: which one is tried first changes nothing
-            if _receipt_digest(planned_receipt(_plain(candidate), output_dir, profile, mode_b=mode_b, naming=naming, setup_shown=shown)) == bound:
+            stays = stays_in_zephyr(run_root, attempt_id, shown)
+            if _receipt_digest(planned_receipt(_plain(candidate), output_dir, profile, mode_b=mode_b, naming=naming, setup_shown=shown, stays=stays)) == bound:
                 return profile, naming, shown
     return today
 
@@ -256,7 +268,7 @@ def reviewer_package_binding(
     require_valid_canonical_document(candidate_value)
     if candidate_rows(candidate_value):
         raise ValueError("REVIEWER_PROTOCOL: a candidate is revision 1 without a parent")
-    if _receipt_rows(candidate_receipt, candidate_value, None, candidate_receipt.csv_profile) or _readback_rows(candidate_receipt, candidate_value):
+    if _receipt_rows(candidate_receipt, candidate_value, None, candidate_receipt.csv_profile) or _readback_rows(candidate_receipt, candidate_value, stays_in_zephyr(run_root, attempt_id, candidate_receipt.setup_shown)):
         raise ValueError("REVIEWER_PROTOCOL: candidate receipt is invalid")
     assembly, inventory = _exact_receipt(assembly_receipt, "assembly"), _exact_receipt(inventory_receipt, "inventory")
     if schema_diagnostics(assembly, ASSEMBLY_RECEIPT_SCHEMA, ROOT) or assembly.get("document_digest") != document_sha256(candidate_value):
@@ -518,7 +530,7 @@ def run_shown(run_root: Path, attempt_id: str, document: Mapping[str, Any]) -> A
         bound = read_reviewer_session_ledger(root, attempt_id)["package_binding"]["candidate_receipt_digest"]
     except (KeyError, OSError, TypeError, ValueError):
         return PRINTED_NOW  # no review was opened
-    return _run_setting(root, journal_assembly(root, attempt_id)[0], published_dir(root), bound, _mode_b(root, attempt_id))[2]
+    return _run_setting(root, journal_assembly(root, attempt_id)[0], published_dir(root), bound, _mode_b(root, attempt_id), attempt_id)[2]
 
 
 def _partial_of(run_root: Path, attempt_id: str, candidate: Mapping[str, Any], outcome: Mapping[str, Any]) -> tuple[str, dict[str, Any] | None, dict[str, Any]]:
@@ -558,7 +570,7 @@ def restored_tail(run_root: Path, attempt_id: str) -> bytes:
     if outcome["kind"] != "PARTIAL":
         return b""
     _state, final, partial = _partial_of(run_root, attempt_id, candidate, outcome)
-    return b"" if final and final["kind"] == "ALL" else restored_csv([item["row"] for item in partial.get("restored", [])])
+    return b"" if final and final["kind"] == "ALL" else restored_csv([item["row"] for item in partial.get("restored", []) if not item.get("stays")])
 
 
 def dropped_rows(run_root: Path, attempt_id: str, document: Mapping[str, Any], case_ids: Sequence[str]) -> list[tuple[str, Mapping[str, Any]]]:
@@ -571,20 +583,22 @@ def dropped_rows(run_root: Path, attempt_id: str, document: Mapping[str, Any], c
     return restored_rows(document, set(case_ids), imported)
 
 
-def published_csv(run_root: Path, attempt_id: str, document: Mapping[str, Any], csv_profile: str = _PROFILE, naming: tuple[str, str] | None = None, setup_shown: bool = False, *, mode_b: bool = False) -> bytes:
+def published_csv(run_root: Path, attempt_id: str, document: Mapping[str, Any], csv_profile: str = _PROFILE, naming: tuple[str, str] | None = None, setup_shown: bool = False, *, mode_b: bool = False,
+                  everything: bool = False) -> bytes:
     """The bytes of the Zephyr CSV of the set a run published: the CSV of its document and, after it, the tail of the human's cases (``restored_tail``).  The one place that says what the
     file must be: the export by the template and the assembly of the runs of a document's sections compare a file with it."""
     from tools.publish_test_case_bundle import build_bundle
 
-    return build_bundle(dict(document), csv_profile, naming=naming, setup_shown=setup_shown, mode_b=mode_b).csv_bytes + restored_tail(run_root, attempt_id)
+    return build_bundle(dict(document), csv_profile, naming=naming, setup_shown=setup_shown, mode_b=mode_b,
+                        stays=() if everything else stays_in_zephyr(run_root, attempt_id, setup_shown)).csv_bytes + restored_tail(run_root, attempt_id)
 
 
-def published_csv_of(run_root: Path, attempt_id: str, document: Mapping[str, Any], receipt: Mapping[str, Any]) -> bytes:
+def published_csv_of(run_root: Path, attempt_id: str, document: Mapping[str, Any], receipt: Mapping[str, Any], *, everything: bool = False) -> bytes:
     """``published_csv`` of the publication the receipt belongs to: by its profile, by the setting of the name it carries and by its mark of the shown data, and by the mode the journal
     names (no accepted set keeps it) — never by the ``.skillsrc`` of today."""
     naming = receipt.get("naming")
     return published_csv(run_root, attempt_id, document, receipt["csv_profile"], None if not naming else (naming["template"], naming["system"]), receipt.get("setup_shown", False),
-                         mode_b=_mode_b(run_root, attempt_id))
+                         mode_b=_mode_b(run_root, attempt_id), everything=everything)
 
 
 def acceptance_summary(run_root: Path, attempt_id: str, answer: Mapping[str, Any] | None, texts: bool = False) -> dict[str, Any] | None:
@@ -1158,7 +1172,8 @@ def publish_unreviewed_candidate(
                 and event["event_type"] == "CANDIDATE_PUBLISHED" and event.get("stage_instance_id") == "assembly"]
     if recorded and recorded[0] != digest:
         raise ValueError(f"assembled candidate already published: {recorded[0]}, not {digest}")
-    receipt = planned_receipt(value, output_dir, csv_profile, mode_b=_mode_b(run_root, attempt_id), naming=_naming(run_root), setup_shown=PRINTED_NOW)
+    receipt = planned_receipt(value, output_dir, csv_profile, mode_b=_mode_b(run_root, attempt_id), naming=_naming(run_root), setup_shown=PRINTED_NOW,
+                              stays=stays_in_zephyr(run_root, attempt_id, PRINTED_NOW))
     if _receipt_rows(receipt, value, output_dir, csv_profile):
         raise OrchestrationError("ORCHESTRATION_RECEIPT", [_diag("/receipt", "ORCHESTRATION_VERIFY_RECEIPT")])
     if not recorded:
@@ -1359,7 +1374,7 @@ def _source(document: Mapping[str, Any]) -> dict[str, Any]:
     return {"document_id": document["document_id"], "revision": document["revision"], "source_digest": document_sha256(_plain(document))}
 
 
-def _readback_rows(receipt: Any, document: Mapping[str, Any]) -> list[dict[str, str]]:
+def _readback_rows(receipt: Any, document: Mapping[str, Any], stays: frozenset[str] = frozenset()) -> list[dict[str, str]]:
     rows = _receipt_rows(receipt, document, None, receipt.csv_profile if type(receipt) is Receipt else "")
     if rows:
         return rows
@@ -1367,7 +1382,7 @@ def _readback_rows(receipt: Any, document: Mapping[str, Any]) -> list[dict[str, 
     if len({path.parent.resolve() for path in paths}) != 1:
         return [_diag("/receipt", "ORCHESTRATION_RECEIPT")]
     try:
-        verified = planned_receipt(dict(document), paths[0].parent, receipt.csv_profile, mode_b=receipt.mode_b, naming=receipt.naming, setup_shown=receipt.setup_shown)
+        verified = planned_receipt(dict(document), paths[0].parent, receipt.csv_profile, mode_b=receipt.mode_b, naming=receipt.naming, setup_shown=receipt.setup_shown, stays=stays)
     except Exception:
         return [_diag("/receipt", "ORCHESTRATION_PUBLICATION_READBACK")]
     return [] if verified == receipt else [_diag("/receipt", "ORCHESTRATION_VERIFY_RECEIPT")]
@@ -1499,8 +1514,9 @@ def review_inputs(run_root: Path, attempt_id: str, *, output_dir: Path | None = 
     if output_dir is not None and candidate is not None:
         try:
             mode_b = _mode_b(run_root, attempt_id)
-            profile, naming, setup_shown = (csv_profile, _naming(run_root), PRINTED_NOW) if csv_profile else _run_setting(run_root, candidate, output_dir, bound, mode_b)
-            journal["candidate_receipt"] = planned_receipt(_plain(candidate), output_dir, profile, mode_b=mode_b, naming=naming, setup_shown=setup_shown)
+            profile, naming, setup_shown = (csv_profile, _naming(run_root), PRINTED_NOW) if csv_profile else _run_setting(run_root, candidate, output_dir, bound, mode_b, attempt_id)
+            journal["candidate_receipt"] = planned_receipt(_plain(candidate), output_dir, profile, mode_b=mode_b, naming=naming, setup_shown=setup_shown,
+                                                           stays=stays_in_zephyr(run_root, attempt_id, setup_shown))
         except (OSError, ValueError) as error:
             missing["candidate_receipt"] = f"bundle кандидата в {output_dir} не проверен ({error})"
     else:

@@ -37,6 +37,7 @@ from tools.run_facts import PACK_REPLACED, count as _count, gone_file, numbers_s
 from tools.run_store import bound_bytes, moved_recorded
 from tools.stages import ROLES, breaks
 from tools.trust_facts import (closing as _closing, identifier as _identifier, marked_requirements as _marked_requirements, measured as _measured, plain_path as _plain_path)
+from tools.zephyr_csv import NOTHING_TO_LOAD, STAYED, key_of
 from tools.zephyr_template import NEW_CHANGED, NO_FIELDS, THREE_STEPS, changed_files, files_to_load, not_built_words
 
 GUARANTEE = ("без кода проекта, документа и ответов модели целиком; бывают короткие слова моделей, в них — слова документа, и правка автотеста; из кейсов — названия, где о кейсе надо что-то решить (только в report.md: в report.json одни номера), и строка предусловия, если её подготовка не удалась; "
@@ -1412,6 +1413,12 @@ def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], ke
     csv = shown(whole) if whole else (acceptance.get("files") or {}).get("csv")  # a whole set has no ``files``: its file is named by the key
     of = f"из шаблона {template if page else escape_inline(template)}" if template else "из вашего шаблона"  # the page writes its text as text, the report is markdown
     count = f"{accepted} {plural(accepted, 'кейс', 'кейса', 'кейсов')}" + (f" + {len(kept)} из CSV как были" if kept else _numbers_said(report.get("said"), accepted) if not choice else "")
+    stayed = "" if choice else (report.get("import") or {}).get("stayed")  # of a choice its words say it
+    if stayed:
+        held = report["import"]["in_file"]
+        if not held:
+            return [f"- {NOTHING_TO_LOAD}"]
+        count = f"{held} {plural(held, 'кейс', 'кейса', 'кейсов')}"
     fields = f"; поля — {of}" if state in ("set", "built") else ""
     load = report.get("load")
     if page and load:  # one phrase: the page takes the first line for the file, the rest for its fields
@@ -1425,6 +1432,8 @@ def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], ke
     if choice:
         lead = f"{lead if lead.endswith('.') else lead + '.'} {_choice_words(choice, page)}"
     others = ["- CSV без слова «выбор» в имени не грузите: в них набор без вашего выбора."] if choice and choice["state"] == "applied" and not page else []  # the files of the set as published lie beside those of the choice, one may hold the same rows
+    if stayed:
+        lead = f"{lead if lead.endswith('.') else lead + '.'} {STAYED.format(count=stayed)}"
     edited = [f"- {found['edited']}"] if found and found.get("edited") else []
     if state == "none" and not found.get("filled"):
         return [f"- {lead}", *others, *edited, f"- {NO_FIELDS} {THREE_STEPS}"]
@@ -1435,7 +1444,7 @@ def _zephyr_bullets(report: Mapping[str, Any], acceptance: Mapping[str, Any], ke
 
 
 def _load_key(project: Path, root: Path, attempt_id: Any, state: Mapping[str, Any], document: Mapping[str, Any] | None, acceptance: Mapping[str, Any] | None,
-              zephyr: Mapping[str, Any] | None, carried: Mapping[str, Any] | None) -> dict[str, Any]:
+              zephyr: Mapping[str, Any] | None, carried: Mapping[str, Any] | None, imported: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """``load`` of the report: the rows of ``load_advice`` on what to load into Zephyr and the line after them, where there is more than one case; the report and the page say these alone."""
     if not zephyr or not document or not acceptance:
         return {}
@@ -1444,7 +1453,8 @@ def _load_key(project: Path, root: Path, attempt_id: Any, state: Mapping[str, An
     labels = (carried or {}).get("anew_labels") or []
     try:
         rows = rows_of_run(project, root, str(attempt_id), state, document, acceptance, zephyr, (carried.get("new_file"), carried["new_cases"]) if carried else None,
-                           among=carry.case_numbers_said(labels, titles=(carried or {}).get("titles")) if labels else "")
+                           among=carry.case_numbers_said(labels, titles=(carried or {}).get("titles")) if labels else "",
+                           stayed=(imported["stayed"], imported["in_file"]) if imported and imported.get("stayed") else None)
     except (KeyError, OSError, TypeError, ValueError):  # a word about the file never fails the report
         return {}
     return {"load": {"rows": [row.text for row in rows], "after": closing(rows)}} if len(rows) > 1 else {}
@@ -1461,7 +1471,7 @@ def zephyr_lines(report: Mapping[str, Any]) -> list[str]:
     return [line.removeprefix("- ") for line in _zephyr_bullets(without_command, acceptance, acceptance.get("restored") or [] if acceptance["outcome"] == "PARTIAL" else (), page=True)]
 
 
-def _import_summary(root: Path, events: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
+def _import_summary(root: Path, events: Sequence[Mapping[str, Any]], stays: Collection[str] = ()) -> dict[str, Any] | None:
     """The CSV of an import run, its cases and how many cells code normalized; None for other runs."""
     from tools import run_receipts
     from tools.cases_import import cases_path
@@ -1479,11 +1489,20 @@ def _import_summary(root: Path, events: Sequence[Mapping[str, Any]]) -> dict[str
     keys = {case["row"]: _identifier(case["key"]) for case in imported["cases"]}  # rows and Keys only (a Key of a form no identifier has is null): the text of a case or of a verdict never goes into the report
     judged = [case for case in imported["cases"] if case.get("verdict")]
     left_out = left_out_rows(root, str(attempts[-1]), imported)
-    return {"csv": path, "cases": len(imported["cases"]), "normalized": len(imported.get("normalized") or []), **({"hidden": report_lines(imported)} if imported.get("hidden") else {}),
+    return {"csv": path, "cases": len(imported["cases"]), "normalized": len(imported.get("normalized") or []), **({"hidden": report_lines(imported, stays)} if imported.get("hidden") else {}),
             **({"gaps": [{"source_requirement_id": _identifier(row["source_requirement_id"])} for row in imported["gaps"]], "outside": verdict_groups(imported, left_out)["outside"],
                 "new": [_identifier(item) for item in planned_gaps(root, str(attempts[-1]), imported)]} if "gaps" in imported else {}),  # new cases are written for the gaps the plan owns; an id that is no identifier is counted, not printed
             **({"judged": len(judged), "verdicts": {name: [{"row": row, "key": keys[row]} for row in rows] for name, rows in verdict_groups(imported, left_out).items()}} if judged else {}),
             **({"left_out": left_out} if left_out else {})}
+
+
+def _with_stayed(summary: dict[str, Any] | None, document: Mapping[str, Any] | None, acceptance: Mapping[str, Any] | None, stays: Collection[str]) -> dict[str, Any] | None:
+    """Where cases of the person stay in Zephyr as they were: how many (``stayed``) and how many cases the file of the set holds (``in_file``)."""
+    if summary is None or document is None or not stays:
+        return summary
+    restored = (acceptance or {}).get("restored") or []  # a case of a Key the review rejected stays too
+    held = sum(key_of(case) not in stays for case in document["test_cases"])
+    return {**summary, "stayed": len(document["test_cases"]) - held + sum(bool(row["key"]) for row in restored), "in_file": held + sum(not row["key"] for row in restored)}
 
 
 def _with_restored(summary: dict[str, Any] | None, acceptance: Mapping[str, Any] | None) -> dict[str, Any] | None:
@@ -1781,6 +1800,13 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         review = f"основа — ревью прогона {added['from'][:8]} ({complement.how_reviewed(added)}); дописанное — {review}"
     retold = found if attempt_id and not moved and (found := paraphrase_counts(root, attempt_id, state)) and _paraphrase_line(found["verbatim"], found["total"]) else None  # the first report: a document the marking mostly retold
 
+    stays: frozenset[str] = frozenset()  # the cases of the person that stay in Zephyr as they were: no file of the set holds them
+    if document is not None and acceptance and attempt_id:
+        from tools.orchestrate_test_case_revision import stays_in_zephyr  # the module of the journal of the cases: the same
+
+        stays = stays_in_zephyr(root, attempt_id, _print_rule(root, attempt_id, state))
+    imported = _with_stayed(_with_restored(_import_summary(root, events, stays), acceptance), document, acceptance, stays)
+
     report = {
         "schema_version": "1.0.0", "run_id": run["manifest"]["run_id"], "policy_profile": run["manifest"]["policy_profile"], "test_level": test_level(project, root, attempt),
         **({"check": kind} if (kind := check_kind(run["manifest"])) else {}),  # scan --check: the report says what the run is, not that a set waits for its review
@@ -1808,7 +1834,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         **({"requirement_labels": labels} if labels else {}), **({"changed_documents": changed} if changed else {}),
         "data_mismatch": mismatched, "end_to_end": path_hint, "existing_tests": existing, "reference": compared,
         **({"existing_coverage": covered} if covered else {}),  # only with the section: the reports of other runs keep their bytes
-        "import": _with_restored(_import_summary(root, events), acceptance),
+        "import": imported,
         "automation_split": _split(root, attempt_id),
         "scope": scope,  # the answer on the gaps and the excluded requirements with reasons
         **({"openspec_scope": trust["openspec_scope"]} if trust["openspec_scope"] else {}),  # a run of the change only; none in any other run
@@ -1865,7 +1891,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         "zephyr_import": _zephyr_import(root),
         **(zephyr := _zephyr_file_key(project, root, document, acceptance, moved)),
         **({"changed_files": changed} if (changed := changed_files(zephyr.get("zephyr_file"))) else {}),  # a file to load that lost its cases since it was written
-        **_load_key(project, root, attempt_id, state, document, acceptance, zephyr.get("zephyr_file"), moved),
+        **_load_key(project, root, attempt_id, state, document, acceptance, zephyr.get("zephyr_file"), moved, imported),
         **_collection_key(project, root, document, acceptance, attempt_id, state),
         "test_design": test_design_summary(document) if isinstance(document, Mapping) else None,
         "expectations": expectation_summary(document) if isinstance(document, Mapping) else None,
@@ -2874,13 +2900,14 @@ def render_markdown(report: Mapping[str, Any]) -> str:
     return _said_in_report("\n".join(_own_check(lines, report)), report.get("said"))
 
 
+_KEPT_IN_ZEPHYR = "отклонены ревью, остаются как в CSV"
 _VERDICT_GROUPS = (("unchanged", "без изменений"), ("manual", "проверить вручную"), ("rewritten", "переписаны"), ("obsolete", "устарели"), ("outside", "вне документов"),
                    ("restored", "отклонены ревью, в выгрузке как в CSV"))
 
 
 def _verdict_line(summary: Mapping[str, Any]) -> str:
     """The six groups of an update of cases in the report — counts and rows, never a text of a case or of a verdict."""
-    groups = [f"{label}: {len(rows)}" + (f" (строки {row_ranges([row['row'] for row in rows])})" if rows else "")
+    groups = [f"{_KEPT_IN_ZEPHYR if name == 'restored' and summary.get('stayed') else label}: {len(rows)}" + (f" (строки {row_ranges([row['row'] for row in rows])})" if rows else "")
               for name, label in _VERDICT_GROUPS for rows in [summary["verdicts"].get(name, [])] if rows or name != "restored"]
     return (f"- кейсов из CSV: {summary['cases']}, судилось: {summary['judged']}; " + "; ".join(groups)
             + f"; требований без кейса в CSV (новые кейсы под них пишет генератор): {len(summary['new'])}"

@@ -22,6 +22,7 @@ from tools.names import TITLED, plural, shown
 from tools.requirement_lines import mark_place
 from tools.run_journal import derive_state
 from tools.selection_line import DOUBLE, WHY
+from tools.zephyr_csv import NOTHING_TO_LOAD
 from tools.zephyr_template import files_to_load
 
 NEVER, BASE, OTHER, SAME = "never", "base", "other", "same"  # by which run the person loaded the last time
@@ -93,7 +94,7 @@ def named(cases: Sequence[str]) -> str:
 
 def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, int | None] | None = None, among: str = "", others: bool = False, after_export: bool = False,
                 by_export: int | None = None, taken_out: Sequence[str] = (), to_archive: Sequence[str] = (), left_over: bool = False, put_back: str = "", returned: bool = False, doubles: int = 0, total: int = 0,
-                scope: str = "по этому документу", elsewhere: bool = False, stale: Sequence[str] | None = None, reasons: Mapping[str, str | None] = MappingProxyType({}), back: Sequence[str] = (), back_held: Sequence[str] = ()) -> list[Row]:
+                scope: str = "по этому документу", elsewhere: bool = False, stale: Sequence[str] | None = None, reasons: Mapping[str, str | None] = MappingProxyType({}), back: Sequence[str] = (), back_held: Sequence[str] = (), stayed: tuple[int, int] | None = None) -> list[Row]:
     """The rows, the likeliest first; one row is a run with nothing to choose.  *whole*, *new* — the file of the set and of its new cases (``(None, None)``: what is new is not known), as
     ``files_to_load`` gives them, *among* — the numbers of the new cases where no one file holds them; *base* — the run the cases were taken from (``carry.earlier_said``); *others* — a set of one more run stands in the project (``earlier_sets``), *after_export* —
     one of them by the export of the person; *by_export* — of a run by the export, how many of its cases have no Key; *taken_out* — the cases a choice made in this run took out, *to_archive* —
@@ -106,7 +107,10 @@ def load_advice(whole: str, *, base: str | None = None, new: tuple[str | None, i
     rows = []
     if by_export is not None:
         fresh = f", без Key ({by_export}) — новые" if by_export else ""
-        rows = [Row(NEVER, "whole", f"После этой выгрузки ещё ничего не грузили — грузите весь набор: {whole}. Кейсы с Key обновятся{fresh}."),
+        if stayed and not stayed[1]:  # every case of the person stays in Zephyr as it was: there is no file to load
+            return [Row(NEVER, None, NOTHING_TO_LOAD)]
+        what = "файл" if stayed else "весь набор"
+        rows = [Row(NEVER, "whole", f"После этой выгрузки ещё ничего не грузили — грузите {what}: {whole}. Кейсы с Key обновятся{fresh}."),
                 Row(OTHER, None, "После этой выгрузки уже что-то грузили — не грузите: новые кейсы задвоятся. Сделайте свежую выгрузку из Zephyr и повторите прогон по ней.")]
     else:
         if base:
@@ -198,7 +202,7 @@ def _stale(project: Path, others: Sequence[Earlier], document: Mapping[str, Any]
 
 
 def rows_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any] | None, document: Mapping[str, Any], acceptance: Mapping[str, Any], zephyr: Mapping[str, Any],
-                new_only: tuple[str | None, int] | None, among: str | None = None) -> list[Row]:
+                new_only: tuple[str | None, int] | None, among: str | None = None, stayed: tuple[int, int] | None = None) -> list[Row]:
     """:func:`load_advice` of the accepted set of a run.  *zephyr* — ``zephyr_file`` of it, *new_only* — ``run_facts.new_only`` of a run that carries cases, *state* — its journal where it is read;
     *among* — for the report alone, which is where the others send: the numbers of the new cases («» — none); its files are named without a folder, and it says every name itself."""
     choice = zephyr.get("choice") or {}
@@ -209,7 +213,7 @@ def rows_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str, 
     chosen, documents = choice.get("state") == "applied", _documents(project, root)
     scope = about(documents)
     if by_export(project, root):
-        return load_advice(str(whole), by_export=_without_key(document, acceptance), scope=scope)
+        return load_advice(str(whole), by_export=_without_key(document, acceptance), scope=scope, stayed=stayed)
     state = state if state is not None else derive_state(root)
     unread = False
     try:

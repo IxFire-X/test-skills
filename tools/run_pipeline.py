@@ -54,6 +54,7 @@ from tools.project_inventory import (
     build_inventory,
     taken_digest,
 )
+from tools.zephyr_csv import NOTHING_TO_LOAD, STAYED
 from tools.zephyr_template import ZephyrTemplateError, files_to_load, not_built_words, read_template, template_is_set
 from tools.run_status import durable_status as _durable_status, next_command, init_skillsrc_run as _init_skillsrc_run, run_in_progress as _run_in_progress, scan_payload as _scan_payload
 from tools.command_text import HostStop, printed
@@ -1304,8 +1305,10 @@ def select(project: Path, run_id: str | None, *, line: str | None = None, drop: 
         raise SelectionRefused("SELECTION_FILE_FOREIGN", "файл выбора не записался тем, что собрал пакет")
     if repeat:
         return {**answer, "run_id": run_id, "file": path, "human_summary": f"Готово. {repeat}{beside}"}
-    return {**answer, "run_id": run_id, "file": path, "human_summary": (f"Готово: сняты {listed(found['dropped'], found.get('titles'))}, в файле {found['kept']} из {found['total']} {_of_cases(found['total'])} — грузите {path}."
-                                                      f"{not_built}{beside} Набор, принятый ревью, не изменён. Вернуть — «верни все кейсы».{_restored_words(found['restored'])}")}
+    stayed = f" {STAYED.format(count=found['stayed'])}" if found["stayed"] and found["kept"] else ""
+    load = f", в файле {found['kept']} из {found['total']} {_of_cases(found['total'])} — грузите {path}.{stayed}" if found["kept"] or not found["stayed"] else f". {NOTHING_TO_LOAD}"
+    return {**answer, "run_id": run_id, "file": path, "human_summary": (f"Готово: сняты {listed(found['dropped'], found.get('titles'))}{load}"
+                                                      f"{not_built}{beside} Набор, принятый ревью, не изменён. Вернуть — «верни все кейсы».{_restored_words(found['restored'], keyed_stay=found['keyed_stay'])}")}
 
 
 MOVED_ON = "Документ или код изменились после того прогона. Сначала обычный повтор, потом «дополни набор»."

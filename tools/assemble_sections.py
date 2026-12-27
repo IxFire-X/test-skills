@@ -32,6 +32,7 @@ from tools.names import GAP_WORDS, shown
 from tools.run_lock import JournalRefusal
 from tools.run_store import relative_to_project, run_roots
 from tools.secret_rules import shown_words
+from tools.zephyr_csv import NOTHING_TO_LOAD, STAYED, records as _records, without_keys
 
 _BOM = b"\xef\xbb\xbf"
 _HINTS = {
@@ -90,7 +91,7 @@ def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, An
     """What one run says by its journal: its ``--docs``, the CSV of its accepted set — read where the publication was and compared with what its receipt stands for — or why it has none;
     ``numbers``: those of its review too, for the summary."""
     from tools import accepted_set, run_closure
-    from tools.orchestrate_test_case_revision import published_csv_of
+    from tools.orchestrate_test_case_revision import published_csv_of, stays_in_zephyr
     from tools.open_runs import read_run_coordinate as _read_run_coordinate
 
     try:
@@ -129,6 +130,8 @@ def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, An
             if data != expected:  # saved anew by a person: the accepted set is the journal's, and what the file holds beside it gets nowhere
                 fact["resaved"] = Path(str(receipt["csv_path"])).name
             data = expected
+            if stays := stays_in_zephyr(root, attempt, receipt.get("setup_shown")):  # joined by the places of the cases: from the whole file, the rule applied to what is written
+                fact["stays"], data = stays, published_csv_of(root, attempt, document, receipt, everything=True)
         except Exception:  # noqa: BLE001 - a missing, linked or historical-profile bundle is a CSV that does not stand
             valid = False
         if not valid:
@@ -141,10 +144,9 @@ def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, An
             if found and ("broken" in found or "ignored" in found):
                 return {**fact, "code": "CHOICE_BROKEN"}
             if found and "csv" in found:
-                data, document = found["data"], found["document"]
+                data, document = found["whole"] if fact.get("stays") else found["data"], found["document"]
             chosen = None if not found else case_selection.words(found)
-        names = [name for row in csv.DictReader(io.StringIO(bytes(data).removeprefix(_BOM).decode("utf-8"), newline=""))
-                 if (name := " ".join(row.get("Name", "").split()).casefold())]  # the column of the file that is assembled; the rows of the steps hold none
+        names = _names(data)
         return {**fact, "csv": data, "bundle": str(root / "published" / Path(str(receipt["csv_path"])).name), "titles": [" ".join(str(case["title"]).split()).casefold() for case in document["test_cases"]], "names": names,
                 "document": document, "attempt_id": attempt,
                 **(_numbers(root, attempt) if numbers else {}), **_uncovered(accepted, _disputed(root, attempt) if accepted.get("requirements_without_case") else set()), **({"chosen": chosen} if chosen else {}),
@@ -626,24 +628,18 @@ def _quoted(titles: Sequence[str]) -> str:
     return ", ".join(f"«{title}»" for title in titles)
 
 
-def _records(data: bytes, delimiter: str = ",") -> tuple[str, list[tuple[str, str]]]:
-    """``(the header, [(the Name of a case, its records as they stand)])`` of a CSV of cases: a case is the record that has a name and those of its steps after it, not a sign of them changed."""
-    text, records, held = bytes(data).removeprefix(_BOM).decode("utf-8"), [], ""
-    for line in io.StringIO(text, newline=""):  # a line break inside a cell stands between quotes: a record ends where they are even
-        held += line
-        if held.count('"') % 2 == 0:
-            records.append(held)
-            held = ""
-    records += [held] if held else []
-    column = next(csv.reader([records[0]], delimiter=delimiter)).index("Name")
-    cases: list[tuple[str, str]] = []
-    for record in records[1:]:
-        name = next(csv.reader(io.StringIO(record, newline=""), delimiter=delimiter))[column]
-        if name or not cases:
-            cases.append((name, record))
-        else:
-            cases[-1] = (cases[-1][0], cases[-1][1] + record)
-    return records[0], cases
+def _names(data: bytes) -> list[str]:
+    """The names of the cases of a CSV, as the person sees them: the column of the file that is assembled; the rows of the steps hold none."""
+    return [name for row in csv.DictReader(io.StringIO(bytes(data).removeprefix(_BOM).decode("utf-8"), newline="")) if (name := " ".join(row.get("Name", "").split()).casefold())]
+
+
+def _to_load(fact: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The run as the joined file holds it: without the cases of the person that stay in Zephyr as they were."""
+    if not fact.get("stays") or fact["csv"] is None:
+        return fact
+    data = without_keys(fact["csv"], fact["stays"])
+    held = len(_records(data)[1])
+    return {**fact, "csv": data, "names": _names(data), "in_file": held, "stayed": len(_records(fact["csv"])[1]) - held}
 
 
 def _without(data: bytes, out: Collection[int]) -> bytes:
@@ -759,6 +755,7 @@ def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> di
         rel = where_found["document"]
         parted = _parted(project, facts, rel, raw, [(title, first, last) for title, first, last, _number in _leaves(project, doc, facts)[1]])
         facts = [_cut(fact, parted[fact["run_id"]]["out"], parted[fact["run_id"]]["within"]) if fact["run_id"] in parted else fact for fact in facts]
+    facts = [_to_load(fact) for fact in facts]  # after the places of the cases are done with: what stays in Zephyr is in no file
     included = [fact for fact in facts if fact["csv"] is not None]
     if not included:
         raise AssembleRefused("ASSEMBLE_NOTHING")
@@ -775,7 +772,7 @@ def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> di
     for fact in facts:
         repeats = sum(name in seen for name in fact["names"])  # by the Name of the CSV: what the person sees in Zephyr, with the system and the code before the title
         seen.update(fact["names"])
-        runs.append({"run_id": fact["run_id"], "docs": fact["docs"], "csv": "none" if fact["csv"] is None else "included", "code": fact["code"], "cases": len(fact["titles"]),
+        runs.append({"run_id": fact["run_id"], "docs": fact["docs"], "csv": "none" if fact["csv"] is None else "included", "code": fact["code"], "cases": fact.get("in_file", len(fact["titles"])),
                      "title_repeats": repeats, **{key: fact[key] for key in ("outcome", "generated", "accepted", "canaries", "uncovered", "awaiting", "chosen") if key in fact},
                      **({"left_out": len(parted[fact["run_id"]]["out"]), "stale": parted[fact["run_id"]]["stale"]} if fact["run_id"] in parted else {})})
     filled = [fact for fact in included if fact["names"]] or included  # a run newer ones replaced whole has nothing in the file: its fields and its own file are nobody's trouble
@@ -784,6 +781,8 @@ def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> di
         from tools.zephyr_template_export import resaved_words  # as ``_with_fields``
 
         fields = f"{fields} {resaved_words(resaved)}".strip()
+    if stayed := sum(fact.get("stayed", 0) for fact in included):
+        fields = f"{fields} {STAYED.format(count=stayed) if any(fact['names'] for fact in included) else NOTHING_TO_LOAD}".strip()
     stem = "sections-" + hashlib.sha256("\n".join(f"{fact['run_id']}:{hashlib.sha256(bytes(fact['csv'])).hexdigest()}" for fact in included).encode("utf-8") + (hashlib.sha256(by_template).digest() if by_template else b"")).hexdigest()[:12]  # other fields are another file: the one assembled before stays
     summary = {"schema": "sections-assembly/1", "document": where_found and where_found["document"], "csv_sha256": "sha256:" + hashlib.sha256(data).hexdigest(), "cases": sum(row["cases"] for row in runs if row["csv"] == "included"),
                "title_repeats": sum(row["title_repeats"] for row in runs), "runs": runs, "template": "built" if by_template else None}
