@@ -51,6 +51,16 @@ def _init_cli(project: Path, *args: str) -> tuple[int, dict]:
     return done.returncode, json.loads(done.stdout)
 
 
+def test_an_interpreter_that_is_there_is_the_persons(tmp_path: Path) -> None:
+    """GitHub, 27.12 (Linux): a repeated init offered its own guess, a ``.venv`` that was not there, in the place of the Python the person had named."""
+    project = _configured(tmp_path)
+    _stale(project)
+    assert ensure_skillsrc(project, {})["status"] == "needs_input"  # nothing lies at the path: the guess is offered
+    _write(project, "tools/other/python.exe", "x")
+    receipt = ensure_skillsrc(project, {})
+    assert receipt["status"] == "unchanged", receipt
+
+
 def test_init_without_drift_asks_nothing_for_a_file_with_the_persons_keys(tmp_path: Path) -> None:
     project = _configured(tmp_path)
     code, report = _init_cli(project)

@@ -187,10 +187,11 @@ def _close_discovered_test(module: dict[str, Any], project_dir: Path) -> tuple[s
     return build_tool_missing(module, project_dir)
 
 
-def _keep_declared_test_keys(module: Any, declared: Mapping[str, Any], *, new_file: bool) -> None:
-    """``test.level`` and the form of ``test.executable`` are the person's.  A repeated init keeps what the file says (an older
+def _keep_declared_test_keys(module: Any, declared: Mapping[str, Any], *, new_file: bool, root: Path) -> None:
+    """``test.level``, the form of ``test.executable`` and a ``test.interpreter`` that is there are the person's.  A repeated init keeps what the file says (an older
     absolute path of ``mvn`` still works and is no reason for a replacement); only a new file gets the level — ``in-process`` for a
-    module that has no ``paths.context`` — and a module with a context is left to the derivation and its warning."""
+    module that has no ``paths.context`` — and a module with a context is left to the derivation and its warning.  The interpreter of a
+    proposal is a guess (``.venv`` of this system), so it takes the place only of one that is not there: a path of the other system, a folder that is gone."""
     test = module.get("test") if isinstance(module, dict) else None
     if not isinstance(test, dict):
         return
@@ -201,6 +202,14 @@ def _keep_declared_test_keys(module: Any, declared: Mapping[str, Any], *, new_fi
         test["level"] = "in-process"
     if declared_test.get("executable") and test.get("executable"):
         test["executable"] = declared_test["executable"]
+    named = declared_test.get("interpreter")
+    if isinstance(named, str) and named and test.get("interpreter"):
+        from tools.output_guard import local_path_text  # as in stack_catalog: this module also runs as a script
+        from tools.stack_catalog import links_read
+
+        there = None if not local_path_text(named) else links_read(root / str(module.get("root") or ".") / named)
+        if there is not None and there.is_file():
+            test["interpreter"] = named
 
 
 _DISCOVERED = {"": {"schema_version", "version", "project", "discovery", "modules"}, "/project": {"name"},
@@ -1093,7 +1102,7 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
             if (declared.get("paths") or {}).get("source") and (not (module.get("paths") or {}).get("source") or (
                     (module.get("stack") or {}).get("language") == "go" and module["paths"]["source"] == ["."] and module.get("id") not in source_paths)):
                 module.setdefault("paths", {})["source"] = list(declared["paths"]["source"])
-            _keep_declared_test_keys(module, declared, new_file=existing is None or appended is not None)
+            _keep_declared_test_keys(module, declared, new_file=existing is None or appended is not None, root=root)
             if isinstance(module, dict) and module.get("id") in stand:  # the answered stand of a tests-only module (after the default level)
                 if stand[module["id"]]: module["service_url_env"] = stand[module["id"]]
                 if isinstance(module.get("test"), dict): module["test"]["level"] = "stand" if stand[module["id"]] else "in-process"

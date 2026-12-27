@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers import MODULE_PYTHON
 from tests.test_phase2_scan import _args, _skillsrc
 from tests.helpers_project import write as _write, python_project as _python_project, java_project as _java_project, fake_mvn as _fake_mvn
 from tests.helpers_cli import run_cli
@@ -85,6 +86,7 @@ def _blocked(module: str, argv: str) -> str:
 def test_ready_runs_without_any_third_party_package(tmp_path: Path) -> None:
     project = _python_project(tmp_path, runtime=False)
     (project / "services" / "api" / "tests").mkdir(exist_ok=True)  # .skillsrc names it
+    (project / ".skillsrc").write_bytes((project / ".skillsrc").read_bytes().replace(b".venv/Scripts/python.exe", MODULE_PYTHON.encode()))  # as init writes it on this system
     script = _blocked("tools.ready", f"['ready', '--project', {str(project)!r}, '--docs', 'services/api/docs/feature.md']")
     completed = subprocess.run([sys.executable, "-c", script], cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
                                env={**os.environ, "PYTHONIOENCODING": "utf-8"})
