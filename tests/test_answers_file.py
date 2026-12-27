@@ -286,6 +286,28 @@ def test_two_requirements_on_the_same_places_are_not_told_apart() -> None:
     assert carry.answered_again(rows, blocks, [*rows, {**rows[1], "source_requirement_id": "SREQ-0004"}], twice) == {}
 
 
+@pytest.mark.parametrize("added", ["Ответ к FR-3: сообщение «Пусто».\n", "FR-3: сообщение «Пусто».\n", "\nОтвет к FR-3: не знаю.\n"], ids=["by-the-head", "by-the-number", "not-known"])
+def test_an_answer_no_requirement_is_taken_from_changes_its_own_one_and_not_the_one_above(added: str) -> None:
+    assert _chosen_again(*_answered(said=SAID + added))["affected"] == ["SREQ-0003"]
+
+
+def test_an_answer_of_no_one_requirement_added_carries_nothing() -> None:
+    chosen = _chosen_again(*_answered(said=SAID + "\nСообщение о пустом списке: «Пусто».\n"))
+    assert chosen["carried"] == [] and "изменён файл ответов" in chosen["reason"]
+
+
+def test_a_line_that_goes_on_an_answer_is_a_part_of_it() -> None:
+    assert _chosen_again(*_answered(said=SAID + "Пробелы вокруг фамилии отбрасываются.\n"))["affected"] == ["SREQ-0002"]
+
+
+def test_a_receipt_of_before_divides_the_file_of_answers_as_it_did() -> None:
+    """A run of an earlier version stops and goes on: its receipt is read by the division it was written with."""
+    rows, _blocks = _answered()
+    said = SAID + "Ответ к FR-3: сообщение «Пусто».\n"
+    former = [carry.requirement_blocks(rows, {PAGE: TEXT_OF_PAGE.encode("utf-8"), ANSWERS: text.encode("utf-8")}, former=True)["requirements"] for text in (SAID, said)]
+    assert [first["blocks"] == second["blocks"] for first, second in zip(*former)] == [True, False, True]
+
+
 @pytest.mark.parametrize(("retold", "documents", "said"), [
     (None, [DOC], "тогда все кейсы напишутся заново"), (None, [DOC, ANSWERS], "кейсы только тех требований, где появился ответ"),
     ({"verbatim": 1, "total": 4}, [DOC], "через файл ответов otvety.md — все"), ({"verbatim": 1, "total": 4}, [DOC, ANSWERS], "через тот же файл ответов — столько же"),
