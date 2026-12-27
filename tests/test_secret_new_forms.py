@@ -107,6 +107,38 @@ def test_a_word_that_only_holds_pass_is_no_password(name: str, text: str) -> Non
     assert _rule(name, text) is None
 
 
+ORDINARY = {  # code and settings that only look like a password: v0.11 kept them from the model, and with them the class that checks one
+    "a code of an error": ("src/PasswordValidator.java", 'errors.put("password", "too_short");\nerrors.put("password", "must_contain_digit");'),
+    "a code with dashes": ("src/a.ts", 'params.set("password", "password-too-short");'), "a code in capitals": ("src/a.py", 'errors.put("password", "PASSWORD_MISMATCH")'),
+    "one word of an error": ("src/Cfg.java", 'model.put("password", "required");'), "a status": ("src/status.ts", 'export const S = { PASS: "successful", FAIL: "failed" };'),
+    "an address": ("deploy/values.yaml", "nginx:\n  proxy_pass: http://backend:8080\n"), "an address of a host": ("deploy/values.yaml", "fastcgi_pass: php:9000\n"),
+    "a step": ("conf/pipeline.yaml", "first_pass: tokenizer\nsecond_pass: parser\n"), "a step of a json": ("conf/pipeline.json", '{"first_pass": "tokenizer"}'),
+}
+LOOKALIKES = {  # one step from the ordinary ones, and hidden as before
+    "words that say no error": ("src/Cfg.java", 'props.put("password", "correct_horse_battery");'), "a code and a digit": ("src/Cfg.java", 'props.put("password", "too_short1");'),
+    "a new password": ("src/Cfg.java", 'props.put("password", "new_password");'), "an error word and a name": ("src/Cfg.java", 'props.put("password", "weak_dragon");'),
+    "a setter": ("src/Cfg.java", 'user.setPassword("too_short");'), "a status of a small pass": ("src/status.ts", 'const pass = "successful";'),
+    "another word of PASS": ("src/status.ts", 'const S = { PASS: "sunflower" };'), "the password of a proxy": ("deploy/values.yaml", f"proxy_pass: {V}\n"),
+    "a plain password of a proxy": ("deploy/values.yaml", "proxy_pass: sunflower\n"), "an address with a password": ("deploy/values.yaml", "proxy_pass: http://app:sunflower@backend:8080\n"),
+    "a step with a digit": ("conf/pipeline.yaml", "first_pass: sunflower1\n"), "a keeper of passwords": ("conf/a.yaml", "last_pass: sunflower\n"), "a base": ("conf/a.yaml", "db:\n  pass: sunflower\n"),
+}
+
+
+@pytest.mark.parametrize("name, text", ORDINARY.values(), ids=ORDINARY)
+def test_ordinary_code_that_looks_like_a_password_goes_to_the_model(name: str, text: str) -> None:
+    assert _rule(name, text) is None
+
+
+@pytest.mark.parametrize("name, text", LOOKALIKES.values(), ids=LOOKALIKES)
+def test_what_stands_beside_ordinary_code_is_a_password_as_before(name: str, text: str) -> None:
+    assert _rule(name, text) is not None
+
+
+@pytest.mark.parametrize("name, text", [*ORDINARY.values(), *LOOKALIKES.values()], ids=[*ORDINARY, *LOOKALIKES])
+def test_a_run_begun_before_reads_the_same_files_as_secrets(name: str, text: str) -> None:
+    assert secret_rule(Path(name), text.encode("utf-8"), name, former=True) is not None
+
+
 @pytest.mark.parametrize("name", ["docs/api.md", "docs/api.txt", "docs/api.adoc"])
 def test_a_new_form_in_a_document_stays_in_the_inventory(name: str) -> None:
     assert _rule(name, f'user.setPassword("{V}")\npass: {V}\nDB_PASS: {V}\n') is None
