@@ -328,6 +328,25 @@ def _chosen(text: str) -> dict[str, Any]:
     return carry_choice(source, blocks, *_read(text))
 
 
+def _two_parts(**more: Any) -> dict[str, Any]:
+    """An accepted set where the first requirement has a second part without a case, and what a run with the third requirement edited carries of it."""
+    rows, blocks = _read(TEXT_OF_PAGE)
+    source = {**_document(["", "", ""], [(1,), (1, 2), (2,), (3,)]), "source_requirements": rows, **more}
+    source["source_to_canonical_mappings"][0]["canonical_requirement_ids"].append("CREQ-0009")
+    source["requirements"].append({"requirement_id": "CREQ-0009", "text": "", "provenance": []})
+    return carry_choice(source, blocks, *_read(TEXT_OF_PAGE.replace("Список по 5", "Список по 7")))
+
+
+def test_a_part_left_to_the_analyst_holds_back_no_case_of_its_requirement() -> None:
+    """Live run 84 again (27.12): «нарушение уникальности — 409» waited for the analyst, and twelve cases of refusals were written anew for it."""
+    chosen = _two_parts(requirements_without_case=["CREQ-0009"])
+    assert (chosen["affected"], _carried(chosen), chosen["needs"]) == (["SREQ-0003"], ["TC-1", "TC-2", "TC-3"], {})
+
+
+def test_a_part_that_lost_its_case_has_its_requirement_written_anew() -> None:
+    assert "SREQ-0001" in _two_parts()["affected"]
+
+
 def test_a_line_of_a_block_outside_the_record_affects_its_requirement() -> None:
     assert _chosen(TEXT_OF_PAGE)["affected"] == []
     assert _chosen(TEXT_OF_PAGE.replace("юрлиц — 12", "юрлиц — 11"))["affected"] == ["SREQ-0001"]

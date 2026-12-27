@@ -423,7 +423,7 @@ def case_verdict(source: Mapping[str, Any], matched: Mapping[str, str], changed:
     checks goes, no check of it rests on a line a changed requirement owns (an operation does not count: ``operations``), no text of it names a requirement the
     carry leaves out or renumbers, and all the cases of its group of parameters go.  A requirement goes when it is not changed, no canonical requirement it maps to
     cites a line of a changed requirement or maps to one (its text goes with it, and a case is asked for it), each canonical requirement it maps to was checked by a case of
-    the source, some case of it goes, and no text taken along for it names a requirement of its group that does not go (what it lost of its cases — a kind, a canonical
+    the source or left without one for a question to the analyst, some case of it goes, and no text taken along for it names a requirement of its group that does not go (what it lost of its cases — a kind, a canonical
     requirement none of whose cases goes — is ``needs``).  Both are asked until nothing moves: ``{requirements, cases, why, operations, leaning, needs, fewer, had, through,
     creq_leaning}`` — the sets that go, ``why`` the code of every case that does not (``CASE_REQ_REMOVED``: every requirement of it that does not go is one of *removed* — the
     generator has nothing to write for it), ``operations`` the operations of the carried cases whose description rests on a changed line, ``leaning`` the changed lines a case
@@ -442,6 +442,7 @@ def case_verdict(source: Mapping[str, Any], matched: Mapping[str, str], changed:
         for name in names:
             owners.setdefault(name, []).append(item)
     checked = {name for case in cases.values() for name in case["requirement_ids"]}
+    asked = set(source.get(WITHOUT_CASE) or ()) - checked  # asked about in the accepted set: no case is due, and the question goes along (``cut_fragment``)
     of_case = {case_id: {item for name in case["requirement_ids"] for item in owners[name]} for case_id, case in cases.items()}
     of_item = {item: [case_id for case_id in cases if item in of_case[case_id]] for item in order}
     group_of = {item: set(sources) for sources, _cases in tied_groups(source) for item in sources}
@@ -454,7 +455,7 @@ def case_verdict(source: Mapping[str, Any], matched: Mapping[str, str], changed:
     stale_check |= _stale_operations(source, operations, new_texts or {})
     named_by_item, named_by_case = _names(source, answers)
     out = {item: "CASE_REQ_CHANGED" for item in order if item in touched}  # a requirement that does not go, and the code of why
-    out |= {item: "CASE_NO_COVER" for item in order if item not in out and not (mapped.get(item) and checked.issuperset(mapped[item]))}  # a successor by subtraction, or one that maps nowhere
+    out |= {item: "CASE_NO_COVER" for item in order if item not in out and not (mapped.get(item) and (checked | asked).issuperset(mapped[item]))}  # a successor by subtraction, or one that maps nowhere
     stale = {name for name, lean in creq_leaning.items() if lean & touched}  # a canonical requirement written from a line a changed requirement owns: its text is old
     out |= {item: "CASE_STALE_LINE" for item in order if item not in out and any(name in stale or touched.intersection(owners[name]) for name in mapped.get(item, ()))}
     why = {case_id: "CASE_REQ_CHANGED" if of_case[case_id] & touched else "CASE_LINES_UNKNOWN" if leaning[case_id] is None else "CASE_STALE_LINE" if leaning[case_id] & touched else "CASE_STALE_CHECK"
@@ -490,7 +491,7 @@ def case_verdict(source: Mapping[str, Any], matched: Mapping[str, str], changed:
     for item in order:
         if item in alive:
             now = frozenset().union(*(kinds_of(case_id) for case_id in of_item[item] if case_id in live))
-            lost = {"kinds": sorted(kinds[item] - now), "creq": sorted(name for name in mapped[item] if name not in covered)}
+            lost = {"kinds": sorted(kinds[item] - now), "creq": sorted(name for name in mapped[item] if name not in covered and name not in asked)}
             if lost["kinds"] or lost["creq"]:
                 needs[item] = lost
             if sum(1 for case_id in of_item[item] if case_id in live) < len(of_item[item]):
