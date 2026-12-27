@@ -174,6 +174,11 @@ def test_the_data_of_a_preparation_that_throws_is_still_mended(failure: str) -> 
     assert _rules(_file(before, members), _file(before.replace('"a"', '"b"'), members), frozenset({"given"})) == set()
 
 
+def test_a_method_that_brings_a_value_and_throws_is_no_check() -> None:
+    members = '    Resp send(String path) {\n        Resp r = call(path);\n        if (r == null) throw new AssertionError(path);\n        return r;\n    }\n'
+    assert _rules(_file(SEND + CHECK, members), _file(SEND.replace('"/x"', '"/y"') + CHECK, members)) == set()
+
+
 def test_the_data_of_a_request_no_check_reads_is_still_mended() -> None:
     before = '        Map<String, Object> body = new LinkedHashMap<>();\n        body.put("city", "x");\n        Resp r = send(body);\n' + CHECK
     assert _rules(_file(before), _file(before.replace('        body.put("city", "x");\n', ""))) == set()
