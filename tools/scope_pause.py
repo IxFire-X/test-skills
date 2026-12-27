@@ -408,7 +408,7 @@ def _hailed(line: str) -> bool:
     return bool(words & _HAIL) and words <= _GREETING
 
 
-def _no_answers(lines: Sequence[str]) -> set[int]:
+def no_answers(lines: Sequence[str]) -> set[int]:
     """The lines of a file of answers that answer nothing and say nothing of a requirement: a greeting, a name with a date, a question repeated right above its answer.  A name without initials is
     one only where the file ends with it («Петров, 27.12.2026»), here or below: «Релиз, 15.01.2027» among the answers is a rule."""
     said = [(at, line.strip(" \t>*_—–-")) for at, line in enumerate(lines, 1) if re.search(r"[^\W_]", line)]
@@ -431,7 +431,7 @@ def _answer_lines(split: Mapping[str, Sequence[str]], marks: Collection[_Mark]) 
     shapes = _shapes_of(split, marks)
     found: dict[tuple[str, int], _Read] = {}
     for path in filter(is_answers_file, split):
-        under, above, aside = 0, None, _no_answers(split[path])  # the line the words of a head above stand on; the line of that head
+        under, above, aside = 0, None, no_answers(split[path])  # the line the words of a head above stand on; the line of that head
         for at, line in enumerate(split[path], 1):
             if at == under or at in aside or not re.search(r"[^\W_]", line):
                 continue

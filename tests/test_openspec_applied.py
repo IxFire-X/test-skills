@@ -177,7 +177,7 @@ def test_a_raise_of_a_code_with_several_causes_names_its_cause_or_brings_its_own
                 general.append((path.name, literal_start(node.args[1]) if len(node.args) > 1 else ""))
     one_cause = [(name, start) for name, start in general if name in ("exec_commands.py", "open_runs.py", "model_inputs.py", "reuse_evidence.py")]
     assert seen > 20 and [row for row in general if row not in one_cause] == [("build_context.py", "no requirement of the change applies: "), ("cases_import.py", ""), ("run_scan.py", "")], general
-    assert len(one_cause) == 10, one_cause  # a new one: does its refusal come from a file of the run?
+    assert len(one_cause) == 8, one_cause  # a new one: does its refusal come from a file of the run?  (the two of an earlier run are made in ``ReuseSourceInvalid.of``)
 
 
 def test_a_nearest_name_carries_its_place_in_the_specification(tmp_path: Path) -> None:  # S3 of 27.11, the text of п. 16
