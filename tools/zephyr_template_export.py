@@ -579,7 +579,12 @@ def _reasons(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any
     attempt = next(row for row in state["attempts"] if str(row["attempt_id"]) == attempt_id)
     choice = read_record(Path(project), root)[0] if ((zephyr or {}).get("choice") or {}).get("state") == "applied" else None
     facts = {**trust_facts.collect(root, attempt, state, acceptance, document), "zephyr_gone": gone_file(project, csv), "changed_files": changed_files(zephyr)}
-    return set_trust.reasons(facts, document, {row["case_id"]: row.get("why") for row in choice["dropped"]} if choice else None)
+    named = {row["case_id"]: row.get("why") for row in choice["dropped"]} if choice else {}
+    if named:
+        from tools.orchestrate_test_case_revision import dropped_rows  # the review is above this module: loaded where a choice is read
+
+        named = set_trust.lost_of(named, [case_id for case_id, _row in dropped_rows(root, str(attempt["attempt_id"]), document, list(named))])
+    return set_trust.reasons(facts, document, named)
 
 
 def _outcome_facts(project: Path, root: Path, attempt_id: str, manifest: Mapping[str, Any], state: Mapping[str, Any] | None = None, closed: bool | None = None) -> dict[str, Any]:

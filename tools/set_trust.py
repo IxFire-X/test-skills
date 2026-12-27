@@ -87,6 +87,12 @@ def weak(canaries: Mapping[str, Any]) -> bool:
     return bool(_weak(canaries, ""))
 
 
+def lost_of(named: Mapping[str, str | None], held: Collection[str]) -> dict[str, str | None]:
+    """*named*, the cases the person took out of the file, as the coverage is judged by them. *held* — those of them that are the person's own: such a case stays, in the file as its CSV had it
+    or in Zephyr, and leaves no requirement without a case. One marked as wrong is still said as such."""
+    return {case_id: why for case_id, why in named.items() if why == WRONG or case_id not in held}
+
+
 def taken_out(facts: Mapping[str, Any], document: Mapping[str, Any], named: Mapping[str, str | None]) -> tuple[list[str], list[str]]:
     """``(taken out as wrong, taken out otherwise)`` — the requirements the person's choice left with no case in the file."""
     cover = _coverage(facts, document, named)

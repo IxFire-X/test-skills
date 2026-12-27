@@ -679,7 +679,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
             "result": {"state": given["state"], "line": _result_line(given, state, shown)}, "zephyr": list(zephyr), "pick": pickable(report), "restored": shown["restored"], "chosen": chosen, **extra,
             **({"nocode": True} if report.get("no_code") and not red else {})}
 
-    named_out = (chosen or {}).get("named") or {}  # the file to load is the one of the choice: what is said of it counts its cases
+    named_out = set_trust.lost_of((chosen or {}).get("named") or {}, (chosen or {}).get("held") or ())  # the file to load is the one of the choice: what is said of it counts its cases
     found = set_trust.reasons(report, document, named_out, [str(row["source_requirement_id"]) for row in left_out])
     lost = {reason["code"]: set(reason["sids"]) for reason in found if "sids" in reason}
 

@@ -444,7 +444,8 @@ def page_choice(project: Path, root: Path, state: Mapping[str, Any] | None = Non
     named, written = (found or {}).get("named") or {}, (record or {}).get("written")
     mark = digest_bytes(json.dumps([*sorted(named.items()), *([written] if written else [])], ensure_ascii=False).encode("utf-8"))[-8:]  # the same choice made again is another record
     if named:
-        return {"mark": mark, "named": named, "removed": [label for label, _why in found["dropped"]], "kept": found["kept"], "total": found["total"]}
+        held = {"held": found["held"]} if found["held"] else {}  # the cases of the person among them: they stay
+        return {"mark": mark, "named": named, **held, "removed": [label for label, _why in found["dropped"]], "kept": found["kept"], "total": found["total"]}
     back = {"mark": mark} if written and not record["dropped"] else {}  # every case is back: the drafts of before the choice are over too
     return {**back, **({"note": words(found)} if found is not None else {})} or None  # the words of the report and of status: a moved project is not told to choose again
 
@@ -469,7 +470,7 @@ def _offered(project: Path, published: Published, record: Mapping[str, Any], dro
             "new_document": {**reduced, "test_cases": [case for case in reduced["test_cases"] if case["case_id"] in set(anew)]}, "new_ids": anew,
             "attempt_id": published.attempt_id, "total": total, "kept": total - len(removed) - stayed + held, "stayed": stayed, "keyed_stay": keyed,
             "removed": removed, "named": dict(dropped), "dropped": [[labels[case_id], dropped.get(case_id)] for case_id in removed],
-            "titles": {labels[case["case_id"]]: case["title"] for case in published.document["test_cases"] if case["case_id"] in removed}, "restored": [[row["key"], row["row"]] for _case, row in rows], "source": record["source"], "day": day,
+            "titles": {labels[case["case_id"]]: case["title"] for case in published.document["test_cases"] if case["case_id"] in removed}, "restored": [[row["key"], row["row"]] for _case, row in rows], "held": [case_id for case_id, _row in rows], "source": record["source"], "day": day,
             **({"later": LATER.format(run=_called(project, record["later"]))} if record.get("later") else {}),
             **({"again": _again_said(record["again"])} if record.get("again") else {})}
 
@@ -818,7 +819,7 @@ def _asked(published: Published, labels: Mapping[str, str], dropped: Mapping[str
     keyed, stayed, held = _left(published, _of_choice(published.document, removed), rows)
     said.append(file_words(total - len(removed) - stayed + held, total, stayed, "В файле останется")
                 + _restored_words([[row["key"], row["row"]] for _case, row in rows], "останутся", keyed))
-    said += losses(requirement_rows(published), set(removed))
+    said += losses(requirement_rows(published), set(removed) - {case_id for case_id, _row in rows})  # a case of the person stays: nothing is lost with it
     return " ".join([*said, "Записать? Ответьте «да»."])
 
 
