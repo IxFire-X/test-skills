@@ -245,7 +245,7 @@ def _chosen_again(*read: Any, **more: Any) -> dict[str, Any]:
 def test_an_answered_requirement_worded_anew_is_the_same_one() -> None:
     """Live run 84 (27.12): two edited lines of a document, and the three answers of the file counted as changes too, so that all 58 cases were written anew."""
     edited = TEXT_OF_PAGE.replace("Список по 5", "Список по 7")
-    chosen = _chosen_again(*_answered(edited, told="FR-2: строк не больше 20, поиск — по фамилии."))
+    chosen = _chosen_again(*_answered(edited, told="FR-2: поиск фамилии, строк — не больше 20."))
     assert (chosen["affected"], chosen["changed"], chosen["answered"]) == (["SREQ-0003"], ["SREQ-0003"], ["SREQ-0002"])
     assert [case for group in chosen["carried"] for case in group["case_ids"]] == ["TC-1", "TC-2"]
 
@@ -263,8 +263,10 @@ def test_an_answered_requirement_is_changed_where_its_ground_is_or_a_doubt_stand
 
 @pytest.mark.parametrize(("was", "now"), [
     ("Не больше 20 строк, пробелы запрещены.", "Не меньше 20 строк, пробелы разрешены."), ("Поиск: 5 попыток за 10 минут.", "Поиск: 10 попыток за 5 минут."),
-    ("Поиск без имени: отказ HTTP-404.", "Поиск без имени: отказ HTTP-409."),
-], ids=["another-sense", "the-numbers-changed-places", "a-number-beside-letters"])
+    ("Поиск без имени: отказ HTTP-404.", "Поиск без имени: отказ HTTP-409."), ("Поиск: до 20 строк.", "Поиск: от 20 строк."), ("Поиск: ответ за 30 мин.", "Поиск: ответ за 30 сек."),
+    ("Поиск не больше 20 строк, пробелы разрешены.", "Поиск не больше 20 строк, пробелы не разрешены."), ("Поиск: пробелы не разрешены.", "Поиск: пробелы разрешены."),
+    ("Поиск по имени и почте.", "Поиск по имени или почте."), ("Администратор видит всё, пользователь своё.", "Пользователь видит всё, администратор своё."),
+], ids=["another-sense", "the-numbers-changed-places", "a-number-beside-letters", "a-short-word", "a-unit", "one-more-denial", "a-denial-less", "and-or", "the-same-words-in-another-order"])
 def test_two_records_that_say_different_things_are_two_requirements(was: str, now: str) -> None:
     """Found by k1 (27.12): one of the two markings is wrong, and the package cannot tell which."""
     assert carry.answered_again(*_answered(told=was), *_answered(told=now)) == {} and carry.answered_again(*_answered(told=was), *_answered(told=was)) == {"SREQ-0002": "SREQ-0002"}

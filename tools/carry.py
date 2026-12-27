@@ -192,7 +192,7 @@ def answered_again(source: Sequence[Mapping[str, Any]], source_blocks: Mapping[s
     """``{id in the source → id in the new run}`` of the requirements an answer of the file of answers is written into, where neither the line of the document nor the answer changed.  The marking
     writes the answer into the text of the requirement, so its record is never the line of the document, and two runs word it differently: such a requirement is told by its places alone.  Taken where
     both records are the marking's own words, both stand on the same blocks, a line of a document and an answer among them, no other requirement of its run stands on any of these (a line may have been
-    two requirements and be one now), the two records name the same numbers in the same order, and the new one says no word the earlier did not (:func:`_word_set`): what the earlier marking left out of the answer has no
+    two requirements and be one now), the two records name the same numbers in the same order, and nothing tells them apart (:func:`_says_more`): what the earlier marking left out of the answer has no
     case.  A doubt is no carry."""
     def told(rows: Sequence[Mapping[str, Any]], held: Mapping[str, Any]) -> dict[tuple[Any, ...], tuple[str, str]]:
         texts = {row["source_requirement_id"]: str(row["text"]) for row in rows}
@@ -205,12 +205,17 @@ def answered_again(source: Sequence[Mapping[str, Any]], source_blocks: Mapping[s
         return re.findall(r"\d+", _A_MARK.sub("", text))
 
     theirs, mine = told(source, source_blocks), told(requirements, blocks)
-    return {old: mine[places][0] for places, (old, text) in theirs.items() if places in mine and numbers(text) == numbers(mine[places][1]) and _word_set(mine[places][1]) <= _word_set(text)}
+    return {old: mine[places][0] for places, (old, text) in theirs.items() if places in mine and numbers(text) == numbers(mine[places][1]) and not _says_more(text, mine[places][1])}
 
 
-def _word_set(text: str) -> set[str]:
-    """The words of a record by their beginning, whatever their ending, and its denials."""
-    return {word[:4] for word in re.findall(r"[^\W\d_]{4,}", text.casefold())} | set(re.findall(r"\b(?:не|нет|ни|без|no|not)\b", text.casefold()))
+_DENIALS = frozenset({"не", "нет", "ни", "без", "no", "not"})
+
+
+def _says_more(before: str, now: str) -> bool:
+    """Whether the record *now* may say another thing than *before*, two wordings of one answer: a word the earlier has not (told by its first four letters, whatever its ending; a shorter one whole:
+    «до» and «от», «мин» and «сек»), another count of denials, or the very same words in another order («администратор видит всё, пользователь своё»)."""
+    was, new = ([word[:4] for word in re.findall(r"[^\W\d_]+", _A_MARK.sub("", text).casefold())] for text in (before, now))
+    return bool(set(new) - set(was)) or sum(word in _DENIALS for word in was) != sum(word in _DENIALS for word in new) or was != new and Counter(was) == Counter(new)
 
 
 def _found_again(source: Sequence[Mapping[str, Any]], requirements: Sequence[Mapping[str, Any]], views: Views | None = None, answered: Mapping[str, str] | None = None) -> dict[str, str]:
@@ -1664,10 +1669,10 @@ def proved_carry(project: Path, root: Path, state: Mapping[str, Any], attempt: M
         recorded = _recorded_carry(root, attempt_id, state, plan["digest"])
         if recorded is None:
             return None
-        found = carry_from(project, root, state, attempt, recorded["source"]["run_id"], plan["source_requirements"])
-        if former := {flag: False for flag, name in (("scoped", "outside"), ("answers_told", "answered"), ("waits", "waiting")) if name not in recorded and found.get("choice", {}).get(name)}:
-            # a receipt of before v1.0: the requirement out of the scope was counted as removed there, one with an answer as changed, one that waits in part was written anew
-            found = carry_from(project, root, state, attempt, recorded["source"]["run_id"], plan["source_requirements"], **former)
+        # a rule the receipt names nothing by was not there yet (before v1.0 the requirement out of the scope was counted as removed, one with an answer as changed, one that waits in part was written
+        # anew) or had nothing to say: it is off from the start — a first look with it on may hide one rule behind another (k1, 27.12: 238 of 3875 receipts)
+        former = {flag: False for flag, name in (("scoped", "outside"), ("answers_told", "answered"), ("waits", "waiting")) if name not in recorded}
+        found = carry_from(project, root, state, attempt, recorded["source"]["run_id"], plan["source_requirements"], **former)
         if "reason" in found:
             raise ValueError(found["reason"])
         if "passed_over" in recorded:  # what the search of that time said of a newer run: told to the person, proved by nothing of the source
