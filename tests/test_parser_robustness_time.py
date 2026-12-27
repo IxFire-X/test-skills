@@ -1298,3 +1298,14 @@ def run():
     for line in lines:
         _NOW.match(line)
 """, 1.0)
+
+
+def test_a_test_file_full_of_near_signs_of_http() -> None:  # covers: existing_tests._HTTP_SIGN, existing_tests._PY_HTTP_SIGN
+    _time(r"""
+from tools.existing_tests import _HTTP_SIGN, _PY_HTTP_SIGN
+texts = [".exchange" + " " * 200_000, "import" + " " * 200_000, "requests" + " " * 200_000 + "." + " " * 200_000, "client" + " " * 100_000 + ". " * 100_000, "from " * 50_000]
+def run():
+    for text in texts:
+        _HTTP_SIGN.search(text)
+        _PY_HTTP_SIGN.search(text)
+""", 1.0)

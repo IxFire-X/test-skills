@@ -2401,7 +2401,9 @@ def _contract_lines(table: Mapping[str, Any]) -> list[str]:
     address = lambda row: escape_inline("`" + row["endpoint"] + "`")  # noqa: E731
     rest = len(rows) - CONTRACT_ROWS
     return [f"### По контракту {_code_span(table['path'])}", "",
-            f"адресов без единого теста: {table['untested']} из {table['endpoints']}", "",
+            f"адресов без единого теста: {table['untested']} из {table['endpoints']}"
+            + (f"; в {blind} {plural(blind, 'файле', 'файлах', 'файлах')} тестов вызовы не распознаны, поэтому адресов без теста может быть меньше"
+               if (blind := table.get("blind")) and table["untested"] else ""), "",
             f"проверенных пар «адрес + код ответа»: {table['checked_pairs']} из {table['pairs']}", "",
             f"тесты ждут код ответа, которого нет в контракте: {extra} {plural(extra, 'адрес', 'адреса', 'адресов')}", "",
             *([f"в контракте не прочитано: {unread} {plural(unread, 'место', 'места', 'мест')} ($ref на весь путь, ответы в одну строку) — "

@@ -36,6 +36,10 @@ _HTTP_CALL = re.compile(r"\b(get|post|put|delete|patch)\s*\(\s*\"(/[^\"]*)\"", r
 # Python: single quotes too (a character in Java), and an f-string, whose leading ``{prefix}`` is left out (a repeat is compared by the segments from the end)
 _PY_HTTP_CALL = re.compile(r"""\b(get|post|put|delete|patch)\s*\(\s*(?:[rR]?[fF](?=["'])(?:"(?:\{[^{}"\n]*\})?(/[^"\n]*)"|'(?:\{[^{}'\n]*\})?(/[^'\n]*)')"""
                            r"""|"(/[^"\n]*)"|'(/[^'\n]*)')""", re.IGNORECASE)
+_HTTP_SIGN = re.compile(r"\b(?:MockMvc|mockMvc|MockMvcTester|WebTestClient|TestRestTemplate|RestTemplate|RestClient|RestAssured|HttpClient|OkHttpClient)\b|io\.restassured|\bgiven\(\)"
+                        r"|\.(?:exchange|uri|getForEntity|getForObject|postForEntity|postForObject)\s*\(")  # a JVM test file that speaks HTTP, whatever the map reads of it
+_PY_HTTP_SIGN = re.compile(r"\b(?:import|from)\s+(?:requests|httpx|aiohttp)\b|\b(?:requests|httpx)\s*\.\s*(?:get|post|put|delete|patch|request|Session|Client)\b"
+                           r"|\b(?:TestClient|APIClient|AsyncClient|APITestCase)\b|\bclient\s*\.\s*(?:get|post|put|delete|patch)\s*\(")
 _STATUS = re.compile(r"status\(\)\s*\.\s*(is\w+)\s*\(\s*(\d{3})?\s*\)|HttpStatus\s*\.\s*([A-Z_]+)|statusCode\s*\(\s*(\d{3})\s*\)"
                      r"|status_code\s*==\s*(\d{3})")
 _VIEW = re.compile(r"view\(\)\s*\.\s*name\s*\(\s*\"([^\"]+)\"\s*\)")
@@ -290,9 +294,9 @@ def _calls(body: str, python: bool = False) -> tuple[tuple[str, tuple[str, ...],
     return tuple(result)
 
 
-def _parsed_tests(project: Path, inventory: Mapping[str, Any]) -> tuple[dict[str, str], list[tuple[str, str, bool, frozenset[str], tuple]]]:
+def _parsed_tests(project: Path, inventory: Mapping[str, Any]) -> tuple[dict[str, str], list[tuple[str, str, bool, frozenset[str], tuple]], frozenset[str]]:
     """The test files of ``inventory`` whose bytes still match, read and parsed once: ``(own files, [(path, test class, jvm, names of the file,
-    ((method, outcomes, endpoints, names of the body), …)), …])`` — nothing of it depends on the context.  Inside one ``closure_cache`` (the
+    ((method, outcomes, endpoints, names of the body), …)), …], the paths that speak HTTP and have no call read)`` — nothing of it depends on the context.  Inside one ``closure_cache`` (the
     report: the map of the generator's context for ``CV_EXISTING_TEST`` and the map of the coverage) an inventory with its digest is read once."""
     from tools.run_store import CLOSURE_CACHE
 
@@ -301,7 +305,7 @@ def _parsed_tests(project: Path, inventory: Mapping[str, Any]) -> tuple[dict[str
     if kept is not None and key is not None and key in kept:
         return kept[key]
     project = Path(project)
-    files = []
+    files, blind = [], set()
     for row in sorted(inventory.get("files") or [], key=lambda item: str(item.get("project_path"))):
         relative = str(row.get("project_path"))
         if row.get("kind") != "test" or Path(relative).suffix not in _TESTED:
@@ -319,7 +323,9 @@ def _parsed_tests(project: Path, inventory: Mapping[str, Any]) -> tuple[dict[str
         files.append((relative, Path(relative).stem, jvm, names, tuple(
             (name, tuple(_outcomes(body)), frozenset(f"{verb} {_normal_path(found)}" for _match, verb, found in _http_calls(body, not jvm)),
              frozenset(_CAPITALIZED.findall(body)) if jvm else frozenset(), _calls(body, not jvm)) for name, body in methods)))
-    result = (own_files(project, inventory)[0], files)
+        if not any(method[-1] for method in files[-1][-1]) and (_HTTP_SIGN.search(_without_comments(text)) if jvm else _PY_HTTP_SIGN.search(text)):
+            blind.add(relative)
+    result = (own_files(project, inventory)[0], files, frozenset(blind))
     if kept is not None and key is not None:
         kept[key] = result
     return result
@@ -334,7 +340,7 @@ def build_map(project: Path, inventory: Mapping[str, Any], context_paths: Iterab
     sources = {Path(path).stem for path in in_context if Path(path).suffix in _TESTED and not Path(path).stem.startswith("test_")
                and not Path(path).stem.endswith(("Test", "Tests", "IT"))}
     defined = _python_defined(project, inventory, in_context)
-    own, files = _parsed_tests(project, inventory)
+    own, files, _blind = _parsed_tests(project, inventory)
     result: dict[str, dict[str, dict[str, list[str]]]] = {}
     for relative, test_class, jvm, names, methods in files:
         if relative in own and relative not in in_context:  # an own test the model reads (the human put it in paths.include) is in the map
@@ -349,7 +355,7 @@ def build_map(project: Path, inventory: Mapping[str, Any], context_paths: Iterab
 def call_pairs(project: Path, inventory: Mapping[str, Any]) -> dict[str, dict[str, set]]:
     """``{endpoint: {"tests": {(test class, method)}, "outcomes": {…}, "codes": {…}}}`` of the project's own tests (not those the package
     wrote), each check given to the call it follows (``_calls``), from the one reading of the tests — the report's one rule for an endpoint."""
-    own, files = _parsed_tests(project, inventory)
+    own, files, _blind = _parsed_tests(project, inventory)
     pairs: dict[str, dict[str, set]] = {}
     for relative, test_class, _jvm, _names, methods in files:
         if relative in own:
@@ -583,6 +589,12 @@ def _documented(code: str, documented: Iterable[str]) -> bool:
     return any(item == code or (item.upper().endswith("XX") and item[0] == code[0]) or item.lower() == "default" for item in documented)
 
 
+def unread_call_files(project: Path, inventory: Mapping[str, Any]) -> int:
+    """The test files of the project that speak HTTP and none of whose calls the map reads: an address without a test may have one there."""
+    own, _files, blind = _parsed_tests(project, inventory)
+    return len(blind - own.keys())
+
+
 def contract_table(project_path: str, endpoints: Mapping[tuple[str, str], list[str]], unread: list[str], calls: Mapping[str, Mapping[str, set]]) -> dict[str, Any]:
     """«По контракту»: per endpoint of the contract its codes, the ones the project's tests check, the codes they check that it does not
     document, and how many tests call it; and the three numbers over the table.  Paths and codes of the contract only."""
@@ -623,10 +635,10 @@ def run_coverage(run_root: Path, attempt_id: str, document: Mapping[str, Any]) -
         return None
     inventory = run_journal.frozen_inventory(project, root, str(receipts[0]["inventory_digest"]))
     rows = inventory.get("files") or []
-    own, _files = _parsed_tests(project, inventory)
+    own = _parsed_tests(project, inventory)[0]
     if not any(row.get("kind") == "test" and Path(str(row.get("project_path"))).suffix in _TESTED and str(row.get("project_path")) not in own for row in rows):
         return None
-    calls = call_pairs(project, inventory)
+    calls, blind = call_pairs(project, inventory), unread_call_files(project, inventory)
     contracts: list[dict[str, Any]] = []
     unreadable: list[dict[str, str]] = []
     for row in rows:
@@ -638,7 +650,7 @@ def run_coverage(run_root: Path, attempt_id: str, document: Mapping[str, Any]) -
             if int(row.get("size") or 0) > LIMIT:  # the limit before a byte is read
                 raise ContractUnreadable(f"больше {LIMIT // (1024 * 1024)} МБ")
             if (data := held_bytes(project, row)) is not None:
-                contracts.append(contract_table(relative, *read_contract(data), calls))
+                contracts.append({**contract_table(relative, *read_contract(data), calls), **({"blind": blind} if blind else {})})
         except ContractUnreadable as error:
             unreadable.append({"path": relative, "reason": str(error)})
     found: dict[str, Any] = {}
