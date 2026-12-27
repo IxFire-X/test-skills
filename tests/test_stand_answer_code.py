@@ -33,6 +33,8 @@ def test_a_port_and_a_time_are_no_answer_of_the_stand(message: str) -> None:
     ("SETUP-1 status 404", "404"), ("SETUP-1 <503>", "503"), ("SETUP-1 status:404", "404"), ('SETUP-1 {"status":503}', "503"), ("SETUP-1 code=500", "500"),
     ("SETUP-1 POST /visits:404", "404"), ("SETUP-1 HTTP 403, body: {}", "403"), ("SETUP-1 HTTP 443", "443"),
     ("SETUP-1 HTTP 504 Gateway Timeout", "504"), ("SETUP-1 Gateway Timeout: 504", "504"), ("SETUP-1 Request Timeout 408", "408"),
+    ("SETUP-1 POST /owners: a.b.HttpServerErrorException$GatewayTimeout: 504 Gateway Timeout: [no body]", "504"),
+    ("SETUP-1 a.b.HttpClientErrorException$RequestTimeout: 408 Request Timeout: [no body]", "408"), ("SETUP-1 GatewayTimeout: 504", "504"),
     ("SETUP-1 ответил 500 с телом ошибки", "500"), ("SETUP-1 POST https://stand:443/visits ответил 404 за 300 ms", "404"),
 ])
 @pytest.mark.parametrize("body", ["", " body: java.net.ConnectException: db down"])
