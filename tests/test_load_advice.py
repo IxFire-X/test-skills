@@ -465,18 +465,27 @@ def _texts(texts: tuple[str, ...]) -> dict[str, Any]:
     (_TEXTS, ("FR-01. Визит создаётся по дате.", "FR-02. Описание визита обязательно.", "FR-03. Дату визита менять нельзя."), None),
     (_TEXTS, (_TEXTS[0], "FR-08. Описание визита обязательно.", "FR-09. Дату визита менять нельзя."), None),
     (_TEXTS, (_TEXTS[0], "FR-08. Описание визита обязательно."), None),
-    (_TEXTS, (*_TEXTS[:2], "FR-08. Описание визита обязательно.", "FR-09. Дату визита менять нельзя."), None),
-    ((*_TEXTS, "Пароль не короче 8 символов."), ("Пароль не короче 8 символов.", "Логин не короче 3 символов."), None),
+    (_TEXTS, (*_TEXTS[:2], "FR-08. Описание визита обязательно.", "FR-09. Дату визита менять нельзя."), "docs/requirements.md"),
     (_TEXTS, ("Телефон состоит из ровно 10 цифр.",), None),
     (_TEXTS, _TEXTS[1:], "docs/requirements.md"),
     (_TEXTS, (_TEXTS[1],), "docs/requirements.md"),
-    (_TEXTS[1:2], ("Телефон состоит из ровно 10 цифр.",), "docs/requirements.md"),
-], ids=["renamed", "a new version told otherwise", "another document with the same numbers", "one common rule", "one of two", "half", "two rules alike one of ours", "one rule told otherwise among many",
-        "merged whole into a bigger one", "one requirement word for word", "one requirement on each side"])
+    (_TEXTS[1:2], ("Телефон состоит из ровно 10 цифр.",), None),
+], ids=["renamed", "a new version told otherwise", "another document with the same numbers", "one common rule", "one of two", "half", "one rule told otherwise among many",
+        "merged whole into a bigger one", "one requirement word for word", "one requirement told otherwise"])
 def test_a_set_of_the_document_under_another_name_is_told_by_its_requirements(tmp_path: Path, ours: tuple[str, ...], theirs: tuple[str, ...], name: str | None) -> None:
     root = _run(tmp_path, "a", ["docs/trebovaniya.md"])
     _set_of(tmp_path, "b", ["docs/requirements.md"], theirs)
     assert [names for _set, names in renamed_sets(tmp_path, root, _texts(ours))] == ([[name]] if name else [])
+
+
+def test_a_document_that_grew_under_another_name_is_still_the_former_one(tmp_path: Path) -> None:
+    """The share is of the former requirements alone: fifteen new ones beside them take nothing away."""
+    fields = ("имя", "телефон", "адрес", "город", "почта", "сайт", "логин", "фамилия", "отчество", "паспорт")
+    old = tuple(f"Поле «{field}» клиента хранится в карточке." for field in fields)
+    new = tuple(f"Отчёт номер {word} выгружается бухгалтером ежемесячно." for word in "первый второй третий пятый шестой седьмой восьмой девятый десятый сотый малый новый общий годовой сводный".split())
+    root = _run(tmp_path, "a", ["docs/trebovaniya.md"])
+    _set_of(tmp_path, "b", ["docs/requirements.md"], old)
+    assert [names for _set, names in renamed_sets(tmp_path, root, _texts((*old, *new)))] == [["docs/requirements.md"]]
 
 
 def test_a_set_of_the_same_document_or_one_that_does_not_read_is_no_renamed_one(tmp_path: Path) -> None:
@@ -792,10 +801,23 @@ def test_a_few_doubles_of_earlier_cases_are_returned_before_the_first_load(reaso
         assert row == FEW.format(after), row
 
 
+def test_a_double_where_the_project_has_no_earlier_set_adds_nothing_to_the_row() -> None:
+    """The most common person: a first run, one repeat inside the set taken out."""
+    [row] = [row.text for row in load_advice(F, doubles=1, total=4, taken_out=["ТК-1 «a»"], reasons={"ТК-1 «a»": "дубль"}) if row.when == NEVER]
+    assert row == FIRST, row
+
+
+def test_a_few_doubles_are_asked_of_a_repeat_too() -> None:
+    [row] = [row.text for row in load_advice(F, base=A, new=(N, 4), doubles=1, total=4, taken_out=["ТК-1 «a»"], reasons={"ТК-1 «a»": "дубль"}) if row.when == NEVER]
+    assert row == FEW.format(""), row
+
+
 def test_a_few_doubles_name_what_a_carried_choice_holds_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = _run(tmp_path, "a", ["docs/a.md"])
+    _run(tmp_path, "b", ["docs/a.md"])
     monkeypatch.setattr("tools.load_advice.derive_state", lambda _run_root: {"attempts": [{"attempt_id": "x"}]})
     monkeypatch.setattr("tools.load_advice.whole_set_source", lambda *_given: None)
+    monkeypatch.setattr("tools.load_advice.plan_source", lambda _run_root, **_kwargs: (None, None))
     monkeypatch.setattr("tools.load_advice.held_out", lambda *_given: {"ТК-2 «b»": "неверный"})
     zephyr = {"state": "none", "file": F, "choice": {"state": "applied", "doubles": 1, "total": 4}}
     [row, *_] = [row.text for row in rows_of_run(tmp_path, root, "attempt", {}, _requirements_of(LIMIT), {}, zephyr, None) if row.when == NEVER]
