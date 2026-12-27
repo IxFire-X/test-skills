@@ -31,7 +31,7 @@ from tools.secret_rules import secret_rule, token_signature_rule
 MAX_BYTES = 32 * 1024
 SAID_CHARS = 300  # a text of the description in a line for the person
 _NOT_SAID, _ASK = "в описании не сказано, как должно быть", "что должно происходить?"
-_NOW = re.compile(r"сейчас ?— ?", re.IGNORECASE)  # over a line with its blanks folded
+_NOW = re.compile(r"[*_ ]*(?:SREQ-\d+ ?:? ?)?(?:сейчас|фактически)(?!\w)[ *_]*[—–:-]*[ *_]*", re.IGNORECASE)  # over a line with its blanks folded
 _PLACE = re.compile(r"\((?=[^()]*(?:\.md|:\d))[^()]*\)$")  # the place at the end of a warning: (defect.md:3)
 
 REPRODUCED = "Воспроизведён: тест упал на проверке{message}.{who} После исправления запустите ту же команду: прошёл — исправлено."
@@ -139,7 +139,7 @@ def _whole(text: Any) -> str:
 
 
 def _now_of(marker: Mapping[str, Any]) -> str | None:
-    """What happens now, as the marking wrote it (the warning «сейчас — …»)."""
+    """What happens now, as the marking wrote it: the warning «сейчас — …», with another sign or none, «Фактически: …» too — unread, it would leave the guard of ``_refuse_now`` off."""
     lines = (" ".join(str(warning).split()) for warning in marker.get("warnings") or [])
     return next((said for line in lines if (head := _NOW.match(line)) and (said := _PLACE.sub("", line[head.end():]).rstrip())), None)
 

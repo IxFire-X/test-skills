@@ -1288,3 +1288,13 @@ def run():
     for name in names:
         _PROPERTY.sub("x", name)
 """, 2.0)
+
+
+def test_a_warning_full_of_marks_before_what_happens_now() -> None:  # covers: defect_source._NOW
+    _time(r"""
+from tools.defect_source import _NOW
+lines = ["*_ " * 100_000, "сейчас" + " *_" * 100_000, "сейчас " + "—:-" * 100_000, "SREQ-" + "1" * 200_000, "*" * 200_000 + "сейчас"]
+def run():
+    for line in lines:
+        _NOW.match(line)
+""", 1.0)
