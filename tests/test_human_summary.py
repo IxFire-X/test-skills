@@ -95,6 +95,25 @@ def test_finish_says_the_numbers_of_the_cases_where_variants_share_them(tmp_path
     assert said.startswith("Кейсы приняты (3 из 3; на странице приёмки это ТК-1…ТК-2: у части кейсов — варианты)"), said
 
 
+def test_a_package_replaced_after_the_start_is_said_in_one_line_of_finish_and_of_the_report(tmp_path: Path, capsys, monkeypatch) -> None:
+    from tests import test_profile_flows as flows
+    from tests.test_pack_profile import copy_profile
+    from tools import model_inputs, run_report
+
+    pack = copy_profile(tmp_path / "pack", "cases-only")
+    run = flows._front(pack, tmp_path, "cases-only-v1")
+    flows._cases_to_effective(pack, run)
+    where = ("--project", str(run["project"]), "--run", run["run_root"].name)
+    line = "После начала этого прогона пакет заменили: прогон начинала другая его версия."
+    code, same = flows._cli(pack, "tools.run_pipeline", "status", *where)  # the package the run began with
+    assert code == 0 and line not in same["human_summary"], same
+    monkeypatch.setattr(model_inputs, "skill_pack_digest", lambda: "sha256:" + "0" * 64)
+    finished = _command(capsys, "finish", *where)
+    run_report.write_report(run["project"], run["run_root"].name)
+    assert finished["status"] == "ok" and finished["human_summary"].endswith(line), finished
+    assert (run["run_root"] / "report.md").read_text(encoding="utf-8").splitlines().count(f"- {line}") == 1
+
+
 def test_status_of_a_closed_run_still_says_the_outcome_after_the_settings_were_edited(tmp_path: Path, capsys, monkeypatch) -> None:
     from tests.test_zephyr_template import _template_bytes
 

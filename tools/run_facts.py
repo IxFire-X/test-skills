@@ -303,6 +303,17 @@ def reasons_tail(found: Sequence[Mapping[str, Any]]) -> str:
     return f" Перед загрузкой просмотрите кейсы: {why}." if why else ""
 
 
+PACK_REPLACED = "После начала этого прогона пакет заменили: прогон начинала другая его версия."
+
+
+def pack_replaced(root: Path, attempt_id: str | None) -> bool:
+    """Whether the package that runs now is not the one that asked the marking of the run (``skill_pack_digest`` of its request): said, the run is refused for nothing of it."""
+    from tools import model_inputs  # the fingerprint of this package is the requests' of the model: up the layers only inside a function
+
+    here = model_inputs.skill_pack_digest()
+    return bool(attempt_id) and here is not None and run_pack(root, str(attempt_id)) not in (None, here)
+
+
 def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any] | None, found: tuple[Mapping[str, Any], Mapping[str, Any], Path | None],
                         zephyr: Mapping[str, Any] | None, rows: Sequence[Row], found_reasons: Sequence[Mapping[str, Any]] = ()) -> dict[str, str]:
     from tools.canonical_document import awaiting_said  # the words of a requirement without a case: the canon's
@@ -337,7 +348,8 @@ def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mappi
         said = f"{said} {choice['words']}"
     elif choice and choice["state"] == "lost":  # the choice of an earlier run did not carry: said first
         said = f"{choice['words']} {said}"
-    return {"human_summary": summary_tail(said, openspec_code_lines(root, attempt_id, state))}  # the tail of a change only
+    said = summary_tail(said, openspec_code_lines(root, attempt_id, state))  # the tail of a change only
+    return {"human_summary": f"{said} {PACK_REPLACED}" if pack_replaced(root, attempt_id) else said}
 
 
 def _journal(root: Path) -> Mapping[str, Any]:
