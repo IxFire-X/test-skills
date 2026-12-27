@@ -937,3 +937,12 @@ def test_a_change_no_section_explains_carries_nothing(new: str) -> None:
 def test_the_report_names_the_section_written_anew_and_why() -> None:
     said = _section_lines({"sections_anew": [{"section": "Комментарии", "why": "строки, которые были вне требований, стали требованиями"}]})
     assert said == ["- Раздел «Комментарии» написан заново: строки, которые были вне требований, стали требованиями."]
+
+
+def test_a_marking_all_in_its_own_words_says_so_and_names_no_changed_line() -> None:
+    """Campaign r04 (27.12): a table, not one record word for word, and the reason said the cases rest on lines of changed requirements though nothing had changed."""
+    rows = [{**row, "text": f"пересказ {row['source_requirement_id']}"} for row in _read(TEXT_OF_PAGE)[0]]
+    blocks = requirement_blocks(rows, {PAGE: TEXT_OF_PAGE.encode("utf-8")})
+    chosen = carry_choice({**_document(["", "", ""], [(1,), (2,), (3,)]), "source_requirements": rows}, blocks, rows, blocks)
+    assert chosen["carried"] == [] and chosen["reason"] == "модель записала требования этого документа своими словами, поэтому не видно, что изменилось: кейсы пишутся заново"
+

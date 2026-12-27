@@ -56,7 +56,7 @@ _CARRIED_SCHEMA = _PACK_ROOT / "schemas" / "carried-cases.schema.json"
 _NAMED = 8  # so many of the differing inputs a reason names
 _PATHS = 10  # so many paths — and rows of differences — an answer carries, the count of the rest beside them: a project of six hundred changed files is no answer of forty thousand characters
 _UNREADABLE = (IndexError, KeyError, OSError, StopIteration, TypeError, ValueError)  # a journal, a receipt, a lock, a refusal that does not read: that run says nothing and the search goes on
-_OF_THE_RUN = frozenset({"NO_CARRY_CSV", "NO_SOURCE", "DOCS_SET", "DOCS_OUTSIDE", "DOCS_ORDER", "DOC_GONE", "CANON_BROKEN", "MOSTLY_PARAPHRASED",
+_OF_THE_RUN = frozenset({"NO_CARRY_CSV", "NO_SOURCE", "DOCS_SET", "DOCS_OUTSIDE", "DOCS_ORDER", "DOC_GONE", "CANON_BROKEN", "MOSTLY_PARAPHRASED", "ALL_PARAPHRASED",
                          "NO_GROUP_CONFIRMED", "OVER_HALF_CHANGED", "SEARCH_FAILED", "CASES_OF_OTHER_RUN"})  # said as they are: no earlier run is named, the reason is about this run or about the groups
 
 
@@ -932,6 +932,9 @@ def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], re
     if plan["carried"]:
         return {**plan, **({"answered": sorted(answered.values())} if answered else {}), **({"anew_sections": sections_anew} if sections_anew else {})}
     verbatim = f"{len(whole) - said} из {len(whole)} ({round(100 * (len(whole) - said) / len(whole))} %)" if whole else ""
+    if whole and (said == len(whole) or not any(row["verbatim"] for row in theirs.values()) and not answered):  # no record to compare by, here or in the source: nothing else is true to say
+        refused = reason_for("ALL_PARAPHRASED")
+        return {**plan, "reason": say(refused), "code": refused.code}
     if whole and 0 < len(whole) - said and said * 2 > len(whole):  # most of them in the words of the marking, some verbatim: said before the documents, whatever else differs
         refused = reason_for("MOSTLY_PARAPHRASED", verbatim=verbatim)
         return {**plan, "reason": say(refused), "code": refused.code}
@@ -2780,7 +2783,7 @@ def accepted_links(project: Path, root: Path, wanted: Collection[tuple[str, str]
     return sets
 
 
-_EDIT_UNTOLD = frozenset({"DOCS_SET", "DOCS_OUTSIDE", "DOCS_ORDER", "ANSWERS_CHANGED", "MOSTLY_PARAPHRASED", "CANON_BROKEN"})  # no case of the two documents can be told apart
+_EDIT_UNTOLD = frozenset({"DOCS_SET", "DOCS_OUTSIDE", "DOCS_ORDER", "ANSWERS_CHANGED", "MOSTLY_PARAPHRASED", "ALL_PARAPHRASED", "CANON_BROKEN"})  # no case of the two documents can be told apart
 
 
 def _standing(blocks: Mapping[str, Any]) -> tuple[list[Any], list[Any]]:
