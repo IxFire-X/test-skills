@@ -167,6 +167,16 @@ def test_the_rows_compare_the_requirements_with_the_earlier_set(tmp_path: Path, 
     assert words in rows[ADDED], rows
 
 
+def test_the_cases_of_a_requirement_that_names_the_changed_one_are_to_be_checked_too(tmp_path: Path) -> None:
+    """Live run r01 (28.12): the limit of A01 was edited, the cases «101 знак → отказ» of A04, which says «по правилам A01», were in no list."""
+    along = ("P04. Правка — по правилам P01.", "P05. Импорт — как в P04.")
+    root = _run(tmp_path, "a", ["docs/a.md"])
+    (_run(tmp_path, "b", ["docs/a.md"]) / "published" / "TCDOC-a.r1.json").write_text(json.dumps(_requirements_of(LIMIT, NAME, *along)), encoding="utf-8")
+    zephyr = {"state": "none", "file": F, "choice": {"state": "applied", "file": F, "doubles": 2, "total": 3, "kept": 1, "carried": False, "new": 0}}
+    rows = {row.when: row.text for row in rows_of_run(tmp_path, root, "attempt", {}, _requirements_of(LIMIT.replace("120", "150"), NAME, *along), {}, zephyr, None)}
+    assert "Требование P01 записано иначе, чем в прежнем наборе, а P04, P05 на него ссылаются. Если вы меняли его в документе, прежние кейсы по этим требованиям могли устареть" in rows[ADDED], rows
+
+
 def test_a_requirement_written_down_another_way_is_not_said_to_be_a_changed_document(tmp_path: Path) -> None:
     """One document to the byte, two runs (27.12): the marker wrote A01 another way, and the row said the document had changed."""
     root = _run(tmp_path, "a", ["docs/a.md"])

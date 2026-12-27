@@ -216,6 +216,20 @@ def test_the_earlier_cases_stay_where_their_doubles_were_taken_out(facts: dict[s
     assert said in line and "Лишние уберите в архив" not in line
 
 
+@pytest.mark.parametrize("new", [2, 0], ids=["two of the new are in the file", "none is"])
+@pytest.mark.parametrize("key", ["replaced", "absent"])
+def test_the_earlier_cases_stay_where_the_new_ones_in_their_place_were_taken_out(key: str, new: int) -> None:
+    """Live run r20 (28.12): 12 new cases of 14 were taken out with no reason, and the report offered to archive the 13 earlier ones they stood for."""
+    choice = {"state": "applied", "words": "Сняты вами: …", "kept": new, "total": 21, "carried": False, "new": new, "new_file": NEW_FILE if new else None, "doubles": 0}
+    [line] = [row for row in _section(_facts(new_cases=14, **{key: ["ТК-1", "ТК-3"]}), state="written", path=FILE, choice=choice) if row.startswith("- Проверьте")]
+    assert "часть новых вы сняли" in line and "Лишние уберите в архив" not in line, line
+
+
+def test_a_reason_of_a_carry_gives_no_advice_on_zephyr() -> None:
+    """Live run r01 (28.12): «загрузите новый, а прошлый перенесите в архив» stood inside the reason, beside a row that kept the earlier cases: what to do is said by the rows alone."""
+    assert [code for code, text in carry.REASONS.items() if "Zephyr" in text or "в архив" in text] == []
+
+
 def test_a_carried_case_put_right_by_the_rework_is_told_by_its_new_number(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Live run 84, the second repeat (27.12): the report said of ТК-12 «в новом файле его нет», and its better version lay there as ТК-10: two cases of one name in Zephyr."""
     from tools import accepted_set, orchestrate_test_case_revision, run_store
