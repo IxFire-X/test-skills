@@ -280,6 +280,17 @@ def project_style_checks(project_root: Path, module_root: Path) -> tuple[str, ..
                  or any(re.search(marker, text) for marker in gradle_markers for text in gradle))
 
 
+# what ``init`` writes as ``test.build_profile`` where no one named a profile.  The closed request (and its digest, by which a run already started goes on) keeps
+# it; the command a human runs does not name it to Maven, which warns that there is no such profile.
+UNNAMED_PROFILE = "default"
+
+
+def declares_maven_profile(project_root: Path, module_root: Path, name: str) -> bool:
+    """Whether a ``pom.xml`` of the module, up to the project root, declares a profile of this id."""
+    wanted = f"<id>{name}</id>"
+    return any(wanted in "".join(block.split("</profile>")[0].split()) for text in _build_files(project_root, module_root)[0] for block in text.split("<profile>")[1:])
+
+
 def whole_project_checks(checks: Sequence[str]) -> tuple[str, ...]:
     """The found checks that read the whole project directory, the package folder and .pilot-runs included."""
     return tuple(row[0] for row in _STYLE_CHECKS if row[5] and row[0] in checks)

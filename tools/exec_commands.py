@@ -534,7 +534,7 @@ def _human_command(project: Path, module_root: Path, module_relative: str, reque
     multi-module project (``-pl <module> -am``), with the challenge in it.  A module the ``pom.xml`` of the project root does not take
     into its build (or with no ``pom.xml`` there) is a build of its own (a tests repository in one folder with the sources of an application): it runs from its own directory."""
     from tools.discover_project import in_reactor  # read where a command of Maven is built
-    from tools.execution_adapters import GRADLE, MAVEN, SYSTEM_MAVEN, PYTEST
+    from tools.execution_adapters import GRADLE, MAVEN, SYSTEM_MAVEN, PYTEST, UNNAMED_PROFILE, declares_maven_profile
 
     argv = list(request.argv)
     if request.adapter_id in {MAVEN, SYSTEM_MAVEN}:
@@ -542,7 +542,10 @@ def _human_command(project: Path, module_root: Path, module_relative: str, reque
         base = project if from_reactor else module_root
         executable = request.executable if request.adapter_id == SYSTEM_MAVEN else _relative_executable(request.executable, base)
         extra = ["-pl", module_relative, "-am", "-Dsurefire.failIfNoSpecifiedTests=false", "-DfailIfNoTests=false"] if from_reactor else []
-        return ("." if from_reactor else module_relative), [executable, *argv[1:-1], *extra, f"-Dpilot.run={challenge['value']}", argv[-1]]
+        options = argv[1:-1]
+        if request.build_profile == UNNAMED_PROFILE and not declares_maven_profile(project, module_root, UNNAMED_PROFILE):
+            options.remove(f"-P{UNNAMED_PROFILE}")
+        return ("." if from_reactor else module_relative), [executable, *options, *extra, f"-Dpilot.run={challenge['value']}", argv[-1]]
     if request.adapter_id == PYTEST:
         index = argv.index("--junitxml") + 2
         return module_relative, [_relative_executable(request.executable, module_root), *argv[1:index], "-o", f"junit_suite_name={challenge['value']}", *argv[index:]]
