@@ -374,9 +374,12 @@ _VISIBLE = re.compile(r"\d|прежн|по-прежнему|числ|колич�
 _VAGUE = re.compile(r"(?<!не)успешн|(?<!не)корректн|ошибк\w{0,40} пол[яе](?=\s*(?:[;.,]|$))|данные изменен\w*(?=\s*(?:[;.,]|$))", re.IGNORECASE)
 QUALITY_SHARE, QUALITY_MIN = 0.25, 5
 # C — the data are shared and a case leaves the records it created (a set of 136 was rejected whole for 61 of them); the thresholds are those above.
-# Q — an expectation quotes a text taken from the code (94 of 11 901 cases of our runs, 59 % right).  Not under the thresholds above: one case is enough,
+# Q — an expectation quotes a text, or names a code without quotes, taken from the code (the quotes: 94 of 11 901 cases of our runs, 59 % right).  Not under the thresholds above: one case is enough,
 #     the tester reads the document and not the code.
 _QUOTE = re.compile(r'«([^«»\n]*)»|“([^“”\n]*)”|„([^„“”\n]*)[“”]|"([^"\n]*)"')
+# a code written without quotes — capitals with parts joined by «-» or «_», or with digits; a standard or an ID of a case or a requirement is none
+_CODE_WORD = re.compile(r"(?<![\w{<./-])(?:[A-Z]{2}[A-Z0-9]*(?:[-_][A-Z0-9]+)+|[A-Z]{2,}[0-9][A-Z0-9]*)(?![\w}>/-])")
+_NO_PROJECT_CODE = re.compile(r"(?:UTF|ISO|RFC|SHA|MD|HTTP|TC|REQ|SREQ|CREQ|FR|NFR|UC)[-_]?[0-9]")
 _CODE_TAKEN = re.compile(r"сейчас|из\s+кода|по\s+исходн\w{0,4}\s+код|в\s+(?:этом|данном)\s+компоненте|currently|characteri[sz]"
                          r"|(?:текущ|current)\w{0,6}\s+(?:\w{1,20}\s+){0,2}?(?:компонент|реализац|верси|поведени|сообщени|текст|код|component|implementation|behaviou?r|message|text|version)", re.IGNORECASE)
 _QUALITY_ONCE = ("; попроси генератора один раз по всем записям `quality` сразу (тот же запрос стадии, его прежний ответ и все записи), положи новый "
@@ -390,10 +393,10 @@ QUALITY_HUMAN_R2 = ("Код нашёл кейсы, где ожидание го�
 QUALITY_FIX_R1 = "в этих кейсах ожидание расплывчатое: назови поле, значение или код ответа вместо «успешно», «корректно», «ошибка поля»" + _QUALITY_ONCE
 QUALITY_HUMAN_R1 = ("Код нашёл кейсы с расплывчатым ожиданием («успешно», «корректно», «ошибка поля» без названия поля, «данные изменены» без значений): "
                     "{found} из {cases} кейсов пачки. Агент один раз попросит генератор уточнить их до ревью.")
-QUALITY_FIX_Q = ("в этих кейсах ожидание цитирует текст (поле `text`), который код нашёл только в коде проекта: если его нет ни в документе, ни в данных кейса, напиши "
-                 "наблюдаемый результат без цитаты; остальное не меняй" + _QUALITY_ONCE)
-QUALITY_HUMAN_Q = ("Код нашёл в {found} из {cases} кейсов пачки текст в кавычках, которого нет в документах: он есть только в коде. "
-                   "Агент один раз попросит генератора заменить его тем, что говорит документ.")
+QUALITY_FIX_Q = ("в этих кейсах ожидание цитирует текст или называет обозначение (поле `text`), которое код нашёл только в коде проекта: если его нет ни в документе, ни в данных "
+                 "кейса, напиши наблюдаемый результат без цитаты и без этого обозначения; остальное не меняй" + _QUALITY_ONCE)
+QUALITY_HUMAN_Q = ("Код нашёл в {found} из {cases} кейсов пачки текст в кавычках или обозначение вроде USER_NOT_FOUND, которых нет в документах: они есть только в коде. "
+                   "Агент один раз попросит генератора заменить их тем, что говорит документ.")
 QUALITY_FIX_C = ("данные стенда общие, а эти кейсы создают записи и не убирают их: допиши в конец шаг «Уборка: …» — удаление созданного запросами самой системы по id из ответов (SQL не пиши) и проверку, что записи нет; "
                  "чего по правилу о чужих записях удалять нельзя, назови в этом шаге словами (что остаётся и почему); остальное не меняй" + _QUALITY_ONCE)
 QUALITY_HUMAN_C = ("Код нашёл кейсы, которые создают записи в общей среде и не убирают их: {found} из {cases} кейсов пачки. "
@@ -451,21 +454,29 @@ def _quotes(text: str) -> Iterable[tuple[str, str]]:
             yield quote, plain
 
 
+def _codes(text: str) -> Iterable[str]:
+    """The codes *text* names without quotes (or in quotes of one word, which ``_quotes`` leaves)."""
+    return (code for code in _CODE_WORD.findall(text) if not _NO_PROJECT_CODE.match(code))
+
+
 def quoted_from_code(fragment: Mapping[str, Any], sources: Callable[[], tuple[str, str] | None]) -> dict[str, Any] | None:
-    """The entry Q of ``quality``: quotes of expectations that no document has, the case does not give and the code of the context has word for word.  *sources*
-    (``model_inputs.quote_sources``) is read only when a quote is there to look up; a case that says itself its text is the current one of the code is left as it is."""
+    """The entry Q of ``quality``: quotes and codes of expectations that no document has, the case does not give and the code of the context has word for word (a code —
+    in its own letters, a quote — whatever the case of letters).  *sources* (``model_inputs.quote_sources``) is read only when there is something to look up; a case that
+    says itself its text is the current one of the code is left as it is."""
     cases = [case for case in fragment.get("test_cases") or []]
-    asked: dict[tuple[Any, Any, str], str] = {}
+    asked: dict[tuple[Any, Any, str], tuple[str, str]] = {}  # the plain form, and the code as written (empty for a quote)
     for case in cases:
         if any(_CODE_TAKEN.search(text) for text in _strings(case, ("inputs", "test_data"))):
             continue
         own = _plain(" ".join(_strings(case, ("expectations", "title", "objective"))))
-        asked.update(((case.get("case_id"), step.get("step_id"), quote), plain) for step in case.get("steps") or []
-                     for text in _expectation_texts(step) for quote, plain in _quotes(text) if plain not in own)
+        asked.update(((case.get("case_id"), step.get("step_id"), said), (plain, code)) for step in case.get("steps") or [] for text in _expectation_texts(step)
+                     for said, plain, code in [*((quote, plain, "") for quote, plain in _quotes(text)), *((code, _plain(code), code) for code in _codes(text))]
+                     if plain not in own)
     if not asked or (read := sources()) is None:
         return None
-    documents, code = (_plain(part) for part in read)
-    rows = [{"case_id": case_id, "step_id": step_id, "text": quote} for (case_id, step_id, quote), plain in asked.items() if plain not in documents and plain in code]
+    documents, plain_code = (_plain(part) for part in read)
+    rows = [{"case_id": case_id, "step_id": step_id, "text": said} for (case_id, step_id, said), (plain, code) in asked.items()
+            if plain not in documents and (code in read[1] if code else plain in plain_code)]
     if not rows:
         return None
     return {"rule": "Q", "code": "TEXT_FROM_CODE", "cases": rows, "fix": QUALITY_FIX_Q, "human": QUALITY_HUMAN_Q.format(found=len({row["case_id"] for row in rows}), cases=len(cases))}
