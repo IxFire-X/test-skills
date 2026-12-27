@@ -87,7 +87,7 @@ def test_where_the_accepted_run_is_gone_the_reason_stays_and_no_plan_is_promised
     assert reuse["run_id"] == left.name and "разметка берётся" in reuse["left"] and "план" not in reuse["left"], reuse
     assert reuse["cases"]["code"] == "LEFT_CARRIED" and [row["stage"] for row in reuse["stages"]] == ["context-marker:baseline"], reuse
     note = _command("status", "--project", str(accepted["project"]), "--run", Path(scanned["run_root"]).name)["reuse_note"]
-    assert "разметка берётся" in note and "переносил кейсы" in note and "пачки берутся" not in note, note
+    assert "разметка берётся" in note and "сам брал кейсы из прошлого прогона" in note and "пачки берутся" not in note, note
 
 
 def test_an_accepted_run_that_carried_is_still_offered_for_the_plan(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (pytest takes the fixture of the module by its name)
