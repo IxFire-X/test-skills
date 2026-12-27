@@ -202,3 +202,28 @@ def test_a_sign_of_a_comment_with_words_after_it_takes_no_requirement(before: st
     found = [(item.kind, item.name) for item in openspec_headings.headings(text) if item.name in ("A", "Z")]
     assert found == [(kind, "A"), ("requirement", "Z")]
 
+
+PAIR = "- FROM: `### Requirement: A`\n- TO: `### Requirement: B`\n"
+
+
+@pytest.mark.parametrize(("body", "pairs"), [
+    ("<!--\n" + PAIR + "-->\n", []),  # an example in a comment renames nothing
+    ("<!-- пример\n" + PAIR + "-->\n", []),
+    (PAIR, [("FROM", "A"), ("TO", "B")]),  # as before
+    ("<!-- пример -->\n" + PAIR, [("FROM", "A"), ("TO", "B")]),
+    ("<!--\n" + PAIR, [("FROM", "A"), ("TO", "B")]),  # a comment no line closes is none
+], ids=["in a comment", "in a comment with words", "plain", "below a comment", "never closed"])
+def test_a_renaming_in_a_comment_renames_nothing(body: str, pairs: list[tuple[str, str]]) -> None:
+    text = "## RENAMED Requirements\n" + body
+    assert openspec_headings.renames(text, openspec_headings.headings(text), 0) == pairs
+
+
+@pytest.mark.parametrize(("body", "kind"), [
+    ("<!-- черновик\n### Requirement: A\n```mermaid\nA --> B\n```\n", "requirement"),  # the arrow of a diagram closes no comment: the comment has no end
+    ("<!--\n```\n### Requirement: A\n```\n-->\n", None),  # as before: a comment around a block of code
+    ("<!--\n```mermaid\nA\n```\n### Requirement: A\n-->\n", "comment"),
+], ids=["an arrow of mermaid alone", "a block in a comment", "a requirement after a block in a comment"])
+def test_a_comment_is_closed_by_a_line_outside_the_blocks_of_code(body: str, kind: str | None) -> None:
+    text = "## ADDED Requirements\n" + body + "### Requirement: Z\n"
+    found = [(item.kind, item.name) for item in openspec_headings.headings(text) if item.name in ("A", "Z")]
+    assert found == ([(kind, "A")] if kind else []) + [("requirement", "Z")]

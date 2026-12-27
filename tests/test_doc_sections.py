@@ -317,3 +317,14 @@ def test_ready_checks_the_section_of_a_doc(tmp_path: Path) -> None:
     assert ok["level"] == "OK" and "5–16" in ok["message"]
     missing, = [row for row in check(project, [f"{DOCS}#Интеграции"], "cases-only-v1")["checks"] if row["id"].startswith("docs:")]
     assert missing["level"] == "STOP" and FUNCTIONAL in missing["message"]
+
+
+@pytest.mark.parametrize(("text", "named"), [
+    ('# Требования\n```json\n{"a":1}\n## Вход\nREQ-1\n## Заказы\n```json\n{"id":1}\n```\n', ["Вход", "Заказы"]),  # no section is left outside: the levels of a title alone say nothing
+    ("# Док\n```python\nx=1\n## Вход\n~~~markdown\n```\n~~~\n## Выход\n", ["Вход"]),  # the closing fence stands inside a block of the other sign
+    ("# Док\n\n```sh\n## ставим\nrun\n```\n", []),  # as before: a closed example of a document with a title alone
+    ("# Док\n\n```text\n~~~\n```\n\n## Вход\n", []),  # a line of the other sign is content where nothing below is left open
+    ("# Док\n\n## А\n\n```text\n~~~\n## не раздел\n~~~\n```\n\n## Б\n", []),  # a closed block inside a block is content
+], ids=["all sections inside", "closed inside the other sign", "a closed example", "a sign as content", "an example of a block"])
+def test_a_heading_taken_by_a_doubted_block_is_named(text: str, named: list[str]) -> None:
+    assert [title for _first, inside in doc_sections.hidden_headings(text) for _line, title in inside] == named
