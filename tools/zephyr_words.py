@@ -82,6 +82,7 @@ def _title(column: Column, advice: Advice) -> tuple[str, str]:
         else:
             said = "После этой выгрузки ничего не грузили" if column.loaded == NOTHING else "После этой выгрузки уже что-то грузили"
         return said, said[0].lower() + said[1:]
+    returned = any(other.restore for other in advice.columns if other.loaded == SAME)  # a case is in the set again: who loaded the file without it is not who loaded this one
     if column.loaded == NOTHING:
         return "Ничего не грузили", "ничего не грузили"
     if column.loaded == SOURCE:
@@ -89,8 +90,14 @@ def _title(column: Column, advice: Advice) -> tuple[str, str]:
         return f"По прогону {run}{f' от {column.day}' if column.day else ''} (весь файл или только новые)", f"по прогону {run}"
     if column.loaded == OTHER:
         if any(other.loaded == SOURCE for other in advice.columns):
+            if returned:
+                return "Грузили без возвращённых кейсов, по другому прогону или не помните", "грузили без возвращённых, по другому или не помните"
             return "По другому прогону или не помните", "по другому или не помните"
+        if returned:
+            return "Грузили без возвращённых кейсов, прошлые прогоны или не помните", "грузили без возвращённых или прошлые кейсы"
         return "Кейсы прошлых прогонов или не помните", "грузили прошлые кейсы"
+    if returned:
+        return "Файл этого прогона вместе с возвращёнными, а потом меняли выбор", "этот файл уже грузили вместе с ними, потом меняли выбор"
     done = "сняли кейсы" if any(case.why == DROPPED_HERE for case in column.cases) else "меняли выбор"
     return f"Файл этого прогона, а потом {done}", f"этот файл уже грузили, потом {done}"
 
@@ -298,8 +305,10 @@ def _talk(advice: Advice, blocks: Sequence[Block]) -> list[str]:
         rows = [f"- {_title(column, advice)[1]}: {block.short}" for column, block in zip(advice.columns, blocks)]
         lines += [*(f"{row};" for row in rows[:-1]), f"{rows[-1]}."]
     lines += [text.replace("**", "").replace("`", "") for text in _question(advice, plain)]
-    if any(kind in ("item", "head") for block in blocks for kind, _text in block.parts):
-        lines.append(("Сначала архив, потом загрузка. " if any(STEPS[0] in block.cells for block in blocks) else "") + f"Названия кейсов и что проверить — в отчёте, раздел «{HEAD}».")
+    named = any(kind in ("item", "head") for block in blocks for kind, _text in block.parts)
+    if named or any(column.load for column in advice.columns):  # the chat counts: the names of the cases and of the files are in the report
+        order = "Сначала архив, потом загрузка. " if any(STEPS[0] in block.cells for block in blocks) else ""
+        lines.append(f"{order}{'Названия кейсов и что проверить' if named else 'Какой файл грузить'} — в отчёте, раздел «{HEAD}».")
     return lines
 
 
