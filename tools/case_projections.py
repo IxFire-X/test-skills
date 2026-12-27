@@ -1079,7 +1079,14 @@ def _http_url(step: dict[str, Any], display_orders: dict[str, int] | None = None
     return path + ("?" + "&".join(query) if query else "")
 
 
-def _human_action(step: dict[str, Any], display_orders: dict[str, int] | None = None, marked: bool = False) -> str:
+# a value the model wrote in brackets or quotes is one value, whatever blanks stand inside it; round and square brackets and quotes only right after «=», so that
+# the signs of the sentence around an address are not taken for them
+_BRACKETED = re.compile(r"""\{(?:[^{}\n]|\{[^{}\n]{0,300}\}){0,300}\}|<(?:[^<>\n]|<[^<>\n]{0,300}>){0,300}>|«(?:[^«»\n]|«[^«»\n]{0,300}»){0,300}»"""
+                        r"""|(?<==)\[[^\[\]\n]{0,300}\]|(?<==)\([^()\n]{0,300}\)|(?<==)"(?=[^\s"])[^"\n]{0,300}(?<!\s)"|(?<==)'(?=[^\s'])[^'\n]{0,300}(?<!\s)'""")
+
+
+def _human_action(step: dict[str, Any], display_orders: dict[str, int] | None = None, marked: bool = False, whole: bool = False) -> str:
+    """The action of *step* with its address resolved.  *whole*: a value of the query written in brackets or quotes is replaced whole (a set of ``PARTS_SHOWN``)."""
     action = step["action"]
     operation = step["operation"]
     url = _http_url(step, display_orders, marked)
@@ -1088,10 +1095,15 @@ def _human_action(step: dict[str, Any], display_orders: dict[str, int] | None = 
     signature = f"{operation['method']} {operation['path']}"
     resolved = f"{operation['method']} {url}"
     # the token as the model may have written it, with a query of its own: when the inputs say the query, the resolved address replaces all of it
-    token = re.compile(re.escape(signature) + (r"(?:\?(?:<[^<>\n]*>|[^\s<])*)?" if "?" in url else ""))
+    value = rf"(?:{_BRACKETED.pattern}|[^\s<])" if whole else r"(?:<[^<>\n]*>|[^\s<])"
+    token = re.compile(re.escape(signature) + (rf"(?:\?{value}*)?" if "?" in url else ""))
     found = token.search(action)
     if found:
-        end = found.start() + len(found.group(0).rstrip(".,;:!)»\"'"))  # the sign that ends the sentence is not the end of the address
+        written = found.group(0)
+        kept = len(written.rstrip(".,;:!)»\"'"))  # the sign that ends the sentence is not the end of the address
+        if whole:
+            kept = max([kept, *(value.end() for value in _BRACKETED.finditer(written))])  # nor is the closing sign of its last value
+        end = found.start() + kept
         action = action[:found.start()] + resolved + action[max(end, found.start() + len(signature)):]
     elif resolved not in action:
         action = f"{action.rstrip('.')} — {resolved}."
@@ -1102,11 +1114,12 @@ def step_texts(case: dict[str, Any], mark: Any = False) -> list[tuple[str, str, 
     """``(action, data, expected)`` of each step of *case* as the document of cases shows it: the action with its address resolved (``<ownerId из шага 1>``), the data the model
     wrote, the expectations as a person reads them — the same texts, one place for the document and the page of the acceptance.  *mark* — ``setup_shown`` of the set."""
     orders = _orders(case, numbered=_all_numbered(mark))
-    return [(_human_action(step, orders), step["test_data"], "\n\n".join(_expected_texts(step, case, mark))) for step in case["steps"]]
+    whole = (mark or 0) >= PARTS_SHOWN
+    return [(_human_action(step, orders, whole=whole), step["test_data"], "\n\n".join(_expected_texts(step, case, mark))) for step in case["steps"]]
 
 
 def _html_action(step: dict[str, Any], display_orders: dict[str, int] | None = None, marked: bool = False) -> str:
-    return _html_text(_human_action(step, display_orders, marked))
+    return _html_text(_human_action(step, display_orders, marked, whole=marked))
 
 
 _VERBS = frozenset(("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"))
@@ -1568,7 +1581,7 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
                     lines.append(f"| {step_number} | {render(step['action'])} | {render(data)} | {render(expected)} |")
                 else:
                     lines.extend([
-                        "", f"### Шаг {step_number}", "", esc(_human_action(step, display_orders, True)) if current else step["action"], "",
+                        "", f"### Шаг {step_number}", "", esc(_human_action(step, display_orders, True, ((extras or {}).get("setup_shown") or 0) >= PARTS_SHOWN)) if current else step["action"], "",
                         f"**{_data_label([step]) if current else 'Тестовые данные / запрос'}**", "", *_markdown_human_blocks(data, literal=current, escape=esc),
                         *(["", esc(how[case_number - 1][1][step["step_id"]])] if step["step_id"] in how[case_number - 1][1] else []), "",
                         "**Ожидаемый результат**", "", *_markdown_human_blocks(expected.replace(SLOT, EXPECTED_SLOT) if current and group else expected, literal=current, escape=esc),
@@ -1929,7 +1942,7 @@ def _render_zephyr_csv_validated(document: dict[str, Any], profile: str = _PROFI
                 data = step["test_data"] if block is None else step["test_data"] + "\n\n" + block
                 if step["step_id"] in doing:
                     data = data + "\n\n" + doing[step["step_id"]]
-                record = list(record) + [step["action"] if theirs else _human_action(step, display_orders), data, expected, "", ""]
+                record = list(record) + [step["action"] if theirs else _human_action(step, display_orders, whole=setup_shown >= PARTS_SHOWN), data, expected, "", ""]
                 records.append([_formula_safe(value) for value in record])
                 continue
             data = _step_data(step, display_orders) if profile == _PROFILE_V1 else _detailed_step_data(step, display_orders, capabilities)
