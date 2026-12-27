@@ -2502,13 +2502,18 @@ def _zephyr_lines(report: Mapping[str, Any]) -> list[str]:
             ("Проверьте", absent, *(ABSENT_DOUBLES if doubles else ("в новом наборе их нет. Лишние уберите в архив.", "в новом наборе его нет. Лишний уберите в архив.")))):
         if numbers:
             lines.append(said(head, numbers, many, one))
+    mended, mended_out = carried.get("mended") or [], carried.get("mended_out") or []
+    if mended:
+        lines.append(f"- Исправлено доработкой, прежний кейс → новый: {carry.said_list(mended, case_selection.LISTED)}. Новые грузите, прежние уберите в архив.")
+    if mended_out:
+        lines.append(f"- Исправлено доработкой, но новый кейс вы сняли: {carry.said_list(mended_out, case_selection.LISTED)}. Прежние оставьте.")
     if aside := carried.get("outside_cases"):  # their requirements stand in the document, this run was not asked for them
         lines.append(f"- Вне охвата этого прогона: {carry.said_list(carried['outside'])}. Кейсы прошлого набора по ним ({carry.said_list(aside, case_selection.LISTED)}) остаются в силе, в архив их не убирайте.")
     for key, rest in (("taken_out", "В файл с вашим выбором это не вошло: если грузили его, искать в Zephyr нечего."),
                       ("taken_out_loaded", "Это могло попасть в Zephyr раньше: если так, уберите в архив.")):
         if out := carried.get(key):
             lines.append(f"- Вы сняли в прошлом прогоне: {carry.said_list(out, case_selection.LISTED)}. {rest}")
-    if gone or replaced or with_removed or absent:
+    if gone or replaced or with_removed or absent or mended or mended_out:
         earlier = f"по документу кейсов прогона {str(carried['run_id'])[:8]}" + (f": .pilot-runs/{carried['run_id']}/published/{carried['previous_file']}" if carried.get("previous_file") else "")  # the file is named where it lies in the folder of the earlier run
         lines += ["", f"Номера прошлого набора — {earlier}. Не удаляйте кейсы: вместе с ними пропадёт история запусков.", ""]
     return [*lines, *(["- Нужно сохранить прежние ключи Zephyr — повторяйте по выгрузке (--cases)."] if carried else []), ""]

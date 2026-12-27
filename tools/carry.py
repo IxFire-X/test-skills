@@ -2388,6 +2388,7 @@ def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted
     unmet = unmet_needs([row for entry in recorded["batches"] for row in entry.get("needs", ())], accepted)
     fewer = fewer_cases({row["requirement"]: row["was"] for row in recorded.get("fewer", ())}, accepted)
     standing = {case["case_id"] for case in accepted["test_cases"] if (case["case_id"], case_digest(case)) in listed}  # the cases carried keep their ids
+    carried_ids = {case_id for case_id, _digest in listed} - standing  # carried, and written over by the round of rework: the id is the same, the case is not
     called = len({case_id for row in recorded.get("operations_to_check", ()) for case_id in row["case_ids"] if case_id in standing})  # carried cases whose operation's line changed
     try:  # the person finds a case by the number of the document of cases — the ids of the package are in the record, not in the text
         numbers = shown_numbers(root, attempt_id, accepted)
@@ -2395,6 +2396,7 @@ def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted
         titled = {label: title for label, title in titles_by_number(accepted, numbers).items() if label in labels}
     except (KeyError, OSError, TypeError, ValueError):
         numbers, labels, titled = {}, None, {}  # the line says how many were written anew, not which
+    mended = {case["case_id"]: f"ТК-{numbers[case['case_id']]}" for case in accepted["test_cases"] if case["case_id"] in carried_ids and case["case_id"] in numbers}
     named = requirement_labels(accepted["source_requirements"], run_views(root))  # the requirements as the document of the human numbers them, never as the package
     owner = {name: item for item, row in ((row["source_requirement_id"], row) for row in accepted.get("source_to_canonical_mappings") or ()) for name in row["canonical_requirement_ids"]}
     fewer = [{**row, "id": row["requirement"], "requirement": named.get(row["requirement"], row["requirement"])} for row in fewer]  # the id stays beside the label: the report names the requirement as the page does
@@ -2407,7 +2409,7 @@ def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted
             **({"operation_cases": called} if called else {}), **({"fewer": fewer[:UNMET_SHOWN], "fewer_count": len(fewer)} if fewer else {}),
             **({"unmet": unmet[:UNMET_SHOWN], "unmet_count": len(unmet)} if unmet else {}), "changed": asked, "changed_ids": changed,
             **({"passed_over": passed_over_said(Path(project_of(root)), recorded["passed_over"], str(recorded["source"]["run_id"]))} if recorded.get("passed_over") else {}),
-            **_set_facts(root, accepted, numbers, len(anew), attempt_id, state), **_earlier_facts(root, recorded, standing, taken_out)}
+            **_set_facts(root, accepted, numbers, len(anew), attempt_id, state), **_earlier_facts(root, recorded, standing, taken_out, mended)}
 
 
 def _set_facts(root: Path, accepted: Mapping[str, Any], numbers: Mapping[str, int], anew: int, attempt_id: str | None = None, state: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -2428,9 +2430,10 @@ def _set_facts(root: Path, accepted: Mapping[str, Any], numbers: Mapping[str, in
 
 
 def _earlier_facts(root: Path, recorded: Mapping[str, Any], standing: Collection[str],
-                   taken_out: Callable[[Path, Path], tuple[Mapping[str, str], Collection[str]]]) -> dict[str, Any]:
+                   taken_out: Callable[[Path, Path], tuple[Mapping[str, str], Collection[str]]], mended: Mapping[str, str] | None = None) -> dict[str, Any]:
     """What the human needs of the set of the earlier run, read from the run itself (its set, its numbers): the file of its document of cases, the numbers of its cases that do
     not stand — ``gone`` (the requirements are gone), ``replaced`` (written again) — and the removed requirements by their labels.  Nothing of it where that run does not read.
+    *mended* — the cases carried and then put right by the rework, with their numbers here: ``mended`` and, where the person took the new one out, ``mended_out``, each an earlier case and its new number.
     A case the person took out there is not in force: ``taken_out`` — in no file to load, so nothing is asked about it —, ``taken_out_loaded`` — out of the scope, an earlier file held it."""
     from tools.accepted_set import read_effective_canonical  # the set a run published: taken at the call, a test patches it through the facade
     from tools.orchestrate_test_case_revision import published_dir, shown_numbers  # the review is above this module: the same
@@ -2463,11 +2466,17 @@ def _earlier_facts(root: Path, recorded: Mapping[str, Any], standing: Collection
         out = {"taken_out": [case_id for ids in cases.values() for case_id in ids if case_id in never],
                "taken_out_loaded": [case_id for case_id in cases.get("outside", ()) if case_id in dropped and case_id not in never]}
         cases = {kind: [case_id for case_id in ids if case_id not in (dropped if kind == "outside" else never)] for kind, ids in cases.items()}
+        put_right = [case_id for ids in cases.values() for case_id in ids if case_id in (mended or {})]
+        cases = {kind: [case_id for case_id in ids if case_id not in put_right] for kind, ids in cases.items()}
         shown = {**shown, **said(requirement_labels(document["source_requirements"], run_views(source)))}
         titles = {case["case_id"]: case["title"] for case in document["test_cases"]}
         if aside := cases.pop("outside", None):  # named with their titles: a number of the earlier set tells the person little
             shown["outside_cases"] = [f"ТК-{before[case_id]} «{one_title(titles[case_id])}»" for case_id in aside]
         shown = {**shown, **{key: [f"{dropped[case_id]} «{one_title(titles[case_id])}»" for case_id in titles if case_id in ids] for key, ids in out.items() if ids}}
+        if put_right:
+            out_here = taken_out(project, root)[0]
+            for key, ids in (("mended", [item for item in put_right if item not in out_here]), ("mended_out", [item for item in put_right if item in out_here])):
+                shown = {**shown, **({key: [f"ТК-{before[item]} «{one_title(titles[item])}» → {(mended or {})[item]}" for item in ids]} if ids else {})}
         labels = lambda ids: list(dict.fromkeys(f"ТК-{before[case_id]}" for case_id in ids))  # noqa: E731  (a case of a group has the number of its group)
         folder = published_dir(source)
         file = next((f"{base}{suffix}" for suffix in (".html", ".md") if (folder / f"{base}{suffix}").is_file()), None)

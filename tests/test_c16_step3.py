@@ -194,6 +194,25 @@ def test_the_earlier_cases_stay_where_their_doubles_were_taken_out(facts: dict[s
     assert said in line and "Лишние уберите в архив" not in line
 
 
+def test_a_carried_case_put_right_by_the_rework_is_told_by_its_new_number(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Live run 84, the second repeat (27.12): the report said of ТК-12 «в новом файле его нет», and its better version lay there as ТК-10: two cases of one name in Zephyr."""
+    from tools import accepted_set, orchestrate_test_case_revision, run_store
+
+    source = {**_cross(), "document_id": "TCDOC-d", "revision": 1}
+    for case in source["test_cases"]:
+        case["title"] = f"Кейс {case['case_id']}"
+    for module, name, value in ((accepted_set, "read_effective_canonical", lambda *_a: {"document": source}), (orchestrate_test_case_revision, "published_dir", lambda _run: tmp_path),
+                                (orchestrate_test_case_revision, "shown_numbers", lambda *_a: {f"TC-{n}": n for n in range(1, 6)}), (run_store, "project_of", lambda _root: tmp_path),
+                                (carry, "ended_on", lambda *_a: None), (carry, "run_views", lambda *_a: {})):
+        monkeypatch.setattr(module, name, value)
+    recorded = {**_recorded(carried=("SREQ-0001", "SREQ-0002", "SREQ-0003", "SREQ-0004")), "source": {"run_id": "a" * 32, "attempt_id": "b"}}
+    facts = carry._earlier_facts(tmp_path / "new", recorded, {"TC-1", "TC-2"}, lambda _project, run: ({"TC-4": "ТК-9"} if run.name == "new" else {}, []), {"TC-3": "ТК-7", "TC-4": "ТК-9"})
+    assert (facts["mended"], facts["mended_out"], facts["absent"]) == (["ТК-3 «Кейс TC-3» → ТК-7"], ["ТК-4 «Кейс TC-4» → ТК-9"], ["ТК-5"])
+    lines = _section(_facts(**{key: facts[key] for key in ("mended", "mended_out", "absent")}))
+    assert "- Исправлено доработкой, прежний кейс → новый: ТК-3 «Кейс TC-3» → ТК-7. Новые грузите, прежние уберите в архив." in lines
+    assert "- Исправлено доработкой, но новый кейс вы сняли: ТК-4 «Кейс TC-4» → ТК-9. Прежние оставьте." in lines
+
+
 def test_where_nothing_is_new_the_cases_that_do_not_stand_are_not_said_to_be_replaced() -> None:
     """Nothing was written anew: «вместо них написаны новые» would say what the code did not count; what is true is that the cases are not in the new set."""
     text = _text(_section(_facts(replaced=["ТК-1", "ТК-3"], new_file=None, new_cases=0)))
