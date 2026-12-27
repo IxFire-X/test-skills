@@ -45,6 +45,9 @@ AS_BEFORE = {
     "a date that is a rule": ["A R01: 30 дней", "A Релиз, 15.01.2027", "A R02: только автор"],
     "no answer known": ["A R02: не знаю"],
     "a common rule apart": ["A R01: 30 дней", ". ", "? Везде при ошибке код 400."],
+    "a numbered list of rules with no number of a requirement": ["? 1. Везде при ошибке код 400.", "? 2) Даты в UTC."],
+    "numbered steps under an answer": ["A R01: порядок:", "A 1. проверить права", "A 2. удалить"],
+    "the head of the package in a list": ["A 1. Ответ к R01: 30 дней", "A 2) Ответ к R02: только автор"],
 }
 
 NOW_TOLD_OR_KEPT = {
@@ -65,7 +68,14 @@ NOW_TOLD_OR_KEPT = {
     "a head of a table of its own words": ["- | Тема | Решение |", ". |---|---|", "A | R01 | 30 дней |"],
     "a head of a table with a value": ["? | Срок | 30 дней |", ". |---|---|", "A | R01 | 30 дней |"],
     "a sign alone": ["A R01: 30 дней", ". ", "? +"],
+    "a numbered list of answers": ["A 1. R01: 30 дней", "A 2. R02: только автор"],
+    "the other sign of a numbered list": ["A 1) R01 — 30 дней", "A 2) **R02**: только автор"],
+    "the words under a numbered number": ["A 1. R01:", "A Спасибо всем", "A 2. R02: только автор"],
+    "a numbered question with the answer under it": ["A 1. R01: сколько дней хранить?", "A 30 дней"],
+    "a number of another requirement in a list": ["A R01: 30 дней", "? 2. R09: 45 дней"],
 }
+
+NUMBERED = "1. Срок хранения — TBD.\n2. Отменяет TBD.\n"
 
 @pytest.mark.parametrize("rows", [*AS_BEFORE.values(), *NOW_TOLD_OR_KEPT.values()], ids=[*AS_BEFORE, *NOW_TOLD_OR_KEPT])
 def test_every_line_falls_into_one_of_three(rows: list[str]) -> None:
@@ -90,3 +100,10 @@ def test_the_headings_are_named_in_one_line_and_a_question_stays_in_its_answer()
 def test_a_heading_with_a_value_is_told_as_a_line_of_its_own() -> None:
     said = _said("## Везде код 400\n\nR01: 30 дней.\n")
     assert f"Не засчитано: строка 1 «## Везде код 400» — {scope_pause.WHOSE}." in said and "Заголовки" not in said, said
+
+
+@pytest.mark.parametrize(("line", "how"), [("1. 30 дней", scope_pause.BARE_NUMBER), ("2. Отменяет: только автор", scope_pause.BARE_NUMBER), ("1. v1: вернуть 200", scope_pause.BARE_NUMBER)])
+def test_where_the_document_numbers_so_the_number_of_a_list_is_the_number_of_the_requirement(line: str, how: str) -> None:
+    rows = [{"source_requirement_id": f"SREQ-{n}", "text": text, "provenance": [f"docs/a.md:{n}"]} for n, text in enumerate(NUMBERED.splitlines(), 1)]
+    split = {"docs/a.md": scope_pause.text_lines(NUMBERED), ANSWERS: scope_pause.text_lines(line + "\n")}
+    assert [read.how for read in scope_pause._answer_lines(split, scope_pause._marks_of(rows, split)).values()] == [how]
