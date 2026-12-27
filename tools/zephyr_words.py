@@ -20,7 +20,6 @@ ONCE = "Файл загружайте один раз: повторная заг
 WHOLE_SET = "Хотите заменить набор целиком — скажите агенту «верни все кейсы», уберите в архив все прежние и загрузите весь файл."
 LETTERS = "АБВГ"
 STEPS = ("Убрать в архив", "Загрузить", "Проверить")  # the columns of the table, in the order they are done
-_STALE = "Проверяет то, что изменилось, — в архив; то, что осталось в силе, — оставьте."
 _NO_PLACE = "Нужен и верен — оставьте; устарел — в архив."
 _ADDED = {MENDED: "исправлен доработкой", REQUIREMENT_GONE: "его требования в документе больше нет", REWRITTEN: "вместо него написаны новые"}
 
@@ -174,10 +173,11 @@ class _Printer:
             said += {NEW_DROPPED: ["Новый кейс на это место вы сняли: замены в файле нет"], NEW_REFUSED: ["Ревью не приняло новый кейс на это место: замены в файле нет"],
                      DROPPED_HERE: ["Вы сняли без причины"], NOT_CARRIED: ["Не перенесён и не написан заново"]}.get(why) or ([] if changed else ["По требованию написаны новые кейсы"])
             lines.append(("head", f"{'. '.join(said)} — {_cases(len(cases))}."))
-            lines += [("item", self.named(case)) for case in cases]
+            lines.append(("text", "Сняли как повтор — оставьте; как неверный или лишний — в архив." if why == DROPPED_HERE else
+                          f"Проверяет то, что в {', '.join(changed)} изменилось, — в архив; остальное оставьте." if changed else _NO_PLACE))
             if why == REWRITTEN and (new := list(dict.fromkeys(found.title for case in cases for found in case.new))):
                 lines.append(("text", "Новые по нему в файле: " + ", ".join(f"«{self.escape(title)}»" for title in new) + "."))
-            lines.append(("text", "Сняли как повтор — оставьте; как неверный или лишний — в архив." if why == DROPPED_HERE else _NO_PLACE if why in (NEW_DROPPED, NEW_REFUSED) or not changed and why != REWRITTEN else _STALE))
+            lines += [("item", self.named(case)) for case in cases]
         return lines
 
     def rest(self, column: Column, cases: Sequence[Prior], archive: Sequence[Prior], check: Sequence[Prior], copies: Sequence[Prior]) -> list[tuple[str, str]]:
@@ -191,9 +191,13 @@ class _Printer:
             lines.append(("text", f"{_cases(outside, 'прежн')} вне охвата этого прогона не трогайте."))
         if column.restore:
             lines += [("text", "Верните из архива Zephyr, если убирали их туда:"), *(("item", f"«{self.escape(case.title)}»") for case in column.restore)]
-        if column.loaded == OTHER and column.load is not None and ".выбор" in column.load.file and (check or stays):
-            lines.append(("text", WHOLE_SET))
         return lines
+
+
+def _second_way(advice: Advice) -> list[str]:
+    """The whole set instead of the checks, where the file is not the whole set and earlier cases are left to the person."""
+    left = any(column.loaded == OTHER and column.load is not None and ".выбор" in column.load.file and any(case.fate in (CHECK, STAYS) and not case.asked for case in column.cases) for column in advice.columns)
+    return [WHOLE_SET] if left else []
 
 
 def _question(advice: Advice, escape: Callable[[str], str]) -> list[str]:
@@ -228,6 +232,8 @@ def _markdown(advice: Advice, blocks: Sequence[Block], escape: Callable[[str], s
         lines.append("|---" * (len(steps) + 1) + "|")
         lines += [f"| {LETTERS[place]}. {block.title} | " + " | ".join(block.cells.get(step, "—") for step in steps) + " |" for place, block in enumerate(blocks)]
         lines.append("")
+    for said in _second_way(advice):
+        lines += [said, ""]
     if below := _below(blocks):
         lines += [below, ""]
     for place, block in enumerate(blocks):
@@ -235,7 +241,7 @@ def _markdown(advice: Advice, blocks: Sequence[Block], escape: Callable[[str], s
             lines += [f"### {LETTERS[place]}. {block.title}", ""]
         previous = ""
         for kind, text in block.parts:
-            if previous == "item" and kind != "item" or previous == "text" == kind or previous and kind in ("step", "head"):
+            if previous and not previous == kind == "item":
                 lines.append("")
             lines.append(f"- {text}" if kind == "item" else f"**{text}**" if kind == "head" else text)
             previous = kind
@@ -253,6 +259,7 @@ def _talk(advice: Advice, blocks: Sequence[Block]) -> list[str]:
         lines += [*(f"{row};" for row in rows[:-1]), f"{rows[-1]}."]
     lines += [text.replace("**", "").replace("`", "") for text in _question(advice, plain)]
     lines += list(dict.fromkeys(text for block in blocks for kind, text in block.parts if kind == "text" and ("«верни все кейсы»" in text or text.startswith("Среди них"))))
+    lines += _second_way(advice)
     if any(kind in ("item", "head") for block in blocks for kind, _text in block.parts):
         lines.append(("Сначала архив, потом загрузка. " if any(STEPS[0] in block.cells for block in blocks) else "") + f"Названия кейсов и что проверить — в отчёте, раздел «{HEAD}».")
     return lines
@@ -272,6 +279,6 @@ def render(advice: Advice, view: str, escape: Callable[[str], str] = str) -> Any
     def plain(text: str) -> str:
         return text.replace("**", "").replace("`", "")
 
-    return {"head": HEAD, "above": [plain(text) for text in _above(advice, str)], "below": _below(blocks),
+    return {"head": HEAD, "above": [plain(text) for text in _above(advice, str)], "second": _second_way(advice), "below": _below(blocks),
             "rows": [{"title": f"{LETTERS[place]}. {block.title}" if len(blocks) > 1 else block.title, "summary": block.short, "parts": [[kind, plain(text)] for kind, text in block.parts]}
                      for place, block in enumerate(blocks)]}
