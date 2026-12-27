@@ -360,3 +360,36 @@ def test_a_document_changed_while_a_check_waits_has_one_way_out(tmp_path: Path, 
     new = Path(scanned["run_root"])
     assert new != root and durable_status(new)["next"] == {"verb": "prepare", "stage": stage}, scanned
     assert json.loads((new / "run-manifest.json").read_text(encoding="utf-8"))["scan_request"]["check"] == flags[1]
+
+
+def _said_of_the_check(capsys: pytest.CaptureFixture[str], root: Path) -> tuple[str, str]:
+    """``(the first line of «Итог» of the report, the file of the questions)`` of the run *root*."""
+    code, told = _command(capsys, "report", root)
+    assert code == 0, told
+    total = (root / "report.md").read_text(encoding="utf-8").split("## Итог", 1)[1].split("##", 1)[0]
+    return total.strip().splitlines()[0], (root / "questions-for-analyst.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("flags", [CASES, DOC], ids=["cases", "doc"])
+def test_the_report_of_a_left_check_says_first_that_no_check_was_made(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], flags: tuple[str, ...]) -> None:
+    """The report said only that a check makes no cases, and the file of the questions said there are none: read as «all is clean» (live review 27.12)."""
+    root = _checked(tmp_path, monkeypatch, flags)
+    assert _command(capsys, "finish", root, "--abandon", "LEFT_BEFORE_REVIEW")[0] == 0
+    first, questions = _said_of_the_check(capsys, root)
+    assert first == NOT_CHECKED and "вопросов нет" not in questions and "Проверки не было" in questions, (first, questions)
+
+
+def test_the_report_of_an_unanswered_open_check_says_it_is_not_made_yet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    first, questions = _said_of_the_check(capsys, _checked(tmp_path, monkeypatch))
+    assert first == "Проверка ещё не сделана: ответа модели в этом прогоне пока нет." and "вопросов нет" not in questions, (first, questions)
+
+
+def test_the_report_of_an_answered_check_says_what_it_said_before(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    first, _questions = _said_of_the_check(capsys, _answered(tmp_path, monkeypatch, capsys))
+    assert first == "Это прогон проверки: кейсов для Zephyr он не создаёт.", first
+
+
+def test_the_refused_finish_of_an_unanswered_check_names_the_way_to_leave_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _checked(tmp_path, monkeypatch, DOC)
+    _code, refused = _command(capsys, "finish", root)
+    assert "--abandon LEFT_BEFORE_REVIEW" in refused["fix"] and " status " in refused["fix"], refused
