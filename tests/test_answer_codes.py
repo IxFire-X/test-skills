@@ -84,6 +84,8 @@ def test_one_text_is_read_the_same_by_all_who_ask(text: str, came: str | None, w
 @pytest.mark.parametrize(("text", "said"), [
     ("expected: <true> but was: <false>", "ожидали true, пришло false"),
     ("expected: <1000> but was: <999>", "ожидали 1000, пришло 999"),
-], ids=["a flag", "a counter"])
-def test_the_mark_still_says_two_plain_values(text: str, said: str) -> None:
+    ('SETUP-1: 500 {"status":500,"title":"NoResourceFoundException"}', "HTTP 500"),
+    ('[DELETE /owners/17, body: {"status":404,"title":"DataIntegrityViolationException"}] Expecting actual: 404 to be less than: 300', "HTTP 404"),
+], ids=["a flag", "a counter", "a code the body calls a status", "the same, a check"])
+def test_the_mark_still_says_what_it_said(text: str, said: str) -> None:
     assert said in quarantine._note("ASSERT-1", text)

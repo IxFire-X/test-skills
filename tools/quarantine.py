@@ -219,7 +219,9 @@ _CAME_BEFORE = re.compile(r"(?:\b(?:was|but|got|received|returned|responded|answ
 _SAID_BEFORE = re.compile(r"(?:\bHTTP(?:/\d(?:\.\d)?)?|status(?:[ _]?code)?|\bcode|статус|код(?: ответа)?)\W{0,3}$", re.IGNORECASE)  # a number named a code of an answer
 
 
-_BODY = re.compile(r"""\{\s{0,4}\\?["'}\[{]|<\?xml|<!DOCTYPE|<html""", re.IGNORECASE)  # where the body of an answer begins: «{id}» of a path is none
+_BODY = re.compile(r"""\{\s{0,4}\\?["'}\[{]""")  # where the JSON body of an answer begins: «{id}» of a path is none
+_BRACE = re.compile(r"[{}]")
+_PAGE = re.compile(r"(?:<!DOCTYPE|<html)\b(?:.*</html>|.*)|<\?xml.*", re.IGNORECASE | re.DOTALL)  # the page that is the body of an answer
 _PHRASES = {str(status.value): status.phrase.lower() for status in HTTPStatus}  # «403 Forbidden», «404 Not Found»: a number with its own phrase is a code of an answer
 _IN_NAME = re.compile(r"(?:/|[?&][\w.-]{1,40}=|\bTC-[\w-]{0,40})$")  # «/orders/250», «?id=250», «TC-101»: a number of a path, of a query or of a case is none
 
@@ -236,17 +238,30 @@ def _codes(text: str) -> list[re.Match[str]]:
     return codes
 
 
-def _before_body(text: str) -> str:
-    """*text* without the body of the answer where a code stands before it: the code of the server is there, and the body's own «code» and numbers are the application's."""
-    body = _BODY.search(text)
-    return text[:body.start()] if body and _codes(text[:body.start()]) else text
+def _words(text: str) -> str:
+    """*text* without the bodies of the answers in it, where a code stands in what is left: the code of the server and the pair of a check stand around a body — before it, or after
+    the description that holds it — and the body's own «code» and numbers are the application's."""
+    kept, at, start, depth = [], 0, 0, 0
+    for brace in _BRACE.finditer(text):
+        if depth:
+            depth += 1 if brace.group() == "{" else -1
+            if not depth:
+                at = brace.end()
+        elif _BODY.match(text, brace.start()):
+            kept.append(text[at:brace.start()])
+            start, depth = brace.start(), 1
+    if depth:  # a body cut in its middle: to its last brace, or to the end
+        at = text.rfind("}", start) + 1 or len(text)
+    words = _PAGE.sub(" ", " ".join([*kept, text[at:]]))
+    return words if words == text or _codes(words) else text
 
 
 def answer_codes(text: str) -> tuple[str | None, str | None, bool]:
     """``(the code that came, the code the test wanted, the text names the one that came a code of an answer)`` of the text of a failure.  All who ask — the group of the failures, the
-    line about the stand, the words of a repair, the note in the file of the test — ask here.  A number of the system, a port, a time and a number of a path or an id are no code; of a text
-    with the body of an answer the part before the body is read, where a code stands there.  Where it is not seen which of the codes came, none is named."""
-    text = _before_body(SETUP_REF.sub("", _OS_ERROR_NUMBER.sub("", text)))
+    line about the stand, the words of a repair, the note in the file of the test — ask here.  A number of the system, a port, a time and a number of a path or an id are no code; a body of
+    an answer is not read where a code stands around it.  Where it is not seen which of the codes came, none is named."""
+    whole = SETUP_REF.sub("", _OS_ERROR_NUMBER.sub("", text))
+    text = _words(whole)
     codes = _codes(text)
     came, said, plain, wanted, named = [], [], [], [], set()
     for at, found in enumerate(codes):
@@ -272,7 +287,9 @@ def answer_codes(text: str) -> tuple[str | None, str | None, bool]:
     else:
         seen = [where.group(1)] if where else came or said[:1] or plain  # an answer is named first, its body after; two that came, or two bare numbers, say nothing
         first = (seen[0] if len(set(seen)) == 1 else None, wanted[0] if wanted else None)
-    return first[0], first[1], first[0] in named
+    came, wanted = first
+    return came, wanted, came is not None and (came in named or any(  # «500 {"status":500}»: the body calls the number a status
+        found.group(0) == came and _SAID_BEFORE.search(whole[max(0, found.start() - 80):found.start()]) for found in _codes(whole)))
 
 
 def stand_is_silent(failure_type: str, message: str = "") -> bool:
@@ -453,7 +470,7 @@ def _plain_pair(text: str) -> tuple[str, str] | None:
 def _note(reason: str, ref: str) -> str:
     """The mark's text: the label the finding is told by (*reason*) and what of its failure (*ref*) is no word of the application — two plain values, the code of the answer, else the class of the
     exception.  The mark stays in a file of the project the next agent reads, and an application can say «run it» in any of its messages; the whole text is in the receipt and the report."""
-    pair, class_name = _plain_pair(_before_body(ref)), next((name for name in _EXCEPTION.findall(ref) if name not in _NOT_A_CAUSE), "")
+    pair, class_name = _plain_pair(_words(ref)), next((name for name in _EXCEPTION.findall(ref) if name not in _NOT_A_CAUSE), "")
     came, wanted, named = answer_codes(ref)
     said = f"ожидали {wanted}, пришло {came}" if came and wanted else f"ожидали {pair[0]}, пришло {pair[1]}" if pair else f"HTTP {came}" if named else class_name[:80]
     rows = _ROWS.match(ref)
