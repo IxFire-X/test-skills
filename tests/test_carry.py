@@ -23,7 +23,7 @@ from tools.fixes import CLOSE_RUN_FIX
 from tools.refusal_log import spent_stages
 from tools.model_records import ModelReuseMismatch
 from tools.orchestrate_test_case_revision import journal_assembly
-from tools.run_report import _repeat_lines
+from tools.run_report import _repeat_lines, _section_lines
 from tools.pilot_state import derive_state, publish_bound, publish_context_selection, read_attempt_receipt, read_effective_canonical
 
 
@@ -920,9 +920,9 @@ def test_a_section_with_requirements_that_is_gone_touches_no_case_of_the_others(
 
 
 def test_a_line_changed_outside_the_requirements_of_a_section_writes_that_section_anew() -> None:
-    old = SHEET.replace("## Поиск\n\n", "## Поиск\n\nПоиск без учёта регистра.\n\n")
+    old = SHEET.replace("## Поиск\n\n", "## Поиск\n\nПоиск без учёта регистра.\n\n").replace("10 цифр.\n\n", "10 цифр.\n\nFR-7. Телефон начинается с плюса.\n\n")
     chosen = _edited_page(old, old.replace("без учёта", "с учётом"))
-    assert _taken_cases(chosen) == ["TC-1"] and chosen["affected"] == ["SREQ-0002", "SREQ-0003"]
+    assert _taken_cases(chosen) == ["TC-1", "TC-2"] and chosen["affected"] == ["SREQ-0003", "SREQ-0004"]
     assert chosen["anew_sections"] == [{"section": "Поиск", "why": "изменились строки вне требований"}]
 
 
@@ -935,5 +935,5 @@ def test_a_change_no_section_explains_carries_nothing(new: str) -> None:
 
 
 def test_the_report_names_the_section_written_anew_and_why() -> None:
-    said = _repeat_lines({"run_id": "0" * 32, "sections_anew": [{"section": "Комментарии", "why": "строки, которые были вне требований, стали требованиями"}]})
-    assert "- Раздел «Комментарии» написан заново: строки, которые были вне требований, стали требованиями." in said
+    said = _section_lines({"sections_anew": [{"section": "Комментарии", "why": "строки, которые были вне требований, стали требованиями"}]})
+    assert said == ["- Раздел «Комментарии» написан заново: строки, которые были вне требований, стали требованиями."]

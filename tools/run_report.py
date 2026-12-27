@@ -2594,6 +2594,13 @@ def _new_check_lines(carried: Mapping[str, Any]) -> list[str]:
     return [f"- Прежние кейсы по требованиям {carry.said_list(named)} не проходят проверки этой версии пакета: эти требования написаны заново."] if named else []
 
 
+def _section_lines(carried: Mapping[str, Any]) -> list[str]:
+    """The sections of a document whose requirements are written anew, and why (``carry.carry_choice``)."""
+    from tools.case_projections import escape_inline  # lazy: of the section of a complement
+
+    return [f"- Раздел «{escape_inline(row['section'])}» написан заново: {row['why']}." for row in carried.get("sections_anew") or ()]
+
+
 def _repeat_lines(report: Mapping[str, Any]) -> list[str]:
     """What a repeat took and what it wrote anew — from the records of this run, the earlier run read only for the numbers of its cases.  A carry by groups: the part «Подробнее о повторе» —
     the line of what was taken, what was written anew and the requirements that changed or are gone, what the reviewer was told; a marker or a whole run taken: where from and what.  A run that takes nothing: none."""
@@ -2603,7 +2610,7 @@ def _repeat_lines(report: Mapping[str, Any]) -> list[str]:
         return _added_lines(added, names, _unmet_lines(carried, names) if carried else [])
     if carried:  # a requirement that was dropped writes nothing anew, and its cases stay in Zephyr: the lines are there whatever was written
         names = _page_names(report)
-        return ["## Подробнее о повторе", "", _carried_line(carried), *([f"- {carried['passed_over']}"] if carried.get("passed_over") else []), *([f"- {carry.OTHER_VERSION}"] if carried.get("other_version") else []), *_operation_lines(carried), _anew_line(carried, names), *_new_check_lines(carried), *_fewer_lines(carried, names), *_unmet_lines(carried, names), ""]
+        return ["## Подробнее о повторе", "", _carried_line(carried), *([f"- {carried['passed_over']}"] if carried.get("passed_over") else []), *([f"- {carry.OTHER_VERSION}"] if carried.get("other_version") else []), *_operation_lines(carried), _anew_line(carried, names), *_new_check_lines(carried), *_section_lines(carried), *_fewer_lines(carried, names), *_unmet_lines(carried, names), ""]
     reused = [row for row in report["model_calls"] if row.get("by") == "reuse" and row.get("reused_from")]
     if not reused:
         return []

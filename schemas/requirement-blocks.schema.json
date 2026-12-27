@@ -16,7 +16,21 @@
         "properties": {
           "path": {"type": "string", "minLength": 1},
           "rest": {"$ref": "#/$defs/digest"},
-          "order": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}}
+          "order": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+          "sections": {
+            "description": "the sections of the document: the headings each stands under (their prints), the print of its lines outside every block and the requirements whose block starts in it; absent for a file of answers and in a receipt of before",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["at", "rest", "holds"],
+              "properties": {
+                "at": {"type": "array", "items": {"$ref": "#/$defs/digest"}},
+                "rest": {"$ref": "#/$defs/digest"},
+                "holds": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}}
+              }
+            }
+          }
         }
       }
     },
