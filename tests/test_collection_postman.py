@@ -505,6 +505,49 @@ def test_a_text_too_long_for_a_pattern_is_red_and_says_why(tmp_path: Path) -> No
     assert literal("текст длиннее 2000 знаков, проверить глазами") in "".join(_scripts(collection))
 
 
+# (the answer as the stand sends it, what «exists», «not exists», «contains b» and «equals b» of the whole body say)
+_ANSWERS = [('{"a": "b"}', [True, False, False, False]), ('["b"]', [True, False, True, False]), ("5", [True, False, False, False]), ('"b"', [True, False, True, True]),
+            ("b", [True, False, True, True]), ("", [False, True, False, False]), ("<html>b</html>", [True, False, True, False])]
+
+
+def _raw_verdicts(tmp_path: Path, item: dict, bodies: list[str]) -> list[list[bool]]:
+    """What each check of *item* says of each answer by the text of its body."""
+    [script] = ["\n".join(event["script"]["exec"]) for event in item["event"] if event["listen"] == "test"]
+    path = tmp_path / "raw.js"
+    path.write_text(_CHECKS + f"""
+const out = [];
+for (const text of {json.dumps(bodies)}) {{
+  vars.clear(); results = [];
+  pm.response = {{ json: () => JSON.parse(text), text: () => text, code: 200, headers: {{ get: () => undefined }} }};
+  (() => {{ {script} }})();
+  out.push(results);
+}}
+console.log(JSON.stringify(out));
+""", encoding="utf-8")
+    return json.loads(subprocess.run([NODE, str(path)], capture_output=True, text=True, encoding="utf-8", timeout=60, check=True).stdout)
+
+
+def _whole_body(mark: int) -> dict:
+    checks = [_check(_body("/x"), "exists"), _check(_body("/x"), "not_exists"), _check(_body("/x"), "contains", "b"), _check(_body("/x"), "equals", "b")]
+    document = _doc(_case(1, _step(1, "GET", "/a", expect=checks)), valid=False)
+    for expectation in document["test_cases"][0]["steps"][0]["expectations"]:
+        expectation["assertions"][0]["actual"]["pointer"] = ""  # the whole body: the words of the helper are of a field
+    [item] = _requests(build(document, mark)[0])
+    return item
+
+
+@pytest.mark.skipif(NODE is None, reason="no node")
+def test_the_checks_of_the_whole_body_read_an_answer_that_is_no_json(tmp_path: Path) -> None:
+    """A stand that answers with plain text: «contains» failed on a right answer and «no body» passed with a body (live review 27.12)."""
+    said = _raw_verdicts(tmp_path, _whole_body(PARTS_SHOWN), [body for body, _verdict in _ANSWERS])
+    assert said == [verdict for _body_, verdict in _ANSWERS], said
+
+
+def test_a_set_published_before_keeps_the_script_of_the_body() -> None:
+    old, new = ("\n".join(event["script"]["exec"]) for mark in (LINES_COUNTED, PARTS_SHOWN) for event in _whole_body(mark)["event"] if event["listen"] == "test")
+    assert "catch (error) { return undefined; }" in old and "pm.response.text()" not in old and "pm.response.text()" in new
+
+
 @pytest.mark.skipif(NODE is None, reason="no node")
 def test_a_check_of_what_an_answer_does_not_have_is_red(tmp_path: Path) -> None:
     field, header = _body("/f"), {"kind": "http_header", "name": "X-F"}
