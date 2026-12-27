@@ -228,3 +228,30 @@ def test_the_line_stays_where_there_is_nothing_to_lower(table: dict) -> None:
 def test_a_test_file_with_calls_none_of_which_is_read_is_counted(tmp_path: Path, name: str, body: str, unread: bool) -> None:
     inventory = {"files": [_write(tmp_path, name, body)]}
     assert existing_tests.unread_call_files(tmp_path, inventory) == int(unread)
+
+
+@pytest.mark.parametrize("name, body, unread", [
+    pytest.param('src/test/java/ConstantTest.java', 'class T {\n    @Test\n    void a() throws Exception {\n        mockMvc.perform(get(URL)).andExpect(status().isOk());\n    }\n}\n', True, id='a JUnit test'),
+    pytest.param('src/test/java/ParamTest.java', 'class T {\n    @ParameterizedTest\n    @ValueSource(strings = {"a", "b"})\n    void a(String name) throws Exception {\n        mockMvc.perform(get(URL + name)).andExpect(status().isOk());\n    }\n}\n', True, id='a parameterized test'),
+    pytest.param('src/test/java/RepeatTest.java', 'class T {\n    @RepeatedTest(3)\n    void a() throws Exception {\n        mockMvc.perform(get(URL)).andExpect(status().isOk());\n    }\n}\n', True, id='a repeated test'),
+    pytest.param('src/test/java/FactoryTest.java', 'class T {\n    @TestFactory\n    Stream<DynamicTest> all() {\n        return Stream.of(dynamicTest("a", () -> given().get(URL).then().statusCode(200)));\n    }\n}\n', True, id='a test factory'),
+    pytest.param('src/test/java/OldTest.java', 'public class OldTest {\n    @org.junit.Test\n    public void a() throws Exception {\n        mockMvc.perform(get(URL)).andExpect(status().isOk());\n    }\n}\n', True, id='JUnit 4, the annotation in full'),
+    pytest.param('src/test/java/NgTest.java', 'import org.testng.annotations.Test;\npublic class NgTest {\n    @Test(groups = "api")\n    public void a() {\n        given().get(URL).then().statusCode(200);\n    }\n}\n', True, id='TestNG'),
+    pytest.param('src/test/kotlin/ApiTest.kt', 'class ApiTest {\n    @Test\n    fun `returns owners`() {\n        mockMvc.perform(get(URL)).andExpect(status().isOk)\n    }\n}\n', True, id='Kotlin'),
+    pytest.param('src/test/groovy/ApiSpec.groovy', 'class ApiSpec extends Specification {\n    def "returns owners"() {\n        expect:\n        given().get(URL).statusCode() == 200\n    }\n}\n', False, id='Spock: no file of it is read'),
+    pytest.param('tests/test_cls.py', 'import requests\n\nclass TestOwners:\n    def test_a(self):\n        assert requests.get(BASE + "/owners").status_code == 200\n', True, id='a pytest class'),
+    pytest.param('tests/test_async.py', 'import httpx\n\nasync def test_a(client):\n    response = await client.get(URL)\n    assert response.status_code == 200\n', True, id='an async test'),
+    pytest.param('tests/test_unit_http.py', 'import unittest, requests\n\nclass OwnersCase(unittest.TestCase):\n    def test_a(self):\n        self.assertEqual(requests.get(BASE + "/owners").status_code, 200)\n', True, id='unittest'),
+    pytest.param('src/test/java/Old2Test.java', 'import org.junit.Test;\npublic class Old2Test {\n    @Test\n    public void a() throws Exception {\n        mockMvc.perform(get(URL)).andExpect(status().isOk());\n    }\n}\n', True, id='JUnit 4'),
+    pytest.param('src/test/java/NamedTest.java', 'class T {\n    @Test\n    @DisplayName("владельцы")\n    @Transactional\n    void a() throws Exception {\n        mockMvc.perform(get(URL)).andExpect(status().isOk());\n    }\n}\n', True, id='a named test'),
+    pytest.param('src/test/java/NestedTest.java', 'class T {\n    @Nested\n    class Owners {\n        @Test\n        void a() throws Exception {\n            mockMvc.perform(get(URL)).andExpect(status().isOk());\n        }\n    }\n}\n', True, id='a nested class'),
+    pytest.param('src/test/java/OwnerSteps.java', 'public class OwnerSteps {\n    @When("владелец создан")\n    public void created() {\n        response = given().body(owner).post(URL);\n    }\n}\n', True, id='steps of Cucumber'),
+    pytest.param('src/test/java/AbstractOwnersTest.java', 'abstract class AbstractOwnersTest {\n    protected Response create(Owner owner) {\n        return given().body(owner).post(URL);\n    }\n}\n', True, id='a base class that sends'),
+    pytest.param('tests/conftest.py', 'import requests, pytest\n\n@pytest.fixture\ndef client():\n    return requests.Session()\n', False, id='a conftest that makes a client'),
+    pytest.param('tests/test_steps.py', 'import requests\nfrom pytest_bdd import when\n\n@when("владелец создан")\ndef created():\n    return requests.post(BASE + "/owners")\n', True, id='steps of pytest-bdd'),
+    pytest.param('src/test/java/BaseApiTest.java', 'abstract class BaseApiTest {\n    @BeforeEach\n    void stand() {\n        RestAssured.baseURI = System.getenv("APP_URL");\n    }\n}\n', False, id='a base class that sends nothing'),
+    pytest.param('tests/test_support.py', 'import requests\n\ndef session():\n    return requests.Session()\n', False, id='a helper that sends nothing'),
+])
+def test_a_request_the_map_does_not_read_is_said_with_a_test_method_or_without(tmp_path: Path, name: str, body: str, unread: bool) -> None:
+    inventory = {"files": [_write(tmp_path, name, body)]}
+    assert existing_tests.unread_call_files(tmp_path, inventory) == int(unread)
