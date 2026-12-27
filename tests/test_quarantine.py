@@ -4,6 +4,8 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -183,14 +185,26 @@ def test_java_all_methods_failed_marks_every_method_and_keeps_the_file() -> None
     assert changed.count('@org.junit.jupiter.api.Tag("test-skills-finding")') == 3 and "Disabled" not in changed and "class OwnerTest" in changed
 
 
-def test_pytest_marks_with_a_finding_marker_and_adds_the_import() -> None:
+def test_the_mark_of_a_pytest_finding_breaks_no_project(tmp_path: Path) -> None:
+    """Live (№ 257, stories 9–10): a marker of pytest no one registered stopped the collection of every test of a project with ``--strict-markers``, the finding's own rerun too."""
+    from tools.quarantine import quarantine
+
+    source = "def test_a():\n    assert True\n\n\ndef test_b():\n    assert False\n"
+    changed = quarantine("tests/test_x.py", source, [({"kind": "python_module_function", "function_name": "test_b"}, "FAIL", "boom")])
+    (tmp_path / "test_x.py").write_text(changed, encoding="utf-8")
+    (tmp_path / "pytest.ini").write_text("[pytest]\naddopts = --strict-markers\nfilterwarnings = error\n", encoding="utf-8")
+    ran = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--deselect", "test_x.py::test_b"], cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+    assert ran.returncode == 0 and "1 passed, 1 deselected" in ran.stdout, ran.stdout
+
+
+def test_pytest_marks_with_a_comment_above_the_test() -> None:
     from tools.quarantine import quarantine
 
     source = "def test_a():\n    assert True\n\n\ndef test_b():\n    assert False\n"
     changed = quarantine("tests/test_x.py", source, [({"kind": "python_module_function", "function_name": "test_b"}, "FAIL", "boom")])
     ast.parse(changed)
-    assert changed.splitlines()[0] == "import pytest"
-    assert "@pytest.mark.test_skills_finding  # test-skills finding: FAIL" in changed.splitlines() and "xfail" not in changed
+    assert changed.replace("# test-skills finding: FAIL\n", "", 1) == source and "# test-skills finding: FAIL\ndef test_b():" in changed  # one line, nothing else
+    assert quarantine("tests/test_x.py", changed, [({"kind": "python_module_function", "function_name": "test_b"}, "FAIL", "boom")]) == changed
     assert "def test_a():\n    assert True\n" in changed
 
 
@@ -317,7 +331,7 @@ def test_fail_quarantines_the_failed_method_and_keeps_the_others(tmp_path: Path)
 
     assert [row["disposition"] for row in result["files"]] == ["QUARANTINED"]
     text = generated.read_text(encoding="utf-8")
-    mark = "@pytest.mark.test_skills_finding  # test-skills finding: ASSERT-batch-a-001 ожидали 2, пришло 3"
+    mark = "# test-skills finding: ASSERT-batch-a-001 ожидали 2, пришло 3"
     assert [line for line in text.splitlines() if line not in THREE_FUNCTIONS.splitlines()] == [mark]
     [row] = _receipt(run_root, attempt_id)["files"]
     assert row["quarantine"] == [{"method": "test_selected", "ref": "ASSERT-batch-a-001", "message": "expected: _2_ but was: _3_", "kind": "assertion_failed"}]

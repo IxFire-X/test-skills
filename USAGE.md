@@ -373,7 +373,7 @@ materialization -> execution -> retain/cleanup decision
 - `FAIL` (находки, по умолчанию): упавшие методы — те, что отчёт запуска отметил FAILED/ERROR
   в своём отчёте, — остаются активными и получают одну строку-метку
   `@org.junit.jupiter.api.Tag("test-skills-finding") // test-skills finding: <ASSERT-… или FAIL> <первая строка сообщения>`
-  или `@pytest.mark.test_skills_finding  # test-skills finding: …`; файл с ними — `QUARANTINED` (новый digest
+  или комментарий `# test-skills finding: …` (pytest); файл с ними — `QUARANTINED` (новый digest
   в receipt), файл без упавших — `RETAINED`. Если упали все методы, файл остаётся, помечен
   каждый метод. Правятся только byte-identical pipeline-owned файлы, иначе — `PRESERVED_*`.
   Если упавший метод в файле пометить нельзя, файл остаётся как есть, без метки (`RETAINED`,

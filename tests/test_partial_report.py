@@ -108,7 +108,7 @@ def test_a_run_with_findings_says_the_build_is_red_and_how_to_leave_them_out_and
               "counts": {"automation": True, "execution": "FAIL", "accepted": False}, "execution_stats": {"total": 75, "passed": 57, "failed": 18, "errors": 0}, "quarantine": [{}] * 18}
     text = "\n".join(_acceptance_lines(report))
     assert "Находки: тесты упали при запуске" in text and "«Находки»" in text and "сборка проекта красная" in text, text
-    assert "-DexcludedGroups=test-skills-finding" in text and "not test_skills_finding" in text and "ключа командной строки нет" in text and "markers = test_skills_finding" in text, text
+    assert "-DexcludedGroups=test-skills-finding" in text and "--deselect" in text and "ключа командной строки нет" in text and "markers" not in text, text
     assert "Находки:" not in "\n".join(_acceptance_lines({**report, "quarantine": []}))
 
 

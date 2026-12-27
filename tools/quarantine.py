@@ -1,12 +1,13 @@
 """Marking of the failed test methods as findings (wave 3, F; contract amendment A4; q1).
 
 A test that failed by the requirement is a finding, not a quarantined test: it stays active, and the package only labels it, one line
-directly above the method, so the human can leave the label out of the build with one option:
+directly above the method:
 
-* JUnit 5 — ``@org.junit.jupiter.api.Tag("test-skills-finding") // test-skills finding: <ref> <note>`` (fully qualified, no import changes);
-* pytest — ``@pytest.mark.test_skills_finding  # test-skills finding: <ref> <note>`` (``import pytest`` is added when the module has none).
+* JUnit 5 — ``@org.junit.jupiter.api.Tag("test-skills-finding") // test-skills finding: <ref> <note>`` (fully qualified, no import changes): one option of the build leaves them out;
+* pytest — ``# test-skills finding: <ref> <note>``, a comment: a marker the project has not registered stops the collection of all its tests under ``--strict-markers`` or
+  ``filterwarnings = error``; ``--deselect`` leaves the test out.
 
-A file of an earlier run may still carry the old line (``@Disabled("test-skills quarantine: …")`` / strict ``xfail``): it is recognised, not doubled.
+A file of an earlier run may still carry the old line (``@Disabled("test-skills quarantine: …")``, ``@pytest.mark.test_skills_finding``, strict ``xfail``): it is recognised, not doubled.
 Nothing else in the file changes.
 """
 from __future__ import annotations
@@ -22,7 +23,7 @@ MARK = "test-skills finding"
 _OLD = re.escape("test-skills quarantine")
 _JAVA_LINE = re.compile(r'^\s*(?:@org\.junit\.jupiter\.api\.Tag\("' + TAG + r'"\) // ' + re.escape(MARK) + r':[^\n]*|'
                         r'@org\.junit\.jupiter\.api\.Disabled\("' + _OLD + r':[^\n]*\))\s*$')
-_PYTHON_LINE = re.compile(r'^\s*(?:@pytest\.mark\.test_skills_finding  # ' + re.escape(MARK) + r':[^\n]*|'
+_PYTHON_LINE = re.compile(r'^\s*(?:(?:@pytest\.mark\.test_skills_finding  )?# ' + re.escape(MARK) + r':[^\n]*|'
                           r'@pytest\.mark\.xfail\(strict=True, reason="' + _OLD + r':[^\n]*\))\s*$')
 _SAFE = re.compile(r"[^A-Za-zА-Яа-яЁё0-9 ._:/#@=+-]")
 _ADDRESS = re.compile(r"\b[A-Za-z][A-Za-z0-9+.-]{0,63}://[^\s/\"'<>)\]]+")  # scheme://host[:port]: the path stays — the repair needs it
@@ -446,47 +447,8 @@ def quarantine(path: str, content: str, methods: Iterable[tuple[Mapping[str, obj
             continue
         indent = first[:len(first) - len(first.lstrip())]
         text = (f'@org.junit.jupiter.api.Tag("{TAG}") // {_note(reason, ref)}' if language == "java"
-                else f"@pytest.mark.test_skills_finding  # {_note(reason, ref)}")
+                else f"# {_note(reason, ref)}")
         inserts.append((member.start - 1, indent + text))
     for index, line in sorted(inserts, reverse=True):
         lines.insert(index, line)
-    if language == "python" and inserts and not any(_imports_pytest(line) for line in lines):
-        lines.insert(_python_import_line(lines), "import pytest")
     return _join(lines, newline, trailing)
-
-
-def _imports_pytest(line: str) -> bool:
-    """A top-level ``import pytest`` that binds the name ``pytest`` (not ``from pytest import …``, not ``as pt``)."""
-    match = re.match(r"^import\s+(.+?)\s*(?:#.*)?$", line)
-    return bool(match) and any(re.fullmatch(r"pytest", item.strip()) for item in match.group(1).split(","))
-
-
-def _python_import_line(lines: Sequence[str]) -> int:
-    """The line after the module's leading comments, docstring and ``from __future__`` imports (review 2.1 item 17)."""
-    index = 0
-    while index < len(lines) and (not lines[index].strip() or lines[index].lstrip().startswith("#")):
-        index += 1
-    opening = re.match(r'^\s*[rRuUbB]{0,2}("""|\'\'\'|"|\')', lines[index]) if index < len(lines) else None
-    if opening:
-        quote = opening.group(1)
-        rest = lines[index][opening.end():]
-        if len(quote) == 1 or quote in rest:
-            index += 1
-        else:
-            index = next((number + 1 for number in range(index + 1, len(lines)) if quote in lines[number]), index + 1)
-    after = index
-    cursor = index
-    while cursor < len(lines):
-        line = lines[cursor].strip()
-        if not line or line.startswith("#"):
-            cursor += 1
-            continue
-        if re.match(r"from\s+__future__\s+import\b", line):
-            if "(" in line and ")" not in line:
-                while cursor < len(lines) and ")" not in lines[cursor]:
-                    cursor += 1
-            cursor += 1
-            after = cursor
-            continue
-        break
-    return after
