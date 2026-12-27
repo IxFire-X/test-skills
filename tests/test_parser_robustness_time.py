@@ -322,7 +322,7 @@ def run():
 """, 1.0)
 
 
-def test_the_mark_of_a_setup_over_long_texts() -> None:  # covers: _ANSWER_CODE, _PLAIN, _PLAIN_PAIR, _ROWS, _note
+def test_the_mark_of_a_setup_over_long_texts() -> None:  # covers: _PLAIN, _PLAIN_PAIR, _ROWS, _note
     _time(r"""
 from tools.quarantine import _note
 texts = ["expected: 1 " * 20_000, "expected" + " " * 200_000 + "1", "expected: " + "1" * 200_000, "rows TC-a" + "+TC-a" * 50_000, "rows TC-" + "a." * 100_000 + "+", "status code" + " " * 200_000, "SETUP-1 " + "_" * 300_000, "failed: HTTP " * 20_000, "failed: HTTP 500" + "0" * 300_000, "body" * 80_000, "SETUP-" * 50_000]
@@ -1208,14 +1208,16 @@ def run():
 """, 2.0)
 
 
-def test_the_code_of_an_answer_among_many_ports_and_times() -> None:  # covers: quarantine._answer_code, _PORT_BEFORE, _TIME_BEFORE, _TIME_UNIT
+def test_the_code_of_an_answer_among_many_ports_and_times() -> None:  # covers: quarantine.answer_codes, _PORT_BEFORE, _TIME_BEFORE, _TIME_UNIT, _STATUS, _PYTEST_STATUS, _PYTEST_WHERE, _WANTED_BEFORE, _SHOULD_BEFORE, _SAID_BEFORE, _CODE
     _time(r"""
-from tools.quarantine import _answer_code
+from tools.quarantine import answer_codes
 def run():
     for piece in ("https://stand:443 ", "timeout=300 ", "a.a.a:443 ", "('" + "a" * 90 + "', 443", "300" + " " * 50, "a-" * 50 + ":443 to "):
-        _answer_code(piece * 20_000)
-    for text in ("a." * 200_000 + ":443", "to " * 100_000 + ":443", "timeout" * 50_000 + " 300", "(" * 200_000 + "', 443"):
-        _answer_code(text)
+        answer_codes(piece * 20_000)
+    for text in ("a." * 200_000 + ":443", "to " * 100_000 + ":443", "timeout" * 50_000 + " 300", "(" * 200_000 + "', 443",
+                 "expected 201" + " " * 200_000 + "but was", "expected: 201 " + "A_" * 100_000, "assert 201 == " * 20_000, "where 201 " * 30_000,
+                 "should " * 50_000 + "201", "код ответа " * 20_000, "status" * 50_000 + " 500"):
+        answer_codes(text)
 """, 4.0)
 
 
