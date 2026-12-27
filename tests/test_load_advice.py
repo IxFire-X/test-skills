@@ -158,6 +158,57 @@ def test_a_choice_after_the_load_loads_nothing() -> None:
                                                    "уберите в архив: ТК-5 «Вход».")
 
 
+ONE = "ТК-5 «Вход»"
+LAST = "Последний раз грузили по прогону aaaaaaaa от 17.12.2026 — грузите только новое: N.csv (1 кейс)."
+LOADED = "Файл этого прогона уже загрузили, а потом сняли кейсы — ничего не грузите, "
+
+
+@pytest.mark.parametrize(("why", "words", "archive"), [
+    ("неверный", "Снятые кейсы уберите в архив: ТК-5 «Вход».", "named"),
+    ("лишний", "Снятые кейсы уберите в архив: ТК-5 «Вход».", "named"),
+    ("дубль", "Снятые как повторы уже лежат в Zephyr с прошлой загрузки, их не трогайте: ТК-5 «Вход».", None),
+    (None, "Снятые без причины тоже лежат в Zephyr с прошлой загрузки: в архив не убирайте, пока не проверите: ТК-5 «Вход».", None),
+], ids=["wrong", "not needed", "a double", "no reason"])
+def test_after_the_earlier_load_only_a_case_taken_out_as_wrong_or_not_needed_goes_to_the_archive(why: str | None, words: str, archive: str | None) -> None:
+    """Live run r20 (27.12): 7 carried cases taken out as doubles of the loaded ones, and the row sent them to the archive — the only copies."""
+    row = load_advice(F, base=A, new=(N, 1), taken_out=[ONE], to_archive=[ONE], reasons={ONE: why})[0]
+    assert (row.text, row.archive) == (f"{LAST} {words}", archive)
+
+
+@pytest.mark.parametrize(("why", "words"), [
+    ("неверный", "уберите в архив: ТК-5 «Вход»."),
+    ("дубль", "у снятых как повторы уберите в архив только лишнюю копию, одну оставьте: ТК-5 «Вход»."),
+    (None, "снятые без причины проверьте, прежде чем убирать в архив: ТК-5 «Вход»."),
+], ids=["wrong", "a double", "no reason"])
+def test_after_the_load_of_this_file_a_double_keeps_one_copy(why: str | None, words: str) -> None:
+    row = load_advice(F, taken_out=[ONE], reasons={ONE: why})[1]
+    assert (row.when, row.text) == (SAME, f"{LOADED}{words}")
+
+
+def test_the_reasons_of_a_choice_stand_each_in_its_own_words() -> None:
+    two, three = "ТК-6 «Выход»", "ТК-7 «Поиск»"
+    rows = {row.when: row.text for row in load_advice(F, base=A, new=(N, 1), taken_out=[ONE, two, three], to_archive=[ONE, two, three],
+                                                      reasons={ONE: "неверный", two: "дубль", three: None})}
+    assert rows[BASE] == (f"{LAST} Снятые кейсы уберите в архив: ТК-5 «Вход». Снятые как повторы уже лежат в Zephyr с прошлой загрузки, их не трогайте: ТК-6 «Выход». "
+                          "Снятые без причины тоже лежат в Zephyr с прошлой загрузки: в архив не убирайте, пока не проверите: ТК-7 «Поиск».")
+    assert rows[SAME] == (f"{LOADED}уберите в архив: ТК-5 «Вход». У снятых как повторы уберите в архив только лишнюю копию, одну оставьте: ТК-6 «Выход». "
+                          "Снятые без причины проверьте, прежде чем убирать в архив: ТК-7 «Поиск».")
+
+
+@pytest.mark.parametrize(("why", "said"), [(None, True), ("неверный", False)], ids=["no reason", "a reason"])
+def test_the_row_of_another_run_keeps_an_eye_on_a_case_taken_out_without_a_reason(why: str | None, said: bool) -> None:
+    rows = {row.when: row.text for row in load_advice(F, others=True, taken_out=[ONE], reasons={ONE: why})}
+    assert ("Прежние копии кейсов, снятых без причины, сначала проверьте: это могли быть повторы." in rows[OTHER]) is said, rows[OTHER]
+
+
+def test_a_carried_case_taken_out_as_a_double_is_not_sent_to_the_archive(tmp_path: Path, capsys: pytest.CaptureFixture[str], one_document: None) -> None:
+    second = _follow(_source(tmp_path))  # a run of its own: the runs of a shared fixture are the earlier sets of its other tests
+    _all(second)
+    _finish(second, capsys)
+    said = _select(second, capsys, "--drop", "1:дубль")
+    assert "Снятые как повторы уже лежат в Zephyr с прошлой загрузки, их не трогайте: ТК-1 «" in said and "Снятые кейсы уберите в архив" not in said, said
+
+
 def test_a_case_of_this_run_alone_goes_to_the_archive_only_where_this_run_was_loaded() -> None:
     """ТК-5 lay in the set of the earlier run, ТК-9 was written here and taken out at once: after the earlier set it was never there."""
     rows = {row.when: row.text for row in load_advice(F, base=A, new=(N, 1), taken_out=["ТК-5 «Вход»", "ТК-9 «Выход»"], to_archive=["ТК-5 «Вход»"])}
@@ -376,7 +427,7 @@ def test_a_choice_says_what_to_do_where_the_file_was_loaded_before_it(tmp_path: 
     run = _source(tmp_path)
     _finish(run, capsys)
     said = _select(run, capsys, "--drop", "1")
-    assert "- Файл этого прогона уже загрузили, а потом сняли кейсы — ничего не грузите, уберите в архив: ТК-1 «" in said, said
+    assert "- Файл этого прогона уже загрузили, а потом сняли кейсы — ничего не грузите, снятые без причины проверьте, прежде чем убирать в архив: ТК-1 «" in said, said
     assert "без возвращённых" not in said and said.splitlines()[1:] == _finish(run, capsys)[1:]  # select and finish say the same rows
 
 

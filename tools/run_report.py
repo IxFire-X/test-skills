@@ -2512,7 +2512,7 @@ def _zephyr_lines(report: Mapping[str, Any]) -> list[str]:
     if aside := carried.get("outside_cases"):  # their requirements stand in the document, this run was not asked for them
         lines.append(f"- Вне охвата этого прогона: {carry.said_list(carried['outside'])}. Кейсы прошлого набора по ним ({carry.said_list(aside, case_selection.LISTED)}) остаются в силе, в архив их не убирайте.")
     for key, rest in (("taken_out", "В файл с вашим выбором это не вошло: если грузили его, искать в Zephyr нечего."),
-                      ("taken_out_loaded", "Это могло попасть в Zephyr раньше: если так, уберите в архив.")):
+                      ("taken_out_loaded", "Это могло попасть в Zephyr раньше: если так, уберите в архив. Снимали как повтор — оставьте одну копию.")):
         if out := carried.get(key):
             lines.append(f"- Вы сняли в прошлом прогоне: {carry.said_list(out, case_selection.LISTED)}. {rest}")
     if gone or replaced or with_removed or absent or mended or mended_out:

@@ -248,6 +248,7 @@ def test_a_case_an_earlier_file_held_is_to_archive_and_not_in_force_out_of_the_s
     _root, lines = _scoped_repeat(pack, {"project": first["project"], "run_root": second}, 3)
     [said] = [line for line in lines if line.startswith("- Вы сняли в прошлом прогоне: ")]
     assert "ТК-3 «" in said and "уберите в архив" in said and not any("остаются в силе" in line for line in lines), lines
+    assert "Снимали как повтор — оставьте одну копию." in said, said  # why it was taken out there, this run does not know
 
 
 def test_a_case_taken_out_before_and_written_anew_is_said_to_be_back(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
