@@ -32,7 +32,7 @@ def test_no_column_says_nothing():
 
 def test_one_column_is_the_load_alone_without_a_table():
     said = full(never())
-    assert "`a/published/set.zephyr-scale.csv` — весь набор, 4 кейса" in said and "|" not in said and "в прошлый раз" not in said
+    assert "`set.zephyr-scale.csv` — весь набор, 4 кейса" in said and "|" not in said and "в прошлый раз" not in said
 
 
 def test_the_table_has_a_row_and_a_heading_for_each_column():
@@ -185,4 +185,33 @@ def test_the_copies_of_the_doubles_are_in_the_table_and_the_chat():
     column = Column(SAME, None, (prior("Вход", STAYS, DROPPED_HERE, said="дубль"),), nothing="own_file")
     assert "| лишние копии: 1 |" in full(column, never())
     assert "убрать в архив лишние копии: 1, ничего не грузить;" in chat(column, never()) or "убрать в архив лишние копии: 1, ничего не грузить." in chat(column, never())
+
+
+def test_most_taken_out_as_doubles_returns_them_first_and_loads_the_whole_set():
+    said = full(Column(NOTHING, CHOSEN), Column(OTHER, CHOSEN, (prior("Вход", CHECK, REWRITTEN),)), doubles=3, total=4)
+    own = said[said.index("### Б."):]
+    assert own.index("1. Скажите агенту «верни все кейсы»") < own.index("2. **Загрузите** весь набор — 4 кейса") and "`b.csv`" not in own
+    assert "| Б. Ничего не грузили | весь набор: 4 | — |" in said
+
+
+def test_a_few_doubles_are_asked_about_before_the_load():
+    said = full(Column(NOTHING, CHOSEN), Column(OTHER, CHOSEN, (prior("Вход"),)), doubles=1, total=4)
+    own = said[said.index("### Б."):]
+    assert own.index("Если сняли повторы прежних кейсов") < own.index("**Загрузите** `b.csv`")
+
+
+def test_the_chat_keeps_what_is_of_one_row_in_its_row():
+    said = chat(Column(NOTHING, CHOSEN), Column(OTHER, CHOSEN, (prior("Вход", CHECK, REWRITTEN),)), doubles=3, total=4).splitlines()
+    assert "сначала скажите «верни все кейсы», потом загрузить весь набор (4)" in said[2] and "заменить набор целиком" in said[1]
+    assert said[3:] == ["Названия кейсов и что проверить — в отчёте, раздел «Что делать в Zephyr»."]
+
+
+def test_the_cases_taken_out_before_stand_in_the_rows_of_the_whole_file():
+    said = chat(Column(OTHER, WHOLE, (prior("Вход", why=DROPPED_BEFORE), prior("Выход"))), never()).splitlines()
+    assert all("среди них 1 снятых вами раньше" in row for row in said[1:3]) and not any(line.startswith("Среди") for line in said)
+
+
+def test_a_file_is_called_by_its_name():
+    said = full(never())
+    assert "`set.zephyr-scale.csv`" in said and "published" not in said
 
