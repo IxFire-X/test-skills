@@ -398,24 +398,36 @@ _ROW_NUMBER = "<номер строки>"
 _OWN_NOTE = f"{_OWN} — подставьте номер из столбца „Номер строки“ своей строки: так данные кейсов не совпадут."
 
 
-def _own_numbered(group: dict[str, Any]) -> dict[str, Any] | None:
-    """A copy of *group* with the own number of each case marked in what it says and sends, and the ``numbers``; None where a case has no number of its own."""
+def _tag_marked(value: Any, number: str) -> Any:
+    """*value* with the *number* of its case, where it stands right after the run mark, replaced by ``OWN_NUMBER``: «<метка прогона>-12» of the case 012; strings at any depth."""
+    if isinstance(value, str):
+        return re.sub(rf"(?<={re.escape(RUN_MARK)}[-_]){number}(?!\d)", _OWN, value)
+    if isinstance(value, dict):
+        return {key: _tag_marked(item, number) for key, item in value.items()}
+    return [_tag_marked(item, number) for item in value] if isinstance(value, list) else value
+
+
+def _own_numbered(group: dict[str, Any], tagged: bool = False) -> dict[str, Any] | None:
+    """A copy of *group* with the own number of each case marked in what it says and sends, and the ``numbers``; None where a case has no number of its own.  *tagged*: the number as the
+    model writes it after the run mark, without its zeros, and only there."""
     numbers = [own_number(case) for case in group["cases"]]
     if None in numbers or len(set(numbers)) != len(numbers):
         return None
+    marking = _tag_marked if tagged else own_marked
+    numbers = [str(int(number)) for number in numbers] if tagged else numbers
     cases = []
     for case, number in zip(group["cases"], numbers):
         marked = json.loads(json.dumps(case))
         for key in ("title", "objective", "preconditions"):
-            marked[key] = own_marked(marked[key], number)
+            marked[key] = marking(marked[key], number)
         for step in marked["steps"]:
-            step.update({key: own_marked(step[key], number) for key in ("action", "test_data")})
+            step.update({key: marking(step[key], number) for key in ("action", "test_data")})
             for expectation in step["expectations"]:
-                expectation["text"] = own_marked(expectation["text"], number)
+                expectation["text"] = marking(expectation["text"], number)
         for owner in [*marked["steps"], *marked.get("setup", [])]:
             for item in owner["inputs"]:
                 if item["source"]["kind"] == "literal":
-                    item["source"]["value"] = own_marked(item["source"]["value"], number)
+                    item["source"]["value"] = marking(item["source"]["value"], number)
         cases.append(marked)
     return {**group, "cases": cases, "numbers": numbers}
 
@@ -434,7 +446,10 @@ def shown_groups(document: dict[str, Any], mark: Any = False) -> list[dict[str, 
         return []
     shown = []
     for group in groups:
-        if _folds(group["cases"], mark):
+        tagged = _own_numbered(group, tagged=True) if (mark or 0) >= PARTS_SHOWN and _OWN not in text else None
+        if tagged and tagged["cases"] != group["cases"] and _folds(tagged["cases"], mark):  # else one slot takes in all that stands between a value and that number
+            shown.append(tagged)
+        elif _folds(group["cases"], mark):
             shown.append(group)
         elif (mark or 0) >= NUMBERS_FOLDED and _OWN not in text and (marked := _own_numbered(group)) and _folds(marked["cases"], mark):
             shown.append(marked)
