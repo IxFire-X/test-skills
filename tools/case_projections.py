@@ -919,14 +919,31 @@ def _data_tails(cases: list[dict[str, Any]], mark: Any) -> dict[str, str]:
 _BY_NUMBER = re.compile(r"предусловию (\d{1,3})")  # the number of a precondition as the words of a step name it
 
 
-def _lines_named(items: list[str], case: Mapping[str, Any], mark: Any) -> list[str]:
+def _lines_named(items: list[str], case: Mapping[str, Any], mark: Any, numbered: bool = False) -> list[str]:
     """One item of several lines — the cell of an imported case — as the list its steps number: «предусловию 3» is its third line.  *items* as they are where no step names a line of it,
-    and in a set built before ``PARTS_SHOWN``."""
+    and in a set built before ``PARTS_SHOWN``.  *numbered*: the list is numbered in any case — lines that carry their numbers already (our CSV read back) then stand by them."""
     lines = [line for line in items[0].splitlines() if line.strip()] if (mark or 0) >= PARTS_SHOWN and len(items) == 1 else []
+    carried = bool(lines) and all(re.match(rf"\s*{place}[.)]\s", line) for place, line in enumerate(lines, 1))
     named = [int(number) for step in case["steps"] for key in ("action", "test_data") for number in _BY_NUMBER.findall(step[key])] if len(lines) > 1 else []
-    if not named or not 1 < max(named) <= len(lines):
+    if not (named and 1 < max(named) <= len(lines)) and not (carried and numbered):
         return items
     return [re.sub(rf"^\s*{place}[.)]\s+", "", line) for place, line in enumerate(lines, 1)]  # a number the line has already is not said twice
+
+
+_NUMBERED = re.compile(r"\s*\d{1,3}[.)]\s")  # a line of a cell that has a number of its own
+
+
+def _numbered_cell(case: Mapping[str, Any], preconditions: list[str], records: Sequence[Sequence[Any]], prepared: bool, mark: int) -> str | None:
+    """The cell of the preconditions of a CSV with their numbers, where a step of *records* — the rows of this case — names one of them, as the ``.md`` numbers the list it names
+    it in (*prepared*: a setup of the set gives a value, so every list there is numbered).  ``None`` where the cell stays as it is: no step names a number of the list, a line of
+    the cell has a number of its own (our CSV read back), or an item takes more than one line."""
+    items = _lines_named(preconditions, case, mark, prepared)
+    named = [int(number) for record in records for cell in record[19:22] for number in _BY_NUMBER.findall(str(cell))]
+    if not (prepared or len(items) > len(preconditions)) or not named or not 1 <= max(named) <= len(items):
+        return None
+    if any("\n" in item for item in items) or any(_NUMBERED.match(line) for line in "\n".join(preconditions).split("\n")):
+        return None
+    return "\n".join(f"{number}. {item}" for number, item in enumerate(items, 1))
 
 
 def _tailed(items: list[str], prepared: set[str]) -> list[str]:
@@ -1488,7 +1505,7 @@ def _render_html_preview_validated(document: dict[str, Any], profile: str = _PRO
     for case_number, (case, group, variants) in enumerate(shown, 1):
         start = len(rows)
         own = _tailed([item for item in case["preconditions"] if item not in common], _prepared(extras, case))
-        read = _lines_named(own, case, (extras or {}).get("setup_shown"))
+        read = _lines_named(own, case, (extras or {}).get("setup_shown"), counted)
         own, listed_here = read, "ol" if len(read) > len(own) else listed
         notes = "".join(f"<p><strong>{_html_text(label)}</strong> {_html_text(text)}</p>" for label, text in _notes(extras, case))
         rows.extend((
@@ -1578,7 +1595,7 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
         kept = [item for item in case["preconditions"] if item not in common]
         more = added[case_number - 1]
         own = [item + (_after(item, more[line]) if line in more else "") for line, item in zip(kept, _tailed(kept, _prepared(extras, case)))]
-        read = _lines_named(own, case, (extras or {}).get("setup_shown") if current else None)
+        read = _lines_named(own, case, (extras or {}).get("setup_shown") if current else None, counted)
         own, split = read, len(read) > len(own)
         lines.extend(["", "---", "", f"## ТК-{_number(extras, case_number, case, group)}. {esc(case['title'])}", ""])
         if current:
@@ -1954,6 +1971,7 @@ def _render_zephyr_csv_validated(document: dict[str, Any], profile: str = _PROFI
     warnings: list[str] = []
     codes = _requirement_codes(document) if naming is not None else None
     numbers = _requirement_numbers(document) if profile == _PROFILE_V7 and setup_shown else None  # a set without the mark keeps the column it was published with
+    prepared = any(case.get("setup") for case in document["test_cases"])
     for case in document["test_cases"]:
         warnings.extend(_custom_field_warnings(case))
         capabilities = {item["capability_id"]: item for item in document["operation_capabilities"]}
@@ -1962,7 +1980,9 @@ def _render_zephyr_csv_validated(document: dict[str, Any], profile: str = _PROFI
         preparing, doing = _how_to(case, capabilities, setup_shown) if by_hand else ({}, {})
         display_orders = _orders(case, numbered=by_hand or ours and _all_numbered(setup_shown))
         shown = _case_of_v7(case, naming, codes, warnings, numbers) if profile == _PROFILE_V7 else case
-        metadata = _case_metadata(_with_data(shown, preparing, setup_shown) if setup_shown else shown, tidy=profile in _HUMAN_PROFILES)  # the older profiles keep their bytes: a receipt of theirs still has to verify
+        printed = _with_data(shown, preparing, setup_shown) if setup_shown else shown
+        metadata = _case_metadata(printed, tidy=profile in _HUMAN_PROFILES)  # the older profiles keep their bytes: a receipt of theirs still has to verify
+        first = len(records)
         for step_index, step in enumerate(case["steps"]):
             record = metadata if step_index == 0 else [""] * 19
             if profile in _HUMAN_PROFILES:
@@ -1981,6 +2001,8 @@ def _render_zephyr_csv_validated(document: dict[str, Any], profile: str = _PROFI
             expected = "\n".join(item["text"] for item in step["expectations"]) if profile == _PROFILE_V1 else _detailed_expected_result(step, display_orders)
             record = list(record) + [step["action"], data, expected, "", ""]
             records.append([_formula_safe(value) for value in record])
+        if ours and setup_shown >= PARTS_SHOWN and (cell := _numbered_cell(case, printed["preconditions"], records[first:], prepared, setup_shown)) is not None:
+            records[first][3] = _formula_safe(cell)
     output = io.StringIO(newline="")
     writer = csv.writer(output, delimiter=",", quotechar='"', lineterminator="\r\n")
     writer.writerows(records)
@@ -2010,3 +2032,4 @@ reject_unknown_profile = _reject_unknown_profile
 render_html_preview_validated = _render_html_preview_validated
 render_markdown_validated = _render_markdown_validated
 render_zephyr_csv_validated = _render_zephyr_csv_validated
+listed_preconditions = _lines_named

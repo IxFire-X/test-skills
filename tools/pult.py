@@ -15,7 +15,7 @@ from typing import Any
 
 from tools import run_outcome, set_trust
 from tools.build_context import counted_labels
-from tools.case_projections import step_texts
+from tools.case_projections import listed_preconditions, step_texts
 from tools.doc_sections import headings
 from tools.names import OWN_ERRORS, PROFILE_CASES_ONLY
 from tools.requirement_lines import document_lines, placed, requirement_marks, requirement_source
@@ -580,7 +580,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     refs = Counter(code for codes in own.values() if len(codes) < WIDE for code in codes)
     home = {case: THROUGH if not codes or len(codes) >= WIDE else min(codes, key=lambda code: refs[code]) for case, codes in own.items()}
     cases = [{"key": case["case_id"], "id": labels[case["case_id"]], "home": home[case["case_id"]], "reqs": own[case["case_id"]], "kinds": _kinds(case["categories"]),
-              "high": case["priority"] == "HIGH", "title": case["title"], "aim": case["objective"], "pre": list(case["preconditions"]),
+              "high": case["priority"] == "HIGH", "title": case["title"], "aim": case["objective"], "pre": listed_preconditions(list(case["preconditions"]), case, mark, True),  # the page numbers the list
               "steps": [list(row) for row in step_texts(case, mark)]} for case in document["test_cases"]]
     signed = {row["code"]: f"№ {row['code']}" if row.get("plain") else row["code"] for row in rows}  # a number the document gives is said as it is, a number by order as «№ n»
 

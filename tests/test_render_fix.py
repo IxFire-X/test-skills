@@ -11,7 +11,7 @@ import time
 import pytest
 
 from tests.test_requirement_traceability import canonical_fixture
-from tools.case_projections import (BODY_PLACEHOLDER, PARTS_SHOWN, _folder, _human_action, _render_html_preview_validated, _render_markdown_validated,
+from tools.case_projections import (BODY_PLACEHOLDER, PARTS_SHOWN, _folder, _human_action, _render_html_preview_validated, _render_markdown_validated, listed_preconditions,
                                      _render_zephyr_csv_validated, escape_human, readable_expectation, render_html_preview, render_markdown, render_zephyr_csv, step_texts)
 
 V5 = "zephyr-scale-step-row-24-v5"
@@ -189,6 +189,20 @@ def test_preconditions_that_are_no_one_cell_read_as_they_did(lines: list[str]) -
     document["test_cases"][0]["preconditions"] = lines
     md, _page = _files_of(document, PARTS_SHOWN)
     assert "\n2. Зарегистрирован автор." not in md and all(f"- {line.splitlines()[0]}" in md for line in lines), md
+
+
+_NUMBERED_CELL = "1. Метка прогона — 6 букв.\n2. Зарегистрирован автор.\n3. Автор создал статью A."  # the cell of our CSV, read back through --cases
+
+
+@pytest.mark.parametrize("named", ["Открыть <slug из подготовки к предусловию 3>", "Открыть <slug из подготовки к предусловию 1>"], ids=["a later line", "the first line"])
+def test_a_cell_that_carries_its_numbers_is_not_numbered_twice_on_the_acceptance_page(named: str) -> None:
+    document = _imported(named)
+    document["test_cases"][0]["preconditions"] = [_NUMBERED_CELL]
+    case = document["test_cases"][0]
+    assert listed_preconditions(case["preconditions"], case, PARTS_SHOWN, True) == _CELL.split("\n")
+    assert listed_preconditions(case["preconditions"], case, PARTS_SHOWN - 1, True) == [_NUMBERED_CELL]
+    md, page = _files_of(document, PARTS_SHOWN)
+    assert "1. 1." not in md and "<ol><li>1. " not in page  # a bullet may hold the cell as it is; a numbered list may not say the number twice
 
 
 # --- Markdown signs ---------------------------------------------------------------------------------------------------------------------

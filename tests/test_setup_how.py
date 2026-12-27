@@ -330,7 +330,7 @@ def test_how_to_do_a_step_names_no_project_action() -> None:
 
 def test_a_second_record_of_the_line_points_at_the_first_by_its_number() -> None:
     cell, _text = _said_today(_two_books())
-    assert cell == LINE + f" Как подготовить: appointment_id 1 из 2: {BOOK}; appointment_id 2 из 2 — так же, как appointment_id 1 из 2."
+    assert cell == "1. " + LINE + f" Как подготовить: appointment_id 1 из 2: {BOOK}; appointment_id 2 из 2 — так же, как appointment_id 1 из 2."
 
 
 def test_records_of_a_later_line_point_at_the_precondition_that_says_how() -> None:
@@ -339,7 +339,7 @@ def test_records_of_a_later_line_point_at_the_precondition_that_says_how() -> No
     step = document["test_cases"][1]["steps"][0]
     _asks(document, 2, 3)
     cell, _text = _said_today(document)
-    assert cell == (f"Первая. Как подготовить: {BOOK}.\nВторая. Как подготовить: appointment_id 1 из 2 — так же, как в предусловии 1; "
+    assert cell == (f"1. Первая. Как подготовить: {BOOK}.\n2. Вторая. Как подготовить: appointment_id 1 из 2 — так же, как в предусловии 1; "
                     "appointment_id 2 из 2 — так же, как в предусловии 1."), (cell, step["inputs"])
 
 
