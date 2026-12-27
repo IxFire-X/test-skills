@@ -51,8 +51,8 @@ def _narrowed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, was: str | None, 
 
 
 @pytest.mark.parametrize(("was", "now", "words"), [
-    (None, "src/main", "; прошлый прогон был без «Код:»: уберите «Код: src/main» из запроса, и прежние кейсы перенесутся"),
-    ("src/main", None, "; прошлый прогон был с «Код: src/main»: напишите эти слова в запросе, и прежние кейсы перенесутся"),
+    (None, "src/main", "; прошлый прогон был без «Код:»: с этими словами не перенесётся ни один прежний кейс. Уберите «Код: src/main» из запроса — сколько перенесётся, станет видно после разметки"),
+    ("src/main", None, "; прошлый прогон был с «Код: src/main»: без этих слов не перенесётся ни один прежний кейс. Напишите их в запросе — сколько перенесётся, станет видно после разметки"),
 ], ids=["was none", "was one"])
 def test_a_run_given_another_folder_of_code_says_what_to_put_in_the_request(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, was: str | None, now: str | None, words: str) -> None:
     """Live repeats (№ 144, r01, r05): the line of QUICKSTART has «Код: src/main», the earlier run had none, and nothing was carried with no word of what to do."""

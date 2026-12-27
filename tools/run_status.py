@@ -249,7 +249,7 @@ def _section_reuse_warnings(project: Path, docs: list[str] | None, reuse: Mappin
     if cases.get("code") == "SECTION_DOC_EDITED":
         return [str(cases["reason"])]
     if cases.get("code") == "DOC_EDITED_LATER" and _outside_digests(project, docs):
-        return ["Правка внутри названных разделов переносу не мешает: кейсы требований, чей текст не менялся, перенесутся без модели — какие именно, скажет next после разметки."]
+        return ["Правка внутри названных разделов переносу не мешает: кейсы требований, чей текст не менялся, могут перенестись без модели — какие именно, скажет next после разметки."]
     return []
 
 
