@@ -409,7 +409,7 @@ def facts_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str,
     sets, apart = _Sets(), {OLD_FILE: old_files, RENAMED: list(renamed)}
     for run_id in [*([str(loaded)] if loaded else []), *(found.run_id for found in older)]:
         asked = OLD_FILE if run_id == loaded and old_files else RENAMED if run_id in apart[RENAMED] else None
-        sets.read(project, run_id, states, now, mended if run_id in (loaded, direct) else set(), ours, documents, asked)
+        sets.read(project, run_id, states, now, mended if run_id in (loaded, direct) else set(), ours, documents, asked, run_id in (loaded, direct))
     source = next((one for one in sets.found if one.run_id == loaded), None)
     anew = new_case_ids(document, set(carried[1].items())) if carried else [] if direct else list(now)
     why = None if carried or direct or unread or not (same or renamed) else not_carried_said(project, root, {found.run_id for found in older})
@@ -435,7 +435,7 @@ class _Sets:
         self.lost = False  # some set does not read
 
     def read(self, project: Path, run_id: str, states: Mapping[str, Any], now: Mapping[str, str], mended: Collection[str], ours: Mapping[str, tuple[Requirement, str]],
-             documents: Sequence[str], asked: str | None) -> None:
+             documents: Sequence[str], asked: str | None, source: bool = False) -> None:
         document = published_document(project, run_id)
         if document is None:
             self.lost = True
@@ -444,12 +444,13 @@ class _Sets:
         try:
             keys = _keys(document)
             here = {key: text for key, text in ours.values()}
-            if asked:  # another file name: the same requirement is told by its number or text
+            names = sorted(requested_documents(project, run))
+            moved = source and not asked and not any(documents_overlap(project, mine, name) for mine in documents for name in names)  # the file the cases came by was renamed
+            if asked or moved:  # another file name: the same requirement is told by its number or text
                 by_label = {key[1]: key for key in here}
                 keys = {name: (by_label.get(key[1], key), text) for name, (key, text) in keys.items()}
             theirs = {key: text for key, text in keys.values()}
-            names = sorted(requested_documents(project, run))
-            covered = asked or all(any(mine == name or "#" not in mine and documents_overlap(project, mine, name) for mine in documents) for name in names)
+            covered = asked or moved or all(any(mine == name or "#" not in mine and documents_overlap(project, mine, name) for mine in documents) for name in names)
             case_keys = {}
             for case in document["test_cases"]:
                 same = now.get(case["case_id"]) == case_digest(case)
@@ -465,7 +466,7 @@ class _Sets:
         self.changed.update(key for key, text in theirs.items() if key in here and here[key] != text)
         if covered:
             self.inside.update(theirs)
-            if not asked and sorted(documents) == names:
+            if not asked and (sorted(documents) == names or moved and len(names) == len(documents) == 1):
                 self.changed.update(key for key in theirs if key not in here)
         else:
             self.more = True

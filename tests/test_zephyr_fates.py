@@ -14,7 +14,7 @@ import pytest
 from tests.test_reuse_cases import _all, _follow, _source
 from tools.zephyr_fates import (AFTER_EXPORT, ARCHIVE, CARRIED, CHECK, COMES_AGAIN, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOTHING,
                                 NOTHING_NEW, OLD_FILE, OTHER, OUT_OF_SCOPE, OUTSIDE, OWN_FILE, REPLACED, REQUIREMENT_GONE, REWRITTEN, SAME, SAME_TITLE, SOURCE, STAYS, UNCHANGED, Advice, Case, Column, Earlier,
-                                Export, Facts, Held, Question, advice, of_facts)
+                                Export, Facts, Held, Question, _Sets, advice, of_facts)
 
 WHOLE, NEW = "F.csv", "N.csv"
 RUN, DAY = "a" * 32, "17.12.2026"
@@ -327,6 +327,22 @@ def test_a_set_that_does_not_read_still_has_the_row_of_another_run() -> None:
 def test_beside_the_returned_case_the_one_taken_out_now_is_not_forgotten() -> None:
     given = facts(held("a"), held("b"), K, source=None, standing=frozenset(), new=frozenset({"a", "b", "k"}), back=frozenset({"a"}), dropped={"b": None}, run_id=RUN)
     assert fates(columns(of_facts(given))[OTHER]) == {"b": (CHECK, DROPPED_HERE), "k": (ARCHIVE, COMES_AGAIN)}
+
+
+def test_the_set_the_cases_came_from_under_a_former_file_name_is_of_the_same_document(tmp_path: Path) -> None:
+    """Perebor No. 267: the file was renamed and then edited; the earlier cases were told to be outside the run and stayed in Zephyr beside the new ones."""
+    project, run_id = tmp_path, "a" * 32
+    published = project / ".pilot-runs" / run_id / "published"
+    published.mkdir(parents=True)
+    (project / ".pilot-runs" / run_id / "run-manifest.json").write_text(json.dumps({"scan_request": {"docs": ["docs/old.md"]}}), encoding="utf-8")
+    document = {"test_cases": [{"case_id": "TC-1", "title": "Вход", "requirement_ids": ["REQ-1"]}], "source_to_canonical_mappings": [{"source_requirement_id": "SREQ-1", "canonical_requirement_ids": ["REQ-1"]}],
+                "source_requirements": [{"source_requirement_id": "SREQ-1", "text": "FR-01. Пароль не короче 8 знаков.", "provenance": ["docs/old.md:1"]}]}
+    (published / "TCDOC-a.r1.json").write_text(json.dumps(document), encoding="utf-8")
+    ours = {"SREQ-1": (("docs/new.md", "FR-01"), "FR-01. Пароль не короче 10 знаков.")}
+    sets = _Sets()
+    sets.read(project, run_id, {}, {}, set(), ours, ["docs/new.md"], None, source=True)
+    assert not sets.outside and not sets.more and sets.changed == {("docs/new.md", "FR-01")}
+    assert sets.found[0].cases[0].requirements == {("docs/new.md", "FR-01")}
 
 
 # ---- the pair: the whole set goes with every earlier case to the archive, and nothing else does -------------------------------------------------
