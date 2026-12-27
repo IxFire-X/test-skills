@@ -95,3 +95,33 @@ def test_one_text_is_read_the_same_by_all_who_ask(text: str, came: str | None, w
 ], ids=["a flag", "a counter", "a code the body calls a status", "the same, a check"])
 def test_the_mark_still_says_what_it_said(text: str, said: str) -> None:
     assert said in quarantine._note("ASSERT-1", text)
+
+
+# the line about the stand is a question to a person: it names a code only where the text itself called the number one, or where a test library wrote the pair
+@pytest.mark.parametrize("text", [
+    "SETUP-1: expected 3 owners in the list, got 250",
+    "SETUP-1: в списке ожидалось 3 владельца, получено 250",
+    "SETUP-2: баланс после пополнения должен быть 500, получили 300",
+    "SETUP-1: id созданного владельца 412 не найден в списке",
+    "SETUP-1: expected owner id 105 but was 106",
+    "SETUP-3: загружено 512 байт из 1024",
+    "SETUP-1: the list returned 250",
+], ids=["got a count", "a count, Russian", "a balance", "an id", "an id and another", "bytes", "returned a count"])
+def test_a_number_of_the_data_is_no_answer_of_the_stand(text: str) -> None:
+    assert quarantine.stand_key("com.x.T$SetupFailed", text) is None
+    assert repair_circle.answer_of_stand("AssertionError", text) is None
+
+
+@pytest.mark.parametrize(("text", "code"), [
+    ("SETUP-1: ожидался id в ответе, ответ 200: {}", "200"),
+    ("SETUP-1: POST /owners вернул 201, но поле id пустое", "201"),
+    ("DELETE /owners/1018 answered 404 without a JSON object, body:", "404"),
+    ("SETUP-1 DELETE /orders/250: 403", "403"),
+    ("SETUP-1: the stand answered 503", "503"),
+    ("SETUP-1: 201 Created, but no id", "201"),
+    ("SETUP-1: Gateway Timeout: 504", "504"),
+    ("SETUP-1: expected: <201> but was: <403>", "403"),
+    ("SETUP-1: assert 403 == 201", "403"),
+], ids=["the word «ответ»", "a request returned", "a request answered", "a request and its answer", "answered", "a phrase after", "a phrase before", "a pair of JUnit", "a pair of pytest"])
+def test_a_code_the_text_calls_one_is_named(text: str, code: str) -> None:
+    assert quarantine.stand_key("com.x.T$SetupFailed", text) == f"ответ {code}"
