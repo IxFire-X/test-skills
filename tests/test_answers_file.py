@@ -436,3 +436,60 @@ def test_a_greeting_a_signature_and_a_repeated_question_are_no_answers(above: st
 def test_a_line_that_may_say_something_of_a_requirement_stops_the_carry_and_is_named(line: str) -> None:
     said = _first_answers("Ответ к FR-3: в списке не больше 20.\n\n" + line + "\n")
     assert said["carried"] == [] and "Строка 3 файла docs/otvety.md" in said["reason"], said
+
+
+# ---- the same file of answers at the next run --------------------------------------------------------------------------------------------------
+
+GREETING, QUESTION = "Коллеги, отвечаю на вопросы.\n\n", "Сколько строк на странице?\n"
+ANSWERED, SIGNED = "Ответ к FR-3: в списке не больше 20.\n", "\nИванов И. И., 27.12.2026\n"
+FIRST_FILE = GREETING + QUESTION + ANSWERED + SIGNED
+UNTOLD = "\nВезде при ошибке отвечать кодом 400.\n"
+
+
+def _next_run(second: str, first: str = FIRST_FILE, old: bool = False) -> dict[str, Any]:
+    """What a run of the page with the file of answers *second* carries from the run of the same page with *first*, a case a requirement; *old*: a receipt of before, the rest alone."""
+    rows = _read(LONG_PAGE)[0]
+    reads = [{PAGE: LONG_PAGE.encode("utf-8"), ANSWERS: said.encode("utf-8")} for said in (first, second)]
+    before, after = (carry.requirement_blocks(rows, documents) for documents in reads)
+    if old:
+        before = {**before, "documents": [{key: value for key, value in row.items() if key not in ("said", "asked")} for row in before["documents"]]}
+    source = {**_document([""] * len(rows), [(number,) for number in range(1, len(rows) + 1)]), "source_requirements": rows}
+    return carry.carry_choice(source, before, rows, after, pages=lambda: (rows, reads[1], None))
+
+
+@pytest.mark.parametrize("second", [
+    FIRST_FILE.replace("27.12", "28.12"),
+    FIRST_FILE + "Петров, 28.12.2026\n",
+    FIRST_FILE.replace(GREETING, "Добрый день!\n\n"),
+], ids=["another date under the name", "a second signature below the first", "another greeting"])
+def test_lines_that_answer_nothing_may_change_from_run_to_run(second: str) -> None:
+    said = _next_run(second)
+    assert not said.get("reason") and said["carried"] and said["affected"] == [], said
+
+
+def test_an_answer_put_in_with_its_question_and_a_new_date_writes_anew_only_its_requirement() -> None:
+    second = FIRST_FILE.replace(SIGNED, "\nКто видит список?\nОтвет к FR-2: только администратор.\n" + SIGNED.replace("27.12", "28.12"))
+    said = _next_run(second)
+    assert said["affected"] == ["SREQ-0002"], said
+
+
+def test_an_answer_moved_to_another_requirement_writes_both_anew() -> None:
+    assert _next_run(FIRST_FILE.replace("FR-3:", "FR-2:"))["affected"] == ["SREQ-0002", "SREQ-0003"]
+
+
+@pytest.mark.parametrize("first, second", [
+    (FIRST_FILE, FIRST_FILE + UNTOLD),
+    (FIRST_FILE + UNTOLD, FIRST_FILE.replace("27.12", "28.12")),
+    (FIRST_FILE + UNTOLD, FIRST_FILE + UNTOLD.replace("400", "404")),
+    (FIRST_FILE, FIRST_FILE.replace("Сколько строк на странице?", "Сколько строк в выгрузке?")),
+    (FIRST_FILE, FIRST_FILE.replace(QUESTION, "")),
+], ids=["an unread line came", "it left", "it changed", "the question above an answer worded anew", "the question gone"])
+def test_a_line_that_may_change_what_an_answer_says_stops_the_carry(first: str, second: str) -> None:
+    said = _next_run(second, first)
+    assert said["carried"] == [] and said["code"] == "ANSWERS_CHANGED", said
+    assert (f"строка 8 файла {ANSWERS}" in said["reason"].casefold()) == ("Везде" in second), said["reason"]
+
+
+def test_a_receipt_of_before_compares_the_whole_rest_as_it_did() -> None:
+    assert _next_run(FIRST_FILE, old=True)["affected"] == []
+    assert _next_run(FIRST_FILE.replace("27.12", "28.12"), old=True)["carried"] == []
