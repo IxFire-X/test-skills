@@ -319,11 +319,13 @@ def zephyr_rows(project: Path) -> list[dict[str, Any]]:
     Never a stop, never a question; nothing where the template gives every field or the settings do not read."""
     from tools import zephyr_template  # the words are the template's: one place for them, loaded where the row is made
 
-    if empty := zephyr_template.fields_empty_in_template(project):
+    empty = zephyr_template.fields_empty_in_template(project)  # the one reading of the settings here
+    if empty is None:
+        return [_row("zephyr", CASES, "WARN", zephyr_template.READY_NO_FIELDS, zephyr_template.READY_NO_FIELDS_FIX)]
+    if empty:
         said = zephyr_template.EMPTY_FIELDS.format(fields=", ".join(empty), state="тоже будут пустыми")
         return [_row("zephyr", CASES, "WARN", said, zephyr_template.EMPTY_FIELDS_FIX)]
-    none = zephyr_template.template_is_set(project) is False
-    return [_row("zephyr", CASES, "WARN", zephyr_template.READY_NO_FIELDS, zephyr_template.READY_NO_FIELDS_FIX)] if none else []
+    return []
 
 
 def copies_rows(project: Path) -> list[dict[str, Any]]:

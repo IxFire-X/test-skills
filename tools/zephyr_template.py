@@ -142,14 +142,17 @@ EMPTY_FIELDS = "В шаблоне Zephyr пусты поля: {fields} — в ф
 EMPTY_FIELDS_FIX = "заполните их в кейсе-образце, выгрузите его в CSV заново и скажите агенту: «возьми поля Zephyr из файла <путь>»"
 
 
-def fields_empty_in_template(project: Path) -> list[str]:
-    """The required fields the template has a column of and no value for; none where no template is set or it does not read (the export is the one to refuse it)."""
+def fields_empty_in_template(project: Path) -> list[str] | None:
+    """The required fields the template has a column of and no value for; none where the settings or the template do not read (the export is the one to refuse it).  ``None`` where no
+    template is set."""
     try:
         setting = _template_setting(Path(project).resolve())
-        template = None if setting is None else read_template(project, setting)
+        if setting is None:
+            return None
+        template = read_template(project, setting)
     except Exception:  # noqa: BLE001 - see template_is_set
         return []
-    return [] if template is None else [key for key in REQUIRED_FIELDS if key in template.header and not template.values.get(key, "").strip()]
+    return [key for key in REQUIRED_FIELDS if key in template.header and not template.values.get(key, "").strip()]
 
 
 def empty_fields_words(found: Mapping[str, Any]) -> str:
