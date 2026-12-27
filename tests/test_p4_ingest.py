@@ -477,3 +477,17 @@ def test_the_words_with_the_command_say_that_another_command_is_not_taken(tmp_pa
     project, run_root, _attempt = _project(tmp_path)
     ask = _materialize(project, run_root, capsys)["ask"]
     assert ask.startswith("Запустите именно эту команду") and "отчёт другой команды пакет не примет" in ask, ask
+
+
+def test_the_refusal_of_no_report_names_the_way_for_tests_that_hung(tmp_path: Path, capsys) -> None:
+    project, run_root, _attempt = _project(tmp_path)
+    _materialize(project, run_root, capsys)
+
+    code, output = _ingest(project, run_root, capsys)
+
+    assert code == 2 and output["reason"] == "INGEST_REPORT_MISSING", output
+    hung = output["fix"].partition("завис")[2]
+    assert "--reason RESULT_UNAVAILABLE" in hung and "тесты останутся в проекте" in hung, output["fix"]
+    assert "завис" in output["human"] and "тесты останутся в проекте" in output["human"], output["human"]
+    told = (Path(__file__).resolve().parents[1] / "skills" / "orchestrate" / "references" / "mode-b.md").read_text(encoding="utf-8")
+    assert "--reason RESULT_UNAVAILABLE" in told.partition("hung")[2].partition(".")[0]
