@@ -397,7 +397,11 @@ def _shapes_of(split: Mapping[str, Sequence[str]], marks: Collection[_Mark]) -> 
     return {_LETTERS.match(label)[0].casefold() for label in labels if label} - {""}
 
 
-_SIGNED = re.compile(r"(?:с уважением,? )?((?:[А-ЯЁA-Z][а-яёa-z-]*\.? ?){1,4}), ?\d{1,2}\.\d{1,2}\.\d{2,4}(?: ?г\.)?")  # «Иванов И. И., 27.12.2026»
+_NAME, _POST = r"((?:[А-ЯЁA-Z][а-яёa-z-]*\.? ?){1,4})", r"(?:, ?[а-яё][а-яё -]{2,40})?"
+_DATE = r"(?:\d{1,2}\.\d{1,2}\.\d{2,4}|\d{1,2} [а-яё]{3,8} \d{4}|\d{4}-\d\d-\d\d)(?: ?г\.)?"
+_SIGNED = re.compile(rf"(?:с уважением,? )?{_NAME}{_POST}, ?{_DATE}")  # «Иванов И. И., 27.12.2026», «Анна Смирнова, аналитик, 27.12.2026»
+_REGARDS = re.compile(rf"(?i:с уважением)\b(?:,? ?{_NAME}{_POST}\.?)?(?:,? ?{_DATE})?[,.!]?")  # with nothing beside the name, the post and the date
+_UNDER_REGARDS = re.compile(rf"(?:{_NAME}{_POST}(?:, ?{_DATE})?|{_DATE})\.?")  # a line under them: the name, the post, the date
 _HAIL = frozenset("коллеги здравствуйте привет приветствую добрый доброе отвечаю отвечаем спасибо уважением".split())
 _GREETING = _HAIL | frozenset("день утро вечер всем уважаемые уважаемый на ваши вопросы вопрос вопросам вопросов по порядку ниже мои наши за с".split())  # a line of these alone says no rule
 
@@ -409,17 +413,20 @@ def _hailed(line: str) -> bool:
 
 
 def no_answers(lines: Sequence[str]) -> set[int]:
-    """The lines of a file of answers that answer nothing and say nothing of a requirement: a greeting, a name with a date, a question repeated right above its answer.  A name without initials is
+    """The lines of a file of answers that answer nothing and say nothing of a requirement: a greeting, regards with the name under them, a name with a date, a question repeated right above its answer.  A name without initials is
     one only where the file ends with it («Петров, 27.12.2026»), here or below: «Релиз, 15.01.2027» among the answers is a rule."""
     said = [(at, line.strip(" \t>*_—–-")) for at, line in enumerate(lines, 1) if re.search(r"[^\W_]", line)]
-    found = set()
+    found: set[int] = set()
+    regards = False  # the lines above, one after another, are «С уважением» and what stands under it
     last = _SIGNED.fullmatch(next((line for _at, line in reversed(said) if not _hailed(line)), ""))
     for (at, line), (_next, below) in zip(said, [*said[1:], (0, "")]):
-        if _head(line) or label_of(line) or line.casefold().startswith("ответ"):
+        if _head(line) or label_of(line) and not re.fullmatch(_DATE, line) or line.casefold().startswith("ответ"):
+            regards = False
             continue
+        regards = bool(_REGARDS.fullmatch(line) or regards and _UNDER_REGARDS.fullmatch(line))
         asked = line.endswith("?") and (_head(below) or label_of(below) or below.casefold().startswith("ответ"))
         signed = _SIGNED.fullmatch(line)
-        if asked or _hailed(line) or signed and (re.search(r"\b[А-ЯЁA-Z]\.", signed[1]) or last and signed[1].casefold() == last[1].casefold()):
+        if asked or regards or _hailed(line) or signed and (re.search(r"\b[А-ЯЁA-Z]\.", signed[1]) or last and signed[1].casefold() == last[1].casefold()):
             found.add(at)
     return found
 

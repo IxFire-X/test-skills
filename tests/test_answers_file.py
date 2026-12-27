@@ -14,7 +14,7 @@ from tests.helpers_project import junction
 from tests.helpers_run import api_with_capsys
 from tests.test_c12_pause import DOC, STATUS_1, TEXT, TEXT_3, _mark, _scope
 from tests.test_carry import LONG_PAGE, PAGE, TEXT_OF_PAGE, _accepted, _document, _follow, _found, _read, _requirement
-from tools import carry, pause_text, run_pipeline, run_report
+from tools import carry, pause_text, run_pipeline, run_report, scope_pause
 from tools.build_context import document_label_counts, numbering_view
 
 ANSWERS = "docs/otvety.md"
@@ -423,6 +423,27 @@ def test_an_answer_said_by_the_line_of_the_document_is_recognised_without_a_numb
 def test_a_greeting_a_signature_and_a_repeated_question_are_no_answers(above: str, below: str) -> None:
     said = _first_answers(above + "Ответ к FR-3: в списке не больше 20.\n" + below)
     assert not said.get("reason") and said["carried"], said
+
+
+@pytest.mark.parametrize(("below", "signature"), [
+    ("С уважением, Анна Смирнова, аналитик, 27.12.2026", 1),
+    ("С уважением,\nАнна Смирнова", 2),
+    ("С уважением\nАнна Смирнова, старший аналитик\n27.12.2026", 3),
+    ("Анна Смирнова, аналитик, 27.12.2026", 1),
+    ("Анна Смирнова, 27 декабря 2026", 1),
+    ("Спасибо!\nАнна Смирнова, 2026-12-27", 2),
+    ("С уважением, Анна.\nA05: 90 дней.", 1),
+    ("С уважением, Анна.\nВезде код 400.", 1),
+    ("С уважением, по A05: 90 дней.", 0),
+    ("Релиз, бета, 15.01.2027\nA05: 90 дней.", 0),
+    ("Анна Смирнова одобряет до 27.12.2026", 0),
+    ("С уважением к читателю показываем ошибку", 0),
+], ids=["regards, a post and a date", "the name on the next line", "the post and the date below", "no regards", "a month in words", "thanks and another date", "an answer below", "a rule below",
+        "an answer in the same line", "a rule with a date", "a sentence with a name", "a rule about regard"])
+def test_a_signature_is_no_part_of_the_answer_above_it(below: str, signature: int) -> None:
+    """Live run r51 (28.12): «A04 — „…статья не меняется. С уважением, Анна Смирнова, аналитик, 27.12.2026“», and a new date would have been a new answer."""
+    lines = ("A01: ошибка 422.\nA04: статья не меняется.\n" + below).split("\n")
+    assert scope_pause.no_answers(lines) == set(range(3, 3 + signature))
 
 
 @pytest.mark.parametrize("line", [
