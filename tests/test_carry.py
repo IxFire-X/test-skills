@@ -860,3 +860,80 @@ def test_a_document_divided_another_way_carries_nothing_of_what_differs(old: str
         theirs["requirements"][1]["blocks"] = theirs["requirements"][1]["blocks"][:-1] if old == "a-line-less" else [*theirs["requirements"][1]["blocks"], theirs["requirements"][0]["blocks"][0]]
     plan = carry_choice(source, theirs, *_read(TEXT_OF_PAGE))
     assert "TC-2" not in _carried(plan)
+
+
+# ---- № 183: a section appears, goes or changes (27.12) ------------------------------------------------------------------------------------
+
+SHEET = "# Документ\n\nВводная.\n\n## Телефон\n\nFR-1. Телефон — 10 цифр.\n\n## Поиск\n\nFR-2. Поиск по фамилии.\n\nFR-3. Список по 5.\n\n## Общие\n\nВсе ошибки — 422.\n"
+COMMENTS = "\n## Комментарии\n\nОтвет 409 на повтор.\n"
+
+
+def _marking(text: str, marks: tuple[str, ...]) -> tuple[list[dict[str, Any]], dict[str, Any], tuple[Any, ...]]:
+    """The markup of a page — one requirement a line that begins with one of *marks* —, its blocks and what is read of it to prove that lines only moved."""
+    found = [(number, line) for number, line in enumerate(text.splitlines(), start=1) if line.startswith(marks)]
+    rows = [_requirement(n, line, f"{PAGE}:{number} — x") for n, (number, line) in enumerate(found, start=1)]
+    documents = {PAGE: text.encode("utf-8")}
+    return rows, requirement_blocks(rows, documents), (rows, documents, None)
+
+
+def _edited_page(old: str, new: str, *, marks: tuple[str, ...] = ("FR-",), more: tuple[str, ...] = (), sectioned: bool = True) -> dict[str, Any]:
+    """What a run of the page *new* carries from the accepted run of the page *old*, one case a requirement; *more* — the marks the new marking takes besides, *sectioned* off: a receipt of before."""
+    rows, blocks, _read_of = _marking(old, marks)
+    if not sectioned:
+        blocks = {**blocks, "documents": [{key: value for key, value in row.items() if key != "sections"} for row in blocks["documents"]]}
+    source = {**_document(["" for _row in rows], [(number,) for number in range(1, len(rows) + 1)]), "source_requirements": rows}
+    mine, held, pages = _marking(new, (*marks, *more))
+    return carry_choice(source, blocks, mine, held, pages=lambda: pages)
+
+
+def _taken_cases(chosen: dict[str, Any]) -> list[str]:
+    return sorted(case for group in chosen["carried"] for case in group["case_ids"])
+
+
+@pytest.mark.parametrize("sectioned", [True, False], ids=["sections-in-the-receipt", "a-receipt-of-before"])
+def test_lines_that_stood_outside_the_requirements_and_are_requirements_now_write_their_section_anew(sectioned: bool) -> None:
+    chosen = _edited_page(SHEET + COMMENTS, SHEET + COMMENTS, more=("Ответ 409",), sectioned=sectioned)
+    assert _taken_cases(chosen) == ["TC-1", "TC-2", "TC-3"] and chosen["affected"] == ["SREQ-0004"]
+    assert chosen["anew_sections"] == [{"section": "Комментарии", "why": "строки, которые были вне требований, стали требованиями"}]
+
+
+@pytest.mark.parametrize("sectioned", [True, False], ids=["sections-in-the-receipt", "a-receipt-of-before"])
+def test_a_general_rule_changed_in_a_section_with_no_requirement_carries_nothing(sectioned: bool) -> None:
+    chosen = _edited_page(SHEET, SHEET.replace("— 422", "— 400"), sectioned=sectioned)
+    assert _taken_cases(chosen) == [] and chosen["code"] == "DOCS_OUTSIDE"
+
+
+@pytest.mark.parametrize("sectioned", [True, False], ids=["sections-in-the-receipt", "a-receipt-of-before"])
+def test_a_line_that_changed_on_its_way_into_a_requirement_carries_nothing(sectioned: bool) -> None:
+    chosen = _edited_page(SHEET + COMMENTS, SHEET + COMMENTS.replace("409", "400"), more=("Ответ 400",), sectioned=sectioned)
+    assert _taken_cases(chosen) == [] and chosen["code"] == "DOCS_OUTSIDE"
+
+
+def test_a_new_section_with_its_own_requirements_touches_no_case_of_the_others() -> None:
+    chosen = _edited_page(SHEET, SHEET + "\n## Роли\n\nFR-4. Гость только читает.\n")
+    assert _taken_cases(chosen) == ["TC-1", "TC-2", "TC-3"] and chosen["affected"] == ["SREQ-0004"] and "anew_sections" not in chosen
+
+
+def test_a_section_with_requirements_that_is_gone_touches_no_case_of_the_others() -> None:
+    chosen = _edited_page(SHEET, SHEET.replace("## Телефон\n\nFR-1. Телефон — 10 цифр.\n\n", ""))
+    assert _taken_cases(chosen) == ["TC-2", "TC-3"]
+
+
+def test_a_line_changed_outside_the_requirements_of_a_section_writes_that_section_anew() -> None:
+    old = SHEET.replace("## Поиск\n\n", "## Поиск\n\nПоиск без учёта регистра.\n\n")
+    chosen = _edited_page(old, old.replace("без учёта", "с учётом"))
+    assert _taken_cases(chosen) == ["TC-1"] and chosen["affected"] == ["SREQ-0002", "SREQ-0003"]
+    assert chosen["anew_sections"] == [{"section": "Поиск", "why": "изменились строки вне требований"}]
+
+
+@pytest.mark.parametrize("new", [SHEET + COMMENTS, SHEET.replace("Вводная.", "Вводная: всё под паролем."), SHEET.replace("## Общие\n\nВсе ошибки — 422.\n", ""),
+                                 SHEET + "\n## Поиск\n\nFR-4. Ещё один поиск.\n"],
+                         ids=["a-new-section-with-no-requirement", "the-preamble", "a-section-with-no-requirement-is-gone", "two-sections-of-one-name"])
+def test_a_change_no_section_explains_carries_nothing(new: str) -> None:
+    chosen = _edited_page(SHEET, new)
+    assert _taken_cases(chosen) == [] and chosen["code"] == "DOCS_OUTSIDE"
+
+
+def test_the_report_names_the_section_written_anew_and_why() -> None:
+    said = _repeat_lines({"run_id": "0" * 32, "sections_anew": [{"section": "Комментарии", "why": "строки, которые были вне требований, стали требованиями"}]})
+    assert "- Раздел «Комментарии» написан заново: строки, которые были вне требований, стали требованиями." in said
