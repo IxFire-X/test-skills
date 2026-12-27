@@ -99,3 +99,17 @@ def test_code_that_came_after_the_file_is_said_with_the_module_to_name(tmp_path:
 def test_a_named_folder_of_an_unread_stack_is_not_advised_again(tmp_path: Path) -> None:
     row = _rows(_project(tmp_path, {"App.sln": "", "src/P.cs": "class P {}\n"}), target="src")["module:foreign"]
     assert "модель прочитает названную папку" in row["message"] and "fix" not in row, row
+
+
+@pytest.mark.parametrize("files, no_code", [
+    ({"requirements.txt": "mkdocs\n", "mkdocs.yml": "site_name: x\n"}, True),
+    ({"App.sln": "", "src/App.csproj": "<Project/>", "src/P.cs": "class P {}\n"}, True),
+    ({"requirements.txt": "django\n", "shop/a.py": "x = 1\n"}, False),
+], ids=["no code at all", "code the run did not take", "code the run read"])
+def test_the_report_knows_whether_the_run_was_given_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, files: dict[str, str], no_code: bool) -> None:
+    from tools.run_report import build_report
+
+    project = _project(tmp_path, files)
+    code, answer = _scan(project, monkeypatch, docs=[DOC])
+    assert code == 0, answer
+    assert bool(build_report(project, answer["run_id"])[0].get("no_code")) is no_code

@@ -372,3 +372,9 @@ def test_beside_a_divergence_of_the_code_tests_that_all_were_skipped_are_not_sai
 def test_beside_a_divergence_of_the_code_a_fallen_test_is_not_denied(silent: dict, check: int, failed: int, said: str) -> None:
     line = pult._code_line(4, ["U01"], ["U01"], [], "ran", {"total": 4, "passed": 4 - failed, "failed": failed}, silent, check, False)
     assert line == f"Код расходится с документом в 1 требовании из 4: названо при чтении кода; {said}"
+
+
+def test_a_run_with_no_code_says_the_document_was_not_compared_with_it() -> None:
+    facts = _facts(report=_report(no_code=True))
+    assert (facts["summary"]["code"]["line"], facts["data"]["nocode"]) == ("Кода в прогоне не было: с кодом документ не сверялся.", True)
+    assert "nocode" not in _facts()["data"]
