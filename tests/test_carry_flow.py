@@ -589,7 +589,7 @@ def test_the_code_is_compared_under_a_new_name_of_the_document_too(pack: Path, r
 def test_the_reason_the_report_gives_for_carrying_nothing_is_that_of_the_plan_or_none(pack: Path, tmp_path: Path) -> None:
     """The report asks the search again after the plan. It reads what the two runs froze, so a file that came since changes nothing; a file the run froze that changed since
     leaves it without a word, never with another reason."""
-    from tools.load_advice import _why_not_carried
+    from tools.load_advice import not_carried_said
 
     run = flows._front(pack, tmp_path, "cases-only-v1", requirements=3)
     flows._cases_to_effective(pack, run)
@@ -597,12 +597,12 @@ def test_the_reason_the_report_gives_for_carrying_nothing_is_that_of_the_plan_or
     root, _attempt = _repeat(pack, run, _lines())
     reason = flows._cli(pack, "tools.run_pipeline", "status", "--project", str(run["project"]), "--run", root.name)[1]["carry_reason"].partition(": ")[2]  # as ``next`` said at the plan
     earlier = {run["run_root"].name}
-    said = _why_not_carried(run["project"], root, earlier)
-    assert "src/stray.py" in reason and said.endswith(f": {reason.rstrip('.')}."), (said, reason)
+    said = not_carried_said(run["project"], root, earlier)
+    assert "src/stray.py" in reason and said and reason.rstrip(".").endswith(said[1]), (said, reason)
     (run["project"] / "tests" / "test_written_by_the_run.py").write_text("def test_new() -> None:\n    pass\n", encoding="utf-8")
-    assert _why_not_carried(run["project"], root, earlier) == said
+    assert not_carried_said(run["project"], root, earlier) == said
     (run["project"] / DOCUMENT).write_text("# Требования\n\nREQ-1 Другое.\n", encoding="utf-8")
-    assert _why_not_carried(run["project"], root, earlier) == ""
+    assert not_carried_said(run["project"], root, earlier) is None
 
 
 def test_the_first_file_of_answers_is_no_other_document(pack: Path, tmp_path: Path) -> None:
@@ -616,7 +616,7 @@ def test_the_first_file_of_answers_is_no_other_document(pack: Path, tmp_path: Pa
 
 
 def test_the_reason_names_the_run_it_is_of_where_the_newest_does_not_read(pack: Path, tmp_path: Path) -> None:
-    from tools.load_advice import _why_not_carried
+    from tools.load_advice import not_carried_said
 
     first = flows._front(pack, tmp_path, "cases-only-v1", requirements=3)
     flows._cases_to_effective(pack, first)
@@ -625,5 +625,5 @@ def test_the_reason_names_the_run_it_is_of_where_the_newest_does_not_read(pack: 
     (newest / "events.jsonl").write_bytes(b"not a journal\n")
     (first["project"] / "src" / "stray.py").write_text("STRAY = 1\n", encoding="utf-8")
     root, _attempt = _repeat(pack, first, _lines())
-    said = _why_not_carried(first["project"], root, {first["run_root"].name, newest.name})
-    assert said.startswith(f"Из прогона {first['run_root'].name[:8]} ничего не перенесено") and "src/stray.py" in said, said
+    said = not_carried_said(first["project"], root, {first["run_root"].name, newest.name})
+    assert said and said[0] == first["run_root"].name and "src/stray.py" in said[1], said

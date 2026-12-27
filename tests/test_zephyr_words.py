@@ -231,14 +231,13 @@ ELSEWHERE = {
     "после переноса изменения в архив": "the archive of an OpenSpec change, not of Zephyr",
     "изменение уже в архиве": "the archive of an OpenSpec change, not of Zephyr",
     "Это изменение уже в архиве": "the archive of an OpenSpec change, not of Zephyr",
-    "load_advice.py": "the old calculation, to be removed with its callers gone",
 }
 
 
 def test_only_the_printer_says_to_load_or_to_archive() -> None:
     said, found = re.compile(r"(?<![а-яё])(?:за)?грузите(?![а-яё])|в архив", re.I), []
     for path in sorted((Path(__file__).resolve().parents[1] / "tools").glob("*.py")):
-        if path.name in ("zephyr_words.py", "load_advice.py"):
+        if path.name == "zephyr_words.py":
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
         docs = {id(node.body[0].value) for node in ast.walk(tree) if isinstance(node, (ast.Module, ast.FunctionDef, ast.ClassDef)) and node.body and isinstance(node.body[0], ast.Expr)}
@@ -263,3 +262,17 @@ def test_the_whole_set_without_the_wrong_ones_names_them():
     own = said[said.index("### А."):said.index("### Б.")]
     assert "весь набор без неверных, 3 кейса. Не загружайте эти:\n\n- «Выход»" in own and "только эти" not in own
     assert "весь набор без неверных: 3" in said and "весь файл без неверных (3)" in chat(column, never())
+
+
+def test_the_chat_says_to_bring_a_returned_case_back_from_the_archive() -> None:
+    """Story of a review (27.12): archived by the advice, then «верни все кейсы» — the chat said only that there is nothing to load."""
+    column = Column(SOURCE, None, (), "nothing_new", "a" * 32, "17.12.2026", (Case("ТК-3", "Выход"),))
+    assert "вернуть из архива, если убирали: 1" in chat(column, never())
+
+
+def test_where_a_set_does_not_read_the_row_of_another_run_sends_every_case_of_the_package_to_the_archive() -> None:
+    column = Column(OTHER, Load("a/published/set.zephyr-scale.csv", 3, whole=True))
+    advice = Advice((never(), column), ("docs/a.md",), lost=True)
+    said = render(advice, FULL, str)
+    text = "\n".join(said)
+    assert "Уберите в архив все кейсы Камертона по этому документу" in text and "не прочитался" in text, text

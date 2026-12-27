@@ -318,6 +318,17 @@ def test_who_loaded_this_set_without_the_returned_case_loads_the_whole_of_it_and
     assert found[OTHER].load[:2] == (WHOLE, 2) and fates(found[OTHER]) == {"a": (ARCHIVE, COMES_AGAIN)}
 
 
+def test_a_set_that_does_not_read_still_has_the_row_of_another_run() -> None:
+    """The person may have loaded it: it is not left without a row because its file is spoilt."""
+    advice = of_facts(facts(held("a"), source=None, standing=frozenset(), new=frozenset({"a"}), lost=True))
+    assert list(columns(advice)) == [NOTHING, OTHER] and columns(advice)[OTHER].load.whole and advice.lost
+
+
+def test_beside_the_returned_case_the_one_taken_out_now_is_not_forgotten() -> None:
+    given = facts(held("a"), held("b"), K, source=None, standing=frozenset(), new=frozenset({"a", "b", "k"}), back=frozenset({"a"}), dropped={"b": None}, run_id=RUN)
+    assert fates(columns(of_facts(given))[OTHER]) == {"b": (CHECK, DROPPED_HERE), "k": (ARCHIVE, COMES_AGAIN)}
+
+
 # ---- the pair: the whole set goes with every earlier case to the archive, and nothing else does -------------------------------------------------
 
 

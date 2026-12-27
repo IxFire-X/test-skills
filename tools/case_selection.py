@@ -486,31 +486,6 @@ def held_out(project: Path, root: Path, state: Mapping[str, Any] | None) -> dict
     return dict(zip(with_titles([str(label) for label, _why in rows], found.get("titles")), (why for _label, why in rows)))
 
 
-def made_here(project: Path, root: Path, state: Mapping[str, Any]) -> tuple[list[str], list[str], bool, dict[str, str | None], list[str], list[str]]:
-    """``(the cases a choice made in this run took out, those of them the files of an earlier run held, whether some case is back, why each was taken out, the cases that are back,
-    those of them an earlier run held)`` for the advice on what to load, a case as «ТК-n «название»»; nothing for a choice carried from an earlier run: nobody took a case out after a file
-    of this run was there."""
-    record, _unreadable = read_record(project, root)
-    if record is None or record["source"]:
-        return [], [], False, {}, [], []
-    with as_recorded(root):
-        try:
-            published = published_set(project, root, state, csv=False)
-            if (found := _removed(published, record)) is None:
-                return [], [], False, {}, [], []
-            labels, _mark = page_numbers(published)
-            new = set(_new_there(published))
-        except (SelectionRefused, KeyError, OSError, TypeError, ValueError, IndexError):
-            return [], [], False, {}, [], []
-    out = [case for case in published.document["test_cases"] if case["case_id"] in found[1]]
-    named = dict(zip([case["case_id"] for case in out], _by_name(out, labels)))
-    why = {name: found[0].get(case_id) for case_id, name in named.items()}
-    in_again = [case for case in published.document["test_cases"] if case["case_id"] in set(record.get("returned", ())) - set(found[1])]
-    again = dict(zip([case["case_id"] for case in in_again], _by_name(in_again, labels)))
-    return (list(named.values()), [name for case_id, name in named.items() if case_id not in new], not found[1] or bool(record.get("back")), why,
-            list(again.values()), [name for case_id, name in again.items() if case_id not in new])
-
-
 def choice_ids(project: Path, root: Path, state: Mapping[str, Any]) -> tuple[dict[str, str | None], dict[str, str | None], list[str]]:
     """``(taken out by the choice made in this run, taken out by a choice carried from an earlier one — each id → why —, the ids taken out here once that are in the file again)``; nothing where
     no record of a choice reads or it is not of this set."""

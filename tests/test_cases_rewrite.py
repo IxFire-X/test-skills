@@ -294,10 +294,8 @@ def test_the_report_says_how_many_unchanged_cases_are_not_in_the_file(tmp_path: 
 
 def test_where_every_case_stays_in_zephyr_no_file_is_named() -> None:
     from tools.case_selection import file_words
-    from tools.load_advice import load_advice
 
     assert file_words(0, 3, 3) == nothing_to_load(3) == "Грузить нечего: все 3 кейса без изменений."
-    assert [row.text for row in load_advice("set.csv", by_export=0, stayed=(3, 0))] == [nothing_to_load(3)]
 
 
 @pytest.mark.parametrize(("in_file", "said"), [(2, "Без изменений — 3, в файл не положены: в Zephyr они остаются как были."), (0, nothing_to_load(3))])
