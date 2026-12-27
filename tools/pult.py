@@ -751,13 +751,24 @@ def gap_words(gaps: list[list[str]], names: Mapping[str, str]) -> list[str]:
     return [f"у {names.get(item, '—')} не было {KIND_WORDS[kind]}" for item, kind in gaps]
 
 
+_LACK_SIGNS = ("не хватает", "отсутству", "недоста", "не покрыт", "не проверя", "не проверен")  # beside the word «нет»: a note that says a check is lacking
+
+
+def _says_lacking(note: str) -> bool:
+    text = note.casefold()
+    return any(sign in text for sign in _LACK_SIGNS) or "нет" in (word.strip(".,:;!?«»()—-") for word in text.split())
+
+
 def nothing_added(facts: Mapping[str, Any], escape: Callable[[str], str] = str) -> str:
-    """The words of a complement that left the set as it was: nothing was lacking, the review took none of what was written, or the review named a lacking check that was not written
-    (a note that names no case).  *escape* — of the reviewer's words, for the report."""
+    """The words of a complement that left the set as it was: nothing was lacking, the review took none of what was written, or the review left a note that names no case — of a
+    lacking check where the note says so.  *escape* — of the reviewer's words, for the report."""
     same = f"набор тот же, что в прогоне {str(facts['from'])[:8]}."
     if facts.get("refused"):
         return f"Дописано кейсов: {facts['refused']}, ревью их не приняло — {same}"
-    if lacking := [note.removeprefix(NO_CASE_NAMED).rstrip(".") for note in facts.get("base_notes") or () if note.startswith(NO_CASE_NAMED)]:
-        quoted = "; ".join(f"«{escape(text)}»" for text in lacking)
+    if notes := [note.removeprefix(NO_CASE_NAMED).rstrip(".") for note in facts.get("base_notes") or () if note.startswith(NO_CASE_NAMED)]:
+        lacking = [text for text in notes if _says_lacking(text)]
+        quoted = "; ".join(f"«{escape(text)}»" for text in lacking or notes)
+        if not lacking:
+            return f"Ревью оставило замечание к набору: {quoted} — {same}"
         return f"Ревью назвало недостающую проверку, пакет её не дописал: {quoted}. Добавьте её в документ или попросите новый прогон: {same}"
     return f"Недостающих проверок не нашлось: {same}"
