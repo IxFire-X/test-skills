@@ -464,7 +464,15 @@ def _texts(texts: tuple[str, ...]) -> dict[str, Any]:
     ((*_TEXTS, "FR-04. Новое правило о визитах."), (_TEXTS[0], "Телефон состоит из ровно 10 цифр (FR-02).", "FR-09. Совсем другое правило прежнего документа."), "docs/requirements.md"),
     (_TEXTS, ("FR-01. Визит создаётся по дате.", "FR-02. Описание визита обязательно.", "FR-03. Дату визита менять нельзя."), None),
     (_TEXTS, (_TEXTS[0], "FR-08. Описание визита обязательно.", "FR-09. Дату визита менять нельзя."), None),
-], ids=["renamed", "a new version told otherwise", "another document with the same numbers", "one common rule"])
+    (_TEXTS, (_TEXTS[0], "FR-08. Описание визита обязательно."), None),
+    (_TEXTS, (*_TEXTS[:2], "FR-08. Описание визита обязательно.", "FR-09. Дату визита менять нельзя."), None),
+    ((*_TEXTS, "Пароль не короче 8 символов."), ("Пароль не короче 8 символов.", "Логин не короче 3 символов."), None),
+    (_TEXTS, ("Телефон состоит из ровно 10 цифр.",), None),
+    (_TEXTS, _TEXTS[1:], "docs/requirements.md"),
+    (_TEXTS, (_TEXTS[1],), "docs/requirements.md"),
+    (_TEXTS[1:2], ("Телефон состоит из ровно 10 цифр.",), "docs/requirements.md"),
+], ids=["renamed", "a new version told otherwise", "another document with the same numbers", "one common rule", "one of two", "half", "two rules alike one of ours", "one rule told otherwise among many",
+        "merged whole into a bigger one", "one requirement word for word", "one requirement on each side"])
 def test_a_set_of_the_document_under_another_name_is_told_by_its_requirements(tmp_path: Path, ours: tuple[str, ...], theirs: tuple[str, ...], name: str | None) -> None:
     root = _run(tmp_path, "a", ["docs/trebovaniya.md"])
     _set_of(tmp_path, "b", ["docs/requirements.md"], theirs)
