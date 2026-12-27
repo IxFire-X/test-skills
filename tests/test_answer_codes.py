@@ -57,6 +57,10 @@ TEXTS = {
     "a pair after a reply with its body": ('[ASSERT-1-2 Reply[status=200, body={"articles":[],"articlesCount":0}]] expected: 422 but was: 200', "200", "422"),
     "a pair after a body cut in its middle": ('[ASSERT-1-3: 500 {"a":{"detail":"An unexpected … "status":500}] expected: 400 but was: 500', "500", "400"),
     "a pair after a page": ("[ASSERT-1-4: 500 <html><body>Error 1001</body></html>] expected: 201 but was: 500", "500", "201"),
+    # the digits of an address of an object, of a digest or of another word are no code
+    "an address of a python object": ("assert not []\n +  where [] = <tests.test_b1._Checks object at 0x0000023B4DF2D590>.failed", None, None),
+    "a digest and a hex number": ("SETUP-1: digest 9f404ab, id 7c201e, at 0x2D500", None, None),
+    "AssertJ, the actual one on its own line": ('[ASSERT-1-5: status of DELETE /owners/17, body: {"status":404}] \nExpecting actual:\n  404\nto be less than:\n  300 ', "404", None),
     "a number of the data": ("SETUP-1: заказ 150 не создан: статус 500", "500", None),
     "a number of the path": ("SETUP-1 DELETE /orders/250: 403", "403", None),
     "a number of the query": ("SETUP-1 GET /orders?id=250: 403", "403", None),
