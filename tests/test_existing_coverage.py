@@ -222,7 +222,9 @@ def test_the_line_stays_where_there_is_nothing_to_lower(table: dict) -> None:
     ("tests/test_read.py", "def test_a(client):\n    assert client.get(\"/owners\").status_code == 200\n", False),
     ("src/test/java/UnitTest.java", "class T {\n    @Test\n    void a() {\n        given(repo.find(1)).willReturn(owner);  // no MockMvc here\n    }\n}\n", False),
     ("tests/test_unit.py", "def test_list_requests():\n    assert service.requests == []\n", False),
-], ids=["RestAssured", "a constant address", "uri and exchange", "a base and a path", "an address in a variable", "a call read", "a call read, python", "BDD given", "«requests» as a word"])
+    ("src/test/java/BaseApiTest.java", "abstract class BaseApiTest {\n    @BeforeEach\n    void stand() {\n        RestAssured.baseURI = System.getenv(\"APP_URL\");\n    }\n}\n", False),
+    ("tests/test_support.py", "import requests\n\ndef session():\n    return requests.Session()\n", False),
+], ids=["RestAssured", "a constant address", "uri and exchange", "a base and a path", "an address in a variable", "a call read", "a call read, python", "BDD given", "«requests» as a word", "a base class of tests", "a helper with no test"])
 def test_a_test_file_with_calls_none_of_which_is_read_is_counted(tmp_path: Path, name: str, body: str, unread: bool) -> None:
     inventory = {"files": [_write(tmp_path, name, body)]}
     assert existing_tests.unread_call_files(tmp_path, inventory) == int(unread)

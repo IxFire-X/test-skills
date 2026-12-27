@@ -323,7 +323,7 @@ def _parsed_tests(project: Path, inventory: Mapping[str, Any]) -> tuple[dict[str
         files.append((relative, Path(relative).stem, jvm, names, tuple(
             (name, tuple(_outcomes(body)), frozenset(f"{verb} {_normal_path(found)}" for _match, verb, found in _http_calls(body, not jvm)),
              frozenset(_CAPITALIZED.findall(body)) if jvm else frozenset(), _calls(body, not jvm)) for name, body in methods)))
-        if not any(method[-1] for method in files[-1][-1]) and (_HTTP_SIGN.search(_without_comments(text)) if jvm else _PY_HTTP_SIGN.search(text)):
+        if files[-1][-1] and not any(method[-1] for method in files[-1][-1]) and (_HTTP_SIGN.search(_without_comments(text)) if jvm else _PY_HTTP_SIGN.search(text)):
             blind.add(relative)
     result = (own_files(project, inventory)[0], files, frozenset(blind))
     if kept is not None and key is not None:
