@@ -916,6 +916,19 @@ def _data_tails(cases: list[dict[str, Any]], mark: Any) -> dict[str, str]:
     return tails
 
 
+_BY_NUMBER = re.compile(r"предусловию (\d{1,3})")  # the number of a precondition as the words of a step name it
+
+
+def _lines_named(items: list[str], case: Mapping[str, Any], mark: Any) -> list[str]:
+    """One item of several lines — the cell of an imported case — as the list its steps number: «предусловию 3» is its third line.  *items* as they are where no step names a line of it,
+    and in a set built before ``PARTS_SHOWN``."""
+    lines = [line for line in items[0].splitlines() if line.strip()] if (mark or 0) >= PARTS_SHOWN and len(items) == 1 else []
+    named = [int(number) for step in case["steps"] for key in ("action", "test_data") for number in _BY_NUMBER.findall(step[key])] if len(lines) > 1 else []
+    if not named or not 1 < max(named) <= len(lines):
+        return items
+    return [re.sub(rf"^\s*{place}[.)]\s+", "", line) for place, line in enumerate(lines, 1)]  # a number the line has already is not said twice
+
+
 def _tailed(items: list[str], prepared: set[str]) -> list[str]:
     return [item + _SETUP_TAIL if item in prepared else item for item in items]
 
@@ -1475,10 +1488,12 @@ def _render_html_preview_validated(document: dict[str, Any], profile: str = _PRO
     for case_number, (case, group, variants) in enumerate(shown, 1):
         start = len(rows)
         own = _tailed([item for item in case["preconditions"] if item not in common], _prepared(extras, case))
+        read = _lines_named(own, case, (extras or {}).get("setup_shown"))
+        own, listed_here = read, "ol" if len(read) > len(own) else listed
         notes = "".join(f"<p><strong>{_html_text(label)}</strong> {_html_text(text)}</p>" for label, text in _notes(extras, case))
         rows.extend((
             f"<section><h2>ТК-{_number(extras, case_number, case, group)}. {_html_text(case['title'])}</h2><p><strong>Приоритет:</strong> {facts[case_number - 1][4]}.</p>{notes}<p><strong>Цель:</strong> {_html_text(case['objective'])}</p>"
-            + (("<h3>Предусловия</h3>" + (f"<{listed}>" + "".join(f"<li>{_html_text(item)}</li>" for item in own) + f"</{listed}>" if own else "<p>Не требуются.</p>")) if own or not common else ""),
+            + (("<h3>Предусловия</h3>" + (f"<{listed_here}>" + "".join(f"<li>{_html_text(item)}</li>" for item in own) + f"</{listed_here}>" if own else "<p>Не требуются.</p>")) if own or not common else ""),
             f"<table><colgroup><col style=\"width:27%\"><col style=\"width:41%\"><col style=\"width:32%\"></colgroup><thead><tr><th>Шаг</th><th>{_data_label(case['steps'])}</th><th>Ожидаемый результат</th></tr></thead><tbody>",
         ))
         shown_by = (extras or {}).get("setup_shown")
@@ -1563,6 +1578,8 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
         kept = [item for item in case["preconditions"] if item not in common]
         more = added[case_number - 1]
         own = [item + (_after(item, more[line]) if line in more else "") for line, item in zip(kept, _tailed(kept, _prepared(extras, case)))]
+        read = _lines_named(own, case, (extras or {}).get("setup_shown") if current else None)
+        own, split = read, len(read) > len(own)
         lines.extend(["", "---", "", f"## ТК-{_number(extras, case_number, case, group)}. {esc(case['title'])}", ""])
         if current:
             lines.extend([f"**Приоритет:** {facts[case_number - 1][4]}.", ""])
@@ -1572,7 +1589,7 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
         if not current and case.get("technique", "OTHER") != "OTHER":
             lines.extend([f"Техника: {technique_name(case['technique'])}", ""])
         if own or not common:
-            lines.extend(["**Предусловия:**", *((f"{number}. " if counted and own else "- ") + esc(item) for number, item in enumerate(own or ["Не требуются."], 1))])
+            lines.extend(["**Предусловия:**", *((f"{number}. " if (counted or split) and own else "- ") + esc(item) for number, item in enumerate(own or ["Не требуются."], 1))])
         if profile == _PROFILE_V1:
             lines.extend(["", "**Шаги:**", "", "| № | Действие | Ожидаемый результат |", "|---|---|---|"])
         elif profile == _PROFILE_V2:
