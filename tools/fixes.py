@@ -1033,7 +1033,12 @@ NOT_A_STAGE_ANSWER = frozenset({
 # a refusal of the check of ``submit --follow`` records nothing: the words of the refusals name the retry of a recorded one, and that command would spend it
 _OF_THE_RETRY = (("then submit --transport-attempts 2", "then run next"), (" (submit --transport-attempts 2)", ""), (" (--transport-attempts 2)", ""),
                  ("тем же submit с --transport-attempts 2", "командой из next"), ("submit --transport-attempts 2", "next"), ("--transport-attempts 2", "next"),
-                 ("единственным повтором стадии", "командой из next"), ("повтори стадию один раз", "повтори стадию командой из next"))
+                 ("единственным повтором стадии", "командой из next"), ("повтори стадию один раз", "повтори стадию командой из next"),
+                 ("повтори submit (--dry-run проверяет, ничего не записывая)", "выполни next"), ("повтори --dry-run, затем submit; без прохода — сразу submit", "затем выполни next"),
+                 ("повтори `tools.api prepare` / `submit` со стадией `tc-reviewer:canonical`", "выполни next"), ("повтори `tools.api submit --stage tc-reviewer:canonical`", "выполни next"),
+                 ("повтори tools.api submit --stage tc-reviewer:canonical", "выполни next"), ("повтори `submit --stage tc-reviewer:canonical`", "выполни next"),
+                 ("повтор `submit --stage tc-reviewer:canonical`", "next"), ("повторяет submit", "выполняет next"), ("ответ отдай в submit", "ответ отдай командой из next"),
+                 ("повтори `submit`", "выполни next"), ("повтори submit", "выполни next"))
 AFTER_A_CHECK = "Повтор не потрачен: исправь ответ в answer_slot и выполни next, а не другую команду."  # before the fix, whatever it said: a retry_prompt ends it and goes to the model as it is
 
 

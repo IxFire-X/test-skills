@@ -2,6 +2,7 @@
 and the report of a run of cases only.  Without the flag ``submit`` is what it was."""
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from tests.helpers_review import boundary_and_removed, canary_answer, finding, f
 from tests.helpers_run import (GAP, durable_status, generated_run, marker_answer, payment_marker_rows, shared_generator_run, shared_parts_run,
                                stage_call as call, step_events, write_slot as put)
 from tools import finalize_attempt, orchestrate_test_case_revision as orchestrate, review_steps, run_status, stage_steps, step_limits, step_size
+from tools.fixes import after_a_check
 
 REVIEW = "tc-reviewer:canonical"
 MARKER = "context-marker:baseline"
@@ -220,3 +222,26 @@ def test_a_stale_next_command_of_the_old_way_still_works_after_the_chain(tmp_pat
     for command in ("finish", "report"):
         run_pipeline.main([command, "--project", str(run["project"]), "--run", run["run_root"].name])
         assert '"status": "ok"' in capsys.readouterr().out
+
+
+# a command of the answer sent again, as the refusals say it; the plan, the scope and the triage are answered by no model: their commands are their own
+_SENT_AGAIN = re.compile(r"(?:повтор\w*|подай|отдай)\s+(?:[^\s.;—:]+\s+){0,3}?`?(?:tools\.api\s+)?(?<![-\w])submit\b(?!\s+--stage (?:plan|scope))|--transport-attempts 2")
+
+
+def _said_in_the_package() -> list[str]:
+    """Every string of ``tools/`` as the code would print it: the parts of an f-string joined."""
+    found = []
+    for path in sorted((Path(__file__).resolve().parents[1] / "tools").glob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                found.append(node.value)
+            elif isinstance(node, ast.JoinedStr):
+                found.append("".join(str(part.value) if isinstance(part, ast.Constant) else "x" for part in node.values))
+    return found
+
+
+def test_no_words_of_a_refusal_send_the_answer_again_after_a_check() -> None:
+    """A new phrase with a command of a retry turns this red: add it to ``fixes._OF_THE_RETRY`` (live review 27.12)."""
+    of_finish = "ревью кейсов приняло документ, но effective canonical не выбран"  # a refusal of ``finish``: no check of an answer says it
+    left = [after_a_check(text) for text in _said_in_the_package() if not text.startswith(of_finish) and _SENT_AGAIN.search(after_a_check(text))]
+    assert not left, left
