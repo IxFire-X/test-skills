@@ -95,23 +95,70 @@ def test_finish_says_the_numbers_of_the_cases_where_variants_share_them(tmp_path
     assert said.startswith("Кейсы приняты (3 из 3; на странице приёмки это ТК-1…ТК-2: у части кейсов — варианты)"), said
 
 
-def test_a_package_replaced_after_the_start_is_said_in_one_line_of_finish_and_of_the_report(tmp_path: Path, capsys, monkeypatch) -> None:
+REPLACED = "После начала этого прогона пакет заменили: прогон начинала другая его версия."
+OTHER_PACK = "sha256:" + "0" * 64
+
+
+def _reviewed(tmp_path: Path) -> tuple[Path, dict, tuple[str, ...]]:
+    """A run of cases only whose set is reviewed and not yet closed, made by a copy of the package."""
     from tests import test_profile_flows as flows
     from tests.test_pack_profile import copy_profile
-    from tools import model_inputs, run_report
 
     pack = copy_profile(tmp_path / "pack", "cases-only")
     run = flows._front(pack, tmp_path, "cases-only-v1")
     flows._cases_to_effective(pack, run)
-    where = ("--project", str(run["project"]), "--run", run["run_root"].name)
-    line = "После начала этого прогона пакет заменили: прогон начинала другая его версия."
+    return pack, run, ("--project", str(run["project"]), "--run", run["run_root"].name)
+
+
+def _report_says(run_root: Path) -> int:
+    from tools import run_report
+
+    run_report.write_report(run_root.parents[1], run_root.name)
+    return (run_root / "report.md").read_text(encoding="utf-8").splitlines().count(f"- {REPLACED}")
+
+
+def test_an_open_run_says_that_the_package_was_replaced(tmp_path: Path, capsys, monkeypatch) -> None:
+    from tests import test_profile_flows as flows
+    from tools import model_inputs
+
+    pack, run, where = _reviewed(tmp_path)
     code, same = flows._cli(pack, "tools.run_pipeline", "status", *where)  # the package the run began with
-    assert code == 0 and line not in same["human_summary"], same
-    monkeypatch.setattr(model_inputs, "skill_pack_digest", lambda: "sha256:" + "0" * 64)
-    finished = _command(capsys, "finish", *where)
-    run_report.write_report(run["project"], run["run_root"].name)
-    assert finished["status"] == "ok" and finished["human_summary"].endswith(line), finished
-    assert (run["run_root"] / "report.md").read_text(encoding="utf-8").splitlines().count(f"- {line}") == 1
+    assert code == 0 and REPLACED not in same["human_summary"], same
+    monkeypatch.setattr(model_inputs, "skill_pack_digest", lambda: OTHER_PACK)
+    status = _command(capsys, "status", *where)
+    assert status["human_summary"].endswith(REPLACED) and _report_says(run["run_root"]) == 1, status
+
+
+def test_a_finished_run_says_nothing_of_the_package_of_today(tmp_path: Path, capsys, monkeypatch) -> None:
+    from tests import test_profile_flows as flows
+    from tools import model_inputs
+
+    pack, run, where = _reviewed(tmp_path)
+    code, finished = flows._cli(pack, "tools.run_pipeline", "finish", *where)
+    assert code in (0, 1), finished
+    monkeypatch.setattr(model_inputs, "skill_pack_digest", lambda: OTHER_PACK)  # the package was updated after the run
+    status = _command(capsys, "status", *where)
+    assert status["human_summary"].startswith("Кейсы приняты") and REPLACED not in status["human_summary"] and _report_says(run["run_root"]) == 0, status
+
+
+def test_two_packages_inside_a_run_are_said_after_it_is_closed_too(tmp_path: Path, capsys, monkeypatch) -> None:
+    from tests.helpers_run import links_answer, request_requirements, scanned_docs
+    from tools import model_inputs, model_steps, pilot_state, step_size
+
+    project, root, attempt_id = scanned_docs(tmp_path, monkeypatch)
+    monkeypatch.undo()  # the scan took the printing of the commands
+    request_requirements(root, attempt_id)
+    pilot_state.publish_model_stage_artifact(root, attempt_id, "context-marker:requirements", links_answer())
+    pilot_state.publish_imported_cases(root, attempt_id)
+    [part] = [row for row in step_size.plan(root)["parts"] if row["stage"] == "context-marker:batch-001"]
+    with monkeypatch.context() as replaced:  # the second part of the marking is asked by another package
+        replaced.setattr(model_steps, "skill_pack_digest", lambda: OTHER_PACK)
+        pilot_state.publish_model_request(root, attempt_id, "context-marker:batch-001", model_id="model-context", invocation_id="part-1", input_digests=part["input_digests"])
+    monkeypatch.setattr(model_inputs, "skill_pack_digest", lambda: OTHER_PACK)  # the last request is by the package that runs: the records alone differ
+    assert _report_says(root) == 1
+    capsys.readouterr()
+    left = _command(capsys, "finish", "--project", str(project), "--run", root.name, "--abandon", "LEFT_BEFORE_REVIEW")  # the run is over: it takes no further step
+    assert left["status"] == "ok" and _report_says(root) == 1, left
 
 
 def test_status_of_a_closed_run_still_says_the_outcome_after_the_settings_were_edited(tmp_path: Path, capsys, monkeypatch) -> None:

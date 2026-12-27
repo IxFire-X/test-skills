@@ -307,11 +307,25 @@ PACK_REPLACED = "После начала этого прогона пакет з
 
 
 def pack_replaced(root: Path, attempt_id: str | None) -> bool:
-    """Whether the package that runs now is not the one that asked the marking of the run (``skill_pack_digest`` of its request): said, the run is refused for nothing of it."""
-    from tools import model_inputs  # the fingerprint of this package is the requests' of the model: up the layers only inside a function
+    """Whether the package was replaced after the run began, by the requests of its models that record it (``skill_pack_digest``: the marking and the reused answers): two of them differ,
+    or — while the run goes on — the package that runs now is not that of the last one.  A closed run is judged by its records alone: the package of today is no part of it.  Said, the run is
+    refused for nothing of it.  Nothing where the attempt, the journal or a request does not read, or none records a package."""
+    from tools import model_inputs, model_records, run_journal  # the fingerprint of this package is the requests' of the model: up the layers only inside a function
 
+    if not attempt_id:
+        return False
+    try:
+        state = run_journal.derive_state(root)
+        recorded = [model_records.read_model_request(root, str(attempt_id), str(event["stage_instance_id"]), str(event["artifact_digest"])).get("skill_pack_digest")
+                    for event in state["events"] if event.get("attempt_id") == attempt_id and event["event_type"] == "MODEL_REQUESTED"]
+        over = run_journal.is_closed(state) or run_journal.is_left(state["events"], str(attempt_id))
+    except (KeyError, OSError, TypeError, ValueError):
+        return False
+    packs = [value for value in recorded if isinstance(value, str)]
+    if len(set(packs)) > 1:
+        return True
     here = model_inputs.skill_pack_digest()
-    return bool(attempt_id) and here is not None and run_pack(root, str(attempt_id)) not in (None, here)
+    return bool(packs) and not over and here is not None and packs[-1] != here
 
 
 def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any] | None, found: tuple[Mapping[str, Any], Mapping[str, Any], Path | None],
