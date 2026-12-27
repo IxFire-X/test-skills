@@ -70,7 +70,7 @@ def test_a_file_that_is_not_the_whole_set_never_archives_all_in_one_phrase():
 
 def test_a_check_says_what_changed_which_cases_are_new_and_both_outcomes():
     said = full(Column(OTHER, CHOSEN, (prior("Вход", CHECK, REWRITTEN, changed=("A01",), new=(Case("ТК-2", "Вход по коду"),)),)), never(CHOSEN))
-    assert "Изменилось требование A01" in said and "Новые по нему в файле: «Вход по коду»." in said and "в архив; то, что осталось в силе, — оставьте." in said
+    assert "Изменилось требование A01" in said and "Новые по нему в файле: «Вход по коду»." in said and "в A01 изменилось, — в архив; остальное оставьте." in said
 
 
 def test_a_new_case_that_was_taken_out_is_not_called_a_case_of_the_file():
@@ -150,3 +150,15 @@ def test_the_page_has_the_lists_of_the_report_and_no_markup():
     page = render(Advice((Column(SOURCE, NEW, (prior("Вход"),), run_id=FIRST), never())), PAGE)
     assert [row["title"][:2] for row in page["rows"]] == ["А.", "Б."] and ["item", "«Вход» (прежний ТК-1)"] in page["rows"][0]["parts"]
     assert not any("**" in text or "`" in text for row in page["rows"] for _kind, text in row["parts"])
+
+
+def test_a_group_opens_with_what_changed_and_what_to_look_for_once():
+    said = full(Column(OTHER, CHOSEN, (prior("Вход", CHECK, REWRITTEN, changed=("A01",)), prior("Выход", CHECK, REWRITTEN, changed=("A01",)))), never(CHOSEN))
+    look = "Проверяет то, что в A01 изменилось, — в архив; остальное оставьте."
+    assert said.count(look) == 1 and said.index("Изменилось требование A01") < said.index(look) < said.index("«Вход»")
+
+
+def test_the_second_way_stands_right_under_the_table():
+    said = full(Column(OTHER, CHOSEN, (prior("Вход", CHECK, REWRITTEN),)), never(CHOSEN))
+    assert said.count("Хотите заменить набор целиком") == 1 and said.index("| Б. ") < said.index("Хотите заменить набор целиком") < said.index("### А.")
+
