@@ -203,8 +203,8 @@ _OS_ERROR_NUMBER = re.compile(r"\[(?:Errno|WinError) \d+\]")  # ``[Errno 111] Co
 
 
 # What stands right before a number of three digits that is no code of an answer: a port (after an address, or named) and a time (``timeout=300``; «Gateway Timeout: 504» is an answer).
-_PORT_BEFORE = re.compile(r"(?:(?:://|@|\b(?:to|host)\s|/(?=[^/\s:]*\.))[^/\s:]*|\blocalhost|[\w-]\.[\w-]+|[\]>]):$|\b(?:port|порт\w{0,3})\W{0,3}$|\('[^']*',\s?$", re.IGNORECASE)
-_TIME_BEFORE = re.compile(r"timeout\w{0,8}\s?=\s?$|(?<!gateway )(?<!request )timeout\w{0,8}(?:\W{1,3}|\sof\s)$|\btimed out (?:after|in) $", re.IGNORECASE)
+_PORT_BEFORE = re.compile(r"(?:(?:://|@|\b(?:to|host)\s|/(?=[^/\s:]*\.))[^/\s:]*|\blocalhost|[\w-]\.[\w-]+|[\]>]|(?:refused|timed out|unreachable)(?:: no further information)?: [\w-]+):$|\b(?:port|порт\w{0,3})\W{0,3}$|\('[^']*',\s?$", re.IGNORECASE)
+_TIME_BEFORE = re.compile(r"timeout\w{0,8}\s?=\s?$|(?<!gateway )(?<!gateway)(?<!request )(?<!request)timeout\w{0,8}(?:\W{1,3}|\sof\s)$|\btimed out (?:after|in) $", re.IGNORECASE)
 _TIME_UNIT = re.compile(r"\s?(?:ms|msecs?|millis(?:econds?)?|s|secs?|seconds?|мс|сек(?:унд\w?)?)\b", re.IGNORECASE)
 
 

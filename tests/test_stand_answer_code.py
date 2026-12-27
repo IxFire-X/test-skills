@@ -20,6 +20,8 @@ SILENT = "нет соединения"
     "ConnectException: порт 443 закрыт", "ConnectException: ('10.0.0.5', 443)",
     "SocketTimeoutException: 300 millis", "HttpTimeoutException: request timed out after 300ms", "HttpTimeoutException: timeout of 300 exceeded",
     "SocketTimeoutException: connectTimeoutMs: 500", "SocketTimeoutException: timed out after 300",
+    "ConnectException: Connection refused: api:443", "ConnectException: Connection refused: no further information: backend:500",
+    "ConnectException: connect timed out: api:443",
 ])
 def test_a_port_and_a_time_are_no_answer_of_the_stand(message: str) -> None:
     assert quarantine.stand_is_silent(SETUP, message) and quarantine.stand_key(SETUP, message) == SILENT
