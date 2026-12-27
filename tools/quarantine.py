@@ -129,7 +129,7 @@ _NOT_A_CAUSE = frozenset({"MultipleFailuresError", "AssertionFailedError", "Asse
 _HEAD = re.compile(r"[(_]\d+ failures?[)_]$")  # the head of several failures that names no check, as the report wrote it or as a note
 _LABEL = re.compile(r"^(?:\[[^\]]*\]|ASSERT-[A-Za-z0-9_.:-]+)\s*")  # the label of the check: the mark has it, the cause is what follows (brackets not paired)
 _PLACE = re.compile(r" at [\w.$<>]+\S*$")  # the place of the check, not its cause
-_CODE = re.compile(r"(?<![\d.])[1-5]\d\d(?!\d|\.\d)")  # a code of an answer in the text of a failure; two setups with another code are two causes
+_CODE = re.compile(r"(?<![^\W_])(?<!\.)[1-5]\d\d(?![^\W_]|\.\d)")  # a code of an answer in the text of a failure — no digits of a word, of «0x…» or of a digest; two setups with another code are two causes
 _DATE = re.compile(r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)")
 _LITERAL = re.compile(r""""[^"]*"|'[^']*'|<[^<>]*>""")  # a literal as AssertJ ("…"), pytest ('…') and JUnit (<…>) write it
 CAUSE_LIMIT = 80
@@ -213,7 +213,7 @@ _WANTED_BEFORE = re.compile(r"\bexpected|ожидал|ожидает|ожида�
 _SHOULD_BEFORE = re.compile(r"(?:\bshould|долж[а-яё]{1,4}|нуж[а-яё]{1,4})(?:\s+(?:be|return|быть|вернуть|дать|ответить))?\W{0,3}$", re.IGNORECASE)  # right before the code only:
 # «should be 201», «должен вернуть 201»; «Заказ должен создаться: статус 500» says what came
 _WANTED_AFTER = re.compile(r"\W{0,3}(?:(?:was|is|были?|был[ао])\s)?(?:expected|wanted|ожидал)", re.IGNORECASE)
-_CAME_BEFORE = re.compile(r"(?:\b(?:was|but|got|received|returned|responded|answered|actual)|приш(?:ёл|ел|ло|ла|ли)|получ(?:ен|или?)[а-яё]{0,3}|вернул[а-яё]{0,3}|ответил[а-яё]{0,2})\b[^\d\n]{0,24}$", re.IGNORECASE)
+_CAME_BEFORE = re.compile(r"expecting actual:\s{0,16}$|(?:\b(?:was|but|got|received|returned|responded|answered|actual)|приш(?:ёл|ел|ло|ла|ли)|получ(?:ен|или?)[а-яё]{0,3}|вернул[а-яё]{0,3}|ответил[а-яё]{0,2})\b[^\d\n]{0,24}$", re.IGNORECASE)
 
 
 _SAID_BEFORE = re.compile(r"(?:\bHTTP(?:/\d(?:\.\d)?)?|status(?:[ _]?code)?|\bcode|статус|код(?: ответа)?)\W{0,3}$", re.IGNORECASE)  # a number named a code of an answer
