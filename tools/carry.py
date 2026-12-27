@@ -3017,7 +3017,7 @@ def passed_over_said(project: Path, row: Mapping[str, str], taken: str) -> str:
         return (f" от {day}" if day else ""), run_id[:8]
 
     (newer, number), (older, other) = called(row["run_id"]), called(taken)
-    return f"Прогон{newer} ({number}) новее, но кейсы взяты из прогона{older} ({other}): {row['reason'].rstrip('.')}."
+    return f"Прогон{newer} ({number}) новее, но кейсы взяты из прогона{older} ({other}): {row['reason'].partition('; fix: ')[0].rstrip('.')}."
 
 
 def earlier_run_said(root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> str | None:

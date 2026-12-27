@@ -254,7 +254,7 @@ def test_the_cases_of_an_older_run_are_told_where_a_newer_run_gives_the_marker(p
     offered = marker_reuse_suggestion(root, attempt_id)
     cases = offered["cases"]
     assert offered["run_id"] == newer.name  # the marker of the newest run that fits is taken
-    assert (cases["taken"], cases["code"]) == ("later", "CASES_OF_OTHER_RUN") and cases["reason"] == f"кейсы — из прогона {sid}: какие перенесутся, скажет `next` после разметки"
+    assert (cases["taken"], cases["code"]) == ("later", "CASES_OF_OTHER_RUN") and cases["reason"] == f"кейсы — из прогона {sid}; fix: какие перенесутся, скажет `next` после разметки"
     assert carry.plan_source(root) == (sid, None)  # and `next` gives that run once the marking is there: scan and next say one thing
 
 
@@ -294,7 +294,7 @@ def test_a_section_document_edit_says_so(tmp_path: Path, monkeypatch: pytest.Mon
     old = {"run_id": seen[0].name, "root": seen[0], "state": states[0], "attempt": states[0]["attempts"][-1]}
     refused = carry.code_refusal(project, seen[1], states[1], states[1]["attempts"][-1], old)
     assert refused.code == "SECTION_DOC_EDITED" and refused.details["path"] == DOCS, refused
-    assert DOCS in carry.say(refused) and "--docs файл#Раздел" in carry.say(refused) and "код не тот" not in carry.say(refused)
+    assert DOCS in carry.say(refused) and "взят только раздел документа" in carry.say(refused) and "код не тот" not in carry.say(refused)
 
 
 # ---- the report of a repeat: the records of the run alone ---------------------------------------------------------------------------------

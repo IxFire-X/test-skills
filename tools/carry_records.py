@@ -30,24 +30,25 @@ SAMPLES_INPUT = "образцы стиля"  # the name of the style samples amo
 # ---- the reasons why nothing — or only part — is taken from an earlier run: a code, one text, the details apart ---------------------------------
 # What a run takes from an earlier one is decided once (``repeat_verdict``).  A reason is a ``Refusal`` — its code and its details (fingerprints, names of inputs,
 # files) —, the text a human reads comes from this table only: ``scan``, ``next``, ``prepare --reuse-from`` and the report say one reason in the same words.
+# What stands before «; fix: » is for the person too and names no command and no flag; what is for the agent alone stands after it, and the report leaves it out.
 REASONS = {
-    "NO_CARRY_CSV": "в прогон с --cases кейсы из прошлых прогонов не переносятся: каждый кейс CSV судит модель заново",
+    "NO_CARRY_CSV": "в прогоне по вашему файлу CSV кейсы из прошлых прогонов не переносятся: каждый кейс файла проверяется заново",
     "NO_SOURCE": "нет прошлого прогона с разметкой",
     "OTHER_MODULE": "другой модуль ({module})",
     "REVIEW_NOT_ACCEPTED": "ревью кейсов не принято ({verdict}){more}",
     "CHECK_NO_CASES": "это прогон проверки документа: кейсов в нём нет",
     "LEFT_NO_BATCH": "готовых пачек в нём нет",
-    "LEFT_CARRIED": "его план переносил кейсы — повторить его нельзя",  # of a run left before its review
+    "LEFT_CARRIED": "он сам брал кейсы из прошлого прогона и не дошёл до ревью — из него ничего не берётся",  # of a run left before its review
     "DRIFT": "дрейф: после исполнения источника baseline разошёлся",
     "PACK_UPDATED": "пакет обновлён с прошлого прогона — разметка, ответы моделей и автотесты прошлого прогона не берутся, они получаются заново",
     "PACK_OLD": "прежний набор сделан версией пакета до 0.11.0 — из него ничего не переносится, кейсы пишутся заново",
     "INPUTS_DIFFER": "входы иные: {names}",
     "SAMPLES_DIFFER": "входы иные: образцы стиля (.skillsrc style.samples)",
     "CODE_DIFFERS": "код не тот, что у источника: {names}",
-    "SECTION_DOC_EDITED": "документ взят по разделу (--docs файл#Раздел): кейсы переносятся, только когда вне названных разделов файл не менялся, а это не подтверждается: {path}",
-    "DOC_EDITED_LATER": "входы иные: {names} — целиком прошлый прогон не берётся; какие кейсы перенесутся, скажет `next` после разметки",
-    "SET_IN_PART": "ревью приняло не все кейсы ({verdict}) — целиком прошлый прогон не берётся; какие из принятых перенесутся, скажет `next` после разметки",
-    "SOURCE_CSV": "кейсы прогона с --cases не переносятся",
+    "SECTION_DOC_EDITED": "взят только раздел документа: кейсы переносятся, только когда вне названных разделов файл не менялся, а это не подтверждается: {path}",
+    "DOC_EDITED_LATER": "входы иные: {names} — целиком прошлый прогон не берётся; fix: какие кейсы перенесутся, скажет `next` после разметки",
+    "SET_IN_PART": "ревью приняло не все кейсы ({verdict}) — целиком прошлый прогон не берётся; fix: какие из принятых перенесутся, скажет `next` после разметки",
+    "SOURCE_CSV": "кейсы прогона по вашему файлу CSV не переносятся",
     "NO_BLOCKS": "у него нет квитанции requirement-blocks",
     "DOCS_SET": "другой набор документов задачи",
     "DOCS_OUTSIDE": "изменены строки вне требований: {path}. Ответ на вопрос аналитика ставьте в строку требования или сразу под ней: новый раздел без требований заставляет писать все кейсы заново",
@@ -80,7 +81,7 @@ REASONS = {
     "SOURCE_INVALID": "{text}",  # REUSE_SOURCE_INVALID: the file of the source that does not read as the journal binds it, with its own words
     "PATH_UNPRINTABLE": "путь файла ответа источника нельзя записать в команде",
     "SEARCH_FAILED": "поиск не удался: {error}",
-    "CASES_OF_OTHER_RUN": "кейсы — из прогона {run}: какие перенесутся, скажет `next` после разметки",
+    "CASES_OF_OTHER_RUN": "кейсы — из прогона {run}; fix: какие перенесутся, скажет `next` после разметки",
 }
 _LEANING = "; кейсы опираются на строки изменённых требований ({ids})"
 _TARGET_WAS_NONE = "; прошлый прогон был без «Код:»: с этими словами не перенесётся ни один прежний кейс. Уберите «Код: {}» из запроса — сколько перенесётся, станет видно после разметки"  # ``carry._other_folder``

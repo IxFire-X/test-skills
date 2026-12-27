@@ -6,6 +6,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +15,7 @@ import pytest
 from tests.helpers_canon import canonical_fixture
 from tests.test_carry import _document
 from tests.test_verdict_per_case import _cross
-from tools import carry, run_facts, run_report
+from tools import carry, carry_records, run_facts, run_report
 from tools.load_advice import closing, load_advice
 
 FILE = "TCDOC-d.r2.zephyr-scale.csv"
@@ -235,6 +236,21 @@ def test_the_earlier_cases_stay_where_the_new_ones_in_their_place_were_taken_out
 def test_a_reason_of_a_carry_gives_no_advice_on_zephyr() -> None:
     """Live run r01 (28.12): «загрузите новый, а прошлый перенесите в архив» stood inside the reason, beside a row that kept the earlier cases: what to do is said by the rows alone."""
     assert [code for code, text in carry.REASONS.items() if "Zephyr" in text or "в архив" in text] == []
+
+
+_FOR_THE_AGENT = re.compile(r"`|--[a-z]|скажет|\bповтори\b|\b(?:next|scan|prepare|submit|status|finish|ingest|fix)\b")
+
+
+@pytest.mark.parametrize("details", [{}, {"was_target": "a", "now_target": "b", "leaning": ["P01"]}, {"was_target": "", "now_target": "b"}], ids=["plain", "with «Код:» and lines", "without «Код:» before"])
+def test_a_reason_of_a_carry_says_nothing_to_the_person_that_is_for_the_agent(details: dict) -> None:
+    """A reason is one string: what stands before «; fix: » the report says to the person, the rest is for the agent (№ 268: 7 reasons of 50 told a person «скажет `next`» and «--docs»)."""
+    said = {code: carry_records.say(carry_records.reason_for(code, **details)).partition("; fix: ")[0] for code in carry_records.REASONS}
+    assert {code: text for code, text in said.items() if _FOR_THE_AGENT.search(text)} == {}
+
+
+def test_the_newer_run_that_gave_no_case_is_told_without_the_words_for_the_agent(tmp_path: Path) -> None:
+    row = {"run_id": "a" * 32, "reason": "кейсы иные; fix: скажет `next`"}
+    assert carry.passed_over_said(tmp_path, row, "b" * 32) == "Прогон (aaaaaaaa) новее, но кейсы взяты из прогона (bbbbbbbb): кейсы иные."
 
 
 def test_a_carried_case_put_right_by_the_rework_is_told_by_its_new_number(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

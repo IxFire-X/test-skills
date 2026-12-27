@@ -798,7 +798,7 @@ def test_a_newer_set_no_case_is_carried_from_is_named(pack: Path, tmp_path: Path
         (carry.reason_for("SOURCE_CSV"), None) if source["run_id"] == newer.name else real(project, root, state, attempt, source, *rest, **more)))
     said = carry.plan_from(root, attempt_id, run["run_root"].name)
     [line] = [note for note in said["for_human"] if note.startswith("Прогон ")]
-    assert newer.name[:8] in line and "новее, но кейсы взяты из прогона" in line and run["run_root"].name[:8] in line and line.endswith("кейсы прогона с --cases не переносятся."), line
+    assert newer.name[:8] in line and "новее, но кейсы взяты из прогона" in line and run["run_root"].name[:8] in line and line.endswith("кейсы прогона по вашему файлу CSV не переносятся."), line
     carried = read_attempt_receipt(root, attempt_id, "carried-cases", "ARTIFACT_PUBLISHED")["record"]["carried"]
     assert carried["passed_over"]["run_id"] == newer.name
     state = derive_state(root)
