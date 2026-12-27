@@ -10,7 +10,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any, Collection, Mapping, Sequence
 
-from tools.answer_normalizer import lay_out_http_step, quote_case_templates, with_management, with_stand_name
+from tools.answer_normalizer import lay_out_http_step, quote_case_templates, with_management, with_pattern, with_stand_name
 from tools.canonical_document import canonical_bytes, document_sha256 as _digest, json_type, shown_setup_handles, unheld_root_literals, validate_canonical_document_all, with_digest
 from tools.carry_records import batch_row, in_requirement_order, volume_note
 from tools.fixes import delete_field_fix, fix_for
@@ -903,6 +903,7 @@ def fill_fragment_mechanics(fragment: dict[str, Any], *, stand_name: str | None 
                         if tail is not None:
                             put(assertion, "assertion_id", f"ASSERT-{tail}-{number:02d}-{e_position}-{a_position}")
                         place(assertion, a_position)
+                        with_pattern(assertion, counts)
             if case_id not in own:
                 lay_out_http_step(step, counts)  # the human texts of an HTTP step, once its inputs have their types
     if stand_name:

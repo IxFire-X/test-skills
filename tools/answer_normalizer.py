@@ -1,6 +1,6 @@
 """The mechanics of the form of a model answer the code mends before every check: changes in memory only, and what it gives passes the same checks as an answer
 written so.  Of the human texts of an HTTP step: a bare ``<…>`` of a JSON template put into quotes, a concrete value shown for a non-literal body input, the
-status line, the example body of the response.  Of a context marker: the separator of a warning.  Each rule changes only what a check would refuse (the example
+status line, the example body of the response.  Of a check: the string of ``matches`` written as a value.  Of a context marker: the separator of a warning.  Each rule changes only what a check would refuse (the example
 body of a body with fields is the code's in any case); an imported case keeps its texts."""
 
 from __future__ import annotations
@@ -35,6 +35,16 @@ def with_management(case: dict[str, Any], counts: dict[str, int]) -> None:
     case["management"] = {"status": None, "folder": case.pop("folder"), "components": [], "labels": [], "owner": None, "estimated_time": None, "external_keys": {},
                           "external_links": {"issues": [], "pages": []}, "custom_fields": {}}
     _count(counts, "management")
+
+
+def with_pattern(assertion: dict[str, Any], counts: dict[str, int]) -> None:
+    """A check ``matches`` given its pattern as a literal string gets the form of the canon: ``matches`` takes no other expected value, and the pattern stays as written —
+    it was looked for in the schema and written as ``contains`` of one word instead (№ 176)."""
+    expected = assertion.get("expected")
+    if assertion.get("operator") == "matches" and isinstance(expected, dict) and set(expected) == {"kind", "value"} and expected["kind"] == "literal" \
+            and isinstance(expected["value"], str) and expected["value"]:
+        assertion["expected"] = {"kind": "regex", "dialect": "portable-regex-v1", "pattern": expected["value"]}
+        _count(counts, "matches_pattern")
 
 
 def with_stand_name(value: Any, name: str, counts: dict[str, int]) -> None:
