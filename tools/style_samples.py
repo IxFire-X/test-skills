@@ -49,6 +49,8 @@ def select(cases: Sequence[Mapping[str, Any]], path: str) -> tuple[list[dict[str
             samples.append(sample)
     if samples:
         warnings.insert(0, f"Образцы стиля: взято {len(samples)} {'кейс' if len(samples) == 1 else 'кейса'} из {path} — модель возьмёт форму, не факты.")
+    elif warnings:  # none taken: one line for the file, not one for each case
+        warnings = [f"Образцы стиля из {path} не взяты: все кейсы длиннее 2 КБ. Положите в этот файл до трёх коротких кейсов команды."]
     return samples, warnings
 
 

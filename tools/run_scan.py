@@ -284,7 +284,7 @@ def _style_samples(project: Path) -> tuple[str, bytes, list[dict[str, Any]], lis
     except CasesImportError as error:  # the fix of the code names the command of --cases: here it is the scan itself
         raise HostStop(error.code, str(error), fix=error.fix.replace("scan --cases", "scan")) from error
     samples, warnings = select(cases, rel)
-    return (rel, data, samples, [*warnings, *([note] if note else [])]) if samples else None
+    return (rel, data, samples, [*warnings, *([note] if note else [])]) if samples or warnings else None  # none taken is said too
 
 
 def _reference_cases(project: Path, reference: str | None) -> tuple[str, bytes, list[dict[str, Any]], str] | None:
@@ -901,7 +901,7 @@ def _scan_context_plan(project: Path, args: Any, run_root: Path, frozen_inventor
     by_id = {str(item["opaque_id"]): str(item["project_path"]) for item in frozen_inventory["files"]}
     reference = _reference_cases(project, getattr(args, "reference", None))
     samples = _style_samples(project)  # the form of the team's cases: a receipt, an input of the generator, never context
-    selected_ids = _without_cases_csv(selected_ids, frozen_inventory, getattr(args, "cases", None), reference and reference[0], samples and samples[0], getattr(args, "defect", None))
+    selected_ids = _without_cases_csv(selected_ids, frozen_inventory, getattr(args, "cases", None), reference and reference[0], samples and samples[2] and samples[0], getattr(args, "defect", None))
     selected_ids = _without_foreign_code(selected_ids, frozen_inventory, documents, getattr(args, "target", None), task_ids)
     context_summary["code_files"] = sum(1 for opaque in selected_ids if opaque not in task_ids and "to_do" not in by_id[opaque].split("/"))
     budget = _scan_context_budget(frozen_inventory, project)
@@ -933,7 +933,7 @@ def _publish_context(run_root: Path, attempt_id: str, plan: Mapping[str, Any]) -
     """The receipts of the plan the attempt has no event for, in batch order, then the reference receipt (all idempotent)."""
     from tools import model_inputs, model_records, run_journal
 
-    if plan.get("style_samples"):  # an input of every batch of the generator; first, so a scan cut after it still has batches to write (the repeat finishes it)
+    if (plan.get("style_samples") or (0, 0, []))[2]:  # an input of every batch of the generator; first, so a scan cut after it still has batches to write (the repeat finishes it)
         model_inputs.publish_style_samples(run_root, attempt_id, *plan["style_samples"][:3])
     have = {str(event["artifact_digest"]) for event in run_journal.derive_state(run_root)["events"]
             if event.get("attempt_id") == attempt_id and event["event_type"] == "CONTEXT_SELECTED"}
