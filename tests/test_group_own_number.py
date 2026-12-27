@@ -101,7 +101,8 @@ def test_the_number_after_the_run_mark_is_the_row_number_and_no_value_of_the_gro
     assert not any("Папка проекта" in row for row in rows), rows
     assert [row.split("|")[2].strip() for row in rows] == ["12", "13", "14"], rows
     page = render_html_preview_validated(document, PROFILE, extras).payload.decode("utf-8")
-    assert "osx-&lt;метка прогона&gt;-&lt;номер строки&gt;" in page and "<td>1</td><td>12</td>" in page and page.count("Папка проекта") == 1
+    assert "osx-&lt;метка прогона&gt;-&lt;номер строки&gt;" in page and "<td>1</td><td>12</td>" in page
+    assert "Папка проекта" not in page.split("Варианты данных")[1].split("</table>")[0]
 
 
 def test_a_set_published_before_keeps_the_number_after_the_run_mark_in_its_table() -> None:
