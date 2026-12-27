@@ -9,7 +9,7 @@ import pytest
 from tests.helpers_run import api_with_capsys, submit_plan, submit_scope
 from tests.test_answers_file import ANSWERS, _scan as _scan_docs
 from tests.test_c12_pause import DOC, EDITED, GAP, TEXT, _mark, _run, _scope
-from tools import pause_text, scope_pause
+from tools import pause_text, run_pipeline, scope_pause
 from tools.run_journal import derive_state
 
 LIST_LINE = "FR-03. Список визитов — по 5 на странице."
@@ -155,3 +155,12 @@ def test_a_password_in_the_lines_about_what_was_left_out_is_not_quoted() -> None
     row = ("FR-03", 'password: "Qwerty123!"')
     for said in (pause_text.again_lost([row], asked=False), pause_text.again_unasked("0123456789abcdef", [row])):
         assert "Qwerty123" not in said and "FR-03" in said, said
+
+
+def test_a_report_reads_the_earlier_decision_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _first(tmp_path, monkeypatch, capsys)
+    root = _run(tmp_path, monkeypatch, capsys, [])  # stands at the question
+    reads, real = [], scope_pause._decided
+    monkeypatch.setattr(scope_pause, "_decided", lambda *args: reads.append(args) or real(*args))
+    assert run_pipeline.main(["report", "--project", str(tmp_path), "--run", root.name]) == 0
+    assert len(reads) == 1, len(reads)
