@@ -44,6 +44,12 @@ MOST_AFFECTED = 0.5  # with over this share of the requirements of the new run a
 BLOCKS_KIND = "requirement-blocks"  # the receipt of every run whose plan stands: ``{blocks: {marker_digest, documents, requirements}}``
 BLOCKS_ERROR = "requirement_blocks_error"  # the key an answer about the plan carries where that receipt cannot be written
 _BLOCK_ENDS = 3  # a heading of levels 1–3 ends a block; a deeper one is a line of it
+# the fingerprints (``skill_pack_digest``) of the releases before 0.11.0 that have the receipt requirement-blocks — 0.9.0, 0.9.1, 0.9.2, 0.10.0, 0.10.1 —: nothing is carried from their sets
+BEFORE_0_11 = frozenset("sha256:" + value for value in (
+    "fb35f0019cf2430ff3584f77f82371475aa5164aacbc8c8a642218bccfbea23b", "c5666725b20cb4f3eb9312d2ee71d1a14f8e902bb1c9e0461ab3ea6a0ec85e95",
+    "a0980232f228866dec02fca3dc3ffd714c3f0be9164c0c30d9d4e2452d9cec78", "c067c0f321912b1427dfd163ba5bd58b87e05beafadf873915a79b980ac58a13",
+    "024281ac5eb1a83f8e3c3180402603222ff548eba7b270e8626b039f86468e1a"))
+OTHER_VERSION = "Прежний набор сделан другой версией пакета; перенесённые из него кейсы ревьюер проверяет вместе с новыми."
 _PACK_ROOT = Path(__file__).resolve().parents[1]
 _BLOCKS_SCHEMA = _PACK_ROOT / "schemas" / "requirement-blocks.schema.json"
 _CARRIED_SCHEMA = _PACK_ROOT / "schemas" / "carried-cases.schema.json"
@@ -1126,10 +1132,11 @@ def _case_count(source_root: Path, attempt_id: str) -> int | None:
         return None
 
 
-def cheap_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], source: Mapping[str, Any], own: _Own, pack: str | None,
+def cheap_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], source: Mapping[str, Any], own: _Own,
                   *, documents: bool = True) -> tuple[Refusal | None, Mapping[str, Any] | None]:
     """Every condition on the earlier run *source* (read with ``run_source(whole=False)``, inside ``as_recorded``) that asks no answer of it: the module, the review, the
-    drift, the cases of a file, the package, the receipt of its documents, the code of the context, the style samples, the outcome of its review —
+    drift, the cases of a file, the release that made it (:data:`BEFORE_0_11` — a set of any other version of the package is carried: the review
+    reads the whole set anew), the receipt of its documents, the code of the context, the style samples, the outcome of its review —
     the one list ``scan`` and ``next`` both read.  ``(why not, the receipt of the blocks of the source as read)``; the second only with *documents*: what the
     scan has not got yet — the marking of this run — is the documents' part, and the choice of the groups follows it.  A source of a refusal that
     decides it for any marking (the documents of the two differ outside the blocks) is a ``DOCS_*`` reason."""
@@ -1138,7 +1145,7 @@ def cheap_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt: 
     run_id, satt = str(source["run_id"]), str(source["attempt"]["attempt_id"])
     refused = model_inputs.source_refusal(source, str(attempt.get("module")), "plan")
     refused = refused or (reason_for("SOURCE_CSV") if _csv_given(source["root"]) else None)
-    refused = refused or model_inputs.other_pack(source, "plan", pack)
+    refused = refused or (reason_for("PACK_OLD", source_pack=source["pack"]) if source["pack"] in BEFORE_0_11 else None)
     if refused is None and run_receipts.publication_in(source["state"], satt, BLOCKS_KIND) is None:
         refused = reason_for("NO_BLOCKS")
     held = None
@@ -1164,15 +1171,6 @@ def _no_set(source: Mapping[str, Any]) -> Refusal | None:
     return refused if model_inputs.strict_read(source["run_id"], "effective-canonical", lambda: read_effective_canonical_if_present(source["root"], satt)) is None else None
 
 
-def _own_pack(root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any]) -> str | None:
-    """The package a run that already carries was begun by: a plan made by it goes on after an update of the package (its cases were taken then); None before such a plan."""
-    from tools.model_records import run_pack  # what the model answered, from the journal: in a circle with this module until the check of the receipts is cut
-    from tools.run_receipts import publication_in  # the owner of the name, not the facade (test_pilot_state_refs)
-
-    attempt_id = str(attempt["attempt_id"])
-    return run_pack(root, attempt_id) if publication_in(state, attempt_id, CARRIED_KIND) is not None else None
-
-
 def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], run_id: str, own: _Own,
                 wait: float | None = None) -> dict[str, Any]:
     """The run *run_id* as the source of a carry into this run, every condition on it checked, reads only — those of a reuse of a plan, the code of the
@@ -1190,14 +1188,13 @@ def read_source(project: Path, root: Path, state: Mapping[str, Any], attempt: Ma
         return _said(run_id, never)
     with model_records.as_recorded(Path(project) / ".pilot-runs" / run_id):  # its documents may have changed: the files of the code are compared apart (``code_differences``)
         source = model_inputs.run_source(project, run_id, whole=False, wait=wait)
-        pack = _own_pack(root, state, attempt) or model_inputs.skill_pack_digest()
-        refused, held = cheap_refusal(project, root, state, attempt, source, own, pack)
+        refused, held = cheap_refusal(project, root, state, attempt, source, own)
         if refused is not None and refused.code in _DECIDED:
             return _said(run_id, refused, decided=True)
         if refused is None:
             source = model_inputs.run_source(project, run_id, wait=wait)  # the whole journal and every answer, strictly — after the refusals that need none
             source["aside"] = {row["path"] for row in held["record"]["blocks"]["documents"]} if own.blocks() is not None else set()  # the blocks of these are proved above
-            refused = model_inputs.other_pack(source, "plan", pack) or model_inputs.cases_refusal(project, root, state, str(attempt["attempt_id"]), source, "plan")
+            refused = model_inputs.cases_refusal(project, root, state, str(attempt["attempt_id"]), source, "plan")
         if refused is not None:
             return _said(run_id, refused)  # the fingerprints are for the log (``details``), not for the human
         satt = str(source["attempt"]["attempt_id"])
@@ -1431,7 +1428,7 @@ def repeat_verdict(run_root: Path, *, only: str | None = None, attempt_id: str |
                 return reason_for("CHECK_NO_CASES")
             try:
                 with as_recorded(read["source"]["root"]):
-                    return cheap_refusal(project, root, state, attempt, read["source"], own, pack, documents=False)[0]
+                    return cheap_refusal(project, root, state, attempt, read["source"], own, documents=False)[0]
             except model_records.ReuseSourceInvalid as error:
                 return reason_for("SOURCE_INVALID", text=str(error))
 
@@ -2252,6 +2249,26 @@ def carried_from(root: Path, attempt_id: str, state: Mapping[str, Any]) -> tuple
     return str(recorded["source"]["run_id"]), {row["case_id"]: row["digest"] for batch in recorded["batches"] for row in batch["cases"]}
 
 
+def of_another_version(root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> bool:
+    """Whether the run this one carried cases from was made by another version of the package — by the fingerprints the requests of the two markings recorded; False where the
+    run carries nothing, or one of the two does not read."""
+    from tools.run_journal import derive_state  # the journal of a run is above this module: up the layers only inside a function
+    from tools.run_store import project_of  # the store of the runs: the same
+
+    if not carries(root, attempt_id, state):
+        return False
+    try:
+        state, project = state if state is not None else derive_state(root), Path(project_of(root))
+        source = _recorded_carry(root, attempt_id, state, model_records.generator_input(project, root, state, attempt_id, "plan")["digest"])["source"]
+        earlier = project / ".pilot-runs" / str(source["run_id"])
+        with as_recorded(earlier):
+            theirs = model_records.run_pack(earlier, str(source["attempt_id"]))
+        mine = model_records.run_pack(root, attempt_id)
+    except _UNREADABLE:  # a line for a person never fails a command
+        return False
+    return theirs is not None and mine is not None and theirs != mine
+
+
 def whole_set_source(root: Path, attempt_id: str, state: Mapping[str, Any]) -> str | None:
     """:func:`taken_whole` of a run from its journal (*state*): the last request of each step of the generator and of the review says whether its answer is an earlier run's.  The review is looked at
     first: a run whose review was asked of a model — most runs — is no repeat of the whole set, and that is one request read."""
@@ -2421,6 +2438,7 @@ def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted
             **({"operation_cases": called} if called else {}), **({"fewer": fewer[:UNMET_SHOWN], "fewer_count": len(fewer)} if fewer else {}),
             **({"unmet": unmet[:UNMET_SHOWN], "unmet_count": len(unmet)} if unmet else {}), "changed": asked, "changed_ids": changed,
             **({"passed_over": passed_over_said(Path(project_of(root)), recorded["passed_over"], str(recorded["source"]["run_id"]))} if recorded.get("passed_over") else {}),
+            **({"other_version": True} if of_another_version(root, attempt_id, state) else {}),
             **_set_facts(root, accepted, numbers, len(anew), attempt_id, state), **_earlier_facts(root, recorded, standing, taken_out, mended)}
 
 

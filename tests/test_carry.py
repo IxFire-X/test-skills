@@ -557,20 +557,19 @@ def test_a_source_without_the_prints_of_its_documents_carries_nothing(tmp_path: 
     assert "requirement-blocks" in _found(source, _follow(source, reuse_marker=False)["run_root"])["reason"]
 
 
-@pytest.mark.parametrize("why", ["пакет иной", "requirement-blocks"], ids=["another-package", "no-prints-of-its-documents"])
+@pytest.mark.parametrize("why", ["PACK_OLD", "requirement-blocks"], ids=["a-release-before-0-11", "no-prints-of-its-documents"])
 def test_a_source_a_refusal_without_files_stops_is_not_compared_by_its_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, why: str) -> None:
     source = _accepted(tmp_path, monkeypatch, blocks=why != "requirement-blocks")
     run_root = _follow(source, reuse_marker=False)["run_root"]
-    if why == "пакет иной":
-        monkeypatch.setattr(model_inputs, "skill_pack_digest", lambda: letter_digest("f"))
+    if why == "PACK_OLD":
+        monkeypatch.setattr(carry, "BEFORE_0_11", {model_inputs.run_source(source["project"], source["run_root"].name)["pack"]})
     monkeypatch.setattr(carry, "code_differences", lambda *_runs: pytest.fail("код сравнивают после отказов, которым файлы не нужны"))
-    assert {"пакет иной": carry.REASONS["PACK_UPDATED"]}.get(why, why) in _found(source, run_root)["reason"]
+    assert {"PACK_OLD": carry.REASONS["PACK_OLD"]}.get(why, why) in _found(source, run_root)["reason"]
 
 
 def test_a_plan_that_carries_goes_on_after_an_update_of_the_package(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # begun in v0.10.1, cut between two batches
     source = _accepted(tmp_path, monkeypatch)
     run_root = _follow(source, reuse_marker=False)["run_root"]
-    monkeypatch.setattr(carry, "_own_pack", lambda *_run: model_inputs.run_source(source["project"], source["run_root"].name)["pack"])
     monkeypatch.setattr(model_inputs, "skill_pack_digest", lambda: letter_digest("f"))
     assert "reason" not in _found(source, run_root)
 
@@ -743,12 +742,12 @@ def test_a_removed_requirement_is_no_change_of_none() -> None:
     assert reason.startswith("изменено или удалено требований: 1 из 9; кейсов прошлого прогона 1, могло бы перенестись 0"), reason
 
 
-def test_a_package_that_changed_is_said_in_a_short_phrase_without_the_fingerprints(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_release_before_0_11_is_said_in_a_short_phrase_without_the_fingerprints(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = _accepted(tmp_path, monkeypatch)
     run_root = _follow(source, reuse_marker=False)["run_root"].resolve()
-    monkeypatch.setattr(model_inputs, "skill_pack_digest", lambda: letter_digest("f"))
+    monkeypatch.setattr(carry, "BEFORE_0_11", {model_inputs.run_source(source["project"], source["run_root"].name)["pack"]})
     reason = carry.plan_source(run_root)[1]
-    assert reason == f"прогон {source['run_root'].name}: {carry.REASONS['PACK_UPDATED']}" and "skill_pack_digest" not in reason
+    assert reason == f"прогон {source['run_root'].name}: {carry.REASONS['PACK_OLD']}" and "sha256" not in reason
 
 
 def test_the_reason_of_a_source_the_choice_refused_wins_over_a_newer_one_that_does_not_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -807,14 +806,6 @@ def test_the_cases_are_carried_after_an_update_of_the_package(tmp_path: Path, mo
     monkeypatch.setattr(model_inputs, "skill_pack_digest", lambda: letter_digest("f"))
     assert "reason" not in _found(source, _follow(source, reuse_marker=False)["run_root"])
     assert _proved(source, _carrying(source))["carried"]["source"]["run_id"] == source["run_root"].name
-
-
-def test_a_set_of_a_release_before_0_11_is_written_anew(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    source = _accepted(tmp_path, monkeypatch)
-    run_root = _follow(source, reuse_marker=False)["run_root"]
-    monkeypatch.setattr(carry, "BEFORE_0_11", {model_inputs.run_source(source["project"], source["run_root"].name)["pack"]})
-    reason = _found(source, run_root)["reason"]
-    assert carry.REASONS["PACK_OLD"] in reason and "sha256" not in reason
 
 
 @pytest.mark.parametrize("old", ["a-line-less", "a-line-more", "a-line-outside"])

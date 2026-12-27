@@ -125,14 +125,8 @@ def test_the_scan_does_not_offer_the_cases_whose_reviewer_read_a_changed_documen
     assert f"«{PAGE}»" in carry.say(flag["cases"])
 
 
-def test_a_source_of_another_package_whose_reviewer_read_the_document_is_still_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_source_of_another_package_whose_reviewer_read_the_document_is_carried_as_one_of_this(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = _accepted_with(tmp_path, monkeypatch, [PAGE])
     monkeypatch.setattr(model_inputs, "skill_pack_digest", lambda: "sha256:" + "f" * 64)
-    assert carry.REASONS["PACK_UPDATED"] in _again(source, monkeypatch, CHANGED, edited={PAGE: CHANGED})["reason"]
-
-
-def test_the_second_check_of_the_package_refuses_a_source_read_whole_when_the_documents_are_apart(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    source = _accepted_with(tmp_path, monkeypatch, [PAGE])
-    real = model_inputs.other_pack  # the first check (the source read by its receipts) passes; the second one, of the source read whole, is the one that holds here
-    monkeypatch.setattr(model_inputs, "other_pack", lambda found, *rest: carry.reason_for("PACK_UPDATED") if "aside" in found else real(found, *rest))
-    assert carry.REASONS["PACK_UPDATED"] in _again(source, monkeypatch, CHANGED, edited={PAGE: CHANGED})["reason"]
+    found = _again(source, monkeypatch, CHANGED, edited={PAGE: CHANGED})
+    assert "reason" not in found and found["choice"]["affected"] == ["SREQ-payment"]

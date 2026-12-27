@@ -16,7 +16,7 @@ from tests.helpers_canon import batch_fragment, renumbered
 from tests.helpers_review import verdict_file
 from tests.helpers_run import published_plan_of, step_events
 from tests.test_pack_profile import copy_profile
-from tools import carry, run_report, stage_steps
+from tools import carry, pack_registry, run_report, stage_steps
 from tools.canonical_document import with_digest
 from tools.orchestrate_test_case_revision import journal_assembly
 from tools.pilot_state import (as_recorded, closure_cache, derive_state, publication_in, publish_model_stage_artifact, read_attempt_receipt, read_context_selection,
@@ -519,11 +519,16 @@ OTHER_VERSION = "Прежний набор сделан другой верси�
 
 @pytest.fixture(scope="module")
 def updated(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """The package after an update: the same files, another fingerprint of the package."""
+    """The package after an update: one file another, the manifest of it — so another fingerprint of the package."""
     found = copy_profile(tmp_path_factory.mktemp("carry-updated") / "pack", "cases-only")
     manifest = found / "release" / "manifest.json"
     value = json.loads(manifest.read_bytes())
-    manifest.write_bytes(manifest.read_bytes().replace(value["skill_pack_digest"].encode(), ("sha256:" + "f" * 64).encode()))
+    (found / "README.md").write_bytes((found / "README.md").read_bytes() + b"\n")
+    value["registry"] = [{**row, "digest": pack_registry.digest_bytes((found / row["path"]).read_bytes())} for row in value["registry"] if (found / row["path"]).is_file()]
+    value["skill_pack_digest"] = pack_registry.digest_bytes(pack_registry.canonical(value["registry"]))
+    value["delivery_profiles"] = pack_registry.delivery_profiles(value["registry"])
+    value["digest"] = pack_registry.manifest_digest(value)
+    manifest.write_bytes(json.dumps(value, ensure_ascii=False, indent=2).encode("utf-8"))
     return found
 
 

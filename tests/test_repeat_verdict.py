@@ -51,7 +51,7 @@ def _says(offered: dict) -> tuple[str, str]:
 # ---- the table of reasons -------------------------------------------------------------------------------------------------------------
 
 def test_every_reason_has_one_text() -> None:
-    assert {"NO_CARRY_CSV", "NO_SOURCE", "OTHER_MODULE", "REVIEW_NOT_ACCEPTED", "DRIFT", "PACK_UPDATED", "INPUTS_DIFFER", "SAMPLES_DIFFER",
+    assert {"NO_CARRY_CSV", "NO_SOURCE", "OTHER_MODULE", "REVIEW_NOT_ACCEPTED", "DRIFT", "PACK_UPDATED", "PACK_OLD", "INPUTS_DIFFER", "SAMPLES_DIFFER",
             "CODE_DIFFERS", "SECTION_DOC_EDITED", "SOURCE_CSV", "NO_BLOCKS", "DOC_EDITED_LATER", "CASES_OF_OTHER_RUN"} <= carry.REASONS.keys()
     bodies = {path.name: path.read_text(encoding="utf-8") for path in (ROOT / "tools").glob("*.py")}
     for code, text in carry.REASONS.items():
@@ -117,12 +117,12 @@ def test_an_edited_document_and_another_file_say_code_differs_at_scan(pack: Path
     assert asked == (None, cases["reason"])
 
 
-@pytest.mark.parametrize("case", ["PACK_UPDATED", "NO_CARRY_CSV", "DRIFT", "REVIEW_NOT_ACCEPTED"])
+@pytest.mark.parametrize("case", ["PACK_OLD", "NO_CARRY_CSV", "DRIFT", "REVIEW_NOT_ACCEPTED"])
 def test_scan_and_next_refuse_in_the_same_words(pack: Path, source: dict, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
     sid = source["run_root"].name
     root, attempt_id = _repeat(pack, source, _lines(3))
     assert carry.plan_source(root, only=sid) == (sid, None)  # nothing patched: the cases are taken, so each refusal below is the patched condition's alone
-    patch = {"PACK_UPDATED": lambda: monkeypatch.setattr(model_inputs, "skill_pack_digest", lambda: letter_digest("f")),
+    patch = {"PACK_OLD": lambda: monkeypatch.setattr(carry, "BEFORE_0_11", {model_inputs.skill_pack_digest()}),  # the copy of the package writes this manifest's fingerprint
              "NO_CARRY_CSV": lambda: monkeypatch.setattr(carry, "_csv_given", lambda _root: True),
              "DRIFT": lambda: monkeypatch.setattr(model_inputs, "_has_drifted", lambda _state, _attempt: True),
              "REVIEW_NOT_ACCEPTED": lambda: monkeypatch.setattr(model_inputs, "_review_verdict", lambda *_args: None)}[case]
@@ -277,7 +277,7 @@ def test_pack_updated_is_one_text_with_fingerprints_apart(tmp_path: Path, monkey
     offered = marker_reuse_suggestion(root, derive_state(root)["attempts"][-1]["attempt_id"])
     assert offered["code"] == "PACK_UPDATED" and offered["reason"] == f"прогон {source['run_root'].name}: {carry.REASONS['PACK_UPDATED']}"
     assert {"source_pack", "this_pack"} <= offered["details"].keys() and "ffffffff" not in offered["reason"]
-    assert carry.plan_source(root) == (None, offered["reason"])
+    assert carry.plan_source(root) == (source["run_root"].name, None)  # the answers are written anew, the accepted cases are carried
 
 
 def test_a_section_document_edit_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

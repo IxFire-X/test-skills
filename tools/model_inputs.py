@@ -1783,8 +1783,8 @@ def _expand_short_answer(project: Path, root: Path, state: Mapping[str, Any], at
 
 
 # what ``tools.stage_steps`` reads of the generator's journal, and ``tools.carry`` of an earlier run (a public alias is no private use of another module)
-published_generator_inputs, batch_ordinal, accepted_earlier_fragments, codeword_lost_note, comparable_inventory, input_differences, run_source, source_refusal, other_pack, outcome_refusal, cases_refusal, strict_read, marker_offer, marker_inputs, inputs_refusal = (
-    _published_generator_inputs, _batch_ordinal, _accepted_earlier_fragments, _codeword_lost_note, _comparable, _input_differences, _run_source, _source_refusal, _other_pack, _outcome_refusal, _cases_refusal, _strict,
+published_generator_inputs, batch_ordinal, accepted_earlier_fragments, codeword_lost_note, comparable_inventory, input_differences, run_source, source_refusal, outcome_refusal, cases_refusal, strict_read, marker_offer, marker_inputs, inputs_refusal = (
+    _published_generator_inputs, _batch_ordinal, _accepted_earlier_fragments, _codeword_lost_note, _comparable, _input_differences, _run_source, _source_refusal, _outcome_refusal, _cases_refusal, _strict,
     _marker_offer, _marker_inputs, _inputs_refusal)
 
 # a kind of cases -> its check (``run_receipts`` takes it from here); a kind not here is looked up by
