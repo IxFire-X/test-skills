@@ -339,6 +339,15 @@ def test_a_choice_carried_from_the_run_before_gives_way_to_the_whole_set_where_t
     assert (wrong.load.count, [case.title for case in wrong.load.only], wrong.load.whole) == (1, ["k"], True)
 
 
+def test_a_case_taken_out_in_its_own_run_and_in_the_whole_file_again_is_told() -> None:
+    """Nothing carried the choice over: the whole file brings the very case again and the person is told so; one written anew under its title is not that case."""
+    before = A._replace(out=True, said="лишний")
+    again = columns(of_facts(facts(held("a"), source=None, older=(old(before),), standing=frozenset({"a"}), new=frozenset())))[OTHER]
+    assert [(prior.fate, prior.why, prior.said) for prior in again.cases] == [(ARCHIVE, DROPPED_BEFORE, "лишний")]
+    anew = columns(of_facts(facts(held("a'", key="n"), source=None, standing=frozenset(), older=(old(before),), new=frozenset({"n"}))))[OTHER]
+    assert [(prior.fate, prior.why, prior.said) for prior in anew.cases] == [(ARCHIVE, REPLACED, None)]
+
+
 def test_the_new_ones_of_a_rewritten_case_are_of_what_changed_and_of_no_other_earlier_title() -> None:
     now = (held("b"), held("c"), held("k2", "P09", key="x"), K)
     given = facts(*now, source=old(A, held("c"), K), new=frozenset({"b", "c", "x"}))

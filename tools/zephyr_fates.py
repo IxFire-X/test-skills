@@ -11,7 +11,7 @@ from typing import Any, NamedTuple
 
 from tools.carry import carried_from, case_digest, ended_on, naming_along, new_case_ids, whole_set_source
 from tools.carry_records import earlier_runs, recorded_carry, requested_documents
-from tools.case_selection import choice_ids
+from tools.case_selection import choice_ids, read_record
 from tools.load_advice import (by_export, cases_without_key, checked_cases, documents_overlap, earlier_sets, loaded_from, named_requirements, not_carried_said, published_document, renamed_sets,
                                run_documents)
 from tools.names import shown
@@ -146,6 +146,8 @@ class Held(NamedTuple):
     key: str  # of this set: its identifier here; of an earlier one: the identifier of the case of this set it is — carried, put right, taken out before —, else any string no case of this set has
     case: Case
     requirements: frozenset[Requirement] = frozenset()
+    out: bool = False  # of an earlier set: the choice of its own run took it out
+    said: str | None = None  # of ``out``: the reason said then
 
 
 class Earlier(NamedTuple):
@@ -277,6 +279,8 @@ def _priors(facts: Facts, sets: tuple[Earlier, ...], column: str, comes: set[str
         for item in fresh:
             fate, why, new = _fate(facts, item, column, comes, whole)
             said = facts.dropped.get(item.key) if why == DROPPED_HERE else None
+            if whole and item.out and item.key in facts.standing:  # taken out then, and the whole file brings that very case again
+                why, said = DROPPED_BEFORE, item.said
             changed = item.requirements & facts.changed
             links = tuple(sorted({pair for name in item.requirements - changed for pair in facts.by_link.get(name, ())}))
             if why == REWRITTEN:  # the new ones of what changed, and none that is in the place of another earlier case by its title
@@ -442,7 +446,9 @@ class _Sets:
                 case_keys[case["case_id"]] = case["case_id"] if same or case["case_id"] in mended else f"{run_id}:{case['case_id']}"
                 self.standing.update([case["case_id"]] if same else [])
             attempt = states.get(run_id)
-            held = _held(document, _numbers(run, None, document, attempt), case_keys, keys)
+            record = read_record(project, run)[0]
+            taken = {row["case_id"]: row.get("why") for row in (record or {}).get("dropped") or ()}
+            held = _held(document, _numbers(run, None, document, attempt), case_keys, keys, taken)
         except (AttributeError, KeyError, OSError, RecursionError, TypeError, ValueError):  # the files of earlier sets are the person's to spoil: a set is lost, the answer is not
             return
         self.changed.update(key for key, text in theirs.items() if key in here and here[key] != text)
@@ -461,7 +467,8 @@ def _keys(document: Mapping[str, Any]) -> dict[str, tuple[Requirement, str]]:
     return {row["source_requirement_id"]: (key, row["text"]) for key, _label, row in named_requirements(document)}
 
 
-def _held(document: Mapping[str, Any], numbers: Mapping[str, int], case_keys: Mapping[str, str], requirements: Mapping[str, tuple[Requirement, str]]) -> tuple[Held, ...]:
+def _held(document: Mapping[str, Any], numbers: Mapping[str, int], case_keys: Mapping[str, str], requirements: Mapping[str, tuple[Requirement, str]],
+          taken: Mapping[str, str | None] = MappingProxyType({})) -> tuple[Held, ...]:
     checked: dict[str, set[Requirement]] = {}
     for mapping in document.get("source_to_canonical_mappings") or ():
         if found := requirements.get(mapping["source_requirement_id"]):
@@ -469,7 +476,8 @@ def _held(document: Mapping[str, Any], numbers: Mapping[str, int], case_keys: Ma
             for case in document["test_cases"]:
                 if names.intersection(case["requirement_ids"]):
                     checked.setdefault(case["case_id"], set()).add(found[0])
-    return tuple(Held(case_keys[case["case_id"]], Case(f"ТК-{numbers[case['case_id']]}" if case["case_id"] in numbers else "", _title(case["title"])), frozenset(checked.get(case["case_id"], ())))
+    return tuple(Held(case_keys[case["case_id"]], Case(f"ТК-{numbers[case['case_id']]}" if case["case_id"] in numbers else "", _title(case["title"])), frozenset(checked.get(case["case_id"], ())),
+                      case["case_id"] in taken, taken.get(case["case_id"]))
                  for case in sorted(document["test_cases"], key=lambda case: numbers.get(case["case_id"], 0)))
 
 
