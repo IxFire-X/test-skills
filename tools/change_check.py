@@ -41,6 +41,7 @@ AGAINST, STALE_CASES, DOUBT_CASES = "Противоречит действующ
 NOT_SAID, FOLDED, CLEAN = "Не сказано", "Не подтвердились по тексту требований", "Пункты без замечаний"
 NO_CASES = "Принятых кейсов по этим требованиям в проекте нет — какие устареют, не считаю."
 MOVED_RUNS = "Папку проекта переносили: прогоны, сделанные до переноса, здесь не читаются — какие принятые кейсы устареют, не считаю."
+MOVED_TOO = "Папку проекта переносили: прогоны, сделанные до переноса, здесь не читаются — их кейсы в этот счёт не вошли."  # sets of the runs after the move are counted
 NEW_ONLY = "Действующие требования изменение не меняет и не удаляет — кейсы по связям не устаревают."
 NO_BASE = "Действующих требований по областям изменения нет: противоречия с ними не искал."
 NOTHING = "Это не значит, что в изменении нет дыр: проверка видит только то, что можно заметить по тексту."
@@ -333,7 +334,8 @@ def _stale(project: Path, root: Path, wanted: set[tuple[str, str]], contradicted
         words.append(f"{DOUBT_CASES}: {said(doubt)}.")
         short.append(f"{DOUBT_CASES}: {doubt_count}, номера на странице.")
     none = f"По принятому набору прогона {carry.earlier_said(sets[0]['run_id'], sets[0]['day'])} (кейсов в нём {total}). нет (0 из {total})." if wanted and not stale and not several else ""
-    return {"words": " ".join(words), "short": " ".join(short), "stale": shown(stale) or none, "doubt": shown(doubt)}
+    moved = [MOVED_TOO] if _moved_runs(project) else []
+    return {"words": " ".join(words + moved), "short": " ".join(short + moved), "stale": "\n".join([shown(stale) or none, *moved]), "doubt": shown(doubt)}
 
 
 def _lead(points: int, missing: int) -> str:
