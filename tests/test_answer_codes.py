@@ -1,0 +1,69 @@
+"""The code that came and the code the test wanted are read in one place (``quarantine.answer_codes``): the group of the failures, the line about the stand, the words of a repair and the
+note in the file of the test say the same of one text.  Where it is not seen which of the codes came, none is named."""
+from __future__ import annotations
+
+import re
+
+import pytest
+
+from tools import quarantine, repair_circle
+
+# (the text of a failure as it is kept, the code that came, the code the test wanted); the usual texts first
+TEXTS = {
+    "JUnit": ("org.opentest4j.AssertionFailedError: expected: <201> but was: <403>", "403", "201"),
+    "MockMvc": ("java.lang.AssertionError: Status expected:<201> but was:<403>", "403", "201"),
+    "MockMvc with the name of a code": ("java.lang.AssertionError: Status expected:<201 CREATED> but was:<400 BAD_REQUEST>", "400", "201"),
+    "RestAssured": ("java.lang.AssertionError: Expected status code <201> but was <403>.", "403", "201"),
+    "pytest": ("assert 403 == 201", "403", "201"),
+    "pytest with where": ("assert 201 == 403\n +  where 403 = <Response [403]>.status_code", "403", "201"),
+    "pytest with the line of the test": ("assert response.status_code == 201\nE   assert 403 == 201\nE    +  where 403 = <Response [403]>.status_code", "403", "201"),
+    "a check of the package": ("AssertionError: ASSERT-B1-003-06-1-1: expected 400, got 404", "404", "400"),
+    "a set-up of the package": ("com.example.ArticleApiTest$SetupFailed: SETUP-1 failed: HTTP 403, body: {}", "403", None),
+    "an answer with no JSON": ("DELETE /owners/1 answered 204 without a JSON object, body: ", "204", None),
+    "got": ("AssertionError: Expected status 201, got 403", "403", "201"),
+    "got after the wanted one": ("AssertionError: 201 expected, got 403", "403", "201"),
+    "Jest": ("Expected: 201\nReceived: 403", "403", "201"),
+    "an exception of requests": ("requests.exceptions.HTTPError: 500 Server Error: Internal Server Error for url: http://localhost:8080/api/users", "500", None),
+    "unexpected status": ("SETUP-1-1 failed: unexpected status 500, body: {}", "500", None),
+    "unexpected response status": ("Unexpected response status 401", "401", None),
+    "unexpected status code": ("SETUP-1-1 failed: Unexpected status code: 403", "403", None),
+    "OkHttp": ("java.io.IOException: Unexpected code Response{protocol=http/1.1, code=500, message=, url=http://localhost:8080/api/orders}", "500", None),
+    "Russian": ("AssertionError: ожидался ответ 201, пришёл 403", "403", "201"),
+    "Russian, the wanted one in brackets": ("AssertionError: код ответа 403 (ожидался 201)", "403", "201"),
+    "should be, and the status": ("Заказ должен создаться: статус 500", "500", None),
+    "should be, in English": ("Order should be created, status=500", "500", None),
+    "should return": ("SETUP-1 should return 201 but got 500", "500", "201"),
+    "should be the code": ("SETUP-1: должен быть 201, а пришёл 403", "403", "201"),
+    "a full stop after the code": ("SETUP-1: ожидался ответ 201, пришёл 403.", "403", "201"),
+    "returned": ("POST /orders вернул 500", "500", None),
+    "the wanted code alone": ("SETUP-1: ожидался ответ 201", None, "201"),
+    "the line of the test alone": ("assert response.status_code == 201", None, "201"),
+    "two codes and no word": ("SETUP-1 201 403", None, None),
+    "a port and a time": ("SETUP-1 POST https://stand:443/visits: timeout=300", None, None),
+    "no code": ("Multiple Failures (2 failures)", None, None),
+}
+
+
+@pytest.mark.parametrize(("text", "came", "wanted"), TEXTS.values(), ids=TEXTS)
+def test_one_text_is_read_the_same_by_all_who_ask(text: str, came: str | None, wanted: str | None) -> None:
+    assert quarantine.answer_codes(text)[:2] == (came, wanted)
+
+    rule, key, expected = quarantine.failure_cause("failure", text, True, reads_status=True)  # the group of the failures
+    assert (rule == "status") == bool(came and wanted) and (rule != "status" or (key, expected) == (came, wanted))
+    said = f"ответ {came}" if came else None
+    assert repair_circle.answer_of_stand("AssertionError", text) == said  # the words of a repair
+    assert quarantine.stand_key("com.x.T$SetupFailed", text) == said  # the line about the stand
+
+    note = quarantine._note("ASSERT-1", text).split("ASSERT-1", 1)[-1]  # the mark in the file of the test
+    if came and wanted:
+        assert f"ожидали {wanted}, пришло {came}" in note, note
+    else:
+        assert set(re.findall(r"(?<![\w-])[1-5]\d\d(?![\w-])", note)) <= {came} and "ожидали" not in note, note
+
+
+@pytest.mark.parametrize(("text", "said"), [
+    ("expected: <true> but was: <false>", "ожидали true, пришло false"),
+    ("expected: <1000> but was: <999>", "ожидали 1000, пришло 999"),
+], ids=["a flag", "a counter"])
+def test_the_mark_still_says_two_plain_values(text: str, said: str) -> None:
+    assert said in quarantine._note("ASSERT-1", text)
