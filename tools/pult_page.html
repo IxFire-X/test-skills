@@ -68,6 +68,8 @@ h1{margin:0 0 0 -.045em;font:var(--hw) clamp(34px,4.7vw,84px)/1.06 var(--h);font
 
 /* под сценой: что решать сейчас. Строки, а не карточки; знак сидит на струне */
 .facts:empty{display:none}.facts{padding:16px var(--side) 0}
+.adv{max-width:64em;font-size:15px;line-height:1.5;padding-top:8px}.adv h2{font:600 17px/1.4 var(--num);margin:8px 0}.adv p{margin:4px 0}.adv ul{margin:4px 0;padding-left:20px}
+.adv details{border-top:1px solid var(--hair);padding:8px 0}.adv summary{cursor:pointer}
 .two{position:relative;display:grid}.two::before{content:"";position:absolute;left:14px;top:20px;bottom:24px;border-left:2px solid var(--strp)}
 .two>div{position:relative;display:grid;grid-template-columns:calc(var(--no) + var(--gap)) minmax(0,430px) minmax(0,1fr);align-items:baseline;padding:6px 0}
 .two i{font:400 17px/1 var(--text);display:grid;place-content:center;width:30px;height:30px;border-radius:50%;border:2px solid var(--strp);background:var(--paper);color:var(--strp);align-self:start;margin-top:-3px}
@@ -484,6 +486,20 @@ const WHOLE = D.verdict && !D.left && D.accepted === D.written;  // отчёт �
    Слова первой части даёт пакет (data.says): те же, что в отчёте; страница своих не считает */
 const SETSAY = D.says.head, SETOK = D.says.ok, SETWHY = D.says.why ? D.says.why[0].toUpperCase() + D.says.why.slice(1) + ". " : "", OWN = D.says.own ? " " + D.says.own : "";
 const ZEPHYR = D.zephyr || [];  // какой файл грузить в Zephyr и что с его полями: слова даёт отчёт (data.zephyr), страница их не складывает
+const ADVICE = D.advice;  // что делать с прежними кейсами: строки печатает пакет, страница только раскладывает их
+function advice(open) {
+  if (!ADVICE) return null;
+  const said = text => el("p", {}, glue(text));
+  const parts = list => list.reduce((out, [kind, text]) => {
+    if (kind !== "item") out.push(kind === "text" ? said(text) : el("p", {}, el("b", {}, glue(text))));
+    else if (out.length && out[out.length - 1].tagName === "UL") out[out.length - 1].append(el("li", {}, text));
+    else out.push(el("ul", {}, el("li", {}, text)));
+    return out;
+  }, []);
+  return el("div", {cls: "adv"}, el("h2", {}, ADVICE.head), ADVICE.above.map(said),
+    ADVICE.rows.map(row => el("details", {open: open || ADVICE.rows.length < 2 ? "" : null}, el("summary", {}, el("b", {}, glue(row.title)), " — " + row.summary), parts(row.parts))),
+    ADVICE.second.map(said), ADVICE.below ? said(ADVICE.below) : null);
+}
 const FACTS = [{n: D.accepted + " из " + D.written, t: "кейсов прошли ревью"}];  // почему кейсам можно верить
 if (D.sown && !D.says.why.includes(D.caught + " из " + D.sown)) FACTS.push({n: D.caught + " из " + D.sown, t: "нарочно подложенных ошибок нашёл ревьюер"});
 const PARTED = GROUPS.filter(g => g.cut_part && !g.cut);  // у этих требований кейса нет на часть строки: они названы рядом с теми, у кого его нет совсем
@@ -694,7 +710,7 @@ function paper(head, mark) {
   }
   const div = HAS.div.flatMap(g => g.div.map((d, i) => [g, d, i])), ask = HAS.ask.flatMap(g => g.ask.map((q, i) => [g, q, i]));
   const said = g => g.div.length ? num(g.div.length, "расхождение", "расхождения", "расхождений") + (g.ask.length ? " и вопрос" : "") : g.fell.length ? proof(g).text : g.unsure || g.bad ? proof(g).text.toLowerCase() : !MAIN.some(c => c.reqs.includes(g.code)) ? (g.cut ? "кейса нет: " + g.cut : "нет ни одного кейса") : g.ask.length ? "спросить" : g.stuck.length ? STUCK_WHY(STUCK.get(g.stuck[0].key)[0]).toLowerCase() : "замечаний нет";
-  out.push(el("h1", {}, HEAD.h), el("p", {}, el("b", {}, SETSAY + ". "), SETWHY + FACTS.map(f => f.n + " " + f.t).join(", ") + "." + OWN), ...ZEPHYR.map(line => el("p", {}, line)), el("p", {}, RUNSAY + "." + (SUB ? " " + SUB : "")));
+  out.push(el("h1", {}, HEAD.h), el("p", {}, el("b", {}, SETSAY + ". "), SETWHY + FACTS.map(f => f.n + " " + f.t).join(", ") + "." + OWN), ...ZEPHYR.map(line => el("p", {}, line)), advice(true), el("p", {}, RUNSAY + "." + (SUB ? " " + SUB : "")));
   if (div.length) out.push(el("h2", {}, "Код делает иначе"), table(["17mm", "", "", "50mm"], div.some(x => x[1].topic) ? ["", "по документу", "по коду", "почему и где"] : ["", "документ ждёт", "код делает", "чем подтверждено"], div.map(([g, d, i]) => { const p = proof(g);
     if (d.topic) { const [doc, code] = halves(d); return [el("tr", {cls: "tp-r"}, el("td", {}, i ? el("small", {}, shown(g)) : el("b", {}, shown(g))), el("td", {colspan: "3"}, el("b", {}, glue(d.topic)))), tr(i || !g.line ? "" : el("small", {}, where(g)), doc, code, [glue(up(d.why || "")), el("small", {}, p && p.yes ? p.text + ": " + p.cases.map(c => c.id).join(", ") + ". " : "", d.at.map(a => [placeOf(a), " "]))])]; }
     return tr(i ? el("small", {}, shown(g)) : code(g), coded(up(d.doc)), cell("say", coded(up(d.code.replace(/^код\s+/, "")))), [i ? null : p ? [p.text, p.yes ? ": " + p.cases.map(c => c.id).join(", ") : ""] : NOPROOF, el("small", {}, d.at.map(a => [placeOf(a), " "]))]); })));
@@ -1302,6 +1318,7 @@ if (PICK) {
       file ? more(fact("", "→", "Какой файл грузить в Zephyr", file + ". " + (fields && (cut < 0 ? fields + "." : fields.slice(0, cut)))), "Что сделать", cut < 0 ? "" : fields.slice(cut + 1) + ".") : null,
       N.ask ? fact("", "?", "По " + N.ask + " " + plural(N.ask, "требованию", "требованиям", "требованиям") + " есть вопросы к\u00a0документу", "Надо спросить аналитика. ", copyButton("Скопировать вопросы", askText, "link")) : null));
   $("facts").append($("lead").querySelector(".two"));
+  if (ADVICE) $("facts").append(advice(false));
   $("heads").replaceChildren(el("b", {}, "Что требует документ"), el("span", {}, ""), el("b", {}, CODE_HEAD.split(" — ")[0], el("small", {}, CODE_HEAD.split(" — ")[1] || "")), el("span", {}, "кейсов"));
 }
 $("foot").textContent = up(D.title) + ". " + DOCS + ". " + (PICK ? "" : HEAD.p.replace(/ Аналитику стоит[^.]*\./, "") + " Сквозной сценарий отдельным требованиям не засчитан.");

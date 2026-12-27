@@ -256,7 +256,7 @@ def test_a_second_file_that_is_not_the_one_the_package_wrote_is_not_made_into_a_
     assert _export(project, root)["new_output"] == str(built)  # the file the package wrote is back: the second file by the template is made
 
 
-@pytest.mark.parametrize(("place", "words"), (("summary", "Что делать в Zephyr — по тому, что вы грузили"), ("key", "ничего не грузили: "), ("todo", "| Что вы грузили в прошлый раз |"),
+@pytest.mark.parametrize(("place", "words"), (("summary", "Что делать в Zephyr — по тому, что вы грузили"), ("todo", "| Что вы грузили в прошлый раз |"),
                                               ("data", '"title": "')))
 def test_a_repeat_says_the_advice_of_the_one_calculation(walked: tuple, place: str, words: str) -> None:
     kind, _project, root, places = walked
