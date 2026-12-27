@@ -1065,3 +1065,49 @@ def test_a_document_that_only_looks_like_the_old_one_is_no_new_name(after: dict[
 
 def test_two_documents_gone_and_one_come_are_no_new_name() -> None:
     assert _moved_pairs({"docs/a.md": PAPER, "docs/c.md": "# Иное\n"}, {"docs/b.md": PAPER}) == {}
+
+
+# ---- a requirement the marking put together of two places of the document (walk of 27.12, 7.1) ------------------------------------------
+
+TWO_PLACES = ("# Документ\n\n## Регистрация\n\nFR-1. Чертёж подключают несколько раз.\n\n## Адреса\n\nFR-2. Поиск по фамилии.\n\n"
+              "## Повтор\n\nСрабатывает не всякий чертёж.\n")
+JOINED = "FR-1. Чертёж подключают несколько раз.\nСрабатывает не всякий чертёж."
+
+
+def _two_places(page: str, text: str = JOINED) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    rows = [_requirement(1, text, f"{PAGE}:5 — x"), _requirement(2, "FR-2. Поиск по фамилии.", f"{PAGE}:9 — x")]
+    rows[0]["provenance"].append(f"{PAGE}:13 — x")
+    return rows, requirement_blocks(rows, {PAGE: page.encode("utf-8")})
+
+
+@pytest.mark.parametrize("retold", [False, True], ids=["a receipt of this version", "a receipt that held it in the marking's words"])
+def test_a_requirement_put_together_of_two_places_of_the_document_is_carried(retold: bool) -> None:
+    rows, blocks = _two_places(TWO_PLACES)
+    assert [row["verbatim"] for row in blocks["requirements"]] == [True, True]
+    blocks["requirements"][0]["verbatim"] = not retold  # up to this version such a record was held as written in other words
+    source = {**_document(["", ""], [(1,), (2,)]), "source_requirements": rows}
+    assert carry_choice(source, blocks, *_two_places(TWO_PLACES + "\n"))["carried"] == ["TC-1", "TC-2"]
+
+
+@pytest.mark.parametrize("text", [
+    "Срабатывает не всякий чертёж.\nFR-1. Чертёж подключают несколько раз.",
+    "FR-1. Чертёж подключают несколько раз.\nСрабатывает почти любой чертёж.",
+    "FR-1. Чертёж подключают несколько раз.\nне всякий",
+    JOINED + "\nИ ещё одно правило.",
+], ids=["the parts the other way round", "one part word for word, the other retold", "a part of two words", "a line of no place"])
+def test_a_requirement_whose_parts_do_not_make_up_its_places_is_none_word_for_word(text: str) -> None:
+    assert _two_places(TWO_PLACES, text)[1]["requirements"][0]["verbatim"] is False
+
+
+@pytest.mark.parametrize("edited", [False, True], ids=["as it was", "the shared line edited"])
+def test_two_requirements_with_one_shared_line_go_and_are_written_anew_together(edited: bool) -> None:
+    def shared(page: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        rows = [_requirement(1, JOINED, f"{PAGE}:5 — x"), _requirement(2, "Срабатывает не всякий чертёж.", f"{PAGE}:13 — x"),
+                _requirement(3, "FR-2. Поиск по фамилии.", f"{PAGE}:9 — x")]
+        rows[0]["provenance"].append(f"{PAGE}:13 — x")
+        return rows, requirement_blocks(rows, {PAGE: page.encode("utf-8")})
+
+    rows, blocks = shared(TWO_PLACES)
+    source = {**_document(["", "", ""], [(1,), (2,), (3,)]), "source_requirements": rows}
+    new = TWO_PLACES.replace("не всякий чертёж", "не всякий чертёж и не всегда") if edited else TWO_PLACES + "\n"
+    assert carry_choice(source, blocks, *shared(new))["carried"] == (["TC-3"] if edited else ["TC-1", "TC-2", "TC-3"])
