@@ -108,6 +108,39 @@ def test_a_message_that_is_also_expected_and_a_tolerance_are_read(declared: str,
     assert _rules(_file(before), _file(before.replace(declared, now)))
 
 
+COMPARED = {
+    "a sum before equals": 'assertTrue(("" + label).equals(r.body()));',
+    "an argument of equals": "assertTrue(r.body().equals(label));",
+    "a sum inside contains": 'assertTrue(r.body().contains("of " + label), "body");',
+    "under assertFalse": "assertFalse(!r.body().startsWith(label));",
+    "in a lambda": "assertTrue(r.items().stream().anyMatch(i -> i.equals(label)));",
+    "in assertThat": "assertThat(r.body().contains(label)).isTrue();",
+    "brackets beside an operator": "assertTrue(r.body() == (label));",
+    "through the language": "assertEquals(0, r.body().compareTo(String.valueOf(label)));",
+}
+
+
+@pytest.mark.parametrize("check", COMPARED.values(), ids=COMPARED)
+def test_a_value_compared_inside_brackets_is_not_changed(check: str) -> None:
+    before = f'{SEND}        String label = "ok";\n        {check}\n'
+    assert _rules(_file(before), _file(before.replace('"ok"', '"no"')))
+
+
+GIVEN = {
+    "sent inside the condition": "assertTrue(send(label).ok());",
+    "sent, then compared": 'assertTrue(send(label).body().contains("x"));',
+    "the key of a lookup": 'assertTrue(r.headers().get(label).equals("x"));',
+    "a sum that is sent": 'assertEquals(200, send("/x/" + label).status());',
+    "a body of the request": 'assertThat(client.post(wrap(label)).status()).isEqualTo(200);',
+}
+
+
+@pytest.mark.parametrize("check", GIVEN.values(), ids=GIVEN)
+def test_a_value_that_only_goes_into_a_request_of_a_check_is_still_mended(check: str) -> None:
+    before = f'        String label = "ok";\n        {check}\n'
+    assert _rules(_file(before), _file(before.replace('"ok"', '"no"'))) == set()
+
+
 def test_the_data_of_a_request_no_check_reads_is_still_mended() -> None:
     before = '        Map<String, Object> body = new LinkedHashMap<>();\n        body.put("city", "x");\n        Resp r = send(body);\n' + CHECK
     assert _rules(_file(before), _file(before.replace('        body.put("city", "x");\n', ""))) == set()
