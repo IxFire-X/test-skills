@@ -2624,7 +2624,7 @@ def _largest_step_lines(totals: Mapping[str, Any]) -> list[str]:
 def _page_lines(report: Mapping[str, Any]) -> list[str]:
     page = report.get("page") or {}
     if "check" in page:
-        lines = ["Это прогон проверки: кейсов для Zephyr он не создаёт.", *([page["summary"], *page["notes"]] if "summary" in page else []),
+        lines = [*([page["unanswered"]] if "unanswered" in page else []), "Это прогон проверки: кейсов для Zephyr он не создаёт.", *([page["summary"], *page["notes"]] if "summary" in page else []),
                  *([check_run.STALE] if page.get("stale") else []),
                  *([check_page.HIDDEN_LINES.format(page["hidden"])] if page.get("hidden") else [])]
         if "html" in page:
@@ -3024,6 +3024,8 @@ def _outputs(project: Path, run_id: str, added_to: bool = False) -> tuple[dict[s
         questions = pult.say_ids(questions, said, kinds=("TC-",), place=False)
     if page.get("asked") and questions == NO_QUESTIONS:  # the questions of a check stand on its page: the file does not say there are none
         questions = f"# Вопросы аналитику\n\nВопросы — на странице проверки .pilot-runs/{run_id}/{check_run.PAGE_FILE}.\n"
+    if unanswered := page.get("unanswered"):  # no check, no question of it: «there are none» would read as «all is clean»
+        questions = f"{title}{unanswered}\n" + ("" if questions == NO_QUESTIONS else "\n" + questions.removeprefix(title))
     pictures = doc_pictures.of_bytes(run_documents(root, last, state)) if last else []
     questions = doc_pictures.with_questions(questions, pictures, NO_QUESTIONS)
     outputs = {
@@ -3090,7 +3092,9 @@ def _check_page(root: Path, kind: str, attempt_id: str | None, state: Mapping[st
     stale = bool(attempt_id) and check_run.stale(root, state, str(attempt_id))
     said: dict[str, Any] = {"check": kind, **({"stale": True} if stale else {})}
     if not attempt_id or not check_run.answered(state, str(attempt_id), check_run.shape_of(root)):
-        return None, None, said
+        from tools.run_journal import is_left  # as the other readers of the journal here
+
+        return None, None, {**said, "unanswered": check_run.NOT_CHECKED if attempt_id and is_left(state["events"], str(attempt_id)) else check_run.NOT_CHECKED_YET}
     if kind == "doc":
         view = check_run.doc_view(root, state, str(attempt_id))
         said.update({"html": f".pilot-runs/{root.name}/{check_run.PAGE_FILE}", "summary": view["summary"], "notes": view["notes"], **({"asked": True} if view.get("asked") else {})})

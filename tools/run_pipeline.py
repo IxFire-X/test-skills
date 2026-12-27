@@ -661,9 +661,6 @@ def _refuse_run_of_full_delivery(args: Any) -> None:
         raise HostStop("MODE_B_NOT_IN_PACKAGE", f"прогон {run} сделан в режиме «Кейсы и автотесты», а в этой поставке нет режима автотестов")
 
 
-NOT_CHECKED = "Проверки не было: ответа модели в этом прогоне нет, прогон закрыт. Чтобы проверить, попросите агента начать проверку заново."
-
-
 def _finish_check(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, kind: str, abandon: str | None, manifest: Mapping[str, Any]) -> int:
     """``finish`` of a check run: its mark, never a terminal result (``check_run``) — no CSV, nothing accepted.  A check with no answer of its step is left by ``--abandon``, whatever the
     cause: there is nothing to close it with, and the run stands in the way of the next one."""
@@ -672,11 +669,12 @@ def _finish_check(project: Path, root: Path, state: Mapping[str, Any], attempt_i
         raise HostStop("ABANDON_NOT_NEEDED", "прогон проверки закрывает finish без --abandon", _exact_fix("python -m tools.run_pipeline finish --project <project> --run <run_id>", project, root, attempt_id))
     if abandon is not None:
         _print({"status": "ok", "stage": "finish", "run_id": root.name, "left": _leave(root, attempt_id), "message": "прогон проверки оставлен без ответа её шага; простой scan того же запроса начнёт новый",
-                "human_summary": NOT_CHECKED, "next_run": _closed_before_review(project, manifest)["next_run"]})
+                "human_summary": check_run.NOT_CHECKED, "next_run": _closed_before_review(project, manifest)["next_run"]})
         return 0
     if not answered:
         raise HostStop("FINISH_FACT_UNDETERMINED", "проверка ещё не сделана: ответа её шага в прогоне нет",
-                       _exact_fix("следующий шаг покажет python -m tools.run_pipeline status --project <project> --run <run_id>", project, root, attempt_id))
+                       _exact_fix("следующий шаг покажет python -m tools.run_pipeline status --project <project> --run <run_id>; если проверка ответить уже не может — оставь её: "
+                                  "python -m tools.run_pipeline finish --project <project> --run <run_id> --abandon LEFT_BEFORE_REVIEW", project, root, attempt_id))
     hidden = check_run.restore_text(root, state, attempt_id)[1] if kind == "cases" else 0  # no «ready» without the file of the answer
     said, answers = (check_run.close_cases(root, state, attempt_id, hidden), None) if kind == "cases" else check_run.close_doc(root, state, attempt_id)
     _print({"status": "ok", "stage": "finish", "run_id": root.name, "attempt_id": attempt_id, **check_run.close(root, attempt_id), "exit_code": 0,

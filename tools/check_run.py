@@ -30,6 +30,8 @@ from tools.run_store import project_of, read_run, scan_command
 KINDS = ("cases", "doc")
 FAMILIES = {"cases": ("check",), "doc": ("context-marker", "check"), "change": ("check",)}  # the stages ``prepare`` and ``submit`` take, by the shape of the check run
 STEP, SECOND_STEP = "check:cases", "check:second"  # the steps a check of cases asks the model; a check of a document is the marking, the step an ordinary run has too
+NOT_CHECKED = "Проверки не было: ответа модели в этом прогоне нет, прогон закрыт. Чтобы проверить, попросите агента начать проверку заново."  # a check left with no answer
+NOT_CHECKED_YET = "Проверка ещё не сделана: ответа модели в этом прогоне пока нет."  # an open one
 PAGE_LIMIT = 200_000
 SECOND_FILE, RESULT_FILE = "check-second.json", "check-result.json"
 PACK_NAME = "check-second-pack.json"  # what the second look reads, in doc-sections
