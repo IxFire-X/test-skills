@@ -157,6 +157,7 @@ def mark_of(text: Any) -> str | None:
 
 _ANSWER = re.compile(r"Ответ(?: (?:к|на) (.{1,80}?))?(?: \((.{1,300}?), строка (\d{1,7})(?:, «(.{1,80}?)»)?\))?(?:\s?:|\s[—–-](?=\s))\s{0,20}(.{0,200})")  # the head the code writes (``pause_text``: answer_head) and the words after it; a person may leave the place out
 _BEFORE_HEAD = re.compile(r"[ \t>*+#-]{0,20}(?:\d{1,3}[.)][ \t]{1,5})?")  # the signs of a list, a quotation or a heading a head may stand after
+_LISTED = re.compile(r"([ \t>*+#|-]{0,20})(\d{1,3})[.)][ \t]{1,5}")  # the number of a list a line begins with
 _NOT_KNOWN = r"(?:не\s{1,5}зна(?:ю|ем)|неизвестно)"
 _NO_ANSWER = re.compile(rf"(?:[^\W\d]{{1,30}}[\s—–:-]{{1,5}}){{0,3}}{_NOT_KNOWN}\b", re.IGNORECASE)  # of the first sentence: «не знаю», «срок — пока не знаю»; «30 дней; кто решил — не знаю» is an answer
 _SKIPPED = "пропуск"  # the word the pause itself gives to «не знаю» (``pause_text.HOW``): alone it is no answer
@@ -275,6 +276,16 @@ def _another_number(text: str, shapes: Collection[str]) -> bool:
     """Whether *text* begins with a number of a requirement, by the *shapes* the numbers of the documents have: «FR-9: …» beside «FR-1», and no «v1: …» or «UTF-8: …»."""
     found = _OTHER_NUMBER.match(text.lstrip(LABEL_SKIPS))
     return found is not None and _LETTERS.match(found[0])[0].casefold() in shapes
+
+
+def _unlisted(line: str, known: Collection[str], shapes: Collection[str]) -> str:
+    """*line* without the number of a list before the number of a requirement («1. A01: 30 дней», «2) A02 — автор»).  Where a requirement has that very number («1.», «2.») it is its number and
+    stays."""
+    found = _LISTED.match(line)
+    if not found or found[2] in known:
+        return line
+    rest = line[found.end():]
+    return found[1] + rest if label_of(rest) in known or _another_number(rest, shapes) else line
 
 
 def _reading(lines: Sequence[str], at: int, marks: Collection[_Mark], shapes: Collection[str], aside: Collection[int] = ()) -> _Read:
@@ -443,6 +454,8 @@ def _wordless(line: str) -> bool:
     """Whether the head or the number a line begins with has no words of an answer on the line."""
     if head := _head(line):
         return not _spoken(head[5])
+    if (listed := _LISTED.match(line)) and re.search(r"[^\W\d_]", label_of(line[listed.end():])):
+        line = line[listed.end():]
     return line.lstrip().startswith("#") or not _spoken(line.lstrip(LABEL_SKIPS).partition(" ")[2])
 
 
@@ -494,16 +507,17 @@ def _answer_lines(split: Mapping[str, Sequence[str]], marks: Collection[_Mark]) 
     shapes = _shapes_of(split, marks)
     found: dict[tuple[str, int], _Read] = {}
     for path in filter(is_answers_file, split):
-        under, above, aside = 0, None, no_answers(split[path])  # the line the words of a head above stand on; the line of that head
-        for at, line in enumerate(split[path], 1):
+        lines = [_unlisted(line, known, shapes) for line in split[path]]
+        under, above, aside = 0, None, no_answers(lines)  # the line the words of a head above stand on; the line of that head
+        for at, line in enumerate(lines, 1):
             if at == under or at in aside or _BLANK.fullmatch(line):
                 continue
             if _head(line) or label_of(line) in known:
-                found[path, at] = _reading(split[path], at, marks, shapes, aside)
+                found[path, at] = _reading(lines, at, marks, shapes, aside)
                 under, above = found[path, at].stands, (path, at)
             else:
                 if (above is not None and at == under + 1 and (over := found[above]).how == HEARD and len(over.said) < 20_000 and not line.lstrip().startswith("#")
-                        and not _table_head(split[path], at) and _goes_on(line, over.whose, marks, shapes)):
+                        and not _table_head(lines, at) and _goes_on(line, over.whose, marks, shapes)):
                     said = over.said.rstrip() + (" " if over.said.rstrip()[-1:] in ".,;:!?" else "; ") + line.strip(" \t-*+>")
                     found[above], under = over._replace(said=said, last=at), at
                 else:
