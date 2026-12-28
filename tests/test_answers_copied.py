@@ -1,6 +1,7 @@
 """The file of questions copied into the file of answers: what the package wrote in it is no answer and no complaint, and a line under a question is the answer to that requirement."""
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -186,3 +187,101 @@ def test_words_added_to_a_line_of_a_copy_whose_lines_were_edited_are_told_and_gi
     with _project(tmp_path, asked):  # a line edited in the middle: the copy is read as one of another file
         goes, said = _read(asked.replace("даёт 500.", "даёт 500. Должно быть 404").replace("может любой.", "может кто угодно."))
     assert [label for _words, label in goes] == ["A01"] and "«Должно быть 404»" in said, (goes, said)
+
+
+# a line that names its requirement itself goes to it wherever it stands: the block above gives it nothing.  A section of lines of the package ends at a heading it does not write and at such a
+# line; what follows is the person's words
+_BLOCKS = _asked(first=f"  - {H1}только автор").partition("\n## Замечания ревью")[0]  # the last lines of the file are the block of A02
+_REVIEWED = _asked(first=f"  - {H1}только автор")
+_CHECKED = "\n## Проверьте: кейсы после обновления\n\n- строка 2 — переписан: «Статью меняет автор» → «Статью меняет владелец»\n- без изменений: 3 — строки 3–5; вне документов: 1 — см. раздел ниже\n"
+_NO_CASE = "\n## Требования без кейса в CSV\n\n- A03: Теги принимаются списком. — в CSV нет кейса; генератор пишет под него новый кейс — проверьте его\n"
+_OUTSIDE = "\n## Кейсы CSV вне документов\n\n- строка 5 — кейс не проверяет ни одно требование документов; оставить его?\n"
+_GENERATOR = "\n## Вопросы генератора\n\n- A02 (строка 3): какой лимит?\n"
+_NUMBERED = _BLOCKS.replace("### A01 —", "### № 1 —").replace("### A02 —", "### № 2 —")
+_BOTH = {"A01": "только автор", "A03": "только список"}
+_KNOWN = pytest.mark.parametrize("package", [True, False], ids=["the file is in the project", "brought from outside"])
+
+
+def _heard(said: str) -> dict[str, str]:
+    """``{number of a requirement: words}`` of what the person is told was taken."""
+    return dict(re.findall(r"(A0\d) \(«[^»]*»\) — «([^»]*)»", "".join(line for line in said.split("\n") if line.startswith("Засчитано: "))))
+
+
+def _as_the_person_reads(root: Path, asked: str, answers: str, package: bool) -> tuple[list[tuple[str, str]], str]:
+    with _project(root, *([asked] if package else [])):
+        return _read(answers)
+
+
+@_KNOWN
+@pytest.mark.parametrize(("asked", "answers"), [
+    (_BLOCKS, _BLOCKS + "\nA03: только список\n"),
+    (_BLOCKS, _BLOCKS.replace("### A02 —", "A03: только список\n\n### A02 —")),
+    (_BLOCKS, _BLOCKS + "\n## Мои ответы\n\nA03: только список\n"),
+    (_BLOCKS, _BLOCKS + "\nпо A03: только список\n"),
+    (_BLOCKS, _BLOCKS + "\nОтвет A03 — только список\n"),
+    (_BLOCKS, _BLOCKS + "\n**A03**: только список\n"),
+    (_BLOCKS, _BLOCKS + "\n[A03]: только список\n"),
+    (_BLOCKS, _BLOCKS + "\n\u041003: только список\n"),  # the letter typed in the Russian layout
+    (_BLOCKS, _BLOCKS + "\nОтвет к A03 (docs/x.md, строка 4): только список\n"),
+    (_REVIEWED, _REVIEWED + "\nA03: только список\n"),
+    (_REVIEWED, _REVIEWED + "\n## Ответы\n\nA03: только список\n"),
+    (_REVIEWED + _CHECKED, _REVIEWED + _CHECKED + "\nA03: только список\n"),
+    (_REVIEWED + _NO_CASE, _REVIEWED + _NO_CASE + "\nA03: только список\n"),
+    (_REVIEWED + _OUTSIDE, _REVIEWED + _OUTSIDE + "\nA03: только список\n"),
+    (_REVIEWED + _GENERATOR, _REVIEWED + _GENERATOR + "- A03: только список\n"),
+], ids=["at the end", "between two blocks", "under a heading of one's own", "led by «по»", "led by «Ответ»", "the number in bold", "the number in brackets", "the number in Russian letters",
+        "a head written by hand", "after the notes of the review", "under a heading after the notes", "after the checked cases", "after the requirements with no case", "after the rows outside",
+        "an item under the questions of the generator"])
+def test_a_line_that_names_its_requirement_goes_to_it_wherever_it_stands(tmp_path: Path, asked: str, answers: str, package: bool) -> None:
+    _goes, said = _as_the_person_reads(tmp_path, asked, answers, package)
+    assert _heard(said) == _BOTH and "Не засчитано" not in said, said
+
+
+@_KNOWN
+@pytest.mark.parametrize(("line", "heard"), [
+    ("№ 1: и администратор", {"A01": "только автор"}),
+    ("№ 1 — и администратор", {"A01": "только автор"}),
+], ids=["a colon", "a dash"])
+def test_a_line_that_names_the_number_of_the_package_goes_to_the_block_of_that_number(tmp_path: Path, line: str, heard: dict[str, str], package: bool) -> None:
+    goes, said = _as_the_person_reads(tmp_path, _NUMBERED, f"{_NUMBERED}\n{line}\n", package)
+    assert [label for _words, label in goes] == ["A01", "A01"] and "и администратор" in said and "оставьте один" in said, (goes, said)
+
+
+@_KNOWN
+@pytest.mark.parametrize(("asked", "line"), [
+    (_NUMBERED, "№ 9: пятьсот"),
+    (_BLOCKS, "A09: пятьсот"),
+    (_BLOCKS, "строка 4: пятьсот"),
+], ids=["a number of the package with no block", "a number the run has not", "a line of a requirement"])
+def test_a_line_that_names_what_cannot_be_placed_is_told_and_given_to_nobody(tmp_path: Path, asked: str, line: str, package: bool) -> None:
+    goes, said = _as_the_person_reads(tmp_path, asked, f"{asked}\n{line}\n", package)
+    assert [label for _words, label in goes] == ["A01"] and "Не засчитано" in said and "пятьсот" in said, (goes, said)
+
+
+@_KNOWN
+@pytest.mark.parametrize("line", ["403: чужой комментарий не виден", "1. только автор", "как в A01", "по A01 вопросов нет", "строка 9: пустая", "UTF-8, не иначе", "10:00 по Москве"],
+                         ids=["a status with a colon", "an item of a list", "another one referred to", "another one named in passing", "a line of an answer", "a word with a digit", "a time"])
+def test_an_ordinary_line_under_a_question_is_the_answer_to_it(tmp_path: Path, line: str, package: bool) -> None:
+    goes, said = _as_the_person_reads(tmp_path, _BLOCKS, f"{_BLOCKS}\n\n{line}\n", package)
+    assert [label for _words, label in goes] == ["A01", "A02"] and "Не засчитано" not in said, (goes, said)
+
+
+@pytest.mark.parametrize("answers", [
+    _REVIEWED + _GENERATOR + "- хоть одна\n",
+    (_REVIEWED + _GENERATOR).replace("какой лимит?", "какой лимит? Хоть одна"),
+    _REVIEWED.replace("только на ленте.", "только на ленте.\n  Хоть одна, проверьте."),
+    _REVIEWED + "\n## Ответы\n\n- хоть одна\n",
+    _REVIEWED + _CHECKED + "\nХоть одна.\n",
+    _BLOCKS + "\n## Ещё от меня\n\nХоть одна.\n",
+], ids=["an item under the questions of the generator", "in the line of a question of the generator", "a reply under a note of the review", "an item under a heading of one's own",
+        "a line after the checked cases", "a line under a heading after the blocks"])
+def test_words_of_a_copy_brought_from_outside_are_never_dropped_in_silence(tmp_path: Path, answers: str) -> None:
+    goes, said = _as_the_person_reads(tmp_path, "", answers, False)
+    assert [label for _words, label in goes] == ["A01"] and "оть одна" in said and pause_text.NO_ANSWERS not in said and pause_text.NO_ANSWERS_HERE not in said, (goes, said)
+
+
+@_KNOWN
+def test_an_untouched_file_with_every_section_says_only_that_no_answer_was_found(tmp_path: Path, package: bool) -> None:
+    asked = _asked() + _CHECKED + _NO_CASE + _OUTSIDE + _GENERATOR
+    goes, said = _as_the_person_reads(tmp_path, asked, asked, package)
+    assert goes == [] and said.split("\n")[1:-1] == [pause_text.NO_ANSWERS_HERE], said
