@@ -285,3 +285,12 @@ def test_an_untouched_file_with_every_section_says_only_that_no_answer_was_found
     asked = _asked() + _CHECKED + _NO_CASE + _OUTSIDE + _GENERATOR
     goes, said = _as_the_person_reads(tmp_path, asked, asked, package)
     assert goes == [] and said.split("\n")[1:-1] == [pause_text.NO_ANSWERS_HERE], said
+
+
+@_KNOWN
+@pytest.mark.parametrize("mark", ["* ", "• ", "+ "], ids=["a star", "a bullet", "a plus"])
+def test_a_copy_whose_list_marks_an_editor_changed_reads_as_the_copy(tmp_path: Path, mark: str, package: bool) -> None:
+    asked = _asked()
+    copy = re.sub(r"(?m)^(\s*)- ", rf"\g<1>{mark}", _asked(first=f"  - {H1}только автор"))
+    goes, said = _as_the_person_reads(tmp_path, asked, copy, package)
+    assert [label for _words, label in goes] == ["A01"] and _heard(said) == {"A01": "только автор"} and "Не засчитано" not in said, (goes, said)
