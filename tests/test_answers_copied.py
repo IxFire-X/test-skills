@@ -164,3 +164,18 @@ def test_a_file_with_no_ready_line_is_not_told_to_write_after_one(tmp_path: Path
 def test_many_headings_of_a_file_written_by_hand_are_named_and_the_words_of_the_reading_stay() -> None:
     said = pause_text.answers_said("docs/otvety.md", [("A01", "30 дней")], [], [], (), [f"Раздел {at}" for at in range(23)], (), [pause_text.NO_ANSWERS_HERE]).split("\n")
     assert said[2].endswith("ещё 3.") and said[3] == pause_text.NO_ANSWERS_HERE and all(len(line) > 1 for line in said), said
+
+
+@pytest.mark.parametrize(("tail", "goes"), [(" Кейс на это требование не написан.", []), (" Кейс на это требование не написан. 404", [("404", "A02")])], ids=["the words of the package alone", "with an answer after them"])
+def test_words_the_package_itself_adds_to_a_line_are_no_words_of_the_person(tmp_path: Path, tail: str, goes: list[tuple[str, str]]) -> None:
+    asked = _asked()
+    with _project(tmp_path, asked):  # the file of this run holds the line without them: the copy was made of another one
+        found, said = _read(asked.replace("какой ответ должен быть?", "какой ответ должен быть?" + tail))
+    assert [(words.rpartition("): ")[2], label) for words, label in found] == goes and "не написан" not in said, (found, said)
+
+
+def test_a_copy_whose_file_is_gone_is_not_read_by_the_files_of_other_runs(tmp_path: Path) -> None:
+    other = "# Вопросы аналитику\n\n## Неясности в требованиях\n\n- Требование и источник: A09 (docs/z.md:2)\n  - Что неясно: другое.\n  - Вопрос: другой вопрос?\n"
+    with _project(tmp_path, other):
+        goes, said = _read(_asked(first=f"  - {H1}только автор"))
+    assert [(words.rpartition("): ")[2], label) for words, label in goes] == [("только автор", "A01")] and "Не засчитано" not in said, (goes, said)

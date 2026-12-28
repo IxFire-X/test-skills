@@ -8,7 +8,7 @@ import pytest
 
 from tests.test_marker_parts import _marker, _requirements
 from tests.helpers_run import shared_parts_run
-from tools import pilot_state, requirements_file, scope_pause
+from tools import pilot_state, pult, requirements_file, run_report, scope_pause
 from tools.run_report import build_report, write_report
 
 FIRST = "SREQ-batch-a-001"
@@ -126,3 +126,21 @@ def test_a_model_line_with_a_scope_head_is_shown_only_among_other_remarks(tmp_pa
         assert "выдумано" not in before and all(line in other for line in said), questions
     page = (root / "report.json").read_text(encoding="utf-8") + (root / "report.md").read_text(encoding="utf-8")
     assert "выдумано" not in page
+
+
+def test_an_answer_in_a_copy_of_the_draft_of_the_pause_is_taken_after_the_report_has_rewritten_the_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    said = run_report._with_main_questions  # the report of a numbered run says a requirement by its number, the draft by its id
+    monkeypatch.setattr(run_report, "_with_main_questions", lambda text, facts: pult.say_ids(said(text, facts), {"SREQ-": {FIRST: "№ 1"}}, kinds=("SREQ-",)))
+    root, attempt_id = _marked_run(tmp_path, "REQ-1 Отказ даёт ошибку.", warnings=[ASK, GAP])
+    asked = requirements_file.write_draft(root, attempt_id, questions=True).read_text(encoding="utf-8").split("\n")
+    at = next(number for number, line in enumerate(asked) if "какой код ответа должен вернуть отказ?" in line)
+    copy = [*asked[:at + 1], "404", *asked[at + 1:]]  # the person copies the draft into the file of answers and writes under the question
+    write_report(root.parent.parent, root.name)
+    assert FIRST not in (root / "questions-for-analyst.md").read_text(encoding="utf-8")  # the draft's lines are gone from the file
+    split = {"docs/feature.md": ["# Возврат", "", "REQ-1 Отказ даёт ошибку."], "docs/otvety.md": copy}
+    rows = [{"source_requirement_id": FIRST, "text": "REQ-1 Отказ даёт ошибку.", "provenance": ["docs/feature.md:3"]}]
+    with scope_pause.reading_for(root.parent.parent):
+        found = scope_pause.answers_of(rows, split)
+        cited = [dict(rows[0], provenance=[*rows[0]["provenance"], *(f"docs/otvety.md:{first}" for _path, first, _last, places in found if places)])]
+        said = scope_pause.answers_text(cited, {path: "\n".join(lines) for path, lines in split.items()}) or ""
+    assert [(first, places) for _path, first, _last, places in found] == [(at + 2, {("docs/feature.md", 3)})] and "Не засчитано" not in said, (found, said)
