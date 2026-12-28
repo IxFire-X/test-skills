@@ -712,6 +712,9 @@ def _without(data: bytes, out: Collection[int]) -> bytes:
     return _BOM + (head + "".join(records for place, (_name, records) in enumerate(cases) if place not in out)).encode("utf-8")
 
 
+DO_NOT_LOAD = "Общий файл не грузите"  # said where the fields did not get into the joined file: no other line then offers it
+
+
 def _with_fields(project: Path, included: Sequence[Mapping[str, Any]]) -> tuple[bytes | None, str]:
     """``(the file of the runs by the template of Zephyr or None, what the person is told of its fields)``.  The file by the template of each run is the one ``zephyr_file`` names as built — its record
     and its bytes hold —, else its export makes it now; a run that gets none leaves the joined file bare, and the words name it."""
@@ -736,11 +739,11 @@ def _with_fields(project: Path, included: Sequence[Mapping[str, Any]]) -> tuple[
     for fact, found, code in states:
         if found is None or found["state"] != "built":
             return None, (f"Поля Zephyr в общий файл не попали: у прогона {fact['run_id'][:8]} не собрался файл с полями{f' ({code})' if code else ''}. "
-                          "Общий файл не грузите — поля в нём пустые; загрузите файлы прогонов по одному.")
+                          f"{DO_NOT_LOAD} — поля в нём пустые; загрузите файлы прогонов по одному.")
     delimiter = read_template(project, str(template_setting(project))).delimiter
     tables = [_kept_rows(list(csv.reader(io.StringIO((project / found["file"]).read_bytes().decode("utf-8-sig"), newline=""), delimiter=delimiter)), fact) for fact, found, _code in states]
     if any(table[0] != tables[0][0] for table in tables):
-        return None, "Поля Zephyr в общий файл не попали: колонки файлов у прогонов разные. Общий файл не грузите — поля в нём пустые; загрузите файлы прогонов по одному."
+        return None, f"Поля Zephyr в общий файл не попали: колонки файлов у прогонов разные. {DO_NOT_LOAD} — поля в нём пустые; загрузите файлы прогонов по одному."
     buffer = io.StringIO(newline="")
     csv.writer(buffer, delimiter=delimiter, quotechar='"', lineterminator="\r\n").writerows([tables[0][0], *(row for table in tables for row in table[1:])])
     named = states[0][1].get("template")
@@ -760,7 +763,7 @@ def _kept_rows(table: list[list[str]], fact: Mapping[str, Any]) -> list[list[str
     return kept
 
 
-def _both(project: Path, facts: Sequence[Mapping[str, Any]]) -> str:
+def _both(project: Path, facts: Sequence[Mapping[str, Any]], fields: str) -> str:
     """Of runs named one by one: what two of them took — the file, a section, a section of the one the other took —, both of whose cases the file holds, and who loads which file then:
     the joined one is for a person who loaded none of them, to one who loaded the earlier run it gives copies.  "" where no two took the same."""
     from tools.doc_sections import SectionMissing, find_section, resolve_spec, text_lines  # as ``_covers``
@@ -804,7 +807,7 @@ def _both(project: Path, facts: Sequence[Mapping[str, Any]]) -> str:
     gone = [fact["run_id"][:8] for fact in facts if fact["run_id"] in earlier]
     return " ".join([f"В файле кейсы обоих прогонов: {'; '.join(said)}.",
                      f"Кейсы {'прогона' if len(gone) == 1 else 'прогонов'} {', '.join(gone)} уже в Zephyr — общий файл не грузите, будут копии: {'; '.join(take)}.", *left,
-                     "Ничего не грузили — грузите общий файл."])
+                     *([] if DO_NOT_LOAD in fields else ["Ничего не грузили — грузите общий файл."])])
 
 
 def _own_file(project: Path, fact: Mapping[str, Any]) -> str:
@@ -814,7 +817,7 @@ def _own_file(project: Path, fact: Mapping[str, Any]) -> str:
 
     root = Path(fact["root"])
     with as_recorded(root):
-        return str(project / zephyr_file(project, root, Path(fact["bundle"]))["file"])
+        return str(project / (zephyr_file(project, root, Path(fact["bundle"])) or {}).get("file", fact["bundle"]))  # None: the settings do not read and there is no choice
 
 
 def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> dict[str, Any]:
@@ -887,7 +890,7 @@ def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> di
     said = " ".join(filter(None, (lost, _left_out(parted))))
     much = bool(lost) or any(part["stale"] * 10 > part["total"] for part in parted.values())  # over a tenth of a set: said before the name of the file
     lacking = {**({"complete": False} if lost or any(part["stale"] or part["outside_changed"] for part in parted.values()) else {}), "left_out": said} if said else {}
-    changed, both = (_stale(project, included), _both(project, included)) if where_found is None else ("", "")  # of runs named one by one; a document by sections says its own
+    changed, both = (_stale(project, included), _both(project, included, fields)) if where_found is None else ("", "")  # of runs named one by one; a document by sections says its own
     return {"status": "ok", **(lacking if much else {}), **({"changed": changed} if changed else {}), **({"both": both} if both else {}), **({} if stayed and not any(fact["names"] for fact in included) else {"output": str(root / "assembled" / f"{stem}.zephyr-{'import' if by_template else 'scale'}.csv")}), **({"fields": fields} if fields else {}), "summary": str(root / "assembled" / f"{stem}.summary.json"), **{key: summary[key] for key in ("cases", "title_repeats")},
             "runs": [{key: row[key] for key in ("run_id", "csv", "code")} for row in runs], **_without_case([{**row, "without_words": fact.get("without_words")} for row, fact in zip(runs, facts)]),
             **({key: where_found[key] for key in ("changed", "not_led") if key in where_found} if where_found else {}), **lacking,
