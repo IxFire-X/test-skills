@@ -490,9 +490,9 @@ class _Sets:
             self.lost = True
             return
         self.changed.update(key for key, text in theirs.items() if key in here and here[key] != text)
-        self.unwritten.update((key, text) for key, text in theirs.items() if key not in here)
         if covered:
             self.inside.update(theirs)
+            self.unwritten.update((key, text) for key, text in theirs.items() if key not in here)  # of another part of the document they are outside, not missed
             if not asked and (sorted(documents) == names or moved and len(names) == len(documents) == 1):
                 self.changed.update(key for key in theirs if key not in here)
         else:

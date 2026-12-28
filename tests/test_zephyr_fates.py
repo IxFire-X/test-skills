@@ -394,6 +394,21 @@ def test_the_set_the_cases_came_from_under_a_former_file_name_is_of_the_same_doc
     assert sets.found[0].cases[0].requirements == {("docs/new.md", "FR-01")}
 
 
+@pytest.mark.parametrize("mine, unwritten", [("docs/a.md", True), ("docs/a.md#Выход", False)], ids=["the same document", "another section of it"])
+def test_a_requirement_of_another_section_is_not_taken_for_one_the_marking_missed(tmp_path: Path, mine: str, unwritten: bool) -> None:
+    """A run by sections names nothing of the rest of the document: the words of those requirements stand there, and they are outside the run, not missed."""
+    project, run_id = tmp_path, "a" * 32
+    published = project / ".pilot-runs" / run_id / "published"
+    published.mkdir(parents=True)
+    (project / ".pilot-runs" / run_id / "run-manifest.json").write_text(json.dumps({"scan_request": {"docs": ["docs/a.md"]}}), encoding="utf-8")
+    document = {"test_cases": [{"case_id": "TC-1", "title": "Вход", "requirement_ids": ["REQ-1"]}], "source_to_canonical_mappings": [{"source_requirement_id": "SREQ-1", "canonical_requirement_ids": ["REQ-1"]}],
+                "source_requirements": [{"source_requirement_id": "SREQ-1", "text": "FR-01. Пароль не короче 8 знаков.", "provenance": ["docs/a.md:1"]}]}
+    (published / "TCDOC-a.r1.json").write_text(json.dumps(document), encoding="utf-8")
+    sets = _Sets()
+    sets.read(project, run_id, {}, {}, set(), {"SREQ-2": (("docs/a.md", "FR-02"), "FR-02. Выход.")}, [mine], None)
+    assert bool(sets.unwritten) is unwritten and bool(sets.outside) is not unwritten
+
+
 # ---- the pair: the whole set goes with every earlier case to the archive, and nothing else does -------------------------------------------------
 
 
