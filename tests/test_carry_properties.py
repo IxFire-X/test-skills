@@ -90,6 +90,8 @@ PROPERTIES = {
     "columns: a version, a day, a change": _under("| Версия | Дата | Изменение |", "| 1.0 | 01.12.2026 | первая |", "| 1.0 | 01.12.2026 | первая |\n| 1.1 | 27.12.2026 | отмена |"),
     "columns: comments": _under("| Версия | Дата | Автор | Комментарии |", "| 1.0 | 01.12.2026 | Анна | первая |", "| 1.0 | 01.12.2026 | Анна | первая |\n| 1.1 | 27.12.2026 | Анна | отмена |"),
     "columns: who changed and a note": _under("| Номер | Дата | Кто изменил | Изменение | Примечание |", "| 1 | 01.12.2026 | Анна | первая | — |", "| 1 | 27.12.2026 | Анна | отмена | — |"),
+    "a card with a project and a status": (_head("Проект: Заказы\nСтатус: черновик\nВерсия: 1.2"), _head("Проект: Заказы\nСтатус: черновик\nВерсия: 1.3")),
+    "a front matter with a title and tags": (f"---\ntitle: Заказы\ntags:\n  - api\nstatus: draft\nversion: 1.2\n---\n{_head('')}", f"---\ntitle: Заказы\ntags:\n  - api\nstatus: draft\nversion: 1.3\n---\n{_head('')}"),
 }
 
 RULES = {
@@ -134,6 +136,15 @@ RULES = {
     "a version after a section": (_in("Интеграция", "Обмен по REST.\n\n### Параметры\n\nВерсия: 2"), _in("Интеграция", "Обмен по REST.\n\n### Параметры\n\nВерсия: 3")),
     "a section named changes alone": _log("Изменения", "- 27.12.2026 — комиссия 2 %", "- 27.12.2026 — комиссия 3 %"),
     "a number and a day make no table of versions": _under("| № | Дата | Примечание |", "| 1 | 01.01.2027 | комиссия 2 % |", "| 1 | 01.01.2027 | комиссия 3 % |"),
+    "a card of a gateway under the title": (_head("Протокол: REST\nВерсия: 2\nТаймаут: 30 секунд"), _head("Протокол: REST\nВерсия: 3\nТаймаут: 30 секунд")),
+    "a card as a list": (_head("- Протокол: TLS\n- Версия: 1.2\n- Порт: 443"), _head("- Протокол: TLS\n- Версия: 1.3\n- Порт: 443")),
+    "a card as a table of two columns": (_head("| Параметр | Значение |\n|---|---|\n| Протокол | REST |\n| Версия | 2 |"), _head("| Параметр | Значение |\n|---|---|\n| Протокол | REST |\n| Версия | 3 |")),
+    "a card of a tariff": (_head("Тариф: базовый\nДата: 01.01.2027\nКомиссия: 2 %"), _head("Тариф: базовый\nДата: 01.02.2027\nКомиссия: 2 %")),
+    "a card of a period": (_head("Период: месяц\nДата: 25"), _head("Период: месяц\nДата: 28")),
+    "a card in bold": (_head("**Платформа:** Android\n**Версия:** 12"), _head("**Платформа:** Android\n**Версия:** 14")),
+    "a front matter of a schema": (f"---\nschema: orders\nversion: 2\n---\n{_head('')}", f"---\nschema: orders\nversion: 3\n---\n{_head('')}"),
+    "a card of a protocol in the section about the document": _part("О документе", "Протокол: REST\nВерсия: 2", "Протокол: REST\nВерсия: 3"),
+    "a card as a quotation": (_head("> Протокол: TLS\n> Версия: 1.2"), _head("> Протокол: TLS\n> Версия: 1.3")),
     "a history that holds a requirement": (f"{TITLE}{BODY}\n## История изменений\n\nЗаписи не удаляются.\nREQ-4 Изменения заказа видны.\n",
                                            f"{TITLE}{BODY}\n## История изменений\n\nЗаписи удаляются через год.\nREQ-4 Изменения заказа видны.\n"),
 }
