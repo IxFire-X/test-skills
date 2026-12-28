@@ -68,6 +68,7 @@ TABLE: dict[str, tuple[Facts, tuple[str, str] | None, tuple[str, str]]] = {
     "7 taken out with no reason": (facts(A, K, standing=frozenset({"a", "k"}), dropped={"a": None}), (CHECK, DROPPED_HERE), (CHECK, DROPPED_HERE)),
     "8 taken out before": (facts(A, K, standing=frozenset({"a", "k"}), before=frozenset({"a"})), (STAYS, DROPPED_BEFORE), (STAYS, DROPPED_BEFORE)),
     "9 of another section": (facts(held("b", "P02"), K, new=frozenset({"b"}), outside=reqs("P01")), (OUTSIDE, OUT_OF_SCOPE), (OUTSIDE, OUT_OF_SCOPE)),
+    "9 of another section, its title in the file": (facts(held("a'", "P02", key="n"), K, new=frozenset({"n"}), outside=reqs("P01")), (ARCHIVE, SAME_TITLE), (ARCHIVE, SAME_TITLE)),
     "10 nothing carried": (facts(held("b"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"b"})), None, (ARCHIVE, REPLACED)),
     "10 nothing carried, its title again": (facts(held("a'", key="n"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"n"})), None, (ARCHIVE, REPLACED)),
     # 10a: nothing carried and the file is not the whole set — the requirement of the earlier case says it
@@ -83,6 +84,8 @@ TABLE: dict[str, tuple[Facts, tuple[str, str] | None, tuple[str, str]]] = {
     "10a the requirement stands, its title is in the file": (facts(held("a'", key="n"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"n"}), partial=True), None, (ARCHIVE, SAME_TITLE)),
     "10a the requirement is gone": (facts(held("b", "P02"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"b"}), gone=reqs("P01"), part=True), None, (ARCHIVE, REQUIREMENT_GONE)),
     "10 nothing carried, another section": (facts(held("b", "P02"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"b"}), outside=reqs("P01")), None, (OUTSIDE, OUT_OF_SCOPE)),
+    "10 nothing carried, another section, its title in the file": (facts(held("a'", "P02", key="n"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"n"}), outside=reqs("P01"), partial=True),
+                                                                   None, (ARCHIVE, SAME_TITLE)),
 }
 
 

@@ -256,7 +256,7 @@ def test_a_case_brought_back_is_not_lost_where_the_file_without_it_was_loaded(tm
     _finish(run, capsys)
     _select(run, capsys, "--drop", "1")
     said = _select(run, capsys, *asked)
-    assert _row(said, "- грузили прошлые кейсы: ") == f"- грузили прошлые кейсы: {other}", said
+    assert _row(said, "- грузили без возвращённых или прошлые кейсы: ") == f"- грузили без возвращённых или прошлые кейсы: {other}", said
     assert "вернуть из архива, если убирали: 1" in _row(said, "- этот файл уже грузили"), said
 
 

@@ -310,7 +310,7 @@ def _fate(facts: Facts, item: Held, column: str, comes: set[str], whole: bool = 
     if key in facts.mended:
         put = tuple(one for one in facts.now if one.key == key)
         return (CHECK, NEW_DROPPED, put) if key in facts.dropped else (ARCHIVE, MENDED, put)
-    if of and of <= facts.outside:
+    if of and of <= facts.outside and not any(one.case.title == title and one.key in facts.new and one.key not in facts.dropped for one in facts.now):  # the file brings its namesake: left, it would stand twice
         return OUTSIDE, OUT_OF_SCOPE, ()
     if column != SOURCE and not whole and not facts.source:
         return _of_requirement(facts, item)

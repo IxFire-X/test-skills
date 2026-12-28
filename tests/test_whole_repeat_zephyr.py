@@ -51,7 +51,7 @@ def test_a_repeat_of_the_whole_set_says_what_to_do_in_zephyr(accepted: dict) -> 
     run_report.write_report(run["project"], run["run_root"].name)
     text = (run["run_root"] / "report.md").read_text(encoding="utf-8")
     day = carry.ended_on(run["project"], accepted["run_root"])
-    assert f"| А. По прогону {accepted['run_root'].name[:8]} от {day} (весь файл или только новые) | ничего: новых кейсов нет |" in text, text
+    assert f"| А. По прогону {accepted['run_root'].name[:8]} от {day} (весь файл или только новые) | — | ничего: новых кейсов нет |" in text, text
     assert "**Загрузите** `TCDOC-pilot.r1.zephyr-scale.csv` — весь набор, 2 кейса." in text and "Файл загружайте один раз: повторная загрузка создаёт дубли." in text, text
     assert text.index(ZEPHYR) < text.index("## О прогоне")
 
