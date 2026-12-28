@@ -84,6 +84,7 @@ def test_a_new_case_traced_only_to_an_imported_requirement_is_refused(tmp_path: 
 
     code, refused = _submit(run, _changed(_fragment(run), stolen))
     assert code == 2 and refused["code"] == "IMPORT_HUMAN_FIELD_CHANGED" and "/test_cases: кейсов 3" in refused["message"], refused
+    assert "новые кейсы пишутся только требованиям из `write`; проверку для требования с кейсом не добавляй" in refused["message"], refused
 
 
 def test_a_refusal_points_at_the_array_of_the_fragment_when_a_new_case_stands_first(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

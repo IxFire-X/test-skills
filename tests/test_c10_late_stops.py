@@ -120,7 +120,7 @@ def test_a_csv_of_the_runs_folder_is_told_to_be_copied(tmp_path: Path, monkeypat
     _csv_in(project, CSV_OF_A_RUN)
     agree(project, monkeypatch, "CASES_CSV_NOT_IN_INVENTORY", docs=["docs/req.md"], cases=CSV_OF_A_RUN, runs_left=True)
     row = _stops(ready.check(project, ["docs/req.md"], "cases-only-v1", None, None, CSV_OF_A_RUN, None))[0]
-    assert "лежит в служебной папке прогонов .pilot-runs" in row["message"] and "Скопируйте его, например рядом с документом" in row["message"], row["message"]
+    assert "лежит в служебной папке прогонов .pilot-runs" in row["message"] and "скопируйте файл рядом с документом" in row["message"], row["message"]
     assert row["fix"].startswith("скопируйте этот CSV из .pilot-runs") and "новым путём в --cases" in row["fix"], row["fix"]
 
 

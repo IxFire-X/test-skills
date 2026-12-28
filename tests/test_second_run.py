@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import shutil
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -13,7 +14,7 @@ from tests.helpers_run import csv_scan
 from tests.test_carry_flow import pack  # noqa: F401  (the fixture of the flow, taken by its name)
 from tests.test_complement import _source
 from tests.test_pult_data import FOUR, _document, _facts, _pair
-from tools import complement, run_pipeline, run_scan
+from tools import complement, fixes, run_pipeline, run_scan
 from tools.command_text import HostStop
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "projects" / "python-pytest"
@@ -26,6 +27,53 @@ def test_a_file_without_a_key_promises_no_carry(tmp_path: Path) -> None:
     said = run_scan.check_cases(csv_project(tmp_path), "cases/zephyr.csv")[2]
     assert "нет ни одного Key" in said and "найдёт сам" not in said, said
     assert said.endswith("Эти кейсы уже в Zephyr? Остановите меня и дайте выгрузку: иначе переписанные и новые лягут копиями. Ещё не в Zephyr — продолжаю"), said
+
+
+# ---- the file the package wrote, given back as an export ------------------------------------------------------------------------------
+
+OF_THE_PACKAGE = ("Это файл самого Камертона, а не выгрузка из Zephyr. Набор уже в Zephyr — дайте выгрузку из Zephyr. "
+                  "Ещё нет — скопируйте файл рядом с документом и назовите новый путь")
+
+
+@pytest.mark.parametrize(("path", "own"), [(".pilot-runs/0f1e2d3c/published/TCDOC-req.zephyr-scale.csv", True),
+                                           (".pilot-runs/assembled/sections-ab.zephyr-scale.csv", True),
+                                           (".pilot-runs/0f1e2d3c/moi.csv", False)])
+def test_a_file_of_the_package_is_named_as_its_own(path: str, own: bool) -> None:
+    stop = run_scan.cases_csv_stop(path, "исключён правилом pipeline-state-root-v1: служебная папка прогонов")
+    said = fixes.human_for(stop.code, stop.cause)
+    assert (said == OF_THE_PACKAGE) is own and ".pilot-runs" in str(stop) and "скопируйте" in fixes.fix_for(stop.code, stop.cause), said
+
+
+# ---- the fork of a second run -----------------------------------------------------------------------------------------------------------
+
+def _asked(pack: Path, project: Path, *flags: str) -> dict:
+    code, scanned = flows._scan(pack, "--project", str(project), "--docs", DOC, "--profile", "cases-only-v1", "--new-run", *flags)
+    assert code == 0, scanned
+    return scanned
+
+
+def test_a_second_run_that_carries_nothing_asks_before_it_writes(pack: Path, without_code: Path) -> None:  # noqa: F811 — the fixture
+    [first] = [path for path in (without_code / ".pilot-runs").iterdir() if (path / "published").is_dir()]
+    day = datetime.now().strftime("%d.%m")
+    project = _code_came(without_code)
+    flows._skillsrc(project, None)  # written anew with the module of the code
+    said = _asked(pack, project, "--module", "python-pytest").get("human_summary")
+    assert said == (f"По этому документу уже есть набор: прогон {first.name[:8]} от {day}, 1 кейс. Прежние кейсы не переносятся: в прошлый раз шли без кода. Напишу набор заново. "
+                    "Если прежний набор уже в Zephyr, решите, что с ним: заменить — после загрузки нового уберёте все прежние в архив; сохранить и переписать устаревшее — остановите меня "
+                    "и дайте выгрузку из Zephyr: „обнови кейсы из <файл> по <документ>“ (новых проверок по коду этот путь не пишет); сохранить и добавить новое — скажите "
+                    "„сравни с прежним набором и оставь только новое“: повторы сниму я, снятое покажу")
+
+
+def test_a_repeat_that_takes_the_cases_asks_nothing(pack: Path, without_code: Path) -> None:  # noqa: F811 — the fixture
+    assert "human_summary" not in _asked(pack, without_code)
+
+
+def test_a_first_run_says_not_a_word_of_it(pack: Path, tmp_path: Path) -> None:  # noqa: F811 — the fixture
+    project = flows._front(pack, tmp_path, "cases-only-v1", code_of_project=False)["project"]  # an earlier run with no accepted set
+    scanned = _asked(pack, project)
+    assert "human_summary" not in scanned and "уже есть набор" not in str(scanned), scanned
+    shutil.rmtree(project / ".pilot-runs")  # and the very first one
+    assert "human_summary" not in _asked(pack, project)
 
 
 # ---- the run before had no code -------------------------------------------------------------------------------------------------------
