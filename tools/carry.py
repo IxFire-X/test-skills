@@ -46,15 +46,17 @@ BLOCKS_ERROR = "requirement_blocks_error"  # the key an answer about the plan ca
 _BLOCK_ENDS = 3  # a heading of levels 1–3 ends a block; a deeper one is a line of it
 _DAY = r"(?:\d{1,2}\.\d{1,2}\.\d{2,4}|\d{4}-\d\d-\d\d|\d{1,2} [а-яёa-z]{3,9} \d{4})(?: ?г\.)?"
 _PERSON = r"(?:(?:[А-ЯЁA-Z]\. ?){1,2}[А-ЯЁA-Z][а-яёa-z-]{1,30}|[А-ЯЁA-Z][а-яёa-z-]{1,30}(?: [А-ЯЁA-Z][а-яёa-z-]{1,30}| [А-ЯЁA-Z]\.(?: ?[А-ЯЁA-Z]\.)?){1,2})"  # one word may name a role: «Администратор»
-_LABEL = r"(?:версия(?: документа)?|ревизия|дата(?: документа| изменения| последнего изменения| обновления)?|обновлено|(?:document )?version|revision|date|updated|last (?:updated|modified))"
+_LABEL = r"(?:версия(?: документа)?|ревизия|редакция(?: от)?|дата(?: документа| изменения| последнего изменения| обновления| создания| утверждения)?|последнее изменение|изменено|обновлено|(?:document )?version|revision|date|updated|last (?:updated|modified))"
 _OF_VERSION = re.compile(rf"{_LABEL}(?: ?[:—–] ?| )(?:(?:v\.? ?)?\d{{1,4}}(?:\.\d{{1,4}}){{0,3}}(?:,? (?:(?:от|of) )?{_DAY})?|{_DAY})(?: \((?:черновик|проект|draft)\))?\.?",
                          re.IGNORECASE)  # «Версия: 1.2», «Версия 2 от 27.12.2026.», «Дата последнего изменения: 27.12.2026»
 _OF_WRITER = re.compile(rf"(?i:автор|составил|author) ?[:—–] ?{_PERSON}\.?")
 _UNIT = re.compile(r"\b(?:служба|отдел|департамент|управление|команда|группа|центр|бюро|сектор|дирекция|team|department|service|group|office|unit|division|support)\b", re.IGNORECASE)  # no name of a person
-_HISTORY = frozenset({"история изменений", "лист изменений", "changelog", "revision history"})  # the titles of a list of the changes of a document
+_HISTORY = frozenset({"история изменений", "история изменений документа", "история версий", "история правок", "журнал изменений", "лист изменений", "лист регистрации изменений",
+                      "changelog", "change log", "revision history", "version history"})  # the titles of a list of the changes of a document
 _ABOUT = frozenset({"о документе", "сведения о документе", "карточка документа", "document information"})  # of a section that says of the document
-_COLUMNS = frozenset({"версия", "дата", "автор", "описание", "изменения", "что изменено", "комментарий", "version", "date", "author", "description", "changes"})  # of a table of the versions
-_OF_VERSIONS = {"версия": 0, "version": 0, "дата": 1, "date": 1, "автор": 2, "author": 2, "изменения": 3, "что изменено": 3, "changes": 3}  # two of these four at least make a table one of versions
+_COLUMNS = frozenset({"№", "номер", "версия", "дата", "автор", "кто изменил", "описание", "изменение", "изменения", "что изменено", "описание изменения", "описание изменений",
+                      "комментарий", "комментарии", "примечание", "version", "date", "author", "description", "changes"})  # of a table of the versions
+_OF_VERSIONS = {"версия": 0, "version": 0, "дата": 1, "date": 1, "автор": 2, "author": 2, "изменение": 3, "изменения": 3, "что изменено": 3, "описание изменений": 3, "changes": 3}  # two of these four at least make a table one of versions
 _ENTRY = re.compile(rf"(?:[-+*] |\d{{1,3}}[.)] )(?:(?:(?:версия |version |v\.? ?)?\d{{1,4}}(?:\.\d{{1,4}}){{0,3}})(?: ?[—–,(-] ?| )(?:от )?)?{_DAY}", re.IGNORECASE)  # «- 1.1 (27.12.2026) — …»: with a day
 _LABELLED = re.compile(r"[^:.!?;|]{1,40}: \S")  # «Статус: черновик»: a line of a card, not of a text
 # the fingerprints (``skill_pack_digest``) of the releases before 0.11.0 that have the receipt requirement-blocks — 0.9.0, 0.9.1, 0.9.2, 0.10.0, 0.10.1 —: nothing is carried from their sets
