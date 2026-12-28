@@ -94,5 +94,10 @@ def one_line(text: Any) -> str:
     return shown(text, len(str(text)) + 1)
 
 
+def disagreements_said(disagreements: int, held: int, of: int) -> str:
+    """The one phrase of the count of a run (``requirement_lines.counted_pairs``): the disagreements, the requirements of the document they stand on, the requirements of the document."""
+    return (f"{disagreements} {plural(disagreements, 'расхождение', 'расхождения', 'расхождений')} в {held} {plural(held, 'требовании', 'требованиях', 'требованиях')} из {of}")
+
+
 def plural(number: int, one: str, few: str, many: str) -> str:
     return one if number % 10 == 1 and number % 100 != 11 else few if number % 10 in (2, 3, 4) and number % 100 not in (12, 13, 14) else many

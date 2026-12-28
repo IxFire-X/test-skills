@@ -52,8 +52,8 @@ def test_the_head_names_each_thing_it_counts(tmp_path: Path, monkeypatch: pytest
     pairs = ["SREQ-0001: телефон — по документу: a; по коду: b (почему: одна; src/A.java:1)", "SREQ-0001: код страны — по документу: a; по коду: b (почему: одна; src/A.java:1)",
              "SREQ-0002: поиск — по документу: d; по коду: e (почему: f; src/B.java:1)"]
     root, answer = _run(tmp_path, monkeypatch, capsys, pairs)
-    assert answer["differences_text"].startswith(HEAD.format("2 требованиях, всего расхождений 3") + TOGETHER + "\n")
-    assert _questions(root).startswith(TITLE + "Расхождений 3, они в 2 требованиях.\n\n- "), _questions(root)
+    assert answer["differences_text"].startswith(HEAD.replace("документом в {}", "документом: 3 расхождения в 2 требованиях из 4") + TOGETHER + "\n")
+    assert _questions(root).startswith(TITLE + "3 расхождения в 2 требованиях из 4.\n\n- "), _questions(root)
 
 
 def test_pairs_of_one_cause_are_one_line(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -94,7 +94,7 @@ def test_the_places_of_other_files_are_not_one_cause(tmp_path: Path, monkeypatch
 def test_ten_causes_are_named_and_the_rest_counted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     pairs = [f"SREQ-{at % 4 + 1:04d}: дело {at} — по документу: a; по коду: b (почему: причина {at}; src/F{at}.java:1)" for at in range(12)]
     said = _run(tmp_path, monkeypatch, capsys, pairs)[1]["differences_text"]
-    assert said.startswith(HEAD.format("4 требованиях, всего расхождений 12") + "\n") and "\n10. " in said and "\n11. " not in said
+    assert said.startswith(HEAD.replace("документом в {}", "документом: 12 расхождений в 4 требованиях из 4") + "\n") and "\n10. " in said and "\n11. " not in said
     assert said.endswith("\nЕщё 2 — в начале questions-for-analyst.md.")
 
 

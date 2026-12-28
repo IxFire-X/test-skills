@@ -34,7 +34,7 @@ from tools.run_journal import DECISION_KIND, derive_state, refuse_left
 from tools.run_store import CLOSURE_CACHE, project_of, relative_to_project
 from tools.secret_rules import shown_words
 from tools.pause_text import ALL, AT_ONCE, SECRET_LINE, shown_line, NO_ANSWERS_HERE, NO_ANSWERS, NO_CASE_ASKED, DRAFT_COPY, FILE, FOREIGN_COPY, NONE_COUNTED, CODES, again_gaps, again_lost, again_said, again_unasked, answer_head, answers_said, answers_slot, differences, item_of as _item, namer as _namer, pool as _pool, render, requirements_of, LABEL_SKIPS, LABEL_STOPS, label_of, plain_words, first_words, shown_requirements
-from tools.requirement_lines import changed_documents, document_lines, named_line, run_documents, placed, mark_origins, mark_said, mark_lines, section_views, mark_place
+from tools.requirement_lines import counted_pairs, changed_documents, document_lines, named_line, run_documents, placed, mark_origins, mark_said, mark_lines, section_views, mark_place
 
 DECISION_NAME = "scope-decision.json"
 REASON_LIMIT = 200  # the reason is the human's text and goes into the report: a line, not a document
@@ -2120,6 +2120,16 @@ def build(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapping
         reason = "; ".join(dict.fromkeys(row[3] for row in again["rows"]))
         view["excluded_before"] = {"run": again["run"], "if_yes": {"decision": "exclude", "excluded": [row[0] for row in again["rows"]], "reason": reason}, "if_no": {"decision": "continue"}}
     return view
+
+
+def counted_disagreements(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapping[str, Any] | None = None) -> tuple[int, int, int] | None:
+    """``counted_pairs`` of the run in *root* by its marking — what the file of questions says, as the pause and the report do; None without a pair or where the marking does not read."""
+    try:
+        marker = marker if marker is not None else marker_of(root, state, attempt_id)
+        pairs = [] if marker is None else [note for note in marker_notes(marker.get("warnings") or []) if note["kind"] == "pair"]
+        return counted_pairs(pairs, requirements_of(marker), run_documents(root, attempt_id, state), (cases_import.cases_path(root) or "").replace("\\", "/") or None) if pairs else None  # as ``differences_of``
+    except (ScopeRefused, KeyError, OSError, TypeError, ValueError):
+        return None
 
 
 def differences_of(root: Path, attempt_id: str, state: Mapping[str, Any]) -> str | None:
