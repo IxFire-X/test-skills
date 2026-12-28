@@ -61,8 +61,8 @@ def test_an_answer_in_the_copied_file_goes_to_the_requirement_of_its_question(an
 
 
 def test_a_file_returned_with_no_answer_says_one_thing_and_not_that_a_line_of_the_package_was_not_taken() -> None:
-    goes, said = _read(_asked())
-    assert goes == [] and said.split("\n")[1:-1] == [pause_text.NO_ANSWERS_HERE], said
+    goes, said = _read(_asked())  # no project: the copy is read by look
+    assert goes == [] and said.split("\n")[1:-1] == _only_no_answer(False), said
 
 
 def test_dont_know_under_a_ready_line_is_no_answer_as_before() -> None:

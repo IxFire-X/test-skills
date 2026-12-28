@@ -89,6 +89,10 @@ NO_ANSWERS_HERE = "Ответов в файле нет: впишите их по
 
 
 NO_ANSWERS = "Ответов в файле нет."
+# a copy read by look (the project has no such file of questions): what the reader may not see in it, said once
+_BY_LOOK = "Слова, дописанные внутрь строк пакета, в этой копии могут не прочитаться: ответ пишите "
+BY_LOOK_HERE = _BY_LOOK + "после «Ответ к …:» или отдельной строкой под вопросом."
+BY_LOOK = _BY_LOOK + "отдельной строкой под вопросом."
 
 
 def label_of(line: str) -> str:

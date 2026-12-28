@@ -33,7 +33,7 @@ from tools.names import SCOPE_REASONS as REASONS
 from tools.run_journal import DECISION_KIND, derive_state, refuse_left
 from tools.run_store import CLOSURE_CACHE, project_of, relative_to_project
 from tools.secret_rules import shown_words
-from tools.pause_text import ALL, AT_ONCE, SECRET_LINE, shown_line, NO_ANSWERS_HERE, NO_ANSWERS, NO_CASE_ASKED, DRAFT_COPY, FILE, again_gaps, again_lost, again_said, again_unasked, answer_head, answers_said, answers_slot, differences, item_of as _item, namer as _namer, pool as _pool, render, requirements_of, LABEL_SKIPS, LABEL_STOPS, label_of, plain_words, first_words, shown_requirements
+from tools.pause_text import ALL, AT_ONCE, SECRET_LINE, shown_line, NO_ANSWERS_HERE, NO_ANSWERS, NO_CASE_ASKED, DRAFT_COPY, FILE, BY_LOOK, BY_LOOK_HERE, again_gaps, again_lost, again_said, again_unasked, answer_head, answers_said, answers_slot, differences, item_of as _item, namer as _namer, pool as _pool, render, requirements_of, LABEL_SKIPS, LABEL_STOPS, label_of, plain_words, first_words, shown_requirements
 from tools.requirement_lines import changed_documents, document_lines, named_line, run_documents, placed, mark_origins, mark_said, mark_lines, section_views, mark_place
 
 DECISION_NAME = "scope-decision.json"
@@ -716,21 +716,29 @@ def _block_head(text: str) -> str | None:
     return f"Ответ{' к ' + label if label else ''} ({path}, строка {number}): "
 
 
+def _as_copy(lines: Sequence[str], marks: Collection[_Mark], shapes: Collection[str]) -> tuple[list[str], list[bool], list[tuple[bool, bool, str]], bool, frozenset[str], list[int]] | None:
+    """``(the lines, which stand word for word in a file of questions of the project, their looks, whether the copy is read by look, those lines of the package, their lengths)`` of a copy of the
+    file of questions; None of another file."""
+    package = _package_lines()
+    plain = [_dashed(line) for line in lines]
+    known = [line.strip() in package for line in plain]
+    if not (any(known) or any(_COPIED.match(line.strip()) for line in plain)):
+        return None
+    lengths = sorted({len(line) for line in package if len(line) >= 12}, reverse=True)  # a shorter line begins too many words of a person
+    looks = list(_by_look(plain, marks, shapes))
+    foreign = any(shaped and not known[at] and _added(plain[at].strip(), package, lengths) is None for at, (shaped, _quiet, _more) in enumerate(looks))
+    return plain, known, looks, foreign, package, lengths
+
+
 def _copied(lines: Sequence[str], marks: Collection[_Mark] = (), shapes: Collection[str] = ()) -> tuple[Sequence[str], list[int], list[int]]:
     """``(the lines as the reader takes them, the lines something was added to, the lines a head was given to)`` of a file of answers.  Where it is the file of questions copied, the lines of the
     package are empty, what was added to one is a line of its own, and the first line a person wrote under a question begins with the head of that block: its ready line, else its place.  A line
     that says itself which requirement it is to (``_names``) gets no head of a block, nor do the lines after it; «№ 6: …» gets the head of the block of that number.  A line is the package's where
     it stands word for word in a file of questions of the project.  A copy with a heading or a label that stands in none was made of a file the project does not have: its other lines are told by
     their look too, and words added to a line are told but given to no requirement.  The numbers of the lines stay."""
-    package = _package_lines()
-    plain = [_dashed(line) for line in lines]
-    known = [line.strip() in package for line in plain]
-    if not (any(known) or any(_COPIED.match(line.strip()) for line in plain)):
+    if (copy := _as_copy(lines, marks, shapes)) is None:
         return lines, [], []
-    lines = plain
-    lengths = sorted({len(line) for line in package if len(line) >= 12}, reverse=True)  # a shorter line begins too many words of a person
-    looks = list(_by_look(lines, marks, shapes))
-    foreign = any(shaped and not known[at] and _added(lines[at].strip(), package, lengths) is None for at, (shaped, _quiet, _more) in enumerate(looks))
+    lines, known, looks, foreign, package, lengths = copy
     numbered: dict[str, set[str]] = {}  # the number of the package → the heads of the blocks of that number
     for text in (line.strip() for line in lines):
         if (number := _NUMBERED_BLOCK.match(text)) and (block := _block_head(text)):
@@ -971,7 +979,7 @@ def answers_text(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, 
         begins, more = begins.strip("| ").replace(" | ", ", "), "…" if begins and begins != plain_words(line) else ""
         return name(place) + (f" («{begins}{more}»)" if begins else "")
 
-    told = []
+    told, limited = [], False  # ``limited``: the limit of a copy read by look is said
     for path in filter(is_answers_file, split):
         rows = {at: read for (file, at), read in table.items() if file == path}
         heard, skipped, refused = [], [], []
@@ -998,6 +1006,8 @@ def answers_text(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, 
         titles, questions = _titles(path, lines, aside), _asked_again(path, lines, aside, table, requirements, warnings)
         readied = any((found := _head(line)) and found[4] for line in split[path])  # «впишите после «Ответ к …:»» only where such a line stands
         more = [] if rows or copied is split[path] else [NO_ANSWERS_HERE if readied else NO_ANSWERS]
+        if not limited and copied is not split[path] and _as_copy(split[path], marks, _shapes_of(split, marks))[3]:
+            more, limited = [BY_LOOK_HERE if readied else BY_LOOK, *more], True
         if rows or titles or questions or more:
             told.append(answers_said(path, [(called(place), said) for place, said in heard], [name(place) for place in dict.fromkeys(skipped) if place not in answered], refused, several_said, titles, questions, more))
     return "\n".join(told) or None
