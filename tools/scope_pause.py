@@ -737,7 +737,7 @@ def _as_copy(lines: Sequence[str], marks: Collection[_Mark], shapes: Collection[
     lengths = sorted({len(line) for line in package if len(line) >= 12}, reverse=True)  # a shorter line begins too many words of a person
     looks = list(_by_look(plain, marks, shapes))
     ours = [known[at] or _added(plain[at].strip(), package, lengths) is not None for at, (shaped, _quiet, _more) in enumerate(looks) if known[at] or shaped]  # of the lines that are the package's by their words or by their look
-    foreign = 2 * sum(ours) < len(ours)  # a copy of a file of the project stays one though a line of it was edited
+    foreign = 2 * sum(ours) < len(ours) or len(ours) - sum(ours) > 1  # one edited line leaves a copy that of a file of the project; more is a file of another run, which shares most of its lines
     return plain, known, looks, foreign, package, lengths
 
 
@@ -745,7 +745,7 @@ def _copied(lines: Sequence[str], marks: Collection[_Mark] = (), shapes: Collect
     """``(the lines as the reader takes them, the lines of the package that were edited, the lines a head was given to)`` of a file of answers.  Where it is the file of questions copied, the lines of the
     package are empty, what was added to one is a line of its own, and the first line a person wrote under a question begins with the head of that block: its ready line, else its place.  A line
     that says itself which requirement it is to (``_names``) gets no head of a block, nor do the lines after it; «№ 6: …» gets the head of the block of that number.  A line is the package's where
-    it stands word for word in a file of questions of the project.  A copy most of whose lines of the package stand in none was made of a file the project does not have: its other lines are told by
+    it stands word for word in a file of questions of the project.  A copy with more than one labelled line or item of the package that stands in none, or with most of its lines so, was made of a file the project does not have: its other lines are told by
     their look too, and words added to a line are told but given to no requirement.  In any other copy a labelled line or an item of the package that stands in none was edited: it is empty here and
     told as such.  The numbers of the lines stay."""
     if (copy := _as_copy(lines, marks, shapes)) is None:
