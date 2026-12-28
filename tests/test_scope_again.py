@@ -75,6 +75,38 @@ def test_a_requirement_gone_from_the_document_is_not_asked_about(tmp_path: Path,
     assert _scope(root)["pending"] is False
 
 
+LONG = "пока " + "это не делаем в этой версии, аналитика под рукой нет, " * 4 + "документ не правьте"  # over the 200 characters a reason is kept in
+BOTH = {**EXCLUDE, "excluded": ["SREQ-0002", "SREQ-0003"]}
+
+
+def test_the_words_of_two_left_out_together_are_said_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _first(tmp_path, monkeypatch, capsys, BOTH)
+    said = _asked(capsys, _run(tmp_path, monkeypatch, capsys, []))["pause_text"]
+    assert "вы исключили: FR-02 «Поиск по фамилии.»; FR-03 «Список визитов — по 5 на странице.». Ваши слова тогда: «это не делаем». Исключить снова?" in said, said
+    assert said.count("это не делаем") == 1, said
+
+
+@pytest.mark.parametrize("excluded", [["SREQ-0003"], ["SREQ-0002", "SREQ-0003"]], ids=["one", "two"])
+def test_words_longer_than_the_package_keeps_end_at_a_word_with_a_mark_of_the_cut(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], excluded: list[str]) -> None:
+    _first(tmp_path, monkeypatch, capsys, {**EXCLUDE, "excluded": excluded, "reason": LONG})
+    said = _asked(capsys, _run(tmp_path, monkeypatch, capsys, []))
+    kept = LONG[:200]
+    assert kept[-1] != " " and LONG[200] != " ", "the cut of the package falls inside a word"
+    assert "«" + kept.rsplit(" ", 1)[0].rstrip(" ,") + "…»" in said["pause_text"] and kept not in said["pause_text"], said["pause_text"]
+    assert said["excluded_before"]["if_yes"]["reason"] == kept  # what is recorded on «да» is as before
+
+
+@pytest.mark.parametrize(("left", "order"), [("SREQ-0001", ["SREQ-0003", "SREQ-0001"]), ("SREQ-0003", ["SREQ-0001", "SREQ-0003"]), (None, ["SREQ-0001", "SREQ-0003"])],
+                         ids=["the first was left out", "the last was left out", "nothing was left out"])
+def test_questions_of_what_stays_stand_before_those_of_what_is_asked_to_leave_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], left: str | None,
+                                                                                   order: list[str]) -> None:
+    if left:
+        assert submit_scope(capsys, _run(tmp_path, monkeypatch, capsys, []), {**EXCLUDE, "excluded": [left]})[0] == 0  # an earlier run that did not stop: every gap is new
+    said = _asked(capsys, _run(tmp_path, monkeypatch, capsys, [GAP.replace("SREQ-0003", "SREQ-0001").replace(":5)", ":3)"), GAP]))
+    assert [(item["n"], item["requirement"]) for item in said["pause_items"]] == list(enumerate(order, 1)), said["pause_text"]
+    assert ("Исключить снова?" in said["pause_text"]) == bool(left)
+
+
 def test_two_left_out_are_one_question(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     both = {**EXCLUDE, "excluded": ["SREQ-0002", "SREQ-0003"]}
     _first(tmp_path, monkeypatch, capsys, both)
