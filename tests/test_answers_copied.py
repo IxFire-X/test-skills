@@ -1,0 +1,79 @@
+"""The file of questions copied into the file of answers: what the package wrote in it is no answer and no complaint, and a line under a question is the answer to that requirement."""
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from tools import pause_text, scope_pause
+from tools.pause_text import answer_head
+
+DOC, ANSWERS = "docs/x.md", "docs/otvety.md"
+LINES = ["# Блог", "A01 Статью меняет любой вошедший.", "A02 Избранное несуществующей статьи даёт ошибку.", "A03 Теги принимаются списком."]
+ROWS: list[dict[str, Any]] = [{"source_requirement_id": f"SREQ-{at:04d}", "text": line, "provenance": [f"{DOC}:{at}"]} for at, line in enumerate(LINES, 1) if not line.startswith("#")]
+H1, H2, H3 = (answer_head(DOC, at, LINES[at - 1]) for at in (2, 3, 4))
+
+
+def _asked(first: str = f"  - {H1}", second: str = f"  - {H2}", pair: str = f"  - {H3}", after: str = "", title: bool = True) -> str:
+    """The file of questions as the package writes it, with what the analyst put under each question."""
+    top = ["# Вопросы аналитику", "", pause_text.ANSWER_HERE, ""] if title else []
+    return "\n".join([
+        *top, "## Расхождения кода и требований", "", "- A03: теги", "  - По документу: список", "  - По коду: строка", "  - Почему: документ старее", "  - Места: src/a.ts:1", pair, "",
+        "## Главные вопросы — по требованиям A01, A02", "", f"### A01 — {DOC}, строка 2", "- Что неясно: изменить чужую статью может любой.", "  - Вопрос: должен ли это мочь только автор?", first, "",
+        f"### A02 — {DOC}, строка 3", "- Что неясно: даёт 500.", "  - Вопрос: какой ответ должен быть?", second, "",
+        "## Замечания ревью", "", "Ревью приняло кейсы; это мелочи, кейсы код не менял.", "", "- ТК-1, ТК-2: Шаг 1 проверяется только на ленте.", after])
+
+
+def _read(answers: str) -> tuple[list[tuple[str, str]], str]:
+    """``[(the line of an answer, the number of the requirement it is to)]`` as the pause reads *answers*, and what the person is told where the marking cites every answer."""
+    split = {DOC: LINES, ANSWERS: answers.split("\n")}
+    found = scope_pause.answers_of(ROWS, split)
+    goes = [(split[ANSWERS][first - 1].strip(" \t>*-"), LINES[at - 1].split()[0]) for _path, first, _last, places in found for _doc, at in places]
+    rows = [{**row, "provenance": [*row["provenance"], *(f"{ANSWERS}:{first}" for _path, first, _last, places in found if (DOC, int(row["provenance"][0].rpartition(":")[2])) in places)]} for row in ROWS]
+    return goes, scope_pause.answers_text(rows, {DOC: "\n".join(LINES), ANSWERS: answers}) or ""
+
+
+def _taken(answers: str) -> list[tuple[str, str]]:
+    goes, said = _read(answers)
+    assert "Не засчитано" not in said and "ответами не считаю" not in said and "оставьте один" not in said, said
+    return goes
+
+
+@pytest.mark.parametrize(("answers", "goes"), [
+    (_asked(first=f"  - {H1}только автор"), [("только автор", "A01")]),
+    (_asked(first=f"  - {H1}\nтолько автор"), [("только автор", "A01")]),
+    (_asked(first=f"  - {H1}только автор", second=f"  - {H2}404"), [("только автор", "A01"), ("404", "A02")]),
+    (f"### A01 — {DOC}, строка 2\n  - Вопрос: должен ли это мочь только автор?\n  - {H1}только автор\n", [("только автор", "A01")]),
+    (_asked(first=f"  - Ответ: только автор\n  - {H1}"), [("только автор", "A01")]),
+    (_asked(first=f"  - {H1}\n**только автор**"), [("только автор", "A01")]),
+    (_asked(first=f"  - {H1}\n> только автор"), [("только автор", "A01")]),
+    (_asked(pair=f"  - {H3}только список"), [("только список", "A03")]),
+    (_asked(first="  - Ответ: только автор", second="    404", pair=f"  - {H3}"), [("только автор", "A01"), ("404", "A02")]),
+    (_asked(first="", second="", pair="").replace("какой ответ должен быть?\n", "какой ответ должен быть?\n404\n"), [("404", "A02")]),
+    (_asked(first=f"  - {H1}только автор\nи администратор"), [("только автор", "A01")]),
+], ids=["after the colon", "under the ready line", "two answers", "one block copied", "a line of one's own above the ready line", "in bold", "quoted", "under a disagreement with the code",
+        "a file of before, with no ready lines", "a file of before, a bare line", "an answer of two lines"])
+def test_an_answer_in_the_copied_file_goes_to_the_requirement_of_its_question(answers: str, goes: list[tuple[str, str]]) -> None:
+    found = _taken(answers)
+    assert [(words.removeprefix("Ответ: ") if words.startswith("Ответ: ") else words.rpartition("): ")[2] or words, label) for words, label in found] == goes, found
+
+
+def test_a_file_returned_with_no_answer_says_one_thing_and_not_that_a_line_of_the_package_was_not_taken() -> None:
+    goes, said = _read(_asked())
+    assert goes == [] and said.split("\n")[1:-1] == [pause_text.NO_ANSWERS_HERE], said
+
+
+def test_dont_know_under_a_ready_line_is_no_answer_as_before() -> None:
+    goes, said = _read(_asked(first=f"  - {H1}не знаю"))
+    assert "Без ответа: A01." in said and "Не засчитано" not in said, said
+
+
+def test_words_added_to_a_line_of_the_package_are_named_with_where_they_go() -> None:
+    goes, said = _read(_asked().replace("только автор?", "только автор? да, только автор"))
+    at = _asked().split("\n").index("  - Вопрос: должен ли это мочь только автор?") + 1
+    assert goes == [] and pause_text.added_to_a_question([at]) in said, said
+
+
+def test_an_answers_file_written_by_hand_is_read_as_before() -> None:
+    goes, said = _read("Ответы аналитика\n\nA01: только автор\n")
+    assert goes == [("A01: только автор", "A01")] and "Не засчитано" not in said, said
