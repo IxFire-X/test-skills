@@ -8,8 +8,9 @@ from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from tools.carry import NEW_ONLY, NEW_ONLY_BEFORE, carried_from, plan_source, requirement_labels, whole_set_source
-from tools.carry_records import CARRIED_KIND, earlier_runs, requested_documents
+from tools.carry import NEW_ONLY, NEW_ONLY_BEFORE, carried_from, earlier_said, ended_on, naming_along, new_case_ids, plan_source, requirement_labels, said_list, whole_set_source
+from tools.carry_records import CARRIED_KIND, REASONS, earlier_runs, requested_documents
+from tools.case_selection import LISTED, held_out, made_here, read_record
 from tools.confined_output import read_confined_bytes
 from tools.doc_sections import find_section
 from tools.requirement_lines import mark_place
@@ -71,6 +72,41 @@ def earlier_sets(project: Path, root: Path, any_document: bool = False) -> list[
         except (AttributeError, OSError, TypeError, ValueError):
             continue
     return found
+
+
+# why the earlier cases are not taken, for the person: by the code of the reason of the scan (``carry_records.REASONS``)
+NOT_CARRIED_WHY = MappingProxyType({
+    "CODE_ADDED": REASONS["CODE_ADDED"], "CODE_DIFFERS": "с прошлого раза изменился код", "OTHER_MODULE": "в прошлый раз брали другой модуль проекта",
+    "SOURCE_CSV": "прежний набор сделан по вашей выгрузке", "PACK_OLD": "прежний набор сделан прежней версией пакета", "PACK_UPDATED": "пакет обновлён с прошлого прогона",
+    "REVIEW_NOT_ACCEPTED": "ревью прежнего набора не принято", "SAMPLES_DIFFER": "изменились образцы стиля", "ANSWERS_CHANGED": "изменён файл ответов",
+    "DOCS_SET": "в прошлый раз был другой набор документов", "DOCS_OUTSIDE": "в документе изменены строки вне требований", "DOCS_ORDER": "в документе переставлены общие требования",
+    "DOC_GONE": "документ прошлого прогона изменён или пропал"})
+COMPARE_WORDS = "сравни с прежним набором и оставь только новое"  # the phrase of the person, and what replacing the earlier set costs: one wording for the question of the scan and for the report
+REPLACE_PRICE = "проверки прежнего набора, которых нет в новом, пропадут"
+SECOND_RUN = ("По этому документу уже есть набор: прогон {run}. Прежние кейсы не переносятся: {why}. Напишу набор заново. Если прежний набор уже в Zephyr, решите, что с ним: "
+              "сохранить и добавить новое — скажите „" + COMPARE_WORDS + "“: повторы сниму я, снятое покажу; сохранить и переписать устаревшее — остановите меня "
+              "и дайте выгрузку из Zephyr: „обнови кейсы из <выгрузка> по <документ>“ (новых проверок по коду этот путь не пишет); заменить — после загрузки нового уберёте все прежние "
+              "в архив, и " + REPLACE_PRICE)
+
+
+def second_run_question(project: Path, root: Path, reuse: Mapping[str, Any]) -> str | None:
+    """What the scan asks the person before the first call of a model, where this document has an accepted set and the run takes no case of an earlier one: what to do with that set.
+    None for a first run, a run that carries (now, or by ``next`` once the marking is there) and where the sets do not read."""
+    cases = reuse.get("cases")
+    if (cases["taken"] != "none") if cases else reuse.get("run_id") is not None:
+        return None
+    if not (sets := earlier_sets(project, root)):
+        return None
+    from tools.accepted_set import read_effective_canonical  # taken at the call, as ``carry`` takes it: a test patches it through the facade
+
+    run = Path(project) / ".pilot-runs" / sets[0].run_id
+    day = ended_on(Path(project), run)
+    try:
+        count = len(read_effective_canonical(run, str(derive_state(run)["attempts"][-1]["attempt_id"]))["document"]["test_cases"])
+    except (AttributeError, IndexError, KeyError, OSError, StopIteration, TypeError, ValueError):
+        count = None
+    named = sets[0].run_id[:8] + (f" от {day[:5]}" if day else "") + (f", {count} {plural(count, 'кейс', 'кейса', 'кейсов')}" if count else "")
+    return SECOND_RUN.format(run=named, why=NOT_CARRIED_WHY.get(str((cases or reuse).get("code")), "прошлый прогон для переноса не годится"))
 
 
 _WORDS = re.compile(r"\w{3,}")

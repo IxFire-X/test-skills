@@ -15,6 +15,7 @@ from typing import Any
 
 from tools import run_outcome, set_trust
 from tools.build_context import counted_labels
+from tools.cases_import import OUTSIDE
 from tools.case_projections import listed_preconditions, step_texts
 from tools.doc_sections import headings
 from tools.marker_notes import unread_pair
@@ -691,6 +692,12 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     fell = _fell(rows, own, fallen)
     silent = dict(Counter(row["kind"] for row in fallen if row["kind"]))  # the falls that say nothing of the code, by their kind
     red = [row["code"] for row in rows if row["div"] or row["code"] in fell]  # the requirements the code does differently: read so in the code, or a test fell on its check
+    of_document = {code for code, sids in on_row.items() if not all(sid.startswith(OUTSIDE) for sid in sids)}  # «вне документов»: a case of the file of cases is no requirement of the document
+
+    def of_how_many(said: Collection[str]) -> int:
+        """Of how many requirements *said* is said: those of the document, and the named ones beside them; every row where the run has none of a document."""
+        return len(of_document | set(said)) if of_document else len(rows)
+
     for row in rows:
         row["tested"] = marks.get(row["code"], "")
     for row in cases:
@@ -758,10 +765,10 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     if blamed:
         data["blamed"] = blamed  # the page says it under its head
     summary = {"trust": {"ok": not reasons, "reasons": reasons, "line": line, "short": short, "taken_out": _taken_lines([name(code) for code in wrong], [name(code) for code in bare[0]], added_to)}, "tests_state": state,
-               "scope": {"requirements": len(rows), "without": [name(code) for code in without], "part": [name(code) for code in parted]},  # the count of the requirements of the document, the unit of the person
+               "scope": {"requirements": of_how_many(without), "without": [name(code) for code in without], "part": [name(code) for code in parted]},  # the count of the requirements of the document, the unit of the person
                "code": {"divergent": [row["code"] for row in rows if row["div"]], "fell": fell, "red": red, "divergences": told, "setup": sum(1 for row in fallen if row["setup"]), "check": sum(1 for row in fallen if not row["kind"]), "silent": silent,
-                        "tests": tests, "proven": {"x": sum(1 for mark in marks.values() if mark == "passed"), "y": len(rows)} if checks is not None else None,
-                        "line": code_line_shown(_code_line(len(rows), red, [row["code"] for row in rows if row["div"]], fell, state, tests, silent, sum(1 for row in fallen if not row["kind"]),
+                        "tests": tests, "proven": {"x": sum(1 for mark in marks.values() if mark == "passed"), "y": of_how_many([code for code, mark in marks.items() if mark == "passed"])} if checks is not None else None,
+                        "line": code_line_shown(_code_line(of_how_many(red), red, [row["code"] for row in rows if row["div"]], fell, state, tests, silent, sum(1 for row in fallen if not row["kind"]),
                                            given["state"] == "accepted", [name(code) for code in red], tests["failed"] if tests and given["state"] == "open" and not fallen else 0), report, red) + (f" {blamed}" if blamed else ""),
                         "by_hand": _by_hand_line(document, cases) if checks is not None and state == "ran" else ""},
                "questions": {"top": top, "requirements": len(asked_codes), "total": asks, "names": names, "tail": tail,

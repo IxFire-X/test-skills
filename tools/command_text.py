@@ -13,6 +13,7 @@ from tools.secret_rules import shown_word
 
 class HostStop(RuntimeError):
     rule = ""  # the rule of secrets that left a file out, when the refusal is of one: a field of the answer, not of its words
+    run = ""  # the earlier run the refusal is about, where the person did not name it: their phrase names it
 
     def __init__(self, code: str, message: str = "", fix: str | None = None, cause: str = ""):
         super().__init__(message or code)

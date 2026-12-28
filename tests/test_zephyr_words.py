@@ -218,7 +218,7 @@ def test_where_this_run_covers_less_than_the_earlier_set_nothing_goes_to_the_arc
 
 def test_the_root_of_the_project_is_not_shown_as_a_code():
     said = full(apart(1), never(), not_carried=NotCarried(FIRST, say(reason_for("OTHER_MODULE", module="."))))
-    assert "по всему проекту" in said and "(.)" not in said
+    assert "брали другой модуль проекта" in said and "(.)" not in said
     assert "другой модуль (web)" in full(apart(1), never(), not_carried=NotCarried(FIRST, say(reason_for("OTHER_MODULE", module="web"))))
 
 

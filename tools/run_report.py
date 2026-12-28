@@ -21,7 +21,7 @@ from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 from tools import call_trace, carry, case_selection, check_page, check_run, collection_file, complement, doc_pictures, execution_gate, fixes, output_guard, pult, pult_page, run_outcome, set_trust, trust_facts
 from tools.clock import parse_z
 from tools.marker_notes import marker_notes, parse_note
-from tools.scan_rules import is_source
+from tools.scan_rules import is_code
 from tools.model_records import automation_artifact, read_context_selection
 from tools.secret_rules import shown_words
 from tools.fixes import MODE_WORDS
@@ -1671,9 +1671,6 @@ def _record_lines(report: Mapping[str, Any]) -> list[str]:
     return [f"**{said}, {found}" + (" — его результат к ним не относится.**" if moved["ran"] else ".**")]
 
 
-_OTHER_CODE = (".rs", ".vue", ".svelte", ".sql", ".dart")  # code the scan does not call a source
-
-
 def _no_code(root: Path, events: Sequence[Mapping[str, Any]], attempt_id: str) -> bool:
     """Whether the run gave the model files and none of them is code: what it says of the code would then be said of nothing.  A selection that does not read claims nothing."""
     digests = dict.fromkeys(str(event["artifact_digest"]) for event in events if event.get("attempt_id") == attempt_id and event["event_type"] == "CONTEXT_SELECTED")
@@ -1681,7 +1678,7 @@ def _no_code(root: Path, events: Sequence[Mapping[str, Any]], attempt_id: str) -
         names = [Path(str(row["project_path"])).name.casefold() for digest in digests for row in read_context_selection(root, attempt_id, digest, live=False)["files"]]
     except (KeyError, OSError, TypeError, ValueError):
         return False
-    return bool(names) and not any(is_source(name) and not name.endswith(".gradle.kts") or name.endswith(_OTHER_CODE) for name in names)
+    return bool(names) and not any(map(is_code, names))
 
 
 def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None, handed: dict[str, Any] | None = None) -> tuple[dict[str, Any], list[Any]]:

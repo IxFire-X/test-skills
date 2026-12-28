@@ -8,7 +8,8 @@ from collections.abc import Callable, Sequence
 from pathlib import PurePosixPath
 from typing import Any, NamedTuple
 
-from tools.load_advice import about
+from tools.carry_records import REASONS
+from tools.load_advice import COMPARE_WORDS, NOT_CARRIED_WHY, REPLACE_PRICE, about
 from tools.names import plural
 from tools.selection_line import DOUBLE
 from tools.zephyr_csv import nothing_to_load
@@ -20,13 +21,12 @@ HEAD = "Что делать в Zephyr"
 ARCHIVED = "Кейсы в Zephyr ищите по названию. Не удаляйте, а убирайте в архив: с удалённым пропадёт история запусков."
 ONCE = "Файл загружайте один раз: повторная загрузка создаёт дубли."
 WHOLE_SET = "Хотите заменить набор целиком — скажите агенту «верни все кейсы», уберите в архив все прежние и загрузите весь файл."
-PRICE = "Проверки прежнего набора, которых нет в новом, пропадут; история запусков прежних кейсов уйдёт в архив."  # of a replacement where no case was paired
-COMPARE = "«сравни с прежним набором и оставь только новое»"  # the words the agent takes for a comparison with the earlier file, the same in the whole package
+PRICE = f"{REPLACE_PRICE[0].upper()}{REPLACE_PRICE[1:]}; история запусков прежних кейсов уйдёт в архив."
+COMPARE = f"«{COMPARE_WORDS}»"
 _LESS = {"narrower": lambda _count: "взято меньше документов или разделов",
          "excluded": lambda count: f"исключено {count} {plural(count, 'требование', 'требования', 'требований')}",
          "refused": lambda count: f"ревью не приняло {_cases(count)}" if count else "ревью приняло не все кейсы",
          "lost": lambda _count: "прежний набор не прочитался"}
-_SAID = {"другой модуль (.)": "в прошлый раз прогон шёл по всему проекту, а сейчас по одной его части"}  # «.» is the root of the project, a code to the person
 LETTERS = "АБВГ"
 STEPS = ("Убрать в архив", "Загрузить", "Проверить")  # the columns of the table, in the order they are done
 ORDER = {SOURCE: 0, OTHER: 1, NOTHING: 2, SAME: 3}  # the rows as a person looks for theirs; a run by the export keeps the order of its advice
@@ -426,7 +426,9 @@ def _above(advice: Advice, escape: Callable[[str], str]) -> list[str]:
     if advice.not_carried is not None:
         run, reason = advice.not_carried
         reason = reason.partition('; fix: ')[0].rstrip('.')
-        said.append(f"Из {f'прогона {run[:8]}' if run else 'прошлых прогонов'} ничего не перенесено, все кейсы написаны заново: {escape(_SAID.get(reason, reason))}.")
+        if reason == REASONS["OTHER_MODULE"].format(module="."):  # «.» is the root of the project: the words the scan asks with
+            reason = NOT_CARRIED_WHY["OTHER_MODULE"]
+        said.append(f"Из {f'прогона {run[:8]}' if run else 'прошлых прогонов'} ничего не перенесено, все кейсы написаны заново: {escape(reason)}.")
     if len(advice.columns) > 1:
         said.append(f"Пакет не видит ваш Zephyr. Найдите свою строку — что вы грузили {about(advice.documents)} в прошлый раз — и сделайте только её шаги.")
     return [*said, *_question(advice, escape)]

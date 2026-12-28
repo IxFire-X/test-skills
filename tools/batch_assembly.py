@@ -700,7 +700,8 @@ def require_imported_human_fields(fragment: dict[str, Any], batch: dict[str, Any
     cases = [(index, case) for index, case in ordered if index not in new]
     differences: list[str] = []
     if len(cases) != len(expected):
-        differences.append(f"/test_cases: кейсов {len(cases)}, в импорте у пачки {len(expected)}")
+        differences.append(f"/test_cases: кейсов {len(cases)}, в импорте у пачки {len(expected)}"
+                           + (" (в прогоне по выгрузке новые кейсы пишутся только требованиям из `write`; проверку для требования с кейсом не добавляй)" if len(cases) > len(expected) else ""))
     for (index, case), source in zip(cases, expected):
         rewrite = source.get("verdict") == "rewrite"  # the text is rewritten to the current requirement; Key, priority and the rest of the management stay
         for field in ("priority",) if rewrite else ("title", "objective", "preconditions", "priority"):
