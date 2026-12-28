@@ -56,7 +56,7 @@ ROWS = (
     ("id", "model_steps:import_requirements", "", (), "attempt id", 1),
     ("id", "pult:_date,_result_line,_taken_lines", "", (), "the page of the acceptance: a date, counts, numbers of the requirements (those left without a case too), the closed words of the state of the run, of why it is not accepted and of the kind of a fall", 35),
     ("id", "set_trust:words,_several,said", "", (), "why a set is not ready: closed words, counts, the names of the requirements as the page has them (judged in pult._requirements), paths of the files and records of the run", 26),
-    ("id", "pult:_code_line", "", (), "the line of the report about the code: numbers of requirements and of tests, the closed words of the kind of a fall (NOT_CODE_LINE), the names of the requirements the line counts (a number of the page or the code of the document, judged in _requirements)", 8),
+    ("id", "pult:_code_line", "", (), "the line of the report about the code: numbers of requirements, of disagreements and of tests, the closed words of the kind of a fall (NOT_CODE_LINE), the names of the requirements the line counts (a number of the page or the code of the document, judged in _requirements)", 9),
     ("id", "pult:_by_hand_line", "", (), "the numbers «ТК-n» the code gave the cases that have no autotest or a step it does not make", 2),
     ("upstream", "pult:questions_top", "", ("test_pult_words::test_a_question_with_a_password_is_not_shown_at_the_top_of_the_questions_of_the_analyst",),
      "the texts of a question and of what is unclear are the rows of the page, judged by plain and _shown (quoted_line_rule) in build; the place is a path and a number of a line; the ready line of an answer is answer_head, with no word of a line the rules read as a secret", 8),
