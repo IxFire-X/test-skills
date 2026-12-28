@@ -19,7 +19,6 @@ from tools.case_projections import listed_preconditions, step_texts
 from tools.doc_sections import headings
 from tools.marker_notes import unread_pair
 from tools.names import NO_CASE_NAMED, OWN_ERRORS, PROFILE_CASES_ONLY
-from tools.pause_text import answer_head
 from tools.requirement_lines import document_lines, placed, requirement_marks, requirement_source
 from tools.secret_rules import quoted_line_rule
 from tools.zephyr_csv import rejected_apart
@@ -469,6 +468,8 @@ def say_ids(text: str, said: Mapping[str, Any], kinds: Sequence[str] = ("SREQ-",
 
 def _answer_heads(rows: Sequence[Mapping[str, Any]], sources: Mapping[str, bytes]) -> dict[str, str]:
     """Requirement → the ready line of its answer (``answer_head``) for the file of questions; none for a requirement whose line of a document is not read."""
+    from tools.pause_text import answer_head  # the words of the pause stand above this module: up the layers only inside a function
+
     lines = {path: document_lines(data) for path, data in sources.items() if data is not None}
     return {sid: answer_head(row["doc"], row["line"], lines[row["doc"]][row["line"] - 1]) for row in rows
             if row["line"] and 0 < row["line"] <= len(lines.get(row["doc"], ())) for sid in row["sids"]}
