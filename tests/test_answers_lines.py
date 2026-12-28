@@ -2,6 +2,7 @@
 question written again, a heading or a head of a table with no value.  None drops out without a word: the headings are named in one line of their own."""
 from __future__ import annotations
 
+import re
 import pytest
 
 from tests.test_answers_file import ANSWERS
@@ -93,7 +94,7 @@ def test_every_line_falls_into_one_of_three(rows: list[str]) -> None:
 
 def _said(body: str) -> str:
     rows = [{"source_requirement_id": "SREQ-1", "text": "Срок", "provenance": ["docs/a.md:1", f"{ANSWERS}:{body.splitlines().index('R01: 30 дней.') + 1}"]}]
-    return scope_pause.answers_text(rows, {"docs/a.md": DOC, ANSWERS: body}) or ""
+    return re.sub(r" \(«[^»]*»\)(?= —)", "", scope_pause.answers_text(rows, {"docs/a.md": DOC, ANSWERS: body}) or "")  # without the first words of the requirement
 
 
 def test_the_headings_are_named_in_one_line_and_a_question_stays_in_its_answer() -> None:

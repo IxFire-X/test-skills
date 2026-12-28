@@ -85,7 +85,7 @@ def test_an_answer_taken_is_named_by_the_number_and_the_first_words_of_its_requi
 
 def test_a_long_requirement_is_named_by_its_beginning_and_a_line_that_is_not_shown_by_none_of_its_words() -> None:
     long = "# Т\nЗаказ интернет-магазина для юридических лиц оплачивается в течение пяти дней."
-    assert "Засчитано: строка 2 («Заказ интернет-магазина для…») — «да»." in _said(long, "Ответ (docs/x.md, строка 2): да")
+    assert "Засчитано: строка 2 («Заказ интернет-магазина для юридических…») — «да»." in _said(long, "Ответ (docs/x.md, строка 2): да")
     secret = "Qw" + "erty" + "-9137x"
     said = _said(f'# Т\nA01 password = "{secret}"', "Ответ к A01: да")
     assert "Засчитано: A01 — «да»." in said and secret not in said, said

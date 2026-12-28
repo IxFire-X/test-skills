@@ -695,6 +695,13 @@ def answers_text(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, 
     def name(place: tuple[str, str]) -> str:
         return (labels.get(place) or f"строка {place[1]}") + (f" ({place[0]})" if several else "")
 
+    def called(place: tuple[str, str]) -> str:
+        """The requirement an answer went to, by its number and its first words: a number written by hand may have moved, and the person sees it."""
+        line = split[place[0]][int(place[1]) - 1]
+        begins = "" if shown_line(place[0], line) is None else first_words(line)
+        begins, more = begins.strip("| ").replace(" | ", ", "), "…" if begins and begins != plain_words(line) else ""
+        return name(place) + (f" («{begins}{more}»)" if begins else "")
+
     told = []
     for path in filter(is_answers_file, split):
         rows = {at: read for (file, at), read in table.items() if file == path}
@@ -719,7 +726,7 @@ def answers_text(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, 
         aside = no_answers(lines, known)
         titles, questions = _titles(path, lines, aside), _asked_again(path, lines, aside, table, requirements, warnings)
         if rows or titles or questions:
-            told.append(answers_said(path, [(name(place), said) for place, said in heard], [name(place) for place in dict.fromkeys(skipped) if place not in answered], refused, several_said, titles, questions))
+            told.append(answers_said(path, [(called(place), said) for place, said in heard], [name(place) for place in dict.fromkeys(skipped) if place not in answered], refused, several_said, titles, questions))
     return "\n".join(told) or None
 
 

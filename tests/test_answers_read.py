@@ -1,6 +1,7 @@
 """Every line of the file of answers has an outcome the person sees before the plan: taken, left without an answer, or not taken and why.  A run without the file says not a word more."""
 from __future__ import annotations
 
+import re
 import contextlib
 from pathlib import Path
 
@@ -20,8 +21,13 @@ def _rows(*cites: tuple[int, int]) -> list[dict]:
     return [{"source_requirement_id": f"SREQ-{n}", "text": f"Требование {n}", "provenance": [f"docs/a.md:{n}", *(f"{ANSWERS}:{at}" for sid, at in cites if sid == n)]} for n in (1, 2, 3)]
 
 
+def _plain(said: str | None) -> str:
+    """The report without the first words of the requirements taken: how they are named is told in ``test_answers_questions``."""
+    return re.sub(r" \(«[^»]*»\)(?= —)", "", said or "")
+
+
 def _said(answers: str, *cites: tuple[int, int], document: str = LINES) -> str:
-    return scope_pause.answers_text(_rows(*cites), {"docs/a.md": document, ANSWERS: answers}) or ""
+    return _plain(scope_pause.answers_text(_rows(*cites), {"docs/a.md": document, ANSWERS: answers}))
 
 
 def test_the_lines_taken_left_and_refused_are_told_apart() -> None:
@@ -292,7 +298,7 @@ def test_an_answer_taken_lifts_the_mark_of_the_document_the_marking_kept(text: s
     rows = _rows((1, 1))
     rows[0]["text"] = text
     texts = {"docs/a.md": LINES, ANSWERS: f"{HEAD}30 дней\n"}
-    assert "Засчитано: FR-1 — «30 дней»." in (scope_pause.answers_text(rows, texts) or "")
+    assert "Засчитано: FR-1 — «30 дней»." in _plain(scope_pause.answers_text(rows, texts))
     assert "SREQ-1" not in scope_pause.unset_marks(rows, texts)
     marker = {"warnings": [], "artifacts": {"analytics_documentation": {"requirements": rows}}}
     assert "SREQ-1" not in [row["source_requirement_id"] for row in scope_pause.unclear_of(marker, texts)]

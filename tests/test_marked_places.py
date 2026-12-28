@@ -1,6 +1,7 @@
 """The place a requirement was taken from is read one way: a path with backslashes, a document saved with a BOM and a wrong number of a line do not hide the «TBD» of the line nor the answer to it."""
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -30,7 +31,7 @@ def _run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.Capture
 
 
 def _told(root: Path) -> str:
-    return scope_pause.answers_read(root, str(derive_state(root)["attempts"][-1]["attempt_id"]), derive_state(root)) or ""
+    return re.sub(r" \(«[^»]*»\)(?= —)", "", scope_pause.answers_read(root, str(derive_state(root)["attempts"][-1]["attempt_id"]), derive_state(root)) or "")  # without the first words of the requirement
 
 
 @pytest.mark.parametrize("place", ["docs\\requirements.md:4", f"{DOC}:5"], ids=["backslashes", "the line below"])
