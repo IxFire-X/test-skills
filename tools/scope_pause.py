@@ -580,15 +580,15 @@ def _package_lines() -> frozenset[str]:
                 data = read_confined_bytes(root, root / ".pilot-runs", path) or b""
             except (OSError, RuntimeError, ValueError):  # a link, a file held by another program: its lines are not known
                 continue
-            found.update(line.rstrip() for line in data.decode("utf-8", "replace").removeprefix("\ufeff").split("\n") if line.strip())
+            found.update(line.strip() for line in data.decode("utf-8", "replace").removeprefix("\ufeff").split("\n") if line.strip())  # an editor indents a list anew
         held["lines"] = frozenset(found)
     return held["lines"]
 
 
-def _added(line: str, prefixes: Sequence[str]) -> str:
-    """The words added at the end of a line of the package (*prefixes*: its lines, the longest first); empty where *line* is no such line."""
-    for ours in prefixes:
-        if line.startswith(ours) and _spoken(tail := line[len(ours):].lstrip(" .,;:—–-")):
+def _added(line: str, package: Collection[str], lengths: Sequence[int]) -> str:
+    """The words added at the end of a line of the package (*lengths*: of its lines, the longest first; *line* without its indent); empty where *line* is no such line."""
+    for length in lengths:
+        if line[:length] in package and _spoken(tail := line[length:].lstrip(" .,;:—–-")):
             return tail
     return ""
 
@@ -598,9 +598,9 @@ def _copied(lines: Sequence[str]) -> tuple[Sequence[str], list[int], list[int]]:
     package are empty, what was added to one is a line of its own, and the first line a person wrote under a question begins with the head of that block: its ready line, else its place.  A line is
     the package's where it stands word for word in a file of questions of the project; with none there, by its look, and then nothing is said to be added.  The numbers of the lines stay."""
     package = _package_lines()
-    if not (any(line.rstrip() in package for line in lines if line.strip()) if package else any(_COPIED.match(line.strip()) for line in lines)):
+    if not (any(line.strip() in package for line in lines if line.strip()) if package else any(_COPIED.match(line.strip()) for line in lines)):
         return lines, [], []
-    prefixes = sorted((line for line in package if len(line) >= 12), key=len, reverse=True)  # a shorter line begins too many words of a person
+    lengths = sorted({len(line) for line in package if len(line) >= 12}, reverse=True)  # a shorter line begins too many words of a person
     out, added, headed = list(lines), [], []
     head, ready, mine, looked, listed = None, None, [], False, False
 
@@ -619,7 +619,7 @@ def _copied(lines: Sequence[str]) -> tuple[Sequence[str], list[int], list[int]]:
             out[at] = found.string if _spoken(found[5]) else ""
             continue
         if package:
-            ours = line.rstrip() in package
+            ours = text in package
         else:
             heading = bool(_OUR_HEADING.match(text)) or text.startswith("## ") and next((row.strip() for row in lines[at + 1:at + 3] if row.strip()), "").startswith("- Требование и источник: ")
             if heading:  # the heading of a group of questions is a word of the model: the block under it tells it
@@ -633,7 +633,7 @@ def _copied(lines: Sequence[str]) -> tuple[Sequence[str], list[int], list[int]]:
                 label, path, number = (place[1], place[2] or place[4], place[3] or place[5]) if place else (None, None, None)
                 head, ready = f"Ответ{' к ' + label if label else ''} ({path}, строка {number}): " if path else None, None
             out[at] = ""
-        elif tail := _added(line, prefixes):
+        elif tail := _added(text, package, lengths):
             out[at], _ = tail, added.append(at + 1)
             mine.append(at)
         elif not text.startswith("#") and not _head(line):
