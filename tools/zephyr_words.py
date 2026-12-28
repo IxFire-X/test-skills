@@ -10,6 +10,7 @@ from typing import Any, NamedTuple
 
 from tools.load_advice import about
 from tools.names import plural
+from tools.selection_line import DOUBLE
 from tools.zephyr_csv import nothing_to_load
 from tools.zephyr_fates import (AFTER_EXPORT, ALL_STAY, ARCHIVE, CHECK, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NAMESAKE, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOT_NAMED, NOTHING, NOTHING_NEW, OTHER, OUTSIDE, OWN_FILE,
                                 REQUIREMENT_GONE, REWRITTEN, SAME, SOURCE, STAYS, WRONG, Advice, Case, Column, Load, Prior)
@@ -117,7 +118,7 @@ class _Printer:
         cases = [case for case in column.cases if not case.asked]
         archive = [case for case in cases if case.fate == ARCHIVE]
         check = [case for case in cases if case.fate == CHECK]
-        copies = [case for case in cases if case.fate == STAYS and case.why == DROPPED_HERE and case.said == "дубль"]
+        copies = [case for case in cases if case.fate == STAYS and case.why == DROPPED_HERE and case.said == DOUBLE]
         steps: list[tuple[str, list[tuple[str, str]]]] = []  # the head of a numbered step and what stands under it
         cells, short = {}, []
         advice = self.advice
@@ -206,17 +207,26 @@ class _Printer:
         return head, lines, cell, f"загрузить {brief}{taken}"
 
     def check(self, check: Sequence[Prior]) -> list[tuple[str, str]]:
-        groups: dict[tuple[tuple[str, ...], tuple[tuple[str, str], ...], str], list[Prior]] = {}
-        for case in check:
-            groups.setdefault((case.changed, case.by_link, case.why), []).append(case)
+        groups: dict[tuple[object, ...], list[Prior]] = {}
+        for case in check:  # new cases taken out for one reason are one act of the person, whatever requirements they stand on
+            groups.setdefault((case.why, case.said) if case.why == NEW_DROPPED else (case.why, case.changed, case.by_link), []).append(case)
+        told = []
+        for cases in groups.values():
+            changed = tuple(dict.fromkeys(name for case in cases for name in case.changed))
+            told.append((changed, tuple(dict.fromkeys(link for case in cases for link in case.by_link)), cases[0].why, cases))
         lines: list[tuple[str, str]] = []
-        for (changed, links, why), cases in sorted(groups.items(), key=lambda group: not group[0][0] and bool(group[0][1])):  # changed by a link alone: fewer of them are out of date, they stand last
+        for changed, links, why, cases in sorted(told, key=lambda group: not group[0] and bool(group[1])):  # changed by a link alone: fewer of them are out of date, they stand last
             said = [f"Изменил{'ось требование' if len(changed) == 1 else 'ись требования'} {', '.join(changed)}"] if changed else []
             said += [f"{own} ссылается на {cited}, а оно изменилось" for own, cited in links]
             said += {NEW_DROPPED: ["Новый кейс на это место вы сняли: замены в файле нет"], NEW_REFUSED: ["Ревью не приняло новый кейс на это место: замены в файле нет"],
                      DROPPED_HERE: ["Вы сняли без причины"], NOT_CARRIED: ["Не перенесён и не написан заново"], NAMESAKE: ["Такое же название есть в наборе по другому файлу"],
                      NOT_NAMED: ["Требования нет в этом наборе"]}.get(why) or ([] if changed or links else ["По требованию написаны новые кейсы"])
             of = ", ".join(dict.fromkeys([*changed, *(cited for _own, cited in links)]))  # what a case is to be read against
+            if why == NEW_DROPPED and cases[0].said == DOUBLE:  # the person said the earlier case will do: what stays comes first
+                lines.append(("head", f"Новые вы сняли как повтор — {_cases(len(cases))}."))
+                lines.append(("text", f"Прежние оставьте; в архив только те, где осталось то, что в {of} изменилось." if of else "Прежние оставьте."))
+                lines += [("item", self.named(case)) for case in cases]
+                continue
             lines.append(("head", f"{'. '.join(said)} — {_cases(len(cases))}."))
             lines.append(("text", _BY_SIGHT if why == NAMESAKE else "Сняли как повтор — оставьте; как неверный или лишний — в архив." if why == DROPPED_HERE else
                           f"Проверяет то, что в {of} изменилось, — в архив; остальное оставьте." if of else _NO_PLACE))
