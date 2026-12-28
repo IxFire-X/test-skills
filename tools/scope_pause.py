@@ -788,6 +788,11 @@ def _copied(lines: Sequence[str], marks: Collection[_Mark] = (), shapes: Collect
     return out, added, headed
 
 
+def taken_lines(lines: Sequence[str]) -> Sequence[str]:
+    """*lines* of a file of answers as the reader takes them: of a copy of the file of questions the lines of the package are empty (``_copied``); the numbers of the lines stay."""
+    return _copied(lines)[0]
+
+
 def _answer_lines(split: Mapping[str, Sequence[str]], marks: Collection[_Mark]) -> dict[tuple[str, int], _Read]:
     """``{(file of answers, line): how it reads}`` of every line that says something: a head or a number with its words, wherever they stand, is one; a line that is of none is ``WHOSE``.  Only an
     empty line and the lines of ``no_answers`` are left out, of which the person is told of the headings (``_titles``)."""
