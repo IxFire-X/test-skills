@@ -1416,7 +1416,9 @@ def run():
 """, 4.0)
 
 
-def test_a_long_tail_of_a_copy_is_read_in_a_pass() -> None:  # covers: scope_pause.answers_text, _copied, _answer_lines, no_answers
+@pytest.mark.parametrize("lines", ["first + tail", 'first + [""] + tail', "first + second + tail", "first + tail + second"],
+                         ids=["under a question", "set apart by a blank line", "under the last block", "between blocks"])
+def test_a_long_tail_of_a_copy_is_read_in_a_pass(lines: str) -> None:  # covers: scope_pause.answers_text, _copied, _answer_lines, no_answers
     _time(r"""
 from tools.scope_pause import answers_text
 doc = "\n".join(["# t"] + [f"A{n:02d}. Требование {n}." for n in range(1, 4)])
@@ -1426,7 +1428,5 @@ second = ["### A02 — docs/x.md, строка 3", "- Что неясно: да�
 def run():
     for count in (2_000, 20_000):
         tail = [f"Заметка {i}: поведение описано в разделе {i % 40} регламента" for i in range(count)]
-        for lines in (first + tail, first + [""] + tail, first + second + tail, first + tail + second):
-            answers_text(rows, {"docs/x.md": doc, "docs/otvety.md": "\n".join(lines)})
+        answers_text(rows, {"docs/x.md": doc, "docs/otvety.md": "\n".join(""" + lines + r""")})
 """, 4.0)
-

@@ -326,6 +326,8 @@ def _addressed(line: str, known: Collection[str], shapes: Collection[str]) -> st
 def _record_named(line: str, known: Collection[str], shapes: Collection[str]) -> bool:
     """Whether *line* names a requirement by the number of a record of the package («SREQ-0016: …», «Ответ к SREQ-0016: …») that no document gives: another marking of the same documents numbers
     its records anew, so the number finds no requirement."""
+    if not any(code in line for code in CODES):  # asked of every line: the cheap answer first
+        return False
     found = _head(line)
     label = ((found[1] or "") if found else label_of(_addressed(line, known, shapes).replace("**", "").lstrip(LABEL_SKIPS))).rstrip(",")
     return label.startswith(CODES) and label not in known
@@ -758,19 +760,13 @@ def _copied(lines: Sequence[str], marks: Collection[_Mark] = (), shapes: Collect
     out, edited, headed = list(lines), [], []
     head, ready, block, mine = None, None, None, []  # ``block``: the number of the package of the block the lines stand under
 
-    def apart(at: int) -> bool:
-        """Whether a blank line stands between the words of line *at* and the last line of the package above."""
-        for above in range(at - 1, -1, -1):
-            if not lines[above].strip():
-                return True
-            if above not in mine:
-                break
-        return False
-
     def close(at_the_end: bool = False) -> None:
         """Gives the head of the block to the words under it; *at_the_end* of the file, words set apart by a blank line are no words of the last block."""
         named = False
+        held, apart = set(mine), set()  # ``apart``: a blank line stands between the words of the line and the last line of the package above; one pass, the lines of ``mine`` go down the file
         for at in mine:
+            if at > 0 and (not lines[at - 1].strip() or at - 1 in apart):
+                apart.add(at)
             if at < 0:  # a ready line: what stands under it is under the question again
                 named = False
                 continue
@@ -783,7 +779,7 @@ def _copied(lines: Sequence[str], marks: Collection[_Mark] = (), shapes: Collect
                     out[at], _ = next(iter(heads)) + text[own.end():].strip(), headed.append(at + 1)
                 else:
                     out[at] = _addressed(out[at], {mark.label for mark in marks} - {""}, shapes)
-            elif not named and not (at_the_end and apart(at)) and (ready or head) and at - 1 not in mine and not (at and out[at - 1].strip()):  # a line right under another goes on with its words
+            elif not named and not (at_the_end and at in apart) and (ready or head) and at - 1 not in held and not (at and out[at - 1].strip()):  # a line right under another goes on with its words
                 out[at], _ = (ready or head) + _OWN_ANSWER.sub("", out[at], count=1), headed.append(at + 1)
         mine.clear()
 
@@ -905,7 +901,8 @@ def _answers_read(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str,
     marks = _marks_of(requirements, split)
     table = _answer_lines(split, marks)
     under = {(path, line): read for (path, at), read in table.items() for line in read.lines(at)[1:]}  # the marking may cite the head or the words under it
-    copied = {path: _copied(lines, marks, _shapes_of(split, marks))[0] for path, lines in split.items() if is_answers_file(path)}  # a line of the package the marking cites is no answer
+    shapes = _shapes_of(split, marks)  # once: it walks every line of the documents
+    copied = {path: _copied(lines, marks, shapes)[0] for path, lines in split.items() if is_answers_file(path)}  # a line of the package the marking cites is no answer
     spoken: dict[tuple[str, str], tuple[str, int]] = {}  # the place of a requirement → the line of the answer to it, cited by the marking or not
     refused: dict[tuple[str, str], tuple[str, int]] = {}  # the same of an answer that was not taken
     others: dict[str, tuple[str, int]] = {}  # the number of a requirement → the line of another where it is answered too
@@ -917,7 +914,7 @@ def _answers_read(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str,
 
     def read_at(match: re.Match[str]) -> _Read:
         key = (match.group(1), int(match.group(2)))
-        return table.get(key) or under.get(key) or _reading(split[key[0]], key[1], marks, _shapes_of(split, marks))
+        return table.get(key) or under.get(key) or _reading(split[key[0]], key[1], marks, shapes)
 
     places, unheard = [], {}
     for row, found, stands in zip(requirements, cited, documents):
@@ -1002,33 +999,39 @@ def answers_text(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, 
         begins, more = begins.strip("| ").replace(" | ", ", "), "…" if begins and begins != plain_words(line) else ""
         return name(place) + (f" («{begins}{more}»)" if begins else "")
 
-    told, limited = [], False  # ``limited``: the limit of a copy read by look is said
+    shapes, known = _shapes_of(split, marks), {mark.label for mark in marks} - {""}  # once: each walks every line of the documents
+
+    def said_of(path: str, at: int, read: _Read) -> str:
+        """The words of the line *at* as the person may be shown them: asked only of a line that is shown, the reading of a secret costs the most."""
+        whole = all(shown_line(path, split[path][number - 1]) is not None for number in read.lines(at))  # the whole lines are judged, not the part shown
+        return _answer_alone(read.said or split[path][at - 1].strip()).strip(" .") if whole else SECRET_LINE
+
+    told, limited = [], False  # ``limited``: the contract of a copy read by look is said
     for path in filter(is_answers_file, split):
         rows = {at: read for (file, at), read in table.items() if file == path}
         heard, skipped, refused = [], [], []
         given: dict[tuple[str, str], dict[int, str]] = {}  # the place of a requirement → the lines of its answers with their words
         for at, read in rows.items():
             line = split[path][at - 1]
-            said = _answer_alone(read.said or line).strip(" .") if all(shown_line(path, split[path][number - 1]) is not None for number in read.lines(at)) else SECRET_LINE  # the whole lines are judged, not the part shown
             if read.how == HEARD and read.whose is not None and taken.get(read.whose, set()).intersection((path, line) for line in read.lines(at)):
-                heard.append((read.whose, said))
+                heard.append((read.whose, said_of(path, at, read) if len(heard) < AT_ONCE else ""))  # the rest are counted
                 given.setdefault(read.whose, {})[at] = _parts(read.said)
             elif read.how == NOT_GIVEN and read.whose is not None:
                 skipped.append(read.whose)
                 if read.whose in given:  # said after an answer: the person may have taken it back
                     given[read.whose][at] = NOT_GIVEN
             else:
-                refused.append((at, said, _left_out((path, at), read, everywhere) if read.how == HEARD else WHOSE if read.how == NOT_GIVEN else read.how))
-            refused += [(at, line[line.rfind(label):] if said != SECRET_LINE else said, BESIDE.format(label)) for label in read.beside]
+                refused.append((at, said_of(path, at, read) if len(refused) < ALL else "", _left_out((path, at), read, everywhere) if read.how == HEARD else WHOSE if read.how == NOT_GIVEN else read.how))
+            refused += [(at, "" if len(refused) >= ALL else line[line.rfind(label):] if said_of(path, at, read) != SECRET_LINE else SECRET_LINE, BESIDE.format(label)) for label in read.beside]
         answered = {place for place, _said in heard}
-        copied, _edited, headed = _copied(split[path], marks, _shapes_of(split, marks))
+        copied, _edited, headed = _copied(split[path], marks, shapes)
         several_said = [(name(place), list(lines)) for place, lines in given.items()  # the status and the text, or 30 days and 60: only the person can tell
                         if len(set(lines.values())) > 1 and not set(lines) <= set(headed)]  # an answer under each question of a requirement in the copied file is no such pair
-        lines, known = [_unlisted(line, {mark.label for mark in marks} - {""}, _shapes_of(split, marks)) for line in copied], {mark.label for mark in marks} - {""}
+        lines = [_unlisted(line, known, shapes) for line in copied]
         aside = no_answers(lines, known)
         titles, questions = _titles(path, lines, aside), _asked_again(path, lines, aside, table, requirements, warnings)
         readied = any((found := _head(line)) and found[4] for line in split[path])  # «впишите после «Ответ к …:»» only where such a line stands
-        foreign = copied is not split[path] and _as_copy(split[path], marks, _shapes_of(split, marks))[3]
+        foreign = copied is not split[path] and _as_copy(split[path], marks, shapes)[3]
         more = [] if rows or copied is split[path] else [NO_ANSWERS_HERE if readied else NO_ANSWERS]
         if foreign:  # words the package did not know as its own stand in it: it never says that there is no answer
             more = ([] if limited else [FOREIGN_COPY]) + ([] if heard else [NONE_COUNTED])
