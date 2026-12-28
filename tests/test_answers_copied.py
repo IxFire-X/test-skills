@@ -71,9 +71,9 @@ def test_dont_know_under_a_ready_line_is_no_answer_as_before() -> None:
 def test_words_added_to_a_line_of_the_package_are_named_with_where_they_go() -> None:
     goes, said = _read(_asked().replace("только автор?", "только автор? да, только автор"))
     at = _asked().split("\n").index("  - Вопрос: должен ли это мочь только автор?") + 1
-    assert goes == [] and pause_text.added_to_a_question([at]) in said, said
+    assert goes == [] and pause_text.ADDED_TO_QUESTION.format(at) in said, said
 
 
 def test_an_answers_file_written_by_hand_is_read_as_before() -> None:
-    goes, said = _read("Ответы аналитика\n\nA01: только автор\n")
-    assert goes == [("A01: только автор", "A01")] and "Не засчитано" not in said, said
+    goes, said = _read("# Ответы аналитика\n\nA01: только автор\n")
+    assert goes == [("A01: только автор", "A01")] and "Не засчитано" not in said and pause_text.NO_ANSWERS_HERE not in said, said
