@@ -416,6 +416,23 @@ def test_a_run_of_another_section_is_loaded_beside_the_newer_one(tmp_path: Path,
     assert f"грузите только файл-{newer[:8]} (прогон {newer[:8]}), файл-{other[:8]} (прогон {other[:8]})." in both and f"Повторы в прогоне {other[:8]}" not in both, both
 
 
+def test_the_joined_file_is_offered_to_nobody_where_its_fields_say_not_to_load_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path, _chapters(43, 43, 42))
+    older, newer = (_run(project, monkeypatch, f"{DOC}#1. Глава 1") for _ in range(2))
+    _with_cases(monkeypatch, project, {older: {"Прежний": ["1.1.1"]}, newer: {"Новый": ["1.1.1"]}})
+    monkeypatch.setattr(assemble_sections, "_with_fields", lambda *_: (None, "Поля не попали. Общий файл не грузите — поля в нём пустые; загрузите файлы прогонов по одному."))
+    both = assemble(project, [older, newer])["both"]
+    assert "Кейсы прогона" in both and "грузите общий файл" not in both, both
+
+
+def test_the_file_of_a_run_is_its_own_csv_where_the_settings_do_not_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools import zephyr_template_export
+
+    monkeypatch.setattr(zephyr_template_export, "zephyr_file", lambda *_: None)
+    bundle = tmp_path / "published" / "set.csv"
+    assert assemble_sections._own_file(tmp_path, {"root": str(tmp_path), "bundle": str(bundle)}) == str(bundle)
+
+
 @pytest.mark.parametrize("edited", [False, True], ids=["as-it-was", "edited"])
 def test_a_document_edited_since_a_run_named_one_by_one_is_said_by_its_requirements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, edited: bool) -> None:
     project = _project(tmp_path, _chapters(43, 43, 42))
