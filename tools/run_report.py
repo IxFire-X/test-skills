@@ -26,13 +26,13 @@ from tools.model_records import automation_artifact, read_context_selection
 from tools.secret_rules import shown_words
 from tools.fixes import MODE_WORDS
 from tools.pause_text import ANSWER_HERE, NO_CASE_ASKED
-from tools.names import GAP_WORDS, TITLED, VERDICT_ACCEPTED, VERDICT_REJECTED, one_line, plural, shown, with_titles
+from tools.names import GAP_WORDS, TITLED, VERDICT_ACCEPTED, VERDICT_REJECTED, disagreements_said, one_line, plural, shown, with_titles
 from tools.openspec_scope import GONE, NEIGHBOURS, PARTIAL, QUESTIONS, SCOPE_HEADS, question as openspec_question
 from tools.report_canon import canon_lines, canon_numbers
 from tools.run_journal import CHECK_ANSWER_KIND, CHECK_SECOND_KIND, check_kind
 from tools.requirement_lines import changed_document_lines, changed_documents, doubt_said, mark_said, receipt_documents, run_documents, run_views
 from tools.project_inventory import LARGE_ADVICE, frozen_digests, large_sources, large_sources_words
-from tools.scope_pause import FILE_NAME as REQUIREMENTS_FILE, MARK_ASK, REPORT_LINE as REQUIREMENTS_LINE, answers_refused, left_out_said, named_report_lines
+from tools.scope_pause import FILE_NAME as REQUIREMENTS_FILE, MARK_ASK, REPORT_LINE as REQUIREMENTS_LINE, answers_refused, counted_disagreements, left_out_said, named_report_lines
 from tools.run_receipts import read_attempt_receipt
 from tools.run_facts import PACK_REPLACED, count as _count, gone_file, numbers_said, pack_replaced, style_notes as _style_notes, zephyr_import as _zephyr_import
 from tools.publish_test_case_bundle import PARTS_SHOWN
@@ -137,7 +137,7 @@ def analyst_questions(*args: Any, **kwargs: Any) -> str:
 def _questions_text(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]] = (),
                       autotest_notes: Sequence[Mapping[str, Any]] = (), imported: Mapping[str, Any] | None = None,
                       unclear: Sequence[Mapping[str, Any]] = (), generated: Sequence[Mapping[str, Any]] = (), code: Sequence[str] = (),
-                      titles: Mapping[str, str] | None = None, heads: Mapping[str, str] | None = None, topped: Collection[str] = ()) -> str:
+                      titles: Mapping[str, str] | None = None, heads: Mapping[str, str] | None = None, topped: Collection[str] = (), count: Sequence[int] | None = None) -> str:
     """Group the four-field gap warnings (context-artifact-contract.md) by requirement; the rest goes to «Прочее».
 
     ``notes``/``autotest_notes`` — the WARNING/INFO findings of the accepted case/autotest review, with text.
@@ -179,8 +179,8 @@ def _questions_text(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]] 
     lines = ["# Вопросы аналитику", ""]
     if pairs:  # the code does one thing, the document says another: both halves of one subject, apart from the cause; the first thing the analyst reads
         lines += [PAIRS_HEADING, ""]
-        if len(pairs) != (held := len({number for note in pairs for number in note["numbers"]})):  # the lines below are disagreements, the report counts requirements: both are said
-            lines += [f"Расхождений {len(pairs)}, они в {held} {plural(held, 'требовании', 'требованиях', 'требованиях')}.", ""]
+        if count and count[0] != count[1]:  # the lines below are disagreements, the report counts requirements: the one phrase of the run says both
+            lines += [f"{disagreements_said(*count)}.", ""]
         for note in pairs:
             lines += [f"- {', '.join(said_of(number) for number in note['numbers'])}: {said_of(note['topic'])}", f"  - По документу: {said_of(note['doc'])}", f"  - По коду: {said_of(note['code'])}",
                       *([f"  - Почему: {said_of(note['why'])}"] if note["why"] else []), *([f"  - Места: {', '.join(said_of(place) for place in note['places'])}"] if note["places"] else []),
@@ -3088,7 +3088,7 @@ def _outputs(project: Path, run_id: str, added_to: bool = False) -> tuple[dict[s
     top = set((((facts.get("summary") or {}).get("questions")) or {}).get("top") or ())
     topped = {sid for code in top for sid in (facts.get("said") or {}).get("rows", {}).get(code, ())}
     questions = _with_main_questions(analyst_questions(warnings, *_attempt_notes(root), imported=imported, unclear=unclear, generated=generated, code=model_steps.openspec_code_lines(root, last, state), titles=titles,
-                                                       heads=(facts.get("said") or {}).get("head"), topped=topped), facts)
+                                                       heads=(facts.get("said") or {}).get("head"), topped=topped, count=counted_disagreements(root, str(last), state) if last else None), facts)
     title = "# Вопросы аналитику\n\n"
     if (report.get("acceptance") or {}).get("outcome") in ("ACCEPTED_WHOLE", "PARTIAL") and questions.startswith(title) and _asks_the_document(questions):  # a set of cases stands: an answer has a price
         questions = title + answer_price(report.get("paraphrase")) + "\n\n" + questions[len(title):]
