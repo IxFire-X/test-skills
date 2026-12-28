@@ -721,9 +721,11 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
                                                                             if reason["code"] in shown_codes else {}) for reason in reasons]
     said_reasons = [{**reason, **{key: [name(code) for code in reason[key]] for key in ("codes", "part") if key in reason}} for reason in reasons]
     nothing = (report.get("zephyr_file") or {}).get("in_file") == 0  # every case stays in Zephyr as it was
-    head, why = set_trust.said(said_reasons, canaries, every=not any(bare), nothing=nothing)
+    ways = (report.get("load") or {}).get("columns") or ()
+    chooses = bool(ways) and (len(ways) > 1 or ways[0]["load"] is None)
+    head, why = set_trust.said(said_reasons, canaries, every=not any(bare), nothing=nothing, chooses=chooses)
     line = f"{head}: {why}."
-    others = set_trust.said(said_reasons, canaries, without=set_trust.COVERAGE, nothing=nothing)[1]  # the report names the requirements without a case once, in its scope line: its trust line has the rest
+    others = set_trust.said(said_reasons, canaries, without=set_trust.COVERAGE, nothing=nothing, chooses=chooses)[1]  # the report names the requirements without a case once, in its scope line: its trust line has the rest
     short = line if not reasons else f"{head}: {others}." if others else f"{head}."
     data["says"] = {"ok": not reasons, "head": head, "why": why, "line": line, "own": OWN_CHECK if canaries.get("seeded") else ""}
     weight = Counter(code for code in home.values() if code != THROUGH)
