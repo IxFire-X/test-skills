@@ -8,7 +8,6 @@ from collections.abc import Callable, Sequence
 from pathlib import PurePosixPath
 from typing import Any, NamedTuple
 
-from tools.carry import said_list
 from tools.carry_records import REASONS
 from tools.load_advice import COMPARE_WORDS, NOT_CARRIED_WHY, REPLACE_PRICE, about
 from tools.names import plural
@@ -202,7 +201,7 @@ class _Printer:
         parts += self.rest(column, cases, archive, check, copies)
         if column.turned:  # nothing was carried: which earlier case is out of date is not known, the requirements that changed are
             many = len(column.turned) > 1
-            parts.append(("text", f"Требовани{'я' if many else 'е'} {said_list([self.escape(label) for label in column.turned])} в документе изменил{'ись' if many else 'ось'} — кейсы "
+            parts.append(("text", f"Требовани{'я' if many else 'е'} {_names([self.escape(label) for label in column.turned])} в документе изменил{'ись' if many else 'ось'} — кейсы "
                                   f"по {'ним' if many else 'нему'} могли устареть: проверьте их или выгрузите кейсы из Zephyr и идите путём «обнови кейсы из выгрузки» — он перепишет их под прежними ключами."))
             short.append(f"по изменённым требованиям ({len(column.turned)}) кейсы могли устареть")
         if unnamed and not column.load.whole:

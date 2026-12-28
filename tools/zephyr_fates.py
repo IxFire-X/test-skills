@@ -16,7 +16,7 @@ from tools.case_selection import choice_ids, read_record
 from tools.load_advice import (by_export, cases_without_key, documents_overlap, earlier_sets, loaded_from, named_requirements, not_carried_said, published_document, renamed_sets,
                                run_documents)
 from tools.names import shown
-from tools.requirement_lines import holds_words, mark_place, run_views, same_words, stands_in
+from tools.requirement_lines import document_lines, holds_words, mark_place, recorded_from_line, run_views, same_words, stands_in
 from tools.run_journal import derive_state
 from tools.run_store import input_file, project_of
 from tools.selection_line import DOUBLE, WHY
@@ -735,20 +735,26 @@ def _untouched(run: Path, rows: Sequence[Mapping[str, Any]], held: Mapping[str, 
 
 
 def _turned(rows: Sequence[Mapping[str, Any]], held: Mapping[str, Any], documents: Mapping[str, bytes], views: Mapping[str, str], here: Mapping[str, Any]) -> list[str]:
-    """The requirements of an earlier set — its *rows*, what its run recorded of their places (*held*) — whose lines the documents of now no longer hold: not on the same lines, not among the
-    places the marking of this run cites (*here*), and not word for word anywhere.  What the marking calls them plays no part; of a file that is not read nothing is said."""
+    """The requirements of an earlier set — its *rows*, what its run recorded of their places (*held*) — whose lines the documents of now no longer hold: neither where they stand now (a record
+    that stands word for word on one line is followed there, the others are read on their former lines) nor among the places the marking of this run cites (*here*).  A block is its requirement's
+    line and the lines under it; what the marking calls a requirement plays no part; of a file that is not read nothing is said."""
+    pages, moved = {path: document_lines(data) for path, data in documents.items()}, []
+    for row in rows:
+        marks = [mark_place(mark, views)[0] for mark in row["provenance"]]
+        if marks and all(path in pages for path in marks):
+            found = [at for at in range(1, len(pages[marks[0]]) + 1) if recorded_from_line(row["text"], pages[marks[0]], at)] if len(marks) == 1 else []
+            once = found and found[-1] - found[0] == len(found) - 1  # one place: the words are read from the heading or the blank line over them too
+            moved.append({**row, "provenance": [f"{marks[0]}:{found[-1]}"]} if once else row)
     now: list[Mapping[str, Any]] = []
     with suppress(KeyError, OSError, TypeError, ValueError):
-        now = requirement_blocks([row for row in rows if all(mark_place(mark, views)[0] in documents for mark in row["provenance"])], documents, views)["requirements"]
+        now = requirement_blocks(moved, documents, views)["requirements"]
     places = {(block["path"], block["digest"]) for row in (*now, *here["requirements"]) for block in row["blocks"]}
     then = {row["source_requirement_id"]: row for row in held["requirements"]}
     turned = []
     for row in rows:
-        was = then.get(row["source_requirement_id"]) or {}
-        blocks = {(block["path"], block["digest"]) for block in was.get("blocks") or ()}
-        if not blocks or blocks <= places or any(path not in documents for path, _digest in blocks) or was.get("verbatim") and stands_in(row["text"], documents):
-            continue
-        turned.append(row["source_requirement_id"])
+        blocks = {(block["path"], block["digest"]) for block in (then.get(row["source_requirement_id"]) or {}).get("blocks") or ()}
+        if blocks and not blocks <= places and all(path in documents for path, _digest in blocks):
+            turned.append(row["source_requirement_id"])
     return turned
 
 

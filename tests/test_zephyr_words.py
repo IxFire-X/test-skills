@@ -223,6 +223,8 @@ def test_where_nothing_was_carried_the_requirements_that_changed_are_named_besid
     assert one.index("только оставшиеся") < one.index("могли устареть") < one.index("замените набор")
     two = full(apart(46)._replace(turned=("REQ-2", "REQ-5")), never(CHOSEN), doubles=3, total=4)
     assert "Требования REQ-2, REQ-5 в документе изменились — кейсы по ним могли устареть" in two and "46 прежних кейсов не трогайте." in two
+    many = full(apart(46, WHOLE)._replace(turned=("REQ-1", "REQ-2", "REQ-3", "REQ-4", "REQ-5")), never())
+    assert "Требования REQ-1, REQ-2, REQ-3 и ещё 2 в документе изменились" in many
     assert "могли устареть" in chat(apart(46, WHOLE)._replace(turned=("REQ-2",)), never())
     assert "могли устареть" not in full(apart(46, WHOLE), never()) and "могли устареть" not in chat(apart(46, WHOLE), never())
 

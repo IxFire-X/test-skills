@@ -665,6 +665,8 @@ TURNED = {
     "retold, lines moved and cited again": (RETOLD, ("Введение.", "", *WAS), (_record(1, 4), _record(2, 5), _record(3, 6)), []),
     "word for word, moved, outside this run": (RECORDS, ("Введение.", "", *WAS), (_record(1, 4),), []),
     "the file is gone": (RECORDS, None, RECORDS, []),
+    "a line under a requirement, its own words kept": (RECORDS, (*WAS[:3], "  Пробелы не считаются.", WAS[3]), (_record(1, 2), _record(2, 3), _record(3, 5)), ["S2"]),
+    "the same after lines above": (RECORDS, ("Введение.", "", *WAS[:3], "  Пробелы не считаются.", WAS[3]), (_record(1, 4), _record(2, 5), _record(3, 7)), ["S2"]),
 }
 
 
