@@ -8,7 +8,7 @@ import pytest
 
 from tests.helpers_run import api_with_capsys, submit_plan, submit_scope
 from tests.test_answers_file import ANSWERS, _scan as _scan_docs
-from tests.test_c12_pause import DOC, EDITED, GAP, TEXT, _mark, _run, _scope
+from tests.test_c12_pause import ASK, DOC, EDITED, GAP, TEXT, _mark, _rows, _run, _scope
 from tools import pause_text, run_pipeline, scope_pause
 from tools.run_journal import derive_state
 
@@ -184,3 +184,20 @@ def test_a_password_in_the_gap_said_with_the_question_is_not_quoted(tmp_path: Pa
     value = "Qw" + "erty" + "-9137x"
     text = _asked(capsys, _run(tmp_path, monkeypatch, capsys, [GAP.replace("как проверить?", f"пароль: {value} ещё действует?")], EDITED))["pause_text"]
     assert "Пробел у FR-03" in text and value not in text, text
+
+
+ASKED_OF_THE_LEFT_OUT = "SREQ-0003 вопрос (docs/requirements.md:5) — не сказано, сколько на странице — сколько?"
+
+
+@pytest.mark.parametrize("warnings", [[ASK], [ASKED_OF_THE_LEFT_OUT], [GAP, ASKED_OF_THE_LEFT_OUT]], ids=["of another requirement", "of the one left out", "with its gap"])
+def test_a_question_of_the_marking_beside_what_was_left_out_reaches_the_pause(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], warnings: list[str]) -> None:
+    _first(tmp_path, monkeypatch, capsys)
+    text = _asked(capsys, _run(tmp_path, monkeypatch, capsys, warnings, EDITED))["pause_text"]
+    assert QUESTION in text, text
+
+
+@pytest.mark.parametrize(("only", "listed"), [(None, 0), ({"SREQ-0003"}, 0), (set(), 1)], ids=["every question is shown", "a round shows it", "a round that shows none"])
+def test_a_gap_the_pause_shows_as_a_question_is_not_said_with_what_was_left_out(only: set[str] | None, listed: int) -> None:
+    marker = {"warnings": [GAP, ASKED_OF_THE_LEFT_OUT], "artifacts": {"analytics_documentation": {"requirements": _rows(TEXT)}}}
+    assert len(scope_pause._still_open(marker, [["SREQ-0003", "FR-03", "это не делаем", "вопрос"]], [], only)) == listed
+
