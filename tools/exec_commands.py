@@ -1748,7 +1748,7 @@ def cmd_ingest(args: Any) -> int:
         old, way = "все отчёты старые: они лежали здесь до последней напечатанной команды или старше её по времени файла", again
         if found.old_word:
             old = "в отчёте слово последней команды, но по времени файла он старше неё: копия сохранила прежнее время или часы машины, где шёл запуск, отстают — такой отчёт не принимается"
-            way = f"копируйте отчёт без сохранения времени и поставьте отставшие часы, затем {again}"
+            way = "запустите команду ещё раз там, где лежит проект; если отстают часы — сначала поставьте их; затем повторите ingest"  # a copy with a new time would pass for newer than a file edited after the launch
         return _ingest_refusal(attempt_id, "INGEST_REPORT_STALE", old, f"{way}. Команда: {command_text}")
     if unread := found.unread:
         return _ingest_refusal(attempt_id, "INGEST_REPORT_MISMATCH", f"отчёт не читается: {', '.join(unread[:5])} (обрезан, пуст или слишком большой)",
