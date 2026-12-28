@@ -766,17 +766,23 @@ def _turned(rows: Sequence[Mapping[str, Any]], held: Mapping[str, Any], document
 
 
 def _turned_of(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any], found: Sequence[Earlier], states: Mapping[str, Any]) -> tuple[str, ...]:
-    """The labels of the requirements the cases of the sets *found* check that stand otherwise now (``_turned``); nothing of a set whose documents nobody edited."""
+    """The labels of the requirements the cases of the sets *found* check that stand otherwise now (``_turned``); nothing of a set whose documents nobody edited, and nothing at all
+    where the documents stand as the latest of those runs read them: the edit was told by that run."""
     from tools.requirement_lines import run_documents as read_documents  # not the run_documents of load_advice: the texts a run read
 
     documents = {path: data for path, data in read_documents(root, attempt_id, state).items() if data is not None}
     here, labels = recorded_blocks(root, attempt_id) or {"requirements": []}, []
-    for one in found:
+    newest = next((path.name for path in earlier_runs(project, root) if path.name in {one.run_id for one in found}), None)
+    for one in sorted(found, key=lambda one: one.run_id != newest):
         run = project / ".pilot-runs" / one.run_id
         attempts = (states.get(one.run_id) or {}).get("attempts") or ()
         held = recorded_blocks(run, str(attempts[-1]["attempt_id"])) if attempts else None
         published = published_document(project, one.run_id)
-        if held is None or published is None or _untouched(run, published["source_requirements"], held, documents):
+        if held is None or published is None:
+            continue
+        if _untouched(run, published["source_requirements"], held, documents):
+            if one.run_id == newest:
+                return ()
             continue
         wanted = {key for case in one.cases if not case.out for key in case.requirements}
         named = {row["source_requirement_id"]: label for key, label, row in named_requirements(published) if key in wanted}

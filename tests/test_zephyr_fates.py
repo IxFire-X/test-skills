@@ -13,7 +13,7 @@ import pytest
 
 from tests.test_reuse_cases import _all, _follow, _source
 from tools.carry import requirement_blocks
-from tools.zephyr_fates import (_against, _more_left_out, _turned, RENAMED, AFTER_EXPORT, ARCHIVE, CARRIED, CHECK, COMES_AGAIN, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NAMESAKE, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOT_NAMED, NOTHING,
+from tools.zephyr_fates import (_against, _more_left_out, _turned, _turned_of, RENAMED, AFTER_EXPORT, ARCHIVE, CARRIED, CHECK, COMES_AGAIN, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NAMESAKE, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOT_NAMED, NOTHING,
                                 NOTHING_NEW, OLD_FILE, OTHER, OUT_OF_SCOPE, OUTSIDE, OWN_FILE, REQUIREMENT_GONE, REWRITTEN, SAME, SAME_TITLE, SOURCE, STAYS, UNCHANGED, Advice, Case, Column, Earlier,
                                 Export, FEWER, Facts, Held, Question, REWORDED, UNSURE, _Sets, _state_of, advice, of_facts)
 
@@ -170,6 +170,26 @@ def test_in_a_run_against_the_earlier_set_only_the_earlier_cases_are_spoken_of_u
     assert set(waits) == {OTHER} and (waits[OTHER].unpaired, waits[OTHER].new_only) == (True, True)  # «load the whole file» of any other row is not what was asked
     done = columns(of_facts(nothing_carried(new_only=True, dropped={"b": "дубль"})))
     assert set(done) >= {NOTHING, OTHER} and done[OTHER].new_only
+
+
+# whether the documents stand as the latest earlier run read them → what is named of the older run, whose set was made before an edit
+LATEST = {"the latest earlier run read them as they are": (True, ()), "edited since the latest earlier run": (False, ("REQ-2",))}
+
+
+@pytest.mark.parametrize("row", LATEST)
+def test_no_requirement_is_named_where_the_documents_stand_as_the_latest_earlier_run_read_them(row: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calm, named = LATEST[row]
+    newest, older = "c" * 32, "b" * 32
+    published = {"source_requirements": []}
+    patch = {"published_document": lambda *_a: published, "recorded_blocks": lambda *_a: {"requirements": []}, "run_views": lambda *_a: {},
+             "earlier_runs": lambda *_a: [Path(newest), Path(older)], "_untouched": lambda run, *_a: run.name == newest and calm,
+             "_turned": lambda *_a: ["S2"], "named_requirements": lambda *_a: [(("docs/a.md", "P-A"), "REQ-2", {"source_requirement_id": "S2"})]}
+    for name, value in patch.items():
+        monkeypatch.setattr(f"tools.zephyr_fates.{name}", value)
+    monkeypatch.setattr("tools.requirement_lines.run_documents", lambda *_a: {})
+    found = [Earlier(older, None, (held("a", "P-A"),)), Earlier(newest, None, (held("a", "P-A"),))]
+    states = {run: {"attempts": [{"attempt_id": "attempt"}]} for run in (older, newest)}
+    assert _turned_of(tmp_path, tmp_path, "attempt", {}, found, states) == named
 
 
 # a reference of the scan — the cases it was made against: its titles; what lies in the earlier sets is A and K
