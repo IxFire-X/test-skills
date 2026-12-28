@@ -177,10 +177,11 @@ class _Printer:
             found, many = len(column.taken_out), len(column.taken_out) > 1
             named = ", ".join(self.titled(case) for case in column.taken_out[:5]) + (f" и ещё {found - 5} — их названия спросите у агента" if found > 5 else "")
             where = f"В прогоне {column.taken_run[:8]}" if column.taken_run else "В прошлых прогонах"
-            parts.append(("text", f"{where} вы сняли как неверные или лишние {_cases(found)}. Если {'они были загружены' if many else 'он был загружен'}, "
-                                  f"уберите {'их' if many else 'его'} в архив до загрузки: {named}."))
+            there = ("Те из них, что лежат в Zephyr с тем, за что вы их сняли, уберите в архив" if many  # by the title alone it may be another case: a later run writes it anew
+                     else "Если он лежит в Zephyr и в нём то, за что вы его сняли, уберите его в архив")
+            parts.append(("text", f"{where} вы сняли как неверные или лишние {_cases(found)}. {there} до загрузки: {named}."))
             cells[STEPS[0]] = f"снятые вами раньше: {found}"
-            short.append(f"убрать в архив снятые вами раньше, если были загружены: {found}")
+            short.append(f"убрать в архив снятые вами раньше, где в Zephyr лежит то самое: {found}")
         if doubled and advice.doubles * 2 > advice.total:  # taken for doubles of the earlier cases: they lie nowhere else
             steps += [("Скажите агенту «верни все кейсы»: снятые как повторы больше нигде не лежат.", []), (f"**Загрузите** весь набор — {_cases(advice.total)}: после возврата агент назовёт файл.", [])]
             cells[STEPS[1]] = f"весь набор: {advice.total}"
