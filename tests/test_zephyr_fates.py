@@ -13,6 +13,7 @@ import pytest
 
 from tests.test_reuse_cases import _all, _follow, _source
 from tools.carry import requirement_blocks
+from tools.run_facts import zephyr_advice
 from tools.zephyr_fates import (_against, _more_left_out, _turned, _turned_of, RENAMED, AFTER_EXPORT, ARCHIVE, CARRIED, CHECK, COMES_AGAIN, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NAMESAKE, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOT_NAMED, NOTHING,
                                 NOTHING_NEW, OLD_FILE, OTHER, OUT_OF_SCOPE, OUTSIDE, OWN_FILE, REQUIREMENT_GONE, REWRITTEN, SAME, SAME_TITLE, SOURCE, STAYS, UNCHANGED, Advice, Case, Column, Earlier,
                                 Export, FEWER, Facts, Held, Question, REWORDED, UNSURE, _Sets, _state_of, advice, of_facts)
@@ -170,6 +171,13 @@ def test_in_a_run_against_the_earlier_set_only_the_earlier_cases_are_spoken_of_u
     assert set(waits) == {OTHER} and (waits[OTHER].unpaired, waits[OTHER].new_only) == (True, True)  # «load the whole file» of any other row is not what was asked
     done = columns(of_facts(nothing_carried(new_only=True, dropped={"b": "дубль"})))
     assert set(done) >= {NOTHING, OTHER} and done[OTHER].new_only
+
+
+def test_the_one_way_of_a_run_against_the_earlier_set_is_told_and_one_ordinary_way_is_not(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    waits = of_facts(nothing_carried(new_only=True))
+    for found, told in ((waits, True), (waits._replace(columns=(waits.columns[0]._replace(new_only=False),)), False)):
+        monkeypatch.setattr("tools.zephyr_fates.advice", lambda *_a, found=found: found)
+        assert (zephyr_advice(tmp_path, tmp_path, "attempt", None, {}, {}, {}) is not None) is told  # without the section the report says «load the file»
 
 
 # whether the documents stand as the latest earlier run read them → what is named of the older run, whose set was made before an edit

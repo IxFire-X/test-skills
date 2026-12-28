@@ -222,15 +222,15 @@ def numbers_said(numbers: Sequence[int], accepted: int) -> str:
 
 
 def zephyr_advice(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any] | None, document: Mapping[str, Any], acceptance: Mapping[str, Any], zephyr: Mapping[str, Any]) -> Advice | None:
-    """The advice of the set (``zephyr_fates.advice``) where there is more than one thing a person may have loaded; None otherwise, and where the facts do not read: a word about the file never
-    fails a command."""
+    """The advice of the set (``zephyr_fates.advice``) where there is more than one thing a person may have loaded, or the one thing is that nothing is loaded yet (``Column.new_only``);
+    None otherwise, and where the facts do not read: a word about the file never fails a command."""
     from tools.zephyr_fates import advice  # the advice is above this module: up the layers only inside a function
 
     try:
         found = advice(project, root, attempt_id, state, document, acceptance, zephyr)
     except (KeyError, OSError, TypeError, ValueError):
         return None
-    return found if len(found.columns) > 1 else None
+    return found if len(found.columns) > 1 or any(column.new_only for column in found.columns) else None
 
 
 def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool, zephyr: Mapping[str, Any] | None = None, said: Sequence[str] = (), sent_back: str | None = None,
