@@ -432,3 +432,9 @@ def test_any_other_number_that_cannot_be_placed_keeps_its_reason(tmp_path: Path)
     _goes, said = _as_the_person_reads(tmp_path, _BLOCKS, f"{_BLOCKS}\nR09: пятьсот\n", True)
     assert "не видно, на какое требование он отвечает" in said and "номер записи" not in said, said
 
+
+def test_a_copy_that_differs_in_two_labelled_lines_is_of_a_file_the_project_has_not(tmp_path: Path) -> None:
+    answers = _BLOCKS.replace("даёт 500.", "даёт всегда 500.").replace("может любой.", "может кто угодно.")
+    goes, said = _as_the_person_reads(tmp_path, _BLOCKS, answers, True)
+    assert said.count(_CONTRACT) == 1 and [label for _words, label in goes] == ["A01"], (goes, said)
+
