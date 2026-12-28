@@ -17,6 +17,7 @@ from tools import confined_output
 from tools.canonical_document import document_sha256
 from tools.clock import parse_z, utc_now_z
 from tools.digests import digest_bytes
+from tools.model_inputs import read_reference_cases
 from tools.model_records import as_recorded, generator_input
 from tools.names import PROFILE_CASES_ONLY, TITLED, shown, plural, with_titles
 from tools.revision_selection import subtract
@@ -222,8 +223,9 @@ def lost_checks(rows: Sequence[tuple[str, Sequence[tuple[str, Sequence[str]]]]],
     return gone, lost
 
 
-def losses(rows: Sequence[tuple[str, Sequence[tuple[str, Sequence[str]]]]], removed: Sequence[str] | set[str]) -> list[str]:
-    """What *removed* cases take with them, in words: loud, the last check of a refusal or a border of a requirement; then the requirements left with no case."""
+def losses(rows: Sequence[tuple[str, Sequence[tuple[str, Sequence[str]]]]], removed: Sequence[str] | set[str], *, reference: bool = False) -> list[str]:
+    """What *removed* cases take with them, in words: loud, the last check of a refusal or a border of a requirement; then the requirements left with no case.  Of a run with a
+    reference the last are said of its file: the earlier set is not counted here."""
     gone, lost = lost_checks(rows, removed)
     said = []
     for kind, what in (("neg", "проверки отказа"), ("edge", "проверки границы")):
@@ -232,7 +234,8 @@ def losses(rows: Sequence[tuple[str, Sequence[tuple[str, Sequence[str]]]]], remo
             said.append(f"У требования {name} не останется {what}" + (" — эта была единственной." if had == 1 else "."))
         elif lost[kind]:
             said.append(f"У требований {', '.join(name for name, _had in lost[kind])} не останется {what}.")
-    return [*said, *([f"Без кейсов совсем: {', '.join(gone)}."] if gone else [])]
+    whose = " — в файле этого прогона; прежний набор здесь не считается" if reference else ""
+    return [*said, *([f"Без кейсов совсем: {', '.join(gone)}{whose}."] if gone else [])]
 
 
 def requirement_rows(published: Published) -> list[tuple[str, list[tuple[str, list[str]]]]]:
@@ -833,7 +836,8 @@ def _asked(published: Published, labels: Mapping[str, str], dropped: Mapping[str
     keyed, stayed, held = _left(published, _of_choice(published.document, removed), rows)
     said.append(file_words(total - len(removed) - stayed + held, total, stayed, "В файле останется")
                 + _restored_words([[row["key"], row["row"]] for _case, row in rows], "останутся", keyed))
-    said += losses(requirement_rows(published), set(removed) - {case_id for case_id, _row in rows})  # a case of the person stays: nothing is lost with it
+    said += losses(requirement_rows(published), set(removed) - {case_id for case_id, _row in rows},  # a case of the person stays: nothing is lost with it
+                   reference=read_reference_cases(published.root, published.attempt_id) is not None)
     return " ".join([*said, "Записать? Ответьте «да»."])
 
 
