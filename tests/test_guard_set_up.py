@@ -19,7 +19,7 @@ ACTUAL = '''class T {
 }
 '''
 EXPECTED = '''class T {
-  Result seedOwner(String first, String last) { return null; }
+  Result seedOwner(String first, String last) { return post("/owners", first, last); }
   @Test void a() {
     Result s1 = seedOwner("Anna", "Lee");
     int s1_ownerId = s1.integer("owner_id");

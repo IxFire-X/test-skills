@@ -322,7 +322,7 @@ def run():
 """, 1.0)
 
 
-def test_the_mark_of_a_setup_over_long_texts() -> None:  # covers: _ANSWER_CODE, _PLAIN, _PLAIN_PAIR, _ROWS, _note
+def test_the_mark_of_a_setup_over_long_texts() -> None:  # covers: _PLAIN, _PLAIN_PAIR, _ROWS, _note
     _time(r"""
 from tools.quarantine import _note
 texts = ["expected: 1 " * 20_000, "expected" + " " * 200_000 + "1", "expected: " + "1" * 200_000, "rows TC-a" + "+TC-a" * 50_000, "rows TC-" + "a." * 100_000 + "+", "status code" + " " * 200_000, "SETUP-1 " + "_" * 300_000, "failed: HTTP " * 20_000, "failed: HTTP 500" + "0" * 300_000, "body" * 80_000, "SETUP-" * 50_000]
@@ -386,6 +386,20 @@ from tools.autotest_guard import guard
 def refuse(before, after, test="a", setup=frozenset()):
     return guard("java", before.encode(), after.encode(), selected=frozenset({test}), main_types=frozenset(), stand_env=None, setup=setup)
 """
+
+
+def test_the_guard_traces_values_through_long_chains_and_names_set_one_by_another() -> None:  # covers: _asked, _answers, _issues, _by_address, _set_to, _filled, ADDRESS, _givens, _marks, _saves, the fixed point of _Cone
+    _time(_GUARD + r"""
+chain = "class T { @Test void a() { Reply v0 = send(\"/x\"); " + " ".join(f"Reply v{i} = v{i - 1}.next();" for i in range(1, 300)) + " assertEquals(v299.id(), r.id()); } }"
+sets = "class T { @Test void a() { " + "v = v.next(\"a\"); " * 300 + "assertEquals(v.id(), r.id()); } }"
+names = "class T { @Test void a() { String a0 = a1 + a1; " + " ".join(f"String a{i} = a{i + 1} + a{i + 1};" for i in range(1, 300)) + " Reply v = client.get(a0); assertEquals(v.id(), r.id()); } }"
+helpers = "class T { " + " ".join(f"Reply h{i}() {{ h{i + 1}(); h{i + 1}(); return h{i + 1}(); }}" for i in range(60)) + " @Test void a() { Reply v = h0(); assertEquals(v.id(), r.id()); } }"
+saves = "class T { @Autowired Repo owners; T(" + ",".join(f"Repo p{i}" for i in range(2_000)) + ") { " + " ".join(f"f{i} = p{i};" for i in range(2_000)) + " } @Test void a() { " + "var v = owners.save(1); " * 300 + "assertEquals(v.id(), r.id()); } }"
+def run():
+    for text in (chain, sets, names, helpers, saves):
+        refuse(text, text.replace("assertEquals(", "assertEquals( "))
+        refuse(text, text.replace("{ @Test", "{  @Test").replace("next(", "next(1"))
+""", 3.0)
 
 
 def test_the_guard_refuses_a_test_of_four_thousand_changed_checks_and_of_seven_thousand_variables_at_once() -> None:  # covers: _statements, _var_roles, _Cone; the bombs of the reader: 4 000 changed checks (36 s), 7 000 variables (more than a minute)
@@ -1154,6 +1168,57 @@ def run():
 """, 4.0)
 
 
+def test_the_number_of_a_list_is_seen_in_a_pass() -> None:  # covers: _LISTED, _unlisted
+    _time(r"""
+from tools.scope_pause import _unlisted
+long = [">" * 200_000 + "1. R01: 30", "1. " + " " * 200_000 + "R01: 30", "1" * 200_000 + ". R01", "1. " + "R" * 200_000]
+def run():
+    for line in long:
+        _unlisted(line, {"R01"}, {"r"})
+""", 4.0)
+
+
+def test_the_lines_that_are_no_rules_of_a_document_are_found_in_a_pass() -> None:  # covers: _OF_VERSION, _OF_WRITER, _UNIT, _ENTRY, _property, _versions_head, _label, _card_line, _of_front_matter, _of_card, _log, _own_lines
+    _time(r"""
+from tools.carry import _ENTRY, _OF_VERSION, _OF_WRITER, _UNIT, _card_line, _own_lines, _property
+long = ["Версия: " + "1." * 50_000, "Версия " + " " * 100_000 + "1", "Дата: " + "1 " * 50_000, "Автор: " + "А" * 100_000, "Автор: " + "А. " * 30_000, "| " * 30_000 + "|", "## 1." + "1." * 50_000 + " История",
+        "- 1" + ".1" * 50_000, "- " + " " * 100_000 + "1", "а" * 100_000 + ":", "служб " * 30_000]
+def run():
+    for line in long:
+        _property(line)
+        _UNIT.search(line)
+        _ENTRY.match(line)
+        _card_line(line)
+        _OF_VERSION.fullmatch(line[:200])
+        _OF_WRITER.fullmatch(line[:200])
+        _own_lines(["# T", line, "|---|", "REQ-1"], {4})
+        _own_lines(["# T", "## История изменений", line, "## О документе", line], set())
+        _own_lines(["---", line, "---", "# T"], set())
+""", 4.0)
+
+
+def test_the_number_of_a_heading_is_seen_in_a_pass() -> None:  # covers: _NUMBERING, _heading
+    _time(r"""
+from tools.scope_pause import _heading
+long = ["# " + "1." * 100_000, "# " + "круг " * 40_000, "# этап " + "a" * 200_000, "# раздел" + " " * 200_000 + "4", "# часть " + "1" * 200_000]
+def run():
+    for line in long:
+        _heading([line], 1)
+""", 4.0)
+
+
+def test_the_lines_that_answer_nothing_are_found_in_a_pass() -> None:  # covers: _SIGNED, _REGARDS, _NAMED, _DATED, _INITIAL, _STATED, _BLANK, _hailed, _posted, _titled, _wordless, no_answers
+    _time(r"""
+from tools.scope_pause import no_answers
+long = ["А" * 50_000, "Аб " * 20_000, "С уважением, " + "Аб " * 20_000, "Аб, " + "а " * 30_000, "1." * 30_000, "ааа." + " " * 50_000, "# " + "ответы " * 8_000, "- " * 30_000, "спасибо " * 8_000]
+many = ["А1: 30", "С уважением", "Анна Смирнова", "ведущий аналитик", "Кто?", ""] * 2_000
+def run():
+    for line in long:
+        no_answers(["С уважением", line, "А1: 30", line])
+    assert no_answers(many)
+""", 4.0)
+
+
 def test_the_shown_change_of_a_method_on_one_long_line_is_found_in_a_pass() -> None:  # the line was built anew for each of its tokens: 12 s
     _time(r"""
 from tools.autotest_guard import new_surface
@@ -1208,14 +1273,26 @@ def run():
 """, 2.0)
 
 
-def test_the_code_of_an_answer_among_many_ports_and_times() -> None:  # covers: quarantine._answer_code, _PORT_BEFORE, _TIME_BEFORE, _TIME_UNIT
+def test_the_code_of_an_answer_among_many_ports_and_times() -> None:  # covers: quarantine.answer_codes, _PORT_BEFORE, _TIME_BEFORE, _TIME_UNIT, _CODE
     _time(r"""
-from tools.quarantine import _answer_code
+from tools.quarantine import answer_codes
 def run():
     for piece in ("https://stand:443 ", "timeout=300 ", "a.a.a:443 ", "('" + "a" * 90 + "', 443", "300" + " " * 50, "a-" * 50 + ":443 to "):
-        _answer_code(piece * 20_000)
+        answer_codes(piece * 20_000)
     for text in ("a." * 200_000 + ":443", "to " * 100_000 + ":443", "timeout" * 50_000 + " 300", "(" * 200_000 + "', 443"):
-        _answer_code(text)
+        answer_codes(text)
+""", 4.0)
+
+
+def test_the_words_beside_the_code_of_an_answer_and_its_body_over_long_texts() -> None:  # covers: _STATUS, _STATUS_BOUND, _ALONE, _FAILED_BEFORE, _FEIGN_AFTER, _CAME_AFTER, _CLASS_WANTED, _ONE_NUMBER, _HOST, _PYTEST_STATUS, _PYTEST_WHERE, _WANTED_BEFORE, _CLAUSE, _SHOULD_BEFORE, _SAID_BEFORE, _BODY, _BRACE, _PAGE, _IN_NAME
+    _time(r"""
+from tools.quarantine import answer_codes
+def run():
+    for text in ("expected 201" + " " * 200_000 + "but was", "expected: 201 " + "A_" * 100_000, "assert 201 == " * 20_000, "where 201 " * 30_000, "should " * 50_000 + "201",
+                 "код ответа " * 20_000, "status" * 50_000 + " 500", "{    " * 50_000, "403 " + "{ " * 100_000, "TC-" * 60_000 + " 403", "?" + "a" * 200_000 + "= 403", "}{" * 100_000,
+                 "403 {}" * 50_000, "<html" * 50_000, "<html></html>" * 20_000 + " 403", "expecting actual:" * 20_000, "expecting actual:" + " " * 200_000 + "404", "0x500 " * 50_000,
+                 "GET " * 50_000 + "403", "GET /" + "a/" * 100_000 + " 403", ("ответ, " * 20 + "403 ") * 2_000, "expecting actual: 200 " * 20_000, "expecting actual: 200" + " " * 200_000 + "to", "failed: " * 50_000 + "503", "(503)" * 40_000 + "x", "failed: 503" + " " * 200_000 + "x", "server returned " * 20_000 + "500", "got " * 60_000 + "404", "://" + "a" * 200_000, "[500] during [" * 20_000, "expected " * 30_000 + "2xx", "500 received " * 20_000):
+        answer_codes(text)
 """, 4.0)
 
 
@@ -1309,4 +1386,15 @@ def run():
     for text in texts:
         _HTTP_SIGN.search(text)
         _PY_HTTP_SIGN.search(text)
+""", 1.0)
+
+
+def test_a_test_file_full_of_near_requests() -> None:  # covers: existing_tests._SENDS, existing_tests._PY_SENDS
+    _time(r"""
+from tools.existing_tests import _PY_SENDS, _SENDS
+texts = ["given()" * 20_000, "given() " + "a" * 200_000, ".send(" * 20_000, ".exchange" + " " * 200_000, "client" * 20_000, "session" + " " * 200_000 + "(" + " " * 200_000, "new" + " " * 200_000, "RestAssured" + " " * 200_000]
+def run():
+    for text in texts:
+        _SENDS.search(text)
+        _PY_SENDS.search(text)
 """, 1.0)

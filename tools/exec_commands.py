@@ -15,7 +15,7 @@ import time
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Mapping, NamedTuple, Sequence
 
 from tools.scan_rules import is_source
 from tools.stack_catalog import walk_confined
@@ -385,13 +385,13 @@ def _closed_note(coordinates: Mapping[str, Any], stage: str, again: bool, statem
                 return {}
             module_root = Path(coordinates["module_root"])
             location = module_root / printed["report_location"]
-            _fresh, snapshots, foreign = _reports_to_judge(Path(coordinates["manifest"]["project"]), printed, _report_files(location, [location]))
+            found = _read_reports(Path(coordinates["manifest"]["project"]), coordinates, printed, _report_files(location, [location]))
             recorded = {row["digest"] for row in _execution_payload(root, attempt_id)["execution"].get("report_evidence") or []}
-            if foreign is None and not {row["digest"] for row in _report_digest_evidence(snapshots, module_root)} - recorded:
+            if found.foreign is None and not {row["digest"] for row in _report_digest_evidence(found.snapshots, module_root)} - recorded:
                 return {}
         except (AttributeError, HostStop, KeyError, OSError, TypeError, ValueError):
             return {}
-        said = ("Прогон уже закрыт, его результат не меняется. В папке отчётов лежат отчёты " + ("более позднего запуска тестов" if foreign is None else "другого запуска тестов, не командой пакета")
+        said = ("Прогон уже закрыт, его результат не меняется. В папке отчётов лежат отчёты " + ("более позднего запуска тестов" if found.foreign is None else "другого запуска тестов, не командой пакета")
                 + ": они не прочитаны, все числа здесь — прежние. Чтобы учесть новый запуск, нужен ")
     elif again:
         said = "Прогон уже закрыт, его результат не меняется: новой команды нет. Чтобы запустить тесты и принять новый результат, нужен "
@@ -1175,9 +1175,25 @@ def _word_in(challenge: Mapping[str, Any], content: bytes) -> str:
     return "ours" if challenge["value"] in seen and not foreign else "other" if seen else "none"
 
 
-def _reports_to_judge(project: Path, printed: Mapping[str, Any], entries: Sequence[tuple[Path, os.stat_result]]) -> tuple[list[tuple[Path, os.stat_result]], Mapping[Path, bytes], str | None]:
-    """The one choice of the reports: the fresh ones with the word of the last printed command (Gradle has no word: all the fresh ones), and their bytes.  Any other lies beside them — of an earlier command, of all
-    the tests of the project, unreadable — and is not judged.  The third is the refusal where fresh reports lie and none is of this command."""
+class _Reading(NamedTuple):
+    """What the reports that lie where the build writes them say of the last printed command."""
+    fresh: list[tuple[Path, os.stat_result]]  # those that are judged: fresh, with its word (Gradle has no word: all the fresh ones)
+    snapshots: Mapping[Path, bytes]  # their bytes
+    foreign: str | None  # the refusal where fresh reports lie and none is of this command
+    unread: list[str]  # the judged ones that do not read; where no fresh one has a word, all of them when none reads by itself
+    too_big: list[str]  # those the limits of the reading refuse: one over its own, the one that goes over that of all together
+    old_word: bool  # a report with the word of this command that only its time makes old
+    edited: list[str]  # the files written after the run of the judged ones
+    no_tests: bool  # every judged report proves that no test was collected
+    tests: int  # the test cases they hold; a row of pytest for a file it could not import is no test
+    skipped: int
+
+
+def _read_reports(project: Path, coordinates: Mapping[str, Any], printed: Mapping[str, Any], entries: Sequence[tuple[Path, os.stat_result]]) -> _Reading:
+    """The one reading of the reports: whose, fresh, readable, of the code that lies there, how many tests ran.  ``ingest``, a statement that there are none and the words of a closed run
+    read this and open no report of their own.  A report that is not judged lies beside the others — of an earlier command, of all the tests of the project, unreadable."""
+    from tools.execution_adapters import is_zero_test_report  # the adapters are loaded where a report is read
+
     challenge, fresh, seen = printed["challenge"], _fresh_reports(project, printed, entries), set()
 
     def ours(content: bytes) -> bool:
@@ -1185,8 +1201,31 @@ def _reports_to_judge(project: Path, printed: Mapping[str, Any], entries: Sequen
         return whose == "ours"
 
     snapshots = _report_snapshots(tuple(path for path, _info in fresh), None if challenge["kind"] == "not_available" else ours)
-    problem = None if snapshots or not seen else "INGEST_CHALLENGE_MISMATCH" if "other" in seen else "INGEST_CHALLENGE_MISSING"
-    return [row for row in fresh if row[0] in snapshots], snapshots, problem
+    foreign = None if snapshots or not seen else "INGEST_CHALLENGE_MISMATCH" if "other" in seen else "INGEST_CHALLENGE_MISSING"
+    judged, lying = [row for row in fresh if row[0] in snapshots], snapshots
+    if foreign == "INGEST_CHALLENGE_MISSING":  # a report that does not read shows no word: where none reads, that is what is wrong with them
+        lying = {path: content for one, _info in fresh for path, content in _report_snapshots((one,)).items()}  # each by itself: the limit of all together is no fault of one
+    sizes = {path.resolve(): info.st_size for path, info in entries}
+    over = {path for path, content in lying.items() if not content and sizes.get(path)}  # no bytes of a file that has some: the reading refused it
+    too_big = [path.relative_to(project).as_posix() for path in lying if path in over]
+    unread = [path.relative_to(project).as_posix() for path, content in lying.items() if path not in over and _tree(content) is None]
+    if not snapshots and len(unread) < len(lying):
+        unread = []
+    old_word = False
+    if not judged and challenge["kind"] != "not_available":
+        lay = {row["sha256"] for row in printed["report_inventory"]}  # what lay there is old, whatever its time
+        older = tuple(path for path, info in entries if info.st_mtime_ns < int(printed["inventory_taken_ns"]) and _file_fingerprint(path, info)[2] not in lay)
+        old_word = any(_word_in(challenge, content) == "ours" for content in _report_snapshots(older).values())
+    cases = [case for content in snapshots.values() if (tree := _tree(content)) is not None for case in tree.iter("testcase")
+             if case.get("classname") or not any(row.get("message") == "collection failure" for row in case.iter("error"))]
+    return _Reading(judged, snapshots, foreign, unread, too_big, old_word, _code_written_after(project, coordinates, printed, judged) if judged else [],
+                    all(is_zero_test_report(content) for content in snapshots.values()), len(cases), sum(case.find("skipped") is not None for case in cases))
+
+
+def _over_limit(names: Sequence[str]) -> str:
+    from tools.run_tests import NATIVE_REPORT_MAX_BYTES, NATIVE_REPORT_SET_MAX_BYTES  # the limits of the reading, said where it refused
+
+    return f"{', '.join(names[:5])} — больше предела, пакет такие не читает (отчёт — до {NATIVE_REPORT_MAX_BYTES >> 20} МБ, все вместе — до {NATIVE_REPORT_SET_MAX_BYTES >> 20} МБ)"
 
 
 def _ran_at_and_duration(snapshots: Mapping[Path, bytes], entries: Sequence[tuple[Path, os.stat_result]]) -> tuple[str, float]:
@@ -1589,22 +1628,38 @@ def _printed_time(root: Path, attempt_id: str) -> str:
     return datetime.fromtimestamp(os.stat(path).st_mtime_ns / 1_000_000_000, timezone.utc).isoformat()
 
 
-def _tests_did_run(project: Path, coordinates: Mapping[str, Any], printed: Mapping[str, Any]) -> bool:
-    """One rule for «the build did not reach the tests»: a report of the last command with a test in it says that it did.  A row of pytest for a file it could not import is no test."""
+def _build_broke_refusal(project: Path, coordinates: Mapping[str, Any], printed: Mapping[str, Any], renew: str, no_result: str) -> tuple[str, str] | None:
+    """Why «the build did not reach the tests» is not taken, and the way out: a report of the last command says that it did.  None where none says so."""
     location = Path(coordinates["module_root"]) / printed["report_location"]
     try:
-        _fresh, snapshots, _problem = _reports_to_judge(project, printed, _report_files(location, [location]))
+        found = _read_reports(project, coordinates, printed, _report_files(location, [location]))
     except (HostStop, OSError):  # no report is read there: the statement of the person stays as it is
-        return False
-    return any(case.get("classname") or not any(row.get("message") == "collection failure" for row in case.iter("error"))
-               for content in snapshots.values() if (tree := _tree(content)) is not None for case in tree.iter("testcase"))
+        return None
+    if not found.tests and not ((found.unread or found.too_big) and found.snapshots):
+        return None
+    lies = f"отчёт последней команды лежит в {printed['report_location']}"
+    again = f"{renew}, а не дойдёт до тестов и она — повторите это заявление; запускать больше не будете — закройте попытку без результата: {no_result}"
+    accept = _pipeline_line("ingest", project, Path(coordinates["run_root"]).name)
+    if found.edited:
+        return f"тесты запускались: {lies}, но после того запуска записывали файлы: {', '.join(found.edited[:5])} — принять этот отчёт нельзя", again
+    if found.too_big:
+        return f"{lies}, и он слишком большой: {_over_limit(found.too_big)} — запуск до тестов дошёл", again
+    if found.unread:
+        return f"{lies} и не читается: {', '.join(found.unread[:5])} (обрезан или пуст) — запуск до тестов дошёл", again
+    if found.skipped == found.tests:
+        return (f"{lies}: тесты собраны, но все пропущены (skipped) — ни один не выполнялся и не упал",
+                f"поправьте то, из-за чего они пропускаются (например, нет стенда), и {renew}; принять отчёт как есть — {accept}: результата не будет, тесты останутся в проекте; "
+                f"запускать больше не будете — закройте попытку без результата: {no_result}")
+    return (f"тесты запускались: {lies}; «BUILD FAILURE» и «BUILD FAILED» сборка пишет и тогда, когда упали сами тесты",
+            f"упали сами тесты — примите отчёт: {accept}; последняя сборка сорвалась, а отчёт остался от прошлой — {renew}, "
+            f"а не дойдёт до тестов и она — повторите это заявление; запускать больше не будете — закройте попытку без результата: {no_result}")
 
 
 @_one_closure
 def cmd_ingest(args: Any) -> int:
     """The reports of a run a human made of the printed command, held against the attempt — or the human's statement that there are none."""
     from tools.confined_output import OutputConfinementError  # as the restore's own
-    from tools.execution_adapters import is_zero_test_report, request_digest
+    from tools.execution_adapters import request_digest
     from tools.exec_runner import generated_sources, ingest_reports, report_set_problems
     from tools.execution_journal import claim_execution_start
     from tools.run_receipts import read_attempt_receipt
@@ -1662,11 +1717,8 @@ def cmd_ingest(args: Any) -> int:
     if existing is not None and no_reports:
         return _ingest_refusal(attempt_id, "INGEST_REASON_AFTER_RESULT", "результат попытки уже записан", "ingest без --no-reports печатает его снова")
     if no_reports:
-        if _INGEST_REASONS[str(reason)] == "NOT_RUNNABLE" and _tests_did_run(project, coordinates, printed):
-            return _ingest_refusal(attempt_id, "INGEST_REASON_WITH_REPORTS",
-                                   f"тесты запускались: отчёт последней команды лежит в {printed['report_location']}; «BUILD FAILURE» и «BUILD FAILED» сборка пишет и тогда, когда упали сами тесты",
-                                   f"упали сами тесты — примите отчёт: {_pipeline_line('ingest', project, root.name)}; последняя сборка сорвалась, а отчёт остался от прошлой — {renew}, "
-                                   f"а не дойдёт до тестов и она — повторите это заявление; запускать больше не будете — закройте попытку без результата: {no_result}")
+        if _INGEST_REASONS[str(reason)] == "NOT_RUNNABLE" and (refused := _build_broke_refusal(project, coordinates, printed, renew, no_result)):
+            return _ingest_refusal(attempt_id, "INGEST_REASON_WITH_REPORTS", *refused)
         return _ingest_statement(project, coordinates, carriers, request, printed, str(reason), language)
     # the reports
     module_root = Path(coordinates["module_root"])
@@ -1677,7 +1729,8 @@ def cmd_ingest(args: Any) -> int:
         entries = _report_files(location, [module_root / printed["report_location"]])
     except HostStop as error:
         return _ingest_refusal(attempt_id, error.code, str(error), "перенесите отчёты туда, куда их пишет команда из materialize (report_location), и повторите ingest без --reports")
-    fresh, snapshots, problem = _reports_to_judge(project, printed, entries)
+    found = _read_reports(project, coordinates, printed, entries)
+    fresh, snapshots = found.fresh, found.snapshots
     if existing is not None:
         if existing["payload"].get("execution_source", {}).get("statement") == "reports" and fresh:
             recorded = {row["digest"] for row in existing["payload"]["execution"]["report_evidence"]}
@@ -1697,24 +1750,33 @@ def cmd_ingest(args: Any) -> int:
                                f"{again}; отчёты ищутся там, где напечатал materialize, — --reports не нужен, а с ним путь абсолютный (относительный считается от текущей папки команды); "
                                f"если сборка не дошла до тестов — ingest --no-reports --reason BUILD_FAILED|TESTS_NOT_STARTED; тест завис и человек остановил команду — "
                                f"ingest --no-reports --reason RESULT_UNAVAILABLE: результата не будет, тесты останутся в проекте. Команда: {command_text}")
-    if problem is not None:
+    if found.foreign is not None and not found.unread:
+        problem = found.foreign
         no_word = (f"{again}. Если запускали именно её, запись свойств в отчёт выключена в pom.xml (enablePropertiesElement=false у surefire), и повтор не поможет: закройте попытку без результата "
                    f"(тесты останутся в проекте) — {no_result}")
-        return _ingest_refusal(attempt_id, problem, "в отчётах нет слова последней команды: тесты запускали не ею" if problem.endswith("MISSING") else "отчёты прежней команды или другого прогона, а не последней команды",
+        said = "в отчётах нет слова последней команды: тесты запускали не ею" if problem.endswith("MISSING") else "отчёты прежней команды или другого прогона, а не последней команды"
+        return _ingest_refusal(attempt_id, problem, f"{said}; {_over_limit(found.too_big)}" if found.too_big else said,
                                f"{no_word if problem.endswith('MISSING') and printed['challenge']['kind'] == 'system-property' else again}. Команда: {command_text}")
-    if not fresh:
-        return _ingest_refusal(attempt_id, "INGEST_REPORT_STALE", "все отчёты старые: они лежали здесь до последней напечатанной команды или старше её по времени файла",
-                               f"{again}. Команда: {command_text}")
-    if unread := [path.relative_to(project).as_posix() for path, content in snapshots.items() if _tree(content) is None]:
-        return _ingest_refusal(attempt_id, "INGEST_REPORT_MISMATCH", f"отчёт не читается: {', '.join(unread[:5])} (обрезан, пуст или слишком большой)",
+    if not fresh and not found.unread:
+        old, way = "все отчёты старые: они лежали здесь до последней напечатанной команды или старше её по времени файла", again
+        if found.old_word:
+            old = "в отчёте слово последней команды, но по времени файла он старше неё: копия сохранила прежнее время или часы машины, где шёл запуск, отстают — такой отчёт не принимается"
+            way = "запустите команду ещё раз там, где лежит проект; если отстают часы — сначала поставьте их; затем повторите ingest"  # a copy with a new time would pass for newer than a file edited after the launch
+        return _ingest_refusal(attempt_id, "INGEST_REPORT_STALE", old, f"{way}. Команда: {command_text}")
+    if found.too_big:
+        return _ingest_refusal(attempt_id, "INGEST_REPORT_MISMATCH", f"отчёт слишком большой: {_over_limit(found.too_big)}",
+                               f"удалять файл не нужно: запустите команду из materialize — она гоняет только проверяемые тесты — и повторите ingest; если и тогда больше предела (тесты много пишут "
+                               f"в вывод), закройте попытку без результата (тесты останутся в проекте): {no_result}. Команда: {command_text}", reports=found.too_big[:10])
+    if unread := found.unread:
+        return _ingest_refusal(attempt_id, "INGEST_REPORT_MISMATCH", f"отчёт не читается: {', '.join(unread[:5])} (обрезан или пуст)",
                                f"удалите этот файл и повторите ingest: если в нём были проверяемые тесты, пакет назовёт, каких не хватает, — тогда {renew}. Не хотите запускать снова — закройте попытку "
                                f"без результата (тесты останутся в проекте): {no_result}", reports=unread[:10])
-    if edited := _code_written_after(project, coordinates, printed, fresh):
+    if edited := found.edited:
         return _ingest_refusal(attempt_id, "INGEST_REPORT_STALE", f"после этого запуска тестов записывали файлы: {', '.join(edited[:5])}{f' и ещё {len(edited) - 5}' if len(edited) > 5 else ''}; "
                                "отчёт мог быть о других тестах или о другом коде",
                                f"{renew}. Если эти файлы при каждом запуске переписывает сама сборка, повтор даст то же: оставьте их переписанными и начните новый прогон "
                                f"или закройте попытку без результата: {no_result}")
-    if all(is_zero_test_report(content) for content in snapshots.values()):  # no test failed: the build stopped before them or a setting took them out, and they stay in the project
+    if found.no_tests:  # no test failed: the build stopped before them or a setting took them out, and they stay in the project
         return _ingest_refusal(attempt_id, "INGEST_TESTS_NOT_RUN", "ни один тест не запускался: отчёт сборки есть, но тестов в нём нет; новые тесты остаются в проекте",
                                f"посмотрите в выводе сборки, почему: она остановилась до тестов (например, нет стенда) или настройка проекта их отсеяла. Поправьте это и {renew}. "
                                f"Не хотите запускать снова — закройте попытку без результата (тесты останутся в проекте): {no_result}")

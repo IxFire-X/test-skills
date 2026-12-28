@@ -7,6 +7,7 @@ each quote against the requirement it names (what is not confirmed is folded), k
 makes stale (``carry.accepted_links``)."""
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 from collections.abc import Collection, Mapping, Sequence
@@ -282,22 +283,14 @@ def _moved_runs(project: Path) -> bool:
     return any(run_project_move(project, run.parent) is not None for run in (project / ".pilot-runs").glob("*/run-manifest.json"))
 
 
-def _as_loaded(project: Path, links: Mapping[str, Any]) -> dict[str, Any]:
-    """*links* of an accepted set as its file is: a case the person took out by ``select`` is none of it — nothing of it goes stale (a group stays while a variant of it does)."""
-    from tools.case_selection import held_out  # the choice is above this module: loaded where a set is linked
-
-    run = project / ".pilot-runs" / str(links["run_id"])
-    gone = {label.split(" ", 1)[0] for label in held_out(project, run, None)}
-    rows = [row for row in links["rows"] if row[0] not in gone]
-    return {**links, "rows": rows, "total": links["total"] - len(links["rows"]) + len(rows)}
-
-
 def _stale(project: Path, root: Path, wanted: set[tuple[str, str]], contradicted: set[tuple[str, str]], missing: int = 0) -> dict[str, str]:
     """``{words, short, stale, doubt}`` of the cases: *words* for the person and *short* (their counts alone, where the words would not fit the chat), the two texts of the
     page (``""`` where there is none).  *wanted*: the requirements that stand and that the change changes or removes; *contradicted*: those a confirmed contradiction
     stands against.  *missing*: the points that edit a requirement that is not there — such a change is never said to edit nothing."""
+    from tools.case_selection import ids_held_out  # the choice is above this module: loaded where a set is linked
+
     contradicted = contradicted - wanted
-    sets = [_as_loaded(project, links) for links in carry.accepted_links(project, root, wanted | contradicted)]
+    sets = carry.accepted_links(project, root, wanted | contradicted, functools.partial(ids_held_out, project))
     if not sets:
         none = (MOVED_RUNS if _moved_runs(project) else NO_CASES) if wanted or missing else NEW_ONLY  # one line: a change that edits nothing stales nothing, whatever it contradicts
         return {"words": none, "short": none, "stale": "", "doubt": ""}
@@ -325,10 +318,15 @@ def _stale(project: Path, root: Path, wanted: set[tuple[str, str]], contradicted
     def shown(parts: Sequence[tuple[str, str, str]]) -> str:
         return "\n".join(f"{source} {text}." for source, _earlier, text in parts)
 
+    gone = [(carry.earlier_said(links["run_id"], links["day"]), {label: title for label, title, stands in links.get("taken", ()) if wanted & set(map(tuple, stands))}) for links in sets]
+    taken_said = carry.taken_said([(earlier, list(cases), cases) for earlier, cases in gone])
     words, short = [], []
     if wanted:
         words.append(f"{STALE_CASES}: {said(stale) or f'нет (0 из {total})'}.")
         short.append(f"{STALE_CASES}: {stale_count} из {total}, номера на странице." if stale else words[-1])
+        if taken_said:
+            words.append(taken_said)
+            short.append(carry.taken_said([(earlier, list(cases), None) for earlier, cases in gone]))  # the numbers alone, as the counts beside them
     elif not missing:
         words.append(NEW_ONLY)
         short.append(NEW_ONLY)
@@ -337,7 +335,7 @@ def _stale(project: Path, root: Path, wanted: set[tuple[str, str]], contradicted
         short.append(f"{DOUBT_CASES}: {doubt_count}, номера на странице.")
     none = f"По принятому набору прогона {carry.earlier_said(sets[0]['run_id'], sets[0]['day'])} (кейсов в нём {total}). нет (0 из {total})." if wanted and not stale and not several else ""
     moved = [MOVED_TOO] if _moved_runs(project) else []
-    return {"words": " ".join(words + moved), "short": " ".join(short + moved), "stale": "\n".join([shown(stale) or none, *moved]), "doubt": shown(doubt)}
+    return {"words": " ".join(words + moved), "short": " ".join(short + moved), "stale": "\n".join(filter(None, [shown(stale) or none, taken_said, *moved])), "doubt": shown(doubt)}
 
 
 def _lead(points: int, missing: int) -> str:

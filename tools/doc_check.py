@@ -2,6 +2,7 @@
 where the code does otherwise stand on top; the words of the model are cleaned as those of a check of cases are."""
 from __future__ import annotations
 
+import functools
 import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -105,12 +106,15 @@ def stale_said(found: Mapping[str, Any]) -> tuple[str, dict[str, str]]:
     else:
         numbers, total = found["stale"], found["total"]
         listed = f"{carry.case_numbers_said(numbers, len(numbers), found.get('titles'))} ({len(numbers)} из {total})" if numbers else f"нет (0 из {total})"
-        said = f"Устареют кейсы после правки: {listed}."
+        taken = found.get("taken") or {}
+        said = " ".join(filter(None, [f"Устареют кейсы после правки: {listed}.", carry.taken_said([("", list(taken), taken)])]))
+    said = " ".join([said, *found.get("properties", ())])
     return said, {"title": STALE_CASES, "text": f"{source} {said}"}
 
 
 def of_run(root: Path, state: Mapping[str, Any], attempt_id: str) -> dict[str, Any]:
     """``view`` of the run in *root* by the marking its journal binds and the documents as it holds them."""
+    from tools.case_selection import ids_held_out  # the choice is above this module: loaded where a set is asked about
     from tools.model_records import as_recorded  # a document edited since is no reason to lose the marking: it was checked as it was written
     from tools.model_steps import openspec_code_lines, requirement_label_counts  # the steps of the model take the check run: up the layers only inside a function
 
@@ -120,7 +124,7 @@ def of_run(root: Path, state: Mapping[str, Any], attempt_id: str) -> dict[str, A
         taken = requirement_label_counts(root, attempt_id, len(requirements), requirements) or {}
         documents = run_documents(root, attempt_id, state)
         own = frozenset(openspec_code_lines(root, attempt_id, state))
-        found = carry.stale_by_edit(project_of(root), root, state, attempt_id, requirements)  # an edited document: what of the accepted cases it leaves stale
+        found = carry.stale_by_edit(project_of(root), root, state, attempt_id, requirements, functools.partial(ids_held_out, project_of(root)))  # an edited document: what of the accepted cases it leaves stale
     shown = view(marker, documents, run_views(root), missing_said(taken.get("missing") or [], len(taken.get("documents") or [])), own=own)
     if found is not None:
         said, group = stale_said(found)

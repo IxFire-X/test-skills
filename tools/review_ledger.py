@@ -136,7 +136,7 @@ def publish_reviewer_session_ledger(run_root: Path, attempt_id: str, session: Ma
                 if prior["digest"] != digest:
                     raise ReviewLedgerUnbound(  # a file of another revision without its event — not ours to finish
                         f"REVIEW_LEDGER_UNBOUND: файл леджера {path.name} лежит без событий журнала и это не та ревизия, что публикуется сейчас; "
-                        "ничего не записано; fix: повтори ту же команду с теми же входами (ответом ревьюера, --path) — она допишет события файла; "
+                        "ничего не записано; fix: повтори ту же команду с тем же ответом ревьюера — она допишет события файла; "
                         "иные входы — новое ревью: новый прогон (scan --new-run)")
                 continue  # the file there, its event not: the same bytes — this call writes what is missing
             history.append((published[0]["seq"], prior))
@@ -167,7 +167,7 @@ def publish_reviewer_session_ledger(run_root: Path, attempt_id: str, session: Ma
     except ReceiptFileUnbound as error:
         raise ReviewLedgerUnbound(
             f"REVIEW_LEDGER_UNBOUND: файл леджера {target.name} лежит без событий журнала и это не та ревизия, что публикуется сейчас; "
-            "ничего не записано; fix: повтори ту же команду с теми же входами (ответом ревьюера, --path) — она допишет события файла; "
+            "ничего не записано; fix: повтори ту же команду с тем же ответом ревьюера — она допишет события файла; "
             "иные входы — новое ревью: новый прогон (scan --new-run)") from error
     except (OSError, ValueError) as error:
         if getattr(error, "code", None) == "RUN_WRITE_FAILED":

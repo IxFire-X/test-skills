@@ -191,8 +191,8 @@ _WRITTEN = re.compile(r"\w+(?:[-_]\w+)*(?:\.\d+)*")  # a word as a number of a s
 def missing_numbers(rows: Sequence[Mapping[str, Any]], places: Mapping[str, Sequence[tuple[int, str]]], texts: Mapping[str, str],
                     views: Mapping[str, str] | None = None) -> list[dict[str, Any]]:
     """``{path, label, line}`` of the numbered statements of *places* (``build_context.label_places``) that no requirement of *rows* stands for: none cites a line of the statement
-    (from its label to the next label or heading) and none writes its number.  A row that cites a heading stands for every statement down to the next heading (which of them, it
-    does not say).  Empty where the rows cannot be matched with the numbers — a row that cites neither words nor a heading and writes no number: a number is named only where the
+    (from its label to the next label or heading), or the heading that is its own line, and none writes its number.  A row that cites headings alone and writes no number stands
+    for every statement down to the next heading (which of them, it does not say); a row that names words or a number takes no section.  Empty where the rows cannot be matched with the numbers — a row that cites neither words nor a heading and writes no number: a number is named only where the
     matching holds, never guessed."""
     lines = {path: text.split("\n") for path, text in texts.items()}
     words = {path: {number for number, line in enumerate(found, start=1) if line.strip() and not line.startswith("#")} for path, found in lines.items()}
@@ -206,7 +206,7 @@ def missing_numbers(rows: Sequence[Mapping[str, Any]], places: Mapping[str, Sequ
             first.setdefault((path, label), line)
             owners.update({(path, number): (path, label) for number in range(line, stops[bisect.bisect_right(stops, line)]) if number in words[path]})
     known = {label for _path, label in first}
-    cited, named, under = set(), set(), set()
+    cited, named, own, under = set(), set(), set(), set()  # own: the headings cited; under: those whose whole section a row stands for
     for row in rows:
         marks = [mark_place(mark, views) for mark in row.get("provenance") or ()]
         places_cited = [(path, line) for path, line in marks if line in words.get(path, ())]
@@ -216,11 +216,13 @@ def missing_numbers(rows: Sequence[Mapping[str, Any]], places: Mapping[str, Sequ
             return []
         cited.update(owners[place] for place in places_cited if place in owners)
         named |= written
-        under |= headed
+        own |= headed
+        if not places_cited and not written:
+            under |= headed
     for path, found in places.items():  # one pass over the statements, however many rows cite a heading
         for line, label in found:
             at = bisect.bisect_right(heads[path], line)
-            if at and (path, heads[path][at - 1]) in under:
+            if (path, line) in own or at and (path, heads[path][at - 1]) in under:
                 cited.add((path, label))
     if not cited and not named:
         return []

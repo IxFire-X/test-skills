@@ -437,7 +437,7 @@ def plan_batches_for_project(source_requirements: list[dict[str, Any]], grouping
         _validate_context_receipt(receipt, str(receipt["digest"]))
     if sorted(str(receipt["digest"]) for receipt in receipts) != sorted(given) or len(receipts) != len(given):
         raise BatchAssemblyError("BATCH_SEMANTIC_CONFLICT", "the plan needs every context receipt of the grouping, "
-                                 "one --context-receipt each: " + ", ".join(given))
+                                 "one for each: " + ", ".join(given))
     if len(receipts) > 1:
         receipts.sort(key=lambda receipt: int(receipt["batch_index"]))
         if receipts[0]["digest"] != _evidence_digests(grouping_evidence)[1]:
@@ -603,8 +603,8 @@ def _validate_context_receipt(receipt: dict[str, Any], expected_digest: str) -> 
     _self_digest_valid(receipt, "context receipt")
     if receipt["digest"] != expected_digest:
         raise _refusal("BATCH_SEMANTIC_CONFLICT", "/context_receipt", "context receipt does not match batch binding",
-                       "--context-receipt — квитанция этой пачки: её digest равен context_receipt_digest пачки в плане (первая по batch_index "
-                       "для пачки 1); возьми ту, на которую ссылается план, и положи её же в поле context_receipt фрагмента")
+                       "в поле context_receipt фрагмента — квитанция этой пачки: её digest равен context_receipt_digest пачки в плане (у пачки 1 — первая "
+                       "по batch_index); возьми ту, на которую ссылается план")
 
 
 def _earlier_fragments(plan: dict[str, Any], batches: dict[str, dict[str, Any]], batch: dict[str, Any],

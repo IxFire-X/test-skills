@@ -1,6 +1,8 @@
 """Every line of the file of answers has an outcome the person sees before the plan: taken, left without an answer, or not taken and why.  A run without the file says not a word more."""
 from __future__ import annotations
 
+import re
+import contextlib
 from pathlib import Path
 
 import pytest
@@ -19,8 +21,13 @@ def _rows(*cites: tuple[int, int]) -> list[dict]:
     return [{"source_requirement_id": f"SREQ-{n}", "text": f"Требование {n}", "provenance": [f"docs/a.md:{n}", *(f"{ANSWERS}:{at}" for sid, at in cites if sid == n)]} for n in (1, 2, 3)]
 
 
+def _plain(said: str | None) -> str:
+    """The report without the first words of the requirements taken: how they are named is told in ``test_answers_questions``."""
+    return re.sub(r" \(«[^»]*»\)(?= —)", "", said or "")
+
+
 def _said(answers: str, *cites: tuple[int, int], document: str = LINES) -> str:
-    return scope_pause.answers_text(_rows(*cites), {"docs/a.md": document, ANSWERS: answers}) or ""
+    return _plain(scope_pause.answers_text(_rows(*cites), {"docs/a.md": document, ANSWERS: answers}))
 
 
 def test_the_lines_taken_left_and_refused_are_told_apart() -> None:
@@ -291,7 +298,7 @@ def test_an_answer_taken_lifts_the_mark_of_the_document_the_marking_kept(text: s
     rows = _rows((1, 1))
     rows[0]["text"] = text
     texts = {"docs/a.md": LINES, ANSWERS: f"{HEAD}30 дней\n"}
-    assert "Засчитано: FR-1 — «30 дней»." in (scope_pause.answers_text(rows, texts) or "")
+    assert "Засчитано: FR-1 — «30 дней»." in _plain(scope_pause.answers_text(rows, texts))
     assert "SREQ-1" not in scope_pause.unset_marks(rows, texts)
     marker = {"warnings": [], "artifacts": {"analytics_documentation": {"requirements": rows}}}
     assert "SREQ-1" not in [row["source_requirement_id"] for row in scope_pause.unclear_of(marker, texts)]
@@ -346,9 +353,13 @@ def test_a_citation_of_a_line_that_says_nothing_is_read_in_place() -> None:  # n
     assert scope_pause.OF_NOBODY in _said(f"# Ответы\n\n{HEAD}30 дней\n", (1, 1))  # the heading is cited, the answer stands under it
 
 
-@pytest.mark.parametrize(("answers", "named"), [("FR-02: как в коде.\n", True), ("Ответ к FR-02: статус 400.\n", False)], ids=["a line not taken", "every line taken"])
-def test_the_report_keeps_the_lines_of_answers_that_were_not_taken(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], answers: str, named: bool) -> None:
+@pytest.mark.parametrize(("answers", "named", "edited"), [("FR-02: как в коде.\n", True, False), ("Ответ к FR-02: статус 400.\n", False, False), ("Ответ к FR-02: статус 400.\n", False, True),
+                                                        ("FR-02: как в коде.\n", False, True)],
+                         ids=["a line not taken", "every line taken", "taken, the document edited since", "not taken, the document edited since"])
+def test_the_report_keeps_the_lines_of_answers_that_were_not_taken(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], answers: str, named: bool, edited: bool) -> None:
+    """A closed run is read as it was recorded, and its report built anew after an edit checks no answer anew: without the document every line would read as of nobody."""
     from tests.helpers_run import submit_plan
+    from tools.model_records import as_recorded
     from tools.run_report import build_report, render_markdown
 
     root = Path(_scan(tmp_path, monkeypatch, capsys, (DOC, ANSWERS), {DOC: TEXT, ANSWERS: answers})[1]["run_root"])
@@ -357,5 +368,8 @@ def test_the_report_keeps_the_lines_of_answers_that_were_not_taken(tmp_path: Pat
     _mark(capsys, root, TEXT, [])
     monkeypatch.undo()
     assert submit_plan(capsys, root)[0] == 0
-    said = render_markdown(build_report(tmp_path, root.name)[0])
+    if edited:
+        (tmp_path / DOC).write_text(TEXT + "\nЕщё одно правило.\n", encoding="utf-8")
+    with as_recorded(root) if edited else contextlib.nullcontext():  # as ``report`` reads a closed run
+        said = render_markdown(build_report(tmp_path, root.name)[0])
     assert ("docs/otvety.md: Не засчитано: строка 1 «как в коде»" in said) is named and ("## Ответы аналитика, которые не засчитаны" in said) is named, said

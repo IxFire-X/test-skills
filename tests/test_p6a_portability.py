@@ -20,7 +20,7 @@ from tests.helpers_mode_b import prepared_project
 from tests.helpers_project import junction
 from tests.test_p4_ingest import _args, _human_run
 from tests.test_review_notes import _selected_run, _two_notes
-from tools import exec_commands, open_runs, ready, run_journal, run_outcome, run_pipeline, run_report, run_store
+from tools import exec_commands, open_runs, ready, run_journal, run_outcome, run_pipeline, run_receipts, run_report, run_store
 from tools.doctor import inspect_environment
 from tools.run_pipeline import HostStop, _read_run_coordinate
 
@@ -97,6 +97,19 @@ def test_a_command_that_looks_at_an_older_run_of_a_moved_project_is_not_refused_
     _source, target, _run_id = _moved(tmp_path, made_runs, "terminal")
     with run_journal.closure_cache():  # as «убери кейс» and «дополни набор» ask: the run is another's, the command works with its own
         look(target)
+
+
+def test_a_run_made_elsewhere_does_not_move_the_run_made_here_beside_it(tmp_path: Path, made_runs, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The folder of a project was renamed between two runs: the report of the second looks at the first (the advice on Zephyr) and still reads its own launch of the tests."""
+    project, run_id = made_runs["terminal"]
+    own, older, asked = project / ".pilot-runs" / run_id, project / ".pilot-runs" / ("a" * 32), run_store.run_project_move
+    moved = {"recorded": str(tmp_path / "old-name"), "current": str(project), "same_structure": True, "missing": []}
+    monkeypatch.setattr(run_store, "run_project_move", lambda where, root: moved if Path(root) == older else asked(where, root))
+    with run_store.moved_project_allowed(), run_journal.closure_cache():
+        assert run_store._moved_project_ok(project, older) and run_store.moved_recorded(project, older) == moved["recorded"]
+        attempt = run_journal.derive_state(own)["attempts"][-1]["attempt_id"]
+        assert run_receipts.read_attempt_receipt(own, attempt, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]["payload"]["stats"]["total"]
+        assert run_store.moved_recorded(project, own) is None
 
 
 def test_a_moved_run_is_still_refused_by_a_command_that_works_with_it(tmp_path: Path, made_runs) -> None:

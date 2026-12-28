@@ -31,7 +31,7 @@ from tools.report_canon import canon_lines, canon_numbers
 from tools.run_journal import CHECK_ANSWER_KIND, CHECK_SECOND_KIND, check_kind
 from tools.requirement_lines import changed_document_lines, changed_documents, doubt_said, mark_said, receipt_documents, run_documents, run_views
 from tools.project_inventory import LARGE_ADVICE, frozen_digests, large_sources, large_sources_words
-from tools.scope_pause import FILE_NAME as REQUIREMENTS_FILE, REPORT_LINE as REQUIREMENTS_LINE, answers_refused, left_out_said, named_report_lines
+from tools.scope_pause import FILE_NAME as REQUIREMENTS_FILE, MARK_ASK, REPORT_LINE as REQUIREMENTS_LINE, answers_refused, left_out_said, named_report_lines
 from tools.run_receipts import read_attempt_receipt
 from tools.run_facts import PACK_REPLACED, count as _count, gone_file, numbers_said, pack_replaced, style_notes as _style_notes, zephyr_advice, zephyr_import as _zephyr_import
 from tools.publish_test_case_bundle import PARTS_SHOWN
@@ -1640,7 +1640,7 @@ def moved_facts(project: Path, root: Path, attempt: Mapping[str, Any] | None, ra
     """``None`` for a run read in the folder it was made in; else ``{"changed": N, "ran"}`` — how many files of the run differ here: the files of the inventory its last attempt
     froze and the tests it wrote.  The same names may be another project's, so the result of the run is shown only where none differs; N is ``None`` where the files of the run can
     not be read back, which shows no result either."""
-    if moved_recorded(project) is None:  # set by the boundary of the run, where report and status read a moved project: no file is read again for it
+    if moved_recorded(project, root) is None:  # set by the boundary of the run, where report and status read a moved project: no file is read again for it
         return None
     try:
         published = {str(row.get("kind")) for row in events if row["event_type"] == "ARTIFACT_PUBLISHED" and row.get("attempt_id") == attempt["attempt_id"]}
@@ -2566,6 +2566,13 @@ def _section_lines(carried: Mapping[str, Any]) -> list[str]:
     return [f"- Раздел «{escape_inline(row['section'])}» написан заново: {row['why']}." for row in carried.get("sections_anew") or ()]
 
 
+def _edited_lines(carried: Mapping[str, Any]) -> list[str]:
+    """The edits of the lines of a document that are no rules (``carry.properties_said``)."""
+    from tools.case_projections import escape_inline  # lazy: of the section of a complement
+
+    return [f"- {escape_inline(line)}" for line in carried.get("properties") or ()]
+
+
 def _repeat_lines(report: Mapping[str, Any]) -> list[str]:
     """What a repeat took and what it wrote anew — from the records of this run, the earlier run read only for the numbers of its cases.  A carry by groups: the part «Подробнее о повторе» —
     the line of what was taken, what was written anew and the requirements that changed or are gone, what the reviewer was told; a marker or a whole run taken: where from and what.  A run that takes nothing: none."""
@@ -2575,7 +2582,7 @@ def _repeat_lines(report: Mapping[str, Any]) -> list[str]:
         return _added_lines(added, names, _unmet_lines(carried, names) if carried else [])
     if carried:  # a requirement that was dropped writes nothing anew, and its cases stay in Zephyr: the lines are there whatever was written
         names = _page_names(report)
-        return ["## Подробнее о повторе", "", _carried_line(carried), *([f"- {carried['passed_over']}"] if carried.get("passed_over") else []), *([f"- {carry.OTHER_VERSION}"] if carried.get("other_version") else []), *_operation_lines(carried), _anew_line(carried, names), *_new_check_lines(carried), *_section_lines(carried), *_fewer_lines(carried, names), *_unmet_lines(carried, names), ""]
+        return ["## Подробнее о повторе", "", _carried_line(carried), *_edited_lines(carried), *([f"- {carried['passed_over']}"] if carried.get("passed_over") else []), *([f"- {carry.OTHER_VERSION}"] if carried.get("other_version") else []), *_operation_lines(carried), _anew_line(carried, names), *_new_check_lines(carried), *_section_lines(carried), *_fewer_lines(carried, names), *_unmet_lines(carried, names), ""]
     reused = [row for row in report["model_calls"] if row.get("by") == "reuse" and row.get("reused_from")]
     if not reused:
         return []
@@ -3128,7 +3135,7 @@ def _page(root: Path, report: Mapping[str, Any], warnings: Sequence[Any], attemp
     if document is None:
         return None, None, {"error": "UNREADABLE"} if unreadable else {"none": "NO_SET", "facts": pult.build(report, None, {}, {})}
     try:
-        asked = [{"source_requirement_id": row["source_requirement_id"], "what": doubt_said(row), "ask": "Какое поведение требуется?"} if "mark" in row
+        asked = [{"source_requirement_id": row["source_requirement_id"], "what": doubt_said(row), "ask": MARK_ASK} if "mark" in row
                  else {"source_requirement_id": row["source_requirement_id"], "what": row["unclear"], "ask": row["question"]} for row in unclear]
         asked += [{"requirement_ids": row["requirement_ids"], "what": "", "ask": row["question"]} for row in generated]
         execution = automation = tied = None

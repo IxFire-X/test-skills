@@ -113,6 +113,11 @@ def escape_human(value: str, *, cell: bool = False) -> str:
     return "<br>".join(lines)
 
 
+def _fenced(body: str, language: str = "") -> str:
+    fence = "`" * max(3, max(map(len, re.findall(r"`+", body)), default=0) + 1)  # longer than any run of backticks in the body, or the body closes it
+    return f"{fence}{language}\n{body}\n{fence}"
+
+
 def _markdown_human_blocks(value: str, *, literal: bool = False, escape: Any = escape_inline) -> list[str]:
     value = value.replace("\r\n", "\n").replace("\r", "\n").strip()
     prose, trailing_json = _trailing_json(value)  # the reader that reads in place, tries only a line that can open JSON and does not stop on a nesting too deep to parse
@@ -126,8 +131,7 @@ def _markdown_human_blocks(value: str, *, literal: bool = False, escape: Any = e
             continue
         rendered.append("\n\n".join(escape(line) if literal else line for line in paragraph.splitlines()))
     if trailing_json is not None:
-        fence = "`" * max(3, max(map(len, re.findall(r"`+", trailing_json)), default=0) + 1)  # longer than any run of backticks in the body, or the body closes it
-        rendered.append(f"{fence}json\n{trailing_json}\n{fence}")
+        rendered.append(_fenced(trailing_json, "json"))
     return "\n\n".join(rendered).splitlines()
 
 
@@ -968,6 +972,36 @@ def _counted(shown: list[tuple[dict[str, Any], dict[str, Any] | None, list[dict[
     return ((extras or {}).get("setup_shown") or 0) >= LINES_COUNTED and any(case.get("setup") for case, _group, _rows in shown)
 
 
+def _added_words(document: Mapping[str, Any], shown: list[tuple[dict[str, Any], dict[str, Any] | None, list[dict[str, str]]]], extras: Mapping[str, Any] | None) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+    """What the ``.md`` and the ``.html`` add to a case as its CSV does (:func:`_with_data`, «Как выполнить»), by section of *shown*: ``(precondition line -> the words after it, step -> how it is done)``."""
+    mark = (extras or {}).get("setup_shown")
+    if not mark:
+        return [{} for _ in shown], [{} for _ in shown]
+    data = [_data_tails(group["cases"] if group else [case], mark) for case, group, _rows in shown]
+    capabilities = {item["capability_id"]: item for item in document["operation_capabilities"]}
+    by_hand = not (extras or {}).get("setup_by_autotest")  # in mode B the autotest prepares
+    how = [_how_to(case, capabilities, mark) if by_hand else ({}, {}) for case, _group, _rows in shown]
+    added = [{line: " ".join(filter(None, (own.get(line), words.get(line)))) for line in {*own, *words}} for own, (words, _steps) in zip(data, how)]
+    return added, [steps for _words, steps in how]
+
+
+def _preconditions_said(shown: list[tuple[dict[str, Any], dict[str, Any] | None, list[dict[str, str]]]], extras: dict[str, Any] | None, added: list[dict[str, str]],
+                        current: bool = True) -> tuple[list[str], list[tuple[list[str], bool]], bool]:
+    """The preconditions as the ``.md`` and the ``.html`` say them: ``(the common block, by section (its own lines, whether one cell was split into them), whether the lists are numbered)``.
+    *added* — of :func:`_added_words`; *current* — False for the files of an older profile."""
+    counted = current and _counted(shown, extras)
+    common = _common_preconditions(shown) if current and not counted else []
+    common = [line for line in common if len({own.get(line, "") for own in added}) == 1]  # the block speaks for every case: its data too
+    sections = []
+    for (case, _group, _rows), more in zip(shown, added):
+        kept = [item for item in case["preconditions"] if item not in common]
+        own = [item + (_after(item, more[line]) if line in more else "") for line, item in zip(kept, _tailed(kept, _prepared(extras, case)))]
+        read = _lines_named(own, case, (extras or {}).get("setup_shown") if current else None, counted)
+        sections.append((read, len(read) > len(own)))
+    said = [item + (_after(item, added[0][line]) if line in added[0] else "") for line, item in zip(common, _common_tailed(shown, common, extras))]
+    return said, sections, counted
+
+
 def _variant_columns(rows: list[dict[str, str]]) -> tuple[bool, bool]:
     """A title column only when titles differ, an expected column only when some row expects more than its value."""
     return len({row["title"] for row in rows}) > 1, any(row["expected"] != "—" for row in rows)
@@ -1491,22 +1525,24 @@ def _render_html_preview_validated(document: dict[str, Any], profile: str = _PRO
     subject = metadata["subject"]
     title = f"Тест-кейсы метода {subject['method']} {subject['path']}" if subject["kind"] == "http_endpoint" else f"Тест-кейсы: {subject['name']}"
     shown = _grouped_cases(document, (extras or {}).get("labels"), (extras or {}).get("setup_shown"))
-    counted, facts = _counted(shown, extras), _facts(shown, extras)
-    common, listed = [] if counted else _common_preconditions(shown), "ol" if counted else "ul"
+    mark = (extras or {}).get("setup_shown") or 0
+    whole = mark >= PARTS_SHOWN  # the page of an older rule keeps its bytes: the receipt of its set holds them
+    added, how = _added_words(document, shown, extras) if whole else ([{} for _ in shown], [{} for _ in shown])
+    common, sections, counted = _preconditions_said(shown, extras, added)
+    facts, listed = _facts(shown, extras), "ol" if counted else "ul"
     table = _overview(facts)
     rows = [
         "<!doctype html><html lang=\"ru\"><head><meta charset=\"utf-8\"><title>" + html.escape(title, quote=True) + "</title>",
         "<style>body{font:16px/1.45 system-ui,sans-serif;margin:2rem;max-width:1200px}table{border-collapse:collapse;table-layout:fixed;width:100%;margin:1rem 0 2rem}th,td{border:1px solid #bbb;padding:.75rem;vertical-align:top;text-align:left;overflow-wrap:anywhere}th{background:#f3f3f3}pre{margin:.5rem 0;white-space:pre-wrap}p{margin:.5rem 0}code{font-family:ui-monospace,monospace}</style></head><body>",
         f"<h1>{html.escape(title, quote=True)}</h1><p><strong>Проект:</strong> {_html_text(metadata['project'])}<br><strong>Дата:</strong> {_html_text(metadata['date'])}<br><strong>Кейсов:</strong> {_html_text(_case_count(document, shown, extras))}</p><h2>Документация</h2>{docs}"
-        + ("<h2>Общие предусловия</h2><ul>" + "".join(f"<li>{_html_text(item)}</li>" for item in _common_tailed(shown, common, extras)) + "</ul>" if common else "")
+        + ("<h2>Общие предусловия</h2><ul>" + "".join(f"<li>{_html_text(item)}</li>" for item in common) + "</ul>" if common else "")
         + "<h2>Кейсы набора</h2><table><thead><tr>" + "".join(f"<th>{name}</th>" for name in table[0]) + "</tr></thead><tbody>"
         + "".join("<tr>" + "".join(f"<td>{_html_text(cell)}</td>" for cell in row) + "</tr>" for row in table[1:]) + "</tbody></table>",
     ]
     for case_number, (case, group, variants) in enumerate(shown, 1):
         start = len(rows)
-        own = _tailed([item for item in case["preconditions"] if item not in common], _prepared(extras, case))
-        read = _lines_named(own, case, (extras or {}).get("setup_shown"), counted)
-        own, listed_here = read, "ol" if len(read) > len(own) else listed
+        own, split = sections[case_number - 1]
+        listed_here = "ol" if split else listed
         notes = "".join(f"<p><strong>{_html_text(label)}</strong> {_html_text(text)}</p>" for label, text in _notes(extras, case))
         rows.extend((
             f"<section><h2>ТК-{_number(extras, case_number, case, group)}. {_html_text(case['title'])}</h2><p><strong>Приоритет:</strong> {facts[case_number - 1][4]}.</p>{notes}<p><strong>Цель:</strong> {_html_text(case['objective'])}</p>"
@@ -1518,6 +1554,8 @@ def _render_html_preview_validated(document: dict[str, Any], profile: str = _PRO
         for step_number, step in enumerate(case["steps"], 1):
             block = request_block(step, display_orders, case, (extras or {}).get("setup_shown") or 0) if profile in _REQUEST_PROFILES and group is None else None
             request = "" if block is None else f"<pre>{html.escape(block, quote=True)}</pre>"
+            told = how[case_number - 1].get(step["step_id"])
+            request += f"<p>{_html_text(told)}</p>" if told else ""
             rows.append(f"<tr><td><strong>Шаг {step_number}</strong><br>{_html_action(step, display_orders, ((extras or {}).get('setup_shown') or 0) >= PARTS_SHOWN)}</td><td>{_html_test_data(step, _all_numbered((extras or {}).get('setup_shown')))}{request}</td><td>{_html_expected(step, case, shown_by)}</td></tr>")
         rows.append("</tbody></table>" + (_html_variants(group, variants) if group else "") + "</section>")
         if group:
@@ -1548,6 +1586,7 @@ RUN_MARK_NOTE = f"{RUN_MARK} — подставьте своё слово из 6
 
 def _render_markdown_validated(document: dict[str, Any], profile: str, extras: dict[str, Any] | None = None) -> Projection:
     """Render Markdown after the public facade has accepted the canonical document."""
+    requests = profile in _REQUEST_PROFILES
     if profile in _HUMAN_PROFILES:
         profile = _PROFILE_V4  # the human Markdown companion is identical for the publishable profiles
     metadata = document["metadata"]
@@ -1567,14 +1606,12 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
 
     shown = _grouped_cases(document, (extras or {}).get("labels"), (extras or {}).get("setup_shown")) if current else [(case, None, []) for case in document["test_cases"]]
     shown = [_md_group(view, group, rows) if group else (view, group, rows) for view, group, rows in shown]
-    added = [_data_tails(group["cases"] if group else [case], (extras or {}).get("setup_shown")) if current and (extras or {}).get("setup_shown") else {} for case, group, _rows in shown]
+    added, how = _added_words(document, shown, extras) if current else ([{} for _ in shown], [{} for _ in shown])
+    mark = (extras or {}).get("setup_shown") or 0
     by_hand = current and bool((extras or {}).get("setup_shown")) and not (extras or {}).get("setup_by_autotest")  # in mode B the autotest prepares
     capabilities = {item["capability_id"]: item for item in document["operation_capabilities"]}
-    how = [_how_to(case, capabilities, (extras or {}).get("setup_shown")) if by_hand else ({}, {}) for case, _group, _rows in shown]
-    added = [{line: " ".join(filter(None, (own.get(line), words.get(line)))) for line in {*own, *words}} for own, (words, _steps) in zip(added, how)]
-    counted, facts = current and _counted(shown, extras), _facts(shown, extras)
-    common = _common_preconditions(shown) if current and not counted else []
-    common = [line for line in common if len({own.get(line, "") for own in added}) == 1]  # the block speaks for every case: its data too
+    common, sections, counted = _preconditions_said(shown, extras, added, current)
+    facts = _facts(shown, extras)
     lines = [
         _markdown_subject(metadata["subject"], esc), "",
         f"**Документация:** {rendered_documentation}",
@@ -1585,18 +1622,14 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
         *(["", RUN_MARK_NOTE] if current and RUN_MARK in json.dumps(document["test_cases"], ensure_ascii=False) else []),  # the .md alone: the receipt of a set holds the bytes of its .html
     ]
     if common:
-        lines.extend(["", "**Общие предусловия:**", *("- " + esc(item + (_after(item, added[0][line]) if line in added[0] else "")) for line, item in zip(common, _common_tailed(shown, common, extras)))])
+        lines.extend(["", "**Общие предусловия:**", *("- " + esc(item) for item in common)])
     if current:
         table = _overview(facts)
         lines.extend(["", "**Кейсы набора**", "", "| " + " | ".join(table[0]) + " |", "|" + "---|" * len(table[0]),
                       *("| " + " | ".join(cell(item) for item in row) + " |" for row in table[1:])])
     for case_number, (case, group, variants) in enumerate(shown, 1):
         start = len(lines)
-        kept = [item for item in case["preconditions"] if item not in common]
-        more = added[case_number - 1]
-        own = [item + (_after(item, more[line]) if line in more else "") for line, item in zip(kept, _tailed(kept, _prepared(extras, case)))]
-        read = _lines_named(own, case, (extras or {}).get("setup_shown") if current else None, counted)
-        own, split = read, len(read) > len(own)
+        own, split = sections[case_number - 1]
         lines.extend(["", "---", "", f"## ТК-{_number(extras, case_number, case, group)}. {esc(case['title'])}", ""])
         if current:
             lines.extend([f"**Приоритет:** {facts[case_number - 1][4]}.", ""])
@@ -1629,10 +1662,12 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
                 if profile == _PROFILE_V2:
                     lines.append(f"| {step_number} | {render(step['action'])} | {render(data)} | {render(expected)} |")
                 else:
+                    block = request_block(step, display_orders, case, mark) if requests and not group and mark >= PARTS_SHOWN else None
                     lines.extend([
                         "", f"### Шаг {step_number}", "", esc(_human_action(step, display_orders, True, ((extras or {}).get("setup_shown") or 0) >= PARTS_SHOWN)) if current else step["action"], "",
                         f"**{_data_label([step]) if current else 'Тестовые данные / запрос'}**", "", *_markdown_human_blocks(data, literal=current, escape=esc),
-                        *(["", esc(how[case_number - 1][1][step["step_id"]])] if step["step_id"] in how[case_number - 1][1] else []), "",
+                        *(["", _fenced(block)] if block else []),
+                        *(["", esc(how[case_number - 1][step["step_id"]])] if step["step_id"] in how[case_number - 1] else []), "",
                         "**Ожидаемый результат**", "", *_markdown_human_blocks(expected.replace(SLOT, EXPECTED_SLOT) if current and group else expected, literal=current, escape=esc),
                     ])
         if group:

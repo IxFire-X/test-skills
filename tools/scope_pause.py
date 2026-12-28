@@ -32,7 +32,7 @@ from tools.run_journal import DECISION_KIND, derive_state, refuse_left
 from tools.run_store import CLOSURE_CACHE, project_of, relative_to_project
 from tools.secret_rules import shown_words
 from tools.pause_text import ALL, AT_ONCE, SECRET_LINE, shown_line, again_gaps, again_lost, again_said, again_unasked, answer_head, answers_said, answers_slot, differences, item_of as _item, namer as _namer, pool as _pool, render, requirements_of, LABEL_SKIPS, LABEL_STOPS, label_of, plain_words, first_words, shown_requirements
-from tools.requirement_lines import document_lines, named_line, run_documents, placed, mark_origins, mark_said, mark_lines, section_views, mark_place
+from tools.requirement_lines import changed_documents, document_lines, named_line, run_documents, placed, mark_origins, mark_said, mark_lines, section_views, mark_place
 
 DECISION_NAME = "scope-decision.json"
 REASON_LIMIT = 200  # the reason is the human's text and goes into the report: a line, not a document
@@ -147,6 +147,7 @@ def _cuts(text: str) -> bool:
 UNCLEAR_REASON = "ожидаемый результат не задан (в документе помечено неясным)"  # the value the plans of the journal hold and the code compares: its words are never shown, the report and the page say ``mark_said``
 CUT_ASK = "Так и оставить, уточнить в документе или это слово продукта и кейс нужен?"
 CUT_ASK_MARKER = "Так и оставить, уточнить в документе или кейс всё же нужен?"  # the words are the marker's, not the document's: there is no word of the product to keep
+MARK_ASK = "Какое поведение требуется?"  # the question of ``questions-for-analyst.md`` about a mark
 
 
 def mark_of(text: Any) -> str | None:
@@ -157,6 +158,7 @@ def mark_of(text: Any) -> str | None:
 
 _ANSWER = re.compile(r"Ответ(?: (?:к|на) (.{1,80}?))?(?: \((.{1,300}?), строка (\d{1,7})(?:, «(.{1,80}?)»)?\))?(?:\s?:|\s[—–-](?=\s))\s{0,20}(.{0,200})")  # the head the code writes (``pause_text``: answer_head) and the words after it; a person may leave the place out
 _BEFORE_HEAD = re.compile(r"[ \t>*+#-]{0,20}(?:\d{1,3}[.)][ \t]{1,5})?")  # the signs of a list, a quotation or a heading a head may stand after
+_LISTED = re.compile(r"([ \t>*+#|-]{0,20})(\d{1,3})[.)][ \t]{1,5}")  # the number of a list a line begins with
 _NOT_KNOWN = r"(?:не\s{1,5}зна(?:ю|ем)|неизвестно)"
 _NO_ANSWER = re.compile(rf"(?:[^\W\d]{{1,30}}[\s—–:-]{{1,5}}){{0,3}}{_NOT_KNOWN}\b", re.IGNORECASE)  # of the first sentence: «не знаю», «срок — пока не знаю»; «30 дней; кто решил — не знаю» is an answer
 _SKIPPED = "пропуск"  # the word the pause itself gives to «не знаю» (``pause_text.HOW``): alone it is no answer
@@ -183,6 +185,7 @@ BARE_NUMBER = "не видно, номер это требования или п
 MARKED = "в ответе осталось «{}», напишите одно значение или скажите, что это слова продукта"
 BESIDE = "ответ на {} стоит в одной строке с другим, дайте ему свою строку"
 OTHER_DOCUMENT = "это ответ к документу {}, а требований из него в этом прогоне нет"
+GONE = "требование «{}» по этим словам не найдено: документ меняли, проверьте"
 NO_WORDS, WHOSE, DOUBT = "самого ответа в нём нет (повтор слов требования не считается, подтверждение начните с «да»)", "не видно, на какое требование он отвечает", "в нём есть «{}», и не видно, ответ это или нет; напишите ответ без этого слова"
 
 
@@ -224,16 +227,19 @@ def _same_path(path: str, known: Collection[str]) -> str:
 
 
 def _whose(head: re.Match[str] | None, label: str, marks: Collection[_Mark]) -> tuple[str, str] | None:
-    """The one place of the documents an answer is to, whoever cites it: by the number, else by the first words, else by the line, in the file the head names; where several fit — a numbering that
-    begins anew in every section, two requirements that begin alike — the line of the head tells which.  None where that is not one place: a guess would give the answer to another requirement."""
+    """The one place of the documents an answer is to, whoever cites it, in the file the head names.  A head with the words of the requirement names the one that begins with them, whatever number
+    or line it has now; of several that do, the one whose number and line are the head's.  A head without words names it by the number, else by the line.  None where that is not one place: a guess
+    would give the answer to another requirement."""
     path, line, words = (_same_path(head[2] or "", {mark.path for mark in marks}), head[3], head[4] or "") if head is not None else ("", "", "")
     found = [mark for mark in marks if not path or mark.path == path]
-    if label:
-        found = [mark for mark in found if mark.label == label]
-    if words and (not label or len({(mark.path, mark.line) for mark in found}) > 1):
+    if words:
         found = [mark for mark in found if mark.words == words] or [mark for mark in found if mark.words.startswith(words)]
+        if len({(mark.path, mark.line) for mark in found}) > 1:
+            found = [mark for mark in found if mark.line == line and (not label or mark.label == label)]
+    elif label:
+        found = [mark for mark in found if mark.label == label]
     places = {(mark.path, mark.line) for mark in found}
-    if head is not None and (len(places) > 1 or not (label or words)):
+    if not words and head is not None and (len(places) > 1 or not label):
         places = {place for place in places if place[1] == line}
     return next(iter(places)) if len(places) == 1 and (label or head is not None) else None
 
@@ -277,7 +283,17 @@ def _another_number(text: str, shapes: Collection[str]) -> bool:
     return found is not None and _LETTERS.match(found[0])[0].casefold() in shapes
 
 
-def _reading(lines: Sequence[str], at: int, marks: Collection[_Mark], shapes: Collection[str]) -> _Read:
+def _unlisted(line: str, known: Collection[str], shapes: Collection[str]) -> str:
+    """*line* without the number of a list before the number of a requirement («1. A01: 30 дней», «2) A02 — автор»).  Where a requirement has that very number («1.», «2.») it is its number and
+    stays."""
+    found = _LISTED.match(line)
+    if not found or found[2] in known:
+        return line
+    rest = line[found.end():]
+    return found[1] + rest if label_of(rest) in known or _another_number(rest, shapes) else line
+
+
+def _reading(lines: Sequence[str], at: int, marks: Collection[_Mark], shapes: Collection[str], aside: Collection[int] = ()) -> _Read:
     """What the line *at* of the file of answers says (``_Read``): by the head the code writes, or a number at the start of the line
     («R05: 30 дней»); the words stand on the line or under it — always under a heading and a line that says the requirement again (``_again``), wherever it stands.  The words are told apart from the head: that may hold
     a «TBD» of the requirement it names."""
@@ -311,7 +327,7 @@ def _reading(lines: Sequence[str], at: int, marks: Collection[_Mark], shapes: Co
     if silent(said):
         said = ""
         for under, text in enumerate(lines[at:at + _NEXT], at + 1):
-            if text.startswith(("#", "Ответ")) or _head(text) or label_of(text) in known or head is None and _another_number(text, shapes):  # the next answer; under «Ответ к …» a number is a word of it
+            if under in aside or text.startswith(("#", "Ответ")) or _head(text) or label_of(text) in known or head is None and _another_number(text, shapes):  # the next answer; under «Ответ к …» a number is a word of it
                 break
             if not silent(text):
                 said, stands = text, under
@@ -322,7 +338,9 @@ def _reading(lines: Sequence[str], at: int, marks: Collection[_Mark], shapes: Co
     if not said:
         return _Read(NO_WORDS, "", whose, at)
     said, beside = _apart(said, known - {label})
-    return _Read(_how(said, whose), said, whose, stands, beside)
+    how = _how(said, whose)
+    gone = how == WHOSE and head is not None and head[4] and not any(mark.words.startswith(head[4]) for mark in marks)
+    return _Read(GONE.format(head[4]) if gone else how, said, whose, stands, beside)
 
 
 def _rule_for_unknown(sentence: str) -> bool:
@@ -399,54 +417,143 @@ def _shapes_of(split: Mapping[str, Sequence[str]], marks: Collection[_Mark]) -> 
 
 _NAME, _POST = r"((?:[А-ЯЁA-Z][а-яёa-z-]*\.? ?){1,4})", r"(?:, ?[а-яё][а-яё -]{2,40})?"
 _DATE = r"(?:\d{1,2}\.\d{1,2}\.\d{2,4}|\d{1,2} [а-яё]{3,8} \d{4}|\d{4}-\d\d-\d\d)(?: ?г\.)?"
-_SIGNED = re.compile(rf"(?:с уважением,? )?{_NAME}{_POST}, ?{_DATE}")  # «Иванов И. И., 27.12.2026», «Анна Смирнова, аналитик, 27.12.2026»
+_SIGNED = re.compile(rf"((?i:с уважением,? |ответы ?[:—–] ?))?{_NAME}{_POST}, ?{_DATE}")  # «Иванов И. И., 27.12.2026», «Ответы: Анна Смирнова, аналитик, 27.12.2026»
 _REGARDS = re.compile(rf"(?i:с уважением)\b(?:,? ?{_NAME}{_POST}\.?)?(?:,? ?{_DATE})?[,.!]?")  # with nothing beside the name, the post and the date
-_UNDER_REGARDS = re.compile(rf"(?:{_NAME}{_POST}(?:, ?{_DATE})?|{_DATE})\.?")  # a line under them: the name, the post, the date
+_NAMED = re.compile(rf"{_NAME}{_POST}(?:, ?{_DATE})?\.?")  # the name under «С уважением»
+_DATED = re.compile(rf"{_DATE}\.?")
+_INITIAL = re.compile(r"\b[А-ЯЁA-Z]\.")
+_STATED = re.compile(r"[а-яё]{3}[.!;] +[А-ЯЁA-Z]")  # a sentence that states something before the question
+_POST_HEADS = frozenset("аналитик руководитель менеджер разработчик тестировщик инженер специалист директор архитектор владелец консультант".split())
+_POSTS = _POST_HEADS | frozenset("ведущий ведущая старший старшая главный главная младший младшая системный бизнес технический отдела группы команды проекта продукта продаж разработки анализа тестирования по".split())
+_TITLE = frozenset("ответы ответ ответов вопросы вопрос вопросам вопросов на по к и аналитика аналитик требование требованию требованиям требования требований номер пункт комментарий комментарии документ документу".split())
 _HAIL = frozenset("коллеги здравствуйте привет приветствую добрый доброе отвечаю отвечаем спасибо уважением".split())
 _GREETING = _HAIL | frozenset("день утро вечер всем уважаемые уважаемый на ваши вопросы вопрос вопросам вопросов по порядку ниже мои наши за с".split())  # a line of these alone says no rule
+_BLANK = re.compile(r"[\s\-*_=|:>#`~.]*")  # a line of the signs of markdown alone: an empty one
+_NUMBERING = re.compile(r"^(?:\d{1,3}(?:\.\d{1,3}){0,4}\.|\d{1,3}(?:\.\d{1,3}){1,4}|\d{1,3}\))(?=\s|$)|\b(?:круг|раунд|этап|часть|раздел|прогон|версия)\s{1,3}(?:[№#]\s{0,3})?(?=[\w.-]{0,20}\d)[\w.-]{1,21}",
+                        re.IGNORECASE)  # in a heading: the number of a section, of a round, of a run is no value
 
 
 def _hailed(line: str) -> bool:
-    """Whether a line is a greeting or thanks and no more."""
+    """Whether a line is a greeting or thanks and no more; a quoted one is a text of the product."""
     words = set(re.findall(r"[^\W_]+", line.casefold()))
-    return bool(words & _HAIL) and words <= _GREETING
+    return bool(words & _HAIL) and words <= _GREETING and not re.search(r"[«»“”„\"]", line)
 
 
-def no_answers(lines: Sequence[str]) -> set[int]:
-    """The lines of a file of answers that answer nothing and say nothing of a requirement: a greeting, regards with the name under them, a name with a date, a question repeated right above its answer.  A name without initials is
-    one only where the file ends with it («Петров, 27.12.2026»), here or below: «Релиз, 15.01.2027» among the answers is a rule."""
-    said = [(at, line.strip(" \t>*_—–-")) for at, line in enumerate(lines, 1) if re.search(r"[^\W_]", line)]
-    found: set[int] = set()
-    regards = False  # the lines above, one after another, are «С уважением» and what stands under it
-    last = _SIGNED.fullmatch(next((line for _at, line in reversed(said) if not _hailed(line)), ""))
-    for (at, line), (_next, below) in zip(said, [*said[1:], (0, "")]):
-        if _head(line) or label_of(line) and not re.fullmatch(_DATE, line) or line.casefold().startswith("ответ"):
-            regards = False
+def _posted(words: str) -> bool:
+    found = set(re.findall(r"[^\W\d_]+", words.casefold()))
+    return bool(found & _POST_HEADS) and found <= _POSTS
+
+
+def _heading(lines: Sequence[str], at: int) -> str | None:
+    """The words of a heading or of the head of a table that says no value — how the file is laid out; None for any other line."""
+    line = lines[at - 1].lstrip()
+    if not (line.startswith("#") or _table_head(lines, at)):
+        return None
+    words = " ".join(line.replace("|", " ").strip("# \t").split())
+    return None if re.search(r"\d", _NUMBERING.sub(" ", re.sub(_DATE, " ", words))) else words
+
+
+def _titles(path: str, lines: Sequence[str], aside: Collection[int]) -> list[str]:
+    """The headings of a file of answers the person is told of: those of *aside* that say more than the words of such a file."""
+    found = [(at, words) for at in sorted(aside) if (words := _heading(lines, at))]
+    return [words if shown_line(path, lines[at - 1]) is not None else SECRET_LINE for at, words in found if not set(re.findall(r"[^\W_]+", re.sub(_DATE, " ", words.casefold()))) <= _TITLE]
+
+
+def _asked_of(place: tuple[str, str] | None, requirements: Sequence[Mapping[str, Any]], warnings: Sequence[Any]) -> str:
+    """The parts (``_parts``) of every question the package has for the requirements of *place*: those of the marker and those the code asks of a mark."""
+    ids = {str(row["source_requirement_id"]) for row in requirements if place and any(str(item).startswith(f"{place[0]}:{place[1]}") for item in row.get("provenance") or [])}
+    asked = [CUT_ASK, CUT_ASK_MARKER, MARK_ASK]
+    known = {str(row["source_requirement_id"]) for row in requirements}
+    for warning in warnings if ids else ():
+        note = parse_note(warning, known)
+        if note["kind"] in ("question", "gap") and set(_owners(note["number"], requirements)) & ids:
+            asked.append(f"{note['topic']}. {note['ask']}")
+    return "".join(map(_parts, asked))
+
+
+def _asked_again(path: str, lines: Sequence[str], aside: Collection[int], table: Mapping[tuple[str, int], _Read], requirements: Sequence[Mapping[str, Any]], warnings: Sequence[Any]) -> list[str]:
+    """The questions among the lines *aside* the person is told of: all but those the package itself asked of the requirement answered right under them."""
+    said = []
+    for at in sorted(aside):
+        line = lines[at - 1].strip(" \t>*_—–-")
+        if not line.endswith("?") or _heading(lines, at) is not None:
             continue
-        regards = bool(_REGARDS.fullmatch(line) or regards and _UNDER_REGARDS.fullmatch(line))
-        asked = line.endswith("?") and (_head(below) or label_of(below) or below.casefold().startswith("ответ"))
-        signed = _SIGNED.fullmatch(line)
-        if asked or regards or _hailed(line) or signed and (re.search(r"\b[А-ЯЁA-Z]\.", signed[1]) or last and signed[1].casefold() == last[1].casefold()):
+        below = next((number for number in range(at + 1, len(lines) + 1) if not _BLANK.fullmatch(lines[number - 1])), 0)
+        read = table.get((path, below))
+        if _parts(line) not in _asked_of(read.whose if read else None, requirements, warnings):
+            said.append(line if shown_line(path, lines[at - 1]) is not None else SECRET_LINE)
+    return said
+
+
+def _wordless(line: str) -> bool:
+    """Whether the head or the number a line begins with has no words of an answer on the line."""
+    if head := _head(line):
+        return not _spoken(head[5])
+    if (listed := _LISTED.match(line)) and re.search(r"[^\W\d_]", label_of(line[listed.end():])):
+        line = line[listed.end():]
+    return line.lstrip().startswith("#") or not _spoken(line.lstrip(LABEL_SKIPS).partition(" ")[2])
+
+
+def no_answers(lines: Sequence[str], known: Collection[str] = ()) -> set[int]:
+    """The lines of a file of answers that answer nothing: a greeting, a signature, a question written again right above its answer, a heading or a head of a table with no value.  Every other line is
+    of an answer or is told to the person as not understood (``_answer_lines``): **in doubt a line is not of these**.  A line right under the words of an answer goes on with it, but what cannot be
+    a part of one: «С уважением», initials or two words of a name with a date, thanks of two words or with «!».  A file whose first answer has a question above it is written in pairs: there a
+    question right above an answer is written again though an answer stands right above it.  *known*: the numbers of the requirements — a heading that begins with one is the head of its answer."""
+    said = [(at, line.strip(" \t>*_—–-")) for at, line in enumerate(lines, 1) if not _BLANK.fullmatch(line)]
+    heads = {at for at, line in said if (_head(line) or label_of(line) and not re.fullmatch(_DATE, line) and (label_of(line) in known or _heading(lines, at) is None) or line.casefold().startswith("ответ"))
+             and not ((signed := _SIGNED.fullmatch(line)) and signed[1])}
+    ending = _SIGNED.fullmatch(next((line for _at, line in reversed(said) if not _hailed(line)), ""))
+    last_head = max(heads, default=0)
+    first = next((index for index, (at, _line) in enumerate(said) if at in heads), 0)
+    pairs = first > 0 and said[first - 1][1].endswith("?")
+    found: set[int] = set()
+    signs, answer, pending, above = "", False, False, 0  # «С уважением» above: without a name yet, or named; the line above is of an answer; its head has no words yet
+    for (at, line), (_next, below) in zip(said, [*said[1:], (0, "")]):
+        if at in heads:
+            signs, answer, pending, above = "", True, _wordless(lines[at - 1]), at
+            continue
+        under = answer and at == above + 1
+        if _heading(lines, at) is not None:
             found.add(at)
+        elif not (pending or under and lines[above - 1].rstrip().endswith((":", ",", "—", "–", "-"))):
+            regards, signed, named = _REGARDS.fullmatch(line), _SIGNED.fullmatch(line), _NAMED.fullmatch(line)
+            if regards:
+                signs = "named" if regards[1] else "bare"
+                found.add(at)
+            elif signs == "bare" and named and (_INITIAL.search(named[1]) or " " in named[1].strip() or at > last_head):
+                signs = "named"
+                found.add(at)
+            elif signs and (_DATED.fullmatch(line) or _posted(line)):
+                found.add(at)
+            elif (_hailed(line) and (not under or " " in line or line.endswith("!"))
+                  or signed and (_INITIAL.search(signed[2]) or " " in signed[2].strip() or not under and ending and signed[2].casefold() == ending[2].casefold())
+                  or line.endswith("?") and _next in heads and (pairs or not under and not _STATED.search(line))):
+                signs = ""
+                found.add(at)
+        if at not in found:
+            signs = ""
+        answer, pending, above = at not in found and (under or pending), False, at
     return found
 
 
 def _answer_lines(split: Mapping[str, Sequence[str]], marks: Collection[_Mark]) -> dict[tuple[str, int], _Read]:
-    """``{(file of answers, line): how it reads}`` of every line that says something: a head or a number with its words, wherever they stand, is one; a line that is of none is ``WHOSE``.  Only a
-    line with no letter and no digit, a heading that names no requirement and the head of a table are left out."""
+    """``{(file of answers, line): how it reads}`` of every line that says something: a head or a number with its words, wherever they stand, is one; a line that is of none is ``WHOSE``.  Only an
+    empty line and the lines of ``no_answers`` are left out, of which the person is told of the headings (``_titles``)."""
     known = {mark.label for mark in marks} - {""}
     shapes = _shapes_of(split, marks)
     found: dict[tuple[str, int], _Read] = {}
     for path in filter(is_answers_file, split):
-        under, above, aside = 0, None, no_answers(split[path])  # the line the words of a head above stand on; the line of that head
-        for at, line in enumerate(split[path], 1):
-            if at == under or at in aside or not re.search(r"[^\W_]", line):
+        lines = [_unlisted(line, known, shapes) for line in split[path]]
+        under, above, aside = 0, None, no_answers(lines, known)  # the line the words of a head above stand on; the line of that head
+        for at, line in enumerate(lines, 1):
+            if at == under or at in aside or _BLANK.fullmatch(line):
                 continue
             if _head(line) or label_of(line) in known:
-                found[path, at] = _reading(split[path], at, marks, shapes)
+                found[path, at] = _reading(lines, at, marks, shapes, aside)
                 under, above = found[path, at].stands, (path, at)
-            elif not line.lstrip().startswith("#") and not _table_head(split[path], at):
-                if above is not None and at == under + 1 and (over := found[above]).how == HEARD and len(over.said) < 20_000 and _goes_on(line, over.whose, marks, shapes):
+            else:
+                if (above is not None and at == under + 1 and (over := found[above]).how == HEARD and len(over.said) < 20_000 and not line.lstrip().startswith("#")
+                        and not _table_head(lines, at) and _goes_on(line, over.whose, marks, shapes)):
                     said = over.said.rstrip() + (" " if over.said.rstrip()[-1:] in ".,;:!?" else "; ") + line.strip(" \t-*+>")
                     found[above], under = over._replace(said=said, last=at), at
                 else:
@@ -522,7 +629,7 @@ def _answers_read(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str,
         if heard is not None:
             continue
         here = next((place for place in stands if held(place)), None)
-        form = "Ответ (документ, строка N): …" if here is None else answer_head(here.group(1), int(here.group(2)), words(here), split[here.group(1)]) + "…"
+        form = "Ответ (документ, строка N): …" if here is None else answer_head(here.group(1), int(here.group(2)), words(here)) + "…"
         missed = next(((match.group(1), int(match.group(2)), one.how) for match, one in read if one.how not in (HEARD, NOT_GIVEN) and (one.whose is None or one.whose in own)), None)
         label = label_of(words(here)) if here is not None else ""
         lost, bad = (next((known[place] for place in sorted(own) if place in known), None) for known in (spoken, refused))
@@ -567,7 +674,7 @@ def _answer_alone(said: str) -> str:
     return left
 
 
-def answers_text(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str]) -> str | None:
+def answers_text(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str], warnings: Sequence[Any] = ()) -> str | None:
     """What became of every line of the files of answers in the words for the person (``pause_text.answers_said``); None where the run has no such file, or an empty one."""
     if not any(map(is_answers_file, texts)):
         return None
@@ -587,6 +694,13 @@ def answers_text(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, 
 
     def name(place: tuple[str, str]) -> str:
         return (labels.get(place) or f"строка {place[1]}") + (f" ({place[0]})" if several else "")
+
+    def called(place: tuple[str, str]) -> str:
+        """The requirement an answer went to, by its number and its first words: a number written by hand may have moved, and the person sees it."""
+        line = split[place[0]][int(place[1]) - 1]
+        begins = "" if shown_line(place[0], line) is None else first_words(line)
+        begins, more = begins.strip("| ").replace(" | ", ", "), "…" if begins and begins != plain_words(line) else ""
+        return name(place) + (f" («{begins}{more}»)" if begins else "")
 
     told = []
     for path in filter(is_answers_file, split):
@@ -608,16 +722,20 @@ def answers_text(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, 
             refused += [(at, line[line.rfind(label):] if said != SECRET_LINE else said, BESIDE.format(label)) for label in read.beside]
         answered = {place for place, _said in heard}
         several_said = [(name(place), list(lines)) for place, lines in given.items() if len(set(lines.values())) > 1]  # the status and the text, or 30 days and 60: only the person can tell
-        if rows:
-            told.append(answers_said(path, [(name(place), said) for place, said in heard], [name(place) for place in dict.fromkeys(skipped) if place not in answered], refused, several_said))
+        lines, known = [_unlisted(line, {mark.label for mark in marks} - {""}, _shapes_of(split, marks)) for line in split[path]], {mark.label for mark in marks} - {""}
+        aside = no_answers(lines, known)
+        titles, questions = _titles(path, lines, aside), _asked_again(path, lines, aside, table, requirements, warnings)
+        if rows or titles or questions:
+            told.append(answers_said(path, [(called(place), said) for place, said in heard], [name(place) for place in dict.fromkeys(skipped) if place not in answered], refused, several_said, titles, questions))
     return "\n".join(told) or None
 
 
 def answers_refused(root: Path, attempt_id: str, state: Mapping[str, Any]) -> list[str]:
-    """``<file>: <the line not taken and why>`` of every answer the run did not take, in the words the person saw before the plan; [] where all were taken, and where the run does not read."""
+    """``<file>: <the line not taken and why>`` of every answer the run did not take, in the words the person saw before the plan; [] where all were taken, and where the run does not read — or a
+    document of it was edited since: no answer is checked anew without the lines it was said of."""
     try:
         marker = _marker(Path(root).resolve(), state, attempt_id)
-        said = None if marker is None else answers_text(requirements_of(marker), document_texts(Path(root).resolve(), attempt_id, state))
+        said = None if marker is None or changed_documents(root, attempt_id, state) else answers_text(requirements_of(marker), document_texts(Path(root).resolve(), attempt_id, state), marker.get("warnings") or ())
     except (ScopeRefused, OSError, KeyError, IndexError, TypeError, ValueError):
         return []
     lines, path = [], ""
@@ -634,7 +752,7 @@ def answers_read(root: Path, attempt_id: str, state: Mapping[str, Any]) -> str |
     marker = _marker(Path(root).resolve(), state, attempt_id)
     if marker is None or plan_of(root, attempt_id, state) is not None:
         return None
-    return answers_text(requirements_of(marker), document_texts(Path(root).resolve(), attempt_id, state))
+    return answers_text(requirements_of(marker), document_texts(Path(root).resolve(), attempt_id, state), marker.get("warnings") or ())
 
 
 def doc_lines(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, str], warnings: Sequence[Any] = ()) -> dict[str, str]:
@@ -1683,7 +1801,7 @@ def build(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapping
     project = Path(project_of(root))
     answers = answers_slot(project, named_docs(project, root))
     view = compose(marker, reasons, gaps, {path: data for path, data in found.items() if data is not None}, [path for path, data in found.items() if data is None], csv, shown, drafted, empty, only, answers,
-                   answers_text(requirements_of(marker), document_texts(root, attempt_id, state)),
+                   answers_text(requirements_of(marker), document_texts(root, attempt_id, state), marker.get("warnings") or ()),
                    again=again_said(again["run"], [row[1:] for row in again["rows"]]) if again and again["rows"] else "",
                    lost=again_lost(again["lost"], asked=bool(again["rows"])) if again and again["lost"] else "",
                    still=again_gaps(_still_open(marker, again["rows"], gaps, only)) if again and again["rows"] else "")
@@ -1715,7 +1833,7 @@ def compose(marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Ma
         for item in items:
             if item["line"] is not None:
                 lines = document_lines(documents[item["path"]])
-                item["answer_head"] = answer_head(item["path"], item["line"], " ".join(lines[item["line"] - 1].split()), lines)
+                item["answer_head"] = answer_head(item["path"], item["line"], " ".join(lines[item["line"] - 1].split()))
     listed = {str(row["source_requirement_id"]) for row in unclear_of(marker)} | {str(sid) for row in gap_rows(marker) for sid in row["source_requirement_ids"]}  # what the file holds
 
     def in_file(left: Sequence[Mapping[str, Any]]) -> bool:

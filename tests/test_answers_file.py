@@ -104,7 +104,7 @@ def test_an_answer_that_is_not_understood_stops_again_and_says_how_to_write_it(
     assert scope["pending"] is stops, scope
     if stops:
         [gap] = scope["fresh_gaps"]
-        assert "docs/otvety.md (строка 1) не засчитан" in gap["missing"] and "«Ответ к FR-01 (docs/requirements.md, строка 3): …»" in gap["question"], gap
+        assert "docs/otvety.md (строка 1) не засчитан" in gap["missing"] and f"«{pause_text.answer_head(DOC, 3, lines[2] + ' Срок — TBD.')}…»" in gap["question"], gap
 
 
 def test_a_stop_is_still_asked_beside_a_run_of_another_document(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -152,7 +152,7 @@ def test_the_pause_offers_the_answers_file(tmp_path: Path, monkeypatch: pytest.M
     code, out = api_with_capsys(capsys, ["prepare", "--run-root", str(root), "--stage", "scope"])
     result = out["result"]
     assert code == 0 and result["answers_file"] == ANSWERS and OFFER in result["pause_text"]
-    assert result["pause_items"][0]["answer_head"] == "Ответ к FR-01 (docs/requirements.md, строка 3): "
+    assert result["pause_items"][0]["answer_head"] == "Ответ к FR-01 (docs/requirements.md, строка 3, «Телефон владельца — 10 цифр.»): "
     assert result["assumption_head"] == "Допущение (не ответ аналитика): "
 
 
@@ -419,7 +419,8 @@ def test_an_answer_said_by_the_line_of_the_document_is_recognised_without_a_numb
     ("Коллеги, отвечаю на вопросы.\n\n", ""),
     ("", "\nИванов, 27.12.2026\n"),
     ("Сколько строк на странице?\n", ""),
-], ids=["a greeting above the answers", "a signature with a date under them", "the question repeated above its answer"])
+    ("## Поиск\n\n", ""),
+], ids=["a greeting above the answers", "a signature with a date under them", "the question repeated above its answer", "a heading of its own"])
 def test_a_greeting_a_signature_and_a_repeated_question_are_no_answers(above: str, below: str) -> None:
     said = _first_answers(above + "Ответ к FR-3: в списке не больше 20.\n" + below)
     assert not said.get("reason") and said["carried"], said
@@ -453,7 +454,8 @@ def test_a_signature_is_no_part_of_the_answer_above_it(below: str, signature: in
     "Весной, 1.05",
     "Ответ: может быть, 90 дней?",
     "За день.",
-], ids=["an answer without a number", "a common rule", "a rule after a greeting", "no signature without a year", "an answer that doubts", "words a greeting also has"])
+    "## Везде код 400",
+], ids=["an answer without a number", "a common rule", "a rule after a greeting", "no signature without a year", "an answer that doubts", "words a greeting also has", "a heading with a value"])
 def test_a_line_that_may_say_something_of_a_requirement_stops_the_carry_and_is_named(line: str) -> None:
     said = _first_answers("Ответ к FR-3: в списке не больше 20.\n\n" + line + "\n")
     assert said["carried"] == [] and "Строка 3 файла docs/otvety.md" in said["reason"], said
@@ -486,6 +488,10 @@ def _next_run(second: str, first: str = FIRST_FILE, old: bool = False) -> dict[s
 def test_lines_that_answer_nothing_may_change_from_run_to_run(second: str) -> None:
     said = _next_run(second)
     assert not said.get("reason") and said["carried"] and said["affected"] == [], said
+
+
+def test_a_heading_put_over_an_answer_writes_anew_only_the_requirement_under_it() -> None:
+    assert _next_run(FIRST_FILE.replace(GREETING, "## Поиск\n\n"))["affected"] == ["SREQ-0003"]
 
 
 def test_an_answer_put_in_with_its_question_and_a_new_date_writes_anew_only_its_requirement() -> None:

@@ -385,7 +385,7 @@ def _validate_closed_execution_request(
     environment = payload["environment"]
     target = payload["target"]
     module = project if attempt["module"] == "." else project.joinpath(*str(attempt["module"]).split("/"))
-    recorded = moved_recorded(project)  # report and status of a moved project: the receipt names the folder the run was made in
+    recorded = moved_recorded(project, root)  # report and status of a moved project: the receipt names the folder the run was made in
     try:
         module = module.resolve()
         baseline = read_execution_baseline(project, root, root / "baselines" / (str(attempt["baseline_digest"]).removeprefix("sha256:") + ".json"))

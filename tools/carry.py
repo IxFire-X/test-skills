@@ -30,7 +30,7 @@ from tools.carry_records import (CARRIED_KIND, REASONS, SAMPLES_INPUT, Refusal, 
                                  earlier_runs, half_said, pasted_digest, reason_for, recorded_carry as _recorded_carry, requested_documents, say, volume_note)
 from tools.confined_output import read_confined_bytes
 from tools.digests import json_digest
-from tools.doc_sections import headings, is_answers_file
+from tools.doc_sections import code_blocks, headings, is_answers_file, text_lines
 from tools.model_records import as_recorded, read_model_request_with_state, of_run
 from tools.names import PROFILE_CASES_ONLY, TITLED, titles_by_number, with_titles
 from tools.refusal_log import stage_refused
@@ -44,6 +44,22 @@ MOST_AFFECTED = 0.5  # with over this share of the requirements of the new run a
 BLOCKS_KIND = "requirement-blocks"  # the receipt of every run whose plan stands: ``{blocks: {marker_digest, documents, requirements}}``
 BLOCKS_ERROR = "requirement_blocks_error"  # the key an answer about the plan carries where that receipt cannot be written
 _BLOCK_ENDS = 3  # a heading of levels 1–3 ends a block; a deeper one is a line of it
+_DAY = r"(?:\d{1,2}\.\d{1,2}\.\d{2,4}|\d{4}-\d\d-\d\d|\d{1,2} [а-яёa-z]{3,9} \d{4})(?: ?г\.)?"
+_PERSON = r"(?:(?:[А-ЯЁA-Z]\. ?){1,2}[А-ЯЁA-Z][а-яёa-z-]{1,30}|[А-ЯЁA-Z][а-яёa-z-]{1,30}(?: [А-ЯЁA-Z][а-яёa-z-]{1,30}| [А-ЯЁA-Z]\.(?: ?[А-ЯЁA-Z]\.)?){1,2})"  # one word may name a role: «Администратор»
+_LABEL = r"(?:версия(?: документа)?|ревизия|редакция(?: от)?|дата(?: документа| изменения| последнего изменения| обновления| создания| утверждения)?|последнее изменение|изменено|обновлено|(?:document )?version|revision|date|updated|last (?:updated|modified))"
+_OF_VERSION = re.compile(rf"{_LABEL}(?: ?[:—–] ?| )(?:(?:v\.? ?)?\d{{1,4}}(?:\.\d{{1,4}}){{0,3}}(?:,? (?:(?:от|of) )?{_DAY})?|{_DAY})(?: \((?:черновик|проект|draft)\))?\.?",
+                         re.IGNORECASE)  # «Версия: 1.2», «Версия 2 от 27.12.2026.», «Дата последнего изменения: 27.12.2026»
+_OF_WRITER = re.compile(rf"(?i:автор|составил|author) ?[:—–] ?{_PERSON}\.?")
+_UNIT = re.compile(r"\b(?:служба|отдел|департамент|управление|команда|группа|центр|бюро|сектор|дирекция|team|department|service|group|office|unit|division|support)\b", re.IGNORECASE)  # no name of a person
+_HISTORY = frozenset({"история изменений", "история изменений документа", "история версий", "история правок", "журнал изменений", "лист изменений", "лист регистрации изменений",
+                      "changelog", "change log", "revision history", "version history"})  # the titles of a list of the changes of a document
+_ABOUT = frozenset({"о документе", "сведения о документе", "карточка документа", "document information"})  # of a section that says of the document
+_COLUMNS = frozenset({"№", "номер", "версия", "дата", "автор", "кто изменил", "описание", "изменение", "изменения", "что изменено", "описание изменения", "описание изменений",
+                      "комментарий", "комментарии", "примечание", "version", "date", "author", "description", "changes"})  # of a table of the versions
+_OF_VERSIONS = {"версия": 0, "version": 0, "дата": 1, "date": 1, "автор": 2, "author": 2, "изменение": 3, "изменения": 3, "что изменено": 3, "описание изменений": 3, "changes": 3}  # two of these four at least make a table one of versions
+_ENTRY = re.compile(rf"(?:[-+*] |\d{{1,3}}[.)] )(?:(?:(?:версия |version |v\.? ?)?\d{{1,4}}(?:\.\d{{1,4}}){{0,3}})(?: ?[—–,(-] ?| )(?:от )?)?{_DAY}", re.IGNORECASE)  # «- 1.1 (27.12.2026) — …»: with a day
+_CARD = frozenset({"автор", "составил", "author", "документ", "название", "номер документа", "код документа", "статус", "проект", "продукт", "заказчик", "исполнитель", "владелец", "ответственный", "отдел",
+                   "подразделение", "согласовано", "утверждено", "утвердил", "согласовал", "title", "document", "status", "project", "product", "owner", "tags", "id", "language"})  # with ``_LABEL``: the labels a card of a document has
 # the fingerprints (``skill_pack_digest``) of the releases before 0.11.0 that have the receipt requirement-blocks — 0.9.0, 0.9.1, 0.9.2, 0.10.0, 0.10.1 —: nothing is carried from their sets
 BEFORE_0_11 = frozenset("sha256:" + value for value in (
     "fb35f0019cf2430ff3584f77f82371475aa5164aacbc8c8a642218bccfbea23b", "c5666725b20cb4f3eb9312d2ee71d1a14f8e902bb1c9e0461ab3ea6a0ec85e95",
@@ -131,6 +147,102 @@ def _spans(lines: Sequence[str], cited: Collection[int], levels: Mapping[int, in
     return spans
 
 
+def _property(line: str) -> bool:
+    """Whether *line* says of the document itself: its whole label is a word of the closed list, its value a number of a version, a day or — of an author — a name."""
+    text = re.sub(r"^(?:(?:[-+>]|\*(?= )) ?){1,4}", "", " ".join(line.split()))  # an item of a list, a quotation
+    if len(text) > 120:
+        return False
+    if text.startswith("|"):
+        cells = [cell.strip() for cell in text.strip("|").split("|")]
+        if len(cells) != 2:
+            return False
+        text = f"{cells[0]}: {cells[1]}"
+    bold = text.startswith(("**", "__"))  # «**Автор** Анна Смирнова»: the bold ends the label
+    text = " ".join(re.sub(r"\*|(?<!\w)_+|_+(?!\w)|[\"'`]", "", text).split())
+    return bool(_OF_VERSION.fullmatch(text) or (_OF_WRITER.fullmatch(text) or bold and _OF_WRITER.fullmatch(text.replace(" ", ": ", 1))) and not _UNIT.search(text))
+
+
+def _versions_head(lines: Sequence[str], at: int) -> bool:
+    """Whether the line *at* is the head of a table of the versions of a document: every column a word of the closed list, two of the version, the day, the writer and the changes among them."""
+    head, dashes = lines[at - 1].strip(), lines[at].strip() if at < len(lines) else ""
+    cells = {" ".join(re.sub(r"[*_`]", "", cell).split()).casefold() for cell in head.strip("|").split("|")}
+    return head.startswith("|") and cells <= _COLUMNS and len({_OF_VERSIONS[cell] for cell in cells & _OF_VERSIONS.keys()}) > 1 and "-" in dashes and set(dashes) <= set("|-: ")
+
+
+def _label(label: str) -> bool:
+    """Whether *label* is one a card of a document has: a word of the closed lists."""
+    name = " ".join(re.sub(r"[*`\"']|__", "", label).replace("_", " ").split()).casefold()
+    return name in _CARD or re.fullmatch(_LABEL, name) is not None
+
+
+def _card_line(line: str) -> bool:
+    """Whether *line* may stand in a card of a document: a property, a value or a row of two columns under a label of such a card, or a line that says nothing."""
+    plain = re.sub(r"\*|(?<!\w)_+|_+(?!\w)|`", "", line).strip(" >+-")
+    if plain.startswith("|"):
+        cells = [cell.strip() for cell in plain.strip("|").split("|")]
+        return all(not cell.strip("-: ") for cell in cells) or len(cells) == 2 and _label(cells[0])
+    label, colon, _value = plain.partition(":")
+    return not plain or _property(line) or bool(colon) and _label(label)
+
+
+def _of_front_matter(lines: Sequence[str]) -> set[int]:
+    """The properties of the front matter — of one whose every key is a label of a card of a document."""
+    closing = next((at for at in range(2, len(lines) + 1) if lines[at - 1].strip() == "---"), 1) if lines and lines[0].strip() == "---" else 1
+    keys = [key for line in lines[1:closing - 1] for key, colon, _value in [line.strip().removeprefix("- ").partition(":")] if colon and not key.startswith("#")]
+    return {at for at in range(2, closing) if _property(lines[at - 1])} if all(_label(key) for key in keys) else set()
+
+
+def _of_card(lines: Sequence[str], span: range, code: Collection[int]) -> set[int]:
+    """The lines of *span* — the head of a document — that say of it: the properties of a paragraph that is a card of the document (``_card_line``, each of its lines: one label of another thing, or a
+    line of a text, and the properties beside it are of that), and the table of the versions before any other line."""
+    own: set[int] = set()
+    text = False  # a line that is neither blank nor own stood above
+    for filled, group in itertools.groupby(span, key=lambda at: bool(lines[at - 1].strip())):
+        if not filled:
+            continue
+        block = list(group)
+        if not text and _versions_head(lines, block[0]) and all(lines[at - 1].strip().startswith("|") for at in block):
+            own.update(block)
+            continue
+        if not set(block) & set(code) and all(_card_line(lines[at - 1]) for at in block):
+            own.update(at for at in block if _property(lines[at - 1]))
+        text = text or not own.issuperset(block)
+    return own
+
+
+def _log(lines: Sequence[str], span: range) -> bool:
+    """Whether *span* is nothing but a list of the changes: a table of versions, or items each with its day.  Any other line — a heading, a sentence, code — and the section is a rule."""
+    filled = [at for at in span if lines[at - 1].strip() not in ("", "---")]
+    if not filled:
+        return True
+    if lines[filled[0] - 1].strip().startswith("|"):
+        return _versions_head(lines, filled[0]) and all(lines[at - 1].strip().startswith("|") for at in filled)
+    return all(_ENTRY.match(re.sub(r"\*\*|__|`", "", lines[at - 1].strip())) for at in filled)
+
+
+def _own_lines(lines: Sequence[str], cited: Collection[int]) -> set[int]:
+    """The lines of a document that are no rules of the product: the properties and the table of versions of its head — a front matter, the lines from its title, the one heading of level 1, to
+    the first heading under it, a section about the document (``_ABOUT``) — and a list of the changes (``_log``), each where no requirement stands.  In doubt a line is a rule."""
+    found = headings("\n".join(lines))
+    code = {at for first, last in code_blocks(text_lines("\n".join(lines)))[0] for at in range(first, last + 1)}
+    own = _of_front_matter(lines)
+    if found and found[0][1] == 1 and sum(level == 1 for _at, level, _title in found) == 1:
+        head = range(found[0][0] + 1, found[1][0] if len(found) > 1 else len(lines) + 1)
+        if not any(at in head for at in cited):
+            own |= _of_card(lines, head, code)
+    for at, level, title in found:
+        name = re.sub(r"^\d{1,3}(?:\.\d{1,3}){0,4}[.)]? ", "", " ".join(re.sub(r"[*_`]", "", title).split()).casefold()).rstrip(":. ")
+        end = next((other for other, deeper, _other in found if other > at and deeper <= level), len(lines) + 1)
+        if name not in _ABOUT | _HISTORY or any(at <= line < end for line in cited):
+            continue
+        if name in _ABOUT:
+            said = _of_card(lines, range(at + 1, end), code)
+            own |= set(range(at, end)) if all(line in said or not lines[line - 1].strip() for line in range(at + 1, end)) else said
+        elif _log(lines, range(at + 1, end)):
+            own.update(range(at, end))
+    return own
+
+
 def _divided(lines: Sequence[str], cited: Collection[int], former: bool = False, answers: Sequence[tuple[int, int]] | None = None,
              aside: Collection[int] = ()) -> tuple[dict[int, str], str]:
     """``({cited line: the print of its block}, the print of the rest)`` of one document.  A block starts on a cited line and ends before the next cited
@@ -171,7 +283,7 @@ def requirement_blocks(requirements: Sequence[Mapping[str, Any]], documents: Map
                        views: Mapping[str, str] | None = None, former: bool = False) -> dict[str, list[dict[str, Any]]]:
     """The prints of the places of *requirements* in *documents* (project path → bytes), nothing of their texts; *views* — those of the run of the requirements (``run_views``):
 
-    ``documents``    — by path: the print of the ``rest`` and the ``order`` the requirements stand in it, of a file of answers — not *former* — what :func:`_said_rest` says of it, of any other its ``sections``: the headings each stands
+    ``documents``    — by path: the print of the ``rest``, of a document with lines that are no rules (``_own_lines``) the print of its ``body`` — the rest without them —, the ``order`` the requirements stand in it, of a file of answers — not *former* — what :func:`_said_rest` says of it, of any other its ``sections``: the headings each stands
                        under (``at``, their prints), the print of its lines outside every block (``rest``) and the requirements whose block starts in it (``holds``);
     ``requirements`` — in their order: the print of the record, whether it stands word for word on a line it cites (``verbatim``) and the ``blocks``
                        of its lines (``_divided``); a mark that names no line of a document has none.  A file of answers is divided by its answers, and an answer no line of which the requirement it is
@@ -180,10 +292,14 @@ def requirement_blocks(requirements: Sequence[Mapping[str, Any]], documents: Map
     divided = {path: _divided(lines, {line for _row, found in places for at, line in found if at == path}, former, spans[path]) for path, lines in texts.items()}
     first = {path: [(min(line for at, line in found if at == path), index, row["source_requirement_id"])
                     for index, (row, found) in enumerate(places) if any(at == path for at, _line in found)] for path in texts}
+    cited = {path: {line for _row, found in places for at, line in found if at == path} for path in texts}
+    own = {path: set() if former or is_answers_file(path) else _own_lines(texts[path], cited[path]) for path in texts}
     return {
         "documents": [{"path": path, "rest": divided[path][1], "order": [item for _line, _index, item in sorted(first[path])],
+                       **({"body": _divided(texts[path], cited[path], aside=own[path])[1], "own": [{"at": at, "print": json_digest(texts[path][at - 1].strip())} for at in sorted(own[path]) if texts[path][at - 1].strip()]}
+                          if own[path] else {}),
                        **({} if former else _said_rest(texts[path], places, path, spans[path]) if is_answers_file(path) else {"sections": _sectioned(texts[path], sorted((line, index, row["source_requirement_id"]) for index, (row, found) in enumerate(places)
-                                                                                                for at, line in found if at == path))})} for path in texts],
+                                                                                                for at, line in found if at == path), own[path])})} for path in texts],
         "requirements": [{"source_requirement_id": row["source_requirement_id"], "print": requirement_print(row, views),
                           "verbatim": any(_word_for_word(text, texts, found, former) for text in (row["text"], text_before_rename(row, texts)) if text is not None),
                           "blocks": sorted(({"path": path, "digest": divided[path][0][line]} for path, line in found), key=lambda block: (block["path"], block["digest"]))}
@@ -202,10 +318,43 @@ def _said_rest(lines: Sequence[str], places: Sequence[tuple[Mapping[str, Any], l
     return {"said": _divided(lines, cited, False, answers, aside)[1], "asked": [json_digest(lines[at - 1].strip()) for at in sorted(aside) if "?" in lines[at - 1]]}
 
 
+def _same_text(before: Mapping[str, Any], after: Mapping[str, Any]) -> bool:
+    """Whether the lines outside the requirements — of a document or of a section, in two receipts — say the same: all of them, or all but those that are no rules (``body``).  A receipt of before
+    has the whole alone: it proves a document nobody edited and no change of a property."""
+    return before.get("rest") == after.get("rest") or before.get("body", before.get("rest")) == after.get("body", after.get("rest"))
+
+
+def property_edits(source: Mapping[str, Any], blocks: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The edits of lines that are no rules, by two receipts: ``{path, lines}`` of each document where such a line of *blocks* is new or changed — ``lines`` its numbers — or, with no number, one
+    was taken away.  A receipt of before names no line: it tells them only of a document that differs in nothing else."""
+    theirs = {row["path"]: row for row in source["documents"]}
+    found = []
+    for row in blocks["documents"]:
+        old = theirs.get(row["path"])
+        if old is None or old["rest"] == row["rest"] or "own" not in old and not _same_text(old, row):
+            continue
+        was = {item["print"] for item in old.get("own", ())}
+        lines = [item["at"] for item in row.get("own", ()) if item["print"] not in was]
+        if lines or was - {item["print"] for item in row.get("own", ())} and _same_text(old, row):
+            found.append({"path": row["path"], "lines": lines})
+    return found
+
+
+def properties_said(edits: Sequence[Mapping[str, Any]], blocks: Mapping[str, Any]) -> list[str]:
+    """What the report and the check of a document say of *edits* (``property_edits``): the person sees that an edit was read and taken for no rule."""
+    several = sum(1 for row in blocks["documents"] if not is_answers_file(row["path"])) > 1
+    said = []
+    for row in edits:
+        where, lines = f" в {row['path']}" if several else "", [str(at) for at in row["lines"]]
+        said.append(f"Правку {'строки' if len(lines) == 1 else 'строк'} {said_list(lines)}{where} (свойства документа) правилом не считаю." if lines
+                    else f"Убранные строки свойств документа{where} правилом не считаю.")
+    return said
+
+
 def _same_rest(before: Mapping[str, Any], after: Mapping[str, Any]) -> bool:
     """Whether the lines of a document outside its blocks say the same in two receipts; of a file of answers also where only lines that answer nothing differ, no question of before gone,
     worded anew or moved past another.  A receipt of before says the whole rest alone."""
-    if before.get("rest") == after.get("rest"):
+    if _same_text(before, after):
         return True
     now = iter(after.get("asked") or ())
     return "said" in before and before["said"] == after.get("said") and all(question in now for question in before["asked"])
@@ -303,11 +452,13 @@ def _referring(source: Sequence[Mapping[str, Any]], stands: Collection[str], req
     return naming_along({item: texts[item] for item in held}, held, _numbers(requirements, (views or (None, None))[1]), gone)
 
 
-def _sectioned(lines: Sequence[str], cited: Sequence[tuple[int, int, str]]) -> list[dict[str, Any]]:
+def _sectioned(lines: Sequence[str], cited: Sequence[tuple[int, int, str]], own: Collection[int] = ()) -> list[dict[str, Any]]:
     """The ``sections`` of a document of ``requirement_blocks``; *cited* — ``(line, place, id)`` of every line a requirement cites in it, in the order of the lines."""
     levels = {at: level for at, level, _title in headings("\n".join(lines))}
     inside = {at for span in _spans(lines, {line for line, _index, _item in cited}, levels).values() for at in span}
-    return [{"at": chain, "rest": json_digest(_lines_at(lines, [at for at in span if at not in inside])), "holds": list(dict.fromkeys(item for line, _index, item in cited if line in span))}
+    return [{"at": chain, "rest": json_digest(_lines_at(lines, [at for at in span if at not in inside])), "holds": list(dict.fromkeys(item for line, _index, item in cited if line in span)),
+             **({"body": json_digest(_lines_at(lines, [at for at in span if at not in inside and at not in own]))} if any(at in own for at in span) else {}),
+             **({"history": True} if span and all(at in own for at in span) else {})}
             for chain, _title, span in _sections(lines)]
 
 
@@ -859,6 +1010,11 @@ def _moved_into(rest: str, page: tuple[list[str], list[tuple[int, str]]], digest
     blocks = _divided(lines, spans.keys())[0]
     inside = {at for span in spans.values() for at in span}
     sections = _sections(lines)
+    own_lines = _own_lines(lines, {line for line, _item in cited})
+
+    def proves(numbers: Collection[int]) -> bool:
+        return rest in (json_digest(_lines_at(lines, sorted(numbers))), json_digest(_lines_at(lines, sorted(set(numbers) - own_lines))))
+
     tried = 0
     for chain, title, span in sorted(sections, key=lambda row: sum(len(other[2]) for other in sections if _below(row[0], other[0]))):  # the smallest section that proves it
         if within is not None and chain != list(within):
@@ -869,14 +1025,14 @@ def _moved_into(rest: str, page: tuple[list[str], list[tuple[int, str]]], digest
         if not new:
             continue
         outside = {at for at in (own if within is not None else range(1, len(lines) + 1)) if at not in inside}
-        if within is None and chain and len(new) == sum(line in holds for line in spans) and json_digest(_lines_at(lines, sorted(outside - holds))) == rest:
+        if within is None and chain and len(new) == sum(line in holds for line in spans) and proves(outside - holds):
             return set(), []
         if len(new) > _MOVED_TRIED:
             continue
         sets = itertools.chain.from_iterable(itertools.combinations(new, size) for size in (len(new), *range(1, len(new))))  # all of them first: a section read as requirements for the first time
         for picked in itertools.islice(sets, _MOVED_SETS - tried):
             tried += 1
-            if json_digest(_lines_at(lines, sorted(outside.union(*(set(spans[line]) & own for line in picked))))) == rest:
+            if proves(outside.union(*(set(spans[line]) & own for line in picked))):
                 return {item for line, item in cited if line in holds}, [{"section": title or "начало документа", "why": _SECTION_MOVED}]
     return None
 
@@ -888,7 +1044,7 @@ def _anew_of(before: Mapping[str, Any], after: Mapping[str, Any], page: tuple[li
     ids: set[str] = set()
     said: list[dict[str, str]] = []
     if "sections" not in before or "sections" not in after:
-        return _moved_into(before["rest"], page, digests) if page else None
+        return _moved_into(before.get("body", before["rest"]), page, digests) if page else None
     theirs, mine = ({tuple(row["at"]): row for row in held["sections"]} for held in (before, after))
     if len(theirs) != len(before["sections"]) or len(mine) != len(after["sections"]):  # two sections of one name: which is which is not told
         return None
@@ -902,13 +1058,13 @@ def _anew_of(before: Mapping[str, Any], after: Mapping[str, Any], page: tuple[li
     for chain in [*mine, *(chain for chain in theirs if chain not in mine)]:
         if chain not in theirs or chain not in mine:
             told = True
-            if not holds(mine if chain in mine else theirs, chain):
+            if not (mine.get(chain) or theirs[chain]).get("history") and not holds(mine if chain in mine else theirs, chain):
                 return None
             continue
-        if theirs[chain]["rest"] == mine[chain]["rest"]:
+        if _same_text(theirs[chain], mine[chain]):
             continue
         told = True
-        moved = _moved_into(theirs[chain]["rest"], page, digests, chain) if page else None
+        moved = _moved_into(theirs[chain].get("body", theirs[chain]["rest"]), page, digests, chain) if page else None
         if moved is not None:
             anew, why = moved[0], _SECTION_MOVED
         elif chain and holds(theirs, chain) and holds(mine, chain):
@@ -976,9 +1132,9 @@ def _room_for_waiting(source: Mapping[str, Any], plan: Mapping[str, Any], requir
 def moved_documents(source: Mapping[str, Any], blocks: Mapping[str, Any]) -> dict[str, str]:
     """``{path in the source run → path now}`` where two runs (``requirement-blocks``) stand on the same paper under another name: one document gone and one come, the same lines outside
     the requirements in both, and over half of the requirements of the source word for word here.  {} otherwise."""
-    before, after = ({row["path"]: row["rest"] for row in held["documents"] if not is_answers_file(row["path"])} for held in (source, blocks))
+    before, after = ({row["path"]: row for row in held["documents"] if not is_answers_file(row["path"])} for held in (source, blocks))
     gone, came = list(before.keys() - after.keys()), list(after.keys() - before.keys())
-    if len(gone) != 1 or len(came) != 1 or before[gone[0]] != after[came[0]]:
+    if len(gone) != 1 or len(came) != 1 or not _same_text(before[gone[0]], after[came[0]]):
         return {}
     stand, here = (Counter(tuple(sorted(block["digest"] for block in row["blocks"])) for row in held["requirements"] if row["verbatim"] and row["blocks"]) for held in (source, blocks))
     return {gone[0]: came[0]} if 2 * sum((stand & here).values()) > len(source["requirements"]) else {}
@@ -1089,8 +1245,8 @@ def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], re
     if whole and 0 < len(whole) - said and said * 2 > len(whole):  # most of them in the words of the marking, some verbatim: said before the documents, whatever else differs
         refused = reason_for("MOSTLY_PARAPHRASED", verbatim=verbatim)
         return {**plan, "reason": say(refused), "code": refused.code}
-    rest = {row["path"]: row["rest"] for row in source_blocks["documents"]}
-    edited = [row["path"] for row in blocks["documents"] if not is_answers_file(row["path"]) and rest.get(row["path"]) != row["rest"]]  # their lines outside the requirements
+    rest = {row["path"]: row for row in source_blocks["documents"]}
+    edited = [row["path"] for row in blocks["documents"] if not is_answers_file(row["path"]) and not _same_text(rest.get(row["path"]) or {}, row)]  # their lines outside the requirements
     if reason is None and edited and (not confirmed or 2 * len(anew & whole) > len(whole)):  # they are why nothing goes: said in the words a person can act on
         reason = reason_for("DOCS_OUTSIDE", path=edited[0])
     refused = reason or (reason_for("NO_GROUP_CONFIRMED") if not confirmed else None)
@@ -1256,7 +1412,10 @@ def run_blocks(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[st
         held = {key: value for key, value in read_attempt_receipt(root, attempt_id, BLOCKS_KIND, "ARTIFACT_PUBLISHED")["record"]["blocks"].items() if key != "marker_digest"}
         if not any("sections" in row for row in held["documents"]):  # a receipt of before
             blocks = {**blocks, "documents": [{key: value for key, value in row.items() if key != "sections"} for row in blocks["documents"]]}
-        if held != blocks and held == (former := requirement_blocks(*subject, former=True)):
+        whole = {**blocks, "documents": [{**{key: value for key, value in row.items() if key not in ("body", "own")},
+                                          **({"sections": [{key: value for key, value in part.items() if key not in ("body", "history")} for part in row["sections"]]} if "sections" in row else {})}
+                                         for row in blocks["documents"]]}  # as a receipt written before the lines that are no rules were told apart
+        if held not in (blocks, whole) and held == (former := requirement_blocks(*subject, former=True)):
             return former
     return blocks
 
@@ -2822,7 +2981,26 @@ def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted
             **({"unmet": unmet[:UNMET_SHOWN], "unmet_count": len(unmet)} if unmet else {}), "changed": asked, "changed_ids": changed,
             **({"passed_over": passed_over_said(Path(project_of(root)), recorded["passed_over"], str(recorded["source"]["run_id"]))} if recorded.get("passed_over") else {}),
             **({"other_version": True} if "other_version" in recorded else {}), **({"new_checks": [named[item] for item in recorded["new_checks"] if item in named]} if "new_checks" in recorded else {}),
+            **({"properties": edited} if (edited := _edited_said(root, attempt_id, state, recorded)) else {}),
             **_set_facts(root, accepted, numbers, len(anew), attempt_id, state), **_earlier_facts(root, recorded, standing, taken_out, mended, _not_written(root, attempt_id, state, accepted))}
+
+
+def _edited_said(root: Path, attempt_id: str, state: Mapping[str, Any], recorded: Mapping[str, Any]) -> list[str]:
+    """``properties_said`` of this run against the run it carried from (*recorded*: its receipt ``carried-cases``); nothing where the source receipt is not the one it names.  A line of the report
+    and nothing more: the two receipts are not proved against their journals again, which the report has read as often as it may."""
+    from tools.run_receipts import receipt_target  # the owner, taken where it is read
+    from tools.run_store import project_of  # as ``plan_source`` takes it
+
+    try:
+        source = Path(project_of(root)) / ".pilot-runs" / str(recorded["source"]["run_id"])
+        held = json.loads(receipt_target(source, str(recorded["source"]["attempt_id"]), BLOCKS_KIND).read_bytes())
+        pages = run_pages(root, attempt_id, state)
+        if pages is None or held["digest"] != recorded["source"]["blocks_digest"]:
+            return []
+        mine = requirement_blocks(*pages)
+        return properties_said(property_edits(held["blocks"], mine), mine)
+    except (KeyError, OSError, TypeError, ValueError):
+        return []
 
 
 def _set_facts(root: Path, accepted: Mapping[str, Any], numbers: Mapping[str, int], anew: int, attempt_id: str | None = None, state: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -2945,9 +3123,11 @@ def _accepted_runs(project: Path, root: Path) -> Iterator[tuple[Path, Mapping[st
         yield run, source, attempt_id, effective["document"], numbers
 
 
-def accepted_links(project: Path, root: Path, wanted: Collection[tuple[str, str]]) -> list[dict[str, Any]]:
+def accepted_links(project: Path, root: Path, wanted: Collection[tuple[str, str]], taken_out: Callable[[Path], Mapping[str, str]]) -> list[dict[str, Any]]:
     """The accepted runs (:func:`_accepted_runs`), the newest first, each of which is the newest that has a case for some requirement of *wanted* (``(capability, name)`` of OpenSpec): the
-    sets of two areas are two runs.  A run is ``{run_id, day, total, rows, titles}``, a row ``(«ТК-n», the requirements the case stands for)`` in the order of the set."""
+    sets of two areas are two runs.  A run is ``{run_id, day, total, rows, titles, taken}``, a row ``(«ТК-n», the requirements the case stands for)`` in the order of the set.
+    *taken_out*: ``{id: «ТК-n»}`` of the cases of a run the choice of the person left nowhere (``case_selection.ids_held_out``) — none of them is in its rows, so a group stays
+    while a variant of it does; ``taken`` holds them apart, a ``(«ТК-n», title, the requirements of *wanted* it stands for)`` each."""
     from tools.cases_scope import identities  # it takes the composition of OpenSpec: asked only for the cases a change makes stale
 
     sets, left = [], set(wanted)
@@ -2958,14 +3138,19 @@ def accepted_links(project: Path, root: Path, wanted: Collection[tuple[str, str]
             for row in document["source_to_canonical_mappings"]:
                 for requirement in row["canonical_requirement_ids"]:
                     stands.setdefault(requirement, set()).update(names.get(row["source_requirement_id"], ()))
-            cases: dict[int, set[tuple[str, str]]] = {}
-            for case in document["test_cases"]:  # a group of cases is one «ТК-n»
-                cases.setdefault(numbers[case["case_id"]], set()).update(*(stands.get(requirement, ()) for requirement in case["requirement_ids"]))
+            of = {case["case_id"]: (numbers[case["case_id"]], set().union(*(stands.get(requirement, ()) for requirement in case["requirement_ids"]))) for case in document["test_cases"]}
         except (KeyError, TypeError, ValueError):
             continue
-        if held := left & set().union(*cases.values()):
+        if held := left & set().union(*(names for _number, names in of.values())):  # of every case: an older set never stands in for one taken out of a newer
+            gone = taken_out(run)
+            stay = [case for case in document["test_cases"] if case["case_id"] not in gone]
+            cases: dict[int, set[tuple[str, str]]] = {}
+            for case in stay:  # a group of cases is one «ТК-n»
+                number, names = of[case["case_id"]]
+                cases.setdefault(number, set()).update(names & held)  # what a newer set has is its own, its cases taken out too
             sets.append({"run_id": run.name, "day": ended_on(project, run), "total": len(cases), "rows": [(f"ТК-{number}", sorted(cases[number])) for number in sorted(cases)],
-                         "titles": titles_by_number(document, numbers)})
+                         "titles": titles_by_number({"test_cases": stay}, numbers),
+                         "taken": [(gone[case["case_id"]], case["title"], sorted(of[case["case_id"]][1] & held)) for case in document["test_cases"] if case["case_id"] in gone]})
             left -= held
             if not left:
                 break
@@ -2975,16 +3160,21 @@ def accepted_links(project: Path, root: Path, wanted: Collection[tuple[str, str]
 _EDIT_UNTOLD = frozenset({"DOCS_SET", "DOCS_OUTSIDE", "DOCS_ORDER", "ANSWERS_CHANGED", "MOSTLY_PARAPHRASED", "ALL_PARAPHRASED", "CANON_BROKEN"})  # no case of the two documents can be told apart
 
 
-def _standing(blocks: Mapping[str, Any]) -> tuple[list[Any], list[Any]]:
-    """What of ``requirement-blocks`` says the documents are the same: the text outside the blocks and the blocks the requirements stand on, whatever their ids."""
-    return (sorted((row["path"], row["rest"]) for row in blocks["documents"]),
-            sorted(tuple(block["digest"] for block in row["blocks"]) for row in blocks["requirements"]))
+def _standing(held: Mapping[str, Any], mine: Mapping[str, Any]) -> bool:
+    """Whether two receipts ``requirement-blocks`` of the same files say the documents are the same: the text outside the blocks (``_same_text``) and the blocks the requirements stand on, whatever
+    their ids."""
+    theirs = {row["path"]: row for row in held["documents"]}
+    blocks = [sorted(tuple(block["digest"] for block in row["blocks"]) for row in one["requirements"]) for one in (held, mine)]
+    return blocks[0] == blocks[1] and all(_same_text(theirs.get(row["path"]) or {}, row) for row in mine["documents"])
 
 
-def stale_by_edit(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, requirements: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
+def stale_by_edit(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, requirements: Sequence[Mapping[str, Any]],
+                  taken_out: Callable[[Path], Mapping[str, str]]) -> dict[str, Any] | None:
     """What an edit of the documents leaves stale of the newest accepted run of the same documents, by the reading of a carry — the check of a plain document (v0.11 В18):
-    ``{run_id, day, total, stale: [«ТК-n»], titles}``, with ``reason`` in place of ``stale`` where the cases cannot be told apart; None where no accepted run has these
-    documents, they have not changed since, or this run does not say where its requirements stand.  *requirements*: those of the marking of this run."""
+    ``{run_id, day, total, stale: [«ТК-n»], titles, taken: {«ТК-n»: title}}`` (``taken`` — the cases the person took out that would be stale), with ``reason`` in place of ``stale``
+    and ``taken`` where the cases cannot be told apart; None where no accepted run has these
+    documents, they have not changed since, or this run does not say where its requirements stand.  *requirements*: those of the marking of this run; *taken_out*: as of
+    :func:`accepted_links`."""
     from tools.model_inputs import strict_read  # as ``cheap_refusal``
     from tools.orchestrate_test_case_revision import journal_assembly  # the answers of the batches of the source, as ``read_source`` takes them
     from tools.run_journal import frozen_baseline  # the journal takes this module: the digest of the documents of a run
@@ -3002,19 +3192,37 @@ def stale_by_edit(project: Path, root: Path, state: Mapping[str, Any], attempt_i
                 held = strict_read(run.name, BLOCKS_KIND, lambda: read_attempt_receipt(source["root"], satt, BLOCKS_KIND, "ARTIFACT_PUBLISHED"))["record"]["blocks"]
                 if {row["path"] for row in held["documents"]} != {row["path"] for row in mine["documents"]}:
                     continue
-                if _standing(held) == _standing(mine) or frozen_baseline(source["root"], source["attempt"])["requirements"]["digest"] == documents:
+                standing, edited = _standing(held, mine), properties_said(property_edits(held, mine), mine)
+                if frozen_baseline(source["root"], source["attempt"])["requirements"]["digest"] == documents or standing and not edited:
                     return None  # the same documents, though the marking of today may cut them otherwise
-                answers = strict_read(run.name, "tc-generator answers", lambda: journal_assembly(source["root"], satt)[2])
-                choice = carry_choice(document, held, requirements, mine, answers, _earlier(project, source), (run_views(source["root"]), run_views(root)),
-                                      pages=functools.partial(run_pages, root, state["attempts"][-1]["attempt_id"], state))  # as ``carry_from`` reads it
+                choice = {"items": []} if standing else carry_choice(document, held, requirements, mine, strict_read(run.name, "tc-generator answers", lambda: journal_assembly(source["root"], satt)[2]),
+                                                                     _earlier(project, source), (run_views(source["root"]), run_views(root)),
+                                                                     pages=functools.partial(run_pages, root, state["attempts"][-1]["attempt_id"], state))  # as ``carry_from`` reads it
         except (OSError, KeyError, TypeError, ValueError, IndexError, StopIteration):
             continue
-        found = {"run_id": run.name, "day": ended_on(project, run), "total": len({numbers[case["case_id"]] for case in document["test_cases"]})}
+        gone = taken_out(run)
+        stay = [case for case in document["test_cases"] if case["case_id"] not in gone]
+        found = {"run_id": run.name, "day": ended_on(project, run), "total": len({numbers[case["case_id"]] for case in stay}), **({"properties": edited} if edited else {})}
         if choice.get("code") in _EDIT_UNTOLD:
             return {**found, "reason": str(choice["reason"])}
-        stale = {numbers[row["case_id"]] for row in choice["items"] if not row["taken"]}
-        return {**found, "stale": [f"ТК-{number}" for number in sorted(stale)], "titles": titles_by_number(document, numbers)}
+        touched = {row["case_id"] for row in choice["items"] if not row["taken"]}
+        stale = {numbers[case_id] for case_id in touched if case_id not in gone}
+        return {**found, "stale": [f"ТК-{number}" for number in sorted(stale)], "titles": titles_by_number({"test_cases": stay}, numbers),
+                "taken": {gone[case["case_id"]]: case["title"] for case in document["test_cases"] if case["case_id"] in touched and case["case_id"] in gone}}
     return None
+
+
+def taken_said(parts: Sequence[tuple[str, Sequence[str], Mapping[str, str] | None]]) -> str:
+    """What both checks say of the cases the person took out that an edit touches — *parts*: ``(the run, their «ТК-n», their titles)`` of every set read.  They are not counted, yet
+    said: whoever loaded the file before taking them out has them in Zephyr.  "" where there are none."""
+    count = sum(len(labels) for _run, labels, _titles in parts)
+    if not count:
+        return ""
+    named = [(run, case_numbers_said(labels, len(labels), titles)) for run, labels, titles in parts if labels]
+    cases = "(" + "; ".join(f"в прогоне {run} — {text}" for run, text in named) + ")" if len(parts) > 1 else named[0][1]  # a number «ТК-n» is of its own set
+    if count == 1:
+        return f"Снятый вами {cases} не считаю; если он остался в Zephyr, правка касается и его."
+    return f"Снятые вами {cases} не считаю; если они остались в Zephyr, правка касается и их."
 
 
 def earlier_said(run_id: str, day: str | None) -> str:
@@ -3029,7 +3237,7 @@ def passed_over_said(project: Path, row: Mapping[str, str], taken: str) -> str:
         return (f" от {day}" if day else ""), run_id[:8]
 
     (newer, number), (older, other) = called(row["run_id"]), called(taken)
-    return f"Прогон{newer} ({number}) новее, но кейсы взяты из прогона{older} ({other}): {row['reason'].rstrip('.')}."
+    return f"Прогон{newer} ({number}) новее, но кейсы взяты из прогона{older} ({other}): {row['reason'].partition('; fix: ')[0].rstrip('.')}."
 
 
 def earlier_run_said(root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> str | None:
