@@ -2,6 +2,11 @@
 anything else the guard does not know, and then what the object holds is data of the check, which a repair does not change."""
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 
 from tools.autotest_guard import guard
@@ -114,3 +119,33 @@ def test_a_value_is_traced_to_where_it_is_set(body: str, members: str) -> None:
 @pytest.mark.parametrize("body", ISSUED.values(), ids=ISSUED)
 def test_what_a_request_issued_may_be_asked_for_otherwise(body: str) -> None:
     assert _rules(_file(body + NAMED, CREATE), '"Ann"', '"Bob"') == set()
+
+
+# «first» reads the field in a check, «second» takes a body from it: the body is read by a check too, whichever of the two is walked first
+ORDER = '''
+from tools.autotest_guard import guard
+FILE = """class T {
+    private Object shared;
+    @Test
+    void first() {
+        assertEquals(1, shared);
+    }
+    @Test
+    void second() {
+        Map body = from(shared);
+        body.put("name", "a");
+        client.send(body);
+        assertEquals(201, status);
+    }
+}
+"""
+rows = guard("java", FILE.encode(), FILE.replace('"a"', '"b"').encode(), selected=frozenset({"first", "second"}), main_types=frozenset(), stand_env=None)
+print(sorted({row.rule.encode("unicode_escape").decode() for row in rows}))
+'''
+
+
+def test_the_verdict_is_the_same_under_any_seed_of_the_hash() -> None:
+    root = Path(__file__).resolve().parents[1]
+    found = {subprocess.run([sys.executable, "-B", "-c", ORDER], cwd=root, env={**os.environ, "PYTHONHASHSEED": str(seed)}, capture_output=True, text=True, check=True).stdout.strip()
+             for seed in range(1, 9)}
+    assert found == {str(["П12".encode("unicode_escape").decode()])}
