@@ -2042,7 +2042,7 @@ def _still_open(marker: Mapping[str, Any], rows: Sequence[Sequence[str]], gaps: 
     """``(mark, words, missing, question)`` of the gaps the marking names on the requirements of *rows* (those of ``excluded_before``) which the pause shows nowhere else:
     a round lifted them, and the question to leave the requirement out again would stand as if nothing were open on it."""
     shown = {str(sid) for row in gaps for sid in row["source_requirement_ids"]}
-    shown |= {sid for row in unclear_of(marker) if only is None or (sid := str(row["source_requirement_id"])) in only}
+    shown |= {sid for sid in (str(row["source_requirement_id"]) for row in unclear_of(marker)) if only is None or sid in only}
     asked = {row[0]: row for row in rows if row[0] not in shown}
     return [(asked[sid][1], asked[sid][2], str(gap["missing"]), str(gap["question"]))
             for gap in [*gap_rows(marker, every=True), *theme_rows(marker)] for sid in map(str, gap["source_requirement_ids"]) if sid in asked]
