@@ -179,3 +179,10 @@ def test_a_copy_whose_file_is_gone_is_not_read_by_the_files_of_other_runs(tmp_pa
     with _project(tmp_path, other):  # a list of that file begins as a list of this one: nothing of a copy of another file is said to be added
         goes, said = _read(_asked(first=f"  - {H1}только автор").replace("Места: src/a.ts:1", "Места: src/a.ts:1, src/b.ts:2"))
     assert [(words.rpartition("): ")[2], label) for words, label in goes] == [("только автор", "A01")] and "Не засчитано" not in said, (goes, said)
+
+
+def test_words_added_to_a_line_of_a_copy_whose_lines_were_edited_are_told_and_given_to_no_requirement(tmp_path: Path) -> None:
+    asked = _asked(first=f"  - {H1}так и есть")
+    with _project(tmp_path, asked):  # a line edited in the middle: the copy is read as one of another file
+        goes, said = _read(asked.replace("даёт 500.", "даёт 500. Должно быть 404").replace("может любой.", "может кто угодно."))
+    assert [label for _words, label in goes] == ["A01"] and "«Должно быть 404»" in said, (goes, said)
