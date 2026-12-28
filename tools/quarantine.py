@@ -205,18 +205,21 @@ _TIME_UNIT = re.compile(r"\s?(?:ms|msecs?|millis(?:econds?)?|s|secs?|seconds?|м
 # The one reading of the code that came and of the code the test wanted.  A pair of a framework has its order: JUnit and AssertJ («expected: <201> but was: <403>», ``_201_`` of a
 # note), MockMvc («Status expected:<201 CREATED> but was:<400 BAD_REQUEST>»), RestAssured («Expected status code <201> but was <403>»); pytest writes the actual one first
 # («assert 403 == 201»), and its «where 403 = …» says which of the two came.  In other words the words beside a code say it: a failure names both in either order.
-_STATUS = re.compile(r"expected(?:\s{1,8}status\s{1,8}code)?:?\s{0,8}[<_]?\s?([1-5]\d\d)(?:\s[A-Z_]{2,30})?\s?[>_]?\s{0,8},?\s{0,8}but was:?\s{0,8}[<_]?\s?([1-5]\d\d)(?!\d)",
+_STATUS = re.compile(r"expected(?:\s{1,8}status\s{1,8}code)?:?\s{0,8}[<_\[]?\s?([1-5]\d\d)(?:\s[A-Z_]{2,30})?\s?[>_\]]?\s{0,8},?\s{0,8}(?:but was|but found|received):?\s{0,8}[<_\[]?\s?([1-5]\d\d)(?!\d)",
                      re.IGNORECASE)
 _PYTEST_STATUS = re.compile(r"\bassert\s+([1-5]\d\d)\s*==\s*([1-5]\d\d)(?!\d)")
 _PYTEST_WHERE = re.compile(r"\bwhere ([1-5]\d\d) = ")
 _WANTED_BEFORE = re.compile(r"\bexpected|ожидал|ожидает|ожидаем|вместо|instead of|\bwant(?:ed)?\b|==\s*$", re.IGNORECASE)  # «unexpected status 500» wants nothing
+_CLAUSE = re.compile(r"[,;]")
 _SHOULD_BEFORE = re.compile(r"(?:\bshould|долж[а-яё]{1,4}|нуж[а-яё]{1,4})(?:\s+(?:be|return|быть|вернуть|дать|ответить))?\W{0,3}$", re.IGNORECASE)  # right before the code only:
 # «should be 201», «должен вернуть 201»; «Заказ должен создаться: статус 500» says what came
 _WANTED_AFTER = re.compile(r"\W{0,3}(?:(?:was|is|были?|был[ао])\s)?(?:expected|wanted|ожидал)", re.IGNORECASE)
 _CAME_BEFORE = re.compile(r"expecting actual:\s{0,16}$|(?:\b(?:was|but|got|received|returned|responded|answered|actual)|приш(?:ёл|ел|ло|ла|ли)|получ(?:ен|или?)[а-яё]{0,3}|вернул[а-яё]{0,3}|ответил[а-яё]{0,2})\b[^\d\n]{0,24}$", re.IGNORECASE)
 
 
-_SAID_BEFORE = re.compile(r"(?:\bHTTP(?:/\d(?:\.\d)?)?|status(?:[ _]?code)?|\bcode|статус|код(?: ответа)?)\W{0,3}$", re.IGNORECASE)  # a number named a code of an answer
+_SAID_BEFORE = re.compile(r"(?:\bHTTP(?:/\d(?:\.\d)?)?|status(?:[ _]?code)?|\bcode|HTTPError|статус|код(?: ответа)?|\bответ(?:ил[аио]?)?|\banswered|\bresponded|\bresponse"
+                         r"|\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s{1,4}[^\s/]{0,80}/\S{0,80}(?:\s{1,4}(?:returned|вернул[аио]?))?)\W{0,3}$", re.IGNORECASE)  # a number named a code of
+# an answer: by a word of an answer before it, or by the request it follows («POST /owners вернул 201», «DELETE /orders/250: 403»); «returned 3» alone names nothing
 
 
 _BODY = re.compile(r"""\{\s{0,4}\\?["'}\[{]""")  # where the JSON body of an answer begins: «{id}» of a path is none
@@ -257,7 +260,7 @@ def _words(text: str) -> str:
 
 
 def answer_codes(text: str) -> tuple[str | None, str | None, bool]:
-    """``(the code that came, the code the test wanted, the text names the one that came a code of an answer)`` of the text of a failure.  All who ask — the group of the failures, the
+    """``(the code that came, the code the test wanted, the text calls the one that came a code of an answer — or a test library wrote the pair)`` of the text of a failure.  All who ask — the group of the failures, the
     line about the stand, the words of a repair, the note in the file of the test — ask here.  A number of the system, a port, a time and a number of a path or an id are no code; a body of
     an answer is not read where a code stands around it.  Where it is not seen which of the codes came, none is named."""
     whole = SETUP_REF.sub("", _OS_ERROR_NUMBER.sub("", text))
@@ -268,28 +271,40 @@ def answer_codes(text: str) -> tuple[str | None, str | None, bool]:
         before = text[max(codes[at - 1].end() if at else 0, found.start() - 80):found.start()]
         after = text[found.end():min(found.end() + 80, codes[at + 1].start() if at + 1 < len(codes) else len(text))]
         code = found.group(0)
-        said_so = bool(_SAID_BEFORE.search(before)) or after.lstrip(" ").lower().replace("_", " ").startswith(_PHRASES.get(code, "\n"))
+        phrase = _PHRASES.get(code, "\n")
+        said_so = bool(_SAID_BEFORE.search(before)) or after.lstrip(" ").lower().replace("_", " ").startswith((phrase, "server error", "client error")) \
+            or before.rstrip(" :(").lower().replace(" ", "").endswith(phrase.replace(" ", "")) \
+            or before.endswith("<") and code[0] in "45" and code in _PHRASES  # «Gateway Timeout: 504», «$NotFound: 404», «<503>»
         if said_so:
             named.add(code)
         if _WANTED_AFTER.match(after) and (at + 1 == len(codes) or _CAME_BEFORE.search(after)):  # «201 expected, got 403»; in «403 (expected 201)» the word is of the next code
             wanted.append(code)
         elif _CAME_BEFORE.search(before):
             came.append(code)
-        elif _WANTED_BEFORE.search(before) or _SHOULD_BEFORE.search(before):
+        elif _WANTED_BEFORE.search(_CLAUSE.split(before)[-1]) or _SHOULD_BEFORE.search(before):  # a word of the wanted reaches to the end of its clause: «ожидался id, ответ 200»
             wanted.append(code)
         else:
             (said if said_so else plain).append(code)
     where = _PYTEST_WHERE.search(text)
+    written = True  # by a test library: its pair needs no word beside it
     if pair := _STATUS.search(text):
         first = (pair.group(2), pair.group(1))
     elif pair := _PYTEST_STATUS.search(text):
         first = (pair.group(2), pair.group(1)) if where and where.group(1) == pair.group(2) else (pair.group(1), pair.group(2))
     else:
+        written = False
         seen = [where.group(1)] if where else came or said[:1] or plain  # an answer is named first, its body after; two that came, or two bare numbers, say nothing
         first = (seen[0] if len(set(seen)) == 1 else None, wanted[0] if wanted else None)
     came, wanted = first
-    return came, wanted, came is not None and (came in named or any(  # «500 {"status":500}»: the body calls the number a status
+    written = written or all(code in _PHRASES and code[0] in "245" for code in (came, wanted) if code) and bool(wanted)  # «expected 400, got 404»: two statuses, one wanted, one came
+    return came, wanted, came is not None and (written or came in named or any(  # «500 {"status":500}»: the body calls the number a status
         found.group(0) == came and _SAID_BEFORE.search(whole[max(0, found.start() - 80):found.start()]) for found in _codes(whole)))
+
+
+def _answer_of(message: str) -> str | None:
+    """The code of the answer a failure calls one: the question about the stand asks a person, so a bare number of the data («got 250») says nothing of the stand."""
+    came, _wanted, called = answer_codes(message)
+    return came if called else None
 
 
 def stand_is_silent(failure_type: str, message: str = "") -> bool:
@@ -302,7 +317,7 @@ def stand_is_silent(failure_type: str, message: str = "") -> bool:
         return True
     if name.startswith("Assertion") or name in ("ComparisonFailure", "MultipleFailuresError"):  # a check that did not hold read an answer, whatever it quotes
         return False
-    return (any(name in message for name in NETWORK_TYPES) or (name == "SetupFailed" and _PYTHON_NETWORK_WORD.search(message) is not None)) and answer_codes(message)[0] is None
+    return (any(name in message for name in NETWORK_TYPES) or (name == "SetupFailed" and _PYTHON_NETWORK_WORD.search(message) is not None)) and _answer_of(message) is None
 
 
 def stand_key(failure_type: str, message: str) -> str | None:
@@ -310,7 +325,7 @@ def stand_key(failure_type: str, message: str) -> str | None:
     one, no code).  The id of the set-up and the time are no part of it."""
     if stand_is_silent(failure_type, message):
         return "нет соединения"
-    code = answer_codes(message)[0]  # a masked text or none has no code: it is no key
+    code = _answer_of(message)  # a masked text or none has no code: it is no key
     return f"ответ {code}" if code else None
 
 

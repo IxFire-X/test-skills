@@ -70,13 +70,17 @@ TEXTS = {
 }
 
 
-@pytest.mark.parametrize(("text", "came", "wanted"), TEXTS.values(), ids=TEXTS)
-def test_one_text_is_read_the_same_by_all_who_ask(text: str, came: str | None, wanted: str | None) -> None:
+UNCALLED = {"the id of a case"}  # a bare number nothing calls a code: the group and the mark read it, the line about the stand does not ask a person about it
+
+
+@pytest.mark.parametrize("name", TEXTS)
+def test_one_text_is_read_the_same_by_all_who_ask(name: str) -> None:
+    text, came, wanted = TEXTS[name]
     assert quarantine.answer_codes(text)[:2] == (came, wanted)
 
     rule, key, expected = quarantine.failure_cause("failure", text, True, reads_status=True)  # the group of the failures
     assert (rule == "status") == bool(came and wanted) and (rule != "status" or (key, expected) == (came, wanted))
-    said = f"ответ {came}" if came else None
+    said = f"ответ {came}" if came and name not in UNCALLED else None
     assert repair_circle.answer_of_stand("AssertionError", text) == said  # the words of a repair
     assert quarantine.stand_key("com.x.T$SetupFailed", text) == said  # the line about the stand
 
@@ -106,7 +110,8 @@ def test_the_mark_still_says_what_it_said(text: str, said: str) -> None:
     "SETUP-1: expected owner id 105 but was 106",
     "SETUP-3: загружено 512 байт из 1024",
     "SETUP-1: the list returned 250",
-], ids=["got a count", "a count, Russian", "a balance", "an id", "an id and another", "bytes", "returned a count"])
+    "SETUP-1: баланс должен быть 250, получено 201",
+], ids=["got a count", "a count, Russian", "a balance", "an id", "an id and another", "bytes", "returned a count", "a wanted number that is no status"])
 def test_a_number_of_the_data_is_no_answer_of_the_stand(text: str) -> None:
     assert quarantine.stand_key("com.x.T$SetupFailed", text) is None
     assert repair_circle.answer_of_stand("AssertionError", text) is None
@@ -122,6 +127,8 @@ def test_a_number_of_the_data_is_no_answer_of_the_stand(text: str) -> None:
     ("SETUP-1: Gateway Timeout: 504", "504"),
     ("SETUP-1: expected: <201> but was: <403>", "403"),
     ("SETUP-1: assert 403 == 201", "403"),
-], ids=["the word «ответ»", "a request returned", "a request answered", "a request and its answer", "answered", "a phrase after", "a phrase before", "a pair of JUnit", "a pair of pytest"])
+    ("SETUP-1: должен быть 201, а пришёл 403", "403"),
+    ("AssertionError: ASSERT-B1-003-06-1-1: expected 400, got 404", "404"),
+], ids=["the word «ответ»", "a request returned", "a request answered", "a request and its answer", "answered", "a phrase after", "a phrase before", "a pair of JUnit", "a pair of pytest", "two statuses in words", "a check of the package"])
 def test_a_code_the_text_calls_one_is_named(text: str, code: str) -> None:
     assert quarantine.stand_key("com.x.T$SetupFailed", text) == f"ответ {code}"
