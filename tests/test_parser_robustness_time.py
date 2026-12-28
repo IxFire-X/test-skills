@@ -1400,7 +1400,7 @@ def run():
 """, 1.0)
 
 
-def test_a_copied_file_of_questions_is_read_in_a_pass() -> None:  # covers: _COPIED, _OUR_HEADING, _LOOKED_AT, _LABELLED, _LISTS, _PLACE_OF_BLOCK, _OWN_ANSWER, _copied, _by_look, _block_head, _names, _addressed, _alike, _NUMBERED_BLOCK, _LEADS, _BRACKETED, _AFTER_LEAD, _DIGITS_NAMED, _BY_PACKAGE, _BY_LINE, _OUR_SENTENCE, _ITEM_OF_GENERATOR, _HEADING_LINE, _DASH, _MARK_OF_LIST, _dashed
+def test_a_copied_file_of_questions_is_read_in_a_pass() -> None:  # covers: _COPIED, _OUR_HEADING, _LOOKED_AT, _LABELLED, _LISTS, _PLACE_OF_BLOCK, _OWN_ANSWER, _copied, _by_look, _block_head, _names, _addressed, _alike, _NUMBERED_BLOCK, _LEADS, _BRACKETED, _AFTER_LEAD, _DIGITS_NAMED, _BY_PACKAGE, _BY_LINE, _OUR_SENTENCE, _ITEM_OF_GENERATOR, _HEADING_LINE, _DASH, _MARK_OF_LIST, _dashed, _PLACED
     _time(r"""
 from tools.scope_pause import _Mark, _copied, _names
 marks = [_Mark("docs/x.md", "2", "A01", "слово", "|слово|"), _Mark("docs/x.md", "3", "3", "слово", "|слово|")]
@@ -1412,5 +1412,5 @@ def run():
         _copied(["# Вопросы аналитику", "### A01 — docs/x.md, строка 2", line, "## №" + line], marks, {"a"})
     for line in named:
         _names(line, marks, {"a"})
-        _copied(["# Вопросы аналитику", "### № 1 — docs/x.md, строка 2", line, "## Замечания ревью", line, "## Вопросы генератора", line], marks, {"a"})
+        _copied(["# Вопросы аналитику", "### № 1 — docs/x.md, строка 2", line, "## Замечания ревью", line, "## Вопросы генератора", line, "## Прочее", "- " + line, "- a." * 50_000, "  - Вопрос: " + line], marks, {"a"})
 """, 4.0)

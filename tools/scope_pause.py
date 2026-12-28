@@ -607,6 +607,7 @@ _OUR_SENTENCE = re.compile(r"Ревью приняло |Замечания (?:п
 _CLOSED = (".", "!", ")", "»")
 _ITEM_OF_GENERATOR = re.compile(r"- (?:№ \d{1,7}|[^\s:,]{1,40})(?: \(строка \d{1,7}\))?(?:, (?:№ \d{1,7}|[^\s:,]{1,40})(?: \(строка \d{1,7}\))?){0,60}: ")
 _HEADING_LINE = re.compile(r"#{1,6}(?:\s|$)")
+_PLACED = re.compile(r"\w\.[A-Za-z]{1,10}\b|\w/\w|\b[A-Z]{1,10}-?\d|строк[аеиу]\s{1,3}\d|`")  # a file, a number of a requirement, a line: what an item of «Прочее» says of its place
 _MARK_OF_LIST = re.compile(r"^([ \t]*)[*+•][ \t]+")  # an editor writes «- » of a list its own way
 _DASH = re.compile(r"^[—–-]\s+")  # «A06 — 10 статей»: the dash stands between the number and the words
 _PROJECT: ContextVar[dict[str, Any] | None] = ContextVar("project_of_the_answers", default=None)
@@ -667,14 +668,14 @@ def _by_look(lines: Sequence[str], marks: Collection[_Mark], shapes: Collection[
     """``(shaped, quiet, more)`` of each line of a copy by its look — *shaped*: a heading of the package, a label of its, the first line of an item; *quiet*: a line of the package in a section
     nobody answers; *more*: words of such a section that are told and given to no requirement.  The section ends at a heading the package does not write and at a line that names a requirement,
     where the line is no item of the package's own list: what follows is the person's words."""
-    section = ""  # «looked», «listed»; of the listed «asked» — the questions of the generator; of the looked «text» — a requirement quoted in several lines
+    section = ""  # «looked», «listed»; of the listed «asked» — the questions of the generator, «other» — «Прочее»; of the looked «text» — a requirement quoted in several lines
     item_above = gap = False
     for at, line in enumerate(lines):
         text = line.strip()
         heading = bool(_OUR_HEADING.match(text)) or text.startswith("## ") and next((row.strip() for row in lines[at + 1:at + 3] if row.strip()), "").startswith("- Требование и источник: ")
         if heading:  # the heading of a group of questions is a word of the model: the block under it tells it
             section = ("text" if text.startswith("## Требования без кейса") else "looked" if _LOOKED_AT.match(text) else "asked" if text.startswith("## Вопросы генератора")
-                       else "listed" if _LISTS.match(text) else "")
+                       else "other" if text.startswith("## Прочее") else "listed" if _LISTS.match(text) else "")
         item = text.startswith("- ") and not _LABELLED.match(text) and at + 1 < len(lines) and lines[at + 1].strip().startswith(("- По документу: ", "- Вопрос: "))
         margin = line.startswith("- ") and not line.startswith("- Ответ")  # the items of a list stand at the margin
         quiet, more = False, ""
@@ -684,6 +685,8 @@ def _by_look(lines: Sequence[str], marks: Collection[_Mark], shapes: Collection[
             appended = margin and item_above and gap  # a list begun after the package's own
             if _HEADING_LINE.match(text) and not sentence or (appended or not ours) and _names(line, marks, shapes):  # in «text» a plain line is the requirement's unless it names one
                 section = ""
+            elif section == "other" and margin and not _PLACED.search(text):  # nothing says it is the package's: told rather than dropped
+                more = "— " + text[2:]
             elif section != "asked" or not margin:
                 quiet = ours or section == "text"
             elif _ITEM_OF_GENERATOR.match(line):  # the generator writes sentences, each closed: words after its question, or an item with none, that end open are the person's
@@ -692,6 +695,9 @@ def _by_look(lines: Sequence[str], marks: Collection[_Mark], shapes: Collection[
                 quiet = bool(asked) or not open_ended
                 if open_ended:
                     more = after if asked else "— " + text[2:]
+        if text.startswith("- Вопрос: ") and not text.endswith((*_CLOSED, "?")):  # a question is a sentence, closed: what ends open after it is the person's
+            _before, asked, after = text[10:].rpartition("?")
+            quiet, more = bool(asked), after if asked else "— " + text[10:]
         if text:
             item_above, gap = margin, False
         else:
