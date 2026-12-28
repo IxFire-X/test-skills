@@ -100,3 +100,13 @@ def test_a_line_of_the_package_the_marking_cites_is_no_answer_not_understood() -
     at = text.split("\n").index("  - Вопрос: должен ли это мочь только автор?") + 1
     rows = [{**row, "provenance": [*row["provenance"], f"{ANSWERS}:{at}"]} for row in ROWS]
     assert scope_pause.unheard_answers(rows, {DOC: "\n".join(LINES), ANSWERS: text}) == {}
+
+
+@pytest.mark.parametrize("answers", [
+    "# Вопросы аналитику\n\nA01: только автор\n",
+    f"# Вопросы аналитику\n\n## Расхождения кода и требований\n\n- A03: теги\n  - По документу: список\n  - По коду: строка\nПо коду: верно\n",
+    f"# Вопросы аналитику\n\n## Вопросы генератора\n\n- A02: какой лимит?\n  - двадцать\n",
+], ids=["no section under the title", "words of a label without its list mark", "an indented item under a question of the generator"])
+def test_what_a_person_wrote_is_never_dropped_in_silence(answers: str) -> None:
+    goes, said = _read(answers)
+    assert goes or "Не засчитано" in said, said
