@@ -9,12 +9,13 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, NamedTuple
 
-from tools.carry import carried_from, case_digest, ended_on, naming_along, new_case_ids, whole_set_source
+from tools.carry import carried_from, case_digest, ended_on, naming_along, new_case_ids, recorded_blocks, requirement_blocks, whole_set_source
 from tools.carry_records import earlier_runs, recorded_carry, requested_documents
 from tools.case_selection import choice_ids, read_record
 from tools.load_advice import (by_export, cases_without_key, documents_overlap, earlier_sets, loaded_from, named_requirements, not_carried_said, published_document, renamed_sets,
                                run_documents)
 from tools.names import shown
+from tools.requirement_lines import holds_words, run_views, same_words, stands_in
 from tools.run_journal import derive_state
 from tools.run_store import input_file, project_of
 from tools.selection_line import DOUBLE, WHY
@@ -39,6 +40,9 @@ NAMESAKE = "namesake"  # its title is also in the set the question is about: by 
 SAME_TITLE = "same_title"  # a new case of its title is in the file (``new`` — that one): ARCHIVE
 MENDED = "mended"  # carried and then put right by the rework, the put right one is in the file (``new``): ARCHIVE
 REWRITTEN = "rewritten"  # new cases of its requirement, none of its title (``new`` — those): CHECK in SOURCE, ARCHIVE in OTHER
+REWORDED = "reworded"  # the same, and the requirement did not change: it is written otherwise, its cases anew and no fewer (``changed`` — its number): ARCHIVE
+FEWER = "fewer"  # the same, and fewer new ones than there were (``was``): CHECK
+UNSURE = "unsure"  # written otherwise, and the package does not know whether the requirement changed: CHECK
 REQUIREMENT_GONE = "requirement_gone"  # its requirement is not in the document any more: ARCHIVE
 NOT_CARRIED = "not_carried"  # neither carried nor written again: CHECK
 NOT_NAMED = "not_named"  # this set names its requirement no more, and its words still stand in the document (or a document does not read): CHECK
@@ -82,6 +86,7 @@ class Prior(NamedTuple):
     changed: tuple[str, ...] = ()  # the labels of its requirements that are written otherwise or gone, where the package knows
     asked: bool = False  # the fate holds only if the answer to ``Advice.question`` is «yes»; else the case is left alone (OUT_OF_SCOPE)
     by_link: tuple[tuple[str, str], ...] = ()  # (a requirement of the case, a changed one it refers to) where its own text stands; ``changed`` then holds only those whose own text is otherwise
+    was: int = 0  # of REWORDED, FEWER and UNSURE: the earlier cases of those requirements that do not stand in the set as they were
 
 
 class Load(NamedTuple):
@@ -177,7 +182,9 @@ class Facts(NamedTuple):
     back: frozenset[str] = frozenset()  # taken out in this run once and in the file again
     refused: tuple[Held, ...] = ()  # cases written anew that the review did not accept: they are in no file
     gone: frozenset[Requirement] = frozenset()  # requirements of the earlier sets the document holds no more
-    changed: frozenset[Requirement] = frozenset()  # written otherwise or gone
+    changed: frozenset[Requirement] = frozenset()  # changed in the document, or gone
+    reworded: frozenset[Requirement] = frozenset()  # written otherwise than in an earlier set while the document did not change them
+    unsure: frozenset[Requirement] = frozenset()  # written otherwise, and whether the document changed them is not known
     unnamed: frozenset[Requirement] = frozenset()  # of the earlier sets, not named by this run while the document still holds their words: not gone, not changed
     outside: frozenset[Requirement] = frozenset()  # of a part of the document this run does not cover
     unread: bool = False  # from which run the cases came is not known: the journal does not read
@@ -288,6 +295,7 @@ _BY_REASON = {DOUBLE: STAYS, None: CHECK}  # any other reason: the case is wrong
 def _priors(facts: Facts, sets: tuple[Earlier, ...], column: str, comes: set[str], whole: bool = False) -> tuple[Prior, ...]:
     """Every case of *sets*, the newest first, once: a case a newer set holds under its key or title is the newer one's."""
     found: list[Prior] = []
+    whole_sets = {earlier.run_id: earlier.cases for earlier in _sets(facts)}  # the column of the source takes of an older set only some
     keys: set[str] = set()
     titles: set[str] = set()
     earlier_titles = {item.case.title for earlier in _sets(facts) for item in earlier.cases}
@@ -304,12 +312,19 @@ def _priors(facts: Facts, sets: tuple[Earlier, ...], column: str, comes: set[str
                 why, said = DROPPED_HERE, WRONG
             elif whole and item.out and item.key in facts.standing:  # taken out then, and the whole file brings that very case again
                 why, said = DROPPED_BEFORE, item.said
-            changed = item.requirements & facts.changed
+            changed, was = item.requirements & facts.changed, 0
             links = tuple(sorted({pair for name in item.requirements - changed for pair in facts.by_link.get(name, ())}))
+            if why in (REWORDED, UNSURE):
+                changed = _otherwise(facts, item.requirements)
+                new = tuple(one for one in new if one.requirements & changed and one.key not in facts.mended)
+                was = sum(1 for one in whole_sets.get(earlier.run_id, earlier.cases)
+                          if one.requirements & changed and not one.out and one.key not in facts.standing and one.key not in facts.mended)
+                if why == REWORDED and len(new) < was:
+                    fate, why = CHECK, FEWER
             if why == REWRITTEN:  # the new ones of what changed, and none that is in the place of another earlier case by its title
                 touched = changed | {name for name in item.requirements if name in facts.by_link}
                 new = tuple(one for one in new if one.case.title not in earlier_titles and (not touched or one.requirements & touched))
-            found.append(Prior(item.case, earlier.run_id, earlier.day, fate, why, said, tuple(one.case for one in new), tuple(sorted(label for _path, label in changed)), earlier.asked is not None, links))
+            found.append(Prior(item.case, earlier.run_id, earlier.day, fate, why, said, tuple(one.case for one in new), tuple(sorted(label for _path, label in changed)), earlier.asked is not None, links, was))
     return tuple(found)
 
 
@@ -353,8 +368,20 @@ def _fate(facts: Facts, item: Held, column: str, comes: set[str], whole: bool = 
     if column != SOURCE and title in comes:
         return ARCHIVE, COMES_AGAIN, ()
     if left:
-        return (CHECK if column == SOURCE else ARCHIVE), REWRITTEN, left
+        return (*_written_anew(facts, of, CHECK if column == SOURCE else ARCHIVE), left)
     return CHECK, NOT_CARRIED, ()
+
+
+def _otherwise(facts: Facts, of: frozenset[Requirement]) -> frozenset[Requirement]:
+    """The requirements of a case that are written otherwise and are not known to have changed; none where one of its requirements changed or refers to a changed one."""
+    return frozenset() if of & facts.changed or any(name in facts.by_link for name in of) else of & (facts.reworded | facts.unsure)
+
+
+def _written_anew(facts: Facts, of: frozenset[Requirement], of_changed: str) -> tuple[str, str]:
+    """``(fate, why)`` of a case whose requirements have new cases in the file, none of its title: *of_changed* where a requirement changed."""
+    if not _otherwise(facts, of):
+        return of_changed, REWRITTEN
+    return (CHECK, UNSURE) if of & facts.unsure else (ARCHIVE, REWORDED)
 
 
 def _of_requirement(facts: Facts, item: Held) -> tuple[str, str, tuple[Held, ...]]:
@@ -368,7 +395,7 @@ def _of_requirement(facts: Facts, item: Held) -> tuple[str, str, tuple[Held, ...
         return ARCHIVE, SAME_TITLE, there[:1]
     if of & facts.unnamed:
         return CHECK, NOT_NAMED, ()
-    if not (of & facts.changed or any(name in facts.by_link for name in of)):
+    if not (of & (facts.changed | facts.reworded | facts.unsure) or any(name in facts.by_link for name in of)):
         return STAYS, UNCHANGED, ()
     if pair:
         return CHECK, NEW_DROPPED, pair[:1]
@@ -376,7 +403,7 @@ def _of_requirement(facts: Facts, item: Held) -> tuple[str, str, tuple[Held, ...
         return CHECK, NEW_REFUSED, refused[:1]
     rivals = tuple(one for one in anew if one.requirements & of)
     if left := tuple(one for one in rivals if one.key not in facts.dropped):
-        return CHECK, REWRITTEN, left
+        return (*_written_anew(facts, of, CHECK), left)
     if rivals:
         return CHECK, NEW_DROPPED, rivals
     if refused := tuple(one for one in facts.refused if one.requirements & of):
@@ -435,14 +462,17 @@ def facts_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str,
     why = None if carried or direct or unread or not (same or renamed) else not_carried_said(project, root, {found.run_id for found in older})
     refused_by_text = _refused(document, acceptance)
     told["partial"] = told["partial"] or part  # what the review left out of that set is not in this one either
-    from tools.requirement_lines import still_written  # asked only where a requirement is named no more
+    from tools.requirement_lines import run_documents as read_documents, still_written  # asked only where a requirement is named no more or otherwise
 
-    found = still_written(root, attempt_id, state, sets.unwritten, document["source_requirements"])
+    texts = read_documents(root, attempt_id, state) if sets.unwritten or sets.differing else {}
+    found = still_written(root, attempt_id, state, sets.unwritten, document["source_requirements"], texts)
     unnamed = set(sets.unwritten) if found is None else found  # where a document does not read none of them is proved gone
-    changed = sets.changed - unnamed
+    states_of = _states_of(sets.differing, dict(ours.values()), None if not texts or None in texts.values() else texts, states)
+    changed = (sets.changed | states_of[CHANGED]) - unnamed
+    unsure = states_of[UNSURE] - changed
     return Facts(**told, unnamed=frozenset(unnamed), new=frozenset(anew), source=source, older=tuple(one for one in sets.found if one is not source), standing=frozenset(sets.standing), mended=frozenset(mended),
                  dropped=dropped, before=frozenset(before), back=frozenset(back), refused=refused_by_text, gone=frozenset(_removed_of(project, root, attempt_id, state, carried, direct) - unnamed),
-                 lost=sets.lost, changed=frozenset(changed), by_link=_links(ours, changed), part=sets.more, outside=frozenset(sets.outside - sets.inside), unread=unread or bool(loaded) and source is None,
+                 lost=sets.lost, changed=frozenset(changed), unsure=frozenset(unsure), reworded=frozenset(states_of[REWORDED] - changed - unsure), by_link=_links(ours, changed), part=sets.more, outside=frozenset(sets.outside - sets.inside), unread=unread or bool(loaded) and source is None,
                  after_export=any(found.by_export for found in (*same, *(found for found, _names in renamed.values()))),
                  question=Question(OLD_FILE if old_files else RENAMED, tuple(files)) if files else None, not_carried=NotCarried(*why) if why else None)
 
@@ -453,14 +483,15 @@ class _Sets:
     def __init__(self) -> None:
         self.found: list[Earlier] = []
         self.standing: set[str] = set()
-        self.changed: set[Requirement] = set()
+        self.changed: set[Requirement] = set()  # named by a set of the same document and by this run no more
+        self.differing: list[tuple[Path, list[Mapping[str, Any]], dict[Requirement, tuple[str, str]]]] = []  # of a set: its run, its records, {requirement: (its id there, its former words)}
         self.unwritten: dict[Requirement, str] = {}  # the text of each requirement of a set that no record of this run holds
         self.outside: set[Requirement] = set()
         self.inside: set[Requirement] = set()  # held by a set of the same documents: it is not outside
         self.more = False  # some set covers more than this run
         self.lost = False  # some set does not read
 
-    def read(self, project: Path, run_id: str, states: Mapping[str, Any], now: Mapping[str, str], mended: Collection[str], ours: Mapping[str, tuple[Requirement, str]],
+    def read(self, project: Path, run_id: str, states: dict[str, Any], now: Mapping[str, str], mended: Collection[str], ours: Mapping[str, tuple[Requirement, str]],
              documents: Sequence[str], asked: str | None, source: bool = False) -> None:
         document = published_document(project, run_id)
         if document is None:
@@ -482,14 +513,17 @@ class _Sets:
                 same = now.get(case["case_id"]) == case_digest(case)
                 case_keys[case["case_id"]] = case["case_id"] if same or case["case_id"] in mended else f"{run_id}:{case['case_id']}"
                 self.standing.update([case["case_id"]] if same else [])
-            attempt = states.get(run_id)
+            attempt = states.get(run_id) or _state_read(run)
+            if attempt is not None:
+                states[run_id] = attempt
             record = read_record(project, run)[0]
             taken = {row["case_id"]: row.get("why") for row in (record or {}).get("dropped") or ()}
             held = _held(document, _numbers(run, None, document, attempt), case_keys, keys, taken)
         except (AttributeError, KeyError, OSError, RecursionError, TypeError, ValueError):  # the files of earlier sets are the person's to spoil: a set is lost, the answer is not
             self.lost = True
             return
-        self.changed.update(key for key, text in theirs.items() if key in here and here[key] != text)
+        if differ := {key: (name, text) for name, (key, text) in keys.items() if key in here and not same_words(here[key], text)}:
+            self.differing.append((run, document["source_requirements"], differ))
         if covered:
             self.inside.update(theirs)
             self.unwritten.update((key, text) for key, text in theirs.items() if key not in here)  # of another part of the document they are outside, not missed
@@ -499,6 +533,58 @@ class _Sets:
             self.more = True
             self.outside.update(key for key in theirs if key not in here)
         self.found.append(Earlier(run_id, ended_on(project, run), held, asked))
+
+
+def _state_read(run: Path) -> Mapping[str, Any] | None:
+    """The journal of an earlier run; None where it does not read — its cases then have no numbers."""
+    from tools.model_records import as_recorded  # its documents may have changed since
+
+    try:
+        with as_recorded(run):
+            return derive_state(run)
+    except (IndexError, KeyError, OSError, TypeError, ValueError):
+        return None
+
+
+CHANGED = "changed"  # of ``_state_of``: the words of the requirement in the document are other now
+
+
+def _state_of(former: str, now: str, stands: bool | None, untouched: bool, verbatim: bool) -> str | None:
+    """Whether a requirement changed or is only written otherwise (REWORDED), by its former and present records: *stands* — the former words stand in a document of this run (None: one does
+    not read), *untouched* — the file of the former run is as it was, *verbatim* — the former words were the document's own.  None where the two records say the same; UNSURE where the
+    package does not know — also where the former words stand and the present record says more than they do."""
+    if same_words(former, now):
+        return None
+    if untouched or stands and not holds_words(now, former):
+        return REWORDED
+    return CHANGED if verbatim and stands is False else UNSURE
+
+
+def _states_of(differing: Sequence[tuple[Path, list[Mapping[str, Any]], Mapping[Requirement, tuple[str, str]]]], ours: Mapping[Requirement, str],
+               documents: Mapping[str, bytes] | None, states: Mapping[str, Any]) -> dict[str, set[Requirement]]:
+    """``{CHANGED, REWORDED, UNSURE → the requirements}`` whose records differ from those of an earlier set (``_state_of``); what was recorded of its documents is its run's own."""
+    found: dict[str, set[Requirement]] = {CHANGED: set(), REWORDED: set(), UNSURE: set()}
+    for run, rows, differ in differing:
+        attempts = (states.get(run.name) or {}).get("attempts") or ()
+        held = recorded_blocks(run, str(attempts[-1]["attempt_id"])) if attempts else None
+        verbatim = {row["source_requirement_id"] for row in (held or {}).get("requirements") or () if row.get("verbatim")}
+        untouched = documents is not None and held is not None and _untouched(run, rows, held, documents)
+        for key, (name, former) in differ.items():
+            state = _state_of(former, ours[key], None if documents is None else stands_in(former, documents), untouched, name in verbatim)
+            if state:
+                found[state].add(key)
+    return found
+
+
+def _untouched(run: Path, rows: Sequence[Mapping[str, Any]], held: Mapping[str, Any], documents: Mapping[str, bytes]) -> bool:
+    """Whether the documents of the run *run* are as it read them: its requirements stand in the same places of the files of now, and the lines outside them are the same."""
+    try:
+        paths = [row["path"] for row in held["documents"]]
+        mine = requirement_blocks(rows, {path: documents[path] for path in paths}, run_views(run))
+        return (bool(paths) and [(row["path"], row["rest"]) for row in mine["documents"]] == [(row["path"], row["rest"]) for row in held["documents"]]
+                and [(row["source_requirement_id"], row["blocks"]) for row in mine["requirements"]] == [(row["source_requirement_id"], row["blocks"]) for row in held["requirements"]])
+    except (KeyError, OSError, TypeError, ValueError):
+        return False
 
 
 def _keys(document: Mapping[str, Any]) -> dict[str, tuple[Requirement, str]]:

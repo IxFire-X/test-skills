@@ -2529,7 +2529,7 @@ def _zephyr_lines(report: Mapping[str, Any]) -> list[str]:
     head, _blank, *said = load["full"]
     notes = [NEW_CHANGED.format(name=carried["new_changed"])] if carried.get("new_cases") and carried.get("new_changed") else []
     if choice and "short" in choice:  # the rows above name the cases
-        from tools.case_projections import escape_inline
+        from tools.case_projections import escape_inline  # read only where a case taken out is named
 
         notes.append(escape_inline(choice["short"]))
     elif choice:

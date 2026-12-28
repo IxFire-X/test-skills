@@ -13,7 +13,7 @@ from tools.names import plural
 from tools.selection_line import DOUBLE
 from tools.zephyr_csv import nothing_to_load
 from tools.zephyr_fates import (AFTER_EXPORT, ALL_STAY, ARCHIVE, CHECK, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NAMESAKE, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOT_NAMED, NOTHING, NOTHING_NEW, OTHER, OUTSIDE, OWN_FILE,
-                                REQUIREMENT_GONE, REWRITTEN, SAME, SOURCE, STAYS, WRONG, Advice, Case, Column, Load, Prior)
+                                REQUIREMENT_GONE, REWORDED, REWRITTEN, SAME, SOURCE, STAYS, UNSURE, FEWER, WRONG, Advice, Case, Column, Load, Prior)
 
 FULL, CHAT, PAGE, DATA = "full", "chat", "page", "data"  # the report, the chat (the answer of ``select`` and the rows of ``zephyr_file.load``), the page, ``report.json``
 HEAD = "Что делать в Zephyr"
@@ -39,6 +39,10 @@ class Block(NamedTuple):
 
 def _cases(count: int, of: str = "") -> str:
     return f"{count} {plural(count, of + 'ий кейс' if of else 'кейс', of + 'их кейса' if of else 'кейса', of + 'их кейсов' if of else 'кейсов')}"
+
+
+def _requirements(labels: Sequence[str]) -> str:
+    return f"Требовани{'я' if len(labels) > 1 else 'е'} {', '.join(labels)}"
 
 
 def _whole(load: Load | None) -> bool:
@@ -180,11 +184,21 @@ class _Printer:
             every = f"все прежние {about(self.advice.documents)}"
             return f"**Уберите в архив все кейсы Камертона {about(self.advice.documents)}** — из прогонов {', '.join(runs[:-1])} и {runs[-1]}, какие из них есть в Zephyr.", [], every
         lines = []
-        for case in archive:
+        for case in (case for case in archive if case.why != REWORDED):
             why = f"вы сняли его как «{case.said}»" if case.why == DROPPED_HERE else _ADDED.get(case.why, "")
             if case.why == MENDED and case.new:
                 why += f", в файле новый «{self.escape(case.new[0].title)}»"
             lines.append(("item", self.named(case, f" — {why}" if why else "")))
+        anew: dict[tuple[str, ...], list[Prior]] = {}
+        for case in (case for case in archive if case.why == REWORDED):
+            anew.setdefault(case.changed, []).append(case)
+        for changed, cases_of in anew.items():
+            many, one = len(changed) > 1, len(cases_of) == 1
+            titles = list(dict.fromkeys(found.title for case in cases_of for found in case.new))
+            written = "кейс по {} написан" if len(titles) == 1 else "кейсы по {} написаны"
+            lines.append(("text", f"{_requirements(changed)} в документе не {'менялись' if many else 'менялось'}, но {written.format('ним' if many else 'нему')} заново. "
+                                  f"{'Прежний — в архив, вместо него' if one else 'Прежние — в архив, вместо них'} в файле: {self.listed(titles)}."))
+            lines += [("item", self.named(case)) for case in cases_of]
         return f"**Уберите в архив {_cases(len(archive), 'прежн')}:**", lines, _cases(len(archive))
 
     def load(self, column: Column) -> tuple[str, list[tuple[str, str]], str, str]:
@@ -206,16 +220,35 @@ class _Printer:
         taken = f" — среди них {before} снятых вами раньше, не нужные скажите снять" if before else ""
         return head, lines, cell, f"загрузить {brief}{taken}"
 
+    def listed(self, titles: Sequence[str]) -> str:
+        return ", ".join(f"«{self.escape(title)}»" for title in titles)
+
+    def otherwise(self, why: str, changed: tuple[str, ...], cases: Sequence[Prior]) -> list[tuple[str, str]]:
+        """Cases of requirements written otherwise that the person compares: fewer were written anew (FEWER), or the package does not know whether the requirement changed."""
+        many, titles = len(changed) > 1, list(dict.fromkeys(found.title for case in cases for found in case.new))
+        it = "ним" if many else "нему"
+        if why == FEWER:
+            head = f"{_requirements(changed)} в документе не {'менялись' if many else 'менялось'}, но кейсов по {it} стало меньше: было {cases[0].was}, теперь {len(cases[0].new)}."
+            text = "Сравните: проверяет то же — в архив; проверяет то, чего у новых нет, — оставьте."
+        else:
+            head = f"{_requirements(changed)} {'записаны' if many else 'записано'} иначе, чем в прошлом прогоне, — {_cases(len(cases))}."
+            text = f"Сравните с новыми по {it} в файле: проверяет то же — в архив; проверяет то, чего у новых нет, — оставьте."
+        new = [("text", f"Новые по {it} в файле: {self.listed(titles)}.")] if titles else []
+        return [("head", head), ("text", text), *new, *(("item", self.named(case)) for case in cases)]
+
     def check(self, check: Sequence[Prior]) -> list[tuple[str, str]]:
         groups: dict[tuple[object, ...], list[Prior]] = {}
         for case in check:  # new cases taken out for one reason are one act of the person, whatever requirements they stand on
-            groups.setdefault((case.why, case.said) if case.why == NEW_DROPPED else (case.why, case.changed, case.by_link), []).append(case)
+            groups.setdefault((case.why, case.said) if case.why == NEW_DROPPED else (case.why, case.changed, case.by_link, case.was, case.new if case.why == FEWER else ()), []).append(case)
         told = []
         for cases in groups.values():
             changed = tuple(dict.fromkeys(name for case in cases for name in case.changed))
             told.append((changed, tuple(dict.fromkeys(link for case in cases for link in case.by_link)), cases[0].why, cases))
         lines: list[tuple[str, str]] = []
         for changed, links, why, cases in sorted(told, key=lambda group: not group[0] and bool(group[1])):  # changed by a link alone: fewer of them are out of date, they stand last
+            if why in (FEWER, UNSURE):
+                lines += self.otherwise(why, changed, cases)
+                continue
             said = [f"Изменил{'ось требование' if len(changed) == 1 else 'ись требования'} {', '.join(changed)}"] if changed else []
             said += [f"{own} ссылается на {cited}, а оно изменилось" for own, cited in links]
             said += {NEW_DROPPED: ["Новый кейс на это место вы сняли: замены в файле нет"], NEW_REFUSED: ["Ревью не приняло новый кейс на это место: замены в файле нет"],

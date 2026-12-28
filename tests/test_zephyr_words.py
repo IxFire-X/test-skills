@@ -306,3 +306,30 @@ def test_new_cases_taken_out_for_one_reason_make_one_group_whatever_their_requir
     dropped = [prior("Вход", CHECK, NEW_DROPPED, changed=("A01",), by_link=(("A04", "A01"),), said=reason), prior("Выход", CHECK, NEW_DROPPED, number="ТК-2", changed=("A03",), said=reason)]
     said = full(Column(SOURCE, NEW, tuple(dropped), run_id=FIRST, day="27.12.2026"), never())
     assert head in said and text in said and said.count("кейс на это место") + said.count("Новые вы сняли") == 1, said
+
+
+def _otherwise(why, fate, count=2, **more):
+    cases = [prior(f"Вход {n}", fate, why, number=f"ТК-{n}", changed=("REQ-3",), **more) for n in range(1, count + 1)]
+    return full(Column(SOURCE, NEW, tuple(cases), run_id=FIRST), never())
+
+
+def test_cases_written_anew_for_an_untouched_requirement_go_to_the_archive_and_the_new_ones_are_named():
+    said = _otherwise("reworded", ARCHIVE, was=2, new=(Case("ТК-7", "Вход по коду"), Case("ТК-8", "Вход по паролю")))
+    assert "Требование REQ-3 в документе не менялось, но кейсы по нему написаны заново. Прежние — в архив, вместо них в файле: «Вход по коду», «Вход по паролю»." in said
+    assert "- «Вход 1» (прежний ТК-1)" in said and "Изменил" not in said
+    one = _otherwise("reworded", ARCHIVE, 1, was=1, new=(Case("ТК-7", "Вход по коду"),))
+    assert "Требование REQ-3 в документе не менялось, но кейс по нему написан заново. Прежний — в архив, вместо него в файле: «Вход по коду»." in one
+
+
+def test_fewer_new_cases_of_an_untouched_requirement_are_compared_by_the_person():
+    said = _otherwise("fewer", CHECK, was=3, new=(Case("ТК-7", "Вход по коду"), Case("ТК-8", "Вход по паролю")))
+    assert "**Требование REQ-3 в документе не менялось, но кейсов по нему стало меньше: было 3, теперь 2.**" in said
+    assert "Сравните: проверяет то же — в архив; проверяет то, чего у новых нет, — оставьте." in said
+    assert "Новые по нему в файле: «Вход по коду», «Вход по паролю»." in said and "Изменил" not in said
+
+
+def test_a_requirement_written_otherwise_is_not_called_changed():
+    said = _otherwise("unsure", CHECK, was=2, new=(Case("ТК-7", "Вход по коду"),))
+    assert "**Требование REQ-3 записано иначе, чем в прошлом прогоне, — 2 кейса.**" in said
+    assert "Сравните с новыми по нему в файле: проверяет то же — в архив; проверяет то, чего у новых нет, — оставьте." in said and "Изменил" not in said
+    assert "— 1 кейс.**" in _otherwise("unsure", CHECK, 1, was=1, new=(Case("ТК-7", "Вход по коду"),))

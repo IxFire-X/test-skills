@@ -14,7 +14,7 @@ import pytest
 from tests.test_reuse_cases import _all, _follow, _source
 from tools.zephyr_fates import (AFTER_EXPORT, ARCHIVE, CARRIED, CHECK, COMES_AGAIN, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NAMESAKE, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOT_NAMED, NOTHING,
                                 NOTHING_NEW, OLD_FILE, OTHER, OUT_OF_SCOPE, OUTSIDE, OWN_FILE, REPLACED, REQUIREMENT_GONE, REWRITTEN, SAME, SAME_TITLE, SOURCE, STAYS, UNCHANGED, Advice, Case, Column, Earlier,
-                                Export, Facts, Held, Question, _Sets, advice, of_facts)
+                                Export, FEWER, Facts, Held, Question, REWORDED, UNSURE, _Sets, _state_of, advice, of_facts)
 
 WHOLE, NEW = "F.csv", "N.csv"
 RUN, DAY = "a" * 32, "17.12.2026"
@@ -91,6 +91,16 @@ TABLE: dict[str, tuple[Facts, tuple[str, str] | None, tuple[str, str]]] = {
     "10 nothing carried, another section": (facts(held("b", "P02"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"b"}), outside=reqs("P01")), None, (OUTSIDE, OUT_OF_SCOPE)),
     "10 nothing carried, another section, its title in the file": (facts(held("a'", "P02", key="n"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"n"}), outside=reqs("P01"), partial=True),
                                                                    None, (ARCHIVE, SAME_TITLE)),
+    # 13: a requirement is written otherwise than in the earlier set — three states of it, and only a changed one is called so
+    "13 the document has the former words, as many new": (facts(held("b"), K, new=frozenset({"b"}), reworded=reqs("P01")), (ARCHIVE, REWORDED), (ARCHIVE, REWORDED)),
+    "13 the document has the former words, fewer new": (facts(held("b"), K, new=frozenset({"b"}), reworded=reqs("P01"), source=old(A, held("c"), K)), (CHECK, FEWER), (ARCHIVE, FEWER)),
+    "13 the package does not know": (facts(held("b"), K, new=frozenset({"b"}), unsure=reqs("P01")), (CHECK, UNSURE), (ARCHIVE, UNSURE)),
+    "13 the package does not know, the file is not the whole set": (facts(held("b"), K, new=frozenset({"b"}), unsure=reqs("P01"), partial=True), (CHECK, UNSURE), (CHECK, UNSURE)),
+    "13 one requirement changed, the other written otherwise": (facts(held("b"), K, new=frozenset({"b"}), changed=reqs("P01"), reworded=reqs("P02"),
+                                                                     source=old(Held("a", Case("ТК-a", "a"), reqs("P01", "P02")), K)), (CHECK, REWRITTEN), (ARCHIVE, REWRITTEN)),
+    "13 nothing carried, as many new": (facts(held("b"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"b"}), reworded=reqs("P01"), partial=True), None, (ARCHIVE, REWORDED)),
+    "13 nothing carried, fewer new": (facts(held("b"), source=None, standing=frozenset(), older=(old(A, held("c")),), new=frozenset({"b"}), reworded=reqs("P01"), partial=True), None, (CHECK, FEWER)),
+    "13 nothing carried, the package does not know": (facts(held("b"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"b"}), unsure=reqs("P01"), partial=True), None, (CHECK, UNSURE)),
 }
 
 
@@ -390,7 +400,7 @@ def test_the_set_the_cases_came_from_under_a_former_file_name_is_of_the_same_doc
     ours = {"SREQ-1": (("docs/new.md", "FR-01"), "FR-01. Пароль не короче 10 знаков.")}
     sets = _Sets()
     sets.read(project, run_id, {}, {}, set(), ours, ["docs/new.md"], None, source=True)
-    assert not sets.outside and not sets.more and sets.changed == {("docs/new.md", "FR-01")}
+    assert not sets.outside and not sets.more and [list(differ) for _run, _rows, differ in sets.differing] == [[("docs/new.md", "FR-01")]]
     assert sets.found[0].cases[0].requirements == {("docs/new.md", "FR-01")}
 
 
@@ -409,6 +419,28 @@ def test_a_requirement_of_another_section_is_not_taken_for_one_the_marking_misse
     assert bool(sets.unwritten) is unwritten and bool(sets.outside) is not unwritten
 
 
+def test_how_many_cases_the_requirement_had_and_has_is_told() -> None:
+    given = TABLE["13 the document has the former words, fewer new"][0]
+    [a] = [prior for prior in columns(of_facts(given))[SOURCE].cases if prior.case.title == "a"]
+    assert (a.changed, a.was, a.new) == (("P01",), 2, (Case("ТК-b", "b"),))
+    [same] = [prior for prior in columns(of_facts(TABLE["13 the document has the former words, as many new"][0]))[SOURCE].cases if prior.case.title == "a"]
+    assert (same.changed, same.was, same.new) == (("P01",), 1, (Case("ТК-b", "b"),))
+
+
+# the former words of a requirement, the new ones, whether the former ones stand in the document of this run, whether that file is as it was, whether they were the document's own
+@pytest.mark.parametrize(("new", "stands", "untouched", "verbatim", "state"), [
+    ("Пароль  не короче `8` знаков.", True, False, True, None),  # the same words
+    ("Не меньше восьми знаков.", True, False, True, REWORDED),
+    ("Не меньше восьми знаков.", False, True, False, REWORDED),  # a former record in other words, the file untouched
+    ("Не меньше восьми знаков.", False, False, True, "changed"),  # they were the words of the document and are not there
+    ("Не меньше восьми знаков.", False, False, False, UNSURE),  # former words of the marking itself, the document edited
+    ("Пароль не короче 8 знаков. И не длиннее 64.", True, False, True, UNSURE),  # the former words stand, the record says more
+    ("Пароль не короче 8 знаков. И не длиннее 64.", True, True, True, REWORDED),
+], ids=["same", "reworded", "untouched file", "changed", "not known", "says more", "says more, untouched"])
+def test_whether_a_requirement_changed_or_is_only_written_otherwise(new: str, stands: bool, untouched: bool, verbatim: bool, state: str | None) -> None:
+    assert _state_of("Пароль не короче 8 знаков.", new, stands, untouched, verbatim) == state
+
+
 # ---- the pair: the whole set goes with every earlier case to the archive, and nothing else does -------------------------------------------------
 
 
@@ -418,7 +450,7 @@ def test_every_earlier_case_leaves_only_with_the_whole_set_or_for_what_stands_in
         if column.load and column.load.whole:
             assert {prior.fate for prior in column.cases if prior.why != NOT_NAMED} <= {ARCHIVE, OUTSIDE}, column  # not named at all: the set is not whole for it
         else:
-            assert all(prior.why in (COMES_AGAIN, SAME_TITLE, MENDED, REWRITTEN, REQUIREMENT_GONE, DROPPED_HERE) for prior in column.cases if prior.fate == ARCHIVE), column
+            assert all(prior.why in (COMES_AGAIN, SAME_TITLE, MENDED, REWRITTEN, REWORDED, REQUIREMENT_GONE, DROPPED_HERE) for prior in column.cases if prior.fate == ARCHIVE), column
 
 
 @pytest.mark.parametrize(("given", "chosen", "whole"), [({}, False, True), ({"dropped": {"k": "лишний"}}, True, False), ({"chosen": True}, True, False), ({"partial": True}, False, False),

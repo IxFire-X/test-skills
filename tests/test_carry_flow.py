@@ -2,6 +2,7 @@
 repeat (``prepare --stage plan --reuse-from``) and its batches.  What the code decides piece by piece: ``test_carry.py``."""
 from __future__ import annotations
 
+import copy
 import csv
 import hashlib
 import io
@@ -68,7 +69,7 @@ def _lines(*changed: int) -> list[str]:
 
 
 def _repeat(pack: Path, source: dict, lines: list[str], *, title: str = "Требования", warnings: tuple[str, ...] = (), tail: str = "",
-            spec: str | None = None, said: list[dict] | None = None, told: Any = None, document: str = DOCUMENT) -> tuple[Path, str]:
+            spec: str | None = None, said: list[dict] | None = None, told: Any = None, document: str = DOCUMENT, worded: dict[int, str] | None = None) -> tuple[Path, str]:
     """The document of the project of ``source`` says ``title`` and ``lines`` now (``tail``: blank lines, no part of any requirement); a new scan and its
     marker, one requirement a line: the new run waits for its plan."""
     (source["project"] / document).write_text(f"# {title}\n\n" + "\n".join(lines) + "\n" + tail, encoding="utf-8")
@@ -80,7 +81,7 @@ def _repeat(pack: Path, source: dict, lines: list[str], *, title: str = "Тре�
     code, prepared = flows._api(pack, "prepare", "--run-root", str(root), "--stage", "context-marker:baseline", "--model-id", "model-context")
     assert code == 0, prepared
     requirements = [{"source_requirement_id": f"SREQ-{number:04d}", "display_order": number, "text": line, "provenance": [f"{document}:{number + 2}"],
-                     "digest": "sha256:" + hashlib.sha256(line.encode("utf-8")).hexdigest()} for number, line in enumerate(lines, start=1)]
+                     "digest": "sha256:" + hashlib.sha256(line.encode("utf-8")).hexdigest()} for number, line in enumerate([(worded or {}).get(at, row) for at, row in enumerate(lines, start=1)], start=1)]
     if told:
         told(requirements)  # the marking writes the answers of the file of answers into the requirements
     flows._put(Path(prepared["result"]["answer_slot"]), {
@@ -466,6 +467,39 @@ def test_a_requirement_the_marking_did_not_write_down_is_not_told_removed_and_it
     assert not [row for row in lines if "Уберите в архив все" in row], lines
     [anew] = [row for row in lines if row.startswith("- Написано заново: ")]
     assert "Удален" not in anew and "В этом наборе нет, хотя в документе есть: REQ-3" in anew, anew
+
+
+def test_a_requirement_the_marking_wrote_in_other_words_is_not_told_changed_and_its_earlier_case_goes_for_the_new_one(pack: Path, source: dict) -> None:
+    """The line of the third requirement is as it was, the new marking says it otherwise: a case written anew for it takes the place of the earlier one, or the two would lie in Zephyr."""
+    root, attempt_id = _repeat(pack, source, _lines(), worded={3: "REQ-3 Список значений виден пользователю."})
+    assert _plan_from(pack, root, source)[0] == 0
+    stages = _stages(root, attempt_id)
+    _by_code(pack, root, source, stages["B1"])
+    plan = published_plan_of(root, attempt_id)
+    assert [batch["owned_source_requirement_ids"] for batch in plan["batches"]] == [["SREQ-0001"], ["SREQ-0002", "SREQ-0003"]]
+    code, asked = _prepare(pack, root, stages["B2"], "--model-id", "model-generator", "--invocation-id", f"generator-of-{root.name[:8]}")
+    assert code == 0, asked
+    fragment = batch_fragment(plan, read_context_selection(root, attempt_id, plan["batches"][1]["context_receipt_digest"]), 1)
+    third = copy.deepcopy(fragment)
+    third["requirements"][0].update(requirement_id="CREQ-B2-0003", display_order=100, text="Требование 0003")
+    third["source_to_canonical_mappings"][0].update(source_requirement_id="SREQ-0003", canonical_requirement_ids=["CREQ-B2-0003"])
+    third["test_cases"][0].update(case_id="TC-B2-0004", display_order=100, requirement_ids=["CREQ-B2-0003"], title="Другая проверка")
+    for case, mark in ((fragment["test_cases"][0], "-2"), (third["test_cases"][0], "-3")):  # ids of steps and of what they expect are global, the carried cases hold the former
+        for step in case["steps"]:
+            step["step_id"] += mark
+            for expectation in step["expectations"]:
+                expectation["expectation_id"] += mark
+    fragment["test_cases"][0].update(case_id="TC-B2-0003", title="Иная проверка")  # the ids before them are of the carried cases
+    for key in ("requirements", "source_to_canonical_mappings", "test_cases"):
+        fragment[key] += third[key]
+    fragment["owned_source_requirement_ids"] = ["SREQ-0002", "SREQ-0003"]
+    data = Path(flows._put(root / "tmp" / "fragment.json", with_digest({key: value for key, value in fragment.items() if key != "digest"}))).read_bytes()
+    _submit(pack, root, stages["B2"], asked["result"]["answer_slot"], data)
+    _accepted_by_review(pack, root, attempt_id)
+    lines = _report_lines(source["project"], root.name)
+    assert not [row for row in lines if row.startswith("**Изменил")], lines
+    [told] = [at for at, row in enumerate(lines) if row.startswith("Требование REQ-3 в документе не менялось, но кейс по нему написан заново.")]
+    assert lines[told].endswith("Прежний — в архив, вместо него в файле: «Другая проверка».") and "(прежний ТК-3)" in "".join(lines[told:told + 4]), lines
 
 
 def test_a_repeat_that_changes_a_requirement_and_drops_its_neighbour_says_how_many_are_gone_at_least(pack: Path, source: dict) -> None:
