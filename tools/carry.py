@@ -30,7 +30,7 @@ from tools.carry_records import (CARRIED_KIND, REASONS, SAMPLES_INPUT, Refusal, 
                                  earlier_runs, pasted_digest, reason_for, recorded_carry as _recorded_carry, requested_documents, say, volume_note)
 from tools.confined_output import read_confined_bytes
 from tools.digests import json_digest
-from tools.doc_sections import headings, is_answers_file
+from tools.doc_sections import code_blocks, headings, is_answers_file, text_lines
 from tools.model_records import as_recorded, read_model_request_with_state, of_run
 from tools.names import PROFILE_CASES_ONLY, TITLED, shown as one_title, titles_by_number, with_titles
 from tools.refusal_log import stage_refused
@@ -50,8 +50,13 @@ _LABEL = r"(?:версия(?: документа)?|ревизия|дата(?: д
 _OF_VERSION = re.compile(rf"{_LABEL}(?: ?[:—–] ?| )(?:(?:v\.? ?)?\d{{1,4}}(?:\.\d{{1,4}}){{0,3}}(?:,? (?:(?:от|of) )?{_DAY})?|{_DAY})(?: \((?:черновик|проект|draft)\))?\.?",
                          re.IGNORECASE)  # «Версия: 1.2», «Версия 2 от 27.12.2026.», «Дата последнего изменения: 27.12.2026»
 _OF_WRITER = re.compile(rf"(?i:автор|составил|author) ?[:—–] ?{_PERSON}\.?")
+_UNIT = re.compile(r"\b(?:служба|отдел|департамент|управление|команда|группа|центр|бюро|сектор|дирекция|team|department|service|group|office|unit|division|support)\b", re.IGNORECASE)  # no name of a person
 _HISTORY = frozenset({"история изменений", "лист изменений", "changelog", "revision history"})  # the titles of a list of the changes of a document
-_COLUMNS = frozenset({"версия", "дата", "автор", "описание", "изменения", "что изменено", "комментарий", "version", "date", "author", "description", "changes"})  # of a table of the versions under the title
+_ABOUT = frozenset({"о документе", "сведения о документе", "карточка документа", "document information"})  # of a section that says of the document
+_COLUMNS = frozenset({"версия", "дата", "автор", "описание", "изменения", "что изменено", "комментарий", "version", "date", "author", "description", "changes"})  # of a table of the versions
+_OF_VERSIONS = {"версия": 0, "version": 0, "дата": 1, "date": 1, "автор": 2, "author": 2, "изменения": 3, "что изменено": 3, "changes": 3}  # two of these four at least make a table one of versions
+_ENTRY = re.compile(rf"(?:[-+*] |\d{{1,3}}[.)] )(?:(?:(?:версия |version |v\.? ?)?\d{{1,4}}(?:\.\d{{1,4}}){{0,3}})(?: ?[—–,(-] ?| )(?:от )?)?{_DAY}", re.IGNORECASE)  # «- 1.1 (27.12.2026) — …»: with a day
+_LABELLED = re.compile(r"[^:.!?;|]{1,40}: \S")  # «Статус: черновик»: a line of a card, not of a text
 # the fingerprints (``skill_pack_digest``) of the releases before 0.11.0 that have the receipt requirement-blocks — 0.9.0, 0.9.1, 0.9.2, 0.10.0, 0.10.1 —: nothing is carried from their sets
 BEFORE_0_11 = frozenset("sha256:" + value for value in (
     "fb35f0019cf2430ff3584f77f82371475aa5164aacbc8c8a642218bccfbea23b", "c5666725b20cb4f3eb9312d2ee71d1a14f8e902bb1c9e0461ab3ea6a0ec85e95",
@@ -151,30 +156,68 @@ def _property(line: str) -> bool:
         text = f"{cells[0]}: {cells[1]}"
     bold = text.startswith(("**", "__"))  # «**Автор** Анна Смирнова»: the bold ends the label
     text = " ".join(re.sub(r"\*|(?<!\w)_+|_+(?!\w)|[\"'`]", "", text).split())
-    return bool(_OF_VERSION.fullmatch(text) or _OF_WRITER.fullmatch(text) or bold and _OF_WRITER.fullmatch(text.replace(" ", ": ", 1)))
+    return bool(_OF_VERSION.fullmatch(text) or (_OF_WRITER.fullmatch(text) or bold and _OF_WRITER.fullmatch(text.replace(" ", ": ", 1))) and not _UNIT.search(text))
 
 
 def _versions_head(lines: Sequence[str], at: int) -> bool:
-    """Whether the line *at* is the head of a table of the versions of a document: every column a word of the closed list, the version or the day among them."""
+    """Whether the line *at* is the head of a table of the versions of a document: every column a word of the closed list, two of the version, the day, the writer and the changes among them."""
     head, dashes = lines[at - 1].strip(), lines[at].strip() if at < len(lines) else ""
     cells = {" ".join(re.sub(r"[*_`]", "", cell).split()).casefold() for cell in head.strip("|").split("|")}
-    return head.startswith("|") and len(cells) > 1 and cells <= _COLUMNS and bool(cells & {"версия", "дата", "version", "date"}) and "-" in dashes and set(dashes) <= set("|-: ")
+    return head.startswith("|") and cells <= _COLUMNS and len({_OF_VERSIONS[cell] for cell in cells & _OF_VERSIONS.keys()}) > 1 and "-" in dashes and set(dashes) <= set("|-: ")
+
+
+def _of_card(lines: Sequence[str], span: range, code: Collection[int]) -> set[int]:
+    """The lines of *span* — the head of a document — that say of it: the properties of a paragraph that is a card (each line a property, a labelled value or a row of a table: beside a line of a
+    text a property is one of that text), and the table of the versions before any other line."""
+    own: set[int] = set()
+    text = False  # a line that is neither blank nor own stood above
+    for filled, group in itertools.groupby(span, key=lambda at: bool(lines[at - 1].strip())):
+        if not filled:
+            continue
+        block = list(group)
+        if not text and _versions_head(lines, block[0]) and all(lines[at - 1].strip().startswith("|") for at in block):
+            own.update(block)
+            continue
+        plain = [re.sub(r"\*|(?<!\w)_+|_+(?!\w)|`", "", lines[at - 1]).strip(" >+-") for at in block]
+        if not set(block) & set(code) and all(not line or line.startswith("|") or _property(lines[at - 1]) or _LABELLED.match(line) for at, line in zip(block, plain)):
+            own.update(at for at in block if _property(lines[at - 1]))
+        text = text or not own.issuperset(block)
+    return own
+
+
+def _log(lines: Sequence[str], span: range) -> bool:
+    """Whether *span* is nothing but a list of the changes: a table of versions, or items each with its day.  Any other line — a heading, a sentence, code — and the section is a rule."""
+    filled = [at for at in span if lines[at - 1].strip() not in ("", "---")]
+    if not filled:
+        return True
+    if lines[filled[0] - 1].strip().startswith("|"):
+        return _versions_head(lines, filled[0]) and all(lines[at - 1].strip().startswith("|") for at in filled)
+    return all(_ENTRY.match(re.sub(r"\*\*|__|`", "", lines[at - 1].strip())) for at in filled)
 
 
 def _own_lines(lines: Sequence[str], cited: Collection[int]) -> set[int]:
-    """The lines of a document that are no rules of the product: before the first section a requirement stands in a property (``_property``) and the table of the versions right under the title
-    (``_versions_head``), and a list of the changes no requirement stands in, whole.  In doubt a line is a rule."""
+    """The lines of a document that are no rules of the product: the properties and the table of versions of its head — a front matter, the lines from its title, the one heading of level 1, to
+    the first heading under it, a section about the document (``_ABOUT``) — and a list of the changes (``_log``), each where no requirement stands.  In doubt a line is a rule."""
     found = headings("\n".join(lines))
-    first = next((span.start for _chain, _title, span in _sections(lines) if any(at in span for at in cited)), 1)
-    own = {at for at in range(1, first) if _property(lines[at - 1])}
-    for at in range(1, first):
-        if found and _versions_head(lines, at) and next((above for above in range(at - 1, 0, -1) if lines[above - 1].strip() and above not in own), 0) == found[0][0]:
-            own.update(range(at, next((below for below in range(at, first) if not lines[below - 1].strip().startswith("|")), first)))
+    code = {at for first, last in code_blocks(text_lines("\n".join(lines)))[0] for at in range(first, last + 1)}
+    own: set[int] = set()
+    if lines and lines[0].strip() == "---":
+        closing = next((at for at in range(2, len(lines) + 1) if lines[at - 1].strip() == "---"), 1)
+        own.update(at for at in range(2, closing) if _property(lines[at - 1]))
+    if found and found[0][1] == 1 and sum(level == 1 for _at, level, _title in found) == 1:
+        head = range(found[0][0] + 1, found[1][0] if len(found) > 1 else len(lines) + 1)
+        if not any(at in head for at in cited):
+            own |= _of_card(lines, head, code)
     for at, level, title in found:
-        if re.sub(r"^\d{1,3}(?:\.\d{1,3}){0,4}[.)]? ", "", " ".join(re.sub(r"[*_`]", "", title).split()).casefold()).rstrip(":. ") in _HISTORY:
-            end = next((other for other, deeper, _other in found if other > at and deeper <= level), len(lines) + 1)
-            if not any(at <= line < end for line in cited):
-                own.update(range(at, end))
+        name = re.sub(r"^\d{1,3}(?:\.\d{1,3}){0,4}[.)]? ", "", " ".join(re.sub(r"[*_`]", "", title).split()).casefold()).rstrip(":. ")
+        end = next((other for other, deeper, _other in found if other > at and deeper <= level), len(lines) + 1)
+        if name not in _ABOUT | _HISTORY or any(at <= line < end for line in cited):
+            continue
+        if name in _ABOUT:
+            said = _of_card(lines, range(at + 1, end), code)
+            own |= set(range(at, end)) if all(line in said or not lines[line - 1].strip() for line in range(at + 1, end)) else said
+        elif _log(lines, range(at + 1, end)):
+            own.update(range(at, end))
     return own
 
 
