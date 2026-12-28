@@ -2957,7 +2957,7 @@ def accepted_links(project: Path, root: Path, wanted: Collection[tuple[str, str]
             cases: dict[int, set[tuple[str, str]]] = {}
             for case in stay:  # a group of cases is one «ТК-n»
                 number, names = of[case["case_id"]]
-                cases.setdefault(number, set()).update(names)
+                cases.setdefault(number, set()).update(names & held)  # what a newer set has is its own, its cases taken out too
             sets.append({"run_id": run.name, "day": ended_on(project, run), "total": len(cases), "rows": [(f"ТК-{number}", sorted(cases[number])) for number in sorted(cases)],
                          "titles": titles_by_number({"test_cases": stay}, numbers),
                          "taken": [(gone[case["case_id"]], case["title"], sorted(of[case["case_id"]][1] & held)) for case in document["test_cases"] if case["case_id"] in gone]})
