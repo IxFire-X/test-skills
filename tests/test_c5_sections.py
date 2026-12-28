@@ -400,7 +400,7 @@ def test_two_runs_of_one_section_say_what_to_load_after_the_older_one(tmp_path: 
         both = assemble(project, runs)["both"]
         assert f"Кейсы прогона {older[:8]} уже в Zephyr — общий файл не грузите, будут копии: " in both and "Ничего не грузили — грузите общий файл." in both, both
         assert expected.format(newer=newer[:8], file=f"файл-{newer[:8]}") in both and "--doc" not in both, both
-        left = f"Повторы в прогоне {newer[:8]} не сняты: кейсы обоих прогонов по одним требованиям лежат в файле рядом. Снять их — скажите «сравни с прежним набором и оставь только новое»."
+        left = f"Повторы в прогоне {newer[:8]} не сняты: кейсы обоих прогонов по одним требованиям лежат в файле рядом. Скажите «сравни с прежним набором и оставь только новое» — набор напишется заново, повторы прежних кейсов сниму и покажу."
         assert (left in both) is (not doubles), both
 
 
