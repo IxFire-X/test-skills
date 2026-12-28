@@ -36,7 +36,9 @@ from tools.run_tests import (
     report_snapshots as _report_snapshots,
     runner_report as _core_report,
 )
-from tools.run_receipts import ReceiptFileUnbound, last_command_kind, next_command_kind, publish_bound as _publish_bound, published_ns as _published_ns, receipt_installed
+from tools.run_lock import JournalRefusal
+from tools.model_inputs import new_run_fix
+from tools.run_receipts import ReceiptFileUnbound, last_command_kind, next_command_kind, publication_in, publish_bound as _publish_bound, published_ns as _published_ns, receipt_installed
 from tools.run_store import canonical_digest as _canonical_digest
 from tools.run_facts import quarantine_summary as _quarantine_summary, report_mismatch as _report_mismatch, run_numbers as _run_numbers, style_notes as _style_notes, execution_payload as _execution_payload
 from tools.open_runs import read_run_coordinate as _read_run_coordinate
@@ -312,8 +314,6 @@ def _prepare_execution(coordinates: Mapping[str, Any]) -> list[str]:
         if isinstance(error, ReceiptFileUnbound):
             raise HostStop("RECEIPT_FILE_UNBOUND", str(error)) from error  # a file's own refusal and way out, not the preparation's
         if (moved := _moved_files(Path(str(coordinates["manifest"]["project"])), root)) and moved[0]:  # a record that stands on a moved file does not read: said by the file
-            from tools.model_inputs import new_run_fix
-
             raise HostStop(moved[0], f"файлы проекта изменились после scan: {moved[1]}", f"верните их; не вернуть — {new_run_fix(root)}") from error
         raise HostStop("EXECUTION_NOT_PREPARED", str(error), _prepare_failure_fix(root, attempt_id, error)) from error
     return ["execution-inputs", "generated-delta"]
@@ -796,8 +796,7 @@ def _read_printed(root: Path, attempt_id: str) -> Mapping[str, Any] | None:
     """The command printed last, as it was recorded: a file of the project edited since is no part of that record.  ``None`` only where the journal publishes no command; a published
     one that does not read is a stop of its own — it was printed."""
     from tools.run_journal import derive_state  # the owners, taken where they are read
-    from tools.run_lock import JournalRefusal
-    from tools.run_receipts import publication_in, read_attempt_receipt
+    from tools.run_receipts import read_attempt_receipt
 
     try:
         state = derive_state(root)
@@ -809,8 +808,6 @@ def _read_printed(root: Path, attempt_id: str) -> Mapping[str, Any] | None:
     except JournalRefusal:  # a journal another command holds, or a broken one: it says its own code
         raise
     except (KeyError, ValueError, OSError) as error:
-        from tools.model_inputs import new_run_fix  # loaded when the line is built, as ``_closed_note`` does
-
         raise HostStop("JOURNAL_CORRUPT", "команда запуска напечатана, но её запись в папке прогона не читается: файл записи стёрт или изменён",
                        f"верните файл записи, если он у вас есть; иначе нужен {new_run_fix(root)}") from error
 
@@ -820,8 +817,7 @@ def _reads_as_recorded(command: Callable[[Any], int]) -> Callable[[Any], int]:
     told by the comparison with the baseline, by its name — not by a record under the command that no longer reads."""
     @functools.wraps(command)
     def run(args: Any) -> int:
-        from tools.run_journal import derive_state  # the owners, taken where they are read
-        from tools.run_receipts import publication_in
+        from tools.run_journal import derive_state  # the owner, taken where it is read
 
         root = Path(args.project).resolve() / ".pilot-runs" / str(args.run)
         try:
@@ -1029,8 +1025,6 @@ def _project_changed_note(project: Path, root: Path) -> dict[str, str]:
     """The line of a command printed again over a project that moved: ``ingest`` will not take its report — said before the person runs it, with the files and the two ways out."""
     if not (moved := _moved_files(project, root)):
         return {}
-    from tools.model_inputs import new_run_fix  # loaded when the line is built
-
     return {"project_changed_note": f"файлы проекта изменились после scan: {moved[1]} — пока они такие, отчёт этой команды пакет не примет: верните их; не вернуть — {new_run_fix(root)}"}
 
 
