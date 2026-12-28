@@ -296,7 +296,8 @@ def requirement_blocks(requirements: Sequence[Mapping[str, Any]], documents: Map
     own = {path: set() if former or is_answers_file(path) else _own_lines(texts[path], cited[path]) for path in texts}
     return {
         "documents": [{"path": path, "rest": divided[path][1], "order": [item for _line, _index, item in sorted(first[path])],
-                       **({"body": _divided(texts[path], cited[path], aside=own[path])[1]} if own[path] else {}),
+                       **({"body": _divided(texts[path], cited[path], aside=own[path])[1], "own": [{"at": at, "print": json_digest(texts[path][at - 1].strip())} for at in sorted(own[path]) if texts[path][at - 1].strip()]}
+                          if own[path] else {}),
                        **({} if former else _said_rest(texts[path], places, path, spans[path]) if is_answers_file(path) else {"sections": _sectioned(texts[path], sorted((line, index, row["source_requirement_id"]) for index, (row, found) in enumerate(places)
                                                                                                 for at, line in found if at == path), own[path])})} for path in texts],
         "requirements": [{"source_requirement_id": row["source_requirement_id"], "print": requirement_print(row, views),
@@ -321,6 +322,33 @@ def _same_text(before: Mapping[str, Any], after: Mapping[str, Any]) -> bool:
     """Whether the lines outside the requirements — of a document or of a section, in two receipts — say the same: all of them, or all but those that are no rules (``body``).  A receipt of before
     has the whole alone: it proves a document nobody edited and no change of a property."""
     return before.get("rest") == after.get("rest") or before.get("body", before.get("rest")) == after.get("body", after.get("rest"))
+
+
+def property_edits(source: Mapping[str, Any], blocks: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The edits of lines that are no rules, by two receipts: ``{path, lines}`` of each document where such a line of *blocks* is new or changed — ``lines`` its numbers — or, with no number, one
+    was taken away.  A receipt of before names no line: it tells them only of a document that differs in nothing else."""
+    theirs = {row["path"]: row for row in source["documents"]}
+    found = []
+    for row in blocks["documents"]:
+        old = theirs.get(row["path"])
+        if old is None or old["rest"] == row["rest"] or "own" not in old and not _same_text(old, row):
+            continue
+        was = {item["print"] for item in old.get("own", ())}
+        lines = [item["at"] for item in row.get("own", ()) if item["print"] not in was]
+        if lines or was - {item["print"] for item in row.get("own", ())} and _same_text(old, row):
+            found.append({"path": row["path"], "lines": lines})
+    return found
+
+
+def properties_said(edits: Sequence[Mapping[str, Any]], blocks: Mapping[str, Any]) -> list[str]:
+    """What the report and the check of a document say of *edits* (``property_edits``): the person sees that an edit was read and taken for no rule."""
+    several = sum(1 for row in blocks["documents"] if not is_answers_file(row["path"])) > 1
+    said = []
+    for row in edits:
+        where, lines = f" в {row['path']}" if several else "", [str(at) for at in row["lines"]]
+        said.append(f"Правку {'строки' if len(lines) == 1 else 'строк'} {said_list(lines)}{where} (свойства документа) правилом не считаю." if lines
+                    else f"Убранные строки свойств документа{where} правилом не считаю.")
+    return said
 
 
 def _same_rest(before: Mapping[str, Any], after: Mapping[str, Any]) -> bool:
@@ -1381,7 +1409,7 @@ def run_blocks(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[st
         held = {key: value for key, value in read_attempt_receipt(root, attempt_id, BLOCKS_KIND, "ARTIFACT_PUBLISHED")["record"]["blocks"].items() if key != "marker_digest"}
         if not any("sections" in row for row in held["documents"]):  # a receipt of before
             blocks = {**blocks, "documents": [{key: value for key, value in row.items() if key != "sections"} for row in blocks["documents"]]}
-        whole = {**blocks, "documents": [{**{key: value for key, value in row.items() if key != "body"},
+        whole = {**blocks, "documents": [{**{key: value for key, value in row.items() if key not in ("body", "own")},
                                           **({"sections": [{key: value for key, value in part.items() if key not in ("body", "history")} for part in row["sections"]]} if "sections" in row else {})}
                                          for row in blocks["documents"]]}  # as a receipt written before the lines that are no rules were told apart
         if held not in (blocks, whole) and held == (former := requirement_blocks(*subject, former=True)):
@@ -2950,7 +2978,23 @@ def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted
             **({"unmet": unmet[:UNMET_SHOWN], "unmet_count": len(unmet)} if unmet else {}), "changed": asked, "changed_ids": changed,
             **({"passed_over": passed_over_said(Path(project_of(root)), recorded["passed_over"], str(recorded["source"]["run_id"]))} if recorded.get("passed_over") else {}),
             **({"other_version": True} if "other_version" in recorded else {}), **({"new_checks": [named[item] for item in recorded["new_checks"] if item in named]} if "new_checks" in recorded else {}),
+            **({"properties": edited} if (edited := _edited_said(root, attempt_id, state, recorded)) else {}),
             **_set_facts(root, accepted, numbers, len(anew), attempt_id, state), **_earlier_facts(root, recorded, standing, taken_out, mended)}
+
+
+def _edited_said(root: Path, attempt_id: str, state: Mapping[str, Any], recorded: Mapping[str, Any]) -> list[str]:
+    """``properties_said`` of this run against the run it carried from (*recorded*: its receipt ``carried-cases``); nothing where either receipt does not read."""
+    from tools.run_receipts import read_attempt_receipt  # the facade is not reached for more often (test_pilot_state_refs)
+    from tools.run_store import project_of  # as ``plan_source`` takes it
+
+    try:
+        source = Path(project_of(root)) / ".pilot-runs" / str(recorded["source"]["run_id"])
+        with as_recorded(source):
+            held = read_attempt_receipt(source, str(recorded["source"]["attempt_id"]), BLOCKS_KIND, "ARTIFACT_PUBLISHED")["record"]["blocks"]
+        mine = run_blocks(root, attempt_id, state)
+        return properties_said(property_edits(held, mine), mine) if mine else []
+    except (KeyError, OSError, TypeError, ValueError):
+        return []
 
 
 def _set_facts(root: Path, accepted: Mapping[str, Any], numbers: Mapping[str, int], anew: int, attempt_id: str | None = None, state: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -3133,16 +3177,17 @@ def stale_by_edit(project: Path, root: Path, state: Mapping[str, Any], attempt_i
                 held = strict_read(run.name, BLOCKS_KIND, lambda: read_attempt_receipt(source["root"], satt, BLOCKS_KIND, "ARTIFACT_PUBLISHED"))["record"]["blocks"]
                 if {row["path"] for row in held["documents"]} != {row["path"] for row in mine["documents"]}:
                     continue
-                if _standing(held, mine) or frozen_baseline(source["root"], source["attempt"])["requirements"]["digest"] == documents:
+                standing, edited = _standing(held, mine), properties_said(property_edits(held, mine), mine)
+                if frozen_baseline(source["root"], source["attempt"])["requirements"]["digest"] == documents or standing and not edited:
                     return None  # the same documents, though the marking of today may cut them otherwise
-                answers = strict_read(run.name, "tc-generator answers", lambda: journal_assembly(source["root"], satt)[2])
-                choice = carry_choice(document, held, requirements, mine, answers, _earlier(project, source), (run_views(source["root"]), run_views(root)),
-                                      pages=functools.partial(run_pages, root, state["attempts"][-1]["attempt_id"], state))  # as ``carry_from`` reads it
+                choice = {"items": []} if standing else carry_choice(document, held, requirements, mine, strict_read(run.name, "tc-generator answers", lambda: journal_assembly(source["root"], satt)[2]),
+                                                                     _earlier(project, source), (run_views(source["root"]), run_views(root)),
+                                                                     pages=functools.partial(run_pages, root, state["attempts"][-1]["attempt_id"], state))  # as ``carry_from`` reads it
         except (OSError, KeyError, TypeError, ValueError, IndexError, StopIteration):
             continue
         gone = taken_out(run)
         stay = [case for case in document["test_cases"] if case["case_id"] not in gone]
-        found = {"run_id": run.name, "day": ended_on(project, run), "total": len({numbers[case["case_id"]] for case in stay})}
+        found = {"run_id": run.name, "day": ended_on(project, run), "total": len({numbers[case["case_id"]] for case in stay}), **({"properties": edited} if edited else {})}
         if choice.get("code") in _EDIT_UNTOLD:
             return {**found, "reason": str(choice["reason"])}
         touched = {row["case_id"] for row in choice["items"] if not row["taken"]}

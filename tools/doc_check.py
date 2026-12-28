@@ -108,6 +108,7 @@ def stale_said(found: Mapping[str, Any]) -> tuple[str, dict[str, str]]:
         listed = f"{carry.case_numbers_said(numbers, len(numbers), found.get('titles'))} ({len(numbers)} из {total})" if numbers else f"нет (0 из {total})"
         taken = found.get("taken") or {}
         said = " ".join(filter(None, [f"Устареют кейсы после правки: {listed}.", carry.taken_said([("", list(taken), taken)])]))
+    said = " ".join([said, *found.get("properties", ())])
     return said, {"title": STALE_CASES, "text": f"{source} {said}"}
 
 
