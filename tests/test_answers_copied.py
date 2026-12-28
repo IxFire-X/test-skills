@@ -255,7 +255,13 @@ def test_a_line_that_names_the_number_of_the_package_goes_to_the_block_of_that_n
     (_BLOCKS, "A03, A09: пятьсот"),
     (_NUMBERED, "1: пятьсот"),
     (_NUMBERED, "#1 — пятьсот"),
-], ids=["a number of the package with no block", "a number the run has not", "a line of a requirement", "two numbers with a comma", "a number of a block with no sign", "a number of a block with a hash"])
+    (_BLOCKS, "SREQ-0003: пятьсот"),
+    (_BLOCKS, "> SREQ-0001: пятьсот"),
+    (_BLOCKS, "- CREQ-B1-004: пятьсот"),
+    (_BLOCKS, "\nОстальное обсудим, пятьсот."),
+    (_BLOCKS.replace(H2, H2 + "в архив"), "\nОстальное обсудим, пятьсот."),
+], ids=["a number of the package with no block", "a number the run has not", "a line of a requirement", "two numbers with a comma", "a number of a block with no sign", "a number of a block with a hash",
+        "a number of the package's own record", "the same quoted", "the same as an item", "a phrase after a blank line at the end", "the same under an answered block"])
 def test_a_line_that_names_what_cannot_be_placed_is_told_and_given_to_nobody(tmp_path: Path, asked: str, line: str, package: bool) -> None:
     goes, said = _as_the_person_reads(tmp_path, asked, f"{asked}\n{line}\n", package)
     assert [label for _words, label in goes] == ["A01"] and "Не засчитано" in said and "пятьсот" in said, (goes, said)
@@ -265,7 +271,14 @@ def test_a_line_that_names_what_cannot_be_placed_is_told_and_given_to_nobody(tmp
 @pytest.mark.parametrize("line", ["403: чужой комментарий не виден", "1. только автор", "как в A01", "по A01 вопросов нет", "строка 9: пустая", "UTF-8, не иначе", "10:00 по Москве"],
                          ids=["a status with a colon", "an item of a list", "another one referred to", "another one named in passing", "a line of an answer", "a word with a digit", "a time"])
 def test_an_ordinary_line_under_a_question_is_the_answer_to_it(tmp_path: Path, line: str, package: bool) -> None:
-    goes, said = _as_the_person_reads(tmp_path, _BLOCKS, f"{_BLOCKS}\n\n{line}\n", package)
+    goes, said = _as_the_person_reads(tmp_path, _BLOCKS, f"{_BLOCKS}\n{line}\n", package)
+    assert [label for _words, label in goes] == ["A01", "A02"] and "Не засчитано" not in said, (goes, said)
+
+
+@_KNOWN
+def test_words_after_a_blank_line_between_blocks_are_of_the_block_above(tmp_path: Path, package: bool) -> None:
+    answers = _asked(first="\nтолько автор\n", second=f"  - {H2}в архив")
+    goes, said = _as_the_person_reads(tmp_path, _asked(), answers, package)
     assert [label for _words, label in goes] == ["A01", "A02"] and "Не засчитано" not in said, (goes, said)
 
 
@@ -280,10 +293,14 @@ def test_an_ordinary_line_under_a_question_is_the_answer_to_it(tmp_path: Path, l
     _REVIEWED.replace("какой ответ должен быть?", "какой ответ должен быть? Хоть одна"),
     _REVIEWED + "\n## Прочее\n\n- docs/x.rst:19: декораторы не описаны\n- хоть одна, не больше\n",
     _REVIEWED.replace("какой ответ должен быть?", "вчера, сегодня, завтра Хоть одна"),
+    _REVIEWED + "\n- SREQ-0008: хоть одна\n",
+    _REVIEWED + "\n- хоть одна, не больше\n",
+    _REVIEWED + "\n## Прочее\n\n- SREQ-0001: код отвечает иначе\n\n- SREQ-0008: хоть одна\n",
 ], ids=["an item under the questions of the generator", "in the line of a question of the generator", "a reply under a note of the review", "an item under a heading of one's own",
         "a line after the checked cases", "a line under a heading after the blocks", "an item with a number right under a question of the generator",
         "at the end of the line of a question of a block", "an item under «Прочее»",
-        "after a question that ends with no sign"])
+        "after a question that ends with no sign",
+        "an item of one's own after a blank line under the notes", "the same with no number", "an item of one's own after a blank line under «Прочее»"])
 def test_words_of_a_copy_brought_from_outside_are_never_dropped_in_silence(tmp_path: Path, answers: str) -> None:
     goes, said = _as_the_person_reads(tmp_path, "", answers, False)
     assert [label for _words, label in goes] == ["A01"] and "оть одна" in said and pause_text.NO_ANSWERS not in said and pause_text.NO_ANSWERS_HERE not in said, (goes, said)
