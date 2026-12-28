@@ -802,7 +802,7 @@ def _both(project: Path, facts: Sequence[Mapping[str, Any]], fields: str) -> str
     files = ", ".join(f"{_own_file(project, fact)} (прогон {fact['run_id'][:8]})" for fact in own)
     take = [f"грузите только {files}"] if own else []
     take += [f"что грузить из прогона {fact['run_id'][:8]}, сказано в его отчёте, раздел «Что делать в Zephyr»" for fact in later if fact not in own]
-    left = [f"Повторы в прогоне {fact['run_id'][:8]} не сняты: кейсы обоих прогонов по одним требованиям лежат в файле рядом. Снять их — скажите «сравни с прежним набором и оставь только новое»."
+    left = [f"Повторы в прогоне {fact['run_id'][:8]} не сняты: кейсы обоих прогонов по одним требованиям лежат в файле рядом. Скажите «сравни с прежним набором и оставь только новое» — набор напишется заново, повторы прежних кейсов сниму и покажу."
             for fact in later if fact not in own]
     gone = [fact["run_id"][:8] for fact in facts if fact["run_id"] in earlier]
     return " ".join([f"В файле кейсы обоих прогонов: {'; '.join(said)}.",
