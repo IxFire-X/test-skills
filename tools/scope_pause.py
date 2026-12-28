@@ -655,6 +655,7 @@ def _answers_read(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str,
     marks = _marks_of(requirements, split)
     table = _answer_lines(split, marks)
     under = {(path, line): read for (path, at), read in table.items() for line in read.lines(at)[1:]}  # the marking may cite the head or the words under it
+    copied = {path: _copied(lines)[0] for path, lines in split.items() if is_answers_file(path)}  # a line of the package the marking cites is no answer
     spoken: dict[tuple[str, str], tuple[str, int]] = {}  # the place of a requirement → the line of the answer to it, cited by the marking or not
     refused: dict[tuple[str, str], tuple[str, int]] = {}  # the same of an answer that was not taken
     others: dict[str, tuple[str, int]] = {}  # the number of a requirement → the line of another where it is answered too
@@ -671,7 +672,7 @@ def _answers_read(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str,
     places, unheard = [], {}
     for row, found, stands in zip(requirements, cited, documents):
         own = {match.groups() for match in stands}
-        read = [(match, read_at(match)) for match in found if is_answers_file(match.group(1)) and held(match)]
+        read = [(match, read_at(match)) for match in found if is_answers_file(match.group(1)) and held(match) and copied[match.group(1)][int(match.group(2)) - 1].strip()]
         heard = next(((match, one.said) for match, one in read if one.how == HEARD and one.whose in own), None)
         stand = next(iter(stands), None) or next(iter(found), None)
         places.append(heard or (None if stand is None else (stand, None)))

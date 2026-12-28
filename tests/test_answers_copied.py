@@ -92,3 +92,11 @@ def test_every_line_the_package_writes_into_its_file_of_questions_reads_as_its_o
     assert H1 in text and H2 in text and H3 in text, text
     goes, said = _read(text)
     assert goes == [] and "Не засчитано" not in said and "ответами не считаю" not in said, (text, said)
+
+
+def test_a_line_of_the_package_the_marking_cites_is_no_answer_not_understood() -> None:
+    """The marking may cite the question beside the requirement: with no answer under it nothing is said to have been answered."""
+    text = _asked()
+    at = text.split("\n").index("  - Вопрос: должен ли это мочь только автор?") + 1
+    rows = [{**row, "provenance": [*row["provenance"], f"{ANSWERS}:{at}"]} for row in ROWS]
+    assert scope_pause.unheard_answers(rows, {DOC: "\n".join(LINES), ANSWERS: text}) == {}
