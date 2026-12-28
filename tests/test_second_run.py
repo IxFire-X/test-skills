@@ -46,7 +46,7 @@ def test_a_file_of_the_package_is_named_as_its_own(path: str, own: bool) -> None
 
 # ---- the fork of a second run -----------------------------------------------------------------------------------------------------------
 
-def _asked(pack: Path, project: Path, *flags: str) -> dict:
+def _asked(pack: Path, project: Path, *flags: str) -> dict:  # noqa: F811 — the fixture's name
     code, scanned = flows._scan(pack, "--project", str(project), "--docs", DOC, "--profile", "cases-only-v1", "--new-run", *flags)
     assert code == 0, scanned
     return scanned
