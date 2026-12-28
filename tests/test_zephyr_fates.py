@@ -149,6 +149,44 @@ def test_a_returned_case_no_file_held_is_loaded_with_the_new_ones_and_not_looked
     assert (column.load.file, column.load.count, column.restore) == (NEW, 1 + written_anew, ())
 
 
+def same_files(*cases: Held) -> Earlier:
+    return old(*cases)._replace(untouched=True)  # the documents of that run are as it read them
+
+
+# 14: a record of a requirement is not the document — where the files of the earlier set are untouched, another name or another split of a requirement is no change.
+# The facts beside the files of the set (the same, untouched and not), then the fate of «a» in the column of the source and of another run
+UNTOUCHED: dict[str, tuple[dict[str, Any], tuple[Held, ...], tuple[str, str], tuple[str, str]]] = {
+    "the new case of its requirement taken out as a double": ({"new": frozenset({"b"}), "dropped": {"b": "дубль"}}, (held("b"), K), (STAYS, UNCHANGED), (CHECK, NEW_DROPPED)),
+    "a new case of its title taken out as a double": ({"new": frozenset({"n"}), "dropped": {"n": "дубль"}}, (held("a'", key="n"), K), (STAYS, UNCHANGED), (CHECK, NEW_DROPPED)),
+    "one new case of its requirement kept, one taken out as a double": ({"new": frozenset({"b", "c"}), "dropped": {"c": "дубль"}}, (held("b"), held("c"), K), (STAYS, UNCHANGED), (CHECK, NEW_DROPPED)),
+    "no case of its requirement, named otherwise now": ({"changed": reqs("P01")}, (K,), (STAYS, UNCHANGED), (CHECK, NOT_CARRIED)),
+    "no case of its requirement, not named now": ({"unnamed": reqs("P01")}, (K,), (STAYS, UNCHANGED), (CHECK, NOT_NAMED)),
+}
+# and what stays as it was: the person's other reasons, the review, a case the file holds in the place
+UNTOUCHED |= {
+    "the new case taken out as wrong": ({"new": frozenset({"b"}), "dropped": {"b": "неверный"}}, (held("b"), K), (CHECK, NEW_DROPPED), (CHECK, NEW_DROPPED)),
+    "the new case taken out with no reason": ({"new": frozenset({"b"}), "dropped": {"b": None}}, (held("b"), K), (CHECK, NEW_DROPPED), (CHECK, NEW_DROPPED)),
+    "the new case refused by the review": ({"refused": (held("c"),), "partial": True}, (K,), (CHECK, NEW_REFUSED), (CHECK, NEW_REFUSED)),
+    "a new case of its requirement in the file": ({"new": frozenset({"b"})}, (held("b"), K), (ARCHIVE, REWORDED), (ARCHIVE, REWORDED)),
+}
+
+
+@pytest.mark.parametrize("row", UNTOUCHED)
+def test_another_record_of_a_requirement_of_an_untouched_document_is_no_change(row: str) -> None:
+    given, now, untouched, touched = UNTOUCHED[row]
+    for source, told in ((same_files(A, K), untouched), (old(A, K), touched)):
+        advised = columns(of_facts(facts(*now, **given, source=source)))
+        assert fates(advised[SOURCE])["a"] == told and fates(advised[OTHER])["a"] == ((ARCHIVE, told[1]) if told[0] == ARCHIVE else told), source.untouched
+    alone = facts(*now, **given, source=None, standing=frozenset(), older=(same_files(A),))
+    assert fates(columns(of_facts(alone))[OTHER])["a"] == (untouched if untouched[0] != CHECK else (STAYS, UNCHANGED))  # with no run the cases came from nothing is asked of it
+
+
+def test_a_case_that_alone_checks_one_of_its_two_requirements_stays_where_the_document_is_untouched() -> None:
+    given = {"new": frozenset({"b"})}
+    for source, told in ((same_files(BOTH, K), (STAYS, UNCHANGED)), (old(BOTH, K), (CHECK, FEWER))):
+        assert fates(columns(of_facts(facts(held("b"), K, **given, source=source)))[SOURCE])["a"] == told
+
+
 @pytest.mark.parametrize("row", TABLE)
 def test_the_fate_of_an_earlier_case_by_what_stands_in_its_place(row: str) -> None:
     given, of_source, of_other = TABLE[row]

@@ -41,8 +41,18 @@ def _cases(count: int, of: str = "") -> str:
     return f"{count} {plural(count, of + 'ий кейс' if of else 'кейс', of + 'их кейса' if of else 'кейса', of + 'их кейсов' if of else 'кейсов')}"
 
 
+def _names(labels: Sequence[str]) -> str:
+    """A list of requirements or their links in a line: three, and how many more."""
+    return ", ".join(labels[:3]) + (f" и ещё {len(labels) - 3}" if len(labels) > 3 else "")
+
+
+def _again(labels: Sequence[str]) -> str:
+    """The same requirements named a second time under one head: a list is not printed twice."""
+    return labels[0] if len(labels) == 1 else "этих требованиях" if labels else ""
+
+
 def _requirements(labels: Sequence[str]) -> str:
-    return f"Требовани{'я' if len(labels) > 1 else 'е'} {', '.join(labels)}"
+    return f"Требовани{'я' if len(labels) > 1 else 'е'} {_names(labels)}"
 
 
 def _whole(load: Load | None) -> bool:
@@ -283,10 +293,10 @@ class _Printer:
         if of:
             owners = tuple(dict.fromkeys(own for own, _cited in links if own not in of))
             one = len(of) == 1
-            linked = f" ({', '.join(owners)} на {'него' if one else 'них'} ссыла{'ется' if len(owners) == 1 else 'ются'})" if owners else ""
-            head = (f"Требовани{'е' if one else 'я'} {', '.join(of)} изменил{'ось' if one else 'ись'}{linked}, а новые кейсы по {'нему' if one and not owners else 'ним'} "
+            linked = f" ({_names(owners)} на {'него' if one else 'них'} ссыла{'ется' if len(owners) == 1 else 'ются'})" if owners else ""
+            head = (f"Требовани{'е' if one else 'я'} {_names(of)} изменил{'ось' if one else 'ись'}{linked}, а новые кейсы по {'нему' if one and not owners else 'ним'} "
                     f"вы сняли как дубль — {_cases(len(cases), 'прежн')}.")
-            text = (f"Прежний кейс уберите в архив, если он проверяет то, что в {', '.join(of)} изменилось, или если его повторяет один из новых, оставленных в файле. "
+            text = (f"Прежний кейс уберите в архив, если он проверяет то, что в {_again(of)} изменилось, или если его повторяет один из новых, оставленных в файле. "
                     f"Остальные оставьте.")
         else:
             stays = "остаётся" if len(cases) % 10 == 1 and len(cases) % 100 != 11 else "остаются"
@@ -316,20 +326,21 @@ class _Printer:
                 lines += self.otherwise(why, changed, cases)
                 continue
             beside = why == REWRITTEN or any(case.beside for case in cases)
-            said = [f"Изменил{'ось требование' if len(changed) == 1 else 'ись требования'} {', '.join(changed)}"] if changed else []
-            said += [f"{own} ссылается на {cited}, а оно изменилось" for own, cited in links]
+            said = [f"Изменил{'ось требование' if len(changed) == 1 else 'ись требования'} {_names(changed)}"] if changed else []
+            said += [f"{own} ссылается на {cited}, а оно изменилось" for own, cited in links[:3]] + ([f"И таких ссылок ещё {len(links) - 3}"] if len(links) > 3 else [])
             gone = {NEW_DROPPED: ("Часть новых кейсов по требованию вы сняли", "Новый кейс на это место вы сняли: замены в файле нет"),
                     NEW_REFUSED: ("Часть новых кейсов по требованию ревью не приняло", "Ревью не приняло новый кейс на это место: замены в файле нет")}
             said += [gone[why][0 if beside else 1]] if why in gone else {DROPPED_HERE: ["Вы сняли без причины"], NOT_CARRIED: ["Не перенесён и не написан заново"],
                      NAMESAKE: ["Такое же название есть в наборе по другому файлу"], NOT_NAMED: ["Требования нет в этом наборе"]}.get(why) or ([] if changed or links else ["По требованию написаны новые кейсы"])
-            of = ", ".join(dict.fromkeys([*changed, *(cited for _own, cited in links)]))  # what a case is to be read against
+            names = tuple(dict.fromkeys([*changed, *(cited for _own, cited in links)]))  # what a case is to be read against; the head has named them
+            of = _again(names)
             double = why == NEW_DROPPED and cases[0].said == DOUBLE
             if double and beside:
                 lines += self.doubled(changed, links, cases)
                 continue
             if double:  # the person said the earlier case will do: what stays comes first
                 lines.append(("head", f"Новые вы сняли как повтор — {_cases(len(cases))}."))
-                lines.append(("text", f"Прежние оставьте; в архив только те, где осталось то, что в {of} изменилось." if of else "Прежние оставьте."))
+                lines.append(("text", f"Прежние оставьте; в архив только те, где осталось то, что в {_names(names)} изменилось." if of else "Прежние оставьте."))
                 lines += [("item", self.named(case)) for case in cases]
                 continue
             lines.append(("head", f"{'. '.join(said)} — {_cases(len(cases))}."))

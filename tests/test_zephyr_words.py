@@ -174,6 +174,12 @@ def test_a_case_taken_out_with_no_reason_is_listed_without_a_word_for_it():
     assert "- «Вход» (прежний ТК-1) — вы сняли без причины" in said and "None" not in said
 
 
+def test_a_list_of_requirements_names_three_and_is_said_once():
+    names = tuple(f"P0{at}" for at in range(1, 8))
+    said = full(Column(OTHER, CHOSEN, (prior("Вход", CHECK, REWRITTEN, changed=names),)), never(CHOSEN))
+    assert "P01, P02, P03 и ещё 4" in said and said.count("P01") == 1 and "P04" not in said and "в этих требованиях изменилось" in said
+
+
 def test_nothing_new_loads_nothing():
     assert "ничего: новых кейсов нет" in full(Column(SOURCE, None, run_id=FIRST, nothing=NOTHING_NEW), never())
 
