@@ -8,7 +8,7 @@ import pytest
 from tools.zephyr_fates import (AFTER_EXPORT, ARCHIVE, CHECK, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, NEW_DROPPED, NOTHING, NOTHING_NEW, OLD_FILE, OTHER, OUTSIDE, RENAMED, REPLACED, REWRITTEN, SAME, SAME_TITLE,
                                 SOURCE, STAYS, Advice, Case, Column, Export, Load, NotCarried, Prior, Question)
 from tools.carry_records import reason_for, say
-from tools.zephyr_words import CHAT, DATA, FULL, PAGE, WHOLE_SET, render
+from tools.zephyr_words import CHAT, DATA, FULL, PAGE, PRICE, WHOLE_SET, render
 
 WHOLE = Load("a/published/set.zephyr-scale.csv", 4, whole=True)
 NEW = Load("a/published/set.zephyr-scale.новые-2.csv", 2, new_only=True)
@@ -187,17 +187,18 @@ def apart(there, load=CHOSEN):
 
 def test_where_nothing_was_carried_and_the_repeats_are_taken_out_the_earlier_cases_are_left():
     said = full(apart(46), never(CHOSEN), doubles=3, total=4)
-    assert "**Загрузите** `b.csv`" in said and "46 прежних кейсов не трогайте." in said and WHOLE_SET in said
+    assert "**Загрузите** `b.csv`" in said and "46 прежних кейсов не трогайте." in said and f"{WHOLE_SET} {PRICE}" in said
     assert "Замените набор" not in said and "Проверьте" not in said and "сравни с прежним" not in said
     assert "Прежние кейсы не трогайте." in full(apart(None), never(CHOSEN), doubles=3, total=4)
 
 
-def test_where_nothing_was_carried_and_no_repeat_is_taken_out_the_set_is_replaced():
+def test_where_nothing_was_carried_and_no_repeat_is_taken_out_keeping_is_advised_first_and_replacing_is_told_with_its_price():
     said = full(apart(46, WHOLE), never())
-    assert "**Замените набор: уберите в архив все прежние кейсы по этому документу**" in said and "весь набор, 4 кейса" in said
-    assert "«сравни с прежним набором и оставь только новое»" in said and "не трогайте" not in said and WHOLE_SET not in said
+    keep, replace = said.index("Советуем сохранить прежние и добавить только новое"), said.index("Или замените набор: уберите в архив все прежние кейсы по этому документу")
+    assert keep < replace and "«сравни с прежним набором и оставь только новое»" in said[keep:replace] and "только новые после сравнения" in said
+    assert "`set.zephyr-scale.csv` — 4 кейса" in said[replace:] and PRICE in said[replace:] and "не убирайте" not in said and WHOLE_SET not in said
     talk = chat(apart(46, WHOLE), never())
-    assert "убрать в архив все прежние по этому документу" in talk and "«сравни с прежним набором и оставь только новое»" in talk
+    assert talk.index("«сравни с прежним набором и оставь только новое»") < talk.index("заменить набор") and "пропадут" in talk
 
 
 def test_where_this_run_covers_less_than_the_earlier_set_nothing_goes_to_the_archive():
@@ -206,7 +207,7 @@ def test_where_this_run_covers_less_than_the_earlier_set_nothing_goes_to_the_arc
     assert ("Прежние кейсы не убирайте: этот прогон покрывает не всё, что прежний набор (взято меньше документов или разделов; исключено 8 требований; ревью не приняло 2 кейса; "
             "прежний набор не прочитался).") in said
     assert "«сравни с прежним набором и оставь только новое»" in said and "только оставшиеся" in said
-    assert "Замените набор" not in said and "в архив все прежние" not in said and WHOLE_SET not in said
+    assert "замените набор" not in said and "в архив все прежние" not in said and WHOLE_SET not in said and PRICE not in said
     assert "прежние не убирать" in chat(apart(46, WHOLE)._replace(less=less), never())
     kept = full(apart(46)._replace(less=less), never(CHOSEN), doubles=3, total=4)  # the repeats taken out: as ever, and the whole set is not offered
     assert "46 прежних кейсов не трогайте." in kept and WHOLE_SET not in kept and "сравни с прежним" not in kept

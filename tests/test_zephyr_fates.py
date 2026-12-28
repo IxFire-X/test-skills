@@ -185,8 +185,23 @@ def test_what_this_run_may_cover_less_than_an_earlier_set_is_named_and_no_case_i
     assert (other.unpaired, other.less, other.cases) == (True, less, ())
 
 
-@pytest.mark.parametrize("here, then, told", [(0, [None], 0), (8, [8], 0), (8, [8, 9], 0), (8, [0], 8), (8, [9, 3], 8), (8, [None], 8), (None, [0], 0)])
-def test_more_is_left_out_than_before_where_any_earlier_run_left_out_fewer(here: int | None, then: list[int | None], told: int) -> None:
+AB, AC = frozenset({("a.md", "a"), ("a.md", "b")}), frozenset({("a.md", "a"), ("a.md", "c")})
+LEFT: dict[str, tuple[tuple[int, Any] | None, list[tuple[int, Any] | None], int]] = {
+    "nothing is left out here": ((0, frozenset()), [None], 0),
+    "the plan of this run does not read": (None, [(0, frozenset())], 0),
+    "the same lines": ((2, AB), [(2, AB)], 0),
+    "as many, other lines": ((2, AC), [(2, AB)], 2),
+    "lines an earlier run left out, however it numbered them": ((2, AB), [(1, AB)], 0),
+    "other lines than one of the earlier runs": ((2, AB), [(2, AB), (2, AC)], 2),
+    "no places at hand, as many": ((8, None), [(8, AB)], 0),
+    "no places at hand, more": ((8, None), [(9, None), (3, None)], 8),
+    "the plan of an earlier run does not read": ((8, AB), [None], 8),
+}
+
+
+@pytest.mark.parametrize("row", LEFT)
+def test_more_is_left_out_than_before_by_the_places_and_without_them_by_the_number(row: str) -> None:
+    here, then, told = LEFT[row]
     assert _more_left_out(here, then) == told
 
 

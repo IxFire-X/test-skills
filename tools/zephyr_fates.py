@@ -164,6 +164,9 @@ class Held(NamedTuple):
     said: str | None = None  # of ``out``: the reason said then
 
 
+LeftOut = tuple[int, "frozenset[tuple[str, str]] | None"]  # of the scope of a run: how many requirements it leaves out, their places in the documents
+
+
 class Earlier(NamedTuple):
     """A set of an earlier run that may lie in Zephyr."""
 
@@ -265,10 +268,14 @@ def _less(facts: Facts) -> tuple[tuple[str, int], ...]:
     return tuple((name, count) for name, holds, count in rows if holds)
 
 
-def _more_left_out(here: int | None, then: Sequence[int | None]) -> int:
-    """*here* — how many requirements this run left out — where an earlier run (*then*) left out fewer or its plan does not read; else 0. By the numbers: two markings name a requirement
-    differently."""
-    return here if here and any(count is None or count < here for count in then) else 0
+def _more_left_out(here: LeftOut | None, then: Sequence[LeftOut | None]) -> int:
+    """How many requirements this run (*here*) leaves out, where an earlier run (*then*) left out less or its plan does not read; else 0. Less — by the places in the documents where both
+    runs recorded them, whatever a marking called the requirement; else by the number."""
+    if not here or not here[0]:
+        return 0
+    count, places = here
+    more = any(other is None or (not places <= other[1] if places is not None and other[1] is not None else other[0] < count) for other in then)
+    return count if more else 0
 
 
 def _there(sets: tuple[Earlier, ...]) -> int:
@@ -662,15 +669,22 @@ def _state_read(run: Path) -> Mapping[str, Any] | None:
         return None
 
 
-def _left_out(run: Path, attempt_id: str | None, state: Mapping[str, Any] | None) -> int | None:
-    """How many requirements the published plan of a run leaves out of its scope — by the person and by the code; None where the plan does not read. Without *attempt_id* the last one."""
+def _left_out(run: Path, attempt_id: str | None, state: Mapping[str, Any] | None) -> LeftOut | None:
+    """``(how many requirements the published plan of a run leaves out of its scope — by the person and by the code, their places in the documents or None where not all are recorded)``;
+    None where the plan does not read. Without *attempt_id* the last one."""
     from tools.model_records import as_recorded  # its documents may have changed since
     from tools.scope_pause import plan_of  # the scope is above this module: up the layers only inside a function
 
     try:
         with as_recorded(run):
-            plan = state and plan_of(run, attempt_id or str(state["attempts"][-1]["attempt_id"]), state)
-            return None if not plan else len(plan.get("out_of_scope") or ())
+            attempt = attempt_id or str(state["attempts"][-1]["attempt_id"])
+            plan = plan_of(run, attempt, state)
+            if not plan:
+                return None
+            names = [row["source_requirement_id"] for row in plan.get("out_of_scope") or ()]
+            held = {row["source_requirement_id"]: row["blocks"] for row in (recorded_blocks(run, attempt) or {}).get("requirements") or ()} if names else {}
+            places = frozenset((block["path"], block["digest"]) for name in names for block in held.get(name) or ())
+            return len(names), places if all(held.get(name) for name in names) else None
     except (AttributeError, IndexError, KeyError, OSError, TypeError, ValueError):
         return None
 
