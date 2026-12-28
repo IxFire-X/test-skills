@@ -1251,14 +1251,14 @@ def run():
 """, 4.0)
 
 
-def test_the_words_beside_the_code_of_an_answer_and_its_body_over_long_texts() -> None:  # covers: _STATUS, _STATUS_BOUND, _PYTEST_STATUS, _PYTEST_WHERE, _WANTED_BEFORE, _CLAUSE, _SHOULD_BEFORE, _SAID_BEFORE, _BODY, _BRACE, _PAGE, _IN_NAME
+def test_the_words_beside_the_code_of_an_answer_and_its_body_over_long_texts() -> None:  # covers: _STATUS, _STATUS_BOUND, _ALONE, _PYTEST_STATUS, _PYTEST_WHERE, _WANTED_BEFORE, _CLAUSE, _SHOULD_BEFORE, _SAID_BEFORE, _BODY, _BRACE, _PAGE, _IN_NAME
     _time(r"""
 from tools.quarantine import answer_codes
 def run():
     for text in ("expected 201" + " " * 200_000 + "but was", "expected: 201 " + "A_" * 100_000, "assert 201 == " * 20_000, "where 201 " * 30_000, "should " * 50_000 + "201",
                  "код ответа " * 20_000, "status" * 50_000 + " 500", "{    " * 50_000, "403 " + "{ " * 100_000, "TC-" * 60_000 + " 403", "?" + "a" * 200_000 + "= 403", "}{" * 100_000,
                  "403 {}" * 50_000, "<html" * 50_000, "<html></html>" * 20_000 + " 403", "expecting actual:" * 20_000, "expecting actual:" + " " * 200_000 + "404", "0x500 " * 50_000,
-                 "GET " * 50_000 + "403", "GET /" + "a/" * 100_000 + " 403", ("ответ, " * 20 + "403 ") * 2_000, "expecting actual: 200 " * 20_000, "expecting actual: 200" + " " * 200_000 + "to"):
+                 "GET " * 50_000 + "403", "GET /" + "a/" * 100_000 + " 403", ("ответ, " * 20 + "403 ") * 2_000, "expecting actual: 200 " * 20_000, "expecting actual: 200" + " " * 200_000 + "to", "failed: " * 50_000 + "503", "(503)" * 40_000 + "x", "failed: 503" + " " * 200_000 + "x"):
         answer_codes(text)
 """, 4.0)
 

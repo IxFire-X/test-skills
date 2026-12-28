@@ -227,6 +227,8 @@ _BODY = re.compile(r"""\{\s{0,4}\\?["'}\[{]""")  # where the JSON body of an ans
 _BRACE = re.compile(r"[{}]")
 _PAGE = re.compile(r"(?:<!DOCTYPE|<html)\b(?:.*</html>|.*)|<\?xml.*", re.IGNORECASE | re.DOTALL)  # the page that is the body of an answer
 _PHRASES = {str(status.value): status.phrase.lower() for status in HTTPStatus}  # «403 Forbidden», «404 Not Found»: a number with its own phrase is a code of an answer
+_ANSWERED = frozenset(code for code in _PHRASES if code[0] in "245") | {"301", "302", "303", "304", "307", "308"}  # the statuses a pair of wanted and came is of; «300» is a round number of data
+_ALONE = re.compile(r"(?:(?:failed|ошибка):\s{0,4}([45]\d\d)|\(([45]\d\d)\))\.?\s{0,4}$", re.IGNORECASE)  # «SETUP-1 failed: 503», «owner not created (400)»
 _IN_NAME = re.compile(r"(?:/|[?&][\w.-]{1,40}=|\bTC-[\w-]{0,40})$")  # «/orders/250», «?id=250», «TC-101»: a number of a path, of a query or of a case is none
 
 
@@ -298,7 +300,9 @@ def answer_codes(text: str) -> tuple[str | None, str | None, bool]:
         first = (seen[0] if len(set(seen)) == 1 else None, wanted[0] if wanted else None)
     came, wanted = first
     written = written or (bound := _STATUS_BOUND.search(text)) is not None and bound.group(1) == came and came in _PHRASES  # «Expecting actual: 200 to be greater than or equal to: 400»
-    written = written or all(code in _PHRASES and code[0] in "245" for code in (came, wanted) if code) and bool(wanted)  # «expected 400, got 404»: two statuses, one wanted, one came
+    written = written or came in _ANSWERED and wanted in _ANSWERED  # «expected 400, got 404»: two statuses, one wanted, one came
+    if not written and len({found.group(0) for found in codes}) == 1 and (alone := _ALONE.search(text)):
+        written = (alone.group(1) or alone.group(2)) == came and came in _PHRASES  # the one number of the text, at its end, where a status is written
     return came, wanted, came is not None and (written or came in named or any(  # «500 {"status":500}»: the body calls the number a status
         found.group(0) == came and _SAID_BEFORE.search(whole[max(0, found.start() - 80):found.start()]) for found in _codes(whole)))
 
