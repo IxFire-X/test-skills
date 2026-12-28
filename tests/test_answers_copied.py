@@ -299,6 +299,13 @@ def test_a_number_of_the_block_it_stands_under_is_an_answer_to_it(tmp_path: Path
 
 
 @_KNOWN
+def test_a_line_of_another_requirement_above_a_ready_line_leaves_the_answer_under_it_where_it_was(tmp_path: Path, package: bool) -> None:
+    answers = _asked(first=f"  A03: только список\n  - {H1}\n\nтолько автор")
+    _goes, said = _as_the_person_reads(tmp_path, _asked(), answers, package)
+    assert _heard(said) == _BOTH and "Не засчитано" not in said, said
+
+
+@_KNOWN
 @pytest.mark.parametrize("mark", ["* ", "• ", "+ "], ids=["a star", "a bullet", "a plus"])
 def test_a_copy_whose_list_marks_an_editor_changed_reads_as_the_copy(tmp_path: Path, mark: str, package: bool) -> None:
     asked = _asked()
