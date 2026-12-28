@@ -179,9 +179,10 @@ class _Printer:
             where = f"В прогоне {column.taken_run[:8]}" if column.taken_run else "В прошлых прогонах"
             there = ("Те из них, что лежат в Zephyr с тем, за что вы их сняли, уберите в архив" if many  # by the title alone it may be another case: a later run writes it anew
                      else "Если он лежит в Zephyr и в нём то, за что вы его сняли, уберите его в архив")
-            parts.append(("text", f"{where} вы сняли как неверные или лишние {_cases(found)}. {there} до загрузки: {named}."))
+            again = "их заново: такие" if many else "его заново: такой"  # nothing was carried, so the new file may bring the very content a person took out
+            parts.append(("text", f"{where} вы сняли как неверные или лишние {_cases(found)}. {there} до загрузки: {named}. Этот прогон мог написать {again} не грузите."))
             cells[STEPS[0]] = f"снятые вами раньше: {found}"
-            short.append(f"убрать в архив снятые вами раньше, где в Zephyr лежит то самое: {found}")
+            short.append(f"убрать в архив снятые вами раньше, где в Zephyr лежит то самое: {found}; написанные прогоном заново такие же не грузить")
         if doubled and advice.doubles * 2 > advice.total:  # taken for doubles of the earlier cases: they lie nowhere else
             steps += [("Скажите агенту «верни все кейсы»: снятые как повторы больше нигде не лежат.", []), (f"**Загрузите** весь набор — {_cases(advice.total)}: после возврата агент назовёт файл.", [])]
             cells[STEPS[1]] = f"весь набор: {advice.total}"

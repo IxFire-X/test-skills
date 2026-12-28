@@ -554,8 +554,8 @@ def test_the_cases_taken_out_earlier_are_named_before_anything_is_loaded():
     seven = tuple(Case(f"ТК-{n}", f"Кейс {n}") for n in range(1, 8))
     said = full(apart(46, WHOLE)._replace(taken_out=seven, taken_run="c" * 32), never())
     assert "В прогоне cccccccc вы сняли как неверные или лишние 7 кейсов. Те из них, что лежат в Zephyr с тем, за что вы их сняли, уберите в архив до загрузки: «Кейс 1» (прежний ТК-1), " in said
-    assert "«Кейс 5» (прежний ТК-5) и ещё 2 — их названия спросите у агента." in said and "Кейс 6" not in said
+    assert "«Кейс 5» (прежний ТК-5) и ещё 2 — их названия спросите у агента. Этот прогон мог написать их заново: такие не грузите." in said and "Кейс 6" not in said
     assert said.index("уберите в архив до загрузки") < said.index("только оставшиеся") and "снятые вами раньше: 7" in said
     one = full(apart(46, WHOLE)._replace(taken_out=seven[:1]), never())
-    assert "В прошлых прогонах вы сняли как неверные или лишние 1 кейс. Если он лежит в Zephyr и в нём то, за что вы его сняли, уберите его в архив до загрузки: «Кейс 1» (прежний ТК-1)." in one
+    assert "В прошлых прогонах вы сняли как неверные или лишние 1 кейс. Если он лежит в Zephyr и в нём то, за что вы его сняли, уберите его в архив до загрузки: «Кейс 1» (прежний ТК-1). Этот прогон мог написать его заново: такой не грузите." in one
     assert "сняли как неверные" not in full(apart(46, WHOLE), never())
