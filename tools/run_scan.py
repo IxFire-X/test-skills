@@ -814,8 +814,8 @@ def _of_the_rules(project: Path, run_root: Path, baseline: Mapping[str, Any], cu
 
 
 # a file of cases with no Key: one written by hand, or — live, 28.12 — the CSV the package made for the load, given back to it as an export
-NO_KEY_AT_ALL = ("ВНИМАНИЕ: в файле нет ни одного Key — это не выгрузка из Zephyr. Если эти кейсы уже в Zephyr, новые лягут рядом с ними копиями: сделайте выгрузку из Zephyr и укажите её. "
-                 "Если изменился только документ, файл не нужен: повторите прогон по документу. Если с того раза изменился или появился код, такой повтор прежние кейсы не переносит: все пишутся заново")
+NO_KEY_AT_ALL = ("ВНИМАНИЕ: в файле нет ни одного Key — это не выгрузка из Zephyr. Эти кейсы уже в Zephyr? Остановите меня и дайте выгрузку: иначе переписанные и новые лягут копиями. "
+                 "Ещё не в Zephyr — продолжаю")
 
 
 def check_cases(project: Path, cases: str) -> tuple[str, int, str, str | None]:

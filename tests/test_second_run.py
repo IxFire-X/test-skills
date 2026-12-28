@@ -24,7 +24,8 @@ DOC = "docs/requirements.md"
 
 def test_a_file_without_a_key_promises_no_carry(tmp_path: Path) -> None:
     said = run_scan.check_cases(csv_project(tmp_path), "cases/zephyr.csv")[2]
-    assert "нет ни одного Key" in said and "найдёт сам" not in said and "все пишутся заново" in said, said
+    assert "нет ни одного Key" in said and "найдёт сам" not in said, said
+    assert said.endswith("Эти кейсы уже в Zephyr? Остановите меня и дайте выгрузку: иначе переписанные и новые лягут копиями. Ещё не в Zephyr — продолжаю"), said
 
 
 # ---- the run before had no code -------------------------------------------------------------------------------------------------------
@@ -75,7 +76,7 @@ def test_scan_says_what_ready_says_of_code_it_does_not_read(pack: Path, without_
     code, scanned = flows._scan(pack, "--project", str(project), "--docs", DOC, "--profile", "cases-only-v1", "--new-run")
     assert code == 0, scanned
     [said] = [line for line in scanned["warnings"] if "только документы" in line]
-    assert "--target" not in said and "None" not in said, said
+    assert said.endswith("назовите папку: «Код: <папка>»") and "init_skillsrc" not in said, said
 
 
 # ---- «дополни набор» ------------------------------------------------------------------------------------------------------------------
@@ -86,7 +87,7 @@ def test_the_run_by_an_export_is_refused_with_the_reason_and_a_way_out(pack: Pat
     run_id = Path(first["run_root"]).name
     code, refused = flows._scan(pack, "--project", str(project), "--complement", run_id, "--new-run")
     assert code == 2 and refused["code"] == complement.NOT_ACCEPTED, refused
-    assert refused["human"].startswith("Это прогон по вашей выгрузке: новые проверки к нему не дописываются.") and "Zephyr" in refused["human"], refused
+    assert refused["human"].startswith(f"К прогону {run_id[:8]} по вашей выгрузке проверки не дописываются.") and "в Zephyr сами" in refused["human"], refused
     assert run_id[:8] in refused["message"] and "выгрузк" in refused["message"], refused
 
 
@@ -124,7 +125,8 @@ def test_without_a_number_the_refusal_of_a_changed_project_names_the_run(pack: P
     code, refused = flows._scan(pack, "--project", str(run["project"]), "--complement", "--new-run")
     assert code == 2 and refused["code"] == complement.CHANGED, refused
     name = run["run_root"].name[:8]
-    assert refused["human"].startswith(f"Прогон {name}. ") and name in refused["message"], refused
+    assert refused["human"].startswith(f"Набор прогона {name} написан по прежнему состоянию проекта") and "обнови кейсы из" in refused["human"], refused
+    assert name in refused["message"], refused
 
 
 # ---- the line about the code ----------------------------------------------------------------------------------------------------------

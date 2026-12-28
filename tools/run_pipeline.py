@@ -129,8 +129,8 @@ def _envelope(payload: Mapping[str, Any]) -> dict[str, Any]:
     reason = payload.get("reason") or payload.get("code") or "ERROR"
     code, fix = payload.get("code") or reason, str(payload.get("fix") or "")
     human = named_human(envelope_human(code, fix, str(payload.get("cause") or "")), payload.get("next"))
-    if run := payload.get("source_run"):
-        human = f"Прогон {str(run)[:8]}. {human}"
+    if run := str(payload.get("source_run") or "")[:8]:
+        human = human.replace("{run}", run) if "{run}" in human else f"Прогон {run}. {human}"
     return {**{key: value for key, value in payload.items() if key != "cause"}, "code": code, "message": payload.get("message") or payload.get("detail") or reason,
             "fix": payload.get("fix"), "next": payload.get("next"), "family": family_of(code, fix), "human": human}
 
@@ -342,7 +342,7 @@ def cmd_scan(args: Any) -> int:
     args.plan_mode = plan["mode"] if plan["module"] is not None else None  # what the run goes in, worked out by the plan: the run does not work it out again
     args.plan_inventory, args.plan_inventory_key = plan.get("inventory"), plan.get("inventory_key")  # the first build of the scan, when nothing it writes before it changes the tree
     args.plan_skillsrc = _skillsrc_stamp(project)
-    args.plan_warnings = [f"{row['message'].rstrip('.')}; {row['fix']}" if row["id"] != "docs:size" and row.get("fix") else row["message"]  # the size line holds its advice; the others have their fix beside them
+    args.plan_warnings = [f"{row['message'].rstrip('.')}; {CODE_FOLDER_SAID if row['id'] == 'module:foreign' else row['fix']}" if row["id"] != "docs:size" and row.get("fix") else row["message"]  # the size line holds its advice; the others have their fix beside them
                           for row in plan["verdicts"]
                           if row["id"] in {"docs:size", "docs:section", "docs:fence", "docs:pictures", "build:samples", "context:excludes", "context:root", "module:foreign"} and row["level"] == "WARN"]
     if plan.get("module_by_path"):
@@ -1360,6 +1360,7 @@ def select(project: Path, run_id: str | None, *, line: str | None = None, drop: 
 
 
 MOVED_ON = "Документ или код изменились после того прогона. Сначала обычный повтор, потом «дополни набор»."
+CODE_FOLDER_SAID = "если код для кейсов нужен, назовите папку: «Код: <папка>»"  # the way out of ``module:foreign`` a person can say
 TAKEN = ("--docs", "--module", "--profile", "--target", "--cases", "--check", "--reference", "--pause")  # what a complement takes from its source: not given beside --complement
 
 
@@ -1423,10 +1424,10 @@ def adopt(project: Path, args: Any) -> None:
         run_id, source, request, effective = _named_source(project, str(args.complement))
     except ComplementRefused as refused:
         stop = HostStop(refused.code, refused.said, cause=refused.cause)
-        stop.run = refused.run if last else ""
+        stop.run = refused.run
         raise stop from refused
     if why := _moved_on(project, source):
-        stop = HostStop(CHANGED, f"Прогон {run_id[:8]}: {why}" if last else why, cause={UPDATED: "updated", SETTINGS: "settings"}.get(why, ""))
+        stop = HostStop(CHANGED, f"Прогон {run_id[:8]}: {why}" if last else why, cause={UPDATED: "updated", SETTINGS: "settings"}.get(why, "moved" if last else ""))
         stop.run = run_id if last else ""
         raise stop
     args.docs, args.module, args.target, args.reference = list(request.get("docs") or []), request.get("module"), request.get("target"), request.get("reference")
