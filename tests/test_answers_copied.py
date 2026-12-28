@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from tools import pause_text, scope_pause
+from tools import pause_text, run_report, scope_pause
 from tools.pause_text import answer_head
 
 DOC, ANSWERS = "docs/x.md", "docs/otvety.md"
@@ -77,3 +77,18 @@ def test_words_added_to_a_line_of_the_package_are_named_with_where_they_go() -> 
 def test_an_answers_file_written_by_hand_is_read_as_before() -> None:
     goes, said = _read("# Ответы аналитика\n\nA01: только автор\n")
     assert goes == [("A01: только автор", "A01")] and "Не засчитано" not in said and pause_text.NO_ANSWERS_HERE not in said, said
+
+
+def test_every_line_the_package_writes_into_its_file_of_questions_reads_as_its_own() -> None:
+    """The guard of the whole table: a new line of the file of questions is either told apart here or red."""
+    pair = "SREQ-0004: теги — по документу: список; по коду: строка (почему: документ старее; src/a.ts:1)"
+    unclear = [{"source_requirement_id": "SREQ-0003", "source": f"№ 3 ({DOC}:3)", "unclear": "даёт 500", "question": "какой ответ должен быть?"},
+               {"source_requirement_id": "SREQ-0002", "source": "SREQ-0002", "mark": "TBD", "text": "Статью меняет любой — TBD.", "origin": "document"}]
+    facts = {"summary": {"questions": {"top": ["A01"], "names": "A01", "tail": "(всего вопросов 3)"}}, "said": {"SREQ-": {f"SREQ-{at:04d}": f"A0{at - 1}" for at in (2, 3, 4)}, "head": {"SREQ-0002": H1, "SREQ-0003": H2, "SREQ-0004": H3}},
+             "data": {"requirements": [{"code": "A01", "doc": DOC, "line": 2, "sids": ["SREQ-0002"], "ask": [{"what": "изменить статью может любой", "ask": "должен ли только автор?"}]}]}}
+    notes = [{"related_ids": ["TC-B1-001"], "severity": "WARNING", "message": "Шаг 1 проверяется только на ленте."}]
+    text = run_report._with_main_questions(run_report.analyst_questions([pair, "SREQ-0003: поле — не названо"], notes, unclear=unclear, generated=[{"requirement_ids": ["SREQ-0003"], "question": "какой лимит?"}],
+                                                                       heads=facts["said"]["head"], topped={"SREQ-0002"}), facts)
+    assert H1 in text and H2 in text and H3 in text, text
+    goes, said = _read(text)
+    assert goes == [] and "Не засчитано" not in said and "ответами не считаю" not in said, (text, said)

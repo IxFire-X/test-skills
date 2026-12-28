@@ -540,6 +540,7 @@ def no_answers(lines: Sequence[str], known: Collection[str] = ()) -> set[int]:
 _COPIED = re.compile(r"# Вопросы аналитику$|## (?:Главные вопросы|Расхождения кода|Неясности в требованиях)|### .{1,300}, строка \d{1,7}$|(?:- )?(?:Что неясно|Требование и источник): ")
 _LOOKED_AT = re.compile(r"## (?:Замечания ревью|Проверьте: кейсы|Требования без кейса|Кейсы CSV)")  # a section nobody answers: its lines are the package's
 _LABELLED = re.compile(r"(?:- )?(?:Что неясно|Вопрос|По документу|По коду|Почему|Места|Не хватает|Блокирует|Требование и источник): |Расхождений \d|Ревью приняло |там же: ")
+_LISTS = re.compile(r"## (?:Вопросы генератора|Прочее|Требования изменения)")  # sections of one line a question, with no ready line: their list items are the package's
 _PLACE_OF_BLOCK = re.compile(r"(?:### (?:№ \d{1,7}|(.{1,80}?)) — (.{1,300}?), строка (\d{1,7})|- Требование и источник: [^\n]{0,300}\(([^()]{1,300}?):(\d{1,7})\))$")
 _OWN_ANSWER = re.compile(r"[ \t>*+-]{0,20}(?:Ответ\**[ \t]{0,5}[:—–-][ \t]{0,5})?")
 
@@ -550,7 +551,7 @@ def _copied(lines: Sequence[str]) -> tuple[Sequence[str], list[int], list[int]]:
     if not any(_COPIED.match(line.strip()) for line in lines):
         return lines, [], []
     out, added, headed = list(lines), [], []
-    head, ready, mine, looked = None, None, [], False
+    head, ready, mine, looked, listed = None, None, [], False, False
 
     def close() -> None:
         for at in mine:
@@ -562,14 +563,15 @@ def _copied(lines: Sequence[str]) -> tuple[Sequence[str], list[int], list[int]]:
     for at, line in enumerate(lines):
         text = line.strip()
         place = _PLACE_OF_BLOCK.match(text)
-        pair = text.startswith("- ") and at + 1 < len(lines) and lines[at + 1].strip().startswith("- По документу: ")
-        if text.startswith("#") or pair or text.startswith("- Требование и источник: "):
+        item = text.startswith("- ") and not _LABELLED.match(text) and at + 1 < len(lines) and lines[at + 1].strip().startswith(("- По документу: ", "- Вопрос: "))  # the first line of an item
+        if text.startswith("#") or item or text.startswith("- Требование и источник: "):
             close()
-            looked, intro = bool(_LOOKED_AT.match(text)) if text.startswith("## ") else looked and not pair, intro and not text.startswith("## ")
+            if text.startswith("#"):
+                looked, listed, intro = bool(_LOOKED_AT.match(text)), bool(_LISTS.match(text)), intro and not text.startswith("## ")
             label, path, number = (place[1], place[2] or place[4], place[3] or place[5]) if place else (None, None, None)
             head, ready = f"Ответ{' к ' + label if label else ''} ({path}, строка {number}): " if path else None, None
             out[at] = ""
-        elif looked or intro or _LABELLED.match(text):
+        elif looked or intro or _LABELLED.match(text) or listed and text.startswith("- ") and not text.startswith("- Ответ"):
             out[at] = ""
             if text.startswith("- Вопрос: ") or text.startswith("Вопрос: "):
                 if (more := text.rpartition("?")[2].strip()) and "?" in text and more != "Кейс на это требование не написан.":

@@ -25,6 +25,7 @@ from tools.scan_rules import is_source
 from tools.model_records import automation_artifact, read_context_selection
 from tools.secret_rules import shown_words
 from tools.fixes import MODE_WORDS
+from tools.pause_text import ANSWER_HERE
 from tools.names import GAP_WORDS, TITLED, VERDICT_ACCEPTED, VERDICT_REJECTED, one_line, plural, shown, with_titles
 from tools.openspec_scope import GONE, NEIGHBOURS, PARTIAL, QUESTIONS, SCOPE_HEADS, question as openspec_question
 from tools.report_canon import canon_lines, canon_numbers
@@ -136,10 +137,11 @@ def analyst_questions(*args: Any, **kwargs: Any) -> str:
 def _questions_text(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]] = (),
                       autotest_notes: Sequence[Mapping[str, Any]] = (), imported: Mapping[str, Any] | None = None,
                       unclear: Sequence[Mapping[str, Any]] = (), generated: Sequence[Mapping[str, Any]] = (), code: Sequence[str] = (),
-                      titles: Mapping[str, str] | None = None) -> str:
+                      titles: Mapping[str, str] | None = None, heads: Mapping[str, str] | None = None, topped: Collection[str] = ()) -> str:
     """Group the four-field gap warnings (context-artifact-contract.md) by requirement; the rest goes to «Прочее».
 
     ``notes``/``autotest_notes`` — the WARNING/INFO findings of the accepted case/autotest review, with text.
+    ``heads`` — requirement → the ready line of its answer, under each question of a requirement; ``topped`` — those asked among the main questions, their ready lines stand there.
     ``imported`` — the import summary: the document requirements without a case of the CSV, the cases outside
     the documents.  ``unclear`` — ``scope_pause.unclear_rows``: the requirements the marker asks about, no pause.
     ``generated`` — ``_generator_questions``: what the generator found the document does not say (no case was written).
@@ -181,7 +183,8 @@ def _questions_text(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]] 
             lines += [f"Расхождений {len(pairs)}, они в {held} {plural(held, 'требовании', 'требованиях', 'требованиях')}.", ""]
         for note in pairs:
             lines += [f"- {', '.join(said_of(number) for number in note['numbers'])}: {said_of(note['topic'])}", f"  - По документу: {said_of(note['doc'])}", f"  - По коду: {said_of(note['code'])}",
-                      *([f"  - Почему: {said_of(note['why'])}"] if note["why"] else []), *([f"  - Места: {', '.join(said_of(place) for place in note['places'])}"] if note["places"] else [])]
+                      *([f"  - Почему: {said_of(note['why'])}"] if note["why"] else []), *([f"  - Места: {', '.join(said_of(place) for place in note['places'])}"] if note["places"] else []),
+                      *(f"  - {heads[number]}" for number in note["numbers"] if heads and number in heads)]
         lines.append("")
     if changed:
         lines += [QUESTIONS, "", *changed, ""]
@@ -215,6 +218,8 @@ def _questions_text(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]] 
         for row in _merged_doubts(unclear):
             lines += ([f"- {row['source_requirement_id']}: {doubt_said(row)}: {shown_words(_one_line(row['text']))}", "  - Вопрос: какое поведение требуется?" + (" Кейс на это требование не написан." if row.get("no_case") else "")]
                       if "mark" in row else [f"- Требование и источник: {row['source']}", f"  - Что неясно: {shown_words(row['unclear'])}", f"  - Вопрос: {shown_words(row['question'])}"])
+            sid = str(row.get("source_requirement_id"))
+            lines += [f"  - {heads[sid]}"] if heads and sid in heads and sid not in topped else []
         lines.append("")
     if generated:
         lines += ["## Вопросы генератора", "", *(f"- {', '.join(row['requirement_ids'])}: {shown_words(_one_line(row['question']))}" for row in generated), ""]
@@ -3083,10 +3088,15 @@ def _outputs(project: Path, run_id: str, added_to: bool = False) -> tuple[dict[s
     facts = page.get("facts") or {}
     said = facts.get("said") or _said_without_a_set(root, last)  # a case has one number for a person, with an accepted set or without
     titles = {case["key"]: case["title"] for case in (facts.get("data") or {}).get("cases") or ()}
-    questions = _with_main_questions(analyst_questions(warnings, *_attempt_notes(root), imported=imported, unclear=unclear, generated=generated, code=model_steps.openspec_code_lines(root, last, state), titles=titles), facts)
+    top = set((((facts.get("summary") or {}).get("questions")) or {}).get("top") or ())
+    topped = {sid for row in (facts.get("data") or {}).get("requirements") or () if row["code"] in top for sid in row["sids"]}
+    questions = _with_main_questions(analyst_questions(warnings, *_attempt_notes(root), imported=imported, unclear=unclear, generated=generated, code=model_steps.openspec_code_lines(root, last, state), titles=titles,
+                                                       heads=(facts.get("said") or {}).get("head"), topped=topped), facts)
     title = "# Вопросы аналитику\n\n"
     if (report.get("acceptance") or {}).get("outcome") in ("ACCEPTED_WHOLE", "PARTIAL") and questions.startswith(title) and _asks_the_document(questions):  # a set of cases stands: an answer has a price
         questions = title + answer_price(report.get("paraphrase")) + "\n\n" + questions[len(title):]
+    if "\n  - Ответ" in questions and questions.startswith(title):
+        questions = title + ANSWER_HERE + "\n\n" + questions[len(title):]
     if said and not facts.get("said"):
         questions = pult.say_ids(questions, said, kinds=("TC-",), place=False)
     if page.get("asked") and questions == NO_QUESTIONS:  # the questions of a check stand on its page: the file does not say there are none
