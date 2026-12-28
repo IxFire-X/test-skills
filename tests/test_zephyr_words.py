@@ -227,13 +227,13 @@ def test_in_a_run_against_the_earlier_set_nothing_is_loaded_before_the_repeats_a
 
 def test_where_nothing_was_carried_the_requirements_that_changed_are_named_beside_the_forks():
     """The earlier cases are not told apart, so what may be out of date is said by the requirements of the document that changed (the owner: never left without a word)."""
-    one = full(apart(46, WHOLE)._replace(turned=("REQ-2",)), never())
-    assert "Требование REQ-2 в документе изменилось — кейсы по нему могли устареть" in one and "«обнови кейсы из выгрузки»" in one
+    one = full(apart(46, WHOLE)._replace(turned=("REQ-2",), turned_after="a" * 32), never())
+    assert "Документ меняли после прогона aaaaaaaa: требование REQ-2 изменилось, кейсы по нему могли устареть." in one and "«обнови кейсы из выгрузки»" in one
     assert one.index("только оставшиеся") < one.index("могли устареть") < one.index("замените набор")
-    two = full(apart(46)._replace(turned=("REQ-2", "REQ-5")), never(CHOSEN), doubles=3, total=4)
-    assert "Требования REQ-2, REQ-5 в документе изменились — кейсы по ним могли устареть" in two and "46 прежних кейсов не трогайте." in two
-    many = full(apart(46, WHOLE)._replace(turned=("REQ-1", "REQ-2", "REQ-3", "REQ-4", "REQ-5")), never())
-    assert "Требования REQ-1, REQ-2, REQ-3 и ещё 2 в документе изменились" in many
+    two = full(apart(46)._replace(turned=("REQ-2", "REQ-5"), turned_after="a" * 32), never(CHOSEN), doubles=3, total=4)
+    assert "требования REQ-2, REQ-5 изменились, кейсы по ним могли устареть." in two and "46 прежних кейсов не трогайте." in two
+    many = full(apart(46, WHOLE)._replace(turned=("REQ-1", "REQ-2", "REQ-3", "REQ-4", "REQ-5"), turned_after="b" * 32), never())
+    assert "Документ меняли после прогона bbbbbbbb: требования REQ-1, REQ-2, REQ-3 и ещё 2 изменились, кейсы по ним могли устареть." in many
     assert "могли устареть" in chat(apart(46, WHOLE)._replace(turned=("REQ-2",)), never())
     assert "могли устареть" not in full(apart(46, WHOLE), never()) and "могли устареть" not in chat(apart(46, WHOLE), never())
 

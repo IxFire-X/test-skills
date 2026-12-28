@@ -204,9 +204,9 @@ class _Printer:
             parts += lines
         parts += self.rest(column, cases, archive, check, copies)
         if column.turned:  # nothing was carried: which earlier case is out of date is not known, the requirements that changed are
-            many = len(column.turned) > 1
-            parts.append(("text", f"Требовани{'я' if many else 'е'} {_names([self.escape(label) for label in column.turned])} в документе изменил{'ись' if many else 'ось'} — кейсы "
-                                  f"по {'ним' if many else 'нему'} могли устареть: проверьте их или выгрузите кейсы из Zephyr и идите путём «обнови кейсы из выгрузки» — он перепишет их под прежними ключами."))
+            many, named = len(column.turned) > 1, _names([self.escape(label) for label in column.turned])
+            parts.append(("text", f"Документ меняли после прогона {column.turned_after[:8]}: требовани{'я' if many else 'е'} {named} изменил{'ись' if many else 'ось'}, "
+                                  f"кейсы по {'ним' if many else 'нему'} могли устареть. Проверьте их или выгрузите кейсы из Zephyr и идите путём «обнови кейсы из выгрузки»: он перепишет их под прежними ключами."))
             short.append(f"по изменённым требованиям ({len(column.turned)}) кейсы могли устареть")
         if unnamed and not column.load.whole:
             parts.append(("text", "Набор одного из прошлых прогонов не прочитался, его кейсы пакет не назовёт: проверьте прежние кейсы по этому документу сами."))

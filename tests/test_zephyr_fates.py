@@ -173,7 +173,7 @@ def test_in_a_run_against_the_earlier_set_only_the_earlier_cases_are_spoken_of_u
 
 
 # whether the documents stand as the latest earlier run read them → what is named of the older run, whose set was made before an edit
-LATEST = {"the latest earlier run read them as they are": (True, ()), "edited since the latest earlier run": (False, ("REQ-2",))}
+LATEST = {"the latest earlier run read them as they are": (True, ("", ())), "edited since the latest earlier run": (False, ("b" * 32, ("REQ-2",)))}  # the oldest run the names are of
 
 
 @pytest.mark.parametrize("row", LATEST)
