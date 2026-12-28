@@ -69,7 +69,7 @@ ROWS = [
     pytest.param(("another test",), None, "INGEST_REPORT_MISMATCH", ("0 из 1",), (), True, id="not the tests that were reviewed"),
     pytest.param(("skipped",), None, "UNKNOWN", (), (), True, id="every test skipped"),
     pytest.param(("skipped",), "TESTS_NOT_STARTED", "INGEST_REASON_WITH_REPORTS", ("пропущены", "--again"), ("упали сами тесты",), True, id="every test skipped, said not started"),
-    pytest.param(("ran", "older"), None, "INGEST_REPORT_STALE", ("слово последней команды",), ("лежали здесь до",), True, id="the report of this run with an older time"),
+    pytest.param(("ran", "older"), None, "INGEST_REPORT_STALE", ("слово последней команды", "там, где лежит проект"), ("лежали здесь до", "без сохранения времени"), True, id="the report of this run with an older time"),
     pytest.param(("edit",), None, "INGEST_TESTS_CHANGED", ("--restore",), (), True, id="the tests edited"),
     pytest.param(("ran", "again"), "BUILD_FAILED", "NOT_RUNNABLE", (), (), False, id="a new command, then the build broke"),
 ]
