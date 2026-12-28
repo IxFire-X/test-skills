@@ -394,7 +394,7 @@ def test_two_runs_of_one_section_say_what_to_load_after_the_older_one(tmp_path: 
     older, newer = (_run(project, monkeypatch, f"{DOC}#1. Глава 1") for _ in range(2))
     _with_cases(monkeypatch, project, {older: {"Прежний": ["1.1.1"]}, newer: {"Новый": ["1.1.1"]}})
     held = assemble_sections._facts
-    monkeypatch.setattr(assemble_sections, "_facts", lambda root, run_id, **more: {**held(root, run_id, **more), **({"doubles": doubles} if run_id == newer else {})})
+    monkeypatch.setattr(assemble_sections, "_facts", lambda root, run_id, **more: {**held(root, run_id, **more), **({"doubles": doubles, "doubles_of": 1} if run_id == newer else {})})
     monkeypatch.setattr(assemble_sections, "_own_file", lambda _project, fact: f"файл-{fact['run_id'][:8]}")
     for runs in ([older, newer], [newer, older]):  # the newer run is the later one, however they are named
         both = assemble(project, runs)["both"]
@@ -410,7 +410,7 @@ def test_a_run_of_another_section_is_loaded_beside_the_newer_one(tmp_path: Path,
     other = _run(project, monkeypatch, f"{DOC}#2. Глава 2")
     _with_cases(monkeypatch, project, {older: {"Прежний": ["1.1.1"]}, newer: {"Новый": ["1.1.1"]}, other: {"Вторая глава": ["2.1.1"]}})
     held = assemble_sections._facts
-    monkeypatch.setattr(assemble_sections, "_facts", lambda root, run_id, **more: {**held(root, run_id, **more), **({"doubles": 1} if run_id == newer else {})})
+    monkeypatch.setattr(assemble_sections, "_facts", lambda root, run_id, **more: {**held(root, run_id, **more), **({"doubles": 1, "doubles_of": 1} if run_id == newer else {})})
     monkeypatch.setattr(assemble_sections, "_own_file", lambda _project, fact: f"файл-{fact['run_id'][:8]}")
     both = assemble(project, [older, newer, other])["both"]
     assert f"грузите только файл-{newer[:8]} (прогон {newer[:8]}), файл-{other[:8]} (прогон {other[:8]})." in both and f"Повторы в прогоне {other[:8]}" not in both, both
