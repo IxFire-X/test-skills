@@ -607,7 +607,7 @@ _OUR_SENTENCE = re.compile(r"Ревью приняло |Замечания (?:п
 _CLOSED = (".", "!", ")", "»")
 _ITEM_OF_GENERATOR = re.compile(r"- (?:№ \d{1,7}|[^\s:,]{1,40})(?: \(строка \d{1,7}\))?(?:, (?:№ \d{1,7}|[^\s:,]{1,40})(?: \(строка \d{1,7}\))?){0,60}: ")
 _HEADING_LINE = re.compile(r"#{1,6}(?:\s|$)")
-_PLACED = re.compile(r"\w\.[A-Za-z]{1,10}\b|\w/\w|\b[A-Z]{1,10}-?\d|строк[аеиу]\s{1,3}\d|`")  # a file, a number of a requirement, a line: what an item of «Прочее» says of its place
+_PLACED = re.compile(r"\w\.[A-Za-z]{1,10}\b|\w/\w|\b[A-Z]{1,10}-?\d|строк[аеиу]\s{1,3}\d|`|[a-z][A-Z]")  # a file, a number of a requirement, a line, a name of the code: what an item of «Прочее» says of its place
 _MARK_OF_LIST = re.compile(r"^([ \t]*)[*+•][ \t]+")  # an editor writes «- » of a list its own way
 _DASH = re.compile(r"^[—–-]\s+")  # «A06 — 10 статей»: the dash stands between the number and the words
 _PROJECT: ContextVar[dict[str, Any] | None] = ContextVar("project_of_the_answers", default=None)
@@ -695,7 +695,7 @@ def _by_look(lines: Sequence[str], marks: Collection[_Mark], shapes: Collection[
                 quiet = bool(asked) or not open_ended
                 if open_ended:
                     more = after if asked else "— " + text[2:]
-        if text.startswith("- Вопрос: ") and not text.endswith((*_CLOSED, "?")):  # a question is a sentence, closed: what ends open after it is the person's
+        if line.startswith(("- Вопрос: ", "  - Вопрос: ")) and not text.endswith((*_CLOSED, "?")):  # a question is a sentence, closed: what ends open after it is the person's
             _before, asked, after = text[10:].rpartition("?")
             quiet, more = bool(asked), after if asked else "— " + text[10:]
         if text:
