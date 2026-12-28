@@ -145,6 +145,15 @@ def test_the_status_of_a_moved_document_names_only_it(tmp_path: Path, builder) -
     assert code == 0 and status["drift"]["changed"] == [DOCUMENT], status
 
 
+def test_the_first_materialize_over_a_moved_document_names_it_and_closes_nothing(tmp_path: Path, capsys) -> None:
+    project, run_root, _attempt = _taken(tmp_path, _accepted)
+    _change(project, DOCUMENT)
+    code, refused = _materialize(project, run_root, capsys)
+    assert (code, refused["reason"]) == (2, "CONTEXT_DRIFTED"), refused
+    assert DOCUMENT in refused["message"] and "--new-run" in refused["fix"], refused
+    assert _open(project, run_root) and not (project / "tests" / "test_generated.py").exists()
+
+
 def test_a_command_never_printed_is_said_to_be_not_printed(tmp_path: Path, capsys) -> None:
     project, run_root, _attempt = _taken(tmp_path, _accepted)
     _change(project, DOCUMENT)
