@@ -159,7 +159,7 @@ def test_a_number_of_the_data_is_no_answer_of_the_stand(text: str) -> None:
     ('SETUP-1: expected 2xx, got 500', '500'),
     ('SETUP-1: status 201 expected, 500 received', '500'),
     ('SETUP-1: got 404', '404'),
-    ('SETUP-1: got 500 from POST http://localhost:8080/owners', '500'),
+    ('SETUP-1: got 500 from POST https://localhost:8080/owners', '500'),
     ('SETUP-1: пришёл 500', '500'),
     ('SETUP-1: 401', '401'),
     ('SETUP-1: сервер вернул 500 ошибку', '500'),
