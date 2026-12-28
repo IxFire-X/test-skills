@@ -162,7 +162,12 @@ def test_a_number_of_the_data_is_no_answer_of_the_stand(text: str) -> None:
     ('SETUP-1: got 500 from POST http://localhost:8080/owners', '500'),
     ('SETUP-1: пришёл 500', '500'),
     ('SETUP-1: 401', '401'),
-], ids=["the word «ответ»", "a request returned", "a request answered", "a request and its answer", "answered", "a phrase after", "a phrase before", "a pair of JUnit", "a pair of pytest", "two statuses in words", "a check of the package", "AssertJ, a class of statuses", "alone after failed", "alone after a Russian word", "alone in brackets", "a redirect for a success", "a request and an arrow of two signs", "the server returned", "the server returned, Russian", "the stand returned", "the server returned an error", "an error with its number", "a class of an HTTP library", "Feign", "waited and came", "a class of statuses wanted", "received after the number", "got, the one number", "got, the one number beside an address", "came, the one number", "the number alone"])
+    ('SETUP-1: сервер вернул 500 ошибку', '500'),
+    ('SETUP-1: сервер вернул 403 статус', '403'),
+    ('SETUP-1: server returned 500 status', '500'),
+    ('SETUP-1: server returned 404 response', '404'),
+    ('SETUP-1: got 503 response', '503'),
+], ids=["the word «ответ»", "a request returned", "a request answered", "a request and its answer", "answered", "a phrase after", "a phrase before", "a pair of JUnit", "a pair of pytest", "two statuses in words", "a check of the package", "AssertJ, a class of statuses", "alone after failed", "alone after a Russian word", "alone in brackets", "a redirect for a success", "a request and an arrow of two signs", "the server returned", "the server returned, Russian", "the stand returned", "the server returned an error", "an error with its number", "a class of an HTTP library", "Feign", "waited and came", "a class of statuses wanted", "received after the number", "got, the one number", "got, the one number beside an address", "came, the one number", "the number alone", "500 ошибку", "403 статус", "500 status", "404 response", "got 503 response"])
 def test_a_code_the_text_calls_one_is_named(text: str, code: str) -> None:
     assert quarantine.stand_key("com.x.T$SetupFailed", text) == f"ответ {code}"
 
