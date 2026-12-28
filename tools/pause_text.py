@@ -321,8 +321,12 @@ def again_unasked(run: str, rows: Sequence[Sequence[str]]) -> str:
 
 
 def again_said(run: str, rows: Sequence[Sequence[str]]) -> str:
-    """The question of ``AGAIN_ASK``; *rows* — ``(the mark of the requirement, its words, the reason of the human)``, twenty at most."""
-    return AGAIN_ASK.format(run=run[:8], what=_left_listed([f"{_left_named(mark, words)} — «{shown_words(reason)}»" for mark, words, reason in rows]))
+    """The question of ``AGAIN_ASK``; *rows* — ``(the mark of the requirement, its words, the reason of the human)``, twenty at most.  The reason is said once: after all that was left out,
+    where that is more than one requirement."""
+    named = [_left_named(mark, words) for mark, words, _reason in rows]
+    said = [f"«{shown_words(reason)}»" for reason in dict.fromkeys(reason for _mark, _words, reason in rows)]
+    what = f"{named[0]} — {said[0]}" if len(rows) == 1 else f"{_left_listed(named)}. Ваши слова тогда: {'; '.join(said)}"
+    return AGAIN_ASK.format(run=run[:8], what=what)
 
 
 def again_gaps(rows: Sequence[Sequence[str]]) -> str:
