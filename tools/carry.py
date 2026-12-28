@@ -2933,11 +2933,11 @@ def _accepted_runs(project: Path, root: Path) -> Iterator[tuple[Path, Mapping[st
         yield run, source, attempt_id, effective["document"], numbers
 
 
-def accepted_links(project: Path, root: Path, wanted: Collection[tuple[str, str]], taken_out: Callable[[Path], Collection[str]]) -> list[dict[str, Any]]:
+def accepted_links(project: Path, root: Path, wanted: Collection[tuple[str, str]], taken_out: Callable[[Path], Mapping[str, str]]) -> list[dict[str, Any]]:
     """The accepted runs (:func:`_accepted_runs`), the newest first, each of which is the newest that has a case for some requirement of *wanted* (``(capability, name)`` of OpenSpec): the
-    sets of two areas are two runs.  A run is ``{run_id, day, total, rows, titles}``, a row ``(«ТК-n», the requirements the case stands for)`` in the order of the set.
-    *taken_out*: the ids of the cases of a run the choice of the person left nowhere (``case_selection.ids_held_out``) — none of them is in its rows, so a group stays while a
-    variant of it does."""
+    sets of two areas are two runs.  A run is ``{run_id, day, total, rows, titles, taken}``, a row ``(«ТК-n», the requirements the case stands for)`` in the order of the set.
+    *taken_out*: ``{id: «ТК-n»}`` of the cases of a run the choice of the person left nowhere (``case_selection.ids_held_out``) — none of them is in its rows, so a group stays
+    while a variant of it does; ``taken`` holds them apart, a ``(«ТК-n», title, the requirements of *wanted* it stands for)`` each."""
     from tools.cases_scope import identities  # it takes the composition of OpenSpec: asked only for the cases a change makes stale
 
     sets, left = [], set(wanted)
@@ -2952,14 +2952,15 @@ def accepted_links(project: Path, root: Path, wanted: Collection[tuple[str, str]
         except (KeyError, TypeError, ValueError):
             continue
         if held := left & set().union(*(names for _number, names in of.values())):  # of every case: an older set never stands in for one taken out of a newer
-            gone = set(taken_out(run))
+            gone = taken_out(run)
             stay = [case for case in document["test_cases"] if case["case_id"] not in gone]
             cases: dict[int, set[tuple[str, str]]] = {}
             for case in stay:  # a group of cases is one «ТК-n»
                 number, names = of[case["case_id"]]
                 cases.setdefault(number, set()).update(names)
             sets.append({"run_id": run.name, "day": ended_on(project, run), "total": len(cases), "rows": [(f"ТК-{number}", sorted(cases[number])) for number in sorted(cases)],
-                         "titles": titles_by_number({"test_cases": stay}, numbers)})
+                         "titles": titles_by_number({"test_cases": stay}, numbers),
+                         "taken": [(gone[case["case_id"]], case["title"], sorted(of[case["case_id"]][1] & held)) for case in document["test_cases"] if case["case_id"] in gone]})
             left -= held
             if not left:
                 break
@@ -2976,9 +2977,10 @@ def _standing(blocks: Mapping[str, Any]) -> tuple[list[Any], list[Any]]:
 
 
 def stale_by_edit(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, requirements: Sequence[Mapping[str, Any]],
-                  taken_out: Callable[[Path], Collection[str]]) -> dict[str, Any] | None:
+                  taken_out: Callable[[Path], Mapping[str, str]]) -> dict[str, Any] | None:
     """What an edit of the documents leaves stale of the newest accepted run of the same documents, by the reading of a carry — the check of a plain document (v0.11 В18):
-    ``{run_id, day, total, stale: [«ТК-n»], titles}``, with ``reason`` in place of ``stale`` where the cases cannot be told apart; None where no accepted run has these
+    ``{run_id, day, total, stale: [«ТК-n»], titles, taken: {«ТК-n»: title}}`` (``taken`` — the cases the person took out that would be stale), with ``reason`` in place of ``stale``
+    and ``taken`` where the cases cannot be told apart; None where no accepted run has these
     documents, they have not changed since, or this run does not say where its requirements stand.  *requirements*: those of the marking of this run; *taken_out*: as of
     :func:`accepted_links`."""
     from tools.model_inputs import strict_read  # as ``cheap_refusal``
@@ -3005,14 +3007,29 @@ def stale_by_edit(project: Path, root: Path, state: Mapping[str, Any], attempt_i
                                       pages=functools.partial(run_pages, root, state["attempts"][-1]["attempt_id"], state))  # as ``carry_from`` reads it
         except (OSError, KeyError, TypeError, ValueError, IndexError, StopIteration):
             continue
-        gone = set(taken_out(run))
+        gone = taken_out(run)
         stay = [case for case in document["test_cases"] if case["case_id"] not in gone]
         found = {"run_id": run.name, "day": ended_on(project, run), "total": len({numbers[case["case_id"]] for case in stay})}
         if choice.get("code") in _EDIT_UNTOLD:
             return {**found, "reason": str(choice["reason"])}
-        stale = {numbers[row["case_id"]] for row in choice["items"] if not row["taken"] and row["case_id"] not in gone}
-        return {**found, "stale": [f"ТК-{number}" for number in sorted(stale)], "titles": titles_by_number({"test_cases": stay}, numbers)}
+        touched = {row["case_id"] for row in choice["items"] if not row["taken"]}
+        stale = {numbers[case_id] for case_id in touched if case_id not in gone}
+        return {**found, "stale": [f"ТК-{number}" for number in sorted(stale)], "titles": titles_by_number({"test_cases": stay}, numbers),
+                "taken": {gone[case["case_id"]]: case["title"] for case in document["test_cases"] if case["case_id"] in touched and case["case_id"] in gone}}
     return None
+
+
+def taken_said(parts: Sequence[tuple[str, Sequence[str], Mapping[str, str] | None]]) -> str:
+    """What both checks say of the cases the person took out that an edit touches — *parts*: ``(the run, their «ТК-n», their titles)`` of every set read.  They are not counted, yet
+    said: whoever loaded the file before taking them out has them in Zephyr.  "" where there are none."""
+    count = sum(len(labels) for _run, labels, _titles in parts)
+    if not count:
+        return ""
+    named = [(run, case_numbers_said(labels, len(labels), titles)) for run, labels, titles in parts if labels]
+    cases = "(" + "; ".join(f"в прогоне {run} — {text}" for run, text in named) + ")" if len(parts) > 1 else named[0][1]  # a number «ТК-n» is of its own set
+    if count == 1:
+        return f"Снятый вами {cases} не считаю; если он остался в Zephyr, правка касается и его."
+    return f"Снятые вами {cases} не считаю; если они остались в Zephyr, правка касается и их."
 
 
 def earlier_said(run_id: str, day: str | None) -> str:

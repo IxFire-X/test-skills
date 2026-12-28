@@ -486,11 +486,12 @@ def held_out(project: Path, root: Path, state: Mapping[str, Any] | None) -> dict
     return dict(zip(with_titles([str(label) for label, _why in rows], found.get("titles")), (why for _label, why in rows)))
 
 
-def ids_held_out(project: Path, root: Path) -> Collection[str]:
-    """The ids of the cases the applied choice leaves neither in a file of the set of *root* nor in Zephyr, so none of them goes stale.  A case of the person that stays — with a Key in
-    Zephyr as it was, without one in the file with its former text — is not among them.  Nothing where no choice applies."""
+def ids_held_out(project: Path, root: Path) -> dict[str, str]:
+    """``{id: «ТК-n» as its page named it}`` of the cases the applied choice leaves neither in a file of the set of *root* nor in Zephyr, so none of them is counted stale.  A case of the
+    person that stays — with a Key in Zephyr as it was, without one in the file with its former text — is not among them.  Nothing where no choice applies."""
     found = applied(project, root, None) or {}
-    return set(found.get("removed") or ()) - set(found.get("held") or ())
+    stays = set(found.get("held") or ())
+    return {case_id: label for case_id, (label, _why) in zip(found.get("removed") or (), found.get("dropped") or ()) if case_id not in stays}
 
 
 def made_here(project: Path, root: Path, state: Mapping[str, Any]) -> tuple[list[str], list[str], bool, dict[str, str | None], list[str], list[str]]:

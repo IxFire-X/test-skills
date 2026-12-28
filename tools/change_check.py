@@ -318,10 +318,15 @@ def _stale(project: Path, root: Path, wanted: set[tuple[str, str]], contradicted
     def shown(parts: Sequence[tuple[str, str, str]]) -> str:
         return "\n".join(f"{source} {text}." for source, _earlier, text in parts)
 
+    gone = [(carry.earlier_said(links["run_id"], links["day"]), {label: title for label, title, stands in links.get("taken", ()) if wanted & set(map(tuple, stands))}) for links in sets]
+    taken_said = carry.taken_said([(earlier, list(cases), cases) for earlier, cases in gone])
     words, short = [], []
     if wanted:
         words.append(f"{STALE_CASES}: {said(stale) or f'нет (0 из {total})'}.")
         short.append(f"{STALE_CASES}: {stale_count} из {total}, номера на странице." if stale else words[-1])
+        if taken_said:
+            words.append(taken_said)
+            short.append(carry.taken_said([(earlier, list(cases), None) for earlier, cases in gone]))  # the numbers alone, as the counts beside them
     elif not missing:
         words.append(NEW_ONLY)
         short.append(NEW_ONLY)
@@ -330,7 +335,7 @@ def _stale(project: Path, root: Path, wanted: set[tuple[str, str]], contradicted
         short.append(f"{DOUBT_CASES}: {doubt_count}, номера на странице.")
     none = f"По принятому набору прогона {carry.earlier_said(sets[0]['run_id'], sets[0]['day'])} (кейсов в нём {total}). нет (0 из {total})." if wanted and not stale and not several else ""
     moved = [MOVED_TOO] if _moved_runs(project) else []
-    return {"words": " ".join(words + moved), "short": " ".join(short + moved), "stale": "\n".join([shown(stale) or none, *moved]), "doubt": shown(doubt)}
+    return {"words": " ".join(words + moved), "short": " ".join(short + moved), "stale": "\n".join(filter(None, [shown(stale) or none, taken_said, *moved])), "doubt": shown(doubt)}
 
 
 def _lead(points: int, missing: int) -> str:
