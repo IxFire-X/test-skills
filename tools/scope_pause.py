@@ -33,7 +33,7 @@ from tools.names import SCOPE_REASONS as REASONS
 from tools.run_journal import DECISION_KIND, derive_state, refuse_left
 from tools.run_store import CLOSURE_CACHE, project_of, relative_to_project
 from tools.secret_rules import shown_words
-from tools.pause_text import ALL, AT_ONCE, SECRET_LINE, shown_line, NO_ANSWERS_HERE, NO_ANSWERS, NO_CASE_ASKED, DRAFT_COPY, FILE, BY_LOOK, BY_LOOK_HERE, again_gaps, again_lost, again_said, again_unasked, answer_head, answers_said, answers_slot, differences, item_of as _item, namer as _namer, pool as _pool, render, requirements_of, LABEL_SKIPS, LABEL_STOPS, label_of, plain_words, first_words, shown_requirements
+from tools.pause_text import ALL, AT_ONCE, SECRET_LINE, shown_line, NO_ANSWERS_HERE, NO_ANSWERS, NO_CASE_ASKED, DRAFT_COPY, FILE, BY_LOOK, BY_LOOK_HERE, CODES, again_gaps, again_lost, again_said, again_unasked, answer_head, answers_said, answers_slot, differences, item_of as _item, namer as _namer, pool as _pool, render, requirements_of, LABEL_SKIPS, LABEL_STOPS, label_of, plain_words, first_words, shown_requirements
 from tools.requirement_lines import changed_documents, document_lines, named_line, run_documents, placed, mark_origins, mark_said, mark_lines, section_views, mark_place
 
 DECISION_NAME = "scope-decision.json"
@@ -188,6 +188,7 @@ MARKED = "в ответе осталось «{}», напишите одно з�
 BESIDE = "ответ на {} стоит в одной строке с другим, дайте ему свою строку"
 OTHER_DOCUMENT = "это ответ к документу {}, а требований из него в этом прогоне нет"
 GONE = "требование «{}» по этим словам не найдено: документ меняли, проверьте"
+BY_RECORD = "номер записи пакета меняется от прогона к прогону, по нему требование не найти: начните строку с «Ответ к …» или поставьте ответ под вопросом без этого номера"
 NO_WORDS, WHOSE, DOUBT = "самого ответа в нём нет (повтор слов требования не считается, подтверждение начните с «да»)", "не видно, на какое требование он отвечает", "в нём есть «{}», и не видно, ответ это или нет; напишите ответ без этого слова"
 
 
@@ -321,6 +322,14 @@ def _addressed(line: str, known: Collection[str], shapes: Collection[str]) -> st
     return signs + (rest.replace(label, same[0], 1) if len(same) == 1 else rest)
 
 
+def _record_named(line: str, known: Collection[str], shapes: Collection[str]) -> bool:
+    """Whether *line* names a requirement by the number of a record of the package («SREQ-0016: …», «Ответ к SREQ-0016: …») that no document gives: another marking of the same documents numbers
+    its records anew, so the number finds no requirement."""
+    found = _head(line)
+    label = ((found[1] or "") if found else label_of(_addressed(line, known, shapes).replace("**", "").lstrip(LABEL_SKIPS))).rstrip(",")
+    return label.startswith(CODES) and label not in known
+
+
 def _names(line: str, marks: Collection[_Mark], shapes: Collection[str]) -> bool:
     """Whether *line* says itself which requirement it is to: by a head, or by its beginning — a number of the document or of its shape, a number of the package («№ 6: …»), a line of a requirement
     («строка 8: …»).  A number of digits alone only with a colon or a dash after it: «1. да» is an item of a list, «403: …» a status where no requirement has that number."""
@@ -331,7 +340,7 @@ def _names(line: str, marks: Collection[_Mark], shapes: Collection[str]) -> bool
     if (digits := _DIGITS_NAMED.match(text)) and digits[1] in known:
         return True
     label = label_of(text).rstrip(",")  # «A06, A04: …» names both
-    if label and not label.isdigit() and (label in known or label.startswith(("SREQ-", "CREQ-")) or _another_number(text, shapes)):  # «SREQ-0003»: the number of a record of the package
+    if _record_named(line, known, shapes) or label and not label.isdigit() and (label in known or _another_number(text, shapes)):
         return True
     if _BY_PACKAGE.match(text):
         return True
@@ -834,6 +843,9 @@ def _answer_lines(split: Mapping[str, Sequence[str]], marks: Collection[_Mark]) 
                     found[above], under = over._replace(said=said, last=at), at
                 else:
                     found[path, at] = _Read(WHOSE, line, None, at)
+        for at, line in enumerate(lines, 1):
+            if (read := found.get((path, at))) is not None and read.how == WHOSE and _record_named(line, known, shapes):
+                found[path, at] = read._replace(how=BY_RECORD)
     return {key: read._replace(how=_how(read.said, read.whose)) if read.last else read for key, read in found.items()}  # judged once, by all its lines
 
 
