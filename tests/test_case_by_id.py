@@ -110,3 +110,15 @@ def test_the_page_and_the_short_words_of_a_change_say_the_cases_taken_out(tmp_pa
     _chosen(tmp_path, monkeypatch, {NEWEST: ("B",)}, (NEWEST,))
     found = change_check.stale_cases(tmp_path, tmp_path, {CREATE}, set())
     assert found["short"].endswith(_taken("ТК-2")) and found["stale"].endswith("\n" + _taken(B).strip()), found
+
+
+def test_a_requirement_of_the_newest_set_is_not_read_in_an_older_one_that_was_asked_for_another(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # the newest set has cases of «Create» alone, all taken out; the older one is read for «Fax», and its cases of «Create» are not current
+    newest = _document()
+    newest["test_cases"] = [case for case in newest["test_cases"] if case["case_id"] != "F"]
+    _chosen(tmp_path, monkeypatch, {NEWEST: ("A1", "A2", "B")}, (NEWEST, OLDER))
+    runs = list(carry._accepted_runs(tmp_path, tmp_path))
+    monkeypatch.setattr(carry, "_accepted_runs", lambda *_args: iter([(runs[0][0], runs[0][1], runs[0][2], newest, NUMBERS), runs[1]]))
+    said = change_check.stale_cases(tmp_path, tmp_path, {CREATE, ("owners", "Fax")}, set())["words"]
+    assert "в прогоне bbbbbbbb — ТК-3 «Проверка F» (1 из 3)." in said and "Проверка A" not in said.split("Снятые вами")[0], said
+
