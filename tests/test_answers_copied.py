@@ -292,7 +292,7 @@ def test_an_untouched_file_with_every_section_says_only_that_no_answer_was_found
     notes = "Замечания ревью после доработки. Это мелочи; кейсы код не менял.\n\n- A01 (к сведению): проверено только раз.\n- A01, ТК-2: шаг один.\n- 4.2.4, ТК-13: текст отказа не назван.\n- [WARNING X] A01: не проверено.\n"
     asked = _asked() + "\n" + notes + _CHECKED + _NO_CASE + _OUTSIDE + _GENERATOR + "- № 1, № 2: какой из двух?\n- A02 (строка 3): что тогда?\n- CREQ-B1-004: документ этого не говорит.\n"
     asked += "\n## Прочее\n\n- SREQ-0001: код отвечает иначе\n- docs/x.rst:19: декораторы не описаны\n- план нагрузки (строка 100): проверок нет\n- модуль-ядро (ChargeTimeType) — коды нигде не названы\n"
-    asked += "\n## Требования без кейса в CSV\n\n- A03: ### Requirement: Теги\n    - Вопрос: вчера, сегодня, завтра\n"
+    asked += "\n## Требования без кейса в CSV\n\n- A03: ### Requirement: Теги\n    - Вопрос: вчера, сегодня, завтра\n  - Вопрос: вчера, сегодня, завтра\n- код не анализировался: карта кода даёт только пути — sources пуст\n"
     goes, said = _as_the_person_reads(tmp_path, asked, asked, package)
     assert goes == [] and said.split("\n")[1:-1] == [pause_text.NO_ANSWERS_HERE], said
 
