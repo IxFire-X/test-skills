@@ -218,7 +218,7 @@ class _Printer:
         for (label, was, new), cases in told.items():
             anew = f"Новые: {self.listed([found.title for found in new])}." if new else "Новых по нему в файле нет."
             lines.append(("text", f"По требованию {label} новых кейсов меньше, чем было: {len(new)} вместо {was}. Если какой-то прежний проверяет то, чего нет у новых, оставьте его. "
-                                  f"Прежние: {', '.join(self.named(case) for case in cases)}. {anew}"))
+                                  f"Прежние без одноимённого нового: {', '.join(self.named(case) for case in cases)}. {anew}"))
         return lines
 
     def load(self, column: Column) -> tuple[str, list[tuple[str, str]], str, str]:
