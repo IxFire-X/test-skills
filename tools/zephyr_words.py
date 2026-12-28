@@ -130,9 +130,12 @@ class _Printer:
         self.advice, self.escape = advice, escape
         self.before = len({case.case.title for column in advice.columns for case in column.cases if case.why == DROPPED_BEFORE})
 
+    def titled(self, case: Case) -> str:
+        number = f" (прежний {case.number})" if case.number else ""
+        return f"«{self.escape(case.title)}»{number}"
+
     def named(self, case: Prior, more: str = "") -> str:
-        number = f" (прежний {case.case.number})" if case.case.number else ""
-        return f"«{self.escape(case.case.title)}»{number}{more}"
+        return f"{self.titled(case.case)}{more}"
 
     def spared(self) -> tuple[str, str]:
         """What «all» must not take while the question is open, for the cell and for the step: the file asked about may hold cases of the very same titles, and on «no» they stay."""
@@ -204,9 +207,14 @@ class _Printer:
             parts += lines
         parts += self.rest(column, cases, archive, check, copies)
         if column.turned:  # nothing was carried: which earlier case is out of date is not known, the requirements that changed are
-            many, named = len(column.turned) > 1, _names([self.escape(label) for label in column.turned])
+            many, named = len(column.turned) > 1, ", ".join(self.escape(label) for label in column.turned)  # all of them: the rest of the cases is found by the numbers
+            known = ", ".join(self.titled(case) for case in column.turned_cases[:5])
+            if len(column.turned_cases) > 5:
+                known += f" и ещё {len(column.turned_cases) - 5} — все на странице приёмки прогона, кейсы которого вы грузили"
+            them = "ним" if many else "нему"
             parts.append(("text", f"Документ меняли после прогона {column.turned_after[:8]}: требовани{'я' if many else 'е'} {named} изменил{'ись' if many else 'ось'}, "
-                                  f"кейсы по {'ним' if many else 'нему'} могли устареть. Проверьте их или выгрузите кейсы из Zephyr и идите путём «обнови кейсы из выгрузки»: он перепишет их под прежними ключами."))
+                                  f"кейсы по {them} могли устареть. " + (f"Прежние кейсы по {them}: {known}. " if known else "")
+                                  + "Проверьте их или выгрузите кейсы из Zephyr и идите путём «обнови кейсы из выгрузки»: он перепишет их под прежними ключами."))
             short.append(f"по изменённым требованиям ({len(column.turned)}) кейсы могли устареть")
         if unnamed and not column.load.whole:
             parts.append(("text", "Набор одного из прошлых прогонов не прочитался, его кейсы пакет не назовёт: проверьте прежние кейсы по этому документу сами."))
@@ -504,7 +512,7 @@ def _data(advice: Advice) -> dict[str, Any]:
         told = {key: value for key, value in found._asdict().items() if key != "case"}
         return {**told, "number": found.case.number, "new": numbers(found.new), "changed": list(found.changed), "by_link": [list(pair) for pair in found.by_link]}
 
-    return {"columns": [{**column._asdict(), "load": load(column.load), "cases": [prior(case) for case in column.cases], "restore": numbers(column.restore)} for column in advice.columns],
+    return {"columns": [{**column._asdict(), "load": load(column.load), "cases": [prior(case) for case in column.cases], "restore": numbers(column.restore), "turned_cases": numbers(column.turned_cases)} for column in advice.columns],
             "documents": list(advice.documents), "question": advice.question and {"code": advice.question.code, "files": list(advice.question.files)},
             "export": advice.export and advice.export._asdict(), "not_carried": advice.not_carried and advice.not_carried._asdict(), "doubles": advice.doubles, "total": advice.total, "lost": advice.lost}
 

@@ -232,8 +232,11 @@ def test_where_nothing_was_carried_the_requirements_that_changed_are_named_besid
     assert one.index("только оставшиеся") < one.index("могли устареть") < one.index("замените набор")
     two = full(apart(46)._replace(turned=("REQ-2", "REQ-5"), turned_after="a" * 32), never(CHOSEN), doubles=3, total=4)
     assert "требования REQ-2, REQ-5 изменились, кейсы по ним могли устареть." in two and "46 прежних кейсов не трогайте." in two
-    many = full(apart(46, WHOLE)._replace(turned=("REQ-1", "REQ-2", "REQ-3", "REQ-4", "REQ-5"), turned_after="b" * 32), never())
-    assert "Документ меняли после прогона bbbbbbbb: требования REQ-1, REQ-2, REQ-3 и ещё 2 изменились, кейсы по ним могли устареть." in many
+    seven = tuple(Case(f"ТК-{n}", f"Кейс {n}") for n in range(1, 8))
+    many = full(apart(46, WHOLE)._replace(turned=("REQ-1", "REQ-2", "REQ-3", "REQ-4", "REQ-5"), turned_after="b" * 32, turned_cases=seven), never())
+    assert "Документ меняли после прогона bbbbbbbb: требования REQ-1, REQ-2, REQ-3, REQ-4, REQ-5 изменились, кейсы по ним могли устареть." in many  # the numbers are how the rest is found
+    assert "Прежние кейсы по ним: «Кейс 1» (прежний ТК-1), «Кейс 2» (прежний ТК-2)" in many and "«Кейс 5» (прежний ТК-5) и ещё 2 — все на странице приёмки прогона, кейсы которого вы грузили." in many
+    assert "Кейс 6" not in many and "Прежние кейсы по ним" not in one.split("могли устареть")[0]
     assert "могли устареть" in chat(apart(46, WHOLE)._replace(turned=("REQ-2",)), never())
     assert "могли устареть" not in full(apart(46, WHOLE), never()) and "могли устареть" not in chat(apart(46, WHOLE), never())
 

@@ -119,6 +119,7 @@ class Column(NamedTuple):
     there: int | None = None  # of an unpaired column: how many earlier cases may lie in Zephyr; None where a set does not read
     turned: tuple[str, ...] = ()  # of an unpaired column: the requirements of an earlier set whose lines the documents of now no longer hold — its cases may be out of date
     turned_after: str = ""  # and the run the document was changed after: the oldest one those requirements are of
+    turned_cases: tuple[Case, ...] = ()  # and the earlier cases of those requirements, once a title: what a person looks for in Zephyr
     new_only: bool = False  # of an unpaired column: the run was made against the earlier set — the person wants what that set lacks, and no replacement is offered
     less: tuple[tuple[str, int], ...] = ()  # of an unpaired column: what of an earlier set this run may not cover, each with its count — "narrower", "excluded", "refused", "lost"
 
@@ -218,6 +219,7 @@ class Facts(NamedTuple):
     lost: bool = False  # a set of an earlier run of these documents does not read: its cases cannot be named
     named: frozenset[Requirement] = frozenset()  # the requirements this run records, with a case or with none
     turned_after: str = ""  # and the earlier run the document was changed after
+    turned_cases: tuple[Case, ...] = ()  # and the earlier cases of the requirements of ``turned``
     new_only: bool = False  # where nothing was carried: the reference of the scan is an earlier set (``_against``)
     turned: tuple[str, ...] = ()  # where nothing was carried: the labels of the requirements of the earlier sets that stand otherwise in the document (``_turned``)
     left_out: int = 0  # where nothing was carried: the requirements the plan of this run leaves out, if more than an earlier run left out
@@ -250,7 +252,7 @@ def of_facts(facts: Facts) -> Advice:
     if facts.after_export:
         columns.append(Column(OTHER, None, nothing=AFTER_EXPORT))
     elif _unpaired(facts):
-        column = Column(OTHER, full, unpaired=True, there=None if facts.lost else _there(facts.older), less=_less(facts), turned=facts.turned, turned_after=facts.turned_after, new_only=facts.new_only)
+        column = Column(OTHER, full, unpaired=True, there=None if facts.lost else _there(facts.older), less=_less(facts), turned=facts.turned, turned_after=facts.turned_after, turned_cases=facts.turned_cases, new_only=facts.new_only)
         if facts.new_only and not doubles:  # none of the repeats is out yet: nothing is loaded, whatever lies in Zephyr
             return Advice((column,), question=facts.question, **told)
         columns.append(column)
@@ -594,7 +596,7 @@ def facts_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str,
     why = None if carried or direct or unread or not (same or renamed) else not_carried_said(project, root, {found.run_id for found in older})
     refused_by_text = _refused(document, acceptance)
     if not (carried or direct or unread) and sets.found:
-        told["turned_after"], told["turned"] = _turned_of(project, root, attempt_id, state, sets.found, states)
+        told["turned_after"], told["turned"], told["turned_cases"] = _turned_of(project, root, attempt_id, state, sets.found, states)
         told["new_only"] = _against(root, attempt_id, sets.found)
         told["left_out"] = _more_left_out(_left_out(root, attempt_id, state), [_left_out(project / ".pilot-runs" / one.run_id, None, states.get(one.run_id)) for one in sets.found])
     told["partial"] = told["partial"] or part  # what the review left out of that set is not in this one either
@@ -786,16 +788,16 @@ def _standing(documents: Mapping[str, bytes], views: Mapping[str, str]) -> set[t
     return found
 
 
-def _turned_of(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any], found: Sequence[Earlier], states: Mapping[str, Any]) -> tuple[str, tuple[str, ...]]:
-    """The labels of the requirements the cases of the sets *found* check that stand otherwise now (``_turned``), after the oldest run of the sets they are of; nothing of a set whose
-    documents nobody edited, and nothing at all where the documents stand as the latest of those runs read them: the edit was told by that run."""
+def _turned_of(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any], found: Sequence[Earlier], states: Mapping[str, Any]) -> tuple[str, tuple[str, ...], tuple[Case, ...]]:
+    """The labels of the requirements the cases of the sets *found* check that stand otherwise now (``_turned``) and those cases, once a title, after the oldest run of the sets they are
+    of; nothing of a set whose documents nobody edited, and nothing at all where the documents stand as the latest of those runs read them: the edit was told by that run."""
     from tools.requirement_lines import run_documents as read_documents  # not the run_documents of load_advice: the texts a run read
 
     documents = {path: data for path, data in read_documents(root, attempt_id, state).items() if data is not None}
     here, labels = recorded_blocks(root, attempt_id) or {"requirements": []}, []
     ids = {one.run_id for one in found}
     order = [path.name for path in earlier_runs(project, root) if path.name in ids]  # the newest first
-    newest, after = next(iter(order), None), []
+    newest, after, cases = next(iter(order), None), [], {}
     for one in sorted(found, key=lambda one: one.run_id != newest):
         run = project / ".pilot-runs" / one.run_id
         attempts = (states.get(one.run_id) or {}).get("attempts") or ()
@@ -805,13 +807,18 @@ def _turned_of(project: Path, root: Path, attempt_id: str, state: Mapping[str, A
             continue
         if _untouched(run, published["source_requirements"], held, documents):
             if one.run_id == newest:
-                return "", ()
+                return "", (), ()
             continue
         wanted = {key for case in one.cases if not case.out for key in case.requirements}
         named = {row["source_requirement_id"]: label for key, label, row in named_requirements(published) if key in wanted}
-        of = [named[item] for item in _turned(published["source_requirements"], held, documents, run_views(run), here) if item in named]
+        turned = _turned(published["source_requirements"], held, documents, run_views(run), here)
+        of = [named[item] for item in turned if item in named]
+        theirs = {key for key, _label, row in named_requirements(published) if row["source_requirement_id"] in turned}
+        for case in one.cases:
+            if not case.out and case.requirements & theirs:
+                cases.setdefault(case.case.title, case.case)
         labels, after = labels + of, after + ([one.run_id] if of else [])
-    return max(after, key=lambda run_id: order.index(run_id) if run_id in order else len(order), default=""), tuple(dict.fromkeys(labels))
+    return max(after, key=lambda run_id: order.index(run_id) if run_id in order else len(order), default=""), tuple(dict.fromkeys(labels)), tuple(cases.values())
 
 
 def _against(root: Path, attempt_id: str, found: Sequence[Earlier]) -> bool:

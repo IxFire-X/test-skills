@@ -181,7 +181,8 @@ def test_the_one_way_of_a_run_against_the_earlier_set_is_told_and_one_ordinary_w
 
 
 # whether the documents stand as the latest earlier run read them → what is named of the older run, whose set was made before an edit
-LATEST = {"the latest earlier run read them as they are": (True, ("", ())), "edited since the latest earlier run": (False, ("b" * 32, ("REQ-2",)))}  # the oldest run the names are of
+LATEST = {"the latest earlier run read them as they are": (True, ("", (), ())),  # the oldest run the names are of, and the earlier cases of the named requirements, once a title
+          "edited since the latest earlier run": (False, ("b" * 32, ("REQ-2",), (Case("ТК-a", "a"),)))}
 
 
 @pytest.mark.parametrize("row", LATEST)
