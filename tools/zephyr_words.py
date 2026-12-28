@@ -174,6 +174,10 @@ class _Printer:
             steps += [("Скажите агенту «верни все кейсы»: снятые как повторы больше нигде не лежат.", []), (f"**Загрузите** весь набор — {_cases(advice.total)}: после возврата агент назовёт файл.", [])]
             cells[STEPS[1]] = f"весь набор: {advice.total}"
             short.append(f"сначала скажите «верни все кейсы», потом загрузить весь набор ({advice.total})")
+        elif apart and column.new_only:  # the run was made against the earlier set: nothing is loaded before its repeats are out
+            steps.append(("Повторы прежнего набора ещё не сняты — до снятия ничего не грузите; после снятия грузите только файл выбора.", []))
+            cells[STEPS[1]] = "после снятия повторов — файл выбора"
+            short.append("повторы прежнего набора ещё не сняты: до снятия ничего не грузить, после — только файл выбора")
         elif apart:  # keeping the earlier cases is advised; the replacement is the second way, where this run covers no less than they do
             why = "; ".join(_LESS[name](count) for name, count in column.less)
             if why:
@@ -208,7 +212,7 @@ class _Printer:
             parts.append(("text", "Набор одного из прошлых прогонов не прочитался, его кейсы пакет не назовёт: проверьте прежние кейсы по этому документу сами."))
         if column.restore:
             short.append(f"вернуть из архива, если убирали: {len(column.restore)}")
-        if apart and not column.less:
+        if apart and not column.less and not column.new_only:
             kept = self.spared()[1]
             name = PurePosixPath(column.load.file).name
             parts.append(("text", f"Или замените набор: уберите в архив все прежние кейсы {about(advice.documents)}, какие есть в Zephyr, и загрузите `{name}` — {_cases(column.load.count)}. {PRICE}{kept}"))
@@ -408,7 +412,7 @@ def _second_way(advice: Advice) -> list[str]:
 def _offers_whole(column: Column, doubles: int) -> bool:
     """Whether the file is not the whole set and earlier cases are left to the person; of an unpaired column — where the repeats were taken out and the earlier cases stay."""
     if column.unpaired:
-        return doubles > 0 and column.load is not None and not column.less
+        return doubles > 0 and column.load is not None and not column.less and not column.new_only
     return column.loaded == OTHER and column.load is not None and column.load.chosen and any(case.fate in (CHECK, STAYS) and not case.asked for case in column.cases)
 
 

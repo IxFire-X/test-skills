@@ -216,6 +216,15 @@ def test_where_this_run_covers_less_than_the_earlier_set_nothing_goes_to_the_arc
     assert "Сравнить не с чем" not in full(apart(46, WHOLE)._replace(less=(("narrower", 0),)), never())
 
 
+def test_in_a_run_against_the_earlier_set_nothing_is_loaded_before_the_repeats_are_out_and_the_set_is_never_replaced():
+    waits = full(apart(46, WHOLE)._replace(new_only=True))
+    assert "Повторы прежнего набора ещё не сняты — до снятия ничего не грузите; после снятия грузите только файл выбора." in waits
+    assert "Замените" not in waits and "Загрузите" not in waits and "архив" not in waits
+    done = full(apart(46)._replace(new_only=True), never(CHOSEN), doubles=3, total=4)
+    assert "**Загрузите** `b.csv`" in done and "46 прежних кейсов не трогайте." in done
+    assert WHOLE_SET not in done and "заменить набор" not in chat(apart(46)._replace(new_only=True), never(CHOSEN), doubles=3, total=4)
+
+
 def test_where_nothing_was_carried_the_requirements_that_changed_are_named_beside_the_forks():
     """The earlier cases are not told apart, so what may be out of date is said by the requirements of the document that changed (the owner: never left without a word)."""
     one = full(apart(46, WHOLE)._replace(turned=("REQ-2",)), never())

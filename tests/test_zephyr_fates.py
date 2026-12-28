@@ -13,7 +13,7 @@ import pytest
 
 from tests.test_reuse_cases import _all, _follow, _source
 from tools.carry import requirement_blocks
-from tools.zephyr_fates import (_more_left_out, _turned, RENAMED, AFTER_EXPORT, ARCHIVE, CARRIED, CHECK, COMES_AGAIN, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NAMESAKE, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOT_NAMED, NOTHING,
+from tools.zephyr_fates import (_against, _more_left_out, _turned, RENAMED, AFTER_EXPORT, ARCHIVE, CARRIED, CHECK, COMES_AGAIN, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NAMESAKE, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOT_NAMED, NOTHING,
                                 NOTHING_NEW, OLD_FILE, OTHER, OUT_OF_SCOPE, OUTSIDE, OWN_FILE, REQUIREMENT_GONE, REWRITTEN, SAME, SAME_TITLE, SOURCE, STAYS, UNCHANGED, Advice, Case, Column, Earlier,
                                 Export, FEWER, Facts, Held, Question, REWORDED, UNSURE, _Sets, _state_of, advice, of_facts)
 
@@ -163,6 +163,32 @@ def test_where_nothing_was_carried_the_earlier_cases_are_counted_and_none_is_giv
     other = advised[OTHER]
     assert (other.unpaired, other.there, other.cases) == (True, 2, ()) and other.load == advised[NOTHING].load  # the whole file, or the choice
     assert not advised[NOTHING].cases and (SAME in advised) == bool(APART[row]) and SOURCE not in advised  # nothing loaded, this file loaded: as before
+
+
+def test_in_a_run_against_the_earlier_set_only_the_earlier_cases_are_spoken_of_until_the_repeats_are_out() -> None:
+    waits = columns(of_facts(nothing_carried(new_only=True)))
+    assert set(waits) == {OTHER} and (waits[OTHER].unpaired, waits[OTHER].new_only) == (True, True)  # «load the whole file» of any other row is not what was asked
+    done = columns(of_facts(nothing_carried(new_only=True, dropped={"b": "дубль"})))
+    assert set(done) >= {NOTHING, OTHER} and done[OTHER].new_only
+
+
+# a reference of the scan — the cases it was made against: its titles; what lies in the earlier sets is A and K
+AGAINST: dict[str, tuple[tuple[str, ...], bool]] = {
+    "the earlier set itself": (("A", "K"), True),
+    "the earlier set, edited by the person here and there": (("A", "K", "Свой кейс"), True),
+    "cases of another origin": (("Свой кейс", "Ещё один"), False),
+    "no reference": ((), False),
+}
+
+
+@pytest.mark.parametrize("row", AGAINST)
+def test_a_reference_made_of_the_earlier_cases_is_told_by_their_titles(row: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    titles, against = AGAINST[row]
+    sets = [old(A, K)]
+    named = {"A": sets[0].cases[0].case.title, "K": sets[0].cases[1].case.title}
+    reference = {"cases": [{"title": named.get(title, title)} for title in titles]} if titles else None
+    monkeypatch.setattr("tools.zephyr_fates.read_reference_cases", lambda *_args: reference)
+    assert _against(tmp_path, "attempt", sets) is against
 
 
 # and whether this run covers no less than an earlier set: where it may not, what is missing is named — «replace the set» would leave requirements with no case
