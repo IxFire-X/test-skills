@@ -219,6 +219,14 @@ def test_a_closed_run_keeps_its_command_over_a_moved_document(tmp_path: Path, ca
     assert again.get("verdict") == "PASS" and "более позднего запуска" in again.get("closed_note", ""), again
 
 
+def test_status_of_a_closed_run_still_checks_the_records(tmp_path: Path, capsys) -> None:
+    project, run_root, _attempt = _taken(tmp_path, _printed)
+    assert _ingest(project, run_root, capsys)[1].get("verdict") == "PASS"
+    _change(project, DOCUMENT)
+    status = run_pipeline.status_result(project, run_root.name)
+    assert [row["code"] for row in status["evidence_errors"]] == ["EVIDENCE_UNVERIFIED"], status
+
+
 def test_a_busy_journal_is_not_called_a_damaged_record(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def busy(_root: Path) -> dict:
         raise run_lock.JournalRefusal("CONCURRENT_WRITER", "another command writes")
