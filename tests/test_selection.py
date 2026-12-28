@@ -519,3 +519,25 @@ def test_a_run_with_a_reference_says_the_losses_are_of_its_own_file(run: dict, m
     lost = said["human_summary"].split("Без кейсов совсем: ")[1].split(" Записать?")[0]
     assert lost.endswith(" — в файле этого прогона; прежний набор здесь не считается.") is reference, lost
 
+
+@pytest.mark.parametrize("reference", [False, True], ids=["no-earlier-set", "a-run-with-a-reference"])
+@pytest.mark.parametrize("left_out", [0, 2], ids=["nothing-left-out", "two-left-out-before"])
+def test_the_choice_names_a_requirement_as_the_report_of_the_run_does(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, left_out: int, reference: bool) -> None:
+    from types import SimpleNamespace
+
+    from tools import pult, requirement_lines, scope_pause
+
+    lines = ["Корзина открывается.", "Корзина очищается.", "Список открывается.", "Список пуст без задач."]
+    marked = [{"source_requirement_id": f"SREQ-{n}", "display_order": n, "text": line, "provenance": [f"docs/spec.md:{n}"]} for n, line in enumerate(lines, 1)]
+    taken = marked[left_out:]  # the requirements the plan has: the lines of them have no number of their own
+    document = {"source_requirements": taken, "source_to_canonical_mappings": [{"source_requirement_id": row["source_requirement_id"], "canonical_requirement_ids": [f"C{row['display_order']}"]} for row in taken],
+                "test_cases": [{"case_id": f"c{row['display_order']}", "requirement_ids": [f"C{row['display_order']}"], "categories": ["positive"]} for row in taken]}
+    sources = {"docs/spec.md": "\n".join(lines).encode("utf-8")}
+    monkeypatch.setattr(requirement_lines, "receipt_documents", lambda *_: sources)
+    monkeypatch.setattr(requirement_lines, "run_views", lambda *_: {})
+    monkeypatch.setattr(scope_pause, "marker_of", lambda *_: {"artifacts": {"analytics_documentation": {"requirements": marked}}})
+    rows = case_selection.requirement_rows(SimpleNamespace(root=tmp_path, attempt_id="a", state={}, document=document))
+    of_the_report = [f"№ {row['code']}" for row in pult.requirement_rows(document, sources, marked[:left_out])]
+    assert [name for name, _cases in rows] == of_the_report
+    [lost] = case_selection.losses(rows, {"c3"}, reference=reference)
+    assert lost.startswith("Без кейсов совсем: № 3"), lost
