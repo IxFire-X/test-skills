@@ -204,3 +204,9 @@ def test_the_request_to_keep_only_the_new_starts_no_run_where_the_set_is_already
 def test_how_to_use_says_that_a_written_set_needs_no_new_run_to_lose_its_repeats() -> None:
     how_to = " ".join((flows.ROOT / "HOW-TO-USE.md").read_text(encoding="utf-8").split())
     assert "Если набор уже написан заново — снимет повторы в нём, без нового прогона." in how_to
+
+
+def test_how_to_use_says_when_the_person_hears_that_nothing_is_taken() -> None:
+    how_to = " ".join((flows.ROOT / "HOW-TO-USE.md").read_text(encoding="utf-8").split())
+    assert ("агент скажет это до того, как начнёт писать, когда пакет знает это заранее (в прошлый раз шли без кода, изменился код, взят другой модуль); "
+            "если выяснится после разбора документа — в итоговом отчёте, раздел „Что делать в Zephyr“.") in how_to

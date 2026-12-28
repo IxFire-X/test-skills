@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Collection, Mapping, Sequence
 
 from tools.build_context import counted_labels
-from tools.cases_import import cases_path, hidden_bytes, read_cases, run_csv
+from tools.cases_import import OUTSIDE, cases_path, hidden_bytes, read_cases, run_csv
 from tools.doc_sections import headings, is_answers_file, resolve_spec, text_lines, view_name
 from tools.names import DEFECT_COPY
 from tools.model_records import named_docs, read_context_selection
@@ -432,6 +432,42 @@ def quoted_place(requirement: Mapping[str, Any], known: Collection[str], csv: st
         elif line is not None and path in known and path != csv:  # a line of the CSV of cases is never quoted: only the cells the package reads are (a record)
             places.append((_SCENARIO in mark, path, line, None))
     return next((place for place in places if not place[0]), places[0])[1:] if places else None
+
+
+def line_key(source: Mapping[str, Any]) -> tuple[str, int] | None:
+    """The line of a document a requirement stands on, by its ``requirement_source``: what a person counts as one requirement (the page has one row and one number «№ n» a line), however many
+    rows the marking made of it; None where it cites no line — such a row is a requirement by itself."""
+    line = source["lines"][0] if source["lines"] else None
+    return (str(source["path"]), line) if line and source["path"] else None
+
+
+def holds_mark(text: str, mark: str) -> bool:
+    """Whether *text* holds *mark* as a whole word: not as a part of a longer word or of a longer mark (``U01`` in «U01-2»)."""
+    at = 0
+    while (start := text.find(mark, at)) >= 0:
+        end = start + len(mark)
+        if not (start and (text[start - 1].isalnum() or text[start - 1] in "_-")) and not (end < len(text) and (text[end].isalnum() or text[end] in "_-")):
+            return True
+        at = start + 1
+    return False
+
+
+def counted_pairs(pairs: Sequence[Mapping[str, Any]], requirements: Sequence[Mapping[str, Any]], documents: Mapping[str, bytes | None], csv: str | None = None) -> tuple[int, int, int]:
+    """The one count of the disagreements of the code and the document of a run, for the pause, the file of questions and the report: ``(disagreements, requirements of the document they stand
+    on, requirements of the document)``, a requirement being a line (:func:`line_key`).  *pairs*: the notes of kind ``pair``; *requirements*: the rows of the marking, the ones left out of the
+    plan among them; *documents*: path -> bytes, None for a document that is no longer there.  A number of a pair that is no row is the rows whose words hold it, else itself.  A requirement of
+    an export (``OUTSIDE``) is one of the count only where a disagreement stands on it, as in the report."""
+    found = {path: data for path, data in documents.items() if data is not None}
+    unread = [path for path in documents if path not in found]
+    place = {str(row["source_requirement_id"]): line_key(requirement_source(row, found, unread=unread, csv=csv)) or str(row["source_requirement_id"]) for row in requirements}
+
+    def held(token: str) -> list[Any]:
+        rows = [token] if token in place else [str(row["source_requirement_id"]) for row in requirements if token and holds_mark(str(row.get("text") or ""), token)]
+        return [place[sid] for sid in rows] or [token]
+
+    on = {at for pair in pairs for token in dict.fromkeys(pair.get("numbers") or [pair.get("number")]) for at in held(str(token or ""))}
+    own = {at for sid, at in place.items() if not sid.startswith(OUTSIDE)}
+    return len(pairs), len(on), len(own | on) if own else len(set(place.values()) | on)
 
 
 def requirement_source(requirement: Mapping[str, Any], documents: Mapping[str, bytes], other_lines: Mapping[str, Collection[int]] | None = None,

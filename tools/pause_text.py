@@ -17,8 +17,8 @@ from typing import Any, Callable, Collection, Mapping, Sequence
 from tools.confined_output import is_reparse
 from tools.doc_sections import ANSWERS_NAME, code_blocks, is_answers_file
 from tools.marker_notes import marker_notes, question_theme, says_5xx
-from tools.names import one_line, plural
-from tools.requirement_lines import document_lines, quoted_place, requirement_source
+from tools.names import disagreements_said, one_line, plural
+from tools.requirement_lines import counted_pairs, document_lines, quoted_place, requirement_source
 from tools.secret_rules import quoted_line_rule, shown_words
 from tools.stack_catalog import through_link
 
@@ -64,7 +64,7 @@ CASES = "TC-B"
 MORE = "Ещё:"  # the line of the other questions of the requirement an item is
 CAUSES = 10  # causes named in ``differences``; the rest are in questions-for-analyst.md
 FIELD_LIMIT = 300  # characters of a field of a disagreement: a place, a topic, one half
-DIFFERENCES = "Код расходится с документом в {} (по чтению кода, тесты не запускались). Прогон из-за этого не останавливается."
+DIFFERENCES = "Код расходится с документом{} (по чтению кода, тесты не запускались). Прогон из-за этого не останавливается."
 TOGETHER = " Расхождения с одной причиной стоят ниже вместе."  # said where a cause joins disagreements: the list is shorter than their count
 REST = "Ещё {} — в начале " + FILE + "."
 ALSO = 3  # topics of the other disagreements of a cause named in «там же»
@@ -89,10 +89,10 @@ NO_ANSWERS_HERE = "Ответов в файле нет: впишите их по
 
 
 NO_ANSWERS = "Ответов в файле нет."
-# a copy read by look (the project has no such file of questions): what the reader may not see in it, said once
-_BY_LOOK = "Слова, дописанные внутрь строк пакета, в этой копии могут не прочитаться: ответ пишите "
-BY_LOOK_HERE = _BY_LOOK + "после «Ответ к …:» или отдельной строкой под вопросом."
-BY_LOOK = _BY_LOOK + "отдельной строкой под вопросом."
+# a copy of a file of questions the project has not: the package does not guess there, it says the contract once, and how many it counted where it counted none
+FOREIGN_COPY = ("Это копия файла вопросов, которого в проекте нет: пакет не отличает в ней ваши слова от своих. Засчитаны только строки «Ответ к …:», строки, начинающиеся с номера требования, "
+                "и строки отдельно под вопросом; ответы в других местах перенесите в такие строки.")
+NONE_COUNTED = "Засчитано ответов: 0."
 
 
 def label_of(line: str) -> str:
@@ -490,7 +490,8 @@ def differences(marker: Mapping[str, Any], documents: Mapping[str, bytes], unrea
     for at, group in enumerate(_causes(pairs)):
         numbers = sorted({str(code) for pair in group for code in pair["numbers"]}, key=number_of)
         causes.append((-len(numbers), number_of(numbers[0])[0], at, numbers, sorted(group, key=lambda pair: number_of(str(pair["number"])))))
-    counted = _counted(len({str(code) for pair in pairs for code in pair["numbers"]}), len(pairs))
+    found = {**dict.fromkeys(unread), **documents}
+    counted = _counted(*counted_pairs(pairs, requirements, found, csv))
     lines = [DIFFERENCES.format(counted) + (TOGETHER if len(causes) != len(pairs) else "")]
     def field(pair: Mapping[str, Any], key: str) -> str:  # a word of the marking: one visible line, the numbers of ours said, under the rule of the secrets, cut
         return _cut(_words(one_line(pair[key]), str(pair["number"]), lambda other: named(other, here)))
@@ -508,11 +509,10 @@ def differences(marker: Mapping[str, Any], documents: Mapping[str, bytes], unrea
     return "\n".join(lines)
 
 
-def _counted(requirements: int, pairs: int) -> str:
-    """What the head of ``differences`` counts, each thing by its name: the requirements (the number of the report) and, where they are another number, the disagreements (the lines of the
-    file of questions).  The items listed below are numbered themselves."""
-    said = f"{requirements} {plural(requirements, 'требовании', 'требованиях', 'требованиях')}"
-    return said + (f", всего расхождений {pairs}" if pairs != requirements else "")
+def _counted(pairs: int, held: int, of: int) -> str:
+    """What the head of ``differences`` counts (``requirement_lines.counted_pairs``): the requirements and, where the disagreements are another number, the whole phrase of the run.  The items
+    listed below are numbered themselves."""
+    return f": {disagreements_said(pairs, held, of)}" if pairs != held else f" в {held} {plural(held, 'требовании', 'требованиях', 'требованиях')}"
 
 
 def requirements_of(marker: Mapping[str, Any]) -> list[Mapping[str, Any]]:

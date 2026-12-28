@@ -182,11 +182,11 @@ def test_a_copy_whose_file_is_gone_is_not_read_by_the_files_of_other_runs(tmp_pa
     assert [(words.rpartition("): ")[2], label) for words, label in goes] == [("только автор", "A01")] and "Не засчитано" not in said, (goes, said)
 
 
-def test_words_added_to_a_line_of_a_copy_whose_lines_were_edited_are_told_and_given_to_no_requirement(tmp_path: Path) -> None:
+def test_words_added_to_a_line_of_a_copy_of_the_project_are_of_its_block_though_another_line_was_edited(tmp_path: Path) -> None:
     asked = _asked(first=f"  - {H1}так и есть")
-    with _project(tmp_path, asked):  # a line edited in the middle: the copy is read as one of another file
+    with _project(tmp_path, asked):  # a line edited in the middle: the copy stays one of a file of the project
         goes, said = _read(asked.replace("даёт 500.", "даёт 500. Должно быть 404").replace("может любой.", "может кто угодно."))
-    assert [label for _words, label in goes] == ["A01"] and "«Должно быть 404»" in said, (goes, said)
+    assert [label for _words, label in goes] == ["A01", "A02"] and "«Должно быть 404»" in said and "строка пакета изменена" in said, (goes, said)
 
 
 # a line that names its requirement itself goes to it wherever it stands: the block above gives it nothing.  A section of lines of the package ends at a heading it does not write and at such a
@@ -208,8 +208,8 @@ def _heard(said: str) -> dict[str, str]:
 
 
 def _only_no_answer(package: bool) -> list[str]:
-    """What is said of a copy with no answer: that there is none, and of a copy read by look — its limit."""
-    return [pause_text.NO_ANSWERS_HERE] if package else [pause_text.BY_LOOK_HERE, pause_text.NO_ANSWERS_HERE]
+    """What is said of a copy with no answer: that there is none — and of a copy of a file the project has not, the contract of such a copy and how many were counted."""
+    return [pause_text.NO_ANSWERS_HERE] if package else [pause_text.FOREIGN_COPY, pause_text.NONE_COUNTED]
 
 
 def _as_the_person_reads(root: Path, asked: str, answers: str, package: bool) -> tuple[list[tuple[str, str]], str]:
@@ -348,28 +348,93 @@ def test_a_copy_whose_list_marks_an_editor_changed_reads_as_the_copy(tmp_path: P
     assert [label for _words, label in goes] == ["A01"] and _heard(said) == {"A01": "только автор"} and "Не засчитано" not in said, (goes, said)
 
 
+_CONTRACT = "Это копия файла вопросов, которого в проекте нет"
+
+
 @pytest.mark.parametrize(("answers", "package", "said_once"), [
     (_BLOCKS, False, 1),
     (_BLOCKS + "\nA03: только список\n", False, 1),
-    (_BLOCKS.replace("даёт 500.", "даёт всегда 500."), True, 1),
+    (_BLOCKS.replace("даёт 500.", "даёт всегда 500."), True, 0),
     (_BLOCKS, True, 0),
     ("A01: только автор\n", False, 0),
     ("A01: только автор\n", True, 0),
 ], ids=["a copy of a file the project has not", "with answers of one's own", "a word of a line of the package edited", "a copy of a file of the project", "a file written by hand, no file of questions", "written by hand beside one"])
-def test_the_limit_of_a_copy_read_by_look_is_said_once_and_of_no_other(tmp_path: Path, answers: str, package: bool, said_once: int) -> None:
+def test_the_contract_of_a_copy_of_a_file_the_project_has_not_is_said_once_and_of_no_other(tmp_path: Path, answers: str, package: bool, said_once: int) -> None:
     _goes, said = _as_the_person_reads(tmp_path, _BLOCKS, answers, package)
-    assert said.count("дописанные внутрь строк пакета") == said_once, said
+    assert said.count(_CONTRACT) == said_once, said
 
 
-def test_the_limit_of_a_copy_read_by_look_names_no_ready_line_where_the_copy_has_none(tmp_path: Path) -> None:
-    bare = _asked(first="", second="", pair="", title=False)
-    _goes, said = _as_the_person_reads(tmp_path, "", bare + "\nA01: только автор\n", False)
-    assert pause_text.BY_LOOK in said and "Ответ к …" not in said, said
-
-
-def test_two_files_of_answers_read_by_look_say_the_limit_once(tmp_path: Path) -> None:
+def test_two_copies_of_files_the_project_has_not_say_the_contract_once(tmp_path: Path) -> None:
     with _project(tmp_path):
         split = {DOC: "\n".join(LINES), ANSWERS: _BLOCKS, "docs/more/otvety.md": _BLOCKS}
         said = scope_pause.answers_text(ROWS, split) or ""
-    assert said.count("дописанные внутрь строк пакета") == 1, said
+    assert said.count(_CONTRACT) == 1, said
+
+
+_FULL = (_asked(first=f"  - {H1}только автор") + "\n" + _CHECKED + _NO_CASE + _OUTSIDE + _GENERATOR + "\n## Прочее\n\n- SREQ-0001: код отвечает иначе\n")
+
+
+def _with(after: str, line: str) -> str:
+    """The file of questions with *line* under the line that begins with *after*."""
+    rows = _FULL.split("\n")
+    at = next(number for number, row in enumerate(rows) if row.startswith(after))
+    return "\n".join([*rows[:at + 1], line, *rows[at + 1:]])
+
+
+_WRITTEN = pytest.mark.parametrize("answers", [
+    _with("- ТК-1, ТК-2:", "- согласна, пятьсот"),
+    _with("- SREQ-0001:", "- это уже исправили в api.py, пятьсот"),
+    _with("- A03: Теги", "эти два сняты с релиза, пятьсот"),
+    _FULL.replace("какой ответ должен быть?", "какой ответ должен быть? Пятьсот пятьсот."),
+], ids=["an item under the notes of review", "an item under «Прочее» with a file", "a line under «Требования без кейса»", "after the question, with a period"])
+
+
+@_WRITTEN
+def test_a_copy_of_a_file_the_project_has_not_never_says_that_there_is_no_answer(tmp_path: Path, answers: str) -> None:
+    _goes, said = _as_the_person_reads(tmp_path, _FULL, answers, False)
+    assert said.count(_CONTRACT) == 1 and "Ответов в файле нет" not in said, said
+
+
+@pytest.mark.parametrize("answers", [
+    _with("- ТК-1, ТК-2:", "- согласна, пятьсот"),
+    _with("- SREQ-0001:", "- это уже исправили в api.py, пятьсот"),
+    _with("- A03: Теги", "эти два сняты с релиза, пятьсот"),
+], ids=["an item under the notes of review", "an item under «Прочее» with a file", "a line under «Требования без кейса»"])
+def test_a_copy_of_a_file_of_the_project_stays_one_after_a_word_of_a_line_of_the_package_is_edited(tmp_path: Path, answers: str) -> None:
+    goes, said = _as_the_person_reads(tmp_path, _FULL, answers.replace("даёт 500.", "даёт всегда 500."), True)
+    edited = [row for row in said.split("\n") if "даёт всегда 500" in row]
+    assert "пятьсот" in said and _CONTRACT not in said and len(edited) == 1 and "строка пакета изменена" in edited[0], (goes, said)
+    assert [label for _words, label in goes] == ["A01"], (goes, said)
+
+
+@_KNOWN
+def test_a_block_whose_heading_the_person_edited_still_takes_the_answer_under_it(tmp_path: Path, package: bool) -> None:
+    answers = _BLOCKS.replace(f"### A02 — {DOC}, строка 3", f"### A02 (срочно) — {DOC}, строка 3") + "пятьсот\n"
+    goes, said = _as_the_person_reads(tmp_path, _BLOCKS, answers, package)
+    assert [label for _words, label in goes] == ["A01", "A02"], (goes, said)
+
+
+@_KNOWN
+@pytest.mark.parametrize("line", ["- SREQ-0016: пятьсот", "> SREQ-0066: пятьсот", "SREQ-0009: пятьсот", "Ответ к SREQ-0009: пятьсот"], ids=["as an item", "quoted", "as a line", "under a head"])
+def test_a_line_that_names_a_record_of_the_package_is_told_why_it_goes_to_nobody(tmp_path: Path, line: str, package: bool) -> None:
+    goes, said = _as_the_person_reads(tmp_path, _BLOCKS, f"{_BLOCKS}\n{line}\n", package)
+    told = [row for row in said.split("\n") if "пятьсот" in row]
+    assert [label for _words, label in goes] == ["A01"] and len(told) == 1 and "номер записи пакета меняется от прогона к прогону" in told[0], (goes, said)
+
+
+@pytest.mark.parametrize("line", ["- SREQ-0016: пятьсот", "CREQ-B1-004: пятьсот"], ids=["a record of the marking", "a record of the plan"])
+def test_the_same_in_a_file_written_by_hand(tmp_path: Path, line: str) -> None:
+    _goes, said = _as_the_person_reads(tmp_path, _BLOCKS, f"A01: только автор\n{line}\n", False)
+    assert "номер записи пакета меняется от прогона к прогону" in said, said
+
+
+def test_any_other_number_that_cannot_be_placed_keeps_its_reason(tmp_path: Path) -> None:
+    _goes, said = _as_the_person_reads(tmp_path, _BLOCKS, f"{_BLOCKS}\nR09: пятьсот\n", True)
+    assert "не видно, на какое требование он отвечает" in said and "номер записи" not in said, said
+
+
+def test_a_copy_that_differs_in_two_labelled_lines_is_of_a_file_the_project_has_not(tmp_path: Path) -> None:
+    answers = _BLOCKS.replace("даёт 500.", "даёт всегда 500.").replace("может любой.", "может кто угодно.")
+    goes, said = _as_the_person_reads(tmp_path, _BLOCKS, answers, True)
+    assert said.count(_CONTRACT) == 1 and [label for _words, label in goes] == ["A01"], (goes, said)
 

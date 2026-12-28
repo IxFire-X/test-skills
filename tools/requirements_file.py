@@ -13,7 +13,7 @@ from tools.marker_notes import parse_note
 from tools.requirement_lines import ORIGIN_MARKER, ORIGIN_UNSEEN, document_lines, mark_origins, mark_place, mark_said, quoted_place, recorded_from_line, requirement_source, run_documents
 from tools.run_journal import derive_state, is_left
 from tools.run_store import project_of
-from tools.scope_pause import FILE_NAME, FORMS, build, gap_summary, marker_of as _marker, reason_texts, recorded, refuse_after_plan as _refuse_after_plan, scope_state, unclear_of
+from tools.scope_pause import FILE_NAME, FORMS, build, counted_disagreements, gap_summary, marker_of as _marker, reason_texts, recorded, refuse_after_plan as _refuse_after_plan, scope_state, unclear_of
 from tools.requirement_lines import named_line
 from tools.secret_rules import quoted_line_rule
 from tools.case_projections import escape_human
@@ -207,11 +207,11 @@ def _where(source: Mapping[str, Any]) -> str:
     return f"{path}:{first}" + (f"–{last}" if last != first else "")
 
 
-def draft_questions(marker: Mapping[str, Any], code: Sequence[str] = (), texts: Mapping[str, str] | None = None) -> str:
+def draft_questions(marker: Mapping[str, Any], code: Sequence[str] = (), texts: Mapping[str, str] | None = None, count: Sequence[int] | None = None) -> str:
     """``questions-for-analyst.md`` of the marker's warnings alone — the same text the report builds from all of the run's."""
     from tools.run_report import analyst_questions
 
-    return analyst_questions(marker.get("warnings") or [], unclear=unclear_of(marker, texts), code=code)
+    return analyst_questions(marker.get("warnings") or [], unclear=unclear_of(marker, texts), code=code, count=count)
 
 
 def ask(root: Path, attempt_id: str, step: Mapping[str, Any], state: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -250,7 +250,7 @@ def write_draft(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None
         return None
     from tools.confined_output import atomic_write_confined_bytes_at_root
 
-    data = draft_questions(marker, model_steps.openspec_code_lines(root, attempt_id, state), texts).encode("utf-8")
+    data = draft_questions(marker, model_steps.openspec_code_lines(root, attempt_id, state), texts, counted_disagreements(root, attempt_id, state, marker)).encode("utf-8")
     for name in (pause_text.DRAFT_COPY.format(attempt_id[:8]), pause_text.FILE):  # the way the report writes them: confined, never through a link
         atomic_write_confined_bytes_at_root(project_of(root), root, root / name, data)
     return root / pause_text.FILE

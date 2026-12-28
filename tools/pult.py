@@ -19,8 +19,8 @@ from tools.cases_import import OUTSIDE
 from tools.case_projections import listed_preconditions, step_texts
 from tools.doc_sections import headings
 from tools.marker_notes import unread_pair
-from tools.names import NO_CASE_NAMED, OWN_ERRORS, PROFILE_CASES_ONLY
-from tools.requirement_lines import document_lines, placed, requirement_marks, requirement_source
+from tools.names import NO_CASE_NAMED, OWN_ERRORS, PROFILE_CASES_ONLY, disagreements_said
+from tools.requirement_lines import counted_pairs, document_lines, holds_mark, line_key, placed, requirement_marks, requirement_source
 from tools.secret_rules import quoted_line_rule
 from tools.zephyr_csv import rejected_apart
 
@@ -162,17 +162,6 @@ def _text_of(path: str, data: bytes | None) -> str:
     return "" if data is None else data.decode("utf-8", errors="replace").removeprefix("﻿")
 
 
-def _holds(text: str, mark: str) -> bool:
-    """Whether *text* holds *mark* as a whole word: not as a part of a longer word or of a longer mark (``U01`` in «U01-2»)."""
-    at = 0
-    while (start := text.find(mark, at)) >= 0:
-        end = start + len(mark)
-        if not (start and (text[start - 1].isalnum() or text[start - 1] in "_-")) and not (end < len(text) and (text[end].isalnum() or text[end] in "_-")):
-            return True
-        at = start + 1
-    return False
-
-
 def _in_document_order(rows: Sequence[Mapping[str, Any]], documents: Collection[str]) -> list[Mapping[str, Any]]:
     """*rows* (in the order of the marking) in the order of the documents they are taken from — the document by its first row, the line inside it; a row that cites no line of a document stays
     after the one before it.  The marking numbers its rows by the order of its own, the plan renumbers the ones it holds: a row the plan left out is placed by its line, not by a number of another sequence."""
@@ -202,7 +191,7 @@ def _requirements(document: Mapping[str, Any], sources: Mapping[str, bytes], lef
     for at, row in enumerate(ordered, 1):
         source = requirement_source(row, sources)
         line = source["lines"][0] if source["lines"] else None
-        key = (str(source["path"]), line) if line and source["path"] else None
+        key = line_key(source)
         why = row.get("why")  # only a requirement the plan left out has the words
         if key in on_line:
             on_line[key]["sids"].append(row["source_requirement_id"])
@@ -389,18 +378,21 @@ def _proven(rows: Sequence[Mapping[str, Any]], own: Mapping[str, Sequence[str]],
 
 
 def _code_line(rows: int, red: Sequence[str], divergent: Sequence[str], fell: Sequence[str], state: str, tests: Mapping[str, Any] | None, silent: Mapping[str, int], check: int,
-               accepted: bool, names: Sequence[str] = (), unread: int = 0) -> str:
+               accepted: bool, names: Sequence[str] = (), unread: int = 0, count: Sequence[int] = (0, 0, 0)) -> str:
     """The line of the report about the code, in the numbers of the title of the page: the requirements the code does differently (*red*), those of them read in the code (*divergent*) and
     those a test fell on (*fell*); where the tests did not run the line says that the run has not proved the code.  «Прошли все автотесты» only where the report *accepted* the run, as
     ``SURE`` of the page: a flaky or a skipped test fails nothing and is no pass (verdict UNKNOWN).  *unread*: the failed tests of an open attempt, counted by the receipt and not classed yet —
-    the classes come with the closing, and until then no line denies the falls or says they cannot be placed."""
+    the classes come with the closing, and until then no line denies the falls or says they cannot be placed.  *count*: ``counted_pairs`` of the disagreements read in the code; where the
+    requirements of *red* are the ones they stand on and the disagreements are another number, the line says the phrase of the pause."""
     kinds = "; ".join(words for kind, words in NOT_CODE_LINE.items() if silent.get(kind))
     none_fell = "автотесты не упали." if (tests or {}).get("passed") else "результат запуска автотестов не принят."  # none passed and none failed: every one was skipped
     fallen = (none_fell if not (tests or {}).get("failed") else f"автотесты о коде ничего не сказали: {kinds}." if kinds and not check else
               f"упали автотесты ({check or tests['failed']}), но к требованиям их отнести не удалось.")
     later = f"упали автотесты ({unread}), разбор по требованиям появится после завершения прогона."
     if red:
-        head = (f"Код расходится с документом в {len(red)} {_plural(len(red), 'требовании', 'требованиях', 'требованиях')} из {rows}"
+        both = count[0] and count[0] != count[1] and count[1] == len(divergent) == len(red)
+        head = ((f"Код расходится с документом: {disagreements_said(*count)}" if both else
+                 f"Код расходится с документом в {len(red)} {_plural(len(red), 'требовании', 'требованиях', 'требованиях')} из {rows}")
                 + (f" ({', '.join(names[:TOP])}{f' и ещё {len(names) - TOP}' if len(names) > TOP else ''})" if names else ""))  # named: «4 из 15» was read as the four without a case
         if state != "ran":
             return head + (f" — по чтению кода; {NOT_SHOWN}." if state == "hidden" else " — по чтению кода, автотесты не запускались.")
@@ -652,7 +644,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     texts = {str(row["source_requirement_id"]): str(row.get("text") or "") for row in [*document["source_requirements"], *left_out]}
 
     def owners(token: str) -> list[str]:  # the id of the package itself, else the requirements whose words hold that mark of the document (the reading the stop gives, ``scope_pause._owners``)
-        return [token] if token in code_of else [sid for sid, text in texts.items() if token and sid in code_of and _holds(text, token)]
+        return [token] if token in code_of else [sid for sid, text in texts.items() if token and sid in code_of and holds_mark(text, token)]
 
     for note in notes:
         named = list(dict.fromkeys(sid for token in dict.fromkeys(note.get("numbers") or [str(note.get("number") or "")]) for sid in owners(token)))
@@ -761,6 +753,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
     asks = sum(len(row["ask"]) for row in rows)
     names = ", ".join(name(code) for code in top) + (f" и ещё {len(asked_codes) - len(top)}" if len(asked_codes) > len(top) else "")
     tail = f"(всего вопросов {asks} по {len(asked_codes)} {_plural(len(asked_codes), 'требованию', 'требованиям', 'требованиям')})"  # the questions and the requirements are told apart: «и ещё 5» counts the requirements
+    counted = counted_pairs([note for note in notes if note.get("kind") == "pair"], placed([*document["source_requirements"], *left_out], views), sources)
     blamed = _blamed_note(report, fell)
     if blamed:
         data["blamed"] = blamed  # the page says it under its head
@@ -769,7 +762,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
                "code": {"divergent": [row["code"] for row in rows if row["div"]], "fell": fell, "red": red, "divergences": told, "setup": sum(1 for row in fallen if row["setup"]), "check": sum(1 for row in fallen if not row["kind"]), "silent": silent,
                         "tests": tests, "proven": {"x": sum(1 for mark in marks.values() if mark == "passed"), "y": of_how_many([code for code, mark in marks.items() if mark == "passed"])} if checks is not None else None,
                         "line": code_line_shown(_code_line(of_how_many(red), red, [row["code"] for row in rows if row["div"]], fell, state, tests, silent, sum(1 for row in fallen if not row["kind"]),
-                                           given["state"] == "accepted", [name(code) for code in red], tests["failed"] if tests and given["state"] == "open" and not fallen else 0), report, red) + (f" {blamed}" if blamed else ""),
+                                           given["state"] == "accepted", [name(code) for code in red], tests["failed"] if tests and given["state"] == "open" and not fallen else 0, counted), report, red) + (f" {blamed}" if blamed else ""),
                         "by_hand": _by_hand_line(document, cases) if checks is not None and state == "ran" else ""},
                "questions": {"top": top, "requirements": len(asked_codes), "total": asks, "names": names, "tail": tail,
                              "line": f"Главные вопросы аналитику — по требованиям {names} {tail}." if asked_codes else
