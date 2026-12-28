@@ -539,7 +539,7 @@ def no_answers(lines: Sequence[str], known: Collection[str] = ()) -> set[int]:
 # the lines the package writes in the file of questions (``run_report``, ``pult.questions_top``): its headings, its labels, the lines before the first section
 _COPIED = re.compile(r"# Вопросы аналитику$|## (?:Главные вопросы|Расхождения кода|Неясности в требованиях)|### .{1,300}, строка \d{1,7}$|(?:- )?(?:Что неясно|Требование и источник): ")
 _LOOKED_AT = re.compile(r"## (?:Замечания ревью|Проверьте: кейсы|Требования без кейса|Кейсы CSV)")  # a section nobody answers: its lines are the package's
-_LABELLED = re.compile(r"(?:- )?(?:Что неясно|Вопрос|По документу|По коду|Почему|Места|Не хватает|Блокирует|Требование и источник): |Расхождений \d|Ревью приняло |там же: ")
+_LABELLED = re.compile(r"- (?:Что неясно|Вопрос|По документу|По коду|Почему|Места|Не хватает|Блокирует|Требование и источник): |Расхождений \d|Чтобы ответить здесь|Номера «№»|Отвечайте в документе|Если впишете ответы ")
 _LISTS = re.compile(r"## (?:Вопросы генератора|Прочее|Требования изменения)")  # sections of one line a question, with no ready line: their list items are the package's
 _PLACE_OF_BLOCK = re.compile(r"(?:### (?:№ \d{1,7}|(.{1,80}?)) — (.{1,300}?), строка (\d{1,7})|- Требование и источник: [^\n]{0,300}\(([^()]{1,300}?):(\d{1,7})\))$")
 _OWN_ANSWER = re.compile(r"[ \t>*+-]{0,20}(?:Ответ\**[ \t]{0,5}[:—–-][ \t]{0,5})?")
@@ -559,7 +559,6 @@ def _copied(lines: Sequence[str]) -> tuple[Sequence[str], list[int], list[int]]:
                 out[at], _ = (ready or head) + _OWN_ANSWER.sub("", out[at], count=1), headed.append(at + 1)
         mine.clear()
 
-    intro = any(line.startswith("# Вопросы аналитику") for line in lines)
     for at, line in enumerate(lines):
         text = line.strip()
         place = _PLACE_OF_BLOCK.match(text)
@@ -567,13 +566,13 @@ def _copied(lines: Sequence[str]) -> tuple[Sequence[str], list[int], list[int]]:
         if text.startswith("#") or item or text.startswith("- Требование и источник: "):
             close()
             if text.startswith("#"):
-                looked, listed, intro = bool(_LOOKED_AT.match(text)), bool(_LISTS.match(text)), intro and not text.startswith("## ")
+                looked, listed = bool(_LOOKED_AT.match(text)), bool(_LISTS.match(text))
             label, path, number = (place[1], place[2] or place[4], place[3] or place[5]) if place else (None, None, None)
             head, ready = f"Ответ{' к ' + label if label else ''} ({path}, строка {number}): " if path else None, None
             out[at] = ""
-        elif looked or intro or _LABELLED.match(text) or listed and text.startswith("- ") and not text.startswith("- Ответ"):
+        elif looked or _LABELLED.match(text) or listed and line.startswith("- ") and not line.startswith("- Ответ"):  # the items of the package stand at the margin
             out[at] = ""
-            if text.startswith("- Вопрос: ") or text.startswith("Вопрос: "):
+            if text.startswith("- Вопрос: "):
                 if (more := text.rpartition("?")[2].strip()) and "?" in text and more != "Кейс на это требование не написан.":
                     added.append(at + 1)
         elif (found := _head(line)) and found[4]:
