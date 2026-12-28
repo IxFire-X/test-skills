@@ -216,6 +216,17 @@ def test_where_this_run_covers_less_than_the_earlier_set_nothing_goes_to_the_arc
     assert "Сравнить не с чем" not in full(apart(46, WHOLE)._replace(less=(("narrower", 0),)), never())
 
 
+def test_where_nothing_was_carried_the_requirements_that_changed_are_named_beside_the_forks():
+    """The earlier cases are not told apart, so what may be out of date is said by the requirements of the document that changed (the owner: never left without a word)."""
+    one = full(apart(46, WHOLE)._replace(turned=("REQ-2",)), never())
+    assert "Требование REQ-2 в документе изменилось — кейсы по нему могли устареть" in one and "«обнови кейсы из выгрузки»" in one
+    assert one.index("только оставшиеся") < one.index("могли устареть") < one.index("замените набор")
+    two = full(apart(46)._replace(turned=("REQ-2", "REQ-5")), never(CHOSEN), doubles=3, total=4)
+    assert "Требования REQ-2, REQ-5 в документе изменились — кейсы по ним могли устареть" in two and "46 прежних кейсов не трогайте." in two
+    assert "могли устареть" in chat(apart(46, WHOLE)._replace(turned=("REQ-2",)), never())
+    assert "могли устареть" not in full(apart(46, WHOLE), never()) and "могли устареть" not in chat(apart(46, WHOLE), never())
+
+
 def test_the_root_of_the_project_is_not_shown_as_a_code():
     said = full(apart(1), never(), not_carried=NotCarried(FIRST, say(reason_for("OTHER_MODULE", module="."))))
     assert "брали другой модуль проекта" in said and "(.)" not in said
@@ -331,6 +342,11 @@ ELSEWHERE = {
     "после переноса изменения в архив": "the archive of an OpenSpec change, not of Zephyr",
     "изменение уже в архиве": "the archive of an OpenSpec change, not of Zephyr",
     "Это изменение уже в архиве": "the archive of an OpenSpec change, not of Zephyr",
+    "после загрузки нового уберёте все прежние": "the question of the scan before a set is written anew: no file is there yet",
+    "загрузите файлы прогонов по одному": "the one file of several runs: what the assembly itself builds",
+    "грузите только": "the one file of several runs: what the assembly itself builds",
+    "уже в Zephyr — общий файл не грузите": "the one file of several runs: what the assembly itself builds",
+    "Ничего не грузили — грузите общий файл": "the one file of several runs: what the assembly itself builds",
 }
 
 

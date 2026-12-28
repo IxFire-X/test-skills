@@ -5,6 +5,7 @@ fates are one.  Nothing here is words for a person — codes, numbers, titles an
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
+from contextlib import suppress
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, NamedTuple
@@ -15,7 +16,7 @@ from tools.case_selection import choice_ids, read_record
 from tools.load_advice import (by_export, cases_without_key, documents_overlap, earlier_sets, loaded_from, named_requirements, not_carried_said, published_document, renamed_sets,
                                run_documents)
 from tools.names import shown
-from tools.requirement_lines import holds_words, run_views, same_words, stands_in
+from tools.requirement_lines import holds_words, mark_place, run_views, same_words, stands_in
 from tools.run_journal import derive_state
 from tools.run_store import input_file, project_of
 from tools.selection_line import DOUBLE, WHY
@@ -115,6 +116,7 @@ class Column(NamedTuple):
     restore: tuple[Case, ...] = ()  # cases the person may have sent to the archive by an earlier advice and that are in the set again: bring them back
     unpaired: bool = False  # OTHER: the run carried nothing of the earlier sets, which of their cases each new one answers is not known — no ``cases``
     there: int | None = None  # of an unpaired column: how many earlier cases may lie in Zephyr; None where a set does not read
+    turned: tuple[str, ...] = ()  # of an unpaired column: the requirements of an earlier set whose lines the documents of now no longer hold — its cases may be out of date
     less: tuple[tuple[str, int], ...] = ()  # of an unpaired column: what of an earlier set this run may not cover, each with its count — "narrower", "excluded", "refused", "lost"
 
 
@@ -212,6 +214,7 @@ class Facts(NamedTuple):
     whole_set: str | None = None  # the file of the set as it was written, where only a choice carried from an earlier run cut ``whole``
     lost: bool = False  # a set of an earlier run of these documents does not read: its cases cannot be named
     named: frozenset[Requirement] = frozenset()  # the requirements this run records, with a case or with none
+    turned: tuple[str, ...] = ()  # where nothing was carried: the labels of the requirements of the earlier sets that stand otherwise in the document (``_turned``)
     left_out: int = 0  # where nothing was carried: the requirements the plan of this run leaves out, if more than an earlier run left out
 
 
@@ -242,7 +245,7 @@ def of_facts(facts: Facts) -> Advice:
     if facts.after_export:
         columns.append(Column(OTHER, None, nothing=AFTER_EXPORT))
     elif _unpaired(facts):
-        columns.append(Column(OTHER, full, unpaired=True, there=None if facts.lost else _there(facts.older), less=_less(facts)))
+        columns.append(Column(OTHER, full, unpaired=True, there=None if facts.lost else _there(facts.older), less=_less(facts), turned=facts.turned))
     elif facts.source or facts.older or facts.unread or facts.lost or facts.back:
         sets, seen = _sets(facts), facts
         if facts.back:  # who loaded this very set without a case returned since loads the whole of it: the rest of the set makes way too
@@ -583,6 +586,7 @@ def facts_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str,
     why = None if carried or direct or unread or not (same or renamed) else not_carried_said(project, root, {found.run_id for found in older})
     refused_by_text = _refused(document, acceptance)
     if not (carried or direct or unread) and sets.found:
+        told["turned"] = _turned_of(project, root, attempt_id, state, sets.found, states)
         told["left_out"] = _more_left_out(_left_out(root, attempt_id, state), [_left_out(project / ".pilot-runs" / one.run_id, None, states.get(one.run_id)) for one in sets.found])
     told["partial"] = told["partial"] or part  # what the review left out of that set is not in this one either
     from tools.requirement_lines import run_documents as read_documents, still_written  # asked only where a requirement is named no more or otherwise
@@ -728,6 +732,43 @@ def _untouched(run: Path, rows: Sequence[Mapping[str, Any]], held: Mapping[str, 
                 and [(row["source_requirement_id"], row["blocks"]) for row in mine["requirements"]] == [(row["source_requirement_id"], row["blocks"]) for row in held["requirements"]])
     except (KeyError, OSError, TypeError, ValueError):
         return False
+
+
+def _turned(rows: Sequence[Mapping[str, Any]], held: Mapping[str, Any], documents: Mapping[str, bytes], views: Mapping[str, str], here: Mapping[str, Any]) -> list[str]:
+    """The requirements of an earlier set — its *rows*, what its run recorded of their places (*held*) — whose lines the documents of now no longer hold: not on the same lines, not among the
+    places the marking of this run cites (*here*), and not word for word anywhere.  What the marking calls them plays no part; of a file that is not read nothing is said."""
+    now: list[Mapping[str, Any]] = []
+    with suppress(KeyError, OSError, TypeError, ValueError):
+        now = requirement_blocks([row for row in rows if all(mark_place(mark, views)[0] in documents for mark in row["provenance"])], documents, views)["requirements"]
+    places = {(block["path"], block["digest"]) for row in (*now, *here["requirements"]) for block in row["blocks"]}
+    then = {row["source_requirement_id"]: row for row in held["requirements"]}
+    turned = []
+    for row in rows:
+        was = then.get(row["source_requirement_id"]) or {}
+        blocks = {(block["path"], block["digest"]) for block in was.get("blocks") or ()}
+        if not blocks or blocks <= places or any(path not in documents for path, _digest in blocks) or was.get("verbatim") and stands_in(row["text"], documents):
+            continue
+        turned.append(row["source_requirement_id"])
+    return turned
+
+
+def _turned_of(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any], found: Sequence[Earlier], states: Mapping[str, Any]) -> tuple[str, ...]:
+    """The labels of the requirements the cases of the sets *found* check that stand otherwise now (``_turned``); nothing of a set whose documents nobody edited."""
+    from tools.requirement_lines import run_documents as read_documents
+
+    documents = {path: data for path, data in read_documents(root, attempt_id, state).items() if data is not None}
+    here, labels = recorded_blocks(root, attempt_id) or {"requirements": []}, []
+    for one in found:
+        run = project / ".pilot-runs" / one.run_id
+        attempts = (states.get(one.run_id) or {}).get("attempts") or ()
+        held = recorded_blocks(run, str(attempts[-1]["attempt_id"])) if attempts else None
+        published = published_document(project, one.run_id)
+        if held is None or published is None or _untouched(run, published["source_requirements"], held, documents):
+            continue
+        wanted = {key for case in one.cases if not case.out for key in case.requirements}
+        named = {row["source_requirement_id"]: label for key, label, row in named_requirements(published) if key in wanted}
+        labels += [named[item] for item in _turned(published["source_requirements"], held, documents, run_views(run), here) if item in named]
+    return tuple(dict.fromkeys(labels))
 
 
 def _keys(document: Mapping[str, Any]) -> dict[str, tuple[Requirement, str]]:

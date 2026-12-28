@@ -12,7 +12,8 @@ from typing import Any
 import pytest
 
 from tests.test_reuse_cases import _all, _follow, _source
-from tools.zephyr_fates import (_more_left_out, RENAMED, AFTER_EXPORT, ARCHIVE, CARRIED, CHECK, COMES_AGAIN, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NAMESAKE, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOT_NAMED, NOTHING,
+from tools.carry import requirement_blocks
+from tools.zephyr_fates import (_more_left_out, _turned, RENAMED, AFTER_EXPORT, ARCHIVE, CARRIED, CHECK, COMES_AGAIN, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NAMESAKE, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOT_NAMED, NOTHING,
                                 NOTHING_NEW, OLD_FILE, OTHER, OUT_OF_SCOPE, OUTSIDE, OWN_FILE, REQUIREMENT_GONE, REWRITTEN, SAME, SAME_TITLE, SOURCE, STAYS, UNCHANGED, Advice, Case, Column, Earlier,
                                 Export, FEWER, Facts, Held, Question, REWORDED, UNSURE, _Sets, _state_of, advice, of_facts)
 
@@ -636,3 +637,41 @@ def test_the_requirement_that_refers_to_a_changed_one_is_told_apart_from_the_cha
     four = Held("a", Case("ТК-a", "a"), frozenset({("d.md", "A04")}))
     [prior] = [prior for prior in columns(of_facts(facts(K, source=old(four, K), by_link=links)))[SOURCE].cases if prior.case.title == "a"]
     assert (prior.changed, prior.by_link) == ((), (("A04", "A01"),))
+
+
+# ---- which requirements of an earlier set stand otherwise in the document, by its lines (nothing was carried: the cases are not told apart) ---------
+
+DOC = "docs/a.md"
+WAS = ("## Ввод", "- FR-1. Имя до 50 знаков.", "- FR-2. Телефон из 11 цифр.", "- FR-3. Адрес до 80 знаков.")
+
+
+def _record(number: int, line: int, text: str = "") -> dict:
+    return {"source_requirement_id": f"S{number}", "text": text or WAS[number].partition("- ")[2], "provenance": [f"{DOC}:{line}"]}
+
+
+def _page(*lines: str) -> dict:
+    return {DOC: ("\n".join(lines) + "\n").encode("utf-8")}
+
+
+RECORDS = (_record(1, 2), _record(2, 3), _record(3, 4))
+RETOLD = (_record(1, 2, "Длина имени ограничена"), _record(2, 3, "Телефон проверяется по длине"), _record(3, 4, "Адрес ограничен"))
+# name: (the records of the earlier set, the lines of the document now, the records of the marking of this run, the requirements that stand otherwise)
+TURNED = {
+    "untouched": (RECORDS, WAS, RECORDS, []),
+    "one line edited": (RECORDS, (*WAS[:2], "- FR-2. Телефон из 12 цифр.", WAS[3]), (_record(1, 2), _record(2, 3, "FR-2. Телефон из 12 цифр."), _record(3, 4)), ["S2"]),
+    "lines above all": (RECORDS, ("Введение.", "", *WAS), (_record(1, 4), _record(2, 5), _record(3, 6)), []),
+    "one removed": (RECORDS, WAS[:3], RECORDS[:2], ["S3"]),
+    "retold, one line edited": (RETOLD, (*WAS[:2], "- FR-2. Телефон из 12 цифр.", WAS[3]), RECORDS, ["S2"]),
+    "retold, lines moved and cited again": (RETOLD, ("Введение.", "", *WAS), (_record(1, 4), _record(2, 5), _record(3, 6)), []),
+    "word for word, moved, outside this run": (RECORDS, ("Введение.", "", *WAS), (_record(1, 4),), []),
+    "the file is gone": (RECORDS, None, RECORDS, []),
+}
+
+
+@pytest.mark.parametrize("row", TURNED)
+def test_the_requirements_of_an_earlier_set_that_stand_otherwise_are_told_by_the_lines(row: str) -> None:
+    then, lines, marked, turned = TURNED[row]
+    held = requirement_blocks(then, _page(*WAS))
+    documents = {} if lines is None else _page(*lines)
+    here = requirement_blocks(marked, documents) if documents else {"requirements": []}
+    assert _turned(then, held, documents, {}, here) == turned
