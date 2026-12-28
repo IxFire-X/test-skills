@@ -143,8 +143,8 @@ def test_a_reason_of_a_carry_gives_no_advice_on_zephyr() -> None:
     assert [code for code, text in carry.REASONS.items() if "Zephyr" in text or "в архив" in text] == []
 
 
-def test_a_carried_case_put_right_by_the_rework_is_paired_with_its_new_number(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Live run 84, the second repeat (27.12): the report said of ТК-12 «в новом файле его нет», and its better version lay there as ТК-10: two cases of one name in Zephyr."""
+def _earlier(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, recorded: dict[str, Any], standing: set[str], taken: dict[str, Any], mended: dict[str, str] | None = None) -> dict[str, Any]:
+    """What a repeat records of the earlier run of five cases; *taken*: ``(dropped, never loaded)`` of the choice by the name of the folder of the run."""
     from tools import accepted_set, orchestrate_test_case_revision, run_store
 
     source = {**_cross(), "document_id": "TCDOC-d", "revision": 1}
@@ -154,9 +154,22 @@ def test_a_carried_case_put_right_by_the_rework_is_paired_with_its_new_number(mo
                                 (orchestrate_test_case_revision, "shown_numbers", lambda *_a: {f"TC-{n}": n for n in range(1, 6)}), (run_store, "project_of", lambda _root: tmp_path),
                                 (carry, "ended_on", lambda *_a: None), (carry, "run_views", lambda *_a: {})):
         monkeypatch.setattr(module, name, value)
-    recorded = {**_recorded(carried=("SREQ-0001", "SREQ-0002", "SREQ-0003", "SREQ-0004")), "source": {"run_id": "a" * 32, "attempt_id": "b"}}
-    facts = carry._earlier_facts(tmp_path / "new", recorded, {"TC-1", "TC-2"}, lambda _project, run: ({"TC-4": "ТК-9"} if run.name == "new" else {}, []), {"TC-3": "ТК-7", "TC-4": "ТК-9"})
-    assert (facts["mended"], facts["mended_out"], facts["absent"]) == (["ТК-3 «Кейс TC-3» → ТК-7"], ["ТК-4 «Кейс TC-4» → ТК-9"], ["ТК-5"])
+    record = {**recorded, "source": {"run_id": "a" * 32, "attempt_id": "b"}}
+    return carry._earlier_facts(tmp_path / "new", record, standing, lambda _project, run: taken.get(run.name, ({}, [])), mended)
+
+
+def test_a_carried_case_put_right_by_the_rework_is_paired_with_its_new_number(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Live run 84, the second repeat (27.12): the report said of ТК-12 «в новом файле его нет», and its better version lay there as ТК-10: two cases of one name in Zephyr."""
+    facts = _earlier(monkeypatch, tmp_path, _recorded(carried=("SREQ-0001", "SREQ-0002", "SREQ-0003", "SREQ-0004")), {"TC-1", "TC-2"}, {"new": ({"TC-4": "ТК-9"}, [])}, {"TC-3": "ТК-7", "TC-4": "ТК-9"})
+    assert (facts["mended"], facts["mended_out"], facts["absent"]) == (["ТК-3 → ТК-7"], ["ТК-4 → ТК-9"], ["ТК-5"])
+
+
+def test_a_case_taken_out_or_out_of_the_scope_is_recorded_by_its_number(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """``report.json`` holds no title of a case (the owner's word, 27.12): the record of the carry is its data."""
+    recorded = {**_recorded(carried=("SREQ-0001", "SREQ-0004")), "outside": [{"id": "SREQ-0002", "text": "x"}]}
+    facts = _earlier(monkeypatch, tmp_path, recorded, set(), {"a" * 32: ({"TC-1": "ТК-1", "TC-3": "ТК-3"}, ["TC-1"])})
+    assert (facts["taken_out"], facts["taken_out_loaded"], facts["outside_cases"]) == (["ТК-1"], ["ТК-3"], ["ТК-2"])
+
 
 
 def test_where_the_file_of_the_earlier_set_is_not_there_no_file_is_named_for_the_numbers() -> None:
