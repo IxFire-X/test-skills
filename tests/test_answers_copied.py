@@ -259,9 +259,8 @@ def test_a_line_that_names_the_number_of_the_package_goes_to_the_block_of_that_n
     (_BLOCKS, "> SREQ-0001: пятьсот"),
     (_BLOCKS, "- CREQ-B1-004: пятьсот"),
     (_BLOCKS, "\nОстальное обсудим, пятьсот."),
-    (_BLOCKS.replace(H2, H2 + "в архив"), "\nОстальное обсудим, пятьсот."),
 ], ids=["a number of the package with no block", "a number the run has not", "a line of a requirement", "two numbers with a comma", "a number of a block with no sign", "a number of a block with a hash",
-        "a number of the package's own record", "the same quoted", "the same as an item", "a phrase after a blank line at the end", "the same under an answered block"])
+        "a number of the package's own record", "the same quoted", "the same as an item", "a phrase after a blank line at the end"])
 def test_a_line_that_names_what_cannot_be_placed_is_told_and_given_to_nobody(tmp_path: Path, asked: str, line: str, package: bool) -> None:
     goes, said = _as_the_person_reads(tmp_path, asked, f"{asked}\n{line}\n", package)
     assert [label for _words, label in goes] == ["A01"] and "Не засчитано" in said and "пятьсот" in said, (goes, said)
@@ -271,8 +270,14 @@ def test_a_line_that_names_what_cannot_be_placed_is_told_and_given_to_nobody(tmp
 @pytest.mark.parametrize("line", ["403: чужой комментарий не виден", "1. только автор", "как в A01", "по A01 вопросов нет", "строка 9: пустая", "UTF-8, не иначе", "10:00 по Москве"],
                          ids=["a status with a colon", "an item of a list", "another one referred to", "another one named in passing", "a line of an answer", "a word with a digit", "a time"])
 def test_an_ordinary_line_under_a_question_is_the_answer_to_it(tmp_path: Path, line: str, package: bool) -> None:
-    goes, said = _as_the_person_reads(tmp_path, _BLOCKS, f"{_BLOCKS}\n{line}\n", package)
+    goes, said = _as_the_person_reads(tmp_path, _BLOCKS, f"{_BLOCKS}{line}\n", package)
     assert [label for _words, label in goes] == ["A01", "A02"] and "Не засчитано" not in said, (goes, said)
+
+
+@_KNOWN
+def test_a_phrase_set_apart_at_the_end_is_no_part_of_the_answer_above_it(tmp_path: Path, package: bool) -> None:
+    goes, said = _as_the_person_reads(tmp_path, _BLOCKS, _BLOCKS.replace(H2, H2 + "в архив") + "\nОстальное обсудим, пятьсот.\n", package)
+    assert _heard(said) == {"A01": "только автор", "A02": "в архив"} and "Не засчитано" in said and "пятьсот" in said, (goes, said)
 
 
 @_KNOWN
@@ -318,7 +323,7 @@ def test_an_untouched_file_with_every_section_says_only_that_no_answer_was_found
 
 @_KNOWN
 def test_a_number_of_the_block_it_stands_under_is_an_answer_to_it(tmp_path: Path, package: bool) -> None:
-    goes, said = _as_the_person_reads(tmp_path, _NUMBERED, f"{_NUMBERED}\n\n2: пятьсот\n", package)
+    goes, said = _as_the_person_reads(tmp_path, _NUMBERED, f"{_NUMBERED}2: пятьсот\n", package)
     assert [label for _words, label in goes] == ["A01", "A02"] and "Не засчитано" not in said, (goes, said)
 
 

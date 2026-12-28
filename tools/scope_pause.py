@@ -331,7 +331,7 @@ def _names(line: str, marks: Collection[_Mark], shapes: Collection[str]) -> bool
     if (digits := _DIGITS_NAMED.match(text)) and digits[1] in known:
         return True
     label = label_of(text).rstrip(",")  # «A06, A04: …» names both
-    if label and not label.isdigit() and (label in known or _another_number(text, shapes)):
+    if label and not label.isdigit() and (label in known or label.startswith(("SREQ-", "CREQ-")) or _another_number(text, shapes)):  # «SREQ-0003»: the number of a record of the package
         return True
     if _BY_PACKAGE.match(text):
         return True
@@ -684,7 +684,8 @@ def _by_look(lines: Sequence[str], marks: Collection[_Mark], shapes: Collection[
             sentence = bool(_OUR_SENTENCE.match(text))
             ours = margin or sentence and section in ("looked", "text")
             appended = margin and item_above and gap  # a list begun after the package's own
-            if _HEADING_LINE.match(text) and not sentence or (appended or not ours) and _names(line, marks, shapes):  # in «text» a plain line is the requirement's unless it names one
+            if (_HEADING_LINE.match(text) and not sentence or appended and section != "text"  # no list of the package has a blank line between its items
+                    or (appended or not ours) and _names(line, marks, shapes)):  # in «text» a plain line is the requirement's unless it names one
                 section = ""
             elif section == "other" and margin and not _PLACED.search(text):  # nothing says it is the package's: told rather than dropped
                 more = "— " + text[2:]
@@ -737,7 +738,17 @@ def _copied(lines: Sequence[str], marks: Collection[_Mark] = (), shapes: Collect
     out, added, headed = list(lines), [], []
     head, ready, block, mine = None, None, None, []  # ``block``: the number of the package of the block the lines stand under
 
-    def close() -> None:
+    def apart(at: int) -> bool:
+        """Whether a blank line stands between the words of line *at* and the last line of the package above."""
+        for above in range(at - 1, -1, -1):
+            if not lines[above].strip():
+                return True
+            if above not in mine:
+                break
+        return False
+
+    def close(at_the_end: bool = False) -> None:
+        """Gives the head of the block to the words under it; *at_the_end* of the file, words set apart by a blank line are no words of the last block."""
         named = False
         for at in mine:
             if at < 0:  # a ready line: what stands under it is under the question again
@@ -752,7 +763,7 @@ def _copied(lines: Sequence[str], marks: Collection[_Mark] = (), shapes: Collect
                     out[at], _ = next(iter(heads)) + text[own.end():].strip(), headed.append(at + 1)
                 else:
                     out[at] = _addressed(out[at], {mark.label for mark in marks} - {""}, shapes)
-            elif not named and (ready or head) and at - 1 not in mine and not (at and out[at - 1].strip()):  # a line right under another goes on with its words
+            elif not named and not (at_the_end and apart(at)) and (ready or head) and at - 1 not in mine and not (at and out[at - 1].strip()):  # a line right under another goes on with its words
                 out[at], _ = (ready or head) + _OWN_ANSWER.sub("", out[at], count=1), headed.append(at + 1)
         mine.clear()
 
@@ -784,7 +795,7 @@ def _copied(lines: Sequence[str], marks: Collection[_Mark] = (), shapes: Collect
             head, ready, block = None, None, None
         else:
             mine.append(at)
-    close()
+    close(at_the_end=True)
     return out, added, headed
 
 
