@@ -154,7 +154,7 @@ def test_an_answer_the_code_did_not_understand_is_told_and_no_other(answer: str,
     rows[0] = {**rows[0], "provenance": ["docs/a.md:6", "docs/otvety.md:1"]}
     found = scope_pause.unheard_answers(rows, {"docs/a.md": _text(" "), "docs/otvety.md": answer})
     found.pop("SREQ-0003", None)  # the answer to FR-3 was cited for FR-2: that is said of FR-3
-    assert found == ({} if why is None else {"SREQ-0002": ("docs/otvety.md", 1, why, "Ответ к FR-2 (docs/a.md, строка 6): …")})
+    assert found == ({} if why is None else {"SREQ-0002": ("docs/otvety.md", 1, why, "Ответ к FR-2 (docs/a.md, строка 6, «Срок возврата — TBD.»): …")})
 
 
 def test_the_words_of_an_answer_named_without_its_head_are_of_the_head_above() -> None:
@@ -199,14 +199,14 @@ def test_a_requirement_with_no_number_is_known_by_its_first_words(answer: str, u
 
 def test_the_head_of_an_answer_carries_no_hidden_sign_and_is_still_found() -> None:
     line = "Срок\u202e возврата\u200b — TBD"
-    head = answer_head("docs/a.md", 1, line, [line])
+    head = answer_head("docs/a.md", 1, line)
     assert head.isprintable() and "Срок возврата" in head
     rows = [{"source_requirement_id": "SREQ-0001", "text": "Срок", "provenance": ["docs/a.md:1", "docs/otvety.md:1"]}, {"source_requirement_id": "SREQ-0002", "text": "Имя", "provenance": ["docs/a.md:2"]}]
     assert scope_pause.unset_marks(rows, {"docs/a.md": f"{line}\nИмя\n", "docs/otvety.md": f"{head}14 дней.\n"}) == {}
 
 
 def test_the_head_of_an_answer_names_the_requirement() -> None:
-    assert answer_head("docs/a.md", 6, "FR-2. Срок возврата — TBD.") == "Ответ к FR-2 (docs/a.md, строка 6): "
+    assert answer_head("docs/a.md", 6, "FR-2. Срок возврата — TBD.") == "Ответ к FR-2 (docs/a.md, строка 6, «Срок возврата — TBD.»): "
     assert answer_head("docs/a.md", 3, "- **Срок** действия «летнего» промокода для новых клиентов — TBD.") == "Ответ (docs/a.md, строка 3, «Срок действия летнего промокода для»): "
 
 
@@ -236,7 +236,7 @@ def test_a_repeated_number_brings_the_first_words_into_the_head_and_a_number_of_
     from tools.pause_text import label_of
 
     lines = TWICE["docs/a.md"].splitlines()
-    assert answer_head("docs/a.md", 4, lines[3], lines) == "Ответ к 1 (docs/a.md, строка 4, «Срок возврата — TBD.»): "
+    assert answer_head("docs/a.md", 4, lines[3]) == "Ответ к 1 (docs/a.md, строка 4, «Срок возврата — TBD.»): "
     assert (label_of("5 % скидки"), label_of("| 1000 | рублей |"), label_of("5. Скидка"), label_of("5) Скидка")) == ("", "", "5", "5")
     assert "order_id" in answer_head("docs/a.md", 1, "Поле _order_id_ обязательно — TBD.")
 

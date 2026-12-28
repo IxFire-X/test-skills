@@ -19,7 +19,7 @@ def _rows(document: str) -> list[dict[str, Any]]:
 
 def _head(document: str, at: int) -> str:
     lines = document.split("\n")
-    return answer_head(DOC, at, lines[at - 1], lines)
+    return answer_head(DOC, at, lines[at - 1])
 
 
 def _to(document: str, answers: str) -> list[str]:
@@ -55,7 +55,10 @@ def test_an_answer_goes_to_the_requirement_its_head_names_by_words(asked: str, a
 def test_two_requirements_that_begin_alike_take_an_answer_only_where_its_line_stands() -> None:
     head = _head(TWINS, 3)
     assert _to(TWINS, head + "да") == [TWINS.split("\n")[2]]
-    assert _to(TWINS.replace("# Т\n", "# Т\nЛента показывает статьи.\n"), head + "да") == []
+    moved = TWINS.replace("# Т\n", "# Т\nЛента показывает статьи.\n")
+    assert _to(moved, head + "да") == []
+    said = scope_pause.answers_text(_rows(moved), {DOC: moved, ANSWERS: head + "да"})
+    assert scope_pause.WHOSE in (said or ""), said
 
 
 def test_an_answer_whose_words_are_found_nowhere_says_the_document_was_edited() -> None:

@@ -109,12 +109,11 @@ def first_words(line: str) -> str:
     return text if len(text) <= WORDS_LIMIT else text[:WORDS_LIMIT].rsplit(" ", 1)[0]
 
 
-def answer_head(path: str, number: int, line: str, document: Sequence[str] = ()) -> str:
-    """The words an answer of the file of answers begins with: the mark of the requirement, else its first words — the number of a line goes away with the next edit of the document; both where
-    the *document* (its lines) gives the mark more than once, as a numbering that begins anew in every section does."""
+def answer_head(path: str, number: int, line: str) -> str:
+    """The words an answer of the file of answers begins with: the mark of the requirement and its first words — the number of a line goes away with the next edit of the document and the mark of an
+    item moves to another one, the words stay with the requirement.  A line that may not be shown gives neither."""
     shown = shown_line(path, line) is not None
-    label = label_of(line) if shown else ""
-    words = first_words(line) if shown and (not label or sum(label_of(other) == label for other in document) > 1) else ""
+    label, words = (label_of(line), first_words(line)) if shown else ("", "")
     return f"Ответ{' к ' + label if label else ''} ({path}, строка {number}{f', «{words}»' if words else ''}): "
 
 

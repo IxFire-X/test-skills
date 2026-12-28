@@ -104,7 +104,7 @@ def test_an_answer_that_is_not_understood_stops_again_and_says_how_to_write_it(
     assert scope["pending"] is stops, scope
     if stops:
         [gap] = scope["fresh_gaps"]
-        assert "docs/otvety.md (строка 1) не засчитан" in gap["missing"] and "«Ответ к FR-01 (docs/requirements.md, строка 3): …»" in gap["question"], gap
+        assert "docs/otvety.md (строка 1) не засчитан" in gap["missing"] and f"«{pause_text.answer_head(DOC, 3, lines[2] + ' Срок — TBD.')}…»" in gap["question"], gap
 
 
 def test_a_stop_is_still_asked_beside_a_run_of_another_document(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -152,7 +152,7 @@ def test_the_pause_offers_the_answers_file(tmp_path: Path, monkeypatch: pytest.M
     code, out = api_with_capsys(capsys, ["prepare", "--run-root", str(root), "--stage", "scope"])
     result = out["result"]
     assert code == 0 and result["answers_file"] == ANSWERS and OFFER in result["pause_text"]
-    assert result["pause_items"][0]["answer_head"] == "Ответ к FR-01 (docs/requirements.md, строка 3): "
+    assert result["pause_items"][0]["answer_head"] == "Ответ к FR-01 (docs/requirements.md, строка 3, «Телефон владельца — 10 цифр.»): "
     assert result["assumption_head"] == "Допущение (не ответ аналитика): "
 
 

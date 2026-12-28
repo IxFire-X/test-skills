@@ -185,6 +185,7 @@ BARE_NUMBER = "не видно, номер это требования или п
 MARKED = "в ответе осталось «{}», напишите одно значение или скажите, что это слова продукта"
 BESIDE = "ответ на {} стоит в одной строке с другим, дайте ему свою строку"
 OTHER_DOCUMENT = "это ответ к документу {}, а требований из него в этом прогоне нет"
+GONE = "требование «{}» по этим словам не найдено: документ меняли, проверьте"
 NO_WORDS, WHOSE, DOUBT = "самого ответа в нём нет (повтор слов требования не считается, подтверждение начните с «да»)", "не видно, на какое требование он отвечает", "в нём есть «{}», и не видно, ответ это или нет; напишите ответ без этого слова"
 
 
@@ -226,16 +227,19 @@ def _same_path(path: str, known: Collection[str]) -> str:
 
 
 def _whose(head: re.Match[str] | None, label: str, marks: Collection[_Mark]) -> tuple[str, str] | None:
-    """The one place of the documents an answer is to, whoever cites it: by the number, else by the first words, else by the line, in the file the head names; where several fit — a numbering that
-    begins anew in every section, two requirements that begin alike — the line of the head tells which.  None where that is not one place: a guess would give the answer to another requirement."""
+    """The one place of the documents an answer is to, whoever cites it, in the file the head names.  A head with the words of the requirement names the one that begins with them, whatever number
+    or line it has now; of several that do, the one whose number and line are the head's.  A head without words names it by the number, else by the line.  None where that is not one place: a guess
+    would give the answer to another requirement."""
     path, line, words = (_same_path(head[2] or "", {mark.path for mark in marks}), head[3], head[4] or "") if head is not None else ("", "", "")
     found = [mark for mark in marks if not path or mark.path == path]
-    if label:
-        found = [mark for mark in found if mark.label == label]
-    if words and (not label or len({(mark.path, mark.line) for mark in found}) > 1):
+    if words:
         found = [mark for mark in found if mark.words == words] or [mark for mark in found if mark.words.startswith(words)]
+        if len({(mark.path, mark.line) for mark in found}) > 1:
+            found = [mark for mark in found if mark.line == line and (not label or mark.label == label)]
+    elif label:
+        found = [mark for mark in found if mark.label == label]
     places = {(mark.path, mark.line) for mark in found}
-    if head is not None and (len(places) > 1 or not (label or words)):
+    if not words and head is not None and (len(places) > 1 or not label):
         places = {place for place in places if place[1] == line}
     return next(iter(places)) if len(places) == 1 and (label or head is not None) else None
 
@@ -334,7 +338,9 @@ def _reading(lines: Sequence[str], at: int, marks: Collection[_Mark], shapes: Co
     if not said:
         return _Read(NO_WORDS, "", whose, at)
     said, beside = _apart(said, known - {label})
-    return _Read(_how(said, whose), said, whose, stands, beside)
+    how = _how(said, whose)
+    gone = how == WHOSE and head is not None and head[4] and not any(mark.words.startswith(head[4]) for mark in marks)
+    return _Read(GONE.format(head[4]) if gone else how, said, whose, stands, beside)
 
 
 def _rule_for_unknown(sentence: str) -> bool:
@@ -623,7 +629,7 @@ def _answers_read(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str,
         if heard is not None:
             continue
         here = next((place for place in stands if held(place)), None)
-        form = "Ответ (документ, строка N): …" if here is None else answer_head(here.group(1), int(here.group(2)), words(here), split[here.group(1)]) + "…"
+        form = "Ответ (документ, строка N): …" if here is None else answer_head(here.group(1), int(here.group(2)), words(here)) + "…"
         missed = next(((match.group(1), int(match.group(2)), one.how) for match, one in read if one.how not in (HEARD, NOT_GIVEN) and (one.whose is None or one.whose in own)), None)
         label = label_of(words(here)) if here is not None else ""
         lost, bad = (next((known[place] for place in sorted(own) if place in known), None) for known in (spoken, refused))
@@ -1820,7 +1826,7 @@ def compose(marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Ma
         for item in items:
             if item["line"] is not None:
                 lines = document_lines(documents[item["path"]])
-                item["answer_head"] = answer_head(item["path"], item["line"], " ".join(lines[item["line"] - 1].split()), lines)
+                item["answer_head"] = answer_head(item["path"], item["line"], " ".join(lines[item["line"] - 1].split()))
     listed = {str(row["source_requirement_id"]) for row in unclear_of(marker)} | {str(sid) for row in gap_rows(marker) for sid in row["source_requirement_ids"]}  # what the file holds
 
     def in_file(left: Sequence[Mapping[str, Any]]) -> bool:
