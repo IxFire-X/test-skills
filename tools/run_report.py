@@ -2942,7 +2942,8 @@ def without_titles(value: Any) -> Any:
     """The facts of the report without the titles of cases (the owner's word, 27.12.2026): ``report.json`` is for programs and names a case by its number, ``report.md`` is for a person, who finds a
     case in Zephyr by its title alone.  A title goes with its quotes, inner ones too; one cut in its middle ends at «…»»."""
     if isinstance(value, Mapping):
-        return {key: without_titles(item) for key, item in value.items() if key not in ("titles", "previous_titles")}
+        value = {**value, "words": value["words_plain"]} if "words_plain" in value else value  # the words of a choice name its cases by title for the person
+        return {key: without_titles(item) for key, item in value.items() if key not in ("titles", "previous_titles", "words_plain")}
     if isinstance(value, list):
         return [without_titles(item) for item in value]
     if not isinstance(value, str):

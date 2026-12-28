@@ -303,7 +303,8 @@ def choice_key(found: Mapping[str, Any]) -> dict[str, Any]:
     state = next((name for name in ("ignored", "broken", "lost") if name in found), "applied")
     numbers = {} if state != "applied" else {"kept": found["kept"], "total": found["total"], "carried": bool(found["source"]), "new": len(found["new_ids"]), "doubles": sum(why == DOUBLE for _label, why in found["dropped"]),
                                              "new_file": None if found["new"] is None else found["new"].name}
-    return {"state": state, "words": words(found), **numbers}
+    plain = {"words_plain": words({**found, "titles": None})} if state == "applied" and found.get("titles") else {}  # for ``report.json``: it holds no title of a case
+    return {"state": state, "words": words(found), **plain, **numbers}
 
 
 def as_chosen(carried: Mapping[str, Any] | None, choice: Mapping[str, Any] | None) -> Mapping[str, Any] | None:

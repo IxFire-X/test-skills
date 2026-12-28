@@ -615,6 +615,8 @@ def _outcome_facts(project: Path, root: Path, attempt_id: str, manifest: Mapping
         zephyr = _zephyr_state(project, root, csv, None if not new_only or new_only[0] is None else Path(project).resolve() / new_only[0]) if shown else None
         advised = zephyr_advice(project, root, attempt_id, state, document, acceptance, zephyr) if zephyr is not None else None
         said = render(advised, CHAT) if advised else []
+        if zephyr is not None and "choice" in zephyr:  # the numbered words are for ``report.json``: an answer says the choice once
+            zephyr = {**zephyr, "choice": {key: value for key, value in zephyr["choice"].items() if key != "words_plain"}}
         if manifest.get("policy_profile") == PROFILE_CASES_ONLY:
             return {**_human_summary_read(project, root, attempt_id, carried, found, zephyr, said, _reasons(project, root, attempt_id, carried, found, zephyr)), **({"zephyr_file": zephyr} if zephyr is not None else {})}
         return {} if zephyr is None else {"zephyr_file": {**zephyr, **({"load": said} if said else {})}}  # with autotests no line is said: the advice stands in the key
