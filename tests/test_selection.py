@@ -491,7 +491,7 @@ def test_the_words_of_a_choice_name_a_few_cases_with_their_titles() -> None:
     assert listed(rows, {"ТК-1": "Вход", "ТК-21": "Выход"}) == "ТК-1 «Вход», ТК-21 «Выход» (лишний)" and listed(rows) == "ТК-1, ТК-21 (лишний)"
 
 
-def test_the_assembly_of_two_runs_names_the_file_of_the_choice_of_the_newer_one(run: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+def _assembled_beside_an_earlier_run(run: dict, monkeypatch: pytest.MonkeyPatch) -> dict:
     from tools import assemble_sections
 
     _select(run, "--drop", "1:дубль", "--yes")
@@ -504,10 +504,35 @@ def test_the_assembly_of_two_runs_names_the_file_of_the_choice_of_the_newer_one(
         return {**fact, "run_id": earlier, "started": "2000-01-01"}
 
     monkeypatch.setattr(assemble_sections, "_facts", facts)
-    said = assemble_sections.assemble(run["project"], [earlier, run["run_root"].name])
+    return assemble_sections.assemble(run["project"], [earlier, run["run_root"].name])
+
+
+def test_the_assembly_of_two_runs_names_the_file_of_the_choice_of_the_newer_one(run: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    said = _assembled_beside_an_earlier_run(run, monkeypatch)
     [chosen] = (run["run_root"] / "published").glob("*.выбор.csv")
     named = said["both"].split("грузите только ")[1].split(" (прогон")[0]
     assert Path(named) == chosen.resolve() and Path(said["output"]) != Path(named), said
+
+
+def test_the_assembly_of_two_runs_counts_the_repeats_that_left_the_file_it_names(run: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    said = _assembled_beside_an_earlier_run(run, monkeypatch)
+    total = said["chosen"].split(" кейс")[0].rsplit(" из ", 1)[1]  # «В файле N из M кейсов»
+    line = (f"В файле прогона {run['run_root'].name[:8]} снято как повтор 1 из {total} кейсов; все ли повторы прежнего набора сняты, пакет не проверяет — остались, будут копии. "
+            "Снять их — скажите «сравни с прежним набором и оставь только новое».")
+    assert line in said["both"] and "не сняты" not in said["both"], said["both"]
+
+
+@pytest.mark.parametrize("earlier", [True, False], ids=["an-earlier-set", "no-earlier-set"])
+def test_the_file_of_the_document_says_the_earlier_cases_are_not_in_it(run: dict, monkeypatch: pytest.MonkeyPatch, earlier: bool) -> None:
+    from tools import assemble_sections, load_advice
+
+    _select(run, "--drop", "1:дубль", "--yes")
+    monkeypatch.setattr(load_advice, "earlier_sets", lambda *_a, **_k: [load_advice.Earlier("0" * 32, None)] if earlier else [])
+    run_id = run["run_root"].name
+    doc = assemble_sections._facts(run["project"], run_id)["docs"][0]
+    said = assemble_sections.assemble(run["project"], [run_id], doc=doc).get("left_out", "")
+    line = f"Из прогона {run_id[:8]} в файле только кейсы, оставленные после снятия повторов; кейсы прежнего набора в него не входят — они в Zephyr или в файле прогона 00000000."
+    assert (line in said) is earlier and ("прежнего набора" in said) is earlier, said
 
 
 @pytest.mark.parametrize("reference", [False, True], ids=["no-earlier-set", "a-run-with-a-reference"])

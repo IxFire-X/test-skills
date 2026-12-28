@@ -448,6 +448,32 @@ def test_a_document_edited_since_a_run_named_one_by_one_is_said_by_its_requireme
     assert said == expected, said
 
 
+STATEMENTS = ["Статью меняет вошедший.", "Избранное без статьи даёт ошибку.", "Теги принимаются списком.", "Черновик хранится 30 дней."]
+
+
+@pytest.mark.parametrize(("ids", "left_out", "edits", "turned"), [
+    (True, 1, {3: "Черновик хранится 60 дней."}, [3]),
+    (True, None, {2: "Теги принимаются строкой."}, [2]),
+    (False, None, {2: "Теги принимаются строкой."}, [2]),
+    (False, None, {1: STATEMENTS[1] + "\n- и пишет в журнал."}, [1]),
+    (False, None, {1: STATEMENTS[1] + "\n- и пишет в журнал.", 2: "Теги принимаются строкой."}, [1, 2]),
+], ids=["above-one-left-out", "above-a-numbered-one-written-anew", "above-an-unnumbered-one-written-anew", "a-line-added-below", "a-line-added-below-and-the-next-written-anew"])
+def test_a_requirement_is_changed_only_where_its_own_lines_are_other(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ids: bool, left_out: int | None, edits: dict[int, str], turned: list[int]) -> None:
+    from tools import run_receipts
+    from tools.carry import requirement_blocks
+
+    lines = [f"A0{at + 1} {text}" if ids else text for at, text in enumerate(STATEMENTS)]
+    rows = [{"source_requirement_id": f"SREQ-{at}", "text": text, "provenance": [f"{DOC}:{at + 1}"]} for at, text in enumerate(lines)]
+    project = _project(tmp_path, "\n".join(lines) + "\n")
+    held = requirement_blocks(rows, {DOC: (project / DOC).read_bytes()})  # the receipt of the run: the marking whole cuts it
+    monkeypatch.setattr(run_receipts, "read_attempt_receipt", lambda *_a: {"record": {"blocks": held}})
+    monkeypatch.setattr(assemble_sections, "_outside_scope", lambda _fact: [rows[at] for at in [left_out] if at is not None])
+    for at, text in edits.items():
+        _rewrite(project, lines[at], f"A0{at + 1} {text}" if ids else text)
+    fact = {"root": str(project / ".pilot-runs" / "r"), "baseline": "", "attempt_id": "0" * 32, "docs": [DOC], "document": {"source_requirements": [row for at, row in enumerate(rows) if at != left_out]}}
+    assert sorted(assemble_sections._stood(project, fact)[1]) == [f"SREQ-{at}" for at in turned]
+
+
 def test_the_rows_of_the_file_by_the_template_are_left_out_by_the_same_cases() -> None:
     table = [["Name", "Step"], ["А", "1"], ["", "2"], ["Б", "1"], ["А", "3"]]  # «В» is a case of the person the template leaves out
     fact = {"out": {0}, "order": ["А", "В", "Б", "А"]}
