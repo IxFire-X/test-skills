@@ -122,18 +122,17 @@ def test_the_reports_are_taken_once_the_document_is_back(tmp_path: Path, capsys)
 
 
 @pytest.mark.parametrize("changed", [DOCUMENT, SOURCE], ids=["document", "code"])
-def test_the_statement_without_reports_is_taken_over_a_moved_project(tmp_path: Path, capsys, changed: str) -> None:
+def test_the_statement_without_reports_waits_for_the_files_the_set_stands_on(tmp_path: Path, capsys, changed: str) -> None:
     project, run_root, _attempt = _taken(tmp_path, _printed)
     _change(project, changed)
-    _code, taken = _ingest(project, run_root, capsys, no_reports=True, reason="RESULT_UNAVAILABLE")
-    assert (taken["status"], taken.get("verdict")) == ("ok", "UNKNOWN"), taken
+    code, refused = _ingest(project, run_root, capsys, no_reports=True, reason="RESULT_UNAVAILABLE")
+    assert (code, refused["reason"]) == (2, "INGEST_REQUEST_CHANGED") and changed in refused["message"], refused  # the set of this run is read live
 
 
-@pytest.mark.parametrize("again", [False, True], ids=["materialize", "materialize-again"])
-def test_the_command_printed_over_a_moved_document_names_it_and_closes_nothing(tmp_path: Path, capsys, again: bool) -> None:
+def test_the_command_printed_over_a_moved_document_names_it_and_closes_nothing(tmp_path: Path, capsys) -> None:
     project, run_root, _attempt = _taken(tmp_path, _printed)
     _change(project, DOCUMENT)
-    code, printed = _materialize(project, run_root, capsys, again=again)
+    code, printed = _materialize(project, run_root, capsys)
     assert (code, printed.get("repeated")) == (0, True), printed
     note = printed.get("project_changed_note", "")
     assert DOCUMENT in note and "test_generated" not in note and "--new-run" in note, printed
@@ -189,6 +188,13 @@ def test_the_first_materialize_over_a_moved_document_names_it_and_closes_nothing
     assert (code, refused["reason"]) == (2, "CONTEXT_DRIFTED"), refused
     assert DOCUMENT in refused["message"] and "--new-run" in refused["fix"], refused
     assert _open(project, run_root) and not (project / "tests" / "test_generated.py").exists()
+
+
+def test_no_new_command_is_printed_over_a_moved_document(tmp_path: Path, capsys) -> None:
+    project, run_root, _attempt = _taken(tmp_path, _printed)
+    _change(project, DOCUMENT)
+    code, refused = _materialize(project, run_root, capsys, again=True)
+    assert (code, refused["reason"]) == (2, "CONTEXT_DRIFTED") and DOCUMENT in refused["message"] and _open(project, run_root), refused
 
 
 def test_a_command_never_printed_is_said_to_be_not_printed(tmp_path: Path, capsys) -> None:
