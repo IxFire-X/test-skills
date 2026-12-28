@@ -1,6 +1,7 @@
 """The file of questions copied into the file of answers: what the package wrote in it is no answer and no complaint, and a line under a question is the answer to that requirement."""
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -68,12 +69,6 @@ def test_dont_know_under_a_ready_line_is_no_answer_as_before() -> None:
     assert "Без ответа: A01." in said and "Не засчитано" not in said, said
 
 
-def test_words_added_to_a_line_of_the_package_are_named_with_where_they_go() -> None:
-    goes, said = _read(_asked().replace("только автор?", "только автор? да, только автор"))
-    at = _asked().split("\n").index("  - Вопрос: должен ли это мочь только автор?") + 1
-    assert goes == [] and pause_text.ADDED_TO_QUESTION.format(at) in said, said
-
-
 def test_an_answers_file_written_by_hand_is_read_as_before() -> None:
     goes, said = _read("# Ответы аналитика\n\nA01: только автор\n")
     assert goes == [("A01: только автор", "A01")] and "Не засчитано" not in said and pause_text.NO_ANSWERS_HERE not in said, said
@@ -110,3 +105,53 @@ def test_a_line_of_the_package_the_marking_cites_is_no_answer_not_understood() -
 def test_what_a_person_wrote_is_never_dropped_in_silence(answers: str) -> None:
     goes, said = _read(answers)
     assert goes or "Не засчитано" in said, said
+
+
+def _project(root: Path, *asked: str) -> Any:
+    """The commands of *root* read its files of questions: the lines written there are the package's own."""
+    for number, text in enumerate(asked):
+        target = root / ".pilot-runs" / f"r{number}" / "questions-for-analyst.md"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(text.encode("utf-8"))
+    return scope_pause.reading_for(root)
+
+
+_AFTER_THE_QUESTION = _asked().replace("только автор?", "только автор? В письме не решено, задумано ли это.")
+_SCENARIOS = _asked(after="\n## Требования без кейса в CSV\n\n- A03: ### Requirement: Теги\n#### Scenario: пустой список\n- **WHEN** список пуст\n- **THEN** ответ 400 — в CSV нет кейса\n")
+_PICTURES = _asked(after="\n## Картинки в требованиях\n\n- docs/x.md, строка 3: картинку пакет не читает. Есть ли на ней то, чего нет в тексте: обязательные поля, границы?\n")
+_BEFORE = _asked().replace(pause_text.ANSWER_HERE, "Отвечайте прямо в документе, в строке требования. Файл ответов otvety.md тоже подойдёт, но тогда все кейсы напишутся заново.")
+
+
+@pytest.mark.parametrize("package", [True, False], ids=["the file is in the project", "brought from outside"])
+@pytest.mark.parametrize("asked", [_asked(), _AFTER_THE_QUESTION, _SCENARIOS, _PICTURES, _BEFORE], ids=["as written", "words after the question mark", "a text of OpenSpec", "pictures", "a file of a former version"])
+def test_an_untouched_file_says_only_that_no_answer_was_found(tmp_path: Path, asked: str, package: bool) -> None:
+    with _project(tmp_path, *([asked] if package else [])):
+        goes, said = _read(asked)
+    assert goes == [] and said.split("\n")[1:-1] == [pause_text.NO_ANSWERS_HERE], said
+
+
+@pytest.mark.parametrize(("line", "added"), [("только автор?", " да, только автор"), ("даёт 500.", " Должно быть 404")], ids=["after the question", "after what is unclear"])
+def test_words_added_to_a_line_of_the_package_are_the_answer_to_its_requirement(tmp_path: Path, line: str, added: str) -> None:
+    asked = _asked(first=f"  - {H1}так и есть")
+    with _project(tmp_path, asked):
+        goes, said = _read(asked.replace(line, line + added))
+    assert added.strip() in said and {label for _words, label in goes} == ({"A01"} if "автор" in added else {"A01", "A02"}), (goes, said)
+
+
+def test_a_line_of_one_s_own_in_a_section_with_no_ready_line_is_told_beside_the_taken_answer(tmp_path: Path) -> None:
+    asked = _asked(first=f"  - {H1}так и есть", after="\n## Вопросы генератора\n\n- A02: какой лимит?\n")
+    with _project(tmp_path, asked):
+        goes, said = _read(asked + "- двадцать символов\n")
+    assert [label for _words, label in goes] == ["A01"] and "Не засчитано" in said and "двадцать символов" in said, said
+
+
+def test_a_file_with_no_ready_line_is_not_told_to_write_after_one(tmp_path: Path) -> None:
+    asked = _asked(first="", second="", pair="")
+    with _project(tmp_path, asked):
+        _goes, said = _read(asked)
+    assert said.split("\n")[1:-1] == [pause_text.NO_ANSWERS], said
+
+
+def test_many_headings_of_a_file_written_by_hand_are_named_and_the_words_of_the_reading_stay() -> None:
+    said = pause_text.answers_said("docs/otvety.md", [("A01", "30 дней")], [], [], (), [f"Раздел {at}" for at in range(23)], (), [pause_text.NO_ANSWERS_HERE]).split("\n")
+    assert said[2].endswith("ещё 3.") and said[3] == pause_text.NO_ANSWERS_HERE and all(len(line) > 1 for line in said), said
