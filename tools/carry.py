@@ -28,6 +28,7 @@ from tools import model_records
 from tools.canonical_document import WITHOUT_CASE, asked_without_case, leaves, shown_setup_handles, unheld_root_literals, with_digest, without_case_limit
 from tools.carry_records import (CARRIED_KIND, REASONS, SAMPLES_INPUT, Refusal, batch_row, by_the_template_alone as _by_the_template_alone, by_the_tests_alone as _by_the_tests_alone, carried_rows as _listed, content_digest,
                                  earlier_runs, pasted_digest, reason_for, recorded_carry as _recorded_carry, requested_documents, say, volume_note)
+from tools.clock import local_day
 from tools.confined_output import read_confined_bytes
 from tools.digests import json_digest
 from tools.doc_sections import code_blocks, headings, is_answers_file, text_lines
@@ -3098,11 +3099,11 @@ def _earlier_facts(root: Path, recorded: Mapping[str, Any], standing: Collection
 
 
 def ended_on(project: Path, run: Path) -> str | None:
-    """``дд.мм.гггг`` — the day of the last line of the journal of *run* (``observed_at``, the machine clock): the day that run ended; None where its journal does not read."""
+    """``дд.мм.гггг`` — the day of the last line of the journal of *run* (``observed_at``) by the clock of the person: the day that run ended; None where its journal does not read."""
     try:
         data = read_confined_bytes(project, run, run / "events.jsonl")
         last = next(line for line in reversed((data or b"").decode("utf-8").splitlines()) if line.strip())
-        year, month, day = str(json.loads(last)["observed_at"])[:10].split("-")
+        year, month, day = local_day(str(json.loads(last)["observed_at"])).split("-")
     except (KeyError, OSError, StopIteration, TypeError, ValueError):
         return None
     return f"{day}.{month}.{year}" if (year + month + day).isdigit() and (len(year), len(month), len(day)) == (4, 2, 2) else None

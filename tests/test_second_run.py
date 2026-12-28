@@ -1,8 +1,8 @@
 """The words a person reads when they come to a second run: what a repeat takes, why it took nothing, why «дополни набор» refuses, what the line about the code counts."""
 from __future__ import annotations
 
+import json
 import shutil
-from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -15,6 +15,7 @@ from tests.test_carry_flow import pack  # noqa: F401  (the fixture of the flow, 
 from tests.test_complement import _source
 from tests.test_pult_data import FOUR, _document, _facts, _pair
 from tools import complement, fixes, run_pipeline, run_scan
+from tools.clock import local_day
 from tools.command_text import HostStop
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "projects" / "python-pytest"
@@ -54,7 +55,8 @@ def _asked(pack: Path, project: Path, *flags: str) -> dict:  # noqa: F811 — th
 
 def test_a_second_run_that_carries_nothing_asks_before_it_writes(pack: Path, without_code: Path) -> None:  # noqa: F811 — the fixture
     [first] = [path for path in (without_code / ".pilot-runs").iterdir() if (path / "published").is_dir()]
-    day = datetime.now().strftime("%d.%m")
+    last = json.loads((first / "events.jsonl").read_text(encoding="utf-8").splitlines()[-1])["observed_at"]
+    day = "{2}.{1}".format(*local_day(last).split("-"))  # the day the run ended, by the clock of the person
     project = _code_came(without_code)
     flows._skillsrc(project, None)  # written anew with the module of the code
     said = _asked(pack, project, "--module", "python-pytest").get("human_summary")

@@ -16,6 +16,7 @@ from tests.helpers_run import answer_batch as _answer
 from tests.helpers_run import shared_parts_run, shared_paused_run
 from tests.helpers_run import shared_generator_run
 from tools import api, pilot_state, run_status, stage_steps, stand, step_limits, step_size
+from tools.clock import local_day
 from tools.fixes import RETRY_SPENT
 
 
@@ -742,7 +743,7 @@ def test_submit_plan_publishes_the_header_and_the_plan_of_the_journal_in_one_cal
     assert code == 0 and out["result"]["plan"]["digest"] == plan["digest"] and out["result"]["plan"]["batches"][0]["stage"] == f"tc-generator:{batch['batch_id']}"
     created = next(row for row in pilot_state.derive_state(root)["events"] if row["event_type"] == "RUN_CREATED")
     assert header["document_id"] == "TCDOC-run" and header["metadata"] == {"subject": {"kind": "generic", "name": SUBJECT["subject"]}, "documentation": [],
-                                                                          "project": tmp_path.name, "author": "controller", "date": created["observed_at"][:10]}
+                                                                          "project": tmp_path.name, "author": "controller", "date": local_day(created["observed_at"])}
     schema = json.loads((Path(__file__).resolve().parents[1] / "schemas" / "canonical-test-document.schema.json").read_text(encoding="utf-8"))
     version = re.search(r"(\d+\.\d+\.\d+)$", schema["title"]).group(1)  # the header is the version of the canonical document
     assert (header["schema_version"], header["revision"], header["parent_sha256"], header["content_locale"]) == (version, 1, None, "ru-RU")

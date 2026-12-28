@@ -18,6 +18,7 @@ from tests.helpers_run import published_plan_of, step_events
 from tests.test_pack_profile import copy_profile
 from tools import carry, pack_registry, run_report, stage_steps
 from tools.canonical_document import with_digest
+from tools.clock import local_day
 from tools.orchestrate_test_case_revision import journal_assembly
 from tools.pilot_state import (as_recorded, closure_cache, derive_state, publication_in, publish_model_stage_artifact, read_attempt_receipt, read_context_selection,
                                read_effective_canonical, read_model_request)
@@ -52,7 +53,7 @@ def alone(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:
 def _earlier(source: dict) -> str:
     """How the report calls the set of the run ``source``: its run (eight characters) and the day its journal ends."""
     last = json.loads(next(row for row in reversed((source["run_root"] / "events.jsonl").read_text(encoding="utf-8").splitlines()) if row.strip()))["observed_at"]
-    return f"{source['run_root'].name[:8]}, {last[8:10]}.{last[5:7]}.{last[:4]}"
+    return f"{source['run_root'].name[:8]}, {'.'.join(reversed(local_day(last).split('-')))}"
 
 
 def _lines(*changed: int) -> list[str]:

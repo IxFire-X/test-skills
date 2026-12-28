@@ -17,6 +17,7 @@ from tools import run_outcome, set_trust
 from tools.build_context import counted_labels
 from tools.cases_import import OUTSIDE
 from tools.case_projections import listed_preconditions, step_texts
+from tools.clock import local_day
 from tools.doc_sections import headings
 from tools.marker_notes import unread_pair
 from tools.names import NO_CASE_NAMED, OWN_ERRORS, PROFILE_CASES_ONLY, disagreements_said
@@ -150,7 +151,7 @@ def _kinds(categories: Collection[str]) -> list[str]:
 
 
 def _date(document: Mapping[str, Any], report: Mapping[str, Any]) -> str:
-    for text in (str((document.get("metadata") or {}).get("date") or ""), str(report.get("started_at") or "")[:10]):
+    for text in (str((document.get("metadata") or {}).get("date") or ""), local_day(str(report.get("started_at") or ""))):
         year, _, rest = text.partition("-")
         month, _, day = rest.partition("-")
         if year.isdigit() and month.isdigit() and day[:2].isdigit():
