@@ -170,7 +170,7 @@ def test_a_history_edited_with_the_lead_of_a_section_writes_anew_that_section_al
 
 def _as_before(blocks: dict[str, Any]) -> dict[str, Any]:
     """The receipt as it was written before the properties were told apart."""
-    rows = [{**{key: value for key, value in row.items() if key != "body"}, "sections": [{key: value for key, value in part.items() if key not in ("body", "history")} for part in row["sections"]]}
+    rows = [{**{key: value for key, value in row.items() if key not in ("body", "own")}, "sections": [{key: value for key, value in part.items() if key not in ("body", "history")} for part in row["sections"]]}
             for row in blocks["documents"]]
     return {**blocks, "documents": rows}
 
@@ -183,3 +183,40 @@ def test_a_receipt_of_before_carries_a_document_nobody_edited(text: str) -> None
 def test_a_receipt_of_before_does_not_prove_that_the_version_alone_changed() -> None:
     found = _outside("", _head("Версия: 1.3"), _as_before(_blocks(_head("Версия: 1.2"))))
     assert isinstance(found, Refusal), found
+
+
+def _edited(before: str, after: str, source: dict[str, Any] | None = None) -> list[str]:
+    """What the report and the check of a document say of the edit of the lines that are no rules."""
+    blocks = _blocks(after)
+    return carry.properties_said(carry.property_edits(source or _blocks(before), blocks), blocks)
+
+
+EDITED = {
+    "a version": (_head("Версия: 1.2"), _head("Версия: 1.3"), ["Правку строки 3 (свойства документа) правилом не считаю."]),
+    "a version and a day": (_head("Версия: 1.2\nДата: 01.12.2026"), _head("Версия: 1.3\nДата: 27.12.2026"), ["Правку строк 3, 4 (свойства документа) правилом не считаю."]),
+    "a row of the history added": (_history("| 1.0 | первая |\n"), _history("| 1.0 | первая |\n| 1.1 | отмена |\n"), ["Правку строки 17 (свойства документа) правилом не считаю."]),
+    "a property taken away": (_head("Версия: 1.2\nДата: 01.12.2026"), _head("Версия: 1.2"), ["Убранные строки свойств документа правилом не считаю."]),
+    "nothing": (_head("Версия: 1.2"), _head("Версия: 1.2"), []),
+    "a rule alone": (_head("Все суммы в рублях."), _head("Все суммы в копейках."), []),
+    "a rule and a version": (_head("Версия: 1.2\n\nВсе суммы в рублях."), _head("Версия: 1.3\n\nВсе суммы в копейках."), ["Правку строки 3 (свойства документа) правилом не считаю."]),
+}
+
+
+@pytest.mark.parametrize(("before", "after", "said"), EDITED.values(), ids=EDITED)
+def test_the_lines_edited_that_are_no_rules_are_named(before: str, after: str, said: list[str]) -> None:
+    assert _edited(before, after) == said
+
+
+def test_of_two_documents_the_one_of_the_lines_is_named() -> None:
+    def two(line: str) -> dict[str, Any]:
+        texts = {PAGE: _head(line).encode("utf-8"), "docs/more.md": f"{TITLE}{BODY.replace('REQ-', 'ALT-')}".encode("utf-8")}
+        rows = _rows(_head(line)) + [{**row, "source_requirement_id": "SALT-" + row["source_requirement_id"], "provenance": ["docs/more.md:5"]} for row in _rows(_head(line))[:1]]
+        return carry.requirement_blocks(rows, texts)
+
+    after = two("Версия: 1.3")
+    assert carry.properties_said(carry.property_edits(two("Версия: 1.2"), after), after) == [f"Правку строки 3 в {PAGE} (свойства документа) правилом не считаю."]
+
+
+def test_a_receipt_without_the_lines_names_them_only_where_nothing_else_differs() -> None:
+    assert _edited("", _head("Версия: 1.2"), _as_before(_blocks(_head("")))) == ["Правку строки 3 (свойства документа) правилом не считаю."]
+    assert _edited("", _head("Версия: 1.2\n\nВсе суммы в копейках."), _as_before(_blocks(_head("Все суммы в рублях.")))) == []
