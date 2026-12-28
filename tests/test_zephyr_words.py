@@ -65,6 +65,10 @@ def test_every_earlier_case_of_one_run_with_the_whole_file_is_one_phrase():
     assert "все 2 кейса прогона 11111111" in said and "«Вход»" not in said
 
 
+def _look(changed):
+    return f"Проверяет то же, что один из новых в файле, или то, что в {changed} изменилось, — в архив; проверяет то, чего у новых нет, — оставьте."
+
+
 def test_every_earlier_case_of_two_runs_names_the_runs():
     said = full(Column(OTHER, WHOLE, (prior("Вход", why=REPLACED), prior("Выход", why=REPLACED, run=SECOND))), never())
     assert "из прогонов 11111111 и 22222222" in said and "«Вход»" not in said
@@ -77,7 +81,7 @@ def test_a_file_that_is_not_the_whole_set_never_archives_all_in_one_phrase():
 
 def test_a_check_says_what_changed_which_cases_are_new_and_both_outcomes():
     said = full(Column(OTHER, CHOSEN, (prior("Вход", CHECK, REWRITTEN, changed=("A01",), new=(Case("ТК-2", "Вход по коду"),)),)), never(CHOSEN))
-    assert "Изменилось требование A01" in said and "Новые по нему в файле: «Вход по коду»." in said and "в A01 изменилось, — в архив; остальное оставьте." in said
+    assert "Изменилось требование A01" in said and "Новые по нему в файле: «Вход по коду»." in said and _look("A01") in said and "остальное оставьте" not in said
 
 
 def test_a_new_case_that_was_taken_out_is_not_called_a_case_of_the_file():
@@ -161,7 +165,7 @@ def test_the_page_has_the_lists_of_the_report_and_no_markup():
 
 def test_a_group_opens_with_what_changed_and_what_to_look_for_once():
     said = full(Column(OTHER, CHOSEN, (prior("Вход", CHECK, REWRITTEN, changed=("A01",)), prior("Выход", CHECK, REWRITTEN, changed=("A01",)))), never(CHOSEN))
-    look = "Проверяет то, что в A01 изменилось, — в архив; остальное оставьте."
+    look = _look("A01")
     assert said.count(look) == 1 and said.index("Изменилось требование A01") < said.index(look) < said.index("«Вход»")
 
 
@@ -179,7 +183,7 @@ def test_a_group_changed_by_link_alone_stands_last_and_says_so():
     linked = prior("Правка", CHECK, REWRITTEN, by_link=(("A04", "A01"),))
     said = full(Column(OTHER, CHOSEN, (linked, prior("Вход", CHECK, REWRITTEN, changed=("A01",)))), never(CHOSEN))
     assert said.index("Изменилось требование A01") < said.index("A04 ссылается на A01, а оно изменилось")
-    assert said.count("Проверяет то, что в A01 изменилось, — в архив; остальное оставьте.") == 2
+    assert said.count(_look("A01")) == 2
 
 
 def test_never_loaded_stands_after_the_other_run():
@@ -308,8 +312,11 @@ def test_new_cases_taken_out_for_one_reason_make_one_group_whatever_their_requir
     assert head in said and text in said and said.count("кейс на это место") + said.count("Новые вы сняли") == 1, said
 
 
+_BESIDE = "Проверяет то же, что один из новых в файле, — в архив; проверяет то, чего у новых нет, — оставьте."
+
+
 def _otherwise(why, fate, count=2, **more):
-    cases = [prior(f"Вход {n}", fate, why, number=f"ТК-{n}", changed=("REQ-3",), **more) for n in range(1, count + 1)]
+    cases = [prior(f"Вход {n}", fate, why, number=f"ТК-{n}", changed=("REQ-3",), now=len(more["new"]), **more) for n in range(1, count + 1)]
     return full(Column(SOURCE, NEW, tuple(cases), run_id=FIRST), never())
 
 
@@ -324,12 +331,61 @@ def test_cases_written_anew_for_an_untouched_requirement_go_to_the_archive_and_t
 def test_fewer_new_cases_of_an_untouched_requirement_are_compared_by_the_person():
     said = _otherwise("fewer", CHECK, was=3, new=(Case("ТК-7", "Вход по коду"), Case("ТК-8", "Вход по паролю")))
     assert "**Требование REQ-3 в документе не менялось, но кейсов по нему стало меньше: было 3, теперь 2.**" in said
-    assert "Сравните: проверяет то же — в архив; проверяет то, чего у новых нет, — оставьте." in said
-    assert "Новые по нему в файле: «Вход по коду», «Вход по паролю»." in said and "Изменил" not in said
+    assert _BESIDE in said and "Новые по нему в файле: «Вход по коду», «Вход по паролю»." in said and "Изменил" not in said
 
 
 def test_a_requirement_written_otherwise_is_not_called_changed():
     said = _otherwise("unsure", CHECK, was=2, new=(Case("ТК-7", "Вход по коду"),))
     assert "**Требование REQ-3 записано иначе, чем в прошлом прогоне, — 2 кейса.**" in said
-    assert "Сравните с новыми по нему в файле: проверяет то же — в архив; проверяет то, чего у новых нет, — оставьте." in said and "Изменил" not in said
+    assert _BESIDE in said and "Изменил" not in said
     assert "— 1 кейс.**" in _otherwise("unsure", CHECK, 1, was=1, new=(Case("ТК-7", "Вход по коду"),))
+
+
+@pytest.mark.parametrize(("why", "head"), [("new_dropped", "Часть новых кейсов по требованию вы сняли"), ("new_refused", "Часть новых кейсов по требованию ревью не приняло")])
+def test_no_word_tells_to_keep_a_case_whose_copy_may_be_in_the_file(why, head):
+    case = prior("Вход", CHECK, why, new=(Case("ТК-7", "Вход по коду"),), beside="new")
+    said = full(Column(OTHER, CHOSEN, (case,)), never(CHOSEN))
+    assert f"**{head} — 1 кейс.**" in said and _BESIDE in said and "Новые по нему в файле: «Вход по коду»." in said
+    assert "остальное оставьте" not in said and "Нужен и верен" not in said and "замены в файле нет" not in said
+    changed = full(Column(OTHER, CHOSEN, (case._replace(changed=("A01",)),)), never(CHOSEN))
+    assert "Проверяет то же, что один из новых в файле, или то, что в A01 изменилось, — в архив; проверяет то, чего у новых нет, — оставьте." in changed
+
+
+def test_the_cases_that_make_way_for_ones_of_their_requirement_are_named_with_what_stands_instead():
+    said = full(Column(OTHER, CHOSEN, (prior("Вход", why=REWRITTEN, new=(Case("ТК-7", "Вход по коду"),)),)), never(CHOSEN))
+    assert "Вместо него в файле: «Вход по коду»." in said and "- «Вход» (прежний ТК-1)" in said
+
+
+def test_carried_cases_of_the_requirement_are_not_called_new():
+    said = full(Column(OTHER, CHOSEN, (prior("Вход", CHECK, "fewer", changed=("REQ-3",), was=2, new=(Case("ТК-7", "Вход по коду"),), beside="kept"),)), never(CHOSEN))
+    assert "По нему в файле: «Вход по коду»." in said and "Новые по нему" not in said and "один из кейсов файла по нему" in said
+
+
+def test_cases_whose_new_ones_were_taken_out_as_doubles_are_listed_by_the_ones_left():
+    left, other = (Case("ТК-7", "Вход по коду"),), (Case("ТК-8", "Выход"),)
+    cases = tuple(prior(title, CHECK, "new_dropped", number=number, said="дубль", new=new, beside="new") for title, number, new in (("Вход", "ТК-1", left), ("Код", "ТК-2", left), ("Уход", "ТК-3", other)))
+    said = full(Column(OTHER, CHOSEN, cases), never(CHOSEN))
+    assert "**Новые по этим требованиям вы сняли как дубль — прежние остаются: 3 кейса.**" in said
+    assert said.count("Сравните только с теми новыми, что оставили в файле: повторяет прежний — прежний в архив.") == 1
+    assert said.index("В файле оставлен «Вход по коду» — прежние по тем же требованиям:") < said.index("«Код»") < said.index("В файле оставлен «Выход»") < said.index("«Уход»")
+    assert "остальное оставьте" not in said and "Изменил" not in said
+
+
+def test_doubles_of_a_changed_requirement_are_also_read_against_what_changed():
+    case = prior("Вход", CHECK, "new_dropped", said="дубль", changed=("A01",), new=(Case("ТК-7", "Вход по коду"), Case("ТК-8", "Выход")), beside="new")
+    said = full(Column(OTHER, CHOSEN, (case, prior("Код", CHECK, "new_dropped", number="ТК-2", said="дубль", new=(Case("ТК-7", "Вход по коду"),), beside="new"))), never(CHOSEN))
+    assert "**Изменилось требование A01. Новые по этим требованиям вы сняли как дубль — 1 кейс.**" in said
+    assert "Сравните с теми новыми, что оставили в файле: повторяет прежний или проверяет то, что в A01 изменилось, — прежний в архив." in said
+    assert "прежние остаются: 1 кейс" in said and "В файле оставлены «Вход по коду», «Выход» — прежние по тем же требованиям:" in said
+
+
+def test_beside_the_whole_set_the_cases_to_check_are_taken_out_of_the_one_phrase():
+    fewer = prior("Граница", CHECK, "fewer", changed=("REQ-3",), was=2, now=1, new=(Case("ТК-7", "Вход по коду"),), beside="new", number="ТК-3")
+    said = full(Column(OTHER, WHOLE, (prior("Вход"), prior("Выход", number="ТК-2"), fewer)), never())
+    assert "**Уберите в архив все кейсы прогона 11111111, кроме названных под «Проверьте»** — 2 кейса, какие есть в Zephyr." in said
+    assert "- «Вход»" not in said and "- «Граница»" in said and "все, кроме 1" in said, said
+
+
+def test_a_requirement_with_no_case_left_in_the_file_is_not_compared_with_new_ones():
+    said = _otherwise("fewer", CHECK, 1, was=1, new=())
+    assert "было 1, теперь 0." in said and "По нему в файле нет ни одного кейса: нужен и верен — оставьте; устарел — в архив." in said and "один из новых" not in said
