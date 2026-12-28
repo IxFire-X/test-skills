@@ -356,19 +356,26 @@ def recorded_from_line(text: str, lines: Sequence[str], number: int) -> bool:
     return bool(wanted) and 0 <= " ".join(pieces).find(wanted) < reach
 
 
-def still_written(root: Path, attempt_id: str, state: Mapping[str, Any], texts: Mapping[Any, str]) -> set[Any] | None:
-    """Which of *texts* — requirements a run names no more — stand word for word in a document of that run: its marking did not write them down, they are not removed.
-    None where a document of the run does not read: then nothing is known."""
+def still_written(root: Path, attempt_id: str, state: Mapping[str, Any], texts: Mapping[Any, str], records: Sequence[Mapping[str, Any]]) -> set[Any] | None:
+    """Which of *texts* — requirements a run names no more — stand word for word in a document of that run on lines none of *records*, the requirements it names, cites: its
+    marking did not write them down, they are not removed.  A record that cites those lines has them, in other words or in parts.  None where a document of the run does not read."""
     if not texts:
         return set()
     try:
         documents = run_documents(root, attempt_id, state)
         if not documents or None in documents.values():
             return None
-        pages = [document_lines(data) for data in documents.values()]
+        pages = {path: document_lines(data) for path, data in documents.items()}
+        cited, _loose = mark_lines(records, pages, run_views(root))
     except (KeyError, OSError, TypeError, ValueError):
         return None
-    return {key for key, text in texts.items() if any(recorded_from_line(text, page, number) for page in pages for number in range(1, len(page) + 1))}
+
+    def unwritten(text: str) -> bool:
+        found = [(path, at, next(end for end in range(at, len(page) + 1) if recorded_from_line(text, page[:end], at)))
+                 for path, page in pages.items() for at in range(1, len(page) + 1) if recorded_from_line(text, page, at)]
+        return bool(found) and not any(at <= line <= end for path, at, end in found for line in cited.get(path, ()))
+
+    return {key for key, text in texts.items() if unwritten(text)}
 
 
 _HEADED = re.compile(r"### Requirement: ([^\n]+)")

@@ -306,16 +306,27 @@ def test_the_facts_of_a_repeat_that_takes_the_whole_set(accepted: dict, one_docu
     assert all(prior.case.number.startswith("ТК-") and prior.case.title for prior in found[SOURCE].cases) and found[SOURCE].day
 
 
-@pytest.mark.parametrize("outcome, restored, whole", [("PARTIAL", False, False), ("PARTIAL", True, True), ("ACCEPTED_WHOLE", False, True)])
-def test_a_set_taken_from_a_set_accepted_in_part_is_not_the_whole_one(accepted: dict, one_document: None, monkeypatch: pytest.MonkeyPatch, outcome: str, restored: bool, whole: bool) -> None:
+@pytest.mark.parametrize("verdict, revision, whole", [("ТРЕБУЕТ ДОРАБОТКИ", 2, False), ("ТРЕБУЕТ ДОРАБОТКИ", 1, True), ("ПРИНЯТО", 2, True)],
+                         ids=["a part accepted", "findings on the control cases alone", "edits of the reviewer"])
+def test_a_set_taken_from_a_set_accepted_in_part_is_not_the_whole_one(accepted: dict, one_document: None, monkeypatch: pytest.MonkeyPatch, verdict: str, revision: int, whole: bool) -> None:
     """The repeat writes nothing in the place of what the review left out of the run it takes its cases from: «every earlier case to the archive» would take the only check of it."""
-    from tools import orchestrate_test_case_revision as review
+    from tools import accepted_set, review_canaries
 
     second = _follow(accepted)
     _all(second)
-    told = review.acceptance_summary
-    monkeypatch.setattr(review, "acceptance_summary", lambda root, *more, **named: {**told(root, *more, **named), **({"outcome": outcome, "restored": restored} if root == accepted["run_root"] else {})})
+    answered, effective, of_source = review_canaries.recorded_answer, accepted_set.read_effective_canonical_with_state, accepted["run_root"].resolve()
+    monkeypatch.setattr(review_canaries, "recorded_answer", lambda root, *more: {"artifacts": {"validation_report": {"verdict": verdict}}} if root.resolve() == of_source else answered(root, *more))
+    monkeypatch.setattr(accepted_set, "read_effective_canonical_with_state",
+                        lambda project, root, *more: {"document": {**effective(project, root, *more)["document"], "revision": revision}} if root == of_source else effective(project, root, *more))
     assert columns(_said(second))[OTHER].load.whole is whole
+
+
+def test_a_real_run_accepted_in_part_is_told_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from tests.test_partial_acceptance_run import _accepted_in_part as partial_run
+    from tools.zephyr_fates import _accepted_in_part
+
+    run = partial_run(tmp_path, monkeypatch, None, capsys, rework=False)
+    assert _accepted_in_part(run["run_root"].parent.parent, run["run_root"].name, {})
 
 
 def test_the_facts_of_a_case_taken_out_and_then_back(tmp_path: Path, capsys: pytest.CaptureFixture[str], one_document: None) -> None:

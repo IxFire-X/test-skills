@@ -425,6 +425,7 @@ def facts_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str,
     files = sorted({*old_files, *(name for _found, names in renamed.values() for name in names)})
     now = {case["case_id"]: case_digest(case) for case in document["test_cases"]}
     mended = {case_id for case_id, digest in (carried[1] if carried else {}).items() if case_id in now and now[case_id] != digest}
+    part = bool(loaded) and _accepted_in_part(project, str(loaded), states)  # before the sets are read: they take the journal this has derived
     sets, apart = _Sets(), {OLD_FILE: old_files, RENAMED: list(renamed)}
     for run_id in [*([str(loaded)] if loaded else []), *(found.run_id for found in older)]:
         asked = OLD_FILE if run_id == loaded and old_files else RENAMED if run_id in apart[RENAMED] else None
@@ -433,10 +434,10 @@ def facts_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str,
     anew = new_case_ids(document, set(carried[1].items())) if carried else [] if direct else list(now)
     why = None if carried or direct or unread or not (same or renamed) else not_carried_said(project, root, {found.run_id for found in older})
     refused_by_text = _refused(document, acceptance)
-    told["partial"] = told["partial"] or bool(loaded) and _accepted_in_part(project, str(loaded), states)  # what the review left out of that set is not in this one either
+    told["partial"] = told["partial"] or part  # what the review left out of that set is not in this one either
     from tools.requirement_lines import still_written  # asked only where a requirement is named no more
 
-    found = still_written(root, attempt_id, state, sets.unwritten)
+    found = still_written(root, attempt_id, state, sets.unwritten, document["source_requirements"])
     unnamed = set(sets.unwritten) if found is None else found  # where a document does not read none of them is proved gone
     changed = sets.changed - unnamed
     return Facts(**told, unnamed=frozenset(unnamed), new=frozenset(anew), source=source, older=tuple(one for one in sets.found if one is not source), standing=frozenset(sets.standing), mended=frozenset(mended),
@@ -489,8 +490,7 @@ class _Sets:
             self.lost = True
             return
         self.changed.update(key for key, text in theirs.items() if key in here and here[key] != text)
-        recorded = [" ".join(text.split()) for text in here.values()]
-        self.unwritten.update((key, text) for key, text in theirs.items() if key not in here and not any(" ".join(text.split()) in mine for mine in recorded))
+        self.unwritten.update((key, text) for key, text in theirs.items() if key not in here)
         if covered:
             self.inside.update(theirs)
             if not asked and (sorted(documents) == names or moved and len(names) == len(documents) == 1):
@@ -559,20 +559,26 @@ def _numbers(run: Path, attempt_id: str | None, document: Mapping[str, Any], sta
         return {}
 
 
-def _accepted_in_part(project: Path, run_id: str, states: Mapping[str, Any]) -> bool:
-    """Whether the review of the run accepted a part of its set and the person did not take the rest back; True where its journal does not tell."""
+def _accepted_in_part(project: Path, run_id: str, states: dict[str, Any]) -> bool:
+    """Whether the review of the run sent cases back and its set is no longer the one it read: not every case may be in it (also where they all came back after a rework, or
+    by the word of the person — then the set is only taken for a part).  Findings on the control cases alone leave revision 1.  True where the journal does not tell.
+    Into *states* goes the journal, for the reader of the set."""
+    from tools.accepted_set import read_effective_canonical_with_state  # the journal, taken where it is read
     from tools.model_records import as_recorded  # its documents may have changed since
-    from tools.orchestrate_test_case_revision import acceptance_summary  # the review is above this module: up the layers only inside a function
     from tools.review_canaries import recorded_answer  # the answer of the review, the same
 
     run = project / ".pilot-runs" / run_id
     try:
         with as_recorded(run):
-            attempt_id = str((states.get(run_id) or derive_state(run))["attempts"][-1]["attempt_id"])
-            said = acceptance_summary(run, attempt_id, recorded_answer(run, attempt_id)) or {}
-    except (IndexError, KeyError, OSError, TypeError, ValueError):
+            state = states.get(run_id) or derive_state(run)
+            states[run_id] = state
+            attempt_id = str(state["attempts"][-1]["attempt_id"])
+            report = ((recorded_answer(run, attempt_id, state) or {}).get("artifacts") or {}).get("validation_report") or {}
+            if report.get("verdict") != "ТРЕБУЕТ ДОРАБОТКИ":
+                return False
+            return read_effective_canonical_with_state(project.resolve(), run.resolve(), state, attempt_id)["document"]["revision"] > 1
+    except (AttributeError, IndexError, KeyError, OSError, TypeError, ValueError):
         return True
-    return said.get("outcome") == "PARTIAL" and not said.get("restored")
 
 
 def _old_files(project: Path, run_id: str, documents: Sequence[str]) -> list[str]:

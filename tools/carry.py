@@ -2841,11 +2841,7 @@ def _set_facts(root: Path, accepted: Mapping[str, Any], numbers: Mapping[str, in
 
 def _not_written(root: Path, attempt_id: str, state: Mapping[str, Any], accepted: Mapping[str, Any]) -> Callable[[Mapping[str, str]], set[str]]:
     """``{id: text}`` of requirements the carry counts removed → those of them the documents of this run still hold and no record of it does: not told removed."""
-    def among(texts: Mapping[str, str]) -> set[str]:
-        here = [" ".join(row["text"].split()) for row in accepted.get("source_requirements") or ()]
-        return still_written(root, attempt_id, state, {item: text for item, text in texts.items() if not any(" ".join(text.split()) in mine for mine in here)}) or set()
-
-    return among
+    return lambda texts: still_written(root, attempt_id, state, texts, accepted.get("source_requirements") or ()) or set()
 
 
 def _earlier_facts(root: Path, recorded: Mapping[str, Any], standing: Collection[str],
