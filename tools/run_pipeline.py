@@ -1454,7 +1454,10 @@ def main(argv: list[str] | None = None) -> int:
     if execution is not None:
         commands.update(execution.COMMANDS)
     try:
-        return commands[args.command](args)
+        from tools.scope_pause import reading_for
+
+        with reading_for(getattr(args, "project", None)):  # the files of questions of the project tell the package's lines in a file of answers
+            return commands[args.command](args)
     except Exception as error:
         from tools.skillsrc_manifest import SkillsrcError
 
