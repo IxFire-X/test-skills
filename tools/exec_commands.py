@@ -1180,7 +1180,8 @@ class _Reading(NamedTuple):
     fresh: list[tuple[Path, os.stat_result]]  # those that are judged: fresh, with its word (Gradle has no word: all the fresh ones)
     snapshots: Mapping[Path, bytes]  # their bytes
     foreign: str | None  # the refusal where fresh reports lie and none is of this command
-    unread: list[str]  # the judged ones that do not read; where no fresh one has a word, all of them when none reads
+    unread: list[str]  # the judged ones that do not read; where no fresh one has a word, all of them when none reads by itself
+    too_big: list[str]  # those the limits of the reading refuse: one over its own, the one that goes over that of all together
     old_word: bool  # a report with the word of this command that only its time makes old
     edited: list[str]  # the files written after the run of the judged ones
     no_tests: bool  # every judged report proves that no test was collected
@@ -1203,8 +1204,11 @@ def _read_reports(project: Path, coordinates: Mapping[str, Any], printed: Mappin
     foreign = None if snapshots or not seen else "INGEST_CHALLENGE_MISMATCH" if "other" in seen else "INGEST_CHALLENGE_MISSING"
     judged, lying = [row for row in fresh if row[0] in snapshots], snapshots
     if foreign == "INGEST_CHALLENGE_MISSING":  # a report that does not read shows no word: where none reads, that is what is wrong with them
-        lying = _report_snapshots(tuple(path for path, _info in fresh))
-    unread = [path.relative_to(project).as_posix() for path, content in lying.items() if _tree(content) is None]
+        lying = {path: content for one, _info in fresh for path, content in _report_snapshots((one,)).items()}  # each by itself: the limit of all together is no fault of one
+    sizes = {path.resolve(): info.st_size for path, info in entries}
+    over = {path for path, content in lying.items() if not content and sizes.get(path)}  # no bytes of a file that has some: the reading refused it
+    too_big = [path.relative_to(project).as_posix() for path in lying if path in over]
+    unread = [path.relative_to(project).as_posix() for path, content in lying.items() if path not in over and _tree(content) is None]
     if not snapshots and len(unread) < len(lying):
         unread = []
     old_word = False
@@ -1214,8 +1218,14 @@ def _read_reports(project: Path, coordinates: Mapping[str, Any], printed: Mappin
         old_word = any(_word_in(challenge, content) == "ours" for content in _report_snapshots(older).values())
     cases = [case for content in snapshots.values() if (tree := _tree(content)) is not None for case in tree.iter("testcase")
              if case.get("classname") or not any(row.get("message") == "collection failure" for row in case.iter("error"))]
-    return _Reading(judged, snapshots, foreign, unread, old_word, _code_written_after(project, coordinates, printed, judged) if judged else [],
+    return _Reading(judged, snapshots, foreign, unread, too_big, old_word, _code_written_after(project, coordinates, printed, judged) if judged else [],
                     all(is_zero_test_report(content) for content in snapshots.values()), len(cases), sum(case.find("skipped") is not None for case in cases))
+
+
+def _over_limit(names: Sequence[str]) -> str:
+    from tools.run_tests import NATIVE_REPORT_MAX_BYTES, NATIVE_REPORT_SET_MAX_BYTES  # the limits of the reading, said where it refused
+
+    return f"{', '.join(names[:5])} — больше предела, пакет такие не читает (отчёт — до {NATIVE_REPORT_MAX_BYTES >> 20} МБ, все вместе — до {NATIVE_REPORT_SET_MAX_BYTES >> 20} МБ)"
 
 
 def _ran_at_and_duration(snapshots: Mapping[Path, bytes], entries: Sequence[tuple[Path, os.stat_result]]) -> tuple[str, float]:
@@ -1625,15 +1635,17 @@ def _build_broke_refusal(project: Path, coordinates: Mapping[str, Any], printed:
         found = _read_reports(project, coordinates, printed, _report_files(location, [location]))
     except (HostStop, OSError):  # no report is read there: the statement of the person stays as it is
         return None
-    if not found.tests and not (found.unread and found.snapshots):
+    if not found.tests and not ((found.unread or found.too_big) and found.snapshots):
         return None
     lies = f"отчёт последней команды лежит в {printed['report_location']}"
     again = f"{renew}, а не дойдёт до тестов и она — повторите это заявление; запускать больше не будете — закройте попытку без результата: {no_result}"
     accept = _pipeline_line("ingest", project, Path(coordinates["run_root"]).name)
     if found.edited:
         return f"тесты запускались: {lies}, но после того запуска записывали файлы: {', '.join(found.edited[:5])} — принять этот отчёт нельзя", again
+    if found.too_big:
+        return f"{lies}, и он слишком большой: {_over_limit(found.too_big)} — запуск до тестов дошёл", again
     if found.unread:
-        return f"{lies} и не читается: {', '.join(found.unread[:5])} (обрезан, пуст или слишком большой) — запуск до тестов дошёл", again
+        return f"{lies} и не читается: {', '.join(found.unread[:5])} (обрезан или пуст) — запуск до тестов дошёл", again
     if found.skipped == found.tests:
         return (f"{lies}: тесты собраны, но все пропущены (skipped) — ни один не выполнялся и не упал",
                 f"поправьте то, из-за чего они пропускаются (например, нет стенда), и {renew}; принять отчёт как есть — {accept}: результата не будет, тесты останутся в проекте; "
@@ -1742,7 +1754,8 @@ def cmd_ingest(args: Any) -> int:
         problem = found.foreign
         no_word = (f"{again}. Если запускали именно её, запись свойств в отчёт выключена в pom.xml (enablePropertiesElement=false у surefire), и повтор не поможет: закройте попытку без результата "
                    f"(тесты останутся в проекте) — {no_result}")
-        return _ingest_refusal(attempt_id, problem, "в отчётах нет слова последней команды: тесты запускали не ею" if problem.endswith("MISSING") else "отчёты прежней команды или другого прогона, а не последней команды",
+        said = "в отчётах нет слова последней команды: тесты запускали не ею" if problem.endswith("MISSING") else "отчёты прежней команды или другого прогона, а не последней команды"
+        return _ingest_refusal(attempt_id, problem, f"{said}; {_over_limit(found.too_big)}" if found.too_big else said,
                                f"{no_word if problem.endswith('MISSING') and printed['challenge']['kind'] == 'system-property' else again}. Команда: {command_text}")
     if not fresh and not found.unread:
         old, way = "все отчёты старые: они лежали здесь до последней напечатанной команды или старше её по времени файла", again
@@ -1750,8 +1763,12 @@ def cmd_ingest(args: Any) -> int:
             old = "в отчёте слово последней команды, но по времени файла он старше неё: копия сохранила прежнее время или часы машины, где шёл запуск, отстают — такой отчёт не принимается"
             way = "запустите команду ещё раз там, где лежит проект; если отстают часы — сначала поставьте их; затем повторите ingest"  # a copy with a new time would pass for newer than a file edited after the launch
         return _ingest_refusal(attempt_id, "INGEST_REPORT_STALE", old, f"{way}. Команда: {command_text}")
+    if found.too_big:
+        return _ingest_refusal(attempt_id, "INGEST_REPORT_MISMATCH", f"отчёт слишком большой: {_over_limit(found.too_big)}",
+                               f"удалять файл не нужно: запустите команду из materialize — она гоняет только проверяемые тесты — и повторите ingest; если и тогда больше предела (тесты много пишут "
+                               f"в вывод), закройте попытку без результата (тесты останутся в проекте): {no_result}. Команда: {command_text}", reports=found.too_big[:10])
     if unread := found.unread:
-        return _ingest_refusal(attempt_id, "INGEST_REPORT_MISMATCH", f"отчёт не читается: {', '.join(unread[:5])} (обрезан, пуст или слишком большой)",
+        return _ingest_refusal(attempt_id, "INGEST_REPORT_MISMATCH", f"отчёт не читается: {', '.join(unread[:5])} (обрезан или пуст)",
                                f"удалите этот файл и повторите ingest: если в нём были проверяемые тесты, пакет назовёт, каких не хватает, — тогда {renew}. Не хотите запускать снова — закройте попытку "
                                f"без результата (тесты останутся в проекте): {no_result}", reports=unread[:10])
     if edited := found.edited:
