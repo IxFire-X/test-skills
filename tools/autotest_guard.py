@@ -974,6 +974,7 @@ class _Cone:
         self.inputs: set[str] = set()  # the variables that only go into a call the check looks at (``g(s)``)
         self.roles: dict[str, dict[str, str]] = {}
         seeds: set[str] = set()
+        methods: list[tuple[list[St], dict[str, int]]] = []
         for key in keys:
             st = f.stmts(key, ret)
             self.roles[key] = _roles_of_locals(st, f, key)
@@ -993,22 +994,22 @@ class _Cone:
                 toks = st[i].text.split(" ")
                 if toks[toks.index("=") - 2] in PLAIN:
                     self.plain.add(v)
-            self._receivers(st, defs)
+            methods.append((st, defs))
             for text, role in self.roles[key].items():
                 if role == "A":
                     seeds |= {x for x in text.split(" ") if "." not in x}
                 else:
                     self.expected |= _first(text)
-            grew = True
-            while grew:  # a local taken from what a check reads is read by it too
-                grew = False
-                for v, i in defs.items():
-                    if v not in self.names and _first(st[i].text) & self.names:
-                        self.names.add(v)
-                        grew = True
-            for v, i in defs.items():
+        taken = [(v, _first(st[i].text)) for st, defs in methods for v, i in defs.items()]
+        known = -1
+        while known < (known := len(self.names) + len(self.expected) + len(self.direct)):  # the names are of all the methods together: one walk over them would hang on its order
+            for st, defs in methods:
+                self._receivers(st, defs)
+            for v, words in taken:
+                if words & self.names:  # a local taken from what a check reads is read by it too
+                    self.names.add(v)
                 if v in self.expected:
-                    self.expected |= _first(st[i].text)
+                    self.expected |= words
         for key in keys:  # the methods a variable a check looks at is made by are the ones that bring the value
             for s in f.stmts(key, ret):
                 found = _target(s.text.split(" "))
