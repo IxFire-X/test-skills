@@ -548,6 +548,7 @@ _LISTS = re.compile(r"## (?:Вопросы генератора|Прочее|Т�
 _LABELLED = re.compile(r"- (?:Что неясно|Вопрос|По документу|По коду|Почему|Места|Не хватает|Блокирует|Требование и источник): |Расхождений \d|Чтобы ответить здесь|Номера «№»|Отвечайте (?:прямо )?в документе|Если впишете ответы ")
 _PLACE_OF_BLOCK = re.compile(r"(?:### (?:№ \d{1,7}|(.{1,80}?)) — (.{1,300}?), строка (\d{1,7})|- Требование и источник: [^\n]{0,300}\(([^()]{1,300}?):(\d{1,7})\))$")
 _OWN_ANSWER = re.compile(r"[ \t>*+-]{0,20}(?:Ответ\**[ \t]{0,5}[:—–-][ \t]{0,5})?")
+_DESCRIBES = ("- По документу: ", "- По коду: ", "- Почему: ", "- Места: ")
 _PROJECT: ContextVar[dict[str, Any] | None] = ContextVar("project_of_the_answers", default=None)
 
 
@@ -614,7 +615,7 @@ def _copied(lines: Sequence[str]) -> tuple[Sequence[str], list[int], list[int]]:
     """``(the lines as the reader takes them, the lines something was added to, the lines a head was given to)`` of a file of answers.  Where it is the file of questions copied, the lines of the
     package are empty, what was added to one is a line of its own, and the first line a person wrote under a question begins with the head of that block: its ready line, else its place.  A line is
     the package's where it stands word for word in a file of questions of the project.  A copy with a heading or a label that stands in none was made of a file the project does not have: its other
-    lines are told by their look too, and nothing is said to be added.  The numbers of the lines stay."""
+    lines are told by their look too, and words added to a line are told but given to no requirement.  The numbers of the lines stay."""
     package = _package_lines()
     known = [line.strip() in package for line in lines]
     if not (any(known) or any(_COPIED.match(line.strip()) for line in lines)):
@@ -639,10 +640,12 @@ def _copied(lines: Sequence[str]) -> tuple[Sequence[str], list[int], list[int]]:
             ready = found.string[:found.start(5)]
             out[at] = found.string if _spoken(found[5]) else ""
             continue
-        tail = None if known[at] or foreign else _added(text, package, lengths)  # of a copy of another file nothing is said to be added
-        if tail:
-            out[at], _ = tail, added.append(at + 1)
-            mine.append(at)
+        tail = None if known[at] else _added(text, package, lengths)
+        if tail and not (foreign and text.startswith(_DESCRIBES)):  # these lines of a disagreement ask nothing, and another file's may begin as this one's and go on
+            out[at] = tail
+            if not foreign:  # of a copy of another file the words are told and given to no requirement: the line they follow may be its own
+                added.append(at + 1)
+                mine.append(at)
         elif known[at] or tail == "" or foreign and any(looks[at]):  # «»: only words of the package follow a line of it
             if text.startswith(("#", "- Требование и источник: ")) or looks[at][0] and text.startswith("- ") and not _LABELLED.match(text):  # a block of the package opens here
                 close()
