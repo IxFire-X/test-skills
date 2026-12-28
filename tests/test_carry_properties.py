@@ -30,6 +30,10 @@ def _head(line: str) -> str:
     return f"{TITLE}{line}\n\n{BODY}"
 
 
+def _table(rows: str, head: str = "| Версия | Дата | Автор | Что изменено |", under: str = TITLE) -> str:
+    return f"{under}{head}\n|{'---|' * (head.count('|') - 1)}\n{rows}\n{BODY}"
+
+
 def _history(rows: str, name: str = "История изменений") -> str:
     return f"{TITLE}{BODY}\n## {name}\n\n| Версия | Что изменено |\n|---|---|\n{rows}"
 
@@ -47,6 +51,14 @@ PROPERTIES = {
     "a row of the history added": (_history("| 1.0 | первая |\n"), _history("| 1.0 | первая |\n| 1.1 | добавлена отмена |\n")),
     "a history that was not there": (f"{TITLE}{BODY}", _history("| 1.0 | первая |\n", "Лист изменений")),
     "a numbered changelog": (_history("| 1.0 | first |\n", "7. Changelog"), _history("| 1.1 | second |\n", "7. Changelog")),
+    "a label of two words": (_head("Версия документа: 1.2\nДата последнего изменения: 01.12.2026"), _head("Версия документа: 1.3\nДата последнего изменения: 27.12.2026")),
+    "a label in English": (_head("Document version: 1.2\nLast updated: 2026-12-01"), _head("Document version: 1.3\nLast modified: 2026-12-27")),
+    "a line in italics": (_head("*Версия 1.2 от 27.12.2026*"), _head("*Версия 1.3 от 28.12.2026*")),
+    "an item of a list and a quotation": (_head("- Версия: 1.2\n> Дата: 01.12.2026"), _head("- Версия: 1.3\n> Дата: 27.12.2026")),
+    "a draft mark and a date after a comma": (_head("Версия: 1.2 (черновик)\nРевизия 4, 01.12.2026"), _head("Версия: 1.3 (проект)\nРевизия 5, 27.12.2026")),
+    "a table of versions under the title": (_table("| 1.0 | 01.12.2026 | Анна | первая |\n"), _table("| 1.0 | 01.12.2026 | Анна | первая |\n| 1.1 | 27.12.2026 | Анна | отмена |\n")),
+    "a table of versions that was not there": (f"{TITLE}{BODY}", _table("| 1.0 | first |\n", "| Version | Changes |")),
+    "a table of versions under a property": (_table("| 01.12.2026 | первая |\n", "| Дата | Изменения |", f"{TITLE}Версия: 1\n\n"), _table("| 27.12.2026 | вторая |\n", "| Дата | Изменения |", f"{TITLE}Версия: 2\n\n")),
 }
 
 RULES = {
@@ -60,6 +72,12 @@ RULES = {
     "a line before the sections": (_head("Все суммы указаны в рублях."), _head("Все суммы указаны в копейках.")),
     "a number with no word of the list": (_head("Лимит: 1.2"), _head("Лимит: 1.3")),
     "a version with no heading over the requirements": ("Версия: 1.2\n\nREQ-1 Заказ создаётся.\n", "Версия: 1.3\n\nREQ-1 Заказ создаётся.\n"),
+    "a table of fields": (_table("| срок | 30 дней |\n", "| Поле | Описание |"), _table("| срок | 60 дней |\n", "| Поле | Описание |")),
+    "a table of limits by date": (_table("| 01.12.2026 | 100 |\n", "| Дата | Лимит |"), _table("| 01.12.2026 | 200 |\n", "| Дата | Лимит |")),
+    "a table of days under a section": (_table("| 01.01 | выходной |\n", "| Дата | Описание |", f"{TITLE}## Календарь\n\n"), _table("| 01.01 | рабочий |\n", "| Дата | Описание |", f"{TITLE}## Календарь\n\n")),
+    "a table after words under the title": (_table("| 01.01 | выходной |\n", "| Дата | Описание |", f"{TITLE}Праздники:\n\n"), _table("| 01.01 | рабочий |\n", "| Дата | Описание |", f"{TITLE}Праздники:\n\n")),
+    "a date of a thing": (_head("Дата отгрузки: 27.12.2026"), _head("Дата отгрузки: 28.12.2026")),
+    "a role for an author": (_head("Автор: Администратор"), _head("Автор: Покупатель")),
     "a history that holds a requirement": (f"{TITLE}{BODY}\n## История изменений\n\nЗаписи не удаляются.\nREQ-4 Изменения заказа видны.\n",
                                            f"{TITLE}{BODY}\n## История изменений\n\nЗаписи удаляются через год.\nREQ-4 Изменения заказа видны.\n"),
 }
