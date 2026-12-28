@@ -1109,10 +1109,11 @@ def csv_place_reason(project: Path, path: str) -> str | None:
 
 def cases_csv_stop(path: str, reason: str) -> HostStop:
     """``CASES_CSV_NOT_IN_INVENTORY``: the CSV of ``--cases`` is a file the run binds by the digest of its inventory; one the inventory leaves out cannot be told changed after ``scan``.
-    The folder of the runs is a cause of its own: a person takes there the file the package wrote for Zephyr, and is told to copy it out."""
+    The folder of the runs is a cause of its own: a person takes there the file the package wrote for Zephyr, and is told to copy it out.  A file of ``published`` or ``assembled`` is one the
+    package wrote itself — a set that may be in Zephyr already, where its export is what the run needs."""
     if "правилом pipeline-state-root-v1:" in reason:
         return HostStop("CASES_CSV_NOT_IN_INVENTORY", f"CSV кейсов {path} лежит в служебной папке прогонов .pilot-runs и не войдёт в опись прогона: пакет не берёт входные файлы "
-                        "из этой папки, и такой прогон не смог бы проверить, что CSV не менялся после scan", cause="runs")
+                        "из этой папки, и такой прогон не смог бы проверить, что CSV не менялся после scan", cause="own" if {"published", "assembled"} & set(Path(path).parts) else "runs")
     return HostStop("CASES_CSV_NOT_IN_INVENTORY", f"CSV кейсов {path} не войдёт в опись прогона: {reason}; такой прогон не сможет проверить, что CSV не менялся после scan", cause="rules")
 
 

@@ -738,8 +738,10 @@ COMPLEMENT_EXPORT_HUMAN = ("К прогону {run} по вашей выгруз
 COMPLEMENT_MOVED_HUMAN = ("Набор прогона {run} написан по прежнему состоянию проекта: с тех пор изменились документ или код. Набор уже в Zephyr — скажите „обнови кейсы из <выгрузка> "
                           "по <документ>“. Ещё нет — обычный прогон, потом „дополни набор“.")
 BASELINE_DRIFT_REASONS = (("closed", None, DRIFT_CLOSED_HUMAN), ("updated", None, DRIFT_UPDATED_HUMAN), ("open", None, HUMAN["CONTEXT_DRIFTED"]))
-CSV_PLACE_REASONS = (("runs", "скопируйте этот CSV из .pilot-runs в папку проекта, например рядом с документом требований, и повторите команду с новым путём в --cases",
-                      "Файл с кейсами лежит в служебной папке прогонов .pilot-runs. Скопируйте его, например рядом с документом, и скажите агенту новый путь."),)
+CSV_OF_RUNS_FIX = "скопируйте этот CSV из .pilot-runs в папку проекта, например рядом с документом требований, и повторите команду с новым путём в --cases"
+CSV_PLACE_REASONS = (("runs", CSV_OF_RUNS_FIX, "Файл с кейсами лежит в служебной папке прогонов .pilot-runs. Скопируйте его, например рядом с документом, и скажите агенту новый путь."),
+                     ("own", f"{CSV_OF_RUNS_FIX}; набор уже в Zephyr — вместо этого файла нужна выгрузка из Zephyr",
+                      "Это файл самого Камертона, а не выгрузка из Zephyr. Набор уже в Zephyr — дайте выгрузку из Zephyr. Ещё нет — скопируйте файл рядом с документом и назовите новый путь"))
 
 # the codes with several causes, each with the table of its causes: a refusal of an OpenSpec change, a refused CSV, a document the inventory leaves out, a step over the budget
 # (by its role), a review over the window (by its role)
