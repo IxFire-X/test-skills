@@ -33,6 +33,8 @@ NAMED_DO = "Добавьте требования в раздел или ска�
 HOW = "Ответьте на то, что знаете, — парой слов. «Не знаю» — пропуск: кейс проверит только то, что документ называет."
 BY_NUMBERS = "Можно по номерам: „1 — 409, 2 — не знаю“."
 FILE = "questions-for-analyst.md"
+DRAFT_COPY = "questions-draft-{}.md"  # the draft as it was written, beside FILE: the report writes FILE anew, the person may have copied the draft
+NO_CASE_ASKED = " Кейс на это требование не написан."  # after the question of a mark of an unset result: words of the package, never of the person
 NO_QUESTIONS = "Вопросов к документу нет: скажите «продолжай» или назовите требования, которые исключить."
 AGAIN_ASK = "В прошлый раз (прогон {run}) вы исключили: {what}. Исключить снова?"  # what the human left out before and the document still holds: one question for all
 AGAIN_UNASKED = "В прошлый раз (прогон {run}) вы исключили: {what}. В этом прогоне вы просили не останавливаться, поэтому вопрос не задан и из кейсов это не убрано — проверьте."
@@ -83,10 +85,10 @@ def shown_line(path: str, text: str) -> str | None:
 
 # the file of questions, as a person may copy it into the file of answers: what the package wrote in it is no answer
 ANSWER_HERE = "Чтобы ответить здесь: скопируйте этот файл в otvety.md рядом с документом и впишите ответ после «Ответ к …:»."
-NO_ANSWERS_HERE = "Ответов в файле не нашёл: впишите их после «Ответ к …:» под вопросами."
+NO_ANSWERS_HERE = "Ответов в файле нет: впишите их после «Ответ к …:» под вопросами."
 
 
-NO_ANSWERS = "Ответов в файле не нашёл."
+NO_ANSWERS = "Ответов в файле нет."
 
 
 def label_of(line: str) -> str:

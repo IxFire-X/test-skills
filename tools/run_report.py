@@ -25,7 +25,7 @@ from tools.scan_rules import is_source
 from tools.model_records import automation_artifact, read_context_selection
 from tools.secret_rules import shown_words
 from tools.fixes import MODE_WORDS
-from tools.pause_text import ANSWER_HERE
+from tools.pause_text import ANSWER_HERE, NO_CASE_ASKED
 from tools.names import GAP_WORDS, TITLED, VERDICT_ACCEPTED, VERDICT_REJECTED, one_line, plural, shown, with_titles
 from tools.openspec_scope import GONE, NEIGHBOURS, PARTIAL, QUESTIONS, SCOPE_HEADS, question as openspec_question
 from tools.report_canon import canon_lines, canon_numbers
@@ -216,7 +216,7 @@ def _questions_text(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]] 
     if unclear:  # the document's own unclear places and the doubts of the marker: a question each, the run does not stop
         lines += ["## Неясности в требованиях", ""]
         for row in _merged_doubts(unclear):
-            lines += ([f"- {row['source_requirement_id']}: {doubt_said(row)}: {shown_words(_one_line(row['text']))}", "  - Вопрос: какое поведение требуется?" + (" Кейс на это требование не написан." if row.get("no_case") else "")]
+            lines += ([f"- {row['source_requirement_id']}: {doubt_said(row)}: {shown_words(_one_line(row['text']))}", "  - Вопрос: какое поведение требуется?" + (NO_CASE_ASKED if row.get("no_case") else "")]
                       if "mark" in row else [f"- Требование и источник: {row['source']}", f"  - Что неясно: {shown_words(row['unclear'])}", f"  - Вопрос: {shown_words(row['question'])}"])
             sid = str(row.get("source_requirement_id"))
             lines += [f"  - {heads[sid]}"] if heads and sid in heads and sid not in topped else []

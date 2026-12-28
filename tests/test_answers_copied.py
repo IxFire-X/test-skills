@@ -171,11 +171,11 @@ def test_words_the_package_itself_adds_to_a_line_are_no_words_of_the_person(tmp_
     asked = _asked()
     with _project(tmp_path, asked):  # the file of this run holds the line without them: the copy was made of another one
         found, said = _read(asked.replace("какой ответ должен быть?", "какой ответ должен быть?" + tail))
-    assert [(words.rpartition("): ")[2], label) for words, label in found] == goes and "не написан" not in said, (found, said)
+    assert [label for _words, label in found] == [label for _words, label in goes] and all(f"«{words}»" in said for words, _label in goes) and "не написан" not in said, (found, said)  # the reader gives the raw line
 
 
 def test_a_copy_whose_file_is_gone_is_not_read_by_the_files_of_other_runs(tmp_path: Path) -> None:
-    other = "# Вопросы аналитику\n\n## Неясности в требованиях\n\n- Требование и источник: A09 (docs/z.md:2)\n  - Что неясно: другое.\n  - Вопрос: другой вопрос?\n"
-    with _project(tmp_path, other):
-        goes, said = _read(_asked(first=f"  - {H1}только автор"))
+    other = "# Вопросы аналитику\n\n## Неясности в требованиях\n\n- Требование и источник: A09 (docs/z.md:2)\n  - Что неясно: другое.\n  - Вопрос: другой вопрос?\n  - Места: src/a.ts:1\n"
+    with _project(tmp_path, other):  # a list of that file begins as a list of this one: nothing of a copy of another file is said to be added
+        goes, said = _read(_asked(first=f"  - {H1}только автор").replace("Места: src/a.ts:1", "Места: src/a.ts:1, src/b.ts:2"))
     assert [(words.rpartition("): ")[2], label) for words, label in goes] == [("только автор", "A01")] and "Не засчитано" not in said, (goes, said)

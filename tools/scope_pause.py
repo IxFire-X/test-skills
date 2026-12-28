@@ -33,7 +33,7 @@ from tools.names import SCOPE_REASONS as REASONS
 from tools.run_journal import DECISION_KIND, derive_state, refuse_left
 from tools.run_store import CLOSURE_CACHE, project_of, relative_to_project
 from tools.secret_rules import shown_words
-from tools.pause_text import ALL, AT_ONCE, SECRET_LINE, shown_line, NO_ANSWERS_HERE, NO_ANSWERS, again_gaps, again_lost, again_said, again_unasked, answer_head, answers_said, answers_slot, differences, item_of as _item, namer as _namer, pool as _pool, render, requirements_of, LABEL_SKIPS, LABEL_STOPS, label_of, plain_words, first_words, shown_requirements
+from tools.pause_text import ALL, AT_ONCE, SECRET_LINE, shown_line, NO_ANSWERS_HERE, NO_ANSWERS, NO_CASE_ASKED, DRAFT_COPY, FILE, again_gaps, again_lost, again_said, again_unasked, answer_head, answers_said, answers_slot, differences, item_of as _item, namer as _namer, pool as _pool, render, requirements_of, LABEL_SKIPS, LABEL_STOPS, label_of, plain_words, first_words, shown_requirements
 from tools.requirement_lines import changed_documents, document_lines, named_line, run_documents, placed, mark_origins, mark_said, mark_lines, section_views, mark_place
 
 DECISION_NAME = "scope-decision.json"
@@ -539,7 +539,7 @@ def no_answers(lines: Sequence[str], known: Collection[str] = ()) -> set[int]:
 
 
 # the file of questions copied into a file of answers: what the package wrote in it is no answer.  Its lines are known word for word from the files of the project (``reading_for``); the
-# patterns below judge by look only a file brought from outside, and say which block of the package a line of it opens
+# patterns below judge by look only a copy of a file the project does not have, and say which block of the package a line of it opens
 _COPIED = re.compile(r"# Вопросы аналитику$|## (?:Главные вопросы|Расхождения кода|Неясности в требованиях)|### .{1,300}, строка \d{1,7}$|(?:- )?(?:Что неясно|Требование и источник): ")
 _OUR_HEADING = re.compile(r"# Вопросы аналитику$|## (?:Расхождения кода|Главные вопросы|Неясности в требованиях|Вопросы генератора|Прочее|Требования изменения|Замечания ревью|Проверьте: кейсы"
                           r"|Требования без кейса|Кейсы CSV|Картинки)|## (?:№ \d{1,7}|[^\W\d_]{0,10}[-.]?\d[\w.-]{0,20})(?: \(|$)|### .{1,300}, строка \d{1,7}$")
@@ -572,7 +572,7 @@ def _package_lines() -> frozenset[str]:
         found: set[str] = set()
         try:
             root = held["project"].resolve()
-            files = sorted((root / ".pilot-runs").glob("*/questions-for-analyst.md"))
+            files = sorted(path for name in (FILE, DRAFT_COPY.format("*")) for path in (root / ".pilot-runs").glob(f"*/{name}"))
         except OSError:
             files = []
         for path in files:
@@ -585,24 +585,45 @@ def _package_lines() -> frozenset[str]:
     return held["lines"]
 
 
-def _added(line: str, package: Collection[str], lengths: Sequence[int]) -> str:
-    """The words added at the end of a line of the package (*lengths*: of its lines, the longest first; *line* without its indent); empty where *line* is no such line."""
+def _added(line: str, package: Collection[str], lengths: Sequence[int]) -> str | None:
+    """The words a person added at the end of a line of the package (*lengths*: of its lines, the longest first; *line* without its indent): empty where only the package's own words follow it,
+    None where *line* goes on from no line of the package."""
+    if line.startswith("#"):  # a heading of another run begins as one of this: «… по требованиям A01, A02»
+        return None
     for length in lengths:
-        if line[:length] in package and _spoken(tail := line[length:].lstrip(" .,;:—–-")):
-            return tail
-    return ""
+        if line[:length] in package:
+            tail = line[length:].lstrip(" .,;:—–-").removeprefix(NO_CASE_ASKED.strip()).lstrip(" .,;:—–-")
+            return tail if _spoken(tail) else ""
+    return None
+
+
+def _by_look(lines: Sequence[str]) -> Iterator[tuple[bool, bool]]:
+    """``(shaped, listed)`` of each line of a copy by its look — *shaped*: a heading of the package, a label of its, the first line of an item; *listed*: a line of a section that holds lines of
+    the package alone."""
+    looked = listed = False
+    for at, line in enumerate(lines):
+        text = line.strip()
+        heading = bool(_OUR_HEADING.match(text)) or text.startswith("## ") and next((row.strip() for row in lines[at + 1:at + 3] if row.strip()), "").startswith("- Требование и источник: ")
+        if heading:  # the heading of a group of questions is a word of the model: the block under it tells it
+            looked, listed = bool(_LOOKED_AT.match(text)), bool(_LISTS.match(text))
+        item = text.startswith("- ") and not _LABELLED.match(text) and at + 1 < len(lines) and lines[at + 1].strip().startswith(("- По документу: ", "- Вопрос: "))
+        yield bool(heading or item or _LABELLED.match(text)), looked or listed and line.startswith("- ") and not line.startswith("- Ответ")  # the items stand at the margin
 
 
 def _copied(lines: Sequence[str]) -> tuple[Sequence[str], list[int], list[int]]:
     """``(the lines as the reader takes them, the lines something was added to, the lines a head was given to)`` of a file of answers.  Where it is the file of questions copied, the lines of the
     package are empty, what was added to one is a line of its own, and the first line a person wrote under a question begins with the head of that block: its ready line, else its place.  A line is
-    the package's where it stands word for word in a file of questions of the project; with none there, by its look, and then nothing is said to be added.  The numbers of the lines stay."""
+    the package's where it stands word for word in a file of questions of the project.  A copy with a heading or a label that stands in none was made of a file the project does not have: its other
+    lines are told by their look too, and nothing is said to be added.  The numbers of the lines stay."""
     package = _package_lines()
-    if not (any(line.strip() in package for line in lines if line.strip()) if package else any(_COPIED.match(line.strip()) for line in lines)):
+    known = [line.strip() in package for line in lines]
+    if not (any(known) or any(_COPIED.match(line.strip()) for line in lines)):
         return lines, [], []
     lengths = sorted({len(line) for line in package if len(line) >= 12}, reverse=True)  # a shorter line begins too many words of a person
+    looks = list(_by_look(lines))
+    foreign = any(shaped and not known[at] and _added(lines[at].strip(), package, lengths) is None for at, (shaped, _listed) in enumerate(looks))
     out, added, headed = list(lines), [], []
-    head, ready, mine, looked, listed = None, None, [], False, False
+    head, ready, mine = None, None, []
 
     def close() -> None:
         for at in mine:
@@ -618,24 +639,17 @@ def _copied(lines: Sequence[str]) -> tuple[Sequence[str], list[int], list[int]]:
             ready = found.string[:found.start(5)]
             out[at] = found.string if _spoken(found[5]) else ""
             continue
-        if package:
-            ours = text in package
-        else:
-            heading = bool(_OUR_HEADING.match(text)) or text.startswith("## ") and next((row.strip() for row in lines[at + 1:at + 3] if row.strip()), "").startswith("- Требование и источник: ")
-            if heading:  # the heading of a group of questions is a word of the model: the block under it tells it
-                looked, listed = bool(_LOOKED_AT.match(text)), bool(_LISTS.match(text))
-            ours = bool(looked or heading or _LABELLED.match(text) or listed and line.startswith("- ") and not line.startswith("- Ответ"))  # the items stand at the margin
-        item = text.startswith("- ") and not _LABELLED.match(text) and at + 1 < len(lines) and lines[at + 1].strip().startswith(("- По документу: ", "- Вопрос: "))  # the first line of an item
-        if ours or item and not package:
-            if text.startswith("#") or item or text.startswith("- Требование и источник: "):
+        tail = None if known[at] or foreign else _added(text, package, lengths)  # of a copy of another file nothing is said to be added
+        if tail:
+            out[at], _ = tail, added.append(at + 1)
+            mine.append(at)
+        elif known[at] or tail == "" or foreign and any(looks[at]):  # «»: only words of the package follow a line of it
+            if text.startswith(("#", "- Требование и источник: ")) or looks[at][0] and text.startswith("- ") and not _LABELLED.match(text):  # a block of the package opens here
                 close()
                 place = _PLACE_OF_BLOCK.match(text)
                 label, path, number = (place[1], place[2] or place[4], place[3] or place[5]) if place else (None, None, None)
                 head, ready = f"Ответ{' к ' + label if label else ''} ({path}, строка {number}): " if path else None, None
             out[at] = ""
-        elif tail := _added(text, package, lengths):
-            out[at], _ = tail, added.append(at + 1)
-            mine.append(at)
         elif not text.startswith("#") and not _head(line):
             mine.append(at)
     close()
