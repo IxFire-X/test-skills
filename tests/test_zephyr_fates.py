@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from tests.test_reuse_cases import _all, _follow, _source
-from tools.zephyr_fates import (AFTER_EXPORT, ARCHIVE, CARRIED, CHECK, COMES_AGAIN, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOTHING,
+from tools.zephyr_fates import (AFTER_EXPORT, ARCHIVE, CARRIED, CHECK, COMES_AGAIN, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NAMESAKE, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOTHING,
                                 NOTHING_NEW, OLD_FILE, OTHER, OUT_OF_SCOPE, OUTSIDE, OWN_FILE, REPLACED, REQUIREMENT_GONE, REWRITTEN, SAME, SAME_TITLE, SOURCE, STAYS, UNCHANGED, Advice, Case, Column, Earlier,
                                 Export, Facts, Held, Question, _Sets, advice, of_facts)
 
@@ -110,6 +110,17 @@ def test_the_case_that_stands_in_the_place_is_named() -> None:
     assert [prior.new for prior in by_title.cases if prior.case.title == "a"] == [(Case("ТК-a'", "a"),)]
     rivals = columns(of_facts(facts(held("b"), held("c"), K, new=frozenset({"b", "c"}))))[SOURCE]
     assert [prior.new for prior in rivals.cases if prior.case.title == "a"] == [(Case("ТК-b", "b"), Case("ТК-c", "c"))]
+
+
+def test_a_title_that_the_file_in_question_holds_too_is_read_and_not_archived_outright() -> None:
+    """Two cases of one title lie in Zephyr, one of them of the other file that may be in force: by the title the person cannot tell which to take away."""
+    other_file = old(A, run="b" * 32, asked="docs/old.md")
+    said = columns(of_facts(facts(held("a'", key="n"), K, new=frozenset({"n"}), older=(other_file,))))
+    assert [(p.fate, p.why) for p in said[SOURCE].cases if p.case.title == "a"] == [(CHECK, NAMESAKE)]
+    taken_out = columns(of_facts(facts(held("a'", key="n"), K, new=frozenset({"n"}), older=(other_file,), dropped={"n": "неверный"})))
+    assert [(p.fate, p.why, p.said) for p in taken_out[SAME].cases] == [(CHECK, NAMESAKE, "неверный")]
+    from_it = columns(of_facts(facts(held("a'", key="n"), K, new=frozenset({"n"}), source=old(A, K, asked="docs/old.md"), dropped={"n": "неверный"})))  # the source itself is in question
+    assert [(p.fate, p.why) for p in from_it[SAME].cases] == [(CHECK, NAMESAKE)]
 
 
 def test_a_requirement_written_otherwise_is_named_beside_the_case() -> None:

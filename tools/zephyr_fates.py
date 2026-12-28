@@ -35,6 +35,7 @@ OUTSIDE = "outside"  # not of what this run covers: leave it
 # ---- why it has that fate (``Prior.why``): what stands in its place in the file ----------------------------------------------------------------
 CARRIED = "carried"  # it stands in the set as it was, and the file of the new cases does not hold it: STAYS (column SOURCE)
 COMES_AGAIN = "comes_again"  # the same case comes with the whole file: ARCHIVE (column OTHER)
+NAMESAKE = "namesake"  # its title is also in the set the question is about: by the title the two cannot be told apart in Zephyr: CHECK
 SAME_TITLE = "same_title"  # a new case of its title is in the file (``new`` — that one): ARCHIVE
 MENDED = "mended"  # carried and then put right by the rework, the put right one is in the file (``new``): ARCHIVE
 REWRITTEN = "rewritten"  # new cases of its requirement, none of its title (``new`` — those): CHECK in SOURCE, ARCHIVE in OTHER
@@ -227,7 +228,16 @@ def of_facts(facts: Facts) -> Advice:
         columns.append(Column(OTHER, full, _priors(seen, sets, OTHER, comes, whole)))
     if facts.dropped or facts.back:
         columns.append(_of_same(facts))
-    return Advice(tuple(_paired(column) for column in columns), question=facts.question, **told)
+    questioned = {item.case.title for earlier in _sets(facts) if earlier.asked is not None for item in earlier.cases}
+    return Advice(tuple(_paired(_told_apart(column, questioned)) for column in columns), question=facts.question, **told)
+
+
+def _told_apart(column: Column, questioned: set[str]) -> Column:
+    """A title the file in question holds too may stand twice in Zephyr, one of the two of a document in force: such a case is read, not archived by the title."""
+    if column.loaded not in (SOURCE, SAME):  # beside the whole file every earlier case makes way, and the file brings the title again
+        return column
+    return column._replace(cases=tuple(prior._replace(fate=CHECK, why=NAMESAKE, changed=(), by_link=(), new=()) if prior.fate == ARCHIVE and not prior.asked and prior.case.title in questioned else prior
+                                       for prior in column.cases))
 
 
 def _paired(column: Column) -> Column:
