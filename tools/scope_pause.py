@@ -600,6 +600,7 @@ _OUR_ITEM = re.compile(r"- (?:(?:ТК|TC)-|— |строка \d{1,7}\b|без и
 _OUR_SENTENCE = re.compile(r"Ревью приняло |Замечания (?:первого )?ревью |#{4,6} ")
 _GENERATOR_ITEM = re.compile(r"- [^\s:]{1,20}(?:, [^\s:]{1,20}){0,40}: [^\n]{0,4000}\?")  # a question of the generator of a requirement whose line is not said
 _HEADING_LINE = re.compile(r"#{1,6}(?:\s|$)")
+_MARK_OF_LIST = re.compile(r"^([ \t]*)[*+•][ \t]+")  # an editor writes «- » of a list its own way
 _DASH = re.compile(r"^[—–-]\s+")  # «A06 — 10 статей»: the dash stands between the number and the words
 _PROJECT: ContextVar[dict[str, Any] | None] = ContextVar("project_of_the_answers", default=None)
 
@@ -612,6 +613,11 @@ def reading_for(project: Path | str | None) -> Iterator[None]:
         yield
     finally:
         _PROJECT.reset(token)
+
+
+def _dashed(line: str) -> str:
+    """*line* with the mark of a list the package writes."""
+    return _MARK_OF_LIST.sub(r"\1- ", line)
 
 
 def _package_lines() -> frozenset[str]:
@@ -686,9 +692,11 @@ def _copied(lines: Sequence[str], marks: Collection[_Mark], shapes: Collection[s
     it stands word for word in a file of questions of the project.  A copy with a heading or a label that stands in none was made of a file the project does not have: its other lines are told by
     their look too, and words added to a line are told but given to no requirement.  The numbers of the lines stay."""
     package = _package_lines()
-    known = [line.strip() in package for line in lines]
-    if not (any(known) or any(_COPIED.match(line.strip()) for line in lines)):
+    plain = [_dashed(line) for line in lines]
+    known = [line.strip() in package for line in plain]
+    if not (any(known) or any(_COPIED.match(line.strip()) for line in plain)):
         return lines, [], []
+    lines = plain
     lengths = sorted({len(line) for line in package if len(line) >= 12}, reverse=True)  # a shorter line begins too many words of a person
     looks = list(_by_look(lines, marks, shapes))
     foreign = any(shaped and not known[at] and _added(lines[at].strip(), package, lengths) is None for at, (shaped, _quiet, _more) in enumerate(looks))
