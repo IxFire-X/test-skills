@@ -228,7 +228,7 @@ _FEIGN_AFTER = re.compile(r"\]\s{0,4}during\s{1,4}\[(?:GET|POST|PUT|PATCH|DELETE
 _CAME_AFTER = re.compile(r"\W{0,3}(?:was\s)?(?:received|получен[оа]?)\b(?!\s{0,4}[:=]?\s{0,4}[<\[]?\d)", re.IGNORECASE)  # «201 expected, 500 received»; «получен 403» is of the next
 _CLASS_WANTED = re.compile(r"(?:\bexpected|\bwant(?:ed)?|ожидал[аио]?|\bжда(?:ли|л[аио]?))\W{1,3}(?:(?:a|status|code|статус|код)\W{1,3}){0,2}[245]xx\b", re.IGNORECASE)  # «expected 2xx»
 _ONE_NUMBER = re.compile(r"(?:(?:\bgot|приш(?:ёл|ел|ло|ла))\s{1,4}([45]\d\d)(?!\d)|\A\W{0,8}([45]\d\d)\.?\s{0,4}\Z)", re.IGNORECASE)  # «got 404», «SETUP-1: 401»
-_COUNTS = re.compile(r" {1,3}(?!(?:на|при|для|в|во|с|со|по|из|от|без|до|после|вместо|но|а|и|или|не|for|on|at|in|from|to|when|during|while|with|instead|not|and|or|but|expected|wanted|received|error|server|client)\b)[^\W\d_]{3,30}\b(?!\s{0,3}:)", re.IGNORECASE)  # a noun right after a number: «вернул 500 записей» counts them
+_COUNTS = re.compile(r" {1,3}(?!(?:на|при|для|в|во|с|со|по|из|от|без|до|после|вместо|но|а|и|или|не|for|on|at|in|from|to|when|during|while|with|instead|not|and|or|but|expected|wanted|received|error|server|client|status|response|code|статус|код|ответ|ошибк[а-яё]{1,3})\b)[^\W\d_]{3,30}\b(?!\s{0,3}:)", re.IGNORECASE)  # a noun right after a number: «вернул 500 записей» counts them
 _HOST = re.compile(r"://[^/\s]{0,200}")  # its port is no number of the text
 
 
