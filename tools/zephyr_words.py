@@ -129,8 +129,7 @@ class _Printer:
         unnamed = advice.lost and column.loaded == OTHER and column.load is not None  # a set that does not read: its cases have no names here
         if unnamed and column.load.whole:
             cell = f"все прежние {about(advice.documents)}"
-            but = ", кроме названных под «Проверьте»" if check else ""
-            steps.append((f"**Уберите в архив все кейсы Камертона {about(advice.documents)}{but}**, какие есть в Zephyr: набор одного из прошлых прогонов не прочитался, по названиям его кейсы пакет не назовёт.", []))
+            steps.append((f"**Уберите в архив все кейсы Камертона {about(advice.documents)}**, какие есть в Zephyr: набор одного из прошлых прогонов не прочитался, по названиям его кейсы пакет не назовёт.", []))
             cells[STEPS[0]] = cell
             short.append(f"убрать в архив {cell}")
         elif archive:
@@ -173,7 +172,7 @@ class _Printer:
             parts.append(("step", "Если да:"))
             for fate, words in ((ARCHIVE, "Уберите в архив и эти:"), (CHECK, "Проверьте и эти:")):
                 if of := [case for case in asked if case.fate == fate]:
-                    parts += [("text", words), *(("item", self.named(case)) for case in of)]
+                    parts += [("text", words), *(("item", self.named(case)) for case in of), *(self.fewer(of) if fate == ARCHIVE else ())]
         return Block(_title(column, self.advice)[0], cells, ", ".join(short), parts)
 
     def archive(self, column: Column, cases: Sequence[Prior], archive: Sequence[Prior]) -> tuple[str, list[tuple[str, str]], str]:
@@ -181,15 +180,12 @@ class _Printer:
         if len(archive) == len(cases) and _whole(column.load) and len(cases) > 1:  # «all» goes with the whole set alone
             if len(runs) == 1:
                 every = f"все {_cases(len(archive))} прогона {runs[0]}"
-                return f"**Уберите в архив {every}**, какие есть в Zephyr.", [], every
+                return f"**Уберите в архив {every}**, какие есть в Zephyr.", self.fewer(archive), every
             every = f"все прежние {about(self.advice.documents)}"
-            return f"**Уберите в архив все кейсы Камертона {about(self.advice.documents)}** — из прогонов {', '.join(runs[:-1])} и {runs[-1]}, какие из них есть в Zephyr.", [], every
-        if _whole(column.load) and len(archive) > 1 and all(case.fate == ARCHIVE or case.fate == CHECK and case.why != NOT_NAMED for case in cases):  # «all but those the count put to check»
-            of = f"все кейсы прогона {runs[0]}" if len(runs) == 1 else f"все кейсы Камертона {about(self.advice.documents)} из прогонов {', '.join(runs[:-1])} и {runs[-1]}"
-            return (f"**Уберите в архив {of}, кроме названных под «Проверьте»** — {_cases(len(archive))}, какие есть в Zephyr.", [],
-                    f"все, кроме {len(cases) - len(archive)}")
+            head = f"**Уберите в архив все кейсы Камертона {about(self.advice.documents)}** — из прогонов {', '.join(runs[:-1])} и {runs[-1]}, какие из них есть в Zephyr."
+            return head, self.fewer(archive), every
         lines = []
-        for case in (case for case in archive if case.why != REWORDED and not (case.why == REWRITTEN and case.new)):
+        for case in (case for case in archive if case.why != REWORDED and not (case.why == REWRITTEN and case.new) and not case.fewer):  # those are named in their own line
             why = f"вы сняли его как «{case.said}»" if case.why == DROPPED_HERE else _ADDED.get(case.why, "")
             if case.why == MENDED and case.new:
                 why += f", в файле новый «{self.escape(case.new[0].title)}»"
@@ -210,7 +206,20 @@ class _Printer:
             lines.append(("text", f"{_requirements(changed)} в документе не {'менялись' if many else 'менялось'}, но {written.format('ним' if many else 'нему')} заново. "
                                   f"{'Прежний — в архив, вместо него' if one else 'Прежние — в архив, вместо них'} в файле: {self.listed(titles)}."))
             lines += [("item", self.named(case)) for case in cases_of]
-        return f"**Уберите в архив {_cases(len(archive), 'прежн')}:**", lines, _cases(len(archive))
+        return f"**Уберите в архив {_cases(len(archive), 'прежн')}:**", [*lines, *self.fewer(archive)], _cases(len(archive))
+
+    def fewer(self, archive: Sequence[Prior]) -> list[tuple[str, str]]:
+        """One line for each requirement the file holds fewer cases of: its earlier cases go like the rest, and the person may keep the one that checks what no new one does."""
+        told: dict[tuple[str, int, tuple[Case, ...]], list[Prior]] = {}
+        for case in archive:
+            for counts in case.fewer:
+                told.setdefault(counts, []).append(case)
+        lines = []
+        for (label, was, new), cases in told.items():
+            anew = f"Новые: {self.listed([found.title for found in new])}." if new else "Новых по нему в файле нет."
+            lines.append(("text", f"По требованию {label} новых кейсов меньше, чем было: {len(new)} вместо {was}. Если какой-то прежний проверяет то, чего нет у новых, оставьте его. "
+                                  f"Прежние: {', '.join(self.named(case) for case in cases)}. {anew}"))
+        return lines
 
     def load(self, column: Column) -> tuple[str, list[tuple[str, str]], str, str]:
         if column.load is None:
@@ -257,21 +266,28 @@ class _Printer:
             text = ("text", f"По {'ним' if many else 'нему'} в файле нет ни одного кейса: {_NO_PLACE[0].lower()}{_NO_PLACE[1:]}")
         return [("head", head), text, *new, *(("item", self.named(case)) for case in cases)]
 
-    def doubled(self, said: Sequence[str], changed: str, cases: Sequence[Prior]) -> list[tuple[str, str]]:
-        """The new cases were taken out as doubles: the earlier ones stay, and each is read only against the new ones left in the file by its requirements, so they are listed by those.
-        *said*, *changed* — what to say of their requirements where they changed."""
-        if changed:
-            head = f"{'. '.join([*said, 'Новые по этим требованиям вы сняли как дубль'])} — {_cases(len(cases))}."
-            text = f"Сравните с теми новыми, что оставили в файле: повторяет прежний или проверяет то, что в {changed} изменилось, — прежний в архив."
+    def doubled(self, changed: Sequence[str], links: Sequence[tuple[str, str]], cases: Sequence[Prior]) -> list[tuple[str, str]]:
+        """The new cases were taken out as doubles: each earlier one is read only against the new ones left in the file by its requirements, so they are listed by those.  *changed*,
+        *links* — the requirements of the earlier cases that changed, and ``(own, changed one it refers to)``."""
+        of = tuple(dict.fromkeys([*changed, *(cited for _own, cited in links)]))
+        if of:
+            owners = tuple(dict.fromkeys(own for own, _cited in links if own not in of))
+            one = len(of) == 1
+            linked = f" ({', '.join(owners)} на {'него' if one else 'них'} ссыла{'ется' if len(owners) == 1 else 'ются'})" if owners else ""
+            head = (f"Требовани{'е' if one else 'я'} {', '.join(of)} изменил{'ось' if one else 'ись'}{linked}, а новые кейсы по {'нему' if one and not owners else 'ним'} "
+                    f"вы сняли как дубль — {_cases(len(cases), 'прежн')}.")
+            text = (f"Прежний кейс уберите в архив, если он проверяет то, что в {', '.join(of)} изменилось, или если его повторяет один из новых, оставленных в файле. "
+                    f"Остальные оставьте.")
         else:
-            head = f"Новые по этим требованиям вы сняли как дубль — прежние остаются: {_cases(len(cases))}."
-            text = "Сравните только с теми новыми, что оставили в файле: повторяет прежний — прежний в архив."
+            stays = "остаётся" if len(cases) % 10 == 1 and len(cases) % 100 != 11 else "остаются"
+            head = f"Новые кейсы по этим требованиям вы сняли как дубль — {_cases(len(cases), 'прежн')} {stays}."
+            text = "Уберите в архив только тот прежний, который повторяет новый из файла."
         lines = [("head", head), ("text", text)]
         left: dict[tuple[str, ...], list[Prior]] = {}
         for case in cases:
             left.setdefault(tuple(dict.fromkeys(found.title for found in case.new)), []).append(case)
         for titles, beside in left.items():
-            lines.append(("text", f"В файле оставлен{'ы' if len(titles) > 1 else ''} {self.listed(titles)} — прежние по тем же требованиям:"))
+            lines.append(("text", f"Оставлен{'ы' if len(titles) > 1 else ''} в файле: {self.listed(titles)} — прежние по тем же требованиям:"))
             lines += [("item", self.named(case)) for case in beside]
         return lines
 
@@ -299,7 +315,7 @@ class _Printer:
             of = ", ".join(dict.fromkeys([*changed, *(cited for _own, cited in links)]))  # what a case is to be read against
             double = why == NEW_DROPPED and cases[0].said == DOUBLE
             if double and beside:
-                lines += self.doubled(said[:-1], of, cases)
+                lines += self.doubled(changed, links, cases)
                 continue
             if double:  # the person said the earlier case will do: what stays comes first
                 lines.append(("head", f"Новые вы сняли как повтор — {_cases(len(cases))}."))

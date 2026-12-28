@@ -365,25 +365,45 @@ def test_cases_whose_new_ones_were_taken_out_as_doubles_are_listed_by_the_ones_l
     left, other = (Case("ТК-7", "Вход по коду"),), (Case("ТК-8", "Выход"),)
     cases = tuple(prior(title, CHECK, "new_dropped", number=number, said="дубль", new=new, beside="new") for title, number, new in (("Вход", "ТК-1", left), ("Код", "ТК-2", left), ("Уход", "ТК-3", other)))
     said = full(Column(OTHER, CHOSEN, cases), never(CHOSEN))
-    assert "**Новые по этим требованиям вы сняли как дубль — прежние остаются: 3 кейса.**" in said
-    assert said.count("Сравните только с теми новыми, что оставили в файле: повторяет прежний — прежний в архив.") == 1
-    assert said.index("В файле оставлен «Вход по коду» — прежние по тем же требованиям:") < said.index("«Код»") < said.index("В файле оставлен «Выход»") < said.index("«Уход»")
+    assert "**Новые кейсы по этим требованиям вы сняли как дубль — 3 прежних кейса остаются.**" in said
+    assert said.count("Уберите в архив только тот прежний, который повторяет новый из файла.") == 1
+    assert said.index("Оставлен в файле: «Вход по коду» — прежние по тем же требованиям:") < said.index("«Код»") < said.index("Оставлен в файле: «Выход»") < said.index("«Уход»")
     assert "остальное оставьте" not in said and "Изменил" not in said
 
 
 def test_doubles_of_a_changed_requirement_are_also_read_against_what_changed():
     case = prior("Вход", CHECK, "new_dropped", said="дубль", changed=("A01",), new=(Case("ТК-7", "Вход по коду"), Case("ТК-8", "Выход")), beside="new")
     said = full(Column(OTHER, CHOSEN, (case, prior("Код", CHECK, "new_dropped", number="ТК-2", said="дубль", new=(Case("ТК-7", "Вход по коду"),), beside="new"))), never(CHOSEN))
-    assert "**Изменилось требование A01. Новые по этим требованиям вы сняли как дубль — 1 кейс.**" in said
-    assert "Сравните с теми новыми, что оставили в файле: повторяет прежний или проверяет то, что в A01 изменилось, — прежний в архив." in said
-    assert "прежние остаются: 1 кейс" in said and "В файле оставлены «Вход по коду», «Выход» — прежние по тем же требованиям:" in said
+    assert "**Требование A01 изменилось, а новые кейсы по нему вы сняли как дубль — 1 прежний кейс.**" in said
+    assert ("Прежний кейс уберите в архив, если он проверяет то, что в A01 изменилось, или если его повторяет один из новых, оставленных в файле. Остальные оставьте.") in said
+    assert "— 1 прежний кейс остаётся.**" in said and "Оставлены в файле: «Вход по коду», «Выход» — прежние по тем же требованиям:" in said
 
 
-def test_beside_the_whole_set_the_cases_to_check_are_taken_out_of_the_one_phrase():
-    fewer = prior("Граница", CHECK, "fewer", changed=("REQ-3",), was=2, now=1, new=(Case("ТК-7", "Вход по коду"),), beside="new", number="ТК-3")
-    said = full(Column(OTHER, WHOLE, (prior("Вход"), prior("Выход", number="ТК-2"), fewer)), never())
-    assert "**Уберите в архив все кейсы прогона 11111111, кроме названных под «Проверьте»** — 2 кейса, какие есть в Zephyr." in said
-    assert "- «Вход»" not in said and "- «Граница»" in said and "все, кроме 1" in said, said
+def test_doubles_of_a_requirement_that_refers_to_a_changed_one_name_both():
+    cases = (prior("Вход", CHECK, "new_dropped", said="дубль", changed=("A01",), new=(Case("ТК-7", "Вход по коду"),), beside="new"),
+             prior("Код", CHECK, "new_dropped", number="ТК-2", said="дубль", by_link=(("A04", "A01"),), new=(Case("ТК-7", "Вход по коду"),), beside="new"))
+    said = full(Column(OTHER, CHOSEN, cases), never(CHOSEN))
+    assert "**Требование A01 изменилось (A04 на него ссылается), а новые кейсы по ним вы сняли как дубль — 2 прежних кейса.**" in said
+
+
+def _fewer(title, number, **more):
+    new = (Case("ТК-7", "Вход по коду"),)
+    return prior(title, ARCHIVE, "fewer", number=number, changed=("REQ-3",), was=3, now=1, new=new, beside="new", fewer=(("REQ-3", 3, new),), **more)
+
+
+_LINE = ("По требованию REQ-3 новых кейсов меньше, чем было: 1 вместо 3. Если какой-то прежний проверяет то, чего нет у новых, оставьте его. "
+         "Прежние: «Вход» (прежний ТК-1), «Граница» (прежний ТК-2). Новые: «Вход по коду».")
+
+
+def test_fewer_new_cases_go_to_the_archive_with_one_line_of_their_requirement():
+    said = full(Column(OTHER, CHOSEN, (_fewer("Вход", "ТК-1"), _fewer("Граница", "ТК-2"), prior("Уход", number="ТК-3"))), never(CHOSEN))
+    assert "**Уберите в архив 3 прежних кейса:**" in said and said.count(_LINE) == 1 and "Проверьте" not in said, said
+    assert said.count("«Вход» (прежний ТК-1)") == 1 and said.index("«Уход»") < said.index(_LINE)
+
+
+def test_beside_the_whole_set_every_earlier_case_is_one_phrase_and_fewer_is_told_after_it():
+    said = full(Column(OTHER, WHOLE, (_fewer("Вход", "ТК-1"), _fewer("Граница", "ТК-2"))), never())
+    assert "**Уберите в архив все 2 кейса прогона 11111111**, какие есть в Zephyr." in said and _LINE in said and "кроме названных" not in said, said
 
 
 def test_a_requirement_with_no_case_left_in_the_file_is_not_compared_with_new_ones():

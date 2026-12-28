@@ -41,7 +41,7 @@ SAME_TITLE = "same_title"  # a new case of its title is in the file (``new`` —
 MENDED = "mended"  # carried and then put right by the rework, the put right one is in the file (``new``): ARCHIVE
 REWRITTEN = "rewritten"  # cases of its requirement stand in the file, none of its title (``new`` — those): CHECK in SOURCE of a changed one or where fewer, else ARCHIVE
 REWORDED = "reworded"  # the same, and the requirement did not change: its cases are written anew and no fewer (``changed`` — its number): ARCHIVE
-FEWER = "fewer"  # the same, and fewer new ones than there were (``was``): CHECK
+FEWER = "fewer"  # the same, and fewer new ones than there were: ARCHIVE with a line of its requirement (``fewer``); CHECK where one has none or the set was accepted in part (``was``)
 UNSURE = "unsure"  # written otherwise, and the package does not know whether the requirement changed: CHECK
 REQUIREMENT_GONE = "requirement_gone"  # its requirement is not in the document any more: ARCHIVE
 NOT_CARRIED = "not_carried"  # neither carried nor written again: CHECK
@@ -89,6 +89,7 @@ class Prior(NamedTuple):
     was: int = 0  # of REWORDED, FEWER and UNSURE: the cases its set had by those requirements
     now: int = 0  # and the file holds by them
     beside: str | None = None  # ``new`` are the cases of the file by its requirements: "new" — all written anew, "kept" — carried ones among them
+    fewer: tuple[tuple[str, int, tuple[Case, ...]], ...] = ()  # of FEWER, for each of its requirements with fewer cases: (its label, the cases it had, those the file holds by it)
 
 
 class Load(NamedTuple):
@@ -253,12 +254,11 @@ def _told_apart(column: Column, questioned: set[str]) -> Column:
 
 
 def _paired(column: Column) -> Column:
-    """«Load the whole set» and «every earlier case to the archive» are one act: held on what came out, whatever row of the table decided.  Not of a case the set does not stand for: its
-    requirement is not named at all (NOT_NAMED), or has fewer cases in it than it had."""
+    """«Load the whole set» and «every earlier case to the archive» are one act: held on what came out, whatever row of the table decided.  Not of a case whose requirement the set
+    does not name at all (NOT_NAMED): the set is not whole for it."""
     if not (column.load and column.load.whole):
         return column
-    apart = (NOT_NAMED, FEWER, UNSURE, REWRITTEN, NOT_CARRIED)
-    return column._replace(cases=tuple(prior if prior.fate in (ARCHIVE, OUTSIDE) or prior.fate == CHECK and prior.why in apart else prior._replace(fate=ARCHIVE) for prior in column.cases))
+    return column._replace(cases=tuple(prior if prior.fate in (ARCHIVE, OUTSIDE) or prior.why == NOT_NAMED else prior._replace(fate=ARCHIVE) for prior in column.cases))
 
 
 def _of_export(facts: Facts, nothing: Column) -> tuple[Column, ...]:
@@ -272,11 +272,12 @@ def _sets(facts: Facts) -> tuple[Earlier, ...]:
 
 
 def _of_source(facts: Facts, anew: tuple[Held, ...]) -> Column:
-    """The person loaded the run the cases came from: the file of the new cases.  Of an older set only the cases whose titles or requirements come with that file."""
+    """The person loaded the run the cases came from: the file of the new cases.  Of an older set only the cases whose titles or requirements come with that file; of a set in question
+    — a requirement of another document may wear the same number — the titles alone."""
     titles = {item.case.title for item in anew}
     of = frozenset().union(*(item.requirements for item in anew))
     source = facts.source
-    sets = (source, *(earlier._replace(cases=tuple(item for item in earlier.cases if item.case.title in titles or item.requirements & of)) for earlier in facts.older))
+    sets = (source, *(earlier._replace(cases=tuple(item for item in earlier.cases if item.case.title in titles or earlier.asked is None and item.requirements & of)) for earlier in facts.older))
     chosen = facts.chosen or bool(facts.dropped or facts.before)
     if facts.new_file and anew:
         load = Load(facts.new_file, len(anew), True, chosen=chosen)
@@ -329,6 +330,7 @@ def _priors(facts: Facts, sets: tuple[Earlier, ...], column: str, comes: set[str
             if why in (REWORDED, FEWER, UNSURE):
                 was = sum(1 for one in _replaced(facts, of_set) if one.requirements & named)
                 now = len(_stands(facts, named, whole))
+            fewer = _counts(facts, named, of_set, whole) if why == FEWER else ()
             if why in (NEW_DROPPED, NEW_REFUSED, REWRITTEN, REWORDED, FEWER, UNSURE) and (stand := _stands(facts, of, whole)):
                 if fate == ARCHIVE:  # what stands in its place: not the one that took the place of another earlier case
                     touched = changed | {name for name in of if name in facts.by_link}
@@ -337,7 +339,7 @@ def _priors(facts: Facts, sets: tuple[Earlier, ...], column: str, comes: set[str
                 new, beside = stand, "new" if all(one.key in facts.new for one in stand) else "kept"
             elif why in (NEW_DROPPED, NEW_REFUSED):  # nothing stands there
                 new = ()
-            found.append(Prior(item.case, earlier.run_id, earlier.day, fate, why, said, tuple(one.case for one in new), tuple(sorted(label for _path, label in changed)), earlier.asked is not None, links, was, now, beside))
+            found.append(Prior(item.case, earlier.run_id, earlier.day, fate, why, said, tuple(one.case for one in new), tuple(sorted(label for _path, label in changed)), earlier.asked is not None, links, was, now, beside, fewer))
     return tuple(found)
 
 
@@ -371,8 +373,8 @@ def _fate(facts: Facts, item: Held, column: str, comes: set[str], had: Sequence[
         return CHECK, NOT_NAMED, ()
     if of and of <= facts.gone:
         return ARCHIVE, REQUIREMENT_GONE, ()
-    if whole and title not in comes and _fewer(facts, of, had, whole):  # the whole set does not stand for it
-        return CHECK, _short(facts, of, _stands(facts, of, whole)), ()
+    if whole and title not in comes and _fewer(facts, of, had, whole):  # it goes with the rest, and the person is told of the requirement
+        return ARCHIVE, _short(facts, of, _stands(facts, of, whole)), ()
     if not _stands(facts, of, whole):
         if older and of and not (whole or _differs(facts, of)):
             return STAYS, UNCHANGED, ()
@@ -412,8 +414,14 @@ def _fewer(facts: Facts, of: frozenset[Requirement], had: Sequence[Held], whole:
     return frozenset(name for name in counted if sum(name in one.requirements for one in now) < sum(name in one.requirements for one in was))
 
 
+def _counts(facts: Facts, named: frozenset[Requirement], had: Sequence[Held], whole: bool) -> tuple[tuple[str, int, tuple[Case, ...]], ...]:
+    """``(requirement, cases it had, cases the file holds by it)`` of each of *named*: what the line of fewer cases tells."""
+    was = _replaced(facts, had)
+    return tuple((name[1], sum(name in one.requirements for one in was), tuple(one.case for one in _stands(facts, frozenset({name}), whole))) for name in sorted(named))
+
+
 def _short(facts: Facts, of: frozenset[Requirement], stand: Sequence[Held]) -> str:
-    """Why a case of a requirement with fewer cases in the file is compared by the person: by what is known of that requirement."""
+    """What tells of a case of a requirement with fewer cases in the file: by what is known of that requirement."""
     if not stand and _differs(facts, of):
         return NOT_CARRIED
     return REWRITTEN if of & facts.changed or any(name in facts.by_link for name in of) else UNSURE if of & facts.unsure else FEWER
@@ -433,8 +441,10 @@ def _by_requirement(facts: Facts, item: Held, column: str, had: Sequence[Held], 
             return CHECK, NEW_DROPPED, taken
         if refused := tuple(one for one in facts.refused if one.requirements & of):
             return CHECK, NEW_REFUSED, refused
-        if _fewer(facts, of, had):
-            return CHECK, _short(facts, of, stand), stand
+        if fewer := _fewer(facts, of, had):
+            kind = _short(facts, of, stand)
+            holds = all(any(name in one.requirements for one in stand) for name in fewer)  # a requirement with none: nothing stands for what the case checked of it
+            return ARCHIVE if kind == FEWER and holds and not facts.partial else CHECK, kind, stand  # in part: the review may have refused a case of this very requirement
     if column == SOURCE and (changed or unsure):  # only the new ones are loaded: what stays beside them the person reads
         return CHECK, REWRITTEN if changed else UNSURE, stand
     if changed or unsure or not any(one.key in facts.new for one in stand):
