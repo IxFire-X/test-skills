@@ -373,3 +373,22 @@ def test_two_files_of_answers_read_by_look_say_the_limit_once(tmp_path: Path) ->
         said = scope_pause.answers_text(ROWS, split) or ""
     assert said.count("дописанные внутрь строк пакета") == 1, said
 
+
+@_KNOWN
+@pytest.mark.parametrize("line", ["- SREQ-0016: пятьсот", "> SREQ-0066: пятьсот", "SREQ-0009: пятьсот", "Ответ к SREQ-0009: пятьсот"], ids=["as an item", "quoted", "as a line", "under a head"])
+def test_a_line_that_names_a_record_of_the_package_is_told_why_it_goes_to_nobody(tmp_path: Path, line: str, package: bool) -> None:
+    goes, said = _as_the_person_reads(tmp_path, _BLOCKS, f"{_BLOCKS}\n{line}\n", package)
+    told = [row for row in said.split("\n") if "пятьсот" in row]
+    assert [label for _words, label in goes] == ["A01"] and len(told) == 1 and "номер записи пакета меняется от прогона к прогону" in told[0], (goes, said)
+
+
+@pytest.mark.parametrize("line", ["- SREQ-0016: пятьсот", "CREQ-B1-004: пятьсот"], ids=["a record of the marking", "a record of the plan"])
+def test_the_same_in_a_file_written_by_hand(tmp_path: Path, line: str) -> None:
+    _goes, said = _as_the_person_reads(tmp_path, _BLOCKS, f"A01: только автор\n{line}\n", False)
+    assert "номер записи пакета меняется от прогона к прогону" in said, said
+
+
+def test_any_other_number_that_cannot_be_placed_keeps_its_reason(tmp_path: Path) -> None:
+    _goes, said = _as_the_person_reads(tmp_path, _BLOCKS, f"{_BLOCKS}\nR09: пятьсот\n", True)
+    assert "не видно, на какое требование он отвечает" in said and "номер записи" not in said, said
+
