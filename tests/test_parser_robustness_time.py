@@ -1178,7 +1178,7 @@ def run():
 """, 4.0)
 
 
-def test_the_lines_that_are_no_rules_of_a_document_are_found_in_a_pass() -> None:  # covers: _OF_VERSION, _OF_WRITER, _property, _own_lines
+def test_the_lines_that_are_no_rules_of_a_document_are_found_in_a_pass() -> None:  # covers: _OF_VERSION, _OF_WRITER, _property, _versions_head, _own_lines
     _time(r"""
 from tools.carry import _OF_VERSION, _OF_WRITER, _own_lines, _property
 long = ["Версия: " + "1." * 50_000, "Версия " + " " * 100_000 + "1", "Дата: " + "1 " * 50_000, "Автор: " + "А" * 100_000, "Автор: " + "А. " * 30_000, "| " * 30_000 + "|", "## 1." + "1." * 50_000 + " История"]
@@ -1188,6 +1188,7 @@ def run():
         _OF_VERSION.fullmatch(line[:200])
         _OF_WRITER.fullmatch(line[:200])
         _own_lines([line, line, "REQ-1"], {3})
+        _own_lines(["# T", line, "|---|", "REQ-1"], {4})
 """, 4.0)
 
 

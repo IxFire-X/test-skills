@@ -45,11 +45,13 @@ BLOCKS_KIND = "requirement-blocks"  # the receipt of every run whose plan stands
 BLOCKS_ERROR = "requirement_blocks_error"  # the key an answer about the plan carries where that receipt cannot be written
 _BLOCK_ENDS = 3  # a heading of levels 1–3 ends a block; a deeper one is a line of it
 _DAY = r"(?:\d{1,2}\.\d{1,2}\.\d{2,4}|\d{4}-\d\d-\d\d|\d{1,2} [а-яёa-z]{3,9} \d{4})(?: ?г\.)?"
-_PERSON = r"(?:(?:[А-ЯЁA-Z]\. ?){1,2}[А-ЯЁA-Z][а-яёa-z-]{1,30}|[А-ЯЁA-Z][а-яёa-z-]{1,30}(?: [А-ЯЁA-Z][а-яёa-z-]{1,30}| [А-ЯЁA-Z]\.(?: ?[А-ЯЁA-Z]\.)?){0,2})"
-_OF_VERSION = re.compile(rf"(?:версия|ревизия|дата|обновлено|version|revision|date|updated)(?: ?[:—–] ?| )(?:(?:v\.? ?)?\d{{1,4}}(?:\.\d{{1,4}}){{0,3}}(?: (?:от |of |, ?)?{_DAY})?|{_DAY})\.?",
-                         re.IGNORECASE)  # «Версия: 1.2», «Версия 2 от 27.12.2026.»
+_PERSON = r"(?:(?:[А-ЯЁA-Z]\. ?){1,2}[А-ЯЁA-Z][а-яёa-z-]{1,30}|[А-ЯЁA-Z][а-яёa-z-]{1,30}(?: [А-ЯЁA-Z][а-яёa-z-]{1,30}| [А-ЯЁA-Z]\.(?: ?[А-ЯЁA-Z]\.)?){1,2})"  # one word may name a role: «Администратор»
+_LABEL = r"(?:версия(?: документа)?|ревизия|дата(?: документа| изменения| последнего изменения| обновления)?|обновлено|(?:document )?version|revision|date|updated|last (?:updated|modified))"
+_OF_VERSION = re.compile(rf"{_LABEL}(?: ?[:—–] ?| )(?:(?:v\.? ?)?\d{{1,4}}(?:\.\d{{1,4}}){{0,3}}(?:,? (?:(?:от|of) )?{_DAY})?|{_DAY})(?: \((?:черновик|проект|draft)\))?\.?",
+                         re.IGNORECASE)  # «Версия: 1.2», «Версия 2 от 27.12.2026.», «Дата последнего изменения: 27.12.2026»
 _OF_WRITER = re.compile(rf"(?i:автор|составил|author) ?[:—–] ?{_PERSON}\.?")
 _HISTORY = frozenset({"история изменений", "лист изменений", "changelog", "revision history"})  # the titles of a list of the changes of a document
+_COLUMNS = frozenset({"версия", "дата", "автор", "описание", "изменения", "что изменено", "комментарий", "version", "date", "author", "description", "changes"})  # of a table of the versions under the title
 # the fingerprints (``skill_pack_digest``) of the releases before 0.11.0 that have the receipt requirement-blocks — 0.9.0, 0.9.1, 0.9.2, 0.10.0, 0.10.1 —: nothing is carried from their sets
 BEFORE_0_11 = frozenset("sha256:" + value for value in (
     "fb35f0019cf2430ff3584f77f82371475aa5164aacbc8c8a642218bccfbea23b", "c5666725b20cb4f3eb9312d2ee71d1a14f8e902bb1c9e0461ab3ea6a0ec85e95",
@@ -139,7 +141,7 @@ def _spans(lines: Sequence[str], cited: Collection[int], levels: Mapping[int, in
 
 def _property(line: str) -> bool:
     """Whether *line* says of the document itself: its whole label is a word of the closed list, its value a number of a version, a day or — of an author — a name."""
-    text = " ".join(line.split())
+    text = re.sub(r"^(?:(?:[-+>]|\*(?= )) ?){1,4}", "", " ".join(line.split()))  # an item of a list, a quotation
     if len(text) > 120:
         return False
     if text.startswith("|"):
@@ -148,16 +150,26 @@ def _property(line: str) -> bool:
             return False
         text = f"{cells[0]}: {cells[1]}"
     bold = text.startswith(("**", "__"))  # «**Автор** Анна Смирнова»: the bold ends the label
-    text = " ".join(re.sub(r"\*\*|__|[\"'`]", "", text).split())
+    text = " ".join(re.sub(r"\*|(?<!\w)_+|_+(?!\w)|[\"'`]", "", text).split())
     return bool(_OF_VERSION.fullmatch(text) or _OF_WRITER.fullmatch(text) or bold and _OF_WRITER.fullmatch(text.replace(" ", ": ", 1)))
 
 
+def _versions_head(lines: Sequence[str], at: int) -> bool:
+    """Whether the line *at* is the head of a table of the versions of a document: every column a word of the closed list, the version or the day among them."""
+    head, dashes = lines[at - 1].strip(), lines[at].strip() if at < len(lines) else ""
+    cells = {" ".join(re.sub(r"[*_`]", "", cell).split()).casefold() for cell in head.strip("|").split("|")}
+    return head.startswith("|") and len(cells) > 1 and cells <= _COLUMNS and bool(cells & {"версия", "дата", "version", "date"}) and "-" in dashes and set(dashes) <= set("|-: ")
+
+
 def _own_lines(lines: Sequence[str], cited: Collection[int]) -> set[int]:
-    """The lines of a document that are no rules of the product: a property (``_property``) before the first section a requirement stands in, and a list of the changes no requirement stands in,
-    whole.  In doubt a line is a rule."""
+    """The lines of a document that are no rules of the product: before the first section a requirement stands in a property (``_property``) and the table of the versions right under the title
+    (``_versions_head``), and a list of the changes no requirement stands in, whole.  In doubt a line is a rule."""
     found = headings("\n".join(lines))
     first = next((span.start for _chain, _title, span in _sections(lines) if any(at in span for at in cited)), 1)
     own = {at for at in range(1, first) if _property(lines[at - 1])}
+    for at in range(1, first):
+        if found and _versions_head(lines, at) and next((above for above in range(at - 1, 0, -1) if lines[above - 1].strip() and above not in own), 0) == found[0][0]:
+            own.update(range(at, next((below for below in range(at, first) if not lines[below - 1].strip().startswith("|")), first)))
     for at, level, title in found:
         if re.sub(r"^\d{1,3}(?:\.\d{1,3}){0,4}[.)]? ", "", " ".join(re.sub(r"[*_`]", "", title).split()).casefold()).rstrip(":. ") in _HISTORY:
             end = next((other for other, deeper, _other in found if other > at and deeper <= level), len(lines) + 1)
