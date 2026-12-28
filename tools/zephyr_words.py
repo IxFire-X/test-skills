@@ -278,7 +278,7 @@ class _Printer:
     def check(self, check: Sequence[Prior]) -> list[tuple[str, str]]:
         groups: dict[tuple[object, ...], list[Prior]] = {}
         for case in check:  # new cases taken out for one reason are one act of the person, whatever requirements they stand on
-            key = (case.why, case.said if case.beside is None else case.said == DOUBLE, case.beside is not None, case.beside is not None and bool(case.changed or case.by_link)) if case.why == NEW_DROPPED else (case.why, case.changed, case.by_link, case.was, case.beside, case.new if case.why == FEWER else ())
+            key = (case.why, case.said if case.beside is None else case.said == DOUBLE, case.beside is not None, case.beside is not None and bool(case.changed or case.by_link)) if case.why == NEW_DROPPED else (case.why, case.changed, case.by_link, case.was, case.now, case.beside is not None)
             groups.setdefault(key, []).append(case)
         told = []
         for cases in groups.values():

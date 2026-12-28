@@ -389,3 +389,10 @@ def test_beside_the_whole_set_the_cases_to_check_are_taken_out_of_the_one_phrase
 def test_a_requirement_with_no_case_left_in_the_file_is_not_compared_with_new_ones():
     said = _otherwise("fewer", CHECK, 1, was=1, new=())
     assert "было 1, теперь 0." in said and "По нему в файле нет ни одного кейса: нужен и верен — оставьте; устарел — в архив." in said and "один из новых" not in said
+
+
+def test_cases_of_one_requirement_and_one_count_make_one_group_whatever_stands_beside_each():
+    cases = tuple(prior(title, CHECK, "fewer", number=number, changed=("REQ-3",), was=8, now=6, new=new, beside="new")
+                  for title, number, new in (("Вход", "ТК-1", (Case("ТК-7", "Вход по коду"),)), ("Код", "ТК-2", (Case("ТК-7", "Вход по коду"), Case("ТК-8", "Выход")))))
+    said = full(Column(OTHER, CHOSEN, cases), never(CHOSEN))
+    assert said.count("было 8, теперь 6.") == 1 and "Новые по нему в файле: «Вход по коду», «Выход»." in said, said
