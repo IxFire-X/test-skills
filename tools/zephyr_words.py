@@ -20,6 +20,12 @@ HEAD = "Что делать в Zephyr"
 ARCHIVED = "Кейсы в Zephyr ищите по названию. Не удаляйте, а убирайте в архив: с удалённым пропадёт история запусков."
 ONCE = "Файл загружайте один раз: повторная загрузка создаёт дубли."
 WHOLE_SET = "Хотите заменить набор целиком — скажите агенту «верни все кейсы», уберите в архив все прежние и загрузите весь файл."
+COMPARE = "«сравни с прежним набором и оставь только новое»"  # the words the agent takes for a comparison with the earlier file, the same in the whole package
+_LESS = {"narrower": lambda _count: "взято меньше документов или разделов",
+         "excluded": lambda count: f"исключено {count} {plural(count, 'требование', 'требования', 'требований')}",
+         "refused": lambda count: f"ревью не приняло {_cases(count)}" if count else "ревью приняло не все кейсы",
+         "lost": lambda _count: "прежний набор не прочитался"}
+_SAID = {"другой модуль (.)": "в прошлый раз прогон шёл по всему проекту, а сейчас по одной его части"}  # «.» is the root of the project, a code to the person
 LETTERS = "АБВГ"
 STEPS = ("Убрать в архив", "Загрузить", "Проверить")  # the columns of the table, in the order they are done
 ORDER = {SOURCE: 0, OTHER: 1, NOTHING: 2, SAME: 3}  # the rows as a person looks for theirs; a run by the export keeps the order of its advice
@@ -144,11 +150,20 @@ class _Printer:
         steps: list[tuple[str, list[tuple[str, str]]]] = []  # the head of a numbered step and what stands under it
         cells, short = {}, []
         advice = self.advice
-        unnamed = advice.lost and column.loaded == OTHER and column.load is not None  # a set that does not read: its cases have no names here
+        apart = column.unpaired and not advice.doubles  # nothing carried and no repeat taken out
+        replaced = apart and not column.less  # the earlier set makes way as a whole
+        beside = apart and bool(column.less)  # this run may cover less than it: nothing goes to the archive, only what is new is loaded
+        unnamed = advice.lost and column.loaded == OTHER and column.load is not None and not column.unpaired  # a set that does not read: its cases have no names here
         if unnamed and column.load.whole:
             but, kept = self.spared()
             cell = f"все прежние {about(advice.documents)}{but}"
             steps.append((f"**Уберите в архив все кейсы Камертона {about(advice.documents)}**, какие есть в Zephyr: набор одного из прошлых прогонов не прочитался, по названиям его кейсы пакет не назовёт.{kept}", []))
+            cells[STEPS[0]] = cell
+            short.append(f"убрать в архив {cell}")
+        elif replaced:
+            but, kept = self.spared()
+            cell = f"все прежние {about(advice.documents)}{but}"
+            steps.append((f"**Замените набор: уберите в архив все прежние кейсы {about(advice.documents)}**, какие есть в Zephyr.{kept}", []))
             cells[STEPS[0]] = cell
             short.append(f"убрать в архив {cell}")
         elif archive:
@@ -166,6 +181,12 @@ class _Printer:
             steps += [("Скажите агенту «верни все кейсы»: снятые как повторы больше нигде не лежат.", []), (f"**Загрузите** весь набор — {_cases(advice.total)}: после возврата агент назовёт файл.", [])]
             cells[STEPS[1]] = f"весь набор: {advice.total}"
             short.append(f"сначала скажите «верни все кейсы», потом загрузить весь набор ({advice.total})")
+        elif beside:
+            why = "; ".join(_LESS[name](count) for name, count in column.less)
+            parts.append(("text", f"Прежние кейсы не убирайте: этот прогон покрывает не всё, что прежний набор ({why})."))
+            steps.append((f"Чтобы не было повторов, скажите агенту {COMPARE} и **Загрузите** только оставшиеся.", []))
+            cells[STEPS[1]] = "только новые после сравнения"
+            short.append(f"прежние не убирать (покрыто не всё: {why}); {COMPARE} и загрузить только оставшиеся")
         else:
             head, lines, cells[STEPS[1]], brief = self.load(column)
             steps.append((head, lines))
@@ -185,7 +206,12 @@ class _Printer:
             parts.append(("text", "Набор одного из прошлых прогонов не прочитался, его кейсы пакет не назовёт: проверьте прежние кейсы по этому документу сами."))
         if column.restore:
             short.append(f"вернуть из архива, если убирали: {len(column.restore)}")
-        if _offers_whole(column):
+        if replaced:
+            parts.append(("text", f"Хотите сохранить прежние и добавить только новое — скажите агенту {COMPARE}."))
+            short.append(f"или сохранить прежние и добавить только новое: {COMPARE}")
+        elif column.unpaired and not beside:
+            short.append("прежние не трогать")
+        if _offers_whole(column, advice.doubles):
             short.append("или заменить набор целиком («верни все кейсы»)")
         if asked:
             parts.append(("step", "Если да:"))
@@ -360,6 +386,8 @@ class _Printer:
         if stays:
             rest = ("Остальной " if stays % 10 == 1 and stays % 100 != 11 else "Остальные ") if archive or check or copies else ""
             lines.append(("text", f"{rest}{_cases(stays, 'прежн')} не трогайте."))
+        if column.unpaired and self.advice.doubles:  # the person said the earlier ones will do
+            lines.append(("text", f"{_cases(column.there, 'прежн')} не трогайте." if column.there else "Прежние кейсы не трогайте."))
         if outside := sum(case.fate == OUTSIDE for case in cases):
             lines.append(("text", f"{_cases(outside, 'прежн')} вне охвата этого прогона не трогайте."))
         if column.restore:
@@ -369,11 +397,13 @@ class _Printer:
 
 def _second_way(advice: Advice) -> list[str]:
     """The whole set instead of the checks, under the table: said where a column offers it."""
-    return [WHOLE_SET] if any(map(_offers_whole, advice.columns)) else []
+    return [WHOLE_SET] if any(_offers_whole(column, advice.doubles) for column in advice.columns) else []
 
 
-def _offers_whole(column: Column) -> bool:
-    """Whether the file is not the whole set and earlier cases are left to the person."""
+def _offers_whole(column: Column, doubles: int) -> bool:
+    """Whether the file is not the whole set and earlier cases are left to the person; of an unpaired column — where the repeats were taken out and the earlier cases stay."""
+    if column.unpaired:
+        return doubles > 0 and column.load is not None and not column.less
     return column.loaded == OTHER and column.load is not None and column.load.chosen and any(case.fate in (CHECK, STAYS) and not case.asked for case in column.cases)
 
 
@@ -395,7 +425,8 @@ def _above(advice: Advice, escape: Callable[[str], str]) -> list[str]:
     said = []
     if advice.not_carried is not None:
         run, reason = advice.not_carried
-        said.append(f"Из {f'прогона {run[:8]}' if run else 'прошлых прогонов'} ничего не перенесено, все кейсы написаны заново: {escape(reason.partition('; fix: ')[0].rstrip('.'))}.")
+        reason = reason.partition('; fix: ')[0].rstrip('.')
+        said.append(f"Из {f'прогона {run[:8]}' if run else 'прошлых прогонов'} ничего не перенесено, все кейсы написаны заново: {escape(_SAID.get(reason, reason))}.")
     if len(advice.columns) > 1:
         said.append(f"Пакет не видит ваш Zephyr. Найдите свою строку — что вы грузили {about(advice.documents)} в прошлый раз — и сделайте только её шаги.")
     return [*said, *_question(advice, escape)]

@@ -7,7 +7,8 @@ import pytest
 
 from tools.zephyr_fates import (AFTER_EXPORT, ARCHIVE, CHECK, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, NEW_DROPPED, NOTHING, NOTHING_NEW, OLD_FILE, OTHER, OUTSIDE, RENAMED, REPLACED, REWRITTEN, SAME, SAME_TITLE,
                                 SOURCE, STAYS, Advice, Case, Column, Export, Load, NotCarried, Prior, Question)
-from tools.zephyr_words import CHAT, DATA, FULL, PAGE, render
+from tools.carry_records import reason_for, say
+from tools.zephyr_words import CHAT, DATA, FULL, PAGE, WHOLE_SET, render
 
 WHOLE = Load("a/published/set.zephyr-scale.csv", 4, whole=True)
 NEW = Load("a/published/set.zephyr-scale.новые-2.csv", 2, new_only=True)
@@ -178,6 +179,44 @@ def test_a_list_of_requirements_names_three_and_is_said_once():
     names = tuple(f"P0{at}" for at in range(1, 8))
     said = full(Column(OTHER, CHOSEN, (prior("Вход", CHECK, REWRITTEN, changed=names),)), never(CHOSEN))
     assert "P01, P02, P03 и ещё 4" in said and said.count("P01") == 1 and "P04" not in said and "в этих требованиях изменилось" in said
+
+
+def apart(there, load=CHOSEN):
+    return Column(OTHER, load, unpaired=True, there=there)
+
+
+def test_where_nothing_was_carried_and_the_repeats_are_taken_out_the_earlier_cases_are_left():
+    said = full(apart(46), never(CHOSEN), doubles=3, total=4)
+    assert "**Загрузите** `b.csv`" in said and "46 прежних кейсов не трогайте." in said and WHOLE_SET in said
+    assert "Замените набор" not in said and "Проверьте" not in said and "сравни с прежним" not in said
+    assert "Прежние кейсы не трогайте." in full(apart(None), never(CHOSEN), doubles=3, total=4)
+
+
+def test_where_nothing_was_carried_and_no_repeat_is_taken_out_the_set_is_replaced():
+    said = full(apart(46, WHOLE), never())
+    assert "**Замените набор: уберите в архив все прежние кейсы по этому документу**" in said and "весь набор, 4 кейса" in said
+    assert "«сравни с прежним набором и оставь только новое»" in said and "не трогайте" not in said and WHOLE_SET not in said
+    talk = chat(apart(46, WHOLE), never())
+    assert "убрать в архив все прежние по этому документу" in talk and "«сравни с прежним набором и оставь только новое»" in talk
+
+
+def test_where_this_run_covers_less_than_the_earlier_set_nothing_goes_to_the_archive():
+    less = (("narrower", 0), ("excluded", 8), ("refused", 2), ("lost", 0))
+    said = full(apart(46, WHOLE)._replace(less=less), never())
+    assert ("Прежние кейсы не убирайте: этот прогон покрывает не всё, что прежний набор (взято меньше документов или разделов; исключено 8 требований; ревью не приняло 2 кейса; "
+            "прежний набор не прочитался).") in said
+    assert "«сравни с прежним набором и оставь только новое»" in said and "только оставшиеся" in said
+    assert "Замените набор" not in said and "в архив все прежние" not in said and WHOLE_SET not in said
+    assert "прежние не убирать" in chat(apart(46, WHOLE)._replace(less=less), never())
+    kept = full(apart(46)._replace(less=less), never(CHOSEN), doubles=3, total=4)  # the repeats taken out: as ever, and the whole set is not offered
+    assert "46 прежних кейсов не трогайте." in kept and WHOLE_SET not in kept and "сравни с прежним" not in kept
+    assert "ревью приняло не все кейсы" in full(apart(46, WHOLE)._replace(less=(("refused", 0),)), never())
+
+
+def test_the_root_of_the_project_is_not_shown_as_a_code():
+    said = full(apart(1), never(), not_carried=NotCarried(FIRST, say(reason_for("OTHER_MODULE", module="."))))
+    assert "по всему проекту" in said and "(.)" not in said
+    assert "другой модуль (web)" in full(apart(1), never(), not_carried=NotCarried(FIRST, say(reason_for("OTHER_MODULE", module="web"))))
 
 
 def test_nothing_new_loads_nothing():
@@ -356,7 +395,7 @@ def test_after_a_return_the_row_of_who_loaded_without_the_case_is_told_apart(sou
 @pytest.mark.parametrize(("reason", "head", "text"), (
     ("дубль", "**Новые вы сняли как повтор — 2 кейса.**", "Прежние оставьте; в архив только те, где осталось то, что в A01, A03 изменилось."),
     (None, "**Изменились требования A01, A03. A04 ссылается на A01, а оно изменилось. Новый кейс на это место вы сняли: замены в файле нет — 2 кейса.**",
-     "Проверяет то, что в A01, A03 изменилось, — в архив; остальное оставьте.")), ids=["a-double", "no-reason"])
+     "Проверяет то, что в этих требованиях изменилось, — в архив; остальное оставьте.")), ids=["a-double", "no-reason"])
 def test_new_cases_taken_out_for_one_reason_make_one_group_whatever_their_requirements(reason, head, text):
     """Live chains read by eye (28.12): the person had taken the new ones out as doubles of the earlier, and three groups told to archive the earlier by what had changed."""
     dropped = [prior("Вход", CHECK, NEW_DROPPED, changed=("A01",), by_link=(("A04", "A01"),), said=reason), prior("Выход", CHECK, NEW_DROPPED, number="ТК-2", changed=("A03",), said=reason)]
