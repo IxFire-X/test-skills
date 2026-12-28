@@ -311,6 +311,10 @@ def _prepare_execution(coordinates: Mapping[str, Any]) -> list[str]:
     except (GeneratedDeltaError, KeyError, TypeError, ValueError, OSError) as error:
         if isinstance(error, ReceiptFileUnbound):
             raise HostStop("RECEIPT_FILE_UNBOUND", str(error)) from error  # a file's own refusal and way out, not the preparation's
+        if (moved := _moved_files(Path(str(coordinates["manifest"]["project"])), root)) and moved[0]:  # a record that stands on a moved file does not read: said by the file
+            from tools.model_inputs import new_run_fix
+
+            raise HostStop(moved[0], f"файлы проекта изменились после scan: {moved[1]}", f"верните их; не вернуть — {new_run_fix(root)}") from error
         raise HostStop("EXECUTION_NOT_PREPARED", str(error), _prepare_failure_fix(root, attempt_id, error)) from error
     return ["execution-inputs", "generated-delta"]
 
@@ -1009,20 +1013,25 @@ def _stand_paths_note(project: Path, root: Path, attempt: Mapping[str, Any]) -> 
                                 f"Тесты проекта ходят с /{segment}, а пути кейсов — без него. До сборки проверьте: {name} оканчивается на /{segment}?"}
 
 
-def _project_changed_note(project: Path, root: Path) -> dict[str, str]:
-    """The line of a command printed again over a project that moved since ``scan``: ``ingest`` will not take its report — said before the person runs it, with the files and the two
-    ways out.  A line never fails the step."""
+def _moved_files(project: Path, root: Path) -> tuple[str | None, str] | None:
+    """``(the code status names, the files)`` of a project that moved since ``scan``; None where no file moved.  It never fails the step."""
     try:
         drift = _status_result(project, root.name).get("drift") or {}
     except Exception:  # noqa: BLE001  # the answer stays itself
-        return {}
+        return None
     changed = [str(path) for path in drift.get("changed") or []]
     if not changed or drift.get("rules_changed"):
+        return None
+    return drift.get("code"), ", ".join(changed[:5]) + (f" и ещё {len(changed) - 5}" if len(changed) > 5 else "")
+
+
+def _project_changed_note(project: Path, root: Path) -> dict[str, str]:
+    """The line of a command printed again over a project that moved: ``ingest`` will not take its report — said before the person runs it, with the files and the two ways out."""
+    if not (moved := _moved_files(project, root)):
         return {}
     from tools.model_inputs import new_run_fix  # loaded when the line is built
 
-    named = ", ".join(changed[:5]) + (f" и ещё {len(changed) - 5}" if len(changed) > 5 else "")
-    return {"project_changed_note": f"файлы проекта изменились после scan: {named} — пока они такие, отчёт этой команды пакет не примет: верните их; не вернуть — {new_run_fix(root)}"}
+    return {"project_changed_note": f"файлы проекта изменились после scan: {moved[1]} — пока они такие, отчёт этой команды пакет не примет: верните их; не вернуть — {new_run_fix(root)}"}
 
 
 def _materialize_answer(project: Path, coordinates: Mapping[str, Any], printed: Mapping[str, Any], *, repeated: bool, restored: Sequence[str] = (), stuck: Sequence[str] = (),
