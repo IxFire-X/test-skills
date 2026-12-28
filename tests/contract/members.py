@@ -6,7 +6,7 @@ from __future__ import annotations
 
 GROUPS = {
     "counters, registry, manifest": ("test_schema_engine", "test_schema_engine_differential", "test_contract_registry", "test_release_manifest",
-                                     "test_pack_profile", "test_dead_modules_removed", "test_projection_drift", "test_ci_gate", "test_no_private_imports", "test_p8b_git",
+                                     "test_pack_profile", "test_dead_modules_removed", "test_projection_drift", "test_ci_gate", "test_no_private_imports", "test_walrus_bound", "test_p8b_git",
                                      "test_architecture_map", "test_module_size"),
     "budgets of the roles": ("test_review_view", "test_skeleton_budget", "test_p8a2_texts", "test_texts_cases_only", "test_fat3", "test_test_design",
                              "test_context_batches", "test_existing_tests", "test_text_canaries"),
