@@ -79,6 +79,7 @@ ROWS = (
      "a heading of a spec.md goes through quoted_line_rule before it is cut, the name of the requirement that keeps one too; the rest: the path of the file, line numbers, the words of the package", 14),
     ("pattern", "requirements_file:_renamed", "", (), "the mark of a renamed requirement is looked for; no message", 2),
     ("id", "run_scan:_openspec_beside", "", (), "the folder of a change by its name in a path of --docs; no message", 1),
+    ("id", "requirements_file:write_draft", "", (), "the name of the kept draft of the questions: the start of the id of the attempt; no message", 1),
     ("id", "requirements_file:_scope", "", (), "the words of a mark of unset in the column of the next step: mark_said, a match of the closed set _CUT", 2),
     ("id", "requirement_lines:mark_said,doubt_said", "", (), "the words of a mark of unset: the mark is a match of the closed set _CUT («TBD», «требует уточнения» and the like), never a line of the document; the rest are closed words of where the mark stands", 8),
     ("upstream", "pause_text:render,_said,_tail,environment,_pool,place_words,requirements_count", "", ("test_c12_pause_text::test_a_line_that_looks_like_a_secret_is_not_quoted", "test_c12_pause_text::test_an_item_without_a_quote_names_the_place_only",

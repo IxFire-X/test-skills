@@ -84,5 +84,5 @@ def test_what_the_code_binds_with_a_publication_is_bound_in_the_table(contract: 
                  "receipts/<attempt>.prior-capabilities-<batch>.json"):
         assert rows[path]["event"] == "bound", path
     assert {path for path, row in rows.items() if row["event"] == "none"} == {
-        "refusals.jsonl", "step-sizes.jsonl", "output-sizes.jsonl", "report.md", "report.json", "questions-for-analyst.md", "doc-sections/<name>.md",
+        "refusals.jsonl", "step-sizes.jsonl", "output-sizes.jsonl", "report.md", "report.json", "questions-for-analyst.md", "questions-draft-<attempt>.md", "doc-sections/<name>.md",
         "review-views/<sha>.md", "review-views/<sha>.existing-tests.md", "<output-dir>/<bundle>.zephyr-import.csv"}
