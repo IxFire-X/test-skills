@@ -55,6 +55,13 @@ def _earlier(source: dict) -> str:
     return f"{source['run_root'].name[:8]}, {last[8:10]}.{last[5:7]}.{last[:4]}"
 
 
+def _report_lines(project: Path, run_id: str) -> list[str]:
+    """``report.md`` as the run builds it: the section on Zephyr is handed beside the data of ``report.json``."""
+    handed: dict[str, Any] = {}
+    report = run_report.build_report(project, run_id, handed=handed)[0]
+    return run_report.render_markdown({**report, "zephyr_said": handed.get("zephyr_said")}).splitlines()
+
+
 def _lines(*changed: int) -> list[str]:
     """The requirement lines of the document of ``source``; ``changed`` — those that say another thing now."""
     return [f"REQ-{number} " + ("Пользователь видит пустой список. " if number in changed else "Пользователь видит список значений. ") * 60 for number in (1, 2, 3)]
@@ -353,7 +360,7 @@ def test_the_report_of_a_repeat_says_what_was_carried(source: dict, repeated: di
     report = run_report.build_report(repeated["project"], repeated["run_root"].name)[0]
     line = (f"- Перенесено без переписывания: 2 из 3 кейсов — их требования и строки документов, по которым написаны проверки, не изменились (прогон {source['run_root'].name[:8]}, "
             "генератор — model-generator). Написано заново: 1. Ревью — всего набора.")
-    lines = run_report.render_markdown(report).splitlines()
+    lines = _report_lines(repeated["project"], repeated["run_root"].name)
     assert line in lines
     published = repeated["run_root"] / "published"
     full, new = (next(published.glob(pattern)).name for pattern in ("*.zephyr-scale.csv", "*.zephyr-scale.новые-*.csv"))
@@ -361,10 +368,13 @@ def test_the_report_of_a_repeat_says_what_was_carried(source: dict, repeated: di
     time = next(index for index, row in enumerate(lines) if row.startswith("Время: "))
     assert lines.index("## Итог") < lines.index("## Что делать в Zephyr") < lines.index("## Подробнее о повторе") < lines.index("## О прогоне") < time < lines.index("- Профиль: Только кейсы")  # the thing to do first, the story after, the facts of the run last: «Гарантия» and «Время» are under «О прогоне»
     before = next((source["run_root"] / "published").glob("*.zephyr-scale.csv")).name  # the CSV of the earlier run is named as the new one: the sets are told apart by their runs
-    assert before == full and f"- Последний раз грузили по прогону {_earlier(source).replace(', ', ' от ')} — грузите только новое: {new} (1 кейс)." in lines
-    assert f"- Кейсы по этому документу в Zephyr ещё не грузили — загрузите этот файл целиком: {full}. Загруженное раньше он не заменяет." in lines
-    assert "- Проверьте: ТК-2 «Проверка» прошлого набора — вместо него написаны новые. Прежний кейс уберите в архив, только если новый на его место есть в файле." in lines
-    assert f"Номера прошлого набора — по документу кейсов прогона {source['run_root'].name[:8]}: .pilot-runs/{source['run_root'].name}/published/{earlier}. Не удаляйте кейсы: вместе с ними пропадёт история запусков." in lines
+    of = source["run_root"].name[:8]
+    assert before == full and f"| А. По прогону {_earlier(source).replace(', ', ' от ')} (весь файл или только новые) | 1 кейс | новые: 1 |" in lines, lines
+    assert f"| Б. По другому прогону или не помните | все 3 кейса прогона {of} | весь файл: 3 |" in lines, lines
+    assert "- «Проверка» (прежний ТК-2)" in lines and "Остальные 2 прежних кейса не трогайте." in lines, lines
+    assert f"2. **Загрузите** `{new}` — только новые, 1 кейс." in lines, lines
+    assert f"- Номера прежних кейсов — по `.pilot-runs/{source['run_root'].name}/published/{earlier}`." in lines, lines
+    assert [row for row in lines if "с удалённым пропадёт история запусков" in row], lines
     assert "- Написано заново: ТК-2 «Проверка» (1). Изменены требования: REQ-2." in lines  # the number of the document of cases, the number of the requirement in its document
     assert lines[lines.index("## Что делать в Zephyr"):].index("- Нужно сохранить прежние ключи Zephyr — повторяйте по выгрузке (--cases).") < lines.index("## Подробнее о повторе")
     assert not [row for row in lines if row.startswith(("- CSV — весь набор", "- Переписаны кейсы требований"))]
@@ -392,19 +402,19 @@ def test_a_file_of_the_earlier_set_that_is_not_in_its_folder_is_not_named(source
     (source["project"] / DOCUMENT).write_text("\n".join(["# Требования", "", *_lines(2), ""]), encoding="utf-8")
     earlier = [*(source["run_root"] / "published").glob("*.html"), *(source["run_root"] / "published").glob("*.md"), *(source["run_root"] / "published").glob("*.zephyr-scale.csv")]
     with _hidden(*earlier):
-        lines = run_report.render_markdown(run_report.build_report(repeated["project"], repeated["run_root"].name)[0]).splitlines()
-    assert any(row.startswith(f"- Последний раз грузили по прогону {_earlier(source).replace(', ', ' от ')} — грузите только новое: ") for row in lines)
-    assert f"Номера прошлого набора — по документу кейсов прогона {source['run_root'].name[:8]}. Не удаляйте кейсы: вместе с ними пропадёт история запусков." in lines
+        lines = _report_lines(repeated["project"], repeated["run_root"].name)
+    assert f"| А. По прогону {_earlier(source).replace(', ', ' от ')} (весь файл или только новые) | 1 кейс | новые: 1 |" in lines, lines
+    assert "- «Проверка» (прежний ТК-2)" in lines and not [row for row in lines if f".pilot-runs/{source['run_root'].name}" in row], lines
 
 
 def test_without_the_csv_of_the_set_the_report_does_not_send_to_zephyr(source: dict, repeated: dict) -> None:
     (source["project"] / DOCUMENT).write_text("\n".join(["# Требования", "", *_lines(2), ""]), encoding="utf-8")
     with _hidden(*(repeated["run_root"] / "published").glob("*.zephyr-scale*.csv")):
-        lines = run_report.render_markdown(run_report.build_report(repeated["project"], repeated["run_root"].name)[0]).splitlines()
+        lines = _report_lines(repeated["project"], repeated["run_root"].name)
     assert "## Что делать в Zephyr" not in lines and not [row for row in lines if "грузите" in row]
 
 
-def test_the_second_file_holds_what_was_written_anew_and_finish_names_it(pack: Path, source: dict) -> None:
+def test_the_second_file_holds_what_was_written_anew_and_finish_sends_to_the_report(pack: Path, source: dict) -> None:
     root, attempt_id = _answered(pack, source)
     _accepted_by_review(pack, root, attempt_id)
     published = root / "published"
@@ -413,10 +423,10 @@ def test_the_second_file_holds_what_was_written_anew_and_finish_names_it(pack: P
     title = next(case["title"] for case in read_effective_canonical(root, attempt_id)["document"]["test_cases"] if case["case_id"] == "TC-B1-0002")
     assert new.name.endswith(".новые-1.csv") and [row[1] for row in only[1:] if row[1]] == [title] and title in [row[1] for row in rows]  # the head and the one case written anew
     _code, finished = flows._cli(pack, "tools.run_pipeline", "finish", "--project", str(source["project"]), "--run", root.name)  # the exit code of a run of cases is not zero: nothing is verified by execution
-    new_path, full_path = (path.relative_to(source["project"]).as_posix() for path in (new, full))
     rows = finished["human_summary"].splitlines()
-    assert rows[2:4] == [f"- Последний раз грузили по прогону {_earlier(source).replace(', ', ' от ')} — грузите только новое: {new_path} (1 кейс). Какие прежние кейсы убрать в архив, сказано в report.md, раздел «Что делать в Zephyr».",
-                         f"- Кейсы по этому документу в Zephyr ещё не грузили — загрузите этот файл целиком: {full_path}. Загруженное раньше он не заменяет."], finished
+    of = source["run_root"].name[:8]
+    assert rows[2:4] == [f"- по прогону {of}: убрать в архив 1, загрузить новые 1;", f"- по другому или не помните: убрать в архив все 3 кейса прогона {of}, загрузить весь файл (3);"], finished
+    assert "Названия кейсов и что проверить — в отчёте, раздел «Что делать в Zephyr»." in finished["human_summary"], finished  # the chat names no file: the report does
     assert rows[0] == "Кейсы приняты (3 из 3)." and rows[-1].endswith(
         f"{NO_FIELDS} {THREE_STEPS} Перед загрузкой просмотрите кейсы: ревьюер не проверялся нарочно подложенными ошибками."), finished  # no template: the fields of both files are empty
 
@@ -429,14 +439,15 @@ def test_a_repeat_that_drops_a_requirement_says_what_changed_and_how_to_load_the
         _by_code(pack, root, source, stage)
     _accepted_by_review(pack, root, attempt_id)
     (source["project"] / DOCUMENT).write_text("\n".join(["# Требования", "", *_lines()[:2], ""]), encoding="utf-8")
-    lines = run_report.render_markdown(run_report.build_report(source["project"], root.name)[0]).splitlines()
+    lines = _report_lines(source["project"], root.name)
     assert any(row.startswith("- Перенесено без переписывания: 2 из 2 кейсов") for row in lines)
     assert "- Написано заново: ничего. Удалены требования: REQ-3." in lines, lines
-    assert f"- Последний раз грузили по прогону {_earlier(source).replace(', ', ' от ')} — загружать нечего." in lines
-    assert "- Уберите в архив: ТК-3 «Проверка» прошлого набора — его требования в документе больше нет." in lines
+    assert f"| А. По прогону {_earlier(source).replace(', ', ' от ')} (весь файл или только новые) | 1 кейс | ничего: новых кейсов нет |" in lines, lines
+    assert "- «Проверка» (прежний ТК-3) — его требования в документе больше нет" in lines and "2. Загружать нечего: новых кейсов нет." in lines, lines
     assert not [row for row in lines if ".новые-" in row or "Оба файла" in row] and not list((root / "published").glob("*.новые-*"))  # nothing is new: no second file
     _code, finished = flows._cli(pack, "tools.run_pipeline", "finish", "--project", str(source["project"]), "--run", root.name)
-    assert "загружать нечего. Какие прежние кейсы убрать в архив, сказано в report.md" in finished["human_summary"], finished
+    [row] = [row for row in finished["human_summary"].splitlines() if row.startswith(f"- по прогону {source['run_root'].name[:8]}: ")]
+    assert "убрать в архив 1" in row and "загружать нечего" in row, finished
 
 
 def test_a_repeat_that_changes_a_requirement_and_drops_its_neighbour_says_how_many_are_gone_at_least(pack: Path, source: dict) -> None:
@@ -569,8 +580,8 @@ def test_a_document_under_a_new_name_is_offered_and_every_case_is_carried(pack: 
     _accepted_by_review(pack, root, attempt_id)
     finished, _reported = (flows._cli(pack, "tools.run_pipeline", command, "--project", str(renamed["project"]), "--run", root.name)[1] for command in ("finish", "report"))
     report = (root / "report.md").read_text(encoding="utf-8")
-    said = [row for row in report.splitlines() if "грузили по прогону" in row]
-    assert said == [f"- Последний раз грузили по прогону {_earlier(renamed).replace(', ', ' от ')} — загружать нечего."], said  # one advice about the earlier set
+    said = f"| А. По прогону {_earlier(renamed).replace(', ', ' от ')} (весь файл или только новые) | — | ничего: новых кейсов нет |"
+    assert said in report.splitlines(), report
     assert "большинство требований там те же" not in report + finished["human_summary"]
     written = [root / "report.md", *(root / "published").glob("*.zephyr-scale*.csv"), *(root / "published").glob("*.md"), *(root / "published").glob("*.json")]
     assert not [path.name for path in written if DOCUMENT in path.read_text(encoding="utf-8-sig")]
