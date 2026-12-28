@@ -2097,6 +2097,11 @@ def _still_open(marker: Mapping[str, Any], rows: Sequence[Sequence[str]], gaps: 
             for gap in [*gap_rows(marker, every=True), *theme_rows(marker)] for sid in map(str, gap["source_requirement_ids"]) if sid in asked]
 
 
+def _said_then(reason: str) -> str:
+    """The reason of an earlier decision as the person is told it: one the limit of its length may have cut ends at a whole word, with the mark of the cut."""
+    return reason if len(reason) < REASON_LIMIT else reason.rsplit(" ", 1)[0].rstrip(" ,;:—-") + "…"
+
+
 def build(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Mapping[str, Any]], drafted: bool = False,
           empty: Sequence[Mapping[str, Any]] = (), only: Collection[str] | None = None, again: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """The words of the stop of the run in *root*: its documents as the receipts of the run hold them (``run_documents``), then ``compose``.  *drafted*: ``questions-for-analyst.md`` was
@@ -2113,7 +2118,8 @@ def build(root: Path, attempt_id: str, state: Mapping[str, Any], marker: Mapping
     answers = answers_slot(project, named_docs(project, root))
     view = compose(marker, reasons, gaps, {path: data for path, data in found.items() if data is not None}, [path for path, data in found.items() if data is None], csv, shown, drafted, empty, only, answers,
                    answers_text(requirements_of(marker), document_texts(root, attempt_id, state), marker.get("warnings") or ()),
-                   again=again_said(again["run"], [row[1:] for row in again["rows"]]) if again and again["rows"] else "",
+                   again=again_said(again["run"], [(*row[1:3], _said_then(row[3])) for row in again["rows"]]) if again and again["rows"] else "",
+                   last={row[0] for row in again["rows"]} if again else (),
                    lost=again_lost(again["lost"], asked=bool(again["rows"])) if again and again["lost"] else "",
                    still=again_gaps(_still_open(marker, again["rows"], gaps, only)) if again and again["rows"] else "")
     if again and again["rows"]:
@@ -2144,11 +2150,11 @@ def differences_of(root: Path, attempt_id: str, state: Mapping[str, Any]) -> str
 
 def compose(marker: Mapping[str, Any], reasons: Sequence[str], gaps: Sequence[Mapping[str, Any]], documents: Mapping[str, bytes], unread: Sequence[str], csv: str | None, shown: str | None,
             drafted: bool = False, empty: Sequence[Mapping[str, Any]] = (), only: Collection[str] | None = None, answers: str | None = None, heard: str | None = None,
-            again: str = "", lost: str = "", still: str = "") -> dict[str, Any]:
+            again: str = "", lost: str = "", still: str = "", last: Collection[str] = ()) -> dict[str, Any]:
     """``pause_text`` (seven items at most), ``pause_text_all`` (twenty at most, only where there are more than seven) and ``pause_items`` (for the agent: each item with its requirement,
     its place and its phrase, as many as the longer text shows).  *documents*: path -> bytes of the documents of the run; *shown*: the path of the file of the requirements as the human sees it."""
     requirements, order, cited, by_code, named = _namer(marker, documents, unread, csv)
-    pool = _pool(marker, gaps, order, {*documents, *unread}, only)
+    pool = sorted(_pool(marker, gaps, order, {*documents, *unread}, only), key=lambda row: set(row.get("requirements") or [row["requirement"]]) <= set(last))  # *last*: asked to be left out again
     items = [_item(at, row, documents, unread, cited, by_code.get(row["requirement"]), csv, named) for at, row in enumerate(pool[:ALL], 1)]
     if answers:  # the words an answer of the file begins with, made by code: the agent appends them with the phrase or the sentence
         for item in items:

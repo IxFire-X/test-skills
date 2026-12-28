@@ -172,7 +172,7 @@ ROWS = (
     ("id", "pause_text:again_gaps", "", ("test_scope_again::test_a_password_in_the_gap_said_with_the_question_is_not_quoted",),
      "the requirement through _left_named; what is missing and the question as gap_rows shows them, under the rule of the secrets", 2),
     ("closed", "pause_text:again_said", "shown_words", ("test_scope_again::test_a_password_in_the_words_or_the_reason_is_not_quoted",),
-     "the words of a requirement and the reason of the person; the rest: the folder of a run, the count of those not named", 4),
+     "the words of a requirement and the reason of the person; the rest: the folder of a run, the count of those not named", 7),
     ("closed", "pause_text:answers_said,some", "shown_words", ("test_answers_read::test_a_line_that_looks_like_a_secret_is_not_shown",),
      "the words of an answer, a heading or a question of the person; the rest: the path of the file, marks and numbers of lines, counts, the closed words of why and of what was not taken for an answer", 16),
     ("closed", "pause_text:differences,_counted", "shown_words", ("test_differences_shown::test_ids_and_secrets_do_not_leave", "test_differences_shown::test_differences_are_one_visible_line_each"),
