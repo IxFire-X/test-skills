@@ -558,6 +558,23 @@ def _line(**given) -> str:
     return _facts(**given)["summary"]["trust"]["line"]
 
 
+_A_FILE, _NO_FILE = {"load": {"count": 4}}, {"load": None}
+
+
+@pytest.mark.parametrize(("columns", "head"), (
+    (None, "Кейсы можно загружать в Zephyr: "), ([_A_FILE], "Кейсы можно загружать в Zephyr: "), ([_A_FILE, _A_FILE], "Набор проверен: "),
+    ([_A_FILE, _NO_FILE], "Набор проверен: "), ([_NO_FILE], "Набор проверен: ")), ids=["no-section", "one-load", "two-loads", "one-of-two", "nothing"])
+def test_the_header_says_to_load_only_where_the_section_has_one_way_to_load(columns, head) -> None:
+    """A live run by the person's own CSV without a Key (28.12): the header said the cases may be loaded, the section below said not to — copies would lie in Zephyr."""
+    report = _report(**({"load": {"columns": columns}} if columns else {}))
+    assert _line(report=report).startswith(head)
+
+
+def test_a_set_to_look_over_is_said_of_the_set_where_what_to_load_depends_on_the_person() -> None:
+    report = _report(reviewer_isolation_state="x", load={"columns": [_A_FILE, _NO_FILE]})
+    assert _line(report=report).startswith("Набор стоит просмотреть: их проверяла")
+
+
 def test_a_set_to_trust_says_what_the_reviewer_found() -> None:
     assert _line() == "Кейсы можно загружать в Zephyr: ревьюер нашёл 9 из 10 нарочно подложенных ошибок, у каждого требования есть кейс."
 
