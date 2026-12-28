@@ -5,9 +5,7 @@ it, ``ingest`` takes the reports; ``exec`` only answers that it was replaced.  T
 from __future__ import annotations
 
 import ast
-import contextlib
 import dataclasses
-import functools
 import hashlib
 import os
 import re
@@ -46,6 +44,7 @@ from tools.run_pipeline import (
     automation_split_fields as _automation_split,
     defect_summary as _defect_summary,
     drift_report as _drift_report,
+    moved_since_scan as _moved_since_scan,
     print_payload as _print,
     report_next as _report_next,
     status_result as _status_result,
@@ -280,6 +279,15 @@ def _not_prepared_fix(root: Path, attempt_id: str) -> str:
             "AUTOMATION_NOT_MATERIALIZABLE": _UNMATERIALIZABLE_FIX}.get(outcome, _NOT_PREPARED_FIX)
 
 
+def _moved_stop(project: Path, coordinates: Mapping[str, Any]) -> HostStop | None:
+    """The refusal of a step where a record does not read because a file of the project it stands on moved: the code and the files as ``status`` names them.  None where none moved."""
+    root = Path(coordinates["run_root"])
+    moved = _moved_since_scan(project, root, coordinates["manifest"], coordinates["attempt"])
+    if not moved or not moved[0]:
+        return None
+    return HostStop(moved[0], f"файлы проекта изменились после scan: {moved[1]}", f"верните их; не вернуть — {new_run_fix(root)}")
+
+
 def _prepare_execution(coordinates: Mapping[str, Any]) -> list[str]:
     """Before the first run, materialize the accepted reviewed automation of the attempt, if not done yet.
 
@@ -313,8 +321,8 @@ def _prepare_execution(coordinates: Mapping[str, Any]) -> list[str]:
     except (GeneratedDeltaError, KeyError, TypeError, ValueError, OSError) as error:
         if isinstance(error, ReceiptFileUnbound):
             raise HostStop("RECEIPT_FILE_UNBOUND", str(error)) from error  # a file's own refusal and way out, not the preparation's
-        if (moved := _moved_files(Path(str(coordinates["manifest"]["project"])), root)) and moved[0]:  # a record that stands on a moved file does not read: said by the file
-            raise HostStop(moved[0], f"файлы проекта изменились после scan: {moved[1]}", f"верните их; не вернуть — {new_run_fix(root)}") from error
+        if moved := _moved_stop(Path(str(coordinates["manifest"]["project"])), coordinates):
+            raise moved from error
         raise HostStop("EXECUTION_NOT_PREPARED", str(error), _prepare_failure_fix(root, attempt_id, error)) from error
     return ["execution-inputs", "generated-delta"]
 
@@ -372,6 +380,12 @@ class _NotBuilt(Exception):
         self.code, self.message, self.request, self.fix = code, message, request, fix
 
 
+def _recorded_payload(root: Path, attempt_id: str) -> Mapping[str, Any]:
+    """The result of a closed run as it was recorded: the run takes nothing more, and the words about what it holds do not wait for the files."""
+    with as_recorded(root):
+        return _execution_payload(root, attempt_id)
+
+
 def _closed_note(coordinates: Mapping[str, Any], stage: str, again: bool, statement: str | None = None) -> dict[str, str]:
     """What a command asked on a closed attempt did not do, where the person expects it: the reports of a later run lie there and were not read — of the printed command or of another —, a statement
     that there are none was not recorded, or a new command was asked for.
@@ -380,7 +394,7 @@ def _closed_note(coordinates: Mapping[str, Any], stage: str, again: bool, statem
     root, attempt_id = Path(coordinates["run_root"]), str(coordinates["attempt"]["attempt_id"])
     if stage == "ingest" and statement is not None:
         try:
-            if statement == (_execution_payload(root, attempt_id).get("execution_source") or {}).get("statement"):
+            if statement == (_recorded_payload(root, attempt_id).get("execution_source") or {}).get("statement"):
                 return {}
         except (AttributeError, KeyError, OSError, TypeError, ValueError):
             pass  # no record to hold the words against: they are said to be not recorded
@@ -393,7 +407,7 @@ def _closed_note(coordinates: Mapping[str, Any], stage: str, again: bool, statem
             module_root = Path(coordinates["module_root"])
             location = module_root / printed["report_location"]
             found = _read_reports(Path(coordinates["manifest"]["project"]), coordinates, printed, _report_files(location, [location]))
-            recorded = {row["digest"] for row in _execution_payload(root, attempt_id)["execution"].get("report_evidence") or []}
+            recorded = {row["digest"] for row in _recorded_payload(root, attempt_id)["execution"].get("report_evidence") or []}
             if found.foreign is None and not {row["digest"] for row in _report_digest_evidence(found.snapshots, module_root)} - recorded:
                 return {}
         except (AttributeError, HostStop, KeyError, OSError, TypeError, ValueError):
@@ -812,26 +826,6 @@ def _read_printed(root: Path, attempt_id: str) -> Mapping[str, Any] | None:
                        f"верните файл записи, если он у вас есть; иначе нужен {new_run_fix(root)}") from error
 
 
-def _reads_as_recorded(command: Callable[[Any], int]) -> Callable[[Any], int]:
-    """Once the command of the tests is printed, ``materialize`` and ``ingest`` read the records of the run as they were written (``as_recorded``): a file of the project edited since is
-    told by the comparison with the baseline, by its name — not by a record under the command that no longer reads."""
-    @functools.wraps(command)
-    def run(args: Any) -> int:
-        from tools.run_journal import derive_state  # the owner, taken where it is read
-
-        root = Path(args.project).resolve() / ".pilot-runs" / str(args.run)
-        try:
-            state = derive_state(root)
-            attempt_id = str(state["attempts"][-1]["attempt_id"])
-            printed = publication_in(state, attempt_id, last_command_kind(state, attempt_id)) is not None
-        except (HostStop, IndexError, KeyError, TypeError, ValueError, OSError):
-            printed = False  # no such run or a journal that does not read: the command says it itself
-        with as_recorded(root) if printed else contextlib.nullcontext():
-            return command(args)
-
-    return run
-
-
 def _new_command(project: Path, coordinates: Mapping[str, Any], printed: Mapping[str, Any]) -> Mapping[str, Any]:
     """The command of *printed* under the next number and a new word, with the reports that lie there now: from here on only the report of this command is taken."""
     from tools.run_journal import derive_state  # the owner, taken where it is read
@@ -1009,21 +1003,10 @@ def _stand_paths_note(project: Path, root: Path, attempt: Mapping[str, Any]) -> 
                                 f"Тесты проекта ходят с /{segment}, а пути кейсов — без него. До сборки проверьте: {name} оканчивается на /{segment}?"}
 
 
-def _moved_files(project: Path, root: Path) -> tuple[str | None, str] | None:
-    """``(the code status names, the files)`` of a project that moved since ``scan``; None where no file moved.  It never fails the step."""
-    try:
-        drift = _status_result(project, root.name).get("drift") or {}
-    except Exception:  # noqa: BLE001  # the answer stays itself
-        return None
-    changed = [str(path) for path in drift.get("changed") or []]
-    if not changed or drift.get("rules_changed"):
-        return None
-    return drift.get("code"), ", ".join(changed[:5]) + (f" и ещё {len(changed) - 5}" if len(changed) > 5 else "")
-
-
-def _project_changed_note(project: Path, root: Path) -> dict[str, str]:
+def _project_changed_note(project: Path, coordinates: Mapping[str, Any]) -> dict[str, str]:
     """The line of a command printed again over a project that moved: ``ingest`` will not take its report — said before the person runs it, with the files and the two ways out."""
-    if not (moved := _moved_files(project, root)):
+    root = Path(coordinates["run_root"])
+    if not (moved := _moved_since_scan(project, root, coordinates["manifest"], coordinates["attempt"])):
         return {}
     return {"project_changed_note": f"файлы проекта изменились после scan: {moved[1]} — пока они такие, отчёт этой команды пакет не примет: верните их; не вернуть — {new_run_fix(root)}"}
 
@@ -1057,7 +1040,7 @@ def _materialize_answer(project: Path, coordinates: Mapping[str, Any], printed: 
         "repeated": repeated, "working_directory": working, "command": command,
         "command_text": shown, "command_text_powershell": shown_powershell,
         "report_location": printed["report_location"], "challenge": printed["challenge"]["kind"], **_new_command_note(project, coordinates, printed),
-        **(_project_changed_note(project, root) if repeated else {}),
+        **(_project_changed_note(project, coordinates) if repeated else {}),
         "files_to_review": [(module_root / Path(row["path"])).relative_to(project).as_posix() for row in printed["files"]],
         **({"files_changed_since_materialize": changed} if changed else {}),
         **({"files_restored": list(restored)} if restored else {}),
@@ -1116,7 +1099,6 @@ def _refused_after_result(project: Path, root: Path, attempt_id: str) -> int:
 
 
 @_one_closure
-@_reads_as_recorded
 def cmd_materialize(args: Any) -> int:
     """The accepted tests into the project, then the command a human runs — nothing is started."""
     from tools.execution_adapters import request_digest
@@ -1148,8 +1130,9 @@ def cmd_materialize(args: Any) -> int:
             try:
                 printed = _new_command(project, coordinates, printed)
             except (HostStop, KeyError, TypeError, ValueError, OSError) as error:
-                _print({"status": "error", "stage": "materialize", "reason": getattr(error, "code", "MATERIALIZATION_COMMAND_UNBOUND"), "message": str(error), "attempt_id": attempt_id,
-                        "fix": "уберите причину из message и повторите ту же команду: тесты уже в проекте, повтор безопасен"})
+                stop = _moved_stop(project, coordinates)  # a new command is not printed over records that do not read: a moved file is named
+                _print({"status": "error", "stage": "materialize", "reason": stop.code if stop else getattr(error, "code", "MATERIALIZATION_COMMAND_UNBOUND"), "message": str(stop or error),
+                        "attempt_id": attempt_id, "fix": stop.fix if stop else "уберите причину из message и повторите ту же команду: тесты уже в проекте, повтор безопасен"})
                 return 2
         return _materialize_answer(project, coordinates, printed, repeated=True, restored=restored, stuck=stuck, kept=kept)
     if getattr(args, "restore", False):
@@ -1720,7 +1703,6 @@ def _build_broke_refusal(project: Path, coordinates: Mapping[str, Any], printed:
 
 
 @_one_closure
-@_reads_as_recorded
 def cmd_ingest(args: Any) -> int:
     """The reports of a run a human made of the printed command, held against the attempt — or the human's statement that there are none."""
     from tools.confined_output import OutputConfinementError  # as the restore's own
@@ -1756,6 +1738,11 @@ def cmd_ingest(args: Any) -> int:
     renew = f"напечатайте новую команду — {_pipeline_line('materialize', project, root.name, '--again')}, — запустите её и повторите ingest"  # where a report that lies there may be of other code or of two runs
     no_result = _pipeline_line("ingest", project, root.name, "--no-reports", "--reason", "RESULT_UNAVAILABLE")
     existing = None
+
+    def request_changed(message: str) -> int:
+        return _ingest_refusal(attempt_id, "INGEST_REQUEST_CHANGED", message, "верните файлы и окружение модуля, как были при materialize (новые удалите). Меняли их вы — " + renew + "; "
+                               "их записали сами тесты или приложение (данные, отчёт покрытия; не код и не файл сборки вроде pom.xml) — повторите ingest сразу, без запуска. Не вернуть — новый прогон")
+
     try:
         existing = read_attempt_receipt(root, attempt_id, "execution-receipt", "ARTIFACT_PUBLISHED")["record"]
     except (KeyError, ValueError, OSError):
@@ -1775,9 +1762,14 @@ def cmd_ingest(args: Any) -> int:
                 + "; ".join(f"{path} (ожидался {digest})" for path, digest in changed),
                 f"верните файлы командой {restore} — ваши правки сохранятся в <папка прогона>/{REPLACED}/<путь файла>, — запустите новую команду из её ответа и повторите ingest; "
                 f"если вернуть нельзя — {no_result} (файлы сохранятся)", files_changed=[path for path, _digest in changed])
-        return _ingest_refusal(attempt_id, "INGEST_REQUEST_CHANGED", f"{error.code}: {error.message}", "верните файлы и окружение модуля, как были при materialize (новые удалите). Меняли их вы — " + renew + "; "
-                               "их записали сами тесты или приложение (данные, отчёт покрытия; не код и не файл сборки вроде pom.xml) — повторите ingest сразу, без запуска. Не вернуть — новый прогон")
+        return request_changed(f"{error.code}: {error.message}")
     except (HostStop, KeyError, ValueError, TypeError, OSError) as error:
+        try:  # a record that stands on a moved file does not read: that check has refused, and the comparison names the file — the records read as written for the names alone
+            with as_recorded(root):
+                _revalidate_execution_baseline(coordinates, None)
+        except HostStop as moved:
+            if moved.code != "BASELINE_INCOMPLETE":
+                return request_changed(f"{moved.code}: {moved}")
         return _ingest_refusal(attempt_id, getattr(error, "code", "RUNNER_INPUT"), str(error), "повторите команду; если не помогает — новый scan")
     digest = request_digest(request)
     if digest != printed["execution_request_digest"]:
