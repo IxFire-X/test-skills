@@ -32,7 +32,7 @@ from tools.confined_output import read_confined_bytes
 from tools.digests import json_digest
 from tools.doc_sections import headings, is_answers_file
 from tools.model_records import as_recorded, read_model_request_with_state, of_run
-from tools.names import PROFILE_CASES_ONLY, TITLED, shown as one_title, titles_by_number, with_titles
+from tools.names import PROFILE_CASES_ONLY, TITLED, titles_by_number, with_titles
 from tools.refusal_log import stage_refused
 from tools.requirement_lines import document_lines, mark_place, placed, recorded_from_line, requirement_marks, run_documents, run_views, still_written, text_before_rename
 from tools.revision_selection import coverage_gaps
@@ -2893,13 +2893,13 @@ def _earlier_facts(root: Path, recorded: Mapping[str, Any], standing: Collection
         shown = {key: value for key, value in shown.items() if key != "removed"}
         shown = {**shown, **said(requirement_labels(document["source_requirements"], run_views(source)), kept)}
         titles = {case["case_id"]: case["title"] for case in document["test_cases"]}
-        if aside := cases.pop("outside", None):  # named with their titles: a number of the earlier set tells the person little
-            shown["outside_cases"] = [f"ТК-{before[case_id]} «{one_title(titles[case_id])}»" for case_id in aside]
-        shown = {**shown, **{key: [f"{dropped[case_id]} «{one_title(titles[case_id])}»" for case_id in titles if case_id in ids] for key, ids in out.items() if ids}}
+        if aside := cases.pop("outside", None):
+            shown["outside_cases"] = [f"ТК-{before[case_id]}" for case_id in aside]
+        shown = {**shown, **{key: [dropped[case_id] for case_id in titles if case_id in ids] for key, ids in out.items() if ids}}
         if put_right:
             out_here = taken_out(project, root)[0]
             for key, ids in (("mended", [item for item in put_right if item not in out_here]), ("mended_out", [item for item in put_right if item in out_here])):
-                shown = {**shown, **({key: [f"ТК-{before[item]} «{one_title(titles[item])}» → {(mended or {})[item]}" for item in ids]} if ids else {})}
+                shown = {**shown, **({key: [f"ТК-{before[item]} → {(mended or {})[item]}" for item in ids]} if ids else {})}
         labels = lambda ids: list(dict.fromkeys(f"ТК-{before[case_id]}" for case_id in ids))  # noqa: E731  (a case of a group has the number of its group)
         folder = published_dir(source)
         file = next((f"{base}{suffix}" for suffix in (".html", ".md") if (folder / f"{base}{suffix}").is_file()), None)
