@@ -388,14 +388,15 @@ def refuse(before, after, test="a", setup=frozenset()):
 """
 
 
-def test_the_guard_traces_values_through_long_chains_and_names_set_one_by_another() -> None:  # covers: _asked, _answers, _issues, _by_address, _set_to, _filled, ADDRESS
+def test_the_guard_traces_values_through_long_chains_and_names_set_one_by_another() -> None:  # covers: _asked, _answers, _issues, _by_address, _set_to, _filled, ADDRESS, _givens, _marks, _saves, the fixed point of _Cone
     _time(_GUARD + r"""
 chain = "class T { @Test void a() { Reply v0 = send(\"/x\"); " + " ".join(f"Reply v{i} = v{i - 1}.next();" for i in range(1, 300)) + " assertEquals(v299.id(), r.id()); } }"
 sets = "class T { @Test void a() { " + "v = v.next(\"a\"); " * 300 + "assertEquals(v.id(), r.id()); } }"
 names = "class T { @Test void a() { String a0 = a1 + a1; " + " ".join(f"String a{i} = a{i + 1} + a{i + 1};" for i in range(1, 300)) + " Reply v = client.get(a0); assertEquals(v.id(), r.id()); } }"
 helpers = "class T { " + " ".join(f"Reply h{i}() {{ h{i + 1}(); h{i + 1}(); return h{i + 1}(); }}" for i in range(60)) + " @Test void a() { Reply v = h0(); assertEquals(v.id(), r.id()); } }"
+saves = "class T { @Autowired Repo owners; T(" + ",".join(f"Repo p{i}" for i in range(2_000)) + ") { " + " ".join(f"f{i} = p{i};" for i in range(2_000)) + " } @Test void a() { " + "var v = owners.save(1); " * 300 + "assertEquals(v.id(), r.id()); } }"
 def run():
-    for text in (chain, sets, names, helpers):
+    for text in (chain, sets, names, helpers, saves):
         refuse(text, text.replace("assertEquals(", "assertEquals( "))
         refuse(text, text.replace("{ @Test", "{  @Test").replace("next(", "next(1"))
 """, 3.0)

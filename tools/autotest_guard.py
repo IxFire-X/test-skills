@@ -78,6 +78,9 @@ HTTP = {"RestAssured", "given", "RequestSpecification", "RestTemplate", "TestRes
         "OkHttpClient"}  # what sends a request by its class (``given()`` of RestAssured too)
 NODES = {"JsonNode", "ObjectNode", "ArrayNode", "JSONObject", "JSONArray", "JsonObject", "JsonArray"}  # the values of JSON a test fills and reads: they send nothing
 FILLS = {"put", "putAll", "putIfAbsent", "add", "addAll", "addProperty", "set", "replace"}  # the calls by which an object is filled with data
+SAVES = frozenset(("save", "saveAll", "saveAndFlush", "persist", "persistAndFlush"))  # what these put into the system comes back from it, as after a request
+GIVEN = frozenset(("Autowired", "Inject", "PersistenceContext"))  # the framework gives the object
+STUBS = frozenset(("Mock", "MockBean", "MockitoBean", "Spy", "SpyBean", "MockitoSpyBean"))  # and this one the test makes up itself
 ADDRESS = re.compile(r'"(?:https?://|/|%s/)')  # a literal of an address: a whole one, a path, a format that begins with its base
 PLAIN = {"String", "int", "long", "short", "byte", "char", "boolean", "double", "float", "Integer", "Long", "Short", "Byte", "Character", "Boolean", "Double", "Float", "UUID",
          "BigDecimal", "BigInteger", "LocalDate", "LocalDateTime", "Instant", "Duration"}  # a value of these types cannot be changed by what it is passed to: reading it is harmless
@@ -451,6 +454,7 @@ class _File:
         self.fields: dict[str, str] = {}
         self.roles: dict[str, list[str] | None] = {}
         self.filled: set[str] | None = None  # the names the file fills with data, read once (``_filled``)
+        self.given: set[tuple[str, str]] | None = None  # the names the framework gave, read once (``_givens``)
         self._st: dict[tuple[str, frozenset[str], bool], list[St]] = {}
         self.obscured = java_obscured(text) is not None  # the text reads otherwise than javac reads it: the pieces are made, the guard does not judge such a file
         if not ok:
@@ -1553,10 +1557,74 @@ def _filled(f: _File, receiver: str) -> bool:
     return receiver in f.filled
 
 
+def _marks(toks: Sequence[str], at: int) -> set[str]:
+    """The annotations of the declaration whose name stands at *toks[at]*."""
+    found: set[str] = set()
+    depth, j = 0, at - 1
+    while j >= 0 and (depth or toks[j] not in ("(", ";", "{", "}", ",")):
+        depth += (toks[j] in (")", ">", "]")) - (toks[j] in ("(", "<", "["))
+        if toks[j] == "@" and not depth:
+            found.add(_last(toks[j + 1]))
+        j -= 1
+    return found
+
+
+def _givens(f: _File) -> set[tuple[str, str]]:
+    """``(method, name)`` of a parameter and ``("", name)`` of a field that the framework gave: annotated so, or a parameter of the constructor of a test class (and the field it is set
+    to).  Not a stub, not of a type the file stubs, and set nowhere else: what a test puts there itself is its own."""
+    tests = {key.split("#")[0].rpartition(".")[0] for key, m in f.ms.items() if m.test}
+    given: dict[tuple[str, str], str] = {}  # → the type it is declared of
+    stubbed: set[str] = set()
+    for i in range(1, len(f.skeleton) - 1):
+        name = f.skeleton[i]
+        if name in f.fields and f.skeleton[i + 1] in (";", "="):
+            marks = _marks(f.skeleton, i)
+            if marks & STUBS:
+                stubbed.add(f.fields[name])
+            elif marks & GIVEN:
+                given["", name] = f.fields[name]
+    from_constructor: set[int] = set()  # where a field is set to what the constructor was given
+    for key, m in f.ms.items():
+        owner = key.split("#")[0].rpartition(".")[0]
+        built = m.name == owner.rpartition(".")[2] and owner in tests
+        params, set_to = set(m.params), {}
+        for i in range(m.at, m.at + len(m.body) - 2) if built else ():
+            if f.t[i + 1] == "=":
+                set_to.setdefault(f.t[i + 2], []).append(i)
+        for j in range(m.hdr, m.at - 1):
+            name = f.t[j]
+            if name not in params or f.t[j + 1] not in (",", ")"):
+                continue
+            marks, kind = _marks(f.t, j), _last(f.t[j - 1])
+            if marks & STUBS:
+                stubbed.add(kind)
+            elif built or marks & GIVEN:
+                given[key, name] = kind
+                for i in set_to.get(name, ()):
+                    given["", f.t[i].removeprefix("this.")] = kind
+                    from_constructor.add(i)
+    for i, x in enumerate(f.t[:-2]):
+        if (_last(x) in ("mock", "spy") or f.t[i - 1] == "@" and _last(x) in STUBS) and f.t[i + 1] == "(":
+            stubbed |= {_last(y.removesuffix(".class")) for y in f.t[i + 2:f.pair.get(i + 1, i + 2)] if y.endswith(".class")}
+    anew = {x.removeprefix("this.") for i, x in enumerate(f.t[:-2]) if f.t[i + 1] == "=" and f.t[i + 2] != "=" and i not in from_constructor}
+    return {key for key, kind in given.items() if kind not in stubbed and key[1] not in anew}
+
+
+def _saves(toks: Sequence[str], at: int, f: _File, key: str) -> bool:
+    """The call *toks[at]* saves through an object the framework gave: ``owners.save(…)``, ``em.persist(…)``."""
+    receiver, _dot, method = toks[at].removeprefix("this.").rpartition(".")
+    if method not in SAVES or not receiver or "." in receiver or at + 1 >= len(toks) or toks[at + 1] != "(":
+        return False
+    if f.given is None:
+        f.given = _givens(f)
+    return (key if receiver in f.ms[key].params else "", receiver) in f.given
+
+
 def _issues(toks: Sequence[str], at: int, f: _File, key: str, seen: set[str]) -> bool:
-    """The call *toks[at]* is proven to issue a request: ``_sends`` proves it, it is ``given()``, or it is a method of the file in which such a call stands."""
+    """The call *toks[at]* is proven to issue a request: ``_sends`` proves it, it is ``given()``, it saves through an object of the framework (``_saves``), or it is a method of the file
+    in which such a call stands."""
     name = toks[at].removeprefix("this.")
-    if name in HTTP or _sends(toks, at, f, key):
+    if name in HTTP or _sends(toks, at, f, key) or _saves(toks, at, f, key):
         return True
     if name not in f.named or name in seen or len(seen) > 8:
         return False
