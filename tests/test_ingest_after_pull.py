@@ -11,7 +11,7 @@ from tests.helpers_review import finding
 from tests.p4_flow import flow_args, human_run
 from tests.test_automation_revision_budget import review
 from tests.test_profile_flows import ROOT, _api, _automation_answer, _cases_written, _cli, _front, _put
-from tools import exec_commands
+from tools import exec_commands, run_journal, run_lock
 from tools.run_receipts import receipt_target
 
 DOCUMENT, SOURCE, NEW = "docs/requirements.md", "src/sample.py", "src/throttle.py"
@@ -171,3 +171,12 @@ def test_a_closed_run_keeps_its_command_over_a_moved_document(tmp_path: Path, ca
     report.write_text(report.read_text(encoding="utf-8").replace('time="', 'time="1', 1), encoding="utf-8")
     _code, again = _ingest(project, run_root, capsys)
     assert again.get("verdict") == "PASS" and "более позднего запуска" in again.get("closed_note", ""), again
+
+
+def test_a_busy_journal_is_not_called_a_damaged_record(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def busy(_root: Path) -> dict:
+        raise run_lock.JournalRefusal("CONCURRENT_WRITER", "another command writes")
+
+    monkeypatch.setattr(run_journal, "derive_state", busy)
+    with pytest.raises(run_lock.JournalRefusal):
+        exec_commands._read_printed(tmp_path, "0" * 32)
