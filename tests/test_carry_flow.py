@@ -125,7 +125,7 @@ def _submit(pack: Path, root: Path, stage: str, slot: str, answer: bytes) -> dic
     return said["result"]
 
 
-def _written_by_model(pack: Path, root: Path, attempt_id: str, stage: str, number: int) -> dict:
+def _written_by_model(pack: Path, root: Path, attempt_id: str, stage: str, number: int, title: str | None = None) -> dict:
     """The model writes the batch B1 of a repeat whose requirement SREQ-``number`` is its own to write: its part alone, the code puts the carried cases into the answer."""
     plan = published_plan_of(root, attempt_id)
     code, asked = _prepare(pack, root, stage, "--model-id", "model-generator", "--invocation-id", f"generator-of-{root.name[:8]}")
@@ -133,6 +133,8 @@ def _written_by_model(pack: Path, root: Path, attempt_id: str, stage: str, numbe
     context = read_context_selection(root, attempt_id, plan["batches"][0]["context_receipt_digest"])
     fragment = json.loads(renumbered(json.dumps(batch_fragment(plan, context, 0), ensure_ascii=False), number))
     fragment["owned_source_requirement_ids"] = list(plan["batches"][0]["owned_source_requirement_ids"])
+    for case in fragment["test_cases"] if title else []:
+        case["title"] = title
     data = Path(flows._put(root / "tmp" / "fragment.json", with_digest({key: value for key, value in fragment.items() if key != "digest"}))).read_bytes()
     return _submit(pack, root, stage, asked["result"]["answer_slot"], data)
 
@@ -449,6 +451,19 @@ def test_a_repeat_that_drops_a_requirement_says_what_changed_and_how_to_load_the
     _code, finished = flows._cli(pack, "tools.run_pipeline", "finish", "--project", str(source["project"]), "--run", root.name)
     [row] = [row for row in finished["human_summary"].splitlines() if row.startswith(f"- по прогону {source['run_root'].name[:8]}: ")]
     assert "убрать в архив 1" in row and "загружать нечего" in row, finished
+
+
+def test_a_requirement_the_marking_did_not_write_down_is_not_told_removed_and_its_case_is_checked(pack: Path, source: dict) -> None:
+    """The line of the third requirement stands in the document and the new marking names two: the carry counts it removed, the earlier case is not sent to the archive for that."""
+    root, attempt_id = _repeat(pack, source, _lines()[:2], tail=_lines()[2] + "\n")
+    assert _plan_from(pack, root, source)[0] == 0
+    _written_by_model(pack, root, attempt_id, _stages(root, attempt_id)["B1"], 2, title="Другая проверка")  # the cases of the fixture have one title, and pairs go by it
+    _accepted_by_review(pack, root, attempt_id)
+    lines = _report_lines(source["project"], root.name)
+    assert not [row for row in lines if "требования в документе больше нет" in row], lines
+    told = [at for at, row in enumerate(lines) if "Требования нет в этом наборе" in row]  # in the row of the run the cases came from and in the row of another one
+    assert len(told) == 2 and all([row for row in lines[at:at + 8] if "(прежний ТК-3)" in row] for at in told), lines
+    assert not [row for row in lines if "Уберите в архив все" in row], lines
 
 
 def test_a_repeat_that_changes_a_requirement_and_drops_its_neighbour_says_how_many_are_gone_at_least(pack: Path, source: dict) -> None:

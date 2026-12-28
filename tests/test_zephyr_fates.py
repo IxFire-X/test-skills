@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from tests.test_reuse_cases import _all, _follow, _source
-from tools.zephyr_fates import (AFTER_EXPORT, ARCHIVE, CARRIED, CHECK, COMES_AGAIN, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NAMESAKE, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOTHING,
+from tools.zephyr_fates import (AFTER_EXPORT, ARCHIVE, CARRIED, CHECK, COMES_AGAIN, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NAMESAKE, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOT_NAMED, NOTHING,
                                 NOTHING_NEW, OLD_FILE, OTHER, OUT_OF_SCOPE, OUTSIDE, OWN_FILE, REPLACED, REQUIREMENT_GONE, REWRITTEN, SAME, SAME_TITLE, SOURCE, STAYS, UNCHANGED, Advice, Case, Column, Earlier,
                                 Export, Facts, Held, Question, _Sets, advice, of_facts)
 
@@ -69,6 +69,11 @@ TABLE: dict[str, tuple[Facts, tuple[str, str] | None, tuple[str, str]]] = {
     "8 taken out before": (facts(A, K, standing=frozenset({"a", "k"}), before=frozenset({"a"})), (STAYS, DROPPED_BEFORE), (STAYS, DROPPED_BEFORE)),
     "9 of another section": (facts(held("b", "P02"), K, new=frozenset({"b"}), outside=reqs("P01")), (OUTSIDE, OUT_OF_SCOPE), (OUTSIDE, OUT_OF_SCOPE)),
     "9 of another section, its title in the file": (facts(held("a'", "P02", key="n"), K, new=frozenset({"n"}), outside=reqs("P01")), (ARCHIVE, SAME_TITLE), (ARCHIVE, SAME_TITLE)),
+    "12 not named in this set, its words stand": (facts(K, unnamed=reqs("P01")), (CHECK, NOT_NAMED), (CHECK, NOT_NAMED)),
+    "12 not named in this set, its title is in the file": (facts(held("a'", key="n"), K, new=frozenset({"n"}), unnamed=reqs("P01")), (ARCHIVE, SAME_TITLE), (ARCHIVE, SAME_TITLE)),
+    "12 not named, nothing carried": (facts(held("b", "P02"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"b"}), unnamed=reqs("P01")), None, (CHECK, NOT_NAMED)),
+    "12 not named, nothing carried, the file is not the whole set": (facts(held("b", "P02"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"b"}), unnamed=reqs("P01"), partial=True),
+                                                                    None, (CHECK, NOT_NAMED)),
     "10 nothing carried": (facts(held("b"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"b"})), None, (ARCHIVE, REPLACED)),
     "10 nothing carried, its title again": (facts(held("a'", key="n"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"n"})), None, (ARCHIVE, REPLACED)),
     # 10a: nothing carried and the file is not the whole set — the requirement of the earlier case says it
@@ -121,6 +126,13 @@ def test_a_title_that_the_file_in_question_holds_too_is_read_and_not_archived_ou
     assert [(p.fate, p.why, p.said) for p in taken_out[SAME].cases] == [(CHECK, NAMESAKE, "неверный")]
     from_it = columns(of_facts(facts(held("a'", key="n"), K, new=frozenset({"n"}), source=old(A, K, asked="docs/old.md"), dropped={"n": "неверный"})))  # the source itself is in question
     assert [(p.fate, p.why) for p in from_it[SAME].cases] == [(CHECK, NAMESAKE)]
+
+
+@pytest.mark.parametrize("reasons, said", [({"b": "дубль", "c": "дубль"}, "дубль"), ({"b": "дубль", "c": "неверный"}, None), ({"b": None, "c": None}, None)])
+def test_the_reason_the_new_cases_of_its_place_were_taken_out_is_told(reasons: dict[str, str | None], said: str | None) -> None:
+    """A double says the earlier case will do: the words are other than for new ones taken out as wrong. One reason for all of them, or none is told."""
+    column = columns(of_facts(facts(held("b"), held("c"), K, new=frozenset({"b", "c"}), dropped=reasons)))[SOURCE]
+    assert [(prior.why, prior.said) for prior in column.cases if prior.case.title == "a"] == [(NEW_DROPPED, said)]
 
 
 def test_a_requirement_written_otherwise_is_named_beside_the_case() -> None:
@@ -366,7 +378,7 @@ def test_the_set_the_cases_came_from_under_a_former_file_name_is_of_the_same_doc
 def test_every_earlier_case_leaves_only_with_the_whole_set_or_for_what_stands_in_its_place(given: Facts) -> None:
     for column in of_facts(given).columns:
         if column.load and column.load.whole:
-            assert {prior.fate for prior in column.cases} <= {ARCHIVE, OUTSIDE}, column
+            assert {prior.fate for prior in column.cases if prior.why != NOT_NAMED} <= {ARCHIVE, OUTSIDE}, column  # not named at all: the set is not whole for it
         else:
             assert all(prior.why in (COMES_AGAIN, SAME_TITLE, MENDED, REWRITTEN, REQUIREMENT_GONE, DROPPED_HERE) for prior in column.cases if prior.fate == ARCHIVE), column
 

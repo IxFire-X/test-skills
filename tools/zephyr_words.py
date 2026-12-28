@@ -11,7 +11,7 @@ from typing import Any, NamedTuple
 from tools.load_advice import about
 from tools.names import plural
 from tools.zephyr_csv import nothing_to_load
-from tools.zephyr_fates import (AFTER_EXPORT, ALL_STAY, ARCHIVE, CHECK, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NAMESAKE, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOTHING, NOTHING_NEW, OTHER, OUTSIDE, OWN_FILE,
+from tools.zephyr_fates import (AFTER_EXPORT, ALL_STAY, ARCHIVE, CHECK, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NAMESAKE, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOT_NAMED, NOTHING, NOTHING_NEW, OTHER, OUTSIDE, OWN_FILE,
                                 REQUIREMENT_GONE, REWRITTEN, SAME, SOURCE, STAYS, WRONG, Advice, Case, Column, Load, Prior)
 
 FULL, CHAT, PAGE, DATA = "full", "chat", "page", "data"  # the report, the chat (the answer of ``select`` and the rows of ``zephyr_file.load``), the page, ``report.json``
@@ -214,7 +214,8 @@ class _Printer:
             said = [f"Изменил{'ось требование' if len(changed) == 1 else 'ись требования'} {', '.join(changed)}"] if changed else []
             said += [f"{own} ссылается на {cited}, а оно изменилось" for own, cited in links]
             said += {NEW_DROPPED: ["Новый кейс на это место вы сняли: замены в файле нет"], NEW_REFUSED: ["Ревью не приняло новый кейс на это место: замены в файле нет"],
-                     DROPPED_HERE: ["Вы сняли без причины"], NOT_CARRIED: ["Не перенесён и не написан заново"], NAMESAKE: ["Такое же название есть в наборе по другому файлу"]}.get(why) or ([] if changed or links else ["По требованию написаны новые кейсы"])
+                     DROPPED_HERE: ["Вы сняли без причины"], NOT_CARRIED: ["Не перенесён и не написан заново"], NAMESAKE: ["Такое же название есть в наборе по другому файлу"],
+                     NOT_NAMED: ["Требования нет в этом наборе"]}.get(why) or ([] if changed or links else ["По требованию написаны новые кейсы"])
             of = ", ".join(dict.fromkeys([*changed, *(cited for _own, cited in links)]))  # what a case is to be read against
             lines.append(("head", f"{'. '.join(said)} — {_cases(len(cases))}."))
             lines.append(("text", _BY_SIGHT if why == NAMESAKE else "Сняли как повтор — оставьте; как неверный или лишний — в архив." if why == DROPPED_HERE else
