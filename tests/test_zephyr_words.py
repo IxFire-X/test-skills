@@ -295,3 +295,14 @@ def test_after_a_return_the_row_of_who_loaded_without_the_case_is_told_apart(sou
     said, spoken = full(*columns), chat(*columns)
     assert f". {row} |" in said and "Файл этого прогона вместе с возвращёнными, а потом меняли выбор" in said, said
     assert f"- {talk}: " in spoken and "- этот файл уже грузили вместе с ними, потом меняли выбор: " in spoken, spoken
+
+
+@pytest.mark.parametrize(("reason", "head", "text"), (
+    ("дубль", "**Новые вы сняли как повтор — 2 кейса.**", "Прежние оставьте; в архив только те, где осталось то, что в A01, A03 изменилось."),
+    (None, "**Изменились требования A01, A03. A04 ссылается на A01, а оно изменилось. Новый кейс на это место вы сняли: замены в файле нет — 2 кейса.**",
+     "Проверяет то, что в A01, A03 изменилось, — в архив; остальное оставьте.")), ids=["a-double", "no-reason"])
+def test_new_cases_taken_out_for_one_reason_make_one_group_whatever_their_requirements(reason, head, text):
+    """Live chains read by eye (28.12): the person had taken the new ones out as doubles of the earlier, and three groups told to archive the earlier by what had changed."""
+    dropped = [prior("Вход", CHECK, NEW_DROPPED, changed=("A01",), by_link=(("A04", "A01"),), said=reason), prior("Выход", CHECK, NEW_DROPPED, number="ТК-2", changed=("A03",), said=reason)]
+    said = full(Column(SOURCE, NEW, tuple(dropped), run_id=FIRST, day="27.12.2026"), never())
+    assert head in said and text in said and said.count("кейс на это место") + said.count("Новые вы сняли") == 1, said

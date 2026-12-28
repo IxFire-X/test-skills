@@ -2528,7 +2528,12 @@ def _zephyr_lines(report: Mapping[str, Any]) -> list[str]:
     unbuilt = [not_built_words(found, lambda path: PurePosixPath(path).name), ""] if found and found["state"] == "set" else []  # files that are not there yet are said before the rows that name them
     head, _blank, *said = load["full"]
     notes = [NEW_CHANGED.format(name=carried["new_changed"])] if carried.get("new_cases") and carried.get("new_changed") else []
-    notes += [_choice_words(choice)] if choice else []
+    if choice and "short" in choice:  # the rows above name the cases
+        from tools.case_projections import escape_inline
+
+        notes.append(escape_inline(choice["short"]))
+    elif choice:
+        notes.append(_choice_words(choice))
     if load["numbered"] and carried.get("run_id"):  # the file is named where it lies in the folder of the earlier run
         where = f"`.pilot-runs/{carried['run_id']}/published/{carried['previous_file']}`" if carried.get("previous_file") else f"документу кейсов прогона {str(carried['run_id'])[:8]}"
         notes.append(f"Номера прежних кейсов — по {where}.")
@@ -2944,7 +2949,7 @@ def without_titles(value: Any) -> Any:
     case in Zephyr by its title alone.  A title goes with its quotes, inner ones too; one cut in its middle ends at «…»»."""
     if isinstance(value, Mapping):
         value = {**value, "words": value["words_plain"]} if "words_plain" in value else value  # the words of a choice name its cases by title for the person
-        return {key: without_titles(item) for key, item in value.items() if key not in ("titles", "previous_titles", "words_plain")}
+        return {key: without_titles(item) for key, item in value.items() if key not in ("titles", "previous_titles", "words_plain", "short")}
     if isinstance(value, list):
         return [without_titles(item) for item in value]
     if not isinstance(value, str):

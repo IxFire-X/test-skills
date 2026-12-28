@@ -27,7 +27,7 @@ from typing import Any, NamedTuple
 from tools import model_records
 from tools.canonical_document import WITHOUT_CASE, asked_without_case, leaves, shown_setup_handles, unheld_root_literals, with_digest, without_case_limit
 from tools.carry_records import (CARRIED_KIND, REASONS, SAMPLES_INPUT, Refusal, batch_row, by_the_template_alone as _by_the_template_alone, by_the_tests_alone as _by_the_tests_alone, carried_rows as _listed, content_digest,
-                                 earlier_runs, pasted_digest, reason_for, recorded_carry as _recorded_carry, requested_documents, say, volume_note)
+                                 earlier_runs, half_said, pasted_digest, reason_for, recorded_carry as _recorded_carry, requested_documents, say, volume_note)
 from tools.confined_output import read_confined_bytes
 from tools.digests import json_digest
 from tools.doc_sections import headings, is_answers_file
@@ -1089,13 +1089,16 @@ def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], re
     if whole and 0 < len(whole) - said and said * 2 > len(whole):  # most of them in the words of the marking, some verbatim: said before the documents, whatever else differs
         refused = reason_for("MOSTLY_PARAPHRASED", verbatim=verbatim)
         return {**plan, "reason": say(refused), "code": refused.code}
-    leaning = sorted({item for group in plan["left"] for item in re.findall(r"SREQ-\d+", group.get("reason", ""))})
     rest = {row["path"]: row["rest"] for row in source_blocks["documents"]}
     edited = [row["path"] for row in blocks["documents"] if not is_answers_file(row["path"]) and rest.get(row["path"]) != row["rest"]]  # their lines outside the requirements
     if reason is None and edited and (not confirmed or 2 * len(anew & whole) > len(whole)):  # they are why nothing goes: said in the words a person can act on
         reason = reason_for("DOCS_OUTSIDE", path=edited[0])
-    refused = reason or (reason_for("NO_GROUP_CONFIRMED", leaning=leaning) if not confirmed else
-                         reason_for("OVER_HALF_CHANGED", changed=changed, total=len(whole) + (removed if changed > len(whole) else 0), cases=plan["cases"]["total"], kept=plan["cases"]["kept"], leaning=leaning))
+    refused = reason or (reason_for("NO_GROUP_CONFIRMED") if not confirmed else None)
+    if refused is None:  # named by the labels of the documents: a ``SREQ-n`` stands in no document of the person
+        now, before = requirement_labels(requirements, views[1] if views else None), requirement_labels(source["source_requirements"], views[0] if views else None)
+        edited = [now[row["source_requirement_id"]] for row in requirements if row["source_requirement_id"] not in {new for old, new in found.items() if same(old, new)}]
+        gone = [before[name] for name in before if name not in found and name not in aside and before[name] not in edited] if removed else []
+        refused = reason_for("OVER_HALF_CHANGED", **half_said(edited, gone, changed, len(whole) + (removed if changed > len(whole) else 0)))
     return {**plan, "reason": say(refused), "code": refused.code}  # nothing is carried: the documents, the groups or the limit
 
 

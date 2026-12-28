@@ -199,8 +199,9 @@ def test_the_reason_of_a_number_in_a_text_says_which_requirements() -> None:
     assert carry.REASONS["CASE_NAMED_ID"] == "в тексте назван номер требования, которое изменено или получило другой номер"
 
 
-def test_the_reason_of_the_limit_says_what_could_have_been_carried() -> None:
-    assert "кейсов прошлого прогона {cases}, могло бы перенестись {kept} —" in carry.REASONS["OVER_HALF_CHANGED"]
+def test_the_reason_of_the_limit_is_one_phrase_of_the_requirements() -> None:
+    """Live run r01 (28.12): the reason said «все кейсы будут написаны заново» after the printer had said it, counted twice and named SREQ-0001 — a number no document of the person has."""
+    assert carry.REASONS["OVER_HALF_CHANGED"] == "{what} — {share}"
 
 
 def test_no_requirement_confirmed_is_said_only_where_none_is() -> None:
@@ -209,7 +210,7 @@ def test_no_requirement_confirmed_is_said_only_where_none_is() -> None:
     rows, blocks = _read(old)
     source = {**_document([""] * 6, [(n,) for n in range(1, 7)]), "source_requirements": rows}
     chosen = carry_choice(source, blocks, *_read(new))
-    assert chosen["code"] == "OVER_HALF_CHANGED" and "изменено или удалено требований: 5 из 6;" in chosen["reason"], chosen
+    assert chosen["code"] == "OVER_HALF_CHANGED" and chosen["reason"].endswith("— больше половины набора") and "SREQ" not in chosen["reason"], chosen
 
 
 # ---- 9, 10: what the reviewer reads --------------------------------------------------------------------------------------------------------
