@@ -6,13 +6,14 @@ import json
 import re
 from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, NamedTuple
 
-from tools.carry import NEW_ONLY, NEW_ONLY_BEFORE, carried_from, earlier_said, ended_on, naming_along, new_case_ids, plan_source, requirement_labels, said_list, whole_set_source
+from tools.carry import NEW_ONLY, NEW_ONLY_BEFORE, carried_from, ended_on, plan_source, requirement_labels, whole_set_source
 from tools.carry_records import CARRIED_KIND, REASONS, earlier_runs, requested_documents
-from tools.case_selection import LISTED, held_out, made_here, read_record
 from tools.confined_output import read_confined_bytes
 from tools.doc_sections import find_section
+from tools.names import plural
 from tools.requirement_lines import mark_place
 from tools.run_journal import derive_state
 from tools.run_store import input_file
