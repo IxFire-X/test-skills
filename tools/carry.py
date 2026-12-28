@@ -58,7 +58,8 @@ _COLUMNS = frozenset({"№", "номер", "версия", "дата", "авто
                       "комментарий", "комментарии", "примечание", "version", "date", "author", "description", "changes"})  # of a table of the versions
 _OF_VERSIONS = {"версия": 0, "version": 0, "дата": 1, "date": 1, "автор": 2, "author": 2, "изменение": 3, "изменения": 3, "что изменено": 3, "описание изменений": 3, "changes": 3}  # two of these four at least make a table one of versions
 _ENTRY = re.compile(rf"(?:[-+*] |\d{{1,3}}[.)] )(?:(?:(?:версия |version |v\.? ?)?\d{{1,4}}(?:\.\d{{1,4}}){{0,3}})(?: ?[—–,(-] ?| )(?:от )?)?{_DAY}", re.IGNORECASE)  # «- 1.1 (27.12.2026) — …»: with a day
-_LABELLED = re.compile(r"[^:.!?;|]{1,40}: \S")  # «Статус: черновик»: a line of a card, not of a text
+_CARD = frozenset({"автор", "составил", "author", "документ", "название", "номер документа", "код документа", "статус", "проект", "продукт", "заказчик", "исполнитель", "владелец", "ответственный", "отдел",
+                   "подразделение", "согласовано", "утверждено", "утвердил", "согласовал", "title", "document", "status", "project", "product", "owner", "tags", "id", "language"})  # with ``_LABEL``: the labels a card of a document has
 # the fingerprints (``skill_pack_digest``) of the releases before 0.11.0 that have the receipt requirement-blocks — 0.9.0, 0.9.1, 0.9.2, 0.10.0, 0.10.1 —: nothing is carried from their sets
 BEFORE_0_11 = frozenset("sha256:" + value for value in (
     "fb35f0019cf2430ff3584f77f82371475aa5164aacbc8c8a642218bccfbea23b", "c5666725b20cb4f3eb9312d2ee71d1a14f8e902bb1c9e0461ab3ea6a0ec85e95",
@@ -168,9 +169,32 @@ def _versions_head(lines: Sequence[str], at: int) -> bool:
     return head.startswith("|") and cells <= _COLUMNS and len({_OF_VERSIONS[cell] for cell in cells & _OF_VERSIONS.keys()}) > 1 and "-" in dashes and set(dashes) <= set("|-: ")
 
 
+def _label(label: str) -> bool:
+    """Whether *label* is one a card of a document has: a word of the closed lists."""
+    name = " ".join(re.sub(r"[*`\"']|__", "", label).replace("_", " ").split()).casefold()
+    return name in _CARD or re.fullmatch(_LABEL, name) is not None
+
+
+def _card_line(line: str) -> bool:
+    """Whether *line* may stand in a card of a document: a property, a value or a row of two columns under a label of such a card, or a line that says nothing."""
+    plain = re.sub(r"\*|(?<!\w)_+|_+(?!\w)|`", "", line).strip(" >+-")
+    if plain.startswith("|"):
+        cells = [cell.strip() for cell in plain.strip("|").split("|")]
+        return all(not cell.strip("-: ") for cell in cells) or len(cells) == 2 and _label(cells[0])
+    label, colon, _value = plain.partition(":")
+    return not plain or _property(line) or bool(colon) and _label(label)
+
+
+def _of_front_matter(lines: Sequence[str]) -> set[int]:
+    """The properties of the front matter — of one whose every key is a label of a card of a document."""
+    closing = next((at for at in range(2, len(lines) + 1) if lines[at - 1].strip() == "---"), 1) if lines and lines[0].strip() == "---" else 1
+    keys = [key for line in lines[1:closing - 1] for key, colon, _value in [line.strip().removeprefix("- ").partition(":")] if colon and not key.startswith("#")]
+    return {at for at in range(2, closing) if _property(lines[at - 1])} if all(_label(key) for key in keys) else set()
+
+
 def _of_card(lines: Sequence[str], span: range, code: Collection[int]) -> set[int]:
-    """The lines of *span* — the head of a document — that say of it: the properties of a paragraph that is a card (each line a property, a labelled value or a row of a table: beside a line of a
-    text a property is one of that text), and the table of the versions before any other line."""
+    """The lines of *span* — the head of a document — that say of it: the properties of a paragraph that is a card of the document (``_card_line``, each of its lines: one label of another thing, or a
+    line of a text, and the properties beside it are of that), and the table of the versions before any other line."""
     own: set[int] = set()
     text = False  # a line that is neither blank nor own stood above
     for filled, group in itertools.groupby(span, key=lambda at: bool(lines[at - 1].strip())):
@@ -180,8 +204,7 @@ def _of_card(lines: Sequence[str], span: range, code: Collection[int]) -> set[in
         if not text and _versions_head(lines, block[0]) and all(lines[at - 1].strip().startswith("|") for at in block):
             own.update(block)
             continue
-        plain = [re.sub(r"\*|(?<!\w)_+|_+(?!\w)|`", "", lines[at - 1]).strip(" >+-") for at in block]
-        if not set(block) & set(code) and all(not line or line.startswith("|") or _property(lines[at - 1]) or _LABELLED.match(line) for at, line in zip(block, plain)):
+        if not set(block) & set(code) and all(_card_line(lines[at - 1]) for at in block):
             own.update(at for at in block if _property(lines[at - 1]))
         text = text or not own.issuperset(block)
     return own
@@ -202,10 +225,7 @@ def _own_lines(lines: Sequence[str], cited: Collection[int]) -> set[int]:
     the first heading under it, a section about the document (``_ABOUT``) — and a list of the changes (``_log``), each where no requirement stands.  In doubt a line is a rule."""
     found = headings("\n".join(lines))
     code = {at for first, last in code_blocks(text_lines("\n".join(lines)))[0] for at in range(first, last + 1)}
-    own: set[int] = set()
-    if lines and lines[0].strip() == "---":
-        closing = next((at for at in range(2, len(lines) + 1) if lines[at - 1].strip() == "---"), 1)
-        own.update(at for at in range(2, closing) if _property(lines[at - 1]))
+    own = _of_front_matter(lines)
     if found and found[0][1] == 1 and sum(level == 1 for _at, level, _title in found) == 1:
         head = range(found[0][0] + 1, found[1][0] if len(found) > 1 else len(lines) + 1)
         if not any(at in head for at in cited):

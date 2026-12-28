@@ -1178,9 +1178,9 @@ def run():
 """, 4.0)
 
 
-def test_the_lines_that_are_no_rules_of_a_document_are_found_in_a_pass() -> None:  # covers: _OF_VERSION, _OF_WRITER, _UNIT, _ENTRY, _LABELLED, _property, _versions_head, _of_card, _log, _own_lines
+def test_the_lines_that_are_no_rules_of_a_document_are_found_in_a_pass() -> None:  # covers: _OF_VERSION, _OF_WRITER, _UNIT, _ENTRY, _property, _versions_head, _label, _card_line, _of_front_matter, _of_card, _log, _own_lines
     _time(r"""
-from tools.carry import _ENTRY, _LABELLED, _OF_VERSION, _OF_WRITER, _UNIT, _own_lines, _property
+from tools.carry import _ENTRY, _OF_VERSION, _OF_WRITER, _UNIT, _card_line, _own_lines, _property
 long = ["Версия: " + "1." * 50_000, "Версия " + " " * 100_000 + "1", "Дата: " + "1 " * 50_000, "Автор: " + "А" * 100_000, "Автор: " + "А. " * 30_000, "| " * 30_000 + "|", "## 1." + "1." * 50_000 + " История",
         "- 1" + ".1" * 50_000, "- " + " " * 100_000 + "1", "а" * 100_000 + ":", "служб " * 30_000]
 def run():
@@ -1188,11 +1188,12 @@ def run():
         _property(line)
         _UNIT.search(line)
         _ENTRY.match(line)
-        _LABELLED.match(line)
+        _card_line(line)
         _OF_VERSION.fullmatch(line[:200])
         _OF_WRITER.fullmatch(line[:200])
         _own_lines(["# T", line, "|---|", "REQ-1"], {4})
         _own_lines(["# T", "## История изменений", line, "## О документе", line], set())
+        _own_lines(["---", line, "---", "# T"], set())
 """, 4.0)
 
 
