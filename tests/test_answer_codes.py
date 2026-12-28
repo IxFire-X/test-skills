@@ -112,7 +112,10 @@ def test_the_mark_still_says_what_it_said(text: str, said: str) -> None:
     "SETUP-1: the list returned 250",
     "SETUP-1: баланс должен быть 250, получено 201",
     "SETUP-1: Expecting actual: 250 to be less than: 300",
-], ids=["got a count", "a count, Russian", "a balance", "an id", "an id and another", "bytes", "returned a count", "a wanted number that is no status", "a count against a bound"])
+    "SETUP-1 failed: 512",
+    "SETUP-1: создано записей: 500",
+    "SETUP-1: не хватает мест (300)",
+], ids=["got a count", "a count, Russian", "a balance", "an id", "an id and another", "bytes", "returned a count", "a wanted number that is no status", "a count against a bound", "no status at the end", "a count after a colon", "300 in brackets"])
 def test_a_number_of_the_data_is_no_answer_of_the_stand(text: str) -> None:
     assert quarantine.stand_key("com.x.T$SetupFailed", text) is None
     assert repair_circle.answer_of_stand("AssertionError", text) is None
@@ -131,6 +134,10 @@ def test_a_number_of_the_data_is_no_answer_of_the_stand(text: str) -> None:
     ("SETUP-1: должен быть 201, а пришёл 403", "403"),
     ("AssertionError: ASSERT-B1-003-06-1-1: expected 400, got 404", "404"),
     ("[ASSERT-B1-007-01-1-1] Expecting actual: 200 to be greater than or equal to: 400", "200"),
-], ids=["the word «ответ»", "a request returned", "a request answered", "a request and its answer", "answered", "a phrase after", "a phrase before", "a pair of JUnit", "a pair of pytest", "two statuses in words", "a check of the package", "AssertJ, a class of statuses"])
+    ("SETUP-1 failed: 503", "503"),
+    ("SETUP-1: ошибка: 500.", "500"),
+    ("SETUP-1: owner not created (400)", "400"),
+    ("SETUP-1: expected 200, got 302", "302"),
+], ids=["the word «ответ»", "a request returned", "a request answered", "a request and its answer", "answered", "a phrase after", "a phrase before", "a pair of JUnit", "a pair of pytest", "two statuses in words", "a check of the package", "AssertJ, a class of statuses", "alone after failed", "alone after a Russian word", "alone in brackets", "a redirect for a success"])
 def test_a_code_the_text_calls_one_is_named(text: str, code: str) -> None:
     assert quarantine.stand_key("com.x.T$SetupFailed", text) == f"ответ {code}"
