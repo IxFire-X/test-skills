@@ -228,6 +228,7 @@ _FEIGN_AFTER = re.compile(r"\]\s{0,4}during\s{1,4}\[(?:GET|POST|PUT|PATCH|DELETE
 _CAME_AFTER = re.compile(r"\W{0,3}(?:was\s)?(?:received|получен[оа]?)\b(?!\s{0,4}[:=]?\s{0,4}[<\[]?\d)", re.IGNORECASE)  # «201 expected, 500 received»; «получен 403» is of the next
 _CLASS_WANTED = re.compile(r"(?:\bexpected|\bwant(?:ed)?|ожидал[аио]?|\bжда(?:ли|л[аио]?))\W{1,3}(?:(?:a|status|code|статус|код)\W{1,3}){0,2}[245]xx\b", re.IGNORECASE)  # «expected 2xx»
 _ONE_NUMBER = re.compile(r"(?:(?:\bgot|приш(?:ёл|ел|ло|ла))\s{1,4}([45]\d\d)(?!\d)|\A\W{0,8}([45]\d\d)\.?\s{0,4}\Z)", re.IGNORECASE)  # «got 404», «SETUP-1: 401»
+_COUNTS = re.compile(r" {1,3}(?!(?:на|при|для|в|во|с|со|по|из|от|без|до|после|вместо|но|а|и|или|не|for|on|at|in|from|to|when|during|while|with|instead|not|and|or|but|expected|wanted|received|error|server|client)\b)[^\W\d_]{3,30}\b(?!\s{0,3}:)", re.IGNORECASE)  # a noun right after a number: «вернул 500 записей» counts them
 _HOST = re.compile(r"://[^/\s]{0,200}")  # its port is no number of the text
 
 
@@ -287,7 +288,7 @@ def answer_codes(text: str) -> tuple[str | None, str | None, bool]:
             or before.rstrip(" :(").lower().replace(" ", "").endswith(phrase.replace(" ", "")) \
             or before.endswith("<") and code[0] in "45" and code in _PHRASES \
             or before.endswith("[") and bool(_FEIGN_AFTER.match(after)) \
-            or code[0] in "45" and code in _PHRASES and bool(_FAILED_BEFORE.search(before))  # «Gateway Timeout: 504», «$NotFound: 404», «<503>»
+            or code[0] in "45" and code in _PHRASES and bool(_FAILED_BEFORE.search(before)) and not _COUNTS.match(after)  # «Gateway Timeout: 504», «$NotFound: 404», «<503>»
         if said_so:
             named.add(code)
         if _WANTED_AFTER.match(after) and (at + 1 == len(codes) or _CAME_BEFORE.search(after) or _CAME_AFTER.match(text, codes[at + 1].end())):  # «201 expected, got 403»; in «403 (expected 201)» the word is of the next code
@@ -314,7 +315,7 @@ def answer_codes(text: str) -> tuple[str | None, str | None, bool]:
     if not written and len({found.group(0) for found in codes}) == 1 and (alone := _ALONE.search(text)):
         written = (alone.group(1) or alone.group(2)) == came and came in _PHRASES  # the one number of the text, at its end, where a status is written
     written = written or came in _ANSWERED and _CLASS_WANTED.search(text) is not None
-    if not written and len(re.findall(r"\d+", _HOST.sub("://", text))) == 1 and (one := _ONE_NUMBER.search(text)):
+    if not written and len(re.findall(r"\d+", _HOST.sub("://", text))) == 1 and (one := _ONE_NUMBER.search(text)) and not _COUNTS.match(text, one.end()):
         written = (one.group(1) or one.group(2)) == came and came in _PHRASES
     return came, wanted, came is not None and (written or came in named or any(  # «500 {"status":500}»: the body calls the number a status
         found.group(0) == came and _SAID_BEFORE.search(whole[max(0, found.start() - 80):found.start()]) for found in _codes(whole)))

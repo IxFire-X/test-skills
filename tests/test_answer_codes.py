@@ -124,7 +124,7 @@ def test_the_mark_still_says_what_it_said(text: str, said: str) -> None:
     "SETUP-1: ошибка в строке 412",
     "SETUP-1: parse error 1001",
     "SETUP-1: ждали 500 записей, получили 300",
-], ids=["got a count", "a count, Russian", "a balance", "an id", "an id and another", "bytes", "returned a count", "a wanted number that is no status", "a count against a bound", "no status at the end", "a count after a colon", "300 in brackets", "got alone, no status", "got a status beside a count", "a server and a count of success", "an error at a line", "an error that is no status", "a count waited for"])
+], ids=["got a count", "a count, Russian", "a balance", "an id", "an id and another", "bytes", "rows after a failure status, Russian", "rows after a missing status", "got rows", "returned a count", "a wanted number that is no status", "a count against a bound", "no status at the end", "a count after a colon", "300 in brackets", "got alone, no status", "got a status beside a count", "a server and a count of success", "an error at a line", "an error that is no status", "a count waited for"])
 def test_a_number_of_the_data_is_no_answer_of_the_stand(text: str) -> None:
     assert quarantine.stand_key("com.x.T$SetupFailed", text) is None
     assert repair_circle.answer_of_stand("AssertionError", text) is None
