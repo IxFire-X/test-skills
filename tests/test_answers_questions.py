@@ -89,3 +89,12 @@ def test_a_long_requirement_is_named_by_its_beginning_and_a_line_that_is_not_sho
     secret = "Qw" + "erty" + "-9137x"
     said = _said(f'# Т\nA01 password = "{secret}"', "Ответ к A01: да")
     assert "Засчитано: A01 — «да»." in said and secret not in said, said
+
+
+PATHS = "# Т\n`DELETE /api/articles/{slug}/comments/{id}` убирает комментарий.\n`DELETE /api/articles/{slug}/favorite` убирает отметку."
+
+
+def test_the_words_of_a_head_do_not_stop_at_a_word_that_names_no_requirement() -> None:
+    """A long path after the first word: cut at a blank, the words were «DELETE» alone and fitted every such line."""
+    assert _head(PATHS, 2) == "Ответ (docs/x.md, строка 2, «DELETE /api/articles/{slug}/comments/{i»): "
+    assert _to("# Т\n`DELETE /api/articles/{slug}/favorite` убирает отметку.", _head(PATHS, 2) + "да") == []
