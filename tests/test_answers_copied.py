@@ -122,6 +122,15 @@ _PICTURES = _asked(after="\n## Картинки в требованиях\n\n- d
 _BEFORE = _asked().replace(pause_text.ANSWER_HERE, "Отвечайте прямо в документе, в строке требования. Файл ответов otvety.md тоже подойдёт, но тогда все кейсы напишутся заново.")
 
 
+@pytest.mark.parametrize("indent", [lambda row: "    " + row.strip(), lambda row: row.strip()], ids=["deeper", "at the margin"])
+def test_a_file_whose_lists_an_editor_indented_anew_says_only_that_no_answer_was_found(tmp_path: Path, indent: Any) -> None:
+    asked = _asked()
+    copy = "\n".join(indent(row) if row.lstrip().startswith("- ") else row for row in asked.split("\n"))
+    with _project(tmp_path, asked):
+        goes, said = _read(copy)
+    assert goes == [] and said.split("\n")[1:-1] == [pause_text.NO_ANSWERS_HERE], said
+
+
 @pytest.mark.parametrize("package", [True, False], ids=["the file is in the project", "brought from outside"])
 @pytest.mark.parametrize("asked", [_asked(), _AFTER_THE_QUESTION, _SCENARIOS, _PICTURES, _BEFORE], ids=["as written", "words after the question mark", "a text of OpenSpec", "pictures", "a file of a former version"])
 def test_an_untouched_file_says_only_that_no_answer_was_found(tmp_path: Path, asked: str, package: bool) -> None:
