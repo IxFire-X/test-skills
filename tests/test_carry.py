@@ -174,13 +174,13 @@ def test_a_range_that_holds_no_changed_line_is_carried() -> None:
     assert _carried(_edited(_resting(call="docs/spec.md:1-4 — x"), 3)) == ["TC-1", "TC-2", "TC-4", "TC-5"]
 
 
-def test_the_reason_of_a_carry_that_goes_nowhere_names_the_requirements_a_case_rests_on() -> None:
+def test_the_reason_of_a_carry_that_goes_nowhere_names_a_requirement_by_the_number_of_its_document() -> None:
     rows, blocks = _read(TEXT_OF_PAGE)
     source = {**_document(["", "", ""], [(1,), (2,), (3,)]), "source_requirements": rows,
               "operation_capabilities": [{"capability_id": "OP-1", "provenance": [f"{PAGE}:1 — x"]}]}
     source["test_cases"][0]["steps"] = [{"operation": {"capability_id": "OP-1"}, "inputs": [{"type_provenance": [f"{PAGE}:11 — x"]}]}]
     chosen = carry_choice(source, blocks, *_read(TEXT_OF_PAGE.replace("по фамилии", "по имени")))
-    assert chosen["carried"] == [] and "опираются на строки изменённых требований (SREQ-0002)" in chosen["reason"], chosen
+    assert chosen["carried"] == [] and "требование FR-2" in chosen["reason"] and "SREQ" not in chosen["reason"], chosen
 
 
 def test_a_requirement_named_twice_is_doubt() -> None:

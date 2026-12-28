@@ -304,7 +304,18 @@ def choice_key(found: Mapping[str, Any]) -> dict[str, Any]:
     numbers = {} if state != "applied" else {"kept": found["kept"], "total": found["total"], "carried": bool(found["source"]), "new": len(found["new_ids"]), "doubles": sum(why == DOUBLE for _label, why in found["dropped"]),
                                              "new_file": None if found["new"] is None else found["new"].name}
     plain = {"words_plain": words({**found, "titles": None})} if state == "applied" and found.get("titles") else {}  # for ``report.json``: it holds no title of a case
-    return {"state": state, "words": words(found), **plain, **numbers}
+    short = {"short": _counted(found)} if state == "applied" and found["dropped"] else {}  # under the section on Zephyr, whose rows name the cases
+    return {"state": state, "words": words(found), **plain, **short, **numbers}
+
+
+def _counted(found: Mapping[str, Any]) -> str:
+    """The cases taken out, counted by their reasons, with what is said of this choice only."""
+    by: dict[str, int] = {}
+    for _label, why in found["dropped"]:
+        by[why or "без причины"] = by.get(why or "без причины", 0) + 1
+    reasons = next(iter(by)) if len(by) == 1 else ", ".join(f"{why} — {count}" for why, count in by.items())
+    moved = f" {MOVED}" if found.get("moved") else ""
+    return f"Сняты вами: {len(found['dropped'])} {_cases(len(found['dropped']))} ({reasons}).{moved}{_restored_words(found['restored'], keyed_stay=found['keyed_stay'])}{found.get('again', '')}{found.get('later', '')}"
 
 
 def as_chosen(carried: Mapping[str, Any] | None, choice: Mapping[str, Any] | None) -> Mapping[str, Any] | None:

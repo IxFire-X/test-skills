@@ -58,7 +58,7 @@ REASONS = {
     "ALL_PARAPHRASED": "модель записала требования этого документа своими словами, поэтому не видно, что изменилось: кейсы пишутся заново",
     "MOSTLY_PARAPHRASED": "дословно в документе стоят требований: {verbatim}; остальные разметка записала своими словами — затронуто больше половины: кейсы пишутся заново",
     "NO_GROUP_CONFIRMED": "ни у одного кейса прошлого прогона не подтверждены те же требования и строки документов",
-    "OVER_HALF_CHANGED": "изменено или удалено требований: {changed} из {total}; кейсов прошлого прогона {cases}, могло бы перенестись {kept} — меньше половины, и требований затронуто больше половины: все кейсы будут написаны заново",
+    "OVER_HALF_CHANGED": "{what} — {share}",  # ``half_said``
     "CASE_REQ_CHANGED": "изменено или удалено требование кейса",
     "CASE_REQ_REMOVED": "требование кейса удалено: писать нечего",
     "CASE_NEW_CHECKS": "кейс не проходит проверки этой версии пакета",
@@ -82,7 +82,6 @@ REASONS = {
     "SEARCH_FAILED": "поиск не удался: {error}",
     "CASES_OF_OTHER_RUN": "кейсы — из прогона {run}: какие перенесутся, скажет `next` после разметки",
 }
-_LEANING = "; кейсы опираются на строки изменённых требований ({ids})"
 _TARGET_WAS_NONE = "; прошлый прогон был без «Код:»: с этими словами не перенесётся ни один прежний кейс. Уберите «Код: {}» из запроса — сколько перенесётся, станет видно после разметки"  # ``carry._other_folder``
 _TARGET_WAS = "; прошлый прогон был с «Код: {}»: без этих слов не перенесётся ни один прежний кейс. Напишите их в запросе — сколько перенесётся, станет видно после разметки"
 
@@ -109,7 +108,19 @@ def say(refused: Refusal) -> str:
     if "was_target" in refused.details:
         was = refused.details["was_target"]
         text += _TARGET_WAS.format(was) if was else _TARGET_WAS_NONE.format(refused.details["now_target"])
-    return text + (_LEANING.format(ids=_few(refused.details["leaning"])) if refused.details.get("leaning") else "")
+    return text
+
+
+def half_said(changed: Sequence[str], gone: Sequence[str], count: int, total: int) -> dict[str, str]:
+    """The two halves of ``OVER_HALF_CHANGED``: the requirements *changed* and *gone* by the labels of their documents («—»: a requirement that has none), and whether the *count* of them
+    is itself over half of the *total* — where it is not, their cases take more with them."""
+    changed, gone = [name for name in changed if name != "—"], [name for name in gone if name != "—"]
+    names = list(dict.fromkeys([*changed, *gone]))
+    if not names:
+        return {"what": "изменения документа", "share": "затронуто больше половины набора"}
+    one = len(names) == 1
+    verb = ("изменено" if one else "изменены") if not gone else ("удалено" if one else "удалены") if not changed else "изменены или удалены"
+    return {"what": f"{verb} {'требование' if one else 'требования'} {_few(names)}", "share": ("" if 2 * count > total else "затронуто ") + "больше половины набора"}
 
 
 def _few(ids: Sequence[str]) -> str:
