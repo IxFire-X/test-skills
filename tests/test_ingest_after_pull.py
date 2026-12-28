@@ -8,10 +8,13 @@ import pytest
 
 from tests import snapshots
 from tests.helpers_review import finding
+from tests.helpers_run import openspec_scan
+from tests.test_openspec_beside import CHANGE, _project as openspec_project
+from tests.test_openspec_marker import _prepare
 from tests.p4_flow import flow_args, human_run
 from tests.test_automation_revision_budget import review
 from tests.test_profile_flows import ROOT, _api, _automation_answer, _cases_written, _cli, _front, _put
-from tools import exec_commands, run_journal, run_lock
+from tools import exec_commands, run_journal, run_lock, run_pipeline
 from tools.run_receipts import receipt_target
 
 DOCUMENT, SOURCE, NEW = "docs/requirements.md", "src/sample.py", "src/throttle.py"
@@ -143,6 +146,40 @@ def test_the_status_of_a_moved_document_names_only_it(tmp_path: Path, builder) -
     _change(project, DOCUMENT)
     code, status = _cli(ROOT, "tools.run_pipeline", "status", "--project", str(project), "--run", run_root.name)
     assert code == 0 and status["drift"]["changed"] == [DOCUMENT], status
+
+
+def _status(project: Path, run_root: Path) -> dict:
+    code, status = _cli(ROOT, "tools.run_pipeline", "status", "--project", str(project), "--run", run_root.name)
+    assert code == 0, status
+    return status
+
+
+def test_status_still_checks_the_records_against_a_moved_document(tmp_path: Path) -> None:
+    project, run_root, _attempt = _taken(tmp_path, _printed)
+    _change(project, DOCUMENT)
+    status = _status(project, run_root)
+    assert (status["stop_reason"], status["drift"]["changed"]) == ("EVIDENCE_UNVERIFIED", [DOCUMENT]), status
+
+
+def test_status_still_checks_the_openspec_sources_of_the_marking(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    project = openspec_project(tmp_path, "")
+    with monkeypatch.context() as then:
+        scan = openspec_scan(project, then, [CHANGE])
+    run_root = Path(scan["run_root"])
+    _prepare(run_root, "context-marker:requirements", capsys)  # the code answers this step itself
+    assert _status(project, run_root)["stop_reason"] is None
+    _change(project, CHANGE + "/specs/owners/spec.md")
+    assert _status(project, run_root)["stop_reason"] == "EVIDENCE_UNVERIFIED"
+
+
+@pytest.mark.parametrize("command", [_ingest, _materialize], ids=["ingest", "materialize-first"])
+def test_a_check_of_the_records_stops_what_the_baseline_does_not_see(tmp_path: Path, capsys, monkeypatch: pytest.MonkeyPatch, command) -> None:
+    project, run_root, _attempt = _taken(tmp_path, _printed if command is _ingest else _accepted)
+    _change(project, DOCUMENT)
+    for owner in (exec_commands, run_pipeline):  # as for a run begun without a file the baseline of this package holds: the comparison names nothing
+        monkeypatch.setattr(owner, "_baseline_check", lambda *_args, **_options: {"status": "UNCHANGED", "changed": []})
+    code, refused = command(project, run_root, capsys)
+    assert code == 2 and refused.get("verdict") != "PASS" and _open(project, run_root), refused
 
 
 def test_the_first_materialize_over_a_moved_document_names_it_and_closes_nothing(tmp_path: Path, capsys) -> None:
