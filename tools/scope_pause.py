@@ -567,7 +567,7 @@ def _package_lines() -> frozenset[str]:
     if held is None or held["project"] is None:
         return frozenset()
     if "lines" not in held:
-        from tools.confined_output import read_confined_bytes
+        from tools.confined_output import read_confined_bytes  # loaded where the files of questions are read
 
         found: set[str] = set()
         try:

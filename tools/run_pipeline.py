@@ -1454,7 +1454,7 @@ def main(argv: list[str] | None = None) -> int:
     if execution is not None:
         commands.update(execution.COMMANDS)
     try:
-        from tools.scope_pause import reading_for
+        from tools.scope_pause import reading_for  # loaded once a command runs, as the modules the commands load
 
         with reading_for(getattr(args, "project", None)):  # the files of questions of the project tell the package's lines in a file of answers
             return commands[args.command](args)
