@@ -1191,7 +1191,7 @@ class _Reading(NamedTuple):
 def _read_reports(project: Path, coordinates: Mapping[str, Any], printed: Mapping[str, Any], entries: Sequence[tuple[Path, os.stat_result]]) -> _Reading:
     """The one reading of the reports: whose, fresh, readable, of the code that lies there, how many tests ran.  ``ingest``, a statement that there are none and the words of a closed run
     read this and open no report of their own.  A report that is not judged lies beside the others — of an earlier command, of all the tests of the project, unreadable."""
-    from tools.execution_adapters import is_zero_test_report
+    from tools.execution_adapters import is_zero_test_report  # the adapters are loaded where a report is read
 
     challenge, fresh, seen = printed["challenge"], _fresh_reports(project, printed, entries), set()
 
