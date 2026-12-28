@@ -546,7 +546,7 @@ def test_after_the_repeats_are_out_their_count_stands_beside_the_advice_to_leave
     """The package knows no pairs: that a repeat was taken out does not say that all were."""
     said = full(apart(46), never(CHOSEN), doubles=3, total=4)
     assert "Снято как повтор 3 из 4 кейсов; все ли повторы прежнего набора сняты, пакет не проверяет — остались, будут копии." in said
-    assert "снято как повтор 3 из 4" in chat(apart(46), never(CHOSEN), doubles=3, total=4)
+    assert "снято как повтор 3 из 4; все ли повторы прежнего набора сняты, пакет не проверяет — остались, будут копии" in chat(apart(46), never(CHOSEN), doubles=3, total=4)
     assert "из 21 кейса;" in full(apart(46), never(CHOSEN), doubles=3, total=21) and "Снято как повтор" not in full(apart(46, WHOLE), never())
 
 

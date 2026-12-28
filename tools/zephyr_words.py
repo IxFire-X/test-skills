@@ -236,7 +236,7 @@ class _Printer:
             parts.append(("text", f"Или замените набор: уберите в архив все прежние кейсы {about(advice.documents)}, какие есть в Zephyr, и загрузите `{name}` — {_cases(column.load.count)}. {PRICE}{kept}"))
             short.append(f"или заменить набор: все прежние в архив, загрузить весь файл ({column.load.count}) — проверки прежнего набора, которых нет в новом, пропадут")
         elif column.unpaired and not apart:
-            short.append(f"прежние не трогать (снято как повтор {advice.doubles} из {advice.total}; все ли повторы сняты, пакет не проверяет — остались, будут копии)")
+            short.append(f"прежние не трогать (снято как повтор {advice.doubles} из {advice.total}; все ли повторы прежнего набора сняты, пакет не проверяет — остались, будут копии)")
         if _offers_whole(column, advice.doubles):
             short.append("или заменить набор целиком («верни все кейсы»)")
         if asked:
