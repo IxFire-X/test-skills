@@ -314,7 +314,8 @@ def test_two_runs_that_overlap_are_said(tmp_path: Path, monkeypatch: pytest.Monk
     project = _project(tmp_path, _doc((20, 20), (20, 20)))
     runs = [_run(project, monkeypatch, DOC + part) for part in (first, second)]
     _with_cases(monkeypatch, project, {run: {f"Кейс {number}": ["1.1.1"]} for number, run in enumerate(runs)})
-    assert assemble(project, runs).get("both") == (said and f"В файле кейсы обоих прогонов: {said} — прогоны {runs[0][:8]}, {runs[1][:8]}. Чтобы у раздела был один прогон, самый новый, соберите файл по документу (--doc).")
+    found = assemble(project, runs).get("both")
+    assert (found and found.split(". Этот общий")[0]) == (said and f"В файле кейсы обоих прогонов: {said} — прогоны {runs[0][:8]}, {runs[1][:8]}"), found
 
 
 def test_two_runs_named_one_by_one_that_took_one_section_are_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -383,6 +384,49 @@ def test_the_lines_are_those_of_the_document_as_it_is_now(tmp_path: Path, monkey
     _rewrite(project, "1.1.1. ", "Строка, дописанная между прогонами.\n\n1.1.1. ")
     second = _run(project, monkeypatch, DOC)
     assert "1.1.1" not in _two_runs(monkeypatch, project, {first: older, second: _marked(project, DOC, "b", ONE, [])})
+
+
+@pytest.mark.parametrize(("doubles", "expected"), [
+    (1, "грузите только {file} (прогон {newer})."), (0, "что грузить из прогона {newer}, сказано в его отчёте, раздел «Что делать в Zephyr»."),
+], ids=["repeats-removed", "repeats-left"])
+def test_two_runs_of_one_section_say_what_to_load_after_the_older_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, doubles: int, expected: str) -> None:
+    project = _project(tmp_path, _chapters(43, 43, 42))
+    older, newer = (_run(project, monkeypatch, f"{DOC}#1. Глава 1") for _ in range(2))
+    _with_cases(monkeypatch, project, {older: {"Прежний": ["1.1.1"]}, newer: {"Новый": ["1.1.1"]}})
+    held = assemble_sections._facts
+    monkeypatch.setattr(assemble_sections, "_facts", lambda root, run_id, **more: {**held(root, run_id, **more), **({"doubles": doubles} if run_id == newer else {})})
+    monkeypatch.setattr(assemble_sections, "_own_file", lambda _project, fact: f"файл-{fact['run_id'][:8]}")
+    for runs in ([older, newer], [newer, older]):  # the newer run is the later one, however they are named
+        both = assemble(project, runs)["both"]
+        assert f"Этот общий файл — для того, кто из них в Zephyr ещё ничего не грузил. Кейсы прогона {older[:8]} уже в Zephyr — общий файл не грузите, будут копии" in both, both
+        assert expected.format(newer=newer[:8], file=f"файл-{newer[:8]}") in both and "--doc" not in both, both
+        assert (f"Повторы в прогоне {newer[:8]} не сняты: кейсы обоих прогонов по одним требованиям лежат в файле рядом." in both) is (not doubles), both
+
+
+def test_a_run_of_another_section_is_loaded_beside_the_newer_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _project(tmp_path, _chapters(43, 43, 42))
+    older, newer = (_run(project, monkeypatch, f"{DOC}#1. Глава 1") for _ in range(2))
+    other = _run(project, monkeypatch, f"{DOC}#2. Глава 2")
+    _with_cases(monkeypatch, project, {older: {"Прежний": ["1.1.1"]}, newer: {"Новый": ["1.1.1"]}, other: {"Вторая глава": ["2.1.1"]}})
+    held = assemble_sections._facts
+    monkeypatch.setattr(assemble_sections, "_facts", lambda root, run_id, **more: {**held(root, run_id, **more), **({"doubles": 1} if run_id == newer else {})})
+    monkeypatch.setattr(assemble_sections, "_own_file", lambda _project, fact: f"файл-{fact['run_id'][:8]}")
+    both = assemble(project, [older, newer, other])["both"]
+    assert f"грузите только файл-{newer[:8]} (прогон {newer[:8]}), файл-{other[:8]} (прогон {other[:8]})." in both and f"Повторы в прогоне {other[:8]}" not in both, both
+
+
+@pytest.mark.parametrize("edited", [False, True], ids=["as-it-was", "edited"])
+def test_a_document_edited_since_a_run_named_one_by_one_is_said_by_its_requirements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, edited: bool) -> None:
+    project = _project(tmp_path, _chapters(43, 43, 42))
+    older = _run(project, monkeypatch, DOC)
+    _with_cases(monkeypatch, project, {older: {"Первое": ["1.1.1"], "Второе": ["2.1.1"]}})
+    if edited:
+        _rewrite(project, "Утверждение 1.1.", "Утверждение переписано.")
+    newer = _run(project, monkeypatch, DOC)
+    _with_cases(monkeypatch, project, {newer: {"Новое": ["1.1.1"]}})
+    said = assemble(project, [older, newer]).get("changed", "")
+    expected = f"Документ меняли после прогона {older[:8]}: 1.1.1 — кейсы по этим требованиям могли устареть, а в файл вошли как есть." if edited else ""
+    assert said == expected, said
 
 
 def test_the_rows_of_the_file_by_the_template_are_left_out_by_the_same_cases() -> None:
