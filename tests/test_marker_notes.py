@@ -91,6 +91,25 @@ def test_three_fields_with_question_mark_stay_a_question() -> None:
     assert (note["topic"], note["ask"], note["theme"]) == ("не сказано, какой код вернёт отказ", "какой код ответа должен вернуть отказ?", "")
 
 
+@pytest.mark.parametrize("unclear", ["в списке пишут общее число, а в ленте — число на странице", "порядок Home — tag — Your Feed не сказан", "поле кто-то заполняет - или нет"],
+                         ids=["a-dash", "two-dashes", "hyphens"])
+def test_every_dash_inside_what_is_unclear_is_the_models_own(unclear: str) -> None:
+    """A live run (28.12): the end of the question's first half went to «Блокирует», and the question stood as a gap."""
+    note = parse_note(f"SREQ-0007 вопрос (docs/feature.md:3) — {unclear} — что считать?", {"SREQ-0007"})
+    assert (note["kind"], note["source"], note["topic"], note["ask"], note["blocks"]) == ("question", "SREQ-0007 (docs/feature.md:3)", unclear, "что считать?", "")
+
+
+@pytest.mark.parametrize(("line", "kind"), [
+    ("SREQ-0007 вопрос (docs/feature.md:3) — в ленте — другое число — что считать?", "sentence"),
+    ("SREQ-0007 сценарий (docs/feature.md:3) — нет канала — блокирует проверку — как проверить?", "gap"),
+    ("SREQ-0007 вопросы (docs/feature.md:3) — нет канала — блокирует проверку — как проверить?", "gap"),
+    ("SREQ-0007 вопрос (docs/feature.md:3) — нет канала — блокирует проверку — проверить нечем", "gap"),
+    ("REQ-1 вопрос (docs/feature.md:3) — нет канала — блокирует проверку — как проверить?", "gap"),
+], ids=["a-question-nobody-is-known-for", "a-scenario", "another-word", "no-question-mark", "no-record-of-the-marking"])
+def test_a_line_that_asks_a_question_of_a_record_is_no_gap(line: str, kind: str) -> None:
+    assert parse_note(line)["kind"] == kind
+
+
 def test_a_question_needs_its_number_among_the_known_ones() -> None:
     assert parse_note(ASK)["kind"] == "sentence"
     assert parse_note(ASK, {"SREQ-0001"})["kind"] == "sentence"

@@ -24,14 +24,17 @@ from tools.secret_rules import shown_words
 WRONG = "неверный"  # the one reason of ``selection_line.WHY`` that leaves the requirement to be checked anew
 NOT_ACCEPTED, CHANGED = "COMPLEMENT_SOURCE_NOT_ACCEPTED", "COMPLEMENT_SOURCE_CHANGED"
 LAST = "last"  # ``scan --complement`` given no run: the newest accepted run of cases
+BY_EXPORT = "это прогон по вашей выгрузке: новые проверки к нему не дописываются"
 ONLY_CASES = "Дополнить можно только принятый набор «Только кейсы»."
 NOTES_SHOWN, NOTE_CHARS = 10, 300  # the notes of the review to the base the report carries
 
 
 class ComplementRefused(ValueError):
-    def __init__(self, code: str, message: str) -> None:
+    """``cause`` ``export``: the run *run* took the cases of the person's file; ``has_set``: it left an accepted set."""
+
+    def __init__(self, code: str, message: str, cause: str = "", run: str = "", has_set: bool = False) -> None:
         super().__init__(f"{code}: {message}")
-        self.code, self.said = code, message
+        self.code, self.said, self.cause, self.run, self.has_set = code, message, cause, run, has_set
 
 
 def kind_refused(run: Mapping[str, Any]) -> str | None:
@@ -39,7 +42,7 @@ def kind_refused(run: Mapping[str, Any]) -> str | None:
     if run.get("check"):
         return "это прогон проверки, а не набор"
     if run.get("cases"):
-        return "это прогон по готовым кейсам из CSV"
+        return BY_EXPORT
     return None if run.get("profile") == PROFILE_CASES_ONLY else "это прогон с автотестами"
 
 
@@ -49,20 +52,25 @@ def read_source(project: Path, run_id: str, wait: float | None = None) -> tuple[
     run = Path(project) / ".pilot-runs" / run_id
     if not re.fullmatch(r"[0-9a-f]{32}", run_id) or not (run / "events.jsonl").is_file():
         raise ComplementRefused(NOT_ACCEPTED, f"{ONLY_CASES} Нет такого прогона.")
+    by_export, source, effective = False, None, None
     try:
         with as_recorded(run):  # its documents may have changed since: compared apart
             manifest = read_run(run)["manifest"]  # its kind first: a run of a check holds no answers a source is made of
             request = manifest.get("scan_request") or {}
             why = kind_refused({"profile": manifest.get("policy_profile"), "check": request.get("check"), "cases": request.get("cases")})
-            source = None if why else model_inputs.run_source(project, run_id, wait=wait)
+            by_export = why == BY_EXPORT  # refused whatever it holds; whether it left a set tells whether it may be passed over
+            source = None if why and not by_export else model_inputs.run_source(project, run_id, wait=wait)
             if source is not None and source["attempt"].get("state") != "TERMINAL":
                 why = "Тот прогон не закрыт: сначала `finish`."
-            accepted = not why and source["verdict"] in (*model_inputs.ACCEPTED_REVIEW, "ТРЕБУЕТ ДОРАБОТКИ")
+            accepted = source is not None and (by_export or not why) and source["verdict"] in (*model_inputs.ACCEPTED_REVIEW, "ТРЕБУЕТ ДОРАБОТКИ")
             effective = read_effective_canonical_if_present(source["root"], str(source["attempt"]["attempt_id"])) if accepted else None
     except run_lock.JournalRefusal:
         raise
     except (OSError, KeyError, TypeError, ValueError, IndexError, StopIteration) as error:
-        raise ComplementRefused(NOT_ACCEPTED, f"{ONLY_CASES} {str(error).partition('; fix: ')[0][:200]}") from error
+        if not by_export:
+            raise ComplementRefused(NOT_ACCEPTED, f"{ONLY_CASES} {str(error).partition('; fix: ')[0][:200]}") from error
+    if by_export:
+        raise ComplementRefused(NOT_ACCEPTED, f"{ONLY_CASES} Прогон {run_id[:8]}: {BY_EXPORT}.", cause="export", run=run_id, has_set=effective is not None)
     if effective is None:
         raise ComplementRefused(NOT_ACCEPTED, f"{ONLY_CASES} {why or 'Ревью того прогона набор не приняло.'}")
     return source, request, effective

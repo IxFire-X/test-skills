@@ -349,6 +349,7 @@ def _scan_payload(project: Path, run_root: Path, args: Any, module: Mapping[str,
                             "прогон повреждён или занят другой командой); это не ошибка, работу можно продолжать — тесты, записанные ими в проект, остаются во входе модели, вход больше"]
     reuse = {} if getattr(args, "complement", None) or getattr(args, "change", None) else _marker_reuse(run_root, attempt_id)  # a check of a change takes no marking
     context_warnings = [*context_warnings, *_section_reuse_warnings(project, args.docs, reuse)]
+    asked = None if any(getattr(args, flag, None) for flag in OF_ITS_OWN) else _fork(project, run_root, reuse)
     return _durable_status(
         project,
         run_root,
@@ -377,9 +378,20 @@ def _scan_payload(project: Path, run_root: Path, args: Any, module: Mapping[str,
         **({"human_summary": START.format(change) if (change := getattr(args, "change", None)) else
             f"Проверяю документ {', '.join(args.docs)}: что неясно, что противоречит и что нечем проверить. Кейсы не пишу, документ не меняю. Это займёт несколько минут."}
            if getattr(args, "check", None) == "doc" else {}),
+        **({"human_summary": asked} if asked else {}),
         **extra,
         **({} if getattr(args, "complement", None) or getattr(args, "defect", None) or getattr(args, "change", None) else {"reuse": reuse}),  # a complement has its source, a defect and a check of a change take none: nothing to suggest
     )
+
+
+# a run the person has said what to do with the earlier cases in, and one that writes no set by the document
+OF_ITS_OWN = ("check", "complement", "change", "defect", "reference", "cases")
+
+
+def _fork(project: Path, run_root: Path, reuse: Mapping[str, Any]) -> str | None:
+    from tools.load_advice import second_run_question  # up the layers only inside a function
+
+    return second_run_question(project, run_root, reuse)
 
 
 def _marker_reuse(run_root: Path, attempt_id: str) -> dict[str, Any]:

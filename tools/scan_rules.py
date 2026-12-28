@@ -89,6 +89,15 @@ def is_log(project_path: str, module: str = ".") -> bool:
     return is_log_name(name) and (folder in ("", module) or bool(folders & _LOG_DIRS) and not folders & _SAMPLE_DIRS)
 
 
+_OTHER_CODE = (".rs", ".vue", ".svelte", ".sql", ".dart")  # code the scan does not call a source
+
+
+def is_code(path: str) -> bool:
+    """Whether the file is code of the application or of its tests: what a run that read none of them says nothing of."""
+    name = path.rpartition("/")[2].casefold()
+    return is_source(name) and not name.endswith(".gradle.kts") or name.endswith(_OTHER_CODE)
+
+
 def is_source(name: str) -> bool:
     suffix = "." + name.rsplit(".", 1)[-1].casefold() if "." in name else ""
     return suffix in SOURCE_SUFFIXES

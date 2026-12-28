@@ -814,8 +814,8 @@ def _of_the_rules(project: Path, run_root: Path, baseline: Mapping[str, Any], cu
 
 
 # a file of cases with no Key: one written by hand, or — live, 28.12 — the CSV the package made for the load, given back to it as an export
-NO_KEY_AT_ALL = ("ВНИМАНИЕ: в файле нет ни одного Key — это не выгрузка из Zephyr. Если эти кейсы уже в Zephyr, новые лягут рядом с ними копиями: сделайте выгрузку из Zephyr и укажите её. "
-                 "Если изменился документ, файл не нужен: повторите прогон по документу, прежние кейсы пакет найдёт сам")
+NO_KEY_AT_ALL = ("ВНИМАНИЕ: в файле нет ни одного Key — это не выгрузка из Zephyr. Эти кейсы уже в Zephyr? Остановите меня и дайте выгрузку: иначе переписанные и новые лягут копиями. "
+                 "Ещё не в Zephyr — продолжаю")
 
 
 def check_cases(project: Path, cases: str) -> tuple[str, int, str, str | None]:
@@ -1109,10 +1109,11 @@ def csv_place_reason(project: Path, path: str) -> str | None:
 
 def cases_csv_stop(path: str, reason: str) -> HostStop:
     """``CASES_CSV_NOT_IN_INVENTORY``: the CSV of ``--cases`` is a file the run binds by the digest of its inventory; one the inventory leaves out cannot be told changed after ``scan``.
-    The folder of the runs is a cause of its own: a person takes there the file the package wrote for Zephyr, and is told to copy it out."""
+    The folder of the runs is a cause of its own: a person takes there the file the package wrote for Zephyr, and is told to copy it out.  A file of ``published`` or ``assembled`` is one the
+    package wrote itself — a set that may be in Zephyr already, where its export is what the run needs."""
     if "правилом pipeline-state-root-v1:" in reason:
         return HostStop("CASES_CSV_NOT_IN_INVENTORY", f"CSV кейсов {path} лежит в служебной папке прогонов .pilot-runs и не войдёт в опись прогона: пакет не берёт входные файлы "
-                        "из этой папки, и такой прогон не смог бы проверить, что CSV не менялся после scan", cause="runs")
+                        "из этой папки, и такой прогон не смог бы проверить, что CSV не менялся после scan", cause="own" if {"published", "assembled"} & set(Path(path).parts) else "runs")
     return HostStop("CASES_CSV_NOT_IN_INVENTORY", f"CSV кейсов {path} не войдёт в опись прогона: {reason}; такой прогон не сможет проверить, что CSV не менялся после scan", cause="rules")
 
 
