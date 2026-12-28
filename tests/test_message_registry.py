@@ -173,7 +173,7 @@ ROWS = (
     ("closed", "pause_text:again_said", "shown_words", ("test_scope_again::test_a_password_in_the_words_or_the_reason_is_not_quoted",),
      "the words of a requirement and the reason of the person; the rest: the folder of a run, the count of those not named", 4),
     ("closed", "pause_text:answers_said,some", "shown_words", ("test_answers_read::test_a_line_that_looks_like_a_secret_is_not_shown",),
-     "the words of an answer of the person; the rest: the path of the file, marks and numbers of lines, counts, the closed words of why", 15),
+     "the words of an answer, a heading or a question of the person; the rest: the path of the file, marks and numbers of lines, counts, the closed words of why and of what was not taken for an answer", 16),
     ("closed", "pause_text:differences,_counted", "shown_words", ("test_differences_shown::test_ids_and_secrets_do_not_leave", "test_differences_shown::test_differences_are_one_visible_line_each"),
      "the words of the document and of the marking about a disagreement with the code, each one visible line under the rule of the secrets before it is cut; the rest: numbers of the causes, of the places, of the requirements and of the disagreements", 12),
     ("id", "run_scan:_answers_left", "", ("test_answers_file::test_a_forgotten_one_is_said_by_scan", "test_answers_file::test_a_linked_one_is_named_and_not_followed",
