@@ -509,3 +509,13 @@ def test_the_assembly_of_two_runs_names_the_file_of_the_choice_of_the_newer_one(
     named = said["both"].split("грузите только ")[1].split(" (прогон")[0]
     assert Path(named) == chosen.resolve() and Path(said["output"]) != Path(named), said
 
+
+@pytest.mark.parametrize("reference", [False, True], ids=["no-earlier-set", "a-run-with-a-reference"])
+def test_a_run_with_a_reference_says_the_losses_are_of_its_own_file(run: dict, monkeypatch: pytest.MonkeyPatch, reference: bool) -> None:
+    monkeypatch.setattr(case_selection, "read_reference_cases", lambda *_: {"cases": []} if reference else None)
+
+    _code, said = _command("select", "--project", str(run["project"]), "--drop", "2")
+
+    lost = said["human_summary"].split("Без кейсов совсем: ")[1].split(" Записать?")[0]
+    assert lost.endswith(" — в файле этого прогона; прежний набор здесь не считается.") is reference, lost
+

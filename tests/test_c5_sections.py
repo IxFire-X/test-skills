@@ -315,7 +315,7 @@ def test_two_runs_that_overlap_are_said(tmp_path: Path, monkeypatch: pytest.Monk
     runs = [_run(project, monkeypatch, DOC + part) for part in (first, second)]
     _with_cases(monkeypatch, project, {run: {f"Кейс {number}": ["1.1.1"]} for number, run in enumerate(runs)})
     found = assemble(project, runs).get("both")
-    assert (found and found.split(". Этот общий")[0]) == (said and f"В файле кейсы обоих прогонов: {said} — прогоны {runs[0][:8]}, {runs[1][:8]}"), found
+    assert (found and found.split(". Кейсы прогона")[0]) == (said and f"В файле кейсы обоих прогонов: {said} — прогоны {runs[0][:8]}, {runs[1][:8]}"), found
 
 
 def test_two_runs_named_one_by_one_that_took_one_section_are_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -398,9 +398,10 @@ def test_two_runs_of_one_section_say_what_to_load_after_the_older_one(tmp_path: 
     monkeypatch.setattr(assemble_sections, "_own_file", lambda _project, fact: f"файл-{fact['run_id'][:8]}")
     for runs in ([older, newer], [newer, older]):  # the newer run is the later one, however they are named
         both = assemble(project, runs)["both"]
-        assert f"Этот общий файл — для того, кто из них в Zephyr ещё ничего не грузил. Кейсы прогона {older[:8]} уже в Zephyr — общий файл не грузите, будут копии" in both, both
+        assert f"Кейсы прогона {older[:8]} уже в Zephyr — общий файл не грузите, будут копии: " in both and "Ничего не грузили — грузите общий файл." in both, both
         assert expected.format(newer=newer[:8], file=f"файл-{newer[:8]}") in both and "--doc" not in both, both
-        assert (f"Повторы в прогоне {newer[:8]} не сняты: кейсы обоих прогонов по одним требованиям лежат в файле рядом." in both) is (not doubles), both
+        left = f"Повторы в прогоне {newer[:8]} не сняты: кейсы обоих прогонов по одним требованиям лежат в файле рядом. Снять их — скажите «сравни с прежним набором и оставь только новое»."
+        assert (left in both) is (not doubles), both
 
 
 def test_a_run_of_another_section_is_loaded_beside_the_newer_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -425,7 +426,8 @@ def test_a_document_edited_since_a_run_named_one_by_one_is_said_by_its_requireme
     newer = _run(project, monkeypatch, DOC)
     _with_cases(monkeypatch, project, {newer: {"Новое": ["1.1.1"]}})
     said = assemble(project, [older, newer]).get("changed", "")
-    expected = f"Документ меняли после прогона {older[:8]}: 1.1.1 — кейсы по этим требованиям могли устареть, а в файл вошли как есть." if edited else ""
+    expected = (f"Документ меняли после прогона {older[:8]}: 1.1.1 — его кейсы по изменённым требованиям могли устареть, а сборка берёт их как есть. "
+                f"Набор прогона {older[:8]} уже в Zephyr — скажите «обнови кейсы из <выгрузка из Zephyr> по {DOC}».") if edited else ""
     assert said == expected, said
 
 
