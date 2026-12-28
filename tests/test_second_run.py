@@ -191,3 +191,16 @@ def test_cases_outside_the_documents_are_no_requirements_of_the_document() -> No
 def test_a_run_with_no_document_requirement_counts_the_ones_it_has() -> None:
     facts = _facts([("TC-5", ["SREQ-CSV-7"], ["positive"], "LOW")])
     assert facts["summary"]["scope"]["requirements"] == 1
+
+
+def test_the_request_to_keep_only_the_new_starts_no_run_where_the_set_is_already_written() -> None:
+    text = (flows.ROOT / "skills" / "orchestrate" / "references" / "requests.md").read_text(encoding="utf-8")
+    [line] = [row for row in text.splitlines() if row.startswith("- «сравни с прежним набором и оставь только новое»")]
+    written, otherwise = line.split("; else ")
+    assert "do not start a new run" in written and "references/select.md" in written and "--reference" not in written, written
+    assert "a new run with `--reference" in otherwise and "name only the file of the choice" in otherwise, otherwise
+
+
+def test_how_to_use_says_that_a_written_set_needs_no_new_run_to_lose_its_repeats() -> None:
+    how_to = " ".join((flows.ROOT / "HOW-TO-USE.md").read_text(encoding="utf-8").split())
+    assert "Если набор уже написан заново — снимет повторы в нём, без нового прогона." in how_to
