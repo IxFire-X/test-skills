@@ -580,5 +580,5 @@ def test_who_loaded_this_run_without_the_returned_cases_loads_them_alone():
     """After «верни все кейсы»: a comparison with an earlier set would load again what this run's file has brought already."""
     back = Column(SAME, None, restore=(Case("ТК-2", "Вернулся"),), nothing=OWN_FILE)
     said = full(apart(46, WHOLE)._replace(against="c" * 32), never(), back)
-    assert "Грузили файл этого прогона без возвращённых кейсов — не сравнивайте: из `set.zephyr-scale.csv` загрузите только их: «Вернулся» (прежний ТК-2)." in said
+    assert "Грузили файл этого прогона без возвращённых кейсов — не сравнивайте: из `set.zephyr-scale.csv` загрузите только те из них, что вы снимали не как повтор (снятые как повтор уже лежат в Zephyr прежними кейсами): «Вернулся» (прежний ТК-2)." in said
     assert "Грузили файл этого прогона без" not in full(apart(46, WHOLE), never())
