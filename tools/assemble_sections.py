@@ -515,9 +515,9 @@ def _owners(document: Mapping[str, Any]) -> dict[str, set[str]]:
     return owners
 
 
-def _stood(project: Path, fact: Mapping[str, Any]) -> tuple[dict[str, set[tuple[str, int]]], set[str]]:
+def _stood(project: Path, fact: Mapping[str, Any]) -> tuple[dict[str, set[tuple[str, int]]], dict[str, str]]:
     """Of the requirements of the marking of the run, in the documents as they are now: ``{requirement: its lines}`` — one a line of which is not found has no entry —, and those
-    that no longer stand as the run read them."""
+    that no longer stand as the run read them, each with its document."""
     from tools.requirement_lines import mark_place, run_views  # the places a requirement cites
 
     views = run_views(Path(fact["root"]))
@@ -528,7 +528,7 @@ def _stood(project: Path, fact: Mapping[str, Any]) -> tuple[dict[str, set[tuple[
             stood[rel] = _stands(project, fact, rel, run_store.input_file(rel, project, base=project).read_bytes(), ())
     found = {item: {(rel, line) for rel in {rel for rel, _line in cited} if rel in stood and item in stood[rel] for line in stood[rel][item].lines} for item, cited in marks.items()}
     return ({item: lines for item, lines in found.items() if lines and len(lines) == len(marks[item])},
-            {item for answers in stood.values() for item, place in answers.items() if not place.same})
+            {item: rel for rel, answers in stood.items() for item, place in answers.items() if not place.same})
 
 
 def _cased(fact: Mapping[str, Any]) -> set[str]:
@@ -554,15 +554,20 @@ def _covered_beside(project: Path, facts: Sequence[Mapping[str, Any]]) -> list[M
 
 
 def _stale(project: Path, facts: Sequence[Mapping[str, Any]]) -> str:
-    """Of runs named one by one: the requirements their cases check that stand otherwise in the document now — the file holds those cases as they were written; "" where there is none."""
+    """Of runs named one by one: the requirements their cases check that stand otherwise in the document now — the file holds those cases as they were written — and the way to
+    update a set already loaded; "" where there is none."""
     from tools.carry import requirement_labels, said_list  # as ``_parted``; a list cut as the report cuts it
     from tools.requirement_lines import run_views  # the same
 
     said = []
     for fact in facts:
-        if fact.get("document") and (turned := _stood(project, fact)[1] & _cased(fact)):
-            names = requirement_labels(fact["document"]["source_requirements"], run_views(Path(fact["root"])))
-            said.append(f"Документ меняли после прогона {fact['run_id'][:8]}: {said_list([names[item] for item in names if item in turned])} — кейсы по этим требованиям могли устареть, а в файл вошли как есть.")
+        if not fact.get("document"):
+            continue
+        turned, cased = _stood(project, fact)[1], _cased(fact)
+        if documents := sorted({rel for item, rel in turned.items() if item in cased}):
+            names, run = requirement_labels(fact["document"]["source_requirements"], run_views(Path(fact["root"]))), fact["run_id"][:8]
+            said.append(f"Документ меняли после прогона {run}: {said_list([names[item] for item in names if item in turned and item in cased])} — его кейсы по изменённым требованиям "
+                        f"могли устареть, а сборка берёт их как есть. Набор прогона {run} уже в Zephyr — скажите «обнови кейсы из <выгрузка из Zephyr> по {' и '.join(documents)}».")
     return " ".join(said)
 
 
@@ -794,10 +799,12 @@ def _both(project: Path, facts: Sequence[Mapping[str, Any]]) -> str:
     files = ", ".join(f"{_own_file(project, fact)} (прогон {fact['run_id'][:8]})" for fact in own)
     take = [f"грузите только {files}"] if own else []
     take += [f"что грузить из прогона {fact['run_id'][:8]}, сказано в его отчёте, раздел «Что делать в Zephyr»" for fact in later if fact not in own]
-    left = [f"Повторы в прогоне {fact['run_id'][:8]} не сняты: кейсы обоих прогонов по одним требованиям лежат в файле рядом." for fact in later if fact not in own]
+    left = [f"Повторы в прогоне {fact['run_id'][:8]} не сняты: кейсы обоих прогонов по одним требованиям лежат в файле рядом. Снять их — скажите «сравни с прежним набором и оставь только новое»."
+            for fact in later if fact not in own]
     gone = [fact["run_id"][:8] for fact in facts if fact["run_id"] in earlier]
-    return " ".join([f"В файле кейсы обоих прогонов: {'; '.join(said)}. Этот общий файл — для того, кто из них в Zephyr ещё ничего не грузил.",
-                     f"Кейсы {'прогона' if len(gone) == 1 else 'прогонов'} {', '.join(gone)} уже в Zephyr — общий файл не грузите, будут копии: {'; '.join(take)}.", *left])
+    return " ".join([f"В файле кейсы обоих прогонов: {'; '.join(said)}.",
+                     f"Кейсы {'прогона' if len(gone) == 1 else 'прогонов'} {', '.join(gone)} уже в Zephyr — общий файл не грузите, будут копии: {'; '.join(take)}.", *left,
+                     "Ничего не грузили — грузите общий файл."])
 
 
 def _own_file(project: Path, fact: Mapping[str, Any]) -> str:
