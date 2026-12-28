@@ -108,24 +108,26 @@ def _skillsrc(project: Path, window: int | None) -> None:
 
 
 def _front(pack: Path, tmp_path: Path, profile: str, *, requirements: int = 1, gap: bool = False, heading: str = "# Требования", tail: str = "",
-           spec: str = "docs/requirements.md", told: Callable[[list[dict]], list[str]] | None = None) -> dict:
+           spec: str = "docs/requirements.md", told: Callable[[list[dict]], list[str]] | None = None, code_of_project: bool = True) -> dict:
     """The path of a delivery up to the answers of the generator, by the commands of the profile copy ``pack`` alone.  *told* writes the answers of ``docs/otvety.md`` into the
     requirements of the marking and gives the lines of that file, taken as a second document.
 
     A project of the fixtures, a requirements document of ``requirements`` long lines (the plan splits the batches by the size of the
     expected answer, 42 B per byte of text, so a window of 200 kB gives a batch each), ``ready``, ``scan``, the answer of the marker,
-    the pause on a gap (``gap``), ``plan``.  The returned run is the shape the commands of the back half read."""
+    the pause on a gap (``gap``), ``plan``.  The returned run is the shape the commands of the back half read.  ``code_of_project`` False: a project of documents alone."""
     import shutil
 
     from tests.test_batch_assembly import _fragment
     from tests.test_exec_prepares import _module_python
 
     project = tmp_path / "project"
-    shutil.copytree(ROOT / "tests" / "fixtures" / "projects" / "python-pytest", project)
-    (project / "docs").mkdir()
+    if code_of_project:
+        shutil.copytree(ROOT / "tests" / "fixtures" / "projects" / "python-pytest", project)
+    (project / "docs").mkdir(parents=True)
     lines = [f"REQ-{number} " + "Пользователь видит список значений. " * 60 for number in range(1, requirements + 1)]
     (project / "docs" / "requirements.md").write_text(f"{heading}\n\n" + "\n".join(lines) + "\n" + tail, encoding="utf-8")
-    _skillsrc(project, 200_000 if requirements > 1 else None)
+    if code_of_project:
+        _skillsrc(project, 200_000 if requirements > 1 else None)
     if profile == "local-pilot-v1":
         _module_python(project)
     before = _tree(pack), _tree(project)
@@ -137,7 +139,7 @@ def _front(pack: Path, tmp_path: Path, profile: str, *, requirements: int = 1, g
     scope = ("--project", str(project), "--docs", spec, *(("--docs", "docs/otvety.md") if told is not None else ()), "--profile", profile)
     code, ready = _cli(pack, "tools.ready", *scope)
     assert code == 0 and ready["status"] == "READY", [row for row in ready["checks"] if row["level"] == "STOP"]
-    code, scanned = _scan(pack, *scope, "--module", "python-pytest")
+    code, scanned = _scan(pack, *scope, *(("--module", "python-pytest") if code_of_project else ()))
     assert code == 0 and (scanned["state"], scanned["waiting_for"], scanned["next"]["verb"]) == ("marker", "agent", "prepare"), scanned
     assert scanned["next"]["stage"] == "context-marker:baseline", scanned
     run_root, attempt = Path(scanned["run_root"]), scanned["attempt_id"]

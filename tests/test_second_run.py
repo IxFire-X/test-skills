@@ -1,0 +1,143 @@
+"""The words a person reads when they come to a second run: what a repeat takes, why it took nothing, why «дополни набор» refuses, what the line about the code counts."""
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from tests import test_profile_flows as flows
+from tests.helpers_project import csv_project
+from tests.helpers_run import csv_scan
+from tests.test_carry_flow import pack  # noqa: F401  (the fixture of the flow, taken by its name)
+from tests.test_complement import _source
+from tests.test_pult_data import FOUR, _document, _facts, _pair
+from tools import complement, run_pipeline, run_scan
+from tools.command_text import HostStop
+
+FIXTURE = Path(__file__).resolve().parent / "fixtures" / "projects" / "python-pytest"
+DOC = "docs/requirements.md"
+
+
+# ---- a file of cases with no Key ------------------------------------------------------------------------------------------------------
+
+def test_a_file_without_a_key_promises_no_carry(tmp_path: Path) -> None:
+    said = run_scan.check_cases(csv_project(tmp_path), "cases/zephyr.csv")[2]
+    assert "нет ни одного Key" in said and "найдёт сам" not in said and "все пишутся заново" in said, said
+
+
+# ---- the run before had no code -------------------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def without_code(pack: Path, tmp_path: Path) -> Path:  # noqa: F811 — the fixture
+    """A project of documents alone with one accepted run of cases; the code comes into it after."""
+    run = flows._front(pack, tmp_path, "cases-only-v1", code_of_project=False)
+    flows._cases_to_effective(pack, run)
+    return run["project"]
+
+
+def _code_came(project: Path) -> Path:
+    shutil.copytree(FIXTURE / "src", project / "src")
+    shutil.copy(FIXTURE / "pyproject.toml", project / "pyproject.toml")
+    return project
+
+
+@pytest.mark.parametrize("named", ["module", "folder", "module in a folder"])
+def test_code_that_came_after_is_said_as_it_is(pack: Path, without_code: Path, named: str) -> None:  # noqa: F811 — the fixture
+    project, flags = without_code, ("--target", "src")
+    if named == "module in a folder":  # the module of the code is another one than the module of the documents
+        _code_came(project / "backend")
+        flows._skillsrc(project, None)
+        written = (project / ".skillsrc").read_text(encoding="utf-8")
+        (project / ".skillsrc").write_text(written.replace('"root": "."', '"root": "backend"'), encoding="utf-8")
+        flags = ("--module", "python-pytest")
+    else:
+        _code_came(project)
+        if named == "module":  # the .skillsrc written anew names a module of the code
+            flows._skillsrc(project, None)
+            flags = ("--module", "python-pytest")
+    code, scanned = flows._scan(pack, "--project", str(project), "--docs", DOC, "--profile", "cases-only-v1", "--new-run", *flags)
+    assert code == 0, scanned
+    cases = scanned["reuse"].get("cases") or scanned["reuse"]
+    assert cases["code"] == "CODE_ADDED" and cases["reason"].endswith("в прошлый раз шли без кода"), scanned["reuse"]
+
+
+def test_a_new_file_beside_documents_alone_is_no_code(pack: Path, without_code: Path) -> None:  # noqa: F811 — the fixture
+    project = without_code
+    (project / "docs" / "notes.md").write_text("Заметка.\n", encoding="utf-8")
+    code, scanned = flows._scan(pack, "--project", str(project), "--docs", DOC, "--profile", "cases-only-v1", "--new-run")
+    assert code == 0 and "без кода" not in str(scanned.get("reuse")), scanned
+
+
+def test_scan_says_what_ready_says_of_code_it_does_not_read(pack: Path, without_code: Path) -> None:  # noqa: F811 — the fixture
+    project = _code_came(without_code)
+    code, scanned = flows._scan(pack, "--project", str(project), "--docs", DOC, "--profile", "cases-only-v1", "--new-run")
+    assert code == 0, scanned
+    [said] = [line for line in scanned["warnings"] if "только документы" in line]
+    assert "--target" not in said and "None" not in said, said
+
+
+# ---- «дополни набор» ------------------------------------------------------------------------------------------------------------------
+
+def test_the_run_by_an_export_is_refused_with_the_reason_and_a_way_out(pack: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811 — the fixture
+    project = csv_project(tmp_path)
+    _code, first = csv_scan(project, monkeypatch, profile="cases-only-v1")
+    run_id = Path(first["run_root"]).name
+    code, refused = flows._scan(pack, "--project", str(project), "--complement", run_id, "--new-run")
+    assert code == 2 and refused["code"] == complement.NOT_ACCEPTED, refused
+    assert refused["human"].startswith("Это прогон по вашей выгрузке: новые проверки к нему не дописываются.") and "Zephyr" in refused["human"], refused
+    assert run_id[:8] in refused["message"] and "выгрузк" in refused["message"], refused
+
+
+def test_an_accepted_run_by_an_export_says_it_has_a_set(pack: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811 — the fixture
+    run = _source(pack, tmp_path, requirements=1)
+    monkeypatch.setattr(complement, "kind_refused", lambda _run: complement.BY_EXPORT)
+    with pytest.raises(complement.ComplementRefused) as refused:
+        complement.read_source(run["project"], run["run_root"].name)
+    assert (refused.value.cause, refused.value.run, refused.value.has_set) == ("export", run["run_root"].name, True)
+
+
+@pytest.mark.parametrize("has_set, taken", [(True, None), (False, "b" * 32)], ids=["a set of an export", "an export that left no set"])
+def test_without_a_number_a_newer_set_of_an_export_is_not_passed_over(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, has_set: bool, taken: str | None) -> None:
+    newest, older = "a" * 32, "b" * 32
+
+    def read(_project: Path, run_id: str) -> tuple:
+        if run_id == newest:
+            raise complement.ComplementRefused(complement.NOT_ACCEPTED, "по выгрузке", cause="export", run=newest, has_set=has_set)
+        return {}, {}, {}
+
+    monkeypatch.setattr(run_pipeline, "read_source", read)
+    monkeypatch.setattr("tools.open_runs.closed_cases", lambda _project: [newest, older])
+    if taken:
+        assert run_pipeline._named_source(tmp_path, complement.LAST)[0] == taken
+    else:
+        with pytest.raises(HostStop) as refused:
+            run_pipeline.adopt(tmp_path, SimpleNamespace(complement=complement.LAST))
+        assert (refused.value.run, refused.value.cause) == (newest, "export")
+
+
+def test_without_a_number_the_refusal_of_a_changed_project_names_the_run(pack: Path, tmp_path: Path) -> None:  # noqa: F811 — the fixture
+    run = _source(pack, tmp_path, requirements=1)
+    with (run["project"] / DOC).open("a", encoding="utf-8") as document:
+        document.write("REQ-9 Пользователь выходит.\n")
+    code, refused = flows._scan(pack, "--project", str(run["project"]), "--complement", "--new-run")
+    assert code == 2 and refused["code"] == complement.CHANGED, refused
+    name = run["run_root"].name[:8]
+    assert refused["human"].startswith(f"Прогон {name}. ") and name in refused["message"], refused
+
+
+# ---- the line about the code ----------------------------------------------------------------------------------------------------------
+
+def test_cases_outside_the_documents_are_no_requirements_of_the_document() -> None:
+    document = _document([*FOUR, ("TC-5", ["SREQ-CSV-7"], ["positive"], "LOW"), ("TC-6", ["SREQ-CSV-8"], ["positive"], "LOW")])
+    for row in document["source_requirements"][4:]:
+        row["provenance"] = [f"cases/zephyr.csv:{row['display_order']}"]  # the requirement code makes for a case «вне документов» stands in the file of cases
+    facts = _facts(document=document, notes=[_pair("SREQ-1")])
+    assert "в 1 требовании из 4 (U01)" in facts["summary"]["code"]["line"], facts["summary"]["code"]["line"]
+    assert facts["summary"]["scope"]["requirements"] == 4
+
+
+def test_a_run_with_no_document_requirement_counts_the_ones_it_has() -> None:
+    facts = _facts([("TC-5", ["SREQ-CSV-7"], ["positive"], "LOW")])
+    assert facts["summary"]["scope"]["requirements"] == 1
