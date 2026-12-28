@@ -12,6 +12,7 @@ from typing import Any, Mapping, Sequence
 
 from tools.canonical_document import http_reasons, http_result_problem, human_placeholder, json_blocks, json_closer, line_opening_bracket, rfc6901_tokens, scalar_block, trailing_block
 from tools.context_marker_merge import SEPARATOR
+from tools.marker_notes import asks_a_record
 
 BODY_PLACEHOLDER = "<значение присутствующего поля>"
 _BODY_EXAMPLE_LABEL = re.compile(r"(?:^|\n)[^\S\n]*(?:Пример тела|Ожидаемое тело|Часть ответа):[^\S\n]*\n[^\S\n]*\Z")  # the two labels the role allowed, and the one the files print over a part of a body: it comes back with our CSV
@@ -367,13 +368,15 @@ def lay_out_http_step(step: dict[str, Any], counts: dict[str, int]) -> None:
 
 
 def _note_of_a_requirement(item: str) -> bool:
-    return item.startswith("SREQ-") and item.rstrip().endswith("?") and len(_DASH.split(item)) in (3, 4)
+    pieces = [piece.strip() for piece in _DASH.split(item)]
+    return item.startswith("SREQ-") and item.rstrip().endswith("?") and (len(pieces) in (3, 4) or asks_a_record(pieces))
 
 
 def with_marker_separators(value: Any) -> tuple[Any, list[str]]:
     """A context marker whose warning separates the source from the observation by ``-``, ``--`` or ``–`` in place of the « — » the schema asks for: the first
     one becomes « — »; in a note of a requirement (it begins with its number, ends with «?» and has the three fields of a question or the four of a gap) every
-    one does — with one mended the note would be read as neither.  A warning that already has « — » is not touched.  Returns the value and the summary."""
+    one does — with one mended the note would be read as neither.  A question may have dashes of its own
+    (``marker_notes.asks_a_record``).  A warning that already has « — » is not touched.  Returns the value and the summary."""
     warnings = value.get("warnings") if isinstance(value, Mapping) else None
     if not isinstance(warnings, list):
         return value, []

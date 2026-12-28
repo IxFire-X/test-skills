@@ -3,7 +3,8 @@
 One note is one line, and the marker writes four kinds of it:
 
 - ``gap`` — four fields joined by « — »: ``REQ-x сценарий (path#anchor) — чего нет — что блокирует — вопрос?``.  A result nothing observes: it stops the run.
-- ``question`` — three fields, the last ends with «?», the first is ``SREQ-0007 вопрос[ тема] (path:line)``: a place the document leaves open.  No stop.
+- ``question`` — three fields, the last ends with «?», the first is ``SREQ-0007 вопрос[ тема] (path:line)``: a place the document leaves open.  No stop.  Such a line is told by its first
+  field (``asks_a_record``), not by the count of the dashes: the first « — » ends the record, the last one begins the question, every dash between them is the model's own.
 - ``pair`` — a disagreement of the code and the document, both halves about one subject:
   ``SREQ-0024: о чём — по документу: …; по коду: … (почему: причина; path:line, path:line)``.  The parts are told by their labels, not by the dashes:
   a dash inside a half is the model's own, and it must not make a gap of a pair.
@@ -100,6 +101,12 @@ def _pair(text: str) -> Note | None:
     return {"kind": "pair", "number": numbers[0], "numbers": numbers, "topic": topic.strip(), "doc": doc, "code": code.strip(), "why": why.strip(), "places": places}
 
 
+def asks_a_record(parts: list[str]) -> bool:
+    """Whether the line of these *parts* (cut at every dash) asks a question of a record of the marking: its number and the word «вопрос» begin it, «?» ends it. Such a line is no gap."""
+    token, _, rest = parts[0].partition(" ")
+    return token.startswith("SREQ-") and (rest == "вопрос" or rest.startswith("вопрос ")) and len(parts) >= 3 and all(parts) and parts[-1].endswith("?")
+
+
 def parse_note(line: Any, known: Collection[str] = ()) -> Note:
     """One note of the marker as a dict; every key is always there (``""`` and ``[]`` where it has nothing).  *known*: the numbers of the requirements of the
     marker — a three-field line is a question only for one of them.
@@ -115,11 +122,13 @@ def parse_note(line: Any, known: Collection[str] = ()) -> Note:
     if (pair := _pair(text)) is not None:
         return {**note, **pair}
     parts = [part.strip() for part in text.split(SEPARATOR)]
+    if asks := asks_a_record(parts):
+        parts = [parts[0], SEPARATOR.join(parts[1:-1]), parts[-1]]
     if len(parts) == 4 and all(parts):
         return {**note, "kind": "gap", "number": parts[0].split(" ", 1)[0], "numbers": [parts[0].split(" ", 1)[0]], "source": parts[0], "topic": parts[1], "blocks": parts[2], "ask": parts[3]}
-    if len(parts) == 3 and all(parts) and parts[2].endswith("?"):
+    if asks:
         token, _, rest = parts[0].partition(" ")
-        if token in known and (rest == "вопрос" or rest.startswith("вопрос ")):
+        if token in known:
             said = rest[len("вопрос"):].strip()
             theme, _, after = said.partition(" ")
             if theme in THEMES and (not after or after.startswith("(")):
