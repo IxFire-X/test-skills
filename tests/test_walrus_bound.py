@@ -13,8 +13,6 @@ from typing import Iterator, Optional
 
 import pytest
 
-pytestmark = pytest.mark.contract
-
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 SCOPES = (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)
