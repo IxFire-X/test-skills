@@ -228,10 +228,10 @@ def _as_the_person_reads(root: Path, asked: str, answers: str, package: bool) ->
     (_REVIEWED + _CHECKED, _REVIEWED + _CHECKED + "\nA03: только список\n"),
     (_REVIEWED + _NO_CASE, _REVIEWED + _NO_CASE + "\nA03: только список\n"),
     (_REVIEWED + _OUTSIDE, _REVIEWED + _OUTSIDE + "\nA03: только список\n"),
-    (_REVIEWED + _GENERATOR, _REVIEWED + _GENERATOR + "- A03: только список\n"),
+    (_REVIEWED + _GENERATOR, _REVIEWED + _GENERATOR + "\n- A03: только список\n"),
 ], ids=["at the end", "between two blocks", "under a heading of one's own", "led by «по»", "led by «Ответ»", "the number in bold", "the number in brackets", "the number in Russian letters",
         "a head written by hand", "after the notes of the review", "under a heading after the notes", "after the checked cases", "after the requirements with no case", "after the rows outside",
-        "an item under the questions of the generator"])
+        "a list of one's own after the questions of the generator"])
 def test_a_line_that_names_its_requirement_goes_to_it_wherever_it_stands(tmp_path: Path, asked: str, answers: str, package: bool) -> None:
     _goes, said = _as_the_person_reads(tmp_path, asked, answers, package)
     assert _heard(said) == _BOTH and "Не засчитано" not in said, said
@@ -252,7 +252,10 @@ def test_a_line_that_names_the_number_of_the_package_goes_to_the_block_of_that_n
     (_NUMBERED, "№ 9: пятьсот"),
     (_BLOCKS, "A09: пятьсот"),
     (_BLOCKS, "строка 4: пятьсот"),
-], ids=["a number of the package with no block", "a number the run has not", "a line of a requirement"])
+    (_BLOCKS, "A03, A09: пятьсот"),
+    (_NUMBERED, "1: пятьсот"),
+    (_NUMBERED, "#1 — пятьсот"),
+], ids=["a number of the package with no block", "a number the run has not", "a line of a requirement", "two numbers with a comma", "a number of a block with no sign", "a number of a block with a hash"])
 def test_a_line_that_names_what_cannot_be_placed_is_told_and_given_to_nobody(tmp_path: Path, asked: str, line: str, package: bool) -> None:
     goes, said = _as_the_person_reads(tmp_path, asked, f"{asked}\n{line}\n", package)
     assert [label for _words, label in goes] == ["A01"] and "Не засчитано" in said and "пятьсот" in said, (goes, said)
@@ -273,8 +276,9 @@ def test_an_ordinary_line_under_a_question_is_the_answer_to_it(tmp_path: Path, l
     _REVIEWED + "\n## Ответы\n\n- хоть одна\n",
     _REVIEWED + _CHECKED + "\nХоть одна.\n",
     _BLOCKS + "\n## Ещё от меня\n\nХоть одна.\n",
+    _REVIEWED + _GENERATOR + "- A03: хоть одна\n",
 ], ids=["an item under the questions of the generator", "in the line of a question of the generator", "a reply under a note of the review", "an item under a heading of one's own",
-        "a line after the checked cases", "a line under a heading after the blocks"])
+        "a line after the checked cases", "a line under a heading after the blocks", "an item with a number right under a question of the generator"])
 def test_words_of_a_copy_brought_from_outside_are_never_dropped_in_silence(tmp_path: Path, answers: str) -> None:
     goes, said = _as_the_person_reads(tmp_path, "", answers, False)
     assert [label for _words, label in goes] == ["A01"] and "оть одна" in said and pause_text.NO_ANSWERS not in said and pause_text.NO_ANSWERS_HERE not in said, (goes, said)
@@ -282,9 +286,16 @@ def test_words_of_a_copy_brought_from_outside_are_never_dropped_in_silence(tmp_p
 
 @_KNOWN
 def test_an_untouched_file_with_every_section_says_only_that_no_answer_was_found(tmp_path: Path, package: bool) -> None:
-    asked = _asked() + _CHECKED + _NO_CASE + _OUTSIDE + _GENERATOR
+    notes = "Замечания ревью после доработки. Это мелочи; кейсы код не менял.\n\n- A01 (к сведению): проверено только раз.\n- A01, ТК-2: шаг один.\n- 4.2.4, ТК-13: текст отказа не назван.\n- [WARNING X] A01: не проверено.\n"
+    asked = _asked() + "\n" + notes + _CHECKED + _NO_CASE + _OUTSIDE + _GENERATOR + "- № 1, № 2: какой из двух?\n- A02 (строка 3): что тогда?\n- CREQ-B1-004: документ этого не говорит.\n"
     goes, said = _as_the_person_reads(tmp_path, asked, asked, package)
     assert goes == [] and said.split("\n")[1:-1] == [pause_text.NO_ANSWERS_HERE], said
+
+
+@_KNOWN
+def test_a_number_of_the_block_it_stands_under_is_an_answer_to_it(tmp_path: Path, package: bool) -> None:
+    goes, said = _as_the_person_reads(tmp_path, _NUMBERED, f"{_NUMBERED}\n\n2: пятьсот\n", package)
+    assert [label for _words, label in goes] == ["A01", "A02"] and "Не засчитано" not in said, (goes, said)
 
 
 @_KNOWN
