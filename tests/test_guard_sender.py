@@ -121,6 +121,47 @@ def test_what_a_request_issued_may_be_asked_for_otherwise(body: str) -> None:
     assert _rules(_file(body + NAMED, CREATE), '"Ann"', '"Bob"') == set()
 
 
+# what was saved by an object the framework gave is in the system, and comes back from it as after a request: (the body before the check, the members of the class, the parameters of the test)
+ROW = '        Owner made = owners.save(new Owner("Ann"));\n        String name = made.name();\n'
+FIELD = "    @Autowired\n    private OwnerRepository owners;\n"
+HELPER = '        Reply made = seedOwner("Ann");\n        String name = made.id();\n'
+SEED = '    Reply seedOwner(String name) {\n        Owner owner = newOwner(name);\n        this.owners.save(owner);\n        return new Reply().put("id", owner.getId());\n    }\n'
+SAVED = {
+    "a repository in a field": (ROW, FIELD, ""),
+    "a helper that saves": (HELPER, FIELD + SEED, ""),
+    "a repository of the test": (ROW, "", "@Autowired OwnerRepository owners"),
+    "a manager of the persistence": ('        Owner made = em.persistAndFlush(new Owner("Ann"));\n        String name = made.name();\n',
+                                     '    @PersistenceContext(unitName = "main")\n    private EntityManager em;\n', ""),
+    "a field set by the constructor of the test": (ROW, "    private final OwnerRepository owners;\n    T(OwnerRepository repository) {\n        this.owners = repository;\n    }\n", ""),
+    "a constructor that is injected": (ROW, "    private final OwnerRepository owners;\n    @Autowired\n    T(OwnerRepository owners) {\n        this.owners = owners;\n    }\n", ""),
+}
+# a stub saves nothing: what it «saved» the test made up itself; an object the framework did not give is unknown
+STUBBED = {
+    "a mock": (ROW, "    @Mock\n    private OwnerRepository owners;\n", ""),
+    "a mock of the context": (ROW, "    @MockBean\n    private OwnerRepository owners;\n", ""),
+    "a mock of Mockito": (ROW, "    @MockitoBean\n    private OwnerRepository owners;\n", ""),
+    "a spy": (ROW, "    @Autowired\n    @Spy\n    private OwnerRepository owners;\n", ""),
+    "made by mock()": (ROW, "    private OwnerRepository owners = mock(OwnerRepository.class);\n", ""),
+    "set to a mock before the test": (ROW, FIELD + "    @BeforeEach\n    void up() {\n        owners = mock(OwnerRepository.class);\n    }\n", ""),
+    "a type the file stubs": (ROW, FIELD + "    @MockBean\n    private OwnerRepository stub;\n", ""),
+    "a helper that saves to a mock": (HELPER, "    @Mock\n    private OwnerRepository owners;\n" + SEED, ""),
+    "an object of the test": ("        Store owners = new Store();\n" + ROW, "", ""),
+    "a field of the parent": (ROW, "", ""),
+    "a parameter with no annotation": (ROW, FIELD, "OwnerRepository owners"),
+    "a call that saves nothing": ('        Owner made = owners.of(new Owner("Ann"));\n        String name = made.name();\n', FIELD, ""),
+}
+
+
+@pytest.mark.parametrize(("body", "members", "params"), SAVED.values(), ids=SAVED)
+def test_what_was_saved_by_a_repository_of_the_framework_comes_from_the_system(body: str, members: str, params: str) -> None:
+    assert _rules(_file(body + NAMED, members, params), '"Ann"', '"Bob"') == set()
+
+
+@pytest.mark.parametrize(("body", "members", "params"), STUBBED.values(), ids=STUBBED)
+def test_what_a_stub_saved_is_the_value_of_the_test(body: str, members: str, params: str) -> None:
+    assert _rules(_file(body + NAMED, members, params), '"Ann"', '"Bob"')
+
+
 # «first» reads the field in a check, «second» takes a body from it: the body is read by a check too, whichever of the two is walked first
 ORDER = '''
 from tools.autotest_guard import guard
