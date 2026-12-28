@@ -15,7 +15,7 @@ from types import MappingProxyType
 from typing import Any, NamedTuple
 
 from tools.carry import NEW_ONLY, NEW_ONLY_BEFORE, carried_from, earlier_said, ended_on, naming_along, new_case_ids, plan_source, requirement_labels, said_list, whole_set_source
-from tools.carry_records import CARRIED_KIND, earlier_runs, requested_documents
+from tools.carry_records import CARRIED_KIND, REASONS, earlier_runs, requested_documents
 from tools.case_selection import LISTED, held_out, made_here, read_record
 from tools.confined_output import read_confined_bytes
 from tools.doc_sections import find_section
@@ -144,7 +144,7 @@ def earlier_sets(project: Path, root: Path, any_document: bool = False) -> list[
 
 # why the earlier cases are not taken, for the person: by the code of the reason of the scan (``carry_records.REASONS``)
 NOT_CARRIED_WHY = MappingProxyType({
-    "CODE_ADDED": "в прошлый раз шли без кода", "CODE_DIFFERS": "с прошлого раза изменился код", "OTHER_MODULE": "в прошлый раз брали другой модуль проекта",
+    "CODE_ADDED": REASONS["CODE_ADDED"], "CODE_DIFFERS": "с прошлого раза изменился код", "OTHER_MODULE": "в прошлый раз брали другой модуль проекта",
     "SOURCE_CSV": "прежний набор сделан по вашей выгрузке", "PACK_OLD": "прежний набор сделан прежней версией пакета", "PACK_UPDATED": "пакет обновлён с прошлого прогона",
     "REVIEW_NOT_ACCEPTED": "ревью прежнего набора не принято", "SAMPLES_DIFFER": "изменились образцы стиля", "ANSWERS_CHANGED": "изменён файл ответов",
     "DOCS_SET": "в прошлый раз был другой набор документов", "DOCS_OUTSIDE": "в документе изменены строки вне требований", "DOCS_ORDER": "в документе переставлены общие требования",
