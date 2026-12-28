@@ -504,6 +504,49 @@ def _heading_between(text: str, first: int, last: int) -> bool:
     return any(first < line <= last and level <= 3 for line, level, _title in headings(text))
 
 
+def _owners(document: Mapping[str, Any]) -> dict[str, set[str]]:
+    """``{canonical requirement: the requirements of the marking it comes from}``."""
+    owners: dict[str, set[str]] = {}
+    for row in document["source_to_canonical_mappings"]:
+        for name in row["canonical_requirement_ids"]:
+            owners.setdefault(name, set()).add(row["source_requirement_id"])
+    return owners
+
+
+def _places(project: Path, fact: Mapping[str, Any]) -> dict[str, set[tuple[str, int]]]:
+    """``{requirement of the marking of the run: its lines in the documents as they are now}``; one a line of which is not found has no entry."""
+    from tools.requirement_lines import mark_place, run_views  # the places a requirement cites
+
+    views = run_views(Path(fact["root"]))
+    marks = {row["source_requirement_id"]: {place for mark in row.get("provenance") or () if (place := mark_place(mark, views))[1] is not None} for row in fact["document"]["source_requirements"]}
+    stood = {}
+    for rel in {rel for cited in marks.values() for rel, _line in cited}:
+        with contextlib.suppress(OSError, ValueError):
+            stood[rel] = _stands(project, fact, rel, run_store.input_file(rel, project, base=project).read_bytes(), ())
+    found = {item: {(rel, line) for rel in {rel for rel, _line in cited} if rel in stood and item in stood[rel] for line in stood[rel][item].lines} for item, cited in marks.items()}
+    return {item: lines for item, lines in found.items() if lines and len(lines) == len(marks[item])}
+
+
+def _covered_beside(project: Path, facts: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """The runs of the one file without the requirements "with no case" that the cases of the other runs stand on.  Two markings of one document name a requirement each its own way,
+    so their lines are compared; one whose lines are not found stays said."""
+    held = [fact for fact in facts if fact.get("document")]
+    if len(held) < 2 or not any(fact.get("uncovered") or fact.get("awaiting") for fact in held):
+        return list(facts)
+    lines, cased = {}, {}
+    for fact in held:
+        run_id, owners = fact["run_id"], _owners(fact["document"])
+        lines[run_id] = _places(project, fact)
+        cased[run_id] = {line for at, case in enumerate(fact["document"]["test_cases"]) if at not in fact.get("out", ())
+                         for name in case["requirement_ids"] for item in owners.get(name, ()) for line in lines[run_id].get(item, ())}
+
+    def bare(run_id: str, row: Mapping[str, Any]) -> bool:
+        at = lines.get(run_id, {}).get(row.get("source", row["requirement"]))
+        return not at or not at <= set().union(*(found for other, found in cased.items() if other != run_id))
+
+    return [{**fact, **{key: [row for row in fact[key] if bare(fact["run_id"], row)] for key in ("uncovered", "awaiting") if key in fact}} for fact in facts]
+
+
 def _parted(project: Path, runs: Sequence[Mapping[str, Any]], rel: str, raw: bytes, leaves: Sequence[tuple[str | None, int, int]] = ()) -> dict[str, dict[str, Any]]:
     """``{run id: {out, stale, total, within, changed, again, bare}}`` of the *runs* of the document a newer one took a section from: ``out`` — the places (in the set) of the cases that do not go into the
     one file —, ``stale`` — how many of them checked another section too and rest on a requirement of the section that changed; ``within`` — the requirements of the run that lie in the section, by both of their numbers (one that waits for the analyst is named by the canonical one); ``changed`` — those requirements by their number, ``again`` — the
@@ -521,10 +564,7 @@ def _parted(project: Path, runs: Sequence[Mapping[str, Any]], rel: str, raw: byt
         if not retaken:
             continue
         document, stands = fact["document"], _stands(project, fact, rel, raw, retaken)
-        owners: dict[str, set[str]] = {}
-        for row in document["source_to_canonical_mappings"]:
-            for name in row["canonical_requirement_ids"]:
-                owners.setdefault(name, set()).add(row["source_requirement_id"])
+        owners = _owners(document)
         names, cases = requirement_labels(document["source_requirements"], run_views(Path(fact["root"]))), []
         for case in document["test_cases"]:
             cases.append(set().union(*(owners.get(name, set()) for name in case["requirement_ids"])))
@@ -755,6 +795,7 @@ def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> di
         rel = where_found["document"]
         parted = _parted(project, facts, rel, raw, [(title, first, last) for title, first, last, _number in _leaves(project, doc, facts)[1]])
         facts = [_cut(fact, parted[fact["run_id"]]["out"], parted[fact["run_id"]]["within"]) if fact["run_id"] in parted else fact for fact in facts]
+    facts = _covered_beside(project, facts)  # "without a case" is said of the file, not of a run
     facts = [_to_load(fact) for fact in facts]  # after the places of the cases are done with: what stays in Zephyr is in no file
     included = [fact for fact in facts if fact["csv"] is not None]
     if not included:
@@ -812,7 +853,7 @@ def _cut(fact: Mapping[str, Any], out: Collection[int], within: Collection[str])
 
 
 def _without_case(runs: Sequence[Mapping[str, Any]]) -> dict[str, str]:
-    """``without_case``: the requirements of the runs with no case — the ones the accepted set lacks, then the ones that wait for the analyst — each by its number or its first words, its run and why."""
+    """``without_case``: the requirements with no case in the file (``_covered_beside``) — the ones the accepted set lacks, then the ones that wait for the analyst — each by its number or its first words, its run and why."""
     said = [f"{row['without_words'][gap['requirement']]} (прогон {number} — {why}{', ревьюер спорит' if gap.get('disputed') else ''})"
             for key, why in (("uncovered", "нет принятого кейса"), ("awaiting", "ждёт ответа аналитика")) for number, row in enumerate(runs, 1) for gap in row.get(key) or ()]
     return {"without_case": "без кейса: " + "; ".join(said)} if said else {}
