@@ -2529,8 +2529,9 @@ def _zephyr_lines(report: Mapping[str, Any]) -> list[str]:
     head, _blank, *said = load["full"]
     notes = [NEW_CHANGED.format(name=carried["new_changed"])] if carried.get("new_cases") and carried.get("new_changed") else []
     notes += [_choice_words(choice)] if choice else []
-    if load["numbered"] and carried.get("previous_file"):
-        notes.append(f"Номера прежних кейсов — по `.pilot-runs/{carried['run_id']}/published/{carried['previous_file']}`.")
+    if load["numbered"] and carried.get("run_id"):  # the file is named where it lies in the folder of the earlier run
+        where = f"`.pilot-runs/{carried['run_id']}/published/{carried['previous_file']}`" if carried.get("previous_file") else f"документу кейсов прогона {str(carried['run_id'])[:8]}"
+        notes.append(f"Номера прежних кейсов — по {where}.")
     notes += ["Нужно сохранить прежние ключи Zephyr — повторяйте по выгрузке (--cases)."] if carried else []
     return [head, "", *unbuilt, *said, *(f"- {note}" for note in notes), *([""] if notes else [])]
 
