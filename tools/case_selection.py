@@ -239,10 +239,18 @@ def losses(rows: Sequence[tuple[str, Sequence[tuple[str, Sequence[str]]]]], remo
 
 
 def requirement_rows(published: Published) -> list[tuple[str, list[tuple[str, list[str]]]]]:
-    from tools import pult  # the choice is read where one is there
+    """``pult.requirement_cases`` of the set, its requirements named as the report of the run names them: a requirement with no number of its own is numbered with those of the marker
+    the plan left out."""
+    from tools import pause_text, pult, scope_pause  # the choice is read where one is there; the pause is above this module
     from tools.requirement_lines import receipt_documents, run_views  # the documents of a run: read where the losses are said
 
-    return pult.requirement_cases(published.document, receipt_documents(published.root, published.attempt_id, published.state), run_views(published.root))
+    known = {str(row["source_requirement_id"]) for row in published.document["source_requirements"]}
+    try:
+        marker = scope_pause.marker_of(published.root, published.state, published.attempt_id)
+    except scope_pause.ScopeRefused:  # the marker does not read: the report has no page then either, and the choice still asks
+        marker = None
+    left_out = [row for row in pause_text.requirements_of(marker) if str(row["source_requirement_id"]) not in known] if marker else []
+    return pult.requirement_cases(published.document, receipt_documents(published.root, published.attempt_id, published.state), run_views(published.root), left_out)
 
 
 def listed(rows: Sequence[Sequence[str | None]], titles: Mapping[str, str] | None = None) -> str:

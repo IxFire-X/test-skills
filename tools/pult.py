@@ -542,10 +542,12 @@ def set_mark(document: Mapping[str, Any], labels: Mapping[str, str]) -> str:
     return hashlib.sha256(json.dumps(rows, ensure_ascii=False).encode("utf-8", errors="replace")).hexdigest()[:4]
 
 
-def requirement_cases(document: Mapping[str, Any], sources: Mapping[str, bytes], views: Mapping[str, str] | None = None) -> list[tuple[str, list[tuple[str, list[str]]]]]:
+def requirement_cases(document: Mapping[str, Any], sources: Mapping[str, bytes], views: Mapping[str, str] | None = None,
+                      left_out: Sequence[Mapping[str, Any]] = ()) -> list[tuple[str, list[tuple[str, list[str]]]]]:
     """``(the requirement as the page names it, [(case id, the kinds of its checks)])`` of every requirement of the document that a case checks or not, in its order.  The cases it
-    stands on: its own and, where it has none of its own, the through ones (``_cases_of``), as the page counts."""
-    rows = _requirements(document, sources, (), views)
+    stands on: its own and, where it has none of its own, the through ones (``_cases_of``), as the page counts.  *left_out*: the requirements of the marker the plan does not have —
+    a requirement with no number of its own is numbered among them too, so it has the name the report gives it."""
+    rows = _requirements(document, sources, left_out, views)
     code_of = {sid: at for at, row in enumerate(rows) for sid in row["sids"]}
     by_canon: dict[str, list[str]] = {}
     for mapping in document["source_to_canonical_mappings"]:
