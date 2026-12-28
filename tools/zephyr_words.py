@@ -211,7 +211,7 @@ class _Printer:
                 steps[-1][1].append(("text", said))
             if back := [case for other in advice.columns if other.loaded == SAME for case in other.restore]:  # this run's file was loaded already, without them
                 named = ", ".join(self.titled(case) for case in back[:5]) + (f" и ещё {len(back) - 5} — все они названы в строке этого прогона" if len(back) > 5 else "")
-                steps[-1][1].append(("text", f"Грузили файл этого прогона без возвращённых кейсов — не сравнивайте: из `{name}` загрузите только те из них, что вы снимали не как повтор (снятые как повтор уже лежат в Zephyr прежними кейсами): {named}."))
+                steps[-1][1].append(("text", f"Грузили файл этого прогона без возвращённых кейсов — не сравнивайте: из `{name}` загрузите только те из них, чьей проверки в Zephyr ещё нет (снятые как повтор лежат там прежними кейсами): {named}."))
             if any(name == "lost" for name, _count in column.less):
                 steps[-1][1].append(("text", f"Сравнить не с чем — загрузите весь файл `{name}`: повтор лучше требования без проверки."))
             cells[STEPS[1]] = "только новые после сравнения"
