@@ -697,8 +697,8 @@ def _by_look(lines: Sequence[str], marks: Collection[_Mark], shapes: Collection[
                 if open_ended:
                     more = after if asked else "— " + text[2:]
         if line.startswith(("- Вопрос: ", "  - Вопрос: ")) and not text.endswith((*_CLOSED, "?")):  # a question is a sentence, closed: what ends open after it is the person's
-            if ends := [*_SENTENCE_END.finditer(text)]:  # none: the field ends as the model left it
-                quiet, more = True, text[ends[-1].end():]
+            ends = [*_SENTENCE_END.finditer(text)]  # none: the person's words cannot be told apart, the whole field is told
+            quiet, more = bool(ends), text[ends[-1].end():] if ends else "— " + text[10:]
         if text:
             item_above, gap = margin, False
         else:
