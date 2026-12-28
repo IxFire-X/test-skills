@@ -311,9 +311,11 @@ def requirement_blocks(requirements: Sequence[Mapping[str, Any]], documents: Map
 def _said_rest(lines: Sequence[str], places: Sequence[tuple[Mapping[str, Any], list[tuple[str, int]]]], path: str,
                answers: Sequence[tuple[int, int]] | None) -> dict[str, Any]:
     """``{said, asked}`` of a file of answers: the print of its rest but the lines that answer nothing (``scope_pause.no_answers``) — a greeting and the date under a name are new at every
-    round —, and the prints of the questions among those, in their order: a bare «да» means what the question above it asks."""
-    from tools.scope_pause import no_answers  # as ``answers_of``
+    round —, and the prints of the questions among those, in their order: a bare «да» means what the question above it asks.  Of a copy of the file of questions the lines are those the reader takes
+    (``scope_pause.taken_lines``): a line of the package and a ready line with no words are no part of the rest."""
+    from tools.scope_pause import no_answers, taken_lines  # as ``answers_of``
 
+    lines = taken_lines(lines)
     aside = no_answers(lines)
     cited = {line for _row, found in places for at, line in found if at == path}
     return {"said": _divided(lines, cited, False, answers, aside)[1], "asked": [json_digest(lines[at - 1].strip()) for at in sorted(aside) if "?" in lines[at - 1]]}

@@ -194,8 +194,7 @@ def test_a_read_every_way_to_which_binds_the_name_stands(body: str) -> None:
     assert unbound_reads(_function(body)) == []
 
 
-# Promise 412: the pause of a repeat where requirements were left out before falls with NameError. The fix of the line takes this entry away.
-EXCEPTIONS = {("scope_pause.py", "_still_open", "sid")}
+EXCEPTIONS: set[tuple[str, str, str]] = set()
 
 
 def test_no_tool_reads_a_name_its_walrus_may_have_skipped() -> None:
