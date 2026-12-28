@@ -1565,8 +1565,15 @@ def _tests_were_added(project: Path, root: Path, attempt: Mapping[str, Any], dif
         return False
 
 
+def _source_files(project: Path, source: Mapping[str, Any]) -> dict[str, list[Any]]:
+    """``_frozen_files`` of the earlier run *source*, its context receipts read as recorded."""
+    from tools.model_inputs import strict_read  # up the layers only inside a function
+
+    return strict_read(source["run_id"], "context-selections", lambda: _frozen_files(project, source["root"], source["state"], source["attempt"], live=False))
+
+
 def code_differences(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], source: Mapping[str, Any],
-                     files: Callable[[], dict[str, list[Any]]] | None = None) -> list[str]:
+                     files: Callable[[], dict[str, list[Any]]] | None = None, theirs: Callable[[], dict[str, list[Any]]] | None = None) -> list[str]:
     """What keeps the cases of *source* — an earlier run as a reuse reads it: ``run_id``, ``root``, ``state``, ``attempt`` — out of this run besides
     the documents of the task: the inputs of the baseline other than the requirements and the inventory (``.skillsrc``, the profile, the module),
     then every project file the two runs froze otherwise, in the inventory or in the context, the documents of either task aside, and so is the template of the fields
@@ -1575,12 +1582,10 @@ def code_differences(project: Path, root: Path, state: Mapping[str, Any], attemp
 
     differences = input_differences(source, root, attempt)
     other = [row["input"] for row in differences if row["input"] != "requirements" and not row["input"].startswith("inventory")]
-    from tools.model_inputs import strict_read
-
     aside = task_documents(project, root) | task_documents(project, source["root"])
     template, settings = _zephyr_template(project, root, attempt)  # the template of the fields of Zephyr is read by the export alone: the cases do not rest on it
     mine = files() if files else _frozen_files(project, root, state, attempt, live=True)
-    theirs = strict_read(source["run_id"], "context-selections", lambda: _frozen_files(project, source["root"], source["state"], source["attempt"], live=False))
+    theirs = theirs() if theirs else _source_files(project, source)
     if template is not None:
         if not any(isinstance(row, tuple) and row[0] == "read" for row in theirs.get(template, ())):  # a file the models of the source were given is no template alone: the cases may rest on it, its change stays one of the code
             aside = {*aside, template}
@@ -1615,10 +1620,10 @@ def _other_folder(project: Path, root: Path, state: Mapping[str, Any], attempt: 
 
 
 def code_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], source: Mapping[str, Any],
-                 files: Callable[[], dict[str, list[Any]]] | None = None) -> Refusal | None:
+                 files: Callable[[], dict[str, list[Any]]] | None = None, theirs: Callable[[], dict[str, list[Any]]] | None = None) -> Refusal | None:
     """:func:`code_differences` as a reason: a file named by a section that was edited is its own reason — the person edited a document, not code —, any other file the code
     differs by, the style samples the last: they are an input of every batch beside the code."""
-    changed = code_differences(project, root, state, attempt, source, files)
+    changed = code_differences(project, root, state, attempt, source, files, theirs)
     samples, changed = SAMPLES_INPUT in changed, [item for item in changed if item != SAMPLES_INPUT]
     sectioned = section_documents(project, root) | section_documents(project, source["root"])
     if sectioned.intersection(changed):  # an edit inside the named sections alone is none: what they hide stands as both runs recorded it
@@ -1692,20 +1697,20 @@ def cheap_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt: 
             if outside.code == "ANSWERS_CHANGED":
                 outside = _outside_differs(held["record"]["blocks"], mine, _case_count(source["root"], satt), own.pages)
             return outside, held  # as the choice would say after the source was read whole
-    refused = refused or code_refusal(project, root, state, attempt, source, own.files) or _no_set(source)
-    if refused is not None and refused.code in ("OTHER_MODULE", "CODE_DIFFERS") and _code_came(project, root, state, attempt, source, own.files):
+    theirs = functools.cache(lambda: _source_files(project, source))  # read once, by the comparison of the code and by the question whether it came at all
+    refused = refused or code_refusal(project, root, state, attempt, source, own.files, theirs) or _no_set(source)
+    if refused is not None and refused.code in ("OTHER_MODULE", "CODE_DIFFERS") and _code_came(theirs, own.files):
         refused = reason_for("CODE_ADDED")  # the module and the files that differ are how the code came: the person is told the one thing
     return refused, held
 
 
-def _code_came(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], source: Mapping[str, Any], files: Callable[[], dict[str, list[Any]]]) -> bool:
-    """Whether the models of the earlier run *source* were given files and none of them code, and those of this run are given some."""
-    from tools.model_inputs import strict_read  # up the layers only inside a function
+def _code_came(theirs: Callable[[], dict[str, list[Any]]], files: Callable[[], dict[str, list[Any]]]) -> bool:
+    """Whether the models of the earlier run were given files (*theirs*) and none of them code, and those of this run (*files*) are given some."""
 
     def read(found: Mapping[str, list[Any]]) -> list[str]:
         return [path for path, rows in found.items() if any(isinstance(row, tuple) and row[0] == "read" for row in rows)]
 
-    before = read(strict_read(source["run_id"], "context-selections", lambda: _frozen_files(project, source["root"], source["state"], source["attempt"], live=False)))
+    before = read(theirs())
     return bool(before) and not any(map(is_code, before)) and any(map(is_code, read(files())))
 
 
