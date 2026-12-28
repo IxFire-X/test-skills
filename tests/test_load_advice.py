@@ -213,7 +213,8 @@ def test_finish_of_a_run_that_took_nothing_names_the_way_without_duplicates(tmp_
     assert len(_finish(alone, capsys)) == 1
     _run(alone["project"], "b", ["docs/a.md"])  # the set of a run the package took nothing from, and it does not read
     said = "\n".join(_finish(alone, capsys))
-    assert _row(said, "- грузили прошлые кейсы: ").endswith(": убрать в архив все прежние по этому документу, загрузить весь файл (2);"), said
+    row = _row(said, "- грузили прошлые кейсы: ")  # a set that does not read: how much it covers is not known, nothing goes to the archive
+    assert row.endswith("«сравни с прежним набором и оставь только новое» и загрузить только оставшиеся;") and "убрать в архив" not in row, said
 
 
 def test_the_report_of_a_run_that_took_nothing_has_the_section_too(tmp_path: Path, one_document: None) -> None:
@@ -221,7 +222,8 @@ def test_the_report_of_a_run_that_took_nothing_has_the_section_too(tmp_path: Pat
     assert "## Что делать в Zephyr" not in _report_text(alone)
     _run(alone["project"], "b", ["docs/a.md"])
     text = _report_text(alone)
-    assert "Уберите в архив все кейсы Камертона по этому документу" in text.split("## Что делать в Zephyr")[1].split("## О прогоне")[0]
+    section = text.split("## Что делать в Zephyr")[1].split("## О прогоне")[0]
+    assert "Прежние кейсы не убирайте" in section and "прежний набор не прочитался" in section and "Сравнить не с чем" in section, section
 
 
 def test_the_renamed_document_does_not_double_the_set_in_zephyr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

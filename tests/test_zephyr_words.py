@@ -212,6 +212,8 @@ def test_where_this_run_covers_less_than_the_earlier_set_nothing_goes_to_the_arc
     kept = full(apart(46)._replace(less=less), never(CHOSEN), doubles=3, total=4)  # the repeats taken out: as ever, and the whole set is not offered
     assert "46 прежних кейсов не трогайте." in kept and WHOLE_SET not in kept and "сравни с прежним" not in kept
     assert "ревью приняло не все кейсы" in full(apart(46, WHOLE)._replace(less=(("refused", 0),)), never())
+    assert "Сравнить не с чем — загрузите весь файл `set.zephyr-scale.csv`" in said  # a set that does not read may leave nothing to compare with
+    assert "Сравнить не с чем" not in full(apart(46, WHOLE)._replace(less=(("narrower", 0),)), never())
 
 
 def test_the_root_of_the_project_is_not_shown_as_a_code():

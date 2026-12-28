@@ -180,6 +180,8 @@ class _Printer:
                 parts.append(("text", f"Прежние кейсы не убирайте: этот прогон покрывает не всё, что прежний набор ({why})."))
             lead = "Чтобы не было повторов," if why else "Советуем сохранить прежние и добавить только новое:"
             steps.append((f"{lead} скажите агенту {COMPARE} и **Загрузите** только оставшиеся.", []))
+            if any(name == "lost" for name, _count in column.less):
+                steps[-1][1].append(("text", f"Сравнить не с чем — загрузите весь файл `{PurePosixPath(column.load.file).name}`: повтор лучше требования без проверки."))
             cells[STEPS[1]] = "только новые после сравнения"
             short.append(f"{f'прежние не убирать (покрыто не всё: {why})' if why else 'сохранить прежние'}: {COMPARE} и загрузить только оставшиеся")
         else:

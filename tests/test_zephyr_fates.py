@@ -336,6 +336,8 @@ def test_a_run_after_one_by_the_export_archives_nothing() -> None:
 
 
 def _after(there: Counter[str], column: Column, now: Counter[str], new: Counter[str]) -> Counter[str]:
+    if column.unpaired and not column.less:  # of its two ways the one code can follow: the earlier set makes way as a whole (the other is the agent's comparison)
+        there = Counter()
     gone = {prior.case.title for prior in column.cases if prior.fate == ARCHIVE}
     left = Counter({title: count for title, count in there.items() if title not in gone})
     loaded = Counter() if column.load is None else new if column.load.new_only or column.load.only else now
