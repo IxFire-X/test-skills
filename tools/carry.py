@@ -2983,16 +2983,19 @@ def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted
 
 
 def _edited_said(root: Path, attempt_id: str, state: Mapping[str, Any], recorded: Mapping[str, Any]) -> list[str]:
-    """``properties_said`` of this run against the run it carried from (*recorded*: its receipt ``carried-cases``); nothing where either receipt does not read."""
-    from tools.run_receipts import read_attempt_receipt  # the facade is not reached for more often (test_pilot_state_refs)
+    """``properties_said`` of this run against the run it carried from (*recorded*: its receipt ``carried-cases``); nothing where the source receipt is not the one it names.  A line of the report
+    and nothing more: the two receipts are not proved against their journals again, which the report has read as often as it may."""
+    from tools.run_receipts import receipt_target  # the owner, taken where it is read
     from tools.run_store import project_of  # as ``plan_source`` takes it
 
     try:
         source = Path(project_of(root)) / ".pilot-runs" / str(recorded["source"]["run_id"])
-        with as_recorded(source):
-            held = read_attempt_receipt(source, str(recorded["source"]["attempt_id"]), BLOCKS_KIND, "ARTIFACT_PUBLISHED")["record"]["blocks"]
-        mine = run_blocks(root, attempt_id, state)
-        return properties_said(property_edits(held, mine), mine) if mine else []
+        held = json.loads(receipt_target(source, str(recorded["source"]["attempt_id"]), BLOCKS_KIND).read_bytes())
+        pages = run_pages(root, attempt_id, state)
+        if pages is None or held["digest"] != recorded["source"]["blocks_digest"]:
+            return []
+        mine = requirement_blocks(*pages)
+        return properties_said(property_edits(held["blocks"], mine), mine)
     except (KeyError, OSError, TypeError, ValueError):
         return []
 
