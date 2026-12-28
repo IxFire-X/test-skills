@@ -89,10 +89,10 @@ NO_ANSWERS_HERE = "Ответов в файле нет: впишите их по
 
 
 NO_ANSWERS = "Ответов в файле нет."
-# a copy read by look (the project has no such file of questions): what the reader may not see in it, said once
-_BY_LOOK = "Слова, дописанные внутрь строк пакета, в этой копии могут не прочитаться: ответ пишите "
-BY_LOOK_HERE = _BY_LOOK + "после «Ответ к …:» или отдельной строкой под вопросом."
-BY_LOOK = _BY_LOOK + "отдельной строкой под вопросом."
+# a copy of a file of questions the project has not: the package does not guess there, it says the contract once, and how many it counted where it counted none
+FOREIGN_COPY = ("Это копия файла вопросов, которого в проекте нет: пакет не отличает в ней ваши слова от своих. Засчитаны только строки «Ответ к …:», строки, начинающиеся с номера требования, "
+                "и строки отдельно под вопросом; ответы в других местах перенесите в такие строки.")
+NONE_COUNTED = "Засчитано ответов: 0."
 
 
 def label_of(line: str) -> str:

@@ -182,11 +182,11 @@ def test_a_copy_whose_file_is_gone_is_not_read_by_the_files_of_other_runs(tmp_pa
     assert [(words.rpartition("): ")[2], label) for words, label in goes] == [("только автор", "A01")] and "Не засчитано" not in said, (goes, said)
 
 
-def test_words_added_to_a_line_of_a_copy_whose_lines_were_edited_are_told_and_given_to_no_requirement(tmp_path: Path) -> None:
+def test_words_added_to_a_line_of_a_copy_of_the_project_are_of_its_block_though_another_line_was_edited(tmp_path: Path) -> None:
     asked = _asked(first=f"  - {H1}так и есть")
-    with _project(tmp_path, asked):  # a line edited in the middle: the copy is read as one of another file
+    with _project(tmp_path, asked):  # a line edited in the middle: the copy stays one of a file of the project
         goes, said = _read(asked.replace("даёт 500.", "даёт 500. Должно быть 404").replace("может любой.", "может кто угодно."))
-    assert [label for _words, label in goes] == ["A01"] and "«Должно быть 404»" in said, (goes, said)
+    assert [label for _words, label in goes] == ["A01", "A02"] and "«Должно быть 404»" in said and "строка пакета изменена" in said, (goes, said)
 
 
 # a line that names its requirement itself goes to it wherever it stands: the block above gives it nothing.  A section of lines of the package ends at a heading it does not write and at such a
