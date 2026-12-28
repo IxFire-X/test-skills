@@ -137,7 +137,7 @@ def test_a_file_whose_lists_an_editor_indented_anew_says_only_that_no_answer_was
 def test_an_untouched_file_says_only_that_no_answer_was_found(tmp_path: Path, asked: str, package: bool) -> None:
     with _project(tmp_path, *([asked] if package else [])):
         goes, said = _read(asked)
-    assert goes == [] and said.split("\n")[1:-1] == [pause_text.NO_ANSWERS_HERE], said
+    assert goes == [] and said.split("\n")[1:-1] == _only_no_answer(package), said
 
 
 @pytest.mark.parametrize(("line", "added"), [("только автор?", " да, только автор"), ("даёт 500.", " Должно быть 404")], ids=["after the question", "after what is unclear"])
@@ -205,6 +205,11 @@ _KNOWN = pytest.mark.parametrize("package", [True, False], ids=["the file is in 
 def _heard(said: str) -> dict[str, str]:
     """``{number of a requirement: words}`` of what the person is told was taken."""
     return dict(re.findall(r"(A0\d) \(«[^»]*»\) — «([^»]*)»", "".join(line for line in said.split("\n") if line.startswith("Засчитано: "))))
+
+
+def _only_no_answer(package: bool) -> list[str]:
+    """What is said of a copy with no answer: that there is none, and of a copy read by look — its limit."""
+    return [pause_text.NO_ANSWERS_HERE] if package else [pause_text.BY_LOOK_HERE, pause_text.NO_ANSWERS_HERE]
 
 
 def _as_the_person_reads(root: Path, asked: str, answers: str, package: bool) -> tuple[list[tuple[str, str]], str]:
@@ -318,7 +323,7 @@ def test_an_untouched_file_with_every_section_says_only_that_no_answer_was_found
     asked += "\n## Прочее\n\n- SREQ-0001: код отвечает иначе\n- docs/x.rst:19: декораторы не описаны\n- план нагрузки (строка 100): проверок нет\n- модуль-ядро (ChargeTimeType) — коды нигде не названы\n"
     asked += "\n## Требования без кейса в CSV\n\n- A03: ### Requirement: Теги\n    - Вопрос: вчера, сегодня, завтра\n- код не анализировался: карта кода даёт только пути — sources пуст\n"
     goes, said = _as_the_person_reads(tmp_path, asked, asked, package)
-    assert goes == [] and said.split("\n")[1:-1] == [pause_text.NO_ANSWERS_HERE], said
+    assert goes == [] and said.split("\n")[1:-1] == _only_no_answer(package), said
 
 
 @_KNOWN
@@ -341,3 +346,30 @@ def test_a_copy_whose_list_marks_an_editor_changed_reads_as_the_copy(tmp_path: P
     copy = re.sub(r"(?m)^(\s*)- ", rf"\g<1>{mark}", _asked(first=f"  - {H1}только автор"))
     goes, said = _as_the_person_reads(tmp_path, asked, copy, package)
     assert [label for _words, label in goes] == ["A01"] and _heard(said) == {"A01": "только автор"} and "Не засчитано" not in said, (goes, said)
+
+
+@pytest.mark.parametrize(("answers", "package", "said_once"), [
+    (_BLOCKS, False, 1),
+    (_BLOCKS + "\nA03: только список\n", False, 1),
+    (_BLOCKS.replace("даёт 500.", "даёт всегда 500."), True, 1),
+    (_BLOCKS, True, 0),
+    ("A01: только автор\n", False, 0),
+    ("A01: только автор\n", True, 0),
+], ids=["a copy of a file the project has not", "with answers of one's own", "a word of a line of the package edited", "a copy of a file of the project", "a file written by hand, no file of questions", "written by hand beside one"])
+def test_the_limit_of_a_copy_read_by_look_is_said_once_and_of_no_other(tmp_path: Path, answers: str, package: bool, said_once: int) -> None:
+    _goes, said = _as_the_person_reads(tmp_path, _BLOCKS, answers, package)
+    assert said.count("дописанные внутрь строк пакета") == said_once, said
+
+
+def test_the_limit_of_a_copy_read_by_look_names_no_ready_line_where_the_copy_has_none(tmp_path: Path) -> None:
+    bare = _asked(first="", second="", pair="", title=False)
+    _goes, said = _as_the_person_reads(tmp_path, "", bare + "\nA01: только автор\n", False)
+    assert pause_text.BY_LOOK in said and "Ответ к …" not in said, said
+
+
+def test_two_files_of_answers_read_by_look_say_the_limit_once(tmp_path: Path) -> None:
+    with _project(tmp_path):
+        split = {DOC: "\n".join(LINES), ANSWERS: _BLOCKS, "docs/more/otvety.md": _BLOCKS}
+        said = scope_pause.answers_text(ROWS, split) or ""
+    assert said.count("дописанные внутрь строк пакета") == 1, said
+
