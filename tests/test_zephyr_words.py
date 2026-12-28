@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tools.zephyr_fates import (AFTER_EXPORT, ARCHIVE, CHECK, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, NEW_DROPPED, NOTHING, NOTHING_NEW, OLD_FILE, OTHER, OUTSIDE, REPLACED, REWRITTEN, SAME, SAME_TITLE,
+from tools.zephyr_fates import (AFTER_EXPORT, ARCHIVE, CHECK, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, NEW_DROPPED, NOTHING, NOTHING_NEW, OLD_FILE, OTHER, OUTSIDE, RENAMED, REPLACED, REWRITTEN, SAME, SAME_TITLE,
                                 SOURCE, STAYS, Advice, Case, Column, Export, Load, NotCarried, Prior, Question)
 from tools.zephyr_words import CHAT, DATA, FULL, PAGE, render
 
@@ -126,6 +126,47 @@ def test_the_cases_outside_the_run_are_left_alone():
 def test_the_question_stands_above_and_its_cases_stand_apart():
     said = full(Column(OTHER, WHOLE, (prior("Вход"), prior("Чужой", why=REPLACED, asked=True))), never(), question=Question(OLD_FILE, ("docs/old.md",)))
     assert said.index("`docs/old.md`") < said.index("### А.") and said.index("Если да") < said.index("- «Чужой»")
+
+
+_ALL = Column(OTHER, WHOLE, (prior("Вход", why=REPLACED), prior("Выход", why=REPLACED), prior("Чужой", why=REPLACED, run=SECOND, asked=True)))
+
+
+def _asked(*files, code=OLD_FILE, **more):
+    return full(_ALL, never(), question=Question(code, files), **more)
+
+
+def test_the_question_asks_whether_the_former_file_is_still_in_force():
+    said = _asked("docs/old.md")
+    assert "Файл `docs/old.md` ещё лежит в проекте. Это прежняя версия этого документа, и она больше не действует?" in said
+    assert "Нет, или она действует вместе с новой — не убирайте в архив ни одного её кейса, что бы ни говорила ваша строка." in said
+
+
+def test_the_question_of_a_renamed_set_opens_by_the_set():
+    said = _asked("docs/old.md", code=RENAMED)
+    assert "По файлу `docs/old.md` в проекте есть набор. Это прежняя версия этого документа, и она больше не действует?" in said and "ещё лежит" not in said
+
+
+def test_the_question_of_several_files_speaks_of_them():
+    said = _asked("docs/old.md", "docs/older.md")
+    assert "По файлам `docs/old.md`, `docs/older.md` в проекте есть наборы. Это прежние версии этого документа, и они больше не действуют?" in said
+    assert "не убирайте в архив ни одного их кейса" in said
+
+
+def test_under_the_question_all_of_a_run_is_not_told_without_the_file_asked_about():
+    said = _asked("docs/old.md")
+    row = next(line for line in said.splitlines() if line.startswith("| А."))
+    assert "все 2 кейса прогона 11111111 (при ответе «нет» — кроме кейсов файла из вопроса)" in row
+    assert "При ответе «нет» на вопрос выше кейсы файла `docs/old.md` не трогайте, даже названные так же." in said.split("### А.")[1]
+    assert "кроме кейсов файла из вопроса" in chat(_ALL, never(), question=Question(OLD_FILE, ("docs/old.md",)))
+
+
+def test_without_a_question_all_of_a_run_is_told_with_no_exception():
+    assert "из вопроса" not in full(Column(OTHER, WHOLE, (prior("Вход", why=REPLACED), prior("Выход", why=REPLACED))), never())
+
+
+def test_under_the_question_the_set_that_does_not_read_is_not_all_either():
+    said = full(Column(OTHER, WHOLE), never(), question=Question(OLD_FILE, ("docs/old.md",)), lost=True)
+    assert "При ответе «нет» на вопрос выше кейсы файла `docs/old.md` не трогайте" in said
 
 
 def test_nothing_new_loads_nothing():

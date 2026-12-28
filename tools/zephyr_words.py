@@ -12,7 +12,7 @@ from tools.load_advice import about
 from tools.names import plural
 from tools.selection_line import DOUBLE
 from tools.zephyr_csv import nothing_to_load
-from tools.zephyr_fates import (AFTER_EXPORT, ALL_STAY, ARCHIVE, CHECK, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NAMESAKE, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOT_NAMED, NOTHING, NOTHING_NEW, OTHER, OUTSIDE, OWN_FILE,
+from tools.zephyr_fates import (AFTER_EXPORT, ALL_STAY, ARCHIVE, CHECK, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NAMESAKE, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOT_NAMED, NOTHING, NOTHING_NEW, OLD_FILE, OTHER, OUTSIDE, OWN_FILE,
                                 REQUIREMENT_GONE, REWORDED, REWRITTEN, SAME, SOURCE, STAYS, UNSURE, FEWER, WRONG, Advice, Case, Column, Load, Prior)
 
 FULL, CHAT, PAGE, DATA = "full", "chat", "page", "data"  # the report, the chat (the answer of ``select`` and the rows of ``zephyr_file.load``), the page, ``report.json``
@@ -117,6 +117,14 @@ class _Printer:
         number = f" (прежний {case.case.number})" if case.case.number else ""
         return f"«{self.escape(case.case.title)}»{number}{more}"
 
+    def spared(self) -> tuple[str, str]:
+        """What «all» must not take while the question is open, for the cell and for the step: the file asked about may hold cases of the very same titles, and on «no» they stay."""
+        if self.advice.question is None:
+            return "", ""
+        names = self.advice.question.files
+        files, many = ", ".join(f"`{self.escape(name)}`" for name in names), len(names) > 1
+        return f" (при ответе «нет» — кроме кейсов {'файлов' if many else 'файла'} из вопроса)", f" При ответе «нет» на вопрос выше кейсы {'файлов' if many else 'файла'} {files} не трогайте, даже названные так же."
+
     def block(self, column: Column) -> Block:
         asked = [case for case in column.cases if case.asked]
         cases = [case for case in column.cases if not case.asked]
@@ -128,8 +136,9 @@ class _Printer:
         advice = self.advice
         unnamed = advice.lost and column.loaded == OTHER and column.load is not None  # a set that does not read: its cases have no names here
         if unnamed and column.load.whole:
-            cell = f"все прежние {about(advice.documents)}"
-            steps.append((f"**Уберите в архив все кейсы Камертона {about(advice.documents)}**, какие есть в Zephyr: набор одного из прошлых прогонов не прочитался, по названиям его кейсы пакет не назовёт.", []))
+            but, kept = self.spared()
+            cell = f"все прежние {about(advice.documents)}{but}"
+            steps.append((f"**Уберите в архив все кейсы Камертона {about(advice.documents)}**, какие есть в Zephyr: набор одного из прошлых прогонов не прочитался, по названиям его кейсы пакет не назовёт.{kept}", []))
             cells[STEPS[0]] = cell
             short.append(f"убрать в архив {cell}")
         elif archive:
@@ -178,12 +187,13 @@ class _Printer:
     def archive(self, column: Column, cases: Sequence[Prior], archive: Sequence[Prior]) -> tuple[str, list[tuple[str, str]], str]:
         runs = list(dict.fromkeys(case.run_id[:8] for case in archive))
         if len(archive) == len(cases) and _whole(column.load) and len(cases) > 1:  # «all» goes with the whole set alone
+            but, kept = self.spared()
             if len(runs) == 1:
                 every = f"все {_cases(len(archive))} прогона {runs[0]}"
-                return f"**Уберите в архив {every}**, какие есть в Zephyr.", self.fewer(archive), every
+                return f"**Уберите в архив {every}**, какие есть в Zephyr.{kept}", self.fewer(archive), every + but
             every = f"все прежние {about(self.advice.documents)}"
-            head = f"**Уберите в архив все кейсы Камертона {about(self.advice.documents)}** — из прогонов {', '.join(runs[:-1])} и {runs[-1]}, какие из них есть в Zephyr."
-            return head, self.fewer(archive), every
+            head = f"**Уберите в архив все кейсы Камертона {about(self.advice.documents)}** — из прогонов {', '.join(runs[:-1])} и {runs[-1]}, какие из них есть в Zephyr.{kept}"
+            return head, self.fewer(archive), every + but
         lines = []
         for case in (case for case in archive if case.why != REWORDED and not (case.why == REWRITTEN and case.new) and not case.fewer):  # those are named in their own line
             why = f"вы сняли его как «{case.said}»" if case.why == DROPPED_HERE else _ADDED.get(case.why, "")
@@ -359,8 +369,15 @@ def _offers_whole(column: Column) -> bool:
 def _question(advice: Advice, escape: Callable[[str], str]) -> list[str]:
     if advice.question is None:
         return []
-    files = ", ".join(f"`{escape(name)}`" for name in advice.question.files)
-    return [f"**Сначала ответьте:** по файлу {files} в проекте есть набор. Это прежняя версия того же документа? Да — сделайте и то, что под «Если да». Нет — те кейсы не трогайте."]
+    names = advice.question.files
+    files = ", ".join(f"`{escape(name)}`" for name in names)
+    if len(names) > 1:
+        asked, no = f"По файлам {files} в проекте есть наборы. Это прежние версии этого документа, и они больше не действуют?", "они действуют вместе с новой — не убирайте в архив ни одного их кейса"
+    else:
+        opening = f"Файл {files} ещё лежит в проекте" if advice.question.code == OLD_FILE else f"По файлу {files} в проекте есть набор"  # a renamed document may be gone
+        asked, no = f"{opening}. Это прежняя версия этого документа, и она больше не действует?", "она действует вместе с новой — не убирайте в архив ни одного её кейса"
+    apart = any(case.asked for column in advice.columns for case in column.cases)  # none where every one of them bears a title of a newer set
+    return [f"**Сначала ответьте:** {asked} Да — делайте всё по своей строке{', вместе с тем, что под «Если да»' if apart else ''}. Нет, или {no}, что бы ни говорила ваша строка."]
 
 
 def _above(advice: Advice, escape: Callable[[str], str]) -> list[str]:

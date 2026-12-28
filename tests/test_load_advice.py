@@ -231,7 +231,7 @@ def test_the_renamed_document_does_not_double_the_set_in_zephyr(tmp_path: Path, 
     _set_of(run["project"], "b", ["docs/old-name.md"], texts)
     _named(monkeypatch, lambda _project, root: ["docs/old-name.md" if root.name == "b" * 32 else "docs/a.md"])  # the run of the fixture is made without a scan
     text = _report_text(run).split("## Что делать в Zephyr")[1].split("## О прогоне")[0]
-    assert "по файлу `docs/old-name.md` в проекте есть набор. Это прежняя версия того же документа?" in text or "docs/old-name.md" in text, text
+    assert "По файлу `docs/old-name.md` в проекте есть набор. Это прежняя версия этого документа, и она больше не действует?" in text, text
 
 
 def _select(run: dict, capsys: pytest.CaptureFixture[str], *asked: str) -> str:
