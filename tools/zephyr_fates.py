@@ -390,7 +390,7 @@ def facts_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str,
     """The facts of :func:`of_facts`, each from the place that holds it; the journal of an earlier run is read once, and only of a run whose cases may be named."""
     whole, new_file = files_to_load(zephyr)
     ours, documents = _keys(document), run_documents(project, root)
-    numbers = _numbers(root, attempt_id, document)
+    numbers = _numbers(root, attempt_id, document, whole=acceptance.get("outcome") != "PARTIAL")
     told: dict[str, Any] = {"now": _held(document, numbers, {case["case_id"]: case["case_id"] for case in document["test_cases"]}, ours), "whole": whole or "", "new_file": new_file,
                             "run_id": root.name, "documents": tuple(documents), "chosen": (zephyr.get("choice") or {}).get("state") == "applied",
                             "partial": acceptance.get("outcome") == "PARTIAL" and not acceptance.get("restored")}
@@ -528,15 +528,16 @@ def _title(text: object) -> str:
     return shown(text, len(str(text)) + 1)
 
 
-def _numbers(run: Path, attempt_id: str | None, document: Mapping[str, Any], state: Mapping[str, Any] | None = None) -> dict[str, int]:
-    """The numbers «ТК-n» a run shows for its set; none where its journal does not read."""
+def _numbers(run: Path, attempt_id: str | None, document: Mapping[str, Any], state: Mapping[str, Any] | None = None, whole: bool = False) -> dict[str, int]:
+    """The numbers «ТК-n» a run shows for its set; none where its journal does not read.  *whole* — the review accepted the set whole: a case is numbered by its place, no journal tells it."""
     from tools.model_records import as_recorded  # its documents may have changed since
-    from tools.orchestrate_test_case_revision import shown_numbers  # the review is above this module: up the layers only inside a function
+    from tools.case_projections import section_labels  # the module of the files is loaded where a number is asked for
+    from tools.orchestrate_test_case_revision import run_shown, shown_numbers  # the review is above this module: up the layers only inside a function
 
     try:
         with as_recorded(run):
             attempt_id = attempt_id or str((state or derive_state(run))["attempts"][-1]["attempt_id"])
-            return shown_numbers(run, attempt_id, document)
+            return section_labels(document, run_shown(run, attempt_id, document)) if whole else shown_numbers(run, attempt_id, document)
     except (IndexError, KeyError, OSError, TypeError, ValueError):
         return {}
 
