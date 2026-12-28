@@ -44,6 +44,12 @@ MOST_AFFECTED = 0.5  # with over this share of the requirements of the new run a
 BLOCKS_KIND = "requirement-blocks"  # the receipt of every run whose plan stands: ``{blocks: {marker_digest, documents, requirements}}``
 BLOCKS_ERROR = "requirement_blocks_error"  # the key an answer about the plan carries where that receipt cannot be written
 _BLOCK_ENDS = 3  # a heading of levels 1–3 ends a block; a deeper one is a line of it
+_DAY = r"(?:\d{1,2}\.\d{1,2}\.\d{2,4}|\d{4}-\d\d-\d\d|\d{1,2} [а-яёa-z]{3,9} \d{4})(?: ?г\.)?"
+_PERSON = r"(?:(?:[А-ЯЁA-Z]\. ?){1,2}[А-ЯЁA-Z][а-яёa-z-]{1,30}|[А-ЯЁA-Z][а-яёa-z-]{1,30}(?: [А-ЯЁA-Z][а-яёa-z-]{1,30}| [А-ЯЁA-Z]\.(?: ?[А-ЯЁA-Z]\.)?){0,2})"
+_OF_VERSION = re.compile(rf"(?:версия|ревизия|дата|обновлено|version|revision|date|updated)(?: ?[:—–] ?| )(?:(?:v\.? ?)?\d{{1,4}}(?:\.\d{{1,4}}){{0,3}}(?: (?:от |of |, ?)?{_DAY})?|{_DAY})\.?",
+                         re.IGNORECASE)  # «Версия: 1.2», «Версия 2 от 27.12.2026.»
+_OF_WRITER = re.compile(rf"(?i:автор|составил|author) ?[:—–] ?{_PERSON}\.?")
+_HISTORY = frozenset({"история изменений", "лист изменений", "changelog", "revision history"})  # the titles of a list of the changes of a document
 # the fingerprints (``skill_pack_digest``) of the releases before 0.11.0 that have the receipt requirement-blocks — 0.9.0, 0.9.1, 0.9.2, 0.10.0, 0.10.1 —: nothing is carried from their sets
 BEFORE_0_11 = frozenset("sha256:" + value for value in (
     "fb35f0019cf2430ff3584f77f82371475aa5164aacbc8c8a642218bccfbea23b", "c5666725b20cb4f3eb9312d2ee71d1a14f8e902bb1c9e0461ab3ea6a0ec85e95",
@@ -131,6 +137,35 @@ def _spans(lines: Sequence[str], cited: Collection[int], levels: Mapping[int, in
     return spans
 
 
+def _property(line: str) -> bool:
+    """Whether *line* says of the document itself: its whole label is a word of the closed list, its value a number of a version, a day or — of an author — a name."""
+    text = " ".join(line.split())
+    if len(text) > 120:
+        return False
+    if text.startswith("|"):
+        cells = [cell.strip() for cell in text.strip("|").split("|")]
+        if len(cells) != 2:
+            return False
+        text = f"{cells[0]}: {cells[1]}"
+    bold = text.startswith(("**", "__"))  # «**Автор** Анна Смирнова»: the bold ends the label
+    text = " ".join(re.sub(r"\*\*|__|[\"'`]", "", text).split())
+    return bool(_OF_VERSION.fullmatch(text) or _OF_WRITER.fullmatch(text) or bold and _OF_WRITER.fullmatch(text.replace(" ", ": ", 1)))
+
+
+def _own_lines(lines: Sequence[str], cited: Collection[int]) -> set[int]:
+    """The lines of a document that are no rules of the product: a property (``_property``) before the first section a requirement stands in, and a list of the changes no requirement stands in,
+    whole.  In doubt a line is a rule."""
+    found = headings("\n".join(lines))
+    first = next((span.start for _chain, _title, span in _sections(lines) if any(at in span for at in cited)), 1)
+    own = {at for at in range(1, first) if _property(lines[at - 1])}
+    for at, level, title in found:
+        if re.sub(r"^\d{1,3}(?:\.\d{1,3}){0,4}[.)]? ", "", " ".join(re.sub(r"[*_`]", "", title).split()).casefold()).rstrip(":. ") in _HISTORY:
+            end = next((other for other, deeper, _other in found if other > at and deeper <= level), len(lines) + 1)
+            if not any(at <= line < end for line in cited):
+                own.update(range(at, end))
+    return own
+
+
 def _divided(lines: Sequence[str], cited: Collection[int], former: bool = False, answers: Sequence[tuple[int, int]] | None = None,
              aside: Collection[int] = ()) -> tuple[dict[int, str], str]:
     """``({cited line: the print of its block}, the print of the rest)`` of one document.  A block starts on a cited line and ends before the next cited
@@ -171,7 +206,7 @@ def requirement_blocks(requirements: Sequence[Mapping[str, Any]], documents: Map
                        views: Mapping[str, str] | None = None, former: bool = False) -> dict[str, list[dict[str, Any]]]:
     """The prints of the places of *requirements* in *documents* (project path → bytes), nothing of their texts; *views* — those of the run of the requirements (``run_views``):
 
-    ``documents``    — by path: the print of the ``rest`` and the ``order`` the requirements stand in it, of a file of answers — not *former* — what :func:`_said_rest` says of it, of any other its ``sections``: the headings each stands
+    ``documents``    — by path: the print of the ``rest``, of a document with lines that are no rules (``_own_lines``) the print of its ``body`` — the rest without them —, the ``order`` the requirements stand in it, of a file of answers — not *former* — what :func:`_said_rest` says of it, of any other its ``sections``: the headings each stands
                        under (``at``, their prints), the print of its lines outside every block (``rest``) and the requirements whose block starts in it (``holds``);
     ``requirements`` — in their order: the print of the record, whether it stands word for word on a line it cites (``verbatim``) and the ``blocks``
                        of its lines (``_divided``); a mark that names no line of a document has none.  A file of answers is divided by its answers, and an answer no line of which the requirement it is
@@ -180,10 +215,13 @@ def requirement_blocks(requirements: Sequence[Mapping[str, Any]], documents: Map
     divided = {path: _divided(lines, {line for _row, found in places for at, line in found if at == path}, former, spans[path]) for path, lines in texts.items()}
     first = {path: [(min(line for at, line in found if at == path), index, row["source_requirement_id"])
                     for index, (row, found) in enumerate(places) if any(at == path for at, _line in found)] for path in texts}
+    cited = {path: {line for _row, found in places for at, line in found if at == path} for path in texts}
+    own = {path: set() if former or is_answers_file(path) else _own_lines(texts[path], cited[path]) for path in texts}
     return {
         "documents": [{"path": path, "rest": divided[path][1], "order": [item for _line, _index, item in sorted(first[path])],
+                       **({"body": _divided(texts[path], cited[path], aside=own[path])[1]} if own[path] else {}),
                        **({} if former else _said_rest(texts[path], places, path, spans[path]) if is_answers_file(path) else {"sections": _sectioned(texts[path], sorted((line, index, row["source_requirement_id"]) for index, (row, found) in enumerate(places)
-                                                                                                for at, line in found if at == path))})} for path in texts],
+                                                                                                for at, line in found if at == path), own[path])})} for path in texts],
         "requirements": [{"source_requirement_id": row["source_requirement_id"], "print": requirement_print(row, views),
                           "verbatim": any(_word_for_word(text, texts, found, former) for text in (row["text"], text_before_rename(row, texts)) if text is not None),
                           "blocks": sorted(({"path": path, "digest": divided[path][0][line]} for path, line in found), key=lambda block: (block["path"], block["digest"]))}
@@ -202,10 +240,16 @@ def _said_rest(lines: Sequence[str], places: Sequence[tuple[Mapping[str, Any], l
     return {"said": _divided(lines, cited, False, answers, aside)[1], "asked": [json_digest(lines[at - 1].strip()) for at in sorted(aside) if "?" in lines[at - 1]]}
 
 
+def _same_text(before: Mapping[str, Any], after: Mapping[str, Any]) -> bool:
+    """Whether the lines outside the requirements — of a document or of a section, in two receipts — say the same: all of them, or all but those that are no rules (``body``).  A receipt of before
+    has the whole alone: it proves a document nobody edited and no change of a property."""
+    return before.get("rest") == after.get("rest") or before.get("body", before.get("rest")) == after.get("body", after.get("rest"))
+
+
 def _same_rest(before: Mapping[str, Any], after: Mapping[str, Any]) -> bool:
     """Whether the lines of a document outside its blocks say the same in two receipts; of a file of answers also where only lines that answer nothing differ, no question of before gone,
     worded anew or moved past another.  A receipt of before says the whole rest alone."""
-    if before.get("rest") == after.get("rest"):
+    if _same_text(before, after):
         return True
     now = iter(after.get("asked") or ())
     return "said" in before and before["said"] == after.get("said") and all(question in now for question in before["asked"])
@@ -303,11 +347,13 @@ def _referring(source: Sequence[Mapping[str, Any]], stands: Collection[str], req
     return naming_along({item: texts[item] for item in held}, held, _numbers(requirements, (views or (None, None))[1]), gone)
 
 
-def _sectioned(lines: Sequence[str], cited: Sequence[tuple[int, int, str]]) -> list[dict[str, Any]]:
+def _sectioned(lines: Sequence[str], cited: Sequence[tuple[int, int, str]], own: Collection[int] = ()) -> list[dict[str, Any]]:
     """The ``sections`` of a document of ``requirement_blocks``; *cited* — ``(line, place, id)`` of every line a requirement cites in it, in the order of the lines."""
     levels = {at: level for at, level, _title in headings("\n".join(lines))}
     inside = {at for span in _spans(lines, {line for line, _index, _item in cited}, levels).values() for at in span}
-    return [{"at": chain, "rest": json_digest(_lines_at(lines, [at for at in span if at not in inside])), "holds": list(dict.fromkeys(item for line, _index, item in cited if line in span))}
+    return [{"at": chain, "rest": json_digest(_lines_at(lines, [at for at in span if at not in inside])), "holds": list(dict.fromkeys(item for line, _index, item in cited if line in span)),
+             **({"body": json_digest(_lines_at(lines, [at for at in span if at not in inside and at not in own]))} if any(at in own for at in span) else {}),
+             **({"history": True} if span and all(at in own for at in span) else {})}
             for chain, _title, span in _sections(lines)]
 
 
@@ -859,6 +905,11 @@ def _moved_into(rest: str, page: tuple[list[str], list[tuple[int, str]]], digest
     blocks = _divided(lines, spans.keys())[0]
     inside = {at for span in spans.values() for at in span}
     sections = _sections(lines)
+    own_lines = _own_lines(lines, {line for line, _item in cited})
+
+    def proves(numbers: Collection[int]) -> bool:
+        return rest in (json_digest(_lines_at(lines, sorted(numbers))), json_digest(_lines_at(lines, sorted(set(numbers) - own_lines))))
+
     tried = 0
     for chain, title, span in sorted(sections, key=lambda row: sum(len(other[2]) for other in sections if _below(row[0], other[0]))):  # the smallest section that proves it
         if within is not None and chain != list(within):
@@ -869,14 +920,14 @@ def _moved_into(rest: str, page: tuple[list[str], list[tuple[int, str]]], digest
         if not new:
             continue
         outside = {at for at in (own if within is not None else range(1, len(lines) + 1)) if at not in inside}
-        if within is None and chain and len(new) == sum(line in holds for line in spans) and json_digest(_lines_at(lines, sorted(outside - holds))) == rest:
+        if within is None and chain and len(new) == sum(line in holds for line in spans) and proves(outside - holds):
             return set(), []
         if len(new) > _MOVED_TRIED:
             continue
         sets = itertools.chain.from_iterable(itertools.combinations(new, size) for size in (len(new), *range(1, len(new))))  # all of them first: a section read as requirements for the first time
         for picked in itertools.islice(sets, _MOVED_SETS - tried):
             tried += 1
-            if json_digest(_lines_at(lines, sorted(outside.union(*(set(spans[line]) & own for line in picked))))) == rest:
+            if proves(outside.union(*(set(spans[line]) & own for line in picked))):
                 return {item for line, item in cited if line in holds}, [{"section": title or "начало документа", "why": _SECTION_MOVED}]
     return None
 
@@ -888,7 +939,7 @@ def _anew_of(before: Mapping[str, Any], after: Mapping[str, Any], page: tuple[li
     ids: set[str] = set()
     said: list[dict[str, str]] = []
     if "sections" not in before or "sections" not in after:
-        return _moved_into(before["rest"], page, digests) if page else None
+        return _moved_into(before.get("body", before["rest"]), page, digests) if page else None
     theirs, mine = ({tuple(row["at"]): row for row in held["sections"]} for held in (before, after))
     if len(theirs) != len(before["sections"]) or len(mine) != len(after["sections"]):  # two sections of one name: which is which is not told
         return None
@@ -902,13 +953,13 @@ def _anew_of(before: Mapping[str, Any], after: Mapping[str, Any], page: tuple[li
     for chain in [*mine, *(chain for chain in theirs if chain not in mine)]:
         if chain not in theirs or chain not in mine:
             told = True
-            if not holds(mine if chain in mine else theirs, chain):
+            if not (mine.get(chain) or theirs[chain]).get("history") and not holds(mine if chain in mine else theirs, chain):
                 return None
             continue
-        if theirs[chain]["rest"] == mine[chain]["rest"]:
+        if _same_text(theirs[chain], mine[chain]):
             continue
         told = True
-        moved = _moved_into(theirs[chain]["rest"], page, digests, chain) if page else None
+        moved = _moved_into(theirs[chain].get("body", theirs[chain]["rest"]), page, digests, chain) if page else None
         if moved is not None:
             anew, why = moved[0], _SECTION_MOVED
         elif chain and holds(theirs, chain) and holds(mine, chain):
@@ -976,9 +1027,9 @@ def _room_for_waiting(source: Mapping[str, Any], plan: Mapping[str, Any], requir
 def moved_documents(source: Mapping[str, Any], blocks: Mapping[str, Any]) -> dict[str, str]:
     """``{path in the source run → path now}`` where two runs (``requirement-blocks``) stand on the same paper under another name: one document gone and one come, the same lines outside
     the requirements in both, and over half of the requirements of the source word for word here.  {} otherwise."""
-    before, after = ({row["path"]: row["rest"] for row in held["documents"] if not is_answers_file(row["path"])} for held in (source, blocks))
+    before, after = ({row["path"]: row for row in held["documents"] if not is_answers_file(row["path"])} for held in (source, blocks))
     gone, came = list(before.keys() - after.keys()), list(after.keys() - before.keys())
-    if len(gone) != 1 or len(came) != 1 or before[gone[0]] != after[came[0]]:
+    if len(gone) != 1 or len(came) != 1 or not _same_text(before[gone[0]], after[came[0]]):
         return {}
     stand, here = (Counter(tuple(sorted(block["digest"] for block in row["blocks"])) for row in held["requirements"] if row["verbatim"] and row["blocks"]) for held in (source, blocks))
     return {gone[0]: came[0]} if 2 * sum((stand & here).values()) > len(source["requirements"]) else {}
@@ -1090,8 +1141,8 @@ def carry_choice(source: Mapping[str, Any], source_blocks: Mapping[str, Any], re
         refused = reason_for("MOSTLY_PARAPHRASED", verbatim=verbatim)
         return {**plan, "reason": say(refused), "code": refused.code}
     leaning = sorted({item for group in plan["left"] for item in re.findall(r"SREQ-\d+", group.get("reason", ""))})
-    rest = {row["path"]: row["rest"] for row in source_blocks["documents"]}
-    edited = [row["path"] for row in blocks["documents"] if not is_answers_file(row["path"]) and rest.get(row["path"]) != row["rest"]]  # their lines outside the requirements
+    rest = {row["path"]: row for row in source_blocks["documents"]}
+    edited = [row["path"] for row in blocks["documents"] if not is_answers_file(row["path"]) and not _same_text(rest.get(row["path"]) or {}, row)]  # their lines outside the requirements
     if reason is None and edited and (not confirmed or 2 * len(anew & whole) > len(whole)):  # they are why nothing goes: said in the words a person can act on
         reason = reason_for("DOCS_OUTSIDE", path=edited[0])
     refused = reason or (reason_for("NO_GROUP_CONFIRMED", leaning=leaning) if not confirmed else
@@ -1253,7 +1304,10 @@ def run_blocks(root: Path, attempt_id: str, state: Mapping[str, Any]) -> dict[st
         held = {key: value for key, value in read_attempt_receipt(root, attempt_id, BLOCKS_KIND, "ARTIFACT_PUBLISHED")["record"]["blocks"].items() if key != "marker_digest"}
         if not any("sections" in row for row in held["documents"]):  # a receipt of before
             blocks = {**blocks, "documents": [{key: value for key, value in row.items() if key != "sections"} for row in blocks["documents"]]}
-        if held != blocks and held == (former := requirement_blocks(*subject, former=True)):
+        whole = {**blocks, "documents": [{**{key: value for key, value in row.items() if key != "body"},
+                                          **({"sections": [{key: value for key, value in part.items() if key not in ("body", "history")} for part in row["sections"]]} if "sections" in row else {})}
+                                         for row in blocks["documents"]]}  # as a receipt written before the lines that are no rules were told apart
+        if held not in (blocks, whole) and held == (former := requirement_blocks(*subject, former=True)):
             return former
     return blocks
 
@@ -2970,10 +3024,12 @@ def accepted_links(project: Path, root: Path, wanted: Collection[tuple[str, str]
 _EDIT_UNTOLD = frozenset({"DOCS_SET", "DOCS_OUTSIDE", "DOCS_ORDER", "ANSWERS_CHANGED", "MOSTLY_PARAPHRASED", "ALL_PARAPHRASED", "CANON_BROKEN"})  # no case of the two documents can be told apart
 
 
-def _standing(blocks: Mapping[str, Any]) -> tuple[list[Any], list[Any]]:
-    """What of ``requirement-blocks`` says the documents are the same: the text outside the blocks and the blocks the requirements stand on, whatever their ids."""
-    return (sorted((row["path"], row["rest"]) for row in blocks["documents"]),
-            sorted(tuple(block["digest"] for block in row["blocks"]) for row in blocks["requirements"]))
+def _standing(held: Mapping[str, Any], mine: Mapping[str, Any]) -> bool:
+    """Whether two receipts ``requirement-blocks`` of the same files say the documents are the same: the text outside the blocks (``_same_text``) and the blocks the requirements stand on, whatever
+    their ids."""
+    theirs = {row["path"]: row for row in held["documents"]}
+    blocks = [sorted(tuple(block["digest"] for block in row["blocks"]) for row in one["requirements"]) for one in (held, mine)]
+    return blocks[0] == blocks[1] and all(_same_text(theirs.get(row["path"]) or {}, row) for row in mine["documents"])
 
 
 def stale_by_edit(project: Path, root: Path, state: Mapping[str, Any], attempt_id: str, requirements: Sequence[Mapping[str, Any]],
@@ -3000,7 +3056,7 @@ def stale_by_edit(project: Path, root: Path, state: Mapping[str, Any], attempt_i
                 held = strict_read(run.name, BLOCKS_KIND, lambda: read_attempt_receipt(source["root"], satt, BLOCKS_KIND, "ARTIFACT_PUBLISHED"))["record"]["blocks"]
                 if {row["path"] for row in held["documents"]} != {row["path"] for row in mine["documents"]}:
                     continue
-                if _standing(held) == _standing(mine) or frozen_baseline(source["root"], source["attempt"])["requirements"]["digest"] == documents:
+                if _standing(held, mine) or frozen_baseline(source["root"], source["attempt"])["requirements"]["digest"] == documents:
                     return None  # the same documents, though the marking of today may cut them otherwise
                 answers = strict_read(run.name, "tc-generator answers", lambda: journal_assembly(source["root"], satt)[2])
                 choice = carry_choice(document, held, requirements, mine, answers, _earlier(project, source), (run_views(source["root"]), run_views(root)),

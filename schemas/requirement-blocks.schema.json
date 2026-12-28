@@ -16,6 +16,7 @@
         "properties": {
           "path": {"type": "string", "minLength": 1},
           "rest": {"$ref": "#/$defs/digest"},
+          "body": {"description": "of a document with lines that are no rules of the product (a property of the document, the list of its changes): the print of its rest without them", "$ref": "#/$defs/digest"},
           "order": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
           "said": {"description": "of a file of answers: the print of its rest but the lines that answer nothing; absent in a receipt of before", "$ref": "#/$defs/digest"},
           "asked": {"description": "of a file of answers: the prints of the questions repeated in it, in their order; with said", "type": "array", "items": {"$ref": "#/$defs/digest"}},
@@ -29,7 +30,9 @@
               "properties": {
                 "at": {"type": "array", "items": {"$ref": "#/$defs/digest"}},
                 "rest": {"$ref": "#/$defs/digest"},
-                "holds": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}}
+                "holds": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+                "body": {"description": "the print of its rest without the lines that are no rules; absent where it has none", "$ref": "#/$defs/digest"},
+                "history": {"description": "every line of the section is no rule: a list of the changes of the document", "type": "boolean"}
               }
             }
           }
