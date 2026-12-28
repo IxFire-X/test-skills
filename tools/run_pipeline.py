@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import hashlib
 import json
 import re
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from tools import call_trace, change_check, check_run, complement, execution_gate, model_inputs, model_records, open_runs, run_outcome, set_trust
 from tools.case_selection import (
@@ -28,7 +28,7 @@ from tools.refusal_log import one_closure
 from tools.named_docs import scan_skill_pack_root as _scan_skill_pack_root
 from tools.names import VERDICT_ACCEPTED, PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT, profile_named, typed_path
 from tools.open_runs import closed_cases, moved_project_note as _moved_project_note, read_run_coordinate, read_run_coordinate as _read_run_coordinate
-from tools.run_journal import REPAIR_STAGES, check_kind, closure_cache, derive_state, is_checked, is_closed
+from tools.run_journal import REPAIR_STAGES, check_kind, closure_cache, derive_state, is_checked
 from tools.run_receipts import read_attempt_receipt
 from tools.run_facts import (
     accepted as _accepted,
@@ -974,6 +974,18 @@ def _status_repair_files(project: Path, root: Path, state: Mapping[str, Any], at
     return {"repair_files": changed} if changed else {}
 
 
+def _as_written(read: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any]]:
+    """``status`` only reads: the records of the run as they were written (``as_recorded``).  A file of the project edited since is told by the drift, by its name — not as a record that
+    does not read, and not with the tests ``materialize`` wrote among the changed files (the delta that names them is a record too)."""
+    @functools.wraps(read)
+    def run(project: Path, run_id: str, *args: Any, **options: Any) -> dict[str, Any]:
+        with as_recorded(Path(project).resolve() / ".pilot-runs" / str(run_id)):
+            return read(project, run_id, *args, **options)
+
+    return run
+
+
+@_as_written
 def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str, Any]:
     root, run, state = _read_run_coordinate(project, run_id, allow_moved=True)
     attempt = state["attempts"][-1] if state["attempts"] else None
@@ -996,8 +1008,7 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
         result["drift"] = {"changed": result["drift"].get("changed", [])}
     if added := model_records.of_run(root):  # «дополни набор»: who accepted what
         closed = attempt is not None and attempt.get("state") == "TERMINAL"
-        with as_recorded(root) if closed else contextlib.nullcontext():  # a file edited after the closing is no part of the outcome
-            judged = _accepted(root, str(attempt["attempt_id"])) if attempt is not None else None
+        judged = _accepted(root, str(attempt["attempt_id"])) if attempt is not None else None
         result["complement"] = {"from": added["run_id"], "review": complement.review_words(added, judged and judged[0], closed, bool(judged and judged[0]["accepted"] == len(judged[1].get("base_cases") or ())
                                                                                                                                 and judged[0]["outcome"] == "PARTIAL"))}
     if attempt is not None:
@@ -1039,8 +1050,7 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
             result.update(repair=asked, human_summary=asked["text"], next={"verb": None, "stage": None})
             result.pop("next_command", None)
     if attempt is not None:
-        with as_recorded(root) if is_closed(state) else contextlib.nullcontext():  # a file edited after the run was closed is no fault of its receipts: as its report reads it
-            code = receipts_warning(project, root, str(attempt["attempt_id"]), state)
+        code = receipts_warning(project, root, str(attempt["attempt_id"]), state)
     if attempt is not None and code:
         from tools.run_report import RECEIPT_WARNINGS
 
