@@ -1400,11 +1400,11 @@ def run():
 """, 1.0)
 
 
-def test_a_copied_file_of_questions_is_read_in_a_pass() -> None:  # covers: _COPIED, _OUR_HEADING, _LOOKED_AT, _LABELLED, _LISTS, _PLACE_OF_BLOCK, _OWN_ANSWER, _copied, _by_look, _block_head, _names, _alike, _NUMBERED_BLOCK, _LEADS, _BRACKETED, _AFTER_LEAD, _DIGITS_NAMED, _BY_PACKAGE, _BY_LINE, _OUR_ITEM, _OUR_SENTENCE, _GENERATOR_ITEM, _HEADING_LINE, _DASH, _MARK_OF_LIST, _dashed
+def test_a_copied_file_of_questions_is_read_in_a_pass() -> None:  # covers: _COPIED, _OUR_HEADING, _LOOKED_AT, _LABELLED, _LISTS, _PLACE_OF_BLOCK, _OWN_ANSWER, _copied, _by_look, _block_head, _names, _alike, _NUMBERED_BLOCK, _LEADS, _BRACKETED, _AFTER_LEAD, _DIGITS_NAMED, _BY_PACKAGE, _BY_LINE, _OUR_SENTENCE, _ITEM_OF_GENERATOR, _HEADING_LINE, _DASH, _MARK_OF_LIST, _dashed
     _time(r"""
 from tools.scope_pause import _Mark, _copied, _names
 marks = [_Mark("docs/x.md", "2", "A01", "слово", "|слово|"), _Mark("docs/x.md", "3", "3", "слово", "|слово|")]
-named = ["по " * 100_000, "Ответ: " * 40_000, "([«" * 100_000, "A01" + " " * 200_000 + ":", "1" * 200_000 + ":", "3" + " " * 200_000 + ":", "№ " + "1" * 200_000, "№ 1" + " " * 200_000, "строка " + " " * 200_000 + "2", "- " + "а " * 100_000 + "— в CSV нет", "- " + "а, " * 70_000, "- а: " + "а?" * 100_000, "- " + " " * 200_000, "#" * 200_000, "Замечания " * 20_000, "— " + " " * 200_000, " " * 200_000 + "*", "*" + " " * 200_000, "\t " * 100_000 + "* а"]
+named = ["по " * 100_000, "Ответ: " * 40_000, "([«" * 100_000, "A01" + " " * 200_000 + ":", "1" * 200_000 + ":", "3" + " " * 200_000 + ":", "№ " + "1" * 200_000, "№ 1" + " " * 200_000, "строка " + " " * 200_000 + "2", "- " + "а " * 100_000 + "— в CSV нет", "- " + "а, " * 70_000, "- а: " + "а?" * 100_000, "- " + " " * 200_000, "#" * 200_000, "Замечания " * 20_000, "— " + " " * 200_000, "- № 1 (строка " * 10_000, "- " + "а, " * 3 + "№ " * 60_000, "- " + "a (строка 1), " * 20_000, " " * 200_000 + "*", "*" + " " * 200_000, "\t " * 100_000 + "* а"]
 long = ["### " + "а — " * 50_000 + ", строка ", "### A01 — " + ", строка 1" * 20_000 + " ", "- Требование и источник: " + "(" * 100_000, "- Требование и источник: " + "(a:1" * 50_000,
         "- Требование и источник: " + " " * 200_000 + "x", "  - Вопрос: " + "?" * 200_000, " " * 200_000 + "Ответ", "> " * 100_000 + "Ответ :" + " " * 100_000, "Расхождений " + "1" * 200_000]
 def run():

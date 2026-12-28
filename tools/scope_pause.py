@@ -323,7 +323,7 @@ def _names(line: str, marks: Collection[_Mark], shapes: Collection[str]) -> bool
     text = _unlisted(line, known, shapes).replace("**", "").lstrip(LABEL_SKIPS)
     if (digits := _DIGITS_NAMED.match(text)) and digits[1] in known:
         return True
-    label = label_of(text)
+    label = label_of(text).rstrip(",")  # «A06, A04: …» names both
     if label and not label.isdigit() and (label in known or _another_number(text, shapes)):
         return True
     if _BY_PACKAGE.match(text):
@@ -586,7 +586,7 @@ _LABELLED = re.compile(r"- (?:Что неясно|Вопрос|По докуме
 _PLACE_OF_BLOCK = re.compile(r"(?:### (?:№ \d{1,7}|(.{1,80}?)) — (.{1,300}?), строка (\d{1,7})|- Требование и источник: [^\n]{0,300}\(([^()]{1,300}?):(\d{1,7})\))$")
 _OWN_ANSWER = re.compile(r"[ \t>*+-]{0,20}(?:Ответ\**[ \t]{0,5}[:—–-][ \t]{0,5})?")
 _DESCRIBES = ("- По документу: ", "- По коду: ", "- Почему: ", "- Места: ")
-_NUMBERED_BLOCK = re.compile(r"(?:### |- Требование и источник: )№ (\d{1,7})\b")
+_NUMBERED_BLOCK = re.compile(r"(?:### |- (?:Требование и источник: )?)№ (\d{1,7})\b")
 # how a line names its requirement itself (``_names``): the words that lead to a number, brackets round it, the letters that look alike in both layouts
 _LEADS = re.compile(r"(?:ответ\s{0,3}[:—–]\s{0,3}|(?:ответ|по|к|на|для|п\.|пункт[уеа]?|требовани[еяю]|вопрос[уа]?)\s{1,3}){1,4}", re.IGNORECASE)
 _BRACKETED = re.compile(r"[«\"(\[]([^\s«»\"()\[\]]{1,12})[»\")\]]")
@@ -595,10 +595,10 @@ _AFTER_LEAD = re.compile(r"[\s*_]{0,4}[:—–=-]")
 _DIGITS_NAMED = re.compile(r"(\d{1,7})\s{0,3}(?:[:—–]|-(?=\s))(?=\s|$)")
 _BY_PACKAGE = re.compile(r"№\s{0,3}(\d{1,7})(?!\d)\s{0,3}(?:[:—–)]|[.-](?=\s)|$)")
 _BY_LINE = re.compile(r"строк[аи]\s{1,3}(\d{1,7})\s{0,3}(?:[:—–]|-(?=\s))", re.IGNORECASE)
-# the lines of the package in the sections nobody answers, by their look: an item of its shape and the sentences over the notes of a review; every other line there is a person's
-_OUR_ITEM = re.compile(r"- (?:(?:ТК|TC)-|— |строка \d{1,7}\b|без изменений: |\*\*|№ \d|SREQ-|[^\s:]{1,20}(?:, [^\s:]{1,20}){0,40} \(строка \d{1,7}\)|[^\s:]{1,20}: #{2,4} |[^\n]{1,4000} — в CSV нет кейса; )")
-_OUR_SENTENCE = re.compile(r"Ревью приняло |Замечания (?:первого )?ревью |#{4,6} ")
-_GENERATOR_ITEM = re.compile(r"- [^\s:]{1,20}(?:, [^\s:]{1,20}){0,40}: [^\n]{0,4000}\?")  # a question of the generator of a requirement whose line is not said
+# the lines of the package in the sections nobody answers, by their look: an item of a list, the sentences over the notes of a review, the headings of a text of a requirement
+_OUR_SENTENCE = re.compile(r"Ревью приняло |Замечания (?:первого )?ревью |#{4,6} |### Requirement:")
+_CLOSED = (".", "!", ")", "»")
+_ITEM_OF_GENERATOR = re.compile(r"- (?:№ \d{1,7}|[^\s:,]{1,40})(?: \(строка \d{1,7}\))?(?:, (?:№ \d{1,7}|[^\s:,]{1,40})(?: \(строка \d{1,7}\))?){0,60}: ")
 _HEADING_LINE = re.compile(r"#{1,6}(?:\s|$)")
 _MARK_OF_LIST = re.compile(r"^([ \t]*)[*+•][ \t]+")  # an editor writes «- » of a list its own way
 _DASH = re.compile(r"^[—–-]\s+")  # «A06 — 10 статей»: the dash stands between the number and the words
@@ -658,21 +658,37 @@ def _added(line: str, package: Collection[str], lengths: Sequence[int]) -> str |
 
 def _by_look(lines: Sequence[str], marks: Collection[_Mark], shapes: Collection[str]) -> Iterator[tuple[bool, bool, str]]:
     """``(shaped, quiet, more)`` of each line of a copy by its look — *shaped*: a heading of the package, a label of its, the first line of an item; *quiet*: a line of the package in a section
-    that holds its lines alone; *more*: what stands after the question of the generator in such a line.  Such a section ends at a heading the package does not write and at a line that names a
-    requirement: what follows is the person's words."""
-    looked = listed = asked = False
+    nobody answers; *more*: words of such a section that are told and given to no requirement.  The section ends at a heading the package does not write and at a line that names a requirement,
+    where the line is no item of the package's own list: what follows is the person's words."""
+    section = ""  # «looked», «listed»; of the listed «asked» — the questions of the generator; of the looked «text» — a requirement quoted in several lines
+    item_above = gap = False
     for at, line in enumerate(lines):
         text = line.strip()
         heading = bool(_OUR_HEADING.match(text)) or text.startswith("## ") and next((row.strip() for row in lines[at + 1:at + 3] if row.strip()), "").startswith("- Требование и источник: ")
         if heading:  # the heading of a group of questions is a word of the model: the block under it tells it
-            looked, listed, asked = bool(_LOOKED_AT.match(text)), bool(_LISTS.match(text)), text.startswith("## Вопросы генератора")
+            section = ("text" if text.startswith("## Требования без кейса") else "looked" if _LOOKED_AT.match(text) else "asked" if text.startswith("## Вопросы генератора")
+                       else "listed" if _LISTS.match(text) else "")
         item = text.startswith("- ") and not _LABELLED.match(text) and at + 1 < len(lines) and lines[at + 1].strip().startswith(("- По документу: ", "- Вопрос: "))
         margin = line.startswith("- ") and not line.startswith("- Ответ")  # the items of a list stand at the margin
-        ours = bool(_OUR_ITEM.match(text) or _OUR_SENTENCE.match(text) or asked and _GENERATOR_ITEM.match(text))
-        if (looked or listed) and not heading and not ours and (_HEADING_LINE.match(text) or _names(line, marks, shapes) and not (margin and listed and not asked)):
-            looked = listed = asked = False  # a note of the marking («Прочее») may begin with a number: its items stay its own
-        quiet = looked and ours or listed and margin and (ours or not asked)
-        more = line.rpartition("?")[2] if asked and quiet and "?" in line else ""
+        quiet, more = False, ""
+        if section and text and not heading:
+            sentence = bool(_OUR_SENTENCE.match(text))
+            ours = margin or sentence and section in ("looked", "text")
+            appended = margin and item_above and gap  # a list begun after the package's own
+            if _HEADING_LINE.match(text) and not sentence or (appended or not ours) and _names(line, marks, shapes):  # in «text» a plain line is the requirement's unless it names one
+                section = ""
+            elif section != "asked" or not margin:
+                quiet = ours or section == "text"
+            elif _ITEM_OF_GENERATOR.match(line):  # the generator writes sentences, each closed: words after its question, or an item with none, that end open are the person's
+                before, asked, after = line.rpartition("?")
+                open_ended = not (after if asked else text).rstrip().endswith(_CLOSED)
+                quiet = bool(asked) or not open_ended
+                if open_ended:
+                    more = after if asked else "— " + text[2:]
+        if text:
+            item_above, gap = margin, False
+        else:
+            gap = True
         yield bool(heading or item or _LABELLED.match(text)), quiet, more.strip() if _spoken(more) else ""
 
 
@@ -685,7 +701,7 @@ def _block_head(text: str) -> str | None:
     return f"Ответ{' к ' + label if label else ''} ({path}, строка {number}): "
 
 
-def _copied(lines: Sequence[str], marks: Collection[_Mark], shapes: Collection[str]) -> tuple[Sequence[str], list[int], list[int]]:
+def _copied(lines: Sequence[str], marks: Collection[_Mark] = (), shapes: Collection[str] = ()) -> tuple[Sequence[str], list[int], list[int]]:
     """``(the lines as the reader takes them, the lines something was added to, the lines a head was given to)`` of a file of answers.  Where it is the file of questions copied, the lines of the
     package are empty, what was added to one is a line of its own, and the first line a person wrote under a question begins with the head of that block: its ready line, else its place.  A line
     that says itself which requirement it is to (``_names``) gets no head of a block, nor do the lines after it; «№ 6: …» gets the head of the block of that number.  A line is the package's where
@@ -705,14 +721,16 @@ def _copied(lines: Sequence[str], marks: Collection[_Mark], shapes: Collection[s
         if (number := _NUMBERED_BLOCK.match(text)) and (block := _block_head(text)):
             numbered.setdefault(number[1], set()).add(block)
     out, added, headed = list(lines), [], []
-    head, ready, mine = None, None, []
+    head, ready, block, mine = None, None, None, []  # ``block``: the number of the package of the block the lines stand under
 
     def close() -> None:
         named = False
         for at in mine:
-            if _names(out[at], marks, shapes):
+            text = out[at].replace("**", "").lstrip(LABEL_SKIPS)
+            if (bare := _DIGITS_NAMED.match(text)) and bare[1] in numbered and bare[1] != block:  # «4: …» far from «№ 4»: the block above is not its own
                 named = True
-                text = out[at].replace("**", "").lstrip(LABEL_SKIPS)
+            elif _names(out[at], marks, shapes):
+                named = True
                 if (own := _BY_PACKAGE.match(text)) and len(heads := numbered.get(own[1], set())) == 1 and _spoken(text[own.end():]):
                     out[at], _ = next(iter(heads)) + text[own.end():].strip(), headed.append(at + 1)
             elif not named and (ready or head) and at - 1 not in mine and not (at and out[at - 1].strip()):  # a line right under another goes on with its words
@@ -739,10 +757,11 @@ def _copied(lines: Sequence[str], marks: Collection[_Mark], shapes: Collection[s
             if text.startswith(("#", "- Требование и источник: ")) or looks[at][0] and text.startswith("- ") and not _LABELLED.match(text):  # a block of the package opens here
                 close()
                 head, ready = _block_head(text), None
+                block = own[1] if (own := _NUMBERED_BLOCK.match(text)) else None
             out[at] = ""
         elif _HEADING_LINE.match(text) or _head(line):  # a heading or a head of the person's own: what follows is under no block of the package
             close()
-            head, ready = None, None
+            head, ready, block = None, None, None
         else:
             mine.append(at)
     close()
