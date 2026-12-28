@@ -208,6 +208,7 @@ _TIME_UNIT = re.compile(r"\s?(?:ms|msecs?|millis(?:econds?)?|s|secs?|seconds?|м
 _STATUS = re.compile(r"expected(?:\s{1,8}status\s{1,8}code)?:?\s{0,8}[<_\[]?\s?([1-5]\d\d)(?:\s[A-Z_]{2,30})?\s?[>_\]]?\s{0,8},?\s{0,8}(?:but was|but found|received):?\s{0,8}[<_\[]?\s?([1-5]\d\d)(?!\d)",
                      re.IGNORECASE)
 _PYTEST_STATUS = re.compile(r"\bassert\s+([1-5]\d\d)\s*==\s*([1-5]\d\d)(?!\d)")
+_STATUS_BOUND = re.compile(r"expecting actual:\s{0,16}([1-5]\d\d)\s{1,16}to be (?:greater|less) than(?: or equal to)?:\s{0,16}[2-5]00(?!\d)", re.IGNORECASE)  # AssertJ, a class of statuses
 _PYTEST_WHERE = re.compile(r"\bwhere ([1-5]\d\d) = ")
 _WANTED_BEFORE = re.compile(r"\bexpected|ожидал|ожидает|ожидаем|вместо|instead of|\bwant(?:ed)?\b|==\s*$", re.IGNORECASE)  # «unexpected status 500» wants nothing
 _CLAUSE = re.compile(r"[,;]")
@@ -296,6 +297,7 @@ def answer_codes(text: str) -> tuple[str | None, str | None, bool]:
         seen = [where.group(1)] if where else came or said[:1] or plain  # an answer is named first, its body after; two that came, or two bare numbers, say nothing
         first = (seen[0] if len(set(seen)) == 1 else None, wanted[0] if wanted else None)
     came, wanted = first
+    written = written or (bound := _STATUS_BOUND.search(text)) is not None and bound.group(1) == came and came in _PHRASES  # «Expecting actual: 200 to be greater than or equal to: 400»
     written = written or all(code in _PHRASES and code[0] in "245" for code in (came, wanted) if code) and bool(wanted)  # «expected 400, got 404»: two statuses, one wanted, one came
     return came, wanted, came is not None and (written or came in named or any(  # «500 {"status":500}»: the body calls the number a status
         found.group(0) == came and _SAID_BEFORE.search(whole[max(0, found.start() - 80):found.start()]) for found in _codes(whole)))
