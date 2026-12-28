@@ -1,0 +1,64 @@
+"""Answers under the head the package writes and under the questions of the file of questions copied into the file of answers: each goes to its own requirement, the words of the package are no
+answer, and in doubt nothing is taken."""
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from tools import scope_pause
+from tools.pause_text import answer_head
+
+DOC = "docs/x.md"
+ANSWERS = "docs/otvety.md"
+
+
+def _rows(document: str) -> list[dict[str, Any]]:
+    return [{"source_requirement_id": f"SREQ-{at:04d}", "text": line, "provenance": [f"{DOC}:{at}"]} for at, line in enumerate(document.split("\n"), 1) if line and not line.startswith("#")]
+
+
+def _head(document: str, at: int) -> str:
+    lines = document.split("\n")
+    return answer_head(DOC, at, lines[at - 1], lines)
+
+
+def _to(document: str, answers: str) -> list[str]:
+    """The lines of *document* the answers of the file *answers* go to."""
+    split = {DOC: document.split("\n"), ANSWERS: answers.split("\n")}
+    lines = document.split("\n")
+    return [lines[int(at) - 1] for _file, _first, _last, places in scope_pause.answers_of(_rows(document), split) for _path, at in sorted(places)]
+
+
+NUMBERED = "# Т\n1. Статью создаёт вошедший пользователь.\n2. Статью удаляет только автор."
+INSERTED = "# Т\n1. Статью создаёт вошедший пользователь.\n2. Статью меняет любой вошедший.\n3. Статью удаляет только автор."
+PLAIN = "# Т\nСтатью создаёт вошедший пользователь.\nСтатью удаляет только автор."
+MOVED = "# Т\nСтатью создаёт вошедший пользователь.\nЛента показывает двадцать статей.\nСтатью удаляет только автор."
+TWINS = "# Т\nA01 Пользователь видит свои заказы и их состояния: новые.\nA02 Пользователь видит свои заказы и их состояния: старые."
+
+
+def test_the_head_of_the_package_names_the_requirement_by_its_words_beside_its_number() -> None:
+    assert _head(NUMBERED, 3) == "Ответ к 2 (docs/x.md, строка 3, «Статью удаляет только автор.»): "
+
+
+@pytest.mark.parametrize(("asked", "at", "now", "goes"), [
+    (NUMBERED, 3, NUMBERED, ["2. Статью удаляет только автор."]),
+    (NUMBERED, 3, INSERTED, ["3. Статью удаляет только автор."]),
+    (PLAIN, 3, MOVED, ["Статью удаляет только автор."]),
+    (NUMBERED, 3, "# Т\n1. Статью создаёт вошедший пользователь.\n2. Статью меняет любой вошедший.", []),
+    (PLAIN, 3, "# Т\nСтатью создаёт вошедший пользователь.\nСтатью удаляет любой вошедший.", []),
+    ("# Т\nA01 Заказ платят картой.\nA01 Заказ отменяют.", 3, "# Т\nA01 Заказ платят картой.\nA01 Заказ отменяют.", ["A01 Заказ отменяют."]),
+], ids=["nothing edited", "an item inserted, the numbers moved", "the line moved", "the requirement gone, its number on another", "the requirement rewritten", "one number on two requirements"])
+def test_an_answer_goes_to_the_requirement_its_head_names_by_words(asked: str, at: int, now: str, goes: list[str]) -> None:
+    assert _to(now, _head(asked, at) + "только автор") == goes
+
+
+def test_two_requirements_that_begin_alike_take_an_answer_only_where_its_line_stands() -> None:
+    head = _head(TWINS, 3)
+    assert _to(TWINS, head + "да") == [TWINS.split("\n")[2]]
+    assert _to(TWINS.replace("# Т\n", "# Т\nЛента показывает статьи.\n"), head + "да") == []
+
+
+def test_an_answer_whose_words_are_found_nowhere_says_the_document_was_edited() -> None:
+    now = "# Т\n1. Статью создаёт вошедший пользователь.\n2. Статью меняет любой вошедший."
+    said = scope_pause.answers_text(_rows(now), {DOC: now, ANSWERS: _head(NUMBERED, 3) + "только автор"})
+    assert "Не засчитано: строка 1 «только автор» — требование «Статью удаляет только автор.» по этим словам не найдено: документ меняли, проверьте." in (said or ""), said
