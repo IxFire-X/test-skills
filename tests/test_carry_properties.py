@@ -38,6 +38,23 @@ def _history(rows: str, name: str = "История изменений") -> str:
     return f"{TITLE}{BODY}\n## {name}\n\n| Версия | Что изменено |\n|---|---|\n{rows}"
 
 
+def _in(name: str, text: str) -> str:
+    """A document with a section of its own before the sections of the requirements."""
+    return f"{TITLE}## {name}\n\n{text}\n\n{BODY}"
+
+
+def _part(name: str, before: str, after: str) -> tuple[str, str]:
+    return _in(name, before), _in(name, after)
+
+
+def _log(name: str, before: str, after: str, level: str = "##") -> tuple[str, str]:
+    return f"{TITLE}{BODY}\n{level} {name}\n\n{before}\n", f"{TITLE}{BODY}\n{level} {name}\n\n{after}\n"
+
+
+def _under(head: str, before: str, after: str) -> tuple[str, str]:
+    return _table(f"{before}\n", head), _table(f"{after}\n", head)
+
+
 PROPERTIES = {
     "a version with a colon": (_head("Версия: 1.2"), _head("Версия: 1.3")),
     "a bold word": (_head("**Версия** 1.2"), _head("**Версия** 1.3")),
@@ -59,6 +76,9 @@ PROPERTIES = {
     "a table of versions under the title": (_table("| 1.0 | 01.12.2026 | Анна | первая |\n"), _table("| 1.0 | 01.12.2026 | Анна | первая |\n| 1.1 | 27.12.2026 | Анна | отмена |\n")),
     "a table of versions that was not there": (f"{TITLE}{BODY}", _table("| 1.0 | first |\n", "| Version | Changes |")),
     "a table of versions under a property": (_table("| 01.12.2026 | первая |\n", "| Дата | Изменения |", f"{TITLE}Версия: 1\n\n"), _table("| 27.12.2026 | вторая |\n", "| Дата | Изменения |", f"{TITLE}Версия: 2\n\n")),
+    "a section about the document": _part("О документе", "Версия: 1.2\nАвтор: Анна Смирнова", "Версия: 1.3\nАвтор: Иван Петров"),
+    "a history as a list with dates": _log("История изменений", "- 1.0 (01.12.2026) — первая", "- 1.0 (01.12.2026) — первая\n- 27.12.2026 — отмена"),
+    "a version beside a status": (_head("**Версия:** 1.2\n**Статус:** черновик"), _head("**Версия:** 1.3\n**Статус:** черновик")),
 }
 
 RULES = {
@@ -78,6 +98,29 @@ RULES = {
     "a table after words under the title": (_table("| 01.01 | выходной |\n", "| Дата | Описание |", f"{TITLE}Праздники:\n\n"), _table("| 01.01 | рабочий |\n", "| Дата | Описание |", f"{TITLE}Праздники:\n\n")),
     "a date of a thing": (_head("Дата отгрузки: 27.12.2026"), _head("Дата отгрузки: 28.12.2026")),
     "a role for an author": (_head("Автор: Администратор"), _head("Автор: Покупатель")),
+    "a protocol of a gateway": _part("Интеграция со шлюзом", "Протокол: REST\nВерсия: 2\nТаймаут: 30 секунд", "Протокол: REST\nВерсия: 3\nТаймаут: 30 секунд"),
+    "a protocol as a list": _part("Интеграция со шлюзом", "- Протокол: REST\n- Версия: 2", "- Протокол: REST\n- Версия: 3"),
+    "a protocol as a table": _part("Интеграция со шлюзом", "| Параметр | Значение |\n|---|---|\n| Версия | 2 |", "| Параметр | Значение |\n|---|---|\n| Версия | 3 |"),
+    "a settings file in yaml": _part("Формат файла настроек", "```yaml\nversion: 1\n```", "```yaml\nversion: 2\n```"),
+    "an answer in json": _part("Формат ответа", "```json\n{\n  \"version\": 1\n}\n```", "```json\n{\n  \"version\": 2\n}\n```"),
+    "a date field of a request": _part("Формат запроса", "```yaml\ndate: 2026-12-01\n```", "```yaml\ndate: 01.12.2026\n```"),
+    "a day of an action": _part("Акция «Зима»", "Скидка 10 %.\nДата: 31.12.2026", "Скидка 10 %.\nДата: 15.01.2027"),
+    "a date the line above speaks of": (_head("Тарифы действуют с даты документа.\nДата: 01.01.2027"), _head("Тарифы действуют с даты документа.\nДата: 01.02.2027")),
+    "a least version of a channel": _part("Безопасность", "Шифрование канала:\n- Протокол: TLS\n- Версия: 1.2", "Шифрование канала:\n- Протокол: TLS\n- Версия: 1.3"),
+    "a calendar under the title": _under("| Дата | Описание |", "| 31.12 | до 18:00 |", "| 31.12 | не принимаются |"),
+    "a compatibility under the title": _under("| Версия | Описание |", "| 1 | работает |", "| 1 | требует обновления |"),
+    "rates by day under the title": _under("| Дата | Комментарий |", "| 01.01.2027 | комиссия 2 % |", "| 01.01.2027 | комиссия 3 % |"),
+    "a history of an order as a function": _log("История изменений", "Записи хранятся 3 года.", "Записи хранятся 1 год."),
+    "the same a level deeper": _log("История изменений", "Записи хранятся 3 года.", "Записи хранятся 1 год.", "###"),
+    "what a release of the product holds": _log("Changelog", "- 2.0: оплата картой и по счёту", "- 2.0: только оплата картой"),
+    "an author that is a unit": (_head("Автор: Служба Поддержки"), _head("Автор: Отдел Продаж")),
+    "a stock count": _part("Склад", "Остатки сверяются раз в квартал.\nРевизия: 4", "Остатки сверяются раз в квартал.\nРевизия: 12"),
+    "a quoted version": _part("Интеграция", "> Версия: 2", "> Версия: 3"),
+    "a version of an application": _part("Мобильное приложение", "Поддерживается с версии ниже.\nВерсия: 5.2", "Поддерживается с версии ниже.\nВерсия: 6.0"),
+    "a day as a number": _part("Отчётный период", "Отчёт закрывается в день ниже.\nДата: 25", "Отчёт закрывается в день ниже.\nДата: 28"),
+    "a version in a block of code under the title": (_head("```\nВерсия: 2\n```"), _head("```\nВерсия: 3\n```")),
+    "a history with a line that is no entry": _log("История изменений", "- 27.12.2026 — отмена\n\nЗаписи хранятся 3 года.", "- 27.12.2026 — отмена\n\nЗаписи хранятся 1 год."),
+    "a version after a section": (_in("Интеграция", "Обмен по REST.\n\n### Параметры\n\nВерсия: 2"), _in("Интеграция", "Обмен по REST.\n\n### Параметры\n\nВерсия: 3")),
     "a history that holds a requirement": (f"{TITLE}{BODY}\n## История изменений\n\nЗаписи не удаляются.\nREQ-4 Изменения заказа видны.\n",
                                            f"{TITLE}{BODY}\n## История изменений\n\nЗаписи удаляются через год.\nREQ-4 Изменения заказа видны.\n"),
 }
