@@ -96,5 +96,5 @@ PATHS = "# Т\n`DELETE /api/articles/{slug}/comments/{id}` убирает ком
 
 def test_the_words_of_a_head_do_not_stop_at_a_word_that_names_no_requirement() -> None:
     """A long path after the first word: cut at a blank, the words were «DELETE» alone and fitted every such line."""
-    assert _head(PATHS, 2) == "Ответ (docs/x.md, строка 2, «DELETE /api/articles/{slug}/comments/{i»): "
+    assert _head(PATHS, 2) == "Ответ (docs/x.md, строка 2, «DELETE /api/articles/{slug}/comments/{id»): "
     assert _to("# Т\n`DELETE /api/articles/{slug}/favorite` убирает отметку.", _head(PATHS, 2) + "да") == []

@@ -114,7 +114,10 @@ def plain_words(line: str, marks: Collection[str] | None = None) -> str:
 def first_words(line: str) -> str:
     """The first of ``plain_words``: what tells a requirement with no mark from another, wherever its line has moved to."""
     text = plain_words(line)
-    return text if len(text) <= WORDS_LIMIT else text[:WORDS_LIMIT].rsplit(" ", 1)[0]
+    if len(text) <= WORDS_LIMIT:
+        return text
+    words = text[:WORDS_LIMIT].rsplit(" ", 1)[0]
+    return words if len(words) >= WORDS_LIMIT // 2 else text[:WORDS_LIMIT]  # a long path after the first word: «DELETE» alone would fit every such line
 
 
 def answer_head(path: str, number: int, line: str) -> str:
