@@ -291,12 +291,19 @@ def _alike(text: str) -> str:
 
 
 def _unlisted(line: str, known: Collection[str], shapes: Collection[str]) -> str:
-    """*line* with the requirement it names at its start written as the document writes it: without the number of a list («1. A01: 30 дней», «2) A02 — автор»), the words that lead to it
-    («по A06: …», «Ответ A06 — …») and the brackets round it, and in the letters of the document.  Where a requirement has that very number of a list («1.», «2.») it is its number and stays; a head
-    of an answer stays as it is."""
+    """*line* without the number of a list before the number of a requirement («1. A01: 30 дней», «2) A02 — автор»).  Where a requirement has that very number («1.», «2.») it is its number and
+    stays."""
     found = _LISTED.match(line)
-    if found and found[2] not in known and (label_of(line[found.end():]) in known or _another_number(line[found.end():], shapes)):
-        line = found[1] + line[found.end():]
+    if not found or found[2] in known:
+        return line
+    rest = line[found.end():]
+    return found[1] + rest if label_of(rest) in known or _another_number(rest, shapes) else line
+
+
+def _addressed(line: str, known: Collection[str], shapes: Collection[str]) -> str:
+    """*line* with the requirement it names at its start written as the document writes it: without the number of a list, the words that lead to it («по A06: …», «Ответ A06 — …») and the brackets
+    round it, and in the letters of the document; a head of an answer stays as it is."""
+    line = _unlisted(line, known, shapes)
     if _head(line):
         return line
     signs = line[:len(line) - len(line.lstrip(LABEL_SKIPS))]
@@ -320,7 +327,7 @@ def _names(line: str, marks: Collection[_Mark], shapes: Collection[str]) -> bool
     known = {mark.label for mark in marks} - {""}
     if _head(line):
         return True
-    text = _unlisted(line, known, shapes).replace("**", "").lstrip(LABEL_SKIPS)
+    text = _addressed(line, known, shapes).replace("**", "").lstrip(LABEL_SKIPS)
     if (digits := _DIGITS_NAMED.match(text)) and digits[1] in known:
         return True
     label = label_of(text).rstrip(",")  # «A06, A04: …» names both
@@ -680,7 +687,7 @@ def _by_look(lines: Sequence[str], marks: Collection[_Mark], shapes: Collection[
             elif section != "asked" or not margin:
                 quiet = ours or section == "text"
             elif _ITEM_OF_GENERATOR.match(line):  # the generator writes sentences, each closed: words after its question, or an item with none, that end open are the person's
-                before, asked, after = line.rpartition("?")
+                _before, asked, after = line.rpartition("?")
                 open_ended = not (after if asked else text).rstrip().endswith(_CLOSED)
                 quiet = bool(asked) or not open_ended
                 if open_ended:
@@ -726,6 +733,9 @@ def _copied(lines: Sequence[str], marks: Collection[_Mark] = (), shapes: Collect
     def close() -> None:
         named = False
         for at in mine:
+            if at < 0:  # a ready line: what stands under it is under the question again
+                named = False
+                continue
             text = out[at].replace("**", "").lstrip(LABEL_SKIPS)
             if (bare := _DIGITS_NAMED.match(text)) and bare[1] in numbered and bare[1] != block:  # «4: …» far from «№ 4»: the block above is not its own
                 named = True
@@ -733,6 +743,8 @@ def _copied(lines: Sequence[str], marks: Collection[_Mark] = (), shapes: Collect
                 named = True
                 if (own := _BY_PACKAGE.match(text)) and len(heads := numbered.get(own[1], set())) == 1 and _spoken(text[own.end():]):
                     out[at], _ = next(iter(heads)) + text[own.end():].strip(), headed.append(at + 1)
+                else:
+                    out[at] = _addressed(out[at], {mark.label for mark in marks} - {""}, shapes)
             elif not named and (ready or head) and at - 1 not in mine and not (at and out[at - 1].strip()):  # a line right under another goes on with its words
                 out[at], _ = (ready or head) + _OWN_ANSWER.sub("", out[at], count=1), headed.append(at + 1)
         mine.clear()
@@ -744,6 +756,7 @@ def _copied(lines: Sequence[str], marks: Collection[_Mark] = (), shapes: Collect
         if (found := _head(line)) and found[4]:  # a ready line, answered or not
             ready = found.string[:found.start(5)]
             out[at] = found.string if _spoken(found[5]) else ""
+            mine.append(-1)
             continue
         tail = None if known[at] else _added(text, package, lengths)
         if tail and not (foreign and text.startswith(_DESCRIBES)):  # these lines of a disagreement ask nothing, and another file's may begin as this one's and go on
