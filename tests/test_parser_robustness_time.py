@@ -1414,3 +1414,19 @@ def run():
         _names(line, marks, {"a"})
         _copied(["# Вопросы аналитику", "### № 1 — docs/x.md, строка 2", line, "## Замечания ревью", line, "## Вопросы генератора", line, "## Прочее", "- " + line, "- a." * 50_000, "  - Вопрос: " + line], marks, {"a"})
 """, 4.0)
+
+
+def test_a_long_tail_of_a_copy_is_read_in_a_pass() -> None:  # covers: scope_pause.answers_text, _copied, _answer_lines, no_answers
+    _time(r"""
+from tools.scope_pause import answers_text
+doc = "\n".join(["# t"] + [f"A{n:02d}. Требование {n}." for n in range(1, 4)])
+rows = [{"source_requirement_id": f"SREQ-{n:04d}", "text": "x", "provenance": [f"docs/x.md:{n + 1}"]} for n in range(1, 4)]
+first = ["# Вопросы аналитику", "", "## Главные вопросы — по требованиям A01, A02", "", "### A01 — docs/x.md, строка 2", "- Что неясно: что-то.", "  - Вопрос: кто?"]
+second = ["### A02 — docs/x.md, строка 3", "- Что неясно: даёт 500.", "  - Вопрос: какой ответ?"]
+def run():
+    for count in (2_000, 20_000):
+        tail = [f"Заметка {i}: поведение описано в разделе {i % 40} регламента" for i in range(count)]
+        for lines in (first + tail, first + [""] + tail, first + second + tail, first + tail + second):
+            answers_text(rows, {"docs/x.md": doc, "docs/otvety.md": "\n".join(lines)})
+""", 4.0)
+
