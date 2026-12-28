@@ -9,7 +9,7 @@ import pytest
 
 from tests.test_exec_prepares import _project
 from tests.test_p4_ingest import REPORT, _args, _ingest, _junit, _materialize, _word, _write
-from tools import exec_commands
+from tools import exec_commands, run_tests
 
 SELECTED = ("tests.test_generated", "test_selected")
 STATEMENT = ("BUILD_FAILED", "TESTS_NOT_STARTED")
@@ -118,3 +118,27 @@ def test_the_answer_for_gradle(tmp_path: Path, cut: bool, statement: str | None,
         _write(report, whole[: whole.index("</testsuite>")])
     out = ingest(run, *(("--no-reports", "--reason", statement) if statement else ()))[1]
     assert (out.get("reason") or out.get("verdict")) == answer, out
+
+
+@pytest.mark.parametrize("sizes, ours, statement, answer, said, unsaid", [
+    pytest.param((1500,) * 4, False, None, "INGEST_CHALLENGE_MISSING", ("запускали не ею",), ("не читается", "удалите"), id="all the tests of the project: together over the limit"),
+    pytest.param((3000,), False, None, "INGEST_CHALLENGE_MISSING", ("запускали не ею", "больше предела"), ("не читается", "удалите"), id="all the tests of the project: one over the limit"),
+    pytest.param((3000,), True, None, "INGEST_REPORT_MISMATCH", ("больше предела", "RESULT_UNAVAILABLE"), ("обрезан", "удалите этот"), id="the report of this command over the limit"),
+    pytest.param((3000,), True, "BUILD_FAILED", "INGEST_REASON_WITH_REPORTS", ("больше предела",), ("обрезан",), id="over the limit, the build said broken"),
+    pytest.param((1500,) * 4, True, None, "INGEST_REPORT_MISMATCH", ("больше предела",), ("обрезан", "удалите этот"), id="the reports of this command together over the limit"),
+])
+def test_the_answer_for_a_report_over_the_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sizes, ours: bool, statement: str | None, answer: str, said, unsaid) -> None:
+    from tests.test_ingest_build_reports import _case, _ingest as ingest, _maven
+
+    run, word = _maven(tmp_path)
+    monkeypatch.setattr(run_tests, "NATIVE_REPORT_MAX_BYTES", 2000)
+    monkeypatch.setattr(run_tests, "NATIVE_REPORT_SET_MAX_BYTES", 5000)
+    head = f'<properties><property name="pilot.run" value="{word}"/></properties>' if ours else ""
+    for number, size in enumerate(sizes):
+        _write(run["project"] / "target" / "surefire-reports" / f"TEST-sample.Report{number}.xml",
+               f'<testsuite name="s" tests="1">{head}{_case("products", "", "sample.ProductsTest")}<system-out>{"x" * size}</system-out></testsuite>')
+    out = ingest(run, *(("--no-reports", "--reason", statement) if statement else ()))[1]
+    words = f"{out.get('message', '')} {out.get('fix', '')}"
+    assert out.get("reason") == answer, out
+    assert all(part in words for part in said) and not any(part in words for part in unsaid), words
+
