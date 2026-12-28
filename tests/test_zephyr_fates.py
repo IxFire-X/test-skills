@@ -713,6 +713,15 @@ TURNED = {
     "the file is gone": (RECORDS, None, RECORDS, []),
     "a line under a requirement, its own words kept": (RECORDS, (*WAS[:3], "  Пробелы не считаются.", WAS[3]), (_record(1, 2), _record(2, 3), _record(3, 5)), ["S2"]),
     "the same after lines above": (RECORDS, ("Введение.", "", *WAS[:3], "  Пробелы не считаются.", WAS[3]), (_record(1, 4), _record(2, 5), _record(3, 7)), ["S2"]),
+    "one of four edited, a line above them": (RECORDS, ("Введение.", "", WAS[0], WAS[1], "- FR-2. Телефон из 12 цифр.", WAS[3]), (_record(1, 4), _record(2, 5, "FR-2. Телефон из 12 цифр."), _record(3, 6)), ["S2"]),
+    "a blank line between two": (RECORDS, (*WAS[:3], "", WAS[3]), (_record(1, 2),), []),
+    "a requirement written between two, cited by this run": (RECORDS, (*WAS[:3], "- FR-4. Индекс из 6 цифр.", WAS[3]), (_record(1, 2), _record(2, 3), _record(4, 4, "Индекс из 6 цифр."), _record(3, 5)), []),
+    "a requirement written between two, outside this run": (RECORDS, (*WAS[:3], "- FR-4. Индекс из 6 цифр.", WAS[3]), (_record(1, 2),), []),
+    "a numbered line without a list mark written between, outside this run": (RECORDS, (*WAS[:3], "FR-4 Индекс из 6 цифр.", WAS[3]), (), []),
+    "a paragraph written after the last": (RECORDS, (*WAS, "", "Журнал хранится год."), (), []),
+    "an indented note after a blank line": (RECORDS, (*WAS[:3], "", "  Пробелы не считаются.", WAS[3]), (_record(1, 2), _record(2, 3), _record(3, 6)), ["S2"]),
+    "retold, lines moved, outside this run": (RETOLD, ("Введение.", "", *WAS), (), []),
+    "retold, one edited, lines moved, outside this run": (RETOLD, ("Введение.", "", *WAS[:2], "- FR-2. Телефон из 12 цифр.", WAS[3]), (), ["S2"]),
 }
 
 

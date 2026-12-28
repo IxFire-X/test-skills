@@ -757,7 +757,7 @@ def _turned(rows: Sequence[Mapping[str, Any]], held: Mapping[str, Any], document
     now: list[Mapping[str, Any]] = []
     with suppress(KeyError, OSError, TypeError, ValueError):
         now = requirement_blocks(moved, documents, views)["requirements"]
-    places = {(block["path"], block["digest"]) for row in (*now, *here["requirements"]) for block in row["blocks"]}
+    places = {(block["path"], block["digest"]) for row in (*now, *here["requirements"]) for block in row["blocks"]} | _standing(documents, views)
     then = {row["source_requirement_id"]: row for row in held["requirements"]}
     turned = []
     for row in rows:
@@ -765,6 +765,25 @@ def _turned(rows: Sequence[Mapping[str, Any]], held: Mapping[str, Any], document
         if blocks and not blocks <= places and all(path in documents for path, _digest in blocks):
             turned.append(row["source_requirement_id"])
     return turned
+
+
+def _standing(documents: Mapping[str, bytes], views: Mapping[str, str]) -> set[tuple[str, str]]:
+    """The blocks of the documents of now by their own marks of a list, a numbering, a table and a paragraph: each with what is deeper than it, whatever is written before or after it."""
+    found: set[tuple[str, str]] = set()
+    for path, data in documents.items():
+        starts, blank = {}, True
+        for at, line in enumerate(document_lines(data), 1):
+            text = line.lstrip()
+            word = text.split(" ", 1)[0]
+            if text and (blank or text.startswith(("- ", "* ", "+ ", "|")) or any(sign.isdigit() for sign in word) and (word.endswith((".", ")", ":")) or "-" in word)):
+                starts[at] = len(line) - len(text)
+            blank = not text or text.startswith("#")
+        for indent in set(starts.values()):
+            rows = [{"source_requirement_id": str(at), "text": "", "provenance": [f"{path}:{at}"]} for at, own in starts.items() if own <= indent]
+            with suppress(KeyError, OSError, TypeError, ValueError):
+                found.update((block["path"], block["digest"]) for row in requirement_blocks(rows, documents, views)["requirements"]
+                             if starts[int(row["source_requirement_id"])] == indent for block in row["blocks"])
+    return found
 
 
 def _turned_of(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any], found: Sequence[Earlier], states: Mapping[str, Any]) -> tuple[str, tuple[str, ...]]:
