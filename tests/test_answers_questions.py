@@ -36,6 +36,12 @@ MOVED = "# Т\nСтатью создаёт вошедший пользовате
 TWINS = "# Т\nA01 Пользователь видит свои заказы и их состояния: новые.\nA02 Пользователь видит свои заказы и их состояния: старые."
 
 
+def _said(document: str, answer: str) -> str:
+    """What the person is told of the one *answer*, which the marking cites for every requirement of *document*."""
+    rows = [{**row, "provenance": [*row["provenance"], f"{ANSWERS}:1"]} for row in _rows(document)]
+    return scope_pause.answers_text(rows, {DOC: document, ANSWERS: answer}) or ""
+
+
 def test_the_head_of_the_package_names_the_requirement_by_its_words_beside_its_number() -> None:
     assert _head(NUMBERED, 3) == "Ответ к 2 (docs/x.md, строка 3, «Статью удаляет только автор.»): "
 
@@ -65,3 +71,21 @@ def test_an_answer_whose_words_are_found_nowhere_says_the_document_was_edited() 
     now = "# Т\n1. Статью создаёт вошедший пользователь.\n2. Статью меняет любой вошедший."
     said = scope_pause.answers_text(_rows(now), {DOC: now, ANSWERS: _head(NUMBERED, 3) + "только автор"})
     assert "Не засчитано: строка 1 «только автор» — требование «Статью удаляет только автор.» по этим словам не найдено: документ меняли, проверьте." in (said or ""), said
+
+
+@pytest.mark.parametrize(("head", "named"), [
+    ("Ответ к 2: ", "2 («Статью меняет любой вошедший.»)"),
+    ("Ответ к 2 (docs/x.md, строка 3): ", "2 («Статью меняет любой вошедший.»)"),
+    ("Ответ (docs/x.md, строка 4): ", "3 («Статью удаляет только автор.»)"),
+], ids=["a number alone", "a number and a place", "a line alone"])
+def test_an_answer_taken_is_named_by_the_number_and_the_first_words_of_its_requirement(head: str, named: str) -> None:
+    """A head written by hand with a number alone is taken as before: the person sees what it went to, and so a slip."""
+    assert f"Засчитано: {named} — «только автор»." in _said(INSERTED, head + "только автор")
+
+
+def test_a_long_requirement_is_named_by_its_beginning_and_a_line_that_is_not_shown_by_none_of_its_words() -> None:
+    long = "# Т\nЗаказ интернет-магазина для юридических лиц оплачивается в течение пяти дней."
+    assert "Засчитано: строка 2 («Заказ интернет-магазина для…») — «да»." in _said(long, "Ответ (docs/x.md, строка 2): да")
+    secret = "Qw" + "erty" + "-9137x"
+    said = _said(f'# Т\nA01 password = "{secret}"', "Ответ к A01: да")
+    assert "Засчитано: A01 — «да»." in said and secret not in said, said
