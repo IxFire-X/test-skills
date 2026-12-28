@@ -732,6 +732,7 @@ COMPLEMENT_SETTINGS_HUMAN = ("Изменились настройки пакет
                              "Шаблон подключите после прогона. Не вернуть — обычный повтор, кейсы заново.")
 COMPLEMENT_SETTINGS_FIX = ("верните .skillsrc как был: уберите добавленный шаблон Zephyr, а если его файл появился после прогона, то и файл; потом повторите «дополни набор» — ту же команду, "
                            "а шаблон подключите снова после прогона. Не вернуть — обычный повтор, `scan` без `--complement`: кейсы напишутся заново")
+COMPLEMENT_EXPORT_HUMAN = "Это прогон по вашей выгрузке: новые проверки к нему не дописываются. Не хватает проверки — добавьте кейс в Zephyr сами."
 BASELINE_DRIFT_REASONS = (("closed", None, DRIFT_CLOSED_HUMAN), ("updated", None, DRIFT_UPDATED_HUMAN), ("open", None, HUMAN["CONTEXT_DRIFTED"]))
 CSV_PLACE_REASONS = (("runs", "скопируйте этот CSV из .pilot-runs в папку проекта, например рядом с документом требований, и повторите команду с новым путём в --cases",
                       "Файл с кейсами лежит в служебной папке прогонов .pilot-runs. Скопируйте его, например рядом с документом, и скажите агенту новый путь."),)
@@ -758,7 +759,8 @@ MOVED_SOURCE_REASONS: tuple[tuple[str, str | None, str | None], ...] = (
 )
 REASONS = {"REUSE_SOURCE_INVALID": MOVED_SOURCE_REASONS, "INPUT_INVALID": RUN_RECORD_REASONS, "EXECUTION_COORDINATES": RUN_RECORD_REASONS, "SNAPSHOT_DOCS": NAMED_REASONS, "NO_BUILD_MODULE": BUILD_REASONS, "OPENSPEC_SOURCE_CONFLICT": OPENSPEC_REASONS, "ZEPHYR_CSV_ROWS": CSV_REASONS, "TASK_DOC_OUTSIDE_CONTEXT": TASK_DOC_REASONS, "STEP_OVER_BUDGET": OVER_BUDGET_REASONS,
            "STEP_OVER_WINDOW": WINDOW_REASONS, "BASELINE_DRIFT": BASELINE_DRIFT_REASONS, "CASES_CSV_NOT_IN_INVENTORY": CSV_PLACE_REASONS,
-           "COMPLEMENT_SOURCE_CHANGED": (("updated", None, COMPLEMENT_UPDATED_HUMAN), ("settings", COMPLEMENT_SETTINGS_FIX, COMPLEMENT_SETTINGS_HUMAN))}
+           "COMPLEMENT_SOURCE_CHANGED": (("updated", None, COMPLEMENT_UPDATED_HUMAN), ("settings", COMPLEMENT_SETTINGS_FIX, COMPLEMENT_SETTINGS_HUMAN)),
+           "COMPLEMENT_SOURCE_NOT_ACCEPTED": (("export", None, COMPLEMENT_EXPORT_HUMAN),)}
 
 
 def _reason(code: object, cause: str) -> tuple[str, str | None, str | None] | None:

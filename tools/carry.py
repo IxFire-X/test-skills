@@ -36,6 +36,7 @@ from tools.names import PROFILE_CASES_ONLY, TITLED, shown as one_title, titles_b
 from tools.refusal_log import stage_refused
 from tools.requirement_lines import document_lines, mark_place, placed, recorded_from_line, requirement_marks, run_documents, run_views, text_before_rename
 from tools.revision_selection import coverage_gaps
+from tools.scan_rules import is_code
 from tools.schema_validation import schema_diagnostics
 from tools.zephyr_template import read_template
 from tools.stack_catalog import inside_unlinked
@@ -1692,7 +1693,20 @@ def cheap_refusal(project: Path, root: Path, state: Mapping[str, Any], attempt: 
                 outside = _outside_differs(held["record"]["blocks"], mine, _case_count(source["root"], satt), own.pages)
             return outside, held  # as the choice would say after the source was read whole
     refused = refused or code_refusal(project, root, state, attempt, source, own.files) or _no_set(source)
+    if refused is not None and refused.code in ("OTHER_MODULE", "CODE_DIFFERS") and _code_came(project, root, state, attempt, source, own.files):
+        refused = reason_for("CODE_ADDED")  # the module and the files that differ are how the code came: the person is told the one thing
     return refused, held
+
+
+def _code_came(project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], source: Mapping[str, Any], files: Callable[[], dict[str, list[Any]]]) -> bool:
+    """Whether the models of the earlier run *source* were given files and none of them code, and those of this run are given some."""
+    from tools.model_inputs import strict_read  # up the layers only inside a function
+
+    def read(found: Mapping[str, list[Any]]) -> list[str]:
+        return [path for path, rows in found.items() if any(isinstance(row, tuple) and row[0] == "read" for row in rows)]
+
+    before = read(strict_read(source["run_id"], "context-selections", lambda: _frozen_files(project, source["root"], source["state"], source["attempt"], live=False)))
+    return bool(before) and not any(map(is_code, before)) and any(map(is_code, read(files())))
 
 
 def _no_set(source: Mapping[str, Any]) -> Refusal | None:
