@@ -306,6 +306,18 @@ def test_the_facts_of_a_repeat_that_takes_the_whole_set(accepted: dict, one_docu
     assert all(prior.case.number.startswith("ТК-") and prior.case.title for prior in found[SOURCE].cases) and found[SOURCE].day
 
 
+@pytest.mark.parametrize("outcome, restored, whole", [("PARTIAL", False, False), ("PARTIAL", True, True), ("ACCEPTED_WHOLE", False, True)])
+def test_a_set_taken_from_a_set_accepted_in_part_is_not_the_whole_one(accepted: dict, one_document: None, monkeypatch: pytest.MonkeyPatch, outcome: str, restored: bool, whole: bool) -> None:
+    """The repeat writes nothing in the place of what the review left out of the run it takes its cases from: «every earlier case to the archive» would take the only check of it."""
+    from tools import orchestrate_test_case_revision as review
+
+    second = _follow(accepted)
+    _all(second)
+    told = review.acceptance_summary
+    monkeypatch.setattr(review, "acceptance_summary", lambda root, *more, **named: {**told(root, *more, **named), **({"outcome": outcome, "restored": restored} if root == accepted["run_root"] else {})})
+    assert columns(_said(second))[OTHER].load.whole is whole
+
+
 def test_the_facts_of_a_case_taken_out_and_then_back(tmp_path: Path, capsys: pytest.CaptureFixture[str], one_document: None) -> None:
     run = _source(tmp_path)
     _select(run, capsys, "--drop", "1")
