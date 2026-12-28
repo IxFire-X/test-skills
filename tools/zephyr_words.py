@@ -53,6 +53,11 @@ def _names(labels: Sequence[str]) -> str:
     return ", ".join(labels[:3]) + (f" и ещё {len(labels) - 3}" if len(labels) > 3 else "")
 
 
+def _of_run(column: Column) -> str:
+    """The earlier run a comparison goes against, as a person knows it: its number and its day."""
+    return f"прогона {column.against[:8]}{f' от {column.against_day}' if column.against_day else ''}"
+
+
 def _again(labels: Sequence[str]) -> str:
     """The same requirements named a second time under one head: a list is not printed twice."""
     return labels[0] if len(labels) == 1 else "этих требованиях" if labels else ""
@@ -197,10 +202,21 @@ class _Printer:
                 parts.append(("text", f"Прежние кейсы не убирайте: этот прогон покрывает не всё, что прежний набор ({why})."))
             lead = "Чтобы не было повторов," if why else "Советуем сохранить прежние и добавить только новое:"
             steps.append((f"{lead} скажите агенту {COMPARE} и **Загрузите** только оставшиеся.", []))
+            name = PurePosixPath(column.load.file).name
+            if column.against:  # the repeats of a set Zephyr does not hold would take the new cases with them
+                said = f"Сравнение пойдёт с набором {_of_run(column)}."
+                if column.others:
+                    said += (" Если в Zephyr лежат кейсы другого прогона, назовите его агенту: сравнивать надо с тем, что там лежит. "
+                             f"Не знаете, что там лежит, — не сравнивайте: загрузите весь файл `{name}` и уберите повторы в Zephyr.")
+                steps[-1][1].append(("text", said))
+            if back := [case for other in advice.columns if other.loaded == SAME for case in other.restore]:  # this run's file was loaded already, without them
+                named = ", ".join(self.titled(case) for case in back[:5]) + (f" и ещё {len(back) - 5} — все они названы в строке этого прогона" if len(back) > 5 else "")
+                steps[-1][1].append(("text", f"Грузили файл этого прогона без возвращённых кейсов — не сравнивайте: из `{name}` загрузите только их: {named}."))
             if any(name == "lost" for name, _count in column.less):
-                steps[-1][1].append(("text", f"Сравнить не с чем — загрузите весь файл `{PurePosixPath(column.load.file).name}`: повтор лучше требования без проверки."))
+                steps[-1][1].append(("text", f"Сравнить не с чем — загрузите весь файл `{name}`: повтор лучше требования без проверки."))
             cells[STEPS[1]] = "только новые после сравнения"
-            short.append(f"{f'прежние не убирать (покрыто не всё: {why})' if why else 'сохранить прежние'}: {COMPARE} и загрузить только оставшиеся")
+            which = f" (с набором {_of_run(column)}{'; лежит другой — назовите его' if column.others else ''})" if column.against else ""
+            short.append(f"{f'прежние не убирать (покрыто не всё: {why})' if why else 'сохранить прежние'}: {COMPARE}{which} и загрузить только оставшиеся")
         else:
             head, lines, cells[STEPS[1]], brief = self.load(column)
             steps.append((head, lines))
@@ -417,6 +433,9 @@ class _Printer:
             of = self.advice.total  # the package knows no pairs: one repeat taken out does not say that all were
             lines.append(("text", f"Снято как повтор {self.advice.doubles} из {of} кейс{'а' if of % 10 == 1 and of % 100 != 11 else 'ов'}; "
                                   "все ли повторы прежнего набора сняты, пакет не проверяет — остались, будут копии."))
+            if column.against:
+                lines.append(("text", f"Повторы снимают сравнением с тем, что лежит в Zephyr: без вашего слова — с набором {_of_run(column)}. Если там кейсы другого прогона, "
+                                      "скажите агенту «верни все кейсы» и назовите его." if column.others else f"Прежний набор — {_of_run(column)}."))
         if outside := sum(case.fate == OUTSIDE for case in cases):
             lines.append(("text", f"{_cases(outside, 'прежн')} вне охвата этого прогона не трогайте."))
         if column.restore:

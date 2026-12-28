@@ -754,3 +754,15 @@ def test_where_nothing_was_carried_the_earlier_cases_taken_out_as_wrong_or_not_n
 
     assert [case.title for case in column(newest, before, asked).taken_out] == ["b", "e"] and column(newest, before).taken_run == ""  # of two runs
     assert column(newest).taken_run == "1" * 32 and column(old(held("a"))).taken_out == ()
+
+
+def test_where_nothing_was_carried_the_newest_earlier_set_is_the_one_a_comparison_goes_against():
+    newest, before = old(held("a"), run="1" * 32), old(held("b"), run="2" * 32)
+    asked = old(held("c"), run="3" * 32, asked=OLD_FILE)
+
+    def column(*older: Earlier) -> Column:
+        return columns(of_facts(Facts(now=(held("n"),), whole=WHOLE, new=frozenset({"n"}), older=older)))[OTHER]
+
+    found = column(asked, newest, before)
+    assert (found.against, found.against_day, found.others) == ("1" * 32, DAY, True)  # not the file the person is still asked about
+    assert column(newest).others is False and column(asked).against == "3" * 32

@@ -122,6 +122,9 @@ class Column(NamedTuple):
     turned_cases: tuple[Case, ...] = ()  # and the earlier cases of those requirements, once a title: what a person looks for in Zephyr
     taken_out: tuple[Case, ...] = ()  # where nothing was carried: the earlier cases a person took out as wrong or not needed
     taken_run: str = ""  # and the run that was done in; "" — they are of several
+    against: str = ""  # where nothing was carried: the earlier run whose set a comparison of the agent goes against without a word of the person — the newest one
+    against_day: str | None = None
+    others: bool = False  # and there are more earlier sets than that one: which of them lies in Zephyr the person alone knows
     new_only: bool = False  # of an unpaired column: the run was made against the earlier set — the person wants what that set lacks, and no replacement is offered
     less: tuple[tuple[str, int], ...] = ()  # of an unpaired column: what of an earlier set this run may not cover, each with its count — "narrower", "excluded", "refused", "lost"
 
@@ -255,7 +258,10 @@ def of_facts(facts: Facts) -> Advice:
         columns.append(Column(OTHER, None, nothing=AFTER_EXPORT))
     elif _unpaired(facts):
         taken_run, taken_out = _taken_out(facts.older)
+        nearest = next((one for one in facts.older if one.asked is None), next(iter(facts.older), None))  # not the file the person is still asked about, where there is another
         column = Column(OTHER, full, unpaired=True, there=None if facts.lost else _there(facts.older), less=_less(facts), turned=facts.turned, turned_after=facts.turned_after, turned_cases=facts.turned_cases, new_only=facts.new_only, taken_out=taken_out, taken_run=taken_run)
+        if nearest:
+            column = column._replace(against=nearest.run_id, against_day=nearest.day, others=len(facts.older) > 1 or facts.lost)
         if facts.new_only and not doubles:  # none of the repeats is out yet: nothing is loaded, whatever lies in Zephyr
             return Advice((column,), question=facts.question, **told)
         columns.append(column)

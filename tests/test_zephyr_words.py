@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tools.zephyr_fates import (AFTER_EXPORT, ARCHIVE, CHECK, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, NEW_DROPPED, NOTHING, NOTHING_NEW, OLD_FILE, OTHER, OUTSIDE, RENAMED, REPLACED, REWRITTEN, SAME, SAME_TITLE,
+from tools.zephyr_fates import (AFTER_EXPORT, OWN_FILE, ARCHIVE, CHECK, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, NEW_DROPPED, NOTHING, NOTHING_NEW, OLD_FILE, OTHER, OUTSIDE, RENAMED, REPLACED, REWRITTEN, SAME, SAME_TITLE,
                                 SOURCE, STAYS, Advice, Case, Column, Export, Load, NotCarried, Prior, Question)
 from tools.carry_records import reason_for, say
 from tools.zephyr_words import CHAT, DATA, FULL, PAGE, PRICE, WHOLE_SET, render
@@ -559,3 +559,26 @@ def test_the_cases_taken_out_earlier_are_named_before_anything_is_loaded():
     one = full(apart(46, WHOLE)._replace(taken_out=seven[:1]), never())
     assert "В прошлых прогонах вы сняли как неверные или лишние 1 кейс. Если он лежит в Zephyr и в нём то, за что вы его сняли, уберите его в архив до загрузки: «Кейс 1» (прежний ТК-1). Этот прогон мог написать его заново: такой не грузите." in one
     assert "сняли как неверные" not in full(apart(46, WHOLE), never())
+
+
+def test_the_comparison_names_the_set_it_goes_against_and_asks_which_one_lies_where_there_are_several():
+    """A person who loaded an earlier set and skipped the latest one would otherwise lose the new cases: they are repeats of a set Zephyr does not hold."""
+    last = {"against": "c" * 32, "against_day": "28.12.2026"}
+    one = full(apart(46, WHOLE)._replace(**last), never())
+    assert "Сравнение пойдёт с набором прогона cccccccc от 28.12.2026." in one and "другого прогона" not in one
+    several = apart(46, WHOLE)._replace(**last, others=True)
+    many = full(several, never())
+    assert "Если в Zephyr лежат кейсы другого прогона, назовите его агенту: сравнивать надо с тем, что там лежит." in many
+    assert "Не знаете, что там лежит, — не сравнивайте: загрузите весь файл `set.zephyr-scale.csv` и уберите повторы в Zephyr." in many
+    assert "с набором прогона cccccccc от 28.12.2026; лежит другой — назовите его" in chat(several, never())
+    done = full(apart(46)._replace(**last, others=True), never(CHOSEN), doubles=3, total=4)
+    assert "остались, будут копии." in done and "без вашего слова — с набором прогона cccccccc от 28.12.2026. Если там кейсы другого прогона, скажите агенту «верни все кейсы» и назовите его." in done
+    assert "Прежний набор — прогона cccccccc от 28.12.2026." in full(apart(46)._replace(**last), never(CHOSEN), doubles=3, total=4)
+
+
+def test_who_loaded_this_run_without_the_returned_cases_loads_them_alone():
+    """After «верни все кейсы»: a comparison with an earlier set would load again what this run's file has brought already."""
+    back = Column(SAME, None, restore=(Case("ТК-2", "Вернулся"),), nothing=OWN_FILE)
+    said = full(apart(46, WHOLE)._replace(against="c" * 32), never(), back)
+    assert "Грузили файл этого прогона без возвращённых кейсов — не сравнивайте: из `set.zephyr-scale.csv` загрузите только их: «Вернулся» (прежний ТК-2)." in said
+    assert "Грузили файл этого прогона без" not in full(apart(46, WHOLE), never())
