@@ -115,7 +115,13 @@ def test_the_mark_still_says_what_it_said(text: str, said: str) -> None:
     "SETUP-1 failed: 512",
     "SETUP-1: создано записей: 500",
     "SETUP-1: не хватает мест (300)",
-], ids=["got a count", "a count, Russian", "a balance", "an id", "an id and another", "bytes", "returned a count", "a wanted number that is no status", "a count against a bound", "no status at the end", "a count after a colon", "300 in brackets"])
+    "SETUP-1: got 250",
+    "SETUP-1: expected 3 owners in the list, got 404",
+    "SETUP-1: сервер вернул 200 записей",
+    "SETUP-1: ошибка в строке 412",
+    "SETUP-1: parse error 1001",
+    "SETUP-1: ждали 500 записей, получили 300",
+], ids=["got a count", "a count, Russian", "a balance", "an id", "an id and another", "bytes", "returned a count", "a wanted number that is no status", "a count against a bound", "no status at the end", "a count after a colon", "300 in brackets", "got alone, no status", "got a status beside a count", "a server and a count of success", "an error at a line", "an error that is no status", "a count waited for"])
 def test_a_number_of_the_data_is_no_answer_of_the_stand(text: str) -> None:
     assert quarantine.stand_key("com.x.T$SetupFailed", text) is None
     assert repair_circle.answer_of_stand("AssertionError", text) is None
@@ -138,6 +144,30 @@ def test_a_number_of_the_data_is_no_answer_of_the_stand(text: str) -> None:
     ("SETUP-1: ошибка: 500.", "500"),
     ("SETUP-1: owner not created (400)", "400"),
     ("SETUP-1: expected 200, got 302", "302"),
-], ids=["the word «ответ»", "a request returned", "a request answered", "a request and its answer", "answered", "a phrase after", "a phrase before", "a pair of JUnit", "a pair of pytest", "two statuses in words", "a check of the package", "AssertJ, a class of statuses", "alone after failed", "alone after a Russian word", "alone in brackets", "a redirect for a success"])
+    ('SETUP-1: POST /owners -> 500', '500'),
+    ('SETUP-1: server returned 500', '500'),
+    ('SETUP-1: сервер вернул 503', '503'),
+    ('SETUP-1: стенд вернул 502', '502'),
+    ('SETUP-1: Сервер вернул ошибку 500', '500'),
+    ('SETUP-1: Ошибка 500 при создании владельца', '500'),
+    ('SETUP-1: HttpServerErrorException$InternalServerError: 500 : "boom"', '500'),
+    ('SETUP-1: [500] during [POST] to [https://x/owners] [Api#create()]: []', '500'),
+    ('SETUP-1: ждали 201, пришло 500', '500'),
+    ('SETUP-1: expected 2xx, got 500', '500'),
+    ('SETUP-1: status 201 expected, 500 received', '500'),
+    ('SETUP-1: got 404', '404'),
+    ('SETUP-1: got 500 from POST http://localhost:8080/owners', '500'),
+    ('SETUP-1: пришёл 500', '500'),
+    ('SETUP-1: 401', '401'),
+], ids=["the word «ответ»", "a request returned", "a request answered", "a request and its answer", "answered", "a phrase after", "a phrase before", "a pair of JUnit", "a pair of pytest", "two statuses in words", "a check of the package", "AssertJ, a class of statuses", "alone after failed", "alone after a Russian word", "alone in brackets", "a redirect for a success", "a request and an arrow of two signs", "the server returned", "the server returned, Russian", "the stand returned", "the server returned an error", "an error with its number", "a class of an HTTP library", "Feign", "waited and came", "a class of statuses wanted", "received after the number", "got, the one number", "got, the one number beside an address", "came, the one number", "the number alone"])
 def test_a_code_the_text_calls_one_is_named(text: str, code: str) -> None:
     assert quarantine.stand_key("com.x.T$SetupFailed", text) == f"ответ {code}"
+
+
+# the class of an error of an HTTP library stands apart from its text: the number the text begins with is the code
+@pytest.mark.parametrize(("kind", "text"), [
+    ("org.springframework.web.client.HttpServerErrorException$InternalServerError", '500 : "{\\"error\\":\\"boom\\"}"'),
+    ("feign.FeignException$InternalServerError", "[500] during [POST] to [https://x/owners] [Api#create()]: []"),
+], ids=["Spring", "Feign"])
+def test_the_type_of_an_error_of_a_library_names_the_number_of_its_text(kind: str, text: str) -> None:
+    assert quarantine.stand_key(kind, text) == "ответ 500"
