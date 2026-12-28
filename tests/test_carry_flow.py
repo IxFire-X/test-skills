@@ -405,6 +405,7 @@ def test_a_file_of_the_earlier_set_that_is_not_in_its_folder_is_not_named(source
         lines = _report_lines(repeated["project"], repeated["run_root"].name)
     assert f"| А. По прогону {_earlier(source).replace(', ', ' от ')} (весь файл или только новые) | 1 кейс | новые: 1 |" in lines, lines
     assert "- «Проверка» (прежний ТК-2)" in lines and not [row for row in lines if f".pilot-runs/{source['run_root'].name}" in row], lines
+    assert f"- Номера прежних кейсов — по документу кейсов прогона {source['run_root'].name[:8]}." in lines, lines
 
 
 def test_without_the_csv_of_the_set_the_report_does_not_send_to_zephyr(source: dict, repeated: dict) -> None:
