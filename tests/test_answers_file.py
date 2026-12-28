@@ -15,6 +15,7 @@ from tests.helpers_run import api_with_capsys
 from tests.test_c12_pause import DOC, STATUS_1, TEXT, TEXT_3, _mark, _scope
 from tests.test_carry import LONG_PAGE, PAGE, TEXT_OF_PAGE, _accepted, _document, _follow, _found, _read, _requirement
 from tools import carry, pause_text, run_pipeline, run_report, scope_pause
+from tools.pause_text import answer_head
 from tools.build_context import document_label_counts, numbering_view
 
 ANSWERS = "docs/otvety.md"
@@ -304,6 +305,24 @@ def test_two_requirements_on_the_same_places_are_not_told_apart() -> None:
 @pytest.mark.parametrize("added", ["Ответ к FR-3: сообщение «Пусто».\n", "FR-3: сообщение «Пусто».\n", "\nОтвет к FR-3: не знаю.\n"], ids=["by-the-head", "by-the-number", "not-known"])
 def test_an_answer_no_requirement_is_taken_from_changes_its_own_one_and_not_the_one_above(added: str) -> None:
     assert _chosen_again(*_answered(said=SAID + added))["affected"] == ["SREQ-0003"]
+
+
+def _copied_file(second: str, third: str = "") -> str:
+    """The file of questions copied, with what the analyst wrote into its ready lines; the last block is left empty."""
+    blocks = [line for number, at, said in ((2, 11, second), (3, 13, third), (1, 7, ""))
+              for line in (f"### FR-{number} — {PAGE}, строка {at}", "- Что неясно: не сказано.", "  - Вопрос: что должно быть?", f"  - {answer_head(PAGE, at, TEXT_OF_PAGE.splitlines()[at - 1])}{said}", "")]
+    return "\n".join(["# Вопросы аналитику", "", "## Главные вопросы — по требованиям FR-2, FR-3, FR-1", "", *blocks, "## Неясности в требованиях", "",
+                      f"- Требование и источник: FR-2 ({PAGE}:11)", "  - Что неясно: не сказано.", "  - Вопрос: что должно быть?"])
+
+
+@pytest.mark.parametrize(("third", "affected"), [("сообщение «Пусто».", ["SREQ-0003"]), ("не знаю", ["SREQ-0003"]), ("", [])], ids=["answered", "not known", "nothing added"])
+def test_an_answer_added_in_the_same_copied_file_writes_anew_only_its_own_requirement(third: str, affected: list[str]) -> None:
+    rows, _blocks = _read(TEXT_OF_PAGE)
+    rows[1] = {**rows[1], "text": TOLD, "provenance": [*rows[1]["provenance"], f"{ANSWERS}:8 — ответ"]}
+    first, second = (carry.requirement_blocks(rows, {PAGE: TEXT_OF_PAGE.encode("utf-8"), ANSWERS: _copied_file("не больше 20 строк.", said).encode("utf-8")}) for said in ("", third))
+    source = {**_document(["", "", ""], [(1,), (2,), (3,)]), "source_requirements": rows}
+    chosen = carry.carry_choice(source, first, rows, second)
+    assert chosen["affected"] == affected, chosen
 
 
 def test_an_answer_of_no_one_requirement_added_carries_nothing() -> None:
