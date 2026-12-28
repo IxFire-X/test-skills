@@ -173,6 +173,14 @@ class _Printer:
             short.append(f"убрать в архив лишние копии: {len(copies)}")
         doubled = column.loaded == NOTHING and column.load is not None and advice.export is None and advice.doubles > 0
         parts: list[tuple[str, str]] = []
+        if column.taken_out:  # nothing was carried, and what a person took out of an earlier set the record of its choice still tells
+            found, many = len(column.taken_out), len(column.taken_out) > 1
+            named = ", ".join(self.titled(case) for case in column.taken_out[:5]) + (f" и ещё {found - 5} — их названия спросите у агента" if found > 5 else "")
+            where = f"В прогоне {column.taken_run[:8]}" if column.taken_run else "В прошлых прогонах"
+            parts.append(("text", f"{where} вы сняли как неверные или лишние {_cases(found)}. Если {'они были загружены' if many else 'он был загружен'}, "
+                                  f"уберите {'их' if many else 'его'} в архив до загрузки: {named}."))
+            cells[STEPS[0]] = f"снятые вами раньше: {found}"
+            short.append(f"убрать в архив снятые вами раньше, если были загружены: {found}")
         if doubled and advice.doubles * 2 > advice.total:  # taken for doubles of the earlier cases: they lie nowhere else
             steps += [("Скажите агенту «верни все кейсы»: снятые как повторы больше нигде не лежат.", []), (f"**Загрузите** весь набор — {_cases(advice.total)}: после возврата агент назовёт файл.", [])]
             cells[STEPS[1]] = f"весь набор: {advice.total}"
@@ -226,7 +234,7 @@ class _Printer:
             parts.append(("text", f"Или замените набор: уберите в архив все прежние кейсы {about(advice.documents)}, какие есть в Zephyr, и загрузите `{name}` — {_cases(column.load.count)}. {PRICE}{kept}"))
             short.append(f"или заменить набор: все прежние в архив, загрузить весь файл ({column.load.count}) — проверки прежнего набора, которых нет в новом, пропадут")
         elif column.unpaired and not apart:
-            short.append("прежние не трогать")
+            short.append(f"прежние не трогать (снято как повтор {advice.doubles} из {advice.total}; все ли повторы сняты, пакет не проверяет — остались, будут копии)")
         if _offers_whole(column, advice.doubles):
             short.append("или заменить набор целиком («верни все кейсы»)")
         if asked:
@@ -404,6 +412,9 @@ class _Printer:
             lines.append(("text", f"{rest}{_cases(stays, 'прежн')} не трогайте."))
         if column.unpaired and self.advice.doubles:  # the person said the earlier ones will do
             lines.append(("text", f"{_cases(column.there, 'прежн')} не трогайте." if column.there else "Прежние кейсы не трогайте."))
+            of = self.advice.total  # the package knows no pairs: one repeat taken out does not say that all were
+            lines.append(("text", f"Снято как повтор {self.advice.doubles} из {of} кейс{'а' if of % 10 == 1 and of % 100 != 11 else 'ов'}; "
+                                  "все ли повторы прежнего набора сняты, пакет не проверяет — остались, будут копии."))
         if outside := sum(case.fate == OUTSIDE for case in cases):
             lines.append(("text", f"{_cases(outside, 'прежн')} вне охвата этого прогона не трогайте."))
         if column.restore:
@@ -512,7 +523,7 @@ def _data(advice: Advice) -> dict[str, Any]:
         told = {key: value for key, value in found._asdict().items() if key != "case"}
         return {**told, "number": found.case.number, "new": numbers(found.new), "changed": list(found.changed), "by_link": [list(pair) for pair in found.by_link]}
 
-    return {"columns": [{**column._asdict(), "load": load(column.load), "cases": [prior(case) for case in column.cases], "restore": numbers(column.restore), "turned_cases": numbers(column.turned_cases)} for column in advice.columns],
+    return {"columns": [{**column._asdict(), "load": load(column.load), "cases": [prior(case) for case in column.cases], "restore": numbers(column.restore), "turned_cases": numbers(column.turned_cases), "taken_out": numbers(column.taken_out)} for column in advice.columns],
             "documents": list(advice.documents), "question": advice.question and {"code": advice.question.code, "files": list(advice.question.files)},
             "export": advice.export and advice.export._asdict(), "not_carried": advice.not_carried and advice.not_carried._asdict(), "doubles": advice.doubles, "total": advice.total, "lost": advice.lost}
 

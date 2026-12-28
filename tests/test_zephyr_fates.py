@@ -741,3 +741,16 @@ def test_the_requirements_of_an_earlier_set_that_stand_otherwise_are_told_by_the
     documents = {} if lines is None else _page(*lines)
     here = requirement_blocks(marked, documents) if documents else {"requirements": []}
     assert _turned(then, held, documents, {}, here) == turned
+
+
+def test_where_nothing_was_carried_the_earlier_cases_taken_out_as_wrong_or_not_needed_are_named():
+    """No pair is needed for it: the record of a choice tells what a person took out of its own set and why."""
+    newest = old(held("a"), held("b")._replace(out=True, said="неверный"), held("c")._replace(out=True, said="дубль"), held("d")._replace(out=True), run="1" * 32)
+    before = old(held("a", key="x")._replace(out=True, said="неверный"), held("e")._replace(out=True, said="лишний"), run="2" * 32)  # «a» was kept since
+    asked = old(held("f")._replace(out=True, said="лишний"), run="3" * 32, asked=OLD_FILE)  # of a file the person is asked about
+
+    def column(*older: Earlier) -> Column:
+        return columns(of_facts(Facts(now=(held("n"),), whole=WHOLE, new=frozenset({"n"}), older=older)))[OTHER]
+
+    assert [case.title for case in column(newest, before, asked).taken_out] == ["b", "e"] and column(newest, before).taken_run == ""  # of two runs
+    assert column(newest).taken_run == "1" * 32 and column(old(held("a"))).taken_out == ()

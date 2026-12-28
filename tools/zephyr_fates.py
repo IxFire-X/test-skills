@@ -120,6 +120,8 @@ class Column(NamedTuple):
     turned: tuple[str, ...] = ()  # of an unpaired column: the requirements of an earlier set whose lines the documents of now no longer hold — its cases may be out of date
     turned_after: str = ""  # and the run the document was changed after: the oldest one those requirements are of
     turned_cases: tuple[Case, ...] = ()  # and the earlier cases of those requirements, once a title: what a person looks for in Zephyr
+    taken_out: tuple[Case, ...] = ()  # where nothing was carried: the earlier cases a person took out as wrong or not needed
+    taken_run: str = ""  # and the run that was done in; "" — they are of several
     new_only: bool = False  # of an unpaired column: the run was made against the earlier set — the person wants what that set lacks, and no replacement is offered
     less: tuple[tuple[str, int], ...] = ()  # of an unpaired column: what of an earlier set this run may not cover, each with its count — "narrower", "excluded", "refused", "lost"
 
@@ -252,7 +254,8 @@ def of_facts(facts: Facts) -> Advice:
     if facts.after_export:
         columns.append(Column(OTHER, None, nothing=AFTER_EXPORT))
     elif _unpaired(facts):
-        column = Column(OTHER, full, unpaired=True, there=None if facts.lost else _there(facts.older), less=_less(facts), turned=facts.turned, turned_after=facts.turned_after, turned_cases=facts.turned_cases, new_only=facts.new_only)
+        taken_run, taken_out = _taken_out(facts.older)
+        column = Column(OTHER, full, unpaired=True, there=None if facts.lost else _there(facts.older), less=_less(facts), turned=facts.turned, turned_after=facts.turned_after, turned_cases=facts.turned_cases, new_only=facts.new_only, taken_out=taken_out, taken_run=taken_run)
         if facts.new_only and not doubles:  # none of the repeats is out yet: nothing is loaded, whatever lies in Zephyr
             return Advice((column,), question=facts.question, **told)
         columns.append(column)
@@ -271,6 +274,18 @@ def of_facts(facts: Facts) -> Advice:
 def _unpaired(facts: Facts) -> bool:
     """Whether the run carried nothing of the earlier sets: which new case answers which earlier one is then not known, and no earlier case is given a fate."""
     return bool(facts.older or facts.lost) and not (facts.source or facts.unread)
+
+
+def _taken_out(older: Sequence[Earlier]) -> tuple[str, tuple[Case, ...]]:
+    """The earlier cases a person took out as wrong or not needed, by the newest set that holds their title — the record of a choice tells it, no pair is needed — and the run that was done in,
+    "" where they are of several. Nothing of a file the person is still asked about."""
+    seen: set[str] = set()
+    found: list[tuple[str, Case]] = []
+    for earlier in (one for one in older if one.asked is None):
+        found += [(earlier.run_id, item.case) for item in earlier.cases if item.out and item.said not in (None, DOUBLE) and item.case.title not in seen]
+        seen.update(item.case.title for item in earlier.cases)
+    runs = {run_id for run_id, _case in found}
+    return runs.pop() if len(runs) == 1 else "", tuple(case for _run_id, case in found)
 
 
 def _less(facts: Facts) -> tuple[tuple[str, int], ...]:

@@ -540,3 +540,22 @@ def test_cases_of_one_requirement_and_one_count_make_one_group_whatever_stands_b
                   for title, number, new in (("Вход", "ТК-1", (Case("ТК-7", "Вход по коду"),)), ("Код", "ТК-2", (Case("ТК-7", "Вход по коду"), Case("ТК-8", "Выход")))))
     said = full(Column(OTHER, CHOSEN, cases), never(CHOSEN))
     assert said.count("было 8, теперь 6.") == 1 and "Новые по нему в файле: «Вход по коду», «Выход»." in said, said
+
+
+def test_after_the_repeats_are_out_their_count_stands_beside_the_advice_to_leave_the_earlier_cases():
+    """The package knows no pairs: that a repeat was taken out does not say that all were."""
+    said = full(apart(46), never(CHOSEN), doubles=3, total=4)
+    assert "Снято как повтор 3 из 4 кейсов; все ли повторы прежнего набора сняты, пакет не проверяет — остались, будут копии." in said
+    assert "снято как повтор 3 из 4" in chat(apart(46), never(CHOSEN), doubles=3, total=4)
+    assert "из 21 кейса;" in full(apart(46), never(CHOSEN), doubles=3, total=21) and "Снято как повтор" not in full(apart(46, WHOLE), never())
+
+
+def test_the_cases_taken_out_earlier_are_named_before_anything_is_loaded():
+    seven = tuple(Case(f"ТК-{n}", f"Кейс {n}") for n in range(1, 8))
+    said = full(apart(46, WHOLE)._replace(taken_out=seven, taken_run="c" * 32), never())
+    assert "В прогоне cccccccc вы сняли как неверные или лишние 7 кейсов. Если они были загружены, уберите их в архив до загрузки: «Кейс 1» (прежний ТК-1), " in said
+    assert "«Кейс 5» (прежний ТК-5) и ещё 2 — их названия спросите у агента." in said and "Кейс 6" not in said
+    assert said.index("уберите их в архив") < said.index("только оставшиеся") and "снятые вами раньше: 7" in said
+    one = full(apart(46, WHOLE)._replace(taken_out=seven[:1]), never())
+    assert "В прошлых прогонах вы сняли как неверные или лишние 1 кейс. Если он был загружен, уберите его в архив до загрузки: «Кейс 1» (прежний ТК-1)." in one
+    assert "сняли как неверные" not in full(apart(46, WHOLE), never())
