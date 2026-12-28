@@ -121,8 +121,9 @@ def test_a_case_brought_back_in_a_repeat_is_in_the_file_of_what_is_new(pack: Pat
     said = _command("select", "--project", str(source["project"]), "--run", root.name, *asked, "--yes")
     assert [name in _new_file(root) for name in ("REQ-1", "REQ-2", "REQ-3")] == [True, True, False], said
     status = _command("status", "--project", str(source["project"]), "--run", root.name)["human_summary"]
-    assert status in said["human_summary"] and "выбор-нов.csv (2 кейса)" in status and "повторная загрузка создаёт дубли" in status, said
-    assert "выбор-нов.csv" in _finished(source["project"], root)[1]
+    assert status in said["human_summary"] and "загрузить новые 2" in status, said  # the returned case and the one written anew
+    report = _finished(source["project"], root)[1]
+    assert "выбор-нов.csv` — новые из вашего выбора, 2 кейса." in report and "повторная загрузка создаёт дубли" in report, report
 
 
 def test_after_a_choice_the_report_says_which_of_the_two_files_is_not_to_load(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
@@ -141,9 +142,10 @@ def test_a_repeat_with_nothing_taken_out_names_the_files_of_status_when_asked_fo
     _finished(source["project"], source["run_root"])
     root, attempt_id = _answered(pack, source)
     _accepted_by_review(pack, root, attempt_id)
-    status = _finished(source["project"], root)[0]["human_summary"]
+    finished, report = _finished(source["project"], root)
     said = _command("select", "--project", str(source["project"]), "--run", root.name, "--keep-all")["human_summary"]
-    assert said.startswith("Все кейсы и так в файле. ") and status in said and "новые-1.csv (1 кейс)" in said, said
+    assert said.startswith("Все кейсы и так в файле. ") and finished["human_summary"] in said and "загрузить новые 1" in said, said
+    assert "новые-1.csv` — только новые, 1 кейс." in report, report
 
 
 def test_a_case_an_earlier_file_held_is_not_offered_as_new_when_it_is_brought_back(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
@@ -163,7 +165,7 @@ def test_a_case_an_earlier_file_held_is_not_offered_as_new_when_it_is_brought_ba
     _command("select", "--project", str(first["project"]), "--run", third.name, "--keep-all", "--yes")
     assert [name in _new_file(third) for name in ("REQ-1", "REQ-2", "REQ-3")] == [False, True, True]
     again = _command("select", "--project", str(first["project"]), "--run", third.name, "--keep-all")
-    assert "Записать?" not in again["human_summary"] and "выбор-нов.csv (2 кейса)" in again["human_summary"], again
+    assert again["human_summary"].startswith("Все кейсы и так в файле. ") and "Записать?" not in again["human_summary"], again
 
 
 def test_a_case_brought_back_in_a_repeat_of_the_whole_set_has_its_own_file(tmp_path: Path) -> None:
@@ -177,9 +179,11 @@ def test_a_case_brought_back_in_a_repeat_of_the_whole_set_has_its_own_file(tmp_p
     _finished(project, followed["run_root"])
     said = _command("select", "--project", str(project), "--run", followed["run_root"].name, "--keep-all", "--yes")
     _said, report = _finished(project, followed["run_root"])
-    assert "выбор-нов.csv (1 кейс)" in said["human_summary"] and "грузите только новое: " in report and _new_file(followed["run_root"]), said
+    new = "выбор-нов.csv` — новые из вашего выбора, 1 кейс."
+    assert "загрузить новые 1" in said["human_summary"] and new in report and _new_file(followed["run_root"]), said
     built = run_report.build_report(project, followed["run_root"].name)[0]
-    assert any("грузите только новое" in line and "выбор-нов.csv" in line for line in run_report.zephyr_lines(built)), run_report.zephyr_lines(built)
+    assert any("Что из него грузить — ниже, в „Что делать в Zephyr“" in line for line in run_report.zephyr_lines(built)), run_report.zephyr_lines(built)  # the page says which in the section
+    assert "Верните из архива Zephyr" not in report.split("### А. ")[1].split("### Б. ")[0], report  # it was in no file that could be loaded
     assert "Возвращены все кейсы" in case_selection.page_choice(project, followed["run_root"])["note"]
 
 
@@ -195,7 +199,7 @@ def test_finish_of_a_repeat_builds_the_file_of_the_choice_by_the_template(pack: 
     file = said["zephyr_file"]
     assert file["state"] == "built" and file["choice"]["state"] == "applied" and "command" not in file, said
     name = Path(files_to_load(file)[0]).name
-    assert name.endswith(".zephyr-import.выбор.csv") and name in said["human_summary"] and name in report, said
+    assert name.endswith(".zephyr-import.выбор.csv") and name in report, said
     assert [path.name for path in sorted((root / "published").glob("*.zephyr-import*.csv"))] == [name]
 
 
@@ -217,16 +221,15 @@ def _scoped_repeat(pack: Path, source: dict, out: int) -> tuple[Path, list[str]]
 def test_a_case_taken_out_before_is_not_in_force_out_of_the_scope(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
     source = _source(pack, tmp_path_factory.mktemp("sel-scope"), "3: неверный")
     _root, lines = _scoped_repeat(pack, source, 3)
-    assert not any("остаются в силе" in line for line in lines), lines
-    [said] = [line for line in lines if line.startswith("- Вы сняли в прошлом прогоне: ")]
-    assert "ТК-3 «" in said and "искать в Zephyr нечего" in said, said
+    assert "- «Проверка» (прежний ТК-3) — вы сняли его как «неверный»" in lines, lines
+    assert not any("вне охвата этого прогона" in line for line in lines), lines
 
 
 def test_a_case_that_stays_in_force_out_of_the_scope_is_said_beside_another_taken_out(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
     source = _source(pack, tmp_path_factory.mktemp("sel-scope-two"), "1")
     _root, lines = _scoped_repeat(pack, source, 3)
-    [said] = [line for line in lines if "остаются в силе" in line]
-    assert "ТК-3 «" in said and "ТК-1" not in said and not any(line.startswith("- Вы сняли") for line in lines), lines  # 1 is carried: the choice of this run says it
+    assert "1 прежний кейс вне охвата этого прогона не трогайте." in lines, lines
+    assert not any("— вы сняли" in line for line in lines), lines  # 1 is carried: the choice of this run says it
 
 
 def test_a_case_taken_out_before_is_not_to_be_looked_for_where_its_requirement_changed(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
@@ -234,8 +237,8 @@ def test_a_case_taken_out_before_is_not_to_be_looked_for_where_its_requirement_c
     root, attempt_id = _answered(pack, source)
     _accepted_by_review(pack, root, attempt_id)
     lines = _finished(source["project"], root)[1].splitlines()
-    assert not any(line.startswith("- Проверьте: ") for line in lines), lines
-    assert any(line.startswith("- Вы сняли в прошлом прогоне: ТК-2 «") for line in lines), lines
+    assert "- «Проверка» (прежний ТК-2)" in lines, lines
+    assert not any("Проверьте" in line for line in lines), lines
 
 
 def test_a_case_an_earlier_file_held_is_to_archive_and_not_in_force_out_of_the_scope(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
@@ -246,9 +249,9 @@ def test_a_case_an_earlier_file_held_is_to_archive_and_not_in_force_out_of_the_s
     _accepted_by_review(pack, second, attempt_id)
     _chosen(first["project"], second, "3")
     _root, lines = _scoped_repeat(pack, {"project": first["project"], "run_root": second}, 3)
-    [said] = [line for line in lines if line.startswith("- Вы сняли в прошлом прогоне: ")]
-    assert "ТК-3 «" in said and "уберите в архив" in said and not any("остаются в силе" in line for line in lines), lines
-    assert "Снимали как повтор — оставьте одну копию." in said, said  # why it was taken out there, this run does not know
+    assert any("Вы сняли без причины — 1 кейс" in line for line in lines) and "- «Проверка» (прежний ТК-3)" in lines, lines  # by the repeat between: not «leave it, out of the scope»
+    assert any("Сняли как повтор — оставьте; как неверный или лишний — в архив." in line for line in lines), lines
+    assert not any("вне охвата этого прогона" in line for line in lines), lines
 
 
 def test_a_case_taken_out_before_and_written_anew_is_said_to_be_back(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> None:  # noqa: F811  (the fixture of the flow)
