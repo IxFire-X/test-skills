@@ -160,8 +160,8 @@ def test_a_carried_case_put_right_by_the_rework_is_paired_with_its_new_number(mo
 
 
 def test_where_the_file_of_the_earlier_set_is_not_there_no_file_is_named_for_the_numbers() -> None:
-    lines = _section(_facts(previous_file=None))
-    assert not any("Номера прежних кейсов" in line for line in lines) and "None" not in _text(lines), lines
+    lines = _section(_facts(previous_file=None))  # the numbers «ТК-n» are still of a run the person has to know
+    assert f"- Номера прежних кейсов — по документу кейсов прогона {'a' * 8}." in lines and "None" not in _text(lines), lines
 
 
 def test_the_earlier_file_is_named_where_a_number_of_it_is() -> None:
