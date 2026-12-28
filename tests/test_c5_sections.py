@@ -394,7 +394,7 @@ def test_two_runs_of_one_section_say_what_to_load_after_the_older_one(tmp_path: 
     older, newer = (_run(project, monkeypatch, f"{DOC}#1. Глава 1") for _ in range(2))
     _with_cases(monkeypatch, project, {older: {"Прежний": ["1.1.1"]}, newer: {"Новый": ["1.1.1"]}})
     held = assemble_sections._facts
-    monkeypatch.setattr(assemble_sections, "_facts", lambda root, run_id, **more: {**held(root, run_id, **more), **({"doubles": doubles} if run_id == newer else {})})
+    monkeypatch.setattr(assemble_sections, "_facts", lambda root, run_id, **more: {**held(root, run_id, **more), **({"doubles": doubles, "doubles_of": 1} if run_id == newer else {})})
     monkeypatch.setattr(assemble_sections, "_own_file", lambda _project, fact: f"файл-{fact['run_id'][:8]}")
     for runs in ([older, newer], [newer, older]):  # the newer run is the later one, however they are named
         both = assemble(project, runs)["both"]
@@ -410,7 +410,7 @@ def test_a_run_of_another_section_is_loaded_beside_the_newer_one(tmp_path: Path,
     other = _run(project, monkeypatch, f"{DOC}#2. Глава 2")
     _with_cases(monkeypatch, project, {older: {"Прежний": ["1.1.1"]}, newer: {"Новый": ["1.1.1"]}, other: {"Вторая глава": ["2.1.1"]}})
     held = assemble_sections._facts
-    monkeypatch.setattr(assemble_sections, "_facts", lambda root, run_id, **more: {**held(root, run_id, **more), **({"doubles": 1} if run_id == newer else {})})
+    monkeypatch.setattr(assemble_sections, "_facts", lambda root, run_id, **more: {**held(root, run_id, **more), **({"doubles": 1, "doubles_of": 1} if run_id == newer else {})})
     monkeypatch.setattr(assemble_sections, "_own_file", lambda _project, fact: f"файл-{fact['run_id'][:8]}")
     both = assemble(project, [older, newer, other])["both"]
     assert f"грузите только файл-{newer[:8]} (прогон {newer[:8]}), файл-{other[:8]} (прогон {other[:8]})." in both and f"Повторы в прогоне {other[:8]}" not in both, both
@@ -446,6 +446,32 @@ def test_a_document_edited_since_a_run_named_one_by_one_is_said_by_its_requireme
     expected = (f"Документ меняли после прогона {older[:8]}: 1.1.1 — его кейсы по изменённым требованиям могли устареть, а сборка берёт их как есть. "
                 f"Набор прогона {older[:8]} уже в Zephyr — скажите «обнови кейсы из <выгрузка из Zephyr> по {DOC}».") if edited else ""
     assert said == expected, said
+
+
+STATEMENTS = ["Статью меняет вошедший.", "Избранное без статьи даёт ошибку.", "Теги принимаются списком.", "Черновик хранится 30 дней."]
+
+
+@pytest.mark.parametrize(("ids", "left_out", "edits", "turned"), [
+    (True, 1, {3: "Черновик хранится 60 дней."}, [3]),
+    (True, None, {2: "Теги принимаются строкой."}, [2]),
+    (False, None, {2: "Теги принимаются строкой."}, [2]),
+    (False, None, {1: STATEMENTS[1] + "\n- и пишет в журнал."}, [1]),
+    (False, None, {1: STATEMENTS[1] + "\n- и пишет в журнал.", 2: "Теги принимаются строкой."}, [1, 2]),
+], ids=["above-one-left-out", "above-a-numbered-one-written-anew", "above-an-unnumbered-one-written-anew", "a-line-added-below", "a-line-added-below-and-the-next-written-anew"])
+def test_a_requirement_is_changed_only_where_its_own_lines_are_other(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ids: bool, left_out: int | None, edits: dict[int, str], turned: list[int]) -> None:
+    from tools import run_receipts
+    from tools.carry import requirement_blocks
+
+    lines = [f"A0{at + 1} {text}" if ids else text for at, text in enumerate(STATEMENTS)]
+    rows = [{"source_requirement_id": f"SREQ-{at}", "text": text, "provenance": [f"{DOC}:{at + 1}"]} for at, text in enumerate(lines)]
+    project = _project(tmp_path, "\n".join(lines) + "\n")
+    held = requirement_blocks(rows, {DOC: (project / DOC).read_bytes()})  # the receipt of the run: the marking whole cuts it
+    monkeypatch.setattr(run_receipts, "read_attempt_receipt", lambda *_a: {"record": {"blocks": held}})
+    monkeypatch.setattr(assemble_sections, "_outside_scope", lambda _fact: [rows[at] for at in [left_out] if at is not None])
+    for at, text in edits.items():
+        _rewrite(project, lines[at], f"A0{at + 1} {text}" if ids else text)
+    fact = {"root": str(project / ".pilot-runs" / "r"), "baseline": "", "attempt_id": "0" * 32, "docs": [DOC], "document": {"source_requirements": [row for at, row in enumerate(rows) if at != left_out]}}
+    assert sorted(assemble_sections._stood(project, fact)[1]) == [f"SREQ-{at}" for at in turned]
 
 
 def test_the_rows_of_the_file_by_the_template_are_left_out_by_the_same_cases() -> None:

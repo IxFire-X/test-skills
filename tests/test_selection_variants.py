@@ -17,7 +17,7 @@ def _variants(document: dict) -> list[str]:
 
 
 def _published(root: Path, document: dict) -> case_selection.Published:
-    return case_selection.Published(root.parent.parent, root, "attempt-1", {"attempts": []}, document, {"csv_profile": DEFAULT_PROFILE}, root / "published" / "d.r1.zephyr-scale.csv")
+    return case_selection.Published(root.parent.parent, root, "attempt-1", {"attempts": [], "events": []}, document, {"csv_profile": DEFAULT_PROFILE}, root / "published" / "d.r1.zephyr-scale.csv")
 
 
 def _records_of(document: dict, case_id: str) -> bytes:

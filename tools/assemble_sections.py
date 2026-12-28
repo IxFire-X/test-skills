@@ -136,7 +136,7 @@ def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, An
             valid = False
         if not valid:
             return {**fact, "code": "CSV_MISMATCH"}
-        chosen, repeats = None, 0
+        chosen, repeats, total = None, 0, 0
         if os.path.lexists(root / "selection.json"):  # the person took cases out of this run: its file in the assembly is the one of the choice
             from tools import case_selection  # the choice is read where a run has one
             from tools.selection_line import DOUBLE  # the reason of a case taken out as a repeat: the same
@@ -147,11 +147,11 @@ def _facts(project: Path, run_id: str, *, numbers: bool = False) -> dict[str, An
             if found and "csv" in found:
                 data, document = found["whole"] if fact.get("stays") else found["data"], found["document"]
             chosen = None if not found else case_selection.words(found)
-            repeats = sum(why == DOUBLE for _label, why in (found or {}).get("dropped") or ())
+            repeats, total = sum(why == DOUBLE for _label, why in (found or {}).get("dropped") or ()), (found or {}).get("total")
         names = _names(data)
         return {**fact, "csv": data, "bundle": str(root / "published" / Path(str(receipt["csv_path"])).name), "titles": [" ".join(str(case["title"]).split()).casefold() for case in document["test_cases"]], "names": names,
                 "document": document, "attempt_id": attempt,
-                **(_numbers(root, attempt) if numbers else {}), **_uncovered(accepted, _disputed(root, attempt) if accepted.get("requirements_without_case") else set()), **({"chosen": chosen} if chosen else {}), **({"doubles": repeats} if repeats else {}),
+                **(_numbers(root, attempt) if numbers else {}), **_uncovered(accepted, _disputed(root, attempt) if accepted.get("requirements_without_case") else set()), **({"chosen": chosen} if chosen else {}), **({"doubles": repeats, "doubles_of": total} if repeats else {}),
                 **({"taken_out": taken} if document is not accepted and (taken := sorted({" ".join(str(case["title"]).split()).casefold() for case in accepted["test_cases"]}
                                                                                          - {" ".join(str(case["title"]).split()).casefold() for case in document["test_cases"]})) else {})}
 
@@ -405,8 +405,11 @@ def _stands(project: Path, fact: Mapping[str, Any], rel: str, raw: bytes, retake
         return found
 
     root, lines, views = Path(fact["root"]), document_lines(raw), run_views(Path(fact["root"]))
-    rows = [(row, sorted(line for _path, line in requirement_marks(row, {rel}, views))) for row in fact["document"]["source_requirements"]]
-    rows = sorted(((row, marks) for row, marks in rows if marks), key=lambda item: item[1][0])
+    def cited(requirements: Sequence[Mapping[str, Any]]) -> list[tuple[Mapping[str, Any], list[int]]]:
+        found = [(row, sorted(line for _path, line in requirement_marks(row, {rel}, views))) for row in requirements]
+        return sorted(((row, marks) for row, marks in found if marks), key=lambda item: item[1][0])
+
+    rows = cited(fact["document"]["source_requirements"])
     here = ranges(raw.decode("utf-8"))
     def inside(line: int, places: Sequence[tuple[int, int]]) -> bool:
         return any(first <= line <= last for first, last in places)
@@ -424,19 +427,21 @@ def _stands(project: Path, fact: Mapping[str, Any], rel: str, raw: bytes, retake
         was = {row["source_requirement_id"]: sorted(block["digest"] for block in row["blocks"] if block["path"] == rel) for row in held}
     except (KeyError, OSError, TypeError, ValueError):  # a run of before the receipt: the lines alone say it
         was = {}
+    every = cited([*fact["document"]["source_requirements"], *_outside_scope(fact)])  # one the plan left out cuts a block too (``carry.run_blocks``)
+    seen = counted_labels(raw.decode("utf-8"))
+    numbered = {label: line for line, label in seen if sum(label == other for _line, other in seen) == 1}
     stood: dict[str, tuple[int, ...]] = {}
     same: set[str] = set()
     for of_heading, former in ((False, False), (True, False), *(((False, True), (True, True)) if headings(raw.decode("utf-8")) != headings(raw.decode("utf-8"), True) else ())):  # the words of a requirement begin on its line, or on the heading above it, as the marking cited it: the reading whose prints are the run's holds; the last two — a run of up to 0.12
-        placed = _found_lines(rows, then, lines, titled if of_heading else set(), titled, lambda line: inside(line, there), lambda line: inside(line, here))
-        moved = [{**row, "provenance": [f"{rel}:{at}" for at in placed[row["source_requirement_id"]]]} for row, _marks in rows if row["source_requirement_id"] in placed]
+        placed = _found_lines(every, then, lines, titled if of_heading else set(), titled, lambda line: inside(line, there), lambda line: inside(line, here))
+        cuts = {**_written_anew(every, placed, numbered), **placed}
+        moved = [{**row, "provenance": [f"{rel}:{at}" for at in cuts[row["source_requirement_id"]]]} for row, _marks in every if row["source_requirement_id"] in cuts]
         now = {row["source_requirement_id"]: sorted(block["digest"] for block in row["blocks"]) for row in requirement_blocks(moved, {rel: raw}, former=former)["requirements"]}
         held_so = {item for item in placed if now[item] == was.get(item, now[item])} - same
         stood.update({item: places for item, places in placed.items() if item in held_so or item not in stood})
         same |= held_so
     owned = {line for item in same for line in stood[item]}  # by its print and the headings over it: the same words of another section, edited since, are no line of it
     stood = {item: places for item, places in stood.items() if item in same or not owned.intersection(places)}
-    seen = counted_labels(raw.decode("utf-8"))
-    numbered = {label: line for line, label in seen if sum(label == other for _line, other in seen) == 1}
     order, answer = [row["source_requirement_id"] for row, _marks in rows], {}
     for at, (row, marks) in enumerate(rows):
         item = row["source_requirement_id"]
@@ -477,6 +482,26 @@ def _found_lines(rows: Sequence[tuple[Mapping[str, Any], Sequence[int]]], then: 
             stood[row["source_requirement_id"]] = tuple(places)
             reached = max(places)
     return stood
+
+
+def _written_anew(rows: Sequence[tuple[Mapping[str, Any], Sequence[int]]], placed: Mapping[str, Sequence[int]], numbered: Mapping[str, int]) -> dict[str, tuple[int, ...]]:
+    """``{requirement not found by its words: the lines it starts on now}``, so that the block above it ends where it did: the line of its number, else as far below the nearest found one
+    above as it was — only where the nearest found one below moved as far, or none is.  Where neither says it, the block above takes its lines and counts as changed."""
+    from tools.carry import requirement_label  # as ``_stands``
+
+    shifts = [placed[row["source_requirement_id"]][0] - marks[0] if row["source_requirement_id"] in placed else None for row, marks in rows]
+    found: dict[str, tuple[int, ...]] = {}
+    for at, (row, marks) in enumerate(rows):
+        item = row["source_requirement_id"]
+        if item in placed:
+            continue
+        above = next((shift for shift in reversed(shifts[:at]) if shift is not None), None)
+        below = next((shift for shift in shifts[at + 1:] if shift is not None), above)
+        if (line := numbered.get(requirement_label(row))) is not None:
+            found[item] = (line,)
+        elif above is not None and above == below:
+            found[item] = tuple(mark + above for mark in marks)
+    return found
 
 
 def _parts_of(leaves: Sequence[tuple[str | None, int, int, int]], title: str | None, first: int, last: int) -> list[str]:
@@ -804,6 +829,8 @@ def _both(project: Path, facts: Sequence[Mapping[str, Any]], fields: str) -> str
     take += [f"что грузить из прогона {fact['run_id'][:8]}, сказано в его отчёте, раздел «Что делать в Zephyr»" for fact in later if fact not in own]
     left = [f"Повторы в прогоне {fact['run_id'][:8]} не сняты: кейсы обоих прогонов по одним требованиям лежат в файле рядом. Снять их — скажите «сравни с прежним набором и оставь только новое»."
             for fact in later if fact not in own]
+    left += [f"В файле прогона {fact['run_id'][:8]} снято как повтор {fact['doubles']} из {fact['doubles_of']} кейсов; все ли повторы прежнего набора сняты, пакет не проверяет — остались, будут копии. "
+             "Снять их — скажите «сравни с прежним набором и оставь только новое»." for fact in own if fact.get("doubles") and fact["run_id"] in shared]
     gone = [fact["run_id"][:8] for fact in facts if fact["run_id"] in earlier]
     return " ".join([f"В файле кейсы обоих прогонов: {'; '.join(said)}.",
                      f"Кейсы {'прогона' if len(gone) == 1 else 'прогонов'} {', '.join(gone)} уже в Zephyr — общий файл не грузите, будут копии: {'; '.join(take)}.", *left,
@@ -818,6 +845,17 @@ def _own_file(project: Path, fact: Mapping[str, Any]) -> str:
     root = Path(fact["root"])
     with as_recorded(root):
         return str(project / (zephyr_file(project, root, Path(fact["bundle"])) or {}).get("file", fact["bundle"]))  # None: the settings do not read and there is no choice
+
+
+def _not_in_the_file(project: Path, facts: Sequence[Mapping[str, Any]]) -> list[str]:
+    """Of the file of a document: the run whose cases were taken out as repeats of an earlier set it holds no case of — what is in it of that run, and where the earlier cases are."""
+    from tools.load_advice import earlier_sets  # the sets of the project that may lie in Zephyr
+
+    held, said = {fact["run_id"] for fact in facts}, []
+    for fact in facts:
+        if fact.get("doubles") and (beside := [found.run_id for found in earlier_sets(project, Path(fact["root"])) if found.run_id not in held]):
+            said.append(f"Из прогона {fact['run_id'][:8]} в файле только кейсы, оставленные после снятия повторов; кейсы прежнего набора в него не входят — они в Zephyr или в файле прогона {beside[0][:8]}.")
+    return said
 
 
 def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> dict[str, Any]:
@@ -887,8 +925,9 @@ def assemble(project: Path, run_ids: list[str], *, doc: str | None = None) -> di
             continue
         atomic_write_confined_bytes_at_root(project, root, target, payload)
     lost = _no_set(where_found["sections"]) if where_found is not None else ""
-    said = " ".join(filter(None, (lost, _left_out(parted))))
-    much = bool(lost) or any(part["stale"] * 10 > part["total"] for part in parted.values())  # over a tenth of a set: said before the name of the file
+    beside = _not_in_the_file(project, included) if where_found is not None else []
+    said = " ".join(filter(None, (lost, _left_out(parted), *beside)))
+    much = bool(lost or beside) or any(part["stale"] * 10 > part["total"] for part in parted.values())  # over a tenth of a set: said before the name of the file
     lacking = {**({"complete": False} if lost or any(part["stale"] or part["outside_changed"] for part in parted.values()) else {}), "left_out": said} if said else {}
     changed, both = (_stale(project, included), _both(project, included, fields)) if where_found is None else ("", "")  # of runs named one by one; a document by sections says its own
     return {"status": "ok", **(lacking if much else {}), **({"changed": changed} if changed else {}), **({"both": both} if both else {}), **({} if stayed and not any(fact["names"] for fact in included) else {"output": str(root / "assembled" / f"{stem}.zephyr-{'import' if by_template else 'scale'}.csv")}), **({"fields": fields} if fields else {}), "summary": str(root / "assembled" / f"{stem}.summary.json"), **{key: summary[key] for key in ("cases", "title_repeats")},

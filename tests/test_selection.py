@@ -491,7 +491,7 @@ def test_the_words_of_a_choice_name_a_few_cases_with_their_titles() -> None:
     assert listed(rows, {"ТК-1": "Вход", "ТК-21": "Выход"}) == "ТК-1 «Вход», ТК-21 «Выход» (лишний)" and listed(rows) == "ТК-1, ТК-21 (лишний)"
 
 
-def test_the_assembly_of_two_runs_names_the_file_of_the_choice_of_the_newer_one(run: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+def _assembled_beside_an_earlier_run(run: dict, monkeypatch: pytest.MonkeyPatch) -> dict:
     from tools import assemble_sections
 
     _select(run, "--drop", "1:дубль", "--yes")
@@ -504,10 +504,35 @@ def test_the_assembly_of_two_runs_names_the_file_of_the_choice_of_the_newer_one(
         return {**fact, "run_id": earlier, "started": "2000-01-01"}
 
     monkeypatch.setattr(assemble_sections, "_facts", facts)
-    said = assemble_sections.assemble(run["project"], [earlier, run["run_root"].name])
+    return assemble_sections.assemble(run["project"], [earlier, run["run_root"].name])
+
+
+def test_the_assembly_of_two_runs_names_the_file_of_the_choice_of_the_newer_one(run: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    said = _assembled_beside_an_earlier_run(run, monkeypatch)
     [chosen] = (run["run_root"] / "published").glob("*.выбор.csv")
     named = said["both"].split("грузите только ")[1].split(" (прогон")[0]
     assert Path(named) == chosen.resolve() and Path(said["output"]) != Path(named), said
+
+
+def test_the_assembly_of_two_runs_counts_the_repeats_that_left_the_file_it_names(run: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    said = _assembled_beside_an_earlier_run(run, monkeypatch)
+    total = said["chosen"].split(" кейс")[0].rsplit(" из ", 1)[1]  # «В файле N из M кейсов»
+    line = (f"В файле прогона {run['run_root'].name[:8]} снято как повтор 1 из {total} кейсов; все ли повторы прежнего набора сняты, пакет не проверяет — остались, будут копии. "
+            "Снять их — скажите «сравни с прежним набором и оставь только новое».")
+    assert line in said["both"] and "не сняты" not in said["both"], said["both"]
+
+
+@pytest.mark.parametrize("earlier", [True, False], ids=["an-earlier-set", "no-earlier-set"])
+def test_the_file_of_the_document_says_the_earlier_cases_are_not_in_it(run: dict, monkeypatch: pytest.MonkeyPatch, earlier: bool) -> None:
+    from tools import assemble_sections, load_advice
+
+    _select(run, "--drop", "1:дубль", "--yes")
+    monkeypatch.setattr(load_advice, "earlier_sets", lambda *_a, **_k: [load_advice.Earlier("0" * 32, None)] if earlier else [])
+    run_id = run["run_root"].name
+    doc = assemble_sections._facts(run["project"], run_id)["docs"][0]
+    said = assemble_sections.assemble(run["project"], [run_id], doc=doc).get("left_out", "")
+    line = f"Из прогона {run_id[:8]} в файле только кейсы, оставленные после снятия повторов; кейсы прежнего набора в него не входят — они в Zephyr или в файле прогона 00000000."
+    assert (line in said) is earlier and ("прежнего набора" in said) is earlier, said
 
 
 @pytest.mark.parametrize("reference", [False, True], ids=["no-earlier-set", "a-run-with-a-reference"])
@@ -519,3 +544,25 @@ def test_a_run_with_a_reference_says_the_losses_are_of_its_own_file(run: dict, m
     lost = said["human_summary"].split("Без кейсов совсем: ")[1].split(" Записать?")[0]
     assert lost.endswith(" — в файле этого прогона; прежний набор здесь не считается.") is reference, lost
 
+
+@pytest.mark.parametrize("reference", [False, True], ids=["no-earlier-set", "a-run-with-a-reference"])
+@pytest.mark.parametrize("left_out", [0, 2], ids=["nothing-left-out", "two-left-out-before"])
+def test_the_choice_names_a_requirement_as_the_report_of_the_run_does(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, left_out: int, reference: bool) -> None:
+    from types import SimpleNamespace
+
+    from tools import pult, requirement_lines, scope_pause
+
+    lines = ["Корзина открывается.", "Корзина очищается.", "Список открывается.", "Список пуст без задач."]
+    marked = [{"source_requirement_id": f"SREQ-{n}", "display_order": n, "text": line, "provenance": [f"docs/spec.md:{n}"]} for n, line in enumerate(lines, 1)]
+    taken = marked[left_out:]  # the requirements the plan has: the lines of them have no number of their own
+    document = {"source_requirements": taken, "source_to_canonical_mappings": [{"source_requirement_id": row["source_requirement_id"], "canonical_requirement_ids": [f"C{row['display_order']}"]} for row in taken],
+                "test_cases": [{"case_id": f"c{row['display_order']}", "requirement_ids": [f"C{row['display_order']}"], "categories": ["positive"]} for row in taken]}
+    sources = {"docs/spec.md": "\n".join(lines).encode("utf-8")}
+    monkeypatch.setattr(requirement_lines, "receipt_documents", lambda *_: sources)
+    monkeypatch.setattr(requirement_lines, "run_views", lambda *_: {})
+    monkeypatch.setattr(scope_pause, "marker_of", lambda *_: {"artifacts": {"analytics_documentation": {"requirements": marked}}})
+    rows = case_selection.requirement_rows(SimpleNamespace(root=tmp_path, attempt_id="a", state={}, document=document))
+    of_the_report = [f"№ {row['code']}" for row in pult.requirement_rows(document, sources, marked[:left_out])]
+    assert [name for name, _cases in rows] == of_the_report
+    [lost] = case_selection.losses(rows, {"c3"}, reference=reference)
+    assert lost.startswith("Без кейсов совсем: № 3"), lost
