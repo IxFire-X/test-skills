@@ -1646,7 +1646,7 @@ def moved_facts(project: Path, root: Path, attempt: Mapping[str, Any] | None, ra
     """``None`` for a run read in the folder it was made in; else ``{"changed": N, "ran"}`` — how many files of the run differ here: the files of the inventory its last attempt
     froze and the tests it wrote.  The same names may be another project's, so the result of the run is shown only where none differs; N is ``None`` where the files of the run can
     not be read back, which shows no result either."""
-    if moved_recorded(project) is None:  # set by the boundary of the run, where report and status read a moved project: no file is read again for it
+    if moved_recorded(project, root) is None:  # set by the boundary of the run, where report and status read a moved project: no file is read again for it
         return None
     try:
         published = {str(row.get("kind")) for row in events if row["event_type"] == "ARTIFACT_PUBLISHED" and row.get("attempt_id") == attempt["attempt_id"]}

@@ -441,7 +441,7 @@ def _attempts(project: Path, root: Path, events: list[dict[str, Any]], allow_unc
         attempt = _read_artifact(project, root, path, "attempt")
         if event.get("artifact_digest") != attempt.get("digest"):
             raise ValueError("invalid attempt")
-        _validate_attempt_record(project, manifest, attempt, path.stem, result, [item for item in events if item["seq"] < event["seq"]])
+        _validate_attempt_record(project, root, manifest, attempt, path.stem, result, [item for item in events if item["seq"] < event["seq"]])
         result.append(attempt)
     return result
 
@@ -563,7 +563,7 @@ def derive_state(run_root: Path) -> Mapping[str, Any]:
     # The attempt records name a module directory of the project; that check looks at the tree, so it runs again.
     for attempt in state["attempts"]:
         module = _module(project, attempt.get("module"))
-        if not _module_selection_is_bound(project, state["events"], module):
+        if not _module_selection_is_bound(project, root, state["events"], module):
             raise ValueError("module selection binding is invalid")
     return state
 
@@ -865,19 +865,20 @@ def module_selection_digest(project: Path, module: str) -> str:
     return _digest({"schema_version": "1.0.0", "project": str(root), "module": normalized})
 
 
-def _module_selection_is_bound(project: Path, events: list[dict[str, Any]], module: str) -> bool:
+def _module_selection_is_bound(project: Path, root: Path, events: list[dict[str, Any]], module: str) -> bool:
     selected = [event for event in events if event["event_type"] == "MODULE_SELECTED"]
     if len(selected) != 1:
         return False
     if selected[0].get("artifact_digest") == module_selection_digest(project, module):
         return True
-    recorded = _moved_recorded(project)  # the digest binds the path where the run was made
+    recorded = _moved_recorded(project, root)  # the digest binds the path where the run was made
     return recorded is not None and selected[0].get("artifact_digest") == _digest(
         {"schema_version": "1.0.0", "project": recorded, "module": _module(_project_root(project), module)})
 
 
 def _validate_attempt_record(
     project: Path,
+    root: Path,
     manifest: Mapping[str, Any],
     attempt: Mapping[str, Any],
     filename: str,
@@ -887,7 +888,7 @@ def _validate_attempt_record(
     if attempt.get("attempt_id") != filename or attempt.get("run_id") != manifest["run_id"] or attempt.get("project") != manifest["project"] or attempt.get("policy_profile") != manifest["policy_profile"]:
         raise ValueError("invalid attempt")
     module = _module(project, attempt.get("module"))
-    if not _module_selection_is_bound(project, events, module):
+    if not _module_selection_is_bound(project, root, events, module):
         raise ValueError("module selection binding is invalid")
     parent = attempt.get("parent_attempt_id")
     retry = attempt.get("retry_reason")
@@ -910,7 +911,7 @@ def _validate_attempt_creation_candidate(project: Path, root: Path, manifest: Ma
         raise ValueError("attempt creation binding is invalid")
     if any(event.get("attempt_id") == attempt_id for event in events):
         return candidate
-    _validate_attempt_record(project, manifest, candidate, attempt_id, attempts, events)
+    _validate_attempt_record(project, root, manifest, candidate, attempt_id, attempts, events)
     return candidate
 
 
@@ -925,7 +926,7 @@ def create_attempt(run_root: Path, identity: Mapping[str, Any], baseline: Mappin
     if identity.get("project") != manifest["project"] or identity.get("policy_profile") != manifest["policy_profile"]:
         raise ValueError("attempt identity mismatch")
     module = _module(project, identity.get("module"))
-    if not _module_selection_is_bound(project, events, module):
+    if not _module_selection_is_bound(project, root, events, module):
         raise ValueError("module selection binding is invalid")
     parent = identity.get("parent_attempt_id")
     retry = identity.get("retry_reason")
@@ -1022,7 +1023,7 @@ def freeze_phase_two_inputs(run_root: Path, project_root: Path, module_root: Pat
         selected_module = Path(module_root).resolve(strict=True).relative_to(project).as_posix() or "."
     except (OSError, ValueError) as error:
         raise ValueError("module identity mismatch") from error
-    if not _module_selection_is_bound(project, events, selected_module):
+    if not _module_selection_is_bound(project, root, events, selected_module):
         raise ValueError("module selection binding is invalid")
     state = derive_state(root)
     if any(item["state"] != "TERMINAL" for item in state["attempts"]):

@@ -451,14 +451,14 @@ def _moved_project_ok(project: Path, root: Path) -> bool:
         move = run_project_move(project, root)
         cache[key] = bool(move and move["same_structure"])
         if cache[key]:
-            cache[("recorded", str(project))] = move["recorded"]
+            cache[("recorded", str(project), str(root))] = move["recorded"]  # of the run, not of the project: a run made here may lie beside one made elsewhere
     return cache[key]
 
 
-def _moved_recorded(project: Path) -> str | None:
-    """The project path the run was made at, inside moved_project_allowed() once the run was found to be a moved project's."""
+def _moved_recorded(project: Path, root: Path) -> str | None:
+    """The project path the run *root* was made at, inside moved_project_allowed() once that run was found to be a moved project's."""
     cache = _MOVED_PROJECT.get()
-    return None if cache is None else cache.get(("recorded", str(project)))
+    return None if cache is None else cache.get(("recorded", str(project), str(root)))
 
 
 def _moved_refusal(project: Path, root: Path) -> ValueError | None:
