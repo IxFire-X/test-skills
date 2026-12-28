@@ -196,7 +196,7 @@ class _Printer:
             return head, self.fewer(archive), every + but
         lines = []
         for case in (case for case in archive if case.why != REWORDED and not (case.why == REWRITTEN and case.new) and not case.fewer):  # those are named in their own line
-            why = f"вы сняли его как «{case.said}»" if case.why == DROPPED_HERE else _ADDED.get(case.why, "")
+            why = (f"вы сняли его как «{case.said}»" if case.said else "вы сняли без причины") if case.why == DROPPED_HERE else _ADDED.get(case.why, "")
             if case.why == MENDED and case.new:
                 why += f", в файле новый «{self.escape(case.new[0].title)}»"
             lines.append(("item", self.named(case, f" — {why}" if why else "")))

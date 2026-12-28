@@ -169,6 +169,11 @@ def test_under_the_question_the_set_that_does_not_read_is_not_all_either():
     assert "При ответе «нет» на вопрос выше кейсы файла `docs/old.md` не трогайте" in said
 
 
+def test_a_case_taken_out_with_no_reason_is_listed_without_a_word_for_it():
+    said = full(Column(OTHER, CHOSEN, (prior("Вход", why=DROPPED_HERE), prior("Выход", OUTSIDE, "out_of_scope"))), never(CHOSEN))
+    assert "- «Вход» (прежний ТК-1) — вы сняли без причины" in said and "None" not in said
+
+
 def test_nothing_new_loads_nothing():
     assert "ничего: новых кейсов нет" in full(Column(SOURCE, None, run_id=FIRST, nothing=NOTHING_NEW), never())
 

@@ -90,6 +90,12 @@ TABLE: dict[str, tuple[Facts, tuple[str, str] | None, tuple[str, str]]] = {
     "8 taken out before": (facts(A, K, standing=frozenset({"a", "k"}), before=frozenset({"a"})), (STAYS, DROPPED_BEFORE), (STAYS, DROPPED_BEFORE)),
     "9 of another section": (facts(held("b", "P02"), K, new=frozenset({"b"}), outside=reqs("P01")), (OUTSIDE, OUT_OF_SCOPE), (OUTSIDE, OUT_OF_SCOPE)),
     "9 of another section, its title in the file": (facts(held("a'", "P02", key="n"), K, new=frozenset({"n"}), outside=reqs("P01")), (ARCHIVE, SAME_TITLE), (ARCHIVE, SAME_TITLE)),
+    "9 of another section, its run took it out as wrong": (facts(held("b", "P02"), K, new=frozenset({"b"}), outside=reqs("P01"), source=old(A._replace(out=True, said="неверный"), K)),
+                                                          (ARCHIVE, DROPPED_HERE), (ARCHIVE, DROPPED_HERE)),
+    "9 of another section, its run took it out with no reason": (facts(held("b", "P02"), K, new=frozenset({"b"}), outside=reqs("P01"), source=old(A._replace(out=True), K), partial=True),
+                                                                 (CHECK, DROPPED_HERE), (CHECK, DROPPED_HERE)),
+    "9 of another section, its run took it out as a double": (facts(held("b", "P02"), K, new=frozenset({"b"}), outside=reqs("P01"), source=old(A._replace(out=True, said="дубль"), K), partial=True),
+                                                              (STAYS, DROPPED_HERE), (STAYS, DROPPED_HERE)),
     "12 not named in this set, its words stand": (facts(K, unnamed=reqs("P01")), (CHECK, NOT_NAMED), (CHECK, NOT_NAMED)),
     "12 not named in this set, its title is in the file": (facts(held("a'", key="n"), K, new=frozenset({"n"}), unnamed=reqs("P01")), (ARCHIVE, SAME_TITLE), (ARCHIVE, SAME_TITLE)),
     "12 not named, nothing carried": (facts(held("b", "P02"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"b"}), unnamed=reqs("P01")), None, (CHECK, NOT_NAMED)),
@@ -127,6 +133,20 @@ TABLE: dict[str, tuple[Facts, tuple[str, str] | None, tuple[str, str]]] = {
     "13 nothing carried, the package does not know": (facts(held("b"), source=None, standing=frozenset(), older=(old(A),), new=frozenset({"b"}), unsure=reqs("P01"), partial=True),
                                                       None, (ARCHIVE, REWRITTEN)),
 }
+
+
+def test_the_reason_of_a_case_its_own_run_took_out_is_told_beside_another_section() -> None:
+    given = facts(held("b", "P02"), K, new=frozenset({"b"}), outside=reqs("P01"), source=old(A._replace(out=True, said="неверный"), K))
+    assert [prior.said for prior in columns(of_facts(given))[SOURCE].cases if prior.case.title == "a"] == ["неверный"]
+
+
+@pytest.mark.parametrize("written_anew", [True, False], ids=["beside a new case", "alone"])
+def test_a_returned_case_no_file_held_is_loaded_with_the_new_ones_and_not_looked_for_in_the_archive(written_anew: bool) -> None:
+    out = held("a")  # its own run took it out before any file of it was loaded: nothing to bring back, the file of the new cases holds it
+    now = (out, K, *((held("b", "P02"),) if written_anew else ()))
+    given = facts(*now, new=frozenset({"b"} if written_anew else ()), unloaded=frozenset({"a"}), back=frozenset({"a"}), source=old(A._replace(out=True), K), new_file=NEW, chosen=True)
+    column = columns(of_facts(given))[SOURCE]
+    assert (column.load.file, column.load.count, column.restore) == (NEW, 1 + written_anew, ())
 
 
 @pytest.mark.parametrize("row", TABLE)
