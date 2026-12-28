@@ -3089,7 +3089,7 @@ def _outputs(project: Path, run_id: str, added_to: bool = False) -> tuple[dict[s
     said = facts.get("said") or _said_without_a_set(root, last)  # a case has one number for a person, with an accepted set or without
     titles = {case["key"]: case["title"] for case in (facts.get("data") or {}).get("cases") or ()}
     top = set((((facts.get("summary") or {}).get("questions")) or {}).get("top") or ())
-    topped = {sid for row in (facts.get("data") or {}).get("requirements") or () if row["code"] in top for sid in row["sids"]}
+    topped = {sid for code in top for sid in (facts.get("said") or {}).get("rows", {}).get(code, ())}
     questions = _with_main_questions(analyst_questions(warnings, *_attempt_notes(root), imported=imported, unclear=unclear, generated=generated, code=model_steps.openspec_code_lines(root, last, state), titles=titles,
                                                        heads=(facts.get("said") or {}).get("head"), topped=topped), facts)
     title = "# Вопросы аналитику\n\n"

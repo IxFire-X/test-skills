@@ -84,8 +84,8 @@ def test_every_line_the_package_writes_into_its_file_of_questions_reads_as_its_o
     pair = "SREQ-0004: теги — по документу: список; по коду: строка (почему: документ старее; src/a.ts:1)"
     unclear = [{"source_requirement_id": "SREQ-0003", "source": f"№ 3 ({DOC}:3)", "unclear": "даёт 500", "question": "какой ответ должен быть?"},
                {"source_requirement_id": "SREQ-0002", "source": "SREQ-0002", "mark": "TBD", "text": "Статью меняет любой — TBD.", "origin": "document"}]
-    facts = {"summary": {"questions": {"top": ["A01"], "names": "A01", "tail": "(всего вопросов 3)"}}, "said": {"SREQ-": {f"SREQ-{at:04d}": f"A0{at - 1}" for at in (2, 3, 4)}, "head": {"SREQ-0002": H1, "SREQ-0003": H2, "SREQ-0004": H3}},
-             "data": {"requirements": [{"code": "A01", "doc": DOC, "line": 2, "sids": ["SREQ-0002"], "ask": [{"what": "изменить статью может любой", "ask": "должен ли только автор?"}]}]}}
+    facts = {"summary": {"questions": {"top": ["A01"], "names": "A01", "tail": "(всего вопросов 3)"}}, "said": {"SREQ-": {f"SREQ-{at:04d}": f"A0{at - 1}" for at in (2, 3, 4)}, "head": {"SREQ-0002": H1, "SREQ-0003": H2, "SREQ-0004": H3}, "rows": {"A01": ["SREQ-0002"]}},
+             "data": {"requirements": [{"code": "A01", "doc": DOC, "line": 2, "ask": [{"what": "изменить статью может любой", "ask": "должен ли только автор?"}]}]}}
     notes = [{"related_ids": ["TC-B1-001"], "severity": "WARNING", "message": "Шаг 1 проверяется только на ленте."}]
     text = run_report._with_main_questions(run_report.analyst_questions([pair, "SREQ-0003: поле — не названо"], notes, unclear=unclear, generated=[{"requirement_ids": ["SREQ-0003"], "question": "какой лимит?"}],
                                                                        heads=facts["said"]["head"], topped={"SREQ-0002"}), facts)

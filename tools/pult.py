@@ -486,7 +486,8 @@ def questions_top(facts: Mapping[str, Any]) -> str:
     for code in asked["top"]:
         row = rows[code]
         lines.append(f"### {'№ ' + code if row.get('plain') else code}" + (f" — {row['doc']}, строка {row['line']}" if row["doc"] and row["line"] else ""))
-        head = (facts.get("said") or {}).get("head", {}).get((row.get("sids") or [""])[0])
+        said = facts.get("said") or {}
+        head = said.get("head", {}).get((said.get("rows", {}).get(code) or [""])[0])
         for item in row["ask"]:
             lines += [f"- Что неясно: {' '.join(item['what'].split())}", f"  - Вопрос: {' '.join(item['ask'].split())}"] if item["what"] else [f"- Вопрос: {' '.join(item['ask'].split())}"]
             lines += [f"  - {head}"] if head else []
@@ -626,7 +627,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
 
     said = {"SREQ-": {sid: name(code) for sid, code in code_of.items()}, "CREQ-": {creq: ", ".join(dict.fromkeys(name(code_of[sid]) for sid in sids)) for creq, sids in by_canon.items()}, "TC-": {**{case_id: f"ТК-{number}" for case_id, number in numbers.items()}, **labels},
             "line": {sid: row["line"] for row in rows if row["line"] for sid in row["sids"]},
-            "head": _answer_heads(rows, sources),
+            "head": _answer_heads(rows, sources), "rows": on_row,
             "CAP-": {str(item["capability_id"]): f"«{str(item['capability_id']).split('-', 2)[-1]}»" for item in document.get("operation_capabilities") or []},
             "EXP-": {expectation["expectation_id"]: labels[case["case_id"]] for case in document["test_cases"] if labels[case["case_id"]] for step in case["steps"] for expectation in step["expectations"]}}  # the words of the ids for a text of the report (``say_ids``)
 
