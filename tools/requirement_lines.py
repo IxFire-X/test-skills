@@ -356,6 +356,21 @@ def recorded_from_line(text: str, lines: Sequence[str], number: int) -> bool:
     return bool(wanted) and 0 <= " ".join(pieces).find(wanted) < reach
 
 
+def still_written(root: Path, attempt_id: str, state: Mapping[str, Any], texts: Mapping[Any, str]) -> set[Any] | None:
+    """Which of *texts* — requirements a run names no more — stand word for word in a document of that run: its marking did not write them down, they are not removed.
+    None where a document of the run does not read: then nothing is known."""
+    if not texts:
+        return set()
+    try:
+        documents = run_documents(root, attempt_id, state)
+        if not documents or None in documents.values():
+            return None
+        pages = [document_lines(data) for data in documents.values()]
+    except (KeyError, OSError, TypeError, ValueError):
+        return None
+    return {key for key, text in texts.items() if any(recorded_from_line(text, page, number) for page in pages for number in range(1, len(page) + 1))}
+
+
 _HEADED = re.compile(r"### Requirement: ([^\n]+)")
 
 

@@ -433,7 +433,11 @@ def facts_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str,
     anew = new_case_ids(document, set(carried[1].items())) if carried else [] if direct else list(now)
     why = None if carried or direct or unread or not (same or renamed) else not_carried_said(project, root, {found.run_id for found in older})
     refused_by_text = _refused(document, acceptance)
-    unnamed = _still_written(root, attempt_id, state, sets.unwritten)
+    told["partial"] = told["partial"] or bool(loaded) and _accepted_in_part(project, str(loaded), states)  # what the review left out of that set is not in this one either
+    from tools.requirement_lines import still_written  # asked only where a requirement is named no more
+
+    found = still_written(root, attempt_id, state, sets.unwritten)
+    unnamed = set(sets.unwritten) if found is None else found  # where a document does not read none of them is proved gone
     changed = sets.changed - unnamed
     return Facts(**told, unnamed=frozenset(unnamed), new=frozenset(anew), source=source, older=tuple(one for one in sets.found if one is not source), standing=frozenset(sets.standing), mended=frozenset(mended),
                  dropped=dropped, before=frozenset(before), back=frozenset(back), refused=refused_by_text, gone=frozenset(_removed_of(project, root, attempt_id, state, carried, direct) - unnamed),
@@ -555,6 +559,22 @@ def _numbers(run: Path, attempt_id: str | None, document: Mapping[str, Any], sta
         return {}
 
 
+def _accepted_in_part(project: Path, run_id: str, states: Mapping[str, Any]) -> bool:
+    """Whether the review of the run accepted a part of its set and the person did not take the rest back; True where its journal does not tell."""
+    from tools.model_records import as_recorded  # its documents may have changed since
+    from tools.orchestrate_test_case_revision import acceptance_summary  # the review is above this module: up the layers only inside a function
+    from tools.review_canaries import recorded_answer  # the answer of the review, the same
+
+    run = project / ".pilot-runs" / run_id
+    try:
+        with as_recorded(run):
+            attempt_id = str((states.get(run_id) or derive_state(run))["attempts"][-1]["attempt_id"])
+            said = acceptance_summary(run, attempt_id, recorded_answer(run, attempt_id)) or {}
+    except (IndexError, KeyError, OSError, TypeError, ValueError):
+        return True
+    return said.get("outcome") == "PARTIAL" and not said.get("restored")
+
+
 def _old_files(project: Path, run_id: str, documents: Sequence[str]) -> list[str]:
     """The files the set of *run_id* was made by that are no part of this run and still lie in the project: that document may be in force beside the new one."""
     ours, found = [name.partition("#")[0] for name in documents], set()
@@ -566,22 +586,6 @@ def _old_files(project: Path, run_id: str, documents: Sequence[str]) -> list[str
     except (AttributeError, OSError, TypeError, ValueError):
         return []
     return sorted(found)
-
-
-def _still_written(root: Path, attempt_id: str, state: Mapping[str, Any], unwritten: Mapping[Requirement, str]) -> set[Requirement]:
-    """Those of *unwritten* whose words stand in a document of this run: the marking did not name them, they are not removed. All of them where a document does not read."""
-    from tools.requirement_lines import document_lines, recorded_from_line, run_documents as texts_of  # asked only where a requirement is named no more
-
-    if not unwritten:
-        return set()
-    try:
-        documents = texts_of(root, attempt_id, state)
-        if not documents or None in documents.values():
-            return set(unwritten)
-        pages = [document_lines(data) for data in documents.values()]
-    except (KeyError, OSError, TypeError, ValueError):
-        return set(unwritten)
-    return {key for key, text in unwritten.items() if any(recorded_from_line(text, page, number) for page in pages for number in range(1, len(page) + 1))}
 
 
 def _removed_of(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any], carried: tuple[str, Mapping[str, str]] | None, direct: str | None) -> set[Requirement]:

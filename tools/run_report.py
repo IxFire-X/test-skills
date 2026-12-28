@@ -2547,7 +2547,8 @@ def _anew_line(carried: Mapping[str, Any], names: Mapping[str, str] | None = Non
     ids = carried.get("changed_ids") or []
     changed = list(dict.fromkeys(names[item] for item in ids)) if ids and len(ids) == len(carried.get("changed") or []) and all(item in names for item in ids) else carried.get("changed")
     written = f"{carry.case_numbers_said(numbers, titles=carried.get('titles'))} ({len(anew)})" if anew and numbers else _cases(len(anew)) if anew else "ничего"
-    said = [f"Написано заново: {written}", *(f"{head}: {carry.said_list(items)}" for head, items in (("Изменены требования", changed), ("Удалены требования", carried.get("removed"))) if items),
+    said = [f"Написано заново: {written}", *(f"{head}: {carry.said_list(items)}" for head, items in (("Изменены требования", changed), ("Удалены требования", carried.get("removed")),
+                                                                        ("В этом наборе нет, хотя в документе есть", carried.get("unnamed"))) if items),
             *(f"Удалено не меньше {row['count']} из: {carry.said_list(row['of'])}" for row in carried.get("removed_among") or ())]
     return "- " + ". ".join(said) + "."
 

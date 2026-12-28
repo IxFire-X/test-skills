@@ -34,7 +34,7 @@ from tools.doc_sections import headings, is_answers_file
 from tools.model_records import as_recorded, read_model_request_with_state, of_run
 from tools.names import PROFILE_CASES_ONLY, TITLED, titles_by_number, with_titles
 from tools.refusal_log import stage_refused
-from tools.requirement_lines import document_lines, mark_place, placed, recorded_from_line, requirement_marks, run_documents, run_views, text_before_rename
+from tools.requirement_lines import document_lines, mark_place, placed, recorded_from_line, requirement_marks, run_documents, run_views, still_written, text_before_rename
 from tools.revision_selection import coverage_gaps
 from tools.schema_validation import schema_diagnostics
 from tools.zephyr_template import read_template
@@ -2822,7 +2822,7 @@ def report_facts(root: Path, attempt_id: str, state: Mapping[str, Any], accepted
             **({"unmet": unmet[:UNMET_SHOWN], "unmet_count": len(unmet)} if unmet else {}), "changed": asked, "changed_ids": changed,
             **({"passed_over": passed_over_said(Path(project_of(root)), recorded["passed_over"], str(recorded["source"]["run_id"]))} if recorded.get("passed_over") else {}),
             **({"other_version": True} if "other_version" in recorded else {}), **({"new_checks": [named[item] for item in recorded["new_checks"] if item in named]} if "new_checks" in recorded else {}),
-            **_set_facts(root, accepted, numbers, len(anew), attempt_id, state), **_earlier_facts(root, recorded, standing, taken_out, mended)}
+            **_set_facts(root, accepted, numbers, len(anew), attempt_id, state), **_earlier_facts(root, recorded, standing, taken_out, mended, _not_written(root, attempt_id, state, accepted))}
 
 
 def _set_facts(root: Path, accepted: Mapping[str, Any], numbers: Mapping[str, int], anew: int, attempt_id: str | None = None, state: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -2842,8 +2842,18 @@ def _set_facts(root: Path, accepted: Mapping[str, Any], numbers: Mapping[str, in
             **({"csv_numbers": len(set(numbers.values()))} if numbers else {}), **({"new_file": name} if lies and not changed else {}), **({"new_changed": name} if changed else {})}
 
 
+def _not_written(root: Path, attempt_id: str, state: Mapping[str, Any], accepted: Mapping[str, Any]) -> Callable[[Mapping[str, str]], set[str]]:
+    """``{id: text}`` of requirements the carry counts removed → those of them the documents of this run still hold and no record of it does: not told removed."""
+    def among(texts: Mapping[str, str]) -> set[str]:
+        here = [" ".join(row["text"].split()) for row in accepted.get("source_requirements") or ()]
+        return still_written(root, attempt_id, state, {item: text for item, text in texts.items() if not any(" ".join(text.split()) in mine for mine in here)}) or set()
+
+    return among
+
+
 def _earlier_facts(root: Path, recorded: Mapping[str, Any], standing: Collection[str],
-                   taken_out: Callable[[Path, Path], tuple[Mapping[str, str], Collection[str]]], mended: Mapping[str, str] | None = None) -> dict[str, Any]:
+                   taken_out: Callable[[Path, Path], tuple[Mapping[str, str], Collection[str]]], mended: Mapping[str, str] | None = None,
+                   not_written: Callable[[Mapping[str, str]], set[str]] = lambda _texts: set()) -> dict[str, Any]:
     """What the human needs of the set of the earlier run, read from the run itself (its set, its numbers): the file of its document of cases, the numbers of its cases that do
     not stand — ``gone`` (the requirements are gone), ``replaced`` (written again) — and the removed requirements by their labels.  Nothing of it where that run does not read.
     *mended* — the cases carried and then put right by the rework, with their numbers here: ``mended`` and, where the person took the new one out, ``mended_out``, each an earlier case and its new number.
@@ -2854,12 +2864,13 @@ def _earlier_facts(root: Path, recorded: Mapping[str, Any], standing: Collection
 
     removed_rows, among_rows = list(recorded.get("removed") or ()), list(recorded.get("removed_among") or ())
 
-    def said(names: Mapping[str, str]) -> dict[str, Any]:
+    def said(names: Mapping[str, str], kept: Collection[str] = ()) -> dict[str, Any]:
         """The removed requirements by the labels of their document (*names*; where the earlier run does not read: by the start of the text) — those known to be gone, and those of which some are."""
         def label(row: Mapping[str, Any]) -> str:
             return names.get(row["id"]) or (found if (found := requirement_label({"text": row["text"]})) != "—" else f"«{row['text'][:30]}…»")
 
-        return {**({"removed": [label(row) for row in removed_rows]} if removed_rows else {}),
+        gone, there = [row for row in removed_rows if row["id"] not in kept], [row for row in removed_rows if row["id"] in kept]
+        return {**({"removed": [label(row) for row in gone]} if gone else {}), **({"unnamed": [label(row) for row in there]} if there else {}),
                 **({"outside": [label(row) for row in recorded["outside"]]} if recorded.get("outside") else {}),
                 **({"removed_among": [{"count": row["count"], "of": [label(item) for item in row["of"]]} for row in among_rows]} if among_rows else {})}
 
@@ -2881,7 +2892,9 @@ def _earlier_facts(root: Path, recorded: Mapping[str, Any], standing: Collection
         cases = {kind: [case_id for case_id in ids if case_id not in (dropped if kind == "outside" else never)] for kind, ids in cases.items()}
         put_right = [case_id for ids in cases.values() for case_id in ids if case_id in (mended or {})]
         cases = {kind: [case_id for case_id in ids if case_id not in put_right] for kind, ids in cases.items()}
-        shown = {**shown, **said(requirement_labels(document["source_requirements"], run_views(source)))}
+        kept = not_written({row["source_requirement_id"]: row["text"] for row in document["source_requirements"] if row["source_requirement_id"] in {one["id"] for one in removed_rows}})
+        shown = {key: value for key, value in shown.items() if key != "removed"}
+        shown = {**shown, **said(requirement_labels(document["source_requirements"], run_views(source)), kept)}
         titles = {case["case_id"]: case["title"] for case in document["test_cases"]}
         if aside := cases.pop("outside", None):
             shown["outside_cases"] = [f"ТК-{before[case_id]}" for case_id in aside]

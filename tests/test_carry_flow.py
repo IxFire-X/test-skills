@@ -464,6 +464,8 @@ def test_a_requirement_the_marking_did_not_write_down_is_not_told_removed_and_it
     told = [at for at, row in enumerate(lines) if "Требования нет в этом наборе" in row]  # in the row of the run the cases came from and in the row of another one
     assert len(told) == 2 and all([row for row in lines[at:at + 8] if "(прежний ТК-3)" in row] for at in told), lines
     assert not [row for row in lines if "Уберите в архив все" in row], lines
+    [anew] = [row for row in lines if row.startswith("- Написано заново: ")]
+    assert "Удален" not in anew and "В этом наборе нет, хотя в документе есть: REQ-3" in anew, anew
 
 
 def test_a_repeat_that_changes_a_requirement_and_drops_its_neighbour_says_how_many_are_gone_at_least(pack: Path, source: dict) -> None:
