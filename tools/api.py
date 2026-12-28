@@ -340,6 +340,14 @@ def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):  # ``--help`` prints the Russian descriptions before any answer: UTF-8 like the answers, not the encoding of the pipe
         sys.stdout.reconfigure(encoding="utf-8")
     args = _parser().parse_args(argv)
+    from tools.scope_pause import reading_for  # loaded once the arguments are read, as the module of a command
+
+    run_root = getattr(args, "run_root", None)
+    with reading_for(run_store.project_of(run_root) if run_root is not None else None):  # its files of questions tell the package's lines in a file of answers
+        return _run(args)
+
+
+def _run(args: argparse.Namespace) -> int:
     handler, _options, invalid = COMMANDS[args.command]
     dry_run = bool(getattr(args, "dry_run", False))
     refusal = None

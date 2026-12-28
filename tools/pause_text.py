@@ -33,6 +33,8 @@ NAMED_DO = "Добавьте требования в раздел или ска�
 HOW = "Ответьте на то, что знаете, — парой слов. «Не знаю» — пропуск: кейс проверит только то, что документ называет."
 BY_NUMBERS = "Можно по номерам: „1 — 409, 2 — не знаю“."
 FILE = "questions-for-analyst.md"
+DRAFT_COPY = "questions-draft-{}.md"  # the draft as it was written, beside FILE: the report writes FILE anew, the person may have copied the draft
+NO_CASE_ASKED = " Кейс на это требование не написан."  # after the question of a mark of an unset result: words of the package, never of the person
 NO_QUESTIONS = "Вопросов к документу нет: скажите «продолжай» или назовите требования, которые исключить."
 AGAIN_ASK = "В прошлый раз (прогон {run}) вы исключили: {what}. Исключить снова?"  # what the human left out before and the document still holds: one question for all
 AGAIN_UNASKED = "В прошлый раз (прогон {run}) вы исключили: {what}. В этом прогоне вы просили не останавливаться, поэтому вопрос не задан и из кейсов это не убрано — проверьте."
@@ -81,6 +83,14 @@ def shown_line(path: str, text: str) -> str | None:
     return None if quoted_line_rule(Path(path).suffix, line) else line
 
 
+# the file of questions, as a person may copy it into the file of answers: what the package wrote in it is no answer
+ANSWER_HERE = "Чтобы ответить здесь: скопируйте этот файл в otvety.md рядом с документом и впишите ответ после «Ответ к …:»."
+NO_ANSWERS_HERE = "Ответов в файле нет: впишите их после «Ответ к …:» под вопросами."
+
+
+NO_ANSWERS = "Ответов в файле нет."
+
+
 def label_of(line: str) -> str:
     """The mark a document puts at the start of a requirement («O07.», «FR-02:», «2.2.4.») — its first word, where it is short and has a digit; empty where there is none, and for a bare
     number of the text («5 % скидки», a cell «1000»): a mark of digits alone has a stop after it."""
@@ -106,7 +116,10 @@ def plain_words(line: str, marks: Collection[str] | None = None) -> str:
 def first_words(line: str) -> str:
     """The first of ``plain_words``: what tells a requirement with no mark from another, wherever its line has moved to."""
     text = plain_words(line)
-    return text if len(text) <= WORDS_LIMIT else text[:WORDS_LIMIT].rsplit(" ", 1)[0]
+    if len(text) <= WORDS_LIMIT:
+        return text
+    words = text[:WORDS_LIMIT].rsplit(" ", 1)[0]
+    return words if len(words) >= WORDS_LIMIT // 2 else text[:WORDS_LIMIT]  # a long path after the first word: «DELETE» alone would fit every such line
 
 
 def answer_head(path: str, number: int, line: str) -> str:
@@ -342,7 +355,7 @@ def render(items: Sequence[Mapping[str, Any]], reasons: Sequence[str], requireme
 
 
 def answers_said(path: str, heard: Sequence[tuple[str, str]], skipped: Sequence[str], refused: Sequence[tuple[int, str, str]],
-                 several: Sequence[tuple[str, Sequence[int]]] = (), titles: Sequence[str] = (), questions: Sequence[str] = ()) -> str:
+                 several: Sequence[tuple[str, Sequence[int]]] = (), titles: Sequence[str] = (), questions: Sequence[str] = (), notes: Sequence[str] = ()) -> str:
     """How the file of answers *path* was read, before the plan: ``(the requirement, the words)`` of each answer taken, the requirements the person left without one, ``(line, the words, why)`` of each
     line not taken, ``(the requirement, the lines)`` of the *several* answers taken for one, the *titles* and the *questions* of the file.  An answer only the person can tell for no answer («спрошу у Ивана») is seen here by its words."""
     def words(text: str) -> str:
@@ -367,6 +380,7 @@ def answers_said(path: str, heard: Sequence[tuple[str, str]], skipped: Sequence[
         if rows:
             named, more = ", ".join(f"«{words(row)}»" for row in rows[:ALL]), f", ещё {len(rows) - ALL}" if len(rows) > ALL else ""
             lines.append(f"{what} ответами не считаю: {named}{more}.")
+    lines += notes
     lines += [f"Не засчитано: строка {line} «{words(said)}» — {why}." for line, said, why in refused[:ALL]]
     if len(refused) > ALL:
         lines.append(f"Не засчитано ещё строк: {len(refused) - ALL}.")

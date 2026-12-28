@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import hashlib
 import json
 import re
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Mapping, Sequence
 
 from tools import call_trace, change_check, check_run, complement, execution_gate, model_inputs, model_records, open_runs, run_outcome, set_trust
 from tools.case_selection import (
@@ -28,7 +28,7 @@ from tools.refusal_log import one_closure
 from tools.named_docs import scan_skill_pack_root as _scan_skill_pack_root
 from tools.names import VERDICT_ACCEPTED, PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT, profile_named, typed_path
 from tools.open_runs import closed_cases, moved_project_note as _moved_project_note, read_run_coordinate, read_run_coordinate as _read_run_coordinate
-from tools.run_journal import REPAIR_STAGES, check_kind, closure_cache, derive_state, is_checked
+from tools.run_journal import REPAIR_STAGES, check_kind, closure_cache, derive_state, is_checked, is_closed
 from tools.run_receipts import read_attempt_receipt
 from tools.run_facts import (
     accepted as _accepted,
@@ -266,6 +266,18 @@ def _drift_code(root: Path, state: Mapping[str, Any], attempt_id: str, changed: 
     except (KeyError, OSError, TypeError, ValueError):  # what cannot be read is no file of the context to name: the code of the baseline
         pass
     return None if any(path.endswith(RUNTIME_GONE) for path in paths) else "BASELINE_DRIFT"
+
+
+def moved_since_scan(project: Path, root: Path, manifest: Mapping[str, Any], attempt: Mapping[str, Any]) -> tuple[str | None, str] | None:
+    """``(the code, the files)`` of a project that moved since ``scan``, as ``status`` names them; None where no file moved.  For the names alone: the records are read as written
+    (the delta that names the tests of the package may stand on a moved file) — no record is checked by this read."""
+    with as_recorded(root):
+        drift = _status_drift(project, root, manifest, attempt).get("drift") or {}
+        changed = [str(path) for path in drift.get("changed") or []]
+        if not changed or drift.get("rules_changed"):
+            return None
+        code = _drift_code(root, derive_state(root), str(attempt["attempt_id"]), changed)
+    return code, ", ".join(changed[:5]) + (f" и ещё {len(changed) - 5}" if len(changed) > 5 else "")
 
 
 def _drift_stop(project: Path, root: Path, abandon: str | None) -> None:
@@ -974,18 +986,6 @@ def _status_repair_files(project: Path, root: Path, state: Mapping[str, Any], at
     return {"repair_files": changed} if changed else {}
 
 
-def _as_written(read: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any]]:
-    """``status`` only reads: the records of the run as they were written (``as_recorded``).  A file of the project edited since is told by the drift, by its name — not as a record that
-    does not read, and not with the tests ``materialize`` wrote among the changed files (the delta that names them is a record too)."""
-    @functools.wraps(read)
-    def run(project: Path, run_id: str, *args: Any, **options: Any) -> dict[str, Any]:
-        with as_recorded(Path(project).resolve() / ".pilot-runs" / str(run_id)):
-            return read(project, run_id, *args, **options)
-
-    return run
-
-
-@_as_written
 def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str, Any]:
     root, run, state = _read_run_coordinate(project, run_id, allow_moved=True)
     attempt = state["attempts"][-1] if state["attempts"] else None
@@ -993,11 +993,19 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
     open_run = compare and attempt is not None and attempt.get("state") != "TERMINAL" and _moved_project_note(project, root) is None and not _left(root)
     # in a moved project the baseline binds the folder name and path of the scan, so the comparison would report a
     # drift of no file at all; the PROJECT_MOVED note says that the check is not made here
-    drift = _status_drift(project, root, run["manifest"], attempt) if open_run else {}
-    drift.update(_status_repair_files(project, root, state, attempt) if open_run else {})
-    if "drift" in drift and not drift["drift"].get("rules_changed"):  # of a run another version of the package froze nobody changed a file: no code of a changed file
-        if found := _drift_code(root, state, str(attempt["attempt_id"]), drift["drift"]["changed"]):
-            drift["drift"]["code"] = found
+
+    def since_scan() -> dict[str, Any]:
+        drift = _status_drift(project, root, run["manifest"], attempt) if open_run else {}
+        drift.update(_status_repair_files(project, root, state, attempt) if open_run else {})
+        if "drift" in drift and not drift["drift"].get("rules_changed"):  # of a run another version of the package froze nobody changed a file: no code of a changed file
+            if found := _drift_code(root, state, str(attempt["attempt_id"]), drift["drift"]["changed"]):
+                drift["drift"]["code"] = found
+        return drift
+
+    drift = since_scan()
+    if (drift.get("drift") or {}).get("code") == "CONTEXT_DRIFTED":
+        with as_recorded(root):  # for the names alone: the delta that names the tests of the package stands on the moved file; every check of the records below stays live
+            drift = since_scan()
     code = (drift.get("drift") or {}).get("code")
     result = _durable_status(project, root, stage="status", **drift)  # next_action: mode B stops on any drift of its own, a cases-only run on a file of its context or on its CSV
     if result["state"] == "drift" and "drift" in result and not stops_on_drift(result.get("policy_profile")):
@@ -1008,7 +1016,8 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
         result["drift"] = {"changed": result["drift"].get("changed", [])}
     if added := model_records.of_run(root):  # «дополни набор»: who accepted what
         closed = attempt is not None and attempt.get("state") == "TERMINAL"
-        judged = _accepted(root, str(attempt["attempt_id"])) if attempt is not None else None
+        with as_recorded(root) if closed else contextlib.nullcontext():  # a file edited after the closing is no part of the outcome
+            judged = _accepted(root, str(attempt["attempt_id"])) if attempt is not None else None
         result["complement"] = {"from": added["run_id"], "review": complement.review_words(added, judged and judged[0], closed, bool(judged and judged[0]["accepted"] == len(judged[1].get("base_cases") or ())
                                                                                                                                 and judged[0]["outcome"] == "PARTIAL"))}
     if attempt is not None:
@@ -1050,7 +1059,8 @@ def _status_result(project: Path, run_id: str, compare: bool = True) -> dict[str
             result.update(repair=asked, human_summary=asked["text"], next={"verb": None, "stage": None})
             result.pop("next_command", None)
     if attempt is not None:
-        code = receipts_warning(project, root, str(attempt["attempt_id"]), state)
+        with as_recorded(root) if is_closed(state) else contextlib.nullcontext():  # a file edited after the run was closed is no fault of its receipts: as its report reads it
+            code = receipts_warning(project, root, str(attempt["attempt_id"]), state)
     if attempt is not None and code:
         from tools.run_report import RECEIPT_WARNINGS
 
@@ -1462,7 +1472,10 @@ def main(argv: list[str] | None = None) -> int:
     if execution is not None:
         commands.update(execution.COMMANDS)
     try:
-        return commands[args.command](args)
+        from tools.scope_pause import reading_for  # loaded once a command runs, as the modules the commands load
+
+        with reading_for(getattr(args, "project", None)):  # the files of questions of the project tell the package's lines in a file of answers
+            return commands[args.command](args)
     except Exception as error:
         from tools.skillsrc_manifest import SkillsrcError
 

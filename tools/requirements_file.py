@@ -236,7 +236,8 @@ def ask(root: Path, attempt_id: str, step: Mapping[str, Any], state: Mapping[str
 
 def write_draft(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None, gaps: Sequence[Mapping[str, Any]] | None = None, marker: Mapping[str, Any] | None = None,
                 *, questions: bool = False) -> Path | None:
-    """The draft ``questions-for-analyst.md`` of the marker's gaps and disagreements of the code and the document (the report rewrites the file with the whole run's);
+    """The draft ``questions-for-analyst.md`` of the marker's gaps and disagreements of the code and the document (the report rewrites the file with the whole run's; ``questions-draft-<attempt>.md`` beside it keeps
+    the draft as written (``pause_text.DRAFT_COPY``): the lines the person may have copied into the file of answers stay known);
     None while the marker has neither.  *questions*: the stop shows the questions of the marker too, the draft holds them where there is no gap (the human asked to see the marking)."""
     from tools import model_steps, run_journal
 
@@ -249,6 +250,7 @@ def write_draft(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None
         return None
     from tools.confined_output import atomic_write_confined_bytes_at_root
 
-    target = root / "questions-for-analyst.md"  # the way the report writes it: confined, never through a link
-    atomic_write_confined_bytes_at_root(project_of(root), root, target, draft_questions(marker, model_steps.openspec_code_lines(root, attempt_id, state), texts).encode("utf-8"))
-    return target
+    data = draft_questions(marker, model_steps.openspec_code_lines(root, attempt_id, state), texts).encode("utf-8")
+    for name in (pause_text.DRAFT_COPY.format(attempt_id[:8]), pause_text.FILE):  # the way the report writes them: confined, never through a link
+        atomic_write_confined_bytes_at_root(project_of(root), root, root / name, data)
+    return root / pause_text.FILE

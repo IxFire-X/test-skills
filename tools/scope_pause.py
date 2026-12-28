@@ -16,10 +16,12 @@ import json
 import re
 from bisect import bisect_left, bisect_right
 from collections import Counter
+from contextlib import contextmanager
+from contextvars import ContextVar
 from difflib import SequenceMatcher
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Callable, Collection, Mapping, NamedTuple, Sequence
+from typing import Any, Callable, Collection, Iterator, Mapping, NamedTuple, Sequence
 
 from tools import cases_import, execution_gate
 from tools.cases_import import case_sources
@@ -31,7 +33,7 @@ from tools.names import SCOPE_REASONS as REASONS
 from tools.run_journal import DECISION_KIND, derive_state, refuse_left
 from tools.run_store import CLOSURE_CACHE, project_of, relative_to_project
 from tools.secret_rules import shown_words
-from tools.pause_text import ALL, AT_ONCE, SECRET_LINE, shown_line, again_gaps, again_lost, again_said, again_unasked, answer_head, answers_said, answers_slot, differences, item_of as _item, namer as _namer, pool as _pool, render, requirements_of, LABEL_SKIPS, LABEL_STOPS, label_of, plain_words, first_words, shown_requirements
+from tools.pause_text import ALL, AT_ONCE, SECRET_LINE, shown_line, NO_ANSWERS_HERE, NO_ANSWERS, NO_CASE_ASKED, DRAFT_COPY, FILE, again_gaps, again_lost, again_said, again_unasked, answer_head, answers_said, answers_slot, differences, item_of as _item, namer as _namer, pool as _pool, render, requirements_of, LABEL_SKIPS, LABEL_STOPS, label_of, plain_words, first_words, shown_requirements
 from tools.requirement_lines import changed_documents, document_lines, named_line, run_documents, placed, mark_origins, mark_said, mark_lines, section_views, mark_place
 
 DECISION_NAME = "scope-decision.json"
@@ -536,6 +538,127 @@ def no_answers(lines: Sequence[str], known: Collection[str] = ()) -> set[int]:
     return found
 
 
+# the file of questions copied into a file of answers: what the package wrote in it is no answer.  Its lines are known word for word from the files of the project (``reading_for``); the
+# patterns below judge by look only a copy of a file the project does not have, and say which block of the package a line of it opens
+_COPIED = re.compile(r"# Вопросы аналитику$|## (?:Главные вопросы|Расхождения кода|Неясности в требованиях)|### .{1,300}, строка \d{1,7}$|(?:- )?(?:Что неясно|Требование и источник): ")
+_OUR_HEADING = re.compile(r"# Вопросы аналитику$|## (?:Расхождения кода|Главные вопросы|Неясности в требованиях|Вопросы генератора|Прочее|Требования изменения|Замечания ревью|Проверьте: кейсы"
+                          r"|Требования без кейса|Кейсы CSV|Картинки)|## (?:№ \d{1,7}|[^\W\d_]{0,10}[-.]?\d[\w.-]{0,20})(?: \(|$)|### .{1,300}, строка \d{1,7}$")
+_LOOKED_AT = re.compile(r"## (?:Замечания ревью|Проверьте: кейсы|Требования без кейса|Кейсы CSV)")  # a section nobody answers: its lines are the package's
+_LISTS = re.compile(r"## (?:Вопросы генератора|Прочее|Требования изменения|Картинки)")  # sections of one line an item, with no ready line: their items are the package's
+_LABELLED = re.compile(r"- (?:Что неясно|Вопрос|По документу|По коду|Почему|Места|Не хватает|Блокирует|Требование и источник): |Расхождений \d|Чтобы ответить здесь|Номера «№»|Отвечайте (?:прямо )?в документе|Если впишете ответы ")
+_PLACE_OF_BLOCK = re.compile(r"(?:### (?:№ \d{1,7}|(.{1,80}?)) — (.{1,300}?), строка (\d{1,7})|- Требование и источник: [^\n]{0,300}\(([^()]{1,300}?):(\d{1,7})\))$")
+_OWN_ANSWER = re.compile(r"[ \t>*+-]{0,20}(?:Ответ\**[ \t]{0,5}[:—–-][ \t]{0,5})?")
+_DESCRIBES = ("- По документу: ", "- По коду: ", "- Почему: ", "- Места: ")
+_PROJECT: ContextVar[dict[str, Any] | None] = ContextVar("project_of_the_answers", default=None)
+
+
+@contextmanager
+def reading_for(project: Path | str | None) -> Iterator[None]:
+    """A command of the *project*: its files of questions tell which lines of a file of answers the package wrote."""
+    token = _PROJECT.set({"project": None if project is None else Path(project)})
+    try:
+        yield
+    finally:
+        _PROJECT.reset(token)
+
+
+def _package_lines() -> frozenset[str]:
+    """Every line of the files of questions of the runs of the project of the command; read once in it, within the project.  Empty outside a command and where the folders of the runs are gone."""
+    held = _PROJECT.get()
+    if held is None or held["project"] is None:
+        return frozenset()
+    if "lines" not in held:
+        from tools.confined_output import read_confined_bytes  # loaded where the files of questions are read
+
+        found: set[str] = set()
+        try:
+            root = held["project"].resolve()
+            files = sorted(path for name in (FILE, DRAFT_COPY.format("*")) for path in (root / ".pilot-runs").glob(f"*/{name}"))
+        except OSError:
+            files = []
+        for path in files:
+            try:
+                data = read_confined_bytes(root, root / ".pilot-runs", path) or b""
+            except (OSError, RuntimeError, ValueError):  # a link, a file held by another program: its lines are not known
+                continue
+            found.update(line.strip() for line in data.decode("utf-8", "replace").removeprefix("\ufeff").split("\n") if line.strip())  # an editor indents a list anew
+        held["lines"] = frozenset(found)
+    return held["lines"]
+
+
+def _added(line: str, package: Collection[str], lengths: Sequence[int]) -> str | None:
+    """The words a person added at the end of a line of the package (*lengths*: of its lines, the longest first; *line* without its indent): empty where only the package's own words follow it,
+    None where *line* goes on from no line of the package."""
+    if line.startswith("#"):  # a heading of another run begins as one of this: «… по требованиям A01, A02»
+        return None
+    for length in lengths:
+        if line[:length] in package:
+            tail = line[length:].lstrip(" .,;:—–-").removeprefix(NO_CASE_ASKED.strip()).lstrip(" .,;:—–-")
+            return tail if _spoken(tail) else ""
+    return None
+
+
+def _by_look(lines: Sequence[str]) -> Iterator[tuple[bool, bool]]:
+    """``(shaped, listed)`` of each line of a copy by its look — *shaped*: a heading of the package, a label of its, the first line of an item; *listed*: a line of a section that holds lines of
+    the package alone."""
+    looked = listed = False
+    for at, line in enumerate(lines):
+        text = line.strip()
+        heading = bool(_OUR_HEADING.match(text)) or text.startswith("## ") and next((row.strip() for row in lines[at + 1:at + 3] if row.strip()), "").startswith("- Требование и источник: ")
+        if heading:  # the heading of a group of questions is a word of the model: the block under it tells it
+            looked, listed = bool(_LOOKED_AT.match(text)), bool(_LISTS.match(text))
+        item = text.startswith("- ") and not _LABELLED.match(text) and at + 1 < len(lines) and lines[at + 1].strip().startswith(("- По документу: ", "- Вопрос: "))
+        yield bool(heading or item or _LABELLED.match(text)), looked or listed and line.startswith("- ") and not line.startswith("- Ответ")  # the items stand at the margin
+
+
+def _copied(lines: Sequence[str]) -> tuple[Sequence[str], list[int], list[int]]:
+    """``(the lines as the reader takes them, the lines something was added to, the lines a head was given to)`` of a file of answers.  Where it is the file of questions copied, the lines of the
+    package are empty, what was added to one is a line of its own, and the first line a person wrote under a question begins with the head of that block: its ready line, else its place.  A line is
+    the package's where it stands word for word in a file of questions of the project.  A copy with a heading or a label that stands in none was made of a file the project does not have: its other
+    lines are told by their look too, and words added to a line are told but given to no requirement.  The numbers of the lines stay."""
+    package = _package_lines()
+    known = [line.strip() in package for line in lines]
+    if not (any(known) or any(_COPIED.match(line.strip()) for line in lines)):
+        return lines, [], []
+    lengths = sorted({len(line) for line in package if len(line) >= 12}, reverse=True)  # a shorter line begins too many words of a person
+    looks = list(_by_look(lines))
+    foreign = any(shaped and not known[at] and _added(lines[at].strip(), package, lengths) is None for at, (shaped, _listed) in enumerate(looks))
+    out, added, headed = list(lines), [], []
+    head, ready, mine = None, None, []
+
+    def close() -> None:
+        for at in mine:
+            if (ready or head) and at - 1 not in mine and not (at and out[at - 1].strip()):  # a line right under another goes on with its words
+                out[at], _ = (ready or head) + _OWN_ANSWER.sub("", out[at], count=1), headed.append(at + 1)
+        mine.clear()
+
+    for at, line in enumerate(lines):
+        text = line.strip()
+        if not text:
+            continue
+        if (found := _head(line)) and found[4]:  # a ready line, answered or not
+            ready = found.string[:found.start(5)]
+            out[at] = found.string if _spoken(found[5]) else ""
+            continue
+        tail = None if known[at] else _added(text, package, lengths)
+        if tail and not (foreign and text.startswith(_DESCRIBES)):  # these lines of a disagreement ask nothing, and another file's may begin as this one's and go on
+            out[at] = tail
+            if not foreign:  # of a copy of another file the words are told and given to no requirement: the line they follow may be its own
+                added.append(at + 1)
+                mine.append(at)
+        elif known[at] or tail == "" or foreign and any(looks[at]):  # «»: only words of the package follow a line of it
+            if text.startswith(("#", "- Требование и источник: ")) or looks[at][0] and text.startswith("- ") and not _LABELLED.match(text):  # a block of the package opens here
+                close()
+                place = _PLACE_OF_BLOCK.match(text)
+                label, path, number = (place[1], place[2] or place[4], place[3] or place[5]) if place else (None, None, None)
+                head, ready = f"Ответ{' к ' + label if label else ''} ({path}, строка {number}): " if path else None, None
+            out[at] = ""
+        elif not text.startswith("#") and not _head(line):
+            mine.append(at)
+    close()
+    return out, added, headed
+
+
 def _answer_lines(split: Mapping[str, Sequence[str]], marks: Collection[_Mark]) -> dict[tuple[str, int], _Read]:
     """``{(file of answers, line): how it reads}`` of every line that says something: a head or a number with its words, wherever they stand, is one; a line that is of none is ``WHOSE``.  Only an
     empty line and the lines of ``no_answers`` are left out, of which the person is told of the headings (``_titles``)."""
@@ -543,7 +666,7 @@ def _answer_lines(split: Mapping[str, Sequence[str]], marks: Collection[_Mark]) 
     shapes = _shapes_of(split, marks)
     found: dict[tuple[str, int], _Read] = {}
     for path in filter(is_answers_file, split):
-        lines = [_unlisted(line, known, shapes) for line in split[path]]
+        lines = [_unlisted(line, known, shapes) for line in _copied(split[path])[0]]
         under, above, aside = 0, None, no_answers(lines, known)  # the line the words of a head above stand on; the line of that head
         for at, line in enumerate(lines, 1):
             if at == under or at in aside or _BLANK.fullmatch(line):
@@ -606,6 +729,7 @@ def _answers_read(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str,
     marks = _marks_of(requirements, split)
     table = _answer_lines(split, marks)
     under = {(path, line): read for (path, at), read in table.items() for line in read.lines(at)[1:]}  # the marking may cite the head or the words under it
+    copied = {path: _copied(lines)[0] for path, lines in split.items() if is_answers_file(path)}  # a line of the package the marking cites is no answer
     spoken: dict[tuple[str, str], tuple[str, int]] = {}  # the place of a requirement → the line of the answer to it, cited by the marking or not
     refused: dict[tuple[str, str], tuple[str, int]] = {}  # the same of an answer that was not taken
     others: dict[str, tuple[str, int]] = {}  # the number of a requirement → the line of another where it is answered too
@@ -622,7 +746,7 @@ def _answers_read(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str,
     places, unheard = [], {}
     for row, found, stands in zip(requirements, cited, documents):
         own = {match.groups() for match in stands}
-        read = [(match, read_at(match)) for match in found if is_answers_file(match.group(1)) and held(match)]
+        read = [(match, read_at(match)) for match in found if is_answers_file(match.group(1)) and held(match) and copied[match.group(1)][int(match.group(2)) - 1].strip()]
         heard = next(((match, one.said) for match, one in read if one.how == HEARD and one.whose in own), None)
         stand = next(iter(stands), None) or next(iter(found), None)
         places.append(heard or (None if stand is None else (stand, None)))
@@ -721,12 +845,16 @@ def answers_text(requirements: Sequence[Mapping[str, Any]], texts: Mapping[str, 
                 refused.append((at, said, _left_out((path, at), read, everywhere) if read.how == HEARD else WHOSE if read.how == NOT_GIVEN else read.how))
             refused += [(at, line[line.rfind(label):] if said != SECRET_LINE else said, BESIDE.format(label)) for label in read.beside]
         answered = {place for place, _said in heard}
-        several_said = [(name(place), list(lines)) for place, lines in given.items() if len(set(lines.values())) > 1]  # the status and the text, or 30 days and 60: only the person can tell
-        lines, known = [_unlisted(line, {mark.label for mark in marks} - {""}, _shapes_of(split, marks)) for line in split[path]], {mark.label for mark in marks} - {""}
+        copied, _added_to, headed = _copied(split[path])
+        several_said = [(name(place), list(lines)) for place, lines in given.items()  # the status and the text, or 30 days and 60: only the person can tell
+                        if len(set(lines.values())) > 1 and not set(lines) <= set(headed)]  # an answer under each question of a requirement in the copied file is no such pair
+        lines, known = [_unlisted(line, {mark.label for mark in marks} - {""}, _shapes_of(split, marks)) for line in copied], {mark.label for mark in marks} - {""}
         aside = no_answers(lines, known)
         titles, questions = _titles(path, lines, aside), _asked_again(path, lines, aside, table, requirements, warnings)
-        if rows or titles or questions:
-            told.append(answers_said(path, [(called(place), said) for place, said in heard], [name(place) for place in dict.fromkeys(skipped) if place not in answered], refused, several_said, titles, questions))
+        readied = any((found := _head(line)) and found[4] for line in split[path])  # «впишите после «Ответ к …:»» only where such a line stands
+        more = [] if rows or copied is split[path] else [NO_ANSWERS_HERE if readied else NO_ANSWERS]
+        if rows or titles or questions or more:
+            told.append(answers_said(path, [(called(place), said) for place, said in heard], [name(place) for place in dict.fromkeys(skipped) if place not in answered], refused, several_said, titles, questions, more))
     return "\n".join(told) or None
 
 

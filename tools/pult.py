@@ -466,6 +466,15 @@ def say_ids(text: str, said: Mapping[str, Any], kinds: Sequence[str] = ("SREQ-",
     return text
 
 
+def _answer_heads(rows: Sequence[Mapping[str, Any]], sources: Mapping[str, bytes]) -> dict[str, str]:
+    """Requirement → the ready line of its answer (``answer_head``) for the file of questions; none for a requirement whose line of a document is not read."""
+    from tools.pause_text import answer_head  # the words of the pause stand above this module: up the layers only inside a function
+
+    lines = {path: document_lines(data) for path, data in sources.items() if data is not None}
+    return {sid: answer_head(row["doc"], row["line"], lines[row["doc"]][row["line"] - 1]) for row in rows
+            if row["line"] and 0 < row["line"] <= len(lines.get(row["doc"], ())) for sid in row["sids"]}
+
+
 def questions_top(facts: Mapping[str, Any]) -> str:
     """The texts of the main questions for the top of the questions of the analyst: each requirement of the line of the report, the place in its document and all its questions.
     Empty where the run has no set or no question."""
@@ -478,8 +487,11 @@ def questions_top(facts: Mapping[str, Any]) -> str:
     for code in asked["top"]:
         row = rows[code]
         lines.append(f"### {'№ ' + code if row.get('plain') else code}" + (f" — {row['doc']}, строка {row['line']}" if row["doc"] and row["line"] else ""))
+        said = facts.get("said") or {}
+        head = said.get("head", {}).get((said.get("rows", {}).get(code) or [""])[0])
         for item in row["ask"]:
             lines += [f"- Что неясно: {' '.join(item['what'].split())}", f"  - Вопрос: {' '.join(item['ask'].split())}"] if item["what"] else [f"- Вопрос: {' '.join(item['ask'].split())}"]
+            lines += [f"  - {head}"] if head else []
         lines.append("")
     return "\n".join(lines[:-1]) + "\n"
 
@@ -616,6 +628,7 @@ def build(report: Mapping[str, Any], document: Mapping[str, Any] | None, sources
 
     said = {"SREQ-": {sid: name(code) for sid, code in code_of.items()}, "CREQ-": {creq: ", ".join(dict.fromkeys(name(code_of[sid]) for sid in sids)) for creq, sids in by_canon.items()}, "TC-": {**{case_id: f"ТК-{number}" for case_id, number in numbers.items()}, **labels},
             "line": {sid: row["line"] for row in rows if row["line"] for sid in row["sids"]},
+            "head": _answer_heads(rows, sources), "rows": on_row,
             "CAP-": {str(item["capability_id"]): f"«{str(item['capability_id']).split('-', 2)[-1]}»" for item in document.get("operation_capabilities") or []},
             "EXP-": {expectation["expectation_id"]: labels[case["case_id"]] for case in document["test_cases"] if labels[case["case_id"]] for step in case["steps"] for expectation in step["expectations"]}}  # the words of the ids for a text of the report (``say_ids``)
 

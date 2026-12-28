@@ -1398,3 +1398,14 @@ def run():
         _SENDS.search(text)
         _PY_SENDS.search(text)
 """, 1.0)
+
+
+def test_a_copied_file_of_questions_is_read_in_a_pass() -> None:  # covers: _COPIED, _OUR_HEADING, _LOOKED_AT, _LABELLED, _LISTS, _PLACE_OF_BLOCK, _OWN_ANSWER, _copied
+    _time(r"""
+from tools.scope_pause import _copied
+long = ["### " + "а — " * 50_000 + ", строка ", "### A01 — " + ", строка 1" * 20_000 + " ", "- Требование и источник: " + "(" * 100_000, "- Требование и источник: " + "(a:1" * 50_000,
+        "- Требование и источник: " + " " * 200_000 + "x", "  - Вопрос: " + "?" * 200_000, " " * 200_000 + "Ответ", "> " * 100_000 + "Ответ :" + " " * 100_000, "Расхождений " + "1" * 200_000]
+def run():
+    for line in long:
+        _copied(["# Вопросы аналитику", "### A01 — docs/x.md, строка 2", line, "## №" + line])
+""", 4.0)

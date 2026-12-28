@@ -679,9 +679,20 @@ def _durable_status_facts(project: Path, run_root: Path, *, stage: str, status: 
         result.update(max(confirmed, key=lambda row: row[0])[1])
     if publication_in(state, attempt_id, "repair-input") is not None:
         result["repair_circle"] = True  # the input of a repair was published: a drift of the project is then answered by the closing (``stages.next_action``)
+
+    def set_stands() -> bool:
+        """An accepted set is there; one that does not read is evidence that does not, like every record read here."""
+        try:
+            return accepted_set.read_effective_canonical_if_present(root, attempt_id) is not None
+        except (OSError, KeyError, TypeError, ValueError):
+            name = str(run_receipts.receipt_target(root, attempt_id, "effective-canonical").relative_to(root))
+            if str(root / name) not in {row["path"] for row in result["evidence_errors"]}:
+                unreadable(name)
+            return True
+
     pending = [row for row in events if row["event_type"] == "MODEL_REQUESTED" and not any(response.get("stage_instance_id") == row.get("stage_instance_id") for response in responses)
                and not (aborted and row.get("stage_instance_id") == "tc-reviewer:canonical") and not (nothing and row.get("stage_instance_id") == "tc-to-autotest:r1")
-               and not (row.get("stage_instance_id") in (REWORK_STAGE, REWORK_REVIEW_STAGE) and accepted_set.read_effective_canonical_if_present(root, attempt_id) is not None)]  # a rework closed unfinished waits for nothing
+               and not (row.get("stage_instance_id") in (REWORK_STAGE, REWORK_REVIEW_STAGE) and set_stands())]  # a rework closed unfinished waits for nothing
     if pending:
         request = pending[-1]
         path = f"model-requests/{attempt_id}/{request['artifact_digest'][7:]}.json"
