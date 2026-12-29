@@ -145,7 +145,7 @@ def _questions_text(warnings: Iterable[Any], notes: Sequence[Mapping[str, Any]] 
     ``heads`` — requirement → the ready line of its answer, under each question of a requirement; ``topped`` — those asked among the main questions, their ready lines stand there.
     ``imported`` — the import summary: the document requirements without a case of the CSV, the cases outside
     the documents.  ``unclear`` — ``scope_pause.unclear_rows``: the requirements the marker asks about, no pause.
-    ``generated`` — ``_generator_questions``: what the generator found the document does not say (no case was written).
+    ``generated`` — ``_generator_questions``: what the generator found the document does not say; only a requirement that waits has no case, the others have both.
     """
     gap_rows = list((imported or {}).get("gaps") or [])
     written = set((imported or {}).get("new") or [])  # the gaps the plan owns; the human left the others out on the pause
@@ -2215,18 +2215,23 @@ def _scope_headline(report: Mapping[str, Any]) -> list[str]:
         return [*asked, f"Охват {total - len(cut) - len(human)} из {total} записей разметки: {said}{more}.", ""]
     if not (scope["without"] or scope["part"]):
         return []
+    canon = ((report.get("page") or {}).get("facts") or {}).get("said", {}).get("CREQ-") or {}  # a canonical requirement may come from several records of the marker: all of them are its
+    of_canon = lambda requirement, source=None: canon[requirement].split(", ") if requirement in canon else [names.get(source, source)] if source else []  # noqa: E731
+    asked = list(dict.fromkeys(name for row in waiting for name in of_canon(str(row.get("requirement")), str(row["source"]))))
+    in_scope = [*scope["without"], *scope["part"]]
+    lost = {name for gap in (report.get("acceptance") or {}).get("coverage_gaps") or [] for name in of_canon(str(gap["requirement"]))}  # the record of the review that took the cases
+    found_of = [*((name, "ждёт ответа аналитика" if len(asked) == 1 else "ждут ответа аналитика") for name in asked),
+                *((names.get(sid, sid), mark_said(marks.get(sid) or "", origins.get(sid), many=True)) for sid in cut),
+                *((names.get(str(row["source_requirement_id"]), str(row["source_requirement_id"])), decided + (f": {escape_inline(row['reason'])}" if row.get("reason") else "")) for row in human),
+                *((name, "кейсы не прошли ревью") for name in in_scope if name in lost)]
+    said_of = {name for name, _words in found_of}
+    found_of += [(name, "причина в записях прогона не названа") for name in in_scope if name not in said_of]  # what no record says is put on nobody
     groups: dict[str, tuple[list[str], list[str]]] = {}
-    asked = list(dict.fromkeys(str(row["source"]) for row in waiting))
-    for sid, words in [*((sid, "ждёт ответа аналитика" if len(asked) == 1 else "ждут ответа аналитика") for sid in asked), *((sid, mark_said(marks.get(sid) or "", origins.get(sid), many=True)) for sid in cut),
-                       *((str(row["source_requirement_id"]), decided + (f": {escape_inline(row['reason'])}" if row.get("reason") else "")) for row in human)]:
-        name, (whole, part) = names.get(sid, sid), groups.setdefault(words, ([], []))
+    for name, words in found_of:
+        whole, part = groups.setdefault(words, ([], []))
         found = part if name in scope["part"] and name not in scope["without"] else whole
         if name not in found:
             found.append(name)
-    listed = {name for whole, part in groups.values() for name in (*whole, *part)}
-    rest, rest_part = ([name for name in scope[key] if name not in listed] for key in ("without", "part"))
-    if rest or rest_part:  # neither asked about nor left out by the marker or the human: the review took its cases
-        groups["кейсы не прошли ревью"] = (rest, rest_part)
     said = "; ".join(f"{_names_said(whole, part, words.startswith(('ждёт', 'ждут')))} — {words}" for words, (whole, part) in groups.items())
     return [f"Кейсы есть у {scope['requirements'] - len(scope['without'])} из {scope['requirements']} требований документа. Без кейса: {said}.", *_dispute_lines(report), ""]
 
@@ -2242,6 +2247,16 @@ def _dispute_lines(report: Mapping[str, Any]) -> list[str]:
     if lines:
         lines.append("Что делать: ответьте на вопрос в документе или в файле ответов otvety.md и повторите прогон — требование снова получит генератор.")
     return lines
+
+
+def _asked_line(report: Mapping[str, Any]) -> str:
+    """The line of the questions of the generator: it says that no case was written only of the requirements that wait for the analyst (the record of the run), and that the case is written of the rest;
+    with no record of the review, or a question about no requirement, nothing is said of the cases."""
+    asked, acceptance = report["generator_questions"], report.get("acceptance")
+    about, waiting = set(asked["requirements"]), {str(row["requirement"]) for row in (acceptance or {}).get("awaiting") or []}
+    cases = ("" if not acceptance or not about else " (исход не описан в документе, кейсы не написаны)" if about <= waiting
+             else " (кейс не написан только там, где требование ждёт ответа аналитика; по остальным вопрос задан, кейс написан)" if about & waiting else " (вопрос задан, кейс написан)")
+    return f"- вопросов аналитику от генератора: {asked['count']}{cases} — questions-for-analyst.md"
 
 
 def _awaiting_line(rows: Sequence[Mapping[str, Any]]) -> str:
@@ -2888,7 +2903,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
                   f"- неподтверждённых условий: {unconfirmed['count']}; требования: {', '.join(unconfirmed['requirements'])}; "
                   "вопросы — в questions-for-analyst.md, прогон не останавливался"), ""]
     if report.get("generator_questions"):
-        lines += ["## Вопросы генератора", "", f"- вопросов аналитику от генератора: {report['generator_questions']['count']} (исход не описан в документе, кейсы не написаны) — questions-for-analyst.md", ""]
+        lines += ["## Вопросы генератора", "", _asked_line(report), ""]
     if report.get("import"):
         summary = report["import"]
         lines += ["## Импорт кейсов", "", f"- CSV: {summary['csv']}; кейсов: {_dash(summary['cases'])}; нормализовано: "

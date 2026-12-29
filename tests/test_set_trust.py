@@ -145,7 +145,8 @@ def test_the_report_names_a_part_of_a_line_the_review_left_without_a_case() -> N
     document = _document(FOUR, lines=SAME_LINE)
     document["test_cases"].pop(1)
     facts = _facts(document=document, numbers={"TC-1": 1, "TC-3": 2, "TC-4": 3})
-    [line, _blank] = run_report._scope_headline({**_report(), "page": {"facts": facts}})
+    lost = {**_report()["acceptance"], "coverage_gaps": [{"requirement": "CREQ-2"}]}  # the record of the review that took TC-2
+    [line, _blank] = run_report._scope_headline({**_report(), "acceptance": lost, "page": {"facts": facts}})
     assert line == "Кейсы есть у 3 из 3 требований документа. Без кейса: часть U01 — кейсы не прошли ревью."
 
 

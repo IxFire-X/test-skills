@@ -53,7 +53,8 @@ def test_the_scope_line_says_a_requirement_the_human_left_out_with_the_words_of_
 
 def test_the_requirements_whose_cases_the_review_took_are_named_apart_from_the_ones_asked_about() -> None:
     scope = {"requirements": 24, "without": ["E03", "E04", "E05"], "part": []}
-    report = {"acceptance": {"awaiting": [{"source": "SREQ-2"}]}, "page": {"facts": {"summary": {"scope": scope}, "said": {"SREQ-": {"SREQ-2": "E03"}}}}}
+    report = {"acceptance": {"awaiting": [{"source": "SREQ-2"}], "coverage_gaps": [{"requirement": "CREQ-4"}, {"requirement": "CREQ-5"}]},
+              "page": {"facts": {"summary": {"scope": scope}, "said": {"SREQ-": {"SREQ-2": "E03"}, "CREQ-": {"CREQ-4": "E04", "CREQ-5": "E05"}}}}}
     assert run_report._scope_headline(report) == ["Кейсы есть у 21 из 24 требований документа. Без кейса: E03 — ждёт ответа аналитика; E04, E05 — кейсы не прошли ревью.", ""]
 
 

@@ -192,18 +192,17 @@ def _requirements(document: Mapping[str, Any], sources: Mapping[str, bytes], lef
     for at, row in enumerate(ordered, 1):
         source = requirement_source(row, sources)
         line = source["lines"][0] if source["lines"] else None
-        key = line_key(source)
+        key = line_key(source) or ("", row["source_requirement_id"])  # no line (the document changed since): a record said twice — kept and waiting — is still one requirement
         why = row.get("why")  # only a requirement the plan left out has the words
         if key in on_line:
-            on_line[key]["sids"].append(row["source_requirement_id"])
+            on_line[key]["sids"] += [] if row["source_requirement_id"] in on_line[key]["sids"] else [row["source_requirement_id"]]
             on_line[key]["words"].append(str(row["text"]).strip())
             on_line[key]["left"] += [str(why)] if why else []
             on_line[key]["kept"] += not why
             continue
         groups.append({"sids": [row["source_requirement_id"]], "source": source, "line": line, "words": [str(row["text"]).strip()], "left": [str(why)] if why else [], "kept": int(not why),
                        "head": recorded.get(at)})
-        if key:
-            on_line[key] = groups[-1]
+        on_line[key] = groups[-1]
     rows = []
     for group in groups:
         source, line = group["source"], group["line"]
