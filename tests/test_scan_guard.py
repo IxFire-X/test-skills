@@ -222,8 +222,8 @@ def test_a_target_is_a_path_from_the_root_of_the_module_and_the_advice_says_so(t
     from tools.fixes import fix_for
 
     project = _python_project(tmp_path, runtime=False)
-    code, refused = _scan(project, monkeypatch, target="services/api/src/app.py")  # from the root of the project: the module is nested
+    code, refused = _scan(project, monkeypatch, target="api/src/app.py")  # neither from the root of the module nor from the root of the project (the other reading: test_named_paths)
     assert code == 2 and refused["reason"] == "SOURCE_TARGET_INVALID", refused
-    code, taken = _scan(project, monkeypatch, target="src/app.py")  # from the root of the module (run_scan: module_root / target)
+    code, taken = _scan(project, monkeypatch, target="src/app.py")  # from the root of the module: the first reading of init_skillsrc.target_in_module
     assert code == 0, taken
     assert "(от его корня)" in fix_for("SOURCE_TARGET_INVALID") and "корня проекта" not in fix_for("SOURCE_TARGET_INVALID")
