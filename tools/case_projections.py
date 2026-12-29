@@ -268,52 +268,112 @@ def template_texts(texts: list[str]) -> tuple[str, list[str]]:
     return "".join(tokens[0][:head]) + SLOT + "".join(tokens[0][len(tokens[0]) - tail:]), middles
 
 
+def cut_places(texts: list[str], apart: bool) -> tuple[str, list[list[str]]]:
+    """The common text of the variants with a slot at each place they differ, and the middles of each slot.  *apart* (a set of ``PARTS_SHOWN``): where the texts have the
+    same number of lines and more than one line differs, each line is cut on its own; else one slot."""
+    if apart:
+        lines = [text.split("\n") for text in texts]
+        if len({len(own) for own in lines}) == 1 and sum(len(set(column)) > 1 for column in zip(*lines)) > 1:
+            cut = [template_texts(list(column)) for column in zip(*lines)]
+            return "\n".join(template for template, _ in cut), [middles for _, middles in cut if middles]
+    template, middles = template_texts(texts)
+    return template, [middles] if middles else []
+
+
+def said_middle(middle: str, empty: str = '""') -> str:
+    """The middle of a variant as a table says it: one with a blank at an edge is told apart by its quotes, one that puts nothing there by *empty*."""
+    return empty if not middle else middle if middle == middle.strip() else json.dumps(middle, ensure_ascii=False)
+
+
 def add_middles(into: list[list[str]], middles: list[str], empty: str = '""') -> None:
-    """The middle of each variant of a slot, once, into the list of the variant; one with a blank at an edge is told apart by its quotes, one that puts nothing there by *empty*."""
+    """The middle of each variant of a slot, once, into the list of the variant."""
     for own, middle in zip(into, middles):
-        shown = empty if not middle else middle if middle == middle.strip() else json.dumps(middle, ensure_ascii=False)
+        shown = said_middle(middle, empty)
         if shown not in own:
             own.append(shown)
 
 
-def _group_view(group: dict[str, Any], mark: Any = False) -> tuple[dict[str, Any], list[dict[str, str]]]:
-    """The first case of a group with slotted texts, and a row per case: its values, its expected result, its title, its ID.  A set built by ``MARKS_KEPT`` says «(пусто)» where a
-    variant puts nothing in the slot: «""» was typed there as it stands."""
+def place_of(found: list[tuple[str, ...]], middles: Sequence[str]) -> int:
+    """The number of the place whose variants put *middles*: places that hold the same value in every variant are one."""
+    if (vector := tuple(middles)) not in found:
+        found.append(vector)
+    return found.index(vector)
+
+
+def numbered_slots(template: str, numbers: Sequence[int]) -> str:
+    """*template* with its slots, in order, numbered by the places they hold."""
+    first, *rest = template.split(SLOT)
+    return first + "".join(f"{SLOT}{number}{SLOT}{part}" for number, part in zip(numbers, rest))
+
+
+def place_names(values: list[tuple[str, ...]], expected: list[tuple[str, ...]], columns: list[tuple[str, ...]], parameter: str, word: str) -> list[str]:
+    """The names of the places, of the values first, then of the expected results: one value place keeps the name of the parameter; an expected result that is a value sent is
+    named as that value, another by *word* and, where there are several, by the number of its column among *columns*."""
+    names = [f"значение {number}" for number in range(1, len(values) + 1)] if len(values) > 1 else [parameter] * len(values)
+    return names + [names[values.index(place)] if place in values else word if len(columns) == 1 else f"{word} {columns.index(place) + 1}" for place in expected]
+
+
+def named_slots(lines: list[str], names: Sequence[str], show: Any) -> list[str]:
+    """Each numbered slot of *lines* said by the name of its place, *show* of it; a plain slot stays for the caller."""
+    for number, name in enumerate(names):
+        shown = show(name)
+        lines = [line.replace(f"{SLOT}{number}{SLOT}", shown).replace(f"{EXPECTED_SLOT}{number}{EXPECTED_SLOT}", shown) for line in lines]
+    return lines
+
+
+def told_apart(cases: list[dict[str, Any]]) -> bool:
+    """Whether each place where the texts of the variants differ stands within one line: a slot that takes in lines glues several places and loses what stands between."""
+    steps = [[case["steps"][index] for case in cases] for index in range(len(cases[0]["steps"]))]
+    fields = [[step[key] for step in own] for own in steps for key in ("action", "test_data")]
+    fields += [[step["expectations"][at]["text"] for step in own] for own in steps for at in range(len(own[0]["expectations"]))]
+    return not any("\n" in middle for texts in fields for middles in cut_places(texts, True)[1] for middle in middles)
+
+
+def _group_view(group: dict[str, Any], mark: Any = False) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """The first case of a group with slotted texts, and a row per case: its values, its expected results, its title.  Each place where the variants differ has its own cell; where
+    there is more than one, ``slots`` of the view holds their names.  A set built before ``PARTS_SHOWN`` says them all in one cell.  A set built by ``MARKS_KEPT`` says «(пусто)» where
+    a variant puts nothing in the slot: «""» was typed there as it stands."""
     cases = group["cases"]
     view = json.loads(json.dumps(cases[0]))
-    values: list[list[str]] = [[] for _ in cases]
-    expected: list[list[str]] = [[] for _ in cases]
-    empty = "(пусто)" if (mark or 0) >= MARKS_KEPT else '""'
+    apart, empty = (mark or 0) >= PARTS_SHOWN, "(пусто)" if (mark or 0) >= MARKS_KEPT else '""'
+    found: dict[str, list[tuple[str, ...]]] = {"values": [], "expected": []}  # the places of the two columns, in the order they appear
+    cuts: list[tuple[dict[str, Any], str, str, list[int]]] = []  # a field of the view, its column, the places of its slots
 
-    def slot(texts: list[str], into: list[list[str]]) -> str:
-        text, middles = template_texts(texts)
-        add_middles(into, middles, empty)
-        return text
+    def slot(owner: dict[str, Any], key: str, texts: list[str], column: str) -> None:
+        owner[key], slots = cut_places(texts, apart)
+        cuts.append((owner, key, column, [place_of(found[column], [said_middle(item, empty) for item in middles]) for middles in slots]))
 
     view["title"], _ = template_texts([case["title"] for case in cases])
     view["objective"], _ = template_texts([case["objective"] for case in cases])
     for step_index, step in enumerate(view["steps"]):
         steps = [case["steps"][step_index] for case in cases]
-        step["action"] = slot([item["action"] for item in steps], values)
-        step["test_data"] = slot([item["test_data"] for item in steps], values)
+        for key in ("action", "test_data"):
+            slot(step, key, [item[key] for item in steps], "values")
         for expectation_index, expectation in enumerate(step["expectations"]):
             variants = [item["expectations"][expectation_index] for item in steps]
-            expectation["text"] = slot([item["text"] for item in variants], expected)
+            slot(expectation, "text", [item["text"] for item in variants], "expected")
             if len({item["text"] for item in variants}) > 1:
                 continue
             for position, check in enumerate(expectation["assertions"]):  # one text for all: a pattern that differs is said in the table, or nothing tells it
                 if (check.get("expected") or {}).get("kind") == "regex" and len(set(patterns := [item["assertions"][position]["expected"]["pattern"] for item in variants])) > 1:
-                    add_middles(expected, [f"образец: {pattern}" for pattern in patterns])
+                    place_of(found["expected"], [said_middle(f"образец: {pattern}", empty) for pattern in patterns])
+    if apart and max(len(found["values"]), len(found["expected"])) > 1:
+        view["slots"] = place_names(found["values"], found["expected"], found["expected"], group["parameter"]["name"].replace("\n", " "), "ожидаемый результат")
+        for owner, key, column, numbers in cuts:
+            owner[key] = numbered_slots(owner[key], [number + (len(found["values"]) if column == "expected" else 0) for number in numbers])
     parameter = group["parameter"]["id"]
     rows = []
     for index, case in enumerate(cases):
-        if not values[index]:  # no text differs: the variant as the design names it
+        values = [place[index] for place in found["values"]]
+        if not values:  # no text differs: the variant as the design names it
             ref = next(ref for ref in case["design_refs"] if ref["parameter"] == parameter)
-            values[index] = [str(ref.get("value") or ref.get("bound") or ref.get("class"))]
-        # what stands here fills a slot of an expected result, which the step leaves to this table: the value sent stands again where it is expected back (№ 189);
-        # a set built before keeps its bytes, without it
-        own = expected[index] if (mark or 0) >= PARTS_SHOWN else [item for item in expected[index] if item not in values[index]]
-        rows.append({"values": "; ".join(values[index]), "expected": "; ".join(own) or "—", "title": case["title"]})
+            values = [str(ref.get("value") or ref.get("bound") or ref.get("class"))]
+        expected = [place[index] for place in found["expected"]]
+        if not apart:  # a set built before keeps its bytes: one cell for all, and the value sent is not said again
+            values, expected = dict.fromkeys(values), dict.fromkeys(item for item in expected if item not in values)
+            values, expected = ["; ".join(values)], ["; ".join(expected)] if expected else []
+        # what stands in an expected cell fills a slot of an expected result, which the step leaves to this table: the value sent stands again where it is expected back (№ 189)
+        rows.append({"values": values, "expected": expected or ["—"], "title": case["title"]})
     return view, rows
 
 
@@ -357,7 +417,7 @@ def _read_alike(cases: list[dict[str, Any]]) -> bool:
     return len({json.dumps([case["preconditions"], case["priority"], case["management"]["folder"]], ensure_ascii=False) for case in cases}) == 1
 
 
-def _md_group(view: dict[str, Any], group: dict[str, Any], rows: list[dict[str, str]]) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, str]]]:
+def _md_group(view: dict[str, Any], group: dict[str, Any], rows: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
     """A group for the ``.md`` alone (the ``.html`` and the CSV keep their bytes: the receipt of the set holds them): a literal of an input that differs has its slot too — the texts do not
     always tell the variants apart —, and the table gives the values they send, not the names the design calls them by (№ 155)."""
     cases = group["cases"]
@@ -379,9 +439,11 @@ def _md_group(view: dict[str, Any], group: dict[str, Any], rows: list[dict[str, 
             for place in differing:
                 add_middles(found, [_leaf_shown(own.get(place)) for own in given])
             if differing and item["target"].get("location") in ("path", "query"):  # the address of the step is built from these: it takes the slot
-                item["source"] = {**item["source"], "value": name}
+                given_here = [_leaf_shown(own.get(differing[0])) for own in given]
+                place = next((number for number in range(len(rows[0]["values"])) if [row["values"][number] for row in rows] == given_here), None)
+                item["source"] = {**item["source"], "value": name if place is None or "slots" not in view else f"{SLOT}{place}{SLOT}"}
     if not told and all(found):  # else the variants would be named by the classes of the design
-        rows = [{**row, "values": "; ".join(values)} for row, values in zip(rows, found)]
+        rows = [{**row, "values": ["; ".join(values)]} for row, values in zip(rows, found)]
     return view, group, rows
 
 
@@ -437,7 +499,8 @@ def _own_numbered(group: dict[str, Any], tagged: bool = False) -> dict[str, Any]
 
 
 def _folds(cases: list[dict[str, Any]], mark: Any) -> bool:
-    return _one_value_varies(cases) and (not mark or _read_alike(cases))  # a set of v0.10 has no mark: its sections and their numbers are those of its files
+    return (_one_value_varies(cases) and (not mark or _read_alike(cases))  # a set of v0.10 has no mark: its sections and their numbers are those of its files
+            and ((mark or 0) < PARTS_SHOWN or told_apart(cases)))
 
 
 def shown_groups(document: dict[str, Any], mark: Any = False) -> list[dict[str, Any]]:
@@ -461,8 +524,10 @@ def shown_groups(document: dict[str, Any], mark: Any = False) -> list[dict[str, 
 
 
 def mark_matters(document: Mapping[str, Any]) -> bool:
-    """Whether the rule of a set can change what *document* or a part of it shows: it has a group some rule does not fold (the first mark folds the fewest)."""
-    return len(param_groups(dict(document))) != len(shown_groups(dict(document), True))
+    """Whether the rule of a set can change what *document* or a part of it shows: it has a group some rule does not fold (the first mark folds the fewest of the rules before
+    ``PARTS_SHOWN``, which shows case by case what it cannot cut apart)."""
+    groups = len(param_groups(dict(document)))
+    return any(groups != len(shown_groups(dict(document), mark)) for mark in (True, PRINTED_NOW))
 
 
 def _grouped_cases(document: dict[str, Any], labels: dict[str, Any] | None = None, mark: Any = False) -> list[tuple[dict[str, Any], dict[str, Any] | None, list[dict[str, str]]]]:
@@ -1002,17 +1067,26 @@ def _preconditions_said(shown: list[tuple[dict[str, Any], dict[str, Any] | None,
     return said, sections, counted
 
 
-def _variant_columns(rows: list[dict[str, str]]) -> tuple[bool, bool]:
+def _variant_columns(rows: list[dict[str, Any]]) -> tuple[bool, bool]:
     """A title column only when titles differ, an expected column only when some row expects more than its value."""
-    return len({row["title"] for row in rows}) > 1, any(row["expected"] != "—" for row in rows)
+    return len({row["title"] for row in rows}) > 1, any(row["expected"] != ["—"] for row in rows)
 
 
-def _html_variants(group: dict[str, Any], rows: list[dict[str, str]]) -> str:
+def _variant_heads(rows: list[dict[str, Any]], name: str) -> tuple[list[str], list[str]]:
+    """The heads of the columns of values and of expected results: one value under the name of the parameter, several numbered by their places."""
+    values, expected = len(rows[0]["values"]), len(rows[0]["expected"])
+    return ([name] if values == 1 else [f"значение {number}" for number in range(1, values + 1)],
+            ["Ожидаемый результат"] if expected == 1 else [f"Ожидаемый результат {number}" for number in range(1, expected + 1)])
+
+
+def _html_variants(group: dict[str, Any], rows: list[dict[str, Any]]) -> str:
     name = _html_text(group["parameter"]["name"])
     titled, expects = _variant_columns(rows)
-    head = "<th>№</th>" + ("<th>Номер строки</th>" if "number" in rows[0] else "") + "<th>" + name + "</th>" + ("<th>Ожидаемый результат</th>" if expects else "") + ("<th>Вариант</th>" if titled else "")
+    values, expected = _variant_heads(rows, name)
+    head = ("<th>№</th>" + ("<th>Номер строки</th>" if "number" in rows[0] else "") + "".join(f"<th>{column}</th>" for column in [*values, *(expected if expects else [])])
+            + ("<th>Вариант</th>" if titled else ""))
     body = "".join(
-        f"<tr><td>{number}</td>" + (f"<td>{row['number']}</td>" if "number" in row else "") + f"<td>{_html_text(row['values'])}</td>" + (f"<td>{_html_text(row['expected'])}</td>" if expects else "")
+        f"<tr><td>{number}</td>" + (f"<td>{row['number']}</td>" if "number" in row else "") + "".join(f"<td>{_html_text(cell)}</td>" for cell in [*row["values"], *(row["expected"] if expects else [])])
         + (f"<td>{_html_text(row['title'])}</td>" if titled else "") + "</tr>"
         for number, row in enumerate(rows, 1))
     note = f"<p>{_OWN_NOTE}</p>" if "number" in rows[0] else ""
@@ -1020,14 +1094,15 @@ def _html_variants(group: dict[str, Any], rows: list[dict[str, str]]) -> str:
             f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>")
 
 
-def _markdown_variants(group: dict[str, Any], rows: list[dict[str, str]]) -> list[str]:
+def _markdown_variants(group: dict[str, Any], rows: list[dict[str, Any]]) -> list[str]:
     name = escape_human(group["parameter"]["name"], cell=True)
     titled, expects = _variant_columns(rows)
-    head = ["№", *(["Номер строки"] if "number" in rows[0] else []), name, *(["Ожидаемый результат"] if expects else []), *(["Вариант"] if titled else [])]
+    values, expected = _variant_heads(rows, name)
+    head = ["№", *(["Номер строки"] if "number" in rows[0] else []), *values, *(expected if expects else []), *(["Вариант"] if titled else [])]
     lines = ["", "**Варианты данных**", "", f"Параметр «{name}»: кейс на каждую строку.", "", *([_OWN_NOTE, ""] if "number" in rows[0] else []),
              "| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for number, row in enumerate(rows, 1):
-        cells = [str(number), *([row["number"]] if "number" in row else []), row["values"], *([row["expected"]] if expects else []), *([row["title"]] if titled else [])]
+        cells = [str(number), *([row["number"]] if "number" in row else []), *row["values"], *(row["expected"] if expects else []), *([row["title"]] if titled else [])]
         lines.append("| " + " | ".join(escape_human(cell, cell=True) for cell in cells) + " |")
     return lines
 
@@ -1559,7 +1634,8 @@ def _render_html_preview_validated(document: dict[str, Any], profile: str = _PRO
             rows.append(f"<tr><td><strong>Шаг {step_number}</strong><br>{_html_action(step, display_orders, ((extras or {}).get('setup_shown') or 0) >= PARTS_SHOWN)}</td><td>{_html_test_data(step, _all_numbered((extras or {}).get('setup_shown')))}{request}</td><td>{_html_expected(step, case, shown_by)}</td></tr>")
         rows.append("</tbody></table>" + (_html_variants(group, variants) if group else "") + "</section>")
         if group:
-            rows[start:] = [row.replace(SLOT, f"<code>&lt;{_html_text(group['parameter']['name'])}&gt;</code>") for row in rows[start:]]
+            rows[start:] = [row.replace(SLOT, f"<code>&lt;{_html_text(group['parameter']['name'])}&gt;</code>")
+                            for row in named_slots(rows[start:], case.get("slots", ()), lambda name: f"<code>&lt;{_html_text(name)}&gt;</code>")]
     coverage = _coverage(document, shown, extras)
     if coverage:
         rows.append("<section><h2>Покрытие требований</h2><table><thead><tr><th>Требование</th><th>Кейсы</th></tr></thead><tbody>"
@@ -1672,7 +1748,8 @@ def _render_markdown_validated(document: dict[str, Any], profile: str, extras: d
                     ])
         if group:
             slot = esc("<" + group["parameter"]["name"].replace("\n", " ") + ">")  # the name is the model's: no tag, no link
-            lines[start:] = [line.replace(SLOT, slot).replace(EXPECTED_SLOT, esc("<значение из таблицы вариантов>")) for line in lines[start:]] + _markdown_variants(group, variants)
+            lines[start:] = [line.replace(SLOT, slot).replace(EXPECTED_SLOT, esc("<значение из таблицы вариантов>"))
+                             for line in named_slots(lines[start:], case.get("slots", ()), lambda name: esc("<" + name + ">"))] + _markdown_variants(group, variants)
     coverage = _coverage(document, shown, extras) if current else []
     if coverage:
         lines.extend(["", "---", "", "## Покрытие требований", "", "| Требование | Кейсы |", "|---|---|", *("| " + " | ".join(cell(item) for item in row) + " |" for row in coverage)])

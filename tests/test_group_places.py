@@ -147,6 +147,7 @@ def test_two_places_in_two_steps_have_two_columns_with_their_own_names() -> None
 def test_two_places_of_the_page_have_two_columns() -> None:
     page = _page(_two_places())
     table = page[page.index("Варианты данных"):]
+    table = table[:table.index("</table>")]
     assert "<th>значение 1</th><th>значение 2</th>" in table and "Anna; " not in table and "&lt;значение 2&gt;" in page
 
 
@@ -182,6 +183,7 @@ def test_the_address_of_a_step_names_the_place_of_its_value() -> None:
 
 def test_two_expected_places_have_two_columns() -> None:
     document = _expected(_expected(grouped(), 0, "Ответ A.", "Ответ B.", "Ответ C."), 4, "Итог 1.", "Итог 2.", "Итог 3.")
+    _expected(document, 3, *["Карточка открыта."] * 3)  # else the name sent is a third expected place
     head = _cells(_head(_md(document)))
     assert head[-2:] == ["Ожидаемый результат 1", "Ожидаемый результат 2"]
     assert [_cells(row)[-2:] for row in variant_rows(_md(document))] == [["A", "1"], ["B", "2"], ["C", "3"]]

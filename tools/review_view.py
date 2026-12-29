@@ -42,7 +42,7 @@ from tools.names import one_line
 from tools.reference_match import reference_match
 from tools.secret_rules import shown_words
 from tools.style_samples import hint_lines as style_hint_lines
-from tools.case_projections import SLOT, add_middles, escape_inline, shown_groups, template_texts
+from tools.case_projections import SLOT, cut_places, escape_inline, named_slots, numbered_slots, place_names, place_of, said_middle, shown_groups, template_texts, told_apart
 from tools.run_store import project_of
 
 VIEW_VERSION = "review-view-v2"
@@ -593,7 +593,7 @@ def render(document: Mapping[str, Any], profile: str = "review", groups: Mapping
         "## Кейсы",
     ]
     actions = {row["capability_id"]: row["action"] for row in document.get("operation_capabilities") or []}
-    groups = {group["cases"][0]["case_id"]: group for group in shown_groups(document, True)}
+    groups = {group["cases"][0]["case_id"]: group for group in shown_groups(document, True) if told_apart(group["cases"])}
     folded = {case["case_id"] for group in groups.values() for case in group["cases"][1:]}
     for case in document["test_cases"]:
         if case["case_id"] in groups:
@@ -664,25 +664,36 @@ def _as_first(case: Mapping[str, Any], first: Mapping[str, Any], lines: list[str
 
 
 def _group_lines(group: Mapping[str, Any], actions: Mapping[str, str]) -> list[str]:
-    """The lines of a group once — ``<параметр>`` where its cases differ — and a row per case ID."""
+    """The lines of a group once — ``<параметр>`` where its cases differ — and a row per case ID.  Each place where they differ has its own cell; where there is more than one,
+    the lines name the place."""
     cases, parameter = group["cases"], group["parameter"]
     per_case = [_as_first(case, cases[0], _case_lines(case, actions)) for case in cases]
-    values: list[list[str]] = [[] for _ in cases]
-    expected: list[list[str]] = [[] for _ in cases]
+    found: dict[str, list[tuple[str, ...]]] = {"values": [], "expected": []}
+    cuts: list[tuple[str, list[int]]] = []  # the column of each line, the places of its slots
     shown = []
     for texts in zip(*per_case):
-        line, middles = template_texts(list(texts))
-        into = expected if line.lstrip().startswith(("Ожидание", "Проверки")) else values
-        add_middles(into, middles)
-        shown.append(line.replace(SLOT, f"<{parameter['name']}>"))
+        line, slots = cut_places(list(texts), True)
+        column = "expected" if line.lstrip().startswith(("Ожидание", "Проверки")) else "values"
+        cuts.append((column, [place_of(found[column], [said_middle(item) for item in middles]) for middles in slots]))
+        shown.append(line)
+    values, many = found["values"], max(len(found["values"]), len(found["expected"])) > 1
+    extra = [place for place in found["expected"] if place not in values] if many else found["expected"]  # a value sent has its column already
+    if many:
+        names = place_names(values, found["expected"], extra, parameter["name"], "ожидаемое")
+        shown = [numbered_slots(line, [number + (len(values) if column == "expected" else 0) for number in numbers]) for line, (column, numbers) in zip(shown, cuts)]
+        shown = named_slots(shown, names, lambda name: f"<{name}>")
+    shown = [line.replace(SLOT, f"<{parameter['name']}>") for line in shown]
     title, _ = template_texts([case["title"] for case in cases])
     titled = len({case["title"] for case in cases}) > 1
     rows = []
     for index, case in enumerate(cases):
-        own = [item for item in expected[index] if item not in values[index]]
-        cells = [str(index + 1), "; ".join(values[index]) or "—", "; ".join(own) or "—", *([case["title"]] if titled else []), case["case_id"]]
+        sent = [place[index] for place in values]
+        expected = [place[index] if many or place[index] not in sent else "—" for place in extra]
+        cells = [str(index + 1), *(sent or ["—"]), *(expected or ["—"]), *([case["title"]] if titled else []), case["case_id"]]
         rows.append("| " + " | ".join(cell.replace("|", "\\|").replace("\n", " ") for cell in cells) + " |")
-    head = ["№", parameter["name"], "ожидаемое", *(["название"] if titled else []), "ID кейса"]
+    heads = [parameter["name"]] if len(values) < 2 else [f"значение {number}" for number in range(1, len(values) + 1)]
+    expects = ["ожидаемое"] if len(extra) < 2 else [f"ожидаемое {number}" for number in range(1, len(extra) + 1)]
+    head = ["№", *heads, *expects, *(["название"] if titled else []), "ID кейса"]
     return ["", f"### {group['group_id']} {title.replace(SLOT, '<' + parameter['name'] + '>')}", "",
             f"- Группа {group['group_id']}: кейсы {', '.join(case['case_id'] for case in cases)} — варианты параметра {parameter['id']}"
             f" «{parameter['name']}», шаги одни; ниже ID шагов и ожиданий первого кейса, у остальных — те же позиции в JSON кандидата.",
