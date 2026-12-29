@@ -8,7 +8,7 @@ import json
 import os
 import re
 import sys
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Iterable, Mapping
 
 from tools.command_text import command_token, printed_or, printed
@@ -502,6 +502,26 @@ def _resolve_explicit_target(root: Path, value: str | None) -> Path | None:
 resolve_explicit_target = _resolve_explicit_target  # public name for the plan of scan
 
 
+def target_in_module(project: Path, module_root: Path, code: str) -> Path:
+    """The folder or file of a module that ``--target`` names, resolved; ``ValueError`` says why there is none.  It is read from the root of the module and, where nothing lies
+    there, from the root of the project (as a person copies it), inside the module alone.  «.», «./» and the root of the module are the whole module.  No absolute path, no
+    ``..``, no link."""
+    portable = code.replace("\\", "/").strip()
+    parts = PurePosixPath(portable).parts
+    if not portable or PureWindowsPath(portable).anchor or ".." in parts or ":" in portable:
+        raise ValueError("target must stay inside selected module: name it from the root of the module or of the project, not by a drive or a leading slash, like src")
+    project, module_root = project.resolve(), module_root.resolve()
+    found = module_root.joinpath(*parts)
+    if not (through_link(module_root, found) or found.exists()):
+        found = project.joinpath(*parts)
+    if through_link(project, found) or not found.exists():
+        raise ValueError("target is missing or a reparse point")
+    resolved = found.resolve()
+    if not resolved.is_relative_to(module_root):
+        raise ValueError("target escapes selected module")
+    return resolved
+
+
 def _resolve_source_answer(root: Path, base: str, item: str) -> Path | None:
     """The folder an answer about the sources names: a path from the module root, or «.» — the module root itself (Go keeps its sources there)."""
     if item != ".":
@@ -576,12 +596,14 @@ def _context_candidates(root: Path, modules: Mapping[str, Mapping[str, Any]], mo
 
 
 def _code_folder(root: Path, base: str, code: str | None) -> bool:
-    """*code* (the ``--target`` of the request) names a folder of the module: relative to its root, inside the project, through no link — the rule ``scan --target`` judges it by."""
+    """*code* (the ``--target`` of the request) names a folder of the module, read as ``scan --target`` reads it (``target_in_module``), and none the walk leaves out."""
     if code is None:
         return False
-    relative = code.replace("\\", "/").strip().rstrip("/")
-    folder = _resolve_explicit_target(root, relative if base == "." else f"{base}/{relative}")
-    return folder is not None and folder.is_dir()
+    try:
+        folder = target_in_module(root, root if base == "." else root / base, code)
+    except (OSError, ValueError):
+        return False
+    return folder.is_dir() and not is_ignored_path(folder.relative_to(root.resolve()).parts)
 
 
 BESIDE_TESTS = frozenset({"helpers", "helper", "pages", "pageobjects", "page_objects", "pom", "support", "steps", "utils"})  # beside the tests of a module: the tests' own code, not the application

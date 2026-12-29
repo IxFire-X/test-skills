@@ -344,25 +344,24 @@ def _resolve_scan_module(project: Path, module_id: str | None, skillsrc_document
     return resolve_module_root(project, module), module
 
 
+def _target_path(project: Path, module_root: Path, target: str) -> str:
+    """The project path of what ``--target`` names (``init_skillsrc.target_in_module``, the one reading of it); «.» is the project."""
+    from tools.init_skillsrc import target_in_module  # init looks at the project: read only where a request names --target
+
+    try:
+        return target_in_module(project, module_root, str(target)).relative_to(project.resolve()).as_posix()
+    except ValueError as error:
+        raise HostStop("SOURCE_TARGET_INVALID", f"--target {printed(target)}: {error}") from error
+
+
 def _context_scope_ids(inventory: Mapping[str, Any], project: Path, module_root: Path, target: str | None) -> list[str]:
     files = inventory.get("files")
     if not isinstance(files, list):
         raise HostStop("INVENTORY_INVALID", "inventory files are invalid")
     if target is None:
         return [str(item["opaque_id"]) for item in files if isinstance(item, Mapping) and isinstance(item.get("opaque_id"), str)]
-    raw = str(target).replace("\\", "/").strip()
-    candidate = Path(raw)
-    if not raw or candidate.is_absolute() or any(part in {"", ".", ".."} for part in candidate.parts) or ":" in raw:
-        raise HostStop("SOURCE_TARGET_INVALID", f"--target {printed(target)}: target must stay inside selected module")
-    target_path = module_root / Path(*candidate.parts)
-    if through_link(module_root, target_path) or not target_path.exists():
-        raise HostStop("SOURCE_TARGET_INVALID", f"--target {printed(target)}: target is missing or a reparse point")
-    try:
-        target_rel = target_path.resolve().relative_to(project.resolve()).as_posix()
-        target_path.resolve().relative_to(module_root.resolve())
-    except ValueError as error:
-        raise HostStop("SOURCE_TARGET_INVALID", f"--target {printed(target)}: target escapes selected module") from error
-    prefix = target_rel + "/"
+    target_rel = _target_path(project, module_root, target)
+    prefix = "" if target_rel == "." else target_rel + "/"
     selected = [
         str(item["opaque_id"])
         for item in files
@@ -381,7 +380,7 @@ def _filtered_context(inventory: Mapping[str, Any], project: Path, module_root: 
                       target: str | None = None) -> tuple[list[str], list[dict[str, Any]], dict[str, Any]]:
     """Assets, user excludes, large non-sources and the tests of earlier runs (``own``) stay out of the model context, always listed (scan and ready); then the templates ``--target`` cut off that the code names.
     The plan of a scan and the run ask it of the same inventory and the same request: the closure of the command keeps the answer, by everything it is the answer for (the bytes the inventory takes included)."""
-    named = None if not cases_only or target is None else (module_root / str(target).replace("\\", "/").strip()).resolve().relative_to(project.resolve()).as_posix()
+    named = None if not cases_only or target is None else _target_path(project, module_root, target)
     rules = {"excludes": skillsrc_exclude(project, module_root), "task_ids": task_ids, "includes": skillsrc_include(project, module_root), "own": own,
              "skip_large_sources": cases_only, "named": named}
     cache = CLOSURE_CACHE.get()
