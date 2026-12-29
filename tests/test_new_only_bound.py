@@ -63,8 +63,9 @@ def test_a_second_file_that_was_replaced_is_not_offered_and_the_report_says_why(
     original = path.read_bytes()
     try:
         path.write_bytes(original + b"\r\nplanted,row\r\n")
-        report = run_report.build_report(repeated["project"], repeated["run_root"].name)[0]
-        lines = run_report.render_markdown(report).splitlines()
+        handed: dict = {}
+        report = run_report.build_report(repeated["project"], repeated["run_root"].name, None, handed)[0]
+        lines = run_report.render_markdown({**report, "zephyr_said": handed.get("zephyr_said")}).splitlines()  # as the command ``report`` renders it: the section of Zephyr comes beside
     finally:
         path.write_bytes(original)
     carried = report["carried_cases"]
