@@ -19,7 +19,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
 from tools import call_trace, carry, case_selection, check_page, check_run, collection_file, complement, doc_pictures, execution_gate, fixes, output_guard, pult, pult_page, run_outcome, set_trust, trust_facts
-from tools.clock import parse_z
+from tools.clock import local_day, parse_z
 from tools.marker_notes import marker_notes, parse_note
 from tools.scan_rules import is_code
 from tools.model_records import automation_artifact, read_context_selection
@@ -1935,7 +1935,8 @@ def _header_date_note(root: Path, attempt_id: str | None, events: Sequence[Mappi
         date = str(run_receipts.read_attempt_receipt(root, str(attempt_id), "generator-header", "ARTIFACT_PUBLISHED")["record"]["header"]["metadata"]["date"])
     except (KeyError, OSError, TypeError, ValueError):
         return None
-    if not events or date == str(events[0].get("observed_at"))[:10]:
+    began = str(events[0].get("observed_at")) if events else ""
+    if not events or date in (local_day(began), began[:10]):  # ``[:10]``: a plan of an earlier version is dated by UTC
         return None
     source = next((str(call.get("reused_from") or "")[:8] for call in calls if call.get("by") == "reuse" and str(call.get("stage")).startswith(("tc-generator:BATCH-", "tc-reviewer:canonical"))), "")  # the plan is the input of these two only
     return f"дата заголовка {date} — из прошлого прогона" + (f" {source}" if source else "")

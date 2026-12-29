@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Callable, Collection, Mapping, Sequence
 from tools import execution_gate, openspec_scope, reuse_evidence, run_lock
 from tools import stand as stand_rules  # by the attribute: a test that replaces stand.module_stand reaches step_modes
 from tools.canonical_document import with_digest, document_sha256
+from tools.clock import local_day
 from tools.command_text import HostStop, printed
 from tools.confined_output import OutputConfinementError, read_confined_bytes
 from tools.fixes import REVIEW_CHAIN
@@ -1370,7 +1371,7 @@ def publish_plan(run_root: Path, attempt_id: str, answer: Any, dry_run: bool = F
     docs = docs or ([relative_to_project(project.resolve(), request["cases"])] if request.get("cases") else [])  # an import without documents: its CSV is the document of the run
     header = {"schema_version": "1.1.0", "document_id": header_document_id(docs, str(attempt.get("module"))), "revision": 1, "parent_sha256": None, "content_locale": "ru-RU",
               "metadata": {"subject": {"kind": "generic", "name": subject.strip()}, "documentation": docs, "project": project.name, "author": "controller",
-                           "date": header_date or str(state["events"][0]["observed_at"])[:10]}}  # the date of the run: the journal's, so a repeat gives the same bytes; a reuse takes the source's
+                           "date": header_date or local_day(str(state["events"][0]["observed_at"]))}}  # the date of the run: the journal's, so a repeat gives the same bytes; a reuse takes the source's
     header_digest = _generator_input_digest(header)
     receipts = [str(receipt["digest"]) for receipt in found["receipts"]]
     plan = (carried.plan if carried else plan_batches_for_project)(found["requirements"], {"header_digest": header_digest, "context_receipt_digest": receipts[0], "context_receipt_digests": receipts},
