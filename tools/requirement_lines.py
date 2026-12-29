@@ -375,11 +375,11 @@ def stands_in(text: str, documents: Mapping[str, bytes]) -> bool:
 
 
 def still_written(root: Path, attempt_id: str, state: Mapping[str, Any], texts: Mapping[Any, str], records: Sequence[Mapping[str, Any]],
-                  documents: Mapping[str, bytes | None] | None = None) -> set[Any] | None:
+                  documents: Mapping[str, bytes | None] | None = None, by_number: bool = True) -> set[Any] | None:
     """Which of *texts* — requirements a run names no more — a document of that run still holds on lines none of *records*, the requirements it names, cites: word for word, or by
     the number they start with, where a line is numbered so (``counted_labels``) and no record wears the number — a record may say a requirement in other words than its line, and a
-    line may be edited.  The marking did not write them down, they are not removed.  A record that cites those lines has them, in other words or in parts.  None where a document of
-    the run does not read."""
+    line may be edited.  The marking did not write them down, they are not removed.  A record that cites those lines has them, in other words or in parts.  *by_number* False: those
+    alone whose words stand.  None where a document of the run does not read."""
     if not texts:
         return set()
     try:
@@ -391,20 +391,78 @@ def still_written(root: Path, attempt_id: str, state: Mapping[str, Any], texts: 
     except (KeyError, OSError, TypeError, ValueError):
         return None
 
-    from tools.build_context import counted_labels, document_labels  # the context is not above this module: the readers of the numbers of a document are taken where they are asked
+    from tools.build_context import counted_labels  # the context is not above this module: the reader of the numbers of a document is taken where it is asked
 
-    def number(text: str) -> str | None:
-        return next(iter(document_labels(unmarked(next(iter(text.strip().splitlines()), "")))), None)
-
-    worn = {number(str(row.get("text") or "")) for row in records}
-    numbered = {label for path, page in pages.items() for line, label in counted_labels("\n".join(map(unmarked, page))) if line not in cited.get(path, ())} - worn
+    worn = {number_of(str(row.get("text") or "")) for row in records}
+    numbered = {label for path, page in pages.items() for line, label in counted_labels("\n".join(map(unmarked, page))) if by_number and line not in cited.get(path, ())} - worn
 
     def unwritten(text: str) -> bool:
         found = [(path, at, next(end for end in range(at, len(page) + 1) if recorded_from_line(text, page[:end], at)))
                  for path, page in pages.items() for at in range(1, len(page) + 1) if recorded_from_line(text, page, at)]
         return bool(found) and not any(at <= line <= end for path, at, end in found for line in cited.get(path, ()))
 
-    return {key for key, text in texts.items() if unwritten(text) or number(text) in numbered}
+    return {key for key, text in texts.items() if unwritten(text) or number_of(text) in numbered}
+
+
+def number_of(text: str) -> str | None:
+    """The number the first line of *text* starts with, as the build reads it (``document_labels``)."""
+    from tools.build_context import document_labels  # as ``counted_labels`` in ``still_written``
+
+    return next(iter(document_labels(unmarked(next(iter(text.strip().splitlines()), "")))), None)
+
+
+def held_by_place(sought: Mapping[Any, str], orders: Sequence[Sequence[tuple[str, Any]]], records: Sequence[tuple[Any, Mapping[str, Any]]], pages: Mapping[str, Sequence[str]],
+                  views: Mapping[str, str], aside: Mapping[str, Collection[int]]) -> set[Any]:
+    """Which of *sought* — requirements of earlier sets a run names no more, ``{(file, number or text): text}`` — may still be in a document of *pages*, so the package calls none of
+    them gone or replaced.  One the document numbers: its number starts a line.  One it does not: between the nearest requirements before and after it that this run names too —
+    *orders*, each earlier set as ``[(its file then, requirement)]`` in the order of its document — stands a line none of *records*, ``(requirement, record)`` of this run, says
+    (``_unsaid``; *aside* — lines that are no rules of the product), or those two changed places.  Of one no set orders nothing is told."""
+    free = {path: _unsaid(page, path, [record for _key, record in records], views) - set(aside.get(path, ())) for path, page in pages.items()}
+    at: dict[Any, dict[str, list[int]]] = {}
+    for key, record in records:
+        for path, line in requirement_marks(record, pages, views):
+            at.setdefault(key, {}).setdefault(path, []).append(line)
+    held = set()
+    for key, text in sought.items():
+        paths = [key[0]] if key[0] in pages else list(pages)  # a renamed file is the one there is
+        if number := number_of(text):
+            if any(number == number_of(line) for path in paths for line in pages[path]):
+                held.add(key)
+            continue
+        order = next((one for one in orders if any(name == key for _file, name in one)), [])
+        for place, (file, _name) in ((place, row) for place, row in enumerate(order) if row[1] == key):
+            for path in paths:
+                before, after = (next((at[name][path] for theirs, name in side if theirs == file and path in at.get(name, ())), None) for side in (reversed(order[:place]), order[place + 1:]))
+                low, high = max(before) if before else 0, min(after) if after else len(pages[path]) + 1
+                if high < low or any(low < line < high for line in free[path]):
+                    held.add(key)
+    return held
+
+
+def _unsaid(page: Sequence[str], path: str, records: Sequence[Mapping[str, Any]], views: Mapping[str, str]) -> set[int]:
+    """The lines of *page* that may hold a requirement none of *records* says: not one of a record — the line it cites, those its words run on to, those set deeper under it, the
+    section of a cited requirement of OpenSpec —, nor blank or a ruler, a heading or the head of a table."""
+    titles = {at: level for at, level, _title in headings("\n".join(page))}
+    said: set[int] = set()
+    for record in records:
+        for mark_path, line in requirement_marks(record, {path: page}, views):
+            if not 0 < line <= len(page):
+                continue
+            last = line
+            if recorded_from_line(str(record.get("text") or ""), page, line):
+                last = next(end for end in range(line, len(page) + 1) if recorded_from_line(str(record.get("text") or ""), page[:end], line))
+            if _HEADED.match(page[line - 1].strip()):
+                last = max(last, next((at for at, level in titles.items() if at > line and level <= titles.get(line, 3)), len(page) + 1) - 1)
+            deeper = len(page[line - 1]) - len(page[line - 1].lstrip())
+            while last < len(page) and (not page[last].strip() or len(page[last]) - len(page[last].lstrip()) > deeper):
+                last += 1
+            said.update(range(line, last + 1))
+
+    def ruled(at: int) -> bool:  # the line under the head of a table
+        row = page[at].strip() if at < len(page) else ""
+        return row.startswith("|") and "-" in row and not set(row) - set("|-: ")
+
+    return {at for at, line in enumerate(page, 1) if at not in said and at not in titles and any(map(str.isalnum, line)) and not (line.strip().startswith("|") and ruled(at))}
 
 
 def unmarked(line: str) -> str:

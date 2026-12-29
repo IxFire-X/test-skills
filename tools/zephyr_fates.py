@@ -555,9 +555,7 @@ def _by_requirement(facts: Facts, item: Held, column: str, had: Sequence[Held], 
             holds = all(any(name in one.requirements for one in stand) for name in fewer)  # a requirement with none: nothing stands for what the case checked of it
             return ARCHIVE if kind == FEWER and holds and not facts.partial else CHECK, kind, stand  # in part: the review may have refused a case of this very requirement
     if column == SOURCE and (changed or unsure):  # only the new ones are loaded: what stays beside them the person reads
-        written = any(one.key in facts.new and one.requirements & of & facts.changed for one in stand)  # a new one of the edited requirement: it stands in place of the earlier
-        if unsure or facts.partial or not written:
-            return CHECK, REWRITTEN if changed else UNSURE, stand
+        return CHECK, REWRITTEN if changed else UNSURE, stand
     if changed or unsure or not any(one.key in facts.new for one in stand):
         return ARCHIVE, REWRITTEN, stand
     return ARCHIVE, REWORDED, stand
@@ -652,14 +650,21 @@ def facts_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str,
         told["new_only"] = _against(root, attempt_id, sets.found)
         told["left_out"] = _more_left_out(_left_out(root, attempt_id, state), [_left_out(project / ".pilot-runs" / one.run_id, None, states.get(one.run_id)) for one in sets.found])
     told["partial"] = told["partial"] or part  # what the review left out of that set is not in this one either
-    from tools.requirement_lines import run_documents as read_documents, still_written  # asked only where a requirement is named no more or otherwise
+    from tools.requirement_lines import held_by_place, run_documents as read_documents, still_written  # asked only where a requirement is named no more or otherwise
 
-    texts = read_documents(root, attempt_id, state) if sets.unwritten or sets.differing else {}
+    texts = read_documents(root, attempt_id, state) if sets.unwritten or sets.differing or edited else {}
     found = still_written(root, attempt_id, state, sets.unwritten, document["source_requirements"], texts)
-    unnamed = (set(sets.unwritten) if found is None else found) - aside  # where a document does not read none of them is proved gone
+    placed: set[Requirement] = set()  # what may still be in the document by its number or its place: not told gone, not paired with what stands there
+    if found is not None and texts:
+        placed = held_by_place({**sets.unwritten, **{old: old[1] for old in edited}}, sets.orders, [(ours[row["source_requirement_id"]][0], row) for row in document["source_requirements"]],
+                               {path: document_lines(data) for path, data in texts.items()}, run_views(root),
+                               {row["path"]: {item["at"] for item in row.get("own", ())} for row in (recorded_blocks(root, attempt_id) or {}).get("documents") or ()})
+    unnamed = (set(sets.unwritten) if found is None else found | placed & set(sets.unwritten)) - aside  # where a document does not read none of them is proved gone
+    worded = unnamed if found is None else still_written(root, attempt_id, state, {key: sets.unwritten[key] for key in unnamed}, document["source_requirements"], texts, by_number=False) or set()
+    lines_gone = _rewritten(project, root, attempt_id, sets.found, states, texts, unnamed - worded)  # held not by its words: told changed only where its lines are others
     states_of = _states_of(sets.differing, dict(ours.values()), None if not texts or None in texts.values() else texts, states)
-    edited = {old: new for old, new in edited.items() if old not in unnamed}  # its words still stand in the document: it was not edited
-    changed = {edited.get(name, name) for name in (sets.changed | states_of[CHANGED]) - unnamed}
+    edited = {old: new for old, new in edited.items() if old not in unnamed | placed}  # it may still be in the document: what stands in its place is not known
+    changed = {edited.get(name, name) for name in (sets.changed | states_of[CHANGED]) - (unnamed - lines_gone)}
     source = source and _moved(source, edited)
     unsure = states_of[UNSURE] - changed
     return Facts(**told, unnamed=frozenset(unnamed), new=frozenset(anew), source=source, older=tuple(_moved(one, edited) for one in sets.found if one.run_id != loaded), standing=frozenset(sets.standing), mended=frozenset(mended),
@@ -679,6 +684,7 @@ class _Sets:
         self.differing: list[tuple[Path, list[Mapping[str, Any]], dict[Requirement, tuple[str, str]]]] = []  # of a set: its run, its records, {requirement: (its id there, its former words)}
         self.unwritten: dict[Requirement, str] = {}  # the text of each requirement of a set that no record of this run holds
         self.outside: set[Requirement] = set()
+        self.orders: list[list[tuple[str, Requirement]]] = []  # of each set: (the file then, requirement) in the order of its document
         self.inside: set[Requirement] = set()  # held by a set of the same documents: it is not outside
         self.more = False  # some set covers more than this run
         self.lost = False  # some set does not read
@@ -699,6 +705,8 @@ class _Sets:
                 by_label = {key[1]: key for key in here}
                 keys = {name: (by_label.get(key[1], key), text) for name, (key, text) in keys.items()}
             theirs = {key: text for key, text in keys.values()}
+            marked = [(mark_place(next(iter(row["provenance"]), "")), name) for row in document["source_requirements"] if (name := row["source_requirement_id"]) in keys]
+            self.orders.append([(path, keys[name][0]) for (path, _line), name in sorted(marked, key=lambda row: (row[0][0], row[0][1] or 0))])
             covered = asked or moved or all(any(mine == name or "#" not in mine and documents_overlap(project, mine, name) for mine in documents) for name in names)
             case_keys = {}
             for case in document["test_cases"]:
@@ -873,6 +881,23 @@ def _turned_of(project: Path, root: Path, attempt_id: str, state: Mapping[str, A
                 cases.setdefault(case.case.title, case.case)
         labels, after = labels + of, after + ([one.run_id] if of else [])
     return max(after, key=lambda run_id: order.index(run_id) if run_id in order else len(order), default=""), tuple(dict.fromkeys(labels)), tuple(cases.values())
+
+
+def _rewritten(project: Path, root: Path, attempt_id: str, found: Sequence[Earlier], states: Mapping[str, Any], documents: Mapping[str, bytes], keys: set[Requirement]) -> set[Requirement]:
+    """Those of *keys* — requirements of the sets *found* held not by their words — whose lines the documents of now no longer hold (``_turned``): a record in
+    other words than its line says nothing about an edit."""
+    if not keys:
+        return set()
+    here, turned = recorded_blocks(root, attempt_id) or {"requirements": []}, set()
+    for one in found:
+        run = project / ".pilot-runs" / one.run_id
+        attempts = (states.get(one.run_id) or {}).get("attempts") or ()
+        held = recorded_blocks(run, str(attempts[-1]["attempt_id"])) if attempts else None
+        published = published_document(project, one.run_id)
+        if held is not None and published is not None:
+            ids = set(_turned(published["source_requirements"], held, documents, run_views(run), here))
+            turned |= {key for key, _label, row in named_requirements(published) if row["source_requirement_id"] in ids}
+    return turned & keys
 
 
 def _against(root: Path, attempt_id: str, found: Sequence[Earlier]) -> bool:

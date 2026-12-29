@@ -447,7 +447,7 @@ def plain(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:
     return run
 
 
-def test_the_case_of_an_edited_requirement_without_a_number_written_under_another_title_is_replaced(pack: Path, plain: dict) -> None:
+def test_the_case_of_an_edited_requirement_without_a_number_written_under_another_title_is_checked_against_it(pack: Path, plain: dict) -> None:
     root, attempt_id = _repeat(pack, plain, [PLAIN[0], PLAIN[1].replace("список", "пустой список"), PLAIN[2]])
     assert _plan_from(pack, root, plain)[0] == 0
     stages = _stages(root, attempt_id)
@@ -457,8 +457,8 @@ def test_the_case_of_an_edited_requirement_without_a_number_written_under_anothe
     lines = _report_lines(plain["project"], root.name)
     start = next(at for at, row in enumerate(lines) if row.startswith("### А."))  # the steps of the person who loaded the run the cases came from
     steps = lines[start:next(at for at in range(start + 1, len(lines)) if lines[at].startswith("### "))]
-    assert "Вместо него в файле: «Другая проверка»." in steps and [row for row in steps if "(прежний ТК-2)" in row], steps
-    assert not [row for row in steps if "не написан заново" in row or "Проверьте" in row], steps
+    assert "Новые по нему в файле: «Другая проверка»." in steps and [row for row in steps if "Проверьте" in row] and [row for row in steps if "(прежний ТК-2)" in row], steps
+    assert not [row for row in steps if "не написан заново" in row or "Вместо" in row], steps
 
 
 def test_a_repeat_that_drops_a_requirement_says_what_changed_and_how_to_load_the_csv(pack: Path, source: dict) -> None:
@@ -490,6 +490,7 @@ def test_a_requirement_the_marking_did_not_write_down_is_not_told_removed_and_it
     _accepted_by_review(pack, root, attempt_id)
     lines = _report_lines(source["project"], root.name)
     assert not [row for row in lines if "требования в документе больше нет" in row], lines
+    assert bool([row for row in lines if "Изменилось требование REQ-3" in row]) is bool(edited), lines  # held by its number, its words gone: it is still told changed
     told = [at for at, row in enumerate(lines) if "Требования нет в этом наборе" in row]  # in the row of the run the cases came from and in the row of another one
     assert len(told) == 2 and all([row for row in lines[at:at + 8] if "(прежний ТК-3)" in row] for at in told), lines
     assert not [row for row in lines if "Уберите в архив все" in row], lines

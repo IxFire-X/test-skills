@@ -13,7 +13,7 @@ import pytest
 
 from tests.test_reuse_cases import _all, _follow, _source
 from tools.carry import requirement_blocks
-from tools.requirement_lines import still_written
+from tools.requirement_lines import held_by_place, number_of, still_written
 from tools.run_facts import zephyr_advice
 from tools.zephyr_fates import (_against, _more_left_out, _turned, _turned_of, RENAMED, AFTER_EXPORT, ARCHIVE, CARRIED, CHECK, COMES_AGAIN, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NAMESAKE, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOT_NAMED, NOTHING,
                                 NOTHING_NEW, OLD_FILE, OTHER, OUT_OF_SCOPE, OUTSIDE, OWN_FILE, REQUIREMENT_GONE, REWRITTEN, SAME, SAME_TITLE, SOURCE, STAYS, UNCHANGED, Advice, Case, Column, Earlier,
@@ -63,9 +63,7 @@ TABLE: dict[str, tuple[Facts, tuple[str, str] | None, tuple[str, str]]] = {
     "2 put right by the rework": (facts(held("a2", key="a"), K, mended=frozenset({"a"}), new=frozenset({"a"})), (ARCHIVE, MENDED), (ARCHIVE, MENDED)),
     # 3: the place of an earlier case is what stands in the file by its requirement; the title only says which case took it
     "3 new cases of its requirement, it did not change": (facts(held("b"), K, new=frozenset({"b"})), (ARCHIVE, REWORDED), (ARCHIVE, REWORDED)),
-    "3 new cases of its requirement, it changed": (facts(held("b"), K, new=frozenset({"b"}), changed=reqs("P01")), (ARCHIVE, REWRITTEN), (ARCHIVE, REWRITTEN)),
-    "3 it changed, the review did not accept all": (facts(held("b"), K, new=frozenset({"b"}), changed=reqs("P01"), partial=True), (CHECK, REWRITTEN), (ARCHIVE, REWRITTEN)),
-    "3 it changed, only a carried case stands by it": (facts(held("b"), K, standing=frozenset({"b", "k"}), changed=reqs("P01")), (CHECK, REWRITTEN), (ARCHIVE, REWRITTEN)),
+    "3 new cases of its requirement, it changed": (facts(held("b"), K, new=frozenset({"b"}), changed=reqs("P01")), (CHECK, REWRITTEN), (ARCHIVE, REWRITTEN)),
     "3 new cases of its requirement, one of them taken out": (facts(held("b"), held("c"), K, new=frozenset({"b", "c"}), dropped={"c": "неверный"}), (CHECK, NEW_DROPPED), (CHECK, NEW_DROPPED)),
     "3 new cases of its requirement, one of them refused": (facts(held("b"), K, new=frozenset({"b"}), refused=(held("c"),)), (CHECK, NEW_REFUSED), (CHECK, NEW_REFUSED)),
     # none in the file by its requirement: the state of the requirement says
@@ -245,6 +243,40 @@ def test_a_requirement_named_no_more_is_held_by_its_words_or_its_number(row: str
         records = [{"text": lines[0], "provenance": ["docs/a.md:1"]}, {"text": "FR-6 Иначе сказано.", "provenance": ["docs/a.md:1"]}]
     found = still_written(tmp_path, "attempt", {}, {"then": then}, records, {"docs/a.md": "\n".join(lines).encode("utf-8")})
     assert found == ({"then"} if held else set())
+
+
+# the place of a requirement of an earlier set this run names no more: ``(the document now; the records of this run, each on its line; the requirements of the earlier set in their
+# order; the one asked about; the lines that are properties of the document; whether it may still be there)`` — only a place with no line left without a record says it is gone
+A1, B1, B2, C1, N1 = "Статью меняет автор.", "Черновик хранится 30 дней.", "Черновик хранится 60 дней.", "Комментарий удаляет его автор.", "Черновик виден только автору."
+PLACES: dict[str, tuple[tuple[str, ...], tuple[tuple[str, int], ...], tuple[str, ...], str, tuple[int, ...], bool]] = {
+    "edited and not taken": ((A1, C1, B2), ((A1, 1), (C1, 2)), (A1, C1, B1), B1, (), True),
+    "edited and not taken, a new one beside it taken": ((A1, B2, N1, C1), ((A1, 1), (N1, 3), (C1, 4)), (A1, B1, C1), B1, (), True),
+    "recorded in other words then and not taken now": ((A1, C1, "Лента показывает 20 статей."), ((A1, 1), (C1, 2)), (A1, C1, "Лента выводит по 20 статей."), "Лента выводит по 20 статей.", (), True),
+    "the neighbours changed places": ((C1, A1), ((C1, 1), (A1, 2)), (A1, B1, C1), B1, (), True),
+    "removed": ((A1, C1), ((A1, 1), (C1, 2)), (A1, B1, C1), B1, (), False),
+    "edited and taken": ((A1, B2, C1), ((A1, 1), (B2, 2), (C1, 3)), (A1, B1, C1), B1, (), False),
+    "split in two and both taken": ((A1, B2, N1, C1), ((A1, 1), (B2, 2), (N1, 3), (C1, 4)), (A1, B1, C1), B1, (), False),
+    "removed beside a heading, a ruler and blank lines": (("# Статьи", "", A1, "", "---", "## Комментарии", "", C1), ((A1, 3), (C1, 8)), (A1, B1, C1), B1, (), False),
+    "removed from a table": (("| № | Требование |", "|---|---|", f"| 2 | {C1} |"), ((C1, 3),), (B1, C1), B1, (), False),
+    "removed, its neighbour runs on to a second line": ((f"Статью меняет", "автор.", C1), ((A1, 1), (C1, 3)), (A1, B1, C1), B1, (), False),
+    "removed, its neighbour has points set under it": ((f"- {A1}", "  - и только свою", f"- {C1}"), ((A1, 1), (C1, 3)), (A1, B1, C1), B1, (), False),
+    "removed, its neighbour is a requirement of OpenSpec": (("### Requirement: A", "Система SHALL менять.", "#### Scenario: автор", "- WHEN меняет", "- THEN принято", "### Requirement: C"),
+                                                            (("### Requirement: A", 1), ("### Requirement: C", 6)), ("### Requirement: A", B1, "### Requirement: C"), B1, (), False),
+    "removed below the properties of the document": (("Версия 2", C1), ((C1, 2),), (B1, C1), B1, (1,), False),
+    "numbered, the number stands": (("FR-1 Статью меняет автор.", "FR-6 Лента показывает 30 статей."), (("FR-1 Статью меняет автор.", 1),), ("FR-1 Статью меняет автор.", "FR-6 Лента по 20."), "FR-6 Лента по 20.", (), True),
+    "numbered, a record in other words cites its line": (("FR-1 Статью меняет автор.", "FR-6 Лента показывает 30 статей."), (("FR-1 Статью меняет автор.", 1), ("Лента выводит по 30.", 2)),
+                                                         ("FR-1 Статью меняет автор.", "FR-6 Лента по 20."), "FR-6 Лента по 20.", (), True),
+    "numbered, the number is gone": (("FR-1 Статью меняет автор.", "Комментарий удаляет его автор."), (("FR-1 Статью меняет автор.", 1),), ("FR-1 Статью меняет автор.", "FR-6 Лента по 20."), "FR-6 Лента по 20.", (), False),
+}
+
+
+@pytest.mark.parametrize("row", PLACES)
+def test_a_requirement_is_gone_only_where_its_place_holds_no_line_without_a_record(row: str) -> None:
+    lines, records, then, asked, aside, held = PLACES[row]
+    key = lambda text: ("docs/a.md", number_of(text) or text)
+    now = [(key(text), {"text": text, "provenance": [f"docs/a.md:{line}"]}) for text, line in records]
+    found = held_by_place({key(asked): asked}, [[("docs/a.md", key(text)) for text in then]], now, {"docs/a.md": list(lines)}, {}, {"docs/a.md": set(aside)})
+    assert found == ({key(asked)} if held else set())
 
 
 # and whether this run covers no less than an earlier set: where it may not, what is missing is named — «replace the set» would leave requirements with no case
