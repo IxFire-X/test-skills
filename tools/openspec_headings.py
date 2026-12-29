@@ -5,7 +5,9 @@ The rules are those of OpenSpec 2.3.0: a line of a fenced block is no heading, t
 none, a removal may be a list.  Where the package leaves them on purpose: a fence that no line closes is no block (OpenSpec reads the rest of the file as code) — the lines after it are read as text
 and the file says so, since a requirement in excess is seen by the person and one that is gone is not.  Every line of a file either is of a requirement that is read or is named to the person: a heading
 written almost by the form (an indent, a no-break space, another word or level) is of a kind of its own, ends the requirement above it and is said — but a heading that names no requirement, under one that has
-no scenario yet, is a part of it, as OpenSpec reads it; a requirement in a comment is none.
+no scenario yet, is a part of it, as OpenSpec reads it; a requirement in a comment is none.  A heading that calls itself a requirement is none but ``### Requirement:``, whatever its level.
+A place looks like a requirement (``left_out``) when it calls itself one, or has where no requirement takes it what a requirement has: a SHALL or a scenario.  Those are the places the package
+counts and says; the words beside the requirements are none.
 ``legacy`` reads as an earlier package did (``LEGACY_0_11``; True: up to 0.10.1): the marking of a run recorded then is reconciled with its sources at every read and must come out as it
 was written.  Offsets are those of the text as it is given; a byte order mark is no part of the first line.  Pure: no input, no output.
 """
@@ -38,7 +40,13 @@ _ODD_OPERATION = re.compile(rf"{_INDENT}#{{1,6}}{_BLANK}(?:(?i:added|modified|re
 _ODD_REQUIREMENT = re.compile(rf"{_INDENT}#{{2,3}}(?!#){_BLANK}(?:requirement|требование)\b[^:]{{0,40}}:", re.IGNORECASE)
 _ODD_SCENARIO = re.compile(rf"{_INDENT}#{{2,6}}(?!#){_BLANK}(?:scenario|сценарий)[ \u00a0]*:", re.IGNORECASE)
 _ODD_OTHER = re.compile(rf"{_INDENT}###(?!#){_BLANK}[^\s#]")
+_CALLS = r"(?:requirement|требование)[ \u00a0]?(?:[№#]?[ \u00a0]?[\w.-]{1,8})?[ \u00a0]?(?:\*\*|__)?:"  # «Requirement: …», «Требование 3: …»
+_CALLED_HEADING = re.compile(rf"{_INDENT}#{{1,6}}(?!#){_BLANK}(?:\*\*|__)?{_CALLS}", re.IGNORECASE)
+_CALLED_LINE = re.compile(rf"{_INDENT}(?:[-*+][ \t]+)?(?:\*\*|__)?{_CALLS}", re.IGNORECASE)  # the same in the words of the text
+_A_SCENARIO = re.compile(r"scenario|сценарий", re.IGNORECASE)  # a heading that says it is a scenario: of no requirement, it is what is left of one
+_ITEM = re.compile(r"[ \t]*(?:[-*+]|\d{1,4}[.)]|[^\W\d_]{1,6}-?\d{1,4}[.)])[ \t]")  # a line of a list: a place of its own
 _NORM = re.compile(r"\b(?:SHALL|MUST|SHOULD)\b|\b(?i:долж(?:ен|на|но|ны))\b")  # a rule in a section the package takes no requirement from
+_STRICT = re.compile(r"\b(?:SHALL|MUST|SHOULD)\b")  # the words of a requirement itself: beside the section of requirements the Russian words of a rule are often of an explanation
 _REASON = re.compile(r"\W*(?:reason|migration|причина|миграция)\b", re.IGNORECASE)  # the words the form puts under a removed requirement
 _WORDS = re.compile(r"[^\W_]+|/")
 _PURPOSE = {"purpose", "назначение", "цель"}  # a sentence about the whole area, often a SHALL
@@ -112,7 +120,7 @@ def _odd(line: str) -> str:
         return "form"
     if (named := _REQUIREMENT.match(line)) and named[1].strip():
         return ""
-    return "other" if _ODD_REQUIREMENT.match(line) or _ODD_OTHER.match(line) else ""
+    return "other" if _ODD_REQUIREMENT.match(line) or _ODD_OTHER.match(line) or _CALLED_HEADING.match(line) else ""
 
 
 def block_end(found: Sequence[Heading], index: int, text: str, legacy: bool | str = False) -> int:
@@ -169,7 +177,7 @@ def headings(text: str, legacy: bool | str = False) -> list[Heading]:
             kind, name = "other", line.strip()
         elif section == "REMOVED Requirements" and (match := _BULLET.match(line)) and (listed := match[1].strip().removesuffix("`").strip()):
             kind, name = "requirement", listed
-        if kind == "other" and now and bare and section != "REMOVED Requirements" and not _ODD_REQUIREMENT.match(line):
+        if kind == "other" and now and bare and section != "REMOVED Requirements" and not (_ODD_REQUIREMENT.match(line) or _CALLED_HEADING.match(line)):
             kind = "inner"
         if kind:
             bare = kind == "requirement" or bare and kind in ("inner", "fence")
@@ -211,36 +219,97 @@ def _says_nothing(line: str) -> bool:
     return "".join(_WORDS.findall(line)).casefold() in _NOTHING or bool(words & _NOT) and words <= _NOTHING_SAID
 
 
-def left_out(text: str, found: Sequence[Heading], delta: bool) -> list[tuple[int, str, str]]:
-    """``(line, kind, words)`` of the text of a file that is of no requirement and is no heading, the first line of each place: "loose" — before the first requirement of a section of requirements,
-    or a rule in any other section but «Purpose», whose sentence about the whole area is often a SHALL; "removed" — what a ``## REMOVED Requirements`` holds that names no requirement by the form; "renamed" — a FROM or TO not by the form."""
+def left_out(text: str, found: Sequence[Heading], delta: bool) -> list[tuple[int, str, str, bool]]:
+    """``(line, kind, words, like)`` of what of a file is read neither as a requirement nor as a scenario; *like* — the place looks like a requirement: it is one of those the package counts.
+    Kinds: of a heading "other", "form", "empty", "comment", "fence"; "named" — a heading or a line that calls itself a requirement where «other» is not said; "orphan" — a scenario of no requirement;
+    "loose" — text of no requirement: each place that looks like one, and the first line of the words beside them; "removed" — what a ``## REMOVED Requirements`` holds that names no requirement by
+    the form; "renamed" — a FROM or TO not by the form.  Requirements are looked for in their sections, in a file that has none of them anywhere but in the sentence of «Purpose»; beside them
+    only the capital SHALL, MUST and SHOULD make a place."""
     raws = text.split("\n")
     lines = [raw.removeprefix(BOM if number == 0 else "").rstrip("\r") for number, raw in enumerate(raws)]
     mask, _unclosed = _masked(lines)
     hidden = [one or two for one, two in zip(mask, _commented(lines, mask))]
     at = {item.line: item for item in found}
-    said: list[tuple[int, str, str]] = []
+    said: list[list] = []
     taken = ("ADDED Requirements", "MODIFIED Requirements", "REMOVED Requirements") if delta else ("Requirements",)
+    sought = ("ADDED Requirements", "MODIFIED Requirements") if delta else ("Requirements",)
+    sectioned = any(item.kind == "section" and item.name in _SECTIONS.values() for item in found)
     section, open_, told, named = "", True, False, False  # open_: no requirement of the section yet; told: its place is said; named: a REMOVED that names a requirement
+    absorbed, paragraph, purpose = False, False, ""  # absorbed: the line is of a requirement or of a place already counted; purpose: "" outside «Purpose», "begins", "first" (its sentence), "over"
+    pending: list | None = None  # a heading that is a place if a SHALL or a scenario stands under it
     first: tuple[int, str, str] | None = None  # the first line of a REMOVED that is no name
 
     def close() -> None:
         if first is not None:
-            said.append((first[0], "loose" if named and first[1] == "removed" else first[1], first[2]))
+            said.append([first[0], "loose" if named and first[1] == "removed" else first[1], first[2], False])
+
+    def held(row: list) -> None:
+        row[3] = True
+        if row not in said:
+            said.append(row)
 
     for number, line in enumerate(lines, start=1):
         item = at.get(number)
+        if item is not None:
+            paragraph = False
         if item is not None and item.kind in ("section", "operation"):
             close()
             section, open_, told, named, first = item.name if item.kind == "section" else "", True, False, False, None
+            absorbed, pending, purpose = False, None, "begins" if section.casefold() in _PURPOSE else ""
             continue
+        removal = section in ("REMOVED Requirements", "RENAMED Requirements")
         if item is not None and item.kind in ("requirement", "other", "comment"):
-            open_ = False
+            open_, pending = False, None
+            absorbed = item.kind != "comment"
             named = named or item.kind == "requirement"
+            heading = text[item.start:item.end]
+            if item.kind == "comment":
+                said.append([number, "comment", heading, False])
             if section == "REMOVED Requirements" and item.kind == "other" and not _REASON.match(item.name):
-                said.append((number, "removed", item.name))
+                said.append([number, "removed", item.name, False])
+            if item.kind == "other":
+                calls = not removal and bool(_ODD_REQUIREMENT.match(line) or _CALLED_HEADING.match(line))
+                row = [number, "other" if section in sought else "named", heading, calls]
+                if section in sought or calls:
+                    said.append(row)
+                if not calls and not removal and purpose != "first":
+                    pending = row
             continue
-        if hidden[number - 1] or told or _says_nothing(line):
+        if item is not None and item.kind in ("scenario", "empty", "form", "fence"):
+            row = [number, item.kind, text[item.start:item.end], False]
+            if item.kind in ("empty", "form", "fence"):
+                said.append(row)
+            if item.kind != "fence" and pending is not None:
+                held(pending)
+                pending = None
+            elif item.kind != "fence" and not absorbed and not removal and _A_SCENARIO.search(line):
+                row[1] = "orphan" if item.kind == "scenario" else row[1]
+                held(row)
+                absorbed = True
+        if hidden[number - 1]:
+            continue
+        if not line.strip():
+            paragraph, purpose = False, "over" if purpose == "first" else purpose
+            continue
+        purpose = "first" if purpose == "begins" else purpose
+        if _says_nothing(line):
+            continue
+        rule = (_NORM if section in sought or not sectioned and purpose != "first" else None if purpose else _STRICT) if not removal else None
+        if pending is not None and item is None and rule is not None and rule.search(line):
+            held(pending)
+            pending = None
+        if item is None and not absorbed and not removal:
+            if _CALLED_LINE.match(line):
+                said.append([number, "named", line.strip(), True])
+                absorbed, told = True, True
+                continue
+            if rule is not None and rule.search(line):
+                if not paragraph or _ITEM.match(line) or line.lstrip().startswith("|"):
+                    said.append([number, "loose", line.strip(), True])
+                    told = True
+                paragraph = True
+                continue
+        if told:
             continue
         if section == "RENAMED Requirements" and delta:
             if _ODD_PAIR.match(line) and not _PAIR.match(line):
@@ -251,10 +320,10 @@ def left_out(text: str, found: Sequence[Heading], delta: bool) -> list[tuple[int
         if section == "REMOVED Requirements" and delta:
             first, told = (number, "removed", line.strip()), True
         elif section in taken or section.casefold() not in _PURPOSE and _NORM.search(line):
-            said.append((number, "loose", line.strip()))
+            said.append([number, "loose", line.strip(), False])
             told = True
     close()
-    return sorted(said)
+    return sorted(tuple(row) for row in said)
 
 
 def shown_heading(heading: str) -> str:
@@ -274,6 +343,7 @@ def kept_line(path: str, found: Sequence[tuple[int, str, str]]) -> str:
 def unread_line(path: str, found: Sequence[tuple[int, str, str]]) -> str:
     """The one warning of a file about what of it is not read — ``(line, kind, heading)`` each: the places and what to write."""
     said = []
+    found = [(line, "other" if kind in ("named", "orphan") else kind, heading) for line, kind, heading in found]
     spaced = [("spaced" if kind == "other" and (heading != heading.lstrip() or "\u00a0" in heading) else kind, line, heading) for line, kind, heading in found]
     for kind, note in (("other", "требование пишется «### Requirement: <имя>»"), ("spaced", "пробел в начале строки или неразрывный пробел, заголовок пишется без них"), ("form", "сценарий пишется «#### Scenario: <имя>»"), ("empty", "пустой сценарий, под ним ни строки"),
                        ("comment", "требование в комментарии"), ("loose", "текст вне требований, кейсов по нему не будет")):

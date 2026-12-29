@@ -749,8 +749,10 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
         text = entry["content"]
         headings = read_headings(text, legacy)
         section = "Requirements" if is_baseline else ""
-        if not legacy and not any(map(entry.get, ("base", "ranges", "sectioned"))):  # the rest of the base of a change, or of a file named by a section, is none of the run
-            unread.setdefault(path, []).extend(row for row in left_out(text, headings, bool(change)) if row[1] == "loose")
+        if not legacy:  # the rows of a warning; a reading of an earlier package is for reconciling alone
+            partly = any(map(entry.get, ("base", "ranges", "sectioned")))  # the rest of the base of a change, or of a file named by a section, is none of the run: its words are not said
+            unread.setdefault(path, []).extend((line, kind, words) for line, kind, words, like in left_out(text, headings, bool(change))
+                                               if kind not in ("removed", "renamed") and (not partly or kind not in ("loose", "named", "orphan") or like and _within(entry, line)))
         for index, heading in enumerate(headings):
             if heading.kind == "section":
                 section = heading.name
@@ -761,9 +763,6 @@ def _openspec_rows(entries: list[dict[str, Any]], applied: Counter[str] | None =
                     for position in range(0, len(pairs), 2):
                         renames_found.append(((capability, pairs[position][1]), pairs[position + 1][1], path, entry["sha256"]))
                 continue
-            if heading.kind in ("empty", "fence", "comment", "form") or heading.kind == "other" and (
-                    change and section in ("ADDED Requirements", "MODIFIED Requirements") or is_baseline and section == "Requirements" and not legacy):
-                unread.setdefault(path, []).append((heading.line, heading.kind, text[heading.start:heading.end]))
             if heading.kind != "requirement":
                 continue
             name, line = heading.name, heading.line
@@ -911,11 +910,30 @@ def _misread(entries: Sequence[Mapping[str, Any]]) -> None:
         for cause, places in (
                 ("odd-section", [(item.line, item.name) for item in found if item.kind == "operation"] if delta else []),
                 ("swallowed", [(item.line, "### Requirement: " + item.name) for item in found if item.kind == "swallowed"]),
-                ("removed-unread", [(line, words) for line, kind, words in left_out(entry["content"], found, True) if kind == "removed"] if delta else []),
-                ("unpaired-rename", [(line, words) for line, kind, words in left_out(entry["content"], found, True) if kind == "renamed"] if delta else [])):
+                ("removed-unread", [(line, words) for line, kind, words, _like in left_out(entry["content"], found, True) if kind == "removed"] if delta else []),
+                ("unpaired-rename", [(line, words) for line, kind, words, _like in left_out(entry["content"], found, True) if kind == "renamed"] if delta else [])):
             if places:
                 more = f" и ещё {len(places) - 5}" if len(places) > 5 else ""
                 raise RequirementConflict("OPENSPEC_SOURCE_CONFLICT", f"{path} — " + ", ".join(f"строка {line} «{shown_heading(words)}»" for line, words in places[:5]) + more, cause)
+
+
+def _within(entry: Mapping[str, Any], line: int) -> bool:
+    """Whether *line* of the file of *entry* is in the sections ``--docs`` names of it (no section named: it is not)."""
+    return any(first <= line <= last for first, last in entry.get("ranges") or ())
+
+
+def openspec_places(entries: Sequence[Mapping[str, Any]]) -> dict[str, list[int]]:
+    """path → the lines of the places that look like a requirement and are of none (``openspec_headings.left_out``) in the documents the run is of: no neighbour, no base of a change, no
+    archived delta, and of a file named by its sections only what is in them."""
+    found: dict[str, list[int]] = {}
+    for entry in entries:
+        path = str(entry["path"]).replace("\\", "/")
+        match = _OPENSPEC_PATH.fullmatch(path)
+        if match and not any(map(entry.get, ("context", "base", "sectioned"))):
+            lines = [line for line, _kind, _words, like in left_out(entry["content"], read_headings(entry["content"]), bool(match.group(3))) if like and (not entry.get("ranges") or _within(entry, line))]
+            if lines:
+                found[path] = lines
+    return found
 
 
 def openspec_applied(entries: list[dict[str, str]]) -> tuple[dict[str, int], list[str]]:

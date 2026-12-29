@@ -72,6 +72,8 @@ def reasons(facts: Mapping[str, Any], document: Mapping[str, Any], named: Mappin
         found.append({"code": "CHANGE_PART"})
     if labels := facts.get("requirement_labels"):
         found.append({"code": "LABELS", "labels": sum(int(row["labels"]) for row in labels.get("documents") or ()), "requirements": labels.get("requirements")})
+    if places := facts.get("openspec_unread"):  # of a specification of OpenSpec: the places that look like a requirement and were not read
+        found.append({"code": "UNREAD_PLACES", "places": places})
     found += [{"code": code, "sids": cover[key]} for code, key in (("NO_CASE", "without"), ("PART_CUT", "part")) if cover[key]]
     return found
 
@@ -102,8 +104,9 @@ def taken_out(facts: Mapping[str, Any], document: Mapping[str, Any], named: Mapp
 
 
 def covered(facts: Mapping[str, Any]) -> bool:
-    """Whether «every requirement has a case» may be said of a set the review left no gap in: nothing waits, nothing was left out before the plan, no number of the document was left behind."""
-    return not ((facts.get("acceptance") or {}).get("awaiting") or facts.get("requirement_labels") or (facts.get("unconfirmed") or {}).get("without_case") or (facts.get("scope") or {}).get("out_of_scope"))
+    """Whether «every requirement has a case» may be said of a set the review left no gap in: nothing waits, nothing was left out before the plan, no number of the document and no place of a
+    specification of OpenSpec was left behind."""
+    return not ((facts.get("acceptance") or {}).get("awaiting") or facts.get("requirement_labels") or facts.get("openspec_unread") or (facts.get("unconfirmed") or {}).get("without_case") or (facts.get("scope") or {}).get("out_of_scope"))
 
 
 def _several(codes: Sequence[str]) -> str:
@@ -139,6 +142,8 @@ def words(reason: Mapping[str, Any]) -> str:
         return f"{who} {f'нашёл только {caught}' if caught else 'не нашёл ни одной'} из {seeded} нарочно подложенных ошибок"
     if code == "LABELS":
         return f"номеров в документе {reason['labels']}, а требований взято {reason['requirements']}"
+    if code == "UNREAD_PLACES":
+        return f"в файлах OpenSpec не прочитано мест, похожих на требование: {reason['places']}, кейсов по ним нет"
     if code == "TAKEN_OUT":
         said = [f"у {plural(len(codes), 'требования', 'требований', 'требований')} {_several(codes)} не осталось кейсов, вы сняли их как неверные"] if codes else []
         said += [f"часть {plural(len(part), 'требования', 'требований', 'требований')} {_several(part)} осталась без кейса, вы сняли его как неверный"] if part else []
