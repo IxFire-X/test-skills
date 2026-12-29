@@ -572,7 +572,7 @@ def test_the_comparison_names_the_set_it_goes_against_and_asks_which_one_lies_wh
     assert "Не знаете, что там лежит, — не сравнивайте: загрузите весь файл `set.zephyr-scale.csv` и уберите повторы в Zephyr." in many
     assert "с набором прогона cccccccc от 28.12.2026; лежит другой — назовите его" in chat(several, never())
     done = full(apart(46)._replace(**last, others=True), never(CHOSEN), doubles=3, total=4)
-    assert "остались, будут копии." in done and "без вашего слова — с набором прогона cccccccc от 28.12.2026. Если там кейсы другого прогона, скажите агенту «верни все кейсы» и назовите его." in done
+    assert "остались, будут копии." in done and "без вашего слова — с набором прогона cccccccc от 28.12.2026. Если там кейсы другого прогона и вы его агенту не называли, скажите «верни все кейсы» и назовите его." in done
     assert "Прежний набор — прогона cccccccc от 28.12.2026." in full(apart(46)._replace(**last), never(CHOSEN), doubles=3, total=4)
 
 

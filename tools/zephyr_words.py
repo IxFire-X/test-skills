@@ -434,8 +434,8 @@ class _Printer:
             lines.append(("text", f"Снято как повтор {self.advice.doubles} из {of} кейс{'а' if of % 10 == 1 and of % 100 != 11 else 'ов'}; "
                                   "все ли повторы прежнего набора сняты, пакет не проверяет — остались, будут копии."))
             if column.against:
-                lines.append(("text", f"Повторы снимают сравнением с тем, что лежит в Zephyr: без вашего слова — с набором {_of_run(column)}. Если там кейсы другого прогона, "
-                                      "скажите агенту «верни все кейсы» и назовите его." if column.others else f"Прежний набор — {_of_run(column)}."))
+                lines.append(("text", f"Повторы снимают сравнением с тем, что лежит в Zephyr: без вашего слова — с набором {_of_run(column)}. Если там кейсы другого прогона и вы его агенту не называли, "
+                                      "скажите «верни все кейсы» и назовите его." if column.others else f"Прежний набор — {_of_run(column)}."))
         if outside := sum(case.fate == OUTSIDE for case in cases):
             lines.append(("text", f"{_cases(outside, 'прежн')} вне охвата этого прогона не трогайте."))
         if column.restore:
