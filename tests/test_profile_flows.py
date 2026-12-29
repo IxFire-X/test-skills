@@ -108,7 +108,8 @@ def _skillsrc(project: Path, window: int | None) -> None:
 
 
 def _front(pack: Path, tmp_path: Path, profile: str, *, requirements: int = 1, gap: bool = False, heading: str = "# Требования", tail: str = "",
-           spec: str = "docs/requirements.md", told: Callable[[list[dict]], list[str]] | None = None, code_of_project: bool = True) -> dict:
+           spec: str = "docs/requirements.md", told: Callable[[list[dict]], list[str]] | None = None, code_of_project: bool = True,
+           lines: list[str] | None = None) -> dict:
     """The path of a delivery up to the answers of the generator, by the commands of the profile copy ``pack`` alone.  *told* writes the answers of ``docs/otvety.md`` into the
     requirements of the marking and gives the lines of that file, taken as a second document.
 
@@ -124,7 +125,7 @@ def _front(pack: Path, tmp_path: Path, profile: str, *, requirements: int = 1, g
     if code_of_project:
         shutil.copytree(ROOT / "tests" / "fixtures" / "projects" / "python-pytest", project)
     (project / "docs").mkdir(parents=True)
-    lines = [f"REQ-{number} " + "Пользователь видит список значений. " * 60 for number in range(1, requirements + 1)]
+    lines = lines or [f"REQ-{number} " + "Пользователь видит список значений. " * 60 for number in range(1, requirements + 1)]
     (project / "docs" / "requirements.md").write_text(f"{heading}\n\n" + "\n".join(lines) + "\n" + tail, encoding="utf-8")
     if code_of_project:
         _skillsrc(project, 200_000 if requirements > 1 else None)

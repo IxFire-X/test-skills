@@ -62,7 +62,9 @@ TABLE: dict[str, tuple[Facts, tuple[str, str] | None, tuple[str, str]]] = {
     "2 put right by the rework": (facts(held("a2", key="a"), K, mended=frozenset({"a"}), new=frozenset({"a"})), (ARCHIVE, MENDED), (ARCHIVE, MENDED)),
     # 3: the place of an earlier case is what stands in the file by its requirement; the title only says which case took it
     "3 new cases of its requirement, it did not change": (facts(held("b"), K, new=frozenset({"b"})), (ARCHIVE, REWORDED), (ARCHIVE, REWORDED)),
-    "3 new cases of its requirement, it changed": (facts(held("b"), K, new=frozenset({"b"}), changed=reqs("P01")), (CHECK, REWRITTEN), (ARCHIVE, REWRITTEN)),
+    "3 new cases of its requirement, it changed": (facts(held("b"), K, new=frozenset({"b"}), changed=reqs("P01")), (ARCHIVE, REWRITTEN), (ARCHIVE, REWRITTEN)),
+    "3 it changed, the review did not accept all": (facts(held("b"), K, new=frozenset({"b"}), changed=reqs("P01"), partial=True), (CHECK, REWRITTEN), (ARCHIVE, REWRITTEN)),
+    "3 it changed, only a carried case stands by it": (facts(held("b"), K, standing=frozenset({"b", "k"}), changed=reqs("P01")), (CHECK, REWRITTEN), (ARCHIVE, REWRITTEN)),
     "3 new cases of its requirement, one of them taken out": (facts(held("b"), held("c"), K, new=frozenset({"b", "c"}), dropped={"c": "неверный"}), (CHECK, NEW_DROPPED), (CHECK, NEW_DROPPED)),
     "3 new cases of its requirement, one of them refused": (facts(held("b"), K, new=frozenset({"b"}), refused=(held("c"),)), (CHECK, NEW_REFUSED), (CHECK, NEW_REFUSED)),
     # none in the file by its requirement: the state of the requirement says

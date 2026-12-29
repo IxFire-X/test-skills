@@ -434,6 +434,32 @@ def test_the_second_file_holds_what_was_written_anew_and_finish_sends_to_the_rep
         f"{NO_FIELDS} {THREE_STEPS} Перед загрузкой просмотрите кейсы: ревьюер не проверялся нарочно подложенными ошибками."), finished  # no template: the fields of both files are empty
 
 
+# the document gives no numbers: a requirement is its words, and an edited one has no name in common with the one it was
+PLAIN = [word + " " + "Пользователь видит список значений. " * 60 for word in ("Черновик.", "Лента.", "Комментарий.")]
+
+
+@pytest.fixture(scope="module")
+def plain(pack: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:
+    """``source`` with no number on a requirement."""
+    run = flows._front(pack, tmp_path_factory.mktemp("carry-plain"), "cases-only-v1", requirements=3, lines=PLAIN)
+    flows._cases_to_effective(pack, run)
+    return run
+
+
+def test_the_case_of_an_edited_requirement_without_a_number_written_under_another_title_is_replaced(pack: Path, plain: dict) -> None:
+    root, attempt_id = _repeat(pack, plain, [PLAIN[0], PLAIN[1].replace("список", "пустой список"), PLAIN[2]])
+    assert _plan_from(pack, root, plain)[0] == 0
+    stages = _stages(root, attempt_id)
+    _written_by_model(pack, root, attempt_id, stages["B1"], 2, title="Другая проверка")
+    _by_code(pack, root, plain, stages["B3"])
+    _accepted_by_review(pack, root, attempt_id)
+    lines = _report_lines(plain["project"], root.name)
+    start = next(at for at, row in enumerate(lines) if row.startswith("### А."))  # the steps of the person who loaded the run the cases came from
+    steps = lines[start:next(at for at in range(start + 1, len(lines)) if lines[at].startswith("### "))]
+    assert "Вместо него в файле: «Другая проверка»." in steps and [row for row in steps if "(прежний ТК-2)" in row], steps
+    assert not [row for row in steps if "не написан заново" in row or "Проверьте" in row], steps
+
+
 def test_a_repeat_that_drops_a_requirement_says_what_changed_and_how_to_load_the_csv(pack: Path, source: dict) -> None:
     """A removed requirement writes nothing anew, and the set of Zephyr keeps its cases: the report says so as it does where cases are written."""
     root, attempt_id = _repeat(pack, source, _lines()[:2])

@@ -865,7 +865,7 @@ def case_verdict(source: Mapping[str, Any], matched: Mapping[str, str], changed:
             "had": {item: len(of_item[item]) for item in order if of_item[item]}, "through": through, "creq_leaning": creq_leaning, "refused": anew}
 
 
-def _replaced(order: Sequence[str], new_order: Sequence[str], matched: Mapping[str, str], changed: Collection[str]) -> tuple[dict[str, list[str]], list[list[str]]]:
+def stood_in_place(order: Sequence[str], new_order: Sequence[str], matched: Mapping[str, str], changed: Collection[str]) -> tuple[dict[str, list[str]], list[list[str]]]:
     """``({a requirement of the source that changed → the requirements of the new run that stand where it stood}, the groups of requirements of which some are gone)``: the one
     the run found again but not the same, else those no requirement of the source matches between the places of its nearest neighbours that stay (none where it was removed).
     Between two neighbours that stay: as many old requirements as new ones — they stand in place of each other, in order; more old ones than new — one or more are gone and
@@ -933,7 +933,7 @@ def carry_plan(source: Mapping[str, Any], requirements: Sequence[Mapping[str, An
     new = [row["source_requirement_id"] for row in requirements]
     stood, stands = orders or ([row["source_requirement_id"] for row in source["source_requirements"]], new)
     outside = changed.intersection(outside)
-    replaced, unsure = _replaced([item for item in stood if item not in outside], stands, matched, changed)
+    replaced, unsure = stood_in_place([item for item in stood if item not in outside], stands, matched, changed)
     removed = {item for item in changed if item not in outside and not replaced.get(item)}  # nothing of the new run stands where it stood
     text = {row["source_requirement_id"]: row["text"] for row in requirements}
     new_texts = {item: "\n".join(text[new_id] for new_id in replaced[item] if new_id in text) for item in changed if replaced.get(item)}  # what stands in place of a changed line
@@ -1189,7 +1189,7 @@ def _left_outside(source: Sequence[Mapping[str, Any]], prints: Mapping[str, str]
     matched = {row["source_requirement_id"]: here[mark] for row in source if (mark := prints[row["source_requirement_id"]]) in here}
     full = [item for document in blocks["documents"] for item in document["order"]]
     marked = [row["source_requirement_id"] for row in blocks["requirements"]]
-    stands, _unsure = _replaced(orders[0], full if sorted(full) == sorted(marked) else marked, matched, ())
+    stands, _unsure = stood_in_place(orders[0], full if sorted(full) == sorted(marked) else marked, matched, ())
     out = set(aside.values())
     return {item for item, places in stands.items() if places and out.issuperset(places)}
 

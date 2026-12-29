@@ -10,7 +10,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, NamedTuple
 
-from tools.carry import carried_from, case_digest, ended_on, naming_along, new_case_ids, recorded_blocks, requirement_blocks, whole_set_source
+from tools.carry import carried_from, case_digest, ended_on, naming_along, new_case_ids, recorded_blocks, requirement_blocks, stood_in_place, whole_set_source
 from tools.carry_records import earlier_runs, recorded_carry, requested_documents
 from tools.case_selection import choice_ids, read_record
 from tools.load_advice import (by_export, cases_without_key, documents_overlap, earlier_sets, loaded_from, named_requirements, not_carried_said, published_document, renamed_sets,
@@ -316,7 +316,16 @@ def _unheld(facts: Facts) -> tuple[str, ...]:
             seen.add(item.case.title)
             if not item.out:
                 found |= item.requirements & facts.unnamed
-    return tuple(label if len(label) <= 24 else f"«{label[:41].rsplit(' ', 1)[0]}…»" for _path, label in sorted(found))
+    return tuple(_said(label) for _path, label in sorted(found))
+
+
+def _said(label: str) -> str:
+    """A requirement in a line of the section: its number; of one the document gives none the first of its words, and no stop of theirs beside the stop of the line."""
+    if " " not in label:
+        return label
+    words = label.split("\n")[0]
+    words = words if len(words) <= 41 else f"{words[:41].rsplit(' ', 1)[0]}…"
+    return f"«{words.rstrip(' .;:')}»"
 
 
 def _more_left_out(here: LeftOut | None, then: Sequence[LeftOut | None]) -> int:
@@ -434,7 +443,7 @@ def _priors(facts: Facts, sets: tuple[Earlier, ...], column: str, comes: set[str
                 new, beside = stand, "new" if all(one.key in facts.new for one in stand) else "kept"
             elif why in (NEW_DROPPED, NEW_REFUSED):  # nothing stands there
                 new = ()
-            found.append(Prior(item.case, earlier.run_id, earlier.day, fate, why, said, tuple(one.case for one in new), tuple(sorted(label for _path, label in changed)), earlier.asked is not None, links, was, now, beside, fewer))
+            found.append(Prior(item.case, earlier.run_id, earlier.day, fate, why, said, tuple(one.case for one in new), tuple(_said(label) for _path, label in sorted(changed)), earlier.asked is not None, links, was, now, beside, fewer))
     return tuple(found)
 
 
@@ -546,7 +555,9 @@ def _by_requirement(facts: Facts, item: Held, column: str, had: Sequence[Held], 
             holds = all(any(name in one.requirements for one in stand) for name in fewer)  # a requirement with none: nothing stands for what the case checked of it
             return ARCHIVE if kind == FEWER and holds and not facts.partial else CHECK, kind, stand  # in part: the review may have refused a case of this very requirement
     if column == SOURCE and (changed or unsure):  # only the new ones are loaded: what stays beside them the person reads
-        return CHECK, REWRITTEN if changed else UNSURE, stand
+        written = any(one.key in facts.new and one.requirements & of & facts.changed for one in stand)  # a new one of the edited requirement: it stands in place of the earlier
+        if unsure or facts.partial or not written:
+            return CHECK, REWRITTEN if changed else UNSURE, stand
     if changed or unsure or not any(one.key in facts.new for one in stand):
         return ARCHIVE, REWRITTEN, stand
     return ARCHIVE, REWORDED, stand
@@ -627,7 +638,7 @@ def facts_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str,
         asked = OLD_FILE if run_id == loaded and old_files else RENAMED if run_id in apart[RENAMED] else None
         sets.read(project, run_id, states, now, mended if run_id in (loaded, direct) else set(), ours, documents, asked, run_id in (loaded, direct))
     source = next((one for one in sets.found if one.run_id == loaded), None)
-    removed, aside = _receipt_of(project, root, attempt_id, state, carried, direct)
+    removed, aside, edited = _receipt_of(project, root, attempt_id, state, carried, direct, document)
     if source and direct and direct != loaded and aside:  # what a run between took out of a requirement the scope leaves out now: no choice of this run carries it
         rows = (read_record(project, project / ".pilot-runs" / str(direct))[0] or {}).get("dropped") or ()
         taken = {row["case_id"]: row.get("why") for row in rows}
@@ -647,9 +658,11 @@ def facts_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str,
     found = still_written(root, attempt_id, state, sets.unwritten, document["source_requirements"], texts)
     unnamed = (set(sets.unwritten) if found is None else found) - aside  # where a document does not read none of them is proved gone
     states_of = _states_of(sets.differing, dict(ours.values()), None if not texts or None in texts.values() else texts, states)
-    changed = (sets.changed | states_of[CHANGED]) - unnamed
+    edited = {old: new for old, new in edited.items() if old not in unnamed}  # its words still stand in the document: it was not edited
+    changed = {edited.get(name, name) for name in (sets.changed | states_of[CHANGED]) - unnamed}
+    source = source and _moved(source, edited)
     unsure = states_of[UNSURE] - changed
-    return Facts(**told, unnamed=frozenset(unnamed), new=frozenset(anew), source=source, older=tuple(one for one in sets.found if one.run_id != loaded), standing=frozenset(sets.standing), mended=frozenset(mended),
+    return Facts(**told, unnamed=frozenset(unnamed), new=frozenset(anew), source=source, older=tuple(_moved(one, edited) for one in sets.found if one.run_id != loaded), standing=frozenset(sets.standing), mended=frozenset(mended),
                  dropped=dropped, before=frozenset(before), back=frozenset(back), refused=refused_by_text, named=frozenset(key for key, _text in ours.values()), gone=frozenset(removed - unnamed),
                  lost=sets.lost, changed=frozenset(changed), unsure=frozenset(unsure), reworded=frozenset(states_of[REWORDED] - changed - unsure), by_link=_links(ours, changed), part=sets.more, outside=frozenset((sets.outside - sets.inside) | aside), unread=unread or bool(loaded) and source is None,
                  after_export=any(found.by_export for found in (*same, *(found for found, _names in renamed.values()))),
@@ -961,19 +974,42 @@ def _old_files(project: Path, run_id: str, documents: Sequence[str]) -> list[str
     return sorted(found)
 
 
-def _receipt_of(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any], carried: tuple[str, Mapping[str, str]] | None, direct: str | None) -> tuple[set[Requirement], set[Requirement]]:
-    """``(removed from the document, left out by the scope of this run)``: the requirements the receipt of the carry knows as such, by the names of the earlier set."""
+def _moved(earlier: Earlier, edited: Mapping[Requirement, Requirement]) -> Earlier:
+    """*earlier* with its cases on the requirements of this set where one of theirs was edited: the case of it is told by what stands by that one now."""
+    return earlier._replace(cases=tuple(item._replace(requirements=frozenset(edited.get(name, name) for name in item.requirements)) for item in earlier.cases))
+
+
+def _receipt_of(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any], carried: tuple[str, Mapping[str, str]] | None, direct: str | None,
+                document: Mapping[str, Any]) -> tuple[set[Requirement], set[Requirement], dict[Requirement, Requirement]]:
+    """``(removed from the document, left out by the scope of this run, edited → what stands in its place)``: what the receipt of the carry knows of the requirements, by the
+    names of the earlier set."""
     from tools.model_records import generator_input  # read with the carry only
 
     if not carried or not direct:
-        return set(), set()
+        return set(), set(), {}
     try:
         recorded = recorded_carry(root, attempt_id, state, generator_input(project_of(root), root, state, attempt_id, "plan")["digest"])
-        theirs = _keys(published_document(project, direct) or {"source_requirements": []})
+        before = published_document(project, direct) or {"source_requirements": []}
+        theirs = _keys(before)
         removed, aside = ({theirs[row["id"]][0] for row in (recorded or {}).get(kind) or () if row["id"] in theirs} for kind in ("removed", "outside"))
-        return removed, aside
+        return removed, aside, {old: new for old, new in _edited(before, document, recorded or {}).items() if old not in removed | aside}
     except (AttributeError, KeyError, OSError, TypeError, ValueError):
-        return set(), set()
+        return set(), set(), {}
+
+
+def _edited(before: Mapping[str, Any], now: Mapping[str, Any], recorded: Mapping[str, Any]) -> dict[Requirement, Requirement]:
+    """``{an edited requirement of the earlier set → the one of this set that stands where it stood}``, of the requirements the document gives no number: their names are their
+    words, and an edited one shares none with the one it was.  One for one between the requirements that stay (``stood_in_place``): where one is gone or two stand for one, none."""
+    old, new = (sorted(named_requirements(document), key=lambda row: [(path, line or 0) for path, line in map(mark_place, row[2]["provenance"][:1])]) for document in (before, now))
+    here = {key: row["source_requirement_id"] for key, _label, row in new}
+    stay = {row["source_requirement_id"]: here[key] for key, _label, row in old if key in here}
+    for entry in recorded.get("batches") or ():
+        stay.update((row["carried_from"], row["source_requirement_id"]) for row in entry["requirements"])
+    places, unsure = stood_in_place([row["source_requirement_id"] for _key, _label, row in old], [row["source_requirement_id"] for _key, _label, row in new], stay, ())
+    names = {row["source_requirement_id"]: key for key, label, row in new if label.startswith(("строка ", "—"))}
+    doubtful = {item for group in unsure for item in group}
+    return {key: names[places[item][0]] for key, label, row in old if (item := row["source_requirement_id"]) not in stay and item not in doubtful
+            and label.startswith(("строка ", "—")) and len(places.get(item) or ()) == 1 and places[item][0] in names}
 
 
 def _refused(document: Mapping[str, Any], acceptance: Mapping[str, Any]) -> tuple[Held, ...]:
