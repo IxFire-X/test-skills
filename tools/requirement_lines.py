@@ -376,8 +376,10 @@ def stands_in(text: str, documents: Mapping[str, bytes]) -> bool:
 
 def still_written(root: Path, attempt_id: str, state: Mapping[str, Any], texts: Mapping[Any, str], records: Sequence[Mapping[str, Any]],
                   documents: Mapping[str, bytes | None] | None = None) -> set[Any] | None:
-    """Which of *texts* — requirements a run names no more — stand word for word in a document of that run on lines none of *records*, the requirements it names, cites: its
-    marking did not write them down, they are not removed.  A record that cites those lines has them, in other words or in parts.  None where a document of the run does not read."""
+    """Which of *texts* — requirements a run names no more — a document of that run still holds on lines none of *records*, the requirements it names, cites: word for word, or by
+    the number they start with, where a line is numbered so (``counted_labels``) and no record wears the number — a record may say a requirement in other words than its line, and a
+    line may be edited.  The marking did not write them down, they are not removed.  A record that cites those lines has them, in other words or in parts.  None where a document of
+    the run does not read."""
     if not texts:
         return set()
     try:
@@ -389,12 +391,25 @@ def still_written(root: Path, attempt_id: str, state: Mapping[str, Any], texts: 
     except (KeyError, OSError, TypeError, ValueError):
         return None
 
+    from tools.build_context import counted_labels, document_labels  # the context is not above this module: the readers of the numbers of a document are taken where they are asked
+
+    def number(text: str) -> str | None:
+        return next(iter(document_labels(unmarked(next(iter(text.strip().splitlines()), "")))), None)
+
+    worn = {number(str(row.get("text") or "")) for row in records}
+    numbered = {label for path, page in pages.items() for line, label in counted_labels("\n".join(map(unmarked, page))) if line not in cited.get(path, ())} - worn
+
     def unwritten(text: str) -> bool:
         found = [(path, at, next(end for end in range(at, len(page) + 1) if recorded_from_line(text, page[:end], at)))
                  for path, page in pages.items() for at in range(1, len(page) + 1) if recorded_from_line(text, page, at)]
         return bool(found) and not any(at <= line <= end for path, at, end in found for line in cited.get(path, ()))
 
-    return {key for key, text in texts.items() if unwritten(text)}
+    return {key for key, text in texts.items() if unwritten(text) or number(text) in numbered}
+
+
+def unmarked(line: str) -> str:
+    """*line* without the marks of markdown before it and the stars in it: the number of a requirement is read from such a line."""
+    return line.lstrip(" \t>#*-").replace("*", "")
 
 
 _HEADED = re.compile(r"### Requirement: ([^\n]+)")

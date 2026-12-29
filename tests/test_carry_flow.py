@@ -480,9 +480,11 @@ def test_a_repeat_that_drops_a_requirement_says_what_changed_and_how_to_load_the
     assert "убрать в архив 1" in row and "загружать нечего" in row, finished
 
 
-def test_a_requirement_the_marking_did_not_write_down_is_not_told_removed_and_its_case_is_checked(pack: Path, source: dict) -> None:
-    """The line of the third requirement stands in the document and the new marking names two: the carry counts it removed, the earlier case is not sent to the archive for that."""
-    root, attempt_id = _repeat(pack, source, _lines()[:2], tail=_lines()[2] + "\n")
+@pytest.mark.parametrize("edited", [(), (3,)], ids=["the line as it was", "the line edited"])
+def test_a_requirement_the_marking_did_not_write_down_is_not_told_removed_and_its_case_is_checked(pack: Path, source: dict, edited: tuple[int, ...]) -> None:
+    """The third requirement stands in the document — its words or, edited, its number — and the new marking names two: the carry counts it removed, the earlier case is not
+    sent to the archive for that."""
+    root, attempt_id = _repeat(pack, source, _lines()[:2], tail=_lines(*edited)[2] + "\n")
     assert _plan_from(pack, root, source)[0] == 0
     _written_by_model(pack, root, attempt_id, _stages(root, attempt_id)["B1"], 2, title="Другая проверка")  # the cases of the fixture have one title, and pairs go by it
     _accepted_by_review(pack, root, attempt_id)

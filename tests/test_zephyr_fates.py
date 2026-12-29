@@ -13,6 +13,7 @@ import pytest
 
 from tests.test_reuse_cases import _all, _follow, _source
 from tools.carry import requirement_blocks
+from tools.requirement_lines import still_written
 from tools.run_facts import zephyr_advice
 from tools.zephyr_fates import (_against, _more_left_out, _turned, _turned_of, RENAMED, AFTER_EXPORT, ARCHIVE, CARRIED, CHECK, COMES_AGAIN, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NAMESAKE, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOT_NAMED, NOTHING,
                                 NOTHING_NEW, OLD_FILE, OTHER, OUT_OF_SCOPE, OUTSIDE, OWN_FILE, REQUIREMENT_GONE, REWRITTEN, SAME, SAME_TITLE, SOURCE, STAYS, UNCHANGED, Advice, Case, Column, Earlier,
@@ -222,6 +223,28 @@ def test_a_reference_made_of_the_earlier_cases_is_told_by_their_titles(row: str,
     reference = {"cases": [{"title": named.get(title, title)} for title in titles]} if titles else None
     monkeypatch.setattr("tools.zephyr_fates.read_reference_cases", lambda *_args: reference)
     assert _against(tmp_path, "attempt", sets) is against
+
+# a requirement of an earlier set this run names no more: ``(the lines of the document, the record of then, the record of now)`` → whether the document still holds it
+HELD: dict[str, tuple[tuple[str, str], str, str, bool]] = {
+    "the words stand": (("FR-1 Статью меняет автор.", "FR-6 Лента показывает 20 статей."), "FR-6 Лента показывает 20 статей.", "FR-1", True),
+    "the record was in other words, the number stands": (("FR-1 Статью меняет автор.", "FR-6 Лента показывает 20 статей."), "FR-6 Лента выводит по 20 статей.", "FR-1", True),
+    "edited, the number stands": (("FR-1 Статью меняет автор.", "FR-6 Лента показывает 30 статей."), "FR-6 Лента показывает 20 статей.", "FR-1", True),
+    "the number stands in bold": (("FR-1 Статью меняет автор.", "**FR-6** Лента показывает 30 статей."), "FR-6 Лента показывает 20 статей.", "FR-1", True),
+    "the number is gone": (("FR-1 Статью меняет автор.", "FR-7 Теги принимаются списком."), "FR-6 Лента показывает 20 статей.", "FR-1", False),
+    "another record wears the number": (("FR-1 Статью меняет автор.", "FR-6 Лента показывает 30 статей."), "FR-6 Лента выводит по 20 статей.", "FR-6", False),
+    "a record cites the line of the number": (("FR-1 Статью меняет автор.", "FR-6 Лента показывает 30 статей."), "FR-6 Лента выводит по 20 статей.", "cites", False),
+    "no number, other words": (("Статью меняет автор.", "Лента показывает 30 статей."), "Лента выводит по 20 статей.", "Статью", False),
+}
+
+
+@pytest.mark.parametrize("row", HELD)
+def test_a_requirement_named_no_more_is_held_by_its_words_or_its_number(row: str, tmp_path: Path) -> None:
+    lines, then, now, held = HELD[row]
+    records = [{"text": lines[0] if now != "cites" else "Лента постранична.", "provenance": [f"docs/a.md:{2 if now == 'cites' else 1}"]}]
+    if now == "FR-6":
+        records = [{"text": lines[0], "provenance": ["docs/a.md:1"]}, {"text": "FR-6 Иначе сказано.", "provenance": ["docs/a.md:1"]}]
+    found = still_written(tmp_path, "attempt", {}, {"then": then}, records, {"docs/a.md": "\n".join(lines).encode("utf-8")})
+    assert found == ({"then"} if held else set())
 
 
 # and whether this run covers no less than an earlier set: where it may not, what is missing is named — «replace the set» would leave requirements with no case

@@ -35,7 +35,7 @@ from tools.doc_sections import code_blocks, headings, is_answers_file, text_line
 from tools.model_records import as_recorded, read_model_request_with_state, of_run
 from tools.names import PROFILE_CASES_ONLY, TITLED, titles_by_number, with_titles
 from tools.refusal_log import stage_refused
-from tools.requirement_lines import document_lines, mark_place, placed, recorded_from_line, requirement_marks, run_documents, run_views, still_written, text_before_rename
+from tools.requirement_lines import document_lines, mark_place, placed, recorded_from_line, requirement_marks, run_documents, run_views, still_written, text_before_rename, unmarked
 from tools.revision_selection import coverage_gaps
 from tools.scan_rules import is_code
 from tools.schema_validation import schema_diagnostics
@@ -2692,7 +2692,7 @@ def requirement_label(row: Mapping[str, Any], documents: int = 1, views: Mapping
     the run has more than one document).  The ``SREQ-n`` of the package stands in no document of the human's."""
     from tools.build_context import document_labels  # a plain reader of the numbers of a document; the context is not above this module, the import is the one place that reads them
 
-    first = next(iter(str(row.get("text") or "").strip().splitlines()), "").lstrip(" \t>#*-").replace("*", "")  # under the marking of markdown («- **FR-12.4** Текст», «## FR-3», «> P03.») the number is the same
+    first = unmarked(next(iter(str(row.get("text") or "").strip().splitlines()), ""))  # under the marking of markdown («- **FR-12.4** Текст», «## FR-3», «> P03.») the number is the same
     if found := document_labels(first):
         return found[0]
     path, line = next(((path, line) for path, line in (mark_place(mark, views) for mark in row.get("provenance") or ()) if line is not None), ("", None))
