@@ -2550,9 +2550,12 @@ def _anew_line(carried: Mapping[str, Any], names: Mapping[str, str] | None = Non
     ids = carried.get("changed_ids") or []
     changed = list(dict.fromkeys(names[item] for item in ids)) if ids and len(ids) == len(carried.get("changed") or []) and all(item in names for item in ids) else carried.get("changed")
     written = f"{carry.case_numbers_said(numbers, titles=carried.get('titles'))} ({len(anew)})" if anew and numbers else _cases(len(anew)) if anew else "ничего"
-    said = [f"Написано заново: {written}", *(f"{head}: {carry.said_list(items)}" for head, items in (("Изменены требования", changed), ("Удалены требования", carried.get("removed")),
-                                                                        ("В этом наборе нет, хотя в документе есть", carried.get("unnamed"))) if items),
-            *(f"Удалено не меньше {row['count']} из: {carry.said_list(row['of'])}" for row in carried.get("removed_among") or ())]
+    gone = carried.get("removed") or []  # no record of this run says their words: the document may still hold them edited, so no word says they were removed
+    absent = "удалено из документа или не записано разметкой" if len(gone) == 1 else "удалены из документа или не записаны разметкой"
+    said = [f"Написано заново: {written}", *([f"Изменены требования: {carry.said_list(changed)}"] if changed else []),
+            *([f"В этом наборе нет: {carry.said_list(gone)} ({absent})"] if gone else []),
+            *([f"В этом наборе нет, хотя в документе есть: {carry.said_list(carried['unnamed'])}"] if carried.get("unnamed") else []),
+            *(f"В этом наборе нет не меньше {row['count']} из: {carry.said_list(row['of'])} (удалены из документа или не записаны разметкой)" for row in carried.get("removed_among") or ())]
     return "- " + ". ".join(said) + "."
 
 

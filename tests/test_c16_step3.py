@@ -221,11 +221,11 @@ def test_what_was_written_anew_is_named_by_the_numbers_of_the_document_and_the_r
 
 
 def test_removed_requirements_are_named_in_the_same_line() -> None:
-    assert "- Написано заново: ТК-2 (1). Изменены требования: P03. Удалены требования: P05." in run_report._repeat_lines({"carried_cases": _facts(removed=["P05"])})
+    assert "- Написано заново: ТК-2 (1). Изменены требования: P03. В этом наборе нет: P05 (удалено из документа или не записано разметкой)." in run_report._repeat_lines({"carried_cases": _facts(removed=["P05"])})
 
 
 def test_where_nothing_was_written_anew_the_line_says_so() -> None:
-    assert "- Написано заново: ничего. Удалены требования: P05." in run_report._repeat_lines({"carried_cases": _facts(anew=[], anew_labels=[], changed=[], removed=["P05"])})
+    assert "- Написано заново: ничего. В этом наборе нет: P05 (удалено из документа или не записано разметкой)." in run_report._repeat_lines({"carried_cases": _facts(anew=[], anew_labels=[], changed=[], removed=["P05"])})
 
 
 def test_the_requirements_are_cut_at_ten() -> None:

@@ -18,7 +18,7 @@ from tools.run_facts import zephyr_advice
 from tools.zephyr_words import FULL, render
 from tools.zephyr_fates import (_against, _more_left_out, _turned, _turned_of, RENAMED, AFTER_EXPORT, ARCHIVE, CARRIED, CHECK, COMES_AGAIN, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NAMESAKE, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOT_KNOWN, NOT_NAMED, NOTHING,
                                 NOTHING_NEW, OLD_FILE, OTHER, OUT_OF_SCOPE, OUTSIDE, OWN_FILE, REQUIREMENT_GONE, REWRITTEN, SAME, SAME_TITLE, SOURCE, STAYS, UNCHANGED, Advice, Case, Column, Earlier,
-                                Export, FEWER, Facts, Held, Question, REWORDED, UNSURE, _Sets, _state_of, advice, of_facts)
+                                Export, FEWER, Facts, Held, Question, REWORDED, UNSURE, _Sets, _said as _named, _state_of, advice, of_facts)
 
 WHOLE, NEW = "F.csv", "N.csv"
 RUN, DAY = "a" * 32, "17.12.2026"
@@ -310,15 +310,35 @@ def test_a_case_of_a_requirement_not_recognised_is_compared_with_the_file(unknow
     assert ("Нужен и верен" in said) is (not unknown), said
 
 
+@pytest.mark.parametrize(("label", "said"), [
+    ("### Requirement: Delivery compatibility by tool command surface across hosts\nThe system SHALL deliver.", "«Delivery compatibility by tool command…»"),
+    ("  - Черновик удаляется после срока хранения.", "«Черновик удаляется после срока хранения»"),
+    ("   1.1. и только свою", "«и только свою»"),
+    ("- Черновик хранится 30 дней.", "«Черновик хранится 30 дней»"),
+    ("Черновик хранится 30 дней.", "«Черновик хранится 30 дней»"),
+    ("REQ-4", "REQ-4"),
+], ids=["a requirement of OpenSpec", "a point set under another", "a numbered sub-point", "an item of a list", "a sentence", "a number"])
+def test_a_requirement_is_named_by_its_words_without_the_marks_before_them(label: str, said: str) -> None:
+    assert _named(label) == said
+
+
+def test_a_changed_requirement_that_this_set_does_not_name_is_told_to_have_no_new_case() -> None:
+    said = "\n".join(render(of_facts(facts(K, unnamed=reqs("P01"), changed=reqs("P01"))), FULL))
+    assert "**Изменилось требование P01. Требования нет в этом наборе — 1 кейс.**" in said and "Нового кейса по нему в файле нет." in said, said
+    assert "Нового кейса" not in "\n".join(render(of_facts(facts(K, unnamed=reqs("P01"))), FULL))
+    other = "\n".join(render(of_facts(facts(held("b", "P02"), K, source=old(BOTH, K), new=frozenset({"b"}), unnamed=reqs("P01"), changed=reqs("P02"))), FULL))
+    assert "Требования нет в этом наборе" in other and "Нового кейса" not in other, other  # the changed one is not the one the set does not name: its new case is in the file
+
+
 def test_a_requirement_not_recognised_by_its_place_alone_is_not_told_absent() -> None:
     older = (old(held("k", "P09"), held("m", "P10"), held("t", "P11")),)
     other = columns(of_facts(nothing_carried(older=older, unnamed=reqs("P09", "P10", "P11"), unknown=reqs("P10", "P11"))))[OTHER]
     assert other.less == (("unnamed", 1), ("unknown", 2)) and other.unheld == ("P09",)
     said = "\n".join(render(of_facts(nothing_carried(older=older, unnamed=reqs("P10"), unknown=reqs("P10"))), FULL))
-    assert "Прежние кейсы не убирайте: 1 требование прежнего набора пакет в этом наборе не узнал — его могли записать другими словами." in said, said
+    assert "Прежние кейсы не убирайте: 1 требование прежнего набора пакет в этом наборе не узнал: P10 — его могли записать другими словами." in said, said
     assert "покрывает не всё" not in said and "нет 1 требования" not in said and "замените набор" not in said, said
     both = "\n".join(render(of_facts(nothing_carried(older=older, unnamed=reqs("P09", "P10", "P11"), unknown=reqs("P10", "P11"))), FULL))
-    assert "(в этом наборе нет 1 требования прежнего: P09). И ещё 2 требования прежнего набора пакет в этом наборе не узнал — их могли записать другими словами." in both, both
+    assert "(в этом наборе нет 1 требования прежнего: P09). И ещё 2 требования прежнего набора пакет в этом наборе не узнал: P10, P11 — их могли записать другими словами." in both, both
 
 
 # and whether this run covers no less than an earlier set: where it may not, what is missing is named — «replace the set» would leave requirements with no case

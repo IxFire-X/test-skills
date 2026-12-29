@@ -462,7 +462,7 @@ def _unsaid(page: Sequence[str], path: str, records: Sequence[Mapping[str, Any]]
             said.update(range(line, last + 1))
             deeper = len(page[line - 1]) - len(page[line - 1].lstrip())
             while last < len(page) and (not page[last].strip() or len(page[last]) - len(page[last].lstrip()) > deeper):
-                if holds_words(str(record.get("text") or ""), _point(page[last])):
+                if holds_words(str(record.get("text") or ""), item_words(page[last])):
                     said.add(last + 1)
                 last += 1
 
@@ -473,8 +473,8 @@ def _unsaid(page: Sequence[str], path: str, records: Sequence[Mapping[str, Any]]
     return {at for at, line in enumerate(page, 1) if at not in said and at not in titles and any(map(str.isalnum, line)) and not (line.strip().startswith("|") and ruled(at))}
 
 
-def _point(line: str) -> str:
-    """The words of a line set under another one, without the mark of its item: «-», «*», «+», «2.», «1.1.», «3)»."""
+def item_words(line: str) -> str:
+    """The words of a line of a list, without the mark of its item: «-», «*», «+», «2.», «1.1.», «3)»."""
     mark, _space, words = line.lstrip(" \t>").partition(" ")
     return words if mark in ("-", "*", "+") or mark.endswith((".", ")")) and mark[:-1].replace(".", "").isdigit() else line
 

@@ -471,7 +471,7 @@ def test_a_repeat_that_drops_a_requirement_says_what_changed_and_how_to_load_the
     (source["project"] / DOCUMENT).write_text("\n".join(["# Требования", "", *_lines()[:2], ""]), encoding="utf-8")
     lines = _report_lines(source["project"], root.name)
     assert any(row.startswith("- Перенесено без переписывания: 2 из 2 кейсов") for row in lines)
-    assert "- Написано заново: ничего. Удалены требования: REQ-3." in lines, lines
+    assert "- Написано заново: ничего. В этом наборе нет: REQ-3 (удалено из документа или не записано разметкой)." in lines, lines
     assert f"| А. По прогону {_earlier(source).replace(', ', ' от ')} (весь файл или только новые) | 1 кейс | ничего: новых кейсов нет |" in lines, lines
     assert "- «Проверка» (прежний ТК-3) — его требования в документе больше нет" in lines and "2. Загружать нечего: новых кейсов нет." in lines, lines
     assert not [row for row in lines if ".новые-" in row or "Оба файла" in row] and not list((root / "published").glob("*.новые-*"))  # nothing is new: no second file
@@ -541,7 +541,7 @@ def test_a_repeat_that_changes_a_requirement_and_drops_its_neighbour_says_how_ma
     _accepted_by_review(pack, root, attempt_id)
     (source["project"] / DOCUMENT).write_text("\n".join(["# Требования", "", *_lines(2)[:2], ""]), encoding="utf-8")
     lines = run_report.render_markdown(run_report.build_report(source["project"], root.name)[0]).splitlines()
-    assert any(row.startswith("- Написано заново: ТК-2 «Проверка» (1).") and row.endswith("Удалено не меньше 1 из: REQ-2, REQ-3.") for row in lines), lines
+    assert any(row.startswith("- Написано заново: ТК-2 «Проверка» (1).") and row.endswith("В этом наборе нет не меньше 1 из: REQ-2, REQ-3 (удалены из документа или не записаны разметкой).") for row in lines), lines
 
 
 def test_an_assembly_made_as_recorded_is_made_live_again_in_the_same_closure(pack: Path, source: dict) -> None:

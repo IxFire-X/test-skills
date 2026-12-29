@@ -198,10 +198,11 @@ class _Printer:
             cells[STEPS[1]] = "после снятия повторов — файл выбора"
             short.append("повторы прежнего набора ещё не сняты: до снятия ничего не грузить, после — только файл выбора")
         elif apart:  # keeping the earlier cases is advised; the replacement is the second way, where this run covers no less than they do
-            unheld = ", ".join(column.unheld[:5]) + (f" и ещё {len(column.unheld) - 5}" if len(column.unheld) > 5 else "")
+            unheld, unrecognised = (", ".join(labels[:5]) + (f" и ещё {len(labels) - 5}" if len(labels) > 5 else "") for labels in (column.unheld, column.unrecognised))
             why = "; ".join(_LESS[name](count) + (f": {self.escape(unheld)}" if name == "unnamed" else "") for name, count in column.less if name != "unknown")
             unknown = next((count for name, count in column.less if name == "unknown"), 0)  # not a word of absence: this set may name them in other words
-            said = (f"{unknown} {plural(unknown, 'требование', 'требования', 'требований')} прежнего набора пакет в этом наборе не узнал — "
+            named = f": {self.escape(unrecognised)}" if unrecognised else ""
+            said = (f"{unknown} {plural(unknown, 'требование', 'требования', 'требований')} прежнего набора пакет в этом наборе не узнал{named} — "
                     f"{plural(unknown, 'его', 'их', 'их')} могли записать другими словами.") if unknown else ""
             if why:
                 parts.append(("text", f"Прежние кейсы не убирайте: этот прогон покрывает не всё, что прежний набор ({why}).{f' И ещё {said}' if said else ''}"))
@@ -421,6 +422,8 @@ class _Printer:
                 lines += [("item", self.named(case)) for case in cases]
                 continue
             lines.append(("head", f"{'. '.join(said)} — {_cases(len(cases))}."))
+            if why == NOT_NAMED and changed and all(case.bare for case in cases):
+                lines.append(("text", f"Нового кейса по {'нему' if len(changed) == 1 else 'ним'} в файле нет."))
             if beside:
                 text, new = self.beside(cases, of)
                 lines += [text, *new]

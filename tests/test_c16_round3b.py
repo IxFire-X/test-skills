@@ -186,7 +186,7 @@ def test_the_reviewer_reads_how_many_are_gone_at_least_and_the_starts_of_the_tex
 def test_the_report_says_how_many_are_gone_at_least_by_the_numbers_of_the_document() -> None:
     row = {"carried": 2, "cases": 3, "run_id": "a" * 32, "models": "m", "affected": ["SREQ-0002"], "anew": ["TC-B1-0002"], "anew_labels": ["ТК-2"], "changed": ["O02"],
            "removed_among": [{"count": 1, "of": ["O02", "O03"]}]}
-    assert "- Написано заново: ТК-2 (1). Изменены требования: O02. Удалено не меньше 1 из: O02, O03." in run_report._repeat_lines({"carried_cases": row})
+    assert "- Написано заново: ТК-2 (1). Изменены требования: O02. В этом наборе нет не меньше 1 из: O02, O03 (удалены из документа или не записаны разметкой)." in run_report._repeat_lines({"carried_cases": row})
 
 
 # ---- N5: the refusal of an operation names the input the batch has -----------------------------------------------------------------------------

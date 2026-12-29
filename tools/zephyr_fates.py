@@ -17,7 +17,7 @@ from tools.load_advice import (by_export, cases_without_key, documents_overlap, 
                                run_documents)
 from tools.model_inputs import read_reference_cases
 from tools.names import shown
-from tools.requirement_lines import document_lines, holds_words, mark_place, recorded_from_line, run_views, same_words, stands_in
+from tools.requirement_lines import document_lines, holds_words, item_words, mark_place, recorded_from_line, run_views, same_words, stands_in
 from tools.run_journal import derive_state
 from tools.run_store import input_file, project_of
 from tools.selection_line import DOUBLE, WHY
@@ -93,6 +93,7 @@ class Prior(NamedTuple):
     now: int = 0  # and the file holds by them
     beside: str | None = None  # ``new`` are the cases of the file by its requirements: "new" — all written anew, "kept" — carried ones among them
     fewer: tuple[tuple[str, int, tuple[Case, ...]], ...] = ()  # of FEWER, for each of its requirements with fewer cases: (its label, the cases it had, those the file holds by it)
+    bare: bool = False  # of NOT_NAMED with a changed requirement: the file holds no case by the changed ones
 
 
 class Load(NamedTuple):
@@ -127,6 +128,7 @@ class Column(NamedTuple):
     against_day: str | None = None
     others: bool = False  # and there are more earlier sets than that one: which of them lies in Zephyr the person alone knows
     unheld: tuple[str, ...] = ()  # where nothing was carried: the requirements with a case in an earlier set that this set does not name while the document holds their words or number
+    unrecognised: tuple[str, ...] = ()  # and those it does not name of which nothing says they are absent from it (``Facts.unknown``)
     new_only: bool = False  # of an unpaired column: the run was made against the earlier set — the person wants what that set lacks, and no replacement is offered
     less: tuple[tuple[str, int], ...] = ()  # of an unpaired column: what of an earlier set this run may not cover, each with its count — "narrower", "excluded", "refused", "lost"
 
@@ -262,7 +264,7 @@ def of_facts(facts: Facts) -> Advice:
     elif _unpaired(facts):
         taken_run, taken_out = _taken_out(facts.older)
         nearest = next((one for one in facts.older if one.asked is None), next(iter(facts.older), None))  # not the file the person is still asked about, where there is another
-        column = Column(OTHER, full, unpaired=True, there=None if facts.lost else _there(facts.older), less=_less(facts), unheld=_unheld(facts, facts.unnamed - facts.unknown), turned=facts.turned, turned_after=facts.turned_after, turned_cases=facts.turned_cases, new_only=facts.new_only, taken_out=taken_out, taken_run=taken_run)
+        column = Column(OTHER, full, unpaired=True, there=None if facts.lost else _there(facts.older), less=_less(facts), unheld=_unheld(facts, facts.unnamed - facts.unknown), unrecognised=_unheld(facts, facts.unknown), turned=facts.turned, turned_after=facts.turned_after, turned_cases=facts.turned_cases, new_only=facts.new_only, taken_out=taken_out, taken_run=taken_run)
         if nearest:
             column = column._replace(against=nearest.run_id, against_day=nearest.day, others=len(facts.older) > 1 or facts.lost)
         if facts.new_only and not doubles:  # none of the repeats is out yet: nothing is loaded, whatever lies in Zephyr
@@ -323,10 +325,11 @@ def _unheld(facts: Facts, among: frozenset[Requirement]) -> tuple[str, ...]:
 
 
 def _said(label: str) -> str:
-    """A requirement in a line of the section: its number; of one the document gives none the first of its words, and no stop of theirs beside the stop of the line."""
+    """A requirement in a line of the section: its number; of one the document gives none the first of its words — without the mark of a list item or of a heading of OpenSpec before
+    them —, and no stop of theirs beside the stop of the line."""
     if " " not in label:
         return label
-    words = label.split("\n")[0]
+    words = item_words(label.split("\n")[0]).removeprefix("### Requirement: ").strip()
     words = words if len(words) <= 41 else f"{words[:41].rsplit(' ', 1)[0]}…"
     return f"«{words.rstrip(' .;:')}»"
 
@@ -446,7 +449,8 @@ def _priors(facts: Facts, sets: tuple[Earlier, ...], column: str, comes: set[str
                 new, beside = stand, "new" if all(one.key in facts.new for one in stand) else "kept"
             elif why in (NEW_DROPPED, NEW_REFUSED):  # nothing stands there
                 new = ()
-            found.append(Prior(item.case, earlier.run_id, earlier.day, fate, why, said, tuple(one.case for one in new), tuple(_said(label) for _path, label in sorted(changed)), earlier.asked is not None, links, was, now, beside, fewer))
+            found.append(Prior(item.case, earlier.run_id, earlier.day, fate, why, said, tuple(one.case for one in new), tuple(_said(label) for _path, label in sorted(changed)), earlier.asked is not None, links, was, now, beside, fewer,
+                               bare=why == NOT_NAMED and bool(changed) and not any(one.requirements & changed for one in facts.now)))
     return tuple(found)
 
 
