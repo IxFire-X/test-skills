@@ -39,6 +39,8 @@ ORDINARY = {
     "the sentence of Purpose in Russian": ("## Назначение\nСервис должен хранить владельцев.\n" + SPEC, "", []),
     "words about the area": ("# owners\n\nAbout owners.\n" + SPEC, "", []),
     "a note": (SPEC + "## Notes\nSee the wiki.\n", "", []),
+    "a heading of the plural": ("# Requirements: fastapi\n\n## Purpose\nAbout.\n" + SPEC, "", []),
+    "a line of the plural": (SPEC + "## Notes\nRequirements:\n- see the wiki\n", "", []),
     "a scenario under any words": (SPEC + "#### Вход\n- WHEN x\n", "", []),
     "an example in a block of code": (SPEC + "```\n### Requirement: Inside\nX SHALL y.\n```\n", "", []),
     "the rules of the tests beside the requirements": ("## Назначение и границы\nРасхождение должно остаться дефектом.\n## Условия\nТесты должны быть изолированы.\n" + SPEC, "",
