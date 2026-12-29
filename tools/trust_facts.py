@@ -166,11 +166,12 @@ def collect(root: Path, attempt: Mapping[str, Any] | None, state: Mapping[str, A
         read = (evidence, _marked_requirements(root, state)[1], *_measured(root, attempt_id, state), terminal)
     evidence, labels, answer, canaries, terminal = read
     added = complement.report_facts(root, attempt_id, document, answer, acceptance, attempt["state"] == "TERMINAL")
+    places = sum(map(len, model_steps.openspec_unread_places(root, attempt_id, state).values()))  # of a specification of OpenSpec: what was not read as a requirement
     unread = unread_record(root, attempt_id, state) if acceptance is None and evidence.get("authoritative_verdict") == VERDICT_ACCEPTED and terminal.get("reason_code") != "INDEPENDENCE_UNVERIFIED" else None
     return {"acceptance": acceptance, "reviewer_isolation_state": evidence.get("reviewer_isolation_state"), "review_canaries": canaries, "scope": _scope(root, attempt_id, state),
             "openspec_scope": openspec_scope_lines(model_steps.openspec_code_lines(root, attempt_id, state)), **_unconfirmed(root, attempt_id, state),
             "counts": {"completion": terminal.get("completion"), "review_verdict": evidence.get("authoritative_verdict")}, "stops": {"reason_code": terminal.get("reason_code")},
-            **({"requirement_labels": labels} if labels else {}), **({"complement": added} if added else {}), **({"unread_record": unread} if unread else {})}
+            **({"requirement_labels": labels} if labels else {}), **({"complement": added} if added else {}), **({"unread_record": unread} if unread else {}), **({"openspec_unread": places} if places else {})}
 
 
 identifier, plain_path, closing, marked_requirements, measured = _identifier, _plain_path, _closing, _marked_requirements, _measured

@@ -350,7 +350,7 @@ def _scan_payload(project: Path, run_root: Path, args: Any, module: Mapping[str,
     reuse = {} if getattr(args, "complement", None) or getattr(args, "change", None) else _marker_reuse(run_root, attempt_id)  # a check of a change takes no marking
     context_warnings = [*context_warnings, *_section_reuse_warnings(project, args.docs, reuse)]
     asked = None if any(getattr(args, flag, None) for flag in OF_ITS_OWN) else _fork(project, run_root, reuse)
-    return _durable_status(
+    said = _durable_status(
         project,
         run_root,
         stage="scan",
@@ -382,6 +382,17 @@ def _scan_payload(project: Path, run_root: Path, args: Any, module: Mapping[str,
         **extra,
         **({} if getattr(args, "complement", None) or getattr(args, "defect", None) or getattr(args, "change", None) else {"reuse": reuse}),  # a complement has its source, a defect and a check of a change take none: nothing to suggest
     )
+    if unread_places := _places_words(run_root, attempt_id):  # said before the first call of a model, after what else scan has to say
+        said["human_summary"] = " ".join(filter(None, (said.get("human_summary"), unread_places)))
+    return said
+
+
+def _places_words(run_root: Path, attempt_id: str) -> str:
+    """The places of the OpenSpec files that look like a requirement and are not read, in the words of the person."""
+    from tools.build_context import openspec_places_words  # up the layers only inside a function
+    from tools.model_steps import openspec_unread_places  # up the layers only inside a function
+
+    return openspec_places_words(openspec_unread_places(run_root, attempt_id))
 
 
 # a run the person has said what to do with the earlier cases in, and one that writes no set by the document

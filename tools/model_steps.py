@@ -202,6 +202,27 @@ def openspec_code_lines(run_root: Path, attempt_id: str, state: Mapping[str, Any
         return []
 
 
+def openspec_unread_places(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> dict[str, list[tuple[int, str, str]]]:
+    """``build_context.openspec_places`` of the files of OpenSpec the run is of: those ``--docs`` names (of a run without it, every one the model gets), of a file named by its sections only what
+    is in them.  A document changed or gone since the run read it, and a run that does not read, give none."""
+    from tools.build_context import openspec_places
+    from tools.requirement_lines import receipt_documents  # up the layers only inside a function
+
+    try:
+        project, root = _run_root(run_root)
+        state = state if state is not None else derive_state(root)
+        named, sections = set(_named_docs(project, root)), _named_sections(project, root)
+        entries = []
+        for path, data in receipt_documents(root, attempt_id, state).items():
+            if path.startswith("openspec/") and (not named or path in named):
+                text = data.decode("utf-8", errors="replace")
+                ranges = [(item.first, item.last) for item in run_sections(project, root, path, text, sections[path])] if sections.get(path) else []
+                entries.append({"path": path, "content": text, **({"ranges": ranges} if ranges else {})})
+        return openspec_places(entries)
+    except (KeyError, OSError, StopIteration, TypeError, ValueError):
+        return {}
+
+
 def _reconcile_requirements_openspec(
     project: Path, root: Path, state: Mapping[str, Any], attempt: Mapping[str, Any], request: Mapping[str, Any], value: Mapping[str, Any],
 ) -> None:

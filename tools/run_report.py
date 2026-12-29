@@ -1866,6 +1866,7 @@ def build_report(project: Path, run_id: str, kept: dict[int, Any] | None = None,
         **({"no_document": True} if (request := run["manifest"].get("scan_request") or {}).get("cases") and not request.get("docs") else {}),  # a run by the export of the person alone
         **({"large_sources": large} if attempt_id and (large := large_sources(skipped_rows(root, attempt_id, state))) else {}),  # only a run that left one out
         **({"unconfirmed": trust["unconfirmed"]} if "unconfirmed" in trust else {}),  # the count and the numbers of the requirements asked about — no text
+        **({"openspec_unread": trust["openspec_unread"]} if "openspec_unread" in trust else {}),  # how many places of the OpenSpec files look like a requirement and were not read
         **({"generator_questions": {"count": len(asked), "requirements": sorted({item for row in asked for item in map(_identifier, row["requirement_ids"]) if item})}}
            if (asked := _generator_questions(root, attempt_id)) else {}),  # what the generator asked instead of a case: the count and the requirements, no text
         "stops": {"stop_reason": status.get("stop_reason"), "reason_code": terminal.get("reason_code"),

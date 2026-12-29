@@ -922,18 +922,27 @@ def _within(entry: Mapping[str, Any], line: int) -> bool:
     return any(first <= line <= last for first, last in entry.get("ranges") or ())
 
 
-def openspec_places(entries: Sequence[Mapping[str, Any]]) -> dict[str, list[int]]:
-    """path → the lines of the places that look like a requirement and are of none (``openspec_headings.left_out``) in the documents the run is of: no neighbour, no base of a change, no
-    archived delta, and of a file named by its sections only what is in them."""
-    found: dict[str, list[int]] = {}
+def openspec_places(entries: Sequence[Mapping[str, Any]]) -> dict[str, list[tuple[int, str, str]]]:
+    """path → ``(line, kind, words)`` of the places that look like a requirement and are of none (``openspec_headings.left_out``) in the documents the run is of: no neighbour, no base of a
+    change, no archived delta, and of a file named by its sections only what is in them."""
+    found: dict[str, list[tuple[int, str, str]]] = {}
     for entry in entries:
         path = str(entry["path"]).replace("\\", "/")
         match = _OPENSPEC_PATH.fullmatch(path)
         if match and not any(map(entry.get, ("context", "base", "sectioned"))):
-            lines = [line for line, _kind, _words, like in left_out(entry["content"], read_headings(entry["content"]), bool(match.group(3))) if like and (not entry.get("ranges") or _within(entry, line))]
-            if lines:
-                found[path] = lines
+            rows = [(line, kind, words) for line, kind, words, like in left_out(entry["content"], read_headings(entry["content"]), bool(match.group(3))) if like and (not entry.get("ranges") or _within(entry, line))]
+            if rows:
+                found[path] = rows
     return found
+
+
+def openspec_places_words(found: Mapping[str, Sequence[tuple[int, str, str]]]) -> str:
+    """What the person hears at ``scan`` of ``openspec_places``: how many, and of each file the places and what to write; "" for none."""
+    if not found:
+        return ""
+    count = sum(map(len, found.values()))
+    return (f"В файлах OpenSpec не прочитано мест, похожих на требование: {count}, кейсов по ним не будет. "
+            + "; ".join(unread_line(path, rows) for path, rows in sorted(found.items())) + ".")
 
 
 def openspec_applied(entries: list[dict[str, str]]) -> tuple[dict[str, int], list[str]]:
