@@ -471,10 +471,10 @@ def run():
 """, 2.0)
 
 
-def test_notes_of_the_marker_the_theme_and_the_5xx_of_a_question_are_read_in_a_pass() -> None:  # covers: marker_notes._STATUS, _TEXT, _FIVE and the pieces they are made of: _ANSWER, _BEFORE, _GAP, _THINGS (the words of a match are bounded, the line is cut at LINE_LIMIT), 400 000 characters of the shapes that make a word-chain regex quadratic
+def test_notes_of_the_marker_the_theme_and_the_5xx_of_a_question_are_read_in_a_pass() -> None:  # covers: marker_notes._STATUS, _TEXT, _FIVE and the pieces they are made of: _ANSWER, _BEFORE, _GAP, _GAP_TO_CODE, _LIST, _DENIED, _END, _THINGS (the words of a match are bounded, the line is cut at LINE_LIMIT), 400 000 characters of the shapes that make a word-chain regex quadratic
     _time(r"""
 from tools.marker_notes import question_theme, says_5xx
-words = ["отвеча" * 700, "статус " * 700, "ответ статус " * 700, "status 5 " * 700, "http " + "а " * 1500 + "500", "не более 500 " * 400, "5xx " * 900, "статус" + "а" * 3900, "точн" * 1000 + " ", "код" + "а" * 3900, "текст " * 700, "возвраща" * 500, "\n ".join(["—"] * 2000), "выда" + " " * 3900, "ответ a" * 500]
+words = ["отвеча" * 700, "статус " * 700, "ответ статус " * 700, "status 5 " * 700, "http " + "а " * 1500 + "500", "не более 500 " * 400, "5xx " * 900, "статус" + "а" * 3900, "точн" * 1000 + " ", "код" + "а" * 3900, "текст " * 700, "возвраща" * 500, "\n ".join(["—"] * 2000), "выда" + " " * 3900, "ответ a" * 500, "ответ " + "404 или " * 500, "ответ " + "500, " * 800, "даёт /1 " * 500, "даёт " + "a/" * 1900 + "500", "ответ 500 " * 400, "статус 500" + " " * 3900, "ответ 500 000 " * 300, "не 500 " * 600]
 big = " ".join(words) * 100
 note = {"kind": "question", "theme": "", "topic": big, "ask": big}
 def run():

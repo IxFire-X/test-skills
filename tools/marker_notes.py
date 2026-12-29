@@ -34,16 +34,25 @@ NUMBERS_LIMIT = 40  # requirements one note may name
 _ANSWER = (r"(?:ответ\w{0,8}|отказ\w{0,6}|ошибк\w{0,4}|http\w{0,6}|верн\w{1,8}|возвращ\w{1,8}|отда\w{1,8}|выда\w{1,8}|отвеча\w{1,8}|ожида\w{1,8}|тел(?:о|а|у|ом)\b"
            r"|response|error|reject\w{0,6}|return\w{0,4}|answer\w{0,6}|body)")
 _BEFORE = _ANSWER.replace("|отвеча\\w{1,8}", "")  # «отвечает за статус заказа» is no answer of a status
-_THINGS = r"(?!\s*(?:символ|байт|мс|сек|раз|строк|штук|запис|пользовател|товар|заказ|элемент|клиент|объект|позици|страниц|вариант|items?|users?|orders?|records?))"
-_CODE = r"[45]\d\d(?![\w%.:/-])" + _THINGS
-_GAP = r"\W+(?:(?!(?:более|менее|свыше|около|до|из|за)\b)\w{1,20}\W+){0,4}?"  # not more than four words between; «не более 500», «за 500» is a count
+_THINGS = (r"(?!\s*(?:символ|байт|мс|мкс|нс|миллисекунд|микросекунд|сек|минут|мин\b|час(?:а|ов)?\b|сут(?:ки|ок)\b|дн(?:я|ей)\b|года?\b|лет\b|[кмгт]б\b|руб(?:л\w{0,3})?\b|₽"
+           r"|раз|строк|штук|запис|пользовател|товар|заказ|элемент|клиент|объект|позици|страниц|вариант|знак(?:а|ов)?\b|слов\b|значени[йя]\b|чисел\b|цифр\b|задач\b|сообщений\b|запросов\b|файлов\b|попыт(?:ки|ок)\b"
+           r"|с(?=\s*(?:$|[.,;:)!?]))"  # «500 с.» is seconds, «500 с телом» is not
+           r"|(?:ms|sec|seconds?|min|minutes?|hours?|bytes?|[kmg]b|chars?|characters?|rows?|times|requests?)\b|items?|users?|orders?|records?))"
+           r"(?!\s\d{3}(?!\d))(?!,\d{1,2}(?!\d))")  # nor the head of «500 000» or of «500,5»
+_END = r"(?![\w%.:/-])" + _THINGS  # what may follow a code: no rest of a word, of an address or of a number, no unit, no counted thing
+_CODE = r"[45]\d\d" + _END
+_NO_COUNT = r"(?!(?:более|менее|свыше|около|до|из|за)\b)"  # «не более 500», «за 500» is a count
+_GAP = r"\W+(?:" + _NO_COUNT + r"\w{1,20}\W+){0,4}?"  # not more than four words between
+_GAP_TO_CODE = r"\W+(?:" + _NO_COUNT + r"(?:(?<=[/=])|(?!\d))\w{1,20}\W+){0,4}?"  # and no other number among them; the digits of a path or of «limit=0» are none
+_LIST = r"(?:[1-5](?:\d\d|xx)(?:\s*[,/]\s*|\s+(?:или|и|либо)\s+)){0,6}"  # «404 или 500», «502/503»: the codes of one list stand by the word together
+_DENIED = r"(?<!\bне\s)(?<!\bвместо\s)"  # «а не 500», «вместо 500»: the answer is another
 _STATUS = re.compile(r"\bстатус\w{0,6}(?:" + _GAP + _ANSWER + r"|\W+" + _CODE + r")|\b" + _BEFORE + _GAP + r"статус|\bstatus\b(?:" + _GAP + r"(?:code|" + _ANSWER + r")|\W+" + _CODE + r")"
                      r"|\b" + _BEFORE + _GAP + r"status\b|код\w{0,12} (?:ответа|отказа|ошибки)|HTTP-код|какой код|4xx|каким (?:ответом|кодом)", re.IGNORECASE)
 # a status of an answer: the word «статус» stands by a word of an answer or by its number; a status of a thing («статус заказа») is no theme
 _TEXT = re.compile(r"(?:какой|какие|точн\w{1,20}|текст\w{0,20}) (?:\w{1,20} )?(?:текст|сообщени|формулиров)|текст\w{0,20} (?:ошибк|ответ|сообщ|отказ)|\bmessage\b|\bdetail\b|сообщени\w{0,12} об ошибк", re.IGNORECASE)
-_FIVE = re.compile(r"\b(?:отвеча\w{0,10}|возвраща\w{0,10}|даёт|дает|отда\w{0,8}|выда\w{0,8}|статус\w{0,8}|ответ\w{0,8}|status|ожидается|HTTP|код\w{0,10}|ошибк\w{0,4}|отказ\w{0,4})"
-                   + _GAP + r"(5\d\d|5xx)(?![\w%.:/-])" + _THINGS, re.IGNORECASE)
-# a status 5xx: the number stands by a word of an answer (a code, a status, an answer, an error, a refusal, a verb of answering), and counts no things («500 пользователей»)
+_FIVE = re.compile(r"\b(?:отвеча\w{0,10}|возвраща\w{0,10}|даёт|дает|отда\w{0,8}|выда\w{0,8}|статус\w{0,8}|ответ\w{0,8}|status|ожидается|HTTP(?:/\d(?:\.\d)?)?|код\w{0,10}|ошибк\w{0,4}|отказ\w{0,4})"
+                   + _GAP_TO_CODE + _DENIED + _LIST + r"(5\d\d|5xx)" + _END, re.IGNORECASE)
+# a status 5xx: the number stands by a word of an answer (a code, a status, an answer, an error, a refusal, a verb of answering), alone or in a list of codes, and is neither a measure nor a count
 
 Note = dict[str, Any]
 
@@ -177,5 +186,6 @@ def question_theme(note: Note) -> str:
 
 
 def says_5xx(text: Any) -> bool:
-    """Whether *text* says that the code answers with a status 5xx (a status word or a verb of answering, then a number 5xx: «код отвечает 500»; «лимит 500 символов» is not)."""
+    """Whether *text* says that the code answers with a status 5xx: a status word or a verb of answering, then the number, alone or in a list of codes («код отвечает 500», «404 или 500»).
+    A measure, a count and a denied number are none («лимит 500 символов», «даёт 5 мс, а не 500»)."""
     return _FIVE.search(str(text)[:LINE_LIMIT]) is not None
