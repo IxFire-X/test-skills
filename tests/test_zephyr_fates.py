@@ -57,6 +57,8 @@ def facts(*now: Held, **given: Any) -> Facts:
 TABLE: dict[str, tuple[Facts, tuple[str, str] | None, tuple[str, str]]] = {
     "1 carried as it was": (facts(A, K, standing=frozenset({"a", "k"})), (STAYS, CARRIED), (ARCHIVE, COMES_AGAIN)),
     "2 a new case of its title": (facts(held("a'", key="n"), K, new=frozenset({"n"})), (ARCHIVE, SAME_TITLE), (ARCHIVE, SAME_TITLE)),
+    "2 written anew word for word": (facts(A, K, new=frozenset({"a"}), standing=frozenset({"a", "k"})), (ARCHIVE, SAME_TITLE), (ARCHIVE, COMES_AGAIN)),
+    "2 written anew word for word, taken out as a repeat": (facts(A, K, new=frozenset({"a"}), standing=frozenset({"a", "k"}), dropped={"a": "дубль"}), (STAYS, DROPPED_HERE), (STAYS, DROPPED_HERE)),
     "2 put right by the rework": (facts(held("a2", key="a"), K, mended=frozenset({"a"}), new=frozenset({"a"})), (ARCHIVE, MENDED), (ARCHIVE, MENDED)),
     # 3: the place of an earlier case is what stands in the file by its requirement; the title only says which case took it
     "3 new cases of its requirement, it did not change": (facts(held("b"), K, new=frozenset({"b"})), (ARCHIVE, REWORDED), (ARCHIVE, REWORDED)),

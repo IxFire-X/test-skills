@@ -447,7 +447,10 @@ def _fate(facts: Facts, item: Held, column: str, comes: set[str], had: Sequence[
     if key in facts.standing:
         if key in facts.dropped:
             return _BY_REASON.get(facts.dropped[key], ARCHIVE), DROPPED_HERE, ()
-        return (STAYS, CARRIED, ()) if column == SOURCE else (ARCHIVE, COMES_AGAIN, ())
+        if column != SOURCE:
+            return ARCHIVE, COMES_AGAIN, ()
+        if key not in facts.new:  # written anew word for word, the file of the new cases brings it too: paired by its title below
+            return STAYS, CARRIED, ()
     if key in facts.mended:
         put = tuple(one for one in facts.now if one.key == key)
         return (CHECK, NEW_DROPPED, put) if key in facts.dropped else (ARCHIVE, MENDED, put)
