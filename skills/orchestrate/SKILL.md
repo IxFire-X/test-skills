@@ -33,8 +33,7 @@ one module `root` with the root `.` and `stack.language: documents`, `.skillsrc`
 ## 1. Run and review mode
 
 Scope for OpenSpec — [openspec.md](references/openspec.md). Each gap goes into `warnings` in four parts: the requirement and its source; the missing condition;
-the blocked checks; the question. An undefined requirement stays in the set; a substantial gap forbids claiming the full scope. `python -m tools.run_pipeline scan --project <abs> --docs <path> [--docs …] --profile <profile> [--module <ID>] [--target <folder of «Код:»>]` creates the run (`run_id` is the last line of the output; do not write the run's files and events by hand).
-`human_summary` of the answer of `scan` — to the human word for word before the first call of a model; then go on unless they stop you.
+the blocked checks; the question. An undefined requirement stays in the set; a substantial gap forbids claiming the full scope. `python -m tools.run_pipeline scan --project <abs> --docs <path> [--docs …] --profile <profile> [--module <ID>] [--target <folder of «Код:»>]` creates the run (`run_id` is the last line of the output; do not write the run's files and events by hand). `human_summary` of the answer of `scan` — to the human word for word before the first call of a model; then go on unless they stop you.
 `SCAN_RUN_IN_PROGRESS` — go on by `fix`; `--new-run` — only at the human's request or if `fix` names it. An open run with changed project files (drift) is not continued by `scan`: it starts a new one and names the old in `abandoned_runs`.
 Do not search for documentation of outside dependencies yourself and do not save it into the project tree: take what the human gave; if it is not enough — one line to the human.
 
