@@ -18,20 +18,36 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 HARD_LIMIT = 8.0  # seconds of wall time before the child is killed
+PACE_HERE = 0.25  # seconds of the processor _PACE takes, run alone, on the machine the budgets were set on
+SLOWEST = 3.0  # a budget grows with the pace of the machine no further than this many times
+# A fixed linear pass of the work the probes do (a regex on the slice before each match): a slower machine, or one whose cores are shared by parallel tests, takes longer for it by about as much.
+_PACE = r"""
+def _pace():
+    import re
+    shape = re.compile(r"(?:\b(?:to|host)\s|://)[^/\s:]*:$|\bport\W{0,3}$|timeout\w{0,8}\s?=\s?$", re.IGNORECASE)
+    text = "https://stand:443 timeout=300 " * 2_000
+    started = time.process_time()
+    for _ in range(12):
+        for found in re.finditer(r"\d+", text):
+            shape.search(text[max(0, found.start() - 80):found.start()])
+    return time.process_time() - started
+"""
 
 
 def _time(body: str, budget: float) -> None:
-    """Run *body* (statements, inside a function with ``ROOT`` importable) in a child, and fail if it takes more than *budget* seconds of the processor (a loaded machine is no reason to fail)."""
+    """Run *body* (statements, inside a function with ``ROOT`` importable) in a child, and fail if it takes more than *budget* seconds of the processor at the pace of the machine the budgets
+    were set on: a probe past its budget has the pace measured right after it, in the same child, and the budget grows by it (a slow or loaded machine is no reason to fail)."""
     program = ("import sys, time\nsys.path.insert(0, %r)\n" % str(ROOT)) + textwrap.dedent(body) + \
-        "\nstarted = time.process_time()\nrun()\nprint(time.process_time() - started)\n"
+        _PACE + "\nstarted = time.process_time()\nrun()\nelapsed = time.process_time() - started\nprint(elapsed, _pace() if elapsed >= %r else 0.0)\n" % budget
     try:
         done = subprocess.run([sys.executable, "-c", program], capture_output=True, text=True, timeout=HARD_LIMIT,
                               env={"PYTHONDONTWRITEBYTECODE": "1", "SYSTEMROOT": __import__("os").environ.get("SYSTEMROOT", ""), "PATH": __import__("os").environ.get("PATH", "")})
     except subprocess.TimeoutExpired:
         pytest.fail(f"did not finish in {HARD_LIMIT:.0f} s (budget {budget} s): superlinear")
     assert done.returncode == 0, done.stderr[-600:]
-    elapsed = float(done.stdout.strip().splitlines()[-1])
-    assert elapsed < budget, f"{elapsed:.2f} s for the adversarial text (budget {budget} s): superlinear"
+    elapsed, pace = map(float, done.stdout.strip().splitlines()[-1].split())
+    allowed = budget * min(SLOWEST, max(1.0, pace / PACE_HERE))
+    assert elapsed < allowed, f"{elapsed:.2f} s for the adversarial text (budget {budget} s, {allowed:.2f} s at the pace of this machine now): superlinear"
 
 
 # ----------------------------------------------------------------------------------------------------------------------------------------------------

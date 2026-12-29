@@ -1,7 +1,7 @@
 """Parser robustness (external audit 9b3d1d20): the n-squared inputs of the audit, 100–190 KB each, through the production calls in a child
 interpreter (the frame of test_hunt8_d6_regex_time: the budget is many times a linear pass, a child past HARD_LIMIT is killed).  At 7c1bf4e3,
 on these inputs R1 did not finish in 8 s, R2 and R3 took 3–6 s, R4 (190 KB) 1.6 s, R5b (190 KB) 0.8 s; the fixes 0.003–0.06 s for R4 and R5b.
-Not timed during a parallel run of the gate."""
+The budgets follow the pace of the machine (the frame), as the gate runs these tests side by side."""
 from __future__ import annotations
 
 import os
