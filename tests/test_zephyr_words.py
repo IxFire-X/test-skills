@@ -582,3 +582,12 @@ def test_who_loaded_this_run_without_the_returned_cases_loads_them_alone():
     said = full(apart(46, WHOLE)._replace(against="c" * 32), never(), back)
     assert "Грузили файл этого прогона без возвращённых кейсов — не сравнивайте: из `set.zephyr-scale.csv` загрузите только те из них, чьей проверки в Zephyr ещё нет (снятые как повтор лежат там прежними кейсами): «Вернулся» (прежний ТК-2)." in said
     assert "Грузили файл этого прогона без" not in full(apart(46, WHOLE), never())
+
+
+def test_a_requirement_of_the_earlier_set_that_this_set_does_not_name_keeps_the_earlier_cases():
+    """«Replace» would archive the only check of it."""
+    def said(*labels):
+        return full(apart(46, WHOLE)._replace(less=(("unnamed", len(labels)),), unheld=labels), never())
+    one = said("A06")
+    assert "Прежние кейсы не убирайте: этот прогон покрывает не всё, что прежний набор (в этом наборе нет 1 требования прежнего: A06)." in one and "замените набор" not in one
+    assert "нет 7 требований прежнего: A01, A02, A03, A04, A05 и ещё 2)" in said(*(f"A0{n}" for n in range(1, 8)))

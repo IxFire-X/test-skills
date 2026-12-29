@@ -26,6 +26,7 @@ COMPARE = f"«{COMPARE_WORDS}»"
 _LESS = {"narrower": lambda _count: "взято меньше документов или разделов",
          "excluded": lambda count: f"исключено {count} {plural(count, 'требование', 'требования', 'требований')}",
          "refused": lambda count: f"ревью не приняло {_cases(count)}" if count else "ревью приняло не все кейсы",
+         "unnamed": lambda count: f"в этом наборе нет {count} {plural(count, 'требования', 'требований', 'требований')} прежнего",
          "lost": lambda _count: "прежний набор не прочитался"}
 LETTERS = "АБВГ"
 STEPS = ("Убрать в архив", "Загрузить", "Проверить")  # the columns of the table, in the order they are done
@@ -197,7 +198,8 @@ class _Printer:
             cells[STEPS[1]] = "после снятия повторов — файл выбора"
             short.append("повторы прежнего набора ещё не сняты: до снятия ничего не грузить, после — только файл выбора")
         elif apart:  # keeping the earlier cases is advised; the replacement is the second way, where this run covers no less than they do
-            why = "; ".join(_LESS[name](count) for name, count in column.less)
+            unheld = ", ".join(column.unheld[:5]) + (f" и ещё {len(column.unheld) - 5}" if len(column.unheld) > 5 else "")
+            why = "; ".join(_LESS[name](count) + (f": {self.escape(unheld)}" if name == "unnamed" else "") for name, count in column.less)
             if why:
                 parts.append(("text", f"Прежние кейсы не убирайте: этот прогон покрывает не всё, что прежний набор ({why})."))
             lead = "Чтобы не было повторов," if why else "Советуем сохранить прежние и добавить только новое:"

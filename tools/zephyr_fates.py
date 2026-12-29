@@ -125,6 +125,7 @@ class Column(NamedTuple):
     against: str = ""  # where nothing was carried: the earlier run whose set a comparison of the agent goes against without a word of the person — the newest one
     against_day: str | None = None
     others: bool = False  # and there are more earlier sets than that one: which of them lies in Zephyr the person alone knows
+    unheld: tuple[str, ...] = ()  # where nothing was carried: the requirements with a case in an earlier set that this set does not name while the document holds their words
     new_only: bool = False  # of an unpaired column: the run was made against the earlier set — the person wants what that set lacks, and no replacement is offered
     less: tuple[tuple[str, int], ...] = ()  # of an unpaired column: what of an earlier set this run may not cover, each with its count — "narrower", "excluded", "refused", "lost"
 
@@ -259,7 +260,7 @@ def of_facts(facts: Facts) -> Advice:
     elif _unpaired(facts):
         taken_run, taken_out = _taken_out(facts.older)
         nearest = next((one for one in facts.older if one.asked is None), next(iter(facts.older), None))  # not the file the person is still asked about, where there is another
-        column = Column(OTHER, full, unpaired=True, there=None if facts.lost else _there(facts.older), less=_less(facts), turned=facts.turned, turned_after=facts.turned_after, turned_cases=facts.turned_cases, new_only=facts.new_only, taken_out=taken_out, taken_run=taken_run)
+        column = Column(OTHER, full, unpaired=True, there=None if facts.lost else _there(facts.older), less=_less(facts), unheld=_unheld(facts), turned=facts.turned, turned_after=facts.turned_after, turned_cases=facts.turned_cases, new_only=facts.new_only, taken_out=taken_out, taken_run=taken_run)
         if nearest:
             column = column._replace(against=nearest.run_id, against_day=nearest.day, others=len(facts.older) > 1 or facts.lost)
         if facts.new_only and not doubles:  # none of the repeats is out yet: nothing is loaded, whatever lies in Zephyr
@@ -298,8 +299,24 @@ def _less(facts: Facts) -> tuple[tuple[str, int], ...]:
     """What of an earlier set this run may not cover, by the facts of the runs — no case is paired for it. Where there is any, «replace the set» would leave a requirement with no case.
     A file in question and a run by sections: how much of that file the set of it covers is not told by the names, so it may be more."""
     narrower = facts.part or facts.outside or any(earlier.asked for earlier in facts.older) and any("#" in name for name in facts.documents)
-    rows = (("narrower", narrower, 0), ("excluded", facts.left_out, facts.left_out), ("refused", facts.partial or facts.refused, len(facts.refused)), ("lost", facts.lost, 0))
+    unheld = len(_unheld(facts))
+    rows = (("narrower", narrower, 0), ("excluded", facts.left_out, facts.left_out), ("refused", facts.partial or facts.refused, len(facts.refused)), ("unnamed", unheld, unheld), ("lost", facts.lost, 0))
     return tuple((name, count) for name, holds, count in rows if holds)
+
+
+def _unheld(facts: Facts) -> tuple[str, ...]:
+    """The requirements this set does not name (``facts.unnamed``) that a case of an earlier set checks, by their labels — the words of one that has no label.  A case taken out as wrong
+    or not needed holds nothing, as its newest set tells; a repeat taken out leaves the older case in force."""
+    seen: set[str] = set()
+    found: set[Requirement] = set()
+    for earlier in facts.older:  # the newest first
+        for item in earlier.cases:
+            if item.case.title in seen or item.out and item.said == DOUBLE:
+                continue
+            seen.add(item.case.title)
+            if not item.out:
+                found |= item.requirements & facts.unnamed
+    return tuple(label if len(label) <= 24 else f"«{label[:41].rsplit(' ', 1)[0]}…»" for _path, label in sorted(found))
 
 
 def _more_left_out(here: LeftOut | None, then: Sequence[LeftOut | None]) -> int:

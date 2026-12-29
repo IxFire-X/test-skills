@@ -228,6 +228,12 @@ LESS: dict[str, tuple[dict[str, Any], tuple[tuple[str, int], ...]]] = {
     "more left out": ({"left_out": 3}, (("excluded", 3),)),
     "the review did not accept all": ({"refused": (held("z"),), "partial": True}, (("refused", 1),)),
     "accepted in part, no case named": ({"partial": True}, (("refused", 0),)),
+    # the words of a requirement stand in the document and this set names it no more (another marking): its check would be lost with the earlier set
+    "a requirement with a case is not named": ({"unnamed": reqs("P09")}, (("unnamed", 1),)),
+    "not named, no case checks it": ({"unnamed": reqs("P07")}, ()),
+    "not named, its case was taken out as wrong": ({"unnamed": reqs("P09"), "older": (old(A, K._replace(out=True, said="неверный")),)}, ()),
+    "not named, taken out as wrong in the newest set and held by an older": ({"unnamed": reqs("P09"), "older": (old(K._replace(out=True, said="неверный"), run="1" * 32), old(K, run="2" * 32))}, ()),
+    "not named, a repeat of a case an older set holds": ({"unnamed": reqs("P09"), "older": (old(K._replace(out=True, said="дубль"), run="1" * 32), old(K, run="2" * 32))}, (("unnamed", 1),)),
     "an earlier set does not read": ({"lost": True}, (("lost", 0),)),
     "another file in question and this run by a section": ({"older": (old(A, K, asked=RENAMED),), "documents": ("docs/a.md#Вход",)}, (("narrower", 0),)),
 }
@@ -766,3 +772,9 @@ def test_where_nothing_was_carried_the_newest_earlier_set_is_the_one_a_compariso
     found = column(asked, newest, before)
     assert (found.against, found.against_day, found.others) == ("1" * 32, DAY, True)  # not the file the person is still asked about
     assert column(newest).others is False and column(asked).against == "3" * 32
+
+
+def test_the_requirements_this_set_does_not_name_are_told_by_their_labels():
+    older = (old(held("a"), held("k", "P09"), held("m", "P10"), held("t", "Вход открыт только тому, кто подтвердил почту и телефон")),)
+    other = columns(of_facts(nothing_carried(older=older, unnamed=reqs("P10", "P09", "Вход открыт только тому, кто подтвердил почту и телефон"))))[OTHER]
+    assert other.less == (("unnamed", 3),) and other.unheld == ("P09", "P10", "«Вход открыт только тому, кто подтвердил…»")
