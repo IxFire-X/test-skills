@@ -414,7 +414,8 @@ def number_of(text: str) -> str | None:
 def held_by_place(sought: Mapping[Any, str], orders: Sequence[Sequence[tuple[str, Any]]], records: Sequence[tuple[Any, Mapping[str, Any]]], documents: Mapping[str, bytes | None],
                   views: Mapping[str, str], aside: Mapping[str, Collection[int]]) -> set[Any]:
     """Which of *sought* — requirements of earlier sets a run names no more, ``{(file, number or text): text}`` — may still be in a document of *documents*, so the package calls none of
-    them gone or replaced.  One the document numbers: its number starts a line.  One it does not: between the nearest requirements before and after it that this run names too —
+    them gone or replaced.  One the document numbers: its number starts a line.  One it does not: from the first line cited for the nearest requirement before it that this run names
+    too to the last line cited for the nearest one after —
     *orders*, each earlier set as ``[(its file then, requirement)]`` in the order of its document — stands a line none of *records*, ``(requirement, record)`` of this run, says
     (``_unsaid``; *aside* — lines that are no rules of the product), or those two changed places.  Of one no set orders nothing is told.  Where a document does not read — the person
     edited or removed it after the run — every one of *sought* may still be there."""
@@ -437,16 +438,16 @@ def held_by_place(sought: Mapping[Any, str], orders: Sequence[Sequence[tuple[str
         for place, (file, _name) in ((place, row) for place, row in enumerate(order) if row[1] == key):
             for path in paths:
                 before, after = (next((at[name][path] for theirs, name in side if theirs == file and path in at.get(name, ())), None) for side in (reversed(order[:place]), order[place + 1:]))
-                low, high = max(before) if before else 0, min(after) if after else len(pages[path]) + 1
-                if high < low or any(low < line < high for line in free[path]):
+                first, last = min(before) if before else 0, max(after) if after else len(pages[path]) + 1  # a record may cite lines that do not stand together
+                if before and after and min(after) < max(before) or any(first < line < last for line in free[path]):
                     held.add(key)
     return held
 
 
 def _unsaid(page: Sequence[str], path: str, records: Sequence[Mapping[str, Any]], views: Mapping[str, str]) -> set[int]:
     """The lines of *page* that may hold a requirement none of *records* says: not one of a record — the line it cites, those its words run on to, the section of a cited requirement
-    of OpenSpec —, nor blank or a ruler, a heading or the head of a table.  A line set under a cited one is a record's only where its words run on to it: a point of a list may be a
-    requirement of its own."""
+    of OpenSpec —, nor blank or a ruler, a heading or the head of a table.  A line set under a cited one is a record's only where its words hold it, the mark of its item aside: a point
+    of a list may be a requirement of its own."""
     titles = {at: level for at, level, _title in headings("\n".join(page))}
     said: set[int] = set()
     for record in records:
@@ -459,12 +460,23 @@ def _unsaid(page: Sequence[str], path: str, records: Sequence[Mapping[str, Any]]
             if _HEADED.match(page[line - 1].strip()):
                 last = max(last, next((at for at, level in titles.items() if at > line and level <= titles.get(line, 3)), len(page) + 1) - 1)
             said.update(range(line, last + 1))
+            deeper = len(page[line - 1]) - len(page[line - 1].lstrip())
+            while last < len(page) and (not page[last].strip() or len(page[last]) - len(page[last].lstrip()) > deeper):
+                if holds_words(str(record.get("text") or ""), _point(page[last])):
+                    said.add(last + 1)
+                last += 1
 
     def ruled(at: int) -> bool:  # the line under the head of a table
         row = page[at].strip() if at < len(page) else ""
         return row.startswith("|") and "-" in row and not set(row) - set("|-: ")
 
     return {at for at, line in enumerate(page, 1) if at not in said and at not in titles and any(map(str.isalnum, line)) and not (line.strip().startswith("|") and ruled(at))}
+
+
+def _point(line: str) -> str:
+    """The words of a line set under another one, without the mark of its item: «-», «*», «+», «2.», «1.1.», «3)»."""
+    mark, _space, words = line.lstrip(" \t>").partition(" ")
+    return words if mark in ("-", "*", "+") or mark.endswith((".", ")")) and mark[:-1].replace(".", "").isdigit() else line
 
 
 def unmarked(line: str) -> str:
