@@ -170,6 +170,16 @@ def test_variants_whose_lines_differ_in_number_are_shown_case_by_case() -> None:
     assert "**Варианты данных**" not in _md(document) and "Город: Madison" in _md(document)
 
 
+def test_the_address_of_a_step_names_the_place_of_its_value() -> None:
+    document = _two_places()
+    for case, name in zip(_members(document), NAMES):
+        step = case["steps"][2]
+        step["operation"] = {"kind": "http", "binding_profile": "http-binding-v1", "method": "GET", "path": "/owners", "base_url_source": {"kind": "environment", "name": "URL", "provenance": ["t"]}}
+        step["inputs"] = [{"input_id": f"{case['case_id']}-q", "display_order": 1, "target": {"location": "query", "name": "firstName", "sensitive": False},
+                           "source": {"kind": "literal", "value": name}, "semantic_type": {"kind": "json", "type": "string"}}]
+    assert "firstName=<значение 2>" in _md(document) and "<имя>" not in _md(document).split("**Варианты данных**")[0]
+
+
 def test_two_expected_places_have_two_columns() -> None:
     document = _expected(_expected(grouped(), 0, "Ответ A.", "Ответ B.", "Ответ C."), 4, "Итог 1.", "Итог 2.", "Итог 3.")
     head = _cells(_head(_md(document)))
