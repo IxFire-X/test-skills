@@ -1,5 +1,5 @@
-"""A number is a code of an answer only where it stands by a word of an answer: no other number between them (the codes of one list are read as one), and after the
-number neither a unit of measure nor a counted thing.  ``tools.marker_notes``: ``says_5xx`` (one such question stops a run) and the number of ``question_theme``."""
+"""A number is a code of an answer where it stands by a word of an answer, alone or in a list of codes (a comma, «/», «или», «и», «либо»).  It is none where it is denied or another number is
+set against it («200, а не 500»), nor where a unit of measure or a counted thing follows it; the digits of a path are no other number.  ``tools.marker_notes``: ``says_5xx`` (one such question stops a run) and the number of ``question_theme``."""
 import pytest
 
 from tools import marker_notes, scope_pause
@@ -23,6 +23,10 @@ CODES = [
     "отвечает 404 или 500",
     "ответ 502/503 на запрос",
     "возвращает 400, 500 или 503",
+    "коды ответа 502 и 504",
+    "отвечает 400 либо 503",
+    "ответ на GET /users/1 500",
+    "отвечает на /orders?page=2 500",
 ]
 
 NOT_CODES = [
@@ -56,6 +60,9 @@ NOT_CODES_NOW = [  # read as a code before
     "ожидается 500 000 записей",
     "возвращает 500,5 рубля",
     "status 500 ms",
+    "статус не 500",
+    "отдаёт не 500",
+    "ответ вместо 500 приходит пустым",
 ]
 
 
