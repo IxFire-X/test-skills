@@ -411,12 +411,16 @@ def number_of(text: str) -> str | None:
     return next(iter(document_labels(unmarked(next(iter(text.strip().splitlines()), "")))), None)
 
 
-def held_by_place(sought: Mapping[Any, str], orders: Sequence[Sequence[tuple[str, Any]]], records: Sequence[tuple[Any, Mapping[str, Any]]], pages: Mapping[str, Sequence[str]],
+def held_by_place(sought: Mapping[Any, str], orders: Sequence[Sequence[tuple[str, Any]]], records: Sequence[tuple[Any, Mapping[str, Any]]], documents: Mapping[str, bytes | None],
                   views: Mapping[str, str], aside: Mapping[str, Collection[int]]) -> set[Any]:
-    """Which of *sought* — requirements of earlier sets a run names no more, ``{(file, number or text): text}`` — may still be in a document of *pages*, so the package calls none of
+    """Which of *sought* — requirements of earlier sets a run names no more, ``{(file, number or text): text}`` — may still be in a document of *documents*, so the package calls none of
     them gone or replaced.  One the document numbers: its number starts a line.  One it does not: between the nearest requirements before and after it that this run names too —
     *orders*, each earlier set as ``[(its file then, requirement)]`` in the order of its document — stands a line none of *records*, ``(requirement, record)`` of this run, says
-    (``_unsaid``; *aside* — lines that are no rules of the product), or those two changed places.  Of one no set orders nothing is told."""
+    (``_unsaid``; *aside* — lines that are no rules of the product), or those two changed places.  Of one no set orders nothing is told.  Where a document does not read — the person
+    edited or removed it after the run — every one of *sought* may still be there."""
+    if not documents or None in documents.values():
+        return set(sought)
+    pages = {path: document_lines(data) for path, data in documents.items()}
     free = {path: _unsaid(page, path, [record for _key, record in records], views) - set(aside.get(path, ())) for path, page in pages.items()}
     at: dict[Any, dict[str, list[int]]] = {}
     for key, record in records:

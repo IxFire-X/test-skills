@@ -15,7 +15,8 @@ from tests.test_reuse_cases import _all, _follow, _source
 from tools.carry import requirement_blocks
 from tools.requirement_lines import held_by_place, number_of, still_written
 from tools.run_facts import zephyr_advice
-from tools.zephyr_fates import (_against, _more_left_out, _turned, _turned_of, RENAMED, AFTER_EXPORT, ARCHIVE, CARRIED, CHECK, COMES_AGAIN, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NAMESAKE, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOT_NAMED, NOTHING,
+from tools.zephyr_words import FULL, render
+from tools.zephyr_fates import (_against, _more_left_out, _turned, _turned_of, RENAMED, AFTER_EXPORT, ARCHIVE, CARRIED, CHECK, COMES_AGAIN, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NAMESAKE, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOT_KNOWN, NOT_NAMED, NOTHING,
                                 NOTHING_NEW, OLD_FILE, OTHER, OUT_OF_SCOPE, OUTSIDE, OWN_FILE, REQUIREMENT_GONE, REWRITTEN, SAME, SAME_TITLE, SOURCE, STAYS, UNCHANGED, Advice, Case, Column, Earlier,
                                 Export, FEWER, Facts, Held, Question, REWORDED, UNSURE, _Sets, _state_of, advice, of_facts)
 
@@ -102,6 +103,7 @@ TABLE: dict[str, tuple[Facts, tuple[str, str] | None, tuple[str, str]]] = {
     "9 of another section, its run took it out as a double": (facts(held("b", "P02"), K, new=frozenset({"b"}), outside=reqs("P01"), source=old(A._replace(out=True, said="дубль"), K), partial=True),
                                                               (STAYS, DROPPED_HERE), (STAYS, DROPPED_HERE)),
     "12 not named in this set, its words stand": (facts(K, unnamed=reqs("P01")), (CHECK, NOT_NAMED), (CHECK, NOT_NAMED)),
+    "12 not recognised in this set, by its place alone": (facts(K, unnamed=reqs("P01"), unknown=reqs("P01")), (CHECK, NOT_KNOWN), (CHECK, NOT_KNOWN)),
     "12 not named in this set, its title is in the file": (facts(held("a'", key="n"), K, new=frozenset({"n"}), unnamed=reqs("P01")), (ARCHIVE, SAME_TITLE), (ARCHIVE, SAME_TITLE)),
     "12 not named, run not known": (facts(held("b", "P02"), source=None, unread=True, standing=frozenset(), older=(old(A),), new=frozenset({"b"}), unnamed=reqs("P01")), None, (CHECK, NOT_NAMED)),
     "12 not named, run not known, the file is not the whole set": (facts(held("b", "P02"), source=None, unread=True, standing=frozenset(), older=(old(A),), new=frozenset({"b"}), unnamed=reqs("P01"), partial=True),
@@ -275,8 +277,25 @@ def test_a_requirement_is_gone_only_where_its_place_holds_no_line_without_a_reco
     lines, records, then, asked, aside, held = PLACES[row]
     key = lambda text: ("docs/a.md", number_of(text) or text)
     now = [(key(text), {"text": text, "provenance": [f"docs/a.md:{line}"]}) for text, line in records]
-    found = held_by_place({key(asked): asked}, [[("docs/a.md", key(text)) for text in then]], now, {"docs/a.md": list(lines)}, {}, {"docs/a.md": set(aside)})
+    found = held_by_place({key(asked): asked}, [[("docs/a.md", key(text)) for text in then]], now, {"docs/a.md": "\n".join(lines).encode("utf-8")}, {}, {"docs/a.md": set(aside)})
     assert found == ({key(asked)} if held else set())
+
+
+@pytest.mark.parametrize("documents", [{"docs/a.md": None}, {"docs/a.md": A1.encode("utf-8"), "docs/b.md": None}, {}], ids=["changed or gone", "one of two", "none"])
+def test_of_a_document_that_does_not_read_nothing_is_told_gone(documents: dict) -> None:
+    """The person edited or removed the file after the run: the report is still built, and says of no place that it is empty."""
+    assert held_by_place({("docs/a.md", B1): B1}, [], [], documents, {}, {}) == {("docs/a.md", B1)}
+
+
+def test_a_requirement_not_recognised_by_its_place_alone_is_not_told_absent() -> None:
+    older = (old(held("k", "P09"), held("m", "P10"), held("t", "P11")),)
+    other = columns(of_facts(nothing_carried(older=older, unnamed=reqs("P09", "P10", "P11"), unknown=reqs("P10", "P11"))))[OTHER]
+    assert other.less == (("unnamed", 1), ("unknown", 2)) and other.unheld == ("P09",)
+    said = "\n".join(render(of_facts(nothing_carried(older=older, unnamed=reqs("P10"), unknown=reqs("P10"))), FULL))
+    assert "Прежние кейсы не убирайте: 1 требование прежнего набора пакет в этом наборе не узнал — его могли записать другими словами." in said, said
+    assert "покрывает не всё" not in said and "нет 1 требования" not in said and "замените набор" not in said, said
+    both = "\n".join(render(of_facts(nothing_carried(older=older, unnamed=reqs("P09", "P10", "P11"), unknown=reqs("P10", "P11"))), FULL))
+    assert "(в этом наборе нет 1 требования прежнего: P09). И ещё 2 требования прежнего набора пакет в этом наборе не узнал — их могли записать другими словами." in both, both
 
 
 # and whether this run covers no less than an earlier set: where it may not, what is missing is named — «replace the set» would leave requirements with no case
@@ -709,7 +728,7 @@ def test_whether_a_requirement_changed_or_is_only_written_otherwise(new: str, st
 def test_every_earlier_case_leaves_only_with_the_whole_set_or_for_what_stands_in_its_place(given: Facts) -> None:
     for column in of_facts(given).columns:
         if column.load and column.load.whole:
-            assert {prior.fate for prior in column.cases if prior.why != NOT_NAMED} <= {ARCHIVE, OUTSIDE}, column  # not named at all: the set does not stand for it
+            assert {prior.fate for prior in column.cases if prior.why not in (NOT_NAMED, NOT_KNOWN)} <= {ARCHIVE, OUTSIDE}, column  # not named at all: the set does not stand for it
         else:
             assert all(prior.why in (COMES_AGAIN, SAME_TITLE, MENDED, REWRITTEN, REWORDED, FEWER, REQUIREMENT_GONE, DROPPED_HERE) for prior in column.cases if prior.fate == ARCHIVE), column
 

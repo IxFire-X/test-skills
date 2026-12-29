@@ -13,7 +13,7 @@ from tools.load_advice import COMPARE_WORDS, NOT_CARRIED_WHY, REPLACE_PRICE, abo
 from tools.names import plural, repeats_taken
 from tools.selection_line import DOUBLE
 from tools.zephyr_csv import nothing_to_load
-from tools.zephyr_fates import (AFTER_EXPORT, ALL_STAY, ARCHIVE, CHECK, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NAMESAKE, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOT_NAMED, NOTHING, NOTHING_NEW, OLD_FILE, OTHER, OUTSIDE, OWN_FILE,
+from tools.zephyr_fates import (AFTER_EXPORT, ALL_STAY, ARCHIVE, CHECK, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NAMESAKE, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOT_KNOWN, NOT_NAMED, NOTHING, NOTHING_NEW, OLD_FILE, OTHER, OUTSIDE, OWN_FILE,
                                 REQUIREMENT_GONE, REWORDED, REWRITTEN, SAME, SOURCE, STAYS, UNSURE, FEWER, WRONG, Advice, Case, Column, Load, Prior)
 
 FULL, CHAT, PAGE, DATA = "full", "chat", "page", "data"  # the report, the chat (the answer of ``select`` and the rows of ``zephyr_file.load``), the page, ``report.json``
@@ -199,10 +199,15 @@ class _Printer:
             short.append("повторы прежнего набора ещё не сняты: до снятия ничего не грузить, после — только файл выбора")
         elif apart:  # keeping the earlier cases is advised; the replacement is the second way, where this run covers no less than they do
             unheld = ", ".join(column.unheld[:5]) + (f" и ещё {len(column.unheld) - 5}" if len(column.unheld) > 5 else "")
-            why = "; ".join(_LESS[name](count) + (f": {self.escape(unheld)}" if name == "unnamed" else "") for name, count in column.less)
+            why = "; ".join(_LESS[name](count) + (f": {self.escape(unheld)}" if name == "unnamed" else "") for name, count in column.less if name != "unknown")
+            unknown = next((count for name, count in column.less if name == "unknown"), 0)  # not a word of absence: this set may name them in other words
+            said = (f"{unknown} {plural(unknown, 'требование', 'требования', 'требований')} прежнего набора пакет в этом наборе не узнал — "
+                    f"{plural(unknown, 'его', 'их', 'их')} могли записать другими словами.") if unknown else ""
             if why:
-                parts.append(("text", f"Прежние кейсы не убирайте: этот прогон покрывает не всё, что прежний набор ({why})."))
-            lead = "Чтобы не было повторов," if why else "Советуем сохранить прежние и добавить только новое:"
+                parts.append(("text", f"Прежние кейсы не убирайте: этот прогон покрывает не всё, что прежний набор ({why}).{f' И ещё {said}' if said else ''}"))
+            elif said:
+                parts.append(("text", f"Прежние кейсы не убирайте: {said}"))
+            lead = "Чтобы не было повторов," if column.less else "Советуем сохранить прежние и добавить только новое:"
             steps.append((f"{lead} скажите агенту {COMPARE} и **Загрузите** только оставшиеся.", []))
             name = PurePosixPath(column.load.file).name
             if column.against:  # the repeats of a set Zephyr does not hold would take the new cases with them
@@ -218,7 +223,8 @@ class _Printer:
                 steps[-1][1].append(("text", f"Сравнить не с чем — загрузите весь файл `{name}`: повтор лучше требования без проверки."))
             cells[STEPS[1]] = "только новые после сравнения"
             which = f" (с набором {_of_run(column)}{'; лежит другой — назовите его' if column.others else ''})" if column.against else ""
-            short.append(f"{f'прежние не убирать (покрыто не всё: {why})' if why else 'сохранить прежние'}: {COMPARE}{which} и загрузить только оставшиеся")
+            kept = "; ".join(part for part in (f"покрыто не всё: {why}" if why else "", f"не узнано требований прежнего набора: {unknown}" if unknown else "") if part)
+            short.append(f"{f'прежние не убирать ({kept})' if kept else 'сохранить прежние'}: {COMPARE}{which} и загрузить только оставшиеся")
         else:
             head, lines, cells[STEPS[1]], brief = self.load(column)
             steps.append((head, lines))
@@ -401,7 +407,8 @@ class _Printer:
             gone = {NEW_DROPPED: ("Часть новых кейсов по требованию вы сняли", "Новый кейс на это место вы сняли: замены в файле нет"),
                     NEW_REFUSED: ("Часть новых кейсов по требованию ревью не приняло", "Ревью не приняло новый кейс на это место: замены в файле нет")}
             said += [gone[why][0 if beside else 1]] if why in gone else {DROPPED_HERE: ["Вы сняли без причины"], NOT_CARRIED: ["Не перенесён и не написан заново"],
-                     NAMESAKE: ["Такое же название есть в наборе по другому файлу"], NOT_NAMED: ["Требования нет в этом наборе"]}.get(why) or ([] if changed or links else ["По требованию написаны новые кейсы"])
+                     NAMESAKE: ["Такое же название есть в наборе по другому файлу"], NOT_NAMED: ["Требования нет в этом наборе"],
+                     NOT_KNOWN: [f"В этом наборе пакет {'их' if len(changed) > 1 else 'его'} не узнал" if changed else "Требование в этом наборе пакет не узнал"]}.get(why) or ([] if changed or links else ["По требованию написаны новые кейсы"])
             names = tuple(dict.fromkeys([*changed, *(cited for _own, cited in links)]))  # what a case is to be read against; the head has named them
             of = _again(names)
             double = why == NEW_DROPPED and cases[0].said == DOUBLE

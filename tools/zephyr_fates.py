@@ -47,7 +47,8 @@ FEWER = "fewer"  # the same, and fewer new ones than there were: ARCHIVE with a 
 UNSURE = "unsure"  # written otherwise, and the package does not know whether the requirement changed: CHECK
 REQUIREMENT_GONE = "requirement_gone"  # its requirement is not in the document any more: ARCHIVE
 NOT_CARRIED = "not_carried"  # neither carried nor written again: CHECK
-NOT_NAMED = "not_named"  # this set names its requirement no more, and its words still stand in the document (or a document does not read): CHECK
+NOT_NAMED = "not_named"  # this set names its requirement no more, and its words or its number still stand in the document where no record says them: CHECK
+NOT_KNOWN = "not_known"  # this set does not name its requirement, and whether the document still holds it is not known: only its place is not empty, or a document does not read: CHECK
 NEW_DROPPED = "new_dropped"  # the case written in its place the person took out (``new``): CHECK
 NEW_REFUSED = "new_refused"  # the case written in its place the review did not accept (``new``): CHECK
 DROPPED_HERE = "dropped_here"  # it is in the set and the person took it out in this run; the fate by ``said``: wrong or not needed ARCHIVE, a double STAYS, no reason CHECK
@@ -125,7 +126,7 @@ class Column(NamedTuple):
     against: str = ""  # where nothing was carried: the earlier run whose set a comparison of the agent goes against without a word of the person — the newest one
     against_day: str | None = None
     others: bool = False  # and there are more earlier sets than that one: which of them lies in Zephyr the person alone knows
-    unheld: tuple[str, ...] = ()  # where nothing was carried: the requirements with a case in an earlier set that this set does not name while the document holds their words
+    unheld: tuple[str, ...] = ()  # where nothing was carried: the requirements with a case in an earlier set that this set does not name while the document holds their words or number
     new_only: bool = False  # of an unpaired column: the run was made against the earlier set — the person wants what that set lacks, and no replacement is offered
     less: tuple[tuple[str, int], ...] = ()  # of an unpaired column: what of an earlier set this run may not cover, each with its count — "narrower", "excluded", "refused", "lost"
 
@@ -207,7 +208,8 @@ class Facts(NamedTuple):
     changed: frozenset[Requirement] = frozenset()  # changed in the document, or gone
     reworded: frozenset[Requirement] = frozenset()  # written otherwise than in an earlier set while the document did not change them
     unsure: frozenset[Requirement] = frozenset()  # written otherwise, and whether the document changed them is not known
-    unnamed: frozenset[Requirement] = frozenset()  # of the earlier sets, not named by this run while the document still holds their words: not gone, not changed
+    unnamed: frozenset[Requirement] = frozenset()  # of the earlier sets, not named by this run while the document may still hold them: not gone
+    unknown: frozenset[Requirement] = frozenset()  # of ``unnamed``: held by their place alone, so nothing says they are absent from this set — it may name them in other words
     outside: frozenset[Requirement] = frozenset()  # of a part of the document this run does not cover
     unread: bool = False  # from which run the cases came is not known: the journal does not read
     export: Export | None = None  # a run by the export of Zephyr
@@ -260,7 +262,7 @@ def of_facts(facts: Facts) -> Advice:
     elif _unpaired(facts):
         taken_run, taken_out = _taken_out(facts.older)
         nearest = next((one for one in facts.older if one.asked is None), next(iter(facts.older), None))  # not the file the person is still asked about, where there is another
-        column = Column(OTHER, full, unpaired=True, there=None if facts.lost else _there(facts.older), less=_less(facts), unheld=_unheld(facts), turned=facts.turned, turned_after=facts.turned_after, turned_cases=facts.turned_cases, new_only=facts.new_only, taken_out=taken_out, taken_run=taken_run)
+        column = Column(OTHER, full, unpaired=True, there=None if facts.lost else _there(facts.older), less=_less(facts), unheld=_unheld(facts, facts.unnamed - facts.unknown), turned=facts.turned, turned_after=facts.turned_after, turned_cases=facts.turned_cases, new_only=facts.new_only, taken_out=taken_out, taken_run=taken_run)
         if nearest:
             column = column._replace(against=nearest.run_id, against_day=nearest.day, others=len(facts.older) > 1 or facts.lost)
         if facts.new_only and not doubles:  # none of the repeats is out yet: nothing is loaded, whatever lies in Zephyr
@@ -299,13 +301,14 @@ def _less(facts: Facts) -> tuple[tuple[str, int], ...]:
     """What of an earlier set this run may not cover, by the facts of the runs — no case is paired for it. Where there is any, «replace the set» would leave a requirement with no case.
     A file in question and a run by sections: how much of that file the set of it covers is not told by the names, so it may be more."""
     narrower = facts.part or facts.outside or any(earlier.asked for earlier in facts.older) and any("#" in name for name in facts.documents)
-    unheld = len(_unheld(facts))
-    rows = (("narrower", narrower, 0), ("excluded", facts.left_out, facts.left_out), ("refused", facts.partial or facts.refused, len(facts.refused)), ("unnamed", unheld, unheld), ("lost", facts.lost, 0))
+    unheld, unknown = len(_unheld(facts, facts.unnamed - facts.unknown)), len(_unheld(facts, facts.unknown))
+    rows = (("narrower", narrower, 0), ("excluded", facts.left_out, facts.left_out), ("refused", facts.partial or facts.refused, len(facts.refused)), ("unnamed", unheld, unheld),
+            ("unknown", unknown, unknown), ("lost", facts.lost, 0))
     return tuple((name, count) for name, holds, count in rows if holds)
 
 
-def _unheld(facts: Facts) -> tuple[str, ...]:
-    """The requirements this set does not name (``facts.unnamed``) that a case of an earlier set checks, by their labels — the words of one that has no label.  A case taken out as wrong
+def _unheld(facts: Facts, among: frozenset[Requirement]) -> tuple[str, ...]:
+    """The requirements of *among* — those this set does not name (``facts.unnamed``) — that a case of an earlier set checks, by their labels — the words of one that has no label.  A case taken out as wrong
     or not needed holds nothing, as its newest set tells; a repeat taken out leaves the older case in force."""
     seen: set[str] = set()
     found: set[Requirement] = set()
@@ -315,7 +318,7 @@ def _unheld(facts: Facts) -> tuple[str, ...]:
                 continue
             seen.add(item.case.title)
             if not item.out:
-                found |= item.requirements & facts.unnamed
+                found |= item.requirements & among
     return tuple(_said(label) for _path, label in sorted(found))
 
 
@@ -362,7 +365,7 @@ def _paired(column: Column) -> Column:
     does not name at all (NOT_NAMED): the set is not whole for it."""
     if not (column.load and column.load.whole):
         return column
-    return column._replace(cases=tuple(prior if prior.fate in (ARCHIVE, OUTSIDE) or prior.why == NOT_NAMED else prior._replace(fate=ARCHIVE) for prior in column.cases))
+    return column._replace(cases=tuple(prior if prior.fate in (ARCHIVE, OUTSIDE) or prior.why in (NOT_NAMED, NOT_KNOWN) else prior._replace(fate=ARCHIVE) for prior in column.cases))
 
 
 def _of_export(facts: Facts, nothing: Column) -> tuple[Column, ...]:
@@ -479,7 +482,7 @@ def _fate(facts: Facts, item: Held, column: str, comes: set[str], had: Sequence[
     if not there and (refused := tuple(one for one in facts.refused if one.case.title == title)):
         return CHECK, NEW_REFUSED, refused[:1]
     if not there and of & facts.unnamed:  # nothing of the file may stand for it
-        return CHECK, NOT_NAMED, ()
+        return CHECK, _not_named(facts, of), ()
     if of and of <= facts.gone:
         return ARCHIVE, REQUIREMENT_GONE, ()
     if whole and title not in comes and _fewer(facts, of, had, whole):  # it goes with the rest, and the person is told of the requirement
@@ -496,6 +499,11 @@ def _fate(facts: Facts, item: Held, column: str, comes: set[str], had: Sequence[
     if column != SOURCE and title in comes:
         return ARCHIVE, COMES_AGAIN, ()
     return _by_requirement(facts, item, column, had, whole) or (ARCHIVE if whole else CHECK, NOT_CARRIED, ())
+
+
+def _not_named(facts: Facts, of: frozenset[Requirement]) -> str:
+    """What is said of a case one of whose requirements this set does not name: absent from it is told only of what the document proves to hold."""
+    return NOT_KNOWN if of & facts.unnamed <= facts.unknown else NOT_NAMED
 
 
 def _differs(facts: Facts, of: frozenset[Requirement]) -> bool:
@@ -571,7 +579,7 @@ def _of_requirement(facts: Facts, item: Held, had: Sequence[Held]) -> tuple[str,
     if there := tuple(one for one in pair if one.key not in facts.dropped and one.key not in facts.before):  # the file brings its namesake, changed or not: left there, it would stand twice
         return ARCHIVE, SAME_TITLE, there[:1]
     if of & facts.unnamed:
-        return CHECK, NOT_NAMED, ()
+        return CHECK, _not_named(facts, of), ()
     if found := _by_requirement(facts, item, OTHER, had):
         return found
     if not _differs(facts, of):
@@ -655,11 +663,11 @@ def facts_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str,
     texts = read_documents(root, attempt_id, state) if sets.unwritten or sets.differing or edited else {}
     found = still_written(root, attempt_id, state, sets.unwritten, document["source_requirements"], texts)
     placed: set[Requirement] = set()  # what may still be in the document by its number or its place: not told gone, not paired with what stands there
-    if found is not None and texts:
-        placed = held_by_place({**sets.unwritten, **{old: old[1] for old in edited}}, sets.orders, [(ours[row["source_requirement_id"]][0], row) for row in document["source_requirements"]],
-                               {path: document_lines(data) for path, data in texts.items()}, run_views(root),
+    if sought := {**sets.unwritten, **{old: old[1] for old in edited}}:
+        placed = held_by_place(sought, sets.orders, [(ours[row["source_requirement_id"]][0], row) for row in document["source_requirements"]], texts, run_views(root),
                                {row["path"]: {item["at"] for item in row.get("own", ())} for row in (recorded_blocks(root, attempt_id) or {}).get("documents") or ()})
     unnamed = (set(sets.unwritten) if found is None else found | placed & set(sets.unwritten)) - aside  # where a document does not read none of them is proved gone
+    unknown = unnamed - (found or set())  # nothing in the document proves them
     worded = unnamed if found is None else still_written(root, attempt_id, state, {key: sets.unwritten[key] for key in unnamed}, document["source_requirements"], texts, by_number=False) or set()
     lines_gone = _rewritten(project, root, attempt_id, sets.found, states, texts, unnamed - worded)  # held not by its words: told changed only where its lines are others
     states_of = _states_of(sets.differing, dict(ours.values()), None if not texts or None in texts.values() else texts, states)
@@ -667,7 +675,7 @@ def facts_of_run(project: Path, root: Path, attempt_id: str, state: Mapping[str,
     changed = {edited.get(name, name) for name in (sets.changed | states_of[CHANGED]) - (unnamed - lines_gone)}
     source = source and _moved(source, edited)
     unsure = states_of[UNSURE] - changed
-    return Facts(**told, unnamed=frozenset(unnamed), new=frozenset(anew), source=source, older=tuple(_moved(one, edited) for one in sets.found if one.run_id != loaded), standing=frozenset(sets.standing), mended=frozenset(mended),
+    return Facts(**told, unnamed=frozenset(unnamed), unknown=frozenset(unknown), new=frozenset(anew), source=source, older=tuple(_moved(one, edited) for one in sets.found if one.run_id != loaded), standing=frozenset(sets.standing), mended=frozenset(mended),
                  dropped=dropped, before=frozenset(before), back=frozenset(back), refused=refused_by_text, named=frozenset(key for key, _text in ours.values()), gone=frozenset(removed - unnamed),
                  lost=sets.lost, changed=frozenset(changed), unsure=frozenset(unsure), reworded=frozenset(states_of[REWORDED] - changed - unsure), by_link=_links(ours, changed), part=sets.more, outside=frozenset((sets.outside - sets.inside) | aside), unread=unread or bool(loaded) and source is None,
                  after_export=any(found.by_export for found in (*same, *(found for found, _names in renamed.values()))),
