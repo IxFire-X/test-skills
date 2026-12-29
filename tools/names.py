@@ -101,3 +101,9 @@ def disagreements_said(disagreements: int, held: int, of: int) -> str:
 
 def plural(number: int, one: str, few: str, many: str) -> str:
     return one if number % 10 == 1 and number % 100 != 11 else few if number % 10 in (2, 3, 4) and number % 100 not in (12, 13, 14) else many
+
+
+def repeats_taken(doubles: int, total: int) -> str:
+    """How many cases left a file as repeats — one wording for the report and for the assembly of runs.  The package knows no pairs: that one was taken out does not say that all were."""
+    return (f"снято как повтор {doubles} из {total} {plural(total, 'кейса', 'кейсов', 'кейсов')}; "
+            "все ли повторы прежнего набора сняты, пакет не проверяет — остались, будут копии")

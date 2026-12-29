@@ -576,3 +576,10 @@ def test_the_one_file_holds_no_case_that_stays_in_zephyr(tmp_path: Path, monkeyp
         rows = list(csv.reader(io.StringIO(Path(said["output"]).read_bytes().decode("utf-8-sig"), newline="")))[1:]
         assert [row[0] for row in rows if row[0]] == ["Другой"] and "Без изменений — 1, в файл не положены" in said["fields"], said
 
+
+def test_the_count_of_the_repeats_agrees_with_its_number_in_the_assembly_of_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "req.md").write_text("# Требования\n\n1. Вход по паролю.\n", encoding="utf-8")
+    monkeypatch.setattr(assemble_sections, "_own_file", lambda _project, _fact: "set.csv")
+    facts = [{"run_id": "a" * 32, "started": "1", "docs": ["req.md"]}, {"run_id": "b" * 32, "started": "2", "docs": ["req.md"], "doubles": 1, "doubles_of": 21}]
+    said = assemble_sections._both(tmp_path, facts, "")
+    assert "В файле прогона bbbbbbbb снято как повтор 1 из 21 кейса; все ли повторы прежнего набора сняты" in said, said

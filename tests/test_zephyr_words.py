@@ -546,8 +546,8 @@ def test_after_the_repeats_are_out_their_count_stands_beside_the_advice_to_leave
     """The package knows no pairs: that a repeat was taken out does not say that all were."""
     said = full(apart(46), never(CHOSEN), doubles=3, total=4)
     assert "Снято как повтор 3 из 4 кейсов; все ли повторы прежнего набора сняты, пакет не проверяет — остались, будут копии." in said
-    assert "снято как повтор 3 из 4; все ли повторы прежнего набора сняты, пакет не проверяет — остались, будут копии" in chat(apart(46), never(CHOSEN), doubles=3, total=4)
-    assert "из 21 кейса;" in full(apart(46), never(CHOSEN), doubles=3, total=21) and "Снято как повтор" not in full(apart(46, WHOLE), never())
+    assert "снято как повтор 3 из 4 кейсов; все ли повторы прежнего набора сняты, пакет не проверяет — остались, будут копии" in chat(apart(46), never(CHOSEN), doubles=3, total=4)
+    assert "из 21 кейса;" in full(apart(46), never(CHOSEN), doubles=3, total=21) and "из 21 кейса;" in chat(apart(46), never(CHOSEN), doubles=3, total=21) and "Снято как повтор" not in full(apart(46, WHOLE), never())
 
 
 def test_the_cases_taken_out_earlier_are_named_before_anything_is_loaded():
@@ -572,8 +572,8 @@ def test_the_comparison_names_the_set_it_goes_against_and_asks_which_one_lies_wh
     assert "Не знаете, что там лежит, — не сравнивайте: загрузите весь файл `set.zephyr-scale.csv` и уберите повторы в Zephyr." in many
     assert "с набором прогона cccccccc от 28.12.2026; лежит другой — назовите его" in chat(several, never())
     done = full(apart(46)._replace(**last, others=True), never(CHOSEN), doubles=3, total=4)
-    assert "остались, будут копии." in done and "без вашего слова — с набором прогона cccccccc от 28.12.2026. Если там кейсы другого прогона и вы его агенту не называли, скажите «верни все кейсы» и назовите его." in done
-    assert "Прежний набор — прогона cccccccc от 28.12.2026." in full(apart(46)._replace(**last), never(CHOSEN), doubles=3, total=4)
+    assert "остались, будут копии." in done and "Повторы снимали по набору прогона cccccccc от 28.12.2026, если вы не называли агенту другой. Лежат кейсы другого прогона — скажите «верни все кейсы» и назовите его." in done
+    assert "Повторы снимали по набору прогона cccccccc от 28.12.2026." in full(apart(46)._replace(**last), never(CHOSEN), doubles=3, total=4)
 
 
 def test_who_loaded_this_run_without_the_returned_cases_loads_them_alone():
