@@ -1,7 +1,7 @@
 """A path the person names is read from the project, and a command the package prints works as it is printed.
 
 ``--target``: from the root of the module, else (as a person copies it) from the root of the project, inside the module; «.», «./» and the module root itself are the
-whole module.  ``--answers`` and ``--replacement-approval``: from the root of the project, wherever the command is run from.  Nothing leaves the module (``--target``)
+whole module; an absolute path stays refused.  ``--answers`` and ``--replacement-approval``: from the root of the project, wherever the command is run from.  Nothing leaves the module (``--target``)
 or the project (the files) in any row."""
 from __future__ import annotations
 
@@ -74,18 +74,17 @@ def test_a_folder_or_a_file_of_the_project_is_taken(tmp_path: Path, target: str,
     assert _taken(_root_module(tmp_path), ".", target) == expected
 
 
-@pytest.mark.parametrize("target, expected", [
-    (".", None), ("./", None), (".\\", None), ("{abs}", None), ("{abs}/src", SRC), ("{abs}\\src\\sub", {"src/sub/b.py"}),
-])
-def test_the_whole_project_and_an_absolute_path_inside_it_are_taken(tmp_path: Path, target: str, expected: set[str] | None) -> None:
+@pytest.mark.parametrize("target", [".", "./", ".\\"])
+def test_a_dot_is_the_whole_project(tmp_path: Path, target: str) -> None:
     project = _root_module(tmp_path)
-    assert _taken(project, ".", _named(project, target)) == (_all(project, ".") if expected is None else expected)
+    assert _taken(project, ".", target) == _all(project, ".")
 
 
 @pytest.mark.parametrize("target, why", [
     ("missing", "missing"), ("empty", "no eligible"), ("..", "stay inside"), ("../outside", "stay inside"), ("src/../other", "stay inside"),
-    ("/src", "stay inside|missing|escapes"), ("{out}", "stay inside"), ("//server/share", "stay inside"), ("C:src", "stay inside"), ("", "stay inside"),
-    ("link", "reparse"), ("link/o.py", "reparse"), ("{abs}/link", "reparse|stay inside"), ("{abs}/../outside", "stay inside"),
+    ("/src", "stay inside|missing"), ("{out}", "stay inside"), ("//server/share", "stay inside"), ("C:src", "stay inside"), ("", "stay inside"),
+    ("link", "reparse"), ("link/o.py", "reparse"), ("{abs}/link", "stay inside"), ("{abs}/../outside", "stay inside"),
+    ("{abs}", "stay inside"), ("{abs}/src", "stay inside"), ("{abs}\\src\\sub", "stay inside"),
 ])
 def test_what_is_outside_the_project_or_holds_no_file_is_refused(tmp_path: Path, target: str, why: str) -> None:
     project = _root_module(tmp_path)
@@ -108,7 +107,6 @@ def test_a_path_from_the_root_of_the_module_is_taken(tmp_path: Path, target: str
 
 @pytest.mark.parametrize("target, expected", [
     ("backend", None), ("backend/", None), ("./backend", None), ("backend/src", BACKEND_SRC), ("backend\\src\\a.py", BACKEND_SRC),
-    ("{abs}/backend", None), ("{abs}/backend/src", BACKEND_SRC),
 ])
 def test_a_path_as_it_is_seen_from_the_project_is_taken(tmp_path: Path, target: str, expected: set[str] | None) -> None:
     project = _inner_module(tmp_path)
@@ -121,9 +119,10 @@ def test_a_folder_of_the_module_that_is_called_as_the_module_stays_that_folder(t
 
 
 @pytest.mark.parametrize("target", [
-    "frontend", "frontend/src", "../frontend", "..", "{abs}", "{abs}/frontend", "{abs}/frontend/src", "{out}", "link", "backend/link", "{abs}/backend/link",
+    "frontend", "frontend/src", "../frontend", "..", "backend/../frontend", "backend/missing", "link", "backend/link", "{out}",
+    "{abs}", "{abs}/frontend", "{abs}/frontend/src", "{abs}/backend", "{abs}/backend/src", "{abs}/backend/link",
 ])
-def test_what_is_outside_the_module_is_refused(tmp_path: Path, target: str) -> None:
+def test_what_is_outside_the_module_or_absolute_is_refused(tmp_path: Path, target: str) -> None:
     project = _inner_module(tmp_path)
     with pytest.raises(HostStop) as stop:
         _taken(project, "backend", _named(project, target))
@@ -135,7 +134,7 @@ def test_what_is_outside_the_module_is_refused(tmp_path: Path, target: str) -> N
 
 @pytest.mark.parametrize("base, code, named", [
     (".", "src", True), (".", "src/", True), (".", "src\\sub", True), (".", "src/a.py", False), (".", "missing", False), (".", "../outside", False),
-    (".", "link", False), (".", None, False), (".", ".", True), (".", "./", True), (".", "{abs}/src", True),
+    (".", "link", False), (".", None, False), (".", ".", True), (".", "./", True), (".", "{abs}/src", False),
 ])
 def test_init_takes_the_folder_of_code_of_the_request(tmp_path: Path, base: str, code: str | None, named: bool) -> None:
     project = _root_module(tmp_path)
