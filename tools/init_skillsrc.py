@@ -794,8 +794,14 @@ def _module_words(module: str | None) -> str:
     return module_words(module)
 
 
+def _whole(project: Path) -> Path:
+    """The project as a printed command names it: a relative ``--project`` made whole, so that the command works from any folder and its paths are not counted twice."""
+    return Path(project) if Path(project).is_absolute() else Path(os.path.abspath(project))
+
+
 def answers_hint(project: Path, questions: list[Any], module: str | None = None, autotests: bool = True, code: str | None = None) -> str:
     """What a stop that waits for answers prints: the file, its format and the command (the file lies inside the project)."""
+    project = _whole(project)
     first = next((item for item in questions if isinstance(item, Mapping) and item.get("options")), {"id": "<id вопроса>", "options": [{"id": "<id варианта>"}]})
     field, example = str(first.get("field", "")), first["options"][0]["id"]
     if field.endswith(".paths.source") and example == "provide-source-root":
@@ -815,10 +821,10 @@ def approval_of(proposal: Mapping[str, Any]) -> dict[str, str]:
 
 def replacement_hint(project: Path, proposal: Mapping[str, Any], module: str | None = None, autotests: bool = True, code: str | None = None, answers: str | None = None) -> str:
     """What a stop that waits for the consent to a new ``.skillsrc`` prints: the consent is bound to both files by their digests, so its text is given whole; *answers* — the file of this command."""
-    folder = Path(".pilot-runs") / "init"
+    folder, project = Path(".pilot-runs") / "init", _whole(project)
     return (f"скажи человеку, что изменится в .skillsrc (proposal.structural_diff), и спроси согласия. Согласен — запиши в {folder.as_posix()}/approval.json ровно {json.dumps(approval_of(proposal))} "
             f"и повтори: {printed(sys.executable)} -m tools.init_skillsrc --project {printed(project)}" + _module_words(module) + request_words(autotests, code)
-            + (f" --answers {printed(answers)}" if answers else "") + f" --write --replacement-approval {printed(Path(project) / folder / 'approval.json')} --immutable-evidence-dir {printed(Path(project) / folder)}"
+            + (f" --answers {printed(answers)}" if answers else "") + f" --write --replacement-approval {printed(project / folder / 'approval.json')} --immutable-evidence-dir {printed(project / folder)}"
             + " (прежний .skillsrc останется копией в этой папке; нет её — создай). Не согласен — .skillsrc остаётся прежним")
 
 
@@ -1212,9 +1218,9 @@ def main() -> int:
     try:
         from tools.run_store import input_file
 
-        answers = {} if not args.answers else load_json_strict(input_file(args.answers, root))  # inside --project, judged before it is opened
+        answers = {} if not args.answers else load_json_strict(input_file(args.answers, root, base=root))  # a relative one from --project, inside it, judged before it is opened
         if not isinstance(answers, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in answers.items()): raise ValueError("answers must be a string mapping")
-        approval = None if not args.replacement_approval else load_json_strict(input_file(args.replacement_approval, root))
+        approval = None if not args.replacement_approval else load_json_strict(input_file(args.replacement_approval, root, base=root))
         if approval is not None and not isinstance(approval, dict): raise ValueError("replacement approval must be an object")
         if not root.is_dir(): raise ValueError("--project does not exist")
         if args.output:
