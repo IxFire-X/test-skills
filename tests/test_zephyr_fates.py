@@ -287,6 +287,18 @@ def test_of_a_document_that_does_not_read_nothing_is_told_gone(documents: dict) 
     assert held_by_place({("docs/a.md", B1): B1}, [], [], documents, {}, {}) == {("docs/a.md", B1)}
 
 
+@pytest.mark.parametrize(("unknown", "changed", "hint"), [
+    (("P01",), (), "Проверяет то же, что один из кейсов файла, — в архив; проверяет то, чего у них нет, — оставьте."),
+    (("P01",), ("P01",), "Проверяет то же, что один из кейсов файла, или то, что в P01 изменилось, — в архив; проверяет то, чего у них нет, — оставьте."),
+    ((), (), "Нужен и верен — оставьте; устарел — в архив."),
+], ids=["not recognised", "not recognised and changed", "proven absent"])
+def test_a_case_of_a_requirement_not_recognised_is_compared_with_the_file(unknown: tuple, changed: tuple, hint: str) -> None:
+    """The file may hold its checks under the record of another requirement: keeping it unread would leave a copy."""
+    said = "\n".join(render(of_facts(facts(K, unnamed=reqs("P01"), unknown=reqs(*unknown), changed=reqs(*changed))), FULL))
+    assert hint in said, said
+    assert ("Нужен и верен" in said) is (not unknown), said
+
+
 def test_a_requirement_not_recognised_by_its_place_alone_is_not_told_absent() -> None:
     older = (old(held("k", "P09"), held("m", "P10"), held("t", "P11")),)
     other = columns(of_facts(nothing_carried(older=older, unnamed=reqs("P09", "P10", "P11"), unknown=reqs("P10", "P11"))))[OTHER]

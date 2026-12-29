@@ -424,6 +424,9 @@ class _Printer:
             if beside:
                 text, new = self.beside(cases, of)
                 lines += [text, *new]
+            elif why == NOT_KNOWN:  # the file may hold these checks under the record of another requirement: a word to keep the case unread would leave its copy
+                also = f", или то, что в {of} изменилось" if of else ""
+                lines.append(("text", f"Проверяет то же, что один из кейсов файла{also}, — в архив; проверяет то, чего у них нет, — оставьте."))
             else:
                 lines.append(("text", _BY_SIGHT if why == NAMESAKE else "Сняли как повтор — оставьте; как неверный или лишний — в архив." if why == DROPPED_HERE else
                               f"Проверяет то, что в {of} изменилось, — в архив; остальное оставьте." if of else _NO_PLACE))
