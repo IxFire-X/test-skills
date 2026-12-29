@@ -250,6 +250,7 @@ def test_a_requirement_named_no_more_is_held_by_its_words_or_its_number(row: str
 # the place of a requirement of an earlier set this run names no more: ``(the document now; the records of this run, each on its line; the requirements of the earlier set in their
 # order; the one asked about; the lines that are properties of the document; whether it may still be there)`` — only a place with no line left without a record says it is gone
 A1, B1, B2, C1, N1 = "Статью меняет автор.", "Черновик хранится 30 дней.", "Черновик хранится 60 дней.", "Комментарий удаляет его автор.", "Черновик виден только автору."
+A1N = f"- {A1}\n  - и только свою"
 PLACES: dict[str, tuple[tuple[str, ...], tuple[tuple[str, int], ...], tuple[str, ...], str, tuple[int, ...], bool]] = {
     "edited and not taken": ((A1, C1, B2), ((A1, 1), (C1, 2)), (A1, C1, B1), B1, (), True),
     "edited and not taken, a new one beside it taken": ((A1, B2, N1, C1), ((A1, 1), (N1, 3), (C1, 4)), (A1, B1, C1), B1, (), True),
@@ -261,7 +262,10 @@ PLACES: dict[str, tuple[tuple[str, ...], tuple[tuple[str, int], ...], tuple[str,
     "removed beside a heading, a ruler and blank lines": (("# Статьи", "", A1, "", "---", "## Комментарии", "", C1), ((A1, 3), (C1, 8)), (A1, B1, C1), B1, (), False),
     "removed from a table": (("| № | Требование |", "|---|---|", f"| 2 | {C1} |"), ((C1, 3),), (B1, C1), B1, (), False),
     "removed, its neighbour runs on to a second line": ((f"Статью меняет", "автор.", C1), ((A1, 1), (C1, 3)), (A1, B1, C1), B1, (), False),
-    "removed, its neighbour has points set under it": ((f"- {A1}", "  - и только свою", f"- {C1}"), ((A1, 1), (C1, 3)), (A1, B1, C1), B1, (), False),
+    "removed, its neighbour's words hold the points set under it": ((f"- {A1}", "  - и только свою", f"- {C1}"), ((A1N, 1), (C1, 3)), (A1N, B1, C1), B1, (), False),
+    "a point set under a neighbour whose words do not hold it": ((f"- {A1}", "  - и только свою", f"- {C1}"), ((A1, 1), (C1, 3)), (A1, B1, C1), B1, (), True),
+    "edited and not taken, set under the one before it": ((f"- {A1}", f"- {B1}", "  - Черновик удаляется через день после срока.", f"- {C1}"),
+                                                        ((A1, 1), (B1, 2), (C1, 4)), (A1, B1, "Черновик удаляется после срока.", C1), "Черновик удаляется после срока.", (), True),
     "removed, its neighbour is a requirement of OpenSpec": (("### Requirement: A", "Система SHALL менять.", "#### Scenario: автор", "- WHEN меняет", "- THEN принято", "### Requirement: C"),
                                                             (("### Requirement: A", 1), ("### Requirement: C", 6)), ("### Requirement: A", B1, "### Requirement: C"), B1, (), False),
     "removed below the properties of the document": (("Версия 2", C1), ((C1, 2),), (B1, C1), B1, (1,), False),

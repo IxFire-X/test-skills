@@ -444,8 +444,9 @@ def held_by_place(sought: Mapping[Any, str], orders: Sequence[Sequence[tuple[str
 
 
 def _unsaid(page: Sequence[str], path: str, records: Sequence[Mapping[str, Any]], views: Mapping[str, str]) -> set[int]:
-    """The lines of *page* that may hold a requirement none of *records* says: not one of a record — the line it cites, those its words run on to, those set deeper under it, the
-    section of a cited requirement of OpenSpec —, nor blank or a ruler, a heading or the head of a table."""
+    """The lines of *page* that may hold a requirement none of *records* says: not one of a record — the line it cites, those its words run on to, the section of a cited requirement
+    of OpenSpec —, nor blank or a ruler, a heading or the head of a table.  A line set under a cited one is a record's only where its words run on to it: a point of a list may be a
+    requirement of its own."""
     titles = {at: level for at, level, _title in headings("\n".join(page))}
     said: set[int] = set()
     for record in records:
@@ -457,9 +458,6 @@ def _unsaid(page: Sequence[str], path: str, records: Sequence[Mapping[str, Any]]
                 last = next(end for end in range(line, len(page) + 1) if recorded_from_line(str(record.get("text") or ""), page[:end], line))
             if _HEADED.match(page[line - 1].strip()):
                 last = max(last, next((at for at, level in titles.items() if at > line and level <= titles.get(line, 3)), len(page) + 1) - 1)
-            deeper = len(page[line - 1]) - len(page[line - 1].lstrip())
-            while last < len(page) and (not page[last].strip() or len(page[last]) - len(page[last].lstrip()) > deeper):
-                last += 1
             said.update(range(line, last + 1))
 
     def ruled(at: int) -> bool:  # the line under the head of a table
