@@ -92,7 +92,7 @@ def test_a_phrase_that_varies_within_its_line_is_one_place() -> None:
 
 
 def test_fragments_that_share_words_stay_one_place() -> None:
-    names = ("https://example.com/std", "http://example.com/std", "mailto:owner@example.com")
+    names = ("https://example.com/std", "ftp://example.com/std", "mailto:owner@example.com")
     assert [_cells(row)[1] for row in variant_rows(_md(_named(*names)))] == list(names)
 
 
