@@ -414,7 +414,8 @@ def number_of(text: str) -> str | None:
 def held_by_place(sought: Mapping[Any, str], orders: Sequence[Sequence[tuple[str, Any]]], records: Sequence[tuple[Any, Mapping[str, Any]]], documents: Mapping[str, bytes | None],
                   views: Mapping[str, str], aside: Mapping[str, Collection[int]]) -> set[Any]:
     """Which of *sought* — requirements of earlier sets a run names no more, ``{(file, number or text): text}`` — may still be in a document of *documents*, so the package calls none of
-    them gone or replaced.  One the document numbers: its number starts a line.  One it does not: from the first line cited for the nearest requirement before it that this run names
+    them gone or replaced.  One with a number: a line holds that number — at its start, or as a word anywhere: in a cell of a table, within a sentence.  One whose number no line
+    holds is looked for as one without a number.  One without: from the first line cited for the nearest requirement before it that this run names
     too to the last line cited for the nearest one after —
     *orders*, each earlier set as ``[(its file then, requirement)]`` in the order of its document — stands a line none of *records*, ``(requirement, record)`` of this run, says
     (``_unsaid``; *aside* — lines that are no rules of the product), or those two changed places.  Of one no set orders nothing is told.  Where a document does not read — the person
@@ -431,9 +432,10 @@ def held_by_place(sought: Mapping[Any, str], orders: Sequence[Sequence[tuple[str
     for key, text in sought.items():
         paths = [key[0]] if key[0] in pages else list(pages)  # a renamed file is the one there is
         if number := number_of(text):
-            if any(number == number_of(line) for path in paths for line in pages[path]):
+            word = re.compile(rf"(?<![\w.-]){re.escape(number)}(?![\w-]|\.\d)")  # «FR-6» is no part of «FR-60», «FR-6.1» or «BR-FR-6»
+            if any(number == number_of(line) or word.search(unmarked(line)) for path in paths for line in pages[path]):
                 held.add(key)
-            continue
+                continue
         order = next((one for one in orders if any(name == key for _file, name in one)), [])
         for place, (file, _name) in ((place, row) for place, row in enumerate(order) if row[1] == key):
             for path in paths:

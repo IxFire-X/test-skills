@@ -76,6 +76,16 @@ def run():
 """, 0.25)
 
 
+def test_the_number_of_a_requirement_looked_for_as_a_word_over_long_lines() -> None:  # covers: requirement_lines.held_by_place (the number as a word)
+    _time(r"""
+from tools.requirement_lines import held_by_place
+document = ("FR-" * 40_000 + "\n" + "a.-" * 40_000 + "\n" + "| FR-600 | FR-6.1 |\n" * 2_000).encode("utf-8")
+sought = {("d.md", "FR-6"): "FR-6 text"}
+def run():
+    assert held_by_place(sought, [], [], {"d.md": document}, {}, {}) == set()
+""", 1.0)
+
+
 def test_the_numbers_the_marker_did_not_take_among_thousands_of_numbers_and_long_words() -> None:  # covers: requirement_lines._WRITTEN
     _time(r"""
 from tools.requirement_lines import missing_numbers, words_about

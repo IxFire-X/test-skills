@@ -252,6 +252,8 @@ def test_a_requirement_named_no_more_is_held_by_its_words_or_its_number(row: str
 A1, B1, B2, C1, N1 = "Статью меняет автор.", "Черновик хранится 30 дней.", "Черновик хранится 60 дней.", "Комментарий удаляет его автор.", "Черновик виден только автору."
 A1N = f"- {A1}\n  - и только свою"
 A1P = f"{A1}\nи только свою"  # the words of a list item with its point, as a marking records them: without the marks
+F1, F6, F7 = f"FR-1 {A1}", "FR-6 Лента по 20.", f"FR-7 {C1}"
+TABLE_HEAD = ("| № | Требование |", "|---|---|")
 PLACES: dict[str, tuple[tuple[str, ...], tuple[tuple[str, int], ...], tuple[str, ...], str, tuple[int, ...], bool]] = {
     "edited and not taken": ((A1, C1, B2), ((A1, 1), (C1, 2)), (A1, C1, B1), B1, (), True),
     "edited and not taken, a new one beside it taken": ((A1, B2, N1, C1), ((A1, 1), (N1, 3), (C1, 4)), (A1, B1, C1), B1, (), True),
@@ -279,7 +281,14 @@ PLACES: dict[str, tuple[tuple[str, ...], tuple[tuple[str, int], ...], tuple[str,
     "numbered, the number stands": (("FR-1 Статью меняет автор.", "FR-6 Лента показывает 30 статей."), (("FR-1 Статью меняет автор.", 1),), ("FR-1 Статью меняет автор.", "FR-6 Лента по 20."), "FR-6 Лента по 20.", (), True),
     "numbered, a record in other words cites its line": (("FR-1 Статью меняет автор.", "FR-6 Лента показывает 30 статей."), (("FR-1 Статью меняет автор.", 1), ("Лента выводит по 30.", 2)),
                                                          ("FR-1 Статью меняет автор.", "FR-6 Лента по 20."), "FR-6 Лента по 20.", (), True),
-    "numbered, the number is gone": (("FR-1 Статью меняет автор.", "Комментарий удаляет его автор."), (("FR-1 Статью меняет автор.", 1),), ("FR-1 Статью меняет автор.", "FR-6 Лента по 20."), "FR-6 Лента по 20.", (), False),
+    "numbered, the number is gone": (("FR-1 Статью меняет автор.", "Комментарий удаляет его автор."), ((F1, 1), ("Комментарий удаляет его автор.", 2)), (F1, F6), F6, (), False),
+    "numbered, the number is gone and a line at its place has no record": (("FR-1 Статью меняет автор.", "Комментарий удаляет его автор."), ((F1, 1),), (F1, F6), F6, (), True),
+    "numbered in a table, edited and not taken": ((*TABLE_HEAD, f"| FR-1 | {A1} |", "| FR-6 | Лента по 30. |", f"| FR-7 | {C1} |"), ((F1, 3), (F7, 5)), (F1, F6, F7), F6, (), True),
+    "numbered in a table, untouched and not taken": ((*TABLE_HEAD, f"| FR-1 | {A1} |", "| FR-6 | Лента по 20. |", f"| FR-7 | {C1} |"), ((F1, 3), (F7, 5)), (F1, F6, F7), F6, (), True),
+    "the number stands within a sentence, away from its place": (("Требование FR-6. Лента по 30.", F1, F7), ((F1, 2), (F7, 3)), (F1, F6, F7), F6, (), True),
+    "the number stands in brackets, away from its place": (("(FR-6) Лента по 30.", F1, F7), ((F1, 2), (F7, 3)), (F1, F6, F7), F6, (), True),
+    "numbered in a table, the number is gone": ((*TABLE_HEAD, f"| FR-1 | {A1} |", f"| FR-7 | {C1} |"), ((F1, 3), (F7, 4)), (F1, F6, F7), F6, (), False),
+    "the number is gone, a longer one and a sub-number stay": ((F1, "FR-60 Лента по 30, см. FR-6.1.", F7), ((F1, 1), ("FR-60 Лента по 30, см. FR-6.1.", 2), (F7, 3)), (F1, F6, F7), F6, (), False),
 }
 
 
