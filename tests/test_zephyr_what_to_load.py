@@ -55,9 +55,17 @@ def _section(text: str, head: str) -> str:
     return "\n".join(lines[start:next((index for index in range(start + 1, len(lines)) if ends(lines[index])), len(lines))])
 
 
-def _page_lines(root: Path) -> list[str]:
+def _page_data(root: Path) -> dict:
     [page] = sorted((root / "published").glob("*.priemka.html"))
-    return json.loads(page.read_text(encoding="utf-8").split('<script type="application/json" id="data">', 1)[1].split("</script>", 1)[0]).get("zephyr") or []
+    return json.loads(page.read_text(encoding="utf-8").split('<script type="application/json" id="data">', 1)[1].split("</script>", 1)[0])
+
+
+def _page_lines(root: Path) -> list[str]:
+    """What the page says of Zephyr: the lines of the files and, where there is one, the advice as it lays it out."""
+    data = _page_data(root)
+    advice = data.get("advice") or {}
+    rows = [text for row in advice.get("rows") or () for text in (row["title"], row["summary"], *(part[1] for part in row["parts"]))]
+    return [*(data.get("zephyr") or []), *advice.get("above", []), *rows, *advice.get("second", []), *([advice["below"]] if advice.get("below") else [])]
 
 
 def _places(project: Path, root: Path, summary: dict) -> dict[str, str]:
@@ -125,8 +133,11 @@ def test_each_place_names_the_files_to_load_and_loads_no_other(walked: tuple, st
     text, names = said[state][place], _expected(root, state)
     wanted = WANT[(kind, place)]
     assert (text != "") == (wanted != ""), (kind, state, place, text)
-    text = re.sub(r"`[^`]*`", "", text)  # the command that builds the file has its own paths (the file of the export it reads): it advises nothing
+    text = re.sub(r"`[^`]*-m tools\.[^`]*`", "", text)  # the command that builds the file has its own paths (the file of the export it reads): it advises nothing
     found = set(FILE.findall(text))
+    if place == "summary" and kind != "first":  # where the advice has rows, the chat counts and sends to the report: no file is named to load there
+        assert "Что делать в Zephyr — по тому, что вы грузили" in said[state][place] and "раздел «Что делать в Zephyr»" in said[state][place], (kind, state, text)
+        wanted = ""
     for letter in wanted:
         assert names[letter] in found, (kind, state, place, text)
     for stray in found - {names["W"], names["N"]}:  # the file the export wrote where the template is set: named only to say it is not to load
@@ -140,7 +151,8 @@ def test_a_repeat_that_took_the_whole_set_says_the_same_in_every_place(walked: t
     if kind != "whole":
         pytest.skip("only the repeat of the whole set")
     for place in ("summary", "todo", "page"):  # «Файлы для работы» only sends to the part that says it
-        assert "загружать нечего" in said[state][place] and "повторная загрузка создаёт дубли" in said[state][place], (state, place, said[state][place])
+        assert "загружать нечего" in said[state][place].lower(), (state, place, said[state][place])
+        assert place == "summary" or "повторная загрузка создаёт дубли" in said[state][place], (state, place, said[state][place])
 
 
 def test_the_key_names_both_files_in_each_state_and_is_built_only_with_both(walked: tuple) -> None:
@@ -254,3 +266,23 @@ def test_a_second_file_that_is_not_the_one_the_package_wrote_is_not_made_into_a_
     finally:
         scale.write_bytes(kept)
     assert _export(project, root)["new_output"] == str(built)  # the file the package wrote is back: the second file by the template is made
+
+
+@pytest.mark.parametrize(("place", "words"), (("summary", "Что делать в Zephyr — по тому, что вы грузили"), ("todo", "| Что вы грузили в прошлый раз |"),
+                                              ("data", '"title": "')))
+def test_a_repeat_says_the_advice_of_the_one_calculation(walked: tuple, place: str, words: str) -> None:
+    kind, _project, root, places = walked
+    if kind != "repeat":
+        return
+    if place == "data":
+        assert words in json.dumps(_page_data(root).get("advice"), ensure_ascii=False)
+    else:
+        assert words in places["built"][place]
+
+
+def test_report_json_holds_the_advice_as_data(walked: tuple) -> None:
+    kind, _project, root, _places_of = walked
+    if kind != "repeat":
+        return
+    load = json.loads((root / "report.json").read_text(encoding="utf-8"))["load"]
+    assert {column["loaded"] for column in load["columns"]} >= {"nothing", "source"} and "Что делать в Zephyr" not in json.dumps(load, ensure_ascii=False)

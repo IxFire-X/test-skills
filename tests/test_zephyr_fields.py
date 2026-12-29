@@ -15,8 +15,6 @@ import pytest
 from tests.test_review_canaries import _answer, _generated_run, _open, _select
 from tests.test_zephyr_template import _cases_only_run, _template_bytes
 from tools import cases_import, run_pipeline, run_report
-from tools.load_advice import load_advice
-from tools.zephyr_template import files_to_load
 from tools.zephyr_csv import detect_delimiter
 
 NONE_WORDS = ("Если ваш Zephyr требует при создании кейса заполнить свои поля (АС, Команда…), файл он не примет: пакет не знает, что в них писать, и оставляет их пустыми. Создайте в Zephyr пустой кейс с заполненными "
@@ -62,28 +60,20 @@ def test_a_built_file_is_the_file_to_load_and_the_scale_file_is_not_named() -> N
     assert CSV not in _said(PARTIAL, BUILT) and f"{IMPORT} (поля — из шаблона zephyr/stubs.csv), отклонённые — p/x.REJECTED-CASES.html." in _said(PARTIAL, BUILT)
 
 
-SECOND = ("p/x.zephyr-scale.новые-3.csv", 3)
-NEW_SCALE, NEW_IMPORT = SECOND[0], "p/x.zephyr-import.новые-3.csv"
-TWO = ("Что грузить в Zephyr — выберите свой случай:\n- Последний раз грузили по прогону a от 17.12.2026 — грузите только новое: {new} (3 кейса).\n"
-       "- Кейсы по этому документу в Zephyr ещё не грузили — загрузите этот файл целиком: {whole}. Загруженное раньше он не заменяет.\nЗагрузите один раз: повторная загрузка создаёт дубли.")
+ADVICE = ("Что делать в Zephyr: первая строка совета.", "Вторая строка совета.")  # the words of ``zephyr_words``, as the chat gets them
 
 
-def test_the_two_files_of_a_repeat_are_the_files_by_the_template_where_it_is_set() -> None:
-    none, built = {**NONE, "new_file": NEW_SCALE}, {**BUILT, "new_file": NEW_IMPORT}
-    only_set = {**SET, "new_file": NEW_SCALE, "new_import_file": NEW_IMPORT}
-
-    def said(zephyr: dict) -> str:
-        return _said(WHOLE, zephyr, rows=load_advice(files_to_load(zephyr)[0], base="a, 17.12.2026", new=(files_to_load(zephyr)[1], 3)))
-
-    assert said(none) == f"Кейсы приняты (12 из 12).\n{TWO.format(new=NEW_SCALE, whole=CSV)} {NONE_WORDS}"
-    assert said(built) == f"Кейсы приняты (12 из 12).\n{TWO.format(new=NEW_IMPORT, whole=IMPORT)}"
-    assert said(only_set) == ("Кейсы приняты (12 из 12).\n"  # that the files are not there yet is said before the rows that name them
-                              f"Файлов по шаблону ещё нет: агент соберёт их следующим шагом. Файлы {CSV} и {NEW_SCALE} не грузите: поля в них пустые.\n"
-                              f"{TWO.format(new=NEW_IMPORT, whole=IMPORT)}")
+def test_the_fields_of_the_files_are_said_beside_the_advice() -> None:
+    lines = "\n".join(ADVICE)
+    assert _said(WHOLE, NONE, said=ADVICE) == f"Кейсы приняты (12 из 12).\n{lines}\n{NONE_WORDS}"
+    assert _said(WHOLE, BUILT, said=ADVICE) == f"Кейсы приняты (12 из 12).\n{lines}"
+    assert _said(WHOLE, {**SET, "new_file": "p/x.zephyr-scale.новые-3.csv", "new_import_file": "p/x.zephyr-import.новые-3.csv"}, said=ADVICE) == (
+        "Кейсы приняты (12 из 12).\n"  # that the files are not there yet is said before the advice that names them
+        f"Файлов по шаблону ещё нет: агент соберёт их следующим шагом. Файлы {CSV} и p/x.zephyr-scale.новые-3.csv не грузите: поля в них пустые.\n{lines}")
 
 
-def test_a_repeat_taken_in_part_names_the_rejected_before_the_rows() -> None:
-    first = _said(PARTIAL, BUILT, rows=load_advice(IMPORT, base="a, 17.12.2026")).splitlines()[0]
+def test_a_repeat_taken_in_part_names_the_rejected_before_the_advice() -> None:
+    first = _said(PARTIAL, BUILT, said=ADVICE).splitlines()[0]
     assert first.endswith(", отклонённые — p/x.REJECTED-CASES.html."), first
 
 
@@ -405,10 +395,10 @@ def test_the_page_names_the_file_for_zephyr_in_the_words_of_the_report_for_each_
 
 def test_the_page_says_that_the_file_by_the_template_is_not_there_before_the_rows_that_name_it() -> None:
     """The header said «грузите <файл>» and only at its end that there is no such file yet (external review 27.12)."""
-    report = {"acceptance": {**WHOLE, "files": {"csv": CSV}}, "zephyr_file": SET, "load": {"rows": ["Первая строка.", "Вторая строка."], "after": []}}
+    report = {"acceptance": {**WHOLE, "files": {"csv": CSV}}, "zephyr_file": SET, "load": {"columns": []}}
     [line] = run_report.zephyr_lines(report)
-    assert line.startswith("Набор для импорта в Zephyr: published/x.zephyr-import.csv (12 кейсов; поля — из шаблона zephyr/stubs.csv). Его ещё нет: "), line
-    assert line.index(" не грузите: поля в нём пустые. ") < line.index("Что грузить в Zephyr"), line
+    assert line.startswith("Весь набор этого прогона: published/x.zephyr-import.csv (12 кейсов; поля — из шаблона zephyr/stubs.csv). Что из него грузить — ниже"), line
+    assert "Его ещё нет: " in line and " не грузите: поля в нём пустые." in line, line  # the header says it, above the rows of the advice
 
 
 @pytest.mark.parametrize("asked", [("--drop", "1"), ("--keep-all",)], ids=["a case taken out", "every case back"])
@@ -434,7 +424,7 @@ def test_the_page_shows_what_the_data_carries_in_its_header_and_in_its_print_vie
     assert "const ZEPHYR = D.zephyr || [];" in html
     assert '.map(lines => lines.map(line => line.replace(/\\.$/, "")).join(". "))' in html  # the header of the page: a full stop between the lines
     assert 'fields.slice(0, cut)' in html and 'fields.slice(cut + 1) + "."' in html  # the warning in sight, what to do under «Что сделать»: both halves are on the page
-    assert '...ZEPHYR.map(line => el("p", {}, line)), el("p", {}, RUNSAY' in html  # the print view
+    assert '...ZEPHYR.map(line => el("p", {}, line)), advice(true), el("p", {}, RUNSAY' in html  # the print view
 
 
 # --- ready ----------------------------------------------------------------------------------------------------------------------------------------

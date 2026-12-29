@@ -27,11 +27,11 @@ from tools.json_cli import JsonArgumentParser
 from tools.case_projections import formula_safe as _formula_safe
 from tools.cases_import import parse_zephyr_csv
 from tools.names import PROFILE_CASES_ONLY
-from tools.load_advice import closing, keep_earlier, rows_of_run
-from tools.run_facts import accepted as _accepted, gone_file, human_summary_read as _human_summary_read, new_only as _new_only, zephyr_import_made_from
+from tools.run_facts import accepted as _accepted, gone_file, human_summary_read as _human_summary_read, new_only as _new_only, zephyr_advice, zephyr_import_made_from
 from tools.run_journal import check_kind, is_checked
 from tools.zephyr_csv import CUSTOM_KEYS as _CUSTOM_KEYS, detect_delimiter, HEADERS as _HEADERS, holds_no_case, key_of, nothing_to_load
 from tools.zephyr_template import NEW_CHANGED, changed_files, files_to_load, import_name, read_template, Template, template_setting as _template_setting, ZephyrTemplateError, REQUIRED_FIELDS, fields_empty_in_template
+from tools.zephyr_words import CHAT, render
 
 CHOICE_END = ".zephyr-scale.выбор.csv"  # the file of a choice of cases (``case_selection.CHOSEN``)
 AUTOMATED = "Автоматизирован"
@@ -613,10 +613,13 @@ def _outcome_facts(project: Path, root: Path, attempt_id: str, manifest: Mapping
         carried = carry_state(root, attempt_id, state)  # a repeat reads its journal once for what the line says of the earlier set; a run that carries nothing reads none for it
         new_only = _new_only(project, root, attempt_id, document, carried) if shown else None
         zephyr = _zephyr_state(project, root, csv, None if not new_only or new_only[0] is None else Path(project).resolve() / new_only[0]) if shown else None
-        rows = rows_of_run(project, root, attempt_id, carried, document, acceptance, zephyr, new_only) if zephyr is not None else []
+        advised = zephyr_advice(project, root, attempt_id, state, document, acceptance, zephyr) if zephyr is not None else None
+        said = render(advised, CHAT) if advised else []
+        if zephyr is not None and "choice" in zephyr:  # the other wordings are for the report: an answer says the choice once
+            zephyr = {**zephyr, "choice": {key: value for key, value in zephyr["choice"].items() if key not in ("words_plain", "short")}}
         if manifest.get("policy_profile") == PROFILE_CASES_ONLY:
-            return {**_human_summary_read(project, root, attempt_id, carried, found, zephyr, rows, _reasons(project, root, attempt_id, carried, found, zephyr)), **({"zephyr_file": zephyr} if zephyr is not None else {})}
-        return {} if zephyr is None else {"zephyr_file": {**zephyr, **({"load": [*(row.text for row in rows), *keep_earlier(acceptance, [row.text for row in rows]), *closing(rows)]} if len(rows) > 1 else {})}}  # with autotests no line is said: the rows stand in the key
+            return {**_human_summary_read(project, root, attempt_id, carried, found, zephyr, said, _reasons(project, root, attempt_id, carried, found, zephyr)), **({"zephyr_file": zephyr} if zephyr is not None else {})}
+        return {} if zephyr is None else {"zephyr_file": {**zephyr, **({"load": said} if said else {})}}  # with autotests no line is said: the advice stands in the key
 
     facts = read()
     if not facts and closed:  # a closed attempt whose outcome does not read as the files are today (the settings edited after the run): read as it was recorded, like its report

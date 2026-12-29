@@ -29,7 +29,7 @@ from tools.zephyr_csv import STAYED, nothing_to_load
 from tools.zephyr_template import GONE, NO_FIELDS, THREE_STEPS, empty_fields_words, files_to_load, gone_why, not_built_words, read_template
 
 if TYPE_CHECKING:
-    from tools.load_advice import Row
+    from tools.zephyr_fates import Advice
 
 
 def _exclusion_summary(run_root: Path, attempt: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -221,11 +221,23 @@ def numbers_said(numbers: Sequence[int], accepted: int) -> str:
     return f"; на странице приёмки это ТК-{found[0]}…ТК-{found[-1]}: у части кейсов — варианты"
 
 
-def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool, zephyr: Mapping[str, Any] | None = None, rows: Sequence[Row] = (), sent_back: str | None = None,
+def zephyr_advice(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any] | None, document: Mapping[str, Any], acceptance: Mapping[str, Any], zephyr: Mapping[str, Any]) -> Advice | None:
+    """The advice of the set (``zephyr_fates.advice``) where there is more than one thing a person may have loaded, or the one thing is that nothing is loaded yet (``Column.new_only``);
+    None otherwise, and where the facts do not read: a word about the file never fails a command."""
+    from tools.zephyr_fates import advice  # the advice is above this module: up the layers only inside a function
+
+    try:
+        found = advice(project, root, attempt_id, state, document, acceptance, zephyr)
+    except (KeyError, OSError, TypeError, ValueError):
+        return None
+    return found if len(found.columns) > 1 or any(column.new_only for column in found.columns) else None
+
+
+def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool, zephyr: Mapping[str, Any] | None = None, said: Sequence[str] = (), sent_back: str | None = None,
                   readable: str | None = None, numbers: Sequence[int] = ()) -> str:
     """The outcome of the review of a set of cases for a person (``human_summary`` of finish and status).  *zephyr* — ``zephyr_template_export.zephyr_file`` of the set: the file to load is the
     one it decides (``files_to_load``) — the file by the template where the template is set, said to be still to build where it is not built — and where the template is not set the file is said to
-    have empty fields and the steps to fill them; *rows* — ``load_advice.rows_of_run``: where there is more than one, what to load depends on what was loaded before, and each row is a line;
+    have empty fields and the steps to fill them; *said* — the advice as ``zephyr_words.render`` prints it for the chat: where there is one, what to load depends on what was loaded before and no line here says it;
     *sent_back* — of a set rejected whole, the file of its cases with the words of the reviewer; *readable* — of a set whose CSV is gone, the file to read it in;
     *numbers* — «ТК-n» of each accepted case, said beside the count where variants share one (a choice of the person gives its own counts)."""
     total, accepted = acceptance["generated"], acceptance["accepted"]
@@ -259,12 +271,9 @@ def human_summary(acceptance: Mapping[str, Any], csv: str | None, present: bool,
     if not applied and (stayed := (zephyr or {}).get("stayed")):
         after += " " + STAYED.format(count=stayed)
     before, beside = (f"{applied['words']} ", "") if applied and applied["carried"] else ("", f" {applied['words']}" if applied else "")
-    if len(rows) > 1:
-        from tools.load_advice import WHAT_TO_LOAD, closing, keep_earlier  # the advice is above this module: up the layers only inside a function
-
-        kept = keep_earlier(acceptance, [row.text for row in rows])
+    if said:
         first, last = (after.strip(), "") if state == "set" else ("", after.strip())  # files that are not there yet are said before the rows that name them
-        return "\n".join([f"{before}{head}{rejected}.{beside}", *([first] if first else []), WHAT_TO_LOAD, *(f"- {row.text}" for row in rows), " ".join([*kept, *closing(rows), last]).strip()]).rstrip()
+        return "\n".join([f"{before}{head}{rejected}.{beside}", *([first] if first else []), *said, *([last] if last else [])]).rstrip()
     if applied:
         fields_said = "" if state == "none" else " " + fields
         return f"{before}{head}.{beside} {'Набор для импорта в Zephyr' if state == 'set' else 'Файл для Zephyr готов'}: {load}{fields_said}{rejected}.{after}"
@@ -345,7 +354,7 @@ def pack_replaced(root: Path, attempt_id: str | None, state: Mapping[str, Any] |
 
 
 def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mapping[str, Any] | None, found: tuple[Mapping[str, Any], Mapping[str, Any], Path | None],
-                        zephyr: Mapping[str, Any] | None, rows: Sequence[Row], found_reasons: Sequence[Mapping[str, Any]] = ()) -> dict[str, str]:
+                        zephyr: Mapping[str, Any] | None, advised: Sequence[str], found_reasons: Sequence[Mapping[str, Any]] = ()) -> dict[str, str]:
     from tools.canonical_document import awaiting_said  # the words of a requirement without a case: the canon's
     from tools.openspec_scope import summary_tail
     from tools.model_steps import openspec_code_lines
@@ -369,7 +378,7 @@ def _human_summary_read(project: Path, root: Path, attempt_id: str, state: Mappi
                 numbers = list(shown_numbers(root, attempt_id, document, recorded_answer(root, attempt_id, state)).values())
         except (AttributeError, IndexError, KeyError, OSError, TypeError, ValueError):  # a word about the numbers never fails the command
             pass
-    said = human_summary(acceptance, shown, present, zephyr, rows, sent_back, gone and gone["read"], numbers)
+    said = human_summary(acceptance, shown, present, zephyr, advised, sent_back, gone and gone["read"], numbers)
     if waiting := acceptance.get("awaiting"):  # no case and no word of being covered: they wait for the analyst
         said += f" Без кейса, ждут ответа аналитика: {awaiting_said(waiting)} — вопросы в questions-for-analyst.md."
         if disputed := [row for row in waiting if row.get("disputed")]:  # the reviewer's words are in report.md: here only that there is a dispute

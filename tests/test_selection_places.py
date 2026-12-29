@@ -69,7 +69,7 @@ def test_each_place_offers_the_chosen_files_with_the_count_and_the_cases(walked:
                                                                                                   *(("zephyr-scale.выбор.csv", "zephyr-scale.выбор-нов.csv") if state == "set" else ())}
     assert all(any(name.endswith(end) for end in allowed) for name in names), (kind, state, place, names, text)
     if names:
-        assert "ТК-1" in text and re.search(r"\d+ из \d+ кейсов", text), (kind, state, place, text)
+        assert "ТК-1" in text and re.search(r"\d+ из \d+ кейсов|ваш выбор, \d+ кейс", text), (kind, state, place, text)
 
 
 def test_a_case_taken_out_by_the_person_is_no_gap_of_the_assembly(walked: tuple) -> None:

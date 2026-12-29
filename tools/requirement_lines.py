@@ -358,6 +358,45 @@ def recorded_from_line(text: str, lines: Sequence[str], number: int) -> bool:
     return bool(wanted) and 0 <= " ".join(pieces).find(wanted) < reach
 
 
+def same_words(first: str, second: str) -> bool:
+    """Whether two records say a requirement in the same words, as the words of a document are compared (``recorded_from_line``)."""
+    return _plain(first) == _plain(second)
+
+
+def holds_words(whole: str, part: str) -> bool:
+    """Whether *part* stands in *whole* word for word."""
+    return _plain(part) in _plain(whole)
+
+
+def stands_in(text: str, documents: Mapping[str, bytes]) -> bool:
+    """Whether *text* stands word for word in one of *documents* (``run_documents``)."""
+    pages = [document_lines(data) for data in documents.values()]
+    return any(recorded_from_line(text, page, at) for page in pages for at in range(1, len(page) + 1))
+
+
+def still_written(root: Path, attempt_id: str, state: Mapping[str, Any], texts: Mapping[Any, str], records: Sequence[Mapping[str, Any]],
+                  documents: Mapping[str, bytes | None] | None = None) -> set[Any] | None:
+    """Which of *texts* — requirements a run names no more — stand word for word in a document of that run on lines none of *records*, the requirements it names, cites: its
+    marking did not write them down, they are not removed.  A record that cites those lines has them, in other words or in parts.  None where a document of the run does not read."""
+    if not texts:
+        return set()
+    try:
+        documents = run_documents(root, attempt_id, state) if documents is None else documents
+        if not documents or None in documents.values():
+            return None
+        pages = {path: document_lines(data) for path, data in documents.items()}
+        cited, _loose = mark_lines(records, pages, run_views(root))
+    except (KeyError, OSError, TypeError, ValueError):
+        return None
+
+    def unwritten(text: str) -> bool:
+        found = [(path, at, next(end for end in range(at, len(page) + 1) if recorded_from_line(text, page[:end], at)))
+                 for path, page in pages.items() for at in range(1, len(page) + 1) if recorded_from_line(text, page, at)]
+        return bool(found) and not any(at <= line <= end for path, at, end in found for line in cited.get(path, ()))
+
+    return {key for key, text in texts.items() if unwritten(text)}
+
+
 _HEADED = re.compile(r"### Requirement: ([^\n]+)")
 
 

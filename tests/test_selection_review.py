@@ -25,7 +25,6 @@ from tests.test_zephyr_what_to_load import _settings
 from tools import assemble_sections, case_selection, confined_output, run_facts, run_pipeline, run_report, zephyr_template_export
 from tools.pilot_state import read_context_selection
 from tools.selection_line import line_code
-from tools.load_advice import load_advice
 
 
 def _command(*argv: str) -> tuple[int, dict]:
@@ -270,13 +269,12 @@ def _summary(new: tuple[str | None, int]) -> str:
     choice = {"state": "applied", "words": "Как в прошлый раз, сняты: ТК-1.", "carried": True, "kept": 2, "total": 3, "new": new[1], "new_file": new[0]}
     zephyr = {"state": "built", "template": "t.csv", "file": "p/x.zephyr-import.выбор.csv", "choice": choice}
     acceptance = {"generated": 3, "accepted": 3, "outcome": "ACCEPTED_WHOLE"}
-    return run_facts.human_summary(acceptance, "p/x.zephyr-scale.csv", True, zephyr, load_advice(zephyr["file"], base="abcd1234, 01.01.2026", new=new))
+    return run_facts.human_summary(acceptance, "p/x.zephyr-scale.csv", True, zephyr, ("Что делать в Zephyr: совет.",))
 
 
-def test_a_repeat_with_a_choice_keeps_the_words_of_both_files() -> None:
+def test_a_repeat_with_a_carried_choice_says_the_choice_first_and_then_the_advice() -> None:
     said = _summary(("p/x.zephyr-import.выбор-нов.csv", 1))
-    assert said.startswith("Как в прошлый раз, сняты: ТК-1. Кейсы приняты (3 из 3).") and "x.zephyr-import.выбор-нов.csv (1 кейс)" in said and "x.zephyr-import.выбор.csv" in said, said
-    assert "загружать нечего" in _summary((None, 0))
+    assert said.splitlines() == ["Как в прошлый раз, сняты: ТК-1. Кейсы приняты (3 из 3).", "Что делать в Zephyr: совет."], said
 
 
 def _finished(project: Path, root: Path) -> tuple[str, str]:

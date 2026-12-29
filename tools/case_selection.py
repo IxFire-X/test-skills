@@ -314,7 +314,19 @@ def choice_key(found: Mapping[str, Any]) -> dict[str, Any]:
     state = next((name for name in ("ignored", "broken", "lost") if name in found), "applied")
     numbers = {} if state != "applied" else {"kept": found["kept"], "total": found["total"], "carried": bool(found["source"]), "new": len(found["new_ids"]), "doubles": sum(why == DOUBLE for _label, why in found["dropped"]),
                                              "new_file": None if found["new"] is None else found["new"].name}
-    return {"state": state, "words": words(found), **numbers}
+    plain = {"words_plain": words({**found, "titles": None})} if state == "applied" and found.get("titles") else {}  # for ``report.json``: it holds no title of a case
+    short = {"short": _counted(found)} if state == "applied" and found["dropped"] else {}  # under the section on Zephyr, whose rows name the cases
+    return {"state": state, "words": words(found), **plain, **short, **numbers}
+
+
+def _counted(found: Mapping[str, Any]) -> str:
+    """The cases taken out, counted by their reasons, with what is said of this choice only."""
+    by: dict[str, int] = {}
+    for _label, why in found["dropped"]:
+        by[why or "без причины"] = by.get(why or "без причины", 0) + 1
+    reasons = next(iter(by)) if len(by) == 1 else ", ".join(f"{why} — {count}" for why, count in by.items())
+    moved = f" {MOVED}" if found.get("moved") else ""
+    return f"Сняты вами: {len(found['dropped'])} {_cases(len(found['dropped']))} ({reasons}).{moved}{_restored_words(found['restored'], keyed_stay=found['keyed_stay'])}{found.get('again', '')}{found.get('later', '')}"
 
 
 def as_chosen(carried: Mapping[str, Any] | None, choice: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
@@ -505,29 +517,23 @@ def ids_held_out(project: Path, root: Path) -> dict[str, str]:
     return {case_id: label for case_id, (label, _why) in zip(found.get("removed") or (), found.get("dropped") or ()) if case_id not in stays}
 
 
-def made_here(project: Path, root: Path, state: Mapping[str, Any]) -> tuple[list[str], list[str], bool, dict[str, str | None], list[str], list[str]]:
-    """``(the cases a choice made in this run took out, those of them the files of an earlier run held, whether some case is back, why each was taken out, the cases that are back,
-    those of them an earlier run held)`` for the advice on what to load, a case as «ТК-n «название»»; nothing for a choice carried from an earlier run: nobody took a case out after a file
-    of this run was there."""
+def choice_ids(project: Path, root: Path, state: Mapping[str, Any]) -> tuple[dict[str, str | None], dict[str, str | None], list[str]]:
+    """``(taken out by the choice made in this run, taken out by a choice carried from an earlier one — each id → why —, the ids taken out here once that are in the file again)``; nothing where
+    no record of a choice reads or it is not of this set."""
     record, _unreadable = read_record(project, root)
-    if record is None or record["source"]:
-        return [], [], False, {}, [], []
+    if record is None:
+        return {}, {}, []
     with as_recorded(root):
         try:
-            published = published_set(project, root, state, csv=False)
-            if (found := _removed(published, record)) is None:
-                return [], [], False, {}, [], []
-            labels, _mark = page_numbers(published)
-            new = set(_new_there(published))
+            found = _removed(published_set(project, root, state, csv=False), record)
         except (SelectionRefused, KeyError, OSError, TypeError, ValueError, IndexError):
-            return [], [], False, {}, [], []
-    out = [case for case in published.document["test_cases"] if case["case_id"] in found[1]]
-    named = dict(zip([case["case_id"] for case in out], _by_name(out, labels)))
-    why = {name: found[0].get(case_id) for case_id, name in named.items()}
-    in_again = [case for case in published.document["test_cases"] if case["case_id"] in set(record.get("returned", ())) - set(found[1])]
-    again = dict(zip([case["case_id"] for case in in_again], _by_name(in_again, labels)))
-    return (list(named.values()), [name for case_id, name in named.items() if case_id not in new], not found[1] or bool(record.get("back")), why,
-            list(again.values()), [name for case_id, name in again.items() if case_id not in new])
+            return {}, {}, []
+    if found is None:
+        return {}, {}, []
+    dropped = {case_id: found[0].get(case_id) for case_id in found[1]}
+    if record["source"]:
+        return {}, dropped, []
+    return dropped, {}, [case_id for case_id in record.get("returned", ()) if case_id not in dropped]
 
 
 # ---- a repeat ------------------------------------------------------------------------------------------------------------------------------

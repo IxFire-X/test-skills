@@ -218,3 +218,24 @@ def test_a_case_the_choice_leaves_in_the_file_is_not_counted_as_lost(tmp_path: P
     run_report.write_report(project, run_id)
     report = (run["root"] / "report.md").read_text(encoding="utf-8")
     assert ("Без кейсов совсем" in asked) is lost and ("кейсов в файле нет: вы их сняли" in report) is lost, (asked, report[:1500])
+
+
+def test_the_words_of_a_choice_name_its_cases_by_number_in_the_report_for_programs() -> None:
+    from tools.case_selection import choice_key
+    from tools.run_report import without_titles
+
+    found = {"dropped": [["ТК-1", "лишний"]], "titles": {"ТК-1": "Вход по паролю"}, "kept": 1, "total": 2, "stayed": 0, "restored": [], "keyed_stay": False, "source": "", "new": None, "new_ids": []}
+    key = choice_key(found)
+    written = without_titles({"choice": key})["choice"]
+    assert "ТК-1 «Вход по паролю» (лишний)" in key["words"] and "Сняты вами: ТК-1 (лишний)." in written["words"] and "Вход по паролю" not in str(written), written
+
+
+@pytest.mark.parametrize(("reasons", "said"), [(("дубль", "дубль", "дубль"), "3 кейса (дубль)"), (("дубль", "неверный", None), "3 кейса (дубль — 1, неверный — 1, без причины — 1)")], ids=["one", "several"])
+def test_under_the_section_the_cases_taken_out_are_counted_by_reason_not_listed(reasons: tuple, said: str) -> None:
+    from tools.case_selection import choice_key
+    from tools.run_report import _zephyr_lines
+
+    found = {"dropped": [[f"ТК-{n}", why] for n, why in enumerate(reasons, 1)], "titles": {"ТК-1": "Вход по паролю"}, "kept": 1, "total": 4, "stayed": 0, "restored": [], "keyed_stay": False,
+             "source": "", "new": None, "new_ids": []}
+    report = {"zephyr_file": {"state": "none", "choice": choice_key(found)}, "zephyr_said": {"full": ["## Что делать в Zephyr", "", "совет"], "numbered": False}}
+    assert [line for line in _zephyr_lines(report) if "Сняты вами" in line] == [f"- Сняты вами: {said}."]

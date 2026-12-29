@@ -1261,10 +1261,8 @@ def _file_to_load(published: Published) -> tuple[str, str]:
 
 
 def _to_load(path: str | None, not_built: str) -> str:
-    """The end of the first phrase of ``select``: the file to load; a file by the template that is not there is named and not offered to load; no *path* — nothing is to be loaded."""
-    if not path:
-        return f".{not_built}"
-    return f". Набор для импорта в Zephyr: {path}.{not_built}" if not_built else f" — грузите {path}."
+    """The end of the first phrase of ``select`` where the outcome does not read: the file of the set, and what is wrong with it; what of it to load the advice alone says (``zephyr_words``)."""
+    return f". Набор для импорта в Zephyr: {path}.{not_built}" if path else f".{not_built}"
 
 
 def _said_of_a_repeat(published: Published, manifest: Mapping[str, Any]) -> str | None:

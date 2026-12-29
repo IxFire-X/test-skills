@@ -90,8 +90,9 @@ def test_status_and_finish_say_the_reasons_of_the_report(pack: Path, tmp_path: P
     run = _source(pack, tmp_path)
     root, attempt_id = _done(pack, run, None)
     _ask, status, finished = _said(pack, run["project"], root.name)
-    line = next(line for line in (root / "report.md").read_text(encoding="utf-8").splitlines() if line.startswith(LOOK))
-    why = line.removeprefix(LOOK).split(". Это проверка")[0].rstrip(".")
+    heads = (LOOK, "Набор стоит просмотреть: ")  # the second where the section on Zephyr gives the person a choice of what to load
+    line = next(line for line in (root / "report.md").read_text(encoding="utf-8").splitlines() if line.startswith(heads))
+    why = line.removeprefix(heads[0]).removeprefix(heads[1]).split(". Это проверка")[0].rstrip(".")
     assert f"Перед загрузкой просмотрите кейсы: {why}." in status["human_summary"] and f"Перед загрузкой просмотрите кейсы: {why}." in finished["human_summary"], (line, status["human_summary"])
 
 

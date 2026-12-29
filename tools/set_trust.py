@@ -14,6 +14,7 @@ from tools.zephyr_template import GONE, gone_why
 
 READY, LOOK, HOLD = "Кейсы можно загружать в Zephyr", "Кейсы можно загружать в Zephyr после просмотра", "Кейсы пока не загружайте"
 NOTHING = "Загружать в Zephyr нечего"
+SET_READY, SET_LOOK = "Набор проверен", "Набор стоит просмотреть"  # where the section on Zephyr is what says whether to load, and what: the head speaks of the set
 HOLDS = ("CLOSING_INVALID", "FILE_GONE", "FILE_CHANGED")  # nothing is loaded until it is mended: the other reasons wait
 COVERAGE = ("NO_CASE", "PART_CUT")  # the reasons that are a list of requirements: the report names them once, in its scope line
 TRUSTED_CANARIES = ("ALL_CAUGHT", "MOSTLY_CAUGHT")
@@ -149,9 +150,10 @@ def words(reason: Mapping[str, Any]) -> str:
     return f"без кейса {'осталось требование' if len(codes) == 1 else 'остались требования'} {_several(codes)}"
 
 
-def said(found: Sequence[Mapping[str, Any]], canaries: Mapping[str, Any], every: bool = True, without: Collection[str] = (), nothing: bool = False) -> tuple[str, str]:
+def said(found: Sequence[Mapping[str, Any]], canaries: Mapping[str, Any], every: bool = True, without: Collection[str] = (), nothing: bool = False, chooses: bool = False) -> tuple[str, str]:
     """``(head, why)`` of the line about the loading.  *every*: the words «every requirement has a case» may stand beside a set with no reason; *without* — the codes another line of the place names;
-    *nothing*: the file for Zephyr holds no case, every one stays there as it was — the line says there is nothing to load, not that the cases may be loaded."""
+    *nothing*: the file for Zephyr holds no case, every one stays there as it was — the line says there is nothing to load, not that the cases may be loaded.  *chooses*: the section on Zephyr
+    has no one way to load (``pult``): the head does not tell to load, a person who must not would read it first."""
     if holds := [reason for reason in found if reason["code"] in HOLDS]:
         if len(holds) == 1 and holds[0]["code"] == "FILE_GONE":
             return GONE, gone_why(holds[0]["gone"])
@@ -160,5 +162,5 @@ def said(found: Sequence[Mapping[str, Any]], canaries: Mapping[str, Any], every:
         rest = "; ".join(dict.fromkeys(words(reason) for reason in found if reason["code"] not in without))
         return NOTHING, "все кейсы без изменений" + (f". Посмотрите всё же: {rest}" if rest else "")
     if found:
-        return LOOK, "; ".join(dict.fromkeys(words(reason) for reason in found if reason["code"] not in without))
-    return READY, f"ревьюер нашёл {canaries.get('caught')} из {canaries.get('seeded')} нарочно подложенных ошибок" + (", у каждого требования есть кейс" if every else "")
+        return SET_LOOK if chooses else LOOK, "; ".join(dict.fromkeys(words(reason) for reason in found if reason["code"] not in without))
+    return SET_READY if chooses else READY, f"ревьюер нашёл {canaries.get('caught')} из {canaries.get('seeded')} нарочно подложенных ошибок" + (", у каждого требования есть кейс" if every else "")
