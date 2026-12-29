@@ -28,7 +28,7 @@ from typing import Any, Callable, Collection, Mapping, NamedTuple, Sequence
 from tools import run_lock, run_store
 from tools.fixes import fix_for
 from tools.json_cli import JsonArgumentParser
-from tools.names import GAP_WORDS, shown
+from tools.names import GAP_WORDS, repeats_taken, shown
 from tools.run_lock import JournalRefusal
 from tools.run_store import relative_to_project, run_roots
 from tools.secret_rules import shown_words
@@ -829,7 +829,7 @@ def _both(project: Path, facts: Sequence[Mapping[str, Any]], fields: str) -> str
     take += [f"что грузить из прогона {fact['run_id'][:8]}, сказано в его отчёте, раздел «Что делать в Zephyr»" for fact in later if fact not in own]
     left = [f"Повторы в прогоне {fact['run_id'][:8]} не сняты: кейсы обоих прогонов по одним требованиям лежат в файле рядом. Снять их — скажите «сравни с прежним набором и оставь только новое»."
             for fact in later if fact not in own]
-    left += [f"В файле прогона {fact['run_id'][:8]} снято как повтор {fact['doubles']} из {fact['doubles_of']} кейсов; все ли повторы прежнего набора сняты, пакет не проверяет — остались, будут копии. "
+    left += [f"В файле прогона {fact['run_id'][:8]} {repeats_taken(fact['doubles'], fact['doubles_of'])}. "
              "Снять их — скажите «сравни с прежним набором и оставь только новое»." for fact in own if fact.get("doubles") and fact["run_id"] in shared]
     gone = [fact["run_id"][:8] for fact in facts if fact["run_id"] in earlier]
     return " ".join([f"В файле кейсы обоих прогонов: {'; '.join(said)}.",

@@ -10,7 +10,7 @@ from typing import Any, NamedTuple
 
 from tools.carry_records import REASONS
 from tools.load_advice import COMPARE_WORDS, NOT_CARRIED_WHY, REPLACE_PRICE, about
-from tools.names import plural
+from tools.names import plural, repeats_taken
 from tools.selection_line import DOUBLE
 from tools.zephyr_csv import nothing_to_load
 from tools.zephyr_fates import (AFTER_EXPORT, ALL_STAY, ARCHIVE, CHECK, DROPPED_BEFORE, DROPPED_HERE, EXPORT_USED, MENDED, NAMESAKE, NEW_DROPPED, NEW_REFUSED, NOT_CARRIED, NOT_NAMED, NOTHING, NOTHING_NEW, OLD_FILE, OTHER, OUTSIDE, OWN_FILE,
@@ -252,7 +252,7 @@ class _Printer:
             parts.append(("text", f"Или замените набор: уберите в архив все прежние кейсы {about(advice.documents)}, какие есть в Zephyr, и загрузите `{name}` — {_cases(column.load.count)}. {PRICE}{kept}"))
             short.append(f"или заменить набор: все прежние в архив, загрузить весь файл ({column.load.count}) — проверки прежнего набора, которых нет в новом, пропадут")
         elif column.unpaired and not apart:
-            short.append(f"прежние не трогать (снято как повтор {advice.doubles} из {advice.total}; все ли повторы прежнего набора сняты, пакет не проверяет — остались, будут копии)")
+            short.append(f"прежние не трогать ({repeats_taken(advice.doubles, advice.total)})")
         if _offers_whole(column, advice.doubles):
             short.append("или заменить набор целиком («верни все кейсы»)")
         if asked:
@@ -430,12 +430,11 @@ class _Printer:
             lines.append(("text", f"{rest}{_cases(stays, 'прежн')} не трогайте."))
         if column.unpaired and self.advice.doubles:  # the person said the earlier ones will do
             lines.append(("text", f"{_cases(column.there, 'прежн')} не трогайте." if column.there else "Прежние кейсы не трогайте."))
-            of = self.advice.total  # the package knows no pairs: one repeat taken out does not say that all were
-            lines.append(("text", f"Снято как повтор {self.advice.doubles} из {of} кейс{'а' if of % 10 == 1 and of % 100 != 11 else 'ов'}; "
-                                  "все ли повторы прежнего набора сняты, пакет не проверяет — остались, будут копии."))
+            said = repeats_taken(self.advice.doubles, self.advice.total)
+            lines.append(("text", f"{said[0].upper()}{said[1:]}."))
             if column.against:
-                lines.append(("text", f"Повторы снимают сравнением с тем, что лежит в Zephyr: без вашего слова — с набором {_of_run(column)}. Если там кейсы другого прогона и вы его агенту не называли, "
-                                      "скажите «верни все кейсы» и назовите его." if column.others else f"Прежний набор — {_of_run(column)}."))
+                lines.append(("text", f"Повторы снимали по набору {_of_run(column)}" + (", если вы не называли агенту другой. Лежат кейсы другого прогона — скажите «верни все кейсы» и назовите его."
+                                      if column.others else ".")))
         if outside := sum(case.fate == OUTSIDE for case in cases):
             lines.append(("text", f"{_cases(outside, 'прежн')} вне охвата этого прогона не трогайте."))
         if column.restore:
