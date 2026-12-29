@@ -2216,7 +2216,10 @@ def _scope_headline(report: Mapping[str, Any]) -> list[str]:
     if not (scope["without"] or scope["part"]):
         return []
     canon = ((report.get("page") or {}).get("facts") or {}).get("said", {}).get("CREQ-") or {}  # a canonical requirement may come from several records of the marker: all of them are its
-    of_canon = lambda requirement, source=None: canon[requirement].split(", ") if requirement in canon else [names.get(source, source)] if source else []  # noqa: E731
+
+    def of_canon(requirement: str, source: str | None = None) -> list[str]:
+        return canon[requirement].split(", ") if requirement in canon else [names.get(source, source)] if source else []
+
     asked = list(dict.fromkeys(name for row in waiting for name in of_canon(str(row.get("requirement")), str(row["source"]))))
     in_scope = [*scope["without"], *scope["part"]]
     lost = {name for gap in (report.get("acceptance") or {}).get("coverage_gaps") or [] for name in of_canon(str(gap["requirement"]))}  # the record of the review that took the cases
