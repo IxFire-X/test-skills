@@ -236,17 +236,12 @@ def left_out(text: str, found: Sequence[Heading], delta: bool) -> list[tuple[int
     sectioned = any(item.kind == "section" and item.name in _SECTIONS.values() for item in found)
     section, open_, told, named = "", True, False, False  # open_: no requirement of the section yet; told: its place is said; named: a REMOVED that names a requirement
     absorbed, paragraph, purpose = False, False, ""  # absorbed: the line is of a requirement or of a place already counted; purpose: "" outside «Purpose», "begins", "first" (its sentence), "over"
-    pending: list | None = None  # a heading that is a place if a SHALL or a scenario stands under it
+    pending: list | None = None  # a heading that is a place if a SHALL or a scenario stands under it; one «named» that gets none is not said
     first: tuple[int, str, str] | None = None  # the first line of a REMOVED that is no name
 
     def close() -> None:
         if first is not None:
             said.append([first[0], "loose" if named and first[1] == "removed" else first[1], first[2], False])
-
-    def held(row: list) -> None:
-        row[3] = True
-        if row not in said:
-            said.append(row)
 
     for number, line in enumerate(lines, start=1):
         item = at.get(number)
@@ -270,8 +265,7 @@ def left_out(text: str, found: Sequence[Heading], delta: bool) -> list[tuple[int
             if item.kind == "other":
                 calls = not removal and bool(_ODD_REQUIREMENT.match(line) or _CALLED_HEADING.match(line))
                 row = [number, "other" if section in sought else "named", heading, calls]
-                if section in sought or calls:
-                    said.append(row)
+                said.append(row)
                 if not calls and not removal and purpose != "first":
                     pending = row
             continue
@@ -280,12 +274,12 @@ def left_out(text: str, found: Sequence[Heading], delta: bool) -> list[tuple[int
             if item.kind in ("empty", "form", "fence"):
                 said.append(row)
             if item.kind != "fence" and pending is not None:
-                held(pending)
-                pending = None
+                pending[3], pending = True, None
             elif item.kind != "fence" and not absorbed and not removal and _A_SCENARIO.search(line):
-                row[1] = "orphan" if item.kind == "scenario" else row[1]
-                held(row)
-                absorbed = True
+                row[3] = absorbed = True
+                if item.kind == "scenario":  # an empty one and one not by the form are said above
+                    row[1] = "orphan"
+                    said.append(row)
         if hidden[number - 1]:
             continue
         if not line.strip():
@@ -296,8 +290,7 @@ def left_out(text: str, found: Sequence[Heading], delta: bool) -> list[tuple[int
             continue
         rule = (_NORM if section in sought or not sectioned and purpose != "first" else None if purpose else _STRICT) if not removal else None
         if pending is not None and item is None and rule is not None and rule.search(line):
-            held(pending)
-            pending = None
+            pending[3], pending = True, None
         if item is None and not absorbed and not removal:
             if _CALLED_LINE.match(line):
                 said.append([number, "named", line.strip(), True])
@@ -323,7 +316,7 @@ def left_out(text: str, found: Sequence[Heading], delta: bool) -> list[tuple[int
             said.append([number, "loose", line.strip(), False])
             told = True
     close()
-    return sorted(tuple(row) for row in said)
+    return sorted(tuple(row) for row in said if row[1] != "named" or row[3])
 
 
 def shown_heading(heading: str) -> str:
