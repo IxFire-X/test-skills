@@ -1,11 +1,16 @@
 """Every place of a specification of OpenSpec that looks like a requirement is read or named, and the ones that are not read are counted; the words beside the requirements are none."""
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
-from tests.helpers_project import ADD, ADDED, BASE, SPEC
+from tests.helpers_project import ADD, ADDED, BASE, SPEC, openspec_project, write_source
+from tests.helpers_run import openspec_scan
 from tests.test_openspec_change_only import _entry
 from tools import build_context, set_trust
+from tools.run_report import write_report
 
 SCENARIO = "#### Scenario: Ok\n- WHEN x\n- THEN y\n"
 ABOUT = "## Purpose\nAbout.\n\n"
@@ -109,3 +114,27 @@ def test_a_place_that_is_not_read_keeps_the_words_of_every_requirement_out() -> 
     facts = {**FINE, "openspec_unread": 16}
     said = set_trust.said(set_trust.reasons(facts, EMPTY), facts["review_canaries"])
     assert not set_trust.covered(facts) and said == (set_trust.LOOK, "в файлах OpenSpec не прочитано мест, похожих на требование: 16, кейсов по ним нет")
+
+
+PETS = "openspec/specs/pets/spec.md"
+
+
+def _scanned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pets: str) -> tuple[dict, dict]:
+    """``(the answer of scan, the report of the run)`` of a project of two areas, the second written as *pets*."""
+    project = openspec_project(tmp_path)
+    write_source(project, PETS, pets)
+    scan = openspec_scan(project, monkeypatch, ["openspec/specs"])
+    write_report(project, Path(scan["run_root"]).name)
+    return scan, json.loads((Path(scan["run_root"]) / "report.json").read_text(encoding="utf-8"))
+
+
+def test_the_scan_says_how_many_places_are_not_read_and_the_report_keeps_the_number(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    scan, report = _scanned(tmp_path, monkeypatch, "## Requirements\n\n1. A pet SHALL have a name.\n2. A pet SHALL have an owner.\n")
+    said = scan["human_summary"]
+    assert "не прочитано мест, похожих на требование: 2, кейсов по ним не будет" in said and f"{PETS}:3 — не прочитано: строка 3" in said and "2. A pet SHALL have an owner." in said
+    assert report["openspec_unread"] == 2 and not set_trust.covered(report)
+
+
+def test_a_scan_of_a_specification_read_whole_says_nothing_of_places(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    scan, report = _scanned(tmp_path, monkeypatch, SPEC)
+    assert "human_summary" not in scan and "openspec_unread" not in report
