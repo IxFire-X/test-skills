@@ -205,7 +205,7 @@ def openspec_code_lines(run_root: Path, attempt_id: str, state: Mapping[str, Any
 def openspec_unread_places(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> dict[str, list[tuple[int, str, str]]]:
     """``build_context.openspec_places`` of the files of OpenSpec the run is of: those ``--docs`` names (of a run without it, every one the model gets), of a file named by its sections only what
     is in them.  A document changed or gone since the run read it, and a run that does not read, give none."""
-    from tools.build_context import openspec_places
+    from tools.build_context import openspec_places  # up the layers only inside a function
     from tools.requirement_lines import receipt_documents  # up the layers only inside a function
 
     try:

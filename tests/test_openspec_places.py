@@ -135,6 +135,13 @@ def test_the_scan_says_how_many_places_are_not_read_and_the_report_keeps_the_num
     assert report["openspec_unread"] == 2 and not set_trust.covered(report)
 
 
+def test_the_scan_counts_the_places_of_the_section_docs_names(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = openspec_project(tmp_path)
+    write_source(project, PETS, "## Requirements\n\n1. A pet SHALL have a name.\n\n## Later\n\n2. A pet SHALL have an owner.\n")
+    said = openspec_scan(project, monkeypatch, [f"{PETS}#Requirements"])["human_summary"]
+    assert "не прочитано мест, похожих на требование: 1, кейсов по ним не будет" in said and "1. A pet SHALL have a name." in said
+
+
 def test_a_scan_of_a_specification_read_whole_says_nothing_of_places(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     scan, report = _scanned(tmp_path, monkeypatch, SPEC)
     assert "human_summary" not in scan and "openspec_unread" not in report

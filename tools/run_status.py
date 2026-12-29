@@ -382,17 +382,18 @@ def _scan_payload(project: Path, run_root: Path, args: Any, module: Mapping[str,
         **extra,
         **({} if getattr(args, "complement", None) or getattr(args, "defect", None) or getattr(args, "change", None) else {"reuse": reuse}),  # a complement has its source, a defect and a check of a change take none: nothing to suggest
     )
-    if unread_places := _places_words(run_root, attempt_id):  # said before the first call of a model, after what else scan has to say
+    if unread_places := _places_words(project, args.docs):  # said before the first call of a model, after what else scan has to say
         said["human_summary"] = " ".join(filter(None, (said.get("human_summary"), unread_places)))
     return said
 
 
-def _places_words(run_root: Path, attempt_id: str) -> str:
-    """The places of the OpenSpec files that look like a requirement and are not read, in the words of the person."""
-    from tools.build_context import openspec_places_words  # up the layers only inside a function
-    from tools.model_steps import openspec_unread_places  # up the layers only inside a function
+def _places_words(project: Path, docs: list[str] | None) -> str:
+    """The places of the OpenSpec files of --docs that look like a requirement and are not read, in the words of the person; of the files as this command has already read them."""
+    from tools.build_context import openspec_places, openspec_places_words  # up the layers only inside a function
 
-    return openspec_places_words(openspec_unread_places(run_root, attempt_id))
+    entries, _raw, texts = _docs_full(project, docs)
+    return openspec_places_words(openspec_places([  # of a file named by its sections: the whole text and where the sections are
+        {"path": row["path"], "content": texts[row["path"]], "ranges": [tuple(map(int, part.split("-"))) for part in row["lines"].split(", ")]} if "lines" in row else row for row in entries]))
 
 
 # a run the person has said what to do with the earlier cases in, and one that writes no set by the document
