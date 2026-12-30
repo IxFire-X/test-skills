@@ -43,15 +43,14 @@ _END = r"(?![\w%.:/-])" + _THINGS  # what may follow a code: no rest of a word, 
 _CODE = r"[45]\d\d" + _END
 _NO_COUNT = r"(?!(?:более|менее|свыше|около|до|из|за)\b)"  # «не более 500», «за 500» is a count
 _GAP = r"\W+(?:" + _NO_COUNT + r"\w{1,20}\W+){0,4}?"  # not more than four words between
-_GAP_TO_CODE = r"\W+(?:" + _NO_COUNT + r"(?:(?<=[/=])|(?!\d))\w{1,20}\W+){0,4}?"  # and no other number among them; the digits of a path or of «limit=0» are none
 _LIST = r"(?:[1-5](?:\d\d|xx)(?:\s*[,/]\s*|\s+(?:или|и|либо)\s+)){0,6}"  # «404 или 500», «502/503»: the codes of one list stand by the word together
-_DENIED = r"(?<!\bне\s)(?<!\bвместо\s)"  # «а не 500», «вместо 500»: the answer is another
+_DENIED = re.compile(r"\b(не|вместо)\s+" + _LIST + r"[1-5](?:\d\d|xx)(?!\w)", re.IGNORECASE)  # «а не 500», «вместо 404 или 500»: the answer is another, the whole list
 _STATUS = re.compile(r"\bстатус\w{0,6}(?:" + _GAP + _ANSWER + r"|\W+" + _CODE + r")|\b" + _BEFORE + _GAP + r"статус|\bstatus\b(?:" + _GAP + r"(?:code|" + _ANSWER + r")|\W+" + _CODE + r")"
                      r"|\b" + _BEFORE + _GAP + r"status\b|код\w{0,12} (?:ответа|отказа|ошибки)|HTTP-код|какой код|4xx|каким (?:ответом|кодом)", re.IGNORECASE)
 # a status of an answer: the word «статус» stands by a word of an answer or by its number; a status of a thing («статус заказа») is no theme
 _TEXT = re.compile(r"(?:какой|какие|точн\w{1,20}|текст\w{0,20}) (?:\w{1,20} )?(?:текст|сообщени|формулиров)|текст\w{0,20} (?:ошибк|ответ|сообщ|отказ)|\bmessage\b|\bdetail\b|сообщени\w{0,12} об ошибк", re.IGNORECASE)
 _FIVE = re.compile(r"\b(?:отвеча\w{0,10}|возвраща\w{0,10}|даёт|дает|отда\w{0,8}|выда\w{0,8}|статус\w{0,8}|ответ\w{0,8}|status|ожидается|HTTP(?:/\d(?:\.\d)?)?|код\w{0,10}|ошибк\w{0,4}|отказ\w{0,4})"
-                   + _GAP_TO_CODE + _DENIED + _LIST + r"(5\d\d|5xx)" + _END, re.IGNORECASE)
+                   + _GAP + _LIST + r"(5\d\d|5xx)" + _END, re.IGNORECASE)
 # a status 5xx: the number stands by a word of an answer (a code, a status, an answer, an error, a refusal, a verb of answering), alone or in a list of codes, and is neither a measure nor a count
 
 Note = dict[str, Any]
@@ -188,4 +187,4 @@ def question_theme(note: Note) -> str:
 def says_5xx(text: Any) -> bool:
     """Whether *text* says that the code answers with a status 5xx: a status word or a verb of answering, then the number, alone or in a list of codes («код отвечает 500», «404 или 500»).
     A measure, a count and a denied number are none («лимит 500 символов», «даёт 5 мс, а не 500»)."""
-    return _FIVE.search(str(text)[:LINE_LIMIT]) is not None
+    return _FIVE.search(_DENIED.sub(r"\1", str(text)[:LINE_LIMIT])) is not None
