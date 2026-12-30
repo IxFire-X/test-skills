@@ -1,5 +1,5 @@
-"""A number is a code of an answer where it stands by a word of an answer, alone or in a list of codes (a comma, «/», «или», «и», «либо»).  It is none where it is denied or another number is
-set against it («200, а не 500»), nor where a unit of measure or a counted thing follows it; the digits of a path are no other number.  ``tools.marker_notes``: ``says_5xx`` (one such question stops a run) and the number of ``question_theme``."""
+"""A number is a code of an answer where it stands by a word of an answer (not more than four words between), alone or in a list of codes (a comma, «/», «или», «и», «либо»).  It is none where
+it is denied («не 500», «вместо 500», the whole list after that word), nor where a unit of measure or a counted thing follows it; another number between the word and the code takes nothing away.  ``tools.marker_notes``: ``says_5xx`` (one such question stops a run) and the number of ``question_theme``."""
 import pytest
 
 from tools import marker_notes, scope_pause
@@ -27,6 +27,26 @@ CODES = [
     "отвечает 400 либо 503",
     "ответ на GET /users/1 500",
     "отвечает на /orders?page=2 500",
+    "ответ не 200, а 500",  # another number between the word and the code
+    "возвращает не 404, а 500",
+    "статус не 201, а 503",
+    "отвечает не 500, а 503",
+    "возвращает 200 при успехе и 500 при ошибке",
+    "ожидается 400, приходит 500",
+    "отвечает 201, при дубле — 500",
+    "статус 200 → 500 после правки",
+    "ответ вместо 200 — 500",
+    "ответ на шаге 3 — 500",
+    "ответ на 2-й запрос — 500",
+    "ответ через 30 секунд — 504",
+    "коды ответа 500-599",
+    "статус 500-504",
+    "status 404 or 500",
+    "HTTP 400 or 500",
+    "коды ответа 500 503 504",
+    "ответ на стороне 500",
+    "возвращает 400, 401, 403, 404 или 500",  # a list longer than the words between
+    "возвращает 400, 401, 403, 404 и 500",
 ]
 
 NOT_CODES = [
@@ -43,6 +63,11 @@ NOT_CODES = [
     "тайм-аут 5 с, а не 500 мс",
     "отвечает за 500 заказов",
     "в ответе не более 500 записей",
+    "в ответе не более 500",
+    "статус не 404 или 500",  # the whole list is denied
+    "статус не 404 и 500",
+    "статус не 200 или 500",
+    "статус не 4xx или 5xx",
 ]
 
 NOT_CODES_NOW = [  # read as a code before
@@ -59,6 +84,20 @@ NOT_CODES_NOW = [  # read as a code before
     "возвращает 500 МБ",
     "ожидается 500 000 записей",
     "возвращает 500,5 рубля",
+    "возвращает 500 рублей",
+    "даёт 500 мкс",
+    "даёт 500 нс",
+    "даёт 500 суток",
+    "даёт 500 дней",
+    "даёт 500 лет",
+    "выдаёт 500 слов",
+    "выдаёт 500 чисел",
+    "выдаёт 500 цифр",
+    "выдаёт 500 задач",
+    "выдаёт 500 сообщений",
+    "выдаёт 500 запросов",
+    "выдаёт 500 файлов",
+    "выдаёт 500 попыток",
     "status 500 ms",
     "статус не 500",
     "отдаёт не 500",
