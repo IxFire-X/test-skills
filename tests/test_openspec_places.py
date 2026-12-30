@@ -54,7 +54,12 @@ ORDINARY = {
     "words before the first requirement": (SPEC.replace("## Requirements\n", "## Requirements\nEvery answer has a code.\n"), "", [_loose(2, "Every answer has a code.")]),
     "a requirement in a comment": (SPEC + "<!--\n### Requirement: Draft\nNot agreed.\n" + SCENARIO + "-->\n", "",
                                    [f"{BASE}:13 — не прочитано: строка 13 «### Requirement: Draft» (требование в комментарии)"]),
-    "a subsection of notes": (SPEC + "### Notes\nSee the wiki.\n", "", [f"{BASE}:12 — не прочитано: строка 12 «### Notes» (требование пишется {NAMED})"]),
+    "a heading before the first section": ("### Overview\nSee the wiki.\n" + SPEC, "", [f"{BASE}:1 — не прочитано: строка 1 «### Overview» (требование пишется {NAMED})"]),
+    "a subsection of another section of a file without requirements": ("# visits\n\n## Обзор\n### Запись\nЗдесь о визитах.\n", "", []),
+    "a specification of the sentence of Purpose only": ("## Purpose\nThe system SHALL keep owners.\n", "", []),
+    "a small must beside the requirements": (SPEC + "## Notes\nYou must see the wiki.\n", "", []),
+    "a whole specification in a block of code": (ABOUT + "```markdown\n## Requirements\n### Requirement: Inside\nX SHALL y.\n```\n", "", []),
+    "a header of a table": ("## Requirements\n\n| Name | Rule |\n|---|---|\n" + SPEC.split("## Requirements\n", 1)[1], "", [_loose(3, "| Name | Rule |")]),
     "a scenario of another level": (SPEC + "##### Scenario: Deep\n- WHEN x\n", "", [f"{BASE}:12 — не прочитано: строка 12 «##### Scenario: Deep» (сценарий пишется «#### Scenario: <имя>»)"]),
     "an empty scenario": (SPEC + "#### Scenario: Nothing\n", "", [f"{BASE}:12 — не прочитано: строка 12 «#### Scenario: Nothing» (пустой сценарий, под ним ни строки)"]),
 }
@@ -88,6 +93,28 @@ UNREAD = {
     "a list under Purpose, no section of requirements": (ABOUT + "- A SHALL x.\n- B SHALL y.\n", "", 2, "«- B SHALL y.»"),
     "a rule in another section": (SPEC + "## Limits\n- A password SHALL be short.\n", "", 1, "«- A password SHALL be short.»"),
     "a change, the fourth level": (SPEC, ADDED + _block("#### Requirement: Lock"), 1, "«#### Requirement: Lock»"),
+    "a change, a heading of prose": (SPEC, ADDED + "### Lock\nLocks hold.\n", 1, "«### Lock»"),
+    "the fourth level under a requirement without a scenario": ("## Requirements\n\n### Requirement: A\nThe system SHALL a.\n\n#### Requirement: B\nThe system SHALL b.\n", "", 1, "«#### Requirement: B»"),
+    "the first level": (ABOUT + _block("# Requirement: Lock"), "", 1, "«# Requirement: Lock»"),
+    "the sixth level": (ABOUT + _block("###### Requirement: Lock"), "", 1, "«###### Requirement: Lock»"),
+    "an item of a list that calls itself": (SPEC + "## Notes\n- Requirement: Lock\n", "", 1, "«- Requirement: Lock»"),
+    "a bold item that calls itself": (SPEC + "## Notes\n- **Requirement: Lock**\n", "", 1, "«- **Requirement: Lock**»"),
+    "a number after the word, in Russian": (SPEC + "## Notes\nТребование 3: замок\n", "", 1, "«Требование 3: замок»"),
+    "a number after the word": (SPEC + "## Notes\nRequirement 2: lock\n", "", 1, "«Requirement 2: lock»"),
+    "headings of a file without requirements": ("# visits\n\n### Запись на визит\nВладелец записывает питомца.\n\n### Отмена визита\nВладелец отменяет визит.\n", "", 2, "«### Отмена визита»"),
+    "headings of prose under Requirements": ("## Requirements\n\n### Запись на визит\nВладелец записывает.\n\n### Отмена визита\nВладелец отменяет.\n", "", 2, "«### Отмена визита»"),
+    "a subsection of notes under Requirements": (SPEC + "### Notes\nSee the wiki.\n", "", 1, "«### Notes»"),
+    "a list of small must and shall": ("## Requirements\n\n- A pet must have a name.\n- A pet shall have an owner.\n", "", 2, "«- A pet shall have an owner.»"),
+    "a list of Russian words": ("## Requirements\n\n- Имя обязательно.\n- Врач обязан ответить.\n- Вес необходимо хранить.\n- Пол следует указывать.\n- Код требуется.\n", "", 5, "«- Код требуется.»"),
+    "a table of Russian words": ("## Requirements\n\n| Поле | Правило |\n|---|---|\n| Имя | обязано быть |\n| Вес | обязательно |\n", "", 2, "«| Вес | обязательно |»"),
+    "an introductory sentence with «должна»": ("## Requirements\n\nНиже то, что должна уметь система.\n" + SPEC.split("## Requirements\n", 1)[1], "", 1, "«Ниже то, что должна уметь система.»"),
+    "a scenario of any words of no requirement": ("## Requirements\n\n#### Вход без пароля\n- WHEN a\n- THEN b\n", "", 1, "«#### Вход без пароля»"),
+    "items with letters": ("## Requirements\n\na) A vet SHALL have a name.\nb) A vet SHALL have a phone.\n", "", 2, "«b) A vet SHALL have a phone.»"),
+    "numbered items without blank lines": ("## Requirements\n\nR-1. A SHALL x.\nR-2. B SHALL y.\n", "", 2, "«R-2. B SHALL y.»"),
+    "a paragraph of two lines is one place": ("## Requirements\n\nA SHALL x.\nB SHALL y.\n", "", 1, "«A SHALL x.»"),
+    "a section ends a paragraph": (ABOUT + "## Limits\nA SHALL x.\n## Rules\nB SHALL y.\n", "", 2, "«B SHALL y.»"),
+    "text after a requirement in a comment": ("## Requirements\n\n<!--\n### Requirement: Draft\n-->\nThe system SHALL x.\n", "", 1, "«The system SHALL x.»"),
+    "a heading with a scenario without SHALL, beside the requirements": (SPEC + "## Notes\n### Lock\n#### Scenario: s\n- WHEN a\n", "", 1, "«### Lock»"),
 }
 
 
@@ -100,6 +127,26 @@ def test_a_place_that_looks_like_a_requirement_is_named_and_counted(spec: str, d
 def test_a_requirement_of_the_fourth_level_is_no_scenario_of_the_one_above() -> None:
     rows = build_context._openspec_rows(_composed(SPEC + _block("#### Requirement: Lock")))[0]
     assert [name for row in rows for name, _line in row["scenarios"]] == ["Ok", "Ok"] and not any("Lock" in row["text"] for row in rows)
+
+
+@pytest.mark.parametrize("scenario", ["#### Scenario: Saved", "#### Вход без пароля"])
+def test_a_scenario_of_no_requirement_is_named_once_and_in_its_own_words(scenario: str) -> None:
+    assert _unread(_composed(f"## Requirements\n\n{scenario}\n- WHEN a\n- THEN b\n")) == [f"{BASE}:3 — не прочитано: строка 3 «{scenario}» (сценарий без требования над ним)"]
+
+
+@pytest.mark.parametrize("mark", ["base", "context"])
+def test_the_base_and_the_neighbours_of_a_change_have_no_place_counted(mark: str) -> None:
+    assert _places([_entry(BASE, "## Requirements\n\n1. A SHALL x.\n", **{mark: True})]) == 0
+
+
+def test_a_place_on_the_last_line_of_a_section_is_of_it_and_one_outside_is_not() -> None:
+    spec = "## Requirements\n\n1. A SHALL x.\n2. B SHALL y.\n3. C SHALL z.\n"
+    assert _places([_entry(BASE, spec, ranges=[(1, 4)])]) == 2
+
+
+def test_of_a_section_docs_names_only_its_places_are_said() -> None:
+    spec = "## Requirements\n\n1. A SHALL x.\n\nwords\n## Later\n2. B SHALL y.\n"
+    assert _unread([_entry(BASE, spec, section="Requirements", ranges=[(1, 5)])]) == [_loose(3, "1. A SHALL x.")]
 
 
 FINE = {"acceptance": {"outcome": "ACCEPTED_WHOLE"}, "reviewer_isolation_state": "verified", "review_canaries": {"status": "ALL_CAUGHT", "seeded": 4, "caught": 4}}
