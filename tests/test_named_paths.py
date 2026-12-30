@@ -2,7 +2,9 @@
 
 ``--target``: from the root of the module, else (as a person copies it) from the root of the project, inside the module; «.», «./» and the module root itself are the
 whole module; an absolute path stays refused.  ``--answers`` and ``--replacement-approval``: from the root of the project, wherever the command is run from.  Nothing leaves the module (``--target``)
-or the project (the files) in any row."""
+or the project (the files) in any row.
+
+One folder however it is named is one request.  A file named from the working folder, as a shell completes it, is read too where nothing lies under that name in the project."""
 from __future__ import annotations
 
 import json
@@ -14,6 +16,8 @@ from typing import Any
 import pytest
 
 from tests.helpers_project import junction, write
+from tests.helpers_run import scan_nested
+from tests.test_first_run import _python_project
 from tools import init_skillsrc, run_scan
 from tools.command_text import HostStop
 from tools.project_inventory import build_inventory
@@ -38,6 +42,7 @@ def _inner_module(tmp_path: Path, *extra: str) -> Path:
         write(project, name, "X = 1\n")
     write(tmp_path / "outside", "o.py", "X = 1\n")
     junction(project / "backend" / "link", tmp_path / "outside")
+    junction(project / "jbackend", project / "backend")  # a link beside the module that leads into it
     return project
 
 
@@ -84,6 +89,7 @@ def test_a_dot_is_the_whole_project(tmp_path: Path, target: str) -> None:
     ("/src", "stay inside|missing"), ("{out}", "stay inside"), ("//server/share", "stay inside"), ("C:src", "stay inside"), ("", "stay inside"),
     ("link", "reparse"), ("link/o.py", "reparse"), ("{abs}/link", "stay inside"), ("{abs}/../outside", "stay inside"),
     ("{abs}", "stay inside"), ("{abs}/src", "stay inside"), ("{abs}\\src\\sub", "stay inside"),
+    ("...", "only dots"), (". .", "only dots"), (".. .", "only dots"), ("src/...", "only dots"),
 ])
 def test_what_is_outside_the_project_or_holds_no_file_is_refused(tmp_path: Path, target: str, why: str) -> None:
     project = _root_module(tmp_path)
@@ -120,12 +126,21 @@ def test_a_folder_of_the_module_that_is_called_as_the_module_stays_that_folder(t
 @pytest.mark.parametrize("target", [
     "frontend", "frontend/src", "../frontend", "..", "backend/../frontend", "backend/missing", "link", "backend/link", "{out}",
     "{abs}", "{abs}/frontend", "{abs}/frontend/src", "{abs}/backend", "{abs}/backend/src", "{abs}/backend/link",
+    "jbackend", "jbackend/src", "...", "backend/. .",
 ])
 def test_what_is_outside_the_module_or_absolute_is_refused(tmp_path: Path, target: str) -> None:
     project = _inner_module(tmp_path)
     with pytest.raises(HostStop) as stop:
         _taken(project, "backend", _named(project, target))
     assert stop.value.code == "SOURCE_TARGET_INVALID", str(stop.value)
+
+
+@pytest.mark.parametrize("target", ["package.json", "frontend", "frontend/src"])
+def test_what_lies_beside_the_module_is_refused_as_outside_it(tmp_path: Path, target: str) -> None:
+    project = _inner_module(tmp_path, "package.json")  # a file of the root of the project is in the inventory of the module
+    with pytest.raises(HostStop) as stop:
+        _taken(project, "backend", target)
+    assert "escapes selected module" in str(stop.value)
 
 
 # the folder of code the request named, as init judges it
@@ -147,6 +162,26 @@ def test_init_takes_the_folder_of_code_of_an_inner_module(tmp_path: Path, code: 
     assert init_skillsrc._code_folder(_inner_module(tmp_path).resolve(), "backend", code) is named
 
 
+@pytest.mark.parametrize("leads", ["project/backend", "outside"])
+def test_a_module_behind_a_link_has_no_folder_of_code(tmp_path: Path, leads: str) -> None:
+    project = _inner_module(tmp_path).resolve()
+    write(tmp_path / "outside", "src/o.py", "X = 1\n")
+    junction(project / "linked", tmp_path.resolve() / leads)
+    assert init_skillsrc._code_folder(project, "linked", "src") is False
+
+
+# one folder however it is named is one request
+
+
+@pytest.mark.parametrize("again", ["services/api/src", "./src", "src/", "services\\api\\src"])
+def test_a_folder_named_another_way_meets_the_open_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, again: str) -> None:
+    project = _python_project(tmp_path, runtime=False)
+    code, first = scan_nested(project, monkeypatch, target="src")
+    assert code == 0, first
+    code, second = scan_nested(project, monkeypatch, target=again)
+    assert code == 2 and second["reason"] == "SCAN_RUN_IN_PROGRESS" and second["run_id"] == first["run_id"], second
+
+
 # --answers and --replacement-approval of init
 
 ANSWERS = ".pilot-runs/init/answers.json"
@@ -164,7 +199,7 @@ def _asking(tmp_path: Path) -> Path:
 
 
 def _init(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], cwd: Path, *words: str) -> tuple[int, dict[str, Any]]:
-    cwd.mkdir(exist_ok=True)
+    cwd.mkdir(parents=True, exist_ok=True)
     monkeypatch.chdir(cwd)
     monkeypatch.setattr(sys, "argv", ["init_skillsrc", *words])
     try:
@@ -203,6 +238,54 @@ def test_the_consent_file_is_read_from_the_project(tmp_path: Path, monkeypatch: 
     write(project, ".pilot-runs/init/approval.json", "[]")  # read, then refused as no object: the path was found
     code, report = _init(monkeypatch, capsys, tmp_path / "elsewhere", "--project", str(project), "--replacement-approval", ".pilot-runs/init/approval.json")
     assert code == 2 and report["errors"] == ["replacement approval must be an object"], report
+
+
+@pytest.mark.parametrize("folder, project, answers", [
+    (".", "project", "project/" + ANSWERS), ("project/sub", "{abs}", "a.json"),
+])
+def test_a_file_named_from_the_working_folder_is_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], folder: str, project: str,
+                                                      answers: str) -> None:
+    held = _asking(tmp_path)
+    write(held, "sub/a.json", json.dumps({"module:root:paths.source": "app"}))
+    code, report = _init(monkeypatch, capsys, tmp_path / folder, "--project", _named(held, project), "--profile", "cases-only", "--answers", answers)
+    assert code == 0 and report["status"] == "preview" and not report.get("questions"), report
+
+
+def test_the_consent_file_named_from_the_working_folder_is_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    write(_asking(tmp_path), ".pilot-runs/init/approval.json", "[]")
+    code, report = _init(monkeypatch, capsys, tmp_path, "--project", "project", "--replacement-approval", "project/.pilot-runs/init/approval.json")
+    assert code == 2 and report["errors"] == ["replacement approval must be an object"], report
+
+
+def test_the_consent_command_names_whole_the_answers_read_from_the_working_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    project = _asking(tmp_path)
+    code, report = _init(monkeypatch, capsys, project, "--project", str(project), "--profile", "cases-only", "--answers", ANSWERS, "--write")
+    assert code == 0, report
+    write(project, "sub/a.json", json.dumps({"module:root:paths.source": "worker"}))
+    code, report = _init(monkeypatch, capsys, project / "sub", "--project", str(project), "--profile", "cases-only", "--answers", "a.json")
+    assert code == 3 and f'--answers "{(project / "sub" / "a.json").resolve()}"' in report["fix"], report
+
+
+@pytest.mark.parametrize("flag, value", [
+    ("--answers", "nowhere.json"), ("--answers", "{out}/answers.json"), ("--replacement-approval", "nowhere.json"),
+])
+def test_a_file_that_is_not_taken_is_refused_in_words_with_a_way_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], flag: str,
+                                                                     value: str) -> None:
+    project = _asking(tmp_path)
+    write(tmp_path / "outside", "answers.json", "{}")
+    code, report = _init(monkeypatch, capsys, tmp_path / "elsewhere", "--project", str(project), flag, _named(project, value))
+    assert code == 2 and flag in report["message"] and "внутри проекта" in report["fix"], report
+
+
+# a command that cannot be printed
+
+
+@pytest.mark.parametrize("project", ["project", "{abs}"])
+def test_a_project_that_no_command_can_name_is_refused_as_scan_refuses_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+                                                                          project: str) -> None:
+    held = _asking(tmp_path / "R&D")
+    code, report = _init(monkeypatch, capsys, tmp_path / "R&D", "--project", _named(held, project), "--profile", "cases-only")
+    assert code == 2 and report["errors"] == ["COMMAND_NOT_PRINTABLE"] and "&" in report["fix"], report
 
 
 def test_the_command_printed_with_the_questions_works_from_the_folder_of_the_package(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
