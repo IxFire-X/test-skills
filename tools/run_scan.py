@@ -582,7 +582,7 @@ def _scan_request(args: Any) -> dict[str, Any]:
 def _request_key(project: Path, request: Mapping[str, Any]) -> tuple[Any, ...]:
     """The same request: the module (resolved by .skillsrc when not given), the --docs paths, the folder --target names (however it is named), the requested profile, the
     --reference and the --cases CSV; a request without --target or --cases (and every journal of an earlier version) has ``None``."""
-    from tools.skillsrc_manifest import load_skillsrc, normalize_skillsrc
+    from tools.skillsrc_manifest import SkillsrcError, load_skillsrc, normalize_skillsrc
 
     module, target = request.get("module"), request.get("target") or None
     if module is None:
@@ -595,7 +595,7 @@ def _request_key(project: Path, request: Mapping[str, Any]) -> tuple[Any, ...]:
     if target:
         try:  # the folder the scan of this request takes (init_skillsrc.target_in_module): «app», «./app» and «backend/app» of one module are one
             target = _target_path(project, _resolve_scan_module(project, module, load_skillsrc(project / ".skillsrc"))[0], target)
-        except Exception:  # a stored request whose module or folder is gone: by its words
+        except (HostStop, SkillsrcError, OSError, TypeError, ValueError, KeyError):  # a stored request whose module or folder is gone: by its words
             target = relative_to_project(project, target)
     cases = relative_to_project(project, request["cases"]) if request.get("cases") else None
     check = (request["check"],) if request.get("check") else ()  # a check is another request than the generation from the same files
