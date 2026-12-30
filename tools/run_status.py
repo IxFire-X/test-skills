@@ -382,18 +382,36 @@ def _scan_payload(project: Path, run_root: Path, args: Any, module: Mapping[str,
         **extra,
         **({} if getattr(args, "complement", None) or getattr(args, "defect", None) or getattr(args, "change", None) else {"reuse": reuse}),  # a complement has its source, a defect and a check of a change take none: nothing to suggest
     )
-    if unread_places := _places_words(project, args.docs):  # said before the first call of a model, after what else scan has to say
+    if unread_places := _places_words(project, args):  # said before the first call of a model, after what else scan has to say
         said["human_summary"] = " ".join(filter(None, (said.get("human_summary"), unread_places)))
     return said
 
 
-def _places_words(project: Path, docs: list[str] | None) -> str:
-    """The places of the OpenSpec files of --docs that look like a requirement and are not read, in the words of the person; of the files as this command has already read them."""
-    from tools.build_context import openspec_places, openspec_places_words  # up the layers only inside a function
+def _places(project: Path, args: Any) -> dict[str, list[tuple[int, str, str]]] | None:
+    """The places of the OpenSpec files of --docs that look like a requirement and are not read, of the files as this command has already read them; None: a run without --docs, whose files are not
+    known here.  A run of a CSV alone has no such file, and one of --defect takes no requirement from its documents."""
+    from tools.build_context import openspec_places  # up the layers only inside a function
 
-    entries, _raw, texts = _docs_full(project, docs)
-    return openspec_places_words(openspec_places([  # of a file named by its sections: the whole text and where the sections are
-        {"path": row["path"], "content": texts[row["path"]], "ranges": [tuple(map(int, part.split("-"))) for part in row["lines"].split(", ")]} if "lines" in row else row for row in entries]))
+    if getattr(args, "defect", None) or getattr(args, "cases", None) and not args.docs:
+        return {}
+    if not args.docs:
+        return None
+    entries, _raw, texts = _docs_full(project, args.docs)
+    return openspec_places([  # of a file named by its sections: the whole text and where the sections are
+        {"path": row["path"], "content": texts[row["path"]], "ranges": [tuple(map(int, part.split("-"))) for part in row["lines"].split(", ")]} if "lines" in row else row for row in entries])
+
+
+def _places_words(project: Path, args: Any) -> str:
+    """``_places`` in the words of the person; a run of ``--check`` writes no case and promises none."""
+    from tools.build_context import openspec_places_words  # up the layers only inside a function
+
+    return openspec_places_words(_places(project, args) or {}, cases=not getattr(args, "check", None))
+
+
+def _places_record(project: Path, args: Any) -> dict[str, list[int]] | None:
+    """``_places`` as the run keeps them in its manifest: path → the lines; None — nothing to keep."""
+    found = _places(project, args)
+    return None if found is None else {path: [line for line, _kind, _words in rows] for path, rows in found.items()}
 
 
 # a run the person has said what to do with the earlier cases in, and one that writes no set by the document

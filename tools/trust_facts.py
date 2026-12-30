@@ -166,7 +166,7 @@ def collect(root: Path, attempt: Mapping[str, Any] | None, state: Mapping[str, A
         read = (evidence, _marked_requirements(root, state)[1], *_measured(root, attempt_id, state), terminal)
     evidence, labels, answer, canaries, terminal = read
     added = complement.report_facts(root, attempt_id, document, answer, acceptance, attempt["state"] == "TERMINAL")
-    places = sum(map(len, model_steps.openspec_unread_places(root, attempt_id, state).values()))  # of a specification of OpenSpec: what was not read as a requirement
+    places = model_steps.openspec_unread_places(root, attempt_id, state)  # of a specification of OpenSpec: what the run recorded as not read
     unread = unread_record(root, attempt_id, state) if acceptance is None and evidence.get("authoritative_verdict") == VERDICT_ACCEPTED and terminal.get("reason_code") != "INDEPENDENCE_UNVERIFIED" else None
     return {"acceptance": acceptance, "reviewer_isolation_state": evidence.get("reviewer_isolation_state"), "review_canaries": canaries, "scope": _scope(root, attempt_id, state),
             "openspec_scope": openspec_scope_lines(model_steps.openspec_code_lines(root, attempt_id, state)), **_unconfirmed(root, attempt_id, state),

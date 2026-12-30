@@ -72,8 +72,8 @@ def reasons(facts: Mapping[str, Any], document: Mapping[str, Any], named: Mappin
         found.append({"code": "CHANGE_PART"})
     if labels := facts.get("requirement_labels"):
         found.append({"code": "LABELS", "labels": sum(int(row["labels"]) for row in labels.get("documents") or ()), "requirements": labels.get("requirements")})
-    if places := facts.get("openspec_unread"):  # of a specification of OpenSpec: the places that look like a requirement and were not read
-        found.append({"code": "UNREAD_PLACES", "places": places})
+    if places := facts.get("openspec_unread"):  # of a specification of OpenSpec: path → the lines of the places that look like a requirement and were not read; "unknown": the run has no record
+        found.append({"code": "UNREAD_UNKNOWN"} if places == "unknown" else {"code": "UNREAD_PLACES", "files": places})
     found += [{"code": code, "sids": cover[key]} for code, key in (("NO_CASE", "without"), ("PART_CUT", "part")) if cover[key]]
     return found
 
@@ -119,6 +119,12 @@ _PLAIN = {"CLOSING_INVALID": "запись о закрытии прогона н
           "BASE_UNKNOWN": "как проверены прежние кейсы, неизвестно", "CHANGE_PART": "взяты не все требования изменения"}
 
 
+def _places_listed(files: Mapping[str, Sequence[int]]) -> str:
+    """Where the places not read are: of each file its lines."""
+    said = [f"{path} — {'строка' if len(lines) == 1 else 'строки'} {', '.join(map(str, lines[:10]))}" + (f" и ещё {len(lines) - 10}" if len(lines) > 10 else "") for path, lines in sorted(files.items())]
+    return "; ".join(said[:SHOWN]) + (f"; и ещё файлов: {len(said) - SHOWN}" if len(said) > SHOWN else "")
+
+
 def words(reason: Mapping[str, Any]) -> str:
     """A reason in the words of the person.  ``codes`` — its requirements as the page names them, ``part`` — the ones of them a line of the document holds in part; without them (``status`` does not
     read the documents for their numbers) the report is named."""
@@ -143,7 +149,9 @@ def words(reason: Mapping[str, Any]) -> str:
     if code == "LABELS":
         return f"номеров в документе {reason['labels']}, а требований взято {reason['requirements']}"
     if code == "UNREAD_PLACES":
-        return f"в файлах OpenSpec не прочитано мест, похожих на требование: {reason['places']}, кейсов по ним нет"
+        return f"в файлах OpenSpec не прочитано мест, похожих на требование: {sum(map(len, reason['files'].values()))}, кейсов по ним нет ({_places_listed(reason['files'])})"
+    if code == "UNREAD_UNKNOWN":
+        return "сколько мест в файлах OpenSpec не прочитано, по этому прогону неизвестно"
     if code == "TAKEN_OUT":
         said = [f"у {plural(len(codes), 'требования', 'требований', 'требований')} {_several(codes)} не осталось кейсов, вы сняли их как неверные"] if codes else []
         said += [f"часть {plural(len(part), 'требования', 'требований', 'требований')} {_several(part)} осталась без кейса, вы сняли его как неверный"] if part else []

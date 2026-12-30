@@ -340,13 +340,13 @@ def kept_line(path: str, found: Sequence[tuple[int, str, str]]) -> str:
     return f"{path}:{found[0][0]}{KEPT}{', '.join(rows[:5])}{f' и ещё {len(rows) - 5}' if len(rows) > 5 else ''}; если это отдельное требование, пишется «### Requirement: <имя>»"
 
 
-def unread_line(path: str, found: Sequence[tuple[int, str, str]]) -> str:
-    """The one warning of a file about what of it is not read — ``(line, kind, heading)`` each: the places and what to write."""
+def unread_line(path: str, found: Sequence[tuple[int, str, str]], cases: bool = True) -> str:
+    """The one warning of a file about what of it is not read — ``(line, kind, heading)`` each: the places and what to write.  *cases*: a run that writes cases, so it may say there will be none."""
     said = []
     found = [(line, "other" if kind == "named" else kind, heading) for line, kind, heading in found]
     spaced = [("spaced" if kind == "other" and (heading != heading.lstrip() or "\u00a0" in heading) else kind, line, heading) for line, kind, heading in found]
     for kind, note in (("other", "требование пишется «### Requirement: <имя>»"), ("spaced", "пробел в начале строки или неразрывный пробел, заголовок пишется без них"), ("form", "сценарий пишется «#### Scenario: <имя>»"), ("empty", "пустой сценарий, под ним ни строки"),
-                       ("comment", "требование в комментарии"), ("orphan", "сценарий без требования над ним"), ("loose", "текст вне требований, кейсов по нему не будет")):
+                       ("comment", "требование в комментарии"), ("orphan", "сценарий без требования над ним"), ("loose", "текст вне требований" + (", кейсов по нему не будет" if cases else ""))):
         rows = [f"строка {line} «{shown_heading(heading)}»" for at, line, heading in spaced if at == kind]
         if rows:
             more = f" и ещё {len(rows) - 5}" if len(rows) > 5 else ""

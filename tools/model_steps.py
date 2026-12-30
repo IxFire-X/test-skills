@@ -202,25 +202,25 @@ def openspec_code_lines(run_root: Path, attempt_id: str, state: Mapping[str, Any
         return []
 
 
-def openspec_unread_places(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> dict[str, list[tuple[int, str, str]]]:
-    """``build_context.openspec_places`` of the files of OpenSpec the run is of: those ``--docs`` names (of a run without it, every one the model gets), of a file named by its sections only what
-    is in them.  A document changed or gone since the run read it, and a run that does not read, give none."""
-    from tools.build_context import openspec_places  # up the layers only inside a function
-    from tools.requirement_lines import receipt_documents  # up the layers only inside a function
+def openspec_unread_places(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> Mapping[str, Sequence[int]] | str:
+    """What the run recorded at scan of the places of its files of OpenSpec that look like a requirement and were not read: path → the lines, {} for none.  ``"unknown"``: the run has such a
+    file and no record of them (a run without ``--docs``, one of a package before), or the record cannot be read — never a count of the files as they are now.  A run of a CSV alone, and one of
+    ``--defect``, takes no requirement from them."""
+    from tools.named_docs import OPENSPEC_PATH  # up the layers only inside a function
+    from tools.requirement_lines import document_digests  # up the layers only inside a function
 
     try:
         project, root = _run_root(run_root)
+        manifest = read_run(root)["manifest"]
+        if (record := manifest.get("openspec_unread")) is not None:
+            return record
+        request = manifest.get("scan_request") or {}
+        if request.get("defect") or request.get("cases") and not request.get("docs"):
+            return {}
         state = state if state is not None else derive_state(root)
-        named, sections = set(_named_docs(project, root)), _named_sections(project, root)
-        entries = []
-        for path, data in receipt_documents(root, attempt_id, state).items():
-            if path.startswith("openspec/") and (not named or path in named):
-                text = data.decode("utf-8", errors="replace")
-                ranges = [(item.first, item.last) for item in run_sections(project, root, path, text, sections[path])] if sections.get(path) else []
-                entries.append({"path": path, "content": text, **({"ranges": ranges} if ranges else {})})
-        return openspec_places(entries)
+        return "unknown" if any(OPENSPEC_PATH.fullmatch(path) for path in document_digests(root, attempt_id, state)) else {}
     except (KeyError, OSError, StopIteration, TypeError, ValueError):
-        return {}
+        return "unknown"
 
 
 def _reconcile_requirements_openspec(

@@ -936,13 +936,13 @@ def openspec_places(entries: Sequence[Mapping[str, Any]]) -> dict[str, list[tupl
     return found
 
 
-def openspec_places_words(found: Mapping[str, Sequence[tuple[int, str, str]]]) -> str:
+def openspec_places_words(found: Mapping[str, Sequence[tuple[int, str, str]]], cases: bool = True) -> str:
     """What the person hears at ``scan`` of ``openspec_places``: how many, and of each file the places and what to write; "" for none."""
     if not found:
         return ""
     count = sum(map(len, found.values()))
-    return (f"В файлах OpenSpec не прочитано мест, похожих на требование: {count}, кейсов по ним не будет. "
-            + "; ".join(unread_line(path, rows) for path, rows in sorted(found.items())) + ".")
+    return (f"В файлах OpenSpec не прочитано мест, похожих на требование: {count}{', кейсов по ним не будет' if cases else ''}. "
+            + "; ".join(unread_line(path, rows, cases) for path, rows in sorted(found.items())) + ".")
 
 
 def openspec_applied(entries: list[dict[str, str]]) -> tuple[dict[str, int], list[str]]:
