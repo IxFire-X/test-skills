@@ -14,6 +14,7 @@ was written.  Offsets are those of the text as it is given; a byte order mark is
 from __future__ import annotations
 
 import re
+from bisect import bisect_right
 from typing import Iterable, NamedTuple, Sequence
 
 from tools.doc_sections import code_blocks, commented_lines as _commented, doubted_blocks
@@ -245,8 +246,8 @@ def left_out(text: str, found: Sequence[Heading], delta: bool) -> list[tuple[int
     requirements = [item.line for item in found if item.kind == "requirement"]
 
     def held(after: int) -> bool:  # a requirement is taken between this line and the next section
-        stop = next((line for line in breaks if line > after), len(lines) + 1)
-        return any(after < line < stop for line in requirements)
+        stop, first = bisect_right(breaks, after), bisect_right(requirements, after)  # both in the order of the lines: a file of thousands of sections is read once
+        return first < len(requirements) and (stop == len(breaks) or requirements[first] < breaks[stop])
 
     holds = held(0)
 
