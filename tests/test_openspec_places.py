@@ -83,6 +83,9 @@ ORDINARY = {
                                                  [_loose(2, "Each requirement below must be read with the glossary.")]),
     "an intro of a change with a word of need": (SPEC, ADDED.replace("## ADDED Requirements\n", "## ADDED Requirements\nНеобходимо для задачи поиска.\n"),
                                                  [f"{ADD}:2 — не прочитано: строка 2 «Необходимо для задачи поиска.» (текст вне требований, кейсов по нему не будет)"]),
+    "an intro that forbids beside requirements": (SPEC.replace("## Requirements\n", "## Requirements\nУдалять владельца запрещено, менять номер нельзя.\n"), "",
+                                                  [_loose(2, "Удалять владельца запрещено, менять номер нельзя.")]),
+    "a small must in Purpose of a file without requirements": ("## Purpose\nAbout.\n\nThe system must keep owners.\n", "", []),
     "a scenario of another level": (SPEC + "##### Scenario: Deep\n- WHEN x\n", "", [f"{BASE}:12 — не прочитано: строка 12 «##### Scenario: Deep» (сценарий пишется «#### Scenario: <имя>»)"]),
     "an empty scenario": (SPEC + "#### Scenario: Nothing\n", "", [f"{BASE}:12 — не прочитано: строка 12 «#### Scenario: Nothing» (пустой сценарий, под ним ни строки)"]),
 }
@@ -130,6 +133,8 @@ UNREAD = {
     "a list of small must and shall": ("## Requirements\n\n- A pet must have a name.\n- A pet shall have an owner.\n", "", 2, "«- A pet shall have an owner.»"),
     "a list of what is forbidden": ("## Requirements\n\n- Двойной вход запрещено оставлять открытым.\n- Удаление чужой записи запрещается.\n- Менять номер нельзя.\n", "", 3, "«- Менять номер нельзя.»"),
     "a row of a table that forbids": ("## Requirements\n\n| Что | Правило |\n|---|---|\n| Номер | нельзя менять |\n", "", 1, "«| Номер | нельзя менять |»"),
+    "paragraphs of a section that holds no requirement": ("## Requirements\n\nИмя питомца обязательно.\n\nВес питомца необходимо хранить.\n\nУдалять питомца нельзя.\n\nA pet must have a name.\n", "", 4, "«Удалять питомца нельзя.»"),
+    "paragraphs of a file without sections": ("# pets\n\nA pet must have a name.\n\nA pet shall have an owner.\n", "", 2, "«A pet shall have an owner.»"),
     "a list of Russian words": ("## Requirements\n\n- Имя обязательно.\n- Врач обязан ответить.\n- Вес необходимо хранить.\n- Пол следует указывать.\n- Код требуется.\n", "", 5, "«- Код требуется.»"),
     "a table of Russian words": ("## Requirements\n\n| Поле | Правило |\n|---|---|\n| Имя | обязано быть |\n| Вес | обязательно |\n", "", 2, "«| Вес | обязательно |»"),
     "an introductory sentence with «должна»": ("## Requirements\n\nНиже то, что должна уметь система.\n" + SPEC.split("## Requirements\n", 1)[1], "", 1, "«Ниже то, что должна уметь система.»"),
