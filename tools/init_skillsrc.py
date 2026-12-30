@@ -1236,7 +1236,7 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
 def _named_input(value: str, project: Path) -> tuple[Path, str]:
     """The file of ``--answers`` or ``--replacement-approval`` and the words a printed command names it by.  A relative one is read from the root of the project and, where
     nothing lies there, from the working folder (as a shell completes it), inside the project in both; read from the working folder, the command names it whole."""
-    from tools.output_guard import OutputRefused
+    from tools.output_guard import OutputRefused  # as input_file: the run layers are read only where the command line names a file
     from tools.run_store import input_file
 
     try:  # by its text, then inside the project, before it is opened
