@@ -72,7 +72,7 @@ def _taken(*gaps: str) -> dict:
 
 SENT_BACK = {"outcome": "REWORK", "accepted": 0, "reason": "SET_WIDE", "share": 20}
 WAITS = "кейс не написан там, где требование ждёт ответа аналитика"
-TAKEN = "кейс снят ревью там, где требование в «Пробелах покрытия»"
+TAKEN = "кейс не прошёл ревью там, где требование названо в разделе «Пробелы покрытия»"
 
 
 @pytest.mark.parametrize(("about", "awaiting", "record", "said"), [
@@ -82,9 +82,9 @@ TAKEN = "кейс снят ревью там, где требование в «�
     (["C-5"], ["C-5"], None, "1"),  # no record of the review: nothing is said of the cases
     ([], ["C-5"], {}, "1"),  # a question about no requirement: nothing is said of the cases
     (["C-1"], [], _taken("C-4"), "1 (вопрос задан, кейс написан)"),  # the review took the cases of another requirement
-    (["C-4"], [], _taken("C-4"), "1 (вопрос задан, кейс снят ревью)"),
+    (["C-4"], [], _taken("C-4"), "1 (вопрос задан, кейс не прошёл ревью)"),
     (["C-1", "C-4"], [], _taken("C-4"), f"2 ({TAKEN}; по остальным вопрос задан, кейс написан)"),
-    (["C-4", "C-5"], ["C-5"], _taken("C-4"), f"2 ({WAITS}; по остальным вопрос задан, кейс снят ревью)"),
+    (["C-4", "C-5"], ["C-5"], _taken("C-4"), f"2 ({WAITS}; по остальным вопрос задан, кейс не прошёл ревью)"),
     (["C-1", "C-4", "C-5"], ["C-5"], _taken("C-4"), f"3 ({WAITS}; {TAKEN}; по остальным вопрос задан, кейс написан)"),
     (["C-4"], [], SENT_BACK, "1"),  # the set is not accepted: nothing is said of its cases
     (["C-5"], ["C-5"], SENT_BACK, "1"),
