@@ -17,6 +17,7 @@ import pytest
 
 from tests.helpers_project import junction, write
 from tests.helpers_run import scan_nested
+from tests.test_documents_only import _built_later
 from tests.test_first_run import _python_project
 from tools import init_skillsrc, run_scan
 from tools.command_text import HostStop
@@ -258,12 +259,10 @@ def test_the_consent_file_named_from_the_working_folder_is_read(tmp_path: Path, 
 
 
 def test_the_consent_command_names_whole_the_answers_read_from_the_working_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    project = _asking(tmp_path)
-    code, report = _init(monkeypatch, capsys, project, "--project", str(project), "--profile", "cases-only", "--answers", ANSWERS, "--write")
-    assert code == 0, report
-    write(project, "sub/a.json", json.dumps({"module:root:paths.source": "worker"}))
-    code, report = _init(monkeypatch, capsys, project / "sub", "--project", str(project), "--profile", "cases-only", "--answers", "a.json")
-    assert code == 3 and f'--answers "{(project / "sub" / "a.json").resolve()}"' in report["fix"], report
+    project = _built_later(tmp_path, capsys).resolve()  # a .skillsrc of a project of documents that got code: its replacement is asked
+    write(project, "sub/a.json", json.dumps({"module:root:service_url_env": "no-stand"}))
+    code, report = _init(monkeypatch, capsys, project / "sub", "--project", str(project), "--answers", "a.json", "--write")
+    assert code == 3 and f'--answers "{project / "sub" / "a.json"}"' in report["fix"], report
 
 
 @pytest.mark.parametrize("flag, value", [
