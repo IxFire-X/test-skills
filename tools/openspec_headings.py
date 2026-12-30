@@ -47,7 +47,7 @@ _A_SCENARIO = re.compile(r"scenario|сценарий", re.IGNORECASE)  # a headi
 _ITEM = re.compile(r"[ \t]*(?:[-*+]|\d{1,4}[.)]|[^\W\d_]\)|[^\W\d_]{1,6}-?\d{1,4}[.)])[ \t]")  # a line of a list: a place of its own
 _NORM = re.compile(r"\b(?:SHALL|MUST|SHOULD)\b|\b(?i:долж(?:ен|на|но|ны))\b")  # a rule in a section the package takes no requirement from
 _STRICT = re.compile(r"\b(?:SHALL|MUST|SHOULD)\b")  # the words of a requirement itself: beside the section of requirements the Russian words of a rule are often of an explanation
-_SOUGHT = re.compile(_NORM.pattern + r"|\b(?i:shall|must|обязан|обязана|обязано|обязаны|необходимо|следует|требуется)\b|\b(?i:обязательн)")  # in a section of requirements a rule is written in small letters too
+_SOUGHT = re.compile(_NORM.pattern + r"|\b(?i:shall|must|обязан|обязана|обязано|обязаны|необходимо|следует|требуется|запрещено|запрещается|нельзя)\b|\b(?i:обязательн)")  # in an item or a row of requirements a rule is written in small letters too
 _REASON = re.compile(r"\W*(?:reason|migration|причина|миграция)\b", re.IGNORECASE)  # the words the form puts under a removed requirement
 _WORDS = re.compile(r"[^\W_]+|/")
 _PURPOSE = {"purpose", "назначение", "цель"}  # a sentence about the whole area, often a SHALL
@@ -225,7 +225,7 @@ def left_out(text: str, found: Sequence[Heading], delta: bool) -> list[tuple[int
     Kinds: of a heading "other", "form", "empty", "comment", "fence"; "named" — a heading or a line that calls itself a requirement where «other» is not said; "orphan" — a scenario of no requirement;
     "loose" — text of no requirement: each place that looks like one, and the first line of the words beside them; "removed" — what a ``## REMOVED Requirements`` holds that names no requirement by
     the form; "renamed" — a FROM or TO not by the form.  Requirements are looked for in their sections, in a file that has none of them anywhere but in the sentence of «Purpose»: there every
-    heading of no requirement, every scenario of none and every line with a rule of ``_SOUGHT`` is a place.  Beside them only the capital SHALL, MUST and SHOULD make one."""
+    heading of no requirement, every scenario of none and every line with a capital rule or «должен» is a place — an item of a list and a row of a table with any word of ``_SOUGHT``.  Beside them only the capital SHALL, MUST and SHOULD make one."""
     raws = text.split("\n")
     lines = [raw.removeprefix(BOM if number == 0 else "").rstrip("\r") for number, raw in enumerate(raws)]
     mask, _unclosed = _masked(lines)
@@ -295,7 +295,8 @@ def left_out(text: str, found: Sequence[Heading], delta: bool) -> list[tuple[int
         purpose = "first" if purpose == "begins" else purpose
         if _says_nothing(line):
             continue
-        rule = (_SOUGHT if section in sought or here and not purpose else _NORM if not sectioned and purpose != "first" else None if purpose else _STRICT) if not removal else None
+        listed = (section in sought or here and not purpose) and (_ITEM.match(line) is not None or line.lstrip().startswith("|"))  # an item and a row of requirements: a rule in any words of one
+        rule = (_SOUGHT if listed else _NORM if section in sought or not sectioned and purpose != "first" else None if purpose else _STRICT) if not removal else None
         if pending is not None and item is None and rule is not None and rule.search(line):
             pending[3], pending = True, None
         if item is None and not absorbed and not removal:

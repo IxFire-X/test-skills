@@ -35,7 +35,8 @@ from tools.schema_validation import _json_validation_key
 from tools.stack_catalog import inside_unlinked
 
 
-RUN_FORMAT = 2  # of a run folder, in its manifest: raised once a release when a schema of a run changes (tests/test_run_format.py holds them)
+RUN_FORMAT = 3  # of a run folder, in its manifest: raised once a release when a schema of a run changes (tests/test_run_format.py holds them)
+READ_FORMATS = (2, RUN_FORMAT)  # 3 added one optional field of the manifest to 2, a run of 2 is read as it is
 _PROFILES = {PROFILE_CASES_ONLY, PROFILE_LOCAL_PILOT}
 _AUTH_KEYS = {"request_id", "execution_requested", "host_id", "accept_self_review", "disposition_policy"}
 _DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
@@ -252,7 +253,7 @@ def _read_artifact(project: Path, root: Path, target: Path, label: str) -> dict[
         raise ValueError(f"missing {label}")
     value = _parse_json_bytes(data, label)
     _check_sealed(value, label)
-    if label == "run manifest" and value.get("run_format") != RUN_FORMAT:  # before the schema: a run of another format is no damaged one
+    if label == "run manifest" and value.get("run_format") not in READ_FORMATS:  # before the schema: a run of another format is no damaged one
         raise _format_refusal(project, value)
     schema_names = {
         "run manifest": "run-manifest.schema.json",

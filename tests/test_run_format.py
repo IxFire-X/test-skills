@@ -82,11 +82,10 @@ def test_a_new_run_is_written_in_format_three_and_one_of_format_two_is_read(tmp_
     manifest = {**run["manifest"], "run_format": 2}
     del manifest["digest"]
     _put(root / "run-manifest.json", manifest)
-    journal = sorted((root / "events").glob("*.json"))[0]
-    first = json.loads(journal.read_bytes())
-    first["artifact_digest"] = json.loads((root / "run-manifest.json").read_bytes())["digest"]
-    del first["digest"]
-    (root / "events.jsonl").write_bytes(_put(journal, first))
+    created = json.loads((root / "events.jsonl").read_bytes())  # the one event of a run just made binds its manifest
+    created["artifact_digest"] = json.loads((root / "run-manifest.json").read_bytes())["digest"]
+    del created["digest"]
+    _put(root / "events.jsonl", created)
     assert run_store.read_run(root)["manifest"]["run_format"] == 2
 
 
@@ -172,7 +171,7 @@ def test_scan_names_an_earlier_run_with_a_linked_folder(tmp_path: Path, folder: 
 
 # the schemas that are of no file of a run (the pack, the project's settings); the digest of all the others under the number of the format
 NOT_OF_A_RUN = {"pipeline", "release-manifest", "skillsrc", "skillsrc-init-output", "project-discovery-output"}
-HELD = {2: "sha256:ef9eedbc4d09209620e1e1ef6b9151e9d10a9077ca178fdfcdd0e908f34c4386"}
+HELD = {3: "sha256:104911d57588efa510bf1194f6899c3c14f3b61d1087c9bde8ff3287eb34437e"}
 
 
 def test_a_changed_schema_of_a_run_asks_for_its_format() -> None:

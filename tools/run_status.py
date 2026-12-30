@@ -388,15 +388,13 @@ def _scan_payload(project: Path, run_root: Path, args: Any, module: Mapping[str,
 
 
 def _places(project: Path, args: Any) -> dict[str, list[tuple[int, str, str]]] | None:
-    """The places of the OpenSpec files of --docs that look like a requirement and are not read, of the files as this command has already read them; None: --docs names no file of OpenSpec.
-    A run of --defect takes no requirement from its documents and has none."""
+    """The places of the OpenSpec files of --docs that look like a requirement and are not read, of the files as this command has already read them; None: --docs names no file of OpenSpec, or the
+    run is of --defect, which takes no requirement from its documents."""
     from tools.build_context import OPENSPEC_PATH, openspec_places  # up the layers only inside a function
 
     entries, _raw, texts = _docs_full(project, args.docs)
-    if not any(OPENSPEC_PATH.fullmatch(row["path"]) for row in entries):
+    if getattr(args, "defect", None) or not any(OPENSPEC_PATH.fullmatch(row["path"]) for row in entries):
         return None
-    if getattr(args, "defect", None):
-        return {}
     return openspec_places([  # of a file named by its sections: the whole text and where the sections are
         {"path": row["path"], "content": texts[row["path"]], "ranges": [tuple(map(int, part.split("-"))) for part in row["lines"].split(", ")]} if "lines" in row else row for row in entries])
 

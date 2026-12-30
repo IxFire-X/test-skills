@@ -10,7 +10,7 @@ import pytest
 from tests.helpers_project import ADD, ADDED, BASE, SPEC, csv_project, openspec_project, write_source
 from tests.helpers_run import csv_scan, openspec_scan
 from tests.test_openspec_change_only import _entry
-from tools import build_context, run_journal, run_pipeline, set_trust
+from tools import build_context, model_steps, run_journal, run_pipeline, set_trust
 from tools.run_report import write_report
 
 SCENARIO = "#### Scenario: Ok\n- WHEN x\n- THEN y\n"
@@ -237,8 +237,9 @@ def test_the_scan_says_how_many_places_are_not_read_and_the_report_keeps_the_fil
     said = scan["human_summary"]
     assert "не прочитано мест, похожих на требование: 2, кейсов по ним не будет" in said and f"{PETS}:3 — не прочитано: строка 3" in said and "2. A pet SHALL have an owner." in said
     assert report["openspec_unread"] == _manifest(scan)["openspec_unread"] == {PETS: [{"line": 3, "kind": "loose"}, {"line": 4, "kind": "loose"}]} and not set_trust.covered(report)
-    said = (Path(scan["run_root"]) / "report.md").read_text(encoding="utf-8")
-    assert f"{PETS} — строки 3, 4)" in said and "A pet SHALL" not in said + json.dumps(report, ensure_ascii=False)  # the report leaves the machine: no words of a document
+    said = set_trust.said(set_trust.reasons(report, EMPTY), {})[1]
+    left = said + json.dumps(report, ensure_ascii=False) + (Path(scan["run_root"]) / "report.md").read_text(encoding="utf-8")  # the report leaves the machine: no words of a document
+    assert f"{PETS} — строки 3, 4)" in said and "A pet SHALL" not in left
 
 
 def test_a_section_docs_names_has_its_places_counted_at_scan_and_in_the_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
