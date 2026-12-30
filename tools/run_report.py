@@ -2253,13 +2253,19 @@ def _dispute_lines(report: Mapping[str, Any]) -> list[str]:
 
 
 def _asked_line(report: Mapping[str, Any]) -> str:
-    """The line of the questions of the generator: it says that no case was written only of the requirements that wait for the analyst (the record of the run), and that the case is written of the rest;
-    with no record of the review, or a question about no requirement, nothing is said of the cases."""
-    asked, acceptance = report["generator_questions"], report.get("acceptance")
-    about, waiting = set(asked["requirements"]), {str(row["requirement"]) for row in (acceptance or {}).get("awaiting") or []}
-    cases = ("" if not acceptance or not about else " (исход не описан в документе, кейсы не написаны)" if about <= waiting
-             else " (кейс не написан только там, где требование ждёт ответа аналитика; по остальным вопрос задан, кейс написан)" if about & waiting else " (вопрос задан, кейс написан)")
-    return f"- вопросов аналитику от генератора: {asked['count']}{cases} — questions-for-analyst.md"
+    """The line of the questions of the generator.  Of the cases it says only what the record of the review holds about the requirements asked about: one that waits for the analyst has no case, one in
+    ``coverage_gaps`` had its cases taken out by the review, of the rest the case is written and stands in the accepted set.  No set accepted, or a question about no requirement: nothing is said of the cases."""
+    asked, acceptance = report["generator_questions"], report.get("acceptance") or {}
+    about, said = set(asked["requirements"]), ""
+    if about and acceptance.get("outcome") in ("ACCEPTED_WHOLE", "PARTIAL"):
+        waiting = about & {str(row["requirement"]) for row in acceptance.get("awaiting") or []}
+        taken = about & {str(gap["requirement"]) for gap in acceptance.get("coverage_gaps") or []}  # never one that waits: those are no gap of the review
+        written = about - waiting - taken
+        apart = [*(["кейс не написан" + ("" if taken else " только") + " там, где требование ждёт ответа аналитика"] if waiting else []),
+                 *(["кейс снят ревью там, где требование в «Пробелах покрытия»"] if taken and written else [])]
+        rest = ("по остальным " if apart else "") + "вопрос задан, кейс " + ("написан" if written else "снят ревью")
+        said = " (исход не описан в документе, кейсы не написаны)" if waiting == about else f" ({'; '.join([*apart, rest])})"
+    return f"- вопросов аналитику от генератора: {asked['count']}{said} — questions-for-analyst.md"
 
 
 def _awaiting_line(rows: Sequence[Mapping[str, Any]]) -> str:
